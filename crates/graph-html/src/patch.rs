@@ -437,7 +437,12 @@ fn children_changes<N: AsNode, M: AsNode>(at: &[Step], cur: Vec<Child<'_, N>>, w
             let take_out = there.len() > wants.len() && there[there.len() - wants.len()..] == wants[..];
             let here_later = wants[1..].contains(&there[0]);
             let wanted_after = there[1..].contains(&wants[0]);
-            let (put, take) = (put_before || (!take_out && here_later && !wanted_after), !put_before && (take_out || (!here_later && wanted_after)));
+            // the node after the one here writes what is wanted after it: the one here changed
+            let next_alike = there.len() > 1 && wants.len() > 1 && there[1] == wants[1];
+            let (put, take) = (
+                put_before || (!take_out && here_later && !wanted_after && !next_alike),
+                !put_before && (take_out || (!here_later && wanted_after && !next_alike)),
+            );
             if put {
                 out.push(Command::Insertion { at: with(at, Step::Place(place)), html: child_html(&want[w]) });
                 place += 1;
@@ -1021,6 +1026,25 @@ mod tests {
         assert_eq!(
             commands(&plain(&["b", "c"]), &plain(&["a", "b", "c"])),
             [Command::Insertion { at: vec![Place(0), Place(0)], html: "<li>a</li>".into() }]
+        );
+        // a line added at the top of a log that keeps three: one put in, the last taken out
+        assert_eq!(
+            commands(&plain(&["a", "b", "c"]), &plain(&["x", "a", "b"])),
+            [Command::Insertion { at: vec![Place(0), Place(0)], html: "<li>x</li>".into() }, Command::Removal { at: vec![Place(0), Place(3)] }]
+        );
+    }
+
+    #[test]
+    fn a_member_whose_next_one_stays_as_it_is_is_changed_in_place() {
+        // two buttons that showed the same count, the first one's changed: its text changes
+        // (not a button put in and one taken out), and so the other way round
+        let buttons = |ws: &[&str]| el("div", ws.iter().map(|w| el("button", vec![text(w)])).collect());
+        let first_is = |t: &str| Command::TextChange { at: vec![Place(0), Place(0), Place(0)], text: t.into() };
+        assert_eq!(commands(&buttons(&["0", "0"]), &buttons(&["1", "0"])), [first_is("1")]);
+        assert_eq!(commands(&buttons(&["0", "1"]), &buttons(&["1", "1"])), [first_is("1")]);
+        assert_eq!(
+            commands(&buttons(&["0", "0", "5"]), &buttons(&["1", "0", "6"])),
+            [first_is("1"), Command::TextChange { at: vec![Place(0), Place(2), Place(0)], text: "6".into() }]
         );
     }
 

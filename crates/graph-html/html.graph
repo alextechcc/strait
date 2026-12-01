@@ -636,7 +636,10 @@ next_child: { at: Path, cur: List, wanted: _, later: List, start: Nat,
 /// are the last ones wanted, or else when the node there is wanted later and `wanted` is none
 /// of the nodes after it; the node there is taken out (a member gone) when more nodes are
 /// there than are wanted and the wanted ones are the last ones there, or else when it is not
-/// wanted later and `wanted` is one of the nodes after it. Else `in_place`.
+/// wanted later and `wanted` is one of the nodes after it. Neither "or else" holds when the
+/// node after the one there writes what is wanted after `wanted` (`next_alike`): the one there
+/// changed where it is (of two buttons that showed `0`, the first now shows `1`). Else
+/// `in_place`.
 unmatched: { at: Path, cur: List, more: List, wanted: _, later: List, start: Nat,
     there:  (htmls: { of: cur }).texts,
     wants:  (htmls: { of: [wanted, ..later] }).texts,
@@ -644,20 +647,24 @@ unmatched: { at: Path, cur: List, more: List, wanted: _, later: List, start: Nat
     take_out:   match there.len > wants.len { true => there[there.len - wants.len..] == wants, false => false },
     here_later:   (text_among: { texts: wants, first: there }).value,
     wanted_after: (text_among: { texts: there, first: wants }).value,
-    changes: match [put_before, take_out, here_later, wanted_after] {
-        [true, _, _, _] => [
+    next_alike:   match [there, wants] {
+        [[_, there_next, ..], [_, wanted_next, ..]] => there_next == wanted_next,
+        _                                           => false,
+    },
+    changes: match [put_before, take_out, here_later, wanted_after, next_alike] {
+        [true, _, _, _, _] => [
             Insertion: { at: [..^at, { place: start }], html: wanted },
             ..(walk_children: { at, cur, want: later, start: ^start + 1 }).changes,
         ],
-        [_, true, _, _] => [
+        [_, true, _, _, _] => [
             ..(removal: { node: cur[0], at: [..^at, { place: start }] }).changes,
             ..(next_child: { at, cur: more, wanted, later, start }).changes,
         ],
-        [_, _, true, false] => [
+        [_, _, true, false, false] => [
             Insertion: { at: [..^at, { place: start }], html: wanted },
             ..(walk_children: { at, cur, want: later, start: ^start + 1 }).changes,
         ],
-        [_, _, false, true] => [
+        [_, _, false, true, false] => [
             ..(removal: { node: cur[0], at: [..^at, { place: start }] }).changes,
             ..(next_child: { at, cur: more, wanted, later, start }).changes,
         ],

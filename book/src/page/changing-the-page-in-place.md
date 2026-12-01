@@ -101,9 +101,12 @@ there are no fewer nodes than are wanted and that one is known by no key); what 
 at the end is taken out. Between nodes known by no key that write other HTML, a member added
 or gone is found as a list's is: the wanted node is put in before the one there when more
 nodes are wanted than are there and the ones there are the last ones wanted (or the one
-there is wanted later and the wanted one is none of those after it), and the one there is
-taken out in the opposite case. So a line added at the top of a log is one `Insertion`, not a
-`TextChange` of every line below it. An element with finished HTML inside it (`Html: t"…"`) is compared
+there is wanted later and the wanted one is none of those after it, unless the node after the
+one there writes what is wanted after the wanted one), and the one there is taken out in the
+opposite case. So a line added at the top of a log is one `Insertion`, not a `TextChange` of
+every line below it, and of two buttons that showed `0`, the first now showing `1` is a
+`TextChange` of its text: the button after it is as it was, so the first changed where it
+is. An element with finished HTML inside it (`Html: t"…"`) is compared
 as the text it writes, and put in again when that changed, since finished HTML is a text
 whose elements are not taken apart.
 

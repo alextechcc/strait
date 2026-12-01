@@ -287,7 +287,7 @@ error[E-NEVER]: `a` has no value: `300` (line 2) is not in `Int8` (line 1)
   |
 1 | a: Int8;
   | ^
-  = because: `Int8` is `Int: >= -128: <= 127` (prelude)
+  = because: `Int8` is `Int: Within: { lo: -128, hi: 127 }` (prelude)
 
 
 ## narrowing with nothing in common
@@ -299,7 +299,7 @@ error[E-NEVER]: `a` has no value: `Int8` and `> 200` have nothing in common
   |
 1 | a: Int8: > 200;
   | ^
-  = because: `Int8` is `Int: >= -128: <= 127` (prelude)
+  = because: `Int8` is `Int: Within: { lo: -128, hi: 127 }` (prelude)
 
 
 ## three statements
@@ -340,7 +340,7 @@ error[E-NEVER]: `k.w` has no value: `"wide"` (line 3) is not in `Int32` (line 1)
 2 | k: Room;
   | ^
   = because: `k.area` has no value because `k.w` has none
-  = because: `Int32` is `Int: >= -2147483648: <= 2147483647` (prelude)
+  = because: `Int32` is `Int: Within: { lo: -2147483648, hi: 2147483647 }` (prelude)
 
 
 ## field widened on the right of :
@@ -569,7 +569,7 @@ error[E-NEVER]: `b` has no value: `a + a` is `2000000000 + 2000000000`, that is 
   |
 2 | b: Int32: a + a;
   | ^
-  = because: `Int32` is `Int: >= -2147483648: <= 2147483647` (prelude)
+  = because: `Int32` is `Int: Within: { lo: -2147483648, hi: 2147483647 }` (prelude)
 
 
 ## pattern that does not fit
