@@ -93,7 +93,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("condition after a for", "xs: [1, 2, 3];\nevens: [x for x in xs, x % 2: 0];\n"),
     // ---------------------------------------------------------------- rules and structs
     ("rule written wrongly", "R: { k: Int for k: != \"a\" in Str };\n"),
-    ("field every value has", "p: { abs: 3 };\n"),
+    ("field every value has", "p: { graph: 3 };\n"),
     ("value that needs itself", "x: { n: n - 1 };\n"),
     // ---------------------------------------------------------------- Rust
     ("export of an input with no size", "s: {\n  x: Int, y: x + 1 };\ns.build.visible: true;\n"),
