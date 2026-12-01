@@ -1067,7 +1067,6 @@ mod page {
     /// The three: the evaluator sends the browser the same commands, at the start and for each
     /// event.
     #[test]
-    #[ignore = "waits for the evaluator: it cannot run the page program yet (IMPLEMENTATION_LOG, page-2-rows: an element in a row that reads its row's field, `checked: done`, is E-TOO-BIG; an event into a thing inside a row, `todos → rows → 0 → done_box`, goes to the row)"]
     fn the_three_agree() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/events");
         let (mut ev, first) = super::Evaluated::with_files(target::PROGRAM, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));

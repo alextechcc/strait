@@ -210,6 +210,9 @@ pub struct Ev {
     pub lits: HashMap<usize, Rc<Lit>>,
     /// The names each literal mentions freely, by its `key` (`strict.rs`, `lit_free`).
     pub lit_free: RefCell<HashMap<usize, Rc<BTreeSet<String>>>>,
+    /// Whether a literal writes an `id` in the braces of a field (`plus: button: { id, … }`),
+    /// which is the thing at that field of the struct's place (`id_at_place`), by literal.
+    pub lit_place_id: RefCell<HashMap<usize, bool>>,
     /// Whether a literal mentions a name of the scope it is seen from (`mentions_place`), by
     /// the literal and the scope, while the scope lives.
     pub mentions: RefCell<FastMap<(usize, usize, bool), (std::rc::Weak<EnvNode>, bool)>>,
@@ -479,6 +482,14 @@ pub struct Ev {
     name_reads: Vec<*const ast::Name>,
     /// How many `outer_field`s are being worked out (the outermost lets `busy_hits` go).
     pub outer_depth: usize,
+    /// The fields being worked out, outermost first (`field_begin` to `field_end`): whether a
+    /// field met while it is being worked out was begun before an `outer_field` was.
+    pub fields_working: Vec<(*const StructV, Rc<str>)>,
+    /// Each `outer_field` being worked out, innermost last: its struct, and how many fields
+    /// were being worked out when it began (`fields_working`). A field of another struct, begun
+    /// before it and met again inside it, means it cannot be decided there whatever else is
+    /// worked out: it stops at once (`OUTER_BUSY`).
+    pub outer_stack: Vec<(*const StructV, usize)>,
     /// The fields found to need themselves (`{ n: n - 1 }`) inside a choice made as the
     /// program runs, and where: the arm is empty there, which the Rust boundary refuses.
     /// With the definition whose value was being worked out, once it is known.
@@ -884,6 +895,7 @@ impl Ev {
             cond_scopes: vec![],
             lits: HashMap::default(),
             lit_free: RefCell::new(HashMap::default()),
+            lit_place_id: RefCell::new(HashMap::default()),
             mentions: RefCell::new(FastMap::default()),
             mentions_mark: Cell::new(0),
             stmt_free: RefCell::new(HashMap::default()),
@@ -982,6 +994,8 @@ impl Ev {
             self_reads: Vec::new(),
             name_reads: Vec::new(),
             outer_depth: 0,
+            fields_working: Vec::new(),
+            outer_stack: Vec::new(),
             needs_itself: Vec::new(),
             expanding_sets: Vec::new(),
             call_texts: HashMap::default(),
@@ -1854,6 +1868,31 @@ impl Ev {
         let v = Value::Tag(t, None);
         self.made_tags.insert(k, v.clone());
         v
+    }
+
+    /// A struct whose own `id` is `id[k]` (`Row: { id: id[n], … }`, made in a `for`) is at the
+    /// place that id names (`todos → rows → 3`; book, "Identity": an id is a path), so the
+    /// things inside it are at its fields (`todos → rows → 3 → done_box`), as a statement's
+    /// are at its own (`id_at_place`). `t` is the id, worked out as the struct's `id` (the
+    /// field being worked out now).
+    fn place_by_id(&mut self, t: &Value, env: &Env) {
+        let Value::Tag(d, None) = t else { return };
+        let mut at = Some(env.clone());
+        let mut this = None;
+        while let Some(e) = at {
+            if let Frame::Struct { this: sv, .. } = &e.frame {
+                this = Some(sv.clone());
+                break;
+            }
+            at = e.parent.clone();
+        }
+        let Some(sv) = this else { return };
+        let own = self.fields_working.last().is_some_and(|(p, f)| *p == Rc::as_ptr(&sv) && &**f == "id");
+        if !own || sv.place.borrow().as_ref().is_some_and(|p| p.named()) {
+            return;
+        }
+        let p = self.new_place(d.name.to_string());
+        *sv.place.borrow_mut() = Some(p);
     }
 
     /// The id an `id` written at `span` in the braces of a field is (book, "Identity", "A thing
@@ -2830,7 +2869,11 @@ impl Ev {
                     other => other,
                 };
                 match k {
-                    V::Val(k) => Ok(V::Val(self.keyed_id(base.span, shown.as_deref(), field.as_deref(), k, env))),
+                    V::Val(k) => {
+                        let t = self.keyed_id(base.span, shown.as_deref(), field.as_deref(), k, env);
+                        self.place_by_id(&t, env);
+                        Ok(V::Val(t))
+                    }
                     V::Never => Ok(V::Never),
                     V::Res(..) => unsupported(
                         index.span,
@@ -4214,6 +4257,16 @@ impl Ev {
             // (section 8: a list that reads itself by position, here a field's)
             self.busy_seen += 1;
             let v = self.field_statements(sv, f, span, true)?;
+            // (inside an `outer_field` of another struct, begun after this field was: that
+            // field cannot be decided there, so nothing more is worked out for it, `strict.rs`)
+            if !matches!(v, V::Val(_)) {
+                if let Some(&(me, base)) = self.outer_stack.last() {
+                    let p = Rc::as_ptr(sv);
+                    if p != me && self.fields_working[..base.min(self.fields_working.len())].iter().any(|(q, g)| *q == p && **g == *f) {
+                        return err(super::strict::OUTER_BUSY, span, format!("`{f}` is being worked out around this"));
+                    }
+                }
+            }
             return Ok(Ok(match v {
                 V::Val(_) => v,
                 _ => {
@@ -4273,6 +4326,7 @@ impl Ev {
             && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
         let hits = self.busy_hits.len();
         sv.memo.borrow_mut().insert(mk.clone(), Slot::Busy);
+        self.fields_working.push((Rc::as_ptr(sv), fr.clone()));
         self.lenient += 1;
         for k in &keys {
             self.active.push((*k, fr.clone()));
@@ -4324,10 +4378,13 @@ impl Ev {
         let FieldWork { sv, f: fr, mk, keys, tests_before, rust_before, hits, again, .. } = w;
         let (sv, f) = (&sv, &*fr);
         let (read_log, read_root) = self.vol_pop2();
+        let me = Rc::as_ptr(sv);
+        if let Some(i) = self.fields_working.iter().rposition(|(p, g)| *p == me && **g == *f) {
+            self.fields_working.truncate(i);
+        }
         // the hits on this field while it was being worked out are over: it has its answer
         // now, which is what the fields around it read (only those worked out inside it read
         // it while it had none)
-        let me = Rc::as_ptr(sv);
         if self.busy_hits.len() > hits {
             let mut i = hits;
             while i < self.busy_hits.len() {
@@ -4403,7 +4460,7 @@ impl Ev {
                 // a value the runtime has not found yet is kept only while it looks
                 // (`inputs.rs`, `as_it_was`)
                 sv.memo.borrow_mut().remove(&*mk);
-                if e.code != "E-DEPTH" && self.keeps() {
+                if e.code != "E-DEPTH" && e.code != super::strict::OUTER_BUSY && self.keeps() {
                     let key = if self.mode_tests != tests_before || self.declare > 0 {
                         mk.clone()
                     } else if self.rust_tests != rust_before {
@@ -4451,7 +4508,16 @@ impl Ev {
                     .or_insert_with(|| f.to_string());
             }
         }
-        // a struct read as a field of a placed struct is at that field (book, "Identity")
+        // a struct read as a field of a placed struct is at that field (book, "Identity"); a
+        // struct whose own id names its place (`place_by_id`) is placed by working it out
+        if f != "id"
+            && sv.place.borrow().is_none()
+            && sv.has("id")
+            && matches!(&v, V::Struct(x) if x.place.borrow().is_none())
+            && !self.fields_working.iter().any(|(p, g)| *p == me && &**g == "id")
+        {
+            let _ = self.field(sv, "id", span);
+        }
         let parent = sv.place.borrow().clone();
         if let Some(p) = parent {
             self.place_at(&v, || format!("{} → {f}", p.name));

@@ -168,7 +168,7 @@ pub struct App {
 /// A row as the browser is sent it: known by its key, its elements by their paths.
 fn row_html(k: u64, row: &Row) -> String {
     format!(
-        "<li data-key=\"{k}\"><input data-at=\"todos.rows.{k}.done_box\" type=\"checkbox\"{}>{}<button data-at=\"todos.rows.{k}.remove\">×</button></li>",
+        "<li data-key=\"{k}\"><input{} data-at=\"todos.rows.{k}.done_box\" type=\"checkbox\">{}<button data-at=\"todos.rows.{k}.remove\">×</button></li>",
         if row.done { " checked" } else { "" },
         Escaped(&row.title)
     )
@@ -311,7 +311,7 @@ mod scenarios {
         sent(&mut app, &[TITLE_BOX], enter("a<b"));
         sent(&mut app, &[TODOS, ROWS, Step::Key(0), DONE_BOX], BrowserEvent::Change(Change::default()));
         let (cs, _) = sent(&mut app, &[CONNECTED], BrowserEvent::Connected(Connected {}));
-        let now = "<div><button data-at=\"counter.plus\">1</button><input data-at=\"title_box\"><ul><li data-key=\"0\"><input data-at=\"todos.rows.0.done_box\" type=\"checkbox\" checked>a&lt;b<button data-at=\"todos.rows.0.remove\">×</button></li></ul></div>";
+        let now = "<div><button data-at=\"counter.plus\">1</button><input data-at=\"title_box\"><ul><li data-key=\"0\"><input checked data-at=\"todos.rows.0.done_box\" type=\"checkbox\">a&lt;b<button data-at=\"todos.rows.0.remove\">×</button></li></ul></div>";
         assert_eq!(cs, [Command::Insertion { at: PAGE.to_vec(), html: now.into() }]);
     }
 

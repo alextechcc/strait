@@ -373,7 +373,11 @@ impl<'a> L<'a> {
             None => vec![Piece::Lit(o.path.join("."))],
         };
         let mut attrs = Vec::new();
-        for f in o.names() {
+        // (in the order of their names, as `html.graph`'s walk of the element's fields; an
+        // element that hears is written with its address where `receive` is)
+        let mut names = o.names();
+        names.sort_unstable();
+        for f in names {
             // an element that hears is written with its address
             if f == "receive" {
                 if o.own_id {
