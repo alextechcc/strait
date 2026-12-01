@@ -5983,3 +5983,70 @@ descent makes is kept while what it made is alive (each step's `rest` of tokens,
 `Parsed`), and the lexer's terms. Typing the token lists `List` instead of `[ParseToken; _]`
 (each given list was checked member by member at every step) took 10,000 chars from 7.4 s to
 4.5 s. TODO.md, "parse.graph: what is left", lists what to try next.
+
+## 2026-11-30 — eval-gaps' regressions, a member kept by a field it works out, the sized sets written with `Within` (branch `sets-fix`)
+
+TODO.md ("A member kept by a field it works out", "The sized sets as …"); DESIGN_TYPES §3;
+ROADMAP §4. First the ten failures the full tiers found after `eval-gaps` (graph-html
+`page_events`, `run::`, `kept_agrees`; graph `events_6_*`, `state_prints_its_out_file`; graph-web's
+notebooks; cargo-graph's `04_watching`): building `received.reversed` and `received[0..100]` as
+the program runs reached two things that had been passed over.
+
+- **A watcher's `received`** (`04_watching`, `c.old`): a thing that watches a value with
+  `Changed` kept `received` as `[Event; _]` (its `receive` was narrowed, `received` was not), so
+  a member walked had only `id`. Now it is a list of what the thing hears, each `Changed` the
+  value watched's (`heard_kinds`, `received_field`, inputs.rs), as for `receive`. Test
+  `a_watchers_received_holds_the_changes_of_what_it_watches_when_compiled` (sections, events).
+- **A member kept by a field it works out** (TodoMVC's rows, the book's `Todos`, `06_rows`): three
+  causes, each fixed where it is.
+  - The set a walk's members are in was the step's value made a new value of its definition
+    (`top_ref`), whose pieces still read the step's own member (a term of a template already
+    built: `received: x` of the walk over `xs`). Now it is what the step gave, each field
+    worked out there given as the set its value was in (`walk_member_set`, eval.rs): a member
+    seen again reads its fields from itself.
+  - A member of a list a walk kept members of did not know the walk's test held of it. Now a
+    walk over such a list learns it for its member (`learn_kept_member`, residual.rs: the
+    `Filter`'s test with the member in place of its parameter, through walks that give their
+    member back, a record of its own parts included), before the member is taken apart, from
+    the list walked (the walk's own test is learned after, as before: learned first, a pattern
+    that fits wholly would not narrow its name). A Bool chosen as `true`/`false` on a
+    condition is learned as the condition (`learn`, facts.rs).
+  - `x is [.., _: Delete, ..]` as the program runs made a new automaton and step each time it
+    was asked, so the test asked again was another term than the one learned. Equal automata
+    with equal steps are one (`res_fits_by_automaton`, `same_template`).
+  - And a value that has one only where a test holds, made a run-time value where the test is
+    known to hold, is that value (`materialize`).
+  Tests: `a_member_kept_by_a_field_it_works_out_is_in_its_set_when_walked_again` (sections,
+  s07_for, three programs, plain rows, an `OrderedMap`, and rows that are things); graph
+  `the_state_chapters_page_runs` on again; graph-web `flow::a_page_of_things_offers_the_kinds_its_things_hear`
+  on again; `tests/browser/events.mjs` passes on a local server. `state.out` follows page-2's
+  rounds (rows keyed 4, 14, 24; fewer `Changed`s).
+- **Left**: `examples/events/06_rows.graph` linted with no event works each row's view out as a
+  set of views in about 27 million steps (TODO.md, "The page of rows linted with no event");
+  WAITING in cargo-graph's slow `every_example_program_does_what_it_shows`. It runs on events.
+- **The Rust form of a quotient in a program that meets `Congruent`** (`q: Int64: w / h` of two
+  `Int32`s was a `BigRational`): the `Ratio` type of an exact number that may not be whole is
+  sized by every term of its type (`rat_work`), and an unbounded `x: Rational` counted: the
+  `x` of `Congruent`'s `has` while its emptiness is checked (a symbol), the same `has` lowered
+  as a struct Rust does not see (a port), `euclid`'s steps (a template's parameters). Now a
+  term counts when Rust may run it (`Cx::deferred`, `count_for_rust`): not one that reads a
+  symbol (lowering puts the inputs Rust gives in their place), a walk's step once a walk of it
+  is made of what Rust runs (with its step's terms), nothing of a struct Rust does not see
+  (lower.rs). A term made earlier and read again in the lowering counts then. Test
+  `a_quotient_is_sized_by_what_rust_runs_not_by_what_is_reasoned_about` (cargo-graph).
+- **`Int8` … `UInt64` are `Int: Within: { lo, hi }`** (graphlang.graph). Restated so, the
+  parser in the language took four times the steps on `parse_graph`'s programs (02_narrowing
+  over the budget): the first field to read `UInt32` (`SyntaxPos.col`) worked `Within` out
+  inside its own work, and the tests met there that a way to read decides (`Within`'s helpers,
+  worked out while only sets are asked) were counted as the field's, so it was kept for one way
+  to read only, and so was everything that read it: the lexer was worked out again for each.
+  A name has one value for every way to read it, so its work keeps those tests to itself
+  (`name_value`). Messages name `Int8` as `Int: Within: { lo: -128, hi: 127 }` (the book's
+  pages follow).
+- **Generated Rust**: every program `targets_compare` expands (92, ignored ones included) is
+  byte for byte the same before (book-implementation-wip 146dc50d) and after.
+
+Tests run: graph-compiler (lib, `sections`), graph `all` (`book_examples`, `library`,
+`event_examples`, `examples` incl. the slow `state_prints_its_out_file`), graph `rust`,
+graph-codegen, cargo-graph `examples` (fast and slow) and `targets_compare`, graph-html
+(`page_events`, `run::`, `kept_agrees` incl. slow), graph-web (`flow`, the slow notebooks).

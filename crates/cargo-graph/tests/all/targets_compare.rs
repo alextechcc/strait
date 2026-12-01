@@ -1587,3 +1587,14 @@ fn a_set_is_not_taken_for_another_of_the_same_description() {
     assert!(!has(&code, "pub type Label"), "{code}");
     assert!(has(&code, "pub struct Code(String);"), "{code}");
 }
+
+#[test]
+fn a_quotient_is_sized_by_what_rust_runs_not_by_what_is_reasoned_about() {
+    // `Congruent`'s `has` reasons about an `x: Rational` with no bound while compiling (and
+    // `Within`, which the sized sets are written with, meets it): that is no step Rust runs,
+    // so the quotient of two `Int32`s is still a `Ratio<i64>`, not a `BigRational`
+    let src = "r: { w: Int32, h: Int32, q: Int64: w / h };\nr.build.visible: true;\nz: Congruent: { m: 2, r: 0 };\n";
+    let code = expand_text(src);
+    assert!(!code.contains("BigRational"), "{code}");
+    assert!(code.contains("Ratio::new(self.inputs.w as i64, self.inputs.h as i64)"), "{code}");
+}
