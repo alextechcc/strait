@@ -107,7 +107,7 @@ impl Ev {
         let v = self.eval(e, env);
         self.lenient -= 1;
         Ok(match v {
-            Ok(V::Val(Value::Num(r))) => Some(r),
+            Ok(V::Val(Value::Num(r))) => Some(num_rational::BigRational::clone(&r)),
             _ => None,
         })
     }

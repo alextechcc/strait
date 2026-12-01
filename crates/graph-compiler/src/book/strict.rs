@@ -329,8 +329,9 @@ impl Ev {
         // of a list (`sum`, `sorted`, …) are written from those; whether they have a value is
         // asked where they are read (a list of texts has no `sum`, and is still a list).
         let derived = self.list_derived_fields(sv)?;
-        for f in sv.fields() {
-            if derived.contains(&f) {
+        let names = sv.fields();
+        for f in names.iter() {
+            if derived.contains(f) {
                 continue;
             }
             // A field the compiler cannot work out yet ("not built", or a struct that combines
@@ -489,7 +490,7 @@ impl Ev {
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
                 if shape_keys.contains(&lit.key) {
-                    for f in &lit.written {
+                    for f in lit.written.iter() {
                         if !skip.contains(f) && !matches!(f.as_str(), "first" | "rest" | "len") {
                             out.insert(f.clone());
                         }
@@ -501,7 +502,7 @@ impl Ev {
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
                 if !shape_keys.contains(&lit.key) {
-                    for f in &lit.written {
+                    for f in lit.written.iter() {
                         if !skip.contains(f) {
                             out.remove(f);
                         }
@@ -824,9 +825,32 @@ impl Ev {
     /// around it, or a name an arm made.
     pub(crate) fn mentions_place(&self, lit: &Lit, env: &Env) -> bool {
         let free = self.lit_free(lit);
+        if free.is_empty() {
+            return false;
+        }
         // (a program kept for a run of events: `A: { … }` reading `A`'s fields is a
         // definition still, known by its place in the source, `vol.rs`)
-        !free.is_empty() && place_has_any(env, &free, self.vol_on())
+        let vol = self.vol_on();
+        // (asked again for each struct made of the literal in that scope: kept while the scope
+        // lives, by the literal and the scope; only when it does, since the names of a scope
+        // only grow while its definition is read, `eval_def`)
+        let k = (lit.key, Rc::as_ptr(env) as usize, vol);
+        if let Some((w, _)) = self.mentions.borrow().get(&k) {
+            if w.strong_count() > 0 {
+                return true;
+            }
+        }
+        let found = place_has_any(env, &free, vol);
+        if !found {
+            return false;
+        }
+        let mut m = self.mentions.borrow_mut();
+        if m.len() > 2 * self.mentions_mark.get() + 1024 {
+            m.retain(|_, (w, _)| w.strong_count() > 0);
+            self.mentions_mark.set(m.len());
+        }
+        m.insert(k, (Rc::downgrade(env), found));
+        found
     }
 
     /// The names a literal mentions freely: not counting names made inside it (its own

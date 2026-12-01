@@ -85,7 +85,7 @@ impl V {
             return V::Never;
         }
         if let Some(x) = ns.single() {
-            return V::Val(Value::Num(x.clone()));
+            return V::Val(Value::Num(std::rc::Rc::new(x.clone())));
         }
         if let Some((l, h, whole)) = ns.one_interval() {
             let end = |b: &Bound<crate::value::Rat>| match b {
@@ -318,7 +318,7 @@ pub struct Lit {
     /// `..from`
     pub copies: Vec<ast::Expr>,
     /// The names its statements make.
-    pub written: BTreeSet<String>,
+    pub written: Rc<BTreeSet<String>>,
     pub line: usize,
 }
 
@@ -326,7 +326,8 @@ pub struct Lit {
 /// of the same definition.
 #[derive(Default)]
 pub struct Group {
-    pub names: RefCell<BTreeSet<String>>,
+    /// (shared with the literal that wrote them while no other piece adds to them)
+    pub names: RefCell<Rc<BTreeSet<String>>>,
     /// The name the definition gives the value being defined (`e` of `e: { … }`), when it
     /// gives one: inside the braces it is `this`, the whole value (`eval.rs`, `value_name`).
     /// It is among `names` too: it is a name of this scope.
@@ -386,7 +387,27 @@ pub enum Slot {
     Done(V),
     /// Worked out, and found to be an error: kept as a value is, so asking again gives the
     /// same error without the work.
-    Failed(super::Error),
+    /// (boxed: an error is much bigger than a value, and every memo entry is as big as the
+    /// biggest slot)
+    Failed(Box<super::Error>),
+}
+
+thread_local! {
+    /// The keys of struct memos (a field's name, after the char of the way it was read,
+    /// `memo_key`), each kept once: a memo holds the shared key, not a text of its own.
+    static KEYS: RefCell<FastSet<Rc<str>>> = RefCell::new(FastSet::default());
+}
+
+/// The shared memo key spelt `k`.
+pub fn memo_key_of(k: &str) -> Rc<str> {
+    KEYS.with(|m| {
+        if let Some(x) = m.borrow().get(k) {
+            return x.clone();
+        }
+        let x: Rc<str> = Rc::from(k);
+        m.borrow_mut().insert(x.clone());
+        x
+    })
 }
 
 /// A fast hash for the evaluator's own maps, whose keys it makes itself (field names, the
@@ -451,7 +472,7 @@ pub struct StructV {
     /// The term that stands for this struct when it is a value not known when compiling.
     pub inst: Cell<Option<TermId>>,
     /// Fields worked out, by name (a fast hash: field names are short and many)
-    pub memo: RefCell<FastMap<String, Slot>>,
+    pub memo: RefCell<FastMap<Rc<str>, Slot>>,
     /// Whether the struct has a value (`strict.rs`): being worked out, or what was found.
     pub state: RefCell<Option<Slot>>,
     /// The value with the same definition and the same given values that was needed before
@@ -461,6 +482,9 @@ pub struct StructV {
     pub keyed: Cell<bool>,
     /// Whether it was found to have no key (`twins.rs`).
     pub keyless: Cell<bool>,
+    /// Whether its memo was emptied by the collector (`collect.rs`): it is not used as the
+    /// twin of a struct made later (whose fields it would work out again).
+    pub forgotten: Cell<bool>,
     /// The fields its key holds the values of (`twins.rs`): what it was given.
     pub key_given: RefCell<Vec<String>>,
     /// The `:`s this value was made by (`A: B`, section 3, "Combining"): which of its pieces
@@ -510,13 +534,13 @@ pub struct Refine {
     pub mid: usize,
     pub end: usize,
     /// `A` as the program writes it, for errors.
-    pub left: String,
+    pub left: Rc<str>,
     /// Where `A: B` is written.
     pub at: proc_macro2::Span,
     /// Whether `B` is braces written there (an error about a field is then at the field).
     pub braces: bool,
     /// `B` as the program writes it (`{ … }` for braces), for errors.
-    pub right: String,
+    pub right: Rc<str>,
 }
 
 /// The struct values one evaluator made, so that their memos can be emptied when it is
@@ -615,8 +639,48 @@ pub fn forget(alive: Vec<Rc<StructV>>) {
     }
 }
 
+/// What a struct held, let go of after it (`StructV`'s `drop`).
+type Held = (Vec<Piece>, FastMap<Rc<str>, Slot>, Option<Slot>, Option<Rc<StructV>>);
+
+thread_local! {
+    /// What structs being let go of held, let go of one after another: a chain of structs each
+    /// holding the one before (each step of a lexer is written inside the step before, and
+    /// holds it through its scope) is freed in a loop, not a Rust frame a link.
+    static LETTING_GO: (RefCell<Vec<Held>>, Cell<bool>) = const { (RefCell::new(Vec::new()), Cell::new(false)) };
+}
+
+impl Drop for StructV {
+    fn drop(&mut self) {
+        let held: Held = (
+            std::mem::take(&mut self.pieces),
+            std::mem::take(self.memo.get_mut()),
+            self.state.get_mut().take(),
+            self.twin.get_mut().take(),
+        );
+        // (while the thread ends, what it held is let go of at once)
+        let _ = LETTING_GO.try_with(|(queue, busy)| {
+            queue.borrow_mut().push(held);
+            if busy.replace(true) {
+                return;
+            }
+            loop {
+                let next = queue.borrow_mut().pop();
+                match next {
+                    Some(x) => drop(x),
+                    None => break,
+                }
+            }
+            busy.set(false);
+        });
+    }
+}
+
 impl StructV {
-    pub fn new(pieces: Vec<Piece>, inst: Option<TermId>, made: &Made) -> Rc<StructV> {
+    pub fn new(mut pieces: Vec<Piece>, inst: Option<TermId>, made: &Made) -> Rc<StructV> {
+        // (a struct lives as long as what it was made into: its pieces as many as they are)
+        if pieces.capacity() > pieces.len() {
+            pieces.shrink_to_fit();
+        }
         let sv = Rc::new(StructV {
             pieces,
             inst: Cell::new(inst),
@@ -625,6 +689,7 @@ impl StructV {
             twin: RefCell::new(None),
             keyed: Cell::new(false),
             keyless: Cell::new(false),
+            forgotten: Cell::new(false),
             key_given: RefCell::new(Vec::new()),
             refines: RefCell::new(Vec::new()),
             place: RefCell::new(None),
@@ -654,7 +719,7 @@ impl StructV {
         for p in &self.pieces {
             match p {
                 Piece::Lit { lit, skip, .. } => {
-                    for n in &lit.written {
+                    for n in lit.written.iter() {
                         if !skip.contains(n) {
                             out.insert(n.clone());
                         }
@@ -729,6 +794,21 @@ pub struct EnvNode {
     pub parent: Option<Env>,
 }
 pub type Env = Rc<EnvNode>;
+
+/// Whether a scope is the file's, an included file's or the library's, with nothing around
+/// but the fields of what a definition narrows:
+/// what a definition written at the top is seen from (never forgotten, `collect.rs`).
+pub fn top_level(env: &Env) -> bool {
+    let mut cur = Some(env);
+    while let Some(e) = cur {
+        // (`A: B: { … }` written at the top sees `A`'s fields: still the top)
+        if !matches!(e.frame, Frame::File | Frame::Scope(_) | Frame::Library | Frame::Refined(_)) {
+            return false;
+        }
+        cur = e.parent.as_ref();
+    }
+    true
+}
 
 pub fn push(env: &Env, frame: Frame) -> Env {
     Rc::new(EnvNode {

@@ -1230,7 +1230,7 @@ impl Ev {
                     if skip.contains(f) || !lit.written.contains(f) {
                         continue;
                     }
-                    let mut names: BTreeSet<String> = group.names.borrow().clone();
+                    let mut names: BTreeSet<String> = (**group.names.borrow()).clone();
                     names.extend(lit.written.iter().cloned());
                     for st in &lit.stmts {
                         if let ast::Left::Pattern(ast::Pattern {
@@ -1512,7 +1512,7 @@ impl Ev {
                         exp(i, upper, prec)
                     }
                     V::Val(Value::Num(r)) => exp(
-                        num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN),
+                        num_traits::ToPrimitive::to_f64(&**r).unwrap_or(f64::NAN),
                         upper,
                         prec,
                     ),
@@ -1529,7 +1529,7 @@ impl Ev {
                         r.numer().to_string()
                     }
                     (V::Val(Value::Num(r)), Some(p)) => {
-                        let f = num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN);
+                        let f = num_traits::ToPrimitive::to_f64(&**r).unwrap_or(f64::NAN);
                         format!("{f:.p$}")
                     }
                     (V::Val(Value::F64(f)), Some(p)) => format!("{f:.p$}"),

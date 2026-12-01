@@ -464,7 +464,7 @@ impl Ev {
     fn own_unchanged(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
         let fields = log_fields(t);
         for f in fields {
-            let held = match t.memo.borrow().get(&f) {
+            let held = match t.memo.borrow().get(f.as_str()) {
                 Some(Slot::Done(v)) => v.clone(),
                 _ => return false,
             };
@@ -488,7 +488,7 @@ impl Ev {
         let mut now_all = Vec::new();
         let mut changed = false;
         for f in fields {
-            let held = match t.memo.borrow().get(&f) {
+            let held = match t.memo.borrow().get(f.as_str()) {
                 Some(Slot::Done(v)) => v.clone(),
                 _ => return false,
             };
@@ -516,9 +516,9 @@ impl Ev {
         // ones worked out again included, when its own fields are worked out, later: a
         // a thing's piece reading its `steps`)
         let others = t.memo.borrow().iter().any(|(f, slot)| {
-            !roots.contains(f)
-                && !given.contains(f)
-                && (reads.as_ref().is_some_and(|r| r.contains(f)) || matches!(slot, Slot::Done(V::Struct(_))))
+            !roots.iter().any(|r| **r == **f)
+                && !given.iter().any(|g| **g == **f)
+                && (reads.as_ref().is_some_and(|r| r.contains(&**f)) || matches!(slot, Slot::Done(V::Struct(_))))
         });
         drop(reads);
         if others || now.iter().any(|(_, v)| v.is_never()) {
@@ -526,7 +526,7 @@ impl Ev {
         }
         let mut memo = t.memo.borrow_mut();
         for (f, v) in now {
-            if let Some(Slot::Done(old)) = memo.insert(f, Slot::Done(v)) {
+            if let Some(Slot::Done(old)) = memo.insert(memo_key_of(&f), Slot::Done(v)) {
                 self.vol.graveyard.push(old);
             }
         }
@@ -967,9 +967,7 @@ impl Ev {
         for v in self.alt_sets.values() {
             m.value(v);
         }
-        for (l, _) in self.of_gens.values() {
-            m.value(&V::List(l.clone()));
-        }
+        // (`of_gens` holds its views weakly)
         for l in self.arrays.values() {
             m.value(&V::List(l.clone()));
         }

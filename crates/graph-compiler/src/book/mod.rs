@@ -21,6 +21,7 @@
 
 pub(crate) mod auto;
 pub mod cancel;
+pub(crate) mod collect;
 pub mod data;
 pub mod definition;
 pub mod docs;

@@ -219,7 +219,7 @@ impl Ev {
     /// is no end.
     fn end_bound(&mut self, e: &V, span: Span) -> R<Option<Bound<crate::value::Rat>>> {
         Ok(match e {
-            V::Val(Value::Num(x)) => Some(Bound::Included(x.clone())),
+            V::Val(Value::Num(x)) => Some(Bound::Included(num_rational::BigRational::clone(&x.clone()))),
             V::Val(t @ Value::Tag(..)) => match self.library_tag("None") {
                 Some(none) if super::ops::same_value(t, &none) => Some(Bound::Unbounded),
                 _ => None,
@@ -231,7 +231,7 @@ impl Ev {
                     return Ok(None);
                 }
                 match self.get_field(e.clone(), "at", span)? {
-                    V::Val(Value::Num(x)) => Some(Bound::Excluded(x)),
+                    V::Val(Value::Num(x)) => Some(Bound::Excluded(num_rational::BigRational::clone(&x))),
                     _ => None,
                 }
             }
@@ -249,7 +249,7 @@ impl Ev {
         }
         Ok(Some(NumSet::new(
             vec![(Bound::Unbounded, Bound::Unbounded)],
-            Step::Every { m, res: vec![r] },
+            Step::Every { m: num_rational::BigRational::clone(&m), res: vec![num_rational::BigRational::clone(&r)] },
         )))
     }
 

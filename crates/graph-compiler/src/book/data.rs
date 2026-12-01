@@ -103,7 +103,7 @@ impl BookProgram {
                         let n: usize = n.to_integer().try_into().unwrap_or(0);
                         let mut items = Vec::with_capacity(n);
                         for i in 0..n {
-                            let at = V::Val(Value::Num(crate::value::Rat::from_integer(i.into())));
+                            let at = V::Val(Value::Num(std::rc::Rc::new(crate::value::Rat::from_integer(i.into()))));
                             items.push(Handle(ev.index(v.clone(), at, sp)?));
                         }
                         Look::List(items)

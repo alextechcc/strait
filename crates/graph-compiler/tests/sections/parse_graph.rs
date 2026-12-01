@@ -109,6 +109,8 @@ fn statements_and_operators() {
 fn literals_and_words() {
     agrees("a: \"text\";\nb: r\"[a-z]+\";\nc: true;\nd: _;\ne: never;\nf: 5km;\ng: -2.5;\nh: ^x;\ni: ^^y;\nj: .len;\n");
     agrees("k: \"a \\\"quoted\\\" \\\\ line\\n\";\n");
+    // raw texts with one and two `#`s, a `"` and a `"#` inside
+    agrees("l: r#\"a\"b\"#;\nm: r##\"x\"#y\"##;\nn: r##\"\"\"##;\n");
 }
 
 #[test]
@@ -126,6 +128,11 @@ fn docs_and_comments() {
 #[test]
 fn texts_with_holes_and_externs() {
     agrees("a: f\"{x} of {y.z:?}\";\nb: t\"{{{n}}} and {m:>4}\";\nc: f\"plain\";\nd: f\"{text}\";\n");
+    // (an escape in a hole's code, as written inside the text: `\"` is a `"` there)
+    agrees("a: f\"{c.old ?? \\\"nothing\\\"} to {c.new}\";\nb: f\"{left} {match left { 1 => \\\"item\\\", _ => \\\"items\\\" }} left\";\n");
+    agrees("c: f\"{(join: { parts: xs, by: \\\", \\\" }).text} and {y}\";\n");
+    // (a width or precision written with a name: its value after the holes' in `with`)
+    agrees("d: f\"[{n * 100 / total:>w$}%]\";\ne: f\"{a:w$.p$} {b:>w$} {text:p$}\";\n");
     agrees("extern Order;\nextern Token = super::helpers::Token;\nextern total: fn ([Order; _], Int32) => Int32;\n");
 }
 
@@ -229,9 +236,10 @@ mod slow {
             }
         }
         let only = std::env::var("PARSE_GRAPH_ONLY").ok();
-        // (a longer text takes more memory than the evaluator's guard allows today, which
-        // stops the process: IMPLEMENTATION_LOG, "parse.graph")
-        let longest: usize = std::env::var("PARSE_GRAPH_MAX_CHARS").ok().and_then(|v| v.parse().ok()).unwrap_or(12_000);
+        // (a longer text takes more memory than suits a test run beside others: `html.graph`,
+        // 72,000 chars, is read alike in 2.2 GB, `parse.graph` and the prelude go past the
+        // evaluator's guard; IMPLEMENTATION_LOG, "The parser's speed and memory")
+        let longest: usize = std::env::var("PARSE_GRAPH_MAX_CHARS").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000);
         let (mut same, mut refused, mut differ, mut long) = (0, 0, Vec::new(), 0);
         let mut statements = 0;
         for (name, text) in texts() {

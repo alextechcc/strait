@@ -92,7 +92,7 @@ pub fn set_nk(v: &V) -> NK {
 /// The exact value of a number of any kind, when it is a finite one.
 fn exact_of(v: &Value) -> Option<Rat> {
     match v {
-        Value::Num(r) => Some(r.clone()),
+        Value::Num(r) => Some(num_rational::BigRational::clone(&r.clone())),
         Value::F64(f) => f64_to_rat(*f),
         Value::F32(f) => f64_to_rat(*f as f64),
         _ => None,
@@ -155,7 +155,7 @@ fn op_name(op: ast::BinOp) -> &'static str {
 
 impl Ev {
     fn num(&self, r: Rat) -> V {
-        V::Val(Value::Num(r))
+        V::Val(Value::Num(std::rc::Rc::new(r)))
     }
 
     /// `a op b` for `+ - * / %`: read from the fields of both sides (section 9, in
@@ -211,7 +211,9 @@ impl Ev {
     fn arith_vals(&mut self, op: ast::BinOp, x: &Value, y: &Value) -> V {
         use ast::BinOp::*;
         match (x, y) {
-            (Value::Num(a), Value::Num(b)) => match op {
+            (Value::Num(a), Value::Num(b)) => {
+                let (a, b): (&crate::value::Rat, &crate::value::Rat) = (a, b);
+                match op {
                 Add => self.num(a + b),
                 Sub => self.num(a - b),
                 Mul => self.num(a * b),
@@ -233,7 +235,7 @@ impl Ev {
                     }
                 }
                 _ => V::Never,
-            },
+            }}
             // a float's arithmetic is the prelude's (`F64`); other values have none
             _ => V::Never,
         }
@@ -332,13 +334,13 @@ impl Ev {
         let mut cond: Option<TermId> = None;
         // the set the divisor is known to be in may already leave 0 out (`Rational: > 0`)
         let zero_apart = match &b {
-            V::Res(_, s) => self.disjoint(s, &V::Val(Value::Num(rat(0))))?,
+            V::Res(_, s) => self.disjoint(s, &V::Val(Value::Num(std::rc::Rc::new(rat(0)))))?,
             _ => false,
         };
         if matches!(pop, Op::Div | Op::Rem) && !zero_apart {
             let iv = self.cx.interval(tb, true);
             if !iv.excludes_zero() {
-                let z = self.cx.const_term(Value::Num(rat(0)));
+                let z = self.cx.const_term(Value::Num(std::rc::Rc::new(rat(0))));
                 let bd = self.cx.d_bool.clone();
                 let eq = self.cx.term(Term::Prim(Op::Eq, vec![tb, z]), bd);
                 let ne = self.cx.not_term(eq);
