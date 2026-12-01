@@ -116,18 +116,25 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   regex automata stepped a char at a time. Measure lexing 60,000 chars first. Branch
   `text-speed`: built and measured (IMPLEMENTATION_LOG, "Texts as views"; lexing 1,000 chars
   went past 800 MB before, 60,000 now run). Left (TODO.md, "Texts and the evaluator's speed"):
-  the evaluator's own cost a struct (60,000 chars is seconds, not well under one), and the
-  lexer as §7 writes it waits on OPEN_QUESTIONS 127 and 1.
+  the evaluator's own cost a struct (60,000 chars is seconds, not well under one). The lexer
+  as §7 writes it is built (OPEN_QUESTIONS 127 (a) and 1 (a), branch `parse-graph`).
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,
   DESIGN_TYPES §6 says why), the converter and its agreement on every program of the
-  repository and every book block, `SyntaxFile`'s `program`. Left: `include` as a file's `program` (needs `parse.graph` and file reading);
-  gathering the forms as `syntax.…` (an evaluator gap, TODO.md).
-- [ ] `parse.graph`: statements, lexer over `Lexeme.any_of`, descent and precedence climbing,
-  recovery, places, messages.
-- [ ] Agreement on every program in the repository and the fixpoint; then the compiler reads
-  through `parse.graph` (the Rust parser stays as stage 0, decided G).
+  repository and every book block, `SyntaxFile`'s `program`; gathered as `syntax: { Op: ==
+  SyntaxOp, … }` (branch `parse-graph`, question 1 (a)). Left: `include` as a file's
+  `program` (needs reading a file while compiling as a value).
+- [x] `parse.graph`: statements, lexer over `Lexeme.any_of`, descent and precedence climbing,
+  recovery, places. Branch `parse-graph`: in the library (`parse: { text, path }`), every
+  kind of node but the ones TODO.md lists ("parse.graph: what is left"); messages for the
+  common errors, without help or fixes.
+- [~] Agreement on every program in the repository and the fixpoint; then the compiler reads
+  through `parse.graph` (the Rust parser stays as stage 0, decided G). Branch `parse-graph`:
+  `tests/sections/parse_graph.rs`, the fast tier on small programs and the tour, the slow
+  tier on every program the converter's test reads (coverage in IMPLEMENTATION_LOG,
+  "parse.graph"). Left: the programs it does not read alike yet, the first error compared
+  for texts the Rust parser refuses, `// silence:` comments, the fixpoint, speed.
 
 ## 6. Programs as data: tooling (DESIGN_TYPES §8)
 

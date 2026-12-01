@@ -3,11 +3,11 @@
 `5 + 5` and `10` are one value: a program never tells them apart. What tells them apart is
 the text, and the library writes a program's text as data too: a file is a `SyntaxFile`, its
 statements `SyntaxStatement`s, and each part of a statement a value of the form of its kind,
-`SyntaxOp` for `a + b`, `SyntaxName` for `a`, with the place it was read from. A parser
-written in the language makes such values, and the passes after it (names and scopes, the
-checks, the optimizer) read them. Today the parser is written in Rust, and its tree is turned
-into these values; a test checks the two say the same of every program of the repository and
-every block of this book.
+`SyntaxOp` for `a + b`, `SyntaxName` for `a`, with the place it was read from. The library's
+`parse`, a parser written in the language, makes such values from a text (below), and the
+passes after it (names and scopes, the checks, the optimizer) read them. The compiler still
+reads programs with its parser written in Rust, whose tree is turned into these values; tests
+check that the two say the same, node for node.
 
 The forms are ordinary structs, written in the [prelude](prelude.md):
 
@@ -84,6 +84,33 @@ at:      SyntaxPos: { line: 3, col: 5 };
 in_file: (pos_from: { pos: p, at }).value;  // { col: 9, line: 3 }
 ```
 
+## Reading a text: `parse`
+
+`(parse: { text, path })` reads the text of a file the way the compiler reads one. Its
+`statements` are the file's statements as values of the forms, its `errors` what it says of
+the statements it cannot read, and its `doc` the file's `//!` lines:
+
+```graph
+read: (parse: { text: "area: w * h;\nw: 3;\n", path: "f.graph" });
+n:    read.statements.len;          // 2
+op:   read.statements[0].right.op;  // "*"
+at:   read.statements[1].at;        // { col: 1, line: 2 }
+bad:  (parse: { text: "a: 1 +;\nb: 2;\n", path: "f.graph" });
+kept: bad.statements.len;           // 1
+```
+
+- **Tokens.** The text is cut into tokens, each the longest beginning of what is left that is
+  in one of the kinds of `Lexeme` (`LexemeWord`, `LexemeNumber`, `LexemeQuoted`, …, regexes
+  and the operators' symbols, `operators.symbols`), the earlier kind where two are as long. A
+  kind is looked at only while some text that begins with what is read so far is in it, which
+  is `true is (f"{p}{Str}" is k)`: `x is P` over a set is the set of its answers.
+- **Statements.** A `;` outside brackets ends a statement, and each statement is read from its
+  own tokens: one that cannot be read gives its error and is left out, and the ones after it
+  are read as if it were not there. (The compiler's parser stops at the first error.)
+- **Operators** are read by how tightly each binds, from the [operator
+  tables](../operators/README.md#how-tightly-each-operator-binds) (`operators.binary[op].rank`): the parser has no list of its
+  own.
+
 ## What a file means: `program`
 
 A file's `program` is the program its text means: the struct `include "f.graph" as m` makes
@@ -118,10 +145,11 @@ This is the one piece the compiler provides here: what a text means is what the 
 is, so it cannot be written in it. Each part of the program has the place the data says, and
 the same statements mean one program, worked out once.
 
+- **The forms gathered:** `syntax` holds each form as one value (`syntax: { Op: == SyntaxOp, …
+  }`, `==` holds a set, as in [Copying](../set-operations/copying.md)), so `syntax.Op` is `SyntaxOp`
+  and `syntax.Expr.any_of` lists the kinds of expression.
 - **Not built yet:** the `program` of a file that includes another or names a Rust item
   (`extern`); statements that arrive while the program runs (a program that does this links
   the evaluator into what it builds, so it pays for it only when it asks); and reading a file
-  and parsing it in the language, so that `include` is itself a file's `program`. The forms are
-  `SyntaxOp` and the others rather than fields of one struct `syntax` (`syntax.Op`) because a
-  field holding a union of structs is not yet read as that union ([Not built
+  while compiling, so that `include` is itself `parse` and a file's `program` ([Not built
   yet](../limits/not-built-yet.md)).

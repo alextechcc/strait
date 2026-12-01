@@ -5520,3 +5520,58 @@ What a program's text is, as values of the language: the step before a parser wr
   `parse.graph`); `.program` with `include`/`extern` items or statements that arrive while the
   program runs.
 - **Book:** the library chapter's page "The program's text as data".
+
+## parse.graph: the parser written in the language (branch `parse-graph`, 2026-11-30; ROADMAP §5, DESIGN_TYPES §7)
+
+The lexer and parser of DESIGN_TYPES §7, written in the language, in the library
+(`crates/graph-compiler/src/book/parse.graph`, read after `events.graph`): `(parse: { text,
+path })` gives `statements` (values of the syntax forms of §6, places counted from each
+statement's `at`), `errors` and `doc`.
+
+- **Questions 1 (a) and 127 (a)** (the first commit of the branch, e841c533, and this one):
+  `== S` holds a set as one value, the forms gathered as `syntax: { Op: == SyntaxOp, … }`;
+  `x is P` over a set is the set of its answers, so the lexer stops where `true is
+  (f"{p}{Str}" is k)` is `false`. `lex.graph` is the lexer with no `Begins`; the texts that
+  begin with a text are asked about with the other side's automaton stepped over that text
+  (`regex::begun`, `exists_begun`: the same answer, one automaton instead of two).
+- **The parser** (choices in DESIGN_TYPES §7): statements cut at `;`s outside brackets while
+  lexing; tokens `ParseToken: { text, lo, hi, doc }`; recursive descent with list patterns and
+  precedence climbing over `operators.binary[op].rank` (`parse_climb`, `parse_climb_rest`,
+  `parse_operand`, `parse_prefixed`, `parse_binary`, …), giving `Parsed: { id, node, rest }`
+  or `ParseFailure`; texts with holes read in the language; `include` and `extern`; places
+  counted from statements in a pass after the descent (`parse_relative`). A statement that
+  cannot be read is left out with its error; the next is read from its own tokens.
+- **Why in the library:** a file of the program is checked definition by definition with each
+  given its set, and a recursive descent then lexes a set of texts (not built) and narrows
+  sets of the recursive forms by each other; the library's definitions are checked where they
+  are used. Its names are spelt `parse_…`, `Lexeme…`, `Parse…` (the frozen-names test lists
+  them). The REPL's places say `parse.graph` for its lines (`inspect.rs`).
+
+**The evaluator** (each found by the parser; no definition changed for speed):
+
+1. **An expression read as a pattern while choosing** (`as_pattern_expr`). Inside the question
+   whether a struct has a value (`choosing`), each field nobody narrows is one member to
+   choose, and `as_pattern` then kept `f"{p}{Str}" is k` (whose `Str` is a member of the
+   template's `with`) as a test: the lexer's sizes became sets, and `cs[..size]` was "not
+   built". A name read as a pattern still differs so; an expression is the set of what it
+   holds in every way to read but Rust's, where it is a test as the program runs. Such a
+   test is counted apart (`rust_tests`, memo key `rust_key`), so a value worked out with it
+   is shared by the program and `choosing`, and kept apart for Rust.
+2. **A struct made from one of a union's alternatives, met with the union, is itself**
+   (`meet_sets`), when the alternatives have ids of their own. Met with each alternative in
+   turn, a form holding forms of its own kind (`SyntaxField`'s `base: SyntaxExpr`) was met
+   again at every level with every alternative: `a.b.c.d` took 1.8 M steps and 513,000 terms
+   (four times as many for each `.`); now 34,000 steps. Test `forms_inside_forms_many_deep`
+   (40 deep).
+3. **Sets that mention themselves, asked about inside their own question**: `disjoint` of
+   two such sets inside the same question says they may share members (the answer that
+   claims nothing), and a value not known tested against a union of struct sets inside the
+   test of that union is taken as holding there, as a struct set already was (`fits_inner`).
+   Each alternative's field started every other alternative again, along every order of
+   them: `f: { e: _, value: e is SyntaxOp }` took past 300,000 steps to check, now 6,700.
+4. `GRAPH_FIELD_PROFILE` also prints the fields worked out most when the budget is spent.
+
+**Agreement** (`tests/sections/parse_graph.rs`): the fast tier reads small programs of every
+kind of node and the tour's examples with `parse.graph` and with the Rust parser through the
+converter, statement for statement (`show` of each, so kinds, places, names, texts and docs);
+the slow tier (`slow::parse_graph_coverage`) reads every program the converter's test reads.

@@ -923,13 +923,31 @@ impl Ev {
             (Any, _) => return Ok(b),
             (_, Any) => return Ok(a),
             (Union(xs), _) => {
-                // a struct already in one of the alternatives is what it is: met with each
-                // alternative in turn, a value of a set that mentions itself (`SyntaxField`'s
-                // `base: SyntaxExpr`) would be met again with every alternative at each level
-                // of it, as many times as there are paths through the alternatives
-                if let Struct(_) = &b {
-                    if xs.iter().any(|x| matches!(x, Struct(_) | Lazy(_))) && self.fits(&b, &a, span)? == Fit::Yes {
-                        return Ok(b);
+                // a struct made from one of the alternatives, each of which has an `id` of its
+                // own (so no other alternative holds it), met with the union, is itself (a
+                // type met with a set made from it is that set): met with each alternative in
+                // turn, a value of a set that mentions itself (`SyntaxField`'s `base:
+                // SyntaxExpr`) would be met again with every alternative at each level of it,
+                // as many times as there are paths through the alternatives
+                if let Struct(bv) = &b {
+                    if bv.has("id") {
+                        let bk = bv.lit_keys();
+                        for x in xs.iter() {
+                            let xv = match x {
+                                Struct(s) => Some(s.clone()),
+                                Lazy(i) => match self.resolve_lazy(*i)? {
+                                    Some(Struct(s)) => Some(s),
+                                    _ => None,
+                                },
+                                _ => None,
+                            };
+                            if let Some(xv) = xv {
+                                let xk = xv.lit_keys();
+                                if xv.has("id") && !xk.is_empty() && xk.iter().all(|k| bk.contains(k)) {
+                                    return Ok(b);
+                                }
+                            }
+                        }
                     }
                 }
                 // "a choice that can never be two things at once" (section 6): an alternative

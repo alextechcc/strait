@@ -147,11 +147,12 @@ fn the_book_page() {
     )
     .unwrap();
     let blocks: Vec<&str> = page.split("```graph\n").skip(1).map(|b| b.split("```").next().unwrap()).collect();
-    assert_eq!(blocks.len(), 4);
+    assert_eq!(blocks.len(), 5);
     for (block, checks) in [
         (blocks[1], &[("shown", "\"+\""), ("kind", "true")][..]),
         (blocks[2], &[("in_file", "{ col: 9, line: 3 }")][..]),
-        (blocks[3], &[("w", "3")][..]),
+        (blocks[3], &[("n", "2"), ("op", "\"*\""), ("at", "{ col: 1, line: 2 }"), ("kept", "1")][..]),
+        (blocks[4], &[("w", "3")][..]),
     ] {
         for (name, want) in checks {
             shows(block, name, want);
