@@ -330,6 +330,9 @@ pub struct Ev {
     /// The key of the library's `EventHandler` literal, once looked up (`inputs.rs`,
     /// `receive_field`).
     pub handler_key: Option<Option<usize>>,
+    /// The program's statements that another of its statements narrows (`Counter` of
+    /// `counter: Counter: { id }`), once found (`at_thing_place`).
+    pub narrowed_names: Option<Rc<std::collections::HashSet<String>>>,
     /// The things that handle events whose hearing is being worked out (`inputs.rs`,
     /// `hearing`), by address: their `receive` is what its statements say, not the event of a
     /// step.
@@ -727,6 +730,7 @@ impl Ev {
             setting_fields: None,
             visible: Vec::new(),
             handler_key: None,
+            narrowed_names: None,
             hearing: Vec::new(),
             recording: Vec::new(),
             float_defs: [None, None],
@@ -1619,6 +1623,30 @@ impl Ev {
                 | (1 << 63)
         };
         Rc::new(Place { key, name })
+    }
+
+    /// The place of `sv` when it is a value's own, named by a path from a statement of the
+    /// program that is no definition (`room`, `room → warmer`, `todos → rows → 4`): not a
+    /// statement another narrows (`Counter`), nor one of the library's (`Html`), whose values
+    /// read by other statements are new values of a definition.
+    pub fn thing_place(&mut self, sv: &StructV) -> Option<Rc<Place>> {
+        let p = sv.place.borrow().clone().filter(|p| p.named())?;
+        let root = p.name.split(" → ").next().unwrap_or("");
+        let &i = self.by_name.get(root)?;
+        if i >= self.n_user || self.defs[i].lib {
+            return None;
+        }
+        if self.narrowed_names.is_none() {
+            let mut out = std::collections::HashSet::new();
+            for d in &self.defs[..self.n_user] {
+                for src in &d.sources {
+                    let (Source::Stmt(st) | Source::Pat(st)) = src;
+                    super::events::narrowed_in(st, &mut out);
+                }
+            }
+            self.narrowed_names = Some(Rc::new(out));
+        }
+        (!self.narrowed_names.as_ref().unwrap().contains(root)).then_some(p)
     }
 
     /// Gives a struct value the place `name` when it has none yet.

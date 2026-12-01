@@ -611,8 +611,96 @@ found_in: { cur: List, node: _, found: match (known_by: { of: node }).value {
     },
 } };
 
-/// The node `wanted` first, then `later` (`walk_children`, one step).
+/// The node `wanted` first, then `later` (`walk_children`, one step): between nodes known by
+/// no key that write other HTML, `unmatched`; else the node there is kept, changed or put in
+/// (`in_place`).
 next_child: { at: Path, cur: List, wanted: _, later: List, start: Nat,
+    changes: match (keyed: { node: wanted }).value {
+        true  => (in_place: { at, cur, wanted, later, start }).changes,
+        false => match cur {
+            [here, ..more] => match (keyed: { node: here }).value {
+                true  => (in_place: { at, cur, wanted, later, start }).changes,
+                false => match (same_html: { old: here, new: wanted }).value {
+                    true  => (in_place: { at, cur, wanted, later, start }).changes,
+                    false => (unmatched: { at, cur, more, wanted, later, start }).changes,
+                },
+            },
+            _ => (in_place: { at, cur, wanted, later, start }).changes,
+        },
+    },
+};
+
+/// `next_child` where the node there (the first of `cur`, then `more`) and `wanted` (then
+/// `later`) are known by no key and write other HTML. `wanted` is put in before the node there
+/// (a member added to a list) when more nodes are wanted than are there and the nodes there
+/// are the last ones wanted, or else when the node there is wanted later and `wanted` is none
+/// of the nodes after it; the node there is taken out (a member gone) when more nodes are
+/// there than are wanted and the wanted ones are the last ones there, or else when it is not
+/// wanted later and `wanted` is one of the nodes after it. Else `in_place`.
+unmatched: { at: Path, cur: List, more: List, wanted: _, later: List, start: Nat,
+    there:  (htmls: { of: cur }).texts,
+    wants:  (htmls: { of: [wanted, ..later] }).texts,
+    put_before: match wants.len > there.len { true => wants[wants.len - there.len..] == there, false => false },
+    take_out:   match there.len > wants.len { true => there[there.len - wants.len..] == wants, false => false },
+    here_later:   (text_among: { texts: wants, first: there }).value,
+    wanted_after: (text_among: { texts: there, first: wants }).value,
+    changes: match [put_before, take_out, here_later, wanted_after] {
+        [true, _, _, _] => [
+            Insertion: { at: [..^at, { place: start }], html: wanted },
+            ..(walk_children: { at, cur, want: later, start: ^start + 1 }).changes,
+        ],
+        [_, true, _, _] => [
+            ..(removal: { node: cur[0], at: [..^at, { place: start }] }).changes,
+            ..(next_child: { at, cur: more, wanted, later, start }).changes,
+        ],
+        [_, _, true, false] => [
+            Insertion: { at: [..^at, { place: start }], html: wanted },
+            ..(walk_children: { at, cur, want: later, start: ^start + 1 }).changes,
+        ],
+        [_, _, false, true] => [
+            ..(removal: { node: cur[0], at: [..^at, { place: start }] }).changes,
+            ..(next_child: { at, cur: more, wanted, later, start }).changes,
+        ],
+        _ => (in_place: { at, cur, wanted, later, start }).changes,
+    },
+};
+
+/// Whether two nodes write the same HTML.
+same_html: { old: _, new: _, value: (node_html: { of: old }).html == (node_html: { of: new }).html };
+
+/// Whether the first of `first` is one of `texts` after its first.
+text_among: { texts: [Str; _], first: [Str; _], value: match [first, texts] {
+    [[one, ..], [_, ..after]] => [t for t in after, keep in match t == one { true => [t], false => [] }].len > 0,
+    _                         => false,
+} };
+
+/// The HTML each of the nodes `of` writes.
+htmls: { of: [Str | Shown; _], texts: [(node_html: { of: one }).html for one in of] };
+
+/// The HTML a node as a browser holds it writes (`plain_node`): an element from its tags and
+/// attributes (its `with`) and the nodes inside it (its `body`, each written so), a text
+/// escaped, finished HTML as it is. (Not the `html` the element was made with: an element
+/// holding a component that is not `Html`, shown as its view, has none.)
+node_html: { of: _, html: Str: match of {
+    el: { element: Str, text: Str, with: List, body: List } => (format: {
+        text: el.text,
+        with: match el.with {
+            [tag: Str, attrs: List, _, closing: Str] => [
+                tag,
+                (html_part: { of: attrs }).html,
+                (join: { parts: [(node_html: { of: one }).html for one in el.body], by: "" }).text,
+                closing,
+            ],
+            [tag: Str, attrs: List] => [tag, (html_part: { of: attrs }).html],
+            _ => never,
+        },
+    }).value,
+    other => (html_part: { of: other }).html,
+} };
+
+/// The node `wanted` where the node there is (`next_child`): a text changed, an element kept
+/// (moved here when known by a key) and changed, or else put in.
+in_place: { at: Path, cur: List, wanted: _, later: List, start: Nat,
     changes: match wanted {
         words: Str => match cur {
             [was: Str, ..more] => [
@@ -746,6 +834,12 @@ node_parts: {
     },
 };
 
+/// Whether an element holds texts only (or nothing): a line of a list.
+texts_only: { node: _, value: match node {
+    el: { element: Str } => [one for one in (inside_of: { of: el }).nodes, keep in match one { _: Str => [], _ => [one] }].len == 0,
+    _ => false,
+} };
+
 /// What is inside an element as its parts are found: its nodes (`inside_of`), except that a
 /// keyed list (`keyed_rows`) is one member, not its rows.
 inside_members: { of: {}, members: (members_of: { of: [inside for "body": inside in ^of] }).members };
@@ -761,9 +855,11 @@ members_of: { of: _, members: match of {
 
 /// The parts inside the element at `at`, whose members are `members` (`inside_members`):
 /// what is inside it, watched as one part, when that is one text or none (an empty text is no
-/// node, so a text that comes and goes is one part) or elements each known by a key (they
+/// node, so a text that comes and goes is one part), elements each known by a key (they
 /// come, go and move by key, and one that stays and changed is changed in place, as `Diff`
-/// does); else each member's.
+/// does), or lines: rows of one kind known by no key, each holding texts only, as a `for` over
+/// a list of texts makes them (they come and go as a list's members do: `Diff` puts one in, or
+/// takes one out); else each member's.
 inside_parts: {
     at:      Path,
     members: List,
@@ -771,11 +867,24 @@ inside_parts: {
         true  => [],
         false => [one],
     }].len == 0,
-    parts:   match [members, by_keys] {
-        [[], _]       => [inside_watch],
-        [[_: Str], _] => [inside_watch],
-        [_, true]     => [inside_watch],
-        _             => (members_parts: { at, members, start: 0 }).parts,
+    rows:    [kind for one in members, kind in match [one, (keyed: { node: one }).value] {
+        [el: { element: Str }, false] => [el.element],
+        _                             => [],
+    }],
+    alike:   match rows {
+        [first_kind: Str, ..] => [k for k: Str in rows, keep in match k == first_kind { true => [], false => [k] }].len == 0,
+        _                     => false,
+    },
+    by_rows: match rows.len == members.len and alike {
+        true  => [one for one in members, keep in match (texts_only: { node: one }).value { true => [], false => [one] }].len == 0,
+        false => false,
+    },
+    parts:   match [members, by_keys, by_rows] {
+        [[], _, _]       => [inside_watch],
+        [[_: Str], _, _] => [inside_watch],
+        [_, true, _]     => [inside_watch],
+        [_, _, true]     => [inside_watch],
+        _                => (members_parts: { at, members, start: 0 }).parts,
     },
     inside_watch: Changed: { of: (plain_nodes: { of: members }).plain, at: ^at, part: "inside" },
 };

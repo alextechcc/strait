@@ -81,6 +81,13 @@ pub struct Inputs {
     /// The values one step ago the runtime made (`as_it_was`), by address, with the fields
     /// given them as they were: a copy of one is a copy of it as written.
     pub was_given: HashMap<usize, Rc<std::collections::BTreeSet<String>>>,
+    /// The structs `pasts` and `was_given` hold entries for, by address: a struct still alive
+    /// in a later round keeps them (a name not worked out again in that round holds it, the
+    /// same value: `vol.rs`, `vol_follows`).
+    pub held: HashMap<usize, std::rc::Weak<StructV>>,
+    /// Each thing the runtime's last walk of the program met (`events.rs`, `walk`), by the
+    /// name of its id: what its address stands for (`BookProgram::thing_named`).
+    pub things: HashMap<String, V>,
 }
 
 impl Inputs {
@@ -94,6 +101,17 @@ impl Inputs {
             self.by_ptr.insert(Rc::as_ptr(l) as usize, id.clone());
         }
         self.given.insert(id, v);
+    }
+
+    /// A new round: what is kept of the values the runtime runs is kept for those still
+    /// alive (the same values, held by names not worked out again), and let go of for the
+    /// others; which value stands for a place is found again.
+    pub fn new_round(&mut self) {
+        self.held.retain(|_, w| w.strong_count() > 0);
+        let held = &self.held;
+        self.pasts.retain(|a, _| held.contains_key(a));
+        self.was_given.retain(|a, _| held.contains_key(a));
+        self.past_places.clear();
     }
 
     /// Forgets the answers of the fields that waited for the runtime to look
@@ -391,7 +409,12 @@ impl Ev {
 
     /// The place of the newest member of a list of events (its first), when it has one.
     pub fn newest_place(&mut self, steps: &V) -> R<Option<usize>> {
-        let n = V::Val(Value::Num(crate::value::Rat::from_integer(0.into())));
+        self.event_place(steps, 0)
+    }
+
+    /// The place of the member `i` of a list of events (`newest_place` of the list from `i`).
+    pub fn event_place(&mut self, steps: &V, i: usize) -> R<Option<usize>> {
+        let n = V::Val(Value::Num(crate::value::Rat::from_integer(i.into())));
         let first = self.index(steps.clone(), n, Span::call_site())?;
         let first = self.need(first, Span::call_site())?;
         let V::Struct(sv) = &first else { return Ok(None) };
@@ -532,6 +555,7 @@ impl Ev {
         *was.place.borrow_mut() = made.place.borrow().clone();
         if let Some(ins) = self.ins.as_mut() {
             ins.was_given.insert(Rc::as_ptr(&was) as usize, Rc::new(names));
+            ins.held.insert(Rc::as_ptr(&was) as usize, Rc::downgrade(&was));
         }
         Ok(Some(V::Struct(was)))
     }

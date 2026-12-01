@@ -3641,9 +3641,9 @@ const liveCell = () => cells.map(c => c.id).filter(id => results[id]?.live).pop(
 const ev = { src:null, key:null, k:0, eds:{}, picked:{}, shown:0, busy:false, open:new Set() };
 const evReduced = matchMedia("(prefers-reduced-motion: reduce)");
 function evSource() {
-  const r = runner.last;
-  if (r?.kind === "Events") return rustSource(r);
-  const cell = liveCell();
+  const r = runner.last, cell = liveCell();
+  // (a page whose Rust does not build is run on the evaluator, as it is shown)
+  if (r?.kind === "Events" && !(cell && !r.build?.ok && runnerTrouble(r)?.bad)) return rustSource(r);
   return cell ? pageSource(cell) : null;
 }
 // the item type of what a run answers (`Result<Vec<Out>, String>`: `Out`)

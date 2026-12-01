@@ -134,7 +134,11 @@ fn walk(program: &BookProgram, h: &Handle, key: Option<String>, out: &mut Vec<No
             let Look::Tag(name) = look(program, &field(program, h, "id")?)? else {
                 return Err("what is put in is a text, a number, an `Html` or a list of these, not an event".into());
             };
-            let thing = program.eval_expr(&name, &[]).map_err(|e| format!("the thing `{name}` held in a page: {e}"))?;
+            // (as the runtime found it; a thing at a statement of its own is that statement)
+            let thing = match program.thing_named(&name) {
+                Some(t) => t,
+                None => program.eval_expr(&name, &[]).map_err(|e| format!("the thing `{name}` held in a page: {e}"))?,
+            };
             walk(program, &thing, key, out)?
         }
         Look::Struct(fields) if fields.iter().any(|f| f == "html") => match look(program, &field(program, h, "html")?)? {

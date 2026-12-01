@@ -427,11 +427,11 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/alarm.rs` | two `Changed`s on `f64` tests, each compared on its own; a change into a list inside |
 | `events/router.rs` | forwarding to an `Entity` chosen at run time: a direct update or an `Outputs` method |
 | `events/search.rs` | rates on `EventHandler`; the clock's `Tick` back into `In::Search(Tick)` |
-| `events/page.rs` | `impl graph_html::BrowserApp`: `LISTEN`, the routing `match (at, event)`, commands to the host, `Milestone` to `Outputs` |
+| `events/page.rs` | a page that holds rows (P1–P8, R1–R6): `impl graph_html::BrowserApp`, `LISTEN` with `None` where a row's key goes, the routing `match (at, event)` with `Step::Key(k)`, a keyed list of rows on the page (a row made one `Insertion` after every row, `row_html(k, &Row)`; a row dropped one `Removal` by its key; a row's `checked` an `AttributeChange` at its box's address in the row), rows keyed by their position among the title box's events (`todos_rows_made: u64`), `Milestone` to `Outputs`; generated (`crates/graph/examples/page_app.rs` serves it) |
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
 | `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
 | `events/rally.rs` | two things that answer each other: a cycle of events is a run-time queue (`next: Option<In>`), counted against `limit`; `handle` gives a `Cascade` past it (H10) |
-| `events/board.rs` | the htmx board: topics by name (`In::Moves(MovesEvent)`), a row made while running by its key (`In::BoardItems(k, Toggle)`), an `OrderedMap` of rows one `Vec` in order; not generated yet (rows made while running) |
+| `events/board.rs` | the htmx board: topics by name (`In::Moves(MovesEvent)`), a row made while running by its key (`In::BoardItems(k, Toggle)`), an `OrderedMap` of rows one `Vec` in order; not generated yet: rows over a `Recurrence`'s list, run-time lists, a recursive struct as a walk (IMPLEMENTATION_LOG, `page-2-rows`, "The board's rows: what is left") |
 | `events/watching.rs` | a page lowered (P1–P5): `impl BrowserApp`, `start` the page (`FIRST_PAGE`) and the first look, each part's command to the browser's sink at a `const` path, `page_html` for a browser that connects; two counts read only as their difference one `i64`; generated |
 | `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
 
@@ -502,7 +502,7 @@ H10. **A cycle of events is a run-time queue** (`rally.rs`). An event sent from 
     event handed in. Only a program with a cycle pays for this: elsewhere `handle` returns
     nothing and there is no `limit`.
 
-### The page: P1–P5 (`events/watching.rs`; the generator's `events/page.rs`)
+### The page: P1–P8 (`events/watching.rs`, `events/page.rs`; the generator's `events/page.rs`)
 
 P1. **A `BrowserPage` is lowered whole**, found as the runtime finds it, by its literal in the
     library (as `EventHandler` is): its `view` is worked out while compiling into a tree of
@@ -528,8 +528,28 @@ P4. **A browser that connects** (`connected`, the library's topic) is `In::Conne
 P5. **The commands go to the host's sink** (`browser(&[], Command::…)`), the host's crate's
     types (`graph_html::patch::Step`, `Value`, `Escaped`), named by the crate the `Host`
     declaration gives.
+P6. **An element that hears is known by its address** in a command's path too, as the
+    evaluator's `step_to` names it (`known_by`: its `key`, else its id): the counter's text
+    is at `[Place(0), Key("counter.plus"), Place(0)]`, a `vec!` (a `Key` holds a `String`, so
+    only a path of places is a `const`).
+P7. **A keyed list of things made while running** (`ul: { body: keyed_rows: { rows: kept } }`,
+    found as the host's crate finds one: a struct with `rows` and `shown`) is one part, at
+    the path of the element that holds it (`TODOS_ROWS`), its rows after `before` other nodes
+    (no node may follow it). A row is the rows' template's `view`, one element, known by the
+    row's key (`data-key="{k}"`); an element in it that hears is written with an address that
+    holds the key (`data-at="todos.rows.{k}.done_box"`). `row_html(k: u64, row: &Row)` writes
+    one row (one `format!`); `page_html` writes the text before the rows, each row, then the
+    text after. Every row the map holds is shown: a test that keeps some of them (`kept:
+    OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] }`) must fit
+    every row there, which it does when its flag drops the row (R6); else not built.
+P8. **The list's commands, by arm**: the arm that makes a row sends one `Insertion` of
+    `row_html` at `[..TODOS_ROWS, Place(before + len - 1)]` (the new key is the greatest); the
+    arm that drops a row sends `Removal` at `[..TODOS_ROWS, Key(k)]` when it was there
+    (`if self.todos_rows.remove(&k).is_some()`); a row's own arm compares the row's parts it
+    changed, at `[..TODOS_ROWS, Key(k), …]` (an attribute that flips with each event of the
+    arm is sent with no comparison).
 
-### Things made while running: R1–R4 (`events/todos.rs`; the generator's `events/rows.rs`)
+### Things made while running: R1–R6 (`events/todos.rs`, `events/page.rs`; the generator's `events/rows.rs`)
 
 R1. **A list made one member per event of an input, each member a thing** (`[[a.place, Row: {
     id: id[a.place], title: a.title }] for a in received.reversed]`, an `OrderedMap`'s pairs)
@@ -547,6 +567,17 @@ R3. **A row's input is by its path, the key first** (`In::TodosRows(k, RowEvent)
 R4. **A row whose flag that never goes back (`received is [.., Delete, ..]`) is read by nothing
     but the walk of the row's own fields is dropped once the flag is set** (`remove(&k)`): it
     can no longer change anything that is read.
+R5. **Rows keyed by their position** (`[[n, Row: { id: id[n], … }] for [n, k] in
+    title_box.received.reversed.enumerated]`, `events/page.rs`): `n` is how many events of the
+    input came before, the input's count before this event steps it, a `u64` (`todos_rows_made`,
+    the key the next row takes), read first (`let n = self.todos_rows_made;`). A row is made
+    before the input's own values are stepped. (Not `place` on a page: the evaluator counts
+    every event that goes inside, the page's own `Changed`s too.)
+R6. **A count read only as whether it is above 0** (`deleted: remove.received.len > 0`) is a
+    `bool` set by the first event (`find_sets`, found as the flips are), a flag that never goes
+    back; as a row's flag it drops the row (R4) when nothing but the walk of the row and the
+    tests that keep the rows it is not set on (P7) read it, and nothing reads the rows whole.
+    A row whose flag is set being gone, every row the map holds has it unset (`false`).
 
 Two rules of what is kept, found by working a field out at chosen counts (`find_sums`,
 `find_flips`): **counts read only as a sum** with fixed coefficients and a constant (`20 +
