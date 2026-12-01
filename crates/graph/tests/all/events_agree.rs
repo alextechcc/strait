@@ -70,6 +70,9 @@ mod watching_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/todos.rs"]
 mod todos_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/page.rs"]
+mod page_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -926,6 +929,117 @@ mod watching {
             assert_eq!(format!("{g:?}"), format!("{t:?}"), "{into} ← {text}");
         }
         assert_eq!(ev.show("room.temperature").unwrap(), "21");
+    }
+}
+
+// ------------------------------------------------------------------ a page that holds rows
+
+mod page {
+    graph::graph! { include "tests/programs/events/page.graph"; }
+    use super::page_target as target;
+    use graph_html::patch::Command;
+    use graph_html::{BrowserApp, BrowserEvent, Change, Click, Connected, KeyDown, Step, Target};
+
+    /// What the evaluator sent, as the commands each `Patch` holds, in order.
+    fn evaluated(ev: &mut super::Evaluated, sent: &[super::Sent]) -> Vec<Command> {
+        let mut out = Vec::new();
+        for s in sent {
+            if s.kind() != "Patch" {
+                continue;
+            }
+            assert_eq!(s.to(), "browser", "{s}");
+            let changes = s.field("changes").unwrap().clone();
+            let h = ev.value_of(&changes).unwrap_or_else(|e| panic!("{e}"));
+            let p = ev.program().unwrap();
+            out.extend(graph_html::commands::read(p, &h).unwrap_or_else(|e| panic!("{e}")));
+        }
+        out
+    }
+
+    /// One step of the script: where the browser reports it, the event, and the input and text
+    /// the evaluator is handed.
+    type Script = Vec<(Vec<Step>, BrowserEvent, String, String)>;
+
+    fn script() -> Script {
+        const CLICK: &str = "Click: { target: { value: \"\", checked: false }, time_ms: 0 }";
+        const CHANGE: &str = "Change: { target: { value: \"\", checked: true }, time_ms: 0 }";
+        let click = |at: Vec<Step>, into: &str| (at, BrowserEvent::Click(Click::default()), into.to_string(), CLICK.to_string());
+        let enter = |title: &str| {
+            let e = BrowserEvent::KeyDown(KeyDown { key: "Enter".into(), target: Target { value: title.into(), checked: false }, time_ms: 0 });
+            (vec![Step::Name("title_box")], e, "title_box".to_string(), format!("KeyDown: {{ key: \"Enter\", target: {{ value: {title:?}, checked: false }}, time_ms: 0 }}"))
+        };
+        let row = |k: u64, part: &'static str| vec![Step::Name("todos"), Step::Name("rows"), Step::Key(k), Step::Name(part)];
+        let change = |k: u64| (row(k, "done_box"), BrowserEvent::Change(Change::default()), format!("todos → rows → {k} → done_box"), CHANGE.to_string());
+        let connected = (vec![Step::Name("connected")], BrowserEvent::Connected(Connected {}), "connected".to_string(), "Connected: { conn: page.id }".to_string());
+        let mut s: Script = Vec::new();
+        for _ in 0..3 {
+            s.push(click(vec![Step::Name("counter"), Step::Name("plus")], "counter → plus"));
+        }
+        s.extend([enter("milk"), enter("a<b"), change(1), connected.clone(), change(1), change(0)]);
+        s.push(click(row(0, "remove"), "todos → rows → 0 → remove"));
+        // to a row gone: nobody takes it
+        s.push((row(0, "done_box"), BrowserEvent::Change(Change::default()), String::new(), String::new()));
+        s.extend([enter("tea"), connected]);
+        for _ in 0..8 {
+            s.push(click(vec![Step::Name("counter"), Step::Name("plus")], "counter → plus"));
+        }
+        s
+    }
+
+    /// What one event sends: the browser's commands, and the rest.
+    macro_rules! sent {
+        ($app:expr, $at:expr, $e:expr) => {{
+            let (mut cs, mut out) = (Vec::new(), Vec::new());
+            $app.browser($at, $e, &mut |to: &[Step], c| {
+                assert!(to.is_empty());
+                cs.push(c);
+            }, &mut |o| out.push(o));
+            (cs, out)
+        }};
+    }
+
+    /// The generated app and the target: the same `LISTEN`, the same page at the start, and for
+    /// each event routed from what the browser reports, the same commands (a row put in, its
+    /// box ticked, taken out; the page as it is now for a browser that connects), the same
+    /// milestone, and the same rows kept.
+    #[test]
+    fn the_generated_app_and_the_target_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/page.graph"));
+        assert_eq!(format!("{:?}", <self::App as BrowserApp<fn(self::Out)>>::LISTEN), format!("{:?}", <target::App as BrowserApp<fn(target::Out)>>::LISTEN));
+        let (mut g, mut t) = (self::App::new(), target::App::new());
+        let (mut gs, mut ts) = (Vec::new(), Vec::new());
+        g.start(&mut |_: &[Step], c| gs.push(c), &mut |_: self::Out| {});
+        t.start(&mut |_: &[Step], c| ts.push(c), &mut |_: target::Out| {});
+        assert_eq!(gs, ts, "the start");
+        for (at, e, into, text) in script() {
+            let (gs, go) = sent!(g, &at, e.clone());
+            let (ts, to) = sent!(t, &at, e);
+            assert_eq!(gs, ts, "{into} ← {text}");
+            assert_eq!(format!("{go:?}"), format!("{to:?}"), "{into} ← {text}");
+            assert_eq!(format!("{g:?}"), format!("{t:?}"), "{into} ← {text}");
+        }
+    }
+
+    /// The three: the evaluator sends the browser the same commands, at the start and for each
+    /// event.
+    #[test]
+    #[ignore = "waits for the evaluator: it cannot run the page program yet (IMPLEMENTATION_LOG, page-2-rows: an element in a row that reads its row's field, `checked: done`, is E-TOO-BIG; an event into a thing inside a row, `todos → rows → 0 → done_box`, goes to the row)"]
+    fn the_three_agree() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/events");
+        let (mut ev, first) = super::Evaluated::with_files(target::PROGRAM, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
+        let mut g = self::App::new();
+        let mut gs = Vec::new();
+        g.start(&mut |_: &[Step], c| gs.push(c), &mut |_: self::Out| {});
+        assert_eq!(gs, evaluated(&mut ev, &first), "the start");
+        for (at, e, into, text) in script() {
+            let (gs, _) = sent!(g, &at, e);
+            if into.is_empty() {
+                assert!(gs.is_empty());
+                continue;
+            }
+            let b = ev.handle_into(&into, &text).unwrap_or_else(|err| panic!("{into} ← {text}: {err}"));
+            assert_eq!(gs, evaluated(&mut ev, &b), "{into} ← {text}");
+        }
     }
 }
 
