@@ -1040,6 +1040,13 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   `A: { … }` stands for: name the set first (`s: Within: { … }; x is s`). Say so in the book's
   Patterns page if it trips readers.
 
+## Found merging `page-eval` (2026-12-01)
+
+- graph-html's slow `html_graph::slow::components_write_daisyui_classes` fails on
+  book-implementation-wip at 3800a625 (`E-UNSUPPORTED (line 1549): not built yet: \`format\`
+  with a list that is a set of many lists; because met at line 1833 of the library`); it
+  passed before `eval-tail` was merged (page-eval's own run at 10ba372e, 48 of 48).
+
 ## Found merging `optimizer-passes` (coordinator, 2026-12-01)
 
 - (Done, branch `eval-gaps-2`: no reserved list and no exemption for `main`; a field a struct

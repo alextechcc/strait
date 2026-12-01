@@ -7486,3 +7486,15 @@ which holds round r−2's, …). Not following the scope of a struct whose field
 out and read nothing of the log (as the plain collector does) did not change it and was taken
 out. The clicked row's walks over its whole `received` (time a click). The board's rows
 (task 3) not reached.
+
+Tests run (after merging book-implementation-wip at 3800a625): graph-compiler `sections`;
+graph `event` (`events_agree` with `page::the_three_agree` on, `event_examples`); graph-html
+lib and `all` with the slow cases (`kept_agrees`: the kept program against the program
+compiled again, which keeps every event); graph-web `todomvc` (with the ignored ones) and
+`notebook`; graph-codegen `targets`; cargo-graph `targets_compare`. Browser (headless
+Chromium): `serve.mjs` on the generated `page_app` (11), `watching.mjs` (9), graph-web's
+`todomvc.mjs` and `events.mjs`: all pass. Failing after the merge, and on
+book-implementation-wip's own evaluator (checked by building with its four evaluator files):
+graph-html `html_graph::slow::components_write_daisyui_classes` (`E-UNSUPPORTED`: "`format`
+with a list that is a set of many lists", line 1549): from `eval-tail`, not this branch.
+Not run: the full tiers.
