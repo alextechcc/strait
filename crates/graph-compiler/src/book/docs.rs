@@ -37,7 +37,7 @@ pub struct DocEntry {
 
 /// The book of a file's text. An error when it does not read.
 pub fn file_docs(src: &str) -> Result<FileDocs, String> {
-    let program = ast::parse_program_str(src).map_err(|e| e.message)?;
+    let program = ast::parse_program_str(src).map_err(|e| e.message.clone())?;
     let lines: Vec<&str> = src.lines().collect();
     let text = |first: usize, last: usize| -> String {
         let last = last.min(lines.len());

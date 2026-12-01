@@ -165,8 +165,8 @@ impl Outline {
 /// The outline of a program's text, its included files read as `files` says. An error when
 /// the text does not read.
 pub fn outline(src: &str, files: Files) -> Result<Outline, String> {
-    let program = ast::parse_program_str(src).map_err(|e| e.message)?;
-    let program = super::include::expand_in(&program, None, files).map_err(|e| e.message)?;
+    let program = ast::parse_program_str(src).map_err(|e| e.message.clone())?;
+    let program = super::include::expand_in(&program, None, files).map_err(|e| e.message.clone())?;
     // what names Rust items changes nothing a definition says
     let program = ast::Program {
         silences: program.silences,
@@ -183,7 +183,7 @@ pub fn outline(src: &str, files: Files) -> Result<Outline, String> {
             .collect(),
         doc: program.doc,
     };
-    let mut ev = Ev::new(&program).map_err(|e| e.message)?;
+    let mut ev = Ev::new(&program).map_err(|e| e.message.clone())?;
     Ok(Outliner::new(&mut ev).run())
 }
 

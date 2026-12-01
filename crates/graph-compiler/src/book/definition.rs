@@ -102,7 +102,7 @@ pub fn definition_at(
     line: usize,
     col: usize,
 ) -> Result<Option<Definition>, String> {
-    let program = ast::parse_program_str(src).map_err(|e| e.message)?;
+    let program = ast::parse_program_str(src).map_err(|e| e.message.clone())?;
     let mut finder = Finder {
         line,
         col,
@@ -153,7 +153,7 @@ pub fn uses_at(
     line: usize,
     col: usize,
 ) -> Result<Option<(Definition, Vec<Use>)>, String> {
-    let program = ast::parse_program_str(src).map_err(|e| e.message)?;
+    let program = ast::parse_program_str(src).map_err(|e| e.message.clone())?;
     let mut finder = Finder {
         line,
         col,
@@ -256,7 +256,7 @@ pub struct NotedUse {
 /// reach (an arm never worked out) is not in the list. An error when `src` does not read or
 /// does not build.
 pub fn noted_uses(src: &str, files: Files) -> Result<Vec<NotedUse>, String> {
-    let program = ast::parse_program_str(src).map_err(|e| e.message)?;
+    let program = ast::parse_program_str(src).map_err(|e| e.message.clone())?;
     let mut every = Finder { line: 0, col: 0, frames: vec![], found: None, all: Some(vec![]) };
     every.items(&program.items);
     let every = every.all.unwrap_or_default();

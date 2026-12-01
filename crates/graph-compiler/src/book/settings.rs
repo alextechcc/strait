@@ -252,7 +252,7 @@ impl Ev {
 
     /// The settings a definition's `build` may say, each in its set (`postlude.settings`).
     fn postlude_settings(&mut self, span: Span) -> R<V> {
-        let e = ast::parse_expr_str("postlude.settings").map_err(|e| super::Error::new(e.code, span, e.message))?;
+        let e = ast::parse_expr_str("postlude.settings").map_err(|e| super::Error::new(e.code, span, e.message.clone()))?;
         let env = self.lib_env.clone();
         let saved = self.save();
         let r = self.eval(&e, &env).and_then(|v| self.need(v, span));
@@ -314,7 +314,7 @@ impl Ev {
     /// `(postlude.{part}: { …given }).value`.
     fn postlude_part(&mut self, part: &str, given: Vec<(String, V)>, span: Span) -> R<V> {
         let e = ast::parse_expr_str(&format!("postlude.{part}"))
-            .map_err(|e| super::Error::new(e.code, span, e.message))?;
+            .map_err(|e| super::Error::new(e.code, span, e.message.clone()))?;
         let env = self.lib_env.clone();
         let saved = self.save();
         let r = (|| {

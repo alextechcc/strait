@@ -71,6 +71,24 @@ pub mod inspect;
 /// What `GRAPH_FIELD_PROFILE` counted: the fields worked out most, and how often.
 pub use eval::field_profile_take;
 
+// TEMP-COUNTS (lexer-speed): call counts (`GRAPH_TICKS`), taken out before merging
+thread_local!(pub(crate) static TICKS: std::cell::RefCell<std::collections::BTreeMap<&'static str, u64>> = Default::default());
+thread_local!(pub(crate) static TICKS_ON: bool = std::env::var("GRAPH_TICKS").is_ok());
+#[inline]
+pub(crate) fn tick_n(what: &'static str, n: u64) {
+    if !TICKS_ON.with(|o| *o) {
+        return;
+    }
+    TICKS.with(|t| *t.borrow_mut().entry(what).or_insert(0) += n);
+}
+#[inline]
+pub(crate) fn tick(what: &'static str) {
+    tick_n(what, 1)
+}
+pub fn ticks_take() -> Vec<(&'static str, u64)> {
+    TICKS.with(|t| std::mem::take(&mut *t.borrow_mut()).into_iter().collect())
+}
+
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]

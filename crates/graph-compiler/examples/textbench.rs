@@ -132,13 +132,19 @@ mod prof {
             if frames.is_empty() && std::env::var("ALLOC_RAW").is_ok() {
                 eprintln!("RAW: {}", text.lines().take(40).collect::<Vec<_>>().join(" / "));
             }
-            *by.entry(frames.iter().take(3).cloned().collect::<Vec<_>>().join(" < ")).or_default() += 1;
+            let depth = std::env::var("ALLOC_DEPTH").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+            let grep = std::env::var("ALLOC_GREP").unwrap_or_default();
+            let key = frames.iter().take(depth).cloned().collect::<Vec<_>>().join(" < ");
+            if !grep.is_empty() && !frames.iter().take(2).any(|f| f.contains(grep.as_str())) {
+                continue;
+            }
+            *by.entry(key).or_default() += 1;
         }
         let mut v: Vec<_> = by.into_iter().collect();
         v.sort_by(|a, b| b.1.cmp(&a.1));
         eprintln!("ALLOCATIONS by where made ({} sampled):", m.len());
         for (k, n) in v.iter().take(40) {
-            eprintln!("{n:>7}  {}", k.chars().take(260).collect::<String>());
+            eprintln!("{n:>7}  {}", k.chars().take(3000).collect::<String>());
         }
     }
     pub fn free(p: *mut u8) {
@@ -261,6 +267,9 @@ fn run() {
     }
     if std::env::var("ALLOC_PROFILE").is_ok() {
         prof::count_report();
+    }
+    for (k, n) in graph_compiler::book::ticks_take() {
+        eprintln!("  tick {n:>10} {k}");
     }
     if std::env::var("GRAPH_FIELD_PROFILE").is_ok() {
         let (total, top) = graph_compiler::book::field_profile_take(24);

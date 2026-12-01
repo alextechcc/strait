@@ -42,7 +42,7 @@ impl Ev {
     /// `(postlude.{part}: { …given })`: its `value`, and its `warnings` when it gives any,
     /// read in the library's own scope.
     pub(crate) fn pass_answer(&mut self, part: &str, given: Vec<(String, V)>, span: Span) -> R<(V, Vec<PassWarning>)> {
-        let e = ast::parse_expr_str(&format!("postlude.{part}")).map_err(|e| Error::new(e.code, span, e.message))?;
+        let e = ast::parse_expr_str(&format!("postlude.{part}")).map_err(|e| Error::new(e.code, span, e.message.clone()))?;
         let env = self.lib_env.clone();
         let saved = self.save();
         let r = (|| {
@@ -150,7 +150,7 @@ impl Ev {
     /// The program's `passes` names only passes (`postlude.unknown_passes`): a name that is
     /// none is `E-SETTING`, at the line that says it.
     pub(crate) fn check_passes(&mut self, span: Span) -> R<()> {
-        let e = ast::parse_expr_str("postlude.unknown_passes").map_err(|e| Error::new(e.code, span, e.message))?;
+        let e = ast::parse_expr_str("postlude.unknown_passes").map_err(|e| Error::new(e.code, span, e.message.clone()))?;
         let env = self.lib_env.clone();
         let saved = self.save();
         let r = (|| {

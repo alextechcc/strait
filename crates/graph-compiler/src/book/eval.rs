@@ -2222,7 +2222,9 @@ impl Ev {
         let lib = || self.lib_by_name.get(&name.name).copied();
         // the braces just inside a `Refined` frame: the value `A`'s fields are read from
         let mut inner: Option<(&Rc<Group>, &Rc<StructV>)> = None;
+        super::tick("meaning");
         while let Some(e) = cur {
+            super::tick("meaning frame");
             match &e.frame {
                 Frame::Refined(names) => {
                     if let Some((group, this)) = inner {
@@ -2649,7 +2651,8 @@ impl Ev {
                     })
             })
             .unwrap_or_else(|| "the library".to_string());
-        err.because.push(format!("met at line {} of {file}, while working this out", err.line()));
+        let line = err.line();
+        err.because.push(format!("met at line {line} of {file}, while working this out"));
         err.at = here;
         err.fix = None;
     }

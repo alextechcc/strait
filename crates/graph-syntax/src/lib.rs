@@ -7,7 +7,7 @@ use proc_macro2::{LexError, Span, TokenStream};
 
 pub mod book;
 mod error;
-pub use error::{Error, Fix};
+pub use error::{Error, ErrorData, Fix};
 pub mod fmtspec;
 pub mod format;
 pub mod notebook;

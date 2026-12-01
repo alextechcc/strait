@@ -3257,7 +3257,7 @@ impl Lower<'_> {
         let r = (|| {
             let mut fields = Vec::new();
             for f in names {
-                let v = self.ev.field(sv, &f, span).map_err(|e| e.message)?;
+                let v = self.ev.field(sv, &f, span).map_err(|e| e.message.clone())?;
                 if self.ev.is_computation(&v, span) {
                     continue;
                 }

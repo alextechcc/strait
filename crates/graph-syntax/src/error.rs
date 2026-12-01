@@ -27,8 +27,15 @@ use std::fmt;
 /// the tokens of the statement or expression it is about. Inside `graph!` those are the
 /// invocation's own tokens, so Rust points at them; for a text they carry its line and
 /// column. A place not in the program (a path asked of a REPL) is `Span::call_site()`.
+///
+/// (Held behind one box, `ErrorData`: an error is rare and much bigger than a value, and every
+/// `Result` the compiler returns is as big as the bigger of the two.)
+#[derive(Clone)]
+pub struct Error(Box<ErrorData>);
+
+/// What an [`Error`] holds.
 #[derive(Debug, Clone)]
-pub struct Error {
+pub struct ErrorData {
     pub code: &'static str,
     /// The headline: one sentence saying what is wrong.
     pub message: String,
@@ -55,16 +62,35 @@ pub struct Fix {
     pub remove_comma: bool,
 }
 
+impl std::ops::Deref for Error {
+    type Target = ErrorData;
+    fn deref(&self) -> &ErrorData {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Error {
+    fn deref_mut(&mut self) -> &mut ErrorData {
+        &mut self.0
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 impl Error {
     pub fn new(code: &'static str, at: Span, message: impl Into<String>) -> Error {
-        Error {
+        Error(Box::new(ErrorData {
             code,
             message: message.into(),
             at,
             because: Vec::new(),
             help: None,
             fix: None,
-        }
+        }))
     }
 
     /// The same error, with the edit that does what its help says.

@@ -217,7 +217,8 @@ pub fn add_parts(program: &ast::Program, base: &Path, files: Files) -> Result<as
         let place = ts.clone().into_iter().next().map(|t| t.span());
         out.silences.extend(ast::silences(&text, &ts));
         let sub = ast::parse_program(ts).map_err(|mut e| {
-            e.because.push(format!("at line {} of `{path}`, the program's `{name}`", ast::line(e.at)));
+            let line = ast::line(e.at);
+            e.because.push(format!("at line {line} of `{path}`, the program's `{name}`"));
             e.at = Span::call_site();
             e
         })?;
