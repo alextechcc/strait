@@ -24,6 +24,8 @@ regex-automata = { version = "0.4", default-features = false, features = ["std",
 # is built for the `graph!` macro (on the host) and for the tests; with the same features on
 # both sides it, and everything under it, is built once rather than twice.
 memchr = "2"
+# short vectors kept beside the evaluator's work, not on the heap
+smallvec = "1"
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", features = ["extra_traits"] }
 

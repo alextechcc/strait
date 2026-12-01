@@ -438,6 +438,7 @@ dependencies = [
  "regex",
  "regex-automata",
  "regex-syntax",
+ "smallvec",
  "stacker",
 ]
 

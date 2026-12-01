@@ -57,7 +57,24 @@ pub(crate) fn text_pattern(v: &V) -> Option<Rc<str>> {
     }
     match v {
         V::Regex(r) => Some(r.wrapped.get_or_init(|| Rc::from(format!("(?:{})", r.src))).clone()),
-        V::Val(Value::Str(s)) => Some(Rc::from(regex::escape(s))),
+        // (a known text, escaped once: each kind of token is asked about each symbol)
+        V::Val(Value::Str(s)) => {
+            thread_local! {
+                static ESCAPED: std::cell::RefCell<FastMap<Rc<str>, Rc<str>>> = std::cell::RefCell::new(FastMap::default());
+            }
+            ESCAPED.with(|m| {
+                if let Some(p) = m.borrow().get(&**s) {
+                    return Some(p.clone());
+                }
+                let p: Rc<str> = Rc::from(regex::escape(s));
+                let mut m = m.borrow_mut();
+                if m.len() > 1 << 16 {
+                    m.clear();
+                }
+                m.insert(s.clone(), p.clone());
+                Some(p)
+            })
+        }
         V::Ty(d) if matches!(**d, Desc::Str) => Some(Rc::from("(?s:.*)")),
         V::Res(_, s) => text_pattern(s),
         V::Listed(l) if !matches!(l.list, V::Res(..)) => text_pattern(&l.members),

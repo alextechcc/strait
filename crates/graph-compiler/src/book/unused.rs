@@ -46,11 +46,10 @@ pub struct Unused {
 /// hashed after `h`; `false` when it is made of anything else.
 fn hash_lits(sv: &StructV, h: &mut FxHasher) -> bool {
     use std::hash::Hasher;
-    for p in &sv.pieces {
-        match p {
-            Piece::Lit { lit, skip, .. } if skip.is_empty() => h.write_usize(lit.key),
-            _ => return false,
-        }
+    // (a given or provided field by its name: what is noted reads only the names)
+    let Some(key) = sv.names_key() else { return false };
+    for k in key {
+        h.write_usize(k);
     }
     h.write_usize(usize::MAX);
     true
@@ -65,7 +64,7 @@ fn read_noted(reads: &mut FastMap<usize, FastSet<Rc<str>>>, lit: usize, f: &str)
     }
 }
 
-fn structs_in(v: &V, out: &mut Vec<Rc<StructV>>, depth: u32) {
+fn structs_in(v: &V, out: &mut smallvec::SmallVec<[Rc<StructV>; 2]>, depth: u32) {
     if depth > 8 {
         return;
     }
@@ -90,7 +89,7 @@ impl Ev {
 
     /// The program read the field `f` of `v`.
     pub fn note_read(&mut self, v: &V, f: &str) {
-        let mut svs = Vec::new();
+        let mut svs = smallvec::SmallVec::new();
         structs_in(v, &mut svs, 0);
         for sv in svs {
             self.note_read_of(&sv, f);
@@ -129,7 +128,7 @@ impl Ev {
 
     /// The program read every field of `v` (a walk, a value shown).
     pub fn note_read_all(&mut self, v: &V) {
-        let mut svs = Vec::new();
+        let mut svs = smallvec::SmallVec::new();
         structs_in(v, &mut svs, 0);
         for sv in svs {
             for p in &sv.pieces {

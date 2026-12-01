@@ -886,13 +886,18 @@ impl StructV {
     pub fn fields(&self) -> BTreeSet<String> {
         self.fields_now()
     }
-    /// The literals a struct is made of, when it is made only of literals each with nothing
-    /// left to a copy: the key its fields are shared by (`Ev::struct_fields`).
-    pub fn lits_key(&self) -> Option<Vec<usize>> {
+    /// What the names this struct has follow from, when they follow from its pieces alone:
+    /// each literal (with nothing left to a copy) by its key, each given or provided field by
+    /// its shared name (`memo_key_of`; odd, so never a literal's address). Two structs of the
+    /// same shape have the same fields (`Ev::struct_fields`, `refined_env`, `note_refine`).
+    pub fn names_key(&self) -> Option<Vec<usize>> {
         let mut key = Vec::with_capacity(self.pieces.len());
         for p in &self.pieces {
             match p {
                 Piece::Lit { lit, skip, .. } if skip.is_empty() => key.push(lit.key),
+                Piece::Given { name, .. } | Piece::Provided { name, .. } => {
+                    key.push(Rc::as_ptr(&memo_key_of(name)) as *const u8 as usize | 1)
+                }
                 _ => return None,
             }
         }

@@ -559,7 +559,7 @@ pub struct FieldWork {
     /// (the field's name and its memo key, shared: `memo_key_of`)
     f: Rc<str>,
     mk: Rc<str>,
-    keys: Vec<usize>,
+    keys: smallvec::SmallVec<[usize; 4]>,
     tests_before: u64,
     rust_before: u64,
     /// How many hits on busy fields there were when its work began (`busy_hits`).
@@ -2448,7 +2448,7 @@ impl Ev {
     /// The fields `sv` is known to have (`StructV::fields`), shared by every struct made of
     /// the same literals.
     pub fn struct_fields(&mut self, sv: &StructV) -> Rc<BTreeSet<String>> {
-        let Some(key) = sv.lits_key() else {
+        let Some(key) = sv.names_key() else {
             return Rc::new(sv.fields());
         };
         if let [Piece::Lit { lit, .. }] = &sv.pieces[..] {
@@ -2477,22 +2477,14 @@ impl Ev {
             return Ok(env.clone());
         };
         // (the same definition's fields each time it is narrowed: one set, shared)
-        let key: Vec<usize> = sv
-            .pieces
-            .iter()
-            .map(|p| match p {
-                Piece::Lit { lit, skip, .. } if skip.is_empty() => lit.key,
-                _ => 0,
-            })
-            .collect();
-        let shared = key.iter().all(|k| *k != 0);
-        if shared {
-            if let Some(names) = self.refined_names.get(&key) {
+        let key = sv.names_key();
+        if let Some(key) = &key {
+            if let Some(names) = self.refined_names.get(key) {
                 return Ok(if names.is_empty() { env.clone() } else { push(env, Frame::Refined(names.clone())) });
             }
         }
         let names = Rc::new(sv.fields());
-        if shared {
+        if let Some(key) = key {
             self.refined_names.insert(key, names.clone());
         }
         if names.is_empty() {
@@ -4157,7 +4149,7 @@ impl Ev {
         // A struct that combines with itself (section 8): when the same field of the same
         // definition is asked for again inside a choice made as the program runs, what is
         // known is the set its statements say it is in.
-        let keys: Vec<usize> = sv
+        let keys: smallvec::SmallVec<[usize; 4]> = sv
             .pieces
             .iter()
             .filter_map(|p| match p {
@@ -4176,7 +4168,7 @@ impl Ev {
         // been built so far
         // (made only for a field asked again: most fields are not)
         let fix_key = if again {
-            let mut k = keys.clone();
+            let mut k = keys.to_vec();
             k.sort();
             (k, f.to_string())
         } else {
