@@ -268,8 +268,10 @@ fn run() {
     if std::env::var("ALLOC_PROFILE").is_ok() {
         prof::count_report();
     }
+    let counts: std::collections::HashMap<_, _> = graph_compiler::book::scope_counts().into_iter().collect();
     for (k, n) in graph_compiler::book::ticks_take() {
-        eprintln!("  tick {n:>10} {k}");
+        let c = counts.get(k).copied().unwrap_or(0);
+        eprintln!("  tick {n:>12} {k} {c} {}", if c > 0 { n / c } else { 0 });
     }
     if std::env::var("GRAPH_FIELD_PROFILE").is_ok() {
         let (total, top) = graph_compiler::book::field_profile_take(24);

@@ -85,6 +85,43 @@ pub(crate) fn tick_n(what: &'static str, n: u64) {
 pub(crate) fn tick(what: &'static str) {
     tick_n(what, 1)
 }
+pub(crate) struct Scope(bool);
+thread_local!(static COUNTS: std::cell::RefCell<std::collections::BTreeMap<&'static str, u64>> = Default::default());
+pub fn scope_counts() -> Vec<(&'static str, u64)> {
+    COUNTS.with(|t| std::mem::take(&mut *t.borrow_mut()).into_iter().collect())
+}
+thread_local!(static SCOPES: std::cell::RefCell<(Vec<&'static str>, u64)> = const { std::cell::RefCell::new((Vec::new(), 0)) });
+#[inline]
+fn charge() {
+    let now = unsafe { core::arch::x86_64::_rdtsc() };
+    SCOPES.with(|s| {
+        let mut s = s.borrow_mut();
+        let top = s.0.last().copied().unwrap_or("(outside)");
+        let d = now - s.1;
+        s.1 = now;
+        if s.1 != 0 {
+            TICKS.with(|t| *t.borrow_mut().entry(top).or_insert(0) += d);
+        }
+    });
+}
+#[inline]
+pub(crate) fn scope(what: &'static str) -> Scope {
+    if !TICKS_ON.with(|o| *o) {
+        return Scope(false);
+    }
+    charge();
+    SCOPES.with(|s| s.borrow_mut().0.push(what));
+    COUNTS.with(|t| *t.borrow_mut().entry(what).or_insert(0) += 1);
+    Scope(true)
+}
+impl Drop for Scope {
+    fn drop(&mut self) {
+        if self.0 {
+            charge();
+            SCOPES.with(|s| s.borrow_mut().0.pop());
+        }
+    }
+}
 pub fn ticks_take() -> Vec<(&'static str, u64)> {
     TICKS.with(|t| std::mem::take(&mut *t.borrow_mut()).into_iter().collect())
 }

@@ -187,7 +187,7 @@ pub struct Ev {
     /// place to look names up from. Index 0 is the program's own file (`by_name`, `file`).
     pub scope_names: Vec<HashMap<String, usize>>,
     pub scope_uses: Vec<Vec<usize>>,
-    pub scope_seen: Vec<HashMap<String, usize>>,
+    pub scope_seen: Vec<FastMap<String, usize>>,
     /// Each scope's Rust module (the included file's name), if it has one.
     pub scope_modules: Vec<Option<String>>,
     /// Each scope's file text, when known (the program's own is `BookProgram::source`).
@@ -264,6 +264,8 @@ pub struct Ev {
     /// The deepest `depth` allowed now (`strict.rs` lowers it while deciding emptiness).
     pub depth_limit: u32,
     pub pat_memo: HashMap<usize, (Vec<(String, V)>, Fit)>,
+    /// Vectors a `match` keeps its arms' answers in, used again (`eval_match`).
+    pub match_bufs: Vec<(Vec<bool>, Vec<Fit>, Vec<bool>)>,
     /// Conditions written at the top of the file.
     pub conds: Vec<Rc<ast::Statement>>,
     pub warnings: Vec<Error>,
@@ -853,7 +855,7 @@ impl Ev {
             by_name: HashMap::default(),
             scope_names: vec![HashMap::default()],
             scope_uses: vec![vec![]],
-            scope_seen: vec![HashMap::default()],
+            scope_seen: vec![FastMap::default()],
             scope_modules: vec![None],
             scope_texts: vec![None],
             scope_places: HashMap::default(),
@@ -882,6 +884,7 @@ impl Ev {
             in_kind: vec![],
             depth: 0,
             depth_limit: MAX_DEPTH,
+            match_bufs: Vec::new(),
             pat_memo: HashMap::default(),
             conds: vec![],
             warnings: vec![],
@@ -1079,7 +1082,7 @@ impl Ev {
                         let n = self.scope_names.len();
                         self.scope_names.push(HashMap::default());
                         self.scope_uses.push(vec![]);
-                        self.scope_seen.push(HashMap::default());
+                        self.scope_seen.push(FastMap::default());
                         self.scope_envs.push(EnvNode::new_root(Frame::Scope(n)));
                     }
                     if !self.scope_uses[scope].contains(&k) {
@@ -2222,9 +2225,7 @@ impl Ev {
         let lib = || self.lib_by_name.get(&name.name).copied();
         // the braces just inside a `Refined` frame: the value `A`'s fields are read from
         let mut inner: Option<(&Rc<Group>, &Rc<StructV>)> = None;
-        super::tick("meaning");
         while let Some(e) = cur {
-            super::tick("meaning frame");
             match &e.frame {
                 Frame::Refined(names) => {
                     if let Some((group, this)) = inner {
@@ -4532,7 +4533,18 @@ impl Ev {
         let mut acc = V::Any;
         let me = Rc::as_ptr(sv) as usize;
         // what each piece says of the field, for the `:`s the value was made by
-        let has_refines = !sv.refines.borrow().is_empty();
+        // (a `:` is checked where two pieces say something of the field: kept only then)
+        let has_refines = !sv.refines.borrow().is_empty()
+            && sv
+                .pieces
+                .iter()
+                .filter(|p| match p {
+                    Piece::Lit { lit, skip, .. } => lit.written.contains(f) && !skip.contains(f),
+                    Piece::Given { name, .. } => name == f,
+                    _ => false,
+                })
+                .nth(1)
+                .is_some();
         let mut said: Vec<Option<V>> = vec![None; if has_refines { sv.pieces.len() } else { 0 }];
         let mut skipped = false;
         for i in 0..sv.pieces.len() {

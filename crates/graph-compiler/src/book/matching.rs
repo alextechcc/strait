@@ -759,6 +759,30 @@ impl Ev {
         span: Span,
         tail: bool,
     ) -> R<V> {
+        // (the arms' answers in vectors used again, `match_bufs`: a `match` is worked out
+        // very often, and each would make three)
+        let mut bufs = self.match_bufs.pop().unwrap_or_default();
+        bufs.0.clear();
+        bufs.1.clear();
+        bufs.2.clear();
+        let r = self.eval_match_in(subject, arms, env, span, tail, &mut bufs);
+        if self.match_bufs.len() < 64 {
+            self.match_bufs.push(bufs);
+        }
+        r
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn eval_match_in(
+        &mut self,
+        subject: &ast::Expr,
+        arms: &[ast::Arm],
+        env: &Env,
+        span: Span,
+        tail: bool,
+        bufs: &mut (Vec<bool>, Vec<Fit>, Vec<bool>),
+    ) -> R<V> {
+        let (is_default, fits, partly) = (&mut bufs.0, &mut bufs.1, &mut bufs.2);
         let sv = self.eval(subject, env)?;
         // a set of texts held as a set, with no term (a text with holes each a set,
         // `f"{p}{Str}"`, DESIGN_TYPES §7): it flows through the arms as the set it is
@@ -779,7 +803,6 @@ impl Ev {
             V::Guarded(_, x) => (*x).clone(),
             other => other,
         };
-        let mut is_default = Vec::with_capacity(arms.len());
         for a in arms {
             is_default.push(match &a.pattern.kind {
                 ast::PatternKind::Any => true,
@@ -797,9 +820,7 @@ impl Ev {
         }
         // the arms are tried top to bottom, and the first the value fits is taken (section 5)
         let n = arms.len();
-        let mut fits = Vec::with_capacity(n);
         // the arms that hold part of a set kept as a set, with no symbol of its own
-        let mut partly = Vec::with_capacity(n);
         for i in 0..n {
             if is_default[i] {
                 fits.push(Fit::Yes);
