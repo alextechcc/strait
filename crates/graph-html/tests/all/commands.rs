@@ -386,6 +386,7 @@ fn the_book_page_on_changing_the_page_in_place_is_what_the_library_does() {
             Command::TextChange { at: at(&[Place(0), Key("1".into()), Place(0)]), text: "A".into() },
         ]
     );
+    assert_eq!(shown("added"), [Command::Insertion { at: at(&[Place(0), Place(0)]), html: "<li>a</li>".into() }]);
     assert_eq!(shown("count_text"), [Command::TextChange { at: at(&[Place(0), Place(0)]), text: "Clicked 2".into() }]);
     assert_eq!(shown("ticked"), [Command::AttributeChange { at: at(&[Place(0)]), name: "checked".into(), value: Value::On }]);
     assert_eq!(

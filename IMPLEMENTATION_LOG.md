@@ -4066,7 +4066,6 @@ alone; a `match` arm's binding and a constant in a pattern kept apart; the fixpo
 type's own methods merged but not another type's, nor a method called on a value of unknown
 type; a `fn` two importing modules write moved out, and not from a module that imports
 nothing), `graph-codegen --test targets`, `targets_compare`, `events_agree`, `round5_rust`.
-||||||| e8a78a5
 
 ## 2026-11-28 — A field nobody narrows is its set (branch `ev2-q95`, OPEN_QUESTIONS 95 and 121)
 
@@ -4119,7 +4118,6 @@ runs (inputs), Compile time and run time, Types and interfaces, Match (an arm ho
 value; `sign.word` is `"negative"` read in the program), Structs Rust runs, Seeing what is left
 and A REPL, State, Lists not known yet, and wording on four other pages; the open-question
 entry in Limits is gone.
-||||||| e8a78a5
 
 ## 2026-11-28 — The renamed pieces' regressions: a Recurrence nested in a page part (branch `ev2-fix`)
 
@@ -4287,7 +4285,6 @@ Stopped at the coordinator's request (the event design changes next: `HandleEven
   the three earlier-design codegen targets, the other slow-tier failures (ev-rate's `E-NEVER`,
   ev-outside's `E-NOT-LIST`, page_example's `E-NARROW`, page_speed, runner's `Machine` program,
   waiting, `state_prints_its_out_file`), the other browser suites.
-||||||| 5a4e7e3
 
 ## 2026-11-28 — A `match` on a set gives each arm its part (branch `ev2-match`, OPEN_QUESTIONS 123)
 
@@ -5302,7 +5299,6 @@ decided as proposed, and CLAUDE.md's "Everything boils down to sets".
   `TickRequest` (was `After`) by name (`kind_of.get`), as it finds `Tick`, `Changed`, `RunDone`,
   `Start` and the fields `quiet`, `at_most`, `in_groups_of`. Renamed to keep it building;
   recorded in TODO.md, not fixed here (the rate lowering is native).
-||||||| 6c862a23
 
 Tests run (after merging `page-rust` and `thermo-fix`): graph-compiler (lib, `sections`),
 graph `all` (`book_examples`, `library`, `event`, `closed`, `components`, `reactive_page`),
@@ -5312,3 +5308,62 @@ graph-html (all), graph-codegen (`targets`), cargo-graph (`error_corpus`, `examp
 ("the page on events is shown in the Application tab"), the same on book-implementation-wip
 (71dfbdb6) without this branch: its program is on the earlier design (`steps: [Clicked; _]`,
 no `EventHandler`) (TODO.md).
+
+## 2026-11-28 — Pages: a plain `for` list, a cascade as one round, what inputs keep, rows in Rust (branch `page-2`)
+
+Measured with `crates/graph-html/examples/ev_bench.rs` in release, each run in the capped scope
+(`SHOW_COMMANDS=1` now prints each command the page is sent). Before (book-implementation-wip at
+4595d111, on this machine): thermostat 12 readings 1.77 s; TodoMVC 45 events 102 ms a click; two
+counters 64 clicks 1.85 s.
+
+### 1. A plain `for` list sends one `Insertion` or `Removal`
+
+**What was wrong.** A list made by a plain `for` (`ul: { body: [li: { body: f"{alarm.text} …" } for
+alarm in alarms[0..100]] }`) was watched member by member: each `li`'s text was a part at a place.
+A new alarm at the front shifted every text, so the page sent a `TextChange` for each item and the
+new last item was never put in at all (its part was new, so its first look asked for nothing): the
+browser's list lost a line per alarm. Each `Changed` was also a round of the page.
+
+**The fix (`html.graph`).**
+
+- `inside_parts`: lines, rows of one kind known by no key each holding texts only (what a `for`
+  over texts makes: every member an element of the same tag, none with a `key` or `id`, nothing
+  but texts inside each, `texts_only`), are watched as one part, what is inside their element,
+  as a keyed list is. Their commands are `inside_changes`, i.e. `Diff`'s walk. (Rows holding
+  elements are still watched member by member: a part watched whole is compared as data at
+  each look, and rows holding things, the watching page's three `p`s with the room's buttons,
+  would be put in again at each click.)
+- `Diff`'s walk (`next_child`, new `unmatched`, `in_place` = the old body): between nodes known by
+  no key that write other HTML, the wanted node is put in before the one there when more nodes are
+  wanted than are there and the ones there are the last ones wanted (or else when the one there is
+  wanted later and the wanted one is none of those after it); the one there is taken out in the
+  opposite case; else the node there is changed in place as before. A line added at the top of a
+  log is one `Insertion`, a line gone one `Removal`, a list capped at a hundred one of each.
+- HTML is compared as a browser holds a node (`node_html`: an element from its tags, attributes and
+  plain `body`, not the `html` it was made with, which an element holding a component that is not
+  `Html` has none of).
+- `graph_html::patch::diff` (Rust) does the same, step for step (`written`;
+  `rust_diff_gives_the_commands_diff_gives` passes, and the unit test of a plain list now expects
+  one `Removal`); the book's page "Changing the page in place" says it, with an example (`added`)
+  that its test checks.
+
+**An evaluator cost found on the way** (`vol.rs`, `twin_still`). The ul's diff walks two lists made
+from the same event data (a `Changed`'s `old` and `new` share their rows), and the walk's steps
+found their twins among the structs made in this round; each such twin was checked again
+(`own_still`: its fields that read the log worked out again), and what that check made was checked
+again in turn, so a walk of n equal rows cost 2^n (thermostat: event 10 alone 1.07 s). A twin made
+in this round is the value: it is not checked. (Also taking a twin found still earlier in the round
+without checking made TodoMVC grow past 2 GB: not done.)
+
+Commands now: a reading that raises an alarm sends `TextChange` of the status line and one
+`Insertion` of the new `li` (was one `TextChange` per item and no insertion).
+
+| program | before | after item 1 |
+| --- | --- | --- |
+| thermostat, 12 readings | 1.77 s | 0.91 s |
+| TodoMVC, 45 events | 102 ms a click | 93 ms a click, +1.4 MB an event |
+| two counters, 64 clicks | 1.85 s (29 ms) | 1.99 s (31 ms), +1.0 MB an event |
+
+Tests: graph-html (lib and `all`, with `kept_agrees`' slow cases: the todos example's rows are now
+keyed 4 and 14, the places of their `Add`s, since the page watches fewer parts and so sends fewer
+`Changed`s).

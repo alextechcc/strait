@@ -4,7 +4,8 @@
 //! counter.graph`), `thermostat` (`examples/events/07_thermostat.graph`) or `todomvc`
 //! (`crates/graph-web/examples/todomvc.graph`: five todos added, then clicks on the first
 //! row's box). Each event is handed in as a host does (the event as the browser reports it or
-//! as Rust writes it, then the page as HTML). `-q` prints every tenth event only.
+//! as Rust writes it, then the page as HTML). `-q` prints every tenth event only;
+//! `SHOW_COMMANDS=1` prints the commands the page is sent.
 
 use graph_html::run::{path_of, BrowserEvent, Out, Running};
 use std::path::PathBuf;
@@ -222,6 +223,16 @@ fn main() {
         times.push(ms);
         rss.push(heap_mb());
         let commands: usize = out.iter().map(|o| if let Out::Patch { commands, .. } = o { commands.len() } else { 0 }).sum();
+        // (`SHOW_COMMANDS`: each command the page was sent)
+        if std::env::var("SHOW_COMMANDS").is_ok() {
+            for o in &out {
+                if let Out::Patch { commands, .. } = o {
+                    for c in commands {
+                        println!("    {c}");
+                    }
+                }
+            }
+        }
         if !quiet || i % 10 == 9 || i + 1 == n {
             let e: String = e.chars().take(45).collect();
             println!(

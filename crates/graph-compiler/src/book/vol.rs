@@ -360,7 +360,16 @@ impl Ev {
     /// reads its kept `steps`, not its `events_in`), it is the value still, those fields
     /// forgotten to be worked out again. (What else `t` read that changes with the log, it read
     /// through those, or through names its key holds the values of.)
+    ///
+    /// A twin made in this round, or found to be the value already in this round, is the
+    /// value: it is not looked at again. (Looking again worked its fields out again at each
+    /// read, and what that made was looked for among the twins too: a walk down a list, each
+    /// step a struct of the step before, was worked out twice as often for each step.)
     pub fn twin_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
+        let round = self.vol.round;
+        if t.kept_round.get() == round {
+            return true;
+        }
         self.own_still(t, span) && self.held_still(t, span, 0)
     }
 

@@ -84,6 +84,12 @@ reordered: (Diff: {
 }).changes;
 // [Move: { at: [{ place: 0 }, { key: 2 }], place: 0 },
 //  TextChange: { at: [{ place: 0 }, { key: 1 }, { place: 0 }], text: "A" }]
+
+added: (Diff: {
+    from: ul: { body: [li: { body: "b" }, li: { body: "c" }] },
+    to:   ul: { body: [li: { body: "a" }, li: { body: "b" }, li: { body: "c" }] },
+}).changes;
+// [Insertion: { at: [{ place: 0 }, { place: 0 }], html: li: { body: "a" } }]
 ```
 
 It walks the two pages as a browser holds them: texts side by side are one text node, an
@@ -92,7 +98,12 @@ element it first takes out every element known by a key that the new page does n
 then walks the children from the front: the node wanted at each place is the one there, or
 an element known by its key moved there, or it is put in (in place of the node there, when
 there are no fewer nodes than are wanted and that one is known by no key); what is left over
-at the end is taken out. An element with finished HTML inside it (`Html: t"…"`) is compared
+at the end is taken out. Between nodes known by no key that write other HTML, a member added
+or gone is found as a list's is: the wanted node is put in before the one there when more
+nodes are wanted than are there and the ones there are the last ones wanted (or the one
+there is wanted later and the wanted one is none of those after it), and the one there is
+taken out in the opposite case. So a line added at the top of a log is one `Insertion`, not a
+`TextChange` of every line below it. An element with finished HTML inside it (`Html: t"…"`) is compared
 as the text it writes, and put in again when that changed, since finished HTML is a text
 whose elements are not taken apart.
 
@@ -107,6 +118,7 @@ it is (`at`):
 | --- | --- | --- |
 | a text (one text node) | `text_changes` | `TextChange`; `Insertion` or `Removal` when it was or is now empty |
 | an attribute (`checked: done`) | `attribute_change` | one `AttributeChange` when what HTML writes of it changed |
+| rows of one kind known by no key (what a plain `for` makes) | `inside_changes` | what is inside their element, as `Diff` walks it: one `Insertion` for a member added, one `Removal` for a member gone, a member changed in place |
 | a keyed list of rows (an `OrderedMap`) | `keyed_changes` | from `ListChanges` of its keys: each row gone leaves by its `on_removed`, each moved row is moved, each new one is put in |
 
 ```graph

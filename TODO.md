@@ -83,10 +83,14 @@ Work that is decided and waiting to be built. Open design questions go in
   - A `Changed`'s `old` and `new` are `_` in the library, so the page's handler is checked with
     `inside_changes` over any lists (`nodes_of` of `_`); with `new` in the set its `of` is in,
     a text part like `f"{n} points"` would be one text node, patched, never added or removed.
-  - `receive: None` (a thing that only looks at the start) is refused; the page sends no
-    `Insert` when a plain `for` list on it grows, it changes the text of an item instead
-    (01's log, 03's moves); hosts still find "the nearest thing around an element" by its id,
-    not by its being an `EventHandler` (graph_html::run, branch `he-rust`).
+  - `receive: None` (a thing that only looks at the start) is refused; hosts still find "the
+    nearest thing around an element" by its id, not by its being an `EventHandler`
+    (graph_html::run, branch `he-rust`). (Built on `page-2`: a plain `for` list on a page, rows of
+    one kind known by no key, is one part, and a member added or gone is one `Insertion` or
+    `Removal`.) Left: a list of members of several kinds known by no key whose count changes
+    (`[h1, ..[p for x in xs]]`) is still watched member by member, so a member added at its end
+    is not put in (by value nothing tells such a list from a fixed one; watching every element
+    whole would diff the whole page each event).
   - The browser events of elements (an element narrowed by `EventHandler` hearing `Change`,
     `KeyDown`; its `state`), the `Host` declaration (a spot is left in `html.graph`), the generated
     Rust (typed `In`, `Outputs`): branch `he-rust`.

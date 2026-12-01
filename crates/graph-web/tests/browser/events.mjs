@@ -5,8 +5,9 @@
 //     node crates/graph-web/tests/browser/events.mjs http://127.0.0.1:8799
 //
 // A notebook of a counter and a to-do list whose rows fade out (`on_removed`) is typed in, on
-// the new events design (each thing's input a list of events nothing narrows, rows keyed by
-// their `Add`'s place). No cell names the page: the Application tab shows it ("The page"),
+// the events design of 2026-11-28 (each thing an `EventHandler` whose `receive` says what it
+// hears, rows keyed by their `Add`'s place). No cell names the page: the Application tab shows
+// it ("The page"),
 // and what the server answers is carried out on its frame with `GraphPatch.apply`, not drawn
 // again:
 // - a click on the counter is one `TextChange`, and the button shows the count;
@@ -30,28 +31,28 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 const PROGRAM = `include "html.graph";
 
 Clicked: { id };
-Counter: Component: {
-    steps: [Clicked; _],
-    count: steps.len,
-    view:  button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
+Counter: EventHandler: Component: {
+    receive: None | Clicked,
+    count:   received.len,
+    view:    button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
 };
 counter: Counter: { id };
 
 Add:    { id, value: Str };
 Delete: { id };
-Row: Component: {
-    steps:   [Delete; _],
+Row: EventHandler: Component: {
+    receive: None | Delete,
     title:   Str,
-    deleted: steps.len > 0,
+    deleted: received.len > 0,
     view:    li: { on_removed: FadeOut: { ms: 400 }, body: [
         span: { body: title },
         input: { class: "note" },
         button: { class: "del", onclick: Delete, body: "x" },
     ] },
 };
-Todos: Component: {
-    steps: [Add; _],
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in steps.reversed] },
+Todos: EventHandler: Component: {
+    receive: None | Add,
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in received.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [
         form: { onsubmit: Add, body: input: { name: "title", id: "title" } },
@@ -130,7 +131,7 @@ check(/Delete/.test(await rows.first().locator(".ev-sent").innerText()) && /Fade
 const kinds = await page.locator("#evkinds .ev-kind:not(.ev-inside)").allInnerTexts();
 check(["Clicked", "Add"].every(x => kinds.includes(x)), `the picker offers the kinds the app takes from outside (${kinds})`);
 const inside = await page.locator("#evkinds .ev-kind.ev-inside").allInnerTexts();
-check(inside.includes("TextChanged") && !inside.includes("Add") && await page.locator("#evkinds .ev-inside-h").count() === 1, `the kinds the app sends to itself are apart (${inside})`);
+check(inside.includes("Changed") && !inside.includes("Add") && await page.locator("#evkinds .ev-inside-h").count() === 1, `the kinds the app sends to itself are apart (${inside})`);
 // one sent from the pane: Add, to the todos (where Add goes by default), with its value
 await page.locator("#evkinds .ev-kind", { hasText: /^Add$/ }).click();
 const to = page.locator('#evfields .vfield[data-f="to"] select').first();
