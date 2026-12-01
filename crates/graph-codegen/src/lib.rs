@@ -117,6 +117,9 @@ struct Gen<'c> {
     /// How the walks of the struct being written are run: the postlude's choice
     /// (`GraphExport::parallel`, `postlude.parallel`).
     running: graph_compiler::Running,
+    /// While a chain of walks (`walk_iter`) is written to run at once: its innermost walk is
+    /// rayon's `par_iter`, with this `with_min_len`, and what its bodies read is bound first.
+    par_walk: Option<TokenStream>,
     /// (round 5) A choice written as the set it ends in: the term, and the Rust form its
     /// branches are each made in (no value built in a wider `enum` and converted).
     select_as: Option<(TermId, Repr)>,
@@ -182,6 +185,10 @@ struct Templates {
     slice_caps: BTreeSet<(usize, usize)>,
     same_fns: BTreeMap<Repr, Ident>,
     id_fns: BTreeMap<Repr, Ident>,
+    /// In a struct written demand-driven (`lazy.rs`), the templates its steps ask for their
+    /// own answers (`Term::Call`), each a `fn` that recurses: how its answers are kept
+    /// (`postlude.answers`): in a table the struct keeps (`Memoized`, `LRU`), or none.
+    answered: BTreeMap<usize, graph_compiler::Answers>,
 }
 
 /// The locals of the `fn` being written: what it reads, owns and moves.
@@ -1603,8 +1610,15 @@ impl<'c> Gen<'c> {
                 let (pe, qe) = (self.expr_as(p, &tr, cx)?, self.expr_as(q, &tr, cx)?);
                 let be = self.expr_as(b, &r, cx)?;
                 let m = format_ident!("checked_{}", op);
-                // the sum read as a `T` is the checked answer
-                self.locals.subst.push((cast, quote!(__t)));
+                // the sum read as a `T` is the checked answer (at the type it is read at)
+                let read = match self.repr(cast)? {
+                    Repr::Int(u) if u == ty => quote!(__t),
+                    cr => {
+                        let ct = self.ty(&cr);
+                        quote!((__t as #ct))
+                    }
+                };
+                self.locals.subst.push((cast, read));
                 let some = self.expr_as(a, &r, cx);
                 self.locals.subst.pop();
                 let some = some?;
@@ -2109,6 +2123,32 @@ impl<'c> Gen<'c> {
                 let rd = self.cx.extern_fns[i].result.clone();
                 let rr = diag(self.cx.repr_of(&rd, self.span))?;
                 self.coerce(quote!(#path(#(#parts),*)), &rr, &r)
+            }
+            Term::Call(tpl, args) if self.tpls.answered.contains_key(&tpl) => {
+                // a `fn` that recurses (`answered_template`): given its table inside itself,
+                // read through the struct's method elsewhere (which lends it the table), or,
+                // keeping none, called as it is
+                let keep = self.tpls.answered[&tpl];
+                if !self.tpls.tpl_given.contains_key(&tpl) {
+                    let of = self.cx.answers[&tpl].0.clone();
+                    self.tpls.tpl_given.insert(tpl, graph_compiler::book::lower::snake_case(&of));
+                }
+                self.template(tpl)?;
+                let f = self.tpl_ident(tpl);
+                let params = self.cx.templates[tpl].params.clone();
+                let mut parts = Vec::new();
+                for (j, a) in args.iter().enumerate().take(params.len()) {
+                    let pr = diag(self.cx.repr_of(&params[j], self.span))?;
+                    parts.push(self.expr_as(*a, &pr, cx)?);
+                }
+                let rr = diag(self.cx.repr_of(&self.cx.templates[tpl].result.clone(), self.span))?;
+                let call = match (keep, cx.tpl) {
+                    (graph_compiler::Answers::Recomputed, _) => quote!(#f(#(#parts),*)),
+                    (_, Some(at)) if at == tpl => quote!(#f(#(#parts,)* answers)),
+                    (_, None) => quote!(self.#f(#(#parts),*)),
+                    (_, Some(_)) => return bug("a table of answers asked for from another template"),
+                };
+                self.coerce(call, &rr, &r)
             }
             Term::Call(tpl, args) => {
                 self.template(tpl)?;
@@ -2719,9 +2759,23 @@ impl<'c> Gen<'c> {
                 }
                 // a sum of a list a walk makes: the walk summed, no list made
                 if op == L::Sum {
-                    if let Some((lets, src, owned)) = self.walk_iter(a[0], cx)? {
+                    // (`build.parallel`) the walk and the sum at once: a sum of whole numbers
+                    // is the same in any order, one of floats only where the struct says so
+                    let float = matches!(r, Repr::F64 | Repr::F32);
+                    let par = self.chain_at_once(a[0], cx, float).then(|| self.min_len());
+                    let outer = std::mem::replace(&mut self.par_walk, par.clone());
+                    let inner = self.walk_iter(a[0], cx);
+                    self.par_walk = outer;
+                    if let Some((lets, src, owned)) = inner? {
                         let v = if owned { quote!(__v) } else { quote!(*__v) };
                         let walk = quote!(#src.map(|__v| #v as #tt).sum::<#tt>());
+                        if par.is_some() {
+                            return Ok(quote!({
+                                use ::graph_std::rayon::prelude::*;
+                                #(#lets)*
+                                #walk
+                            }));
+                        }
                         return Ok(if lets.is_empty() { walk } else { quote!({ #(#lets)* #walk }) });
                     }
                 }
@@ -3231,6 +3285,15 @@ impl<'c> Gen<'c> {
         let rty = self.ty(&rr);
         let plain = self.tpls.plain_tpls.contains(&tpl);
         let by_ref = self.tpls.ref_tpls.contains(&tpl);
+        let answered = self.tpls.answered.get(&tpl).copied();
+        // (a template that asks for its own answers: one expression where that asks for each
+        // answer once, as its program does)
+        if let Some(keep) = answered {
+            if let Some((sig, work)) = self.answer_expr(tpl, body, &rr)? {
+                let name = self.tpl_ident(tpl);
+                return self.answered_template(tpl, keep, &name, &sig, work, &rty);
+            }
+        }
         let mut sig = Vec::new();
         let mut key = {
             let seed = Literal::u128_suffixed(0x7e39_0000 + tpl as u128);
@@ -3259,7 +3322,7 @@ impl<'c> Gen<'c> {
             }
             // an instance remembered by the identities of what it was given (only where
             // instances demand each other: a template that recurses)
-            if !plain {
+            if !plain && answered.is_none() {
                 let idf = self.id_fn(r)?;
                 key = quote!(#rt::mix(#key, #idf(&#n)));
             }
@@ -3357,6 +3420,9 @@ impl<'c> Gen<'c> {
             }
         }
         let name = self.tpl_ident(tpl);
+        if let Some(keep) = answered {
+            return self.answered_template(tpl, keep, &name, &sig, quote!(#(#lets)* #be), &rty);
+        }
         if plain {
             // a test that instantiates no template: a plain `fn`, nothing remembered; a
             // `const fn` when it reads only numbers and Bools and calls nothing else
@@ -3408,6 +3474,143 @@ impl<'c> Gen<'c> {
             }
         });
         Ok(())
+    }
+
+    /// A template that asks for its own answers, as a `fn` that recurses (`Term::Call` in a
+    /// struct written demand-driven): with `Recomputed`, the `fn` alone (a `const fn` when its
+    /// work can be); else given its table last (`answers`), which it reads before working an
+    /// answer out and adds the answer to after. Its givens are named as the definition names
+    /// them.
+    fn answered_template(
+        &mut self,
+        tpl: usize,
+        keep: graph_compiler::Answers,
+        name: &Ident,
+        sig: &[TokenStream],
+        body: TokenStream,
+        rty: &TokenStream,
+    ) -> G<()> {
+        let (of, given, _) = self.cx.answers[&tpl].clone();
+        let field = self.cx.templates[tpl].name.clone();
+        let n = self.cx.templates[tpl].params.len();
+        let by = given.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", ");
+        let f = if keep == graph_compiler::Answers::Recomputed {
+            let doc = format!(" `{of}`'s `{field}` at {by}, worked out again at each ask.");
+            let constness = if Self::const_body(&body) { quote!(const) } else { quote!() };
+            quote! {
+                #[doc = #doc]
+                #constness fn #name(#(#sig),*) -> #rty {
+                    #body
+                }
+            }
+        } else {
+            let (table, _, _) = self.answers_table(tpl, keep)?;
+            let ps: Vec<Ident> = (0..n).map(|i| format_ident!("p{}", i)).collect();
+            let key = if n == 1 { quote!(#(#ps)*) } else { quote!((#(#ps),*)) };
+            let doc = format!(" `{of}`'s `{field}` at {by}: kept in `answers`, by {by}.");
+            // (a body of one expression or one block is not put in another block)
+            let one = {
+                let v: Vec<proc_macro2::TokenTree> = body.clone().into_iter().collect();
+                matches!(v.as_slice(), [proc_macro2::TokenTree::Group(_)])
+                    || !v.iter().any(|t| matches!(t, proc_macro2::TokenTree::Punct(p) if p.as_char() == ';'))
+            };
+            let work = if one { body } else { quote!({ #body }) };
+            quote! {
+                #[doc = #doc]
+                fn #name(#(#sig,)* answers: &mut #table) -> #rty {
+                    if let Some(v) = answers.get(&#key) {
+                        return *v;
+                    }
+                    let v = #work;
+                    answers.insert(#key, v);
+                    v
+                }
+            }
+        };
+        // the givens as the definition names them, where no other name of the `fn` is theirs
+        let mut f = f;
+        for (i, g) in given.iter().enumerate().take(n) {
+            if post::ident_count(f.clone(), g) == 0 {
+                f = rename_ident(f, &format!("p{i}"), Some(&format_ident!("{}", g)));
+            }
+        }
+        self.out.helpers.push(f);
+        Ok(())
+    }
+
+    /// The work of a template that asks for its own answers, as one expression with no step
+    /// named (`if n < 2 { … } else { fib(n - 1).checked_add(fib(n - 2)) … }`), and its
+    /// parameters; `None` when that expression would ask for an answer more times than the
+    /// template's work does (a step read in two places), so its steps are named instead.
+    fn answer_expr(&mut self, tpl: usize, body: TermId, rr: &Repr) -> G<Option<(Vec<TokenStream>, TokenStream)>> {
+        let empty = Plan {
+            order: vec![],
+            slots: BTreeSet::new(),
+            guards: BTreeMap::new(),
+            reads_ports: BTreeMap::new(),
+            reads_slots: BTreeMap::new(),
+            level: BTreeMap::new(),
+            cyclic: false,
+        };
+        let ports: Vec<Port> = Vec::new();
+        let cx = Ctx { plan: &empty, tpl: Some(tpl), leaves: &[], ports: &ports, locals: false };
+        let mut sig = Vec::new();
+        for (i, d) in self.cx.templates[tpl].params.clone().iter().enumerate() {
+            let r = diag(self.cx.repr_of(d, self.span))?;
+            let (n, t) = (format_ident!("p{}", i), self.ty(&r));
+            sig.push(quote!(#n: #t));
+        }
+        self.out.clause_lets.clear();
+        self.tpls.tpl_locals.clear();
+        self.tpls.tpl_slot_opt.clear();
+        let e = self.expr_as(body, rr, &cx)?;
+        let lets = std::mem::take(&mut self.out.clause_lets);
+        let work = quote!(#(#lets)* #e);
+        // each place the work asks, once
+        let name = self.tpl_ident(tpl).to_string();
+        let asks = {
+            let (mut n, mut seen, mut stack) = (0, BTreeSet::new(), vec![body]);
+            while let Some(t) = stack.pop() {
+                if !seen.insert(t) {
+                    continue;
+                }
+                if matches!(self.cx.terms[t as usize], Term::Call(y, _) if y == tpl) {
+                    n += 1;
+                }
+                stack.extend(self.cx.terms[t as usize].children());
+            }
+            n
+        };
+        Ok((post::ident_count(work.clone(), &name) <= asks).then_some((sig, work)))
+    }
+
+    /// The Rust type of a template's table of answers, the expression that makes an empty
+    /// one, and what it keeps, in words: graph-std's `Lru` of the capacity said, or a
+    /// `HashMap` that keeps every answer; keyed by its givens (one, or a tuple of them).
+    fn answers_table(&mut self, tpl: usize, keep: graph_compiler::Answers) -> G<(TokenStream, TokenStream, String)> {
+        let mut keys = Vec::new();
+        for d in self.cx.templates[tpl].params.clone() {
+            let r = diag(self.cx.repr_of(&d, self.span))?;
+            keys.push(self.ty(&r));
+        }
+        let key = if keys.len() == 1 { quote!(#(#keys)*) } else { quote!((#(#keys),*)) };
+        let rr = diag(self.cx.repr_of(&self.cx.templates[tpl].result.clone(), self.span))?;
+        let v = self.ty(&rr);
+        Ok(match keep {
+            graph_compiler::Answers::Lru(c) => {
+                let cap = Literal::usize_unsuffixed(c);
+                (
+                    quote!(::graph_std::Lru<#key, #v>),
+                    quote!(::graph_std::Lru::new(#cap)),
+                    format!("the {} most recently used", thousands(c)),
+                )
+            }
+            _ => (
+                quote!(::std::collections::HashMap<#key, #v>),
+                quote!(::std::collections::HashMap::new()),
+                "every one".to_string(),
+            ),
+        })
     }
 
     // ------------------------------------------------------------ the graph type
@@ -3919,6 +4122,7 @@ impl<'c> Gen<'c> {
 
     fn module_reset(&mut self) {
         self.tpls.tpl_done.clear();
+        self.tpls.answered.clear();
         self.names.tpl_idents.borrow_mut().clear();
         self.maps.tables.clear();
         self.tpls.same_fns.clear();
@@ -7072,6 +7276,9 @@ impl<'c> Gen<'c> {
                 return Ok(None);
             }
             let v = self.expr_ref(xs, cx)?;
+            if let Some(min) = self.par_walk.clone() {
+                return Ok(Some((Vec::new(), quote!((#v).par_iter() #min .rev()), false)));
+            }
             return Ok(Some((Vec::new(), quote!((#v).iter().rev()), false)));
         }
         let Term::Each(kind @ (EachKind::Map | EachKind::Filter), tpl, args) = self.cx.terms[t as usize].clone() else {
@@ -7088,15 +7295,17 @@ impl<'c> Gen<'c> {
         if inner.is_none() && !coll_owned.is_empty() {
             return Ok(None);
         }
-        let (mut lets, src, owned) = match inner {
-            Some(i) => i,
-            None => (Vec::new(), quote!((#coll).iter()), false),
+        let par = self.par_walk.clone();
+        let (mut lets, src, owned) = match (inner, &par) {
+            (Some(i), _) => i,
+            (None, Some(min)) => (Vec::new(), quote!((#coll).par_iter() #min), false),
+            (None, None) => (Vec::new(), quote!((#coll).iter()), false),
         };
         // the values the body reads: read where they are, or bound once under a name of
-        // this walk's own
+        // this walk's own (always, for a walk at once: what each thread reads is bound first)
         let mut call = call;
         for (j, c) in caps.iter().enumerate() {
-            match let_of_place(c) {
+            match let_of_place(c).filter(|_| par.is_none()) {
                 Some((n, e)) => call = with_ident(call, &n, &quote!((#e))),
                 None => {
                     let n = format!("__cap{j}");
@@ -7127,17 +7336,69 @@ impl<'c> Gen<'c> {
     /// member (the body's own work takes a few, `lazy::constant_time`, or the list is one its
     /// set keeps short), or more.
     fn walk_at_once(&mut self, tpl: usize, args: &[TermId], cx: &Ctx) -> bool {
+        self.walk_at_once_as(tpl, args, cx, false)
+    }
+
+    /// `walk_at_once`, for a walk whose members are summed: of floats (`float`), whose sum
+    /// depends on the order of the additions, the kind `floats` in place of `more`.
+    fn walk_at_once_as(&mut self, tpl: usize, args: &[TermId], cx: &Ctx, float: bool) -> bool {
         use graph_compiler::Run;
-        if self.running == graph_compiler::Running::default() || self.tpl_recurses(tpl) {
+        if self.running.sequential() || self.tpl_recurses(tpl) {
             return false;
         }
-        let short = lazy::list_len_max(self, args[0]).is_some_and(|n| n <= lazy::SHORT_WALK);
-        let few = short
+        let longest = lazy::list_len_max(self, args[0]);
+        let few = longest.is_some_and(|n| n <= lazy::SHORT_WALK)
             || match self.cx.templates[tpl].body {
                 Some(b) => lazy::constant_time(self, b, cx.plan),
                 None => true,
             };
-        (if few { self.running.few } else { self.running.more }) == Run::Parallel
+        // (a list its set keeps under `at_least` never gives a thread its share)
+        let short = longest.is_some_and(|n| n < self.running.at_least as u64);
+        let run = if few {
+            self.running.few
+        } else if short {
+            self.running.short
+        } else if float {
+            self.running.floats
+        } else {
+            self.running.more
+        };
+        run == Run::Parallel
+    }
+
+    /// `.with_min_len(n)` of a walk at once: each thread is given `at_least` members or more,
+    /// so a list that arrives shorter is walked on the thread that asks (rayon splits it no
+    /// further, and no other thread is woken).
+    fn min_len(&self) -> TokenStream {
+        match self.running.at_least {
+            0 | 1 => quote!(),
+            n => {
+                let n = Literal::usize_unsuffixed(n);
+                quote!(.with_min_len(#n))
+            }
+        }
+    }
+
+    /// Whether a chain of walks `walk_iter` writes as one iterator (`t` and the walks it is
+    /// made of) has a walk that runs at once (`walk_at_once_as`; `float`: its members are
+    /// floats summed): then the whole chain does, on rayon's threads.
+    fn chain_at_once(&mut self, t: TermId, cx: &Ctx, float: bool) -> bool {
+        let mut t = t;
+        loop {
+            if cx.plan.slots.contains(&t) || cx.leaves.contains(&t) {
+                return false;
+            }
+            match self.cx.terms[t as usize].clone() {
+                Term::Prim(Op::List(graph_compiler::value::ListOp::Reversed), _) => return false,
+                Term::Each(EachKind::Map | EachKind::Filter, tpl, args) if !self.tpl_recurses(tpl) => {
+                    if self.walk_at_once_as(tpl, &args, cx, float) {
+                        return true;
+                    }
+                    t = args[0];
+                }
+                _ => return false,
+            }
+        }
     }
 
     /// A loop over a list (`Term::Each`) at the Rust type `r`; with `into_vec`, a list made
@@ -7158,12 +7419,18 @@ impl<'c> Gen<'c> {
         // the list given by a walk of its own (a filter, a map the plan walks with this
         // one): one iterator, no list made between
         if matches!(kind, EachKind::Map | EachKind::Filter | EachKind::All) && !self.tpl_recurses(tpl) {
-            if let Some((mut lets, src, owned)) = self.walk_iter(args[0], cx)? {
+            let into_vec_given = into_vec;
+            // (`build.parallel`) the whole chain at once when one of its walks is
+            let par = (self.walk_at_once(tpl, args, cx) || self.chain_at_once(args[0], cx, false)).then(|| self.min_len());
+            let outer = std::mem::replace(&mut self.par_walk, par.clone());
+            let inner = self.walk_iter(args[0], cx);
+            self.par_walk = outer;
+            if let Some((mut lets, src, owned)) = inner? {
                 let by_value = owned && kind != EachKind::Filter;
                 let (_, _, caps, call, elem_r, body_r) = self.each_parts_over(tpl, args, cx, Some(by_value))?;
                 let mut call = call;
                 for (j, c) in caps.iter().enumerate() {
-                    match let_of_place(c) {
+                    match let_of_place(c).filter(|_| par.is_none()) {
                         Some((n, e)) => call = with_ident(call, &n, &quote!((#e))),
                         None => {
                             let n = format!("__cap{j}");
@@ -7174,6 +7441,16 @@ impl<'c> Gen<'c> {
                     }
                 }
                 let pat = if owned { quote!(__x) } else { quote!(&__x) };
+                // (rayon collects into a `Vec`; a run-time `Vector` is made from it)
+                let into_vec = if par.is_some() && into_vec.is_none() {
+                    match &r {
+                        Repr::Vector(out_el) => Some((**out_el).clone()),
+                        _ => None,
+                    }
+                } else {
+                    into_vec.cloned()
+                };
+                let into_vec = into_vec.as_ref();
                 let walk = match kind {
                     EachKind::All => quote!(#src.all(|__x| #call)),
                     EachKind::Map => {
@@ -7206,6 +7483,18 @@ impl<'c> Gen<'c> {
                         quote!(#src.filter(|#pat| #call) #keep .collect::<#coll_ty>())
                     }
                 };
+                if par.is_some() {
+                    let walk = if kind != EachKind::All && into_vec_given.is_none() {
+                        quote!(#rt::Vector::from(#walk))
+                    } else {
+                        walk
+                    };
+                    return Ok(quote!({
+                        use ::graph_std::rayon::prelude::*;
+                        #(#lets)*
+                        #walk
+                    }));
+                }
                 return Ok(if lets.is_empty() { quote!((#walk)) } else { quote!({ #(#lets)* #walk }) });
             }
         }
@@ -7265,7 +7554,8 @@ impl<'c> Gen<'c> {
                     // the body reads is bound before the walk, so that the closure holds only
                     // values every thread may read
                     let conv = self.coerce(call.clone(), &body_r, &out_el)?;
-                    let walk = quote!(__coll.par_iter().map(|__x| #conv).collect::<::std::vec::Vec<_>>());
+                    let min = self.min_len();
+                    let walk = quote!(__coll.par_iter() #min .map(|__x| #conv).collect::<::std::vec::Vec<_>>());
                     let walk = match into_vec {
                         Some(_) => walk,
                         None => quote!(#rt::Vector::from(#walk)),
@@ -7311,6 +7601,22 @@ impl<'c> Gen<'c> {
             EachKind::Filter => {
                 let (out_el, coll_ty, empty, push) = made(&r)?;
                 let conv = self.coerce(quote!(__x.clone()), &elem_r, &out_el)?;
+                if plain && self.walk_at_once(tpl, args, cx) {
+                    // (`build.parallel`) each member tested at once, those kept in their order
+                    let min = self.min_len();
+                    let walk = quote!(__coll.par_iter() #min .filter(|&__x| #call).map(|__x| #conv).collect::<::std::vec::Vec<_>>());
+                    let walk = match into_vec {
+                        Some(_) => walk,
+                        None => quote!(#rt::Vector::from(#walk)),
+                    };
+                    let walk = with_ident(walk, "__coll", &quote!((#coll)));
+                    return Ok(quote!({
+                        #coll_owned
+                        use ::graph_std::rayon::prelude::*;
+                        #(#caps)*
+                        #walk
+                    }));
+                }
                 if plain {
                     return Ok(wrap(quote!(__coll.iter().filter(|&__x| #call).map(|__x| #conv).collect::<#coll_ty>())));
                 }
@@ -7384,6 +7690,17 @@ impl<'c> Gen<'c> {
                         __st = NEXT[__st as usize * #c + (#call) as usize];
                     }
                     ENDS[__st as usize]
+                }))
+            }
+            EachKind::All if plain && self.walk_at_once(tpl, args, cx) => {
+                // (`build.parallel`) each member tested at once; the first `false` stops the rest
+                let min = self.min_len();
+                let walk = with_ident(quote!(__coll.par_iter() #min .all(|__x| #call)), "__coll", &quote!((#coll)));
+                Ok(quote!({
+                    #coll_owned
+                    use ::graph_std::rayon::prelude::*;
+                    #(#caps)*
+                    #walk
                 }))
             }
             EachKind::All if plain => Ok(wrap(quote!(__coll.iter().all(|__x| #call)))),
@@ -7928,14 +8245,18 @@ impl<'c> Gen<'c> {
                 _ => None,
             }
         };
-        let Term::Select(c1, c2, f) = self.cx.terms[c as usize].clone() else {
-            return None;
+        // (or `x <= hi` alone, for a sum or product of two unsigned numbers, which is never
+        // below 0)
+        let tests = match self.cx.terms[c as usize].clone() {
+            Term::Select(c1, c2, f) if self.cx.term_const_bool(f) == Some(false) => vec![c1, c2],
+            Term::Prim(Op::Le, _) => vec![c],
+            _ => return None,
         };
-        if self.cx.term_const_bool(f) != Some(false) {
-            return None;
-        }
         let (mut x, mut lo, mut hi) = (None, None, None);
-        for t in [c1, c2] {
+        if tests.len() == 1 {
+            lo = Some(0);
+        }
+        for t in tests.iter().copied() {
             let (l, r) = le(self, t)?;
             if let Some(n) = num(self, l) {
                 lo = Some(n);
@@ -7952,19 +8273,26 @@ impl<'c> Gen<'c> {
         }
         let (x, lo, hi) = (x?, lo?, hi?);
         // the bounds of `T`
-        let ty = [IntTy::I8, IntTy::I16, IntTy::I32, IntTy::I64, IntTy::I128]
+        let ty = [IntTy::I8, IntTy::I16, IntTy::I32, IntTy::I64, IntTy::I128, IntTy::U8, IntTy::U16, IntTy::U32, IntTy::U64]
             .into_iter()
             .find(|t| int_bounds(*t) == (lo, hi))?;
         let (op, p, q) = match &self.cx.terms[x as usize] {
             Term::Prim(Op::Add, v) if v.len() == 2 => ("add", v[0], v[1]),
-            Term::Prim(Op::Sub, v) if v.len() == 2 => ("sub", v[0], v[1]),
+            Term::Prim(Op::Sub, v) if v.len() == 2 && tests.len() == 2 => ("sub", v[0], v[1]),
             Term::Prim(Op::Mul, v) if v.len() == 2 => ("mul", v[0], v[1]),
             _ => return None,
         };
+        // (an operand kept wider, whose set lies within `T`'s bounds, is cast to `T`)
         let fits = |g: &mut Self, t: TermId| match g.repr(t) {
             Ok(Repr::Int(u)) => {
                 let (l, h) = int_bounds(u);
-                lo <= l && h <= hi
+                (lo <= l && h <= hi) || {
+                    use num_traits::ToPrimitive;
+                    let d = g.cx.term_desc[t as usize].clone();
+                    matches!(g.cx.desc_iv(&d, g.span), Ok((iv, true))
+                        if iv.lo.as_ref().and_then(|x| x.to_integer().to_i128()).is_some_and(|x| lo <= x)
+                            && iv.hi.as_ref().and_then(|x| x.to_integer().to_i128()).is_some_and(|x| x <= hi))
+                }
             }
             _ => false,
         };
@@ -7986,7 +8314,10 @@ impl<'c> Gen<'c> {
                 return Ok(None);
             }
             if let Term::Cast(y) = g.cx.terms[t as usize] {
-                if y == x && g.repr(t).is_ok_and(|r| r == Repr::Int(ty)) {
+                // (read as a `T`, or as a wider whole number that holds every `T`)
+                let (lo, hi) = int_bounds(ty);
+                let holds = |r: Repr| matches!(r, Repr::Int(u) if int_bounds(u).0 <= lo && hi <= int_bounds(u).1);
+                if y == x && g.repr(t).is_ok_and(holds) {
                     return Ok(Some(t));
                 }
             }
@@ -8921,6 +9252,67 @@ impl<'c> Gen<'c> {
             stack.extend(self.cx.terms[t as usize].children());
         }
         false
+    }
+
+    /// The templates the steps from `roots` ask for their own answers (`Term::Call`), each
+    /// with how its answers are kept, when every one can be written as a `fn` that recurses
+    /// with its table (`answerable`) and no walk recurses; else `None` (the struct is then
+    /// settled, `graph_pass`).
+    fn answered_calls(&mut self, roots: &[TermId]) -> Option<BTreeMap<usize, graph_compiler::Answers>> {
+        let mut out = BTreeMap::new();
+        let mut seen = BTreeSet::new();
+        let mut stack: Vec<TermId> = roots.to_vec();
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            match self.cx.terms[t as usize].clone() {
+                Term::Call(tpl, _) => {
+                    let keep = self.answerable(tpl)?;
+                    out.insert(tpl, keep);
+                }
+                Term::Each(_, tpl, _) if self.tpl_recurses(tpl) => return None,
+                _ => {}
+            }
+            stack.extend(self.cx.terms[t as usize].children());
+        }
+        Some(out)
+    }
+
+    /// How the answers of a template that asks for its own are kept, when it can be written
+    /// as a `fn` that recurses, as a Rust programmer writes one: it asks for no other
+    /// template's answers, walks nothing that does, reads nothing from around it, and its
+    /// givens are numbers or Bools (a table's key is `Copy`, `Hash` and `Eq`).
+    fn answerable(&mut self, tpl: usize) -> Option<graph_compiler::Answers> {
+        let keep = self.cx.answers.get(&tpl)?.2;
+        if !self.cx.templates[tpl].captured.is_empty() {
+            return None;
+        }
+        for d in self.cx.templates[tpl].params.clone() {
+            let r = self.cx.repr_of(&d, self.span).ok()?;
+            if !matches!(r, Repr::Int(_) | Repr::Bool) {
+                return None;
+            }
+        }
+        let r = self.cx.repr_of(&self.cx.templates[tpl].result.clone(), self.span).ok()?;
+        if !self.is_copy(&r) {
+            return None;
+        }
+        let mut seen = BTreeSet::new();
+        let mut stack: Vec<TermId> = self.cx.templates[tpl].body.into_iter().collect();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            match &self.cx.terms[x as usize] {
+                Term::Call(y, _) if *y != tpl => return None,
+                Term::Each(_, y, _) if self.tpl_recurses(*y) => return None,
+                Term::Extern(..) => return None,
+                _ => {}
+            }
+            stack.extend(self.cx.terms[x as usize].children());
+        }
+        Some(keep)
     }
 
     /// Whether `a` and `b` (places holding a `T`) are different values.
@@ -10212,6 +10604,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         port_len_max: BTreeMap::new(),
         lazy: false,
         running: graph_compiler::Running::default(),
+        par_walk: None,
         select_as: None,
         static_texts: false,
     };
@@ -11327,6 +11720,23 @@ mod literal_regex_tests {
             assert_eq!(literal_regex(re), None, "{re}");
         }
     }
+}
+
+/// `1000`, `65 536`: a number as the book writes one (a space between groups of three past
+/// four digits).
+fn thousands(n: usize) -> String {
+    let d = n.to_string();
+    if d.len() <= 4 {
+        return d;
+    }
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// `ts` with every identifier `from` named `to` (or kept, with no `to`).

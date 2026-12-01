@@ -130,3 +130,68 @@ fn a_list_of_files_is_read_as_one_file() {
     let p = Source::text(src).files(files).evaluate().unwrap();
     assert_eq!(p.settings("Square").unwrap(), "{ memoize: Recomputed }");
 }
+
+// ---------------------------------------------------------------- what a `build` may say
+// (OPEN_QUESTIONS 115)
+
+#[test]
+fn a_build_is_not_data() {
+    // a `build` in braces is a field (walks meet it), but not the struct's data: `data`, and
+    // so `==` by fields, and `{:?}` leave it out
+    let src = "P: EqualByFields: { x: Int32, build: { memoize: Recomputed } };\n\
+               a: P: { x: 1 };\nb: { x: 1, build: { memoize: Memoized } };\n\
+               d: (data: { of: a }).value;\nnames: [k for k: _ in a];\nshown: f\"{a:?}\";\n\
+               same: (data: { of: a }).value == (data: { of: b }).value;\n";
+    let p = Source::text(src).evaluate().unwrap();
+    assert_eq!(show(&p, "d"), "[[\"x\", 1]]");
+    assert_eq!(show(&p, "names"), "[\"build\", \"eq\", \"x\"]");
+    assert!(!show(&p, "shown").contains("build"), "{}", show(&p, "shown"));
+    assert_eq!(show(&p, "same"), "true");
+}
+
+#[test]
+fn a_build_that_is_not_settings_does_not_build() {
+    let refused = |src: &str| -> String {
+        match Source::text(src).evaluate().and_then(|p| p.settings("App")) {
+            Ok(s) => panic!("{src}: built, {s}"),
+            Err(e) => format!("{}: {}", e.code, e.message),
+        }
+    };
+    let e = refused("App: { n: Int32 };\nApp.build.visible: 3;\n");
+    assert!(e.starts_with("E-SETTING") && e.contains("`App.build.visible` is `3`") && e.contains("`true | false`"), "{e}");
+    let e = refused("App: { n: Int32 };\nApp.build.visble: true;\n");
+    assert!(e.starts_with("E-SETTING") && e.contains("not a setting") && e.contains("did you mean `visible`"), "{e}");
+    let e = refused("App: { n: Int32, build: 5 };\n");
+    assert!(e.starts_with("E-SETTING") && e.contains("a definition's `build` is a struct of its settings"), "{e}");
+    let e = refused("App: { n: Int32, build: { memoize: Often } };\nOften: id;\n");
+    assert!(e.starts_with("E-SETTING") && e.contains("`App.build.memoize` is `Often`") && e.contains("Recomputed"), "{e}");
+    // the settings the postlude names, each in its set, build
+    let p = Source::text("App: { n: Int32, build: { memoize: LRU: { capacity: 10 }, parallel: Parallel } };\nApp.build.visible: true;\nApp.build.rust: \"crate::App\";\n").evaluate().unwrap();
+    assert!(p.settings("App").is_ok());
+}
+
+/// The names Rust sees, as the compiler finds them (`postlude.visible` of each definition's
+/// settings), and as the tools that ask before compiling read them from the text.
+fn visible_both(src: &str) -> (Vec<String>, Vec<String>) {
+    let c = Source::text(src).lower().unwrap_or_else(|e| panic!("{}", e.message));
+    let mut compiled: Vec<String> = c.items.exported.iter().map(|v| v.name.name.clone()).collect();
+    let mut text = graph_compiler::book::settings::visible_in_text(&graph_syntax::book::parse_program_str(src).unwrap());
+    compiled.sort();
+    text.sort();
+    (compiled, text)
+}
+
+#[test]
+fn the_tools_read_what_rust_sees_as_the_compiler_does() {
+    for src in [
+        // said in braces: a field of the value, so a name narrowing it has it, or copying it
+        "A: { n: Int32, build: { visible: true } };\nB: A: { n: 3 };\nC: { ..B, m: Int32 };\nD: { k: Int32 };\n",
+        // said by a path: about the name only
+        "A: { n: Int32 };\nA.build.visible: true;\nB: A: { n: 3 };\n",
+    ] {
+        let (compiled, text) = visible_both(src);
+        assert_eq!(compiled, text, "{src}");
+    }
+    let (compiled, _) = visible_both("A: { n: Int32, build: { visible: true } };\nB: A: { n: 3 };\n");
+    assert_eq!(compiled, ["A", "B"]);
+}

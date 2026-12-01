@@ -99,13 +99,16 @@ pub enum Repr {
     Extern(usize),
 }
 
-/// The sized integer type narrower than 32 bits whose bounds are exactly these.
+/// The sized integer type whose bounds are exactly these, where `int_for` would choose a wider
+/// one (the narrow types, and the unsigned ones).
 fn sized_exactly(lo: &Rat, hi: &Rat) -> Option<IntTy> {
     for (bits, signed, ty) in [
         (8, true, IntTy::I8),
         (16, true, IntTy::I16),
         (8, false, IntTy::U8),
         (16, false, IntTy::U16),
+        (32, false, IntTy::U32),
+        (64, false, IntTy::U64),
     ] {
         let (l, h) = if signed {
             (-pow2(bits - 1), pow2(bits - 1) - rat(1))

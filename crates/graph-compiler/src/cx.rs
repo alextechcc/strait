@@ -291,6 +291,11 @@ pub struct Cx {
     pub extern_tys: Vec<Rc<ExternTy>>,
     pub extern_fns: Vec<ExternFn>,
     pub templates: Vec<Template>,
+    /// For a template that asks for its own answers as the program runs (a struct that
+    /// combines with itself, `Term::Call`): the definition it is the work of, the names of
+    /// its givens (its parameters, in order), and how its answers are kept (its
+    /// `build.memoize`, `postlude.answers`), set by the lowering.
+    pub answers: std::collections::HashMap<usize, (String, Vec<String>, crate::Answers)>,
     /// The automata of `EachKind::Dfa`.
     pub dfas: Vec<Dfa>,
     pub ports: Vec<Port>,

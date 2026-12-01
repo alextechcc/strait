@@ -380,6 +380,7 @@ pub(crate) fn compile_program(
         first_field_span: None,
         implied_pending: vec![],
         properties: vec![],
+        float_order: vec![],
     };
     lw.properties = postlude_properties(lw.ev)?;
     let r = lw.run();
@@ -388,6 +389,7 @@ pub(crate) fn compile_program(
         return Err(e);
     }
     r?;
+    postlude_answers(lw.ev)?;
     let (named_sets, set_of) = lw.named_sets();
     let (plain_types, plain_consts) = lw.plain_items();
     let Lower {
@@ -400,8 +402,10 @@ pub(crate) fn compile_program(
         output_spans,
         runners,
         store_fields,
+        float_order,
         ..
     } = lw;
+    let warnings = super::silence::with_late(warnings, float_order, &program.silences);
     // The evaluator's values are kept as long chains of structs and their memos; dropping
     // them goes deep enough to overflow the stack, and the compiler's process ends soon.
     let cx = std::mem::replace(&mut ev.cx, crate::Cx::new());
@@ -492,6 +496,108 @@ fn postlude_keeping(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Keepin
     Ok(crate::Keeping { few: one("few")?, more: one("more")?, lent: one("lent")? })
 }
 
+/// The postlude's choice of how the answers of each definition that asks for its own answers
+/// as the program runs are kept (`postlude.answers`, `graphlang.graph`), given the
+/// definition's settings and how many times its work asks for its own answers: for each such
+/// template, in `cx.answers`, which the generator obeys.
+fn postlude_answers(ev: &mut Ev) -> Result<(), Error> {
+    let span = Span::call_site();
+    let mut tpls: Vec<(usize, Vec<usize>, Vec<String>)> =
+        ev.call_texts.iter().map(|(t, (k, g))| (*t, k.clone(), g.clone())).collect();
+    tpls.sort();
+    for (tpl, keys, given) in tpls {
+        if ev.cx.templates.get(tpl).is_none_or(|t| t.body.is_none()) {
+            continue;
+        }
+        // the definition made of these literals
+        let def = ev.defs.iter().position(|d| {
+            matches!(&*d.state.borrow(), super::eval::DefState::Done(V::Struct(sv)) if sv.lit_keys() == keys)
+        });
+        let name = match def {
+            Some(i) => ev.defs[i].name.clone(),
+            None => ev.cx.templates[tpl].name.clone(),
+        };
+        let calls = asks_of_itself(&ev.cx, tpl);
+        let v = ev.postlude_choice_with("answers", def, vec![("calls".to_string(), V::Val(Value::int(calls)))], span)?;
+        let a = match &v {
+            V::Val(Value::Tag(d, None)) if d.name == "Memoized" => crate::Answers::Memoized,
+            V::Val(Value::Tag(d, None)) if d.name == "Recomputed" => crate::Answers::Recomputed,
+            V::Struct(sv) if sv.has("capacity") => {
+                let c = ev.field(sv, "capacity", span).and_then(|c| ev.need(c, span))?;
+                match c {
+                    V::Val(Value::Num(n)) if n.is_integer() && n > num_traits::Zero::zero() => {
+                        crate::Answers::Lru(n.to_integer().try_into().unwrap_or(usize::MAX))
+                    }
+                    other => {
+                        return Err(Error::new(
+                            "E-POSTLUDE",
+                            span,
+                            format!("`postlude.answers` of `{name}` gives a capacity of `{}`, not a whole number above 0", ev.set_text(&other, 0)),
+                        ))
+                    }
+                }
+            }
+            other => {
+                return Err(Error::new(
+                    "E-POSTLUDE",
+                    span,
+                    format!("`postlude.answers` of `{name}` is `{}`, not `Memoized`, `Recomputed` or an `LRU`", ev.set_text(other, 0)),
+                ))
+            }
+        };
+        ev.cx.answers.insert(tpl, (name, given, a));
+    }
+    Ok(())
+}
+
+/// Whether the work of `t` sums the floats a walk makes (`[… for x in xs].sum`).
+fn float_sum_of_walk(cx: &mut crate::Cx, t: TermId) -> bool {
+    use crate::graph::Repr;
+    use crate::value::ListOp;
+    let (mut seen, mut stack) = (HashSet::new(), vec![t]);
+    while let Some(x) = stack.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        if let Term::Prim(crate::cx::Op::List(ListOp::Sum), a) = cx.terms[x as usize].clone() {
+            let mut w = a.first().copied();
+            while let Some(Term::Cast(y)) = w.map(|w| cx.terms[w as usize].clone()) {
+                w = Some(y);
+            }
+            let walk = w.is_some_and(|w| matches!(cx.terms[w as usize], Term::Each(crate::cx::EachKind::Map | crate::cx::EachKind::Filter, ..)));
+            let d = cx.term_desc[x as usize].clone();
+            if walk && matches!(cx.repr_of(&d, Span::call_site()), Ok(Repr::F64 | Repr::F32)) {
+                return true;
+            }
+        }
+        stack.extend(cx.terms[x as usize].children());
+    }
+    false
+}
+
+/// How many times the work of template `tpl` asks for its own answers: each place in its
+/// body that does, and two for one inside a walk (which asks once a member).
+fn asks_of_itself(cx: &crate::Cx, tpl: usize) -> i64 {
+    let mut n = 0;
+    let mut seen = HashSet::new();
+    let mut stack: Vec<(TermId, bool)> = cx.templates[tpl].body.iter().map(|b| (*b, false)).collect();
+    let mut tpls_seen = HashSet::new();
+    while let Some((t, walked)) = stack.pop() {
+        if !seen.insert((t, walked)) {
+            continue;
+        }
+        match &cx.terms[t as usize] {
+            Term::Call(y, _) if *y == tpl => n += if walked { 2 } else { 1 },
+            Term::Each(_, y, _) if tpls_seen.insert(*y) => {
+                stack.extend(cx.templates[*y].body.iter().map(|b| (*b, true)));
+            }
+            _ => {}
+        }
+        stack.extend(cx.terms[t as usize].children().into_iter().map(|c| (c, walked)));
+    }
+    n
+}
+
 /// The postlude's choice of how the walks of the struct the program calls `name` are run
 /// (`postlude.parallel`, `graphlang.graph`), given the struct's settings: the generator obeys
 /// it.
@@ -506,6 +612,16 @@ fn postlude_parallel(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Runni
     let V::Struct(sv) = &v else {
         return Err(Error::new("E-POSTLUDE", span, format!("`postlude.parallel` of `{name}` is not a struct")));
     };
+    let at_least = match ev.field(sv, "at_least", span)? {
+        V::Val(Value::Num(n)) if n.is_integer() => n.to_integer().try_into().unwrap_or(usize::MAX),
+        other => {
+            return Err(Error::new(
+                "E-POSTLUDE",
+                span,
+                format!("`postlude.parallel` of `{name}` gives its `at_least` as `{}`, not a whole number", ev.set_text(&other, 0)),
+            ))
+        }
+    };
     let mut one = |f: &str| -> Result<crate::Run, Error> {
         match ev.field(sv, f, span)? {
             V::Val(Value::Tag(d, None)) if d.name == "Parallel" => Ok(crate::Run::Parallel),
@@ -517,7 +633,7 @@ fn postlude_parallel(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Runni
             )),
         }
     };
-    Ok(crate::Running { few: one("few")?, more: one("more")? })
+    Ok(crate::Running { few: one("few")?, short: one("short")?, more: one("more")?, floats: one("floats")?, at_least })
 }
 
 struct Lower<'a> {
@@ -579,6 +695,8 @@ struct Lower<'a> {
     /// The implementation properties (`postlude.properties`, `graphlang.graph`): a field of
     /// one of these names is said to the compiler, not an output.
     properties: Vec<String>,
+    /// `W-FLOAT-ORDER`: a sum of floats over a walk a struct runs at once.
+    float_order: Vec<Error>,
 }
 
 /// The Rust types the library names for its sets (`List.build.rust: "graph_std::VecList<_>";`).
@@ -1818,6 +1936,26 @@ impl Lower<'_> {
             }
             let d = o.desc.clone();
             self.ev.cx.repr_of(&d, span).map_err(|_| Error::new("E-UNBOUNDED", span, format!("the output `{}` is in `{d}`, which has no Rust form (narrow it to a sized set with a `match`)", o.name)))?;
+        }
+        // a sum of floats over a walk the struct says runs at once: its additions may come
+        // in another order, and the answer differ in its last bits (question 116 (i))
+        if ge.parallel.floats == crate::Run::Parallel {
+            if let Some(o) = ge.outputs.iter().find(|o| float_sum_of_walk(&mut self.ev.cx, o.term)) {
+                // (at the line that says `Parallel`, where it is said by a path)
+                let at = match self.ev.by_name.get(&ge.name).copied() {
+                    Some(i) => self.ev.setting_said_at(i, "parallel").unwrap_or(span),
+                    None => span,
+                };
+                self.float_order.push(
+                    Error::new(
+                        "W-FLOAT-ORDER",
+                        at,
+                        format!("`{}` says `build.parallel: Parallel`, so its sum of floats `{}` may be worked out at once: it may then differ from the sum one after another in its last bits, as the additions come in another order", ge.name, o.name),
+                    )
+                    .with_because("a sum of floats depends on the order of its additions; a struct that says `Parallel` accepts another order")
+                    .with_help("to keep the order, say `build.parallel: Sequential`; to say it is meant, end the line with `// silence: W-FLOAT-ORDER`"),
+                );
+            }
         }
         self.exports.push(Export::Graph(ge));
         Ok(())

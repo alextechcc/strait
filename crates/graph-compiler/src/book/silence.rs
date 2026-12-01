@@ -13,6 +13,7 @@ use graph_syntax::book as ast;
 /// them; a test checks that every `W-` code the compiler writes is here).
 pub const WARNINGS: &[(&str, &str)] = &[
     ("W-ARM-NEVER", "an arm of a match that is never taken"),
+    ("W-FLOAT-ORDER", "a sum of floats a struct that says `build.parallel: Parallel` works out at once"),
     ("W-COPY-HIDES", "a field copied with `..x` that hides a name outside the braces"),
     ("W-PATTERN-NEW-NAME", "a pattern that makes a new name one slip from a name in scope"),
     ("W-PATTERN-READS", "a name in a pattern that is read where a new name may have been meant"),
@@ -76,6 +77,40 @@ pub(crate) fn silenced(warnings: Vec<Error>, silences: &[ast::Silence]) -> Vec<E
             }
         }
     }
+    out
+}
+
+/// `warnings` (already `silenced`) with `late`, warnings found after them (the lowering's
+/// `W-FLOAT-ORDER`): those a `// silence:` comment names are left out, and the
+/// `W-SILENCE-UNUSED` the comment was given before they were found is taken back.
+pub(crate) fn with_late(warnings: Vec<Error>, late: Vec<Error>, silences: &[ast::Silence]) -> Vec<Error> {
+    let mut taken_back: Vec<(&ast::Silence, String)> = Vec::new();
+    let late: Vec<Error> = late
+        .into_iter()
+        .filter(|w| {
+            if !w.has_place() {
+                return true;
+            }
+            let (line, file) = (w.line(), w.at.file());
+            for s in silences {
+                if !s.alone && s.line == line && s.at.file() == file && s.ids.iter().any(|id| id == w.code) {
+                    taken_back.push((s, w.code.to_string()));
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
+    let mut out: Vec<Error> = warnings
+        .into_iter()
+        .filter(|w| {
+            !(w.code == "W-SILENCE-UNUSED"
+                && taken_back.iter().any(|(s, id)| {
+                    w.at.file() == s.at.file() && w.line() == s.line && w.message.contains(&format!("`{id}`"))
+                }))
+        })
+        .collect();
+    out.extend(late);
     out
 }
 

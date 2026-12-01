@@ -915,10 +915,13 @@ impl Ev {
     }
 }
 
+/// A struct's data: its fields but those that back notation and those said to the compiler
+/// (`postlude.properties`, a definition's `build`).
 fn data_fields(sv: &StructV) -> Vec<String> {
+    let props = super::library::library_properties();
     sorted_fields(sv.fields())
         .into_iter()
-        .filter(|f| !NOTATION.contains(&f.as_str()))
+        .filter(|f| !NOTATION.contains(&f.as_str()) && !props.contains(f))
         .collect()
 }
 
