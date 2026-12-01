@@ -6050,3 +6050,37 @@ Tests run: graph-compiler (lib, `sections`), graph `all` (`book_examples`, `libr
 `event_examples`, `examples` incl. the slow `state_prints_its_out_file`), graph `rust`,
 graph-codegen, cargo-graph `examples` (fast and slow) and `targets_compare`, graph-html
 (`page_events`, `run::`, `kept_agrees` incl. slow), graph-web (`flow`, the slow notebooks).
+
+## 2026-11-30 — A count that changed in one of two buttons is a `TextChange` (branch `patch-fix`)
+
+**What was wrong.** cargo-graph `run::each_line_is_an_event_and_what_it_sends_is_printed`: two
+counters on a page (`div: { body: [apples, pears] }`, each a button showing its count). The
+first click on `apples` sent an `Insertion` of a whole new `<button onclick>1</button>` and a
+`Removal` of the last button, not a `TextChange`; the second click sent the `TextChange`.
+
+**The cause** is `Diff`'s rule for nodes known by no key (`unmatched`, page-2), not which parts
+are watched. The two buttons are lines by page-2's rule (rows of one kind, no key, texts only),
+so the `div`'s inside is one part and asks `inside_changes`, i.e. `Diff`'s walk, and `Diff` of
+the whole page gives the same. From `[0, 0]` to `[1, 0]` the walk met `0` there and `1` wanted:
+the one there is wanted later (the second button's `0`) and `1` is none of those after it, so it
+took the change for a line added at the top of a log that keeps two (put `1` in, take the last
+`0` out). With equal counts that is ambiguous, and it chose two commands and a new element for a
+changed text. The same held the other way round: `[0, 1]` to `[1, 1]` took the first button out
+and put one in at the end. The second click (`[1, 0]` to `[2, 0]`) did not meet it: `1` is
+wanted nowhere later.
+
+**The fix (the core definition, `html.graph` and `patch::diff` alike).** The "or else" cases of
+`unmatched` (put in because the one there is wanted later, taken out because the wanted one is
+there later) do not hold when the node after the one there writes what is wanted after the
+wanted one (`next_alike`): then the one there changed where it is, and `in_place` changes it.
+A line added at the top of a log that keeps three (`[a, b, c]` to `[x, a, b]`) is still one
+`Insertion` and one `Removal` (`b` is not `a`), and a line added to a growing log is the first
+rule (`put_before`), unchanged. With repeated lines (`[a, a, b]` to `[x, a, a]`) it is now two
+`TextChange`s where it was an `Insertion` and a `Removal`: as many commands, the same page.
+The book's page "Changing the page in place" says it, with the two buttons as its example.
+
+Tests: `page_events::each_click_on_a_counter_is_one_text_change_the_first_one_too` (five clicks
+on two counters, each one `TextChange` at its button, the page carried out each time);
+`commands::a_line_added_is_put_in_and_a_count_changed_is_changed_in_place` (`Diff` in the
+language); `patch::tests::a_member_whose_next_one_stays_as_it_is_is_changed_in_place` and a
+capped log in `a_new_child_is_put_in_and_one_that_is_gone_taken_out` (Rust's `diff`).

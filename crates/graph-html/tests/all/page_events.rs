@@ -102,6 +102,34 @@ fn case_11_the_page_sends_what_changed() {
     assert!(read.is_empty(), "{read:?}");
 }
 
+// two counters side by side: the page's `div` holds two buttons of one kind known by no key,
+// each holding a text, watched as one part (`inside_parts`' lines)
+const COUNTERS_PAGE: &str = r#"
+Inc: { id };
+Counter: EventHandler: Component: { receive: None | Inc, count: received.len, view: button: { onclick: Inc, body: f"{count}" } };
+apples: Counter: { id };
+pears:  Counter: { id };
+page: BrowserPage: { id, view: div: { body: [apples, pears] } };
+"#;
+
+/// A click on a counter is one `TextChange` of its text, the first click too, when both
+/// counters showed `0` (the first look's buttons write the same HTML: neither is put in again).
+#[test]
+fn each_click_on_a_counter_is_one_text_change_the_first_one_too() {
+    use graph_html::patch::{Command, Step};
+    let (mut app, first) = App::new(&format!("{HTML}\n{COUNTERS_PAGE}")).unwrap_or_else(|e| panic!("{e}"));
+    let mut page = Dom::page::<Node>(&[]);
+    carry_out(&mut app, &mut page, &first);
+    for (to, place, now) in [("apples", 0, "1"), ("apples", 0, "2"), ("pears", 1, "1"), ("pears", 1, "2"), ("apples", 0, "3")] {
+        let out = app.handle(&format!("Inc: {{ to: {to} }}")).unwrap_or_else(|e| panic!("{e}"));
+        let cmds = commands_sent(&mut app, &out);
+        let at = vec![Step::Place(0), Step::Place(place), Step::Place(0)];
+        assert_eq!(cmds, [Command::TextChange { at, text: now.into() }], "a click on {to}");
+        carry_out(&mut app, &mut page, &out);
+        assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled(), "after a click on {to}");
+    }
+}
+
 /// A todo list on the page (DESIGN_EVENTS.md, case 8): its rows are a keyed list, which the
 /// page watches as one part, so adding a row is one `Insertion` by key, and a row leaves by its
 /// `on_removed`; a row that stays asks for its own commands.

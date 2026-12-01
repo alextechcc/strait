@@ -89,6 +89,27 @@ fn a_text_that_changed_is_one_set_text() {
     );
 }
 
+/// Lines known by no key: a line added at the top of a log that keeps three is one in and the
+/// last one out, and of two buttons that showed the same count, the one whose count changed
+/// has its text changed where it is (the button after it is as it was).
+#[test]
+fn a_line_added_is_put_in_and_a_count_changed_is_changed_in_place() {
+    let p = program("");
+    let lines = |ws: &[&str]| format!("ul: {{ body: [{}] }}", ws.iter().map(|w| format!("li: {{ body: \"{w}\" }}")).collect::<Vec<_>>().join(", "));
+    assert_eq!(
+        commands_of(&p, &format!("(Diff: {{ from: {}, to: {} }}).changes", lines(&["a", "b", "c"]), lines(&["x", "a", "b"]))),
+        [Command::Insertion { at: vec![Place(0), Place(0)], html: "<li>x</li>".into() }, Command::Removal { at: vec![Place(0), Place(3)] }]
+    );
+    let buttons = |ns: &[u32]| format!("div: {{ body: [{}] }}", ns.iter().map(|n| format!("button: {{ body: {n} }}")).collect::<Vec<_>>().join(", "));
+    for (old, new) in [(&[0, 0], &[1, 0]), (&[0, 1], &[1, 1])] {
+        assert_eq!(
+            commands_of(&p, &format!("(Diff: {{ from: {}, to: {} }}).changes", buttons(old), buttons(new))),
+            [Command::TextChange { at: vec![Place(0), Place(0), Place(0)], text: "1".into() }],
+            "{old:?} to {new:?}"
+        );
+    }
+}
+
 #[test]
 fn an_attribute_is_set_written_alone_or_taken_away() {
     let p = program("");
