@@ -713,7 +713,7 @@ impl Assistant {
             }
         };
         let base = {
-            let (_, s) = app
+            let (_, s, _) = app
                 .session(req, false)
                 .map_err(|_| (503, "the session is not available".to_string()))?;
             let s = lock(&s);

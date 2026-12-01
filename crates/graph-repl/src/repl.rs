@@ -1237,6 +1237,10 @@ pub fn expand_text(program: &str, files: Files) -> Result<proc_macro2::TokenStre
         graph_compiler::Source::tokens(ts).files(files),
         graph_codegen::Tooling::Without,
     );
+    // (an expansion cancelled part way is not the program's: `graph_compiler::book::cancel`)
+    if graph_compiler::book::cancel::cancelled_now() {
+        return Ok(out);
+    }
     EXPANSIONS.with(|e| {
         let mut e = e.borrow_mut();
         if e.len() >= EXPANSIONS_KEPT {
