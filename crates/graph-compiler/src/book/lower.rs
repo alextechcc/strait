@@ -458,6 +458,41 @@ fn postlude_value(ev: &mut Ev, expr: &str) -> Result<V, Error> {
     r
 }
 
+/// The id a postlude definition is (`Memoized: id;`). A pass's answer is compared with it by
+/// identity, never by how the answer's tag is spelt: a program's own `Memoized` is not the
+/// postlude's. (The definition itself is still found by its name in the library, as the
+/// runtime's are, until they carry marks: OPEN_QUESTIONS 128.)
+fn postlude_id(ev: &mut Ev, name: &str) -> Option<Value> {
+    let &i = ev.lib_by_name.get(name)?;
+    match ev.name_value(i).ok()? {
+        V::Val(t @ Value::Tag(..)) => Some(t),
+        _ => None,
+    }
+}
+
+/// Which of the postlude's ids `v` is, as the position in `names` of the definition it is.
+fn which_postlude_id(ev: &mut Ev, v: &V, names: &[&str]) -> Option<usize> {
+    let V::Val(x @ Value::Tag(..)) = v else { return None };
+    names
+        .iter()
+        .position(|n| postlude_id(ev, n).is_some_and(|t| super::ops::same_value(x, &t)))
+}
+
+/// The `capacity` of a value made with the postlude's `LRU`, read as the one field `LRU`
+/// writes; `None` when `LRU` did not make it (asked by its literal, as a list is by `Cons`'s).
+fn lru_capacity(ev: &mut Ev, sv: &Rc<StructV>, span: Span) -> Result<Option<V>, Error> {
+    let Some(&i) = ev.lib_by_name.get("LRU") else { return Ok(None) };
+    let V::Struct(lru) = ev.name_value(i)? else { return Ok(None) };
+    if !super::forc::made_by(sv, &lru.lit_keys()) {
+        return Ok(None);
+    }
+    let fields = lru.fields();
+    let mut it = fields.iter();
+    let (Some(f), None) = (it.next(), it.next()) else { return Ok(None) };
+    let c = ev.field(sv, f, span)?;
+    ev.need(c, span).map(Some)
+}
+
 /// The implementation properties the postlude names (`postlude.properties`).
 pub(crate) fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
     postlude_texts(ev, "postlude.properties")
@@ -490,13 +525,14 @@ fn postlude_keeping(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Keepin
         return Err(Error::new("E-POSTLUDE", span, format!("`postlude.keeping` of `{name}` is not a struct")));
     };
     let mut one = |f: &str| -> Result<crate::Keep, Error> {
-        match ev.field(sv, f, span)? {
-            V::Val(Value::Tag(d, None)) if d.name == "Memoized" => Ok(crate::Keep::Memoized),
-            V::Val(Value::Tag(d, None)) if d.name == "Recomputed" => Ok(crate::Keep::Recomputed),
-            other => Err(Error::new(
+        let x = ev.field(sv, f, span)?;
+        match which_postlude_id(ev, &x, &["Memoized", "Recomputed"]) {
+            Some(0) => Ok(crate::Keep::Memoized),
+            Some(_) => Ok(crate::Keep::Recomputed),
+            None => Err(Error::new(
                 "E-POSTLUDE",
                 span,
-                format!("`postlude.keeping` of `{name}` gives its `{f}` as `{}`, not `Memoized` or `Recomputed`", ev.set_text(&other, 0)),
+                format!("`postlude.keeping` of `{name}` gives its `{f}` as `{}`, not `Memoized` or `Recomputed`", ev.set_text(&x, 0)),
             )),
         }
     };
@@ -526,11 +562,14 @@ fn postlude_answers(ev: &mut Ev) -> Result<(), Error> {
         };
         let calls = asks_of_itself(&ev.cx, tpl);
         let v = ev.postlude_choice_with("answers", def, vec![("calls".to_string(), V::Val(Value::int(calls)))], span)?;
-        let a = match &v {
-            V::Val(Value::Tag(d, None)) if d.name == "Memoized" => crate::Answers::Memoized,
-            V::Val(Value::Tag(d, None)) if d.name == "Recomputed" => crate::Answers::Recomputed,
-            V::Struct(sv) if sv.has("capacity") => {
-                let c = ev.field(sv, "capacity", span).and_then(|c| ev.need(c, span))?;
+        let lru = match &v {
+            V::Struct(sv) => lru_capacity(ev, sv, span)?,
+            _ => None,
+        };
+        let a = match (which_postlude_id(ev, &v, &["Memoized", "Recomputed"]), lru) {
+            (Some(0), _) => crate::Answers::Memoized,
+            (Some(_), _) => crate::Answers::Recomputed,
+            (None, Some(c)) => {
                 match c {
                     V::Val(Value::Num(n)) if n.is_integer() && *n > num_traits::Zero::zero() => {
                         crate::Answers::Lru(n.to_integer().try_into().unwrap_or(usize::MAX))
@@ -544,11 +583,11 @@ fn postlude_answers(ev: &mut Ev) -> Result<(), Error> {
                     }
                 }
             }
-            other => {
+            (None, None) => {
                 return Err(Error::new(
                     "E-POSTLUDE",
                     span,
-                    format!("`postlude.answers` of `{name}` is `{}`, not `Memoized`, `Recomputed` or an `LRU`", ev.set_text(other, 0)),
+                    format!("`postlude.answers` of `{name}` is `{}`, not `Memoized`, `Recomputed` or an `LRU`", ev.set_text(&v, 0)),
                 ))
             }
         };
@@ -567,13 +606,14 @@ fn postlude_inlining(ev: &mut Ev) -> Result<crate::Inlining, Error> {
     };
     let mut one = |f: &str| -> Result<crate::Naming, Error> {
         let x = ev.field(sv, f, span)?;
-        match ev.need(x, span)? {
-            V::Val(Value::Tag(d, None)) if d.name == "InlinedStep" => Ok(crate::Naming::Inlined),
-            V::Val(Value::Tag(d, None)) if d.name == "NamedStep" => Ok(crate::Naming::Named),
-            other => Err(Error::new(
+        let x = ev.need(x, span)?;
+        match which_postlude_id(ev, &x, &["InlinedStep", "NamedStep"]) {
+            Some(0) => Ok(crate::Naming::Inlined),
+            Some(_) => Ok(crate::Naming::Named),
+            None => Err(Error::new(
                 "E-POSTLUDE",
                 span,
-                format!("`postlude.inlining` gives its `{f}` as `{}`, not `InlinedStep` or `NamedStep`", ev.set_text(&other, 0)),
+                format!("`postlude.inlining` gives its `{f}` as `{}`, not `InlinedStep` or `NamedStep`", ev.set_text(&x, 0)),
             )),
         }
     };
@@ -660,13 +700,14 @@ fn postlude_parallel(ev: &mut Ev, name: &str, sums_floats: bool, span: Span) -> 
         }
     };
     let mut one = |f: &str| -> Result<crate::Run, Error> {
-        match ev.field(sv, f, span)? {
-            V::Val(Value::Tag(d, None)) if d.name == "Parallel" => Ok(crate::Run::Parallel),
-            V::Val(Value::Tag(d, None)) if d.name == "Sequential" => Ok(crate::Run::Sequential),
-            other => Err(Error::new(
+        let x = ev.field(sv, f, span)?;
+        match which_postlude_id(ev, &x, &["Parallel", "Sequential"]) {
+            Some(0) => Ok(crate::Run::Parallel),
+            Some(_) => Ok(crate::Run::Sequential),
+            None => Err(Error::new(
                 "E-POSTLUDE",
                 span,
-                format!("`postlude.parallel` of `{name}` gives its `{f}` as `{}`, not `Parallel` or `Sequential`", ev.set_text(&other, 0)),
+                format!("`postlude.parallel` of `{name}` gives its `{f}` as `{}`, not `Parallel` or `Sequential`", ev.set_text(&x, 0)),
             )),
         }
     };

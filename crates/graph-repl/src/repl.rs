@@ -859,15 +859,6 @@ fn defs_text(defs: &[Def], arg: &str) -> String {
 /// with what it is.
 const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
     (
-        "fields of any value",
-        &[
-            (
-                "graph",
-                "the steps the value follows from sets of many values",
-            ),
-        ],
-    ),
-    (
         "fields of a number",
         &[
             ("abs", "the number without its sign"),

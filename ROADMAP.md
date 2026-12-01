@@ -155,7 +155,7 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   program of the repository reads within the budget; a library text field worked out from an
   empty value is empty (`E-NEVER` naming the name that needed itself, where it was
   `E-UNSUPPORTED`); a name two parts of a `for` make is one name in the tools; `[].sum` is `0`
-  (OPEN_QUESTIONS 42); no reserved field names but `graph` (OPEN_QUESTIONS 129). Left: lexing under a
+  (OPEN_QUESTIONS 42); no reserved field names (OPEN_QUESTIONS 129, 131). Left: lexing under a
   second, the memory a scope holds of structs the collector emptied (TODO.md, "Texts and the
   evaluator's speed").
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided

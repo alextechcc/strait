@@ -58,8 +58,7 @@ graph, an example tried) scrolls to what it shows.
 its definition writes and those of what it narrows (`kitchen: Room: { w: 3, h: 4 }` shows
 `w`, `h` and `area`). Left out are the fields that back the language's notation (`add`,
 `sub`, `mul`, `div`, `rem`, `eq`, `cmp`, `repr`, `display`), the fields every value of its
-kind has (a list's `len`, `sum`, …), and the ones the compiler works out (`fields`, `type`,
-`graph`). The card's **all fields** toggle (kept in the browser) lists every field the value
+kind has (a list's `len`, `sum`, …), and `suffix` (a literal maker's). The card's **all fields** toggle (kept in the browser) lists every field the value
 has, each with its value and where it comes from: written by its definition, from another
 definition of the program (`from Room`), from the prelude (`prelude.graph:122 (Template)`:
 of the library's structs that write it, the one that writes most of the value's fields), or

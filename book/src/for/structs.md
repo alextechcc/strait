@@ -35,7 +35,7 @@ b:    Bag: { items: [5, 6] };
 more: [x * 2 for x in b.items];  // [10, 12]
 ```
 
-A `for` in braces cannot give `graph`, which every value has ([The library](../library/README.md)). And the
+A `for` in braces may give any name. The
 names a `for` in braces gives are data: `+` does not read an `add` given that way, since
 an operator is read only from a field written in braces ([Operators](../operators/README.md)).
 

@@ -67,8 +67,8 @@ name of an included file. Settings are written beside the definition, or later, 
 profiler would ([What the compiler makes](../rust/what-the-compiler-makes.md)).
 
 The name is one the condition's own scope writes: a field of the braces, or a name of the
-file. A path from a name of an included file, or to a field every value has (`len`,
-`graph`), or through a list, a number or a value that arrives while the program runs, is
+file. A path from a name of an included file, or to a field every value of a kind
+has (`len`), or through a list, a number or a value that arrives while the program runs, is
 checked as written, as is any other condition: it must hold for the values its names have,
 and the compiler does not work backwards from it (`b + 1: 10` does not make `b` 9:
 [Built with limits](../limits/built-with-limits.md)).

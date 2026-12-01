@@ -7092,3 +7092,54 @@ sum of a list that may be empty is the zero of its members' own set.
 `number_zero` and `float_zero`. Run: graph-compiler lib and `sections`; graph `all` filtered to
 `optimizer`, `book_examples`, `library`; graph `rust`; graph-codegen `targets`; cargo-graph
 `targets_compare`. Not run: the full tiers.
+
+## 2026-12-01 — No field is the compiler's: `graph` is gone; the postlude's answers and a float's struct asked by what made them (branch `no-provided`)
+
+The designer: take every recommended path.
+
+- **`graph` is gone** (OPEN_QUESTIONS 131, raised and decided (a); TODO.md, "Found merging
+  `optimizer-passes`"). It was the last field the compiler gave every value: how the value
+  follows from what arrives, as steps `{ op, text, reads }`, a separate description of the
+  value (DESIGN_TYPES §1). Who read it: one book example and two tests, the REPL card's
+  level-4 row "graph" (beside "what is left (:left)", the same residual as source), the
+  terminal REPL's help, and `html.graph`'s `graph_view`, which never drew a real graph. No
+  pass read it. Removed: `library::EVERY_VALUE_PROVIDES`, `graph_of`/`graph_roots`
+  (`residual.rs`), `E-RESERVED` (in `make_struct` and for a pair of a `for` in braces), and
+  every skip by the name `graph` (`forc.rs`, `named.rs`, `mod.rs`, `sets.rs`, `eval.rs`,
+  `ops.rs`, `library.rs`, `definition.rs`, `inspect.rs`), with the dead `fields` (no
+  `ProvidedOp::Fields` was ever made, no library `Struct` exists): `fields_of` is now the walk
+  of a struct's fields alone. The card's data fields leave out `library::NOTATION` (which has
+  `suffix`) rather than names spelt there. `html.graph`'s `Step`, `Steps`, `graph_inputs`,
+  `graph_rows`, `graph_label`, `graph_view` are gone. A struct may now write `graph` (`{
+  graph: 3 }.graph` is 3), and a `for` in braces may give it.
+  - Book: "What a value already has" (no row, no reserved name), "What is looked at is what is
+    known" (what the compiler knows is not a field; the REPL's `:left`; the program's text as
+    data), "Seeing what is left", "Walking with for" (structs), "Conditions", "The prelude",
+    "Not built yet" (the drawing). DESIGN_OPTIMIZER's passes read what each definition reads
+    from the program's text, not residual steps; question 52's (c) (`unit.graph: []`) lost its
+    means: noted, and a setting `build.known` suggested; still open.
+- **`lower.rs` reads the postlude's answers by the definitions, not by spelling** (TODO.md, the
+  same section). A pass's answer is compared by identity with the id the postlude's
+  definition is (`postlude_id`, `which_postlude_id`): `Memoized`/`Recomputed` (`keeping`,
+  `answers`), `InlinedStep`/`NamedStep` (`inlining`), `Parallel`/`Sequential` (`parallel`). An
+  `LRU` is a value `LRU`'s literal made, its capacity the one field `LRU` writes
+  (`lru_capacity`), not any struct with a `capacity`. The definitions themselves are still
+  found by name in the library, as the runtime's are (OPEN_QUESTIONS 128's marks, not built).
+- **`floats.rs` asks what made a struct** (`float_kind_made`: `F64`'s or `F32`'s literal, as
+  `struct_is_list` asks `Cons`'s), not whether it has a `holds`: `float_from_view`,
+  `float_res_from_view`, `float_answer`; `is_float_struct` (by `id`) is gone. A float's struct
+  being written is skipped (it has made no value yet). Reading what a pattern says of `holds`
+  (`fits_float`) is unchanged: that is the field of `F64`'s definition.
+- **Tests:** `s06::no_field_tells_how_a_value_is_worked_out` (`trip.graph` has no value; `{
+  graph: 3 }.graph` is 3), `s07::a_pair_may_give_any_name`,
+  `s10::library_field_names_are_not_reserved`; `book_examples::s6_graph_is_a_list_of_steps`
+  gone; graph-web's card test has no "graph" row; the error corpus has no `E-RESERVED` case;
+  `many_expansions`' second error is an `E-NO-FIELD` (`w.z`) where it was `E-RESERVED`.
+  (The column, 20, is `z` as `cargo graph lint` points at it; the test is in the slow tier and
+  was not run.)
+
+Tests run: graph-compiler lib and `sections`; graph `all` filtered to `book_examples`,
+`library`, `optimizer`, `event`; graph `rust`; graph-web `all` filtered to `definition`,
+`repl`, `inspect`; graph-codegen `targets`; cargo-graph `targets_compare` and `error_corpus`
+(`UPDATE_ERRORS=1`: the one `E-RESERVED` case is gone, nothing else changed). Not run: the
+full tiers.

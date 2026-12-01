@@ -239,7 +239,7 @@ pub struct Inspected {
     /// The notation fields it has (symbol, field, where written), and those it lacks, why.
     pub works_with: Vec<(String, String, Option<Place>)>,
     pub lacks: Vec<(String, String)>,
-    /// Level 4: its set, what is left, `graph`, the rules that apply.
+    /// Level 4: its set, what is left, the rules that apply.
     pub about: Vec<(String, String)>,
     /// For a set: its definition as written, and the names it narrows.
     pub definition: Option<String>,
@@ -697,7 +697,7 @@ fn collect_sets(ev: &Ev, n: &Node, out: &mut Vec<(String, String)>) {
 fn data_fields(sv: &StructV) -> Vec<String> {
     sorted_fields(sv.fields())
         .into_iter()
-        .filter(|f| !super::view::NOTATION.contains(&f.as_str()) && !matches!(f.as_str(), "graph" | "fields" | "suffix"))
+        .filter(|f| !super::library::NOTATION.contains(&f.as_str()))
         .filter(|f| !super::library::library_properties().contains(f))
         .collect()
 }
@@ -1561,7 +1561,6 @@ impl Ev {
         let mut about = Vec::new();
         if ask.level >= 4 {
             about.push(("set (:type)".into(), self.set_text(&v, 0)));
-            about.push(("graph".into(), self.get_field(v.clone(), "graph", sp).ok().and_then(|g| self.view_text(&g, super::view::Bounds { bounded: true, known: false }, sp).ok()).unwrap_or_else(|| "—".into())));
             let rules: Vec<String> = match &v {
                 V::Struct(sv) => sv
                     .pieces

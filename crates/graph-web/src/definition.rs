@@ -574,7 +574,6 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
         (Some(p), _) if d.places.is_empty() => Some(format!(
             "Provided by the compiler: {} has it (section 10, “What a value already has”). The language cannot write it, so prelude.graph does not.",
             match p.on.as_str() {
-                "any" => "every value".to_string(),
                 "struct" => "the struct".to_string(),
                 k => format!("every {k}"),
             }

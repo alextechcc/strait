@@ -865,10 +865,7 @@ impl Ev {
         // (whether the struct has a value is asked where it is held, and of each value
         // where the walk reads it: the names are known without working anything out)
         let sv = sv.clone();
-        let fields = super::show::sorted_fields(sv.fields())
-            .into_iter()
-            .filter(|f| f != "graph")
-            .collect();
+        let fields = super::show::sorted_fields(sv.fields()).into_iter().collect();
         Ok(Some((sv, fields)))
     }
 
@@ -1141,16 +1138,6 @@ impl Ev {
                     return unsupported(span, "a map whose names arrive while the program runs")
                 }
             };
-            // every value has `graph`: a pair cannot give one (section 10)
-            if super::library::EVERY_VALUE_PROVIDES.contains(&key.as_str()) {
-                return err(
-                    "E-RESERVED",
-                    span,
-                    format!(
-                        "a pair cannot give the field `{key}`: every struct has it (section 10)"
-                    ),
-                );
-            }
             match fields.iter().position(|(k, _)| *k == key) {
                 None => fields.push((key, value)),
                 Some(i) => match self.known_same(&fields[i].1, &value, span)? {

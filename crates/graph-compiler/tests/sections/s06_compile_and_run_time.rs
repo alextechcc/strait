@@ -146,15 +146,13 @@ fn type_is_a_field_like_any_other() {
     shows(src, "h.type", "false");
 }
 
+/// No field is the compiler's (OPEN_QUESTIONS 131): a struct may write `graph` as any other
+/// name, and one that does not write it has none.
 #[test]
-fn graph_is_a_list_of_steps() {
-    let src = "\
-trip:  { km: F64, hours: F64, speed: km / hours, fast: speed > 100.0 };
-steps: trip.graph;
-[{ op: o, text: t, reads: r }, ..others]: steps;
-ok: r.len >= 0;
-";
-    holds(src, "ok");
+fn no_field_tells_how_a_value_is_worked_out() {
+    let trip = "trip:  { km: F64, hours: F64, speed: km / hours };\n";
+    fails(&format!("{trip}steps: trip.graph;"), "steps");
+    shows("box: { graph: 3 };\nv: box.graph;", "v", "3");
 }
 
 // Rust's rule for bare names in arms (a design decision of 2026-11-20; the book's sections 4
