@@ -978,3 +978,9 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   (`has("len")`), `named.rs`, `opfields.rs` (`comparison_v`), `library.rs` (`first` and
   `rest`), `forc.rs`'s `walk_set` and `maybe_lists`. That is a rule that depends on how a name
   is spelt. Move them to the same test.
+- **One compiler-provided field is left: `graph`** (`library::EVERY_VALUE_PROVIDES`, answered by
+  `graph_of`, and skipped by name in `forc.rs`, `named.rs`, `inspect.rs`, `definition.rs` and
+  `mod.rs`). CLAUDE.md says there are none. It is what the compiler knows about a value, which
+  is reflection. Move it to the decided `reflect`/`reify` (a field of a type class the prelude
+  writes, read like `text.chars`), then drop the list and the skips by name. Found merging
+  `eval-gaps-2` (coordinator, 2026-12-01).
