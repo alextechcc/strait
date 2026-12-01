@@ -390,6 +390,8 @@ pub(crate) fn compile_program(
     }
     r?;
     postlude_answers(lw.ev)?;
+    lw.ev.check_passes(Span::call_site())?;
+    lw.ev.cx.inlining = postlude_inlining(lw.ev)?;
     let (named_sets, set_of) = lw.named_sets();
     let (plain_types, plain_consts) = lw.plain_items();
     let Lower {
@@ -458,7 +460,12 @@ fn postlude_value(ev: &mut Ev, expr: &str) -> Result<V, Error> {
 
 /// The implementation properties the postlude names (`postlude.properties`).
 pub(crate) fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
-    let v = postlude_value(ev, "postlude.properties")?;
+    postlude_texts(ev, "postlude.properties")
+}
+
+/// A list of texts the postlude says (`postlude.properties`, `postlude.compiling`).
+pub(crate) fn postlude_texts(ev: &mut Ev, path: &str) -> Result<Vec<String>, Error> {
+    let v = postlude_value(ev, path)?;
     let mut out = Vec::new();
     for m in ev.list_items(&v, Span::call_site())?.unwrap_or_default() {
         if let V::Val(Value::Str(s)) = ev.need(m, Span::call_site())? {
@@ -550,6 +557,29 @@ fn postlude_answers(ev: &mut Ev) -> Result<(), Error> {
     Ok(())
 }
 
+/// The postlude's choice of which steps of a struct Rust runs are named (`postlude.inlining`,
+/// `graphlang.graph`), the same for every struct of the program: `graph::plan` obeys it.
+fn postlude_inlining(ev: &mut Ev) -> Result<crate::Inlining, Error> {
+    let span = Span::call_site();
+    let (v, _) = ev.pass_answer("inlining", vec![], span)?;
+    let V::Struct(sv) = &v else {
+        return Err(Error::new("E-POSTLUDE", span, "`postlude.inlining` is not a struct"));
+    };
+    let mut one = |f: &str| -> Result<crate::Naming, Error> {
+        let x = ev.field(sv, f, span)?;
+        match ev.need(x, span)? {
+            V::Val(Value::Tag(d, None)) if d.name == "InlinedStep" => Ok(crate::Naming::Inlined),
+            V::Val(Value::Tag(d, None)) if d.name == "NamedStep" => Ok(crate::Naming::Named),
+            other => Err(Error::new(
+                "E-POSTLUDE",
+                span,
+                format!("`postlude.inlining` gives its `{f}` as `{}`, not `InlinedStep` or `NamedStep`", ev.set_text(&other, 0)),
+            )),
+        }
+    };
+    Ok(crate::Inlining { once: one("once")?, fused: one("fused")? })
+}
+
 /// Whether the work of `t` sums the floats a walk makes (`[… for x in xs].sum`).
 fn float_sum_of_walk(cx: &mut crate::Cx, t: TermId) -> bool {
     use crate::graph::Repr;
@@ -599,16 +629,23 @@ fn asks_of_itself(cx: &crate::Cx, tpl: usize) -> i64 {
 }
 
 /// The postlude's choice of how the walks of the struct the program calls `name` are run
-/// (`postlude.parallel`, `graphlang.graph`), given the struct's settings: the generator obeys
-/// it.
-fn postlude_parallel(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Running, Error> {
-    let v = match ev.by_name.get(name).copied() {
-        Some(i) => ev.postlude_choice("parallel", i, span)?,
-        None => {
-            let build = V::Struct(StructV::new(vec![], None, &ev.made));
-            ev.postlude_given("parallel", "build", build, span)?
-        }
+/// (`postlude.parallel`, `graphlang.graph`), given the struct's settings, its name and whether
+/// it sums the floats a walk makes: the generator obeys it, and its warnings
+/// (`W-FLOAT-ORDER`) are told at the line each names.
+fn postlude_parallel(ev: &mut Ev, name: &str, sums_floats: bool, span: Span) -> Result<(crate::Running, Vec<Error>), Error> {
+    let fields = ev.setting_fields();
+    let field = fields.first().cloned().unwrap_or_else(|| "build".to_string());
+    let build = match ev.by_name.get(name).copied() {
+        Some(i) => ev.settings_of(i, &field)?,
+        None => V::Struct(StructV::new(vec![], None, &ev.made)),
     };
+    let given = vec![
+        (field, build),
+        ("name".to_string(), V::Val(Value::Str(name.into()))),
+        ("sums_floats".to_string(), V::Val(ev.cx.bool_val(sums_floats))),
+    ];
+    let (v, ws) = ev.pass_answer("parallel", given, span)?;
+    let warnings = ev.pass_warnings(&ws, span);
     let V::Struct(sv) = &v else {
         return Err(Error::new("E-POSTLUDE", span, format!("`postlude.parallel` of `{name}` is not a struct")));
     };
@@ -633,7 +670,7 @@ fn postlude_parallel(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Runni
             )),
         }
     };
-    Ok(crate::Running { few: one("few")?, short: one("short")?, more: one("more")?, floats: one("floats")?, at_least })
+    Ok((crate::Running { few: one("few")?, short: one("short")?, more: one("more")?, floats: one("floats")?, at_least }, warnings))
 }
 
 struct Lower<'a> {
@@ -1026,7 +1063,11 @@ impl Lower<'_> {
                                     known_structs: vec![],
                                     listed: vec![],
                                     keeping: postlude_keeping(self.ev, &name, span)?,
-                                    parallel: postlude_parallel(self.ev, &name, span)?,
+                                    parallel: {
+                                        let (p, ws) = postlude_parallel(self.ev, &name, false, span)?;
+                                        self.float_order.extend(ws);
+                                        p
+                                    },
                                     span,
                                 },
                             ));
@@ -1886,6 +1927,12 @@ impl Lower<'_> {
                 outputs,
             });
         }
+        // (a sum of floats over a walk the struct says runs at once: its additions may come in
+        // another order, and the answer differ in its last bits, question 116 (i); the pass
+        // warns, `W-FLOAT-ORDER`)
+        let sums_floats = outputs.iter().any(|o| float_sum_of_walk(&mut self.ev.cx, o.term));
+        let (parallel, ws) = postlude_parallel(self.ev, &name, sums_floats, span)?;
+        self.float_order.extend(ws);
         let mut ge = GraphExport {
             name: name.clone(),
             rust_name,
@@ -1897,7 +1944,7 @@ impl Lower<'_> {
             known_structs,
             listed,
             keeping: postlude_keeping(self.ev, &name, span)?,
-            parallel: postlude_parallel(self.ev, &name, span)?,
+            parallel,
             span,
         };
         for (t, csp, field) in cond_terms {
@@ -1936,26 +1983,6 @@ impl Lower<'_> {
             }
             let d = o.desc.clone();
             self.ev.cx.repr_of(&d, span).map_err(|_| Error::new("E-UNBOUNDED", span, format!("the output `{}` is in `{d}`, which has no Rust form (narrow it to a sized set with a `match`)", o.name)))?;
-        }
-        // a sum of floats over a walk the struct says runs at once: its additions may come
-        // in another order, and the answer differ in its last bits (question 116 (i))
-        if ge.parallel.floats == crate::Run::Parallel {
-            if let Some(o) = ge.outputs.iter().find(|o| float_sum_of_walk(&mut self.ev.cx, o.term)) {
-                // (at the line that says `Parallel`, where it is said by a path)
-                let at = match self.ev.by_name.get(&ge.name).copied() {
-                    Some(i) => self.ev.setting_said_at(i, "parallel").unwrap_or(span),
-                    None => span,
-                };
-                self.float_order.push(
-                    Error::new(
-                        "W-FLOAT-ORDER",
-                        at,
-                        format!("`{}` says `build.parallel: Parallel`, so its sum of floats `{}` may be worked out at once: it may then differ from the sum one after another in its last bits, as the additions come in another order", ge.name, o.name),
-                    )
-                    .with_because("a sum of floats depends on the order of its additions; a struct that says `Parallel` accepts another order")
-                    .with_help("to keep the order, say `build.parallel: Sequential`; to say it is meant, end the line with `// silence: W-FLOAT-ORDER`"),
-                );
-            }
         }
         self.exports.push(Export::Graph(ge));
         Ok(())

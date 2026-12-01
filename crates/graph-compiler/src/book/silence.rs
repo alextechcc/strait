@@ -14,6 +14,7 @@ use graph_syntax::book as ast;
 pub const WARNINGS: &[(&str, &str)] = &[
     ("W-ARM-NEVER", "an arm of a match that is never taken"),
     ("W-FLOAT-ORDER", "a sum of floats a struct that says `build.parallel: Parallel` works out at once"),
+    ("W-KEEPS-ALL", "a walk of the whole of a list that grows as the program runs, so every member of it is kept"),
     ("W-COPY-HIDES", "a field copied with `..x` that hides a name outside the braces"),
     ("W-PATTERN-NEW-NAME", "a pattern that makes a new name one slip from a name in scope"),
     ("W-PATTERN-READS", "a name in a pattern that is read where a new name may have been meant"),

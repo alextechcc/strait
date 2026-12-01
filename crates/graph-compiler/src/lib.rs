@@ -120,6 +120,30 @@ pub struct Running {
     pub at_least: usize,
 }
 
+/// How a step of a struct Rust runs is written (`postlude.inlining`): worked out in the one
+/// step that reads it, or a step of its own, named (a getter, or a cell). What a value is
+/// never depends on it, only how the Rust reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Naming {
+    Inlined,
+    Named,
+}
+
+/// The postlude's choice of which steps of a struct Rust runs are named, for each kind of
+/// step the generator tells apart (`postlude.inlining`): a step one other step reads, and a
+/// list a loop makes that one walk over it reads (walked with it, never made).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Inlining {
+    pub once: Naming,
+    pub fused: Naming,
+}
+
+impl Default for Inlining {
+    fn default() -> Self {
+        Inlining { once: Naming::Inlined, fused: Naming::Inlined }
+    }
+}
+
 impl Default for Running {
     fn default() -> Self {
         Running { few: Run::Sequential, short: Run::Sequential, more: Run::Sequential, floats: Run::Sequential, at_least: 64 }
@@ -232,6 +256,7 @@ impl Cx {
             extern_fns: vec![],
             templates: vec![],
             answers: Default::default(),
+            inlining: Default::default(),
             dfas: vec![],
             ports: vec![],
             depth: 0,

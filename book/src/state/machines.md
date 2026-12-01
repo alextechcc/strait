@@ -113,7 +113,21 @@ what a field reads of a growing list says how much that is:
 | `notices[0..100]` | the newest hundred |
 | `sent`, which nothing reads | nothing: what is new at its front is handed on and forgotten |
 | a value that can no longer change any output (a row whose `deleted` became true, and which is only filtered out) | nothing: it is dropped |
-| a walk of the whole list (`[n.text for n in notices]`) | all of it |
+| a walk of the whole list (`[n.text for n in notices]`) | all of it, with a warning |
 
-This is what the generated Rust keeps ([In Rust](in-rust.md)); the runtime the REPL uses
-keeps every event for now ([Not built yet](../limits/not-built-yet.md)).
+This is what the generated Rust keeps ([In Rust](in-rust.md)), and the choice is written in
+the language: the generator finds how each field reads a growing list, and the postlude's
+pass `kept` ([The prelude](../library/prelude.md)) chooses what is stored for it. A walk of
+the whole list keeps every member, and says so where it is read:
+
+```text
+warning[W-KEEPS-ALL]: `log.lines` walks the whole of a list that grows as the program runs, so every member of it is kept
+  = help: read a part of it (`xs[0..100]`) if that is not what you want; if it is, end the line with `// silence: W-KEEPS-ALL`
+```
+
+In `mode: Debug;`, or with `passes: { kept: false }` ([What the compiler
+makes](../rust/what-the-compiler-makes.md#how-the-program-is-compiled-mode-and-passes)), each
+reader keeps what it reads as written: a count is a count, not a flipped `bool`, and a row
+stays once deleted. The runtime the REPL uses keeps every event of an input for now ([Not
+built yet](../limits/not-built-yet.md)); of a value one step ago it keeps, as data, only the
+fields a copy in its `history` is read for, which the postlude's `past` chooses.

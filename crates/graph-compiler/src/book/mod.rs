@@ -46,6 +46,7 @@ pub(crate) mod matching;
 pub(crate) mod named;
 pub mod opfields;
 pub mod outline;
+pub mod passes;
 pub(crate) mod ops;
 pub(crate) mod programs;
 pub(crate) mod regex;
@@ -232,6 +233,8 @@ fn tuning_lint(ev: &mut Ev, items: &[graph_syntax::book::Item]) {
     use graph_syntax::book as ast;
     let Ok(settings) = lower::postlude_properties(ev) else { return };
     let is_setting = |n: &str| settings.iter().any(|s| s == n);
+    // (`mode: Release;`, `passes: { … }`: how the program is compiled, `postlude.compiling`)
+    let compiling = lower::postlude_texts(ev, "postlude.compiling").unwrap_or_default();
     let mut found = Vec::new();
     for item in items {
         let ast::Item::Statement(s) = item else { continue };
@@ -252,6 +255,9 @@ fn tuning_lint(ev: &mut Ev, items: &[graph_syntax::book::Item]) {
                 found.push((s.span, part.path.clone(), format!("`{}`", s.left)));
                 continue;
             };
+            if compiling.contains(&n.name) {
+                continue;
+            }
             // `App: { build: { … } };` gives settings only
             let only_settings = match &s.right.kind {
                 ast::ExprKind::Struct { entries } => entries.iter().all(|e| match e {

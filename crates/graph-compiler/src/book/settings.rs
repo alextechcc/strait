@@ -403,22 +403,6 @@ impl Ev {
         matches!(r, Ok(V::Struct(sv)) if fields.iter().any(|f| sv.has(f)))
     }
 
-    /// Where a path at the top of a file says the setting `setting` of definition `i`
-    /// (`App.build.parallel: Parallel;`), when one does.
-    pub(crate) fn setting_said_at(&mut self, i: usize, setting: &str) -> Option<Span> {
-        for ci in 0..self.conds.len() {
-            if self.setting_said(ci) != Some(i) {
-                continue;
-            }
-            let c = self.conds[ci].clone();
-            let Some((_, fields)) = c.condition_path() else { continue };
-            if fields.get(1).is_some_and(|f| f.name == setting) {
-                return Some(c.span);
-            }
-        }
-        None
-    }
-
     /// Where the program says a setting of definition `i`: the first name of the first path
     /// about it, else the definition's own name.
     fn said_at(&mut self, i: usize) -> Span {

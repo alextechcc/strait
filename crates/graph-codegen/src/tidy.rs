@@ -18,6 +18,9 @@ thread_local! {
     /// The `fn`s written where they are called when they are one expression called once
     /// (`inline_small_fns`): a struct's conditions the generator cannot name.
     static IN_PLACE: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
+    /// Whether a step read once is written where it is read (`postlude.inlining`'s `once`):
+    /// in `Debug` every step keeps its own `fn`.
+    pub(crate) static INLINING: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
 pub(crate) fn tidy(ts: TokenStream, in_place: &std::collections::BTreeSet<String>) -> TokenStream {
@@ -48,13 +51,16 @@ fn tidy_file(ts: TokenStream) -> TokenStream {
     // (the items outside every struct's module: a set's test is written where it is made)
     slice_params(&mut f.items);
     params_named_as_given(&mut f.items);
-    inline_assoc_once(&mut f.items);
+    let inlining = INLINING.with(|i| i.get());
+    if inlining {
+        inline_assoc_once(&mut f.items);
+    }
     for it in f.items.iter_mut() {
         if let syn::Item::Impl(im) = it {
             Tidy.visit_item_impl_mut(im);
         }
     }
-    for _ in 0..4 {
+    for _ in 0..if inlining { 4 } else { 0 } {
         if !inline_small_fns(&mut f.items) {
             break;
         }
@@ -2525,6 +2531,9 @@ fn ops(e: &Expr) -> Option<usize> {
 /// is written where it is read (`self.s41()` is `self.inputs.was.0 + 1`), as a person
 /// writes work no field names. Whether anything was.
 fn inline_private_steps(im: &mut syn::ItemImpl) -> bool {
+    if !INLINING.with(|i| i.get()) {
+        return false;
+    }
     // the private `fn name(&self) -> T { e }`s, with their expressions
     let mut steps: Vec<(String, Expr)> = Vec::new();
     for it in &im.items {

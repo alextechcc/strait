@@ -296,6 +296,9 @@ pub struct Cx {
     /// its givens (its parameters, in order), and how its answers are kept (its
     /// `build.memoize`, `postlude.answers`), set by the lowering.
     pub answers: std::collections::HashMap<usize, (String, Vec<String>, crate::Answers)>,
+    /// Which steps are named and which worked out where they are read (`postlude.inlining`),
+    /// set by the lowering; `graph::plan` obeys it.
+    pub inlining: crate::Inlining,
     /// The automata of `EachKind::Dfa`.
     pub dfas: Vec<Dfa>,
     pub ports: Vec<Port>,

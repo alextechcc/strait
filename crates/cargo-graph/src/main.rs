@@ -343,17 +343,33 @@ fn main() {
         };
         let show = |d: &graph_compiler::Error| d.render(Some(file), Some(&text));
         for u in sources {
-            let r = u
-                .relative_to(dir.clone())
-                .files(tuning.unwrap_or(graph_compiler::book::include::Files::Read))
-                .lower();
+            let u = u.relative_to(dir.clone()).files(tuning.unwrap_or(graph_compiler::book::include::Files::Read));
+            // (a program on events: the warnings the passes give while its `App` is written,
+            // `W-KEEPS-ALL`; one the generator does not write yet is linted as before)
+            let program = u.program().ok();
+            let late = program.as_ref().and_then(|p| graph_codegen::app_warnings(p).ok()).unwrap_or_default();
+            let r = u.lower();
             match r {
                 Err(d) => {
                     println!("{}", show(&d));
                     failed = true;
                 }
                 Ok(mut c) => {
-                    for w in &c.items.warnings {
+                    // (the generator read the text apart from the lowering: a warning of its is
+                    // silenced by a comment on its line, and the `W-SILENCE-UNUSED` the
+                    // lowering gave that comment is taken back, by line)
+                    let silences = program.as_ref().map(|p| p.silences.clone()).unwrap_or_default();
+                    let said = |w: &graph_compiler::Error| silences.iter().any(|s| !s.alone && s.line == w.line() && s.ids.iter().any(|id| id == w.code));
+                    let (quiet, late): (Vec<_>, Vec<_>) = late.into_iter().partition(|w| said(w));
+                    let mut warnings: Vec<graph_compiler::Error> = c
+                        .items
+                        .warnings
+                        .iter()
+                        .filter(|w| !(w.code == "W-SILENCE-UNUSED" && quiet.iter().any(|q| q.line() == w.line() && w.message.contains(&format!("`{}`", q.code)))))
+                        .cloned()
+                        .collect();
+                    warnings.extend(late);
+                    for w in &warnings {
                         println!("{}", show(w));
                     }
                     match cmd.as_str() {

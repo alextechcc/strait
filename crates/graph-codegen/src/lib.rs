@@ -19,7 +19,7 @@ pub mod runner;
 mod tidy;
 use post::*;
 
-pub use events::hearing;
+pub use events::{app_warnings, hearing};
 pub use book::{expand, library_anchors, std_features};
 pub use graph_compiler::Source;
 
@@ -11104,6 +11104,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         .flat_map(|e| [e.clone(), graph_compiler::book::lower::upper_camel(e)])
         .collect();
     tidy::ROOTS.with(|r| *r.borrow_mut() = roots);
+    tidy::INLINING.with(|i| i.set(g.cx.inlining.once == graph_compiler::Naming::Inlined));
     let out = tidy::tidy(
         quote! {
             #(#items)*
@@ -11113,6 +11114,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         &g.in_place_fns,
     );
     tidy::ROOTS.with(|r| r.borrow_mut().clear());
+    tidy::INLINING.with(|i| i.set(true));
     Ok(out)
 }
 

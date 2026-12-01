@@ -49,9 +49,9 @@ What Rust does not see is left out of the Rust items.
   runs is, one step ago, as it was then (`history[1]`); two or more steps back
   (`history[2]`) it is worked out again from its steps, so a value that reads the rest of
   the program sees the program as it is now there.
-- **What is kept** ([Step by step](../state/machines.md)): every input keeps every event for now;
-  the keep policy (a count, the newest few, a flipped `bool`, a row dropped once it can no
-  longer show) is not built yet.
+- **What is kept** ([Step by step](../state/machines.md)): the generated Rust keeps what the
+  keep policy chooses (a count, the newest few, a flipped `bool`, a row dropped once it can no
+  longer show); the runtime the REPL uses still keeps every event of an input.
 - **Refusing a run that can never end when building** ([A run](../state/a-run.md)): a thing
   that answers itself for ever builds, and stops at the host's limit as the program runs.
 - **Choices of values in Rust, the rest**: a list the program writes out and gives to Rust as

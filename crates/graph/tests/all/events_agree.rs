@@ -23,6 +23,9 @@ mod counter_target;
 #[path = "../../../graph-codegen/tests/targets/events/log.rs"]
 mod log_target;
 #[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/log_all.rs"]
+mod log_all_target;
+#[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/door.rs"]
 mod door_target;
 #[allow(dead_code)]
@@ -255,6 +258,47 @@ mod log {
             })
             .collect();
         three.run(steps);
+    }
+}
+
+// ------------------------------------------------------------------ 3b. a log of every notice
+
+mod log_all {
+    use super::*;
+    graph::graph! { include "tests/programs/events/log_all.graph"; }
+    use super::log_all_target as target;
+
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/log_all.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
+            said: |o| match *o {},
+            shown: |a| vec![("log.lines", format!("{:?}", a.log_lines))],
+            same_fields: true,
+        };
+        // every notice stays
+        let steps = (0..12)
+            .map(|n| Step {
+                gen: self::In::Notices(self::Notice { text: format!("n{n}") }),
+                target: target::In::Notices(target::Notice { text: format!("n{n}") }),
+                input: "notices",
+                text: format!("Notice: {{ text: \"n{n}\" }}"),
+            })
+            .collect();
+        three.run(steps);
+    }
+
+    #[test]
+    fn the_keep_policy_warns_that_every_notice_is_kept() {
+        let program = graph_syntax::book::parse_program_str(target::PROGRAM).unwrap();
+        let ws = graph_codegen::app_warnings(&program).expect("the app is written");
+        let codes: Vec<&str> = ws.iter().map(|w| w.code).collect();
+        assert_eq!(codes, ["W-KEEPS-ALL"], "{ws:?}");
+        assert_eq!(ws[0].line(), 3, "at `lines`, the field that walks the topic: {ws:?}");
+        assert!(ws[0].message.contains("`log.lines`"), "{}", ws[0].message);
     }
 }
 
@@ -1271,5 +1315,42 @@ mod evaluated {
         assert_eq!(r.show("todos.rows.keys"), "[0, 1, 4]");
         assert_eq!(r.show("[r.done for r in todos.rows.values]"), "[false, true, true]");
         assert_eq!(r.show("[r.deleted for r in todos.rows.values]"), "[true, false, false]");
+    }
+}
+
+// ------------------------------------------------------------------ the keep policy off: `Debug`
+
+mod todos_debug {
+    use super::*;
+    graph::graph! { include ["tests/programs/events/todos.graph", "tests/programs/events/debug.graph"]; }
+    use super::todos_target as target;
+
+    /// The todos with `mode: Debug;`: the keep policy keeps what each field reads as written
+    /// (`done` a count, not a flipped `bool`; a deleted row stays, its flag set), and the app
+    /// still agrees with the evaluator and with the target in what it sends.
+    #[test]
+    fn the_three_agree() {
+        let a = App::new();
+        assert_eq!(format!("{a:?}"), "App { todos_rows: {}, next_place: 0 }");
+        let three = Three {
+            program: concat!(include_str!("../programs/events/todos.graph"), include_str!("../programs/events/debug.graph")),
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
+            said: |o| match *o {},
+            shown: |a| {
+                let rows: Vec<String> = a
+                    .todos_rows
+                    .iter()
+                    .filter(|(_, r)| !r.todos_rows_deleted)
+                    .map(|(k, r)| format!("[{k}, {}, {}]", quoted(&r.title), r.todos_rows_done % 2 == 1))
+                    .collect();
+                vec![("[[k, r.title, r.done] for [k, r] in todos.rows.pairs, keep in match r.deleted { true => [], false => [k] }]", format!("[{}]", rows.join(", ")))]
+            },
+            same_fields: false,
+        };
+        let add = |t: &str| Step { gen: self::In::Todos(self::Add { title: t.into() }), target: target::In::Todos(target::Add { title: t.into() }), input: "todos", text: format!("Add: {{ title: {t:?} }}") };
+        let toggle = |k: u64| Step { gen: self::In::TodosRows(k, self::RowEvent::Toggle), target: target::In::TodosRows(k, target::RowEvent::Toggle), input: Box::leak(format!("todos → rows → {k}").into_boxed_str()), text: "Toggle".into() };
+        let delete = |k: u64| Step { gen: self::In::TodosRows(k, self::RowEvent::Delete), target: target::In::TodosRows(k, target::RowEvent::Delete), input: Box::leak(format!("todos → rows → {k}").into_boxed_str()), text: "Delete".into() };
+        three.run(vec![add("milk"), add("eggs"), toggle(1), add("tea"), delete(0), toggle(1), toggle(3), add("jam"), toggle(7)]);
     }
 }

@@ -156,6 +156,8 @@ enum RateShape {
 }
 
 struct Model<'a> {
+    /// The program as written (its `include`s read in place): what the postlude's passes read.
+    program: &'a ast::Program,
     /// The program's statements, in order.
     order: Vec<&'a ast::Statement>,
     user: HashMap<&'a str, Vec<&'a ast::Statement>>,
@@ -364,6 +366,7 @@ impl<'a> Model<'a> {
         }
         let lit_of = |name: &str| -> usize { libm.get(name).and_then(|v| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0) };
         let mut m = Model {
+            program,
             lit_map: lit_of("EventMapping"),
             lit_handler: lit_of("EventHandler"),
             lit_changed: lit_of("Changed"),
@@ -1057,6 +1060,8 @@ enum Form<'a> {
 
 struct Kept<'a> {
     name: String,
+    /// The path of the field that reads the input (`["log", "lines"]`), for the keep policy.
+    at: Vec<String>,
     input: usize,
     form: Form<'a>,
     ty: Ty,
@@ -1077,6 +1082,33 @@ struct Kept<'a> {
     drops: bool,
     /// A count read only as whether it is above 0: a `bool` set by its first event.
     once: bool,
+}
+
+/// A field whose value may be kept as one sum of counts (`sum_candidates`): the counts it reads,
+/// each with its coefficient, and the constant.
+struct SumCand<'a> {
+    obj: Rc<Obj<'a>>,
+    field: String,
+    counts: Vec<usize>,
+    coef: Vec<i128>,
+    start: i128,
+}
+
+/// A window as long as the input: every member (`KeptWhole`).
+const WHOLE: usize = usize::MAX;
+
+/// What the keep policy (`postlude.kept`) chose for a reader of an input.
+#[derive(Clone, Debug, PartialEq)]
+enum Choice {
+    Count,
+    Sum,
+    Parity,
+    Flag,
+    Dropped,
+    Newest(usize),
+    Value,
+    Nothing,
+    Whole,
 }
 
 /// A field whose value is kept as one sum of counts (`Form::Sum`).
@@ -1275,6 +1307,13 @@ struct L<'a> {
     page_fns: RefCell<Vec<(Ident, TokenStream)>>,
     /// The kept values the arm whose page parts are being written changed.
     arm_written: RefCell<BTreeSet<usize>>,
+    /// The program's postlude (`graph_compiler::book::passes`), made the first time a pass is
+    /// asked.
+    postlude: RefCell<Option<Rc<graph_compiler::book::passes::Postlude>>>,
+    /// How many of the kept values the keep policy has been asked about.
+    kept_asked: Cell<usize>,
+    /// The warnings the passes gave (`W-KEEPS-ALL`).
+    warnings: RefCell<Vec<Error>>,
 }
 
 /// How deep deliveries straight into a thing inside may nest (a chain of things each sending
@@ -1298,18 +1337,35 @@ pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
 
 /// The `App` of a program on events read with the library `lib`.
 fn app_with(program: &ast::Program, lib: &ast::Program) -> R<Option<TokenStream>> {
+    app_and_warnings(program, lib).map(|(a, _)| a)
+}
+
+/// The `App` of a program on events read with the library `lib`, and the warnings the passes
+/// gave while it was written (`W-KEEPS-ALL`).
+fn app_and_warnings(program: &ast::Program, lib: &ast::Program) -> R<(Option<TokenStream>, Vec<Error>)> {
     let m = Model::new(program, lib);
     let l = L::new(&m)?;
     if !l.inputs.borrow().iter().any(|i| !i.runtime) {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     }
     l.walk()?;
     // on events: something reads an input, or a thing has one
     if l.kept.borrow().is_empty() && l.ons.borrow().is_empty() && !l.inputs.borrow().iter().any(|i| i.owner.is_some()) {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     }
     // (`fn`s that say the same written once, as for every program)
-    l.lower().map(|t| Some(crate::post::share_tokens(t)))
+    let app = l.lower().map(|t| Some(crate::post::share_tokens(t)))?;
+    Ok((app, l.warnings.take()))
+}
+
+/// The warnings the passes give while the `App` of a program on events is written
+/// (`W-KEEPS-ALL`), for `cargo graph lint` and the tests (`graph!` cannot show a warning),
+/// those a `// silence:` comment names among them: the host leaves those out with the
+/// compiler's own (`cargo graph lint`). A program the generator does not write yet gives
+/// that error.
+pub fn app_warnings(program: &ast::Program) -> R<Vec<Error>> {
+    let lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)?;
+    app_and_warnings(program, &lib).map(|(_, w)| w)
 }
 
 /// The kinds of event a program declares (with their fields) and the things with an id it
@@ -1404,6 +1460,9 @@ impl<'a> L<'a> {
             settled: Cell::new(false),
             page_fns: RefCell::new(Vec::new()),
             arm_written: RefCell::new(BTreeSet::new()),
+            postlude: RefCell::new(None),
+            kept_asked: Cell::new(0),
+            warnings: RefCell::new(Vec::new()),
         };
         // the inputs: the program's things' lists of events nothing gives (a thing anywhere in a
         // value, `counter → plus`), then the topics
@@ -2861,7 +2920,20 @@ impl<'a> L<'a> {
                 });
                 match filter {
                     Some(p) => Ok(V::Filtered(i, p, env.clone())),
-                    None => not_built("a walk of a whole input: it keeps every event (W-KEEPS-ALL)"),
+                    // a walk of the whole input: every event, newest first (the keep policy
+                    // warns, `W-KEEPS-ALL`)
+                    None => {
+                        self.note_var(i, pat, env);
+                        if let Moment::Init = self.moment() {
+                            return Ok(V::List(Rc::new(Vec::new())));
+                        }
+                        let body = match (&pat.kind, &f.body.kind) {
+                            (ast::PatternKind::Name(a), ast::ExprKind::Name(b)) if a.name == b.name => None,
+                            _ => Some((pat, &*f.body, env.clone())),
+                        };
+                        let k = self.keep(i, key(f), Form::Window(WHOLE, body))?;
+                        self.read_kept(k)
+                    }
                 }
             }
             V::List(l) => {
@@ -2931,7 +3003,11 @@ impl<'a> L<'a> {
         }
         let ev_ty = self.member_ty(i)?;
         let k = self.kept.borrow().len();
-        self.kept.borrow_mut().push(Kept { name: name.clone(), input: i, form: form.clone(), ty: Ty::Bool, init: V::Bool(false), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false, once: false });
+        let reader_at = match self.field_stack.borrow().last() {
+            Some((o, f)) => o.path.iter().cloned().chain(std::iter::once(f.clone())).collect(),
+            None => vec![self.inputs.borrow()[i].name.clone()],
+        };
+        self.kept.borrow_mut().push(Kept { name: name.clone(), at: reader_at, input: i, form: form.clone(), ty: Ty::Bool, init: V::Bool(false), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false, once: false });
         self.kept_of.borrow_mut().insert((at, owner), k);
         let (ty, init) = match &form {
             Form::Count(_) | Form::Sum => (Ty::I64, V::Int(0, None)),
@@ -2949,11 +3025,13 @@ impl<'a> L<'a> {
                         self.ty_of(&v)?
                     }
                 };
-                let c = format_ident!("{}", name.to_uppercase());
                 let n = *n;
-                let nl = Literal::usize_unsuffixed(n);
-                self.consts.borrow_mut().push((c.clone(), quote!(usize), quote!(#nl), format!("How many `{}` keeps: the newest {n}.", name.replace('_', "."))));
-                self.kept.borrow_mut()[k].len_const = Some(c);
+                if n != WHOLE {
+                    let c = format_ident!("{}", name.to_uppercase());
+                    let nl = Literal::usize_unsuffixed(n);
+                    self.consts.borrow_mut().push((c.clone(), quote!(usize), quote!(#nl), format!("How many `{}` keeps: the newest {n}.", name.replace('_', "."))));
+                    self.kept.borrow_mut()[k].len_const = Some(c);
+                }
                 (Ty::Deque(Box::new(elem)), V::List(Rc::new(Vec::new())))
             }
             Form::Newest(e, env) => {
@@ -4265,13 +4343,16 @@ impl<'a> L<'a> {
                 } else {
                     let Ty::Deque(et) = &ty else { unreachable!() };
                     let x = self.to_rust(&elem, et)?;
-                    let c = self.kept.borrow()[k].len_const.clone().unwrap();
-                    code.push(quote! {
-                        if self.#id.len() == #c {
-                            self.#id.pop_back();
-                        }
-                        self.#id.push_front(#x);
-                    });
+                    match self.kept.borrow()[k].len_const.clone() {
+                        Some(c) => code.push(quote! {
+                            if self.#id.len() == #c {
+                                self.#id.pop_back();
+                            }
+                            self.#id.push_front(#x);
+                        }),
+                        // (every event: `KeptWhole`)
+                        None => code.push(quote!(self.#id.push_front(#x);)),
+                    }
                 }
             }
             Form::Newest(e, env) => {
@@ -4832,8 +4913,16 @@ impl<'a> L<'a> {
                             self.copy(&t) && self.eq(&t) && !self.kept.borrow()[r].derived
                         });
                         if cheap && self.copy(&vt) && self.eq(&vt) && !read.is_empty() {
-                            self.kept.borrow_mut()[k].derived = true;
-                            continue;
+                            // (a value the keep policy may choose not to store)
+                            let facts = self.reader_facts(k, false, false, false, true);
+                            let choice = match facts {
+                                Some(f) => self.ask_kept(&[(k, f)])?.pop(),
+                                None => None,
+                            };
+                            if choice == Some(Choice::Nothing) {
+                                self.kept.borrow_mut()[k].derived = true;
+                                continue;
+                            }
                         }
                     }
                 }
@@ -4862,10 +4951,7 @@ impl<'a> L<'a> {
             // (the page's functions are written again, from what is kept as it is now)
             self.page_fns.borrow_mut().clear();
             if pass == 1 {
-                self.find_sums()?;
-                self.find_flips();
-                self.find_sets();
-                self.find_drops();
+                self.keep_policy()?;
                 self.settled.set(true);
             }
             let n = (self.kept.borrow().len(), self.outs.borrow().len(), self.structs.borrow().len());
@@ -4884,6 +4970,8 @@ impl<'a> L<'a> {
             }
         }
         self.page_fns.borrow_mut().clear();
+        // (what was found after the keep policy was asked keeps what it reads as written)
+        self.keep_policy_rest()?;
         self.start()?;
         self.settle()?;
         let first = self.static_out.borrow().clone();
@@ -4905,11 +4993,170 @@ impl<'a> L<'a> {
 
     // ------------------------------------------------------------ the items
 
+    // ------------------------------------------------------------ the keep policy
+
+    /// The program's postlude, made the first time a pass is asked.
+    fn postlude(&self) -> R<Rc<graph_compiler::book::passes::Postlude>> {
+        if let Some(p) = self.postlude.borrow().as_ref() {
+            return Ok(p.clone());
+        }
+        let p = Rc::new(graph_compiler::book::passes::Postlude::new(self.m.program)?);
+        *self.postlude.borrow_mut() = Some(p.clone());
+        Ok(p)
+    }
+
+    /// The facts of reader `k` as the keep policy reads them (`ListReader`), or `None` for a
+    /// value the generator made (a sum).
+    fn reader_facts(&self, k: usize, summed: bool, parity: bool, started: bool, derived: bool) -> Option<String> {
+        let kb = self.kept.borrow();
+        let reads = match &kb[k].form {
+            Form::Count(_) => "CountRead".to_string(),
+            Form::Any(..) => "SearchRead".to_string(),
+            Form::Window(WHOLE, _) => "WholeRead".to_string(),
+            Form::Window(n, _) => format!("WindowRead: {{ newest: {n} }}"),
+            Form::Newest(..) => "NewestRead".to_string(),
+            Form::Sum => return None,
+        };
+        let at: Vec<String> = kb[k].at.iter().map(|p| graph_compiler::book::passes::quoted(p)).collect();
+        drop(kb);
+        let row_flag = self.row_flag(k);
+        Some(format!(
+            "{{ at: [{}], reads: {reads}, summed: {summed}, parity: {parity}, started: {started}, row_flag: {row_flag}, derived: {derived} }}",
+            at.join(", ")
+        ))
+    }
+
+    /// `postlude.kept`'s choice for each of `readers` (kept values, with their facts), checked
+    /// against what each reads: a choice that does not keep what the reader reads, or that
+    /// rests on a fact not found, is an error, never Rust that reads something else. Its
+    /// warnings are kept for the host (`app_warnings`).
+    fn ask_kept(&self, readers: &[(usize, String)]) -> R<Vec<Choice>> {
+        if readers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let given = format!("{{ readers: [{}] }}", readers.iter().map(|(_, f)| f.as_str()).collect::<Vec<_>>().join(", "));
+        let (v, ws) = self.postlude()?.ask("kept", &given)?;
+        for w in ws {
+            let at = graph_compiler::book::passes::span_of_path(self.m.program, &w.at).unwrap_or_else(sp);
+            self.warnings.borrow_mut().push(w.error(at));
+        }
+        let graph_compiler::book::events::Data::List(cs) = &v else {
+            return Err(Error::new("E-POSTLUDE", sp(), format!("`postlude.kept` gives `{v}`, not a list of choices")));
+        };
+        if cs.len() != readers.len() {
+            return Err(Error::new("E-POSTLUDE", sp(), format!("`postlude.kept` gives {} choices for {} readers", cs.len(), readers.len())));
+        }
+        let mut out = Vec::new();
+        for ((k, facts), c) in readers.iter().zip(cs) {
+            let choice = match c {
+                graph_compiler::book::events::Data::Id(graph_compiler::value::Value::Tag(d, None)) => match d.name.as_str() {
+                    "KeptCount" => Some(Choice::Count),
+                    "KeptSum" => Some(Choice::Sum),
+                    "KeptParity" => Some(Choice::Parity),
+                    "KeptFlag" => Some(Choice::Flag),
+                    "KeptDropped" => Some(Choice::Dropped),
+                    "KeptValue" => Some(Choice::Value),
+                    "KeptNothing" => Some(Choice::Nothing),
+                    "KeptWhole" => Some(Choice::Whole),
+                    _ => None,
+                },
+                graph_compiler::book::events::Data::Struct(fs) => match fs.as_slice() {
+                    [(f, graph_compiler::book::events::Data::Num(n))] if f == "count" => n.to_integer().try_into().ok().map(Choice::Newest),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let Some(choice) = choice else {
+                return Err(Error::new("E-POSTLUDE", sp(), format!("`postlude.kept` gives `{c}` for `{facts}`, which is not one of `Kept`")));
+            };
+            // the checker: the choice keeps what the reader reads, by a fact found
+            let has = |f: &str| facts.contains(&format!("{f}: true"));
+            let fits = match (&self.kept.borrow()[*k].form, &choice) {
+                (Form::Count(_), Choice::Count) => true,
+                (Form::Count(_), Choice::Sum) => has("summed"),
+                (Form::Count(_), Choice::Parity) => has("parity"),
+                (Form::Count(_), Choice::Flag) => has("started"),
+                (Form::Count(_), Choice::Dropped) => has("started") && has("row_flag"),
+                (Form::Any(..), Choice::Flag) => true,
+                (Form::Any(..), Choice::Dropped) => has("row_flag"),
+                (Form::Window(WHOLE, _), Choice::Whole) => true,
+                (Form::Window(n, _), Choice::Newest(m)) => *n != WHOLE && n == m,
+                (Form::Newest(..), Choice::Value) => true,
+                (Form::Newest(..), Choice::Nothing) => has("derived"),
+                _ => false,
+            };
+            if !fits {
+                return Err(Error::new("E-POSTLUDE", sp(), format!("`postlude.kept` chooses `{c}` for `{facts}`, which does not keep what that reader reads")));
+            }
+            out.push(choice);
+        }
+        Ok(out)
+    }
+
+    /// The keep policy, asked once what the arms and the looks read is found: the facts of each
+    /// reader of an input (what it reads, and what working out the field it is read in at
+    /// chosen counts shows), and what `postlude.kept` chooses to store for it, obeyed.
+    fn keep_policy(&self) -> R<()> {
+        let sums = self.sum_candidates()?;
+        let flips = self.flip_candidates();
+        let sets = self.set_candidates();
+        let n = self.kept.borrow().len();
+        let mut readers = Vec::new();
+        for k in 0..n {
+            let summed = sums.iter().any(|c| c.counts.contains(&k));
+            let parity = flips.iter().any(|x| x.0 == k);
+            let started = sets.iter().any(|x| x.0 == k);
+            if let Some(f) = self.reader_facts(k, summed, parity, started, false) {
+                readers.push((k, f));
+            }
+        }
+        self.kept_asked.set(n);
+        let choices = self.ask_kept(&readers)?;
+        let chosen = |k: usize| readers.iter().position(|r| r.0 == k).map(|j| choices[j].clone());
+        // a sum folds its counts only when each is chosen to be in it
+        for c in &sums {
+            if c.counts.iter().all(|&k| chosen(k) == Some(Choice::Sum)) {
+                self.fold_sum(c);
+            }
+        }
+        for (k, o, f, b) in &flips {
+            if chosen(*k) == Some(Choice::Parity) {
+                self.flip(*k, o, f, *b);
+            }
+        }
+        for (k, o, f) in &sets {
+            if matches!(chosen(*k), Some(Choice::Flag | Choice::Dropped)) {
+                self.set_once(*k, o, f);
+            }
+        }
+        for (k, _) in &readers {
+            if chosen(*k) == Some(Choice::Dropped) {
+                self.kept.borrow_mut()[*k].drops = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// The keep policy asked about the readers found after it was first asked: each keeps
+    /// what it reads as written (nothing is found of how its field reads it).
+    fn keep_policy_rest(&self) -> R<()> {
+        let n = self.kept.borrow().len();
+        let mut readers = Vec::new();
+        for k in self.kept_asked.get()..n {
+            if let Some(f) = self.reader_facts(k, false, false, false, false) {
+                readers.push((k, f));
+            }
+        }
+        self.kept_asked.set(n);
+        self.ask_kept(&readers).map(|_| ())
+    }
+
     /// The fields whose value is a whole number made of counts read nowhere else, each with a
     /// coefficient, and a constant (`20 + warmer.received.len - cooler.received.len`): kept as
     /// that one number (TODO.md, "counts read only as their sum"). The coefficients are found
     /// by working the field out, as written, with the counts at chosen values.
-    fn find_sums(&self) -> R<()> {
+    fn sum_candidates(&self) -> R<Vec<SumCand<'a>>> {
+        let mut found = Vec::new();
         let readers = self.count_readers.borrow().iter().map(|(k, v)| (*k, v.clone())).collect::<Vec<_>>();
         let mut by_field: Vec<((Rc<Obj<'a>>, String), Vec<usize>)> = Vec::new();
         for (k, rs) in readers {
@@ -4970,25 +5217,32 @@ impl<'a> L<'a> {
             if coef == [1] && start == 0 {
                 continue;
             }
-            let name = match o.name() {
-                n if n.is_empty() => f.clone(),
-                n => format!("{n}_{f}"),
-            };
-            let s = self.kept.borrow().len();
-            let input = self.kept.borrow()[counts[0]].input;
-            self.kept.borrow_mut().push(Kept { name, input: usize::MAX - input, form: Form::Sum, ty: Ty::I64, init: V::Int(start, None), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false, once: false });
-            for (&k, &c) in counts.iter().zip(&coef) {
-                self.kept.borrow_mut()[k].folded = Some((s, c));
-            }
-            self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.clone(), kept: s, start: V::Int(start, None) });
+            found.push(SumCand { obj: o.clone(), field: f.clone(), counts, coef, start });
         }
-        Ok(())
+        Ok(found)
+    }
+
+    /// The counts of `c` kept as one sum (the keep policy chose `KeptSum` for each).
+    fn fold_sum(&self, c: &SumCand<'a>) {
+        let SumCand { obj: o, field: f, counts, coef, start } = c;
+        let name = match o.name() {
+            n if n.is_empty() => f.clone(),
+            n => format!("{n}_{f}"),
+        };
+        let s = self.kept.borrow().len();
+        let input = self.kept.borrow()[counts[0]].input;
+        self.kept.borrow_mut().push(Kept { name, at: Vec::new(), input: usize::MAX - input, form: Form::Sum, ty: Ty::I64, init: V::Int(*start, None), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false, once: false });
+        for (&k, &c) in counts.iter().zip(coef) {
+            self.kept.borrow_mut()[k].folded = Some((s, c));
+        }
+        self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.clone(), kept: s, start: V::Int(*start, None) });
     }
 
     /// The counts read nowhere but in one field whose value is whether the count is odd (or
     /// even): kept as that `bool`, flipped by each event (`[t for t: Toggle in received].len %
     /// 2 == 1`). Found as the sums are, by working the field out at chosen counts.
-    fn find_flips(&self) {
+    fn flip_candidates(&self) -> Vec<(usize, Rc<Obj<'a>>, String, bool)> {
+        let mut found = Vec::new();
         let readers = self.count_readers.borrow().iter().map(|(k, v)| (*k, v.clone())).collect::<Vec<_>>();
         for (k, rs) in readers {
             {
@@ -5022,24 +5276,31 @@ impl<'a> L<'a> {
             if vs != [Some(b), Some(!b), Some(b), Some(!b)] {
                 continue;
             }
-            {
-                let mut kb = self.kept.borrow_mut();
-                kb[k].flip = true;
-                kb[k].ty = Ty::Bool;
-                kb[k].init = V::Bool(b);
-                // named for the field it is
-                if self.kept_row_of(&kb[k]).is_some() || kb[k].name.ends_with(f.as_str()) {
-                    kb[k].name = f.clone();
-                }
-            }
-            self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.clone(), kept: k, start: V::Bool(b) });
+            found.push((k, o.clone(), f.clone(), b));
         }
+        found
+    }
+
+    /// Count `k` kept as a `bool` flipped by each event (the keep policy chose `KeptParity`).
+    fn flip(&self, k: usize, o: &Rc<Obj<'a>>, f: &str, b: bool) {
+        {
+            let mut kb = self.kept.borrow_mut();
+            kb[k].flip = true;
+            kb[k].ty = Ty::Bool;
+            kb[k].init = V::Bool(b);
+            // named for the field it is
+            if self.kept_row_of(&kb[k]).is_some() || kb[k].name.ends_with(f) {
+                kb[k].name = f.to_string();
+            }
+        }
+        self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.to_string(), kept: k, start: V::Bool(b) });
     }
 
     /// The counts read nowhere but in one field whose value is whether the count is above 0
     /// (`remove.received.len > 0`): kept as that `bool`, set by the first event, a flag that
     /// never goes back. Found as the flips are, by working the field out at chosen counts.
-    fn find_sets(&self) {
+    fn set_candidates(&self) -> Vec<(usize, Rc<Obj<'a>>, String)> {
+        let mut found = Vec::new();
         let readers = self.count_readers.borrow().iter().map(|(k, v)| (*k, v.clone())).collect::<Vec<_>>();
         for (k, rs) in readers {
             {
@@ -5072,33 +5333,32 @@ impl<'a> L<'a> {
             if vs != [Some(false), Some(true), Some(true), Some(true)] {
                 continue;
             }
-            {
-                let mut kb = self.kept.borrow_mut();
-                kb[k].once = true;
-                kb[k].ty = Ty::Bool;
-                kb[k].init = V::Bool(false);
-                if self.kept_row_of(&kb[k]).is_some() || kb[k].name.ends_with(f.as_str()) {
-                    kb[k].name = f.clone();
-                }
-            }
-            self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.clone(), kept: k, start: V::Bool(false) });
+            found.push((k, o.clone(), f.clone()));
         }
+        found
+    }
+
+    /// Count `k` kept as a `bool` set by its first event (the keep policy chose `KeptFlag`).
+    fn set_once(&self, k: usize, o: &Rc<Obj<'a>>, f: &str) {
+        {
+            let mut kb = self.kept.borrow_mut();
+            kb[k].once = true;
+            kb[k].ty = Ty::Bool;
+            kb[k].init = V::Bool(false);
+            if self.kept_row_of(&kb[k]).is_some() || kb[k].name.ends_with(f) {
+                kb[k].name = f.to_string();
+            }
+        }
+        self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.to_string(), kept: k, start: V::Bool(false) });
     }
 
     /// A row's flag that never goes back (`received is [.., Delete, ..]`, a count above 0), read
     /// by nothing but the walk of the row's own fields and the tests that keep the rows it is
     /// not set on, of rows nothing reads whole: once it is set the row can no longer change
     /// anything that is read, so it is dropped (`rows`).
-    fn find_drops(&self) {
-        let n = self.kept.borrow().len();
-        for k in 0..n {
-            let Some(r) = self.kept_row(k) else { continue };
-            let mut kb = self.kept.borrow_mut();
-            let flag = matches!(kb[k].form, Form::Any(..)) || kb[k].once;
-            if flag && !self.read_inside.borrow().contains(&k) && !self.rows_whole.borrow().contains(&r) {
-                kb[k].drops = true;
-            }
-        }
+    fn row_flag(&self, k: usize) -> bool {
+        let Some(r) = self.kept_row(k) else { return false };
+        !self.read_inside.borrow().contains(&k) && !self.rows_whole.borrow().contains(&r)
     }
 
     fn kept_row_of(&self, k: &Kept<'a>) -> Option<usize> {
@@ -5141,13 +5401,16 @@ impl<'a> L<'a> {
             fields.push(quote!(#[doc = #d] #id: #t,));
             let x = match (&ty, &init) {
                 (Ty::Deque(et), V::List(l)) => {
-                    let c = len.unwrap();
                     all_default = false;
+                    let made = match &len {
+                        Some(c) => quote!(::std::collections::VecDeque::with_capacity(#c)),
+                        None => quote!(::std::collections::VecDeque::new()),
+                    };
                     if l.is_empty() {
-                        quote!(::std::collections::VecDeque::with_capacity(#c))
+                        made
                     } else {
                         let xs = l.iter().map(|x| self.to_rust(x, et)).collect::<R<Vec<_>>>()?;
-                        quote!({ let mut q = ::std::collections::VecDeque::with_capacity(#c); #(q.push_back(#xs);)* q })
+                        quote!({ let mut q = #made; #(q.push_back(#xs);)* q })
                     }
                 }
                 _ => {
@@ -5717,7 +5980,7 @@ fn operand_of(ts: &TokenStream) -> TokenStream {
 /// Whether a field's start, as written, can be in a `const fn`: literals, paths and struct
 /// literals, and the `const` constructors of the stores (`String::new`, `BTreeMap::new`).
 fn const_init(ts: &TokenStream) -> bool {
-    const CONST_NEW: &[&str] = &["String", "BTreeMap", "Vec"];
+    const CONST_NEW: &[&str] = &["String", "BTreeMap", "Vec", "VecDeque"];
     let tt: Vec<TokenTree> = ts.clone().into_iter().collect();
     for (i, t) in tt.iter().enumerate() {
         match t {

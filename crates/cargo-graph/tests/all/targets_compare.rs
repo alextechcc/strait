@@ -971,6 +971,13 @@ fn ev_log_against_its_target() {
 }
 
 #[test]
+fn ev_log_all_against_its_target() {
+    // a walk of the whole topic: every notice, newest first, of only the field read; no bound,
+    // so no constant and a `const fn new` (the keep policy's `KeptWhole`, with `W-KEEPS-ALL`)
+    check_events("log_all", EV_LOG_ALL, &["log_lines: ::std::collections::VecDeque<String>,", "self.log_lines.push_front(n.text);", "VecDeque::new()", "pub const fn new() -> Self"]);
+}
+
+#[test]
 fn ev_door_against_its_target() {
     // one step for both doors, a `const fn` of the value one step ago and the event
     check_events(
@@ -1263,6 +1270,7 @@ const EV_KNOB: f64 = 1.05;
 const EV_ELEMENTS: f64 = 1.59;
 const EV_NESTED: f64 = 1.70;
 const EV_LOG: f64 = 1.04;
+const EV_LOG_ALL: f64 = 1.04;
 const EV_DOOR: f64 = 1.06;
 const EV_FILTER: f64 = 0.97;
 const EV_FORM: f64 = 1.12;

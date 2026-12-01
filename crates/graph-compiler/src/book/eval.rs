@@ -246,6 +246,12 @@ pub struct Ev {
     pub warnings: Vec<Error>,
     /// The program's `// silence: W-…` comments (`silence.rs`): the warnings not given.
     pub silences: Vec<ast::Silence>,
+    /// The facts given to the postlude's passes as text (`passes.rs`): kept as long as the
+    /// evaluator, which knows a literal by where its tree is.
+    pub(crate) pass_givens: Vec<Rc<ast::Expr>>,
+    /// Where the library's `main` is written (`load_main`): the program's names as fields of
+    /// one struct, written by the library, so a name no struct may write (`sum`) is one there.
+    pub(crate) main_literal: usize,
     /// What the program reads, for the names and fields nothing reads (`unused.rs`).
     pub unused: super::unused::Unused,
     /// Above zero while an exported name is checked: every field worked out then is read
@@ -845,6 +851,8 @@ impl Ev {
             conds: vec![],
             warnings: vec![],
             silences: vec![],
+            pass_givens: vec![],
+            main_literal: 0,
             unused: Default::default(),
             unused_all: 0,
             rest_arms: HashMap::new(),
@@ -1203,9 +1211,11 @@ impl Ev {
             return Ok(());
         };
         let i = self.defs.len();
+        let s = Rc::new(s);
+        self.main_literal = &s.right as *const ast::Expr as usize;
         self.defs.push(Rc::new(NameDef {
             name: name.to_string(),
-            sources: vec![Source::Stmt(Rc::new(s))],
+            sources: vec![Source::Stmt(s)],
             state: RefCell::new(DefState::Todo),
             used: Cell::new(false),
             lib: true,
@@ -3129,7 +3139,7 @@ impl Ev {
             .then(|| n.name.clone())
         });
         // the library writes the fields every value has (`prelude.graph`)
-        let reserved = reserved.filter(|_| !in_library(env));
+        let reserved = reserved.filter(|_| !in_library(env) && e as *const ast::Expr as usize != self.main_literal);
         if let Some(r) = reserved {
             return Err(Error::new(
                 "E-RESERVED",

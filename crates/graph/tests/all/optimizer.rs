@@ -432,3 +432,177 @@ fn left_alone_a_chain_keeps_nothing_and_more_keeps_a_table() {
     // marks the givens it works on)
     assert!(!code.contains("asking"), "{code}");
 }
+
+// ---------------------------------------------------------------- the keep policy, the mode, the switches
+
+/// `postlude.kept`'s choices and warnings for `readers` (facts written as the generator gives
+/// them), in the program `src`.
+fn kept(src: &str, readers: &[&str]) -> (String, Vec<(String, Vec<String>)>) {
+    let src = src.to_string();
+    let given = format!("{{ readers: [{}] }}", readers.join(", "));
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let program = graph_syntax::book::parse_program_str(&src).unwrap();
+            let p = graph_compiler::book::passes::Postlude::new(&program).expect("the postlude");
+            let (v, ws) = p.ask("kept", &given).expect("its choices");
+            (v.to_string(), ws.into_iter().map(|w| (w.code.to_string(), w.at)).collect())
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// A reader's facts, as the generator writes them.
+fn reader(at: &str, reads: &str, facts: &[&str]) -> String {
+    let b = |f: &str| facts.contains(&f);
+    format!(
+        "{{ at: [{at}], reads: {reads}, summed: {}, parity: {}, started: {}, row_flag: {}, derived: {} }}",
+        b("summed"),
+        b("parity"),
+        b("started"),
+        b("row_flag"),
+        b("derived")
+    )
+}
+
+fn readers() -> Vec<String> {
+    vec![
+        reader("\"panel\", \"level\"", "CountRead", &["summed"]),
+        reader("\"row\", \"done\"", "CountRead", &["parity"]),
+        reader("\"room\", \"busy\"", "CountRead", &["started"]),
+        reader("\"row\", \"gone\"", "CountRead", &["started", "row_flag"]),
+        reader("\"row\", \"deleted\"", "SearchRead", &["row_flag"]),
+        reader("\"door\", \"rang\"", "SearchRead", &[]),
+        reader("\"counter\", \"count\"", "CountRead", &[]),
+        reader("\"log\", \"lines\"", "WindowRead: { newest: 100 }", &[]),
+        reader("\"screen\", \"shown\"", "NewestRead", &["derived"]),
+        reader("\"door\", \"state\"", "NewestRead", &[]),
+        reader("\"log\", \"all\"", "WholeRead", &[]),
+    ]
+}
+
+const TAKEN: &str = "[KeptSum, KeptParity, KeptFlag, KeptDropped, KeptDropped, KeptFlag, KeptCount, { count: 100 }, KeptNothing, KeptValue, KeptWhole]";
+const AS_WRITTEN: &str = "[KeptCount, KeptCount, KeptCount, KeptCount, KeptFlag, KeptFlag, KeptCount, { count: 100 }, KeptValue, KeptValue, KeptWhole]";
+
+#[test]
+fn the_keep_policy_keeps_for_each_reader_only_what_can_still_matter() {
+    let rs = readers();
+    let rs: Vec<&str> = rs.iter().map(String::as_str).collect();
+    let program = "a: 1;\n";
+    let (choices, warnings) = kept(program, &rs);
+    assert_eq!(choices, TAKEN);
+    // a walk of the whole list keeps every member, and says so where it is read
+    assert_eq!(warnings, vec![("W-KEEPS-ALL".to_string(), vec!["log".to_string(), "all".to_string()])]);
+    // `Release` is what left alone takes
+    assert_eq!(kept(&format!("{program}mode: Release;\n"), &rs).0, TAKEN);
+}
+
+#[test]
+fn in_debug_or_switched_off_each_reader_keeps_what_it_reads_as_written() {
+    let rs = readers();
+    let rs: Vec<&str> = rs.iter().map(String::as_str).collect();
+    assert_eq!(kept("a: 1;\nmode: Debug;\n", &rs).0, AS_WRITTEN);
+    assert_eq!(kept("a: 1;\npasses: { kept: false };\n", &rs).0, AS_WRITTEN);
+    // a pass the program switches on is on in `Debug` too
+    assert_eq!(kept("a: 1;\nmode: Debug;\npasses: { kept: true };\n", &rs).0, TAKEN);
+    // a program's own `mode` that is no `CompilerMode` is the program's, not the compiler's
+    assert_eq!(kept("Mode: Heat | Cool;\nHeat: id;\nCool: id;\nmode: Mode;\n", &rs).0, TAKEN);
+    // the warning is given whatever the mode: every member is still kept
+    assert_eq!(kept("a: 1;\nmode: Debug;\n", &rs).1.len(), 1);
+}
+
+#[test]
+fn a_program_may_give_the_parallel_pass_its_threshold_or_switch_it_off() {
+    use graph_compiler::{Run, Running};
+    let seq = Running { few: Run::Sequential, short: Run::Sequential, more: Run::Sequential, floats: Run::Sequential, at_least: 64 };
+    assert_eq!(
+        running(&format!("{SCORES}Scores.build.parallel: Parallel;\npasses: {{ parallel: {{ at_least: 10000 }} }};\n")),
+        Running { more: Run::Parallel, floats: Run::Parallel, at_least: 10000, ..seq }
+    );
+    // off: nothing at once, whatever a struct says (a target with no threads)
+    assert_eq!(running(&format!("{SCORES}Scores.build.parallel: Parallel;\npasses: {{ parallel: false }};\n")), seq);
+    // `Debug` changes nothing a struct says itself
+    assert_eq!(
+        running(&format!("{SCORES}Scores.build.parallel: Parallel;\nmode: Debug;\n")),
+        Running { more: Run::Parallel, floats: Run::Parallel, ..seq }
+    );
+}
+
+#[test]
+fn a_passes_name_that_is_no_pass_does_not_build() {
+    let src = format!("{SCORES}passes: {{ keep: false }};\n");
+    let e = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let e = graph_compiler::Source::text(&src).lower().err().expect("it does not build");
+            (e.code, e.message.clone(), e.line())
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(e.0, "E-SETTING", "{e:?}");
+    assert!(e.1.contains("`passes.keep`"), "{}", e.1);
+    assert_eq!(e.2, 3, "at the name: {e:?}");
+}
+
+// ---------------------------------------------------------------- the inlining pass: every step named in `Debug`
+
+const STEPS: &str = "Steps: { n: Int32, m: Int32, xs: [Int32; _], total: (n * 2) + m, tripled: [x * 3 + n for x in xs], big: (n * 3) > m };\nSteps.build.visible: true;\n";
+
+#[test]
+fn in_debug_every_step_is_named() {
+    let release = expand(STEPS);
+    let debug = expand(&format!("{STEPS}mode: Debug;\n"));
+    let off = expand(&format!("{STEPS}passes: {{ inlining: false }};\n"));
+    // (the same Rust, but for the numbers in the steps' names, which count the program's terms)
+    let unnumbered = |code: &str| {
+        let mut out = String::new();
+        let mut cs = code.chars().peekable();
+        while let Some(c) = cs.next() {
+            out.push(c);
+            if c == 's' && cs.peek().is_some_and(char::is_ascii_digit) {
+                while cs.peek().is_some_and(char::is_ascii_digit) {
+                    cs.next();
+                }
+            }
+        }
+        out
+    };
+    assert_eq!(unnumbered(&debug), unnumbered(&off));
+    // `n * 2` a step of its own, which `total` reads
+    assert!(debug.contains("fn total (& self) -> i64 { self . s"), "{debug}");
+    assert_ne!(release, debug, "{release}");
+    // more steps of their own: a getter for `n * 2`, read by `total`
+    assert!(debug.matches("fn ").count() > release.matches("fn ").count(), "{release}\n----\n{debug}");
+}
+
+mod steps_release {
+    graph::graph! {
+        Steps: { n: Int32, m: Int32, xs: [Int32; _], total: (n * 2) + m, tripled: [x * 3 + n for x in xs], big: (n * 3) > m };
+        Steps.build.visible: true;
+    }
+}
+
+mod steps_debug {
+    graph::graph! {
+        Steps: { n: Int32, m: Int32, xs: [Int32; _], total: (n * 2) + m, tripled: [x * 3 + n for x in xs], big: (n * 3) > m };
+        Steps.build.visible: true;
+        mode: Debug;
+    }
+}
+
+#[test]
+fn the_debug_and_release_builds_agree_with_the_evaluator() {
+    let cases: [(i32, i32, Vec<i32>); 4] = [(1, 2, vec![1, 2, 3]), (7, 30, vec![4]), (-3, -1, vec![5, -5]), (100, 0, vec![-1, 1, 9])];
+    for (n, m, xs) in cases {
+        let a = steps_release::Steps::new(steps_release::StepsInputs { n, m, xs: xs.clone().into() });
+        let b = steps_debug::Steps::new(steps_debug::StepsInputs { n, m, xs: xs.clone().into() });
+        assert_eq!((a.total(), a.big(), a.tripled().as_slice()), (b.total(), b.big(), b.tripled().as_slice()), "{n} {m} {xs:?}");
+        let given: Vec<String> = xs.iter().map(|x| x.to_string()).collect();
+        let src = format!("{STEPS}given: (Steps: {{ n: {n}, m: {m}, xs: [{}] }});\ny: [given.total, given.big, given.tripled];\n", given.join(", "));
+        let shown = graph_compiler::Source::text(&src).evaluate().unwrap().show("y").unwrap();
+        let tripled: Vec<String> = b.tripled().as_slice().iter().map(|t| t.to_string()).collect();
+        assert_eq!(shown, format!("[{}, {}, [{}]]", b.total(), b.big(), tripled.join(", ")), "{n} {m} {xs:?}");
+    }
+}

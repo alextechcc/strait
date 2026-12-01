@@ -81,10 +81,6 @@ use std::rc::Rc;
 /// How many events one handed-in event may cause before the run stops (`App::set_limit`).
 pub const DEFAULT_LIMIT: usize = 500;
 
-/// How many of a `Recurrence`' last steps the runtime keeps its fields for (`history[1]` reads
-/// the last).
-const PASTS_KEPT: usize = 2;
-
 /// What an `EventHandler`'s `steps` were when it last looked: the place of its newest event, or
 /// its length (a list of lists, or an empty one).
 #[derive(Clone, Copy, PartialEq)]
@@ -1106,11 +1102,18 @@ impl Stepping {
             if kept.last().is_some_and(|(l, n, _)| *l == len && *n == newest) {
                 continue;
             }
-            let keep = self.keep.get_or_insert_with(|| Rc::new(Keep::of(ev))).clone();
+            let keep = match &self.keep {
+                Some(k) => k.clone(),
+                None => {
+                    let k = Rc::new(Keep::of(ev)?);
+                    self.keep = Some(k.clone());
+                    k
+                }
+            };
             let fields = past_fields(ev, &s.value, &keep)?;
             let kept = self.pasts.get_mut(&s.key).unwrap();
             kept.push((len, newest, Rc::new(fields)));
-            if kept.len() > PASTS_KEPT {
+            if kept.len() > keep.steps {
                 kept.remove(0);
             }
         }
@@ -1270,26 +1273,23 @@ fn changes(
 
 /// What of a thing's past the program reads (DESIGN_EVENTS, "What is kept"): a value the
 /// runtime runs is, one step ago, its copy in its `history` (`{ ..h, steps: ^steps[k..] }`),
-/// and the runtime keeps of each step only the fields such a copy is read for. Found from
-/// the program's text, once, by what is written, never by a name's spelling: the fields of
-/// the library's `Recurrence` and `EventHandler` whose members are copies of the value (their
-/// `history`), what those copies write themselves (their steps), and every field read
-/// through one of them anywhere (`history[1].done`, `fold.history[2].last`, a walk of a
-/// history with what its pattern and body read of each member).
+/// and the runtime keeps of each step only the fields `postlude.past` chooses
+/// (`graphlang.graph`), given the facts about each field found here from the program's text,
+/// once, by what is written, never by a name's spelling: the fields of the library's
+/// `Recurrence` and `EventHandler` whose members are copies of the value (their `history`),
+/// what those copies write themselves (their steps), every field read through one of them
+/// anywhere (`history[1].done`, `fold.history[2].last`, a walk of a history with what its
+/// pattern and body read of each member), the fields read so only by their own statement,
+/// and those whose statement reads a copy.
 pub(crate) struct Keep {
-    /// The fields whose members are copies of the value one step ago and earlier.
-    pub copies: HashSet<String>,
-    /// What such a copy writes itself.
-    pub copy_writes: HashSet<String>,
-    /// The fields read of a copy.
-    pub read: HashSet<String>,
-    /// The fields read through a copy by their own statements alone, and named nowhere else:
-    /// read by nothing.
-    pub unread: HashSet<String>,
+    /// The fields kept as data at each step.
+    kept: HashSet<String>,
+    /// How many of a value's last steps are kept.
+    pub steps: usize,
 }
 
 impl Keep {
-    pub(crate) fn of(ev: &Ev) -> Keep {
+    pub(crate) fn of(ev: &mut Ev) -> R<Keep> {
         let mut copies = HashSet::new();
         let mut copy_writes = HashSet::new();
         for name in ["Recurrence", "EventHandler"] {
@@ -1317,7 +1317,16 @@ impl Keep {
             ast::ExprKind::Field { name, .. } => copies.contains(&name.name),
             _ => false,
         };
+        let mentions_copies = |e: &ast::Expr| {
+            let mut found = false;
+            e.each(&mut |x| match &x.kind {
+                ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } if copies.contains(&n.name) => found = true,
+                _ => {}
+            });
+            found
+        };
         let mut read = HashSet::new();
+        let mut reads_copies = HashSet::new();
         let mut look = |e: &ast::Expr| match &e.kind {
             // `history[k].f`
             ast::ExprKind::Field { base, name } => {
@@ -1342,6 +1351,17 @@ impl Keep {
                     }
                 });
             }
+            // a field whose own statement reads a copy (`done: … history[1].done`)
+            ast::ExprKind::Struct { entries } => {
+                for en in entries {
+                    let ast::Entry::Statement(st) = en else { continue };
+                    if let ast::Left::Pattern(pat) = &st.left {
+                        if mentions_copies(&st.right) {
+                            reads_copies.extend(pat.names().iter().map(|n| n.name.clone()));
+                        }
+                    }
+                }
+            }
             _ => {}
         };
         for d in &ev.defs {
@@ -1351,8 +1371,7 @@ impl Keep {
             }
         }
         // a field read through a copy only by its own statement (`sent: [one,
-        // ..history[1].sent]`), and named nowhere else, is read by nothing: what a step one
-        // ago held of it is not kept (worked out from its steps, were it ever read)
+        // ..history[1].sent]`), and named nowhere else, is read by nothing
         let mut named: HashMap<String, usize> = HashMap::new();
         let mut own: HashMap<String, usize> = HashMap::new();
         let mut count = |e: &ast::Expr| match &e.kind {
@@ -1378,39 +1397,42 @@ impl Keep {
                 st.each_expr(&mut count);
             }
         }
-        let unread: HashSet<String> = own.into_iter().filter(|(f, n)| named.get(f) == Some(n)).map(|(f, _)| f).collect();
-        read.retain(|f| !unread.contains(f));
-        Keep { copies, copy_writes, read, unread }
+        let alone: HashSet<String> = own.into_iter().filter(|(f, n)| named.get(f) == Some(n)).map(|(f, _)| f).collect();
+        // the facts, one for each field any of them names, given to `postlude.past`
+        let mut names: Vec<&String> = copies.iter().chain(&copy_writes).chain(&read).chain(&alone).chain(&reads_copies).collect();
+        names.sort();
+        names.dedup();
+        let b = |x: bool| if x { "true" } else { "false" };
+        let fields: Vec<String> = names
+            .iter()
+            .map(|f| {
+                format!(
+                    "{{ name: {}, copies: {}, written: {}, read: {}, alone: {}, reads_copies: {} }}",
+                    super::passes::quoted(f),
+                    b(copies.contains(*f)),
+                    b(copy_writes.contains(*f)),
+                    b(read.contains(*f)),
+                    b(alone.contains(*f)),
+                    b(reads_copies.contains(*f)),
+                )
+            })
+            .collect();
+        let given = format!("{{ fields: [{}] }}", fields.join(", "));
+        let (v, _) = ev.pass_answer_text("past", &given, sp())?;
+        let bad = || events_error(format!("`postlude.past` gives `{v}`, not `{{ fields: [Str; _], steps: Int }}`"));
+        let (Some(Data::List(fs)), Some(Data::Num(steps))) = (v.field("fields"), v.field("steps")) else { return Err(bad()) };
+        let mut kept = HashSet::new();
+        for f in fs {
+            let Data::Text(t) = f else { return Err(bad()) };
+            kept.insert(t.to_string());
+        }
+        let steps = steps.to_integer().try_into().map_err(|_| bad())?;
+        Ok(Keep { kept, steps })
     }
 
-    /// Whether a statement mentions a field of copies (`history`): worked out on a copy one
-    /// step ago, it would read the copy two steps ago, and so on back to the start.
-    fn mentions_copies(&self, st: &ast::Statement) -> bool {
-        let mut found = false;
-        st.right.each(&mut |e| match &e.kind {
-            ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } if self.copies.contains(&n.name) => found = true,
-            _ => {}
-        });
-        found
-    }
-
-    /// Whether the past of `sv` keeps its field `f`: one read through a copy, or one whose
-    /// statements read a copy themselves (`done: … history[1].done`, the library's `sent`).
-    /// What a copy writes itself (its steps) and the copies themselves are never kept; any
-    /// other field of a copy is worked out on it, from its steps, where it is read.
-    fn keeps(&self, sv: &StructV, f: &str) -> bool {
-        if self.copies.contains(f) || self.copy_writes.contains(f) || self.unread.contains(f) {
-            return false;
-        }
-        if self.read.contains(f) {
-            return true;
-        }
-        sv.pieces.iter().any(|p| match p {
-            Piece::Lit { lit, skip, .. } if !skip.contains(f) => lit.stmts.iter().any(|st| {
-                matches!(&st.left, ast::Left::Pattern(pat) if pat.names().iter().any(|n| n.name == f)) && self.mentions_copies(st)
-            }),
-            _ => false,
-        })
+    /// Whether the past of a value keeps its field `f`: the pass's choice.
+    fn keeps(&self, f: &str) -> bool {
+        self.kept.contains(f)
     }
 }
 
@@ -1426,7 +1448,7 @@ fn past_fields(ev: &mut Ev, v: &V, keep: &Keep) -> R<Vec<(String, Data)>> {
     let on = library_literal(ev, "EventHandler");
     let mut out = Vec::new();
     for f in field_order(sv) {
-        if !keep.keeps(sv, &f) {
+        if !keep.keeps(&f) {
             continue;
         }
         let Ok(x) = one_field(ev, v, &f) else { continue };
@@ -1869,7 +1891,7 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
 
 /// The value as plain data: every field worked out. A field `to` that holds a thing is kept as
 /// its address (`{ id }`): an address is all an event needs of where it goes.
-fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
+pub(crate) fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
     if depth > 64 {
         return Err(events_error("an event holds a value too deep to keep".into()));
     }

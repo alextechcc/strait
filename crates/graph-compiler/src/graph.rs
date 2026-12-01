@@ -537,8 +537,11 @@ pub fn plan(cx: &Cx, roots: &[TermId], leaves: &BTreeSet<TermId>) -> Plan {
     }
     // a list a loop makes (a map or a filter) that one walk over it reads, and nothing else,
     // when that walk reads nothing the list does not: walked with it, one pass and no list
-    // made (`[v for [_, v: > 2] in pairs]` is `iter().filter(…).map(…)`)
-    let walked_with: BTreeSet<TermId> = {
+    // made (`[v for [_, v: > 2] in pairs]` is `iter().filter(…).map(…)`), where the postlude
+    // says so (`postlude.inlining`'s `fused`)
+    let walked_with: BTreeSet<TermId> = if cx.inlining.fused == crate::Naming::Named {
+        BTreeSet::new()
+    } else {
         let mut parent: BTreeMap<TermId, TermId> = BTreeMap::new();
         for t in &post {
             if leaves.contains(t) {
@@ -609,7 +612,10 @@ pub fn plan(cx: &Cx, roots: &[TermId], leaves: &BTreeSet<TermId>) -> Plan {
             Term::Extern(..) | Term::Call(..) | Term::Each(..)
         ) && (uses.get(t).copied().unwrap_or(0) != 1
             || guards.get(t).is_none_or(|g| guard_is_true(g)));
-        if forced || uses.get(t).copied().unwrap_or(0) > 1 {
+        // (a step one other reads is named where the postlude says so: `postlude.inlining`'s
+        // `once`)
+        let named_once = cx.inlining.once == crate::Naming::Named && uses.get(t).copied().unwrap_or(0) == 1;
+        if forced || named_once || uses.get(t).copied().unwrap_or(0) > 1 {
             slots.insert(*t);
         }
     }
