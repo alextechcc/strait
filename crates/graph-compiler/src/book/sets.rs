@@ -713,15 +713,20 @@ impl Ev {
                 // is the meet as it is, with what it has worked out (no new struct to work
                 // out again)
                 let said_by_b = |p: &Piece| match p {
-                    Piece::Lit { lit, skip, env, group, .. } => b.pieces.iter().any(|q| {
-                        matches!(q, Piece::Lit { lit: l2, skip: s2, env: e2, group: g2, .. }
-                            if l2.key == lit.key && Rc::ptr_eq(e2, env) && Rc::ptr_eq(g2, group) && s2 == skip)
+                    // (a piece a copy took, `..x`, is not the piece as written: its names are the
+                    // copy's fields; one is the other only when both are copies or neither is)
+                    Piece::Lit { lit, skip, env, group, copied } => b.pieces.iter().any(|q| {
+                        matches!(q, Piece::Lit { lit: l2, skip: s2, env: e2, group: g2, copied: c2 }
+                            if l2.key == lit.key && Rc::ptr_eq(e2, env) && Rc::ptr_eq(g2, group) && s2 == skip && c2 == copied)
                     }),
                     Piece::Rule(r) => b.pieces.iter().any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r))),
                     _ => false,
                 };
+                // (not a copy, `{ ..x, … }`: what it took from `x` is worked out again where a
+                // field it changes is read, and a `:` met on it checks those fields as the copy's)
                 if !a.pieces.is_empty()
                     && a.pieces.iter().all(said_by_b)
+                    && !b.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }))
                     && (b.inst.get().is_some() || a.inst.get().is_none())
                 {
                     return Ok(Struct(b));

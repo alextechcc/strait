@@ -58,31 +58,42 @@ fn agree(text: &str) -> Result<usize, String> {
     // (the fields read, not the struct `parse` makes: a name holding that struct is checked
     // with each field nobody narrows as one member to choose, and the lexer's question
     // `f"{p}{Str}" is k` then has more than one answer; TODO.md, "parse.graph")
+    // (two programs, one after the other: what parse.graph gives, shown, then the Rust
+    // parser's data, shown; a long text's are not held at once, `slow`)
     let t = literal(text);
     let mut src = format!(
         "mine_: (parse: {{ text: {t}, path: \"f.graph\" }}).statements;\nn_mine_: mine_.len;\n\
          errors_mine_: (parse: {{ text: {t}, path: \"f.graph\" }}).errors;\n\
-         doc_mine_: (parse: {{ text: {t}, path: \"f.graph\" }}).doc;\ndoc_theirs_: {doc};\n"
+         doc_mine_: (parse: {{ text: {t}, path: \"f.graph\" }}).doc;\n"
     );
+    for i in 0..theirs.len() {
+        src.push_str(&format!("m{i}_: mine_[{i}];\n"));
+    }
+    let shown = |src: &str, paths: &[String]| -> Result<Vec<String>, String> {
+        let p = graph_compiler::Source::text(src).evaluate().map_err(|e| format!("does not build: {e}"))?;
+        Ok(paths.iter().map(|path| p.show(path).unwrap_or_else(|e| format!("error {}: {}", e.code, e.message))).collect())
+    };
+    let mut paths: Vec<String> = ["errors_mine_", "n_mine_", "doc_mine_"].iter().map(|s| s.to_string()).collect();
+    paths.extend((0..theirs.len()).map(|i| format!("m{i}_")));
+    let mine = shown(&src, &paths)?;
+    if mine[0] != "[]" {
+        return Err(format!("parse.graph's errors: {}", mine[0]));
+    }
+    if mine[1] != theirs.len().to_string() {
+        return Err(format!("{} statements, the Rust parser {}", mine[1], theirs.len()));
+    }
+    let mut src = format!("doc_theirs_: {doc};\n");
     for (i, s) in theirs.iter().enumerate() {
-        src.push_str(&format!("m{i}_: mine_[{i}];\nt{i}_: {};\n", s.text()));
+        src.push_str(&format!("t{i}_: {};\n", s.text()));
     }
-    let p = graph_compiler::Source::text(&src).evaluate().map_err(|e| format!("does not build: {e}"))?;
-    let show = |path: &str| p.show(path).unwrap_or_else(|e| format!("error {}: {}", e.code, e.message));
-    let errors = show("errors_mine_");
-    if errors != "[]" {
-        return Err(format!("parse.graph's errors: {errors}"));
-    }
-    let n = show("n_mine_");
-    if n != theirs.len().to_string() {
-        return Err(format!("{n} statements, the Rust parser {}", theirs.len()));
-    }
-    let (a, b) = (show("doc_mine_"), show("doc_theirs_"));
-    if a != b {
-        return Err(format!("the file's doc: {a} against {b}"));
+    let mut paths = vec!["doc_theirs_".to_string()];
+    paths.extend((0..theirs.len()).map(|i| format!("t{i}_")));
+    let rust = shown(&src, &paths)?;
+    if mine[2] != rust[0] {
+        return Err(format!("the file's doc: {} against {}", mine[2], rust[0]));
     }
     for i in 0..theirs.len() {
-        let (a, b) = (show(&format!("m{i}_")), show(&format!("t{i}_")));
+        let (a, b) = (&mine[3 + i], &rust[1 + i]);
         if a != b {
             return Err(format!("statement {i}:\n  parse.graph: {a}\n  Rust:        {b}"));
         }
