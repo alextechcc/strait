@@ -1,4 +1,4 @@
-//! Things made while running (the README's rules R1–R4; targets `events/todos.rs`,
+//! Things made while running (the README's rules R1–R6; targets `events/todos.rs`,
 //! `events/page.rs`): a list made one member per event of an input, each member a thing of
 //! its own (`[[a.place, Row: { id: id[a.place], title: a.title }] for a in received.reversed]`,
 //! the pairs of an `OrderedMap`).
@@ -15,6 +15,11 @@
 //! - **A row whose flag that never goes back (`received is [.., Delete, ..]`) is read by
 //!   nothing else is dropped once the flag is set**: it can no longer change anything that is
 //!   read.
+//! - **Rows keyed by their position** (`for [n, a] in received.reversed.enumerated`): `n` is
+//!   the count of the input's events before this one, a `u64` read before the event steps it.
+//! - **The rows read as a list** (`rows.pairs`, `V::Rows`) are lowered where they are read: a
+//!   test that keeps some of them (`[pair for pair: [_, { deleted: false }] in rows.pairs]`)
+//!   and the page's keyed list of them (`page`).
 
 use super::*;
 

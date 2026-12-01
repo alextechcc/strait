@@ -1,4 +1,4 @@
-//! The page (`html.graph`'s `BrowserPage`) as Rust: the README's rules P1–P5 (targets
+//! The page (`html.graph`'s `BrowserPage`) as Rust: the README's rules P1–P8 (targets
 //! `events/watching.rs`, `events/page.rs`).
 //!
 //! A `BrowserPage` is an `EventHandler` that watches each part of its view (`parts`: a
@@ -19,7 +19,11 @@
 //! - an element is written as the browser's host writes it (`graph_html::commands`): its
 //!   attributes are its fields that are no field of `Element` or `EventHandler` (`NotAttr`),
 //!   an element that hears is written with its address (`data-at`, the path of its id), which
-//!   is also what it is known by.
+//!   is also what it is known by;
+//! - a keyed list of things made while running (`keyed_rows`) is one part: each row the
+//!   rows' view known by its key, written by `row_html`; a row made is put in after every
+//!   row, a row dropped is taken out by its key, and a row's own parts are compared in its
+//!   arms, at paths that hold its key (P6–P8).
 
 use super::*;
 
