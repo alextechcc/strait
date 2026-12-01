@@ -446,6 +446,16 @@ pub struct Ev {
     /// struct around it, which is being worked out, is not decided there). A field lets go of
     /// the hits on itself once it has its answer: what reads it from then on reads that.
     pub busy_hits: Vec<(*const StructV, String)>,
+    /// The places of the program's own text where a field was read while it was being worked
+    /// out, and that field (the first few, each place once): an empty value that follows is
+    /// told with them (`compile`), since a name that finds the field being written (`{ text }`
+    /// inside braces on the right of `text:`, or `text` inside `(join: { … })`, which is
+    /// `join`'s own `text`) is far from where the emptiness shows.
+    pub self_reads: Vec<(Span, String, String)>,
+    /// The names being read that found a field, innermost last (`lookup_held`): where a
+    /// field read while it is being worked out was asked from (`self_reads`). Each is
+    /// borrowed for as long as it is here.
+    name_reads: Vec<*const ast::Name>,
     /// How many `outer_field`s are being worked out (the outermost lets `busy_hits` go).
     pub outer_depth: usize,
     /// The fields found to need themselves (`{ n: n - 1 }`) inside a choice made as the
@@ -934,6 +944,8 @@ impl Ev {
             sym_names: HashMap::default(),
             field_cycles: 0,
             busy_hits: Vec::new(),
+            self_reads: Vec::new(),
+            name_reads: Vec::new(),
             outer_depth: 0,
             needs_itself: Vec::new(),
             expanding_sets: Vec::new(),
@@ -1941,13 +1953,32 @@ impl Ev {
         self.lookup_held(name, env, up).map(V::read)
     }
 
+    /// A field `f` read while it is being worked out: the innermost name of the program's own
+    /// text being read then is where it was asked from (`self_reads`).
+    #[cold]
+    fn note_self_read(&mut self, f: &str) {
+        for &n in self.name_reads.iter().rev() {
+            // SAFETY: a name is in `name_reads` only while `lookup_held` borrows it
+            let n = unsafe { &*n };
+            if self.in_own_text(n.span) {
+                if !self.self_reads.iter().any(|(at, _, _)| at.byte_range() == n.span.byte_range()) {
+                    self.self_reads.push((n.span, n.name.clone(), f.to_string()));
+                }
+                return;
+            }
+        }
+    }
+
     fn lookup_held(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
         // (asked by the `:` this name is the left of, before anything else is worked out)
         let raw = std::mem::take(&mut self.raw_top);
         match self.meaning(name, env, up) {
             Meaning::Field(this) => {
                 self.note_read_of(&this, &name.name);
-                return self.field(&this, &name.name, name.span);
+                self.name_reads.push(name as *const ast::Name);
+                let r = self.field(&this, &name.name, name.span);
+                self.name_reads.pop();
+                return r;
             }
             Meaning::This(this) => return Ok(V::Struct(this)),
             Meaning::Member(of, field) => return self.field(&of, &field, name.span),
@@ -4117,6 +4148,9 @@ impl Ev {
             return Ok(Ok(match v {
                 V::Val(_) => v,
                 _ => {
+                    if self.self_reads.len() < 8 {
+                        self.note_self_read(f);
+                    }
                     // inside a choice made as the program runs, the arm this is in is empty:
                     // kept, so that Rust is not made of what is left (rust-gaps G0)
                     if self.residual > 0 {

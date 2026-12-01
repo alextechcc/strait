@@ -322,3 +322,44 @@ fn a_copied_field_that_hides_an_outer_name_warns() {
     assert!(!w.iter().any(|w| w.starts_with("W-COPY-HIDES")), "{w:?}");
     shows(button, "b.label", "\"md\"");
 }
+
+/// A name inside braces on the right of `x:` finds `x`'s own fields first: in `(join: {
+/// parts: [c for c in text.chars], by: "" })`, `text` is `join`'s own `text`, which is worked
+/// out from `parts`, and `{ text }` inside braces on the right of `text:` is that field
+/// itself. A field that needs itself has no value (book, "Naming the value being defined"),
+/// through a library field worked out natively too: the program does not build, and the error
+/// says which name needed itself, whether the struct around is given a text or its set.
+#[test]
+fn a_name_that_finds_the_field_being_written_has_no_value() {
+    let cases = [
+        // `text` is `join`'s own `text`
+        ("q: { text: Str, plain: (join: { parts: [c for c in text.chars], by: \"\" }).text };\n", "`text` here needs `parts`"),
+        // `{ text }` in `split`'s braces is `join`'s `text` (the next `text` out)
+        ("q: { text: Str, plain: Str: (join: { parts: (split: { text, by: \"a\" }).parts, by: \"b\" }).text };\nx: (q: { text: \"cat\" }).plain;\n", "`text` here needs `parts`"),
+        // `{ text }` in the inner braces is the outer braces' `text`, the field being written
+        ("q: { text: Str, plain: (replace: { text: (replace: { text, this: \"a\", with: \"b\" }).text_after, this: \"c\", with: \"d\" }).text_after };\nx: (q: { text: \"cat\" }).plain;\n", "`text` here is read while it is being worked out"),
+        // the same with numbers
+        ("h: { a: Int32, v: a + 1 };\ng: { a: Int32, p: (h: { a: (h: { a }).v }).v };\n", "`a` here is read while it is being worked out"),
+    ];
+    for (src, why) in cases {
+        let e = source(src).evaluate().err().unwrap_or_else(|| panic!("builds:\n{src}"));
+        assert_eq!(e.code, "E-NEVER", "{e}\n{src}");
+        assert!(e.because.iter().any(|b| b.contains(why)), "{e}\n{src}");
+    }
+    // written with the names meant: `^^text` is the `text` two out, past `join`'s
+    shows(
+        "q: { text: Str, plain: (join: { parts: (split: { text: ^^text, by: \"a\" }).parts, by: \"b\" }).text };\nx: (q: { text: \"cat\" }).plain;\n",
+        "x",
+        "\"cbt\"",
+    );
+    shows(
+        "q: { text: Str, plain: (replace: { text: (replace: { text: ^^text, this: \"a\", with: \"b\" }).text_after, this: \"c\", with: \"d\" }).text_after };\nx: (q: { text: \"cat\" }).plain;\n",
+        "x",
+        "\"dbt\"",
+    );
+    shows(
+        "q: { s: Str, plain: (join: { parts: [match c { \"'\" => \"\\\\'\", o => o } for c in s.chars], by: \"\" }).text };\nx: (q: { s: \"a'b\" }).plain;\n",
+        "x",
+        "\"a\\\\'b\"",
+    );
+}

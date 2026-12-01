@@ -337,6 +337,14 @@ fn rc_text(v: &V) -> Option<Rc<str>> {
     }
 }
 
+/// Whether one of the values a provided field is worked out from is empty: then the field
+/// has no value either, as its written definition says (a `match` of `never` takes no arm).
+/// (A field that needs itself is empty: `(join: { parts: [c for c in text.chars] }).text`
+/// reads `join`'s own `text`.)
+fn no_value(vs: &[&V]) -> bool {
+    vs.iter().any(|v| v.is_never())
+}
+
 fn known_text(v: &V) -> Option<String> {
     match v {
         V::Val(Value::Str(s)) => Some(s.to_string()),
@@ -377,10 +385,16 @@ impl Ev {
             ProvidedOp::ProgramErrors => return self.program_errors(sv, span).map(Some),
             ProvidedOp::Format => {
                 let t = get(self, "text")?;
+                if t.is_never() {
+                    return Ok(Some(V::Never));
+                }
                 // (sets that hold no term, kept as they are where nothing is given later
                 // (`field_end`): needed, they would be made one member given later)
                 let w = self.field(sv, "with", span)?;
                 let w = if super::residual::sets_without_term(&w) { w } else { self.need(w, span)? };
+                if w.is_never() {
+                    return Ok(Some(V::Never));
+                }
                 let Some(t) = known_text(&t) else {
                     return unsupported(span, "`format` with a text that is a set of many texts");
                 };
@@ -394,6 +408,9 @@ impl Ev {
             }
             ProvidedOp::Split => {
                 let (t, b) = (get(self, "text")?, get(self, "by")?);
+                if no_value(&[&t, &b]) {
+                    return Ok(Some(V::Never));
+                }
                 // known texts: Rust's `str::split` (`texts.rs`); the written `split` is
                 // `never` for an empty `by`, which it works out itself
                 if let (Some(t), Some(b), false) = (rc_text(&t), rc_text(&b), self.texts_as_written) {
@@ -410,6 +427,9 @@ impl Ev {
             }
             ProvidedOp::Join => {
                 let (p, b) = (get(self, "parts")?, get(self, "by")?);
+                if no_value(&[&p, &b]) {
+                    return Ok(Some(V::Never));
+                }
                 // known texts: one after another with `by` between (`texts.rs`); a view of a
                 // text's chars joined by `""` is the part of the text it views
                 if let (Some(by), false) = (rc_text(&b), self.texts_as_written) {
@@ -450,6 +470,9 @@ impl Ev {
             }
             ProvidedOp::Replace => {
                 let (t, a, w) = (get(self, "text")?, get(self, "this")?, get(self, "with")?);
+                if no_value(&[&t, &a, &w]) {
+                    return Ok(Some(V::Never));
+                }
                 // known texts: Rust's `str::replace` (`texts.rs`); an empty `this` is `never`
                 // as written (it is `split` by it)
                 if let (Some(t), Some(a), Some(w), false) = (rc_text(&t), rc_text(&a), rc_text(&w), self.texts_as_written) {
@@ -503,6 +526,9 @@ impl Ev {
             }
             ProvidedOp::TextTest(at) => {
                 let (t, a) = (get(self, "text")?, get(self, "this")?);
+                if no_value(&[&t, &a]) {
+                    return Ok(Some(V::Never));
+                }
                 // known texts: Rust's `starts_with`, `ends_with` and `contains` (`texts.rs`)
                 if let (Some(t), Some(a), false) = (rc_text(&t), rc_text(&a), self.texts_as_written) {
                     let yes = match at {
