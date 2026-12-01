@@ -128,9 +128,9 @@ read: (tool_names: {
     statements: (parse: { text: "area: w * h;\nw: 3;\n", path: "f.graph" }).statements,
     outside:    [],
 });
-first: read.uses[0].name;                       // "w"
-there: read.uses[0].def.places[0].place.lo;     // { col: 1, line: 2 }
-none:  read.uses[1].def;                        // None: nothing here is called `h`
+first: read.uses[0].name;                    // "w"
+there: read.uses[0].def.places[0].place.lo;  // { col: 1, line: 2 }
+none:  read.uses[1].def;                     // None: nothing here is called `h`
 ```
 
 - **Fields, patterns and pieces.** A name in braces finds a field of the braces (written in
