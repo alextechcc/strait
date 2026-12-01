@@ -959,7 +959,7 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   chains at the lexer's start: a proof under local facts it never reads is the one kept with
   none (`facts_apart_from`), 1.08 → 0.64 G instructions. IMPLEMENTATION_LOG, "`S: e` in a
   tail; the prover's chains".)
-- **A `S: e` tail costs parsing a little** (branch `eval-tail`): parsing 10,000 chars of the
+- **A `S: e` tail costs parsing a little** (branch `eval-tail`; the same after `eval-tail-fix`): parsing 10,000 chars of the
   prelude takes 13.25 → 13.46 G instructions (+1.6%; 30,000 chars +1.2%) and holds 0.5 MB more
   (80.3 of 79.9 MB; 1.6 MB at 30,000 chars), lexing none: the loop needs each struct of a chain after its field, where
   a deeper read needed it inside the check of the one around it, and some checks the deeper

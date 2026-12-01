@@ -7498,3 +7498,54 @@ book-implementation-wip's own evaluator (checked by building with its four evalu
 graph-html `html_graph::slow::components_write_daisyui_classes` (`E-UNSUPPORTED`: "`format`
 with a list that is a set of many lists", line 1549): from `eval-tail`, not this branch.
 Not run: the full tiers.
+
+## 2026-12-01 — `eval-tail`'s given fields, fixed (branch `eval-tail-fix`)
+
+After `eval-tail` was merged, graph-html `html_graph::slow::components_write_daisyui_classes`
+failed (`E-UNSUPPORTED`: "`format` with a list that is a set of many lists"). Cause: the
+check `eval-tail` added to a chain's steps (`given_field_fails`, point 2 of "`S: e` in a tail")
+worked out the given fields of each struct read, plainly, with `field`. In `html.graph`'s
+`modal: m: Component: { …, view: dialog: attrs: { id: m.id, … } }`, `m.id` is the tail of the
+field `id`, read while `m`'s own `display` and `html` were being worked out; the check worked
+`m`'s `html` out again from there, met `view` half made, and the struct fields worked out on
+the way kept the `E-UNSUPPORTED` that gave. A read one level deeper never does this: it needs
+`m` first, and a struct one of whose fields is being worked out is taken as having a value
+there, unchecked (`struct_state`). The prover's memo and the `S: e` loop were not the cause
+(each turned off alone, the test still failed; the check turned off, it passed).
+
+**Fix** (DESIGN_TYPES §7, "A step's given fields …"): the step does what needing its struct
+does there, in `struct_state`'s order (`Ev::chain_check`): decided already as maybe empty (its
+state or its definition's) → read the deeper way; not begun (decided to have a value, met
+from inside its own field, of a definition being checked around it, past `MAX_NEST`) →
+nothing worked out; begun → its given fields worked out inside that check (`checking`,
+`choosing`, `outer_field`, cut as deep, a field it does not decide taken as having a value),
+and a `never` or a failure reads the step the deeper way. The checks begun are kept as found
+when each struct was read (one list, at most `MAX_NEST` long: a list of every step's made
+each step a walk of the whole chain, 1.5 G instructions lexing 60,000 chars), and the same
+ones are pushed when the chain's structs are needed at its end. Whether a given value is
+empty deeper down (`value_state`) is left to that end: asked in the check, it was the lexer's
+whole `cs` again at each token, and parsing held 1.3 MB more.
+
+**Test:** `s03_naming_the_value::a_field_read_by_the_name_from_inside_the_values_own_field`
+(`html.graph`'s `modal`, its `html` written out): fails on 3800a625 with the same
+`E-UNSUPPORTED`, passes here. (Smaller programs of the same shape did not show it: the
+`E-UNSUPPORTED` comes from `attrs_of` walking a half-made element.)
+
+**Measured** (release `textbench` as before; `wip` is book-implementation-wip at eca56595,
+`eval-tail` merged with `page-eval`; before merging it into this branch, the fix measured
+27.30 G instructions lexing 60,000 chars and 13.45 G parsing 10,000, `eval-tail` alone 27.33
+and 13.46):
+
+| | wip | this branch, merged |
+| --- | --- | --- |
+| the lexer's start | 0.648 G instructions | 0.648 G instructions |
+| lex 10,000 chars | 4.04 G instructions, heap 20.2 MB | 4.02 G instructions, heap 20.2 MB |
+| lex 60,000 chars | 28.03 G instructions, heap 70.9–74.2 MB | 28.02–28.06 G instructions, heap 71.1–71.2 MB |
+| parse 10,000 chars | 13.75 G instructions, heap 80.4 MB | 13.72–13.75 G instructions, heap 80.3–80.4 MB |
+| parse 30,000 chars | 56.5 G instructions, heap 341.6 MB | 56.1 G instructions, heap 341.2 MB |
+
+(`page-eval`'s merge itself added about 0.7 G lexing 60,000 chars and 0.3 G parsing 10,000.)
+
+Tests run (after merging book-implementation-wip): the daisyUI test alone, graph-html `all`
+with `--ignored slow::` (15) and without (33), graph-compiler lib (64) and `sections` (806).
+Not run: the full tiers.
