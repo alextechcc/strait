@@ -72,6 +72,7 @@ const STRICT_DEPTH: u32 = 4000;
 impl Ev {
     /// A struct value where it is needed: known not to be empty (see the module comment).
     pub fn need_struct(&mut self, sv: Rc<StructV>, span: Span) -> R<V> {
+        let _t = super::eval::timing::scope(0, "need_struct");
         let sv = self.twin(sv, span)?;
         match self.struct_state(&sv, span)? {
             State::Full => Ok(V::Struct(sv)),
@@ -216,6 +217,7 @@ impl Ev {
     }
 
     fn struct_state(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
+        let _t = super::eval::timing::scope(2, "struct_state");
         if sv.state_read_log() {
             self.vol_read();
         }
@@ -304,6 +306,7 @@ impl Ev {
     /// forgotten, so that it is worked out again once that field has its value, and whether it
     /// has one is asked where it is read.
     pub fn outer_field(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> Option<R<V>> {
+        let _t = super::eval::timing::scope(15, "outer_field");
         let hits = self.busy_hits.len();
         self.outer_depth += 1;
         let r = self.field(sv, f, span);
@@ -432,6 +435,7 @@ impl Ev {
     /// every piece is a literal (or a field the library provides) that mentions no field of a
     /// struct around it and no name an arm made, and no field is given as a worked-out value.
     pub(crate) fn definition_key(&self, sv: &StructV) -> Option<Vec<(usize, Vec<String>)>> {
+        let _t = super::eval::timing::scope(16, "definition_key");
         // (whether it has one, asked first: most structs mention their place, and the key is
         // made only for those that do not)
         let keyed = sv.pieces.iter().all(|p| match p {

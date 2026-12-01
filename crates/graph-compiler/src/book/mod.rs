@@ -68,6 +68,10 @@ pub mod view;
 pub mod inspect;
 /// What `GRAPH_FIELD_PROFILE` counted: the fields worked out most, and how often.
 pub use eval::field_profile_take;
+/// TEMP (measuring)
+pub fn timing_report() -> String {
+    eval::timing::report()
+}
 
 #[cfg(test)]
 mod library_tests;

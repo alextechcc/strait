@@ -435,6 +435,31 @@ impl Memo {
             MemoKind::Many(m) => m.get(k),
         }
     }
+    /// The slot kept under the first of `keys` that has one, and which of them that is: one
+    /// look along the memo for the three keys a field may be kept under (`field_begin`).
+    pub fn get_first(&self, keys: [&str; 3]) -> Option<(&Slot, usize)> {
+        match &self.0 {
+            MemoKind::Few(v) => {
+                let mut best: Option<(&Slot, usize)> = None;
+                for (x, s) in v.iter() {
+                    for (i, k) in keys.iter().enumerate() {
+                        if best.is_some_and(|(_, b)| b <= i) {
+                            break;
+                        }
+                        if **x == **k {
+                            best = Some((s, i));
+                            break;
+                        }
+                    }
+                    if best.is_some_and(|(_, b)| b == 0) {
+                        break;
+                    }
+                }
+                best
+            }
+            MemoKind::Many(m) => keys.iter().enumerate().find_map(|(i, k)| m.get(*k).map(|s| (s, i))),
+        }
+    }
     /// Keeps `s` under `k`; what was kept under it before.
     pub fn insert(&mut self, k: Rc<str>, s: Slot) -> Option<Slot> {
         match &mut self.0 {

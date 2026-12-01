@@ -81,6 +81,7 @@ impl Ev {
         out: &mut Vec<(String, V)>,
         arm: bool,
     ) -> R<Fit> {
+        let _t = super::eval::timing::scope(29, "walk");
         use ast::PatternKind as P;
         match &p.kind {
             P::Name(n) => {
@@ -728,6 +729,7 @@ impl Ev {
         span: Span,
         tail: bool,
     ) -> R<V> {
+        let _t = super::eval::timing::scope(7, "eval_match");
         let sv = self.eval(subject, env)?;
         // a set of texts held as a set, with no term (a text with holes each a set,
         // `f"{p}{Str}"`, DESIGN_TYPES §7): it flows through the arms as the set it is

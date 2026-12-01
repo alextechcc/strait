@@ -369,6 +369,7 @@ impl Ev {
     /// Whether `v` is in the regex `r` (a bound on texts, section 2): asked only of
     /// something known to be a text.
     pub fn fits_regex(&mut self, v: &V, r: &Rc<RegexV>, span: Span) -> R<Fit> {
+        let _t = super::eval::timing::scope(28, "fits_regex");
         match v {
             V::Val(Value::Str(s)) => {
                 // a part of a longer text, asked about as it grows: the automaton stepped on

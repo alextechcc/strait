@@ -642,6 +642,7 @@ impl Ev {
     /// many of them as it has (`notices[0..100]` of a shorter list is all of it), as a position
     /// past the end is `None`.
     pub fn slice(&mut self, b: V, from: Option<V>, to: Option<V>, span: Span) -> R<V> {
+        let _t = super::eval::timing::scope(23, "slice");
         let from = match from {
             Some(f) => Some(self.need(f, span)?),
             None => None,

@@ -163,6 +163,7 @@ impl Ev {
         env: &Env,
         span: Span,
     ) -> R<V> {
+        let _t = super::eval::timing::scope(27, "eval_concat");
         let mut vs: Vec<SeqPart> = Vec::new();
         let mut a_set = false;
         for p in parts {

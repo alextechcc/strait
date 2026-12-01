@@ -147,6 +147,7 @@ impl Ev {
     /// The value to use for `sv` where it is needed: one with the same key needed before, or
     /// `sv` itself (then kept for the next).
     pub fn twin(&mut self, sv: Rc<StructV>, span: Span) -> R<Rc<StructV>> {
+        let _t = super::eval::timing::scope(1, "twin");
         if let Some(t) = sv.twin.borrow().as_ref() {
             return Ok(t.clone());
         }
@@ -169,13 +170,18 @@ impl Ev {
         let Some((key, keep)) = made else {
             return Ok(sv);
         };
-        if let Some(held) = self.twins.get(&key) {
-            if let Held::Kept(_, _, used) = held {
-                used.set(self.round);
+        // (looked up once: a key is as long as what the struct was given)
+        let found = match self.twins.get(&key) {
+            Some(held) => {
+                if let Held::Kept(_, _, used) = held {
+                    used.set(self.round);
+                }
+                held.get()
             }
-        }
+            None => None,
+        };
         // (one the collector emptied is not used: `collect.rs`)
-        if let Some(t) = self.twins.get(&key).and_then(Held::get).filter(|t| !t.forgotten.get()) {
+        if let Some(t) = found.filter(|t| !t.forgotten.get()) {
             // (a value being worked out is not used: what it is still working out would be
             // taken as needing itself)
             let busy = matches!(&*t.state.borrow(), Some(Slot::Busy))
@@ -209,6 +215,7 @@ impl Ev {
     }
 
     fn struct_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<(SKey, Vec<V>)> {
+        let _t = super::eval::timing::scope(11, "struct_key");
         let mut parts = Vec::new();
         let mut names: Vec<usize> = Vec::new();
         // (the names shared, `memo_key_of`: a key is made for most structs needed)

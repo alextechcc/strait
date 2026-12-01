@@ -556,6 +556,7 @@ impl Ev {
 
     /// `a: b`: what is in both (section 3).
     pub fn meet(&mut self, a: V, b: V, span: Span) -> R<V> {
+        let _t = super::eval::timing::scope(5, "meet");
         self.deep(span, |ev| ev.meet_inner(a, b, span))
     }
 
@@ -1156,6 +1157,7 @@ impl Ev {
 
     /// Whether the value `v` is known to be in the set `s`.
     pub fn fits(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
+        let _t = super::eval::timing::scope(14, "fits");
         // a list is checked a step at a time, one step deeper for each member
         self.deep(span, |ev| ev.fits_inner(v, s, span))
     }
@@ -1999,6 +2001,7 @@ impl Ev {
 
     /// Whether the compiler can see that nothing is in both sets.
     pub fn disjoint(&mut self, a: &V, b: &V) -> R<bool> {
+        let _t = super::eval::timing::scope(18, "disjoint");
         // the same question asked again inside its own answer (two sets that mention
         // themselves, `SyntaxExpr` and `SyntaxPattern`, compared field by field): nothing
         // seen there sets them apart, so the answer there is the one that claims nothing,
@@ -2230,6 +2233,7 @@ impl Ev {
 
     /// Whether the compiler can see that every member of `s` is in `c`.
     pub fn includes(&mut self, s: &V, c: &V) -> R<bool> {
+        let _t = super::eval::timing::scope(19, "includes");
         self.deep(Span::call_site(), |ev| ev.includes_inner(s, c))
     }
 
