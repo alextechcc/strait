@@ -72,9 +72,12 @@ pub mod inspect;
 pub use eval::field_profile_take;
 
 // TEMP-COUNTS (lexer-speed): call counts (`GRAPH_TICKS`), taken out before merging
+#[allow(dead_code)]
+mod _temp {}
 thread_local!(pub(crate) static TICKS: std::cell::RefCell<std::collections::BTreeMap<&'static str, u64>> = Default::default());
 thread_local!(pub(crate) static TICKS_ON: bool = std::env::var("GRAPH_TICKS").is_ok());
 #[inline]
+#[allow(dead_code)]
 pub(crate) fn tick_n(what: &'static str, n: u64) {
     if !TICKS_ON.with(|o| *o) {
         return;
@@ -82,9 +85,11 @@ pub(crate) fn tick_n(what: &'static str, n: u64) {
     TICKS.with(|t| *t.borrow_mut().entry(what).or_insert(0) += n);
 }
 #[inline]
+#[allow(dead_code)]
 pub(crate) fn tick(what: &'static str) {
     tick_n(what, 1)
 }
+#[allow(dead_code)]
 pub(crate) struct Scope(bool);
 thread_local!(static COUNTS: std::cell::RefCell<std::collections::BTreeMap<&'static str, u64>> = Default::default());
 pub fn scope_counts() -> Vec<(&'static str, u64)> {
@@ -92,6 +97,7 @@ pub fn scope_counts() -> Vec<(&'static str, u64)> {
 }
 thread_local!(static SCOPES: std::cell::RefCell<(Vec<&'static str>, u64)> = const { std::cell::RefCell::new((Vec::new(), 0)) });
 #[inline]
+#[allow(dead_code)]
 fn charge() {
     let now = unsafe { core::arch::x86_64::_rdtsc() };
     SCOPES.with(|s| {
@@ -105,6 +111,7 @@ fn charge() {
     });
 }
 #[inline]
+#[allow(dead_code)]
 pub(crate) fn scope(what: &'static str) -> Scope {
     if !TICKS_ON.with(|o| *o) {
         return Scope(false);

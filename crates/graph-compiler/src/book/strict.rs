@@ -243,7 +243,17 @@ impl Ev {
                 });
             }
         }
-        let keys = sv.lit_keys();
+        // (the definition's literals, sorted, without a vector made: `lit_keys`)
+        let mut keys: smallvec::SmallVec<[usize; 4]> = sv
+            .pieces
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Lit { lit, .. } => Some(lit.key),
+                _ => None,
+            })
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
         let skip = self.checking.len() >= MAX_NEST || self.checking.contains(&keys);
         if skip {
             return Ok(State::Full);

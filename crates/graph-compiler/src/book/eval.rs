@@ -266,6 +266,8 @@ pub struct Ev {
     pub pat_memo: HashMap<usize, (Vec<(String, V)>, Fit)>,
     /// Vectors a `match` keeps its arms' answers in, used again (`eval_match`).
     pub match_bufs: Vec<(Vec<bool>, Vec<Fit>, Vec<bool>)>,
+    /// Vectors of what each piece says of a field, used again (`field_statements`).
+    pub said_bufs: Vec<Vec<Option<V>>>,
     /// Conditions written at the top of the file.
     pub conds: Vec<Rc<ast::Statement>>,
     pub warnings: Vec<Error>,
@@ -490,7 +492,7 @@ pub struct Ev {
     pub maybe: String,
     /// The definitions whose emptiness is being decided (their literals), innermost last
     /// (`strict.rs`).
-    pub checking: Vec<Vec<usize>>,
+    pub checking: Vec<smallvec::SmallVec<[usize; 4]>>,
     /// The structs whose `checking` entries these are (`strict.rs`).
     pub checking_structs: Vec<Rc<StructV>>,
     /// The struct values this evaluator made, whose memos are emptied when it is dropped.
@@ -885,6 +887,7 @@ impl Ev {
             depth: 0,
             depth_limit: MAX_DEPTH,
             match_bufs: Vec::new(),
+            said_bufs: Vec::new(),
             pat_memo: HashMap::default(),
             conds: vec![],
             warnings: vec![],
@@ -2457,11 +2460,11 @@ impl Ev {
         if let [Piece::Lit { lit, .. }] = &sv.pieces[..] {
             return lit.written.clone();
         }
-        if let Some(f) = self.fields_cache.get(&key) {
+        if let Some(f) = self.fields_cache.get(&key[..]) {
             return f.clone();
         }
         let f = Rc::new(sv.fields());
-        self.fields_cache.insert(key, f.clone());
+        self.fields_cache.insert(key.to_vec(), f.clone());
         f
     }
 
@@ -2482,13 +2485,13 @@ impl Ev {
         // (the same definition's fields each time it is narrowed: one set, shared)
         let key = sv.names_key();
         if let Some(key) = &key {
-            if let Some(names) = self.refined_names.get(key) {
+            if let Some(names) = self.refined_names.get(&key[..]) {
                 return Ok(if names.is_empty() { env.clone() } else { push(env, Frame::Refined(names.clone())) });
             }
         }
         let names = Rc::new(sv.fields());
         if let Some(key) = key {
-            self.refined_names.insert(key, names.clone());
+            self.refined_names.insert(key.to_vec(), names.clone());
         }
         if names.is_empty() {
             return Ok(env.clone());
@@ -4545,7 +4548,14 @@ impl Ev {
                 })
                 .nth(1)
                 .is_some();
-        let mut said: Vec<Option<V>> = vec![None; if has_refines { sv.pieces.len() } else { 0 }];
+        // (a vector used again, `said_bufs`: most fields of a narrowed definition have two)
+        let mut said: Vec<Option<V>> = if has_refines {
+            let mut b = self.said_bufs.pop().unwrap_or_default();
+            b.resize(sv.pieces.len(), None);
+            b
+        } else {
+            Vec::new()
+        };
         let mut skipped = false;
         for i in 0..sv.pieces.len() {
             let mut piece_said: Option<V> = None;
@@ -4640,6 +4650,10 @@ impl Ev {
             for r in refines.iter() {
                 self.check_refine(sv, f, r, &said, &acc)?;
             }
+        }
+        if said.capacity() > 0 && self.said_bufs.len() < 64 {
+            said.clear();
+            self.said_bufs.push(said);
         }
         // a condition of any piece that reads a path from this field narrows it (book,
         // "Conditions"); one that cannot is still checked as the struct's condition

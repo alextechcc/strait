@@ -327,7 +327,6 @@ pub struct Lit {
 
 /// The names of one scope of braces: those written, copied in, and those of the other pieces
 /// of the same definition.
-#[derive(Default)]
 pub struct Group {
     /// (shared with the literal that wrote them while no other piece adds to them)
     pub names: RefCell<Rc<BTreeSet<String>>>,
@@ -339,6 +338,19 @@ pub struct Group {
     /// each with the braces and the place of its `..` among their copies: read beside the copy
     /// where a name of the same spelling is outside the braces, they warn (`lint_copied_name`).
     pub copied: RefCell<BTreeMap<String, (Rc<Lit>, usize)>>,
+}
+
+impl Default for Group {
+    /// (no names, shared: every change to a group's names is a copy on write, `Rc::make_mut`,
+    /// and most braces put their literal's names in at once)
+    fn default() -> Group {
+        thread_local!(static NONE: Rc<BTreeSet<String>> = Rc::new(BTreeSet::new()));
+        Group {
+            names: RefCell::new(NONE.with(|n| n.clone())),
+            value_name: RefCell::new(None),
+            copied: RefCell::new(BTreeMap::new()),
+        }
+    }
 }
 
 /// One piece of a struct's definition.
@@ -890,8 +902,8 @@ impl StructV {
     /// each literal (with nothing left to a copy) by its key, each given or provided field by
     /// its shared name (`memo_key_of`; odd, so never a literal's address). Two structs of the
     /// same shape have the same fields (`Ev::struct_fields`, `refined_env`, `note_refine`).
-    pub fn names_key(&self) -> Option<Vec<usize>> {
-        let mut key = Vec::with_capacity(self.pieces.len());
+    pub fn names_key(&self) -> Option<smallvec::SmallVec<[usize; 4]>> {
+        let mut key = smallvec::SmallVec::with_capacity(self.pieces.len());
         for p in &self.pieces {
             match p {
                 Piece::Lit { lit, skip, .. } if skip.is_empty() => key.push(lit.key),
