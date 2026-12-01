@@ -96,7 +96,7 @@ n:    read.statements.len;          // 2
 op:   read.statements[0].right.op;  // "*"
 at:   read.statements[1].at;        // { col: 1, line: 2 }
 bad:  (parse: { text: "a: 1 +;\nb: 2;\n", path: "f.graph" });
-kept: bad.statements.len;           // 1
+kept: bad.statements.len;  // 1
 ```
 
 - **Tokens.** The text is cut into tokens, each the longest beginning of what is left that is
