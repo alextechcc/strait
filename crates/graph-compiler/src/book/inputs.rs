@@ -88,6 +88,13 @@ pub struct Inputs {
     /// Each thing the runtime's last walk of the program met (`events.rs`, `walk`), by the
     /// name of its id: what its address stands for (`BookProgram::thing_named`).
     pub things: HashMap<String, V>,
+    /// The fields of a value the runtime runs that nothing reads (`events.rs`, `Keep`): one
+    /// step ago, each is the set it is in (`_`), not worked out from the steps before it.
+    pub unread: HashSet<String>,
+    /// The field that is a thing's input and the library's fields worked out from it
+    /// (`events.rs`, `Reads`): lists of events and copies, which hold no thing the program
+    /// makes.
+    pub from_input: HashSet<String>,
 }
 
 impl Inputs {
@@ -180,6 +187,31 @@ impl Ev {
         let v = given_list(Vec::new());
         ins.give(id, v.clone());
         v
+    }
+
+    /// The field `f` of `sv` when it is an input the runtime has met and given already: what
+    /// it gives it. (What the thing hears, which `received_field` works out to say which
+    /// events the input takes, is asked only the first time: the input takes them already.)
+    pub fn given_input(&mut self, sv: &Rc<StructV>, f: &str) -> R<Option<V>> {
+        if f != "received" || !self.ins.as_ref().is_some_and(|i| !i.given.is_empty()) || !sv.has("id") || !self.handles_events(sv) {
+            return Ok(None);
+        }
+        // (a thing that steps over another list: its `received` is narrowed, no input)
+        if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, skip, .. } if !skip.contains(f) && lit.written.contains(f) && Some(lit.key) != self.handler_key.flatten())) {
+            return Ok(None);
+        }
+        let id = match self.field(sv, "id", Span::call_site()).and_then(|x| self.need(x, Span::call_site())) {
+            Ok(V::Val(t @ Value::Tag(_, None))) => t,
+            _ => return Ok(None),
+        };
+        let key = InputId::Thing(id, f.to_string());
+        let ins = self.ins.as_ref().unwrap();
+        if !ins.found_ix.contains_key(&key) {
+            return Ok(None);
+        }
+        let Some(v) = ins.given.get(&key).cloned() else { return Ok(None) };
+        self.vol_read_root();
+        Ok(Some(v))
     }
 
     /// The field `f` of `sv`, when it is an input: what the runtime gives it. `said` is what
@@ -542,7 +574,19 @@ impl Ev {
         if len > 0 && self.newest_place(&given)? != *newest {
             return Ok(None);
         }
-        let names: std::collections::BTreeSet<String> = fields.iter().map(|(n, _)| n.clone()).collect();
+        let mut names: std::collections::BTreeSet<String> = fields.iter().map(|(n, _)| n.clone()).collect();
+        // (a field nothing reads, worked out from steps some of which were let go of (their
+        // fields are the sets they are in: `events.rs`, `let_go_of`), is the set it is in one
+        // step ago too, not worked out from the copy before: what it was is not kept)
+        let lost = match &given {
+            V::List(l) => l.items.last().is_some_and(|e| matches!(e, V::Struct(sv) if sv.pieces.iter().any(|p| matches!(p, Piece::Given { val: V::Any, .. })))),
+            _ => false,
+        };
+        let unread: Vec<String> = match &self.ins {
+            Some(ins) if lost => ins.unread.iter().filter(|f| !names.contains(*f) && made.has(f)).cloned().collect(),
+            _ => Vec::new(),
+        };
+        names.extend(unread.iter().cloned());
         let mut pieces = Vec::new();
         for p in &made.pieces {
             match p {
@@ -557,6 +601,9 @@ impl Ev {
         }
         for (name, val) in fields.iter() {
             pieces.push(Piece::Given { name: name.clone(), val: val.clone() });
+        }
+        for name in unread {
+            pieces.push(Piece::Given { name, val: V::Any });
         }
         let was = StructV::new(pieces, None, &self.made);
         *was.place.borrow_mut() = made.place.borrow().clone();

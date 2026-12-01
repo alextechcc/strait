@@ -25,8 +25,8 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   agreeing three ways; a page app from generated Rust served by `graph_html::serve`
   (`crates/graph/examples/watching_page.rs`, `tests/browser/watching.mjs`, 6fcecc4). A keyed
   list of rows on a page: built on `page-2-rows` (README P6–P8): `events/page.rs` generated,
-  `crates/graph/examples/page_app.rs` serves generated code (`serve.mjs` 11/11). Left: the page
-  program on the evaluator (its three-way test is ignored; TODO.md, "The page's lowering").
+  `crates/graph/examples/page_app.rs` serves generated code (`serve.mjs` 11/11). The page
+  program on the evaluator: built on `page-eval` (its three-way test is on).
 - [~] Rows made while running: built on `page-rust` (4feaf77; README R1–R4): `events/todos.rs`
   generated (a `BTreeMap<Place, Row>`, `In::TodosRows(k, RowEvent)`), agreeing three ways.
   Left: the board's rows (`events/board.rs`: rows over a `Recurrence`'s `order`, a `Vec` in
@@ -49,9 +49,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   Branch `page-2`: a plain `for` list on a page is one `Insertion`/`Removal` a member; the
   `Changed`s of one look are one round, and a round works out again only what follows from the
   inputs that grew (thermostat 12 readings 1.77 → 0.40 s, TodoMVC 102 → 87 ms a click); `sent`
-  read by nothing is not kept, the log lets go of its events. Left (TODO.md): memory still grows
-  (+1.5 MB a click: inputs and `steps[k..]` copied whole each round, then older members nothing
-  reads). `history` stays the
+  read by nothing is not kept, the log lets go of its events. Branch `page-eval`: inputs kept by
+  what is read of them, a copy's unread `sent` its set, an input given before what its thing
+  hears is worked out again; TodoMVC 1,000 clicks in 551 MB RSS (heap 61 → 88 MB from 100
+  clicks to 1,000) where 430 clicks stopped past 2.5 GB. Left (TODO.md): the two counters' page still
+  holds about a hundred structs an event (`plain_nodes` twins holding the round they were made
+  in); a click's time grows where the program walks a whole input. `history` stays the
   walk (measured: not the cost). Was: history memory (TodoMVC ~8 MB a click); `history` in the recursive
   form.
 - [x] Evaluator: list slices at positions chosen while running (rates, example 08); `first`

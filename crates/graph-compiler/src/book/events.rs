@@ -312,6 +312,10 @@ pub struct App {
     /// Whether the pieces have been looked at once (until then, which inputs they read is
     /// not known).
     walked_once: bool,
+    /// What of each thing's input is read (`Reads`), found once.
+    reads: Option<Rc<Reads>>,
+    /// For each input whose older members are let go of, how many of its oldest are already.
+    let_go: HashMap<InputId, usize>,
 }
 
 /// The runtime and its kept program as they were before work that was cancelled
@@ -393,6 +397,8 @@ impl App {
             at: None,
             valid_to: 0,
             walked_once: false,
+            reads: None,
+            let_go: HashMap::new(),
         };
         // the program with no event yet: whatever does not build is found here
         app.program_at(0)?;
@@ -906,15 +912,49 @@ impl App {
                             _ => grown = None,
                         }
                     }
+                    let reads = match &self.reads {
+                        Some(r) => r.clone(),
+                        None => {
+                            let r = Rc::new(Reads::of(ev));
+                            if let Some(ins) = ev.ins.as_mut() {
+                                ins.from_input = r.names.clone();
+                            }
+                            self.reads = Some(r.clone());
+                            r
+                        }
+                    };
+                    // (how many events each input gains now: all of them are newer than what
+                    // is let go of)
+                    let mut gains: HashMap<&InputId, usize> = HashMap::new();
+                    for e in new {
+                        if let Target::Input(id) = &e.target {
+                            *gains.entry(id).or_default() += 1;
+                        }
+                    }
                     for e in new {
                         let Target::Input(id) = &e.target else { continue };
                         let v = value_of_data(ev, &e.event);
+                        // (how many of its newest members a thing's fields can read: the older
+                        // are let go of, `Reads`)
+                        let read = reads.depth_of(ev, id).map(|k| k + gains[id]);
                         let ins = ev.ins.as_mut().unwrap();
                         let mut items = match ins.given.get(id) {
                             Some(V::List(l)) => l.items.clone(),
                             _ => Vec::new(),
                         };
                         items.insert(0, v);
+                        // the older members nothing reads: each an event of its kind, at its
+                        // place, whose other fields are the sets they are in (`let_go_of`)
+                        if let Some(k) = read {
+                            let done = self.let_go.entry(id.clone()).or_insert(0);
+                            let n = items.len();
+                            if n > k + *done {
+                                for x in &mut items[k..n - *done] {
+                                    *x = let_go_of(x, &ev.made);
+                                }
+                                *done = n - k;
+                            }
+                        }
                         ins.give(id.clone(), given_list(items));
                     }
                     if let Some(ins) = ev.ins.as_mut() {
@@ -1000,6 +1040,11 @@ impl Stepping {
     /// program just after it: the `EventHandler`s that take a step send, and the `Recurrence`s
     /// keep their fields. Gives the events sent.
     fn run(&mut self, ev: &mut Ev, walked: &HashSet<String>, live_names: &HashSet<String>, places: &[usize]) -> R<Vec<Entry>> {
+        if let (Some(k), Some(ins)) = (&self.keep, ev.ins.as_mut()) {
+            if ins.unread.len() != k.unread.len() {
+                ins.unread = k.unread.clone();
+            }
+        }
         let (ons, series) = walk(ev, walked, live_names, &self.pasts)?;
         // what each step sent, by the place of the event it took (`None`: the first look)
         let mut sent: Vec<(Option<usize>, Entry)> = Vec::new();
@@ -1286,6 +1331,11 @@ pub(crate) struct Keep {
     kept: HashSet<String>,
     /// How many of a value's last steps are kept.
     pub steps: usize,
+    /// The fields read by nothing (read through a copy only by their own statement, and
+    /// named nowhere else: the library's `sent`) that the pass does not keep: one step ago,
+    /// each is the set it is in, not worked out from the steps before (`inputs.rs`,
+    /// `as_it_was_of`).
+    pub unread: HashSet<String>,
 }
 
 impl Keep {
@@ -1427,7 +1477,8 @@ impl Keep {
             kept.insert(t.to_string());
         }
         let steps = steps.to_integer().try_into().map_err(|_| bad())?;
-        Ok(Keep { kept, steps })
+        let unread = alone.iter().filter(|f| !kept.contains(*f)).cloned().collect();
+        Ok(Keep { kept, steps, unread })
     }
 
     /// Whether the past of a value keeps its field `f`: the pass's choice.
@@ -2093,6 +2144,214 @@ pub(crate) fn library_literal(ev: &Ev, name: &str) -> Option<usize> {
     None
 }
 
+/// An event of an input nothing reads any more (`Reads`): its kind (`id`) and its `place`,
+/// which say what it is and where it is in the run, kept; every other field the set it is
+/// in, `_` (DESIGN_EVENTS, "What is kept": what can no longer change any output is let go of).
+fn let_go_of(v: &V, made: &super::val::Made) -> V {
+    let V::Struct(sv) = v else { return v.clone() };
+    if !sv.pieces.iter().all(|p| matches!(p, Piece::Given { .. })) {
+        return v.clone();
+    }
+    let pieces = sv
+        .pieces
+        .iter()
+        .map(|p| match p {
+            Piece::Given { name, val } if name == "id" || name == "place" => Piece::Given { name: name.clone(), val: val.clone() },
+            Piece::Given { name, .. } => Piece::Given { name: name.clone(), val: V::Any },
+            other => other.clone(),
+        })
+        .collect();
+    V::Struct(StructV::new(pieces, None, made))
+}
+
+/// What the program reads of a thing's input (DESIGN_EVENTS, "What is kept"): the keep
+/// policy for inputs, found once from the program's text. A thing's input is every event
+/// sent to it, newest first; when nothing reads more of it than its newest few members and
+/// its length, each older member is let go of (`let_go_of`: its kind and place, every other
+/// field the set it is in): an input "grows forever in meaning; what is stored is only what
+/// can still matter". (Not the input's set itself: a list holding a set is a set of lists,
+/// and every field worked out from it would be a value not known.)
+///
+/// The names that read an input are its field (`received`) and the fields of the library's
+/// `EventHandler` worked out from it (`steps`, `history`, `sent`, …: those whose statements
+/// mention one already, found from the library's literal, not spelt). A read is bounded when
+/// it is `x.len`, `x[n]` with `n` written (`history[1].done`), or a `match` on `x` whose
+/// every arm is a list pattern with no name for the rest (`[e, ..]`). Any other read in the
+/// braces of a literal makes that literal's things keep every event; a field read
+/// (`row.received`) in the program's own text that is not bounded, or a read outside any
+/// braces, makes every thing keep every event (which thing it reads is not known from the
+/// text). The library's own field reads are of its own parts (`Throttled`'s `fold.history`)
+/// and count for its literal only.
+pub(crate) struct Reads {
+    /// The literals (by key) whose braces read an input's names unbounded.
+    whole: HashSet<usize>,
+    /// The deepest member a bounded read reads (`history[1]`: 2), over the whole program.
+    depth: usize,
+    /// A read that may be of any thing's input, unbounded: nothing is let go of.
+    every: bool,
+    /// The library's `EventHandler` literal: the meaning of the names, not a reader.
+    handler: Option<usize>,
+    /// The input's field and the handler's fields worked out from it.
+    pub(crate) names: HashSet<String>,
+}
+
+impl Reads {
+    pub(crate) fn of(ev: &Ev) -> Reads {
+        let handler = library_literal(ev, "EventHandler");
+        // the names worked out from the input: those of the handler's statements that mention
+        // the input's field, or one of them, in turn
+        let mut names: HashSet<String> = HashSet::new();
+        names.insert("received".to_string());
+        let mut stmts: Vec<(String, *const ast::Expr)> = Vec::new();
+        if let Some(key) = handler {
+            for d in &ev.defs {
+                for src in &d.sources {
+                    let (Source::Stmt(st) | Source::Pat(st)) = src;
+                    st.right.each(&mut |e| {
+                        if e as *const ast::Expr as usize == key {
+                            if let ast::ExprKind::Struct { entries } = &e.kind {
+                                for en in entries {
+                                    if let ast::Entry::Statement(s) = en {
+                                        if let Some(n) = s.left.as_name() {
+                                            stmts.push((n.name.clone(), &s.right as *const ast::Expr));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        // (SAFETY of the pointers: the statements are the program's, alive with `ev`)
+        let stmts: Vec<(String, &ast::Expr)> = stmts.into_iter().map(|(n, e)| (n, unsafe { &*e })).collect();
+        loop {
+            let before = names.len();
+            for (n, right) in &stmts {
+                if names.contains(n) {
+                    continue;
+                }
+                let mut mentions = false;
+                right.each(&mut |e| match &e.kind {
+                    ast::ExprKind::Name(m) | ast::ExprKind::Outer { name: m, .. } if names.contains(&m.name) => mentions = true,
+                    _ => {}
+                });
+                if mentions {
+                    names.insert(n.clone());
+                }
+            }
+            if names.len() == before {
+                break;
+            }
+        }
+        let occurrence = |e: &ast::Expr| match &e.kind {
+            ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } => names.contains(&n.name),
+            ast::ExprKind::Field { name, .. } => names.contains(&name.name),
+            _ => false,
+        };
+        let mut r = Reads { whole: HashSet::new(), depth: 0, every: false, handler, names: HashSet::new() };
+        for d in &ev.defs {
+            for src in &d.sources {
+                let (Source::Stmt(st) | Source::Pat(st)) = src;
+                // the bounded reads, with how deep each reads
+                let mut bounded: HashMap<usize, usize> = HashMap::new();
+                st.each_expr(&mut |e| match &e.kind {
+                    ast::ExprKind::Field { base, name } if name.name == "len" && occurrence(base) => {
+                        bounded.insert(&**base as *const ast::Expr as usize, 0);
+                    }
+                    ast::ExprKind::Index { base, index } if occurrence(base) => {
+                        if let ast::ExprKind::Number(n) = &index.kind {
+                            if let Ok(k) = n.text.parse::<usize>() {
+                                bounded.insert(&**base as *const ast::Expr as usize, k + 1);
+                            }
+                        }
+                    }
+                    ast::ExprKind::Match { subject, arms } if occurrence(subject) => {
+                        let mut most = Some(0);
+                        for a in arms {
+                            match &a.pattern.kind {
+                                ast::PatternKind::Any => {}
+                                ast::PatternKind::List { items, rest } if rest.as_ref().is_none_or(|p| matches!(p.kind, ast::PatternKind::Any)) => {
+                                    most = most.map(|m: usize| m.max(items.len()));
+                                }
+                                _ => most = None,
+                            }
+                        }
+                        if let Some(m) = most {
+                            bounded.insert(&**subject as *const ast::Expr as usize, m);
+                        }
+                    }
+                    _ => {}
+                });
+                let mut unbounded: HashSet<usize> = HashSet::new();
+                st.each_expr(&mut |e| {
+                    if !occurrence(e) {
+                        return;
+                    }
+                    let at = e as *const ast::Expr as usize;
+                    match bounded.get(&at) {
+                        Some(&k) => r.depth = r.depth.max(k),
+                        None => {
+                            if !d.lib && matches!(e.kind, ast::ExprKind::Field { .. }) {
+                                r.every = true;
+                            }
+                            unbounded.insert(at);
+                        }
+                    }
+                });
+                if unbounded.is_empty() {
+                    continue;
+                }
+                // each unbounded read counts for every literal around it
+                let mut placed: HashSet<usize> = HashSet::new();
+                st.each_expr(&mut |s| {
+                    if let ast::ExprKind::Struct { .. } = &s.kind {
+                        let key = s as *const ast::Expr as usize;
+                        s.each(&mut |x| {
+                            let at = x as *const ast::Expr as usize;
+                            if unbounded.contains(&at) {
+                                r.whole.insert(key);
+                                placed.insert(at);
+                            }
+                        });
+                    }
+                });
+                if !d.lib && placed.len() < unbounded.len() {
+                    r.every = true;
+                }
+            }
+        }
+        r.names = names;
+        r
+    }
+
+    /// How many of the newest members of the input `id` its thing can read, when it reads no
+    /// more (`None`: every member may be read). Each step of the thing, and its copies one
+    /// and two steps ago (`history[k]`, given what they were), read as deep as the program's
+    /// deepest bounded read; the events of one round are newer still.
+    fn depth_of(&self, ev: &mut Ev, id: &InputId) -> Option<usize> {
+        if self.every {
+            return None;
+        }
+        let InputId::Thing(Value::Tag(d, _), f) = id else { return None };
+        let sv = match ev.ins.as_ref()?.things.get(&d.name)? {
+            V::Struct(sv) => sv.clone(),
+            _ => return None,
+        };
+        if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if Some(lit.key) != self.handler && self.whole.contains(&lit.key))) {
+            return None;
+        }
+        // (with a rate, what it steps over is made of the whole input)
+        let steps = ev.field(&sv, "steps", sp()).ok()?;
+        let received = ev.field(&sv, f, sp()).ok()?;
+        match (&steps, &received) {
+            (V::List(a), V::List(b)) if Rc::ptr_eq(a, b) => {}
+            _ => return None,
+        }
+        Some(2 * self.depth + 4)
+    }
+}
+
 fn made_with(sv: &StructV, key: Option<usize>) -> bool {
     let Some(key) = key else { return false };
     sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key))
@@ -2376,6 +2635,11 @@ impl Walker<'_> {
                         continue;
                     }
                     let Ok(mut x) = ev.field(sv, &f, sp()) else { continue };
+                    // (the events of its input, and the lists the library works out from them,
+                    // its steps, copies and what it sent, hold no thing the program makes)
+                    if matches!(x, V::List(_) | V::Gen(..) | V::Seq(_)) && ev.ins.as_ref().is_some_and(|i| i.from_input.contains(&f)) {
+                        continue;
+                    }
                     // a list made of parts (`[p for n in ns, p in n.parts]` over several
                     // lists) is kept as a value not known when read as one field; its parts,
                     // worked out again, are the list

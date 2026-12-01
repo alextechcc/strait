@@ -38,6 +38,20 @@ Work that is decided and waiting to be built. Open design questions go in
     lists nothing reaches, no twin followed by the collector). TodoMVC 7.4 → 0.5–1.2 MB a click
     (counted heap, release), 374 → 102 ms; two counters 4.7 → 0.9 MB, 56 → 30 ms; thermostat 12
     readings 1.95 → 1.68 s. **Left:**
+    - (Built, branch `page-eval`: inputs kept by what is read of them, a copy's unread
+      `sent` its set, an input given before what its thing hears is worked out again, the
+      runtime's walk passing over an input's lists; TodoMVC 1,000 clicks run in 551 MB RSS
+      (heap 61 → 88 MB) where 430 reached 2.5 GB: IMPLEMENTATION_LOG, page-eval. Left: the clicked row's
+      `received` is walked whole each round (the program reads it whole, so it is kept, and
+      the time a click takes grows with the clicks: `walk_again` does not reuse a walk inside a
+      struct that reads the input); a newest-first input is still copied whole each round
+      (`program_at`) and the copy one step ago gets `steps[k..]` copied (`Ev::slice`); twins'
+      keys hold a list member by member. The two counters' page still grows, +0.3 MB an
+      event, RSS 85 → 546 MB over 1,000 clicks: about a hundred structs an event stay reachable
+      from the page through `html.graph`'s `plain_nodes`/`plain_node`, a twin of an earlier
+      round made in that round's scope (a node of round r holds round r−1's `plain_nodes`,
+      which holds r−2's, …); not following the scope of a struct whose fields are all worked
+      out and read nothing of the log did not change it.)
     - **Inputs keep every event** (branch `page-2`: built in part). Built: a field read through
       a copy only by its own statement and named nowhere else (the library's `sent`) is not kept
       in a thing's past (`Keep::unread`): a page's `sent`, every `Patch` it sent, was kept as data
@@ -189,12 +203,9 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   taken out by key, a row's parts at key paths, its elements' addresses with the key; a count
   read only as "above 0" a `bool` set once that drops the row; `crates/graph/examples/page_app.rs`
   is `graph!` on the page program, `serve.mjs` passes on it). Left:
-  - the page program on the evaluator (so `events_agree::page::the_three_agree` is ignored):
-    an element reading its holder's field that reads the element's events
-    (`Row: { done_box: input: EventHandler: { id, checked: done, … }, done: done_box.received.len
-    % 2 == 1 }`) is `E-TOO-BIG` at the start; an event to a thing inside a row
-    (`todos.rows.at[0].done_box`) goes to the row and is refused; rows holding things on a page:
-    "a list of events whose length is not known" at the first `Enter`;
+  - ~~the page program on the evaluator~~ Built (branch `page-eval`):
+    `events_agree::page::the_three_agree` is on (DESIGN_EVENTS, "Choices taken on branch
+    `page-eval`");
   - the board's rows (`board.rs`, not generated): a `Recurrence` whose state is a struct holding
     a list, run-time lists stepped in place (`push`, `retain`, the self-naming `moved` as
     `position` and `swap`), rows over a kept list's keys as one `Vec`, `said[k]` kept in the row
@@ -1028,6 +1039,13 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 - **`x is (A: { … })`** in a pattern is a struct pattern (`A` with those fields), not the set
   `A: { … }` stands for: name the set first (`s: Within: { … }; x is s`). Say so in the book's
   Patterns page if it trips readers.
+
+## Found merging `page-eval` (2026-12-01)
+
+- graph-html's slow `html_graph::slow::components_write_daisyui_classes` fails on
+  book-implementation-wip at 3800a625 (`E-UNSUPPORTED`, line 1549: "not built yet: `format`
+  with a list that is a set of many lists", met at line 1833 of the library); it
+  passed before `eval-tail` was merged (page-eval's own run at 10ba372e, 48 of 48).
 
 ## Found merging `optimizer-passes` (coordinator, 2026-12-01)
 

@@ -79,6 +79,11 @@ pub(crate) enum ChainCheck {
 /// struct has a value.
 const STRICT_DEPTH: u32 = 4000;
 
+/// The code of a field that stopped because it met a field of another struct that is being
+/// worked out around the `outer_field` it is in (`Ev::outer_stack`): it cannot be decided there,
+/// whatever else it would work out. Never kept and never told: the `outer_field` takes it.
+pub const OUTER_BUSY: &str = "E-OUTER-BUSY";
+
 impl Ev {
     /// A struct value where it is needed: known not to be empty (see the module comment).
     pub fn need_struct(&mut self, sv: Rc<StructV>, span: Span) -> R<V> {
@@ -417,11 +422,15 @@ impl Ev {
     /// has one is asked where it is read.
     pub fn outer_field(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> Option<R<V>> {
         let hits = self.busy_hits.len();
-        self.outer_depth += 1;
-        let r = self.field(sv, f, span);
-        self.outer_depth -= 1;
         let me = Rc::as_ptr(sv);
-        let outer = self.busy_hits[hits..].iter().any(|(p, _)| *p != me);
+        self.outer_depth += 1;
+        self.outer_stack.push((me, self.fields_working.len()));
+        let r = self.field(sv, f, span);
+        self.outer_stack.pop();
+        self.outer_depth -= 1;
+        // (stopped as soon as it met such a field, `OUTER_BUSY`)
+        let stopped = matches!(&r, Err(e) if e.code == OUTER_BUSY);
+        let outer = stopped || self.busy_hits[hits..].iter().any(|(p, _)| *p != me);
         // (what was met is kept for the fields around, which read this one, until the
         // outermost)
         if self.outer_depth == 0 {
@@ -511,14 +520,22 @@ impl Ev {
         let hits = self.busy_hits.len();
         let me = Rc::as_ptr(sv);
         self.outer_depth += 1;
+        self.outer_stack.push((me, self.fields_working.len()));
         let conds = self.struct_conditions(sv);
+        self.outer_stack.pop();
         self.outer_depth -= 1;
-        for (a, b, sp) in conds? {
+        let conds = match conds {
+            Err(e) if e.code == OUTER_BUSY => Vec::new(),
+            c => c?,
+        };
+        for (a, b, sp) in conds {
             let at = self.busy_hits.len();
             self.outer_depth += 1;
+            self.outer_stack.push((me, self.fields_working.len()));
             let fit = self.condition_fit(&a, &b, sp);
+            self.outer_stack.pop();
             self.outer_depth -= 1;
-            if self.busy_hits[hits.min(at)..].iter().any(|(p, _)| *p != me) {
+            if matches!(&fit, Err(e) if e.code == OUTER_BUSY) || self.busy_hits[hits.min(at)..].iter().any(|(p, _)| *p != me) {
                 continue;
             }
             match fit? {
@@ -933,6 +950,11 @@ impl Ev {
     /// Whether a literal mentions a name of the place it is written: a field of a struct
     /// around it, or a name an arm made.
     pub(crate) fn mentions_place(&self, lit: &Lit, env: &Env) -> bool {
+        // (an `id` in the braces of a field is the thing at that field of the struct's place:
+        // a struct of such a literal is a thing of its own wherever it is made, `id_at_place`)
+        if self.writes_place_id(lit) {
+            return true;
+        }
         let free = self.lit_free(lit);
         if free.is_empty() {
             return false;
@@ -959,6 +981,30 @@ impl Ev {
             self.mentions_mark.set(m.len());
         }
         m.insert(k, (Rc::downgrade(env), found));
+        found
+    }
+
+    /// Whether the literal writes an `id` in the braces of a field of its statement (`Counter:
+    /// { plus: button: { id, … } }`): kept for each literal.
+    fn writes_place_id(&self, lit: &Lit) -> bool {
+        if let Some(&b) = self.lit_place_id.borrow().get(&lit.key) {
+            return b;
+        }
+        // (a bare `id`: `id[k]` is keyed by its key and the place of the struct it is made
+        // in, not by the place of a field, `keyed_id`)
+        let mut keyed = std::collections::HashSet::new();
+        let mut ids = Vec::new();
+        for st in lit.stmts.iter().chain(lit.conds.iter()) {
+            st.each_expr(&mut |e| match &e.kind {
+                ast::ExprKind::Index { base, .. } if matches!(base.kind, ast::ExprKind::Id { .. }) => {
+                    keyed.insert(&**base as *const ast::Expr);
+                }
+                ast::ExprKind::Id { field: Some(f), .. } if f != "id" => ids.push(e as *const ast::Expr),
+                _ => {}
+            });
+        }
+        let found = ids.iter().any(|e| !keyed.contains(e));
+        self.lit_place_id.borrow_mut().insert(lit.key, found);
         found
     }
 
