@@ -114,10 +114,15 @@ mod tri {
 #[test]
 fn struct_combining_with_itself_runs() {
     use tri::*;
+    // (a `fn` that calls itself, read through the getter as any output: book, "A table of
+    // answers")
     let mut g = Tri::new(TriInputs { n: 4 });
-    assert_eq!(g.settle().unwrap().value() as i64, 10);
+    assert_eq!(g.value() as i64, 10);
     g.set_n(100);
-    assert_eq!(g.settle().unwrap().value() as i64, 5050);
+    assert_eq!(g.value() as i64, 5050);
+    // past what a `UInt16` holds, the program says 0, and later sums add it
+    g.set_n(255);
+    assert_eq!(g.value() as i64, (0..=255).fold(0i64, |s, k| if s + k <= 65535 { s + k } else { 0 }));
 }
 
 // ---------------------------------------------------------------- regexes on texts that arrive

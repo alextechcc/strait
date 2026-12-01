@@ -530,8 +530,9 @@ fn left_names<'a>(st: &'a ast::Statement, name: &str) -> Vec<&'a ast::Name> {
     }
 }
 
-/// The sets of the language (section 2), which no statement writes.
-const SETS: &[&str] = &["Number", "Str", "Id"];
+/// The sets of the language (section 2), which no statement writes (the generator reads
+/// them too: every other set is a statement of the library).
+pub const SETS: &[&str] = &["Number", "Str", "Id"];
 
 /// The library's statements, read once per call.
 fn library_program() -> Vec<ast::Item> {

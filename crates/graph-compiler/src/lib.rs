@@ -84,6 +84,20 @@ pub struct Keeping {
     pub lent: Keep,
 }
 
+/// How the answers of a definition worked out for many givens as the program runs are kept
+/// (`fib: { n, value: … }` asking for its own `value` at `n - 1` and `n - 2`): its
+/// `build.memoize`, or the postlude's choice (`postlude.answers`). What a value is never
+/// depends on it, only what it costs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answers {
+    /// `Recomputed`: none kept; each asked is worked out again.
+    Recomputed,
+    /// `Memoized`: every answer kept, by its givens.
+    Memoized,
+    /// `LRU: { capacity }`: the `capacity` most recently used kept, by their givens.
+    Lru(usize),
+}
+
 /// How a walk of a struct Rust runs is run (a struct's `build.parallel`, `graphlang.graph`):
 /// its members' work at once, on several threads (`Parallel`, rayon's `par_iter`), or one
 /// after another (`Sequential`). What a value is never depends on it, only what it costs.
@@ -95,16 +109,27 @@ pub enum Run {
 
 /// The postlude's choice of how the walks of one struct Rust runs are run, for each kind of
 /// walk the Rust generator tells apart (`postlude.parallel`): one whose work for each member
-/// is a few operations, and one whose work is more.
+/// is a few operations, one of a list whose set keeps it shorter than `at_least`, one whose
+/// work is more, and a sum of floats; and the fewest members a walk at once gives a thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Running {
     pub few: Run,
+    pub short: Run,
     pub more: Run,
+    pub floats: Run,
+    pub at_least: usize,
 }
 
 impl Default for Running {
     fn default() -> Self {
-        Running { few: Run::Sequential, more: Run::Sequential }
+        Running { few: Run::Sequential, short: Run::Sequential, more: Run::Sequential, floats: Run::Sequential, at_least: 64 }
+    }
+}
+
+impl Running {
+    /// Whether nothing runs at once, whatever the walk.
+    pub fn sequential(&self) -> bool {
+        [self.few, self.short, self.more, self.floats].iter().all(|r| *r == Run::Sequential)
     }
 }
 
@@ -206,6 +231,7 @@ impl Cx {
             extern_tys: vec![],
             extern_fns: vec![],
             templates: vec![],
+            answers: Default::default(),
             dfas: vec![],
             ports: vec![],
             depth: 0,

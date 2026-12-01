@@ -221,7 +221,9 @@ impl<'a> L<'a> {
     /// `Element` and of `EventHandler`, those a handler has only when written, `body`, `key`
     /// and `on_removed`.
     fn not_attr(&self) -> BTreeSet<String> {
-        let mut out: BTreeSet<String> = ["send", "quiet", "at_most", "in_groups_of", "body", "key", "on_removed", "id"].iter().map(|s| s.to_string()).collect();
+        let mut out: BTreeSet<String> = ["send", "body", "key", "on_removed", "id"].iter().map(|s| s.to_string()).collect();
+        // (the rates, read from `EventHandler`'s `rates`)
+        out.extend(self.m.rates.iter().map(|r| r.field.to_string()));
         for def in ["Element", "EventHandler"] {
             if let Some((sts, is_lib)) = self.m.defs(def, true) {
                 let env = if is_lib { Env::lib() } else { Env::default() };

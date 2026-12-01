@@ -149,7 +149,8 @@ hold a value without running a getter (what a runner reports as a run's work,
    asks its lookups whether a new map answers differently for the selected user and the
    comment authors, so renaming a user nobody shows forgets nothing.
 5. **No caches but the steps' cells.** No memo table, no hashing of values, no identity
-   keys.
+   keys; but a definition that asks for its own answers keeps them, by its givens, in the
+   table its `memoize` says (`answers.rs`: a `HashMap` or graph-std's `Lru`, or none).
 6. **Fold everything known into `const` items, evaluated in const context.** A known
    value is a named `const` (or associated `const`) whose initializer Rust evaluates when
    compiling, never a `const fn` called at run time with known arguments. A known operand
@@ -1846,3 +1847,32 @@ general cause:
   `events_monitor`'s `Measured` reads the state's fields one by one where the target takes
   the state apart once.
 
+
+## `build` settings: answers kept, and walks at once (branch `build-leftovers`, 2026-11-30)
+
+Written first (DESIGN_OPTIMIZER §5–6; OPEN_QUESTIONS 114, 116):
+
+| target | program | what it shows |
+| --- | --- | --- |
+| `answers.rs` | `fib: { n: UInt8, value: UInt64: … (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value … }`, `fib.build.memoize: LRU: { capacity: 1000 }` | a definition that asks for its own answers as a free `fn` that calls itself, given its table (graph-std's `Lru`, keyed by its givens) last; the struct keeps the table in a `RefCell` lent by a private method of the definition's name, so a getter that asks twice never holds two borrows; the struct's `value` is the `fn`'s answer at its input, kept with the others (no cell of its own); `checked_add` for a sum that may leave `UInt64` |
+| `parallel.rs` (again) | `Scores` with `shouted` (a filter testing each name of a second input against a pattern) and `digits` (a sum of a text made for each member) | `with_min_len(64)` on every walk at once (the postlude's `at_least`); `filter` kept in order; a sum and the work of its members in one walk, `map(…).sum::<i64>()`, no list made between (a chain of walks written as one iterator runs whole at once when one of its walks does) |
+
+`Memoized` writes the same `fn` with a `HashMap`; `Recomputed` the `fn` with no table (a
+`const fn` where its work can be one). Left alone, the postlude keeps nothing for a work that
+asks once (a chain, `tri`) and the 65 536 most recently used answers for one that asks more.
+A struct whose definitions ask for each other's answers, or whose work reads a value from
+around it, is still settled (`graph_pass`, `TemplateMemo`).
+
+## An answer that needs itself, and the library read by what it is (branch `gen-identity`, 2026-12-01)
+
+| target | program | what it shows |
+| --- | --- | --- |
+| `answers_itself.rs` | `hops: { at: UInt8, value: UInt8: … (hops: { at: a * 2 % 7 }).value + 1 … }` | a definition whose asks are not seen to end (no given is less at every ask, or more at every ask) marks the givens it works on (`asking: &mut HashSet<u8>`, made afresh by the getter for each ask; beside a table, never in it, since a table may forget) and an ask of givens marked is `Err(Trap)`, passed on with `?`; the getter and `to_outputs` are `Result`s, `impl_graph!(…, trap Trap)`; from 1 to 6 the asks go round (1, 2, 4, 1) and there is no value, as in the evaluator; `fib` and `tri`, whose `n` is less at every ask, pay for no marks |
+
+The rates' target (`events/search.rs`) is unchanged, and is now generated from the library's
+own definitions: the rates a handler may write are the fields `EventHandler`'s `rates` walks it
+for; `quiet` is lowered as the definition its `rate` narrows holds a handler that asks a thing
+outside (`TickRequest`, the kind it sends; `Tick`, the kind of `Debounced`'s `received`),
+`at_most` as one that holds a `Recurrence` (by the field its fold reads, `time_ms`),
+`in_groups_of` as neither (its `const` named for the field). A unit test of `events.rs` spells
+all of these otherwise in a copy of `events.graph` and gets the same `App`, spelt otherwise.

@@ -6207,6 +6207,88 @@ the new agreement cases), graph `all` (`book_examples`, `library`, `event`), gra
 `targets`, graph-html (all); the slow `parse_graph_coverage` (above) before the merge. Not run:
 the full tiers.
 
+## 2026-11-30 — `build` settings, what was left (branch `build-leftovers`, OPEN_QUESTIONS 114–118)
+
+The designer: take every recommended path. Each part target first where it changes the Rust.
+
+- **The table of answers** (question 114). A definition that asks for its own answers as the
+  program runs (`Term::Call`, a struct that combines with itself) now has a choice of its
+  own, `postlude.answers`, given its settings and `calls` (how many places its work asks):
+  its `memoize` when said (`Memoized`, `LRU: { capacity }`, `Recomputed`), else none for a
+  work that asks once (a chain: nothing is asked twice) and `LRU: { capacity: 65536 }` for one
+  that asks more (65 536 is what the settled form's `TemplateMemo` kept). The lowering asks
+  once per such template (`postlude_answers`, `cx.answers`: the definition, its givens' names,
+  the choice). Target first, `answers.rs` (`fib` with `LRU: { capacity: 1000 }`): a free `fn`
+  named for the definition, its givens named as the definition names them, the table last
+  (`answers: &mut Lru<u8, u64>`), read before the work and added to after; the struct keeps the
+  table in a `RefCell`, lent by a private method of the same name so a getter that asks twice
+  never holds two borrows; the struct's own output, when it is the template's work on its
+  inputs (`same_work`), is the `fn`'s answer (no cell: the table keeps it). `Memoized` is the
+  same with `HashMap`, `Recomputed` the bare `fn` (a `const fn` where it can be). The work is
+  one expression where that asks for each answer once (`answer_expr`), else the template's
+  steps as before.
+  - Choices taken: such a struct is now written demand-driven (`lazy.rs`), not settled, where
+    every template it reaches can be written so (`answerable`: it asks for no other's
+    answers, reads nothing from around it, its givens are numbers or Bools); others stay
+    settled with `TemplateMemo`. A definition that asks for its own answer with the same
+    givens then runs until Rust's stack ends instead of trapping (as one that asks for ever
+    more did already): the book's "seeing that a struct that combines with itself ends". The
+    `tri` test (book_lists_rust) reads `value()` instead of `settle()`.
+  - Found on the way and fixed (the Rust it changes is what rule 8 asks): a set whose ends are
+    exactly `UInt32`'s or `UInt64`'s is that type (`sized_exactly` knew 8 and 16 bits only, so
+    `value: UInt64: match …` was an `i128`); `checked_op` takes `x <= MAX` alone for a sum or
+    product of two unsigned numbers, an operand kept wider whose set fits, and a read of the
+    sum at a wider type (`fib`'s `checked_add`).
+  - graph-std's `Lru<K, V>` (no new dependency): a map from key to slot and the slots linked
+    from newest to oldest, each read, add and forget a few steps; tested against a list kept in
+    order of use.
+- **The evaluator's whole numbers in Rust's `i128`** (question 118, CLAUDE.md's exception).
+  `+ - * %` of two whole numbers that fit `i64` (every sized set's values) are worked out in
+  `i128`, which holds each answer exactly (`ops.rs`, `arith_vals`). `sized_ints` (graph-
+  compiler lib) checks, for `Int8` … `UInt64`, that `a op b` narrowed to the set, as the
+  prelude writes it, is Rust's `checked_op` of the primitive (`None` past the set; `%` as
+  `wrapping_rem`, whose `MIN % -1` is the language's 0), plus the order and `Bool`'s `and`,
+  `or`, `not`, `==` against Rust's `bool`. `Bool` was already one tag of two compared by
+  identity: nothing to change. Measured in release (`textbench`, best of three, this
+  machine, the same build with the `i128` path switched off for the comparison): a program of
+  `[k * k % 1000 for k in 0..20000].sum`, `[(a * 37 + b * 11) % 97 for a in 0..120, b in
+  0..120].sum` and the Collatz steps of 1 to 399 (`Int64` givens), evaluated whole: 161 ms
+  with every number a `BigRational`, 90 ms with the `i128` path (1.8 times as fast); the
+  answers the same.
+- **`parallel`, further** (question 116). `postlude.parallel` gives `few`, `short` (a list
+  whose set keeps it under `at_least`), `more`, `floats` (a sum of floats: at once only where
+  the struct says `Parallel`) and `at_least` (64). The generator: `with_min_len(at_least)` on
+  every walk at once (a list that arrives shorter is walked on the asking thread, rayon wakes
+  no other), filters (`filter`, kept in order) and tests of every member (`all`) at once; and
+  a chain of walks written as one iterator (`walk_iter`: a filter then a map, a map then a sum,
+  `xs.par_iter()…map(…).sum()`) runs whole on rayon's threads when one of its walks is at once
+  (`chain_at_once`), what its bodies read bound before the walk (`par_walk`). `W-FLOAT-ORDER`
+  (the lowering, `float_sum_of_walk`) where a struct that says `Parallel` sums floats a walk
+  makes; silenced on its line as any warning (`silence::with_late` takes back the
+  `W-SILENCE-UNUSED` the evaluator's pass gave before it was found). Target `parallel.rs`
+  first (`shouted`, `digits`, `with_min_len(64)`); its ceiling in `targets_compare` is 1.45
+  (127 lines against 90: prettyplease lays each rayon chain one call a line). Not built: `rayon::join` for independent
+  fields (TODO.md says why), a program's own `at_least`.
+- **`data` and `{:?}` leave out `build`** (question 115): the prelude's `data` reads
+  `postlude.properties` beside `notation`; the view's and the card's `data_fields` too. **A
+  `build` that is not a struct of known settings** is `E-SETTING`, checked against
+  `postlude.settings` (`{ visible: Bool, rust: Str, memoize: Memoization, parallel:
+  Parallelism }`, written in the postlude): a `build` that is not a struct, a setting it does
+  not name (with the nearest, `did you mean`), a value outside its set.
+- **The tools' settings read from the text as the compiler reads them**: `settings_text`
+  (settings.rs) follows a `build` written in braces to every name whose value has it (one
+  that narrows such a name, `B: A: { … }`, or copies it, `{ ..A }`), a path being about its
+  name only; `visible_in_text` and `rust_in_text` are it. Tested against the compiler's own
+  list (`the_tools_read_what_rust_sees_as_the_compiler_does`).
+
+Tests: graph-std `lru`; graph-codegen `targets` (`answers`, `parallel`); cargo-graph
+`targets_compare` (`answers_against_its_target`, `parallel_against_its_target`); graph-compiler
+`sections/tuning` (`a_build_is_not_data`, `a_build_that_is_not_settings_does_not_build`,
+`the_tools_read_what_rust_sees_as_the_compiler_does`), lib `sized_ints`; graph `optimizer`
+(`the_three_tables_of_answers_agree_with_the_evaluator`,
+`left_alone_a_chain_keeps_nothing_and_more_keeps_a_table`,
+`a_parallel_sum_of_floats_is_warned_about`, the pass's choices), `book_lists_rust` (`tri`).
+
 ## 2026-11-30 — Cancelling a round (branch `cancel-round`; ROADMAP §6, DESIGN_TYPES §8 decided F)
 
 **What it is.** A newer event or edit stops the work still running for an older one, which
@@ -6272,6 +6354,59 @@ Against the page as it was (it never sent more than one run, so it never queued 
 gain is the part of the run on its way that was waited for: up to a run's time (here 0.5 s of
 2.4 s); a run is still a whole compile (TODO.md, "Cancelling a round: what is left").
 
+## 2026-12-01 — The library read by what it is; an answer that needs itself (branch `gen-identity`)
+
+The designer: take every recommended path.
+
+- **The generator no longer finds library definitions by their spelling** (CLAUDE.md; ROADMAP
+  §3, found by the rename pass). `events.rs`:
+  - The rates a handler may write are read from `EventHandler`'s definition (`handler_rates`):
+    the fields its `rates` walks the handler for (`[ms for "quiet": ms in h]`), and for each,
+    the definition its `rate`'s arm narrows (`Debounced`, `Throttled`, `Batched`). What that
+    definition holds says how the rate is lowered (`RateShape`): one that holds a handler
+    asking a thing outside is the timer (its request is the kind it sends with an outside
+    address, `TickRequest`, the rate's number its one other field, `ms`; its answer the kind
+    of the definition's own list of events, `Tick`); one that holds a `Recurrence` is the
+    throttle (by the field its fold reads of the newest event, `time_ms`); otherwise groups
+    (its `const` named for the field, `IN_GROUPS_OF`). `events.graph`'s `Debounced` now says
+    what it hears, `received: [Tick; _]` (it said so in a comment; a program's own `Tick` no
+    longer stands in for the clock's: no program did that).
+  - `Changed` is the kind made with the literal the runtime watches (`Model::changed`).
+  - `LIB_SETS` is `library_sets`: the language's own sets (`Number`, `Str`, `Id`,
+    `graph_compiler::book::definition::SETS`, now public) and each library statement that
+    writes a set (`writes_set`: `_`, a list of any length, a choice, a set's name, a set
+    narrowed by tests or givens but not by a struct that adds fields, a struct whose `id` is
+    any id, a struct with an id of its own some of whose fields are sets and some worked out,
+    `F64`). A test checks it holds every name the list had and none of the runtime's.
+  - `Start`, `RunDone`, the `start` and `runs` topics and `looks()` were dead (the library has
+    none of them since the `EventHandler` design) and are gone.
+  - Test `events::tests::a_library_spelt_otherwise_gives_the_same_app`: `events.graph` with
+    `TickRequest`, `Tick`, `clock`, `quiet`, `at_most`, `in_groups_of`, `Debounced`,
+    `Throttled`, `Batched`, `settled`, `passed`, `groups`, `wake`, `time_ms` and `ms` spelt
+    otherwise (the search program too) gives the search target's `App`, spelt otherwise.
+  - Left (TODO.md): the rate lowering is native, keyed on the definitions' shapes; the
+    runtime's own definitions are found by name in the evaluator and the generator alike
+    (OPEN_QUESTIONS 128, raised: recommended, a mark on the definition as Rust's lang items);
+    the handler's protocol fields are spelt.
+- **An answer that needs itself is an `Err`** (it ran until Rust's stack ended since
+  `build-leftovers`' demand-driven tables). A template whose asks are seen to end keeps the
+  form it had (`asks_end`: some sized whole given is less at every ask, or more at every ask;
+  `fib`, `tri`). Otherwise the `fn` marks the givens it works on (`asking: &mut HashSet<K>`,
+  made afresh by the getter for each ask, beside the table since an `LRU` may forget), an ask
+  of givens marked returns `Err(graph_runtime::Trap)`, passed on with `?`, and the output
+  that is its answer and `to_outputs` are `Result`s (`impl_graph!(…, trap Trap)`, a new arm).
+  Built where every output that reads the template is its answer at the struct's inputs;
+  others are settled as before (`TemplateMemo` traps). Target first, `answers_itself.rs`
+  (`hops`, doubling below 7: from 1 to 6 the asks go round); agreement test
+  `optimizer::an_answer_that_needs_itself_has_none_in_rust_as_in_the_evaluator` (no table and
+  `LRU: { capacity: 2 }`, every `at`, and the evaluator on three). Found: the evaluator does
+  not see the ask come back either; it stops at its 20 000 000 steps (`E-TOO-BIG`) (TODO.md).
+  The book's "Not built yet" item now says only what is left; "What the compiler makes" shows
+  the `fn`.
+
+Tests run: graph-codegen lib and `targets`, cargo-graph `targets_compare`, graph `all`
+(`event`, `optimizer`, `rust`). Not run: the full tiers.
+
 ## tooling.graph: names, diagnostics, checks, definitions (branch `tooling-1`, 2026-12-01; ROADMAP §6, DESIGN_TYPES §8)
 
 The first tools over a program's text as data, written in the language, in the library after
@@ -6321,3 +6456,4 @@ Found on the way (each now a choice in DESIGN_TYPES §8):
 
 **Measured** (debug test binary, this machine): MEASURED
 ||||||| a86bf55c
+||||||| 868cfc0a

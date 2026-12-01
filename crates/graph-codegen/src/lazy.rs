@@ -22,8 +22,42 @@ impl<'c> Gen<'c> {
     pub(crate) fn lazy_pass(&mut self, ge: &GraphExport) -> G<Option<TokenStream>> {
         let rt = rt();
         let (roots, out_reprs) = self.output_roots(ge)?;
-        if self.can_trap(&roots) || self.uses_templates(&roots) {
+        // (a template that asks for its own answers is a `fn` that recurses, given its table,
+        // where it can be one: `answered_calls`; else the struct is settled)
+        let Some(answered) = self.answered_calls(&roots) else {
             return Ok(None);
+        };
+        self.tpls.answered = answered;
+        let roots = self.roots_as_answers(roots);
+        // the templates whose asks are not seen to end mark the givens they work on, and an
+        // output that is such a template's answer is a `Result` (`Err`: it needs itself); one
+        // read anywhere else is settled, where `TemplateMemo` traps
+        let tpls: Vec<usize> = self.tpls.answered.keys().copied().collect();
+        self.tpls.asking = tpls.into_iter().filter(|&t| !self.asks_end(t)).collect();
+        let mut asked_roots: BTreeSet<TermId> = BTreeSet::new();
+        if !self.tpls.asking.is_empty() {
+            for (o, &root) in roots.iter().enumerate() {
+                if let Some(tpl) = self.asking_answer(root) {
+                    // (the template's answer at the struct's own type, read as it is)
+                    let rr = diag(self.cx.repr_of(&self.cx.templates[tpl].result.clone(), ge.span))?;
+                    if rr != out_reprs[o] || !self.is_copy(&rr) {
+                        return Ok(None);
+                    }
+                    asked_roots.insert(root);
+                } else if self.reaches_asking(root) {
+                    return Ok(None);
+                }
+            }
+            // (only as an output of its own, not inside a struct the struct gives out)
+            for l in &ge.listed {
+                if let graph_compiler::Shape::Struct { .. } = &l.shape {
+                    let mut inside = Vec::new();
+                    whole_leaves(&l.shape, &mut Vec::new(), &mut |o, _| inside.push(roots[o]));
+                    if inside.iter().any(|t| asked_roots.contains(t)) {
+                        return Ok(None);
+                    }
+                }
+            }
         }
         self.span = ge.span;
         self.out.clauses.clear();
@@ -519,6 +553,19 @@ impl<'c> Gen<'c> {
                 });
                 continue;
             }
+            // an answer that may need itself: a `Result`, worked out at each read (the
+            // template's table, if it keeps one, keeps the answer)
+            if asked_roots.contains(&t) {
+                let rt = rt.clone();
+                methods.push(quote! {
+                    #[doc = " `Err` where working it out asks for an answer being worked out: that answer needs itself, and has no value."]
+                    #vis fn #slot(&self) -> ::core::result::Result<#ty, #rt::Trap> {
+                        #(#lets)*
+                        #e
+                    }
+                });
+                continue;
+            }
             // how the step is kept is the postlude's choice (`postlude.keeping`,
             // `graphlang.graph`), by the kind of step: worked out at each read, no cell, or
             // a cell (a value Rust lends is kept, to be lent)
@@ -618,6 +665,20 @@ impl<'c> Gen<'c> {
                         self.expr(root, &cx, true)?
                     };
                     let copy = self.is_copy(&r);
+                    if asked_roots.contains(&root) {
+                        // (an answer that may need itself: `Err` where it does)
+                        let rt = rt.clone();
+                        out_fields.push(quote!(pub #g: #ty));
+                        out_inits.push(quote!(#g: self.#g()?));
+                        if public.get(&root) == Some(&g) {
+                            continue;
+                        }
+                        methods.push(quote! {
+                            #[doc = " `Err` where working it out asks for an answer being worked out: that answer needs itself, and has no value."]
+                            pub fn #g(&self) -> ::core::result::Result<#ty, #rt::Trap> { #read }
+                        });
+                        continue;
+                    }
                     if let Some(i) = lent.get(&root) {
                         let x = Ident::new(&ge.ports[*i].name, ge.ports[*i].span);
                         out_fields.push(quote!(pub #g: #ty));
@@ -861,6 +922,52 @@ impl<'c> Gen<'c> {
             })
             .collect();
 
+        // the tables of answers its templates keep (`postlude.answers`): a field each, lent
+        // to the template's `fn` by a method of the struct, only while that method runs
+        let mut tables = false;
+        for (tpl, keep) in self.tpls.answered.clone() {
+            if keep == graph_compiler::Answers::Recomputed || !self.tpls.tpl_done.contains(&tpl) {
+                continue;
+            }
+            let f = self.tpl_ident(tpl);
+            let (table, make, kept) = self.answers_table(tpl, keep)?;
+            let (of, given, _) = self.cx.answers[&tpl].clone();
+            let field = self.cx.templates[tpl].name.clone();
+            let mut params = Vec::new();
+            let mut args = Vec::new();
+            for (j, d) in self.cx.templates[tpl].params.clone().iter().enumerate() {
+                let r = diag(self.cx.repr_of(d, self.span))?;
+                let ty = self.ty(&r);
+                let n = format_ident!("{}", given.get(j).cloned().unwrap_or_else(|| format!("p{j}")));
+                params.push(quote!(#n: #ty));
+                args.push(quote!(#n));
+            }
+            let rr = diag(self.cx.repr_of(&self.cx.templates[tpl].result.clone(), self.span))?;
+            let rty = self.ty(&rr);
+            let by = given.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", ");
+            let fdoc = format!(" `{of}`'s answers, by {by}: {kept}.");
+            let mdoc = format!(" `{of}`'s `{field}` at {by}, from the answers it keeps.");
+            fields.push(quote!(#[doc = #fdoc] #f: ::core::cell::RefCell<#table>));
+            inits.push(quote!(#f: ::core::cell::RefCell::new(#make)));
+            methods.push(if self.tpls.asking.contains(&tpl) {
+                let rt = rt.clone();
+                quote! {
+                    #[doc = #mdoc]
+                    fn #f(&self, #(#params),*) -> ::core::result::Result<#rty, #rt::Trap> {
+                        #f(#(#args,)* &mut self.#f.borrow_mut(), &mut ::std::collections::HashSet::new())
+                    }
+                }
+            } else {
+                quote! {
+                    #[doc = #mdoc]
+                    fn #f(&self, #(#params),*) -> #rty {
+                        #f(#(#args,)* &mut self.#f.borrow_mut())
+                    }
+                }
+            });
+            tables = true;
+        }
+
         // the struct's conditions, tested in `new` and in `update`
         let nt_names: BTreeSet<String> = self.port_nt.keys().map(|i| ge.ports[*i].name.clone()).collect();
         let mut checks: Vec<TokenStream> = checks.into_iter().map(|t| unwrap_given(t, &nt_names)).collect();
@@ -882,7 +989,7 @@ impl<'c> Gen<'c> {
         let check_const = if checks.iter().all(|c| Self::const_body(c) && calls_const(c)) { quote!(const) } else { quote!() };
         // with no cell to forget, `update` makes the struct anew from the inputs `f` leaves
         // (`new` tests them), and `new` tests the conditions itself: no `check` of its own
-        let anew = any_check && cell_names.is_empty();
+        let anew = any_check && cell_names.is_empty() && !tables;
         let (check_fn, new_sig, new_body, update_ret, update_check, update_ok, input_err, new_mode) = if anew {
             (
                 quote!(),
@@ -936,7 +1043,14 @@ impl<'c> Gen<'c> {
                 format_ident!("ok"),
             )
         };
-        let new_const = if any_check { check_const.clone() } else { quote!(const) };
+        // (a table is made by a `fn` that is not `const`)
+        let new_const = if tables {
+            quote!()
+        } else if any_check {
+            check_const.clone()
+        } else {
+            quote!(const)
+        };
         let new_must = if any_check { quote!() } else { quote!(#[must_use]) };
         let copy_old = if all_copy { quote!(self.inputs) } else { quote!(self.inputs.clone()) };
         // inputs that are not `Clone` (a Rust type of the program's): no copy to compare with,
@@ -1043,6 +1157,30 @@ impl<'c> Gen<'c> {
             naming_allow(&outputs_name, &out_fields),
         );
         let to_outputs_const = quote!();
+        // (an output that may need itself makes the outputs a `Result`)
+        let (to_outputs_fn, trap_arg) = if asked_roots.is_empty() {
+            (
+                quote! {
+                    /// The outputs by value (each worked out if it is not yet).
+                    #[must_use]
+                    pub #to_outputs_const fn to_outputs(&self) -> #outputs_name {
+                        #outputs_name { #(#out_inits,)* }
+                    }
+                },
+                quote!(),
+            )
+        } else {
+            (
+                quote! {
+                    /// The outputs by value (each worked out if it is not yet); `Err` where one
+                    /// needs itself.
+                    pub fn to_outputs(&self) -> ::core::result::Result<#outputs_name, #rt::Trap> {
+                        Ok(#outputs_name { #(#out_inits,)* })
+                    }
+                },
+                quote!(, trap #rt::Trap),
+            )
+        };
         let cells_arg = if cell_names.is_empty() { quote!() } else { quote!(, cells [#(#cell_names),*]) };
         let methods: Vec<TokenStream> = methods.into_iter().map(|m| with_reads(m, &reads)).collect();
         let main_impl = quote! {
@@ -1064,13 +1202,9 @@ impl<'c> Gen<'c> {
                     #update_body
                 }
                 #(#methods)*
-                /// The outputs by value (each worked out if it is not yet).
-                #[must_use]
-                pub #to_outputs_const fn to_outputs(&self) -> #outputs_name {
-                    #outputs_name { #(#out_inits,)* }
-                }
+                #to_outputs_fn
             }
-            #rt::impl_graph!(#name, #inputs_name, #outputs_name, #input_err, #new_mode #cells_arg);
+            #rt::impl_graph!(#name, #inputs_name, #outputs_name, #input_err, #new_mode #trap_arg #cells_arg);
         };
         self.out.helpers.push(main_impl);
         let _ = check_const;
@@ -1095,6 +1229,72 @@ impl<'c> Gen<'c> {
 }
 
 impl<'c> Gen<'c> {
+    /// The template an output is the answer of, when it is one that marks the givens it
+    /// works on (`Templates::asking`), asked at the struct's inputs.
+    fn asking_answer(&self, root: TermId) -> Option<usize> {
+        let x = match self.cx.terms[root as usize] {
+            Term::Cast(x) => x,
+            _ => root,
+        };
+        match &self.cx.terms[x as usize] {
+            Term::Call(tpl, args) if self.tpls.asking.contains(tpl) && args.iter().all(|a| matches!(self.cx.terms[*a as usize], Term::Port(_))) => Some(*tpl),
+            _ => None,
+        }
+    }
+
+    /// Whether working a term out asks a template that marks the givens it works on.
+    fn reaches_asking(&self, t: TermId) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![t];
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            match &self.cx.terms[x as usize] {
+                Term::Call(tpl, _) | Term::Each(_, tpl, _) if self.tpls.asking.contains(tpl) => return true,
+                _ => {}
+            }
+            stack.extend(self.cx.terms[x as usize].children());
+        }
+        false
+    }
+
+    /// An output that is the work of a template that asks for its own answers, on what the
+    /// struct is given (the struct is the definition, `fib` given its `n`): that template
+    /// asked, so the answer is the template's, kept with its others.
+    fn roots_as_answers(&mut self, roots: Vec<TermId>) -> Vec<TermId> {
+        let tpls: Vec<usize> = self.tpls.answered.keys().copied().collect();
+        roots
+            .into_iter()
+            .map(|root| {
+                let x = match self.cx.terms[root as usize] {
+                    Term::Cast(x) => x,
+                    _ => root,
+                };
+                for &tpl in &tpls {
+                    let Some(body) = self.cx.templates[tpl].body else { continue };
+                    let n = self.cx.templates[tpl].params.len();
+                    let mut given: BTreeMap<usize, TermId> = BTreeMap::new();
+                    let mut seen = BTreeSet::new();
+                    if !same_work(self.cx, tpl, body, x, &mut given, &mut seen) || given.len() != n {
+                        continue;
+                    }
+                    // (the answer is the struct's own: no input it reads is a part of another)
+                    if given.values().any(|t| !matches!(self.cx.terms[*t as usize], Term::Port(_))) {
+                        continue;
+                    }
+                    self.tpls.answered.entry(tpl).or_insert(graph_compiler::Answers::Recomputed);
+                    let args: Vec<TermId> = given.into_values().collect();
+                    let rd = self.cx.templates[tpl].result.clone();
+                    let call = self.cx.term(Term::Call(tpl, args), rd);
+                    let d = self.cx.term_desc[root as usize].clone();
+                    return self.cx.term(Term::Cast(call), d);
+                }
+                root
+            })
+            .collect()
+    }
+
     /// The input a value is, as it is given (seen at the same Rust type), if it is one.
     /// A step that is a part of a list input as it is given (`xs[a..b]`, the evaluator's part at
     /// positions chosen as the program runs): the members' repr and the slice of the input,
@@ -1831,4 +2031,34 @@ fn read_held(ts: TokenStream, slot: &str, with: &TokenStream) -> TokenStream {
         i += 1;
     }
     out
+}
+
+/// Whether `r` is the work `b` of template `tpl` (its body, or a part of it), with each of its
+/// parameters some term of `r`'s (`given`, by the parameter's position): the same terms,
+/// those parameters aside.
+fn same_work(
+    cx: &graph_compiler::Cx,
+    tpl: usize,
+    b: TermId,
+    r: TermId,
+    given: &mut BTreeMap<usize, TermId>,
+    seen: &mut BTreeSet<(TermId, TermId)>,
+) -> bool {
+    if !seen.insert((b, r)) {
+        return true;
+    }
+    let (tb, tr) = (&cx.terms[b as usize], &cx.terms[r as usize]);
+    if let Term::Param(p, i) = tb {
+        if *p == tpl {
+            return *given.entry(*i).or_insert(r) == r;
+        }
+    }
+    if b == r {
+        return true;
+    }
+    let (kb, kr) = (tb.children(), tr.children());
+    if kb.len() != kr.len() || tb.with_children(&kr) != *tr {
+        return false;
+    }
+    kb.into_iter().zip(kr).all(|(x, y)| same_work(cx, tpl, x, y, given, seen))
 }

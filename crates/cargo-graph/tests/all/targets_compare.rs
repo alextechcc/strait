@@ -824,12 +824,57 @@ fn parallel_against_its_target() {
     check_with(
         "parallel",
         &code,
-        1.35,
+        // (prettyplease lays each rayon chain one call a line; the target writes it on one)
+        1.45,
         &[
             "use ::graph_std::rayon::prelude::*;",
-            ".par_iter()",
+            ".par_iter().with_min_len(64).map(",
+            ".par_iter().with_min_len(64).filter(",
+            ".sum::<i128>()",
             "const _: ::graph_std::ParallelFeature = ::graph_std::ParallelFeature;",
             "self.inputs.points.iter().map(|x| *x as i64 * 2)",
+        ],
+    );
+}
+
+#[test]
+fn answers_against_its_target() {
+    let program = event_program("answers");
+    let code = expand_text(&program);
+    check_with(
+        "answers",
+        &code,
+        1.3,
+        &[
+            "fn fib(n: u8, answers: &mut ::graph_std::Lru<u8, u64>) -> u64 {",
+            "if let Some(v) = answers.get(&n) { return *v; }",
+            "answers.insert(n, v);",
+            "fib(n, &mut self.fib.borrow_mut())",
+            "pub fn value(&self) -> u64 { self.fib(self.inputs.n) }",
+        ],
+    );
+}
+
+#[test]
+fn answers_itself_against_its_target() {
+    // a definition whose asks are not seen to end marks the givens it works on, and an ask of
+    // givens marked is `Err`: a `Result` out, no stack overflow, no settled `TemplateMemo`
+    let program = event_program("answers_itself");
+    let code = expand_text(&program);
+    // (the target's `checked_add(1).unwrap_or(0)` is a `match` on it, and `at == 0` an
+    // `as i32` comparison, as in every template's work)
+    check_with(
+        "answers_itself",
+        &code,
+        1.35,
+        &[
+            "asking: &mut ::std::collections::HashSet<u8>",
+            "-> Result<u8, ::graph_runtime::Trap> {",
+            "if !asking.insert(at) {",
+            "asking.remove(&at);",
+            "hops(self.inputs.at, &mut ::std::collections::HashSet::new())",
+            "pub fn to_outputs(&self) -> Result<HopsOutputs, ::graph_runtime::Trap> {",
+            "trap ::graph_runtime::Trap",
         ],
     );
 }

@@ -698,6 +698,7 @@ fn data_fields(sv: &StructV) -> Vec<String> {
     sorted_fields(sv.fields())
         .into_iter()
         .filter(|f| !super::view::NOTATION.contains(&f.as_str()) && !matches!(f.as_str(), "graph" | "fields" | "suffix"))
+        .filter(|f| !super::library::library_properties().contains(f))
         .collect()
 }
 

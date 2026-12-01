@@ -109,5 +109,11 @@ A refusal is a `graph_runtime::Refusal`: the set or struct that refuses (`Span`)
 the failing test reads (`lo, hi`), why (`` `lo <= hi: true` does not hold ``), and where the
 test is written. An output that is a value or one of some ids is an `enum`.
 
-A struct whose steps may stop at a failure as the program runs (a recursion) is the one
-case still worked out at once: its `settle` works out every output and returns a `Result`.
+A struct that asks for its own answers as the program runs (`fib` given its `n` by Rust) is
+written as the others are: its getter calls a Rust `fn` that calls itself, keeping its answers
+as its `memoize` says ([A table of answers](what-the-compiler-makes.md#how-a-definition-is-made-build)).
+When the compiler cannot see that its asks end, an answer may need itself, and the getter
+returns a `Result`: a `graph_runtime::Trap` where it does.
+One whose definitions ask for each other's answers, or whose work reads a value from around
+it, is the one case still worked out at once: its `settle` works out every output and
+returns a `Result`, which is a failure where an answer asked for itself.

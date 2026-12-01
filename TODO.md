@@ -351,29 +351,44 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 Built: `build.visible`, `build.rust`, `build.memoize` (`Memoized | Recomputed | LRU`),
 `build.parallel` (`Parallel | Sequential`) read by the postlude; `export` refused with a fix;
 a path through `build` said about the name (any name: struct, set, library, included file);
-the run/`graph!`/lint mismatch on an included name's `export` gone. Left:
+the run/`graph!`/lint mismatch on an included name's `export` gone. Branch `build-leftovers`
+(2026-11-30): the table of answers (`postlude.answers`: `Memoized` a `HashMap`, `LRU`
+graph-std's `Lru`, `Recomputed` none; target `answers.rs`), a struct that asks for its own
+answers written demand-driven; the evaluator's whole numbers in Rust's `i128` with
+`sized_ints` checking the sized sets against Rust's checked operations; `parallel` with a
+threshold (`at_least`, `with_min_len`, `short`), filters, `all` and sums on rayon,
+`W-FLOAT-ORDER`; `data` and `{:?}` leave out `build`, and `E-SETTING` for a `build` that is
+not a struct of the postlude's `settings`; the tools' text reader follows narrowings and
+copies. Left:
 
-- **The `LRU` table** (question 114): answers of a definition worked out for many givens
-  (`fib: { n, value: … }`) kept in a table of `capacity`, in the generator (a hand-written
-  target first: a `fn` with a bounded map from its givens, `no_std`-refinable). Today `LRU`
-  is read as unsaid by `postlude.keeping`.
-- **The evaluator's `i32` for an `Int32`** (CLAUDE.md's exception; question 118): allowed,
-  not built; the exact numbers are cheap. Floats already are Rust's (`F64.build.rust`).
-- **`parallel`, further** (question 116): the size threshold (`passes: { parallel: {
-  at_least } }`, a run-time `len` test or rayon's `with_min_len`); filters and reduces (`sum`
-  of whole numbers; a float reduce only when the struct says `Parallel`, with
-  `W-FLOAT-ORDER`); independent fields as `rayon::join`; a walk inside a template that
-  `graph_pass` writes (only `lazy.rs`'s plain walks are parallel); `OnceLock` for a cell
-  read by two threads (no parallel walk reads a cell today: what its body reads is bound
-  first).
-- **`data` and `repr` leave out `postlude.properties`** (question 115), and an error for a
-  `build` that is not a struct of known settings (`build.visible: 3`).
+- **Independent fields as `rayon::join`**: not clear in the demand-driven struct. Two outputs
+  that do not read each other are worked out by their getters, each when read; working them
+  out at once needs a reader that asks for both (`to_outputs`) and cells two threads may fill
+  (`OnceLock`, which makes every such struct pay for `Sync`). Worth it only past a size the
+  pass can see, which it cannot for a struct's fields; left until a profile asks for it.
+- **A struct that asks for answers of two definitions that ask for each other** (mutual
+  recursion), or one whose work reads a value from around it (a captured value), or whose
+  givens are not numbers or Bools: still settled (`graph_pass`, `TemplateMemo` keyed by
+  hashes), not demand-driven with typed tables (`answerable` in the generator).
+- ~~**A definition that asks for its own answer with the same givens**~~ (done on branch
+  `gen-identity`): a template whose asks are not seen to end (`asks_end`: no sized whole given
+  less at every ask, or more at every ask) marks the givens it works on and an ask of givens
+  marked is `Err(Trap)` (target `answers_itself.rs`). Left: (1) it is built only where every
+  output that reads the template is its answer at the struct's inputs (`asking_answer`); an
+  output that reads such an answer inside other work, or a struct output holding one, makes
+  the struct settled as before (`TemplateMemo` traps there too); (2) the evaluator does not
+  see an ask come back to givens it is working on: `(hops: { at: 1 }).value` stops at its
+  20 000 000 steps (`E-TOO-BIG`, seconds) where it should say the value needs itself
+  (`E-NEVER`), as its `Busy` does for a name; (3) the generated work writes `at as i32 == 0`
+  and a `match` on `checked_add` where the target writes `at == 0` and `unwrap_or(0)`, as
+  every template's work does.
+- **The `at_least` of the parallel pass** is the postlude's (64): a program cannot narrow it
+  yet (`passes: { parallel: { at_least } }`, DESIGN_OPTIMIZER §6, per-pass settings in main).
 - **Reading a setting in the language**: `App.build.memoize` reads `App`'s own braces only;
   a path setting is seen through `BookProgram::settings` (tests, tools), not as a field. A
   REPL command (`:settings App`) could show it.
-- The tools that ask before compiling read settings from the text
-  (`settings::visible_in_text`): a name made visible only through a definition it narrows
-  (`B: A: { … }` with `A: { build: { visible: true } }`) is not seen there.
+- **`Bool` as `bool` in the evaluator**: it already is one tag of two, compared by identity;
+  `sized_ints` checks `and`, `or`, `not` and `==` against Rust's `bool`.
 
 ## State and events (design: `DESIGN_EVENTS.md`, "Events In, Events Out")
 
@@ -625,12 +640,26 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   [Clicked; _], … }`, no `EventHandler`), so no page is found to show. Move it to the
   `EventHandler` design (as `examples/events/06_rows`), then check its `TextChange` and
   `Insertion` counts.
-- **The generator reads library names by their spelling** (CLAUDE.md, "no rule of the core
-  may depend on how a name is spelt"): `events.rs` lowers `quiet` by `kind_of.get("TickRequest")`
-  and finds `Tick`, `Changed`, `RunDone`, `Start` the same way, reads the fields `quiet`,
-  `at_most`, `in_groups_of` by name (`rate_of`), and lists library sets in `LIB_SETS`. The
-  rate lowering is a native lowering of `Debounced`/`Throttled`/`Batched`; it should be the
-  written definitions lowered, or the names found from the definitions the program reaches.
+- ~~**The generator reads library names by their spelling**~~ (done on branch
+  `gen-identity`): the rates are read from `EventHandler`'s `rates` and `rate` (`RateDef`),
+  each lowered by what its definition holds (`RateShape`: the request and answer kinds of
+  `Debounced`, the field `Throttled`'s fold reads); `Changed` is the kind made with its
+  literal; `LIB_SETS` is `library_sets` (the language's `Number`, `Str`, `Id` and the
+  statements that write a set); `Start`, `RunDone`, `start`, `runs` and the looks were dead
+  (the library has none of them) and are gone. `events.graph`'s `Debounced` says what it
+  hears (`received: [Tick; _]`). Test: `events::tests::a_library_spelt_otherwise_gives_the_same_app`.
+  Left: (1) the rate lowering is still native, keyed on the definitions' shapes: writing it
+  from `Debounced`/`Throttled`/`Batched` as written needs the generator to see that
+  `newest_before` over a list of ticks keeps one waiting event, and that `Batched`'s slices
+  are a buffer (the Rust would be the same; the work is the optimizer's); (2) the runtime's
+  own definitions (`EventHandler`, `Changed`, `Recurrence`, `Entity`, `Host`, `BrowserPage`,
+  `None`) are found by their literals, found by name in the evaluator and the generator
+  alike: OPEN_QUESTIONS 128 (recommended: a mark on the definition, as Rust's lang items);
+  (3) the handler's protocol fields (`receive`, `received`, `send`, `steps`, `rate`, `rates`,
+  `sent`, `history`; `Changed`'s `of`, `old`, `new`; `to`) and the page's element names
+  (`page.rs`) are still spelt, as are the native `format` and `same` (`lit_format`,
+  `lit_same`, a separate CLAUDE.md item); `lit_map` (`EventMapping`) finds nothing, as the
+  library no longer has it, and the code it guards is dead.
 
 - ~~**The hover card's running-program test**~~ (done on branch `ev-none`):
   `graph-web inspect::a_running_event_program_now` runs on `ev-thermostat` (07), with

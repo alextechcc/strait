@@ -101,10 +101,14 @@ What Rust does not see is left out of the Rust items.
   file; the two are not kept apart yet.
 - **What is left of a name that `^` reached** ([Seeing what is left](../left/README.md)) is written with the name alone,
   which may then mean the nearer one.
-- **Seeing that a struct that combines with itself ends, when what it is given arrives
-  while the program runs** ([Sets, and names that mention themselves](../sets-and-self/README.md)): such a struct, like `fact` given its `n` by Rust,
-  builds without the check. When what it is given is known, the compiler works it out and
-  does not build if it cannot finish.
+- **Refusing, when building, a struct that combines with itself and may not end, when what
+  it is given arrives while the program runs** ([Sets, and names that mention
+  themselves](../sets-and-self/README.md)): such a struct, like `fact` given its `n` by Rust,
+  builds, and an answer that needs itself is an `Err` as the program runs ([A table of
+  answers](../rust/what-the-compiler-makes.md#how-a-definition-is-made-build)). When what it
+  is given is known, the compiler works it out and does not build if it cannot finish; the
+  evaluator does not yet see an ask come back to givens it is working on, and stops at its
+  budget of steps (`E-TOO-BIG`) rather than saying the value needs itself.
 - **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`): the statement itself
   does not build, so asking whether a number is in it does not come up.
 - **An input whose set compares it with another input** (the `Window` of

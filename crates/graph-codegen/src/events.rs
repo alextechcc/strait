@@ -22,14 +22,21 @@
 //!   is the handed-in event there); what it sends goes where its
 //!   `to` says (N4): into an input, which is that input's arm written in place, or outside, an
 //!   `Out`; a `to` chosen at run time is a `match` on the `Entity`.
-//! - **The looks** (N7): `runs` is an input like any other, so `EventOnChange` (library code
-//!   over `EventMapping` and `Recurrence`) is lowered by the same rules, at the end of `handle`. A
-//!   value kept of `runs` that is the same after every run as its arm worked out now, and
-//!   reads only kept values that are `Copy` and `Eq`, is not stored: one step ago it is its arm
-//!   worked out on those values as they were at the start of the run.
-//! - **`new()`** hands in `Start` and does the first look with every value known when
-//!   compiling, so what it sends and what is kept after it are constants; a kept `Option`
-//!   that is never `None` after it is kept as its inner value.
+//! - **The watches** (N7): a handler that hears `Changed: { of: v }` is handed the change at
+//!   the end of `handle`, when `v` worked out now is not what it was at the start of the run
+//!   (read from what is kept: nothing is stored for it).
+//! - **`new()`** does the first look with every value known when compiling, so what it sends
+//!   and what is kept after it are constants; a kept `Option` that is never `None` after it is
+//!   kept as its inner value.
+//! - **The library's definitions are found by what they are, never by their spelling**
+//!   (CLAUDE.md): the rates a handler may write are the fields `EventHandler`'s own `rates`
+//!   walks it for, each lowered by what the definition its `rate` narrows holds
+//!   (`RateDef`, `RateShape`): the request a rate with a timer sends and the answer it hears
+//!   are the kinds its definition sends and hears; `Changed` is the kind made with its
+//!   literal; a set of values (not a value) is a statement that writes one (`library_sets`).
+//!   What the runtime itself acts on (`EventHandler`, `Changed`, `Recurrence`, `Entity`,
+//!   `Host`, a page's `BrowserPage`) is found by its literal, as the evaluator finds it
+//!   (OPEN_QUESTIONS 128).
 //! - **Values known when compiling** (N6) are literals, or `const`s where they are an
 //!   instance's fields (named for the field).
 
@@ -125,6 +132,29 @@ struct HostDef<'a> {
     command_kinds: Vec<usize>,
 }
 
+/// A rate a handler may write, read from the library's `EventHandler` (never by its
+/// spelling): the field its `rates` walks the handler for (`quiet`), and what the definition
+/// its `rate` narrows for that field (`Debounced`) holds, which says how it is lowered.
+#[derive(Clone)]
+struct RateDef<'a> {
+    field: &'a str,
+    shape: RateShape,
+}
+
+#[derive(Clone)]
+enum RateShape {
+    /// The definition holds a handler that asks a thing outside the program for an answer
+    /// (`Debounced`'s `wake`): the kind it asks with (`TickRequest`), the field of that kind
+    /// beside its address, which carries the rate's number (`ms`), and the kind the
+    /// definition hears back (the member of its list of events: `Tick`).
+    Quiet { request: usize, number: String, answer: usize },
+    /// The definition holds a `Recurrence` over the events, reading a field of each
+    /// (`Throttled`, by `time_ms`).
+    AtMost { time: String },
+    /// Neither: the events in groups of the rate's number (`Batched`).
+    Groups,
+}
+
 struct Model<'a> {
     /// The program's statements, in order.
     order: Vec<&'a ast::Statement>,
@@ -136,6 +166,8 @@ struct Model<'a> {
     /// `received`; and `Changed`, the kind that says a watched value changed.
     lit_handler: usize,
     lit_changed: usize,
+    /// The kind of event whose literal is `lit_changed` (the program's own copy of it is not).
+    changed: Option<usize>,
     lit_recurrence: usize,
     lit_entity: usize,
     lit_format: usize,
@@ -160,6 +192,11 @@ struct Model<'a> {
     /// (`KnobEvent`), each the crate's type.
     hosts: Vec<HostDef<'a>>,
     host_sets: HashMap<&'a str, (String, Vec<usize>)>,
+    /// The rates a handler may write, read from `EventHandler`'s definition.
+    rates: Vec<RateDef<'a>>,
+    /// The library's names of sets of values, not values (`Str`, `Int32`, `Event`, `F64`):
+    /// the language's own sets, and each library statement whose value writes a set (`sets`).
+    sets: HashSet<&'a str>,
 }
 
 fn statements<'a>(items: &'a [ast::Item], out: &mut Vec<&'a ast::Statement>) {
@@ -226,10 +263,65 @@ fn narrowed_in(e: &ast::Expr, out: &mut HashSet<String>) {
     });
 }
 
-/// The library's names of sets of values (not values).
-const LIB_SETS: &[&str] = &[
-    "Str", "Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64", "F64", "F32", "Number", "Bool", "List", "Numeric", "Rational", "Event", "Entity", "Id", "Address",
-];
+/// The library's names of sets of values, not values, found from their statements (never by
+/// their spelling), worked out until no more are found: the language's own sets (`Str`,
+/// `Number`, `Id`), and a statement whose value writes a set (`writes_set`).
+fn library_sets<'a>(lib: &[&'a ast::Statement]) -> HashSet<&'a str> {
+    let mut sets: HashSet<&'a str> = graph_compiler::book::definition::SETS.iter().copied().collect();
+    loop {
+        let before = sets.len();
+        for st in lib {
+            let Some(n) = st.left.as_name() else { continue };
+            if !sets.contains(n.name.as_str()) && writes_set(&st.right, &sets) {
+                sets.insert(n.name.as_str());
+            }
+        }
+        if sets.len() == before {
+            return sets;
+        }
+    }
+}
+
+/// Whether a library statement's value is a set of values: `_`, a list of any length, a
+/// choice (`Bool: true | false`), a set's name (`Rational: Number`); a set narrowed by tests
+/// and by givens (`Int: Rational: % 1 == 0`, `Int8: Int: Within: { lo: -128, hi: 127 }`), not
+/// by a struct that adds fields (`Host: Entity: { rust: Str, … }` is a struct); a struct whose
+/// `id` is any id (`Event: { id: Id }`); and a struct with an id of its own some of whose fields
+/// are sets and some worked out (`F64: { id, holds: Float64 | …, add: float_operators.add }`;
+/// one whose fields are all sets or names of sets is a kind of event, `Click: { id, target:
+/// Target, time_ms: Int64 }`).
+fn writes_set(e: &ast::Expr, sets: &HashSet<&str>) -> bool {
+    let set = |e: &ast::Expr| is_set(e, sets);
+    match &e.kind {
+        ast::ExprKind::Struct { entries } => {
+            let fields: Vec<(&str, &ast::Expr)> = entries
+                .iter()
+                .filter_map(|en| match en {
+                    ast::Entry::Statement(s) => s.left.as_name().map(|n| (n.name.as_str(), &s.right)),
+                    _ => None,
+                })
+                .collect();
+            if own_id(e) {
+                // (a field narrowed to a name is a set of the values it names: `target: Target`)
+                let open = fields.iter().any(|(f, v)| *f != "id" && set(v));
+                let worked = fields.iter().any(|(f, v)| *f != "id" && !set(v) && !matches!(v.kind, ast::ExprKind::Name(_)));
+                open && worked
+            } else {
+                fields.iter().any(|(f, v)| *f == "id" && set(v))
+            }
+        }
+        ast::ExprKind::Binary { op: ast::BinOp::Both, .. } => {
+            let mut parts = Vec::new();
+            flatten_both(e, &mut parts);
+            set(parts[0])
+                && parts[1..].iter().all(|p| match &p.kind {
+                    ast::ExprKind::Struct { entries } => !own_id(p) && entries.iter().all(|en| matches!(en, ast::Entry::Statement(s) if !set(&s.right))),
+                    _ => true,
+                })
+        }
+        _ => set(e),
+    }
+}
 
 impl<'a> Model<'a> {
     fn new(program: &'a ast::Program, lib: &'a ast::Program) -> Model<'a> {
@@ -275,6 +367,7 @@ impl<'a> Model<'a> {
             lit_map: lit_of("EventMapping"),
             lit_handler: lit_of("EventHandler"),
             lit_changed: lit_of("Changed"),
+            changed: None,
             lit_recurrence: lit_of("Recurrence"),
             lit_entity: lit_of("Entity"),
             lit_format: lit_of("format"),
@@ -294,10 +387,13 @@ impl<'a> Model<'a> {
             topic_of: HashMap::new(),
             hosts: Vec::new(),
             host_sets: HashMap::new(),
+            rates: Vec::new(),
+            sets: HashSet::new(),
         };
         for st in m.order.clone() {
             narrowed_in(&st.right, &mut m.narrowed);
         }
+        m.sets = library_sets(&lib_order);
         for (stmts, is_lib) in [(m.order.clone(), false), (lib_order, true)] {
             for st in stmts {
                 let Some(n) = st.left.as_name() else { continue };
@@ -305,7 +401,7 @@ impl<'a> Model<'a> {
                 if is_lib && m.user.contains_key(name) {
                     continue;
                 }
-                if m.tag_of.contains_key(name) || m.kind_of.contains_key(name) || m.outside_of.contains_key(name) || m.topic_of.contains_key(name) || (is_lib && LIB_SETS.contains(&name)) {
+                if m.tag_of.contains_key(name) || m.kind_of.contains_key(name) || m.outside_of.contains_key(name) || m.topic_of.contains_key(name) || (is_lib && m.sets.contains(name)) {
                     continue;
                 }
                 match &st.right.kind {
@@ -321,6 +417,9 @@ impl<'a> Model<'a> {
                                 _ => None,
                             })
                             .collect();
+                        if key(&st.right) == m.lit_changed {
+                            m.changed = Some(m.kinds.len());
+                        }
                         m.kind_of.insert(name, m.kinds.len());
                         m.kinds.push(KindDef { name, user: !is_lib, fields, rust: None });
                     }
@@ -349,7 +448,143 @@ impl<'a> Model<'a> {
             }
         }
         m.find_hosts();
+        m.rates = m.handler_rates();
         m
+    }
+
+    /// The rates a handler may write, read from `EventHandler`'s definition: its walk of
+    /// itself for each rate's field (`rates: [[ms for "quiet": ms in h], …]`), and the
+    /// definition its `match` on that walk narrows for each (`[[ms], [], []] => Debounced: …`),
+    /// whose shape says how the rate is lowered (`rate_shape`).
+    fn handler_rates(&self) -> Vec<RateDef<'a>> {
+        let Some(handler) = self.lib_stmts_of_literal(self.lit_handler) else { return Vec::new() };
+        let ast::ExprKind::Struct { entries } = &handler.kind else { return Vec::new() };
+        let stmts: Vec<&'a ast::Statement> = entries
+            .iter()
+            .filter_map(|e| match e {
+                ast::Entry::Statement(s) => Some(s),
+                _ => None,
+            })
+            .collect();
+        // the walk: a list of walks of the handler's fields, each for the field of one name
+        let walked = |e: &'a ast::Expr| -> Option<&'a str> {
+            let ast::ExprKind::ListFor(f) = &e.kind else { return None };
+            let [c] = f.clauses.as_slice() else { return None };
+            let ast::PatternKind::List { items, .. } = &c.pattern.kind else { return None };
+            match items.first().map(|p| &p.kind) {
+                Some(ast::PatternKind::Test(t)) if c.fields => match &t.kind {
+                    ast::ExprKind::Text(name) => Some(name.as_str()),
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        let Some((walk, fields)) = stmts.iter().find_map(|st| {
+            let ast::ExprKind::List { items, rest: None } = &st.right.kind else { return None };
+            let fields: Option<Vec<&'a str>> = items.iter().map(walked).collect();
+            Some((st.left.as_name()?.name.as_str(), fields.filter(|f| !f.is_empty())?))
+        }) else {
+            return Vec::new();
+        };
+        for st in &stmts {
+            let ast::ExprKind::Match { subject, arms } = &st.right.kind else { continue };
+            if !matches!(&subject.kind, ast::ExprKind::Name(n) if n.name == walk) {
+                continue;
+            }
+            let mut out = Vec::new();
+            for arm in arms {
+                // the arm of one rate: the walk of its field found something, the others not
+                let ast::PatternKind::List { items, .. } = &arm.pattern.kind else { continue };
+                let found: Vec<usize> = items.iter().enumerate().filter(|(_, p)| matches!(&p.kind, ast::PatternKind::List { items, .. } if !items.is_empty())).map(|(i, _)| i).collect();
+                let ([j], Some(&field)) = (found.as_slice(), found.first().and_then(|&j| fields.get(j))) else { continue };
+                let _ = j;
+                let mut parts = Vec::new();
+                flatten_both(&arm.result, &mut parts);
+                let def = parts.iter().find_map(|p| match &p.kind {
+                    ast::ExprKind::Name(n) => self.lib.get(n.name.as_str()).and_then(|v| v.iter().find_map(|st| first_literal(&st.right))),
+                    _ => None,
+                });
+                if let Some(shape) = def.and_then(|d| self.rate_shape(d)) {
+                    out.push(RateDef { field, shape });
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+        }
+        Vec::new()
+    }
+
+    /// The library's literal whose key is `lit`, as written.
+    fn lib_stmts_of_literal(&self, lit: usize) -> Option<&'a ast::Expr> {
+        if lit == 0 {
+            return None;
+        }
+        self.lib.values().flatten().find_map(|st| first_literal(&st.right).filter(|l| key(*l) == lit))
+    }
+
+    /// How a rate's definition is lowered, from what it holds (`RateShape`).
+    fn rate_shape(&self, def: &'a ast::Expr) -> Option<RateShape> {
+        let ast::ExprKind::Struct { entries } = &def.kind else { return None };
+        let values: Vec<&'a ast::Expr> = entries
+            .iter()
+            .filter_map(|e| match e {
+                ast::Entry::Statement(s) => Some(&s.right),
+                _ => None,
+            })
+            .collect();
+        // a handler that asks a thing outside: the kind it sends with an address outside
+        // (`TickRequest: { to: clock, ms: ^ms }`), and its one other field
+        if let Some(asks) = values.iter().find(|v| self.lit_handler != 0 && self.chain_has(v, self.lit_handler, true, 0)) {
+            let mut request = None;
+            asks.each(&mut |x| {
+                let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &x.kind else { return };
+                let (ast::ExprKind::Name(k), ast::ExprKind::Struct { entries }) = (&left.kind, &right.kind) else { return };
+                let Some(&k) = self.kind_of.get(k.name.as_str()) else { return };
+                let fields: Vec<(&str, &ast::Expr)> = entries
+                    .iter()
+                    .filter_map(|e| match e {
+                        ast::Entry::Statement(s) => s.left.as_name().map(|n| (n.name.as_str(), &s.right)),
+                        _ => None,
+                    })
+                    .collect();
+                let outside = |e: &ast::Expr| matches!(&e.kind, ast::ExprKind::Name(n) if self.outside_of.contains_key(n.name.as_str()));
+                let others: Vec<&str> = fields.iter().filter(|(_, v)| !outside(v)).map(|(f, _)| *f).collect();
+                if request.is_none() && fields.iter().any(|(_, v)| outside(v)) {
+                    if let [number] = others.as_slice() {
+                        request = Some((k, number.to_string()));
+                    }
+                }
+            });
+            // what it hears back: the kind of its own list of events
+            let answer = values.iter().find_map(|v| match list_set(v).map(|m| &m.kind) {
+                Some(ast::ExprKind::Name(k)) => self.kind_of.get(k.name.as_str()).copied(),
+                _ => None,
+            });
+            let ((request, number), answer) = (request?, answer?);
+            return Some(RateShape::Quiet { request, number, answer });
+        }
+        // a `Recurrence` over the events: the field it reads of the newest (`[e, ..] => …
+        // e.time_ms …`)
+        if let Some(fold) = values.iter().find(|v| self.lit_recurrence != 0 && self.chain_has(v, self.lit_recurrence, true, 0)) {
+            let mut time = None;
+            fold.each(&mut |x| {
+                let ast::ExprKind::Match { arms, .. } = &x.kind else { return };
+                for arm in arms {
+                    let ast::PatternKind::List { items, .. } = &arm.pattern.kind else { continue };
+                    let Some(ast::PatternKind::Name(e)) = items.first().map(|p| &p.kind) else { continue };
+                    arm.result.each(&mut |y| {
+                        if let ast::ExprKind::Field { base, name } = &y.kind {
+                            if time.is_none() && matches!(&base.kind, ast::ExprKind::Name(b) if b.name == e.name) {
+                                time = Some(name.name.clone());
+                            }
+                        }
+                    });
+                }
+            });
+            return Some(RateShape::AtMost { time: time? });
+        }
+        Some(RateShape::Groups)
     }
 
     /// The hosts declared (`x: Host: { rust, things, events, commands }`), their kinds made the
@@ -519,6 +754,8 @@ struct Obj<'a> {
     /// library, `seen`, is no part of a name).
     named: Vec<bool>,
     own_id: bool,
+    /// The library's names of sets (`Model::sets`), to tell a field written as a set.
+    sets: &'a HashSet<&'a str>,
     /// The fields that are objects, worked out once (an object is the same object however
     /// often it is read).
     memo: RefCell<HashMap<String, V<'a>>>,
@@ -536,7 +773,7 @@ impl<'a> Obj<'a> {
             for en in p.entries {
                 if let ast::Entry::Statement(st) = en {
                     if st.left.as_name().is_some_and(|n| n.name == name) {
-                        if is_set(&st.right) {
+                        if is_set(&st.right, self.sets) {
                             set.get_or_insert((&st.right, p, true));
                         } else {
                             return Some((&st.right, p, false));
@@ -573,14 +810,14 @@ impl<'a> Obj<'a> {
 }
 
 /// Whether an expression writes a set of values rather than one (`Str`, `[Event; _]`, `_`,
-/// `A | B`).
-fn is_set(e: &ast::Expr) -> bool {
+/// `A | B`), given the library's names of sets (`Model::sets`).
+fn is_set(e: &ast::Expr, sets: &HashSet<&str>) -> bool {
     match &e.kind {
         ast::ExprKind::Any => true,
-        ast::ExprKind::Name(n) => LIB_SETS.contains(&n.name.as_str()),
+        ast::ExprKind::Name(n) => sets.contains(n.name.as_str()),
         ast::ExprKind::Repeat { .. } => true,
         ast::ExprKind::Binary { op: ast::BinOp::Either, .. } => true,
-        ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => is_set(left) && is_set(right) || matches!(right.kind, ast::ExprKind::Section(_) | ast::ExprKind::Bound { .. }),
+        ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => is_set(left, sets) && is_set(right, sets) || matches!(right.kind, ast::ExprKind::Section(_) | ast::ExprKind::Bound { .. }),
         _ => false,
     }
 }
@@ -879,17 +1116,20 @@ struct MapP<'a> {
     near: Option<Rc<Obj<'a>>>,
 }
 
-/// A rate written on an `EventMapping` (`quiet`, `at_most`, `in_groups_of`: the library's
-/// `rates`, read as it reads them: the fields written), lowered to plain state.
+/// A rate written on a handler (one of the library's `rates`, `RateDef`: the field written),
+/// lowered to plain state.
 #[derive(Clone)]
 enum RateKind<'a> {
-    /// `quiet: ms`: the newest event waiting (`<name>_waiting: Option<E>`), a `TickRequest` per
-    /// event, and the clock's `Tick` an `In` variant of its own.
-    Quiet(V<'a>),
-    /// `at_most: ms`: the time of the newest event that passed (`<name>_last: Option<i64>`).
-    AtMost(V<'a>),
-    /// `in_groups_of: n`: the group so far in a fixed buffer (`<name>: [E; N]`) and its length.
-    Groups(usize),
+    /// `quiet: ms`: the newest event waiting (`<name>_waiting: Option<E>`), a request per
+    /// event (`TickRequest: { ms }`), and its answer (the clock's `Tick`) an `In` variant of its
+    /// own.
+    Quiet { ms: V<'a>, request: usize, number: &'a str, answer: usize },
+    /// `at_most: ms`: the time of the newest event that passed (`<name>_last: Option<i64>`),
+    /// by the event's field `time` (`time_ms`).
+    AtMost { ms: V<'a>, time: &'a str },
+    /// `in_groups_of: n`: the group so far in a fixed buffer (`<name>: [E; N]`) and its length;
+    /// `field` the rate's own (its number's `const` is named for it).
+    Groups { n: usize, field: &'a str },
 }
 
 /// The state of one rate.
@@ -1053,7 +1293,12 @@ const DROP_ROW: &str = "__graph_drop_row";
 /// The `App` of a program on events, or `None` when the program has no input.
 pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
     let lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)?;
-    let m = Model::new(program, &lib);
+    app_with(program, &lib)
+}
+
+/// The `App` of a program on events read with the library `lib`.
+fn app_with(program: &ast::Program, lib: &ast::Program) -> R<Option<TokenStream>> {
+    let m = Model::new(program, lib);
     let l = L::new(&m)?;
     if !l.inputs.borrow().iter().any(|i| !i.runtime) {
         return Ok(None);
@@ -1301,7 +1546,7 @@ impl<'a> L<'a> {
                 let mut parts = Vec::new();
                 flatten_both(e, &mut parts);
                 let _ = (left, right);
-                !parts.iter().any(|p| matches!(&p.kind, ast::ExprKind::Name(n) if self.m.kind_of.contains_key(n.name.as_str()) || LIB_SETS.contains(&n.name.as_str())))
+                !parts.iter().any(|p| matches!(&p.kind, ast::ExprKind::Name(n) if self.m.kind_of.contains_key(n.name.as_str()) || self.m.sets.contains(n.name.as_str())))
                     && parts.iter().any(|p| match &p.kind {
                         ast::ExprKind::Struct { .. } => true,
                         ast::ExprKind::Name(n) => self.m.defs(&n.name, lib).is_some_and(|(sts, l)| sts.iter().any(|st| self.makes_obj(&st.right, l))),
@@ -1317,7 +1562,7 @@ impl<'a> L<'a> {
         let mut pieces = Vec::new();
         self.pieces(e, env, env.is_lib(), &mut pieces, 0)?;
         let own_id = pieces.iter().any(|p| own_id_entries(p.entries));
-        Ok(Rc::new(Obj { pieces, path, named, own_id, memo: RefCell::new(HashMap::new()) }))
+        Ok(Rc::new(Obj { pieces, path, named, own_id, sets: &self.m.sets, memo: RefCell::new(HashMap::new()) }))
     }
 
     fn pieces(&self, e: &'a ast::Expr, env: &Env<'a>, lib: bool, out: &mut Vec<Piece<'a>>, depth: usize) -> R<()> {
@@ -1337,7 +1582,7 @@ impl<'a> L<'a> {
                 self.pieces(left, env, lib, out, depth + 1)?;
             }
             ast::ExprKind::Name(n) => {
-                if LIB_SETS.contains(&n.name.as_str()) {
+                if self.m.sets.contains(n.name.as_str()) {
                     return Ok(());
                 }
                 let Some((sts, is_lib)) = self.m.defs(&n.name, lib) else { return not_built(format!("nothing called `{}`", n.name)) };
@@ -1451,7 +1696,7 @@ impl<'a> L<'a> {
                 if let Some(events) = answering {
                     // a group is heard whole; any other rate passes one event at a time
                     return match rate {
-                        Some(RateKind::Groups(_)) => Ok(events),
+                        Some(RateKind::Groups { .. }) => Ok(events),
                         _ => self.index(events, V::Int(0, None)),
                     };
                 }
@@ -1472,19 +1717,27 @@ impl<'a> L<'a> {
         }
     }
 
-    /// The rate written on an `EventMapping`, if any: the library's `rates`, a list of the one
-    /// value written of `quiet`, `at_most`, `in_groups_of`.
+    /// The rate written on a handler, if any: of the library's rates (`Model::rates`, read
+    /// from `EventHandler`'s `rates`), the one whose field is written.
     fn rate_of(&self, o: &Rc<Obj<'a>>) -> R<Option<RateKind<'a>>> {
-        let written: Vec<&str> = ["quiet", "at_most", "in_groups_of"].into_iter().filter(|f| matches!(o.entry(f), Some((_, _, false)))).collect();
+        let written: Vec<&'a RateDef<'a>> = self.m.rates.iter().filter(|r| matches!(o.entry(r.field), Some((_, _, false)))).collect();
         match written.as_slice() {
             [] => Ok(None),
-            ["quiet"] => Ok(Some(RateKind::Quiet(self.field(o, "quiet")?))),
-            ["at_most"] => Ok(Some(RateKind::AtMost(self.field(o, "at_most")?))),
-            ["in_groups_of"] => match self.field(o, "in_groups_of")? {
-                V::Int(n, _) if (1..=4096).contains(&n) => Ok(Some(RateKind::Groups(n as usize))),
-                _ => not_built("a group whose size is a set of many sizes"),
-            },
-            _ => Err(Error::new("E-MATCH", sp(), format!("`{}` has more than one rate (`{}`): one a piece", o.path.join("."), written.join("`, `")))),
+            [r] => {
+                let v = self.field(o, r.field)?;
+                Ok(Some(match &r.shape {
+                    RateShape::Quiet { request, number, answer } => RateKind::Quiet { ms: v, request: *request, number, answer: *answer },
+                    RateShape::AtMost { time } => RateKind::AtMost { ms: v, time },
+                    RateShape::Groups => match v {
+                        V::Int(n, _) if (1..=4096).contains(&n) => RateKind::Groups { n: n as usize, field: r.field },
+                        _ => return not_built("a group whose size is a set of many sizes"),
+                    },
+                }))
+            }
+            _ => {
+                let names: Vec<&str> = written.iter().map(|r| r.field).collect();
+                Err(Error::new("E-MATCH", sp(), format!("`{}` has more than one rate (`{}`): one a piece", o.path.join("."), names.join("`, `"))))
+            }
         }
     }
 
@@ -1566,7 +1819,7 @@ impl<'a> L<'a> {
         if name == "None" && !m.user.contains_key("None") {
             return Ok(V::NoneV);
         }
-        if LIB_SETS.contains(&name) && !m.user.contains_key(name) {
+        if m.sets.contains(name) && !m.user.contains_key(name) {
             return Ok(V::Set);
         }
         if let Some(&t) = m.tag_of.get(name) {
@@ -1588,7 +1841,7 @@ impl<'a> L<'a> {
         if !lib && self.roots.iter().any(|(n, _)| *n == name) {
             return self.root(name);
         }
-        if LIB_SETS.contains(&name) {
+        if m.sets.contains(name) {
             return Ok(V::Set);
         }
         match m.defs(name, lib) {
@@ -1880,7 +2133,7 @@ impl<'a> L<'a> {
     /// The name of a plain struct (no id: no kind) a set names (`Target`).
     fn host_struct(&self, set: &ast::Expr) -> Option<&'a str> {
         let ast::ExprKind::Name(n) = &set.kind else { return None };
-        if self.m.kind_of.contains_key(n.name.as_str()) || LIB_SETS.contains(&n.name.as_str()) {
+        if self.m.kind_of.contains_key(n.name.as_str()) || self.m.sets.contains(n.name.as_str()) {
             return None;
         }
         let (sts, _) = self.m.defs(&n.name, false)?;
@@ -1998,8 +2251,8 @@ impl<'a> L<'a> {
             _ => None,
         });
         // a value narrowed by sets: the value (`(match …): Event | None`)
-        let values: Vec<&ast::Expr> = parts.iter().copied().filter(|p| !is_set(p) && !matches!(&p.kind, ast::ExprKind::Struct { .. } | ast::ExprKind::Name(_))).collect();
-        if kind.is_none() && values.len() == 1 && parts.iter().all(|p| std::ptr::eq(*p, values[0]) || is_set(p)) {
+        let values: Vec<&ast::Expr> = parts.iter().copied().filter(|p| !is_set(p, &self.m.sets) && !matches!(&p.kind, ast::ExprKind::Struct { .. } | ast::ExprKind::Name(_))).collect();
+        if kind.is_none() && values.len() == 1 && parts.iter().all(|p| std::ptr::eq(*p, values[0]) || is_set(p, &self.m.sets)) {
             return self.eval(values[0], env);
         }
         let lits: Vec<&ast::Expr> = parts.iter().copied().filter(|p| matches!(p.kind, ast::ExprKind::Struct { .. })).collect();
@@ -3382,7 +3635,7 @@ impl<'a> L<'a> {
             if f == "id" || f == "history" || f == "steps" && o.lits().any(|l| l == self.m.lit_recurrence) && self.input_of(o, f).is_none() {
                 continue;
             }
-            if handler && matches!(f, "receive" | "received" | "steps" | "rates" | "rate" | "sent" | "send" | "quiet" | "at_most" | "in_groups_of") {
+            if handler && (matches!(f, "receive" | "received" | "steps" | "rates" | "rate" | "sent" | "send") || self.m.rates.iter().any(|r| r.field == f)) {
                 continue;
             }
             for (n, b) in o.path.iter().zip(&o.named) {
@@ -3777,20 +4030,22 @@ impl<'a> L<'a> {
         Ok((name, ty))
     }
 
-    /// The `const` a group's size is (a `usize`, the length of its buffer): `IN_GROUPS_OF`, or
-    /// named for the mapping when the program has more than one group.
-    fn group_const(&self, name: &str) -> Ident {
-        let groups: Vec<String> = self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Groups(_))).map(|r| r.name.clone()).collect();
+    /// The `const` a group's size is (a `usize`, the length of its buffer): named for the
+    /// rate's field (`IN_GROUPS_OF`), and for the mapping too when the program has more than
+    /// one group.
+    fn group_const(&self, name: &str, field: &str) -> Ident {
+        let groups: Vec<String> = self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Groups { .. })).map(|r| r.name.clone()).collect();
         if groups.first().is_some_and(|g| g == name) {
-            format_ident!("IN_GROUPS_OF")
+            format_ident!("{}", field.to_uppercase())
         } else {
-            format_ident!("{}_IN_GROUPS_OF", name.to_uppercase())
+            format_ident!("{}_{}", name.to_uppercase(), field.to_uppercase())
         }
     }
 
     /// The arm of the clock's `Tick` for a mapping with `quiet`: the event that waited is sent,
     /// once.
     fn quiet_arm(&self, r: usize) -> R<(TokenStream, Vec<TokenStream>)> {
+        let at = r;
         let (name, ty, input, near, o) = {
             let rs = self.rates.borrow();
             (rs[r].name.clone(), rs[r].ty.clone(), rs[r].input, rs[r].near.clone(), rs[r].obj.clone())
@@ -3812,20 +4067,17 @@ impl<'a> L<'a> {
                 #(#sub)*
             }
         }]);
-        let t = self.tick();
+        let t = self.answer(at);
         Ok((quote!(In::#v(#t)), body))
     }
 
-    /// The clock's `Tick` (the library's kind), as a unit struct.
-    fn tick(&self) -> TokenStream {
-        match self.m.kind_of.get("Tick") {
-            Some(&k) => {
-                self.structs.borrow_mut().insert(k);
-                let n = format_ident!("{}", self.m.kinds[k].name);
-                quote!(#n)
-            }
-            None => quote!(()),
-        }
+    /// The answer a rate with `quiet` hears (the clock's `Tick`: the kind of its definition's
+    /// list of events, `RateShape::Quiet`), as a unit struct.
+    fn answer(&self, r: usize) -> TokenStream {
+        let RateKind::Quiet { answer: k, .. } = self.rates.borrow()[r].kind else { return quote!(()) };
+        self.structs.borrow_mut().insert(k);
+        let n = format_ident!("{}", self.m.kinds[k].name);
+        quote!(#n)
     }
 
     /// What `send` of mapping `o` sends, worked out with `events` the events it answers.
@@ -3842,17 +4094,16 @@ impl<'a> L<'a> {
         let (name, ty) = self.rate_state(o, near.clone(), kind.clone(), i)?;
         let at = Moment::Arm { input: i, ev: ev.clone() };
         match kind {
-            RateKind::Quiet(ms) => {
+            RateKind::Quiet { ms, request, number, .. } => {
                 let w = format_ident!("{}_waiting", name);
                 let x = self.to_rust(ev, &ty)?;
                 code.push(quote!(self.#w = Some(#x);));
-                let Some(&after) = self.m.kind_of.get("TickRequest") else { return not_built("`quiet` with no `TickRequest` in the library") };
-                let e = EvV { kind: after, fields: vec![("ms".into(), ms)], whole: None, to: None };
+                let e = EvV { kind: request, fields: vec![(number.into(), ms)], whole: None, to: None };
                 self.out_push(&V::Event(Rc::new(e)), None, None, code)
             }
-            RateKind::AtMost(ms) => {
+            RateKind::AtMost { ms, time } => {
                 let last = format_ident!("{}_last", name);
-                let t = self.get_field(ev.clone(), "time_ms")?;
+                let t = self.get_field(ev.clone(), time)?;
                 let t = self.to_rust(&t, &Ty::I64)?;
                 let ms = self.to_rust(&ms, &Ty::I64)?;
                 let mut sub = Vec::new();
@@ -3865,10 +4116,10 @@ impl<'a> L<'a> {
                 });
                 Ok(())
             }
-            RateKind::Groups(n) => {
+            RateKind::Groups { n, field } => {
                 let buf = format_ident!("{}", name);
                 let len = format_ident!("{}_len", name);
-                let c = self.group_const(&name);
+                let c = self.group_const(&name, field);
                 let x = self.to_rust(ev, &ty)?;
                 // the group, newest first: the buffer from its end
                 let group: Vec<V<'a>> = (0..n).rev().map(|k| {
@@ -4293,10 +4544,6 @@ impl<'a> L<'a> {
 
     // ------------------------------------------------------------ the arms, the looks, the start
 
-    fn runtime_input(&self, name: &str) -> Option<usize> {
-        self.inputs.borrow().iter().position(|i| i.runtime && i.name == name)
-    }
-
     /// The arm of `handle` for input `i`.
     /// The arms of `handle` for input `i`: one, or for a row's input of kinds with no
     /// fields, one per kind (each kind's updates are then known when compiling).
@@ -4432,43 +4679,13 @@ impl<'a> L<'a> {
         out
     }
 
-    /// The looks at the end of a run: a `RunDone` into `runs`.
-    fn looks(&self) -> R<Vec<TokenStream>> {
-        let Some(runs) = self.runtime_input("runs") else { return Ok(Vec::new()) };
-        let Some(&done) = self.m.kind_of.get("RunDone") else { return Ok(Vec::new()) };
-        self.assigned.borrow_mut().clear();
-        self.prelude.borrow_mut().clear();
-        *self.reads.borrow_mut() = Some(BTreeSet::new());
-        let mut code = Vec::new();
-        // what the looks themselves keep and read, then what their events change inside
-        let keeps = self.kept_of_input(runs);
-        for k in keeps {
-            self.update(k, &V::Kind(done), &mut code)?;
-        }
-        let mut sent = Vec::new();
-        for (o, near) in self.ons_of(runs)? {
-            let send = self.at(Moment::Arm { input: runs, ev: V::Kind(done) }, || self.field(&o, "send"))?;
-            sent.push((send, near));
-        }
-        let read = self.reads.borrow_mut().take().unwrap_or_default();
-        *self.writes.borrow_mut() = Some(BTreeSet::new());
-        for (send, near) in sent {
-            self.emit(send, &near, &mut code)?;
-        }
-        let written = self.writes.borrow_mut().take().unwrap_or_default();
-        if !self.statics_on() && read.intersection(&written).next().is_some() {
-            return not_built("a look whose events change what the looks read (they would look again)");
-        }
-        Ok(self.with_prelude(code))
-    }
-
     /// The values handlers watch (`Changed: { of: v }`), looked at once an event and all it
     /// caused are handled: each worked out now and as it was at the start of `handle` (from what
     /// is kept: nothing is stored for it), and when they differ the change goes straight into
     /// the handler, one arm per value it can now be where that is a choice of a few. At the
     /// first look (`new()`), `old` is `None`.
     fn watches(&self, written: Option<&BTreeSet<usize>>) -> R<Vec<TokenStream>> {
-        let Some(&changed) = self.m.kind_of.get("Changed") else { return Ok(Vec::new()) };
+        let Some(changed) = self.m.changed else { return Ok(Vec::new()) };
         let ws: Vec<(usize, &'a ast::Expr, Env<'a>)> =
             self.inputs.borrow().iter().enumerate().flat_map(|(i, inp)| inp.watches.iter().map(move |(x, env)| (i, *x, env.clone()))).collect();
         let mut code = Vec::new();
@@ -4566,24 +4783,16 @@ impl<'a> L<'a> {
         Ok(self.with_prelude(code))
     }
 
-    /// `new()`: `Start` into `start`, then the first look, with every value known.
+    /// `new()`: the first look, with every value known.
     fn start(&self) -> R<()> {
         let inits: Vec<V<'a>> = self.kept.borrow().iter().map(|k| k.init.clone()).collect();
         *self.statics.borrow_mut() = Some(inits);
         self.static_out.borrow_mut().clear();
         let r = (|| -> R<()> {
-            if let (Some(s), Some(&k)) = (self.runtime_input("start"), self.m.kind_of.get("Start")) {
-                let mut code = Vec::new();
-                self.deliver(s, V::Kind(k), &mut code)?;
-            }
-            self.looks()?;
             // the page's first look sends it whole; the others' first looks then change parts of it
             self.page_first(true)?;
             self.watches(None)?;
             self.page_first(false)?;
-            if let Some(r) = self.runtime_input("runs") {
-                self.inputs.borrow()[r].started.set(true);
-            }
             Ok(())
         })();
         let st = self.statics.borrow_mut().take().unwrap();
@@ -4642,7 +4851,7 @@ impl<'a> L<'a> {
 
     /// The rates with `quiet`, each with an arm of its own (the clock's `Tick`).
     fn quiet_rates(&self) -> Vec<usize> {
-        self.rates.borrow().iter().enumerate().filter(|(_, r)| matches!(r.kind, RateKind::Quiet(_))).map(|(n, _)| n).collect()
+        self.rates.borrow().iter().enumerate().filter(|(_, r)| matches!(r.kind, RateKind::Quiet { .. })).map(|(n, _)| n).collect()
     }
 
     fn lower(&self) -> R<TokenStream> {
@@ -4667,7 +4876,7 @@ impl<'a> L<'a> {
                 self.quiet_arm(r)?;
             }
             self.in_looks.set(true);
-            let r = self.looks().and_then(|_| self.watches(None));
+            let r = self.watches(None);
             self.in_looks.set(false);
             r?;
             if pass > 0 && (self.kept.borrow().len(), self.outs.borrow().len(), self.structs.borrow().len()) == n {
@@ -4691,10 +4900,7 @@ impl<'a> L<'a> {
         for r in self.quiet_rates() {
             arms.push(self.quiet_arm(r)?);
         }
-        self.in_looks.set(true);
-        let looks = self.looks();
-        self.in_looks.set(false);
-        self.write(arms, looks?, first)
+        self.write(arms, first)
     }
 
     // ------------------------------------------------------------ the items
@@ -4916,7 +5122,7 @@ impl<'a> L<'a> {
         quote!(#[derive(#(#d),*)])
     }
 
-    fn write(&self, arms: Vec<(TokenStream, Vec<TokenStream>)>, looks: Vec<TokenStream>, first: Vec<TokenStream>) -> R<TokenStream> {
+    fn write(&self, arms: Vec<(TokenStream, Vec<TokenStream>)>, first: Vec<TokenStream>) -> R<TokenStream> {
         let mut items = Vec::new();
         // what the stored values are
         let stored: Vec<usize> = (0..self.kept.borrow().len()).filter(|&k| !self.kept.borrow()[k].derived && self.kept.borrow()[k].folded.is_none() && !self.kept.borrow()[k].drops && self.kept_row(k).is_none()).collect();
@@ -4992,25 +5198,25 @@ impl<'a> L<'a> {
             let t = self.rust_ty(&r.ty);
             rate_eq &= self.eq(&r.ty);
             match &r.kind {
-                RateKind::Quiet(_) => {
+                RateKind::Quiet { .. } => {
                     let id = format_ident!("{}_waiting", r.name);
                     let d = format!("`{}`: the newest event, waiting for the list to be quiet.", r.name);
                     rate_copy &= self.copy(&r.ty);
                     fields.push(quote!(#[doc = #d] #id: Option<#t>,));
                     inits.push(quote!(#id: None));
                 }
-                RateKind::AtMost(_) => {
+                RateKind::AtMost { .. } => {
                     let id = format_ident!("{}_last", r.name);
                     let d = format!("`{}`: the time of the newest event that passed.", r.name);
                     fields.push(quote!(#[doc = #d] #id: Option<i64>,));
                     inits.push(quote!(#id: None));
                 }
-                RateKind::Groups(n) => {
+                RateKind::Groups { n, field } => {
                     let id = format_ident!("{}", r.name);
                     let len = format_ident!("{}_len", r.name);
-                    let c = self.group_const(&r.name);
+                    let c = self.group_const(&r.name, field);
                     let nl = Literal::usize_unsuffixed(*n);
-                    let doc = format!("`{}.in_groups_of`.", r.name);
+                    let doc = format!("`{}.{field}`.", r.name);
                     items.push(quote!(#[doc = #doc] const #c: usize = #nl;));
                     let d = format!("`{}`: the group so far, oldest first, and how many it holds.", r.name);
                     rate_copy &= self.copy(&r.ty);
@@ -5141,10 +5347,14 @@ impl<'a> L<'a> {
                 None => in_vs.push(quote!(#[doc = #d] #v(#t),)),
             }
         }
-        for r in self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Quiet(_))) {
-            let v = format_ident!("{}", camel(&r.name));
-            let d = format!("Into `{}`: the clock's `Tick`, answering its `TickRequest`.", r.name);
-            let t = self.tick();
+        for q in self.quiet_rates() {
+            let (name, request, answer) = match &self.rates.borrow()[q] {
+                RateSt { name, kind: RateKind::Quiet { request, answer, .. }, .. } => (name.clone(), *request, *answer),
+                _ => continue,
+            };
+            let v = format_ident!("{}", camel(&name));
+            let d = format!("Into `{name}`: the clock's `{}`, answering its `{}`.", self.m.kinds[answer].name, self.m.kinds[request].name);
+            let t = self.answer(q);
             in_vs.push(quote!(#[doc = #d] #v(#t),));
         }
         let d = self.derives(in_copy, in_eq, false);
@@ -5260,7 +5470,7 @@ impl<'a> L<'a> {
             let arms = joined.iter().map(|(p, b)| arm_code(p, b));
             quote!(match e { #(#arms)* })
         };
-        let all_code: TokenStream = quote!(#body #(#looks)*);
+        let all_code: TokenStream = body.clone();
         let out_name = if mentions(&all_code, "out") { quote!(out) } else { quote!(_out) };
         let handle_params = params(&all_code);
         let handle_fn = if self.cascades() {
@@ -5296,7 +5506,6 @@ impl<'a> L<'a> {
                         }
                         #body
                     }
-                    #(#looks)*
                     Ok(())
                 }
             }
@@ -5306,7 +5515,6 @@ impl<'a> L<'a> {
                 pub fn handle(&mut self, e: In, #(#handle_params)* #out_name: &mut impl Outputs) {
                     #(#snaps)*
                     #body
-                    #(#looks)*
                 }
             }
         };
@@ -5803,4 +6011,106 @@ fn moves_once(ts: &TokenStream, var: &str) -> bool {
     }
     walk(ts, &mut ok, ts);
     ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `text` with each whole word `from` written `to` (a word: letters, digits and `_`).
+    fn renamed(text: &str, names: &[(&str, &str)]) -> String {
+        let mut out = String::new();
+        let mut word = String::new();
+        let flush = |word: &mut String, out: &mut String| {
+            out.push_str(names.iter().find(|(f, _)| *f == word.as_str()).map_or(word.as_str(), |(_, t)| t));
+            word.clear();
+        };
+        for c in text.chars() {
+            if c.is_alphanumeric() || c == '_' {
+                word.push(c);
+            } else {
+                flush(&mut word, &mut out);
+                out.push(c);
+            }
+        }
+        flush(&mut word, &mut out);
+        out
+    }
+
+    fn app_text(program: &str, events_graph: &str) -> String {
+        let lib = graph_compiler::book::library::LIBRARY_SOURCE;
+        let real = include_str!("../../graph-compiler/src/book/events.graph");
+        let at = lib.find(real).expect("the library holds events.graph");
+        let lib = format!("{}{}{}", &lib[..at], events_graph, &lib[at + real.len()..]);
+        let lib = ast::parse_program_str(&lib).expect("the library reads");
+        let program = ast::parse_program_str(program).expect("the program reads");
+        match app_with(&program, &lib) {
+            Ok(Some(t)) => t.to_string(),
+            Ok(None) => panic!("no App"),
+            Err(e) => panic!("{}", e.message),
+        }
+    }
+
+    /// The generator reads the library's kinds, rates and fields by what they are, not by
+    /// their spelling (CLAUDE.md): with `events.graph`'s rates, their definitions, the kinds
+    /// the clock is asked with and answers with, the fields they read and the clock itself
+    /// spelt otherwise (and the program written with the new spellings), the `App` of the
+    /// rates' target is the same, spelt otherwise.
+    #[test]
+    fn a_library_spelt_otherwise_gives_the_same_app() {
+        let program = include_str!("../../graph/tests/programs/events/search.graph");
+        let real = include_str!("../../graph-compiler/src/book/events.graph");
+        let names = [
+            ("TickRequest", "ClockAsk"),
+            ("Tick", "ClockBeat"),
+            ("clock", "ticker"),
+            ("quiet", "hush"),
+            ("at_most", "spaced_by"),
+            ("in_groups_of", "bunch_of"),
+            ("Debounced", "Hushed"),
+            ("Throttled", "Spaced"),
+            ("Batched", "Bunched"),
+            ("settled", "calmed"),
+            ("passed", "let_through"),
+            ("groups", "bunches"),
+            ("wake", "rouse"),
+            ("time_ms", "stamp_ms"),
+            ("ms", "millis"),
+        ];
+        let before = app_text(program, real);
+        let after = app_text(&renamed(program, &names), &renamed(real, &names));
+        assert_ne!(before, after, "the new spellings show in the Rust");
+        // the Rust's own names, spelt back
+        let back = [
+            ("ClockAsk", "TickRequest"),
+            ("clock_ask", "tick_request"),
+            ("ClockBeat", "Tick"),
+            ("ticker", "clock"),
+            ("hush", "quiet"),
+            ("HUSH", "QUIET"),
+            ("spaced_by", "at_most"),
+            ("SPACED_BY", "AT_MOST"),
+            ("bunch_of", "in_groups_of"),
+            ("BUNCH_OF", "IN_GROUPS_OF"),
+            ("stamp_ms", "time_ms"),
+            ("millis", "ms"),
+        ];
+        assert_eq!(renamed(&after, &back), before);
+    }
+
+    /// The library's sets of values found from their statements hold every set the generator
+    /// once listed by name, and no kind of event or thing the runtime acts on.
+    #[test]
+    fn the_library_sets_are_found_from_their_statements() {
+        let lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE).unwrap();
+        let mut order = Vec::new();
+        statements(&lib.items, &mut order);
+        let sets = library_sets(&order);
+        for n in ["Str", "Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64", "F64", "F32", "Number", "Bool", "List", "Rational", "Event", "Entity", "Id", "Address"] {
+            assert!(sets.contains(n), "{n}");
+        }
+        for n in ["EventHandler", "Recurrence", "Debounced", "Throttled", "Batched", "Host", "Changed", "Tick", "TickRequest", "newest_before", "clock", "None"] {
+            assert!(!sets.contains(n), "{n}");
+        }
+    }
 }
