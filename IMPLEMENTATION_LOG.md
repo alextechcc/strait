@@ -6418,22 +6418,26 @@ the capped scope, the prelude's text as at 9c4530e5); "heap" is the most the pro
 
 | | before (9c4530e5) | after |
 | --- | --- | --- |
-| parse 10,000 chars of the prelude | 2.69 s, heap 163 MB, RSS 203 MB | 1.71 s, 77 MB, 104 MB |
+| parse 10,000 chars of the prelude | 2.69 s, heap 163 MB, RSS 203 MB | 1.64 s, 76 MB, 104 MB |
 | parse 20,000 | 8.1 s, 459 MB, 534 MB | 4.6 s, 230 MB, 271 MB |
-| parse 30,000 | 13.2 s, 727 MB, 838 MB | 7.6 s, 378 MB, 450 MB |
-| parse 60,000 | 29.4 s, 1,499 MB, 1,787 MB | 16.0 s, 680 MB, 804 MB |
-| parse the whole prelude (123,000; 278 statements, no error) | stopped by the 2.5 GB guard | 31.4 s, 1,385 MB, 1,539 MB |
-| parse `html.graph` whole (72,000; 216 statements) | 38.1 s, 2,025 MB, 2,235 MB | 21.2 s, 896 MB, 1,018 MB |
-| parse `parse.graph` whole (79,000; 116 statements) | stopped by the guard | 32.5 s, 1,441 MB, 1,619 MB |
+| parse 30,000 | 13.2 s, 727 MB, 838 MB | 7.4 s, 371 MB, 442 MB |
+| parse 60,000 | 29.4 s, 1,499 MB, 1,787 MB | 16.2 s, 672 MB, 822 MB |
+| parse the whole prelude (123,000; 278 statements, no error) | stopped by the 2.5 GB guard | 33.4 s, 1,426 MB, 1,567 MB |
+| parse `html.graph` whole (72,000; 216 statements) | 38.1 s, 2,025 MB, 2,235 MB | 21.7 s, 891 MB, 1,012 MB |
+| parse `parse.graph` whole (79,000; 116 statements) | stopped by the guard | 33.6 s, 1,470 MB, 1,640 MB |
 | parse 30,000 chars of `parse.graph` | 23.0 s, 1,153 MB, 1,305 MB | 11.3 s, 503 MB, 578 MB |
 | parse 60,000 chars of `parse.graph` | 44.2 s, 2,132 MB, 2,500 MB | 23.4 s, 1,015 MB, 1,148 MB |
 | parse 40,000 chars of `html.graph` | 20.6 s, 1,127 MB, 1,339 MB | 11.2 s, 551 MB, 629 MB |
-| lex 10,000 (`lex.graph`, 1,559 tokens) | 0.68 s, 52 MB | 0.56 s, 19 MB |
+| lex 10,000 (`lex.graph`, 1,559 tokens) | 0.68 s, 52 MB | 0.59 s, 19 MB |
 | lex 30,000 (`lex.graph`) | 2.46 s, 146 MB | 1.91 s, 43 MB |
-| lex 60,000 (`lex.graph`, 14,551 tokens) | 5.19 s, 276 MB, 307 MB | 3.96 s, 76 MB, 98 MB |
+| lex 60,000 (`lex.graph`, 14,551 tokens) | 5.19 s, 276 MB, 307 MB | 3.99 s, 72 MB, 98 MB |
 | `parse.graph`'s lexer alone, 30,000 | 4.0 s, 252 MB, 291 MB | 2.7 s, 104 MB, 135 MB |
-| `parse.graph`'s lexer alone, 60,000 | 8.9 s, 497 MB, 565 MB | 5.9 s, 202 MB, 237 MB |
+| `parse.graph`'s lexer alone, 60,000 | 8.9 s, 497 MB, 565 MB | 5.8 s, 203 MB, 238 MB |
 | terms made lexing 10,000 (`lex.graph`) | 43,074 | about 3,700 |
+
+(The rows of 20,000 chars of the prelude, 30,000 and 60,000 of `parse.graph`, 40,000 of
+`html.graph` and 30,000 lexed were measured with the build before the last fix to the first
+change below, which moved the others by a few percent.)
 
 **What was done, with what each was measured to give** (10,000 chars of the prelude unless
 said, time / heap, each against the build before it):
@@ -6442,7 +6446,9 @@ said, time / heap, each against the build before it):
    structs): when every piece of one side is a piece the other has (the same literal, scope and
    names: `lo: SyntaxPos` given a value made with `SyntaxPos: { … }`), the meet is the other
    value as it is, with what it has worked out, as the meet already was when the other side
-   adds nothing. Before, it was a new struct of the same pieces, worked out again and kept: a
+   adds nothing. (Not where the other is a copy, `{ ..x, … }`: what a copy took from `x` is
+   the copy's own, and a `:` met on it checks those fields as the copy's; `trip + time` of the
+   units library tells it, section 11's test.) Before, it was a new struct of the same pieces, worked out again and kept: a
    token's places, each node's place. 2.58 s / 160 MB → 2.08 s / 128 MB, the largest step.
 2. **A template built only from sets is the set of texts it writes** (the decision;
    `residual.rs` `format_of_sets`, `library.rs`, `eval.rs` `field_end`, `matching.rs`
