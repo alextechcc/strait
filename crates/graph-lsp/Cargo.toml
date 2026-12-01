@@ -7,3 +7,5 @@ description = "The language server: the Language Server Protocol over stdio, ans
 [dependencies]
 graph-compiler.workspace = true
 serde_json = "1"
+# the kept program, a file's values in it, a query asked (shared with the web REPL)
+graph-tool-host.workspace = true

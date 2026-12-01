@@ -177,7 +177,8 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
     let cell = job["cell"].as_u64().unwrap_or(0) as usize;
     let offset = job["offset"].as_u64().unwrap_or(0) as usize;
     let bad: Vec<String> = job["bad"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
-    let def = definition::definition(base, &cells, cell, offset, &bad);
+    // what the word is: the language's tools, else the compiler (`tools.rs`)
+    let def = crate::tools::definition_or_rust(job, base, &cells, cell, offset, &bad)?;
     if def["found"] != true && def["kind"].is_null() {
         return Ok(json!({ "found": false, "why": def["why"], "def": def }));
     }
@@ -403,6 +404,18 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
             }
         }
     }
+    // the card's name, its definition as written and the sets it narrows: the tools' card
+    // (`tool_hover`) when they answered, the compiler's otherwise (and for a path into it)
+    if def["answered_by"] == crate::tools::BY_TOOLS && path == root && root == name {
+        let card = &def["card"];
+        if card["definition"].is_string() {
+            out["definition"] = card["definition"].clone();
+        }
+        if let Some(sets) = card["sets"].as_array() {
+            out["narrows"] = json!(sets);
+        }
+    }
+    out["answered_by"] = def["answered_by"].clone();
     out["kind"] = def["kind"].clone();
     out["uses"] = json!(def["uses"].as_array().map_or(0, Vec::len));
     out["def"] = def;

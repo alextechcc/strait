@@ -158,6 +158,8 @@ pub struct App {
     pub(crate) warm: Mutex<Vec<Warm>>,
     /// The number of the last job given to a warm worker (what its `{"cancel": id}` names).
     pub(crate) jobs: std::sync::atomic::AtomicU64,
+    /// Where the language's tools keep the library's outline (`tools.rs`).
+    pub(crate) tools: crate::tools::Tools,
 }
 
 /// A worker's answer (`{"ok": …}` or `{"error": …}`), from one that ended well (`ended_well`).
@@ -230,6 +232,7 @@ impl App {
             runners: crate::runner::Runners::new(crate::runner::Runners::default_dir(), Default::default()),
             warm: Mutex::new(Vec::new()),
             jobs: std::sync::atomic::AtomicU64::new(0),
+            tools: crate::tools::Tools::new(),
         }
     }
 

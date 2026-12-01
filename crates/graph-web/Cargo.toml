@@ -9,6 +9,8 @@ graph-repl.workspace = true
 graph-codegen.workspace = true
 graph-compiler.workspace = true
 graph-syntax.workspace = true
+# the language's tools' kept program (`tools.rs`; shared with the language server)
+graph-tool-host.workspace = true
 # the places of names and fields in a cell (spans), for the inline values
 proc-macro2.workspace = true
 # the HTML library's renderer, for a list of its nodes in the Runtime pane

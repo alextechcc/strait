@@ -65,6 +65,19 @@ definition of the program (`from Room`), from the prelude (`prelude.graph:122 (T
 of the library's structs that write it, the one that writes most of the value's fields), or
 provided by the compiler. `/api/definition` gives them as `fields` (`origin`, `at`, `value`).
 
+**The language's own tools.** Where a word is defined and every use of it, and the card's
+name, doc comment, sets and definition as written, are answered first by `tooling.graph`
+(the language's tools, written in the language), in the worker (`src/tools.rs`, over
+`graph_tool_host`, the host the language server shares; the answers' shapes in
+`repl_tools.graph`); the compiler answers where they have none (a field of a kind,
+`xs.len`) or go past the budget, and each answer says which (`answered_by`). After each run
+the page asks what is wrong with the cells' names (`/api/diagnostics`: marked under the
+name, with the message and its help on hover; the right-click menu offers each fix) and the
+names each cell defines (`/api/symbols`, which the Docs pane follows); completion in a cell
+asks `/api/complete_at` first. The library's outline the tools read is made once by the
+server, in a child, and kept in `GRAPH_WEB_CACHE` (else the user's cache, `graph-web/`).
+Tests: `tests/all/tools.rs`; times: `tests/all/tool_speed.rs` (`--ignored`, release).
+
 **Right click** (a long press on a phone) on a name: Go to definition (F12), Find all uses
 (Shift+F12, with a count), Show docs, View Rust implementation (Alt+R), Show in graph, Peek
 definition (Alt+Enter). Shift+right-click, or a place that is no name, keeps the browser's

@@ -5,7 +5,7 @@
 //! notebook that takes seconds) used to hold every later one behind it, each worked out in
 //! turn although only the newest answer is shown. Now each request of a kind the page asks
 //! again and again ([`Lane`]: a run, the previews, a hover card, a definition, the outline,
-//! the Runner's view) takes a number when it comes in, before it waits for the lock. A newer
+//! the Runner's view, the names' diagnostics, the names of the cells, a completion) takes a number when it comes in, before it waits for the lock. A newer
 //! request makes the older ones of its lane worthless, and a run of the notebook (an edit)
 //! those of every lane. A request no longer wanted is answered "content modified"
 //! ([`content_modified`], status 409, `{"cancelled": true}`), which the page ignores: at
@@ -32,9 +32,15 @@ pub(crate) enum Lane {
     Outline,
     /// The Runner panel's view of the program (`/api/flow`).
     Flow,
+    /// What is wrong with the names of the cells (`/api/diagnostics`).
+    Diagnostics,
+    /// The names the cells define (`/api/symbols`).
+    Symbols,
+    /// What may be written at the caret (`/api/complete_at`).
+    Complete,
 }
 
-const LANES: [Lane; 6] = [Lane::Run, Lane::Tree, Lane::Card, Lane::Definition, Lane::Outline, Lane::Flow];
+const LANES: [Lane; 9] = [Lane::Run, Lane::Tree, Lane::Card, Lane::Definition, Lane::Outline, Lane::Flow, Lane::Diagnostics, Lane::Symbols, Lane::Complete];
 
 impl Lane {
     /// The lane of a request, if it is of one.
@@ -46,6 +52,9 @@ impl Lane {
             ("POST", "/api/definition") => Lane::Definition,
             ("POST", "/api/outline") => Lane::Outline,
             ("GET" | "POST", "/api/flow") => Lane::Flow,
+            ("POST", "/api/diagnostics") => Lane::Diagnostics,
+            ("POST", "/api/symbols") => Lane::Symbols,
+            ("POST", "/api/complete_at") => Lane::Complete,
             _ => return None,
         })
     }

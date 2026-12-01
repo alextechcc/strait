@@ -417,7 +417,11 @@ fn the_names_every_program_sees_are_frozen() {
         "tool_dedup", "tool_docs", "tool_fields_after", "tool_head", "tool_hover", "tool_line_part",
         "tool_one_line", "tool_past", "tool_same_pos", "tool_set_named", "tool_sets",
         "tool_statement_at", "tool_statement_named_at", "tool_symbol", "tool_symbols",
-        "tool_uncommented", "tool_unwrapped", "tool_unwrapped_in"
+        "tool_uncommented", "tool_unwrapped", "tool_unwrapped_in",
+        // (branch `repl-tooling`: a file's names kept with it, the fields read after a `.`)
+        "tool_at_pos", "tool_begins_from", "tool_field_named", "tool_field_of_name",
+        "tool_field_use", "tool_fields_in", "tool_found_diagnostics", "tool_index_begins",
+        "tool_lower", "tool_lower_at"
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();

@@ -598,6 +598,9 @@
   /* the selection: every use of the name or field at the caret (the compiler's resolution) */
   .occ { position:absolute; pointer-events:none; background:color-mix(in srgb, var(--accent) 16%, transparent); border-radius:3px; }
   .occ.def { outline:1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+  /* what the language's tools say is wrong with a name (`/api/diagnostics`) */
+  .diag { position:absolute; pointer-events:none; border-bottom:2px dotted var(--warn); }
+  .diag.warning { border-bottom-color:color-mix(in srgb, var(--warn) 55%, var(--accent)); }
   /* the hover card and the right-click menu */
   /* the hover card: a value printed in full, at a level and a depth (`/api/inspect`) */
   #hovercard { position:fixed; z-index:40; width:min(520px, calc(100vw - 16px)); max-height:min(70vh, 560px); overflow:auto; overscroll-behavior:contain;
@@ -1740,7 +1743,7 @@ async function runNotebook() {
     if (curTab < 0) { cells = mainCells; renderCells(); }
   }
   results = Object.fromEntries(r.results.map(x => [x.id, { ...x, base:x.output }]));
-  defCache.clear(); docsFollow();
+  defCache.clear(); docsFollow(); loadToolNotes();
   for (const x of r.results) showResult(x.id, true);
   refreshPanes();
   // the runner is built on the program: again, and run
@@ -1875,6 +1878,16 @@ let compAsked = 0, compTimer = null, comp = null;
 async function askCompletion(ta) {
   const v = ta.value, at = ta.selectionStart, ls = v.lastIndexOf("\n", at - 1) + 1, le = v.indexOf("\n", at) < 0 ? v.length : v.indexOf("\n", at);
   const line = v.slice(ls, le), pos = Array.from(v.slice(ls, at)).length, asked = ++compAsked;
+  // the language's tools first (`/api/complete_at`, `tool_completion`): the names of the cells,
+  // of the library and of what is included, and after a `.` the fields of a name's value
+  const k = cells.findIndex(c => c.id === ta.closest(".cell")?.dataset.id);
+  const t = k < 0 ? null : await api("POST", "/api/complete_at", { cells:JSON.stringify(cells.map(c => ({ id:c.id, code:c.type === "markdown" ? "" : c.code }))), cell:k, offset:chars(v, at) }).catch(() => null);
+  if (asked !== compAsked) return null;
+  if (t && !t.error && !t.cancelled && (t.candidates || []).length) {
+    const lineStart = chars(v, ls);
+    comp = { ta, ls, line, pos, start:Math.max(0, t.start - lineStart), candidates:[...new Set(t.candidates.map(c => c.name))].filter(n => n !== Array.from(line).slice(t.start - lineStart, pos).join("")) };
+    return comp;
+  }
   const r = await api("GET", "/api/complete?line=" + encodeURIComponent(line) + "&pos=" + pos);
   if (asked !== compAsked) return null;
   comp = { ta, ls, line, pos, start:r.start || 0, candidates:r.candidates || [] };
@@ -2057,6 +2070,8 @@ $("examples").onchange = async () => {
 // its cells.
 let lastTa = null;
 document.addEventListener("focusin", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta) lastTa = ta; });
+// what the language's tools last said of the notebook's text (`loadToolNotes`)
+let diagnostics = [], diagMarks = [], symbols = null, toolAsked = 0;
 const books = {};                    // a library's book, by file (`library`, `units.graph`, …)
 let docsAt = null, docsBack = [], docsFwd = [], docsLibs = null;
 const docsVisible = () => !!paneContainers.docs?.visible || !!paneEl.docs?.isConnected && paneEl.docs.offsetParent !== null;
@@ -2239,6 +2254,8 @@ async function drawDocs() {
   const named = new Set(items.map(it => it.name));
   // names the docs have that the outline does not (the notebook not building yet)
   const loose = (b.entries || []).filter(e => !named.has(e.name));
+  // (and the names the tools read in the cells, `/api/symbols`, that neither has)
+  if (at.file === "notebook") for (const y of symbols || []) if (!named.has(y.name) && !loose.some(e => e.name === y.name)) loose.push({ name:y.name });
   const sideList = list => list.map(it => `<a href="#" data-item="${esc(it.name)}"${it.name === at.item ? ' aria-current="page"' : ""}>${esc(it.name)}</a>`).join("");
   const side = `<details class="docside" aria-label="the items of ${esc(docsTitle(at.file))}"${!at.item || matchMedia("(min-width: 701px)").matches ? " open" : ""}><summary>${esc(docsTitle(at.file))} <span class="note">${items.length + loose.length} names</span></summary>`
     + groups.map(g => `<div class="ds-top">${g.top}</div>` + g.subs.map(s => `<div class="ds-group">${s.title ? `<div class="ds-kind">${esc(s.title)}</div>` : ""}${sideList(s.items)}</div>`).join("")).join("")
@@ -2251,7 +2268,7 @@ async function drawDocs() {
     const e = it ? entryOf(it) : (b.entries || []).find(x => x.name === at.item);
     main = e ? docEntryHtml(e, at.file, it, false) + (it ? itemRelations(it, all) : "") : `<p class="note">${esc(docsTitle(at.file))} has no ${esc(at.item)}</p>`;
   } else if (at.cell) {
-    const names = at.names || [];
+    const names = mainCells[at.cellIndex]?.id === at.cell ? cellNames(at.cellIndex) : at.names || [];
     const es = items.filter(it => names.includes(it.name));
     main = `<h1><span class="note">Cell</span> ${at.cellIndex + 1}</h1>` + (es.length ? es.map(it => docEntryHtml(entryOf(it), at.file, it, true)).join("") : '<p class="note">this cell defines no name</p>');
   } else {
@@ -2294,10 +2311,16 @@ paneEl.docs.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowL
 document.addEventListener("focusin", e => {
   const ta = e.target.closest?.(".cell .cm-editor"); if (!ta || !paneContainers.docs?.visible) return;
   const k = mainCells.findIndex(c => c.id === ta.closest(".cell").dataset.id); if (k < 0) return;
-  const names = defined(mainCells[k].code);
+  const names = cellNames(k);
   if (docsAt?.cell === mainCells[k].id) return;
   docsGo({ file:"notebook", cell:mainCells[k].id, cellIndex:k, names });
 });
+// the names a cell defines: the tools' (`/api/symbols`) once they answered for these cells,
+// else read from its lines
+function cellNames(k) {
+  const own = symbols?.filter(y => y.cell === mainCells[k].id);
+  return own && own.length ? [...new Set(own.map(y => y.name))] : defined(mainCells[k].code);
+}
 // the names a cell's statements define (the left of each `name:` at the start of a line)
 function defined(code) { return [...code.matchAll(/^\s*(?:tag\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?::(?!:)|;)/gm)].map(m => m[1]); }
 // the notebook's own docs follow its cells as they are written
@@ -5368,6 +5391,34 @@ async function definitionAt(d, i) {
   defCache.set(key, p); if (defCache.size > 60) defCache.delete(defCache.keys().next().value);
   return p;
 }
+// What the language's tools say of the notebook's text (`tooling.graph`): what is wrong with
+// its names, marked where it is (`/api/diagnostics`; the right-click menu offers each fix),
+// and the names each cell defines (`/api/symbols`, which the Docs pane follows). Asked after
+// each run; an edit clears the marks until the next.
+function clearDiagMarks() { diagMarks.forEach(m => m.remove()); diagMarks = []; }
+function drawDiagnostics() {
+  clearDiagMarks();
+  for (const g of diagnostics) {
+    const d = cellDiv(g.cell); if (!d) continue;
+    const v = d.querySelector(".cm-editor").value;
+    const ms = markRange(d, units(v, g.from), units(v, Math.max(g.to, g.from + 1)), "diag " + g.severity);
+    ms.forEach(m => m.title = g.message + (g.help ? "\nhelp: " + g.help : ""));
+    diagMarks.push(...ms);
+  }
+}
+async function loadToolNotes() {
+  const asked = ++toolAsked, sent = mainCells.map(c => ({ id:c.id, code:c.type === "markdown" ? "" : c.code })), body = { cells:JSON.stringify(sent) };
+  const [dg, sy] = await Promise.all([api("POST", "/api/diagnostics", body).catch(() => null), api("POST", "/api/symbols", body).catch(() => null)]);
+  if (asked !== toolAsked || JSON.stringify(sent) !== JSON.stringify(mainCells.map(c => ({ id:c.id, code:c.type === "markdown" ? "" : c.code })))) return;
+  if (dg && !dg.cancelled && !dg.error) { diagnostics = dg.diagnostics || []; if (curTab < 0) drawDiagnostics(); }
+  if (sy && !sy.cancelled && !sy.error) { symbols = sy.symbols || []; docsFollow(); }
+}
+// the diagnostics at a text index of a cell
+const diagnosticsAt = (d, i) => { const v = d.querySelector(".cm-editor").value, k = chars(v, i); return diagnostics.filter(g => g.cell === d.dataset.id && g.from <= k && k <= g.to); };
+function applyFix(d, f) {
+  const ta = d.querySelector(".cm-editor"), v = ta.value;
+  ta.edit(units(v, f.from), units(v, f.to), f.text, units(v, f.from) + f.text.length, "input.fix"); ta.focus({ preventScroll:true });
+}
 let selection = null, occMarks = [], selTimer = null, selAsked = 0;
 function clearOcc() { occMarks.forEach(m => m.remove()); occMarks = []; }
 function markUses(r) {
@@ -5398,7 +5449,7 @@ function queueSelect(ta) {
 $("cells").addEventListener("mouseup", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta && e.button === 0 && !modHeld(e)) queueSelect(ta); });
 $("cells").addEventListener("touchend", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta) { queueSelect(ta); setTimeout(() => cardAtCaret(ta), 400); } });
 $("cells").addEventListener("keyup", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta && /^(Arrow|Home|End|Page)/.test(e.key)) queueSelect(ta); });
-$("cells").addEventListener("input", () => { clearOcc(); selAsked++; hideCard(); });
+$("cells").addEventListener("input", () => { clearOcc(); clearDiagMarks(); diagnostics = []; toolAsked++; selAsked++; hideCard(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { hideCard(); hideMenu(); if (selection) clearSelection(); }
 });
@@ -5596,11 +5647,15 @@ function viewRust(r) {
 function showInGraph(r) { if (!r) return; showTab("graph"); vizFocus(r); }
 async function nameMenu(d, i, x, y) {
   const m = showMenu(x, y, [{ label:"looking…", off:true, run:() => {} }]);
+  // a name the tools say is wrong: its fixes first
+  const fixes = diagnosticsAt(d, i).flatMap(g => g.fixes.map(f => ({ label:"Fix: " + f.title, run:() => applyFix(d, f) })));
   const r = await definitionAt(d, i);
   if (m.hidden) return;
+  if (fixes.length && (!r || !(r.found || r.kind))) { const g = diagnosticsAt(d, i)[0]; showMenu(x, y, fixes, `<code>${esc(g.code)}</code> · ${esc(g.message)}`); return; }
   if (!r || !(r.found || r.kind) || r.kind === "keyword") { hideMenu(); if (r?.kind === "keyword") openPeek(d, i); return; }
   const n = (r.uses || []).length, prog = r.kind === "name" && (r.places || []).some(p => p.where === "cell");
   showMenu(x, y, [
+    ...fixes,
     { label:"Go to definition", key:"F12", run:() => goDefinition(r, d), off:!(r.places || []).length && r.kind !== "set" },
     { label:`Find all uses (${n})`, key:"Shift+F12", run:() => findUses(r), off:!n },
     { label:"Show docs", run:() => showDocsFor(r), off:!r.doc && !(r.places || []).some(p => p.where !== "cell") },

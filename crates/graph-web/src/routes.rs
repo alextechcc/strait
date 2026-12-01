@@ -256,6 +256,10 @@ impl App {
             ("POST", "/api/inspect") => self.inspect(&s, &form(&req.body)),
             // every name the notebook sees, each in its group, with what uses it (the Docs pane)
             ("POST", "/api/outline") => self.outline(&s, &form(&req.body)),
+            // the language's own tools (`tools.rs`)
+            ("POST", "/api/diagnostics") => self.tool_job(&s, "diagnostics", &form(&req.body)),
+            ("POST", "/api/symbols") => self.tool_job(&s, "symbols", &form(&req.body)),
+            ("POST", "/api/complete_at") => self.tool_job(&s, "complete_at", &form(&req.body)),
             ("GET", "/api/defs") => self.defs(&s, get(&form(&req.query), "of").unwrap_or("")),
             ("GET", "/api/complete") => {
                 let q = form(&req.query);
@@ -276,10 +280,38 @@ impl App {
         resp
     }
 
-    /// Does a job with the session's tabs, the files its cells may include by name.
+    /// Does a job with the session's tabs, the files its cells may include by name, and the
+    /// folder the language's tools keep the library's outline in (`tools.rs`; made on a thread
+    /// of its own the first time, meanwhile the questions take the Rust path).
     pub(crate) fn job_for(&self, s: &Session, mut job: Value) -> Result<Value, String> {
         job["tabs"] = json!(s.tabs.iter().map(|t| json!([t.name, t.text()])).collect::<Vec<_>>());
+        if matches!(job["job"].as_str(), Some("definition" | "inspect" | "diagnostics" | "symbols" | "complete_at")) && self.tools_ready() {
+            job["tools_dir"] = json!(self.tools.dir.to_string_lossy());
+        }
         self.job_warm(s.warm, job)
+    }
+
+    /// A question only the language's tools answer (`tools.rs`): `diagnostics`, `symbols`, or
+    /// `complete_at` (with `cell` and `offset`), about the cells (`cells`: JSON `[{ id, code }]`).
+    pub(crate) fn tool_job(&self, s: &Session, kind: &str, f: &[(String, String)]) -> Response {
+        let cells: Value = match get(f, "cells").map(serde_json::from_str) {
+            Some(Ok(v @ Value::Array(_))) => v,
+            _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
+        };
+        let size: usize = cells.as_array().map_or(0, |a| a.iter().map(|c| c["code"].as_str().map_or(0, str::len)).sum());
+        if size + s.repl.base().len() > self.limits.max_program {
+            return Response::json(json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }));
+        }
+        if !self.tools_ready() {
+            return Response::json(json!({ "error": "the language's tools are being made ready", "code": "E-TOOLS" }));
+        }
+        let num = |k: &str| get(f, k).and_then(|x| x.parse::<usize>().ok()).unwrap_or(0);
+        let job = json!({ "job": kind, "base": s.repl.base(), "cells": cells, "cell": num("cell"), "offset": num("offset") });
+        match self.job_for(s, job) {
+            Ok(v) => Response::json(v),
+            Err(e) if e == graph_compiler::book::cancel::CONTENT_MODIFIED => crate::cancel::content_modified(),
+            Err(e) => Response::json(json!({ "error": e })),
+        }
     }
 
     pub(crate) fn too_big(&self, s: &Session, extra: usize) -> Option<Response> {

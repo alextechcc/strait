@@ -9,11 +9,12 @@
 //! the language gives is written as JSON as it is: a struct is an object, a list an array, a
 //! text a string, `None` is `null`.
 //!
-//! **One program kept.** The library's outline (`tool_outline` of each of its files, some
-//! seconds) is worked out once and kept on disk beside the library's files, then read into
-//! one program with `lsp.graph`; each request is a question to that program (`eval_expr`),
-//! with the document's `ToolFile` as a value it already holds, so what one request worked out
-//! (`tool_names` of a file) the next one about the same text finds.
+//! **One program kept** (`graph_tool_host`, shared with the web REPL). The library's outline
+//! (`tool_outline` of each of its files, some seconds) is worked out once and kept on disk
+//! beside the library's files, then read into one program with `lsp.graph`; each request is a
+//! question to that program (`eval_expr`), with the document's `ToolFile` as a value it
+//! already holds, so what one request worked out (the file's names, `file.names`) the next
+//! one about the same text finds.
 //!
 //! **Cancelling.** Requests are answered one at a time, in order, by one worker thread; a
 //! reader thread takes each message as it comes. An edit of a document makes every request
@@ -22,12 +23,11 @@
 //! stopped at the evaluator's next step (`graph_compiler::book::cancel`, as the web REPL
 //! does). `$/cancelRequest` stops one the same way, answered "request cancelled" (-32800).
 
-use graph_compiler::book::cancel::{is_cancelled, Cancel, CONTENT_MODIFIED};
-use graph_compiler::book::data::{Handle, Look};
+use graph_compiler::book::cancel::{Cancel, CONTENT_MODIFIED};
 use graph_compiler::book::library::LIBRARY_FILES;
-use graph_compiler::book::tooling::{library_outline, quoted, statements_data};
-use graph_compiler::book::BookProgram;
-use serde_json::{json, Map, Value};
+use graph_compiler::book::tooling::quoted;
+use graph_tool_host::{library_dir, outline_in, AskError, FileValues, Lines, ToolHost};
+use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
@@ -43,8 +43,8 @@ const INTERNAL_ERROR: i64 = -32603;
 const REQUEST_CANCELLED: i64 = -32800;
 const CONTENT_MODIFIED_CODE: i64 = -32801;
 
-/// After how many edits the kept program is made again (it keeps every value it was asked
-/// to work out: each version of a document is one more).
+/// After how many texts made the kept program is made again (it keeps every value it was
+/// asked to work out: each version of a document is one more).
 const EDITS_KEPT: usize = 200;
 
 // ------------------------------------------------------------------ the transport
@@ -83,41 +83,6 @@ pub fn write_message(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
 }
 
 // ------------------------------------------------------------------ positions
-
-/// The lines of a text, to count positions in.
-struct Lines<'a> {
-    lines: Vec<&'a str>,
-}
-
-impl<'a> Lines<'a> {
-    fn of(text: &'a str) -> Lines<'a> {
-        Lines { lines: text.split('\n').collect() }
-    }
-    /// The chars before `units` units of line `line` (from 0), `utf16` or chars.
-    fn chars_at(&self, line: usize, units: usize, utf16: bool) -> usize {
-        let Some(l) = self.lines.get(line) else { return units };
-        if !utf16 {
-            return units;
-        }
-        let (mut u, mut n) = (0, 0);
-        for c in l.chars() {
-            if u >= units {
-                break;
-            }
-            u += c.len_utf16();
-            n += 1;
-        }
-        n
-    }
-    /// The units of the first `chars` chars of line `line`.
-    fn units_at(&self, line: usize, chars: usize, utf16: bool) -> usize {
-        let Some(l) = self.lines.get(line) else { return chars };
-        if !utf16 {
-            return chars;
-        }
-        l.chars().take(chars).map(char::len_utf16).sum::<usize>() + chars.saturating_sub(l.chars().count())
-    }
-}
 
 /// The positions of an answer (`{ line, character }`, in chars) in the editor's units: those
 /// of a location in the text of its `uri`, the others in `text`.
@@ -254,28 +219,17 @@ fn take_in(shared: &Shared, msg: Value) {
 
 // ------------------------------------------------------------------ the host
 
-/// An open document: its text and version, and its values in the kept program (made again
-/// when the program is).
+/// An open document: its text and version.
 struct Doc {
     text: String,
     version: Value,
-    made: Option<Made>,
-}
-
-/// A document's values in the kept program `generation`.
-struct Made {
-    generation: u64,
-    file: Handle,
-    text: Handle,
-    errors: Handle,
 }
 
 /// The kept program and the open documents.
 struct Host {
-    program: Option<BookProgram>,
-    generation: u64,
-    root: Option<Handle>,
-    edits: usize,
+    tools: ToolHost,
+    /// The library's folder as a value of the kept program, and the program it is of.
+    root: Option<(u64, graph_compiler::book::data::Handle)>,
     docs: HashMap<String, Doc>,
     /// The folder the library's files are written to, and its uri (with a `/` at its end).
     dir: PathBuf,
@@ -289,38 +243,21 @@ type Answer = Result<Value, (i64, String)>;
 
 impl Host {
     fn new() -> Host {
-        let dir = library_dir();
+        let dir = library_dir("GRAPH_LSP_CACHE", "graph-lsp");
         let root_uri = format!("{}/", file_uri(&dir).trim_end_matches('/'));
-        Host { program: None, generation: 0, root: None, edits: 0, docs: HashMap::new(), dir, root_uri, utf16: true, shut: false }
+        // (the outline is read, or worked out and kept, when the program is first made)
+        Host { tools: ToolHost::new(LSP_GRAPH, String::new()).with_limits(EDITS_KEPT, 4), root: None, docs: HashMap::new(), dir, root_uri, utf16: true, shut: false }
     }
 
     /// The kept program, made when there is none: `lsp.graph` and the library's outline (read
     /// from the disk when it was worked out before for this library).
-    fn program(&mut self) -> Result<&BookProgram, String> {
-        if self.program.is_none() {
-            let outline = self.outline()?;
-            let src = format!("{LSP_GRAPH}\noutside_: [ToolEntry; _]: {outline};\n");
-            let p = graph_compiler::Source::text(&src).evaluate().map_err(|e| format!("the server's program does not build: {e}"))?;
-            self.root = Some(p.eval_expr(&quoted(&self.root_uri), &[]).map_err(|e| e.to_string())?);
-            self.generation += 1;
-            self.program = Some(p);
+    fn program(&mut self) -> Result<(), String> {
+        if self.tools.kept().is_none() {
+            let outline = outline_in(&self.dir)?;
+            self.tools = ToolHost::new(LSP_GRAPH, outline).with_limits(EDITS_KEPT, 4);
+            self.tools.program().map_err(|e| e.to_string())?;
         }
-        Ok(self.program.as_ref().unwrap())
-    }
-
-    /// The library's outline: kept in the library's folder, worked out when it is not there.
-    fn outline(&self) -> Result<String, String> {
-        let kept = self.dir.join("outline.graph");
-        if let Ok(t) = std::fs::read_to_string(&kept) {
-            return Ok(t);
-        }
-        let t = library_outline().map_err(|e| format!("the library's outline: {e}"))?;
-        let _ = std::fs::create_dir_all(&self.dir);
-        for (name, text) in LIBRARY_FILES {
-            let _ = std::fs::write(self.dir.join(name), text);
-        }
-        let _ = std::fs::write(&kept, &t);
-        Ok(t)
+        Ok(())
     }
 
     /// The text of a document or of a library file, by its uri.
@@ -332,48 +269,28 @@ impl Host {
         LIBRARY_FILES.iter().find(|(n, _)| *n == name).map(|(_, t)| t.to_string())
     }
 
-    /// The values of the document `uri` in the kept program, made when they are not there.
-    fn made(&mut self, uri: &str) -> Result<(Handle, Handle, Handle), String> {
-        self.program()?;
-        let generation = self.generation;
-        let doc = self.docs.get(uri).ok_or_else(|| format!("{uri} is not open"))?;
-        if let Some(m) = doc.made.as_ref().filter(|m| m.generation == generation) {
-            return Ok((m.file.clone(), m.text.clone(), m.errors.clone()));
-        }
-        let p = self.program.as_ref().unwrap();
-        let err = |e: graph_compiler::Error| e.to_string();
-        let text = p.eval_expr(&quoted(&doc.text), &[]).map_err(err)?;
-        let path = p.eval_expr(&quoted(uri), &[]).map_err(err)?;
-        let (statements, errors) = statements_data(&doc.text, uri)?;
-        let (file, errors) = if statements == "[]" && errors != "[]" {
-            // the compiler's parser stops at the first error: the language's own reads past it
-            let read = p.eval_expr("(parse: { text: t, path: p })", &[("t", &text), ("p", &path)]).map_err(err)?;
-            (
-                p.eval_expr("ToolFile: { path: p, statements: r.statements, outside: outside_ }", &[("p", &path), ("r", &read)]).map_err(err)?,
-                p.eval_expr("r.errors", &[("r", &read)]).map_err(err)?,
-            )
-        } else {
-            (
-                p.eval_expr(&format!("ToolFile: {{ path: p, statements: {statements}, outside: outside_ }}"), &[("p", &path)]).map_err(err)?,
-                p.eval_expr(&errors, &[]).map_err(err)?,
-            )
-        };
-        let m = Made { generation, file: file.clone(), text: text.clone(), errors: errors.clone() };
-        self.docs.get_mut(uri).unwrap().made = Some(m);
-        Ok((file, text, errors))
+    /// The values of the document `uri` in the kept program, made when they are not there
+    /// (a document includes no file: the library's are its outline's).
+    fn made(&mut self, uri: &str) -> Result<FileValues, AskError> {
+        let text = self.docs.get(uri).map(|d| d.text.clone()).ok_or_else(|| AskError { code: "E-TOOLS".into(), message: format!("{uri} is not open") })?;
+        self.tools.file(uri, &text, &|_| None)
     }
 
     /// The value of `expr` asked of the kept program with the document's values bound (`file`,
     /// `text`, `errors`, and `root`, the library's folder), written as JSON with the editor's
     /// positions.
     fn ask(&mut self, uri: &str, expr: &str) -> Answer {
-        let (file, text, errors) = self.made(uri).map_err(|e| (INTERNAL_ERROR, e))?;
-        let root = self.root.clone().unwrap();
-        let p = self.program.as_ref().unwrap();
-        let h = p
-            .eval_expr(expr, &[("file", &file), ("text", &text), ("errors", &errors), ("root", &root)])
+        let m = self.made(uri).map_err(|e| answer_error(&e))?;
+        let generation = self.tools.generation();
+        if self.root.as_ref().is_none_or(|(g, _)| *g != generation) {
+            let h = self.tools.value(&quoted(&self.root_uri), &[]).map_err(|e| answer_error(&e))?;
+            self.root = Some((generation, h));
+        }
+        let root = self.root.as_ref().unwrap().1.clone();
+        let mut v = self
+            .tools
+            .ask(expr, &[("file", &m.file), ("text", &m.text), ("errors", &m.errors), ("root", &root)])
             .map_err(|e| answer_error(&e))?;
-        let mut v = json_of(p, &h, 0)?;
         let own = self.docs.get(uri).map(|d| d.text.clone()).unwrap_or_default();
         editor_positions(&mut v, &own, &|u| self.text_of(u), self.utf16);
         Ok(v)
@@ -384,7 +301,7 @@ impl Host {
         let line = pos["line"].as_u64().unwrap_or(0) as usize;
         let units = pos["character"].as_u64().unwrap_or(0) as usize;
         let col = self.docs.get(uri).map_or(units, |d| Lines::of(&d.text).chars_at(line, units, self.utf16));
-        format!("{{ line: {}, col: {} }}", line + 1, col + 1)
+        graph_tool_host::syntax_pos(line, col)
     }
 
     /// A request answered (or `None` for a notification).
@@ -416,8 +333,7 @@ impl Host {
             }
             "textDocument/didOpen" => {
                 let d = &params["textDocument"];
-                self.docs.insert(uri, Doc { text: d["text"].as_str().unwrap_or("").into(), version: d["version"].clone(), made: None });
-                self.edited();
+                self.docs.insert(uri, Doc { text: d["text"].as_str().unwrap_or("").into(), version: d["version"].clone() });
                 return None;
             }
             "textDocument/didChange" => {
@@ -425,9 +341,7 @@ impl Host {
                 if let (Some(d), Some(t)) = (self.docs.get_mut(&uri), params["contentChanges"].as_array().and_then(|c| c.last())) {
                     d.text = t["text"].as_str().unwrap_or("").into();
                     d.version = params["textDocument"]["version"].clone();
-                    d.made = None;
                 }
-                self.edited();
                 return None;
             }
             "textDocument/didClose" => {
@@ -482,69 +396,15 @@ impl Host {
         })
     }
 
-    /// One more edit: the kept program is made again after `EDITS_KEPT` of them.
-    fn edited(&mut self) {
-        self.edits += 1;
-        if self.edits >= EDITS_KEPT {
-            self.edits = 0;
-            self.program = None;
-        }
-    }
 }
 
-/// The protocol's error of an error of the program: "content modified" for a cancelled one.
-fn answer_error(e: &graph_compiler::Error) -> (i64, String) {
-    if is_cancelled(e) {
+/// The protocol's error of a question with no answer: "content modified" for a cancelled one.
+fn answer_error(e: &AskError) -> (i64, String) {
+    if e.cancelled() {
         (CONTENT_MODIFIED_CODE, CONTENT_MODIFIED.into())
     } else {
-        (INTERNAL_ERROR, e.to_string())
+        (INTERNAL_ERROR, e.message.clone())
     }
-}
-
-/// A value of the program written as JSON: a struct an object (its fields in the order a
-/// `for` walks them), a list an array, a text a string, a number a number, `true` and
-/// `false`, `None` `null`, another id its name.
-fn json_of(p: &BookProgram, h: &Handle, depth: usize) -> Answer {
-    if depth > 64 {
-        return Err((INTERNAL_ERROR, "an answer nested more than 64 deep".into()));
-    }
-    Ok(match p.look(h).map_err(|e| answer_error(&e))? {
-        Look::Text(s) => Value::String(s),
-        Look::Number(n) => n.parse::<i64>().map(Value::from).or_else(|_| n.parse::<f64>().map(Value::from)).unwrap_or(Value::String(n)),
-        Look::Bool(b) => Value::Bool(b),
-        Look::Tag(t) if t == "None" => Value::Null,
-        Look::Tag(t) => Value::String(t),
-        Look::List(items) => Value::Array(items.iter().map(|x| json_of(p, x, depth + 1)).collect::<Result<_, _>>()?),
-        Look::Struct(names) => {
-            let mut m = Map::new();
-            for n in names {
-                if let Some(f) = p.field_of(h, &n).map_err(|e| answer_error(&e))? {
-                    m.insert(n, json_of(p, &f, depth + 1)?);
-                }
-            }
-            Value::Object(m)
-        }
-        Look::NotKnown => return Err((INTERNAL_ERROR, "an answer holds a set of many values".into())),
-        Look::Other(t) => Value::String(t),
-    })
-}
-
-/// Where the library's files are written, for an editor to open a place in them, and its
-/// outline kept: a folder named by the library's text (a changed library is another folder)
-/// in `GRAPH_LSP_CACHE`, else in the user's cache.
-fn library_dir() -> PathBuf {
-    let base = std::env::var_os("GRAPH_LSP_CACHE")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_CACHE_HOME").map(|c| PathBuf::from(c).join("graph-lsp")))
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/graph-lsp")))
-        .unwrap_or_else(|| std::env::temp_dir().join("graph-lsp"));
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    for (n, t) in LIBRARY_FILES {
-        n.hash(&mut h);
-        t.hash(&mut h);
-    }
-    base.join(format!("library-{:016x}", h.finish()))
 }
 
 // ------------------------------------------------------------------ serving

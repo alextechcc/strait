@@ -7,7 +7,10 @@ use graph_web::{App, Limits, Request};
 use serde_json::{json, Value};
 
 fn app() -> App {
-    App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"))
+    let app = App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"));
+    // (the language's tools answer first: `tools.rs`; the library's outline made once)
+    app.make_tools_ready().expect("the library's outline");
+    app
 }
 
 fn enc(s: &str) -> String {
@@ -53,7 +56,8 @@ fn at(cells: &[&str], cell: usize, word: &str, nth: usize) -> Value {
         .collect();
     // the notebook runs first, as on the page: the cells in error are known
     let cs_text = Value::Array(cs.clone()).to_string();
-    post(&app, &mut sid, "/api/notebook", &[("cells", &cs_text)]);
+    let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cs_text)]);
+    let bad: Vec<String> = run["results"].as_array().into_iter().flatten().filter(|r| r["error"] == true).filter_map(|r| r["id"].as_str().map(str::to_string)).collect();
     let code = cells[cell];
     let byte = code
         .match_indices(word)
@@ -73,6 +77,11 @@ fn at(cells: &[&str], cell: usize, word: &str, nth: usize) -> Value {
         ],
     );
     eprintln!("{word}: {v:#}");
+    // what a name is worked out to, and whether the program built, are the compiler's (the
+    // tools read the text: `tools.rs`); its answer is kept beside the page's
+    let cells: Vec<graph_web::notebook::Cell> = cells.iter().enumerate().map(|(i, c)| graph_web::notebook::Cell { id: format!("c{i}"), code: c.to_string() }).collect();
+    let mut v = v;
+    v["compiler"] = graph_web::definition::definition("", &cells, cell, offset, &bad);
     v
 }
 
@@ -85,7 +94,7 @@ fn a_name_of_another_cell() {
         0,
     );
     assert_eq!(v["kind"], "name");
-    assert_eq!(v["value"], "3");
+    assert_eq!(v["compiler"]["value"], "3");
     let p = &v["places"][0];
     assert_eq!(
         (p["where"].as_str(), p["cell"].as_str()),
@@ -103,12 +112,12 @@ fn a_name_of_another_cell() {
         0,
     );
     assert_eq!(v["places"][0]["cell"], "c1");
-    assert_eq!(v["value"], "12");
+    assert_eq!(v["compiler"]["value"], "12");
     // at the place it is defined: every statement about it
     let v = at(&["n: Int;", "n: 5;", "n"], 1, "n", 0);
     assert_eq!(v["here"], true);
     assert_eq!(v["places"].as_array().unwrap().len(), 2);
-    assert_eq!(v["value"], "5");
+    assert_eq!(v["compiler"]["value"], "5");
 }
 
 #[test]
@@ -141,7 +150,7 @@ fn a_field_of_the_programs_struct() {
     ];
     let v = at(&cells, 3, "area", 0);
     assert_eq!(v["kind"], "field");
-    assert_eq!(v["value"], "12");
+    assert_eq!(v["compiler"]["value"], "12");
     let ps = v["places"].as_array().unwrap();
     assert_eq!(ps.len(), 1, "{ps:?}");
     assert_eq!(ps[0]["cell"], "c0");
@@ -156,7 +165,7 @@ fn a_library_struct_and_its_field() {
     let q = "(replace: { text: \"a-b\", this: \"-\", with: \"+\" }).text_after";
     let v = at(&[q], 0, "text_after", 0);
     assert_eq!(v["kind"], "field");
-    assert_eq!(v["value"], "\"a+b\"");
+    assert_eq!(v["compiler"]["value"], "\"a+b\"");
     let p = &v["places"][0];
     assert_eq!(p["where"], "library");
     assert_eq!(p["of"], "replace");
@@ -184,7 +193,7 @@ fn a_provided_field() {
     assert_eq!(v["places"], json!([]));
     assert_eq!(v["provided"]["on"], "text");
     assert_eq!(v["entry"]["name"], "trim, upper, lower");
-    assert_eq!(v["value"], "\"ADA\"");
+    assert_eq!(v["compiler"]["value"], "\"ADA\"");
     // a text's `len` is the text entry's, not the list's
     let v = at(&["\"abc\".len"], 0, "len", 0);
     assert_eq!(v["provided"]["on"], "text");
@@ -227,8 +236,8 @@ fn a_cell_in_error_is_left_out() {
     // the second cell does not build; the first's names are still found from the third
     let v = at(&["k: 2;", "bad: k + missing;", "k * 3"], 2, "k", 0);
     assert_eq!(v["places"][0]["cell"], "c0");
-    assert_eq!(v["built"], true);
-    assert_eq!(v["value"], "2");
+    assert_eq!(v["compiler"]["built"], true);
+    assert_eq!(v["compiler"]["value"], "2");
 }
 
 #[test]
@@ -236,7 +245,7 @@ fn a_field_copied_in() {
     // `..a` copies `a`'s statements: `b.x` is defined where `a` writes it
     let v = at(&["a: { x: 1 };", "b: { ..a, y: 2 };", "b.x"], 2, "x", 0);
     assert_eq!(v["places"][0]["cell"], "c0");
-    assert_eq!(v["value"], "1");
+    assert_eq!(v["compiler"]["value"], "1");
 }
 
 #[test]

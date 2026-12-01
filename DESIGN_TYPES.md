@@ -721,6 +721,67 @@ what is left".
   (`Cancel::within`). `$/cancelRequest` is answered "request cancelled" (-32800). The kept
   program is made outside every flag, so a cancel never leaves it half made.
 
+### Choices taken while building `repl-tooling` (no question needed; recorded here)
+
+- **One host for both editors** (`crates/graph-tool-host`): the kept program (the library,
+  the host's own statements, the library's outline as `outside_`), a file's values in it (made
+  once for each text, the last few kept), a question asked and its value written as JSON, the
+  positions (`Lines`), and the outline kept on disk in a folder named by the library's text
+  (`library_dir`, `outline_in`). The language server and the web REPL differ only in their
+  answers' shapes (`lsp.graph`, `crates/graph-web/repl_tools.graph`) and their transport.
+- **What is worked out of a whole file is a field of the file.** `ToolFile` has `names`
+  (`tool_names`), `diagnostics` and `field_reads`, and the queries read `file.names` instead of
+  making `(tool_names: { … })` again: a struct given the outline (a long list) has no twin
+  key, so every query about the same text worked its names out again (TODO, "The language
+  server"). A field is worked out once for each struct, and the host keeps the file while the
+  text stays: a question after the first costs what it reads of the names, a few
+  milliseconds. An edit is a new text and a new file (the per-definition `tool_check`s stay
+  keyed by their statements).
+- **A field read after a name** (`kitchen.area`) is answered in the language
+  (`tool_fields_in`, `tool_field_use`): the field of that spelling of the name's value, as
+  completion finds it (`tool_value_fields`); `tool_definition` falls to it where no name is
+  read or written at the place, and `tool_references` of a field reads them. The field
+  nodes are found once for each file (`field_reads`); a read is resolved only where it is
+  asked (one at a place, or those of the field's spelling), since resolving each read of a
+  file scanned its uses for each. A field of a field (`k.room.w`) and a field of a kind
+  (`xs.len`, known from the value) have no answer here.
+- **Completion looks the library up by halves** (`tool_index_begins`): the names of the
+  outline beginning with the word typed are a run of the sorted index, from the first name
+  not before it; asking `starts_with` of each of the eight hundred names took a second.
+- **The notebook as one text** (`definition::tool_text`): the cells' lines in order, as
+  written (so a statement's `///` lines are its doc, and a place of a cell is at the same
+  column of the text); a command and a question left blank, a last statement's `;` put back,
+  a cell that still does not read left blank; each question then written after the cells as
+  a statement of its own (`__question_<k>:`, its text at its own column), so that its names
+  are read too. Lines map back to cells (`Built::text_cell_line`). The host's question names
+  are left out of what the page is shown.
+- **What a file includes is around it.** The files a text includes (and those they include,
+  each once) have their outline worked out in the kept program (`tool_outline`, once for each
+  file text) and joined after the library's as the `ToolFile`'s `outside`: the page's
+  examples include `html.graph`, `notebook.graph` and the units, whose names would otherwise
+  be `E-NAME`s. An `include … as name` adds only the name.
+- **The Rust path is kept where the tools have no answer or go past the budget.** A
+  definition (and the card's name) is asked of the tools first; where they find nothing at
+  the place (a field of a kind, a field of a field, a name the walk has no scope for) or the
+  question goes past the evaluator's budget, the compiler's answer is given as before
+  (`answered_by: "compiler"`, with `why`). The card's rows (the value at a level, worked out)
+  stay the compiler's; its name, kind, uses, doc, sets and definition as written are the
+  tools' when they answered. `inspect.rs` stays the card.
+- **The web REPL's worker keeps the tools' program** (thread-local, made in about a quarter
+  of a second in release, let go last when the worker is past its memory). It reads the
+  library's outline from the server's folder (`GRAPH_WEB_CACHE`, else the user's cache under
+  `graph-web`), which the server makes once in a child of its own (3 GiB, 5 minutes) on a
+  thread, the first time a question needs it; meanwhile questions take the Rust path, and
+  the tools-only questions answer `E-TOOLS`.
+- **New questions of the page** (each in a lane of its own, cancelled as the others are):
+  `/api/diagnostics` (`tool_diagnostics`, marked under the names after each run, each fix in
+  the right-click menu), `/api/symbols` (`tool_symbols`: the names a cell defines, which the
+  Docs pane's cell page and its "not built yet" list read instead of a regular expression of
+  the page) and `/api/complete_at` (`tool_completion`, asked first by the editor's
+  completion; the REPL's line completion where it offers nothing). The Docs pane's outline
+  (`/api/outline`: the groups, the operators and the fields every value of a kind has) is a
+  reading of values the compiler works out, and stays the compiler's.
+
 ### Choices taken while building `tree-sitter` (no question needed; recorded here)
 
 - **The printer is a program of its own**, `editors/tree-sitter-graph/tree_sitter.graph`,
@@ -793,7 +854,9 @@ what is left".
   tokens, inlay hints (`file.program`). A query is given only what it needs, because its
   givens are its memo key (salsa's lesson): `check: { def, reads }`, never the whole file.
 - The web REPL includes the same `tooling.graph` behind its own host, replacing `inspect.rs`
-  piece by piece, with agreement tests until it is removed.
+  piece by piece, with agreement tests until it is removed. **Begun** (branch
+  `repl-tooling`, 2026-12-01; the choices above): definition, uses, the card's name, doc,
+  sets and definition, the names' diagnostics, the cells' names and completion.
 - The tree-sitter grammar and `highlights.scm` are printed by a graphlang program from
   `operators.*` and `Lexeme.any_of`, checked by parsing the corpus with both. **Built**
   (branch `tree-sitter`, 2026-12-01; the choices above).

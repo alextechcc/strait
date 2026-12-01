@@ -6,7 +6,10 @@ use graph_web::{App, Limits, Request};
 use serde_json::{json, Value};
 
 fn app() -> App {
-    App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"))
+    let app = App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"));
+    // (the language's tools answer first: `tools.rs`; the library's outline made once)
+    app.make_tools_ready().expect("the library's outline");
+    app
 }
 
 fn enc(s: &str) -> String {
