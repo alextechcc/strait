@@ -1267,7 +1267,7 @@ function rangeRects(ed, a, b) {
 
 // ---------------------------------------------------------------- the notebook
 // `cells` are the cells of the tab shown: the notebook's own (`mainCells`), or a file's
-let cells = [], mainCells = cells, results = {}, nextId = 1, running = 0, notebookTimer = null, runPromise = null, runAgain = false;
+let cells = [], mainCells = cells, results = {}, nextId = 1, running = 0, notebookTimer = null, runLatest = null;
 function queueNotebook() { clearTimeout(notebookTimer); notebookTimer = setTimeout(() => runAll(), 350); }
 const newId = () => "c" + Date.now().toString(36) + (nextId++);
 function cellEl(c) {
@@ -1693,15 +1693,15 @@ function formatNote(c, text) {
   clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("noted"); b.title = "Format: lay the code out by the language's layout (Alt+Shift+F)"; }, 2500);
 }
 $("addcell").onclick = () => { if (writable()) addCell(cells.length, ""); };
+// A run is asked at once, even while one is on its way: the server cancels the one still
+// running (its answer is "content modified", `cancelled`), and only the newest run's answer is
+// shown (`running`). `runAll` ends once the newest run asked by then has its answer shown.
+const runOne = () => runNotebook().catch(e => { $("status").textContent = "could not run: " + e.message; });
 async function runAll() {
   clearTimeout(notebookTimer);
-  if (runPromise) { runAgain = true; return runPromise.catch(() => {}); }
-  runPromise = (async () => {
-    do { runAgain = false; await runNotebook(); } while (runAgain);
-  })();
-  try { await runPromise; }
-  catch (e) { $("status").textContent = "could not run: " + e.message; }
-  finally { runPromise = null; }
+  let p = runLatest = runOne();
+  await p;
+  while (runLatest !== p) { p = runLatest; await p; }
 }
 const cellsJson = cs => JSON.stringify(cs.map(c => c.type === "markdown" ? { id:c.id, code:c.code, type:"markdown" } : { id:c.id, code:c.code }));
 const tabsJson = () => JSON.stringify(tabs.filter(t => !t.readonly).map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) })));
@@ -1720,8 +1720,9 @@ async function runNotebook() {
   try { r = await api("POST", "/api/notebook", { cells:sent, tabs:sentTabs, asks, ...(onlyAsks ? { only_asks:"1" } : {}) }); }
   catch (e) { r = { error:"the server could not be reached: " + e.message }; }
   finally { setBusy(-1); }
-  if (asked !== running) return;
-  if (sent !== cellsJson(mainCells) || sentTabs !== tabsJson()) { runAgain = true; return; }
+  // (an answer for a run asked before another is not shown, nor one the server cancelled)
+  if (asked !== running || r.cancelled) return;
+  if (sent !== cellsJson(mainCells) || sentTabs !== tabsJson()) { runLatest = runOne(); return; }
   $("status").textContent = r.error || "";
   if (r.error) { lastRun = null; return; }
   lastRun = { cells:sent, tabs:sentTabs, asks };
@@ -2091,6 +2092,8 @@ async function docsOutline(file) {
   const key = JSON.stringify([cells, lib]);
   if (outlineAt.key === key) return outlineAt.data;
   const data = await api("POST", "/api/outline", { cells:JSON.stringify(cells), file:lib });
+  // (an edit cancelled it: the pane is drawn again once the notebook has run)
+  if (data.cancelled) return outlineAt.data || { items:[] };
   outlineAt = { key, data };
   return data;
 }
@@ -2626,6 +2629,8 @@ async function readTree(focusPath, asked) {
   try { r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(given)) + "&asks=" + encodeURIComponent(JSON.stringify(appAsks())) + "&loaded_key=" + encodeURIComponent(loadedKept.size ? [...loadedKept.keys()].pop() : "")); }
   catch (e) { r = { error:"the server could not be reached: " + e.message, names:[] }; }
   finally { setBusy(-1); }
+  // (asked again since: the server cancelled this one)
+  if (r.cancelled) return;
   if (r.loaded_same) r.loaded = loadedKept.get(r.loaded_key) || [];
   else if (r.loaded_key && r.loaded) { loadedKept.delete(r.loaded_key); loadedKept.set(r.loaded_key, r.loaded); while (loadedKept.size > 4) loadedKept.delete(loadedKept.keys().next().value); }
   if (asked !== treeAsked || version !== givenVersion) return;
@@ -3151,7 +3156,7 @@ async function flowAsk(again = 0) {
   finally { setBusy(-1); clearTimeout(slow); flow.out = false; }
   if (flow.queued) { flow.queued = false; flowAsk(); return; }
   setWorking(false);
-  if (asked !== flow.asked) return;
+  if (asked !== flow.asked || f.cancelled) return;
   // a server too busy to work it out now, or given up for its time, is asked again in a
   // moment (a few times); the last answer stays meanwhile
   if (givenUp(f) && again < 4) { setWorking(true); setTimeout(() => { if (asked === flow.asked) flowAsk(again + 1); }, 500 * (again + 1)); return; }
@@ -5359,7 +5364,7 @@ async function definitionAt(d, i) {
   const key = defKey(k, wd[0]);
   if (defCache.has(key)) return defCache.get(key);
   const p = api("POST", "/api/definition", { cells:JSON.stringify(cells.map(c => ({ id:c.id, code:c.type === "markdown" ? "" : c.code }))), cell:k, offset:chars(ta.value, i) })
-    .then(r => Object.assign(r, { wa:wd[0], wb:wd[1], cell:d.dataset.id })).catch(() => null);
+    .then(r => r.cancelled ? (defCache.delete(key), null) : Object.assign(r, { wa:wd[0], wb:wd[1], cell:d.dataset.id })).catch(() => null);
   defCache.set(key, p); if (defCache.size > 60) defCache.delete(defCache.keys().next().value);
   return p;
 }
@@ -5725,7 +5730,7 @@ async function loadCard(extra) {
   Object.assign(q, extra || {});
   let r;
   try { r = await api("POST", "/api/inspect", q); } catch (e) { r = { found:false, error:"the server could not be reached" }; }
-  if (asked !== cardAsked || !card) return null;
+  if (asked !== cardAsked || !card || r.cancelled) return null;
   if (!extra) { card.data = r; drawCard(); }
   return r;
 }

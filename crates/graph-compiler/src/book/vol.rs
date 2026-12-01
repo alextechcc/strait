@@ -273,6 +273,27 @@ impl Ev {
         self.pat_memo.clear();
     }
 
+    /// The kept program put back as it was before a round that was cancelled (`cancel.rs`,
+    /// `events.rs`, `App::put_back`, which gives the names their values and the inputs theirs):
+    /// its topics, and the values kept alive for the round before. It goes on in a round of its
+    /// own, so that no struct of the cancelled round, which read the longer inputs, is taken
+    /// for one made from now on (`mentions_reset`).
+    pub fn vol_put_back(&mut self, roots: Vec<usize>, graveyard: Vec<V>) {
+        if self.vol.round == 0 {
+            return;
+        }
+        self.vol.round += 1;
+        self.vol.graveyard = graveyard;
+        self.vol.shapes.clear();
+        self.vol.shaped.clear();
+        self.vol.stack.clear();
+        if self.vol.roots != roots {
+            self.vol.roots = roots;
+            self.vol_reset_names();
+        }
+        self.pat_memo.clear();
+    }
+
     /// The names (file's and library's) whose definitions mention, through the names they
     /// mention, one of the names `roots`. A name is counted as it is used: one a
     /// definition's own braces, arms or `for`s make is not a mention (a field of a struct it
@@ -596,7 +617,7 @@ impl Ev {
     /// A walk was worked out whole: kept for the next walk of this `for` here (`walk_again`),
     /// unless its members read anything that follows from the log.
     pub fn walked_now(&mut self, f: &ast::For, env: &Env, items: Vec<V>, made: &[SeqPart], read_log: bool) {
-        if self.vol.round == 0 {
+        if self.vol.round == 0 || !self.keeps() {
             return;
         }
         let Some(sig) = env_sig(env) else { return };

@@ -22,6 +22,9 @@ pub struct Limits {
     pub idle: Duration,
     /// The most compiles running at once.
     pub max_running: usize,
+    /// Whether a newer edit or request for a notebook cancels the one still running
+    /// (`cancel.rs`): off, each is worked out in turn.
+    pub cancel: bool,
 }
 
 impl Default for Limits {
@@ -34,6 +37,7 @@ impl Default for Limits {
             max_sessions_per_client: 8,
             idle: Duration::from_secs(30 * 60),
             max_running: 4,
+            cancel: true,
         }
     }
 }
@@ -132,6 +136,9 @@ pub(crate) enum RunnerChoice {
 /// A session kept: its lock answers its requests one at a time.
 pub(crate) struct Kept {
     pub(crate) session: Arc<Mutex<Session>>,
+    /// Its requests by number, so that a newer one cancels an older still running
+    /// (`cancel.rs`): outside its lock.
+    pub(crate) cancels: Arc<crate::cancel::Cancels>,
     /// The session's pages on events (the same as its `live`).
     pub(crate) live: Arc<Mutex<crate::live::Pages>>,
     pub(crate) client: Option<IpAddr>,
@@ -149,12 +156,16 @@ pub struct App {
     pub(crate) runners: crate::runner::Runners,
     /// The warm workers free now, the one used last at the end (`job_warm`).
     pub(crate) warm: Mutex<Vec<Warm>>,
+    /// The number of the last job given to a warm worker (what its `{"cancel": id}` names).
+    pub(crate) jobs: std::sync::atomic::AtomicU64,
 }
 
 /// A worker's answer (`{"ok": …}` or `{"error": …}`), from one that ended well (`ended_well`).
 fn answer_of(out: &[u8], ended_well: bool) -> Result<Value, String> {
     let answer: Option<Value> = serde_json::from_slice(out).ok();
     match answer {
+        // (a job a newer request cancelled: `cancel.rs`)
+        Some(v) if ended_well && v["cancelled"] == true => Err(graph_compiler::book::cancel::CONTENT_MODIFIED.into()),
         Some(v) if ended_well => {
             if let Some(e) = v.get("error").and_then(Value::as_str) {
                 Err(e.to_string())
@@ -176,7 +187,8 @@ pub(crate) struct Warm {
     /// The session it worked for last (`Session::warm`).
     owner: u64,
     child: std::process::Child,
-    stdin: std::process::ChildStdin,
+    /// (shared with what cancels its job: `cancel.rs`)
+    stdin: Arc<Mutex<std::process::ChildStdin>>,
     answers: std::sync::mpsc::Receiver<Vec<u8>>,
     used: Instant,
 }
@@ -217,6 +229,7 @@ impl App {
             worker: worker.into(),
             runners: crate::runner::Runners::new(crate::runner::Runners::default_dir(), Default::default()),
             warm: Mutex::new(Vec::new()),
+            jobs: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -292,9 +305,19 @@ impl App {
             out
         });
         let deadline = Instant::now() + timeout;
+        // (a newer request stops it: `cancel.rs`)
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let _running = crate::cancel::running(crate::cancel::Stop::Child(stop.clone()));
         let status = loop {
             match child.try_wait() {
                 Ok(Some(st)) => break Some(st),
+                Ok(None) if stop.load(Ordering::SeqCst) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = writer.join();
+                    let _ = reader.join();
+                    return Err(graph_compiler::book::cancel::CONTENT_MODIFIED.into());
+                }
                 Ok(None) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(5))
                 }
@@ -319,18 +342,26 @@ impl App {
     /// A job done in a warm worker of `owner`'s (one started when none is free). A worker
     /// that was warm and is gone (it ended after its last job, for its memory or its time) is
     /// replaced, and the job given to the new one.
-    fn job_in_warm(&self, owner: u64, job: Value, timeout: Duration) -> Result<Value, String> {
+    fn job_in_warm(&self, owner: u64, mut job: Value, timeout: Duration) -> Result<Value, String> {
+        // (its number, which a `{"cancel": id}` names: `cancel.rs`)
+        let id = self.jobs.fetch_add(1, Ordering::SeqCst) + 1;
+        job["id"] = json!(id);
         let line = job.to_string();
         for _ in 0..2 {
-            let (mut w, fresh) = match self.take_warm(owner) {
+            let (w, fresh) = match self.take_warm(owner) {
                 Some(w) => (w, false),
                 None => (self.start_warm(owner, timeout)?, true),
             };
-            let sent = writeln!(w.stdin, "{line}").and_then(|_| w.stdin.flush());
+            let sent = {
+                let mut stdin = lock(&w.stdin);
+                writeln!(stdin, "{line}").and_then(|_| stdin.flush())
+            };
+            let running = crate::cancel::running(crate::cancel::Stop::Warm(w.stdin.clone(), id));
             let answer = match sent {
                 Ok(()) => w.answers.recv_timeout(timeout),
                 Err(_) => Err(RecvTimeoutError::Disconnected),
             };
+            drop(running);
             match answer {
                 Ok(out) => {
                     let r = answer_of(&out, true);
@@ -399,7 +430,7 @@ impl App {
                 }
             }
         });
-        Ok(Warm { owner, child, stdin, answers, used: Instant::now() })
+        Ok(Warm { owner, child, stdin: Arc::new(Mutex::new(stdin)), answers, used: Instant::now() })
     }
 
     pub(crate) fn new_id(&self) -> String {
@@ -419,16 +450,16 @@ impl App {
         &self,
         req: &Request,
         make: bool,
-    ) -> Result<(Option<String>, Arc<Mutex<Session>>), Response> {
+    ) -> Result<(Option<String>, Arc<Mutex<Session>>, Arc<crate::cancel::Cancels>), Response> {
         let mut ss = lock(&self.sessions);
         if let Some(id) = &req.session {
             if let Some(k) = ss.get_mut(id) {
                 k.used = Instant::now();
-                return Ok((Some(id.clone()), k.session.clone()));
+                return Ok((Some(id.clone()), k.session.clone(), k.cancels.clone()));
             }
         }
         if !make {
-            return Ok((None, Arc::new(Mutex::new(Session::new()))));
+            return Ok((None, Arc::new(Mutex::new(Session::new())), Default::default()));
         }
         let oldest = |ss: &HashMap<String, Kept>, f: &dyn Fn(&Kept) -> bool| {
             ss.iter()
@@ -457,16 +488,18 @@ impl App {
         }
         let id = self.new_id();
         let s = Arc::new(Mutex::new(Session::new()));
+        let cancels: Arc<crate::cancel::Cancels> = Default::default();
         ss.insert(
             id.clone(),
             Kept {
                 live: lock(&s).live.clone(),
                 session: s.clone(),
+                cancels: cancels.clone(),
                 client: req.client,
                 used: Instant::now(),
             },
         );
-        Ok((Some(id), s))
+        Ok((Some(id), s, cancels))
     }
 }
 

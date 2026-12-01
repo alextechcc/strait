@@ -6288,3 +6288,68 @@ Tests: graph-std `lru`; graph-codegen `targets` (`answers`, `parallel`); cargo-g
 (`the_three_tables_of_answers_agree_with_the_evaluator`,
 `left_alone_a_chain_keeps_nothing_and_more_keeps_a_table`,
 `a_parallel_sum_of_floats_is_warned_about`, the pass's choices), `book_lists_rust` (`tri`).
+
+## 2026-11-30 — Cancelling a round (branch `cancel-round`; ROADMAP §6, DESIGN_TYPES §8 decided F)
+
+**What it is.** A newer event or edit stops the work still running for an older one, which
+is answered "content modified" (salsa's answer, the language server protocol's
+`ContentModified`). DESIGN_TYPES §8 records the choices; in short:
+
+- **The flag** (`graph_compiler::book::cancel`): `Cancel` is an atomic shared between the
+  host and the work, the thread's flag while the work is done `within` it. `Ev::spend`, the
+  budget's step counter, looks at it once a step; once set, every step is `E-CANCELLED`, as
+  every step after a spent budget is `E-TOO-BIG`. `Cancel::after_steps(n)` sets itself after
+  `n` steps (the tests).
+- **Nothing kept after it** (`Ev::keeps`): a field's memo (value or error), a name's value,
+  a member of a list worked out a member at a time, a struct's strict state, a walk, a list
+  fit, a pattern memo, the clean-files check. Without it the first cut kept `E-CANCELLED` as
+  a field's answer and every later request met it (both cut tests fail with the stores
+  ungated).
+- **The event runtime puts itself back** (`App::cancellable`, `vol_put_back`): with a flag
+  there, `handle`/`handle_into`/`reply`/`show`… copy the runtime's state and the kept
+  program's names' values, inputs, ids and topics first, and put them back on a cancel; the
+  program goes on in a round of its own. Not putting the program back fails the cut test at
+  once (a counter at 9 for 1); compiling the run again from the log cannot replace it (the
+  kept program let go of the events its inputs hold).
+- **The web REPL** (`graph-web/src/cancel.rs`): requests of a lane (run, tree, card,
+  definition, outline, flow) take a number before they wait for the session's lock; a newer
+  one of the lane, or any run, makes the older ones worthless: answered 409 `{"cancelled":
+  true}` at once when they get the lock, their job stopped while it runs (the warm worker
+  reads `{"cancel": id}` on a thread of its own and sets the job's flag; a worker of one job
+  is killed), their answer replaced when their job ended meanwhile. The worker keeps no
+  compile, expansion, tree or card program of a cancelled job. The page asks a run at once
+  on each edit (it waited for the run on its way before) and ignores `cancelled` answers.
+  `Limits::cancel: false` gives the old behaviour.
+
+**Tests.** `sections` `events::a_cancelled_round_leaves_the_kept_program_as_it_was`: six
+programs of the events chapter (counter, doors, file viewer, todos, alarm, router), each
+step first handed in within flags that cut it after 0, 3, 6, … steps of work (`n + n/16 +
+3`, until one lets it end; rounds here take 200 to 3,500 steps), each cut checked to leave
+the run as it was (and, in a second pass, the values read between cuts as they were before
+the step), then the step handed in whole compared with a run never cut: what it sends, the
+run, the values read. `events::a_cancelled_request_keeps_nothing_it_found_after`: a plain
+program's questions (a struct's fields, a `Recurrence`'s `history`) cut at many steps, then
+asked whole. graph-web `cancel::a_newer_run_cancels_the_one_still_running` (a 3 s run, a
+quick one asked while it runs: the slow one 409, the quick one answered in under half the
+slow one's time, the session holding the newer cells),
+`cancel::only_the_newest_of_three_quick_runs_is_worked_out`,
+`cancel::a_cancelled_compile_is_not_kept` (`/api/tree` cancelled while it compiles, then
+asked again and again from the worker's kept program: the tree a session never cancelled
+gets), `cancel::with_cancelling_off_each_run_is_answered`.
+
+**Measured** (`cancel::slow::typing_in_a_notebook_answers_the_last_keystroke_sooner`, the dev
+build, its compiler at opt-level 2, the machine busy with another agent's test tiers):
+typing `total: [1, 2, 3].sum * 10;` (26 keystrokes, 120 ms apart) into a new cell of an
+example notebook, a run asked at each keystroke; the time from the last keystroke to its
+answer:
+
+| notebook (a run whole) | each run in turn (cancelling off) | the page before (one run on its way, the newest asked when it is back) | cancelling on |
+|---|---|---|---|
+| `todomvc` (1.9 s) | 107.2 s (26 runs worked out) | 2.4 s (2 runs) | 1.85 s (1 run, 25 content modified) |
+| `page` (0.25 s) | 10.5 s | 0.21 s (8 runs) | 0.19 s (1 run) |
+
+Against a run per keystroke worked out in turn (what the server did with requests sent at
+once) the newest answer comes a run's time after the last keystroke instead of every run's.
+Against the page as it was (it never sent more than one run, so it never queued them) the
+gain is the part of the run on its way that was waited for: up to a run's time (here 0.5 s of
+2.4 s); a run is still a whole compile (TODO.md, "Cancelling a round: what is left").

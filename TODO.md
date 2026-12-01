@@ -665,6 +665,32 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   reads the including struct's name: `E-PATTERN-NEVER` "`m` here is read: it is this file's
   `m`" (found with the tour's `06_match.graph`; the tests name the include `included_`).
 
+## Cancelling a round: what is left (branch `cancel-round`, 2026-11-30)
+
+Built (DESIGN_TYPES §8, decided F; IMPLEMENTATION_LOG, "cancel-round"): `Cancel`, checked at
+the step counter; nothing kept after it; the event runtime put back as it was; the web
+REPL's requests cancelled by a newer one, the page ignoring "content modified". Left:
+
+- **A host that hands the cancelled event in again.** `App` puts itself back, so a cancelled
+  event is as if it had not gone in; the language server (`graph_lsp`, ROADMAP §6) is to
+  keep its events and hand the cancelled one in with the newer. Nothing does yet: the web
+  REPL's pages on events (`/api/page_event`) are not cancelled (each click is an event of the
+  run, never dropped).
+- **A spent budget keeps its error.** `E-TOO-BIG` is still kept as a field's answer
+  (`Slot::Failed`) in a program asked again (the REPL's): the next request meets it at once
+  instead of trying with its own budget. The same rule as a cancel (`Ev::keeps` false once
+  `spent`) would fix it; not done here since tests may lean on the error being met again.
+- **Cut tests of pages.** The cut tests run six programs of the events chapter and a plain
+  program; `graph-html`'s pages (`kept_agrees`, TodoMVC) are not cut. A slow-tier test that
+  cuts each click of TodoMVC at many step counts would cover `html.graph`'s walks and
+  diffs.
+- **A run is still a whole compile.** A newer edit now starts at once, but each run of the
+  notebook compiles every cell again (no kept program across edits): the newest answer comes
+  a run's time after the last keystroke. Keeping the notebook's program across edits is the
+  web REPL on `tooling.graph` (ROADMAP §6).
+- **The runner and the Rust panes** (`/api/runner`, `/api/rust`, `/api/rust_for`) are not
+  in a lane: a newer edit does not stop a cargo build or a lowering under way.
+
 ## parse.graph: what is left (branch `parse-graph`, 2026-11-30)
 
 `parse.graph` (in the library, DESIGN_TYPES §7) reads statements, operators by their ranks,
