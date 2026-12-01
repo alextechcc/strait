@@ -1003,7 +1003,24 @@ impl Ev {
                         };
                         sum_bounds(&md, &kmin, &kmax)
                     }
-                    _ => member.clone(),
+                    // (an empty list's `sum` is `0`, `Empty`'s: a list of floats that may be
+                    // empty sums to a float or to that `0`)
+                    _ => {
+                        let len = self.res_len(t, s, span)?;
+                        let ld = match &len {
+                            V::Res(_, x) => self.to_desc(x),
+                            other => self.to_desc(other),
+                        };
+                        let may_be_empty = match &*ld {
+                            Desc::Range { lo, .. } => lo.as_ref().is_none_or(|l| *l <= rat(0)),
+                            _ => true,
+                        };
+                        if may_be_empty {
+                            V::union(vec![member.clone(), V::Val(Value::int(0))])
+                        } else {
+                            member.clone()
+                        }
+                    }
                 };
                 let d = self.to_desc(&sum_set);
                 let t1 = self.cx.term(Term::Prim(Op::List(ListOp::Sum), vec![t]), d);

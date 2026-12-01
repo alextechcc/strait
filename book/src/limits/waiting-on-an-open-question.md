@@ -8,8 +8,6 @@ What is not built because the book leaves a question open.
   `wrap` and `saturate` are not in the library.
 - **Sources** read with `get` ([Rust](../rust/README.md)): not built.
 - **Equality of sets** other than named sets and sets of exact numbers (those are equal when they hold the same numbers).
-- **The sum of an empty list** (`[].sum`): refused while compiling, 0 as the program runs, until
-  this is decided.
 - **A pool of memory shared by several stores** ([The library](../library/README.md)).
 - **Operators the families have no word for** (OPEN_QUESTIONS 73): `and`, `or` and `not`
   read from fields, so that something other than Bools is a `Lattice`; texts and lists put

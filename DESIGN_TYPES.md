@@ -527,7 +527,45 @@ makes 3,700 (IMPLEMENTATION_LOG, "The parser's speed and memory, round 2").
 - **A long list has no key** (tried: by where it is kept). Keyed so, a context holding the
   library's index would have one, and `html.graph`'s names took 18.8 million steps rather than
   23; but each step of the parser handed a long list on was then kept in the twins table, and
-  the whole prelude's parse held 360 MB more. Taken out.
+  the whole prelude's parse held 360 MB more. Taken out. (Since `eval-gaps-2` a long list is
+  keyed by its address once it is met again: below.)
+
+**Choices taken while building `eval-gaps-2` (no question needed unless named; recorded here;
+IMPLEMENTATION_LOG, "Evaluator gaps, round 2"):**
+
+- **The three `E-UNSUPPORTED`s the tree-sitter printer met were fields that need themselves.**
+  In `(join: { parts: [c for c in text.chars], by: "" })`, `text` is `join`'s own `text` (the
+  braces on the right of `join:` have `join`'s fields), which is worked out from `parts`; in
+  `(join: { parts: (split: { text, by: this }).parts, by })`, `{ text }` is `^text`, the next
+  `text` out, which is again `join`'s; in `text: (replace: { text: (replace: { text, … })… })`
+  the inner `{ text }` is the `text` being written. The book says a field that needs itself
+  has no value, so each is `E-NEVER`, as `{ a: (h: { a: (h: { a }).v }).v }` already was. The
+  library's text fields answered natively (`split`, `join`, `replace`, `format`, the text
+  tests) now give no value when what they are worked out from has none (`no_value`), where
+  they refused; and an `E-NEVER` says which name was read while it was being worked out
+  ("perhaps line 1, column 83: `text` here needs `parts`, which is being worked out"). The
+  printer was right to write each `replace` in a field of its own; `^^text` is the other way.
+- **A name made in two parts of a `for` is one name, with both places** ("a `for` is one
+  scope, so a name made in two of its `in` parts is said twice"), as a name said twice in one
+  pattern is: the compiler's definition finder and `tool_names` both give
+  `{ k: x + y for k: x in a.dims, k: y in b.dims }`'s `k` the places of both parts. In
+  `tool_names` a name the pattern (or an earlier part) made already is made again, not read.
+- **A long list met again is keyed by its address** (`twins.rs`, `VKey::ListAt`): the first
+  time a list longer than a key holds member by member is given to a struct it has no key, as
+  before; met again (the same list: an index every lookup reads, the token list every step of
+  a parser reads) it is known by its address, held weakly as a struct known by its address is.
+  A list met once (an accumulator, a new list at each step) never makes a key.
+- **The set of a `for`'s pattern `x: set` is worked out once a walk** (`within_set`,
+  `walk_within`): it is worked out where the pattern is, never from the member, so it is the
+  same for every member; a walk worked out a member at a time keeps it with the walk (not in a
+  run of events, where a round may read names that grew).
+- **`[].sum` is `0`** (OPEN_QUESTIONS 42 decided (a)): `Empty` says `sum: 0`, the store's answer
+  for an empty list is `0`, and the sum of a list of floats that may be empty, as the program
+  runs, is in the floats' set or `0`. `Cons`'s `sum` adds no `0` to a list with members.
+- **Which field names a struct may write** (OPEN_QUESTIONS 129, decided (b)): no list of
+  reserved names; a field a struct writes meets what the sets it is in say of it. Only `graph`,
+  which the library provides for every value (`EVERY_VALUE_PROVIDES`), is refused. `main` is
+  a struct like any other: a program's top-level `sum` builds.
 
 ## 8. Tooling as one graphlang program
 

@@ -271,9 +271,6 @@ pub struct Ev {
     /// The facts given to the postlude's passes as text (`passes.rs`): kept as long as the
     /// evaluator, which knows a literal by where its tree is.
     pub(crate) pass_givens: Vec<Rc<ast::Expr>>,
-    /// Where the library's `main` is written (`load_main`): the program's names as fields of
-    /// one struct, written by the library, so a name no struct may write (`sum`) is one there.
-    pub(crate) main_literal: usize,
     /// What the program reads, for the names and fields nothing reads (`unused.rs`).
     pub unused: super::unused::Unused,
     /// Above zero while an exported name is checked: every field worked out then is read
@@ -501,6 +498,10 @@ pub struct Ev {
     /// The addresses of the long lists last met as a value given to a struct (`twins.rs`,
     /// `value_key`), a few in each slot: a long list met again is known by its address.
     pub long_lists_met: Box<[usize; super::twins::LONG_MET_SLOTS]>,
+    /// What a struct set's statements say of one field, kept for the next value asked whether
+    /// it is in the set, where they read nothing of the value (`fits_struct`): by the set, the
+    /// field and the way to read; the set held weakly, so an entry answers only while it lives.
+    pub set_field_said: super::val::FastMap<(usize, String, u8, u32, u64), (std::rc::Weak<StructV>, V)>,
     /// How many structs made (`Made::mark`) the next collection waits for (`collect.rs`).
     pub collect_at: u64,
     /// A regex being made of a pattern the compiler wrote (`template_set`): not compiled
@@ -888,7 +889,6 @@ impl Ev {
             warnings: vec![],
             silences: vec![],
             pass_givens: vec![],
-            main_literal: 0,
             unused: Default::default(),
             unused_all: 0,
             rest_arms: HashMap::default(),
@@ -971,6 +971,7 @@ impl Ev {
             made: Made::default(),
             twins: Default::default(),
             long_lists_met: Box::new([0; super::twins::LONG_MET_SLOTS]),
+            set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
             writing_pattern: false,
             refining: 0,
@@ -1257,7 +1258,6 @@ impl Ev {
         };
         let i = self.defs.len();
         let s = Rc::new(s);
-        self.main_literal = &s.right as *const ast::Expr as usize;
         self.defs.push(Rc::new(NameDef {
             name: name.to_string(),
             sources: vec![Source::Stmt(s)],
@@ -2541,9 +2541,6 @@ impl Ev {
     }
 
     pub fn eval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
-        if field_profile_on() {
-            FIELD_PROFILE.with(|m| *m.borrow_mut().entry(format!("EXPR {}:{}", e.span.start().line, e.span.start().column)).or_insert(0) += 1);
-        }
         self.enter(e.span)?;
         // (only this expression is in the tail of the field being worked out, `tail_here`:
         // nothing it works out on the way is)
@@ -3232,23 +3229,24 @@ impl Ev {
     ) -> R<V> {
         let lit = self.lit(e, entries, env)?;
         let group = group.unwrap_or_default();
-        // `{ abs: _ }` says nothing about `abs`, and is how the book writes "has `abs`"
-        // (section 10); a statement that says something about such a field is refused
+        // a field a struct writes meets what the sets it is in say of it (a list's `sum` is
+        // `Cons`'s too), as any two statements do; a field the library provides for every
+        // value (`graph`) has an answer no statement is written for, so a statement about it
+        // cannot agree with it, and is refused (OPEN_QUESTIONS 129). `{ graph: _ }` says
+        // nothing about it, and is how a pattern writes "has `graph`".
         let reserved = lit.stmts.iter().find_map(|st| {
             let n = st.left.as_name()?;
-            (super::library::RESERVED_FIELDS.contains(&n.name.as_str())
+            (super::library::EVERY_VALUE_PROVIDES.contains(&n.name.as_str())
                 && !matches!(st.right.kind, ast::ExprKind::Any))
             .then(|| n.name.clone())
         });
-        // the library writes the fields every value has (`prelude.graph`)
-        let reserved = reserved.filter(|_| !in_library(env) && e as *const ast::Expr as usize != self.main_literal);
         if let Some(r) = reserved {
             return Err(Error::new(
                 "E-RESERVED",
                 e.span,
-                format!("`{r}` is a field every value already has, so no struct may have a field of that name"),
+                format!("`{r}` is a field every value already has, which the compiler answers, so no struct may write it"),
             )
-            .with_because("the library writes the fields every value has (section 10)")
+            .with_because("the library provides it for every value: no written statement could agree with its answer (section 10, OPEN_QUESTIONS 129)")
             .with_help(format!("give the field another name, such as `{r}_value`")));
         }
         if let Some(n) = group.value_name.borrow().as_ref() {

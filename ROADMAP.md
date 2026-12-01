@@ -148,7 +148,14 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   braces shared (`Entry::Statement` an `Rc`), free names found with one table, cheaper work a
   struct; `tool_names` of `order.graph` 6.7 s → 0.3 s, every program of the repository read
   within the budget but `html.graph`, `06_rows` linted (18.5 million steps), lexing 60,000
-  chars 3.9 s → 2.9 s, the whole prelude parsed in 26 s (was 32). Left: lexing under a
+  chars 3.9 s → 2.9 s, the whole prelude parsed in 26 s (was 32). Branch `eval-gaps-2`
+  (IMPLEMENTATION_LOG, "Evaluator gaps, round 2"): `tool_names` of `html.graph` 23 → 13.4
+  million steps (a long list met again keyed by its address, a `for`'s pattern set worked out
+  once a walk, a struct set's statement that reads nothing of the value kept), so every
+  program of the repository reads within the budget; a library text field worked out from an
+  empty value is empty (`E-NEVER` naming the name that needed itself, where it was
+  `E-UNSUPPORTED`); a name two parts of a `for` make is one name in the tools; `[].sum` is `0`
+  (OPEN_QUESTIONS 42); no reserved field names but `graph` (OPEN_QUESTIONS 129). Left: lexing under a
   second, the memory a scope holds of structs the collector emptied (TODO.md, "Texts and the
   evaluator's speed").
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided

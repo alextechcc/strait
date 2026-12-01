@@ -146,14 +146,12 @@ pub fn rust_types() -> std::collections::BTreeMap<String, String> {
         .clone()
 }
 
-/// Field names no struct of a program may have (section 10: "These names are reserved").
-/// `first`, `rest` and `len` make a struct a list, and the operator
-/// fields and `repr` and `display` may be given by any struct (sections 9 and 10), so those
-/// are not here.
-pub const RESERVED_FIELDS: &[&str] = &[
-    "graph", "abs", "floor", "ceil", "round", "f64", "f32", "sum", "min", "max",
-    "sorted", "reversed", "trim", "upper", "lower", "chars", "int",
-];
+/// The fields the library provides for every value, answered here (`graph_of`): what the
+/// compiler knows about a value, which no statement of the language can state. A struct may
+/// not write one (`E-RESERVED`): its statement could not agree with an answer that is not
+/// written (OPEN_QUESTIONS 129). Every other field a struct writes meets what the sets it is
+/// in say of it, as any two statements do.
+pub const EVERY_VALUE_PROVIDES: &[&str] = &["graph"];
 
 /// The names that back the language's notation: the operators and comparisons, the
 /// holes of `format`, and the `suffix` of a literal maker (book, "Literals"). The same list as the library's `notation` (`prelude.graph`; a test
@@ -983,7 +981,7 @@ impl Ev {
         };
         if !view.has(name) {
             return match name {
-                "sum" | "min" | "max" => err(
+                "min" | "max" => err(
                     "E-NO-FIELD",
                     span,
                     format!("`{name}` needs a list known not to be empty"),
@@ -1011,7 +1009,9 @@ impl Ev {
         if items.is_empty() {
             return Ok(match name {
                 "reversed" | "sorted" => Some(list_of(vec![])),
-                // as the written `List`: an empty list has no `sum`, `min` or `max`
+                // as the written `List`: an empty list's `sum` is `0` (`Empty`'s), and it has
+                // no `min` or `max`
+                "sum" => Some(V::Val(Value::int(0))),
                 _ => {
                     return err(
                         "E-NO-FIELD",

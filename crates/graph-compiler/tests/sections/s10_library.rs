@@ -220,13 +220,24 @@ fn fields_of_a_struct_with_computed_fields() {
     );
 }
 
+/// OPEN_QUESTIONS 129 (b): a field a struct writes meets what the sets it is in say of it; only
+/// `graph`, which the library provides for every value, is refused.
 #[test]
 fn library_field_names_are_reserved() {
-    for f in [
-        "round", "graph", "min", "abs", "sum", "trim", "f64",
-    ] {
-        rejected(&format!("s: {{ {f}: 1 }};"));
+    let e = source("s: { graph: 1 };").evaluate().err().expect("refused");
+    assert_eq!(e.code, "E-RESERVED", "{e}");
+    // `{ graph: _ }` says nothing about it
+    builds("s: { w: 1 };\nok: s is { graph: _ };");
+    // a struct that is not a number, a text or a list may write the names of their fields
+    for f in ["round", "min", "abs", "sum", "trim", "f64", "sorted"] {
+        shows(&format!("s: {{ {f}: 1 }};"), &format!("s.{f}"), "1");
     }
+    shows("stats: { values: [Int32; _], sum: values.sum, count: values.len };\nr: (stats: { values: [3, 4] }).sum;", "r", "7");
+    // the program is a struct like any other: a top-level `sum`
+    shows("sum: [3, 4].sum;\nmore: sum + 1;", "more", "8");
+    // a list written as a struct meets the library's `sum`: two sums that differ have no value
+    shows("pair: Cons: { first: 2, rest: Empty, sum: 2 };\ns: pair.sum;", "s", "2");
+    fails("pair: Cons: { first: 1, rest: Empty, sum: 5 };\ns: pair.sum;", "s");
     // `type` is not the library's: a struct may have one, of any value
     shows("s: { type: true };", "s.type", "true");
     shows("s: { type: 1 };", "s.type", "1");

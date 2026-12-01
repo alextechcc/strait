@@ -22,10 +22,16 @@ shout: line.trim.upper;  // "TWO WORDS"
 low:   [4, 9].min;       // 4
 ```
 
-These names are **reserved**: no struct of yours may have a field called `min`,
-`abs` or any other of them. The operator fields `add` `sub` `mul` `div` `rem` `neg` `eq`
-`cmp`, and `repr` and `display`, are the exception that is not one: any struct may give
-them, which is what [Operators](../operators/README.md) is for.
+A struct of yours may have a field of any of these names but `graph`: a field it writes meets
+what the sets it is in say of that field, as any two statements about a field do. A struct
+that is not a number, a text or a list is not given `min` or `abs` by anything, so
+`stats: { values: [Int32; _], sum: values.sum }` has its own `sum`, and so may a program have a
+top-level name `sum` (the program is a struct too). A list written as a struct meets the
+library's: `Cons: { first: 1, rest: Empty, sum: 5 }` says two different sums, and has no value.
+`graph` is the one name no struct may write (`E-RESERVED`): its answer is not written anywhere
+a statement could agree with, since it is what the compiler knows about the value. The
+operator fields `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp`, and `repr` and `display`, are
+how a struct says what an operator does ([Operators](../operators/README.md)).
 `first`, `rest` and `len` are what make a struct a list.
 
 `type` is not among them: it is a field name like any other, of any value. A struct type
@@ -73,7 +79,9 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. The library's
   `data` gives the pairs a `for` walks that are data:
   `(data: { of: s }).value`. `same`, `EqualByFields` and `OrderedByFields` compare data, and the view writes it.
-- `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`.
+- `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`. `sum` of
+  the empty list is `0` (`Empty` says so), so `[x * x for x in xs].sum` needs no `match`; a
+  list with members adds them, and no `0`: `[2.5f64].sum` is the `F64` itself.
 - `sorted` puts the members in the order their `cmp` gives ([Operators](../operators/README.md)). No two members
   may be `Unordered`, so a list of floats, which may hold a value that is not a number,
   is matched first. Lists compare member by member. To sort by a key, sort pairs of key

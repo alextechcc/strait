@@ -312,6 +312,29 @@ fn a_file_included_adds_its_statements() {
     does_not_build("include \"tests/nowhere.graph\";");
 }
 
+/// The sum of a list that may be empty (OPEN_QUESTIONS 42, decided (a)): `[].sum` is `0`, the
+/// `Empty` shape's, while compiling as in the Rust made; a list with members adds them.
+const TOTALS: &str = "totals: { xs: [Int32; _], total: xs.sum };";
+
+mod totals {
+    graph::graph! {
+        totals: { xs: [Int32; _], total: xs.sum };
+        totals.build.visible: true;
+    }
+}
+
+#[test]
+fn the_sum_of_a_list_that_may_be_empty_agrees() {
+    for xs in [vec![], vec![4], vec![3, -1, 9]] {
+        let written = format!("{xs:?}");
+        let evaluated = value(&format!("{TOTALS}\nr: (totals: {{ xs: {written} }}).total;"), "r");
+        let run = totals::Totals::new(totals::TotalsInputs { xs: xs.clone().into() }).total();
+        assert_eq!(evaluated, run.to_string(), "{written}");
+    }
+    shows("e: [].sum;", "e", "0");
+    shows("e: [x * x for x in [1, 2, 3]][3..].sum;", "e", "0");
+}
+
 mod included {
     graph::graph! {
         include "tests/geometry.graph" as geo;

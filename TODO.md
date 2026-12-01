@@ -779,14 +779,17 @@ coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
   struct, round 3"): a spread was worked out twice at each level of the walk, and two
   definitions' disjointness worked out each time; every program of the repository now reads
   within the budget (44 alike, 1,875 names; `order.graph` 6.7 s → 0.3 s) but `html.graph`
-  (23 million steps of 20). Left: `html.graph`; a context holding the library's index has no
-  key (a long list is no key: keyed by its address, `html.graph` took 18.8 million steps, but
-  the whole prelude's parse held 360 MB more, so it was taken out); the library's outline
+  (23 million steps of 20). Branch `eval-gaps-2`: `html.graph` in 13.4 million steps (a long
+  list met again keyed by its address, a `for`'s pattern set worked out once a walk, what a
+  struct set says of a field kept where it reads nothing of the value asked; IMPLEMENTATION_LOG,
+  "Evaluator gaps, round 2"). What is left there is a scan of a file's top scope (about 200
+  names) for each name read that is not in an inner one (`tool_in_frame`, a `for` over a
+  list), and a `ToolContext` made for each scope entered (its definition's statements worked
+  out again for each, `at: SyntaxPos` and the like); the library's outline
   takes about 4 s in release (most of it the data written as text and parsed, about 4 MB) and
   a host should keep it as a value.
-- **A name two parts of one `for` make** (found by the coverage once `units.graph` read within
-  the budget): `k` in `{ k: x + y for k: x in a.dims, k: y in b.dims }` (units.graph 129:35),
-  which the compiler reads as the name the first part made, is read otherwise by `tool_names`.
+- (Done, branch `eval-gaps-2`: a name two parts of one `for` make is one name with both
+  places, in the compiler's definition finder and in `tool_names`; `units.graph` in `AGREE`.)
 - **Fields of a value the text cannot name:** braces on the right of `x: { … }` where `x` is
   a field, a pattern's name or a member walked see `x`'s fields in the compiler (it knows the
   value); `tool_names` gives them none. The same for `..x` with `x` not a name of a file.
@@ -865,10 +868,20 @@ Left:
 - **Not committed:** the generated parser (`src/`); no editor package (Neovim's
   `parser_config`, Helix's `languages.toml`) yet; no injections or locals queries; the
   book's ```graph blocks are not in the corpus the slow test parses.
-- **The definition check** of a program's own structs stops at `join` of a list built by a
-  walk over a list of two clauses, and at `replace` of a `replace` written inline, when the
-  givens are not known (`E-UNSUPPORTED`): the printer is written around them (one-clause
-  walks, `replace` in fields of their own).
+- (Done, branch `eval-gaps-2`: the three `E-UNSUPPORTED`s were fields that need themselves,
+  `text` inside `(join: { … })` being `join`'s own; they are `E-NEVER` now, naming the name,
+  and the printer's `replace`s in fields of their own were the right form. DESIGN_TYPES §7.)
+
+## Found on branch `eval-gaps-2` (2026-12-01)
+
+- **Failing on `book-implementation-wip` itself** (cdb2684c, before this branch's changes; seen
+  with the targeted tests): `s10_library_edge_cases::a_set_first_met_inside_a_walk_leaves_the_walk_known`
+  and `library_tests::is_unique_compares_with_eq` (`[P: { a: 1, b: 2 }, P: { a: 2, b: 1 },
+  P: { a: 1, b: 2 }].is_unique` with `P: EqualByFields: { … }` is `E-MANY-VALUES`, "worked out
+  from a field nobody narrows"; alone in a file, the same list among other names gives
+  `false`), and `events::answers_come_before_answers_to_answers` (`App::new` refuses with
+  `E-NOT-LIST` at the postlude's `[k for k: _ in main]`, `switch.said`). Both look like the
+  `optimizer-passes` merge (the postlude reading `main`).
 
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 
@@ -964,12 +977,8 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 
 ## Found merging `optimizer-passes` (coordinator, 2026-12-01)
 
-- **`E-RESERVED` exempts `main`'s literal by pointer** (`eval.rs`, `make_struct`: `e != self.main_literal`).
-  The passes now read `main` as a struct, and a program defining `sum` at the top was refused.
-  This is a special case. CLAUDE.md says `main.graph` is a struct like any other, so the rule
-  itself needs fixing. Note that `RESERVED_FIELDS` is also a Rust list of names, not
-  something the prelude says. Fix the core instead: the prelude states which fields every
-  value has, and a refusal follows from that statement, as it would for any struct that
-  says it. Until then the exemption stays, marked here.
-- **The evaluator and the generated Rust disagree on `[…].sum` of a list that may be empty.**
-  The evaluator refuses it; the Rust gives 0. They must agree, and the book decides which.
+- (Done, branch `eval-gaps-2`: no reserved list and no exemption for `main`; a field a struct
+  writes meets what the sets it is in say of it, and only `graph`, which the library provides
+  for every value, is refused (OPEN_QUESTIONS 129, decided (b)). `[].sum` is `0`, `Empty`'s
+  (OPEN_QUESTIONS 42, decided (a)), while compiling as in the Rust made; agreement test
+  `library::the_sum_of_a_list_that_may_be_empty_agrees`.)

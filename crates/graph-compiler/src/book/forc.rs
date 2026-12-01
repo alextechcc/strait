@@ -1075,7 +1075,7 @@ impl Ev {
                 }
             };
             // every value has `graph`: a pair cannot give one (section 10)
-            if matches!(key.as_str(), "graph") {
+            if super::library::EVERY_VALUE_PROVIDES.contains(&key.as_str()) {
                 return err(
                     "E-RESERVED",
                     span,

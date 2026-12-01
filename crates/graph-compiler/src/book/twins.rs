@@ -239,11 +239,11 @@ impl Ev {
                     } else if lit.conds.is_empty()
                         // (a copy, `{ ..m, steps: s }`, is the pieces it copied, each a piece
                         // of this value, and the fields it gives: kept so for a log's rounds)
-                        && (lit.copies.is_empty() || self.vol_on() || std::env::var("TW_COPIES").is_ok())
+                        && (lit.copies.is_empty() || self.vol_on())
                         // (a piece a copy took from a value, `{ ..row, key }`: its fields are
                         // the copy's, worked out where the piece was written, and known by
                         // their values as the value's are)
-                        && (!*copied || self.vol_on() || std::env::var("TW_COPIES").is_ok())
+                        && (!*copied || self.vol_on())
                         && lit.stmts.iter().all(|st| {
                             matches!(
                                 &st.left,
