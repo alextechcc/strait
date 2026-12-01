@@ -879,19 +879,32 @@ Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's
 (decided E, `texts.rs`), tail steps as a loop (`tail_chain`), regex prefixes stepped on one
 automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 
-- **Lexing 60,000 chars is seconds, not well under one** (2.9 s since branch `eval-cost-3`,
-  from 4.0 s on `parser-speed-2` and 5.2 s before). What is left is spread over every part of
-  a struct's work (about 30 structs and 110 fields a token; timed part by part on
-  `eval-cost-3`, no part above a sixth), a third of it the system's `malloc` and `free`. Done:
-  shared fields sets, keys and names, `FieldWork` and `active` without `String`s, fast-hashed
-  tables (`parser-speed-2`); a definition met with braces not copied first, one look along a
-  memo for a field's three keys, a `:` not checked again where the meet has a value, a
-  struct's braces scope made once for its fields, the library's name looked up only where a
-  file's scope is reached, every evaluator table on `FxHasher` (`eval-cost-3`). Candidates
-  left: the struct of the braces and the struct of the meet are two (`D: { … }` could make one);
-  the intermediate keys of a field (`memo_key_of`, each a lookup in a table of texts); no twin
-  key for a struct given a view made just now (a heuristic keyed on the definition was tried
-  and taken out on `parser-speed-2`); the numbers of a step as `BigRational`s.
+- **Lexing 60,000 chars is seconds, not well under one** (2.0 s since branch `lexer-speed`,
+  from 2.9 s on `eval-cost-3`, 4.0 s on `parser-speed-2` and 5.2 s before; the whole prelude
+  parsed in 19.9 s). What is left is spread over every part of a field's work: a short token
+  is about 24 structs and 90 fields, 1.6 million instructions; no part is above 7% of the
+  time, a third of the cycles the system's allocator and `memcmp` (IMPLEMENTATION_LOG, "Lexer
+  speed", which says how to profile with call graphs on this machine). Done: shared fields
+  sets, keys and names, fast-hashed tables (`parser-speed-2`); a definition met with braces
+  not copied first, one look along a memo for a field's keys, a struct's braces scope made
+  once for its fields, every table on `FxHasher` (`eval-cost-3`); a field kept looked up
+  first, keys compared as spelt and shared through small tables, the commonest meets and fits
+  decided at once, small whole numbers and written texts made once, `Error` behind a box
+  (`lexer-speed`). Candidates left: the struct of the braces and the struct of the meet are
+  two (`D: { … }` could make one: every pre-check of `meet_inner` would have to be shown not
+  to apply); names compared and hashed as texts at every read (interning field names, so a
+  name is a pointer, touches every `BTreeSet<String>` of the evaluator; a set compared without
+  `memcmp` alone gained nothing); no twin key for a struct given a view made just now (a
+  short view keyed by its text held 33 MB more); a faster allocator for the binaries (not the
+  macro's, which runs in rustc).
+- **A field written `S: e` is no tail read** (found on `lexer-speed`): `value: Nat: match …`
+  meets `Nat` with the `match`, so the read in its tail is not left to a loop (`tail_chain`),
+  and a struct that combines with itself so is a Rust frame a step. A count down from 4,000
+  written so goes past 20,000,000 steps; without `Nat:` it takes 45,000 instructions a step
+  to 100,000. The loop would carry the sets met on the way and meet the value with them.
+- **The prover at the lexer's start** (`lex.graph`, 1.4 G instructions, half of them the
+  prover): a chain of choices fitted against a set (`fit_select`, `from_term`) is proved once
+  for each link, under an arm's facts (`take_default`).
 - **What a scope holds of a struct the collector emptied stays alive** (the step of a lexer
   holds the one before it through its braces' scope; at the end of lexing 30,000 chars about
   16,000 such structs, a few MB, and the twins table's keys of those steps). A struct's pieces

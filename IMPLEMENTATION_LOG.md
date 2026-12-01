@@ -7143,3 +7143,77 @@ Tests run: graph-compiler lib and `sections`; graph `all` filtered to `book_exam
 `repl`, `inspect`; graph-codegen `targets`; cargo-graph `targets_compare` and `error_corpus`
 (`UPDATE_ERRORS=1`: the one `E-RESERVED` case is gone, nothing else changed). Not run: the
 full tiers.
+
+## 2026-12-01 — Lexer speed: the evaluator's cost a field, round 4 (branch `lexer-speed`)
+
+ROADMAP §5, TODO ("Texts and the evaluator's speed"), the designer's "please keep optimizing
+the parser/lexer and the language itself". No definition's meaning changed and no library
+field is answered natively; DESIGN_TYPES §7, "Choices taken while building `lexer-speed`".
+Measured in release with `textbench`, each run in the capped scope, the prelude's text as at
+9c4530e5 (`lex.graph`'s `tokens`; `(parse: { text: input, path: "x" }).statements.len` and
+`.errors.len`); instructions and cycles with `perf stat` (user only). "Before" is the branch as
+this round began (8905075d):
+
+| | before | after |
+| --- | --- | --- |
+| lex 10,000 chars (1,559 tokens) | 0.36 s, 5.4 G instructions, heap 19 MB | 0.31 s, 4.3 G instructions, heap 19 MB |
+| lex 60,000 chars (14,551 tokens) | 2.43 s, 33.1 G instructions, 12.5 G cycles, heap 74 MB | 2.02 s, 27.6 G instructions, 10.6 G cycles, heap 69–73 MB |
+| parse 10,000 chars of the prelude (19 statements) | 1.12 s, 14.7 G instructions, heap 80 MB | 1.01 s, 13.3 G instructions, heap 79 MB |
+| parse 30,000 chars | 5.04 s, 60.3 G instructions, heap 341 MB | 4.46 s, 54.4 G instructions, heap 340 MB |
+| parse the whole prelude (278 statements, no error) | 22.4 s, 254 G instructions, heap 1,456 MB, RSS 1,614 MB | 19.9 s, 230 G instructions, heap 1,452 MB, RSS 1,601 MB |
+
+(MB here is 1,048,576 bytes. The branch's first five commits, before this round, took lexing
+60,000 chars from 2.88 s to about 2.5 s: a struct's names shared, a text's regex escaped once,
+`Error` behind one box (`R<V>` 144 → 32 bytes), a known text answered against a regex of a
+beginning directly, vectors used again; their numbers are in their commit messages. From
+`eval-cost-3`'s 2.88 s the branch is at 2.02 s.) The goal, lexing 60,000 chars under a second,
+is not reached.
+
+**Where the time goes.** `perf` here records call graphs only with `--user-callchains
+--no-inherit` and frame pointers (a build with `RUSTFLAGS="-C force-frame-pointers=yes"` and
+`CARGO_PROFILE_RELEASE_DEBUG=1` in a target folder of its own). With them: no part of the work
+is above 7% of the time; a third of the cycles are the system's allocator and `memcmp`
+(10% in `memcmp` alone, called for short names compared by `==` and by `BTreeSet`s). A short
+token costs about 1.6 million instructions: 24 structs and 90 fields (each kind's
+`longest_in`, its `join`, the template `f"{p}{Str}"`), about 18,000 instructions a field; the
+template check alone is 30% of lexing text of short words. The lexer's start (1.4 G
+instructions, 76 ms) is half the prover, proving a chain of choices once for each link
+(`fit_select`, `from_term`) under an arm's facts.
+
+**What was done, each measured on 60,000 chars lexed:**
+
+1. **A field kept is looked up first, its keys compared as spelt** (`Memo::get_first_spelt`,
+   `field_begin`): no `KeyBuf`s made, and the struct's names not looked into for a field it
+   has worked out. The shared keys through a table by where the name is kept (`key_of`), the
+   reads a lint notes likewise (`noted_cache`, looked into before the names), the places of a
+   `match`'s arms worked out once (`arm_ranges`: a place in the text was a search at every
+   arm of every `match`), tag sets on the stack (`TagSet`: one `BTreeSet` a comparison the
+   prover made), the prover reading a term's shape without copying its operands (`Shape`),
+   small whole numbers made once (`small_num`), struct keys and pieces made at the size they
+   will be. Together: 33.17 → 30.31 G instructions, 12.87 → 11.68 G cycles.
+2. **The meets and fits asked most decided at once** (`Ev::meet`, `Ev::fits`): a field's
+   statements are met beginning from anything, and most are one value or a set the language
+   comes with: 29.51 → 28.76 G instructions, 11.35 → 11.04 G cycles.
+3. **Each text written made once** (`text_lits`): 28.76 → 28.69 G instructions.
+4. **The temporary counters and timing scopes taken out**: 28.7 → 27.6 G instructions.
+
+**Tried and taken out:**
+
+- **A memo made as long as its struct's fields** (up to eight): 2.6% fewer instructions, but
+  the whole prelude's parse held 22 MB more (1,489 → 1,513 MB). Taken out.
+- **A short view of chars keyed by the text it spells** (twins of `join` for each kind's first
+  char): 3% fewer instructions, 33 MB more held lexing 60,000 chars. Taken out (DESIGN_TYPES §7).
+- **Name sets looked along rather than searched** (a `Names` set comparing short names itself,
+  no `memcmp`), and **names compared without `memcmp`** in the field's work: fewer calls, more
+  instructions, the same cycles. Taken out.
+
+**Found, not built (TODO):** a field written `value: Nat: match …` is not a tail read (`S: e`
+is a meet, not `e`), so a step that combines with itself so is a Rust frame a step: a count
+down from 4,000 (`C: { n: Nat, value: Nat: match n { 0 => 0, _ => (C: { n: ^n - 1 }).value } }`)
+goes past 20,000,000 steps, the same without `Nat:` takes 45,000 instructions a step and
+reaches 100,000. The prover's chains at the lexer's start.
+
+Tests run: graph-compiler lib and `sections` (whole), graph `all` filtered to `book_examples`,
+`library`, `event`, cargo-graph `tree_sitter` and `error_corpus`, the slow
+`parse_graph_reads_itself` and `parse_graph_coverage` (each in its own process). Not run: the
+full tiers.

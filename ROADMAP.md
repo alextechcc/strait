@@ -155,9 +155,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   program of the repository reads within the budget; a library text field worked out from an
   empty value is empty (`E-NEVER` naming the name that needed itself, where it was
   `E-UNSUPPORTED`); a name two parts of a `for` make is one name in the tools; `[].sum` is `0`
-  (OPEN_QUESTIONS 42); no reserved field names (OPEN_QUESTIONS 129, 131). Left: lexing under a
-  second, the memory a scope holds of structs the collector emptied (TODO.md, "Texts and the
-  evaluator's speed").
+  (OPEN_QUESTIONS 42); no reserved field names (OPEN_QUESTIONS 129, 131). Branch `lexer-speed`
+  (IMPLEMENTATION_LOG, "Lexer speed"): a field kept looked up first, keys compared as spelt,
+  the commonest meets and fits decided at once, small numbers and written texts made once,
+  `Error` behind a box; lexing 60,000 chars 2.9 → 2.0 s, the whole prelude parsed 22.4 → 19.9 s
+  in the same memory. Left: lexing under a second, a field `S: e` as a tail read, the memory a
+  scope holds of structs the collector emptied (TODO.md, "Texts and the evaluator's speed").
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,
@@ -185,7 +188,7 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   every file and asserts none differs; templates of sets make no term (decided 2026-11-30);
   10,000 chars 2.7 s / 163 MB → 1.7 s / 77 MB, lexing 60,000 chars 5.2 s → 4.0 s; specs as
   Rust writes them, `\` at a line's end, `r###"…"###` and `include [ … ]` read. Left: speed
-  (lexing is seconds, the prelude half a minute), then the compiler reading through
+  (lexing is seconds, the prelude 20 s since `lexer-speed`), then the compiler reading through
   `parse.graph` (TODO.md, "parse.graph: what is left").
 
 ## 6. Programs as data: tooling (DESIGN_TYPES §8)

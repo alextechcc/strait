@@ -579,6 +579,31 @@ IMPLEMENTATION_LOG, "Evaluator gaps, round 2"):**
   a struct like any other: a program's top-level `sum` builds. `graph`, refused here at first,
   is gone (question 131): no field is the compiler's, so no name is kept back.
 
+**Choices taken while building `lexer-speed` (no question needed; recorded here;
+IMPLEMENTATION_LOG, "Lexer speed"):** none changes what a program means, and no library field
+is answered natively; each is how the evaluator keeps or finds what it already had.
+
+- **A whole number below 65,536 is made once** (`value.rs`, `small_num`): a count, a length or
+  a position is made at every step of a walk, and an exact number is three allocations. The
+  same number either way; only where it is kept differs. Arithmetic on two whole numbers that
+  fit Rust's `i64` was already worked out with `i128` (CLAUDE.md, the Rust primitives).
+- **A field's memo is looked into as its keys are spelt** (`Memo::get_first_spelt`), before
+  anything else is asked of the field: a key is a char and the name, compared without being
+  made. The shared keys (`memo_key_of`) are found through a small table by where the name is
+  kept (`Ev::key_of`), the text checked, as the reads a lint notes are (`noted_cache`).
+- **What a statement meets most is decided at once, as the long way decides it**
+  (`Ev::meet`, `Ev::fits`): anything met with one value or a set the language comes with, two
+  values, a value in such a set. Not while an export is read (its values may be read from it),
+  and not for a value that is a map (a list's).
+- **What is kept by where it is written assumes the program's tree lives as long as the
+  evaluator** (as `AstRef` does): each text written is made once (`text_lits`), and where the
+  arms of a `match` are in the text is worked out once (`arm_ranges`, for the lint of arms
+  never taken).
+- **A short view of chars has no key of its own text** (tried): keyed by the text it spells,
+  a step of the lexer met again as the same value (`join` of the same first char for each
+  kind), but every such step was then kept in the twins table: lexing 60,000 chars held 33 MB
+  more for 3% fewer instructions. Taken out; a view is known by where it is kept, as before.
+
 ## 8. Tooling as one graphlang program
 
 **Status (branch `tooling-1`, 2026-12-01).** Built: `tooling.graph`, in the library after
