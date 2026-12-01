@@ -509,15 +509,6 @@ impl Memo {
             }
         }
     }
-    /// Room for `n` entries in an empty memo kept as a vector (`field_begin`: a struct's
-    /// memo holds about as many entries as it has fields).
-    pub fn reserve(&mut self, n: usize) {
-        if let MemoKind::Few(v) = &mut self.0 {
-            if v.capacity() == 0 {
-                v.reserve_exact(n.min(MEMO_FEW));
-            }
-        }
-    }
     /// Keeps `s` under `k`; what was kept under it before.
     pub fn insert(&mut self, k: Rc<str>, s: Slot) -> Option<Slot> {
         match &mut self.0 {

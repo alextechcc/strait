@@ -141,7 +141,6 @@ impl Ev {
     /// The value to use for `sv` where it is needed: one with the same key needed before, or
     /// `sv` itself (then kept for the next).
     pub fn twin(&mut self, sv: Rc<StructV>, span: Span) -> R<Rc<StructV>> {
-        let _sc = crate::book::scope("twin"); // TEMP-SCOPE
         if let Some(t) = sv.twin.borrow().as_ref() {
             return Ok(t.clone());
         }
@@ -209,7 +208,6 @@ impl Ev {
     }
 
     fn struct_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<(SKey, Vec<V>)> {
-        let _sc = crate::book::scope("struct_key"); // TEMP-SCOPE
         // (made as long as they will be: a key is made for most structs needed)
         let mut parts = Vec::with_capacity(sv.pieces.len() + 4);
         let mut names: smallvec::SmallVec<[usize; 4]> = smallvec::SmallVec::new();

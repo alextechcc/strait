@@ -556,11 +556,29 @@ impl Ev {
 
     /// `a: b`: what is in both (section 3).
     pub fn meet(&mut self, a: V, b: V, span: Span) -> R<V> {
+        // what is met most, decided at once, as the long way decides it: anything with one
+        // value or a set the language comes with (each field's statements begin from
+        // anything), and two values (a value that is a map is a list's, and goes the long way;
+        // so does everything while an export is read, whose values may be read from it)
+        if self.export_reads.is_none() {
+            let plain = |x: &V| match x {
+                V::Val(v) => !matches!(v, Value::Map(_)),
+                V::Ty(_) | V::Never => true,
+                _ => false,
+            };
+            match (&a, &b) {
+                (V::Any, x) if plain(x) => return Ok(b),
+                (x, V::Any) if plain(x) => return Ok(a),
+                (V::Val(x), V::Val(y)) if plain(&a) && plain(&b) => {
+                    return Ok(if same_value(x, y) { a } else { V::Never });
+                }
+                _ => {}
+            }
+        }
         self.deep(span, |ev| ev.meet_inner(a, b, span))
     }
 
     fn meet_inner(&mut self, a: V, b: V, span: Span) -> R<V> {
-        let _sc = crate::book::scope("meet_inner"); // TEMP-SCOPE
         use V::*;
         // what is met most, decided at once: a number in a range of numbers it is in (`n: Nat`
         // given 5), and the chars of a text in a set of lists of texts (`cs: [Str; _]`); what
@@ -1159,12 +1177,28 @@ impl Ev {
 
     /// Whether the value `v` is known to be in the set `s`.
     pub fn fits(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
+        // (what is asked most, decided at once, as the long way decides it: a value in
+        // anything, in a set of scalars the language comes with, or the same value)
+        if self.export_reads.is_none() {
+            match (v, s) {
+                (V::Val(x), V::Any) if !matches!(x, Value::Map(_)) => return Ok(Fit::Yes),
+                (V::Val(x), V::Val(y)) if !matches!(x, Value::Map(_)) && !matches!(y, Value::Map(_)) => {
+                    return Ok(if same_value(x, y) { Fit::Yes } else { Fit::No });
+                }
+                (V::Val(x), V::Ty(d))
+                    if !matches!(x, Value::Map(_))
+                        && matches!(&**d, Desc::Str | Desc::Rational | Desc::Range { .. } | Desc::Keyword) =>
+                {
+                    return Ok(if value_in_desc(x, d) { Fit::Yes } else { Fit::No });
+                }
+                _ => {}
+            }
+        }
         // a list is checked a step at a time, one step deeper for each member
         self.deep(span, |ev| ev.fits_inner(v, s, span))
     }
 
     fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
-        let _sc = crate::book::scope("fits_inner"); // TEMP-SCOPE
         use V::*;
         // a value asked whether it is in a struct set is read at each field the set says
         // something about (`unused.rs`)

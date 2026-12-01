@@ -106,13 +106,14 @@ impl Ev {
     pub fn note_read_of(&mut self, sv: &Rc<StructV>, f: &str) {
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
+                // (a read noted already, asked again: the most common, kept in a small table by
+                // the literal and where the name is kept, the name checked; noting it again
+                // would change nothing)
+                let i = ((lit.key >> 3) ^ (f.as_ptr() as usize >> 3) ^ f.len().wrapping_mul(31)) % NOTED_CACHE;
+                if matches!(&self.noted_cache[i], (k, Some(n)) if *k == lit.key && **n == *f) {
+                    continue;
+                }
                 if lit.written.contains(f) && !skip.contains(f) {
-                    // (a read noted already, asked again: the most common, kept in a small table
-                    // by the literal and where the name is kept, the name checked)
-                    let i = ((lit.key >> 3) ^ (f.as_ptr() as usize >> 3) ^ f.len().wrapping_mul(31)) % NOTED_CACHE;
-                    if matches!(&self.noted_cache[i], (k, Some(n)) if *k == lit.key && **n == *f) {
-                        continue;
-                    }
                     let n = read_noted(&mut self.unused.reads, lit.key, f);
                     self.noted_cache[i] = (lit.key, Some(n));
                 }

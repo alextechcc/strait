@@ -364,7 +364,6 @@ impl Ev {
         sv: &Rc<StructV>,
         span: Span,
     ) -> R<Option<V>> {
-        let _sc = crate::book::scope("provided_answer"); // TEMP-SCOPE
         let get = |ev: &mut Ev, f: &str| -> R<V> {
             let v = ev.field(sv, f, span)?;
             ev.need(v, span)

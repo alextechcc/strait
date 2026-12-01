@@ -333,7 +333,6 @@ impl Ev {
     }
 
     fn struct_state_inner(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
-        let _sc = crate::book::scope("struct_state_inner"); // TEMP-SCOPE
         let mut cond: Option<TermId> = None;
         // A list written out with `Cons` or `Empty` (section 10) is checked as a list in
         // brackets is: by its own fields, `first`, `rest` and `len`. The library's other fields
@@ -832,7 +831,6 @@ impl Ev {
     /// Whether a literal mentions a name of the place it is written: a field of a struct
     /// around it, or a name an arm made.
     pub(crate) fn mentions_place(&self, lit: &Lit, env: &Env) -> bool {
-        let _sc = crate::book::scope("mentions_place"); // TEMP-SCOPE
         let free = self.lit_free(lit);
         if free.is_empty() {
             return false;

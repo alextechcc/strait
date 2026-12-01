@@ -71,68 +71,6 @@ pub mod inspect;
 /// What `GRAPH_FIELD_PROFILE` counted: the fields worked out most, and how often.
 pub use eval::field_profile_take;
 
-// TEMP-COUNTS (lexer-speed): call counts (`GRAPH_TICKS`), taken out before merging
-#[allow(dead_code)]
-mod _temp {}
-thread_local!(pub(crate) static TICKS: std::cell::RefCell<std::collections::BTreeMap<&'static str, u64>> = Default::default());
-thread_local!(pub(crate) static TICKS_ON: bool = std::env::var("GRAPH_TICKS").is_ok());
-#[inline]
-#[allow(dead_code)]
-pub(crate) fn tick_n(what: &'static str, n: u64) {
-    if !TICKS_ON.with(|o| *o) {
-        return;
-    }
-    TICKS.with(|t| *t.borrow_mut().entry(what).or_insert(0) += n);
-}
-#[inline]
-#[allow(dead_code)]
-pub(crate) fn tick(what: &'static str) {
-    tick_n(what, 1)
-}
-#[allow(dead_code)]
-pub(crate) struct Scope(bool);
-thread_local!(static COUNTS: std::cell::RefCell<std::collections::BTreeMap<&'static str, u64>> = Default::default());
-pub fn scope_counts() -> Vec<(&'static str, u64)> {
-    COUNTS.with(|t| std::mem::take(&mut *t.borrow_mut()).into_iter().collect())
-}
-thread_local!(static SCOPES: std::cell::RefCell<(Vec<&'static str>, u64)> = const { std::cell::RefCell::new((Vec::new(), 0)) });
-#[inline]
-#[allow(dead_code)]
-fn charge() {
-    let now = unsafe { core::arch::x86_64::_rdtsc() };
-    SCOPES.with(|s| {
-        let mut s = s.borrow_mut();
-        let top = s.0.last().copied().unwrap_or("(outside)");
-        let d = now - s.1;
-        s.1 = now;
-        if s.1 != 0 {
-            TICKS.with(|t| *t.borrow_mut().entry(top).or_insert(0) += d);
-        }
-    });
-}
-#[inline]
-#[allow(dead_code)]
-pub(crate) fn scope(what: &'static str) -> Scope {
-    if !TICKS_ON.with(|o| *o) {
-        return Scope(false);
-    }
-    charge();
-    SCOPES.with(|s| s.borrow_mut().0.push(what));
-    COUNTS.with(|t| *t.borrow_mut().entry(what).or_insert(0) += 1);
-    Scope(true)
-}
-impl Drop for Scope {
-    fn drop(&mut self) {
-        if self.0 {
-            charge();
-            SCOPES.with(|s| s.borrow_mut().0.pop());
-        }
-    }
-}
-pub fn ticks_take() -> Vec<(&'static str, u64)> {
-    TICKS.with(|t| std::mem::take(&mut *t.borrow_mut()).into_iter().collect())
-}
-
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]

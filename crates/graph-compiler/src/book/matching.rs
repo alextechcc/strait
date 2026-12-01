@@ -782,7 +782,6 @@ impl Ev {
         tail: bool,
         bufs: &mut (Vec<bool>, Vec<Fit>, Vec<bool>),
     ) -> R<V> {
-        let _sc = crate::book::scope("eval_match_in"); // TEMP-SCOPE
         let (is_default, fits, partly) = (&mut bufs.0, &mut bufs.1, &mut bufs.2);
         let sv = self.eval(subject, env)?;
         // a set of texts held as a set, with no term (a text with holes each a set,

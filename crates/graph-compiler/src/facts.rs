@@ -948,7 +948,6 @@ impl Cx {
 
     /// Whether `g` holds, given the facts.
     pub fn prove(&mut self, g: TermId) -> V3 {
-        let _sc = crate::book::scope("prove"); // TEMP-SCOPE
         // with no local facts, an answer depends only on the global facts, which only grow
         if self.lfacts.is_empty() {
             if self.prove_memo_at != self.gfacts.len() {
