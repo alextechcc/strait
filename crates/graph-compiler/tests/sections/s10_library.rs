@@ -239,14 +239,13 @@ fn a_sum_starts_from_its_members_zero() {
     assert_eq!(type_of(&format!("{r}r: R;"), "r.total"), type_of("f: F32;", "f"));
 }
 
-/// OPEN_QUESTIONS 129 (b): a field a struct writes meets what the sets it is in say of it; only
-/// `graph`, which the library provides for every value, is refused.
+/// OPEN_QUESTIONS 129 (b), 131: a field a struct writes meets what the sets it is in say of
+/// it; no name is kept back, since the compiler provides no field.
 #[test]
-fn library_field_names_are_reserved() {
-    let e = source("s: { graph: 1 };").evaluate().err().expect("refused");
-    assert_eq!(e.code, "E-RESERVED", "{e}");
-    // `{ graph: _ }` says nothing about it
-    builds("s: { w: 1 };\nok: s is { graph: _ };");
+fn library_field_names_are_not_reserved() {
+    shows("s: { graph: 1 };\nv: s.graph;", "v", "1");
+    // a struct that does not write `graph` has none
+    shows("s: { w: 1 };\nok: s is { graph: _ };", "ok", "false");
     // a struct that is not a number, a text or a list may write the names of their fields
     for f in ["round", "min", "abs", "sum", "trim", "f64", "sorted"] {
         shows(&format!("s: {{ {f}: 1 }};"), &format!("s.{f}"), "1");

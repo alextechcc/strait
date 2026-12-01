@@ -1024,23 +1024,26 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 - (Done, branch `list-by-maker`: every list-or-struct test asks what made the value, the
   library's `Empty` or `Cons` (`Ev::struct_is_list`); IMPLEMENTATION_LOG lists where the old
   test and the new one disagreed.)
-- **One compiler-provided field is left: `graph`** (`library::EVERY_VALUE_PROVIDES`, answered by
-  `graph_of`, and skipped by name in `forc.rs`, `named.rs`, `inspect.rs`, `definition.rs` and
-  `mod.rs`). CLAUDE.md says there are none. It is what the compiler knows about a value, which
-  is a separate description of a value. DESIGN_TYPES §1 decided there is none (no `.type`,
-  no `reify`/`reflect`): what it tells should be fields written in the prelude, read off
-  the value itself. Then drop the list and the skips by name. Found merging
-  `eval-gaps-2` (coordinator, 2026-12-01).
+- (Done, branch `no-provided`: `graph` is gone, OPEN_QUESTIONS 131 decided (a). No field is
+  the compiler's: `EVERY_VALUE_PROVIDES`, `graph_of`, `E-RESERVED` and every skip by the name
+  `graph` (and the dead `fields`) are gone; the card's "graph" row and `html.graph`'s drawing
+  with it. The REPL's `:left` still shows what is left of a name.) Left: DESIGN_OPTIMIZER's
+  passes read the dependency graph from the program's text (`tool_names`), not built; question
+  52 ("known when compiling") lost its (c) and now leans to a setting `build.known`.
 - **Other rules that tell what made a value by its field names** (found by `list-by-maker`,
   2026-12-01, which moved every list-or-struct test to `Ev::struct_is_list`). Not about lists,
   so left: `floats.rs` takes any struct with a `holds` for a float's struct
   (`float_from_view`, `float_answer`); `view.rs`'s `is_template` / `is_html` and
   `inputs.rs` / `events.rs` (`id`, `of`, `send`, `place`) use names as a first filter (some
-  then ask `fits`); `lower.rs` reads the postlude's answer by the tag names `Memoized` /
-  `Recomputed` and a `capacity`; the generator's page code (`graph-codegen/src/events/page.rs`)
+  then ask `fits`); the generator's page code (`graph-codegen/src/events/page.rs`)
   tells an element, a view and keyed rows apart by `element`, `view`, `rows` and `shown`.
   Each is a rule that depends on how a name is spelt where the question is what made the
-  value; move each to what made it.
+  value; move each to what made it. (Done, branch `no-provided`: `floats.rs` asks whether
+  `F64`'s or `F32`'s literal made a struct (`float_kind_made`); `lower.rs` compares a pass's
+  answer with the postlude's own ids (`Memoized`, `Recomputed`, `InlinedStep`, `NamedStep`,
+  `Parallel`, `Sequential`) by identity and asks whether `LRU`'s literal made it, reading its
+  one field. Those definitions are still found by their names in the library, as the
+  runtime's are, until OPEN_QUESTIONS 128's marks. The event-related ones wait on 128.)
 - **`[0, ..s]` of a struct that is no list** (`s: { first: 1, rest: [], len: 1 }`, or `{ len:
   2 }`) gives `[0, { … }]`, the struct as one member, where the book says `..` takes a list. And
   `[0, ..s]` of `s: Cons: { first: 1, rest: [] }` gives the same nested form, not `[0, 1]`.

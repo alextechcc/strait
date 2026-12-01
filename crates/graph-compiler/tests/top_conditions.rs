@@ -91,9 +91,9 @@ fn a_path_to_a_field_the_struct_lacks_adds_it() {
     // of `App`, which narrows nothing (`settings.rs`)
     let src = "App: { n: Int32, total: n * 2 };\nApp.build.memoize: Memoized;\nk: [f for f: _ in App];\n";
     assert_eq!(show(src, "k"), "[\"n\", \"total\"]");
-    // a field every value has is not written by a piece: it is checked
-    let e = error("p: { x: 3 };\np.graph: [1];\n");
-    assert!(e.contains("the condition `p.graph: [1]` does not hold"), "{e}");
+    // no field is the compiler's (OPEN_QUESTIONS 131): `graph` is a name like any other, and
+    // the path adds it
+    assert_eq!(show("p: { x: 3 };\np.graph: [1];\ny: p.graph;\n", "y"), "[1]");
 }
 
 fn dir() -> std::path::PathBuf {

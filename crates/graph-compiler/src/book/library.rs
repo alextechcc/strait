@@ -18,7 +18,6 @@
 //! | `repr`, `display` of numbers, texts, Bools; `repr` of tags | writing a number or a tag as text needs text made from it, which only `format!` does |
 //! | `format` | Rust's `format!`: text built from values |
 //! | `fields` of a struct | the language has no way to list the fields of a value |
-//! | `graph` | what the compiler knows about a value |
 //! | `program_of`'s `value` (`SyntaxFile`'s `program`) and `program_errors`'s | it is what the language means by a text, and whether it means anything: the compiler works the program out as it works out any file (DESIGN_TYPES §6), `programs.rs` |
 //! | a Rust function's `value` (`extern`) | it is Rust |
 //!
@@ -146,13 +145,6 @@ pub fn rust_types() -> std::collections::BTreeMap<String, String> {
         .clone()
 }
 
-/// The fields the library provides for every value, answered here (`graph_of`): what the
-/// compiler knows about a value, which no statement of the language can state. A struct may
-/// not write one (`E-RESERVED`): its statement could not agree with an answer that is not
-/// written (OPEN_QUESTIONS 129). Every other field a struct writes meets what the sets it is
-/// in say of it, as any two statements do.
-pub const EVERY_VALUE_PROVIDES: &[&str] = &["graph"];
-
 /// The names that back the language's notation: the operators and comparisons, the
 /// holes of `format`, and the `suffix` of a literal maker (book, "Literals"). The same list as the library's `notation` (`prelude.graph`; a test
 /// checks they agree). A field of one of these names is behaviour; every other field is data
@@ -254,8 +246,6 @@ pub fn operator_home(kind: &str, field: &str) -> Option<&'static str> {
 /// A field of a library struct that the provided part works out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProvidedOp {
-    /// `fields` of a struct.
-    Fields,
     Split,
     Join,
     Replace,
@@ -380,7 +370,6 @@ impl Ev {
         };
         Ok(Some(match op {
             ProvidedOp::Extern(i) => return self.extern_value(i, sv, span).map(Some),
-            ProvidedOp::Fields => return self.fields_of(sv, span).map(Some),
             ProvidedOp::Program => return self.program_of(sv, span).map(Some),
             ProvidedOp::ProgramErrors => return self.program_errors(sv, span).map(Some),
             ProvidedOp::Format => {
@@ -616,10 +605,7 @@ impl Ev {
             V::Listed(_) => ("set", vec![]),
             V::Map(m) => ("map", m.known.iter().map(|(k, _)| k.clone()).collect()),
             V::Struct(sv) => {
-                let own: Vec<String> = super::show::sorted_fields(sv.fields())
-                    .into_iter()
-                    .filter(|f| !matches!(f.as_str(), "graph" | "fields"))
-                    .collect();
+                let own: Vec<String> = super::show::sorted_fields(sv.fields()).into_iter().collect();
                 // (a list when `Empty` or `Cons` made it, whatever its fields are called)
                 if self.struct_is_list(sv).unwrap_or(false) {
                     ("list", own)
@@ -658,9 +644,6 @@ impl Ev {
                     out.push(f.to_string());
                 }
             }
-        }
-        if !matches!(kind, "unknown") {
-            out.push("graph".to_string());
         }
         let (data, notation): (Vec<String>, Vec<String>) = out
             .into_iter()
@@ -749,37 +732,11 @@ impl Ev {
         }
     }
 
-    /// `fields` of a struct (provided: the language has no way to list the fields of a
-    /// value): a `[name, value]` pair for every field it is known to have, given or computed,
-    /// operators included (OPEN_QUESTIONS 7, decided). `graph` and `fields`, which
-    /// every struct has, are not among them.
+    /// The `[name, value]` pairs `for k: v in s` walks (section 7): one for every field the
+    /// struct is known to have, given or computed, operators included (OPEN_QUESTIONS 7,
+    /// decided).
     pub fn fields_of(&mut self, sv: &Rc<StructV>, span: Span) -> R<V> {
-        // the struct's own pieces: not those of the library's `Struct`, which every struct
-        // has (`fields`), and are not fields of its own
-        let lib: Vec<usize> = match self.lib_by_name.get("Struct").copied() {
-            Some(i) => match self.name_value(i)? {
-                V::Struct(l) => l.lit_keys(),
-                _ => vec![],
-            },
-            None => vec![],
-        };
-        let own_pieces: Vec<Piece> = sv
-            .pieces
-            .iter()
-            .filter(|p| match p {
-                Piece::Lit { lit, .. } => !lib.contains(&lit.key),
-                Piece::Provided { op, .. } => *op != ProvidedOp::Fields,
-                Piece::Given { .. } | Piece::Rule(_) => true,
-            })
-            .cloned()
-            .collect();
-        // (the struct itself when all its pieces are its own: what it has worked out is kept,
-        // and a walk of a struct from inside one of its own fields meets that field)
-        let own = if own_pieces.len() == sv.pieces.len() {
-            sv.clone()
-        } else {
-            StructV::new(own_pieces, sv.inst.get(), &self.made)
-        };
+        let own = sv.clone();
         // a struct with no value has no fields to list (a struct with an empty field is
         // empty, section 3)
         match self.need_struct(own.clone(), span)? {
@@ -792,12 +749,8 @@ impl Ev {
                 )
             }
         }
-        // every field, given or computed, copied or from another piece, operators included;
-        // not `graph` and `fields`, which are about the value, not part of it (section 10)
-        let names: Vec<String> = super::show::sorted_fields(own.fields())
-            .into_iter()
-            .filter(|f| !matches!(f.as_str(), "graph" | "fields"))
-            .collect();
+        // every field, given or computed, copied or from another piece, operators included
+        let names: Vec<String> = super::show::sorted_fields(own.fields()).into_iter().collect();
         let mut out = Vec::new();
         for f in names {
             let k = field_name_value(&f);
@@ -890,7 +843,6 @@ impl Ev {
                     ),
                 };
             }
-            "graph" => return Ok(Some(self.graph_of(v, span)?)),
             _ => {}
         }
         match v {

@@ -575,9 +575,9 @@ IMPLEMENTATION_LOG, "Evaluator gaps, round 2"):**
   of `[F64; _]` sums to `0f64` and `[]` to `0` is the one place a list's set, not the list,
   decides a field; question 130 asks whether an empty list should carry its members' set.
 - **Which field names a struct may write** (OPEN_QUESTIONS 129, decided (b)): no list of
-  reserved names; a field a struct writes meets what the sets it is in say of it. Only `graph`,
-  which the library provides for every value (`EVERY_VALUE_PROVIDES`), is refused. `main` is
-  a struct like any other: a program's top-level `sum` builds.
+  reserved names; a field a struct writes meets what the sets it is in say of it. `main` is
+  a struct like any other: a program's top-level `sum` builds. `graph`, refused here at first,
+  is gone (question 131): no field is the compiler's, so no name is kept back.
 
 ## 8. Tooling as one graphlang program
 

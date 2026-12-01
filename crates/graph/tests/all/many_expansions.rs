@@ -147,7 +147,7 @@ mod slow {
             program("tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value }; tri.build.visible: true;"),
             program("kept: { t: Token, same: t }; kept.build.visible: true;"),
             // an error of another code, at a token inside a statement
-            program("box: { w: 1, graph: 2 }; box.build.visible: true;"),
+            program("box: { w: 1, h: w.z }; box.build.visible: true;"),
             // an error in an included file: Rust points at the `include` statement
             program("include \"bad.graph\";\n y: 1; y.build.visible: true;"),
         );
@@ -188,14 +188,14 @@ mod slow {
             .collect();
         assert_eq!(errors.len(), 3, "{err}");
         // each points at the tokens it is about, not at the whole `graph!`: the statement whose
-        // set is empty, the struct with a field that may not be named so, and the `include` of the file with
+        // set is empty, the field read of a value with no such field, and the `include` of the file with
         // the error
         for (code, at) in [
             (
                 "E-NEVER: `odd` has no value",
                 format!("src/lib.rs:{}:2", line_of("odd:")),
             ),
-            ("E-RESERVED", format!("src/lib.rs:{}:7", line_of("box:"))),
+            ("E-NO-FIELD", format!("src/lib.rs:{}:20", line_of("box:"))),
             (
                 "E-NEVER: `none` has no value",
                 format!("src/lib.rs:{}:2", line_of("include")),

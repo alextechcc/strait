@@ -6,7 +6,6 @@ Something computed from one value alone is a field of that value:
 
 | On | Fields |
 | --- | --- |
-| any value | `graph` |
 | a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32` `zero`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
 | an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32` `zero`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` (all written in the prelude) |
 | a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
@@ -22,15 +21,14 @@ shout: line.trim.upper;  // "TWO WORDS"
 low:   [4, 9].min;       // 4
 ```
 
-A struct of yours may have a field of any of these names but `graph`: a field it writes meets
-what the sets it is in say of that field, as any two statements about a field do. A struct
+A struct of yours may have a field of any of these names: a field it writes meets what the
+sets it is in say of that field, as any two statements about a field do. A struct
 that is not a number, a text or a list is not given `min` or `abs` by anything, so
 `stats: { values: [Int32; _], sum: values.sum }` has its own `sum`, and so may a program have a
 top-level name `sum` (the program is a struct too). A list written as a struct meets the
 library's: `Cons: { first: 1, rest: Empty, sum: 5 }` says two different sums, and has no value.
-`graph` is the one name no struct may write (`E-RESERVED`): its answer is not written anywhere
-a statement could agree with, since it is what the compiler knows about the value. The
-operator fields `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp`, and `repr` and `display`, are
+No name is kept back: the compiler gives no value a field every value has, so a field a
+struct writes only ever meets other statements. The operator fields `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp`, and `repr` and `display`, are
 how a struct says what an operator does ([Operators](../operators/README.md)).
 `first`, `rest` and `len` are what make a struct a list.
 
@@ -45,8 +43,7 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
 
 Where these come from: a list's fields are written in the library's file, as fields of the
 two shapes of `List` (`Cons` and `Empty`), and so is every struct of the next part but
-`format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: `graph`, which is what the compiler knows about
-a value; and the fields of numbers, texts, Bools and ids and `format`, because a number or a
+`format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: the fields of numbers, texts, Bools and ids and `format`, because a number or a
 text is not a struct, so a written field would have no name for the value it belongs to
 (whether to give it one is an open question). A written definition is what its field means,
 also when the program runs: the Rust made from a program may use Rust's own `str::split` or a
@@ -71,8 +68,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `display: f"{amount} {unit.short_name}"`.
 - **No field lists a struct's fields.** `for k: v in s` walks them, a name and a value
   for every field the struct is known to have: given or computed, copied or from
-  another piece, operators included, but not `graph`, which is about the value, not part of
-  it. Names that are numbers come first, in order, then the others in alphabetical order.
+  another piece, operators included. Names that are numbers come first, in order, then the others in alphabetical order.
   The names alone are `[k for k: _ in s]`.
 - **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr`
   `display` `suffix` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), the

@@ -1656,6 +1656,11 @@ Today the second is stopped by an accident: a `Unit` holds a `Rational` and `Int
 
 **On hold:** nothing. The work is the waiting condition, its error message, and the book text.
 
+**Changed 2026-12-01 (question 131):** `graph` is gone (no field is the compiler's), so (c) as
+written has no means. The same idea fits a setting of the definition better, since it is about
+how the definition is made: `Quantity.build.known: ["unit"]`, read by the postlude and refused
+when the evaluator leaves steps for that field. Still open.
+
 ---
 
 ## 53. Numbers: when does an exact number become a float, and may `==` be true of two values no set holds both of? (decided 2026-11-27: NUMBERS_PROPOSAL stage 1, built)
@@ -7092,7 +7097,7 @@ stays out of reach of programs, by the provided fields' table (the language cann
 
 **Decided (b)** (eval-gaps-2, under the designer's "take every recommended path", 2026-12-01).
 The book's "What a value already has" says so; `RESERVED_FIELDS` and `main`'s exemption are
-gone.
+gone. (Question 131, the same day: `graph` is gone too, so no name is refused.)
 
 ---
 
@@ -7138,3 +7143,71 @@ asks for (type classes chosen by the type). Python's `sum([])` is the integer `0
 **Recommendation: (a)** now, since it gives the Rust a programmer would write and changes no
 value; (b) is the principled form if the empty list's set is needed elsewhere (a `min` with a
 default, the `repr` of an empty list of a struct's).
+
+---
+
+## 131. How does a program, a pass or a tool see how a value is worked out, with no `graph` field? (raised 2026-12-01 on branch `no-provided`; decided the same day as recommended: (a))
+
+**What it is.** Until this branch every value had a field `graph` that no statement wrote: the
+evaluator answered it (`graph_of`) with the steps by which the value follows from the values
+that arrive while the program runs, a list of `{ op, text, reads }`. It was the last field the
+compiler provided for every value (`library::EVERY_VALUE_PROVIDES`), so it needed rules no
+other name has: no struct could write `graph` (`E-RESERVED`, question 129), a `for` in braces
+could not give it, and walking a struct, comparing two structs, the REPL's card, completion and
+the definition panel each skipped it by its spelling. CLAUDE.md says there are no
+compiler-provided fields and no rule of the core may depend on how a name is spelt, and
+DESIGN_TYPES §1 says there is no separate description of a value (no `.type`, no
+`reify`/`reflect`). `graph` is such a description: what the compiler knows about the value, not
+a field of it.
+
+**Who read it.** One book example (`trip.graph`, "What is looked at is what is known") and two
+tests of it; the REPL's card, a row "graph" at level 4, beside "what is left (:left)", which
+shows the same residual as source; the help of the terminal REPL; `html.graph`'s drawing of a
+graph (`graph_view`), which never drew a real graph (its rows read themselves at a position
+that arrives, "Not built yet"). Planned readers: DESIGN_OPTIMIZER's passes ("each value's
+residual steps through `v.graph`", the dependency graph for independent work) and question
+52's (c), `unit.graph: []` for "known when compiling". No pass in `graphlang.graph` read it.
+
+**Examples.**
+
+```graph
+trip:  { km: F64, hours: F64, speed: km / hours };
+steps: trip.graph;      // before: a list of steps; now: `trip` has no field `graph` (E-NO-FIELD)
+box:   { graph: 3 };    // before: E-RESERVED; now: a struct with a field `graph`, 3
+```
+
+**What other languages do.** Rust has no field or method every value has; what the compiler
+knows (MIR, types) is read by tools through the compiler's own interfaces (`rustc_driver`,
+rust-analyzer), not by the program. Zig's `@TypeOf` and `comptime` reflection are builtins,
+a separate description of the type. Lisp and Julia hand a program its own code as data
+(macros, `@code_lowered`), and a staged language (MetaOCaml) gives a quoted program as a
+value, never a field of an ordinary value.
+
+**Options.**
+
+- **(a) Remove it.** A value's fields are those statements write. How a definition follows
+  from others is in the program's text, which a program reads as data (`file.program`,
+  `parse.graph`; `tooling.graph`'s `tool_names` already finds what each definition reads); the
+  passes work on that, and doing the partial evaluation themselves in the language is the
+  goal of DESIGN_OPTIMIZER. The REPL keeps saying what is left of a name (`:left`, the card's
+  row), as it says the set a name is in: an answer of the tool, not a field.
+- **(b) A library struct whose value the compiler gives**, as `program_of` is
+  (`(left: { of: trip }).value`): the same description under another name, with the same
+  exception to CLAUDE.md, but no rule keyed on a spelling (the struct is narrowed as any other).
+- **(c) Keep `graph`** with its reserved name and the skips: contrary to CLAUDE.md.
+
+**Consequences.** (a) drops `EVERY_VALUE_PROVIDES`, `E-RESERVED` (a struct and a `for` in braces
+may give any name; question 129's (b) with nothing left over), `graph_of`, the skips, the card's
+row, the book's `v.graph` and the drawing in `html.graph` (it can come back drawing a
+definition's reads from the program as data). DESIGN_OPTIMIZER's passes read the dependency
+graph from the program's text, not from residual steps; a pass that needs what is left after
+the evaluator's work waits for the passes to do that work in the language. Question 52's (c)
+loses its means: "this must be known when compiling" is about how a definition is made, so it
+fits a setting (`Quantity.build.known: ["unit"]`, read by the postlude, refused when the
+evaluator leaves steps for it) better than a condition on the value; 52 stays open.
+
+**Recommendation: (a).**
+
+**Decided (a)** (branch `no-provided`, under the designer's "take every recommended path",
+2026-12-01). Built: the book's "What a value already has" and "What is looked at is what is
+known" say so; question 52 notes the change.

@@ -800,12 +800,6 @@ fn s6_box_area_is_a_constant() {
     );
 }
 
-#[test]
-fn s6_graph_is_a_list_of_steps() {
-    let src = "trip:  { km: F64, hours: F64, speed: km / hours, fast: speed > 100.0 };\nsteps: trip.graph;\n";
-    holds(&format!("{src}ok: steps.len > 2;"), "ok");
-}
-
 // ---------------------------------------------------------------- 7. Walking with for
 
 const FOR: &str = "\

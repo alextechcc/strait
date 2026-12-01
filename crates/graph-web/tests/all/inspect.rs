@@ -120,7 +120,7 @@ fn a_struct_at_each_level() {
     assert!(g["by"]["line"].as_u64().unwrap() > 1 && g["rows"].as_array().unwrap().iter().any(|r| r["k"] == "value"), "{lib:#}");
     let four = b.card("kitchen", 0, &[("level", "4")]);
     let about: Vec<String> = four["about"].as_array().unwrap().iter().map(|a| a[0].as_str().unwrap().to_string()).collect();
-    assert_eq!(about, ["set (:type)", "what is left (:left)", "graph", "rules"]);
+    assert_eq!(about, ["set (:type)", "what is left (:left)", "rules"]);
     // the doc comment of where it is defined
     let room = b.card("Room", 0, &[]);
     assert!(room["doc"].as_str().unwrap().starts_with("A room"), "{room:#}");

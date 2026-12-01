@@ -2231,9 +2231,6 @@ impl Ev {
                 // of both (`Closed`)
                 for (a, va, b) in [(&fx, &vy, &fy), (&fy, &vx, &fx)] {
                     for f in a.difference(b) {
-                        if f == "graph" {
-                            continue;
-                        }
                         self.lenient += 1;
                         let t = self.rules_for(va, f, span);
                         self.lenient -= 1;

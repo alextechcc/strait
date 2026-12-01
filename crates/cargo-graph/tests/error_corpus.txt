@@ -959,19 +959,6 @@ error[E-RULE]: a `for` in braces over a set that cannot be listed writes no fiel
   |                 ^^^^^^^^^
 
 
-## field every value has
-
-p: { graph: 3 };
-
-error[E-RESERVED]: `graph` is a field every value already has, which the compiler answers, so no struct may write it
- --> program.graph:1:4
-  |
-1 | p: { graph: 3 };
-  |    ^^^^^^^^^^^^
-  = because: the library provides it for every value: no written statement could agree with its answer (section 10, OPEN_QUESTIONS 129)
-  = help: give the field another name, such as `graph_value`
-
-
 ## value that needs itself
 
 x: { n: n - 1 };

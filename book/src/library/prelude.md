@@ -8,8 +8,8 @@ the prelude's name of the same spelling in that program only
 ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).
 
 The prelude is written in the language. What the compiler provides beside it (the fields of
-numbers and texts listed in [What a value already has](what-a-value-already-has.md), and
-`graph`) is listed where it is used, with the reason the language cannot write it. A struct's
+numbers and texts listed in [What a value already has](what-a-value-already-has.md)) is
+listed where it is used, with the reason the language cannot write it. A struct's
 fields are not one of them: `for` walks a struct.
 
 It names the operators a value has (`Addable`, `Comparable`, …) and the laws they keep

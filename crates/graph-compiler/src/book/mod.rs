@@ -739,7 +739,7 @@ impl Ev {
         self.lenient += 1;
         let mut allowed: Vec<String> = Vec::new();
         for g in sv.fields() {
-            if g == cur || g == "graph" {
+            if g == cur {
                 continue;
             }
             match self.rule_value(r, &g, Some(sv), proc_macro2::Span::call_site()) {

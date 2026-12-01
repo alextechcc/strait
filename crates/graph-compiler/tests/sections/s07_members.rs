@@ -160,11 +160,10 @@ fn map_key_add_is_not_an_operator() {
     );
 }
 
+/// A `for` in braces may give any name: none is kept back (OPEN_QUESTIONS 129, 131).
 #[test]
-fn map_key_fields_is_refused() {
-    for name in ["graph"] {
-        does_not_build(&format!("m: {{ k: v for [k, v] in [[\"{name}\", 1]] }};"));
-    }
+fn a_pair_may_give_any_name() {
+    shows("m: { k: v for [k, v] in [[\"graph\", 1]] };\ngot: m.graph;", "got", "1");
 }
 
 #[test]

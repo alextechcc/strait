@@ -146,9 +146,6 @@ What Rust does not see is left out of the Rust items.
   (`{:1$}`, `{x:>w$}`) that arrives while the program runs; a negative number in base 16, 8
   or 2 (`{:x}`), whose digits are the bits of the Rust integer that keeps it; `{:x?}` of
   anything but a number.
-- **The drawing of a graph** in the HTML library (`graph_view`): it builds as a definition
-  and has no value for a real graph, since its rows read themselves at a position that
-  arrives.
 - **A field said to be a `Bool`, given a `Bool` member of a list from Rust inside a `for`**
   is refused as possibly empty; a struct that holds the `Bool` is passed instead (the demo
   `htmx-demo` does so).

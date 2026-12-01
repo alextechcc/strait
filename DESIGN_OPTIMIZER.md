@@ -11,8 +11,8 @@ written in the language itself, then emits code for what is left.
 
 - **Partial evaluation** is the heart of it. Whatever is known while compiling is worked out
   then; what is left, the **residual program**, is only what depends on inputs and events.
-  The evaluator already does this (`v.graph` shows the residual steps of a value; book,
-  "What is looked at is what is known").
+  The evaluator already does this (the REPL's `:left` shows what is left of a name; book,
+  "Seeing what is left").
 - **Passes** rewrite the program as data into a smaller program as data, or choose how a part
   of it is made. The keep policy of DESIGN_EVENTS ("What is kept") and the removal of fields
   nothing reads are passes of this kind.
@@ -150,7 +150,7 @@ reads its `value`, as a program narrows any computation:
 ```
 
 - **What it reads.** Today: the program through `main` (walked with `for k: v in main`, read
-  with `get`), each value's residual steps through `v.graph` (`{ op, text, reads }`), and the
+  with `get`), the program's text as data (`file.program`: what each definition reads), and the
   facts the generator hands it as givens. Later: sets as data (question 93: `any_of`,
   `fields`, `conditions`, `rules`) and the program's syntax as data (stage 7 of the syntax
   plan: `Program`, `Unit`, `Step`), which let a pass see a definition's parts and rewrite
@@ -350,8 +350,9 @@ parallel independent calculations, and able to spit out an execution strategy so
 A profiler's output is the same statements written by a program (question 113).
 
 **Independent work is visible.** The language has no order: two fields that do not read each
-other, directly or through others, may be worked out in either order or at once. The residual
-steps (`v.graph`: each step's `reads`) are the dependency graph, so a pass can find:
+other, directly or through others, may be worked out in either order or at once. What each
+definition reads, in the program's text as data (`tooling.graph`'s `tool_names`; no value has a
+field that lists its steps, OPEN_QUESTIONS 131), is the dependency graph, so a pass can find:
 
 - **independent fields** of one struct (`a: heavy(xs)`, `b: heavy(ys)`, neither reads the
   other): two tasks;
@@ -443,7 +444,7 @@ each field out when it is read, so running two at once needs a reader that asks 
 ## 8. The road
 
 What can be written in the language **now**: choices over named things (structs, fields)
-from `main` (`get`, and walks by name), over residual steps from `v.graph`, and over facts the generator hands
+from `main` (`get`, and walks by name), over the program's text as data, and over facts the generator hands
 in (built: `memoize`). The keep policy can be written now in the same way, the generator
 handing it each reader's facts (deepest pattern, deepest `history` read, a whole walk).
 

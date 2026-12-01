@@ -2759,7 +2759,7 @@ impl Ev {
                 // work, which goes on with it in a loop (`tail_chain`), not one level deeper
                 if tail && self.uses.is_none() {
                     if let V::Struct(sv) = &b {
-                        if sv.has(&name.name) && !matches!(name.name.as_str(), "repr" | "display" | "graph") {
+                        if sv.has(&name.name) && !matches!(name.name.as_str(), "repr" | "display") {
                             self.tail_req = Some(TailRead { sv: sv.clone(), f: name.name.clone(), lib: in_library(env) });
                             return Ok(V::Any);
                         }
@@ -3227,25 +3227,7 @@ impl Ev {
         let lit = self.lit(e, entries, env)?;
         let group = group.unwrap_or_default();
         // a field a struct writes meets what the sets it is in say of it (a list's `sum` is
-        // `Cons`'s too), as any two statements do; a field the library provides for every
-        // value (`graph`) has an answer no statement is written for, so a statement about it
-        // cannot agree with it, and is refused (OPEN_QUESTIONS 129). `{ graph: _ }` says
-        // nothing about it, and is how a pattern writes "has `graph`".
-        let reserved = lit.stmts.iter().find_map(|st| {
-            let n = st.left.as_name()?;
-            (super::library::EVERY_VALUE_PROVIDES.contains(&n.name.as_str())
-                && !matches!(st.right.kind, ast::ExprKind::Any))
-            .then(|| n.name.clone())
-        });
-        if let Some(r) = reserved {
-            return Err(Error::new(
-                "E-RESERVED",
-                e.span,
-                format!("`{r}` is a field every value already has, which the compiler answers, so no struct may write it"),
-            )
-            .with_because("the library provides it for every value: no written statement could agree with its answer (section 10, OPEN_QUESTIONS 129)")
-            .with_help(format!("give the field another name, such as `{r}_value`")));
-        }
+        // `Cons`'s too), as any two statements do (OPEN_QUESTIONS 129): no name is kept back
         if let Some(n) = group.value_name.borrow().as_ref() {
             if lit.written.contains(n) {
                 return err(
@@ -4817,7 +4799,7 @@ impl Ev {
             return Ok(None);
         };
         if !sv.has(&f.name) {
-            // a field the value has without any piece writing it (`len`, `graph`) is not
+            // a field the value has without any piece writing it (`len`) is not
             // narrowed by a piece; one it does not have is added, as `{ b: … }` adds it
             self.lenient += 1;
             let has = self.get_field(v.clone(), &f.name, f.span);
@@ -5062,10 +5044,10 @@ impl Ev {
             return Ok(V::Any);
         }
         // a field of `None` is `None` (OPEN_QUESTIONS 54): `a.b.c` is `None` as soon as one
-        // step is. The fields the library gives every value (`repr`, `graph`, the
-        // operators) are its own still
+        // step is. The fields the library gives every value (`repr`, the operators) are its
+        // own still
         let tag = match &v {
-            _ if name == "repr" || name == "display" || name == "graph" || super::view::NOTATION.contains(&name) => None,
+            _ if name == "repr" || name == "display" || super::view::NOTATION.contains(&name) => None,
             V::Val(x @ Value::Tag(..)) => Some(x.clone()),
             V::Res(_, s) => match &**s {
                 V::Val(x @ Value::Tag(..)) => Some(x.clone()),
@@ -5266,7 +5248,6 @@ impl Ev {
 
     fn library_field(&mut self, name: &str, span: Span) -> R<V> {
         match name {
-            "graph" => unsupported(span, &format!("`.{name}` (section 6)")),
             "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "trim"
             | "upper" | "lower" | "chars" | "int" => {
                 unsupported(span, &format!("the library's `.{name}` (section 10)"))

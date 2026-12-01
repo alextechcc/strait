@@ -203,11 +203,29 @@ impl Ev {
         Ok(v)
     }
 
+    /// Which float's struct made `sv` (`F64: { holds: 0.5 }`): asked of its literals, as a
+    /// list is asked whether `Cons` made it, not of what its fields are called (a struct of
+    /// a program's own may have a `holds`).
+    pub(crate) fn float_kind_made(&mut self, sv: &StructV) -> R<Option<FKind>> {
+        for k in [FKind::F64, FKind::F32] {
+            // (a float's struct being written has made no value yet)
+            if self.float_defs[k.slot()].is_none() && self.float_writing.is_some() {
+                continue;
+            }
+            if let V::Struct(def) = self.float_def(k)? {
+                if super::forc::made_by(sv, &def.lit_keys()) {
+                    return Ok(Some(k));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// A struct made from a float's struct (`F64: { holds: 0.5 }`), in the fast form once
     /// what it holds is known: the float itself. `None` when it is no such struct.
     pub fn float_from_view(&mut self, k: FKind, v: &V, span: Span) -> R<Option<Value>> {
         let V::Struct(sv) = v else { return Ok(None) };
-        if !sv.has("holds") {
+        if self.float_kind_made(sv)? != Some(k) {
             return Ok(None);
         }
         let h = self.get_field(v.clone(), "holds", span)?;
@@ -219,7 +237,7 @@ impl Ev {
     /// (its term, `res_field`): that float.
     fn float_res_from_view(&mut self, k: FKind, v: &V, span: Span) -> R<Option<V>> {
         let V::Struct(sv) = v else { return Ok(None) };
-        if !sv.has("holds") {
+        if self.float_kind_made(sv)? != Some(k) {
             return Ok(None);
         }
         let h = self.get_field(v.clone(), "holds", span)?;
@@ -657,35 +675,13 @@ impl Ev {
     /// An answer worked out from a float's struct, in the fast form when it is a float.
     pub fn float_answer(&mut self, v: V, span: Span) -> R<V> {
         if let V::Struct(sv) = &v {
-            if sv.has("holds") {
-                for k in [FKind::F64, FKind::F32] {
-                    if self.is_float_struct(k, &v, span)? {
-                        if let Some(f) = self.float_from_view(k, &v, span)? {
-                            return Ok(V::Val(f));
-                        }
-                    }
+            if let Some(k) = self.float_kind_made(sv)? {
+                if let Some(f) = self.float_from_view(k, &v, span)? {
+                    return Ok(V::Val(f));
                 }
             }
         }
         Ok(v)
-    }
-
-    /// Whether a struct is one of a float's kind: it has that kind's id.
-    fn is_float_struct(&mut self, k: FKind, v: &V, span: Span) -> R<bool> {
-        let def = self.float_def(k)?;
-        let (V::Struct(_), V::Struct(_)) = (v, &def) else { return Ok(false) };
-        let mine = match self.get_field(def, "id", span) {
-            Ok(x) => self.need(x, span)?,
-            Err(_) => return Ok(false),
-        };
-        let theirs = match self.get_field(v.clone(), "id", span) {
-            Ok(x) => self.need(x, span)?,
-            Err(_) => return Ok(false),
-        };
-        Ok(match (mine, theirs) {
-            (V::Val(a), V::Val(b)) => super::ops::same_value(&a, &b),
-            _ => false,
-        })
     }
 
     /// A known exact number's field written in the library (`binary_of`, `number_f64`, …): `binary`,

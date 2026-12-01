@@ -1,9 +1,9 @@
 # What is looked at is what is known
 
-What looking at a value sees, and the fields that say what the compiler knows about it.
+What looking at a value sees.
 
 Everything that looks at a value sees what the value is known to be, and no more:
-reading a field, taking it apart, walking its fields ([Walking with for](../for/README.md)), and the fields below.
+reading a field, taking it apart, walking its fields ([Walking with for](../for/README.md)).
 To look at more, first narrow it with a `match`.
 
 Narrowing never throws a field away: `Point: t` is `t`, with every field `t` has. And a
@@ -12,15 +12,9 @@ fields ([Rust](../rust/README.md)), so the compiler always knows which fields a 
 each is still a set of many values. What is seen is therefore the same at compile time and
 as the program runs.
 
-What the compiler knows about how a value is worked out can be read like a field. (The set
-a value is known to be in is not a field: there is no `v.type`. The REPL says what a name is
-known to be when it is asked for it, [A REPL](../left/a-repl.md).)
-
-- `v.graph` is how a value follows from the inputs, values in their sets: a list of steps,
-  each `{ op, text, reads }`, where `reads` holds the positions of the earlier steps it
-  uses.
-
-```graph
-trip:  { km: F64, hours: F64, speed: km / hours, fast: speed > 100.0 };
-steps: trip.graph;
-```
+What the compiler knows about a value is not a field of it. A value is the set it is in,
+and every field it has is one a statement writes: there is no `v.type`, and no field that
+lists how the value is worked out. The REPL says what a name is known to be, and what is
+left of it to work out as the program runs, when it is asked
+([A REPL](../left/a-repl.md)); how a definition follows from others is in the program's
+text, which a program reads as data ([The program's text as data](../library/the-programs-text-as-data.md)).

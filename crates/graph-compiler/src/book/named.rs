@@ -164,11 +164,7 @@ impl Ev {
     fn names_of(&mut self, b: &V) -> Vec<String> {
         match b {
             V::Map(m) => m.known.iter().map(|(n, _)| n.clone()).collect(),
-            _ => self
-                .known_field_names(b)
-                .into_iter()
-                .filter(|n| n != "graph")
-                .collect(),
+            _ => self.known_field_names(b),
         }
     }
 
