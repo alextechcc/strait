@@ -5457,7 +5457,23 @@ inside kinds it looks for are `Changed` (was `TextChanged`).
 - Item 4 went to a helper branch, `page-2-rows` (its section below), merged here.
 
 Tests (on the merge of `page-2-rows`): graph-html lib and `all` with the slow cases (TodoMVC's
-`kept_agrees` fails as before, on events older than its program), graph-compiler `sections`.
+`kept_agrees` fails as before, on events older than its program), graph-compiler `sections`,
+graph `events_agree`/`event`, cargo-graph `targets_compare`/`examples`, graph-codegen
+`targets`, graph-web `todomvc`/`examples`/`flow`, htmx-demo; `tests/browser/events.mjs` passes
+(the Events pane: a program of things writes no `[X; _]`, so `flow.rs`'s `hearing` now also
+starts one that writes `EventHandler`; and a page whose generated Rust does not build is run on
+the evaluator in the pane, as it is shown).
+
+**After merging book-implementation-wip (6c581092)**: thermostat 12 readings 0.33 s, two counters
+64 clicks 1.42 s (+0.8 MB a click), TodoMVC 45 events 85.7 ms a click (+1.4 MB). Failing there
+and on book-implementation-wip itself (checked in a worktree of it alone): keyed rows at the
+start, `E-NEVER` at `OrderedMap`'s `at` (graph-html `run::a_todo_added_…`,
+`run::the_page_html_…`, `page_events::a_keyed_list_…`, `kept_agrees::slow::the_todos_…`; graph
+`event_examples::events_6_*`), and graph-web `examples::slow::examples_are_literate_…`
+(ev-watching: `c.old` `E-NO-FIELD`). So `events.mjs` (keyed rows) and the new
+`flow::a_page_of_things_offers_the_kinds_its_things_hear` (ignored, with why) wait on that. The
+page of rows (`tests/programs/events/page.graph`, from `page-2-rows`) is left out of the lint of
+the event test programs: the evaluator does not run it yet.
 
 ## 2026-11-28 — A page that holds rows, and the board's rows, in Rust (branch `page-2-rows`)
 
