@@ -6510,7 +6510,15 @@ as main` (the prelude's own, `parse_include_files`). Agreement cases in `literal
 with `parse.graph` and compares it, statement for statement and node for node, with the Rust
 parser; `slow::parse_graph_coverage` now reads every file (no length limit) and asserts that
 none differs. The two take a lock so that only one long text is read at a time (the memory
-guard counts the whole test process).
+guard counts the whole test process), and the agreement works the two sides out one after the
+other, each in a program of its own. **Coverage: 313 programs read as the Rust parser reads
+them (2,195 statements), the prelude, `html.graph` and `parse.graph` among them; 0 differ; 6 the
+Rust parser refuses.** The fixpoint: `parse.graph` (121 statements) read alike (65 s).
+
+Tests run (after merging `book-implementation-wip` at 5315ddf8): graph-compiler lib and
+`sections`; graph `all` (`book_examples`, `library`, `event`); graph-html; graph-codegen
+`targets`; the slow `parse_graph_reads_itself` and `parse_graph_coverage`. Not run: the full
+tiers.
 
 **Left** (TODO.md, "parse.graph: what is left" and "Texts and the evaluator's speed"): lexing
 60,000 chars is 4 s, not under one (allocation is a third of the time, `__rust_alloc` and
