@@ -751,6 +751,18 @@ impl Ev {
                 }
                 let inst = a.inst.get().or(b.inst.get());
                 let m = StructV::new(pieces, inst, &self.made);
+                // a value narrowed is that value still, at its place, and so its things are
+                // its own (book, "Identity": a copy keeps its ids): a side at a value's place
+                // (`room`, `room → warmer`; not a definition's) gives the meet that place,
+                // when the other is at none or the same
+                let place = match (self.thing_place(&a), self.thing_place(&b)) {
+                    (Some(p), None) | (None, Some(p)) => Some(p),
+                    (Some(p), Some(q)) if p.key == q.key => Some(p),
+                    _ => None,
+                };
+                if place.is_some() && m.place.borrow().is_none() {
+                    *m.place.borrow_mut() = place;
+                }
                 // each side keeps the `:`s it was made by, at its pieces' new places
                 let mut refines = a.refines.borrow().clone();
                 let n = m.pieces.len();

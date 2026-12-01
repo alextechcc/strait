@@ -117,6 +117,15 @@ impl BookProgram {
         })
     }
 
+    /// The thing whose id is named `name` (`room → warmer`, `todos → rows → 4 → done_box`),
+    /// as the event runtime last found it among the program's values: what an event or a
+    /// page's part holds as its address (`events.rs`, `data_of`) stands for. `None` when the
+    /// runtime has met no such thing.
+    pub fn thing_named(&self, name: &str) -> Option<Handle> {
+        let ev = self.ev.borrow();
+        ev.ins.as_ref()?.things.get(name).cloned().map(Handle)
+    }
+
     /// The field `name` of a struct, or `None` when it has no such field.
     pub fn field_of(&self, h: &Handle, name: &str) -> Result<Option<Handle>, Error> {
         let sp = Span::call_site();

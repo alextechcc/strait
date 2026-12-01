@@ -115,6 +115,9 @@ struct Entry {
     /// The event, with its `place` when it went inside, and its `to` when that is a thing.
     event: Data,
     target: Target,
+    /// Its line in the log (`App::log`), once its run is over and the kept program holds it
+    /// in its inputs: the event itself is then let go of (nothing reads it again).
+    line: Option<Rc<str>>,
 }
 
 /// An event the program sent to a thing outside it, for the host to carry out.
@@ -166,6 +169,38 @@ fn event_text(e: &Data, to: Option<String>) -> String {
         for (n, x) in fs {
             if n != "id" && n != "to" && n != "place" {
                 parts.push(format!("{n}: {x}"));
+            }
+        }
+    }
+    if parts.is_empty() {
+        kind
+    } else {
+        format!("{kind}: {{ {} }}", parts.join(", "))
+    }
+}
+
+/// How much of a field of an event the run's log writes (`App::log`): a page's watches carry
+/// what a part of it was and is, which a log line need not spell out whole.
+const LOG_FIELD_MAX: usize = 160;
+
+/// An event as the run's log writes it: as `event_text`, each field cut to `LOG_FIELD_MAX`
+/// characters.
+fn log_text(e: &Data, to: Option<String>) -> String {
+    let kind = e.kind().unwrap_or_else(|| "?".into());
+    let mut parts = Vec::new();
+    match (to, e.field("to")) {
+        (Some(t), _) => parts.push(format!("to: {t}")),
+        (None, Some(t)) => parts.push(format!("to: {}", address_name(t))),
+        _ => {}
+    }
+    if let Data::Struct(fs) = e {
+        for (n, x) in fs {
+            if n != "id" && n != "to" && n != "place" {
+                let x = x.to_string();
+                match x.char_indices().nth(LOG_FIELD_MAX) {
+                    Some((at, _)) => parts.push(format!("{n}: {}…", &x[..at])),
+                    None => parts.push(format!("{n}: {x}")),
+                }
             }
         }
     }
@@ -446,20 +481,43 @@ impl App {
     /// The run: each event, in order, as `from → event` (`host` for what the host handed in
     /// and what the runtime adds), with where it went.
     pub fn log(&self) -> Vec<String> {
-        self.log
-            .iter()
-            .map(|e| {
-                let from = match &e.from {
-                    Some(Value::Tag(t, _)) => t.name.clone(),
-                    _ => "host".to_string(),
-                };
-                let to = match &e.target {
-                    Target::Input(i) => Some(self.known.name(i)),
-                    Target::Outside => None,
-                };
-                format!("{from} → {}", event_text(&e.event, to))
-            })
-            .collect()
+        self.log.iter().map(|e| self.line(e)).collect()
+    }
+
+    /// An event's line in the log: `from → event` (each field cut to `LOG_FIELD_MAX`).
+    fn line(&self, e: &Entry) -> String {
+        if let Some(l) = &e.line {
+            return l.to_string();
+        }
+        let from = match &e.from {
+            Some(Value::Tag(t, _)) => t.name.clone(),
+            _ => "host".to_string(),
+        };
+        let to = match &e.target {
+            Target::Input(i) => Some(self.known.name(i)),
+            Target::Outside => None,
+        };
+        format!("{from} → {}", log_text(&e.event, to))
+    }
+
+    /// Lets go of the events of the kept program's log that its inputs hold (the program has
+    /// them) and whose run is over: each keeps its line for the log, nothing else reads them.
+    /// (The program compiled again for each event, `recompiling`, reads its whole log at each
+    /// compile, and keeps it.)
+    fn let_go_of_log(&mut self) {
+        if self.recompile {
+            return;
+        }
+        let upto = self.at.as_ref().map_or(0, |(m, _)| *m).min(self.log.len());
+        for k in (0..upto).rev() {
+            if self.log[k].line.is_some() {
+                break;
+            }
+            let line: Rc<str> = Rc::from(self.line(&self.log[k]));
+            let e = &mut self.log[k];
+            e.line = Some(line);
+            e.event = Data::Struct(Vec::new());
+        }
     }
 
     /// How many events are in the run.
@@ -513,8 +571,17 @@ impl App {
             // everything is handled: the values watched are looked at
             let before = self.log.len();
             self.watch()?;
-            if self.log.len() == before {
+            let after = self.log.len();
+            if after == before {
                 break;
+            }
+            // the `Changed`s of one look are handled in one round (`look_many`)
+            if after - before > 1 {
+                if after - start > self.limit {
+                    return Err(self.too_many(start, what));
+                }
+                self.look_many(before, after)?;
+                k = after;
             }
         }
         if !self.recompile {
@@ -533,7 +600,7 @@ impl App {
                 }
             }
         }
-        Ok(self.log[start..]
+        let sent = self.log[start..]
             .iter()
             .filter(|e| e.target == Target::Outside)
             .map(|e| Sent {
@@ -541,7 +608,9 @@ impl App {
                 event: e.event.clone(),
                 reply_to: e.reply_to.clone(),
             })
-            .collect())
+            .collect();
+        self.let_go_of_log();
+        Ok(sent)
     }
 
     /// Appends an event to the run, giving it its place when it goes inside.
@@ -597,6 +666,23 @@ impl App {
     /// The program with the run's first `n` events looks: each `EventHandler` that took a step
     /// (the event at `place`, `None` for the first look) sends what it sends.
     fn look(&mut self, n: usize, place: Option<usize>) -> R<()> {
+        self.look_at(n, place.as_slice())
+    }
+
+    /// The events at `start..end`, the `Changed`s of one look (`watch`), handled in one round:
+    /// the program with all of them in its inputs, each thing that heard some taking a step
+    /// for each, in the order they came (`Stepping::run`). What each step sends is what it
+    /// sends handled one by one: a `Changed` changes nothing but the input of the thing that
+    /// hears it, and a thing that heard several reads each of its steps' `send` from itself as
+    /// it was after that one (`history[k]`).
+    fn look_many(&mut self, start: usize, end: usize) -> R<()> {
+        let places: Vec<usize> = self.log[start..end].iter().filter_map(|e| e.place).collect();
+        self.look_at(end, &places)
+    }
+
+    /// The program with the run's first `n` events looks: each `EventHandler` whose steps
+    /// gained the events at `places` (none: the first look) takes a step for each.
+    fn look_at(&mut self, n: usize, places: &[usize]) -> R<()> {
         self.program_at(n)?;
         let (p_len, p) = self.at.take().unwrap();
         let mut st = Stepping {
@@ -606,7 +692,7 @@ impl App {
             known: std::mem::take(&mut self.known),
         };
         let (walked, live_names) = (self.walked.as_ref().unwrap(), &self.live_names);
-        let r = p.request(|ev| st.run(ev, walked, live_names, place));
+        let r = p.request(|ev| st.run(ev, walked, live_names, places));
         self.at = Some((p_len, p));
         self.keep = st.keep;
         self.heard = st.heard;
@@ -675,6 +761,21 @@ impl App {
                     return Ok(());
                 }
                 p.request(|ev| {
+                    // the statements whose inputs grew: a thing's input is of the statement its
+                    // id was made under, a topic of its own (`None`: one not found, every name
+                    // is worked out again)
+                    let mut grown: Option<Vec<usize>> = Some(Vec::new());
+                    for e in new {
+                        let Target::Input(id) = &e.target else { continue };
+                        let name = match id {
+                            InputId::Topic(n) => n.clone(),
+                            InputId::Thing(t, _) => id_root(t),
+                        };
+                        match (ev.by_name.get(&name).or_else(|| ev.lib_by_name.get(&name)), grown.as_mut()) {
+                            (Some(&i), Some(g)) => g.push(i),
+                            _ => grown = None,
+                        }
+                    }
                     for e in new {
                         let Target::Input(id) = &e.target else { continue };
                         let v = value_of_data(ev, &e.event);
@@ -687,11 +788,9 @@ impl App {
                         ins.give(id.clone(), given_list(items));
                     }
                     if let Some(ins) = ev.ins.as_mut() {
-                        ins.pasts.clear();
-                        ins.was_given.clear();
-                        ins.past_places.clear();
+                        ins.new_round();
                     }
-                    ev.vol_new_round();
+                    ev.vol_new_round_from(grown.as_deref());
                     Ok(())
                 })?;
                 *m = n;
@@ -770,9 +869,10 @@ impl Stepping {
     /// The step of the event at `place` (`None`: the first look, before any event), in the
     /// program just after it: the `EventHandler`s that take a step send, and the `Recurrence`s
     /// keep their fields. Gives the events sent.
-    fn run(&mut self, ev: &mut Ev, walked: &HashSet<String>, live_names: &HashSet<String>, place: Option<usize>) -> R<Vec<Entry>> {
+    fn run(&mut self, ev: &mut Ev, walked: &HashSet<String>, live_names: &HashSet<String>, places: &[usize]) -> R<Vec<Entry>> {
         let (ons, series) = walk(ev, walked, live_names, &self.pasts)?;
-        let mut sent = Vec::new();
+        // what each step sent, by the place of the event it took (`None`: the first look)
+        let mut sent: Vec<(Option<usize>, Entry)> = Vec::new();
         for on in &ons {
             // what it steps over: `received`, or what its rate leaves of it
             let steps = one_field(ev, &on.value, "steps")?;
@@ -784,7 +884,8 @@ impl Stepping {
                 Some(p) => Heard::Newest(p),
                 None => Heard::Len(list_len(ev, &steps)?),
             };
-            let gained = match self.heard.insert(on.key.clone(), now) {
+            let before_now = self.heard.insert(on.key.clone(), now);
+            let gained = match before_now {
                 Some(Heard::Newest(b)) => newest != Some(b),
                 Some(Heard::Len(b)) => match now {
                     Heard::Len(n) => n > b,
@@ -793,7 +894,7 @@ impl Stepping {
                 // first met: it looks once with nothing heard yet (`receive` is `None`), or
                 // takes the step of this event when it is its newest; what came before it was
                 // there is not answered
-                None => now == Heard::Len(0) || (place.is_some() && newest == place),
+                None => now == Heard::Len(0) || newest.is_some_and(|p| places.contains(&p)),
             };
             if !gained {
                 continue;
@@ -803,29 +904,62 @@ impl Stepping {
             if !sv.has("send") {
                 continue;
             }
-            let send = one_field(ev, &on.value, "send")?;
-            let send = ev.need(send, sp())?;
-            let what = format!("`{}`'s `send`", on.key);
-            let events = match &send {
-                V::Val(t) if ev.library_tag("None").is_some_and(|n| super::ops::same_value(t, &n)) => continue,
-                V::List(_) | V::Gen(..) | V::Seq(_) => {
-                    let n = list_len(ev, &send)?;
-                    let mut xs = Vec::with_capacity(n);
-                    for i in 0..n {
-                        xs.push(ev.index(send.clone(), num(i), sp())?);
-                    }
-                    xs
-                }
-                _ => vec![send.clone()],
+            // the steps it took: one, or one for each of the events of this round it gained,
+            // newest first (`look_many`)
+            let before = match before_now {
+                Some(Heard::Newest(b)) => Some(b),
+                _ => None,
             };
-            for e in events {
-                let e = ev.need(e, sp())?;
-                if matches!(&e, V::Val(t) if ev.library_tag("None").is_some_and(|n| super::ops::same_value(t, &n))) {
-                    continue;
+            let mut took = vec![newest];
+            if places.len() > 1 && matches!(now, Heard::Newest(_)) {
+                took.clear();
+                let len = list_len(ev, &steps)?;
+                for i in 0..places.len().min(len) {
+                    let p = if i == 0 { newest } else { ev.event_place(&steps, i)? };
+                    match p {
+                        Some(p) if places.contains(&p) && before.is_none_or(|b| p > b) => took.push(Some(p)),
+                        _ => break,
+                    }
                 }
-                sent.push(entry_of(ev, e, on.thing.clone(), None, &mut self.known, &what)?);
+            }
+            let what = format!("`{}`'s `send`", on.key);
+            // oldest first: the thing as it was after each, `history[k]`
+            for (k, place) in took.iter().enumerate().rev() {
+                let at = if k == 0 {
+                    on.value.clone()
+                } else {
+                    let history = one_field(ev, &on.value, "history")?;
+                    ev.index(history, num(k), sp())?
+                };
+                let send = one_field(ev, &at, "send")?;
+                let send = ev.need(send, sp())?;
+                let events = match &send {
+                    V::Val(t) if ev.library_tag("None").is_some_and(|n| super::ops::same_value(t, &n)) => continue,
+                    V::List(_) | V::Gen(..) | V::Seq(_) => {
+                        let n = list_len(ev, &send)?;
+                        let mut xs = Vec::with_capacity(n);
+                        for i in 0..n {
+                            xs.push(ev.index(send.clone(), num(i), sp())?);
+                        }
+                        xs
+                    }
+                    _ => vec![send.clone()],
+                };
+                for e in events {
+                    let e = ev.need(e, sp())?;
+                    if matches!(&e, V::Val(t) if ev.library_tag("None").is_some_and(|n| super::ops::same_value(t, &n))) {
+                        continue;
+                    }
+                    sent.push((*place, entry_of(ev, e, on.thing.clone(), None, &mut self.known, &what)?));
+                }
             }
         }
+        // in the order of the events the steps took, as handled one by one (each thing in the
+        // order reached)
+        if places.len() > 1 {
+            sent.sort_by_key(|(p, _)| *p);
+        }
+        let sent: Vec<Entry> = sent.into_iter().map(|(_, e)| e).collect();
         if let Some(ins) = &ev.ins {
             self.known.add(ins);
         }
@@ -959,7 +1093,7 @@ fn changes(
             fields.push(("of".into(), new.clone()));
             fields.push(("old".into(), old.unwrap_or_else(|| Data::Id(none.clone()))));
             fields.push(("new".into(), new));
-            out.push(Entry { place: None, from: None, reply_to: None, event: Data::Struct(fields), target });
+            out.push(Entry { place: None, from: None, reply_to: None, event: Data::Struct(fields), target, line: None });
         }
     }
     Ok(out)
@@ -980,6 +1114,9 @@ pub(crate) struct Keep {
     pub copy_writes: HashSet<String>,
     /// The fields read of a copy.
     pub read: HashSet<String>,
+    /// The fields read through a copy by their own statements alone, and named nowhere else:
+    /// read by nothing.
+    pub unread: HashSet<String>,
 }
 
 impl Keep {
@@ -1044,7 +1181,37 @@ impl Keep {
                 st.each_expr(&mut look);
             }
         }
-        Keep { copies, copy_writes, read }
+        // a field read through a copy only by its own statement (`sent: [one,
+        // ..history[1].sent]`), and named nowhere else, is read by nothing: what a step one
+        // ago held of it is not kept (worked out from its steps, were it ever read)
+        let mut named: HashMap<String, usize> = HashMap::new();
+        let mut own: HashMap<String, usize> = HashMap::new();
+        let mut count = |e: &ast::Expr| match &e.kind {
+            ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } => *named.entry(n.name.clone()).or_default() += 1,
+            ast::ExprKind::Struct { entries } => {
+                for en in entries {
+                    let ast::Entry::Statement(st) = en else { continue };
+                    let Some(f) = st.left.as_name() else { continue };
+                    st.right.each(&mut |x| {
+                        if let ast::ExprKind::Field { base, name } = &x.kind {
+                            if name.name == f.name && matches!(&base.kind, ast::ExprKind::Index { base: h, .. } if is_copies(h)) {
+                                *own.entry(f.name.clone()).or_default() += 1;
+                            }
+                        }
+                    });
+                }
+            }
+            _ => {}
+        };
+        for d in &ev.defs {
+            for src in &d.sources {
+                let (Source::Stmt(st) | Source::Pat(st)) = src;
+                st.each_expr(&mut count);
+            }
+        }
+        let unread: HashSet<String> = own.into_iter().filter(|(f, n)| named.get(f) == Some(n)).map(|(f, _)| f).collect();
+        read.retain(|f| !unread.contains(f));
+        Keep { copies, copy_writes, read, unread }
     }
 
     /// Whether a statement mentions a field of copies (`history`): worked out on a copy one
@@ -1063,7 +1230,7 @@ impl Keep {
     /// What a copy writes itself (its steps) and the copies themselves are never kept; any
     /// other field of a copy is worked out on it, from its steps, where it is read.
     fn keeps(&self, sv: &StructV, f: &str) -> bool {
-        if self.copies.contains(f) || self.copy_writes.contains(f) {
+        if self.copies.contains(f) || self.copy_writes.contains(f) || self.unread.contains(f) {
             return false;
         }
         if self.read.contains(f) {
@@ -1516,7 +1683,7 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
             }
         }
     }
-    Ok(Entry { place: None, from: from.map(|(id, _)| id), reply_to, event, target })
+    Ok(Entry { place: None, from: from.map(|(id, _)| id), reply_to, event, target, line: None })
 }
 
 /// The value as plain data: every field worked out. A field `to` that holds a thing is kept as
@@ -1691,7 +1858,7 @@ pub(crate) fn makes_id(st: &ast::Statement) -> bool {
 
 /// The names one statement narrows: the operands of a `:` written in an expression
 /// (`Counter` in `counter: Counter: { id }`, `Door` in `(Door: { … }).state`).
-fn narrowed_in(st: &ast::Statement, out: &mut HashSet<String>) {
+pub(crate) fn narrowed_in(st: &ast::Statement, out: &mut HashSet<String>) {
     st.each_expr(&mut |e| {
         if let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &e.kind {
             for side in [left, right] {
@@ -1917,6 +2084,10 @@ impl Walker<'_> {
                         // an event, a thing that lives elsewhere, or a kind's id not given
                         _ => return Ok(()),
                     }
+                    // (what its address stands for, for a host: `BookProgram::thing_named`)
+                    if let (Some((Value::Tag(d, _), _)), Some(ins)) = (&thing, ev.ins.as_mut()) {
+                        ins.things.insert(d.name.clone(), v.clone());
+                    }
                 }
                 let place = sv.place.borrow().as_ref().map(|p| p.key);
                 if let Some(p) = place {
@@ -1951,23 +2122,34 @@ impl Walker<'_> {
                         // those needed before looks at what that one worked out from its
                         // steps, its `sent`, which reads one step ago)
                         let own = Rc::as_ptr(sv) as usize;
+                        // (one given its past in an earlier round is the same value, held by a
+                        // name not worked out again since: `Inputs::new_round`)
                         let fresh = ev.ins.as_ref().is_some_and(|i| !i.pasts.contains_key(&own));
                         if let Some(ins) = ev.ins.as_mut() {
                             if fresh {
                                 ins.pasts.insert(own, (pasts.clone(), Rc::from("steps")));
-                                if let Some(p) = sv.place.borrow().as_ref().filter(|p| p.named()) {
-                                    ins.past_places.entry(p.key).or_insert(own);
-                                }
+                                ins.held.insert(own, Rc::downgrade(sv));
+                            }
+                            if let Some(p) = sv.place.borrow().as_ref().filter(|p| p.named()) {
+                                ins.past_places.entry(p.key).or_insert(own);
                             }
                         }
-                        // (the value it stands for among those needed before is settled
-                        // first: a copy of it reads that one's past, `inputs.rs`)
-                        let canon = ev.twin(sv.clone(), sp())?;
+                        // (the value it stands for among those needed before, when it has
+                        // been found: a copy of it reads that one's past, `inputs.rs`. One not
+                        // looked for is not looked for here: its key is the whole of what it
+                        // holds, a page's view)
+                        let canon = super::inputs::canonical(sv);
                         let key = Rc::as_ptr(&canon) as usize;
                         // (given its past by an earlier look of this walk: as it is)
                         let new = if key == own { fresh } else { ev.ins.as_ref().is_some_and(|i| !i.pasts.contains_key(&key)) };
+                        if let (false, Some(ins)) = (new || key == own, ev.ins.as_mut()) {
+                            if let Some(p) = canon.place.borrow().as_ref().filter(|p| p.named()) {
+                                ins.past_places.insert(p.key, key);
+                            }
+                        }
                         if let (true, Some(ins)) = (new, ev.ins.as_mut()) {
                             ins.pasts.insert(key, (pasts, Rc::from("steps")));
+                            ins.held.insert(key, Rc::downgrade(&canon));
                             if let Some(p) = canon.place.borrow().as_ref().filter(|p| p.named()) {
                                 ins.past_places.insert(p.key, key);
                             }
