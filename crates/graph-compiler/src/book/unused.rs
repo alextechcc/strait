@@ -57,12 +57,18 @@ fn hash_lits(sv: &StructV, h: &mut FxHasher) -> bool {
 
 /// The literals a field read of `v` reads from.
 /// `f` of the literal `lit` noted as read.
-fn read_noted(reads: &mut FastMap<usize, FastSet<Rc<str>>>, lit: usize, f: &str) {
+fn read_noted(reads: &mut FastMap<usize, FastSet<Rc<str>>>, lit: usize, f: &str) -> Rc<str> {
     let names = reads.entry(lit).or_default();
-    if !names.contains(f) {
-        names.insert(memo_key_of(f));
+    if let Some(n) = names.get(f) {
+        return n.clone();
     }
+    let n = memo_key_of(f);
+    names.insert(n.clone());
+    n
 }
+
+/// The entries of `Ev::noted_cache`.
+pub const NOTED_CACHE: usize = 512;
 
 fn structs_in(v: &V, out: &mut smallvec::SmallVec<[Rc<StructV>; 2]>, depth: u32) {
     if depth > 8 {
@@ -101,7 +107,14 @@ impl Ev {
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
                 if lit.written.contains(f) && !skip.contains(f) {
-                    read_noted(&mut self.unused.reads, lit.key, f);
+                    // (a read noted already, asked again: the most common, kept in a small table
+                    // by the literal and where the name is kept, the name checked)
+                    let i = ((lit.key >> 3) ^ (f.as_ptr() as usize >> 3) ^ f.len().wrapping_mul(31)) % NOTED_CACHE;
+                    if matches!(&self.noted_cache[i], (k, Some(n)) if *k == lit.key && **n == *f) {
+                        continue;
+                    }
+                    let n = read_noted(&mut self.unused.reads, lit.key, f);
+                    self.noted_cache[i] = (lit.key, Some(n));
                 }
             }
         }

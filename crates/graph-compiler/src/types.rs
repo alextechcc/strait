@@ -2,7 +2,6 @@
 
 use crate::cx::*;
 use crate::value::*;
-use std::collections::BTreeSet;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,9 +40,48 @@ pub fn value_tag(v: &Value) -> Option<TagKey> {
     })
 }
 
+/// A set of tags, kept in order with no repeats: most sets of tags are one tag, so it is held
+/// on the stack while it is short (`tag_set` is asked at each comparison the prover meets).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TagSet(smallvec::SmallVec<[TagKey; 4]>);
+
+impl TagSet {
+    pub fn one(k: TagKey) -> TagSet {
+        TagSet(smallvec::smallvec![k])
+    }
+    pub fn insert(&mut self, k: TagKey) {
+        if let Err(i) = self.0.binary_search(&k) {
+            self.0.insert(i, k);
+        }
+    }
+    pub fn contains(&self, k: &TagKey) -> bool {
+        self.0.binary_search(k).is_ok()
+    }
+    pub fn is_disjoint(&self, o: &TagSet) -> bool {
+        !self.0.iter().any(|k| o.contains(k))
+    }
+    pub fn iter(&self) -> std::slice::Iter<'_, TagKey> {
+        self.0.iter()
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl IntoIterator for TagSet {
+    type Item = TagKey;
+    type IntoIter = smallvec::IntoIter<[TagKey; 4]>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
 /// The tags a member of `d` can have; `None` when any tag is possible.
-pub fn tag_set(d: &Desc) -> Option<BTreeSet<TagKey>> {
-    let one = |k| Some([k].into_iter().collect());
+pub fn tag_set(d: &Desc) -> Option<TagSet> {
+    let one = |k| Some(TagSet::one(k));
     match d {
         Desc::Rational | Desc::Range { .. } => one(TagKey::Rational),
         Desc::F64 => one(TagKey::F64),
@@ -54,14 +92,16 @@ pub fn tag_set(d: &Desc) -> Option<BTreeSet<TagKey>> {
         Desc::Tags => None,
         Desc::Site => one(TagKey::Site),
         Desc::Any => None,
-        Desc::Never => Some(BTreeSet::new()),
+        Desc::Never => Some(TagSet::default()),
         Desc::Tag(k, _) => one(TagKey::User(k.id)),
         Desc::Extern(e) => one(TagKey::Extern(e.id)),
         Desc::Single(v) => one(value_tag(v)?),
         Desc::Union(ms) => {
-            let mut s = BTreeSet::new();
+            let mut s = TagSet::default();
             for m in ms {
-                s.extend(tag_set(m)?);
+                for k in tag_set(m)? {
+                    s.insert(k);
+                }
             }
             Some(s)
         }

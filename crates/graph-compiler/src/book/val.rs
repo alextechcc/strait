@@ -450,29 +450,72 @@ impl Memo {
             MemoKind::Many(m) => m.get(k),
         }
     }
-    /// The slot kept under the first of `keys` that has one, and which of them that is: one
-    /// look along the memo for the three keys a field may be kept under (`field_begin`).
-    pub fn get_first(&self, keys: [&str; 3]) -> Option<(&Slot, usize)> {
+    /// The slot kept under the first of the keys `own` then `f`, `rust` then `f`, and `f`
+    /// (`Ev::memo_key`, `Ev::rust_key`) that has one, and which of them that is: one look
+    /// along the memo, the keys compared as they are spelt, without making them
+    /// (`field_begin`).
+    pub fn get_first_spelt(&self, own: u8, rust: u8, f: &str) -> Option<(&Slot, usize)> {
+        let which = |x: &str| -> Option<usize> {
+            let b = x.as_bytes();
+            if b.len() == f.len() {
+                (b == f.as_bytes()).then_some(2)
+            } else if b.len() == f.len() + 1 && &b[1..] == f.as_bytes() {
+                if b[0] == own {
+                    Some(0)
+                } else if b[0] == rust {
+                    Some(1)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
         match &self.0 {
             MemoKind::Few(v) => {
                 let mut best: Option<(&Slot, usize)> = None;
                 for (x, s) in v.iter() {
-                    for (i, k) in keys.iter().enumerate() {
-                        if best.is_some_and(|(_, b)| b <= i) {
-                            break;
-                        }
-                        if **x == **k {
+                    if let Some(i) = which(x) {
+                        if best.is_none_or(|(_, b)| i < b) {
                             best = Some((s, i));
-                            break;
+                            if i == 0 {
+                                break;
+                            }
                         }
-                    }
-                    if best.is_some_and(|(_, b)| b == 0) {
-                        break;
                     }
                 }
                 best
             }
-            MemoKind::Many(m) => keys.iter().enumerate().find_map(|(i, k)| m.get(*k).map(|s| (s, i))),
+            MemoKind::Many(m) => {
+                let mut kb = [0u8; 64];
+                let mut find = |p: Option<u8>| -> Option<&Slot> {
+                    match p {
+                        None => m.get(f),
+                        Some(c) if f.len() < kb.len() => {
+                            kb[0] = c;
+                            kb[1..=f.len()].copy_from_slice(f.as_bytes());
+                            m.get(std::str::from_utf8(&kb[..=f.len()]).ok()?)
+                        }
+                        Some(c) => m.get(format!("{}{f}", c as char).as_str()),
+                    }
+                };
+                if let Some(s) = find(Some(own)) {
+                    return Some((s, 0));
+                }
+                if let Some(s) = find(Some(rust)) {
+                    return Some((s, 1));
+                }
+                find(None).map(|s| (s, 2))
+            }
+        }
+    }
+    /// Room for `n` entries in an empty memo kept as a vector (`field_begin`: a struct's
+    /// memo holds about as many entries as it has fields).
+    pub fn reserve(&mut self, n: usize) {
+        if let MemoKind::Few(v) = &mut self.0 {
+            if v.capacity() == 0 {
+                v.reserve_exact(n.min(MEMO_FEW));
+            }
         }
     }
     /// Keeps `s` under `k`; what was kept under it before.

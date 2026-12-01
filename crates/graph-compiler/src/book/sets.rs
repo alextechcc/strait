@@ -560,6 +560,7 @@ impl Ev {
     }
 
     fn meet_inner(&mut self, a: V, b: V, span: Span) -> R<V> {
+        let _sc = crate::book::scope("meet_inner"); // TEMP-SCOPE
         use V::*;
         // what is met most, decided at once: a number in a range of numbers it is in (`n: Nat`
         // given 5), and the chars of a text in a set of lists of texts (`cs: [Str; _]`); what
@@ -734,7 +735,9 @@ impl Ev {
                 {
                     return Ok(Struct(b));
                 }
-                let mut pieces = a.pieces.clone();
+                // (as long as it may be: the meet's pieces are kept as they are made, `StructV::new`)
+                let mut pieces = Vec::with_capacity(a.pieces.len() + b.pieces.len());
+                pieces.extend(a.pieces.iter().cloned());
                 // where each of `b`'s pieces is kept (`None`: said once already), for the
                 // `:`s each side was made by (`StructV::refines`)
                 let mut kept_at: Vec<Option<usize>> = Vec::with_capacity(b.pieces.len());
@@ -1161,6 +1164,7 @@ impl Ev {
     }
 
     fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
+        let _sc = crate::book::scope("fits_inner"); // TEMP-SCOPE
         use V::*;
         // a value asked whether it is in a struct set is read at each field the set says
         // something about (`unused.rs`)

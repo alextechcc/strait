@@ -141,6 +141,7 @@ impl Ev {
     /// The value to use for `sv` where it is needed: one with the same key needed before, or
     /// `sv` itself (then kept for the next).
     pub fn twin(&mut self, sv: Rc<StructV>, span: Span) -> R<Rc<StructV>> {
+        let _sc = crate::book::scope("twin"); // TEMP-SCOPE
         if let Some(t) = sv.twin.borrow().as_ref() {
             return Ok(t.clone());
         }
@@ -208,10 +209,12 @@ impl Ev {
     }
 
     fn struct_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<(SKey, Vec<V>)> {
-        let mut parts = Vec::new();
-        let mut names: Vec<usize> = Vec::new();
-        // (the names shared, `memo_key_of`: a key is made for most structs needed)
-        let mut given: Vec<Rc<str>> = Vec::new();
+        let _sc = crate::book::scope("struct_key"); // TEMP-SCOPE
+        // (made as long as they will be: a key is made for most structs needed)
+        let mut parts = Vec::with_capacity(sv.pieces.len() + 4);
+        let mut names: smallvec::SmallVec<[usize; 4]> = smallvec::SmallVec::new();
+        // (the names shared, `memo_key_of`)
+        let mut given: smallvec::SmallVec<[Rc<str>; 8]> = smallvec::SmallVec::new();
         for p in &sv.pieces {
             match p {
                 Piece::Lit {
@@ -249,12 +252,14 @@ impl Ev {
                             )
                         })
                     {
-                        given.extend(lit.written.iter().filter(|n| !skip.contains(*n)).map(|n| memo_key_of(n)));
+                        for n in lit.written.iter().filter(|n| !skip.contains(*n)) {
+                            given.push(self.key_of(None, n));
+                        }
                     } else {
                         return None;
                     }
                 }
-                Piece::Given { name, .. } => given.push(memo_key_of(name)),
+                Piece::Given { name, .. } => given.push(self.key_of(None, name)),
                 Piece::Provided { name, .. } => parts.push(Part::Provided(name.clone())),
                 // a rule says the same of the same names in every struct that holds it
                 Piece::Rule(r) => parts.push(Part::Rule(Rc::as_ptr(r) as usize)),
@@ -266,12 +271,12 @@ impl Ev {
         // given its `n`) is a set, not one value, and has no key. (A struct there, such as an
         // operator field with open `left` and `right`, is the definition's own, the same
         // wherever it is made: it is not part of the key, and not looked into.)
-        let mut fixed: Vec<String> = Vec::new();
+        let mut fixed: smallvec::SmallVec<[&String; 8]> = smallvec::SmallVec::new();
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
                 for n in lit.written.iter().filter(|n| !skip.contains(*n)) {
-                    if !given.iter().any(|g| **g == **n) && !fixed.contains(n) && self.field_is_given(sv, n) {
-                        fixed.push(n.clone());
+                    if !given.iter().any(|g| **g == **n) && !fixed.contains(&n) && self.field_is_given(sv, n) {
+                        fixed.push(n);
                     }
                 }
             }
@@ -290,8 +295,8 @@ impl Ev {
         }
         given.sort();
         given.dedup();
-        let mut values = Vec::new();
-        let mut keep = Vec::new();
+        let mut values = Vec::with_capacity(given.len() + names.len());
+        let mut keep = Vec::with_capacity(given.len() + names.len());
         // (kept for the event runtime only, `vol.rs`: nothing else reads it)
         if self.vol_on() || self.ins.is_some() {
             sv.rare_mut().key_given = given.iter().map(|g| g.to_string()).collect();

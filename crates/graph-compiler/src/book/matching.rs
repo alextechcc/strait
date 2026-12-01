@@ -782,6 +782,7 @@ impl Ev {
         tail: bool,
         bufs: &mut (Vec<bool>, Vec<Fit>, Vec<bool>),
     ) -> R<V> {
+        let _sc = crate::book::scope("eval_match_in"); // TEMP-SCOPE
         let (is_default, fits, partly) = (&mut bufs.0, &mut bufs.1, &mut bufs.2);
         let sv = self.eval(subject, env)?;
         // a set of texts held as a set, with no term (a text with holes each a set,
@@ -846,15 +847,30 @@ impl Ev {
         // `match` whose arms are written at its own place.)
         let a_set = matches!(sv, V::Ty(_) | V::Res(..) | V::Union(_) | V::Any | V::Num(_));
         if self.in_own_file(env) {
+            // (where each arm is in the text, `None` for one not written at its own place:
+            // worked out once for the arms of a `match`, which live as long as the program,
+            // and kept by where they are kept; a place in the text is a search each time)
+            let ranges = match self.arm_ranges.get(&(arms.as_ptr() as usize)) {
+                Some(r) if r.len() == n => r.clone(),
+                _ => {
+                    let start = span.byte_range().start;
+                    let r: Rc<[Option<(usize, usize)>]> = arms
+                        .iter()
+                        .map(|a| {
+                            let at = a.span.byte_range();
+                            (at.start != start).then_some((at.start, at.end))
+                        })
+                        .collect();
+                    self.arm_ranges.insert(arms.as_ptr() as usize, r.clone());
+                    r
+                }
+            };
             for i in 0..n {
                 // (places compared by where they are in the text: a line and a column are worked
                 // out from the text each time they are asked)
-                let written = arms[i].span.byte_range().start != span.byte_range().start;
-                if !written {
+                let Some(key) = ranges[i] else {
                     continue;
-                }
-                let at = arms[i].span.byte_range();
-                let key = (at.start, at.end);
+                };
                 // (an arm taken somewhere is never warned about: nothing more to find)
                 if self.rest_arms.get(&key).is_some_and(|e| e.1) {
                     continue;

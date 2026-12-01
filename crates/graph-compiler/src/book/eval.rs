@@ -268,6 +268,13 @@ pub struct Ev {
     pub match_bufs: Vec<(Vec<bool>, Vec<Fit>, Vec<bool>)>,
     /// Vectors of what each piece says of a field, used again (`field_statements`).
     pub said_bufs: Vec<Vec<Option<V>>>,
+    /// The shared memo keys (`memo_key_of`) asked last, by where the name asked is kept and
+    /// the char before it: a field is asked for by the same name many times, and a key found
+    /// here (the same text: checked) is not hashed and looked up again.
+    pub key_cache: Box<[Option<Rc<str>>; KEY_CACHE]>,
+    /// The reads of a field of a literal noted last (`note_read_of`), by the literal and
+    /// where the name is kept.
+    pub noted_cache: Box<[(usize, Option<Rc<str>>); super::unused::NOTED_CACHE]>,
     /// Conditions written at the top of the file.
     pub conds: Vec<Rc<ast::Statement>>,
     pub warnings: Vec<Error>,
@@ -286,6 +293,9 @@ pub struct Ev {
     /// every value it could be given, and whether some time this arm could be taken. An arm
     /// only ever in the first case is never taken (`warnings`).
     pub rest_arms: HashMap<(usize, usize), (bool, bool, Error)>,
+    /// Where the arms of each `match` met are in the text (`eval_match_in`), by where the
+    /// arms are kept.
+    pub arm_ranges: FastMap<usize, Rc<[Option<(usize, usize)>]>>,
     /// For each `in` part written `k: v` (by its address): whether what it walks is a
     /// struct (then `k: v` is a field, its name and its value) or not (then it is a member
     /// `k` narrowed by `v`). Set where the walked value is first looked at (`walk_kind`).
@@ -820,6 +830,9 @@ impl Default for KeyBuf {
     }
 }
 
+/// The entries of `Ev::key_cache`.
+const KEY_CACHE: usize = 1024;
+
 impl KeyBuf {
     fn key(&mut self, prefix: u8, f: &str) -> &str {
         let n = f.len() + 1;
@@ -888,6 +901,8 @@ impl Ev {
             depth_limit: MAX_DEPTH,
             match_bufs: Vec::new(),
             said_bufs: Vec::new(),
+            key_cache: Box::new([const { None }; KEY_CACHE]),
+            noted_cache: Box::new([const { (0, None) }; super::unused::NOTED_CACHE]),
             pat_memo: HashMap::default(),
             conds: vec![],
             warnings: vec![],
@@ -896,6 +911,7 @@ impl Ev {
             unused: Default::default(),
             unused_all: 0,
             rest_arms: HashMap::default(),
+            arm_ranges: FastMap::default(),
             walks_struct: HashMap::default(),
             slips_checked: FastSet::default(),
             copy_names_checked: std::collections::HashSet::new(),
@@ -1354,6 +1370,7 @@ impl Ev {
 
     /// One step of work, within the request's budget (`Budget`).
     fn spend(&mut self, span: Span) -> R<()> {
+        let _sc = crate::book::scope("spend"); // TEMP-SCOPE
         if let Some(e) = &self.budget.spent {
             return Err(e.clone());
         }
@@ -1987,6 +2004,7 @@ impl Ev {
     }
 
     fn lookup_held(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
+        let _sc = crate::book::scope("lookup_held"); // TEMP-SCOPE
         // (asked by the `:` this name is the left of, before anything else is worked out)
         let raw = std::mem::take(&mut self.raw_top);
         match self.meaning(name, env, up) {
@@ -2220,6 +2238,7 @@ impl Ev {
     /// definition is shown, `definition.rs`): the scopes from the nearest out, each with at
     /// most one name of a spelling.
     pub fn meaning(&self, name: &ast::Name, env: &Env, up: u32) -> Meaning {
+        let _sc = crate::book::scope("meaning"); // TEMP-SCOPE
         let mut skip = up;
         // (the scopes looked through without holding them: a name is read very often)
         let mut cur: Option<&Env> = Some(env);
@@ -2393,6 +2412,7 @@ impl Ev {
     /// field `A` says something about is checked to be only narrowed by `B` where it is
     /// worked out (`field_statements`).
     pub fn refine(&mut self, left: &ast::Expr, right: &ast::Expr, a: V, b: V, span: Span) -> R<V> {
+        let _sc = crate::book::scope("refine"); // TEMP-SCOPE
         let resolve = |ev: &mut Ev, v: V| -> R<V> {
             Ok(match v {
                 V::Lazy(i) => ev.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
@@ -2442,7 +2462,7 @@ impl Ev {
                     at: span,
                     braces: matches!(right.kind, ast::ExprKind::Struct { .. }),
                     right: match right.kind {
-                        ast::ExprKind::Struct { .. } => memo_key_of("`{ … }`"),
+                        ast::ExprKind::Struct { .. } => self.key_of(None, "`{ … }`"),
                         _ => self.quoted_of(right),
                     },
                 });
@@ -2715,6 +2735,7 @@ impl Ev {
     }
 
     fn eval_inner(&mut self, e: &ast::Expr, env: &Env, tail: bool) -> R<V> {
+        let _sc = crate::book::scope("eval_inner"); // TEMP-SCOPE
         use ast::ExprKind as K;
         match &e.kind {
             K::Number(n) => self.literal_value(n, e.span, env),
@@ -3142,6 +3163,7 @@ impl Ev {
     /// The literal `e` (kept once made). `env` is the scope around its braces, which tells a
     /// name the left of a statement reads from one it makes (`resolve_left`).
     pub fn lit(&mut self, e: &ast::Expr, entries: &[ast::Entry], env: &Env) -> R<Rc<Lit>> {
+        let _sc = crate::book::scope("lit"); // TEMP-SCOPE
         let key = e as *const ast::Expr as usize;
         if let Some(l) = self.lits.get(&key) {
             return Ok(l.clone());
@@ -3223,6 +3245,7 @@ impl Ev {
         env: &Env,
         group: Option<Rc<Group>>,
     ) -> R<V> {
+        let _sc = crate::book::scope("make_struct"); // TEMP-SCOPE
         let lit = self.lit(e, entries, env)?;
         let group = group.unwrap_or_default();
         // a field a struct writes meets what the sets it is in say of it (a list's `sum` is
@@ -3249,7 +3272,8 @@ impl Ev {
         if super::literals::file_of(env) == Some(0) && self.unused.own_keys.insert(lit.key) {
             self.unused.own.push((lit.clone(), e.span));
         }
-        let mut pieces = Vec::new();
+        // (made as long as it will be most often: braces that copy nothing are one piece)
+        let mut pieces = Vec::with_capacity(if lit.copies.is_empty() { 1 } else { 4 });
         let lit_rc = lit.clone();
         // a copy keeps the place of what it copies (book, "Identity"), and so its ids
         let mut copied_place = None;
@@ -3560,6 +3584,7 @@ impl Ev {
     /// One member of the set `s`, standing for a value not known: the value of a field
     /// given as a set, or something a set is used as where a value is needed.
     pub fn make_member(&mut self, s: V, o: Origin) -> R<V> {
+        let _sc = crate::book::scope("make_member"); // TEMP-SCOPE
         // a name of the file an exported struct reads, made a member of a struct made where
         // it is read (`{ text: "{}", with: [code] }` of `f"{code}"`): a value needed, as in
         // `need`, so the struct's field of that name
@@ -3898,6 +3923,29 @@ impl Ev {
         k
     }
 
+    /// The shared memo key (`memo_key_of`) spelt `prefix` (none: no char) then `f`, through
+    /// `key_cache`.
+    pub(crate) fn key_of(&mut self, prefix: Option<u8>, f: &str) -> Rc<str> {
+        let p = prefix.map_or(0usize, |c| c as usize + 1);
+        let i = ((f.as_ptr() as usize >> 3) ^ f.len().wrapping_mul(31) ^ p.wrapping_mul(0x9e37)) % KEY_CACHE;
+        if let Some(k) = &self.key_cache[i] {
+            let b = k.as_bytes();
+            let same = match prefix {
+                Some(c) => b.len() == f.len() + 1 && b[0] == c && &b[1..] == f.as_bytes(),
+                None => b == f.as_bytes(),
+            };
+            if same {
+                return k.clone();
+            }
+        }
+        let k = match prefix {
+            Some(c) => memo_key_of(KeyBuf::default().key(c, f)),
+            None => memo_key_of(f),
+        };
+        self.key_cache[i] = Some(k.clone());
+        k
+    }
+
     /// The first char of `memo_key`.
     pub(crate) fn memo_prefix(&self) -> u8 {
         // (worked out while only the sets fields say are asked, `declare`, a `match` is `_`:
@@ -4061,6 +4109,29 @@ impl Ev {
     /// at once (kept, given, being worked out), or else the field marked as being worked out
     /// and what `field_end` needs to finish it.
     fn field_begin(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<Result<V, FieldWork>> {
+        let _sc = crate::book::scope("field_begin"); // TEMP-SCOPE
+        // (a field kept already, what most reads find: looked up first, by its keys as they
+        // are kept, without making them; only a field the struct has is kept)
+        let kept = {
+            let memo = sv.memo.borrow();
+            match memo.get_first_spelt(self.memo_prefix(), self.rust_prefix(), f) {
+                Some((Slot::Done(v), i)) => Some((Ok(v.clone()), i)),
+                Some((Slot::Failed(e), i)) => Some((Err((**e).clone()), i)),
+                _ => None,
+            }
+        };
+        if let Some((r, i)) = kept {
+            // (a value kept for this way to read only says so to what reads it, `mode_tests`)
+            match i {
+                0 => self.mode_tests += 1,
+                1 => self.rust_tests += 1,
+                _ => {}
+            }
+            if self.vol.round != 0 && sv.read_log_has(f) && !sv.rare(|r| r.key_given.iter().any(|g| g == f)) {
+                self.vol_read();
+            }
+            return r.map(Ok);
+        }
         if !sv.has(f) {
             // a name no one gave, under a rule: what the rule says such a field is, not
             // known yet (section 7, "Rules"). A rule that says such a field is `never` says
@@ -4094,11 +4165,9 @@ impl Ev {
         // (the slot looked at is let go before anything is worked out: a field being worked
         // out, read again, works its statements out, which may fill other fields of `sv`)
         // (looked up without making the keys: most reads find the field kept)
-        let mut kb = KeyBuf::default();
-        let mut rb = KeyBuf::default();
         let busy = {
             let memo = sv.memo.borrow();
-            let (slot, own, rust) = match memo.get_first([kb.key(self.memo_prefix(), f), rb.key(self.rust_prefix(), f), f]) {
+            let (slot, own, rust) = match memo.get_first_spelt(self.memo_prefix(), self.rust_prefix(), f) {
                 Some((x, 0)) => (Some(x), true, false),
                 Some((x, 1)) => (Some(x), false, true),
                 Some((x, _)) => (Some(x), false, false),
@@ -4124,8 +4193,8 @@ impl Ev {
                 None => false,
             }
         };
-        let mk = memo_key_of(kb.key(self.memo_prefix(), f));
-        let fr = memo_key_of(f);
+        let mk = self.key_of(Some(self.memo_prefix()), f);
+        let fr = self.key_of(None, f);
         let tests_before = self.mode_tests;
         let rust_before = self.rust_tests;
         // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
@@ -4196,7 +4265,22 @@ impl Ev {
         let mentions_itself = again
             && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
         let hits = self.busy_hits.len();
-        sv.memo.borrow_mut().insert(mk.clone(), Slot::Busy);
+        {
+            let mut memo = sv.memo.borrow_mut();
+            if memo.is_empty() {
+                let fields: usize = sv
+                    .pieces
+                    .iter()
+                    .map(|p| match p {
+                        Piece::Lit { lit, .. } => lit.written.len(),
+                        _ => 1,
+                    })
+                    .sum();
+                // (no more than a few: a struct read for one field of many keeps one)
+                memo.reserve((fields + 1).min(8));
+            }
+            memo.insert(mk.clone(), Slot::Busy);
+        }
         self.lenient += 1;
         for k in &keys {
             self.active.push((*k, fr.clone()));
@@ -4245,6 +4329,7 @@ impl Ev {
 
     /// The end of working out a field: `r`, what its work gave, kept in the struct's memo.
     fn field_end(&mut self, w: FieldWork, r: R<V>, span: Span) -> R<V> {
+        let _sc = crate::book::scope("field_end"); // TEMP-SCOPE
         let FieldWork { sv, f: fr, mk, keys, tests_before, rust_before, hits, again, .. } = w;
         let (sv, f) = (&sv, &*fr);
         let (read_log, read_root) = self.vol_pop2();
@@ -4500,6 +4585,7 @@ impl Ev {
     }
 
     pub(crate) fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
+        let _sc = crate::book::scope("field_statements"); // TEMP-SCOPE
         // (whether the field's work may leave a read in its tail to its caller: asked once,
         // here, before anything else is worked out)
         let may_tail = std::mem::take(&mut self.may_tail);

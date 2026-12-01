@@ -13,6 +13,32 @@ use std::rc::Rc;
 pub type Rat = BigRational;
 pub type TermId = u32;
 
+/// The most whole numbers kept made (`small_num`).
+const SMALL_NUMS: usize = 1 << 16;
+
+thread_local! {
+    /// The whole numbers from 0 below `SMALL_NUMS`, each made once when first needed: a
+    /// count, a length or a position is made at every step of a walk, and a `Rat` is three
+    /// allocations (an `Rc` and two `BigInt`s). The same number either way: only where it is
+    /// kept differs.
+    static SMALL: RefCell<Vec<Option<Rc<Rat>>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The whole number `n` as a shared `Rat`, when it is one of those kept (`SMALL_NUMS`).
+pub fn small_num(n: i128) -> Option<Rc<Rat>> {
+    if n < 0 || n >= SMALL_NUMS as i128 {
+        return None;
+    }
+    let i = n as usize;
+    SMALL.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.len() <= i {
+            t.resize((i + 1).next_power_of_two().max(256), None);
+        }
+        Some(t[i].get_or_insert_with(|| Rc::new(rat(n as i64))).clone())
+    })
+}
+
 pub fn rat(n: i64) -> Rat {
     Rat::from_integer(BigInt::from(n))
 }
@@ -184,7 +210,7 @@ pub enum Desc {
 
 impl Value {
     pub fn int(n: i64) -> Value {
-        Value::Num(std::rc::Rc::new(rat(n)))
+        Value::Num(small_num(n as i128).unwrap_or_else(|| std::rc::Rc::new(rat(n))))
     }
     pub fn str(s: &str) -> Value {
         Value::Str(Rc::from(s))

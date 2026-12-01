@@ -225,7 +225,10 @@ impl Ev {
                     _ if q == 0 => return V::Never,
                     _ => p % q,
                 };
-                self.num(Rat::from_integer(r.into()))
+                match crate::value::small_num(r) {
+                    Some(n) => V::Val(Value::Num(n)),
+                    None => self.num(Rat::from_integer(r.into())),
+                }
             }
             (Value::Num(a), Value::Num(b)) => {
                 let (a, b): (&crate::value::Rat, &crate::value::Rat) = (a, b);

@@ -633,6 +633,19 @@ impl Cx {
         self.gtruth.get(&t).or_else(|| self.ltruth.get(&t)).copied()
     }
 
+    /// What the prover reads of the term `t`, without copying its operands (a `Prim`'s are a
+    /// vector: copying the term made one at each step of a proof).
+    fn shape(&self, t: TermId) -> Shape {
+        match &self.terms[t as usize] {
+            Term::Select(a, b, c) => Shape::Select(*a, *b, *c),
+            Term::Prim(op, a) => Shape::Prim(*op, [a.first().copied().unwrap_or(TermId::MAX), a.get(1).copied().unwrap_or(TermId::MAX)]),
+            Term::Same(a, b) => Shape::Same(*a, *b),
+            Term::KeyIn(m, k) => Shape::KeyIn(*m, k.clone()),
+            Term::TagIs(r, k) => Shape::TagIs(*r, *k),
+            _ => Shape::Other,
+        }
+    }
+
     /// Learns that `c` has this truth.
     pub fn learn(&mut self, c: TermId, truth: bool, global: bool) {
         if let Some(k) = self.term_const_bool(c) {
@@ -647,9 +660,9 @@ impl Cx {
             }
         }
         self.push_fact(Fact::Truth(c, truth), global);
-        match self.terms[c as usize].clone() {
+        match self.shape(c) {
             // `a` itself, or its opposite, chosen as a Bool (`match a { true => false, _ => true }`)
-            Term::Select(a, t, f)
+            Shape::Select(a, t, f)
                 if self.term_const_bool(t).is_some()
                     && self.term_const_bool(f).is_some()
                     && self.term_const_bool(t) != self.term_const_bool(f) =>
@@ -657,20 +670,20 @@ impl Cx {
                 let same = self.term_const_bool(t) == Some(true);
                 self.learn(a, if same { truth } else { !truth }, global);
             }
-            Term::Select(a, b, f) if self.term_const_bool(f) == Some(false) => {
+            Shape::Select(a, b, f) if self.term_const_bool(f) == Some(false) => {
                 if truth {
                     self.learn(a, true, global);
                     self.learn(b, true, global);
                 }
             }
-            Term::Select(a, t, b) if self.term_const_bool(t) == Some(true) => {
+            Shape::Select(a, t, b) if self.term_const_bool(t) == Some(true) => {
                 if !truth {
                     self.learn(a, false, global);
                     self.learn(b, false, global);
                 }
             }
-            Term::Prim(Op::Not, a) => self.learn(a[0], !truth, global),
-            Term::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a)
+            Shape::Prim(Op::Not, a) => self.learn(a[0], !truth, global),
+            Shape::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a)
                 if self.is_exact(a[0]) && self.is_exact(a[1]) =>
             {
                 let d = lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1));
@@ -692,28 +705,28 @@ impl Cx {
                     }
                 }
             }
-            Term::Prim(Op::Eq, a) => {
+            Shape::Prim(Op::Eq, a) => {
                 if truth {
                     self.push_fact(Fact::Same(a[0], a[1]), global);
                 }
             }
-            Term::Same(a, b) => {
+            Shape::Same(a, b) => {
                 if truth {
                     self.push_fact(Fact::Same(a, b), global);
                 }
             }
-            Term::Prim(Op::IsWhole, a) => {
+            Shape::Prim(Op::IsWhole, a) => {
                 if truth {
                     self.push_fact(Fact::Whole(a[0]), global);
                 }
             }
-            Term::Prim(Op::Has, a) => {
+            Shape::Prim(Op::Has, a) => {
                 if let Term::Const(k) = self.terms[a[1] as usize].clone() {
                     self.push_fact(Fact::Key(a[0], k, truth), global);
                 }
             }
-            Term::KeyIn(m, k) => self.push_fact(Fact::Key(m, k, truth), global),
-            Term::TagIs(r, k) => self.push_fact(Fact::Tag(r, k, truth), global),
+            Shape::KeyIn(m, k) => self.push_fact(Fact::Key(m, k, truth), global),
+            Shape::TagIs(r, k) => self.push_fact(Fact::Tag(r, k, truth), global),
             _ => {}
         }
     }
@@ -744,7 +757,11 @@ impl Cx {
         if a == b {
             return true;
         }
-        let mut class = vec![a];
+        // (no fact says two terms are the same: most often so, and nothing is made)
+        if !self.facts(true).any(|f| matches!(f, Fact::Same(..))) {
+            return false;
+        }
+        let mut class: smallvec::SmallVec<[TermId; 8]> = smallvec::smallvec![a];
         let mut i = 0;
         while i < class.len() {
             let cur = class[i];
@@ -931,6 +948,7 @@ impl Cx {
 
     /// Whether `g` holds, given the facts.
     pub fn prove(&mut self, g: TermId) -> V3 {
+        let _sc = crate::book::scope("prove"); // TEMP-SCOPE
         // with no local facts, an answer depends only on the global facts, which only grow
         if self.lfacts.is_empty() {
             if self.prove_memo_at != self.gfacts.len() {
@@ -959,8 +977,8 @@ impl Cx {
         if let Some(b) = self.truth_fact(g) {
             return V3::from_bool(b);
         }
-        match self.terms[g as usize].clone() {
-            Term::Select(a, b, f) if self.term_const_bool(f) == Some(false) => {
+        match self.shape(g) {
+            Shape::Select(a, b, f) if self.term_const_bool(f) == Some(false) => {
                 let pa = self.prove(a);
                 if pa == V3::No {
                     return V3::No;
@@ -971,7 +989,7 @@ impl Cx {
                 self.reset(m);
                 pa.and(pb)
             }
-            Term::Select(a, t, b) if self.term_const_bool(t) == Some(true) => {
+            Shape::Select(a, t, b) if self.term_const_bool(t) == Some(true) => {
                 let (pa, pb) = (self.prove(a), self.prove(b));
                 if pa == V3::Yes || pb == V3::Yes {
                     V3::Yes
@@ -981,7 +999,7 @@ impl Cx {
                     V3::Unknown
                 }
             }
-            Term::Select(c, a, b) => match self.prove(c) {
+            Shape::Select(c, a, b) => match self.prove(c) {
                 V3::Yes => self.prove(a),
                 V3::No => self.prove(b),
                 V3::Unknown => {
@@ -999,16 +1017,16 @@ impl Cx {
                     }
                 }
             },
-            Term::Prim(Op::Not, a) => self.prove(a[0]).not(),
-            Term::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a)
+            Shape::Prim(Op::Not, a) => self.prove(a[0]).not(),
+            Shape::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a)
                 if self.is_exact(a[0]) && self.is_exact(a[1]) =>
             {
                 let d = lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1));
                 self.prove_lin(&d, op)
             }
-            Term::Prim(Op::Eq, a) => self.prove_same(a[0], a[1], true),
-            Term::Same(a, b) => self.prove_same(a, b, false),
-            Term::Prim(Op::IsWhole, a) => {
+            Shape::Prim(Op::Eq, a) => self.prove_same(a[0], a[1], true),
+            Shape::Same(a, b) => self.prove_same(a, b, false),
+            Shape::Prim(Op::IsWhole, a) => {
                 if self.whole(a[0], true) {
                     V3::Yes
                 } else if matches!(&self.terms[a[0] as usize], Term::Const(Value::Num(r)) if !is_whole(r))
@@ -1018,12 +1036,12 @@ impl Cx {
                     V3::Unknown
                 }
             }
-            Term::Prim(Op::Has, a) => match self.terms[a[1] as usize].clone() {
+            Shape::Prim(Op::Has, a) => match self.terms[a[1] as usize].clone() {
                 Term::Const(k) => self.prove_key(a[0], &k),
                 _ => V3::Unknown,
             },
-            Term::KeyIn(m, k) => self.prove_key(m, &k),
-            Term::TagIs(r, k) => self.prove_tag(r, k),
+            Shape::KeyIn(m, k) => self.prove_key(m, &k),
+            Shape::TagIs(r, k) => self.prove_tag(r, k),
             _ => V3::Unknown,
         }
     }
@@ -1108,6 +1126,16 @@ impl Cx {
             None => V3::Unknown,
         }
     }
+}
+
+/// A term as the prover reads it (`shape`): a `Prim` by its first two operands, all it reads.
+enum Shape {
+    Select(TermId, TermId, TermId),
+    Prim(Op, [TermId; 2]),
+    Same(TermId, TermId),
+    KeyIn(TermId, Value),
+    TagIs(TermId, TagKey),
+    Other,
 }
 
 pub fn sized_iv(bits: u32, signed: bool) -> Iv {

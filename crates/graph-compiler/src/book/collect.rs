@@ -114,6 +114,7 @@ impl Graph {
     /// SAFETY (of the dereferences): every node was reached through an `Rc` from a struct held
     /// alive for the whole collection, and nothing is changed or let go of until it ends.
     fn edges(&mut self, n: Node, weak_scopes: bool) {
+        let _sc = crate::book::scope("edges"); // TEMP-SCOPE
         unsafe {
             match n {
                 Node::Struct(p) => {
