@@ -210,15 +210,19 @@ tool_is_pattern: { e: _, value: Bool: match e {
 } };
 
 /// A pattern of an arm, of a `for` or after `is` (the book's "Taking apart"): each name in it
-/// is read when something in scope (`cx.frames`, and `made`, the names the pattern made so
-/// far) says something about it, and is a new name otherwise. `found` is what it reads and
-/// makes, in order (`ToolUse`s and `ToolDef`s), `made` the names it makes.
+/// is read when something in scope (`cx.frames`) says something about it, and is a new name
+/// otherwise. A name `made` already (by this pattern, or by an earlier `in` part of the same
+/// `for`) is said again: one name, with both places ("a name said twice in one pattern is
+/// one name"; "a `for` is one scope, so a name made in two of its `in` parts is said twice").
+/// `found` is what it reads and makes, in order (`ToolUse`s and `ToolDef`s), `made` the
+/// names it makes.
 tool_pattern: { p: _, cx: ToolContext, made: List,
     seen: ToolContext: { ..cx, frames: [made, ..cx.frames] },
     value: match p {
-        x: SyntaxName => match (tool_lookup: { frames: seen.frames, wanted: x.name, skip: 0 }).value {
-            None => (tool_made: { d: (tool_def_at: { written: x, kind: ToolPatternName, cx }).value, made }).value,
-            _    => { found: (tool_read: { written: x, ups: 0, cx: seen }).value, made: ^made },
+        x: SyntaxName => match [(tool_in_frame: { defs: made, wanted: x.name }).value, (tool_lookup: { frames: cx.frames, wanted: x.name, skip: 0 }).value] {
+            [None, None] => (tool_made: { d: (tool_def_at: { written: x, kind: ToolPatternName, cx }).value, made }).value,
+            [None, _]    => { found: (tool_read: { written: x, ups: 0, cx: seen }).value, made: ^made },
+            _            => (tool_made: { d: (tool_def_at: { written: x, kind: ToolPatternName, cx }).value, made }).value,
         },
         // `^b` in a pattern is the set `b` is where the pattern is written: one `^` fewer
         x: SyntaxOuter => { found: (tool_read: { written: x.name, ups: x.up - 1, cx: seen }).value, made: ^made },

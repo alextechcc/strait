@@ -1824,6 +1824,82 @@ impl Ev {
         r
     }
 
+    /// What the pieces `rest` of the struct set `set` say of the field `f`, worked out with
+    /// `v` as the value its field names mean. Where every statement about `f` reads no name
+    /// of the braces it is in nor of `v` (`{ name: == wanted }`), what they say is the same for
+    /// every value asked, and is kept for the next (`Ev::set_field_said`): a walk asks it of
+    /// every member.
+    fn set_field_statements(&mut self, set: &Rc<StructV>, rest: &[Piece], v: &Rc<StructV>, f: &str) -> R<V> {
+        // (which of the set's pieces are left to ask, as a key: those `v` has hold for it)
+        let mut which: u64 = 0;
+        for (i, p) in set.pieces.iter().enumerate() {
+            let left = match p {
+                Piece::Lit { lit, .. } => rest.iter().any(|q| matches!(q, Piece::Lit { lit: l2, .. } if Rc::ptr_eq(l2, lit))),
+                _ => true,
+            };
+            if left && i < 64 {
+                which |= 1 << i;
+            }
+        }
+        let alone = !self.vol_on() && set.pieces.len() <= 64 && self.says_alone(rest, v, f);
+        if !alone {
+            return self.statements_for_pieces(rest, v, f);
+        }
+        let mode = (self.memo_prefix(), self.lenient.min(1) as u32 | ((self.residual.min(1) as u32) << 1) | ((self.over_set.min(1) as u32) << 2));
+        let key = (Rc::as_ptr(set) as usize, f.to_string(), mode.0, mode.1, which);
+        if let Some((w, said)) = self.set_field_said.get(&key) {
+            if w.upgrade().is_some_and(|s| Rc::ptr_eq(&s, set)) {
+                return Ok(said.clone());
+            }
+        }
+        let said = self.statements_for_pieces(rest, v, f)?;
+        if self.keeps() {
+            if self.set_field_said.len() > 4096 {
+                self.set_field_said.retain(|_, (w, _)| w.strong_count() > 0);
+                if self.set_field_said.len() > 4096 {
+                    self.set_field_said.clear();
+                }
+            }
+            self.set_field_said.insert(key, (Rc::downgrade(set), said.clone()));
+        }
+        Ok(said)
+    }
+
+    /// Whether every statement the pieces make about `f` is a plain `f: …` whose right side
+    /// reads no name of the braces it is in, nor of `v` (so not the value asked about).
+    fn says_alone(&mut self, pieces: &[Piece], v: &Rc<StructV>, f: &str) -> bool {
+        for p in pieces {
+            match p {
+                Piece::Lit { lit, skip, group, .. } => {
+                    if skip.contains(f) || !lit.written.contains(f) {
+                        continue;
+                    }
+                    for st in &lit.stmts {
+                        match &st.left {
+                            ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(n), .. }) => {
+                                if n.name != f {
+                                    continue;
+                                }
+                                let free = self.expr_free(&st.right);
+                                let names = group.names.borrow();
+                                if free.iter().any(|x| names.contains(x) || lit.written.contains(x) || v.has(x)) {
+                                    return false;
+                                }
+                            }
+                            ast::Left::Pattern(q) if q.makes(f) => return false,
+                            _ => {}
+                        }
+                    }
+                }
+                Piece::Given { .. } => {}
+                Piece::Provided { name, .. } if name == f => return false,
+                Piece::Provided { .. } => {}
+                Piece::Rule(_) => return false,
+            }
+        }
+        true
+    }
+
     /// A struct value is in a struct set when it has every field the set names, each in
     /// the set's statement about it (worked out with this value's fields), and the set's
     /// conditions hold for it.
@@ -1866,7 +1942,7 @@ impl Ev {
                 let r = if have.is_never() {
                     Fit::No
                 } else {
-                    let want = self.statements_for_pieces(&rest, v, f)?;
+                    let want = self.set_field_statements(set, &rest, v, f)?;
                     self.fits(&have, &want, span)?
                 };
                 acc = self.fit_and(acc, r);

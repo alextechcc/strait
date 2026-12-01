@@ -190,7 +190,7 @@ tree_sitter: {
     // ---- words: those the parser does not read as names, of the ones the grammar writes
     operator_texts: (ts_unique: { xs: [..parse_binary_ops, ..parse_prefix_ops, ..[k for k: _ in operators.postfix]] }).value,
     operator_words: [o for o: LexemeWord in operator_texts],
-    reserved: [w for [w, true] in [[w, w is in [..ts_words, ..operator_words]] for w in [..parse_reserved, "_", "true", "false"]]],
+    reserved: [w for w: in [..ts_words, ..operator_words] in [..parse_reserved, "_", "true", "false"]],
     reserved_text: (join: { parts: [(ts_js: { text: w }).value for w in reserved], by: ", " }).text,
 
     // ---- brackets

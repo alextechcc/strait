@@ -272,9 +272,6 @@ pub struct Ev {
     /// The facts given to the postlude's passes as text (`passes.rs`): kept as long as the
     /// evaluator, which knows a literal by where its tree is.
     pub(crate) pass_givens: Vec<Rc<ast::Expr>>,
-    /// Where the library's `main` is written (`load_main`): the program's names as fields of
-    /// one struct, written by the library, so a name no struct may write (`sum`) is one there.
-    pub(crate) main_literal: usize,
     /// What the program reads, for the names and fields nothing reads (`unused.rs`).
     pub unused: super::unused::Unused,
     /// Above zero while an exported name is checked: every field worked out then is read
@@ -453,6 +450,16 @@ pub struct Ev {
     /// struct around it, which is being worked out, is not decided there). A field lets go of
     /// the hits on itself once it has its answer: what reads it from then on reads that.
     pub busy_hits: Vec<(*const StructV, String)>,
+    /// The places of the program's own text where a field was read while it was being worked
+    /// out, and that field (the first few, each place once): an empty value that follows is
+    /// told with them (`compile`), since a name that finds the field being written (`{ text }`
+    /// inside braces on the right of `text:`, or `text` inside `(join: { … })`, which is
+    /// `join`'s own `text`) is far from where the emptiness shows.
+    pub self_reads: Vec<(Span, String, String)>,
+    /// The names being read that found a field, innermost last (`lookup_held`): where a
+    /// field read while it is being worked out was asked from (`self_reads`). Each is
+    /// borrowed for as long as it is here.
+    name_reads: Vec<*const ast::Name>,
     /// How many `outer_field`s are being worked out (the outermost lets `busy_hits` go).
     pub outer_depth: usize,
     /// The fields found to need themselves (`{ n: n - 1 }`) inside a choice made as the
@@ -489,6 +496,10 @@ pub struct Ev {
     /// Each struct value needed so far that has a key, by its key, with the values the key
     /// names kept alive (`twins.rs`).
     pub twins: super::val::FastMap<super::twins::SKey, super::twins::Held>,
+    /// What a struct set's statements say of one field, kept for the next value asked whether
+    /// it is in the set, where they read nothing of the value (`fits_struct`): by the set, the
+    /// field and the way to read; the set held weakly, so an entry answers only while it lives.
+    pub set_field_said: super::val::FastMap<(usize, String, u8, u32, u64), (std::rc::Weak<StructV>, V)>,
     /// How many structs made (`Made::mark`) the next collection waits for (`collect.rs`).
     pub collect_at: u64,
     /// A regex being made of a pattern the compiler wrote (`template_set`): not compiled
@@ -876,7 +887,6 @@ impl Ev {
             warnings: vec![],
             silences: vec![],
             pass_givens: vec![],
-            main_literal: 0,
             unused: Default::default(),
             unused_all: 0,
             rest_arms: HashMap::default(),
@@ -943,6 +953,8 @@ impl Ev {
             sym_names: HashMap::default(),
             field_cycles: 0,
             busy_hits: Vec::new(),
+            self_reads: Vec::new(),
+            name_reads: Vec::new(),
             outer_depth: 0,
             needs_itself: Vec::new(),
             expanding_sets: Vec::new(),
@@ -956,6 +968,7 @@ impl Ev {
             checking_structs: Vec::new(),
             made: Made::default(),
             twins: Default::default(),
+            set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
             writing_pattern: false,
             refining: 0,
@@ -1242,7 +1255,6 @@ impl Ev {
         };
         let i = self.defs.len();
         let s = Rc::new(s);
-        self.main_literal = &s.right as *const ast::Expr as usize;
         self.defs.push(Rc::new(NameDef {
             name: name.to_string(),
             sources: vec![Source::Stmt(s)],
@@ -1952,13 +1964,32 @@ impl Ev {
         self.lookup_held(name, env, up).map(V::read)
     }
 
+    /// A field `f` read while it is being worked out: the innermost name of the program's own
+    /// text being read then is where it was asked from (`self_reads`).
+    #[cold]
+    fn note_self_read(&mut self, f: &str) {
+        for &n in self.name_reads.iter().rev() {
+            // SAFETY: a name is in `name_reads` only while `lookup_held` borrows it
+            let n = unsafe { &*n };
+            if self.in_own_text(n.span) {
+                if !self.self_reads.iter().any(|(at, _, _)| at.byte_range() == n.span.byte_range()) {
+                    self.self_reads.push((n.span, n.name.clone(), f.to_string()));
+                }
+                return;
+            }
+        }
+    }
+
     fn lookup_held(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
         // (asked by the `:` this name is the left of, before anything else is worked out)
         let raw = std::mem::take(&mut self.raw_top);
         match self.meaning(name, env, up) {
             Meaning::Field(this) => {
                 self.note_read_of(&this, &name.name);
-                return self.field(&this, &name.name, name.span);
+                self.name_reads.push(name as *const ast::Name);
+                let r = self.field(&this, &name.name, name.span);
+                self.name_reads.pop();
+                return r;
             }
             Meaning::This(this) => return Ok(V::Struct(this)),
             Meaning::Member(of, field) => return self.field(&of, &field, name.span),
@@ -3195,23 +3226,24 @@ impl Ev {
     ) -> R<V> {
         let lit = self.lit(e, entries, env)?;
         let group = group.unwrap_or_default();
-        // `{ abs: _ }` says nothing about `abs`, and is how the book writes "has `abs`"
-        // (section 10); a statement that says something about such a field is refused
+        // a field a struct writes meets what the sets it is in say of it (a list's `sum` is
+        // `Cons`'s too), as any two statements do; a field the library provides for every
+        // value (`graph`) has an answer no statement is written for, so a statement about it
+        // cannot agree with it, and is refused (OPEN_QUESTIONS 129). `{ graph: _ }` says
+        // nothing about it, and is how a pattern writes "has `graph`".
         let reserved = lit.stmts.iter().find_map(|st| {
             let n = st.left.as_name()?;
-            (super::library::RESERVED_FIELDS.contains(&n.name.as_str())
+            (super::library::EVERY_VALUE_PROVIDES.contains(&n.name.as_str())
                 && !matches!(st.right.kind, ast::ExprKind::Any))
             .then(|| n.name.clone())
         });
-        // the library writes the fields every value has (`prelude.graph`)
-        let reserved = reserved.filter(|_| !in_library(env) && e as *const ast::Expr as usize != self.main_literal);
         if let Some(r) = reserved {
             return Err(Error::new(
                 "E-RESERVED",
                 e.span,
-                format!("`{r}` is a field every value already has, so no struct may have a field of that name"),
+                format!("`{r}` is a field every value already has, which the compiler answers, so no struct may write it"),
             )
-            .with_because("the library writes the fields every value has (section 10)")
+            .with_because("the library provides it for every value: no written statement could agree with its answer (section 10, OPEN_QUESTIONS 129)")
             .with_help(format!("give the field another name, such as `{r}_value`")));
         }
         if let Some(n) = group.value_name.borrow().as_ref() {
@@ -4128,6 +4160,9 @@ impl Ev {
             return Ok(Ok(match v {
                 V::Val(_) => v,
                 _ => {
+                    if self.self_reads.len() < 8 {
+                        self.note_self_read(f);
+                    }
                     // inside a choice made as the program runs, the arm this is in is empty:
                     // kept, so that Rust is not made of what is left (rust-gaps G0)
                     if self.residual > 0 {

@@ -180,6 +180,11 @@ reads a component's `key`).
 of its spelling, the one being written included ([Where a name is looked for](../names/where-a-name-is-looked-for.md)),
 so `editing: editing == n` reads the field it writes, not the `editing` outside the braces.
 When a name of that spelling is outside, the warning says so: `^editing` is the outer one.
+The same reading, with no warning, finds a field of what the braces narrow, or the field of
+braces further out being written: in `(join: { parts: [c for c in text.chars], by: "" })`,
+`text` is `join`'s own `text`, worked out from `parts`, and in `text: (replace: { text, … })`
+the `{ text }` is the `text` being written. Each needs itself and has no value; the error
+names the name that did (`^^text` is the `text` two out).
 
 **A copied field that hides an outer name** (`W-COPY-HIDES`). The fields `..x` copies are
 names in its braces ([Copying](../set-operations/copying.md)). One read beside the copy, where

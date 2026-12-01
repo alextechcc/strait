@@ -319,7 +319,7 @@ The parser reads them as three ranks, `not` tightest, then `and`, then `or`. Ple
 
 - `len` of a text: characters or bytes? (`"°C".len`)
 - `round` of a half (`2.5.round`): away from zero, or to even?
-- `[].sum`: 0, or does it need a list not known to be empty?
+- ~~`[].sum`: 0, or does it need a list not known to be empty?~~ 0 (question 42, 2026-12-01).
 - the order of Bools and of texts for `cmp`; lists of different lengths (`[1, 2] < [1, 2, 0]`);
 - "alphabetical" order in `fields` with capital letters (section 11's `Dims` has `A` and `K`);
 - ~~may a `Float32` be compared with a `Float64`?~~ Yes, exactly (question 53, 2026-11-27).
@@ -766,7 +766,10 @@ the reactive page example does now).
   sensor example (`samples.sum` of a window that may be empty) and several tests. Options:
   (a) `[].sum` is 0, written as `{ len: 0, sum: 0 } | …` in the library (this answers the `[].sum`
   point of question 17); (b) refuse, and require a `match` proving the list is not empty first.
-  Recommended: (a).
+  Recommended: (a). **Decided (a)** (branch `eval-gaps-2`, 2026-12-01, under the designer's "take every
+  recommended path"): `Empty` says `sum: 0`, so `[].sum` is `0` while compiling as when the
+  program runs; `Cons`'s `sum` adds no `0` to a list that has members (`[2.5f64].sum` is the
+  `F64` itself).
 - **How the library's written definitions get their quick Rust versions.** `split`, `join`,
   `replace`, `same` and `get` are written in the language, but when their inputs arrive while
   the program runs, the compiler uses Rust's own versions, found by the definition's name. To do
@@ -7025,3 +7028,60 @@ a mark on the definition, `X.build.runtime: …`, read as the other settings are
 finds a runtime definition by its mark, never by its name. To build after the identity and
 events decisions (the protocol fields are being renamed there), touching the evaluator and the
 generator together.
+
+---
+
+## 129. Which field names may a struct of yours write? (raised 2026-12-01 on branch `eval-gaps-2`; decided the same day as recommended: (b))
+
+**What it is.** The book ("What a value already has") says the names of the fields the library
+gives values of a kind (`abs`, `round`, `f64` of numbers; `trim`, `chars` of texts; `sum`, `min`,
+`sorted` of lists; `graph` of every value) are *reserved*: no struct may have a field of one of
+those names (`E-RESERVED`). The compiler keeps that as a Rust list of names
+(`RESERVED_FIELDS`), not as anything the prelude says. Since the optimizer's passes read the
+program as a struct (`main`, `graphlang.graph`), a program with a top-level name `sum` is a
+struct with a field `sum`, and was refused; the compiler then exempted `main`'s literal by its
+address, a special case (CLAUDE.md: `main.graph` is a struct like any other).
+
+**Examples.**
+
+```graph
+stats: { values: [Int32; _], sum: values.sum, count: values.len };   // refused today
+sum:   [3, 4].sum;                                                    // a top-level name: refused
+                                                                      // unless `main` is exempt
+pair:  Cons: { first: 1, rest: Empty, sum: 5 };                       // a list that says its sum
+box:   { graph: 3 };                                                  // every value has `graph`
+```
+
+**What other languages do.** Rust has no reserved field names: a struct may have a field
+`len` beside the `len` method of a trait, and paths say which is meant. Python lets a class
+define `sum` or `abs` as attributes; only dunder names have meaning to the language. Haskell
+record fields share the namespace of functions, so a field `sum` clashes with the Prelude's
+`sum` unless it is hidden on import.
+
+**Options.**
+
+- **(a) Keep the list, and exempt `main`** (as built after `optimizer-passes`): a rule that
+  depends on which struct it is, and a list of spellings the prelude never states.
+- **(b) The statements decide.** No list of names: a field a struct writes meets what is said
+  about that field by the sets the struct is in, as any two statements about a field do. A list
+  written as a struct (`Cons: { …, sum: 5 }`) meets `Cons`'s own `sum`, and the two must agree
+  (here they do not: `pair` is `never`, `E-NEVER`). A struct that is not a number, a text or a
+  list may have a field `sum`, `abs` or `trim`: nothing else says anything about it, as with
+  `type`. `main`'s top-level `sum` is that case. The one field no written statement can agree
+  with is a field the library *provides* for every value, since its answer is not written:
+  that is `graph` alone, which `{ graph: 3 }` is refused for (`E-RESERVED`), as a pair of a
+  `for` in braces already is.
+- **(c) Reserve nothing**, `graph` included: `{ graph: 3 }.graph` would be 3, and the tools
+  that read `graph` would read the struct's.
+
+**Consequences.** (b) lets programs use the natural names (`total`, `sum`, `min` of a
+report), and makes `main` a struct like any other. A value read with `.sum` is then the struct's
+own field when it writes one, whatever it is; a list's `sum` is still the prelude's. `graph`
+stays out of reach of programs, by the provided fields' table (the language cannot state
+`graph`), not by a list of spellings.
+
+**Recommendation: (b).**
+
+**Decided (b)** (eval-gaps-2, under the designer's "take every recommended path", 2026-12-01).
+The book's "What a value already has" says so; `RESERVED_FIELDS` and `main`'s exemption are
+gone.

@@ -148,6 +148,18 @@ pub(crate) fn compile_parsed_checking(
     // a name that reads another than it seems (a field reading itself, a copied field hiding
     // an outer name) often gives an error far from it: the warnings are steps of why
     let r = r.map_err(|mut e| {
+        // a field read while it was being worked out is most often a name that finds the
+        // field being written rather than the one meant further out
+        if e.code == "E-NEVER" {
+            for (at, n, f) in &ev.self_reads {
+                let what = if n == f { format!("is read while it is being worked out") } else { format!("needs `{f}`, which is being worked out") };
+                e.because.push(format!(
+                    "perhaps line {}, column {}: `{n}` here {what}, so it needs itself: a name finds the nearest field of its spelling, the one being written included, among the fields of the braces it is in and, in `(x: {{ … }})`, those of `x`; `^{n}` is the next one out",
+                    at.start().line,
+                    at.start().column + 1
+                ));
+            }
+        }
         for w in &ev.warnings {
             if matches!(w.code, "W-READS-ITSELF" | "W-COPY-HIDES") && w.line() != e.line() {
                 e.because.push(format!("perhaps line {}: {} ({})", w.line(), w.message, w.code));

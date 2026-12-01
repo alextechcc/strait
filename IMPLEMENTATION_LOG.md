@@ -6852,6 +6852,96 @@ graph-codegen `targets` (`ev_log_all`); cargo-graph `targets_compare` (`ev_log_a
 graph-compiler `sections` (tuning, silence), lib `the_names_every_program_sees_are_frozen`.
 Not run: the full tiers.
 
+## 2026-12-01 — Evaluator gaps, round 2: fields that need themselves through the library, a name two parts of a `for` make, `html.graph`'s names within the budget, `[].sum`, reserved names (branch `eval-gaps-2`)
+
+TODO ("The tree-sitter grammar", "tooling.graph: what is left", "Found merging
+`optimizer-passes`"), ROADMAP §5, DESIGN_TYPES §7 ("Choices taken while building
+`eval-gaps-2`"), OPEN_QUESTIONS 42 and 129. No library field is answered natively that was not.
+
+**1. The tree-sitter printer's three `E-UNSUPPORTED`s were fields that need themselves.** The
+forms the printer was first written in (found in the branch's history):
+`(join: { parts: [match c { … } for c in text.chars], by: "" }).text`,
+`(join: { parts: (split: { text, by: this }).parts, by }).text` and
+`text: (replace: { text: (replace: { text, … }).text_after, … })`. In each, `text` is a field
+of the braces it is read in (`join`'s own `text`, or the outer braces' `text` being written),
+so the field needs itself, and by the book has no value, as `{ a: (h: { a: (h: { a }).v }).v }`
+already was (`E-NEVER`). The cycle gave the inner field `never`, and the library's text fields
+answered natively (decided E) refused a `never` input with "not built yet". Now:
+
+- `split`, `join`, `replace`, `format` and the text tests give no value when one of what they
+  are worked out from has none (`library.rs`, `no_value`), as their written definitions do;
+- an `E-NEVER` says which name was read while it was being worked out (`Ev::self_reads`,
+  noted where a busy field is met, from the innermost name of the program's own text being
+  read, `name_reads`): "perhaps line 1, column 83: `text` here needs `parts`, which is being
+  worked out, so it needs itself: a name finds the nearest field of its spelling, …";
+- the book's "A field that reads itself" names the two forms.
+
+The printer keeps each `replace` in a field of its own (the right form; `^^text` is the other);
+its reserved words are written `[w for w: in […] in […]]`. `cargo graph tree-sitter --check`
+passes. Tests: `s03_names::a_name_that_finds_the_field_being_written_has_no_value`.
+
+**2. A name two parts of one `for` make.** The book: "a `for` is one scope, so a name made in
+two of its `in` parts is said twice, and must be the same in both". The compiler's definition
+finder gave the body's `k` the second part's place only (a frame for each part), `tool_names`
+the first's (it read the second as a use). Both now give one name with both places, as for a
+name said twice in one pattern (`[a, a]`, where the compiler already did): the finder's frame
+for a part holds the earlier parts' places of the names it makes again; `tool_pattern` makes a
+name `made` already again (merged) rather than reading it. `units.graph` (169 names) is in
+`AGREE`. Tests: `tooling::names_of_patterns`.
+
+**3. `tool_names` of `html.graph`** (1,546 names read, 216 statements): 23.2 million steps
+(over the 20 million budget) → 15.9 million, 10.7 s → 8.8 s (the `sections` test binary, the
+budget raised to see the first). Profiled with `GRAPH_FIELD_PROFILE` and, for the while, a
+count of expressions worked out by place (taken out again):
+
+- **The set of a `for`'s pattern `x: set` is worked out once a walk** (`matching.rs`,
+  `within_set` and `walk_within`; `forc.rs`, `for_clauses`; a lazy walk keeps it in its `Gen`):
+  it is worked out where the pattern is, never from the member.
+- **What a struct set's statements say of a field, where they read nothing of the value
+  asked, is kept for the next value** (`sets.rs`, `set_field_statements`, `says_alone`;
+  `Ev::set_field_said`, by the set held weakly, the field, the pieces left to ask and the way
+  to read): `[d for d: { name: == wanted } in frame]` worked `== wanted` out for each member
+  (685,000 times), and `x: SyntaxStatement: { left: SyntaxName: { name: == d.name } }` its
+  `d.name` for each statement of the file for each name of it. With the first, 23.2 → 15.9
+  million; the library outline these programs read 3.4 → 2.4 million.
+- Tried and taken out: **a long list met again keyed by its address** (`VKey::ListAt`, the
+  second time the same list is given to a struct): 15.9 → 13.4 million, but the whole
+  prelude's parse held 286 MB more (1,454 → 1,740 MB; each step of the parser is given the
+  same token list, so each got a key), as on `eval-cost-3`. And keying a copy (`{ ..cx,
+  frames: … }`) in the plain way of reading: the contexts were shared, and the steps did not
+  fall.
+
+`html.graph` now reads alike (1,112 names) and is in `AGREE`. The rest of the evaluator, in
+release (`textbench`, the prelude as at 9c4530e5): lexing 60,000 chars 2.88 → 2.77 s (heap
+77 MB); the whole prelude parsed 25.6 s, heap 1,546 MB → 24.8 s, 1,470 MB.
+
+What is left is algorithmic in `tooling.graph`: each name read that its inner scopes do not
+make is looked for along the file's top scope (about 200 names) with a walk, and each scope
+entered makes a `ToolContext` whose definition's statements are worked out again.
+
+**4. `[].sum` and reserved names** (TODO, "Found merging `optimizer-passes`"):
+
+- **`[].sum` is `0`** (OPEN_QUESTIONS 42, decided (a), its recommendation): `Empty` says
+  `sum: 0`; the store's answer for an empty list is `0`; a list that arrives may be empty, and
+  its `sum` as the program runs is in its members' set or `0` (an exact list's bounds already
+  held `0`). The generated Rust's `iter().sum()` gives `0` too. Test:
+  `library::the_sum_of_a_list_that_may_be_empty_agrees` (the evaluator and the `graph!`
+  struct on `[]`, `[4]`, `[3, -1, 9]`). The book's limits page loses the item.
+- **No reserved list** (OPEN_QUESTIONS 129, raised and decided (b) here): a field a struct
+  writes meets what the sets it is in say of it (`Cons: { first: 1, rest: Empty, sum: 5 }`
+  has no value); a struct that is not a number, a text or a list may write `sum`, `abs`,
+  `trim`; `main` is a struct like any other (`main_literal` and its exemption are gone). Only
+  `graph`, which the library provides for every value (`EVERY_VALUE_PROVIDES`), is refused
+  (`E-RESERVED`). Tests: `s10_library::library_field_names_are_reserved`; `many_expansions`
+  now refuses `{ graph: 2 }`.
+
+**Not reached:** the lexer (task 4).
+
+Tests run (after merging `book-implementation-wip` at b71ffec8, which fixed the three tests
+the `optimizer-passes` merge had broken): graph-compiler lib and `sections`, graph `all`
+filtered to `book_examples`, `library`, `event`, cargo-graph `tree_sitter`. Not run: the full
+tiers.
+
 ## 2026-12-01 — Three tests broken by merging `optimizer-passes` with `eval-cost-3` (branch `passes-fix`)
 
 Two bugs came in with `optimizer-passes`. Neither branch's own tests reached them. They showed

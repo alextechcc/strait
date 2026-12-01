@@ -427,7 +427,7 @@ impl Ev {
     /// program or library already worked out whose definition it is built from, other than
     /// the value itself (`trip` is built from `Kilometres`); for anything else, its value or
     /// set as written.
-    fn kind_name(&mut self, v: &V) -> String {
+    pub(crate) fn kind_name(&mut self, v: &V) -> String {
         if let V::Struct(sv) = v {
             let keys = sv.lit_keys();
             let mut best: Option<(usize, String)> = None;

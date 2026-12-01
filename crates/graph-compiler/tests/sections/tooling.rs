@@ -238,6 +238,13 @@ fn names_of_patterns() {
     agrees("p: { x: 1, y: 2 };\nks: [k for k: _ in p];\nvs: [v for _: v in p];\n");
     agrees("pair: [1, 2];\n[one, two]: pair;\nt: one + two;\n");
     agrees("Odd: id;\nv: Int32 | Odd;\nw: match v { Odd => 0, n: Int32 => n };\n");
+    // a name said twice in one pattern, or made in two `in` parts of one `for`, is one name
+    // with both places (units.graph's `{ k: x + y for k: x in a.dims, k: y in b.dims }`)
+    agrees("xs: [[1, 1], [1, 2]];\nys: [a for [a, a] in xs];\n");
+    agrees("p: { x: 1 };\nq: { x: 2 };\nc: { k: v + w for k: v in p, k: w in q };\n");
+    let m = mine("p: { x: 1 };\nq: { x: 2 };\nc: { k: v + w for k: v in p, k: w in q };\n").unwrap();
+    let (_, _, k) = m.iter().find(|(at, n, _)| *at == (3, 6) && n == "k").expect("the body's `k`");
+    assert_eq!(k.here, [(3, 19), (3, 30)].into(), "{k:?}");
 }
 
 #[test]
@@ -281,6 +288,10 @@ const AGREE: &[&str] = &[
     "crates/graph-html/notebook.graph",
     "crates/graph-embedded-gui/display.graph",
     "crates/graph-web/examples/inputs.graph",
+    // (a name two `in` parts of one `for` make: one name with both places, branch `eval-gaps-2`)
+    "crates/graph/examples/units/units.graph",
+    // (within the budget since branch `eval-gaps-2`: 15.9 million steps)
+    "crates/graph-html/html.graph",
 ];
 
 #[test]
@@ -799,6 +810,9 @@ fn scratch() {
         for (k, n) in top {
             println!("  {n:>9} {k}");
         }
+    }
+    if std::env::var("TOOL_ALL").is_ok() {
+        println!("tool_names: {:#?}\ncompiler: {:#?}", mine(&text), theirs(&text));
     }
     let t0 = std::time::Instant::now();
     match agree(&text) {

@@ -70,6 +70,86 @@ impl Ev {
         Ok(Some(tail))
     }
 
+    /// The set a pattern `p: A: B` asks a value to be in (`A: B`, the sets met first, so
+    /// `k: Int32: > 5` asks `> 5` only of numbers), checked to be one some value fits, and
+    /// the pattern before the sets. It is worked out where the pattern is, not from the
+    /// value: a `for` works it out once for every member it walks (`for_clauses`).
+    pub(crate) fn within_set<'p>(&mut self, p: &'p ast::Pattern, env: &Env, arm: bool) -> R<(V, &'p ast::Pattern)> {
+        use ast::PatternKind as P;
+        let P::Within { pattern, set } = &p.kind else {
+            unreachable!("`within_set` is asked of a pattern `p: set`")
+        };
+        let s = self.eval(set, env)?;
+        let mut s = self.as_pattern(s);
+        let mut pattern: &ast::Pattern = pattern;
+        let mut sets: Vec<&ast::Expr> = vec![set];
+        while let P::Within {
+            pattern: inner,
+            set: s2,
+        } = &pattern.kind
+        {
+            let a = self.eval(s2, env)?;
+            s = self.meet(a, s, s2.span)?;
+            sets.push(s2);
+            pattern = inner;
+        }
+        self.never_matches(pattern, &s, &sets, p, env, arm)?;
+        Ok((s, pattern))
+    }
+
+    /// Takes `v` apart with the pattern `p: set` (`p` the pattern before the sets, `s` what
+    /// `within_set` worked out of them).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn walk_within(
+        &mut self,
+        v: &V,
+        p: &ast::Pattern,
+        pattern: &ast::Pattern,
+        s: &V,
+        env: &Env,
+        out: &mut Vec<(String, V)>,
+        arm: bool,
+    ) -> R<Fit> {
+        use ast::PatternKind as P;
+        let P::Within { set, .. } = &p.kind else {
+            unreachable!("`walk_within` is asked of a pattern `p: set`")
+        };
+        let s = s.clone();
+        let f = self.fits(v, &s, set.span)?;
+        // a test the facts of the arm around already decide (a member of a walk known
+        // to be kept): the value is wholly in the set, or not at all
+        let f = match f {
+            Fit::Test(c) if arm => match self.prove_in_arm(c) {
+                V3::Yes => Fit::Yes,
+                V3::No => Fit::No,
+                V3::Unknown => f,
+            },
+            _ => f,
+        };
+        if f == Fit::No {
+            self.walk(&V::Never, pattern, env, out, arm)?;
+            return Ok(Fit::No);
+        }
+        // a value wholly in the set is already narrowed (a list that arrives keeps
+        // what is known of its members)
+        let nv = if f == Fit::Yes {
+            v.clone()
+        } else if arm {
+            self.narrow(v, &s, set.span)?
+        } else {
+            self.meet(v.clone(), s, set.span)?
+        };
+        // what is before `:` is a pattern like any other: a name is read or new by
+        // the one rule, and a new one names the value narrowed
+        if let P::Name(n) = &pattern.kind {
+            if arm && self.pattern_reads(&n.name, env)? {
+                self.lint_read_before_set(n, env);
+            }
+        }
+        let f2 = self.walk(&nv, pattern, env, out, arm)?;
+        Ok(self.fit_and(f, f2))
+    }
+
     /// Takes `v` apart with the pattern `p`: whether it fits, and the names the pattern makes.
     /// In an arm (`arm`), a name is known to be in the arm's set; on the left of a statement,
     /// a name and a set after `:` are statements, so the set narrows the value (section 4).
@@ -117,58 +197,9 @@ impl Ev {
                 }
                 self.fits(v, &s, e.span)
             }
-            P::Within { pattern, set } => {
-                // `p: A: B` asks whether the value is in `A: B`: the sets are met first
-                // (so `k: Int32: > 5` asks `> 5` only of numbers)
-                let s = self.eval(set, env)?;
-                let mut s = self.as_pattern(s);
-                let mut pattern = pattern;
-                let mut sets: Vec<&ast::Expr> = vec![set];
-                while let P::Within {
-                    pattern: inner,
-                    set: s2,
-                } = &pattern.kind
-                {
-                    let a = self.eval(s2, env)?;
-                    s = self.meet(a, s, s2.span)?;
-                    sets.push(s2);
-                    pattern = inner;
-                }
-                let pattern: &ast::Pattern = pattern;
-                self.never_matches(pattern, &s, &sets, p, env, arm)?;
-                let f = self.fits(v, &s, set.span)?;
-                // a test the facts of the arm around already decide (a member of a walk known
-                // to be kept): the value is wholly in the set, or not at all
-                let f = match f {
-                    Fit::Test(c) if arm => match self.prove_in_arm(c) {
-                        V3::Yes => Fit::Yes,
-                        V3::No => Fit::No,
-                        V3::Unknown => f,
-                    },
-                    _ => f,
-                };
-                if f == Fit::No {
-                    self.walk(&V::Never, pattern, env, out, arm)?;
-                    return Ok(Fit::No);
-                }
-                // a value wholly in the set is already narrowed (a list that arrives keeps
-                // what is known of its members)
-                let nv = if f == Fit::Yes {
-                    v.clone()
-                } else if arm {
-                    self.narrow(v, &s, set.span)?
-                } else {
-                    self.meet(v.clone(), s, set.span)?
-                };
-                // what is before `:` is a pattern like any other: a name is read or new by
-                // the one rule, and a new one names the value narrowed
-                if let P::Name(n) = &pattern.kind {
-                    if arm && self.pattern_reads(&n.name, env)? {
-                        self.lint_read_before_set(n, env);
-                    }
-                }
-                let f2 = self.walk(&nv, pattern, env, out, arm)?;
-                Ok(self.fit_and(f, f2))
+            P::Within { .. } => {
+                let (s, inner) = self.within_set(p, env, arm)?;
+                self.walk_within(v, p, inner, &s, env, out, arm)
             }
             P::List { items, rest } => {
                 // a list with no end: members written first are read one by one; a pattern
@@ -2181,4 +2212,13 @@ fn named_field(f: &ast::Name, q: &ast::Pattern) -> Option<ast::Pattern> {
         _ => return None,
     };
     Some(ast::Pattern { kind, span: q.span })
+}
+
+/// The pattern before the sets of a pattern `p: A: B` (`p`).
+pub(crate) fn within_inner(p: &ast::Pattern) -> &ast::Pattern {
+    let mut q = p;
+    while let ast::PatternKind::Within { pattern, .. } = &q.kind {
+        q = pattern;
+    }
+    q
 }

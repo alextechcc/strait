@@ -147,7 +147,7 @@ mod slow {
             program("tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value }; tri.build.visible: true;"),
             program("kept: { t: Token, same: t }; kept.build.visible: true;"),
             // an error of another code, at a token inside a statement
-            program("box: { w: 1, reversed: 2 }; box.build.visible: true;"),
+            program("box: { w: 1, graph: 2 }; box.build.visible: true;"),
             // an error in an included file: Rust points at the `include` statement
             program("include \"bad.graph\";\n y: 1; y.build.visible: true;"),
         );

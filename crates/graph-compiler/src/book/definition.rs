@@ -485,11 +485,15 @@ impl Finder {
                 for ast::Clause { pattern, list, .. } in &f.clauses {
                     self.expr(list);
                     self.pattern(pattern, None);
-                    let names = pattern
-                        .names()
-                        .into_iter()
-                        .map(|n| (n.clone(), pattern.span))
-                        .collect();
+                    // a `for` is one scope: a name an earlier part made, said again here, is
+                    // the same name, with the places of both
+                    let mut names: Vec<(ast::Name, Span)> = Vec::new();
+                    for n in pattern.names() {
+                        for f in &self.frames[depth..] {
+                            names.extend(f.names.iter().filter(|(m, _)| m.name == n.name).cloned());
+                        }
+                        names.push((n.clone(), pattern.span));
+                    }
                     self.frames.push(SFrame { local: true, names });
                 }
                 self.expr(&f.body);

@@ -146,14 +146,12 @@ pub fn rust_types() -> std::collections::BTreeMap<String, String> {
         .clone()
 }
 
-/// Field names no struct of a program may have (section 10: "These names are reserved").
-/// `first`, `rest` and `len` make a struct a list, and the operator
-/// fields and `repr` and `display` may be given by any struct (sections 9 and 10), so those
-/// are not here.
-pub const RESERVED_FIELDS: &[&str] = &[
-    "graph", "abs", "floor", "ceil", "round", "f64", "f32", "sum", "min", "max",
-    "sorted", "reversed", "trim", "upper", "lower", "chars", "int",
-];
+/// The fields the library provides for every value, answered here (`graph_of`): what the
+/// compiler knows about a value, which no statement of the language can state. A struct may
+/// not write one (`E-RESERVED`): its statement could not agree with an answer that is not
+/// written (OPEN_QUESTIONS 129). Every other field a struct writes meets what the sets it is
+/// in say of it, as any two statements do.
+pub const EVERY_VALUE_PROVIDES: &[&str] = &["graph"];
 
 /// The names that back the language's notation: the operators and comparisons, the
 /// holes of `format`, and the `suffix` of a literal maker (book, "Literals"). The same list as the library's `notation` (`prelude.graph`; a test
@@ -337,6 +335,14 @@ fn rc_text(v: &V) -> Option<Rc<str>> {
     }
 }
 
+/// Whether one of the values a provided field is worked out from is empty: then the field
+/// has no value either, as its written definition says (a `match` of `never` takes no arm).
+/// (A field that needs itself is empty: `(join: { parts: [c for c in text.chars] }).text`
+/// reads `join`'s own `text`.)
+fn no_value(vs: &[&V]) -> bool {
+    vs.iter().any(|v| v.is_never())
+}
+
 fn known_text(v: &V) -> Option<String> {
     match v {
         V::Val(Value::Str(s)) => Some(s.to_string()),
@@ -377,10 +383,16 @@ impl Ev {
             ProvidedOp::ProgramErrors => return self.program_errors(sv, span).map(Some),
             ProvidedOp::Format => {
                 let t = get(self, "text")?;
+                if t.is_never() {
+                    return Ok(Some(V::Never));
+                }
                 // (sets that hold no term, kept as they are where nothing is given later
                 // (`field_end`): needed, they would be made one member given later)
                 let w = self.field(sv, "with", span)?;
                 let w = if super::residual::sets_without_term(&w) { w } else { self.need(w, span)? };
+                if w.is_never() {
+                    return Ok(Some(V::Never));
+                }
                 let Some(t) = known_text(&t) else {
                     return unsupported(span, "`format` with a text that is a set of many texts");
                 };
@@ -394,6 +406,9 @@ impl Ev {
             }
             ProvidedOp::Split => {
                 let (t, b) = (get(self, "text")?, get(self, "by")?);
+                if no_value(&[&t, &b]) {
+                    return Ok(Some(V::Never));
+                }
                 // known texts: Rust's `str::split` (`texts.rs`); the written `split` is
                 // `never` for an empty `by`, which it works out itself
                 if let (Some(t), Some(b), false) = (rc_text(&t), rc_text(&b), self.texts_as_written) {
@@ -410,6 +425,9 @@ impl Ev {
             }
             ProvidedOp::Join => {
                 let (p, b) = (get(self, "parts")?, get(self, "by")?);
+                if no_value(&[&p, &b]) {
+                    return Ok(Some(V::Never));
+                }
                 // known texts: one after another with `by` between (`texts.rs`); a view of a
                 // text's chars joined by `""` is the part of the text it views
                 if let (Some(by), false) = (rc_text(&b), self.texts_as_written) {
@@ -450,6 +468,9 @@ impl Ev {
             }
             ProvidedOp::Replace => {
                 let (t, a, w) = (get(self, "text")?, get(self, "this")?, get(self, "with")?);
+                if no_value(&[&t, &a, &w]) {
+                    return Ok(Some(V::Never));
+                }
                 // known texts: Rust's `str::replace` (`texts.rs`); an empty `this` is `never`
                 // as written (it is `split` by it)
                 if let (Some(t), Some(a), Some(w), false) = (rc_text(&t), rc_text(&a), rc_text(&w), self.texts_as_written) {
@@ -503,6 +524,9 @@ impl Ev {
             }
             ProvidedOp::TextTest(at) => {
                 let (t, a) = (get(self, "text")?, get(self, "this")?);
+                if no_value(&[&t, &a]) {
+                    return Ok(Some(V::Never));
+                }
                 // known texts: Rust's `starts_with`, `ends_with` and `contains` (`texts.rs`)
                 if let (Some(t), Some(a), false) = (rc_text(&t), rc_text(&a), self.texts_as_written) {
                     let yes = match at {
@@ -958,7 +982,7 @@ impl Ev {
         };
         if !view.has(name) {
             return match name {
-                "sum" | "min" | "max" => err(
+                "min" | "max" => err(
                     "E-NO-FIELD",
                     span,
                     format!("`{name}` needs a list known not to be empty"),
@@ -986,7 +1010,9 @@ impl Ev {
         if items.is_empty() {
             return Ok(match name {
                 "reversed" | "sorted" => Some(list_of(vec![])),
-                // as the written `List`: an empty list has no `sum`, `min` or `max`
+                // as the written `List`: an empty list's `sum` is `0` (`Empty`'s), and it has
+                // no `min` or `max`
+                "sum" => Some(V::Val(Value::int(0))),
                 _ => {
                     return err(
                         "E-NO-FIELD",

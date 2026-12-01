@@ -1156,21 +1156,22 @@ either_all: { of: List, value: match of {
 // read from the alternative of this definition the list is in.
 //
 // `List` mentions itself, and holds what can be built from it in finitely many steps (section
-// 8): every list ends, and its `len` is a whole number. An empty list has no `sum`, `min` or
-// `max` (OPEN_QUESTIONS 17 asks about `[].sum`).
+// 8): every list ends, and its `len` is a whole number. An empty list has no `min` or `max`;
+// its `sum` is 0 (OPEN_QUESTIONS 42, decided (a)).
 //
 // A list is one of two shapes, each named (OPEN_QUESTIONS 6): `Empty` and `Cons`. `[]` is
 // short for `Empty`, and `[a, ..r]` for `Cons: { first: a, rest: r }`. `xs: Cons` says a list
 // is known not to be empty (what `first`, `min` and `max` need).
-/// The empty list, `[]`: its `len` is 0 and it has no `first`, `sum`, `min` or `max`.
+/// The empty list, `[]`: its `len` is 0, its `sum` is 0, and it has no `first`, `min` or `max`.
 ///
 /// ```
 /// [] is Empty
 /// [].len
+/// [].sum
 /// ```
-Empty: { len: 0, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [], is_unique: true };
+Empty: { len: 0, sum: 0, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [], is_unique: true };
 /// A list that is not empty: a `first` member and the `rest`. `xs: Cons` says a list is
-/// known not to be empty, which `first`, `sum`, `min` and `max` need.
+/// known not to be empty, which `first`, `min` and `max` need.
 ///
 /// ```
 /// [4, 5, 6].first
