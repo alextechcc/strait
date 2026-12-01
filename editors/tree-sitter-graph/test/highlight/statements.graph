@@ -1,0 +1,33 @@
+/// A shape.
+// <- comment
+Point: { x: Int, y: Int: > 0 };
+// <- variable
+//   ^ operator
+//     ^ punctuation.bracket
+//       ^ property
+//                     ^ operator
+//                       ^ operator
+//                         ^ number
+//                             ^ punctuation.delimiter
+near: match p.x { 0 => "origin", _ => f"at {p.x:>4}" };
+//    ^ keyword
+//            ^ property
+//                     ^ string
+//                               ^ variable.builtin
+//                                    ^ string
+//                                         ^ punctuation.special
+//                                             ^ string.special
+evens: [n for n in xs, m in ys] is in zs and not done;
+//        ^ keyword
+//              ^ keyword.operator
+//                              ^ keyword.operator
+//                                 ^ keyword.operator
+//                                       ^ keyword.operator
+//                                           ^ keyword.operator
+words: r"[a-z]+";
+//     ^ string.regexp
+far: { ..near, id, d: ^d * 2km };
+//     ^ operator
+//             ^ variable.builtin
+//                    ^ operator
+//                          ^ type

@@ -189,7 +189,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   cancelling; the answers' shapes in the language (`crates/graph-lsp/lsp.graph`). Left
   (TODO.md, "The language server"): speed (`tooling.graph`'s), rename, formatting,
   semantic tokens, inlay hints, the host as the `EventHandler` app.
-- [ ] The web REPL on `tooling.graph`; the tree-sitter grammar and highlights printer.
+- [x] The tree-sitter grammar and highlights printer (branch `tree-sitter`):
+  `editors/tree-sitter-graph/tree_sitter.graph` prints `grammar.js` and
+  `queries/highlights.scm` from `operators`, `Lexeme` (read as data where `parse.graph`
+  writes it) and `parse_reserved`; `cargo graph tree-sitter [--check]`; every `.graph` file
+  the parser reads parses with no error node (DESIGN_TYPES §8 records the choices).
+- [ ] The web REPL on `tooling.graph`.
 - [ ] The Rust generated from `parse.graph` replaces the evaluated parser.
 
 ## 7. The compiler, longer term (DESIGN_OPTIMIZER.md)

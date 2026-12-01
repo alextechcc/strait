@@ -646,6 +646,68 @@ what is left".
   (`Cancel::within`). `$/cancelRequest` is answered "request cancelled" (-32800). The kept
   program is made outside every flag, so a cancel never leaves it half made.
 
+### Choices taken while building `tree-sitter` (no question needed; recorded here)
+
+- **The printer is a program of its own**, `editors/tree-sitter-graph/tree_sitter.graph`,
+  not part of the library (every program would read its names). `cargo graph tree-sitter
+  [--check] [<folder>]` evaluates it and writes `(tree_sitter: { lexer }).grammar_js` to
+  `grammar.js` and `.highlights_scm` to `queries/highlights.scm`; `--check` writes nothing
+  and fails when they differ (the test
+  `the_committed_grammar_and_highlights_are_what_the_program_prints`). The host only hands
+  in `lexer` and writes texts out.
+- **The regexes are read where they are written.** A regex is a set of texts; nothing in
+  the language gives the text it was written with (`f"{LexemeWord:?}"` is not built, and a
+  `source` field would be magic). So the host hands the printer `parse.graph`'s statements as
+  data (`tooling::statements_data`, the Rust parser's tree, as the outline is made), and the
+  printer finds `Lexeme`'s statement, its alternatives in order (the `|` chain: the data form
+  of `Lexeme.any_of`) and each one's `SyntaxRegex.source`. The operator tables,
+  `parse_reserved` and the brackets are read as values (`operators.binary[o].rank`).
+- **One rule per rank, as precedence climbing reads the tables** (`_rank_1` … `_rank_12`):
+  a binary operator of rank r is `left op right` with the side it repeats on at rank r and
+  the other at the next rank (`NonAssociative`: both at the next rank, so `a..b..c` is an
+  error); a prefix operator reads its operand at its own rank when `RightAssociative`, one
+  tighter otherwise; `a.b` and `xs[i]` have shapes of their own (as `parse.graph` writes
+  them); a postfix operator that is binary too (`1..`) ends where no operand begins
+  (`prec(1, …)`, so `match 1.. {` opens the arms). `is` takes a bound of its rank
+  (`x is < 4`), as `parse_is_pattern` does. Precedence is the grammar's shape, not `prec`
+  numbers, so tree-sitter refuses what the parser refuses (`a == not b`, `a -> b`). Nodes:
+  `binary`, `prefixed`, `postfixed`, `field`, `index`, `section` (aliases of the rules of a
+  rank).
+- **A test with its subject left out** (`% 2 == 0`) starts with a binary operator tighter
+  than a range that is not a prefix operator (`% * / +`, the parser's `parse_at_section`
+  list, derived): a `section` at that operator's rank. The grammar allows it anywhere an
+  operand of that rank goes; the parser only where a comparison may begin (lenient).
+- **Tokens in `Lexeme`'s order**, so a tie goes to the earlier kind as in the lexer. The node
+  each kind becomes is the printer's table (`ts_lexeme_nodes`: `LexemeWord` is `name`, …); a
+  kind `Lexeme` gains without an entry stops the printer. The kinds `parse_token_step` skips
+  (spaces, comments) are tree-sitter's `extras`. A number's suffix (`5km`) is a word written
+  straight after it (`token.immediate` of the word regex).
+- **Reserved words:** `parse_reserved` with `_`, `true` and `false` (what `parse_name`
+  refuses), less the words no rule writes (`if`, `then`, `else`, `where`, `impl`, `static`,
+  `any`, `export`): tree-sitter takes only tokens of the grammar as reserved, so `x: if;`
+  reads as a name here (lenient). After `.` any word is a field (`handler.id`): the empty word
+  set `any_word` there.
+- **Texts with holes:** `f"`/`t"` is one token (longer than the name `f`), then immediate
+  pieces (text, escapes, `{{`, `}}`) and holes `{value:spec}`, the value read at the rank
+  after `:` (a hole's `:` starts its spec, as `parse_hole_end` says). A hole's code may write
+  a text in quotes as `\"…\"` (three programs do), read as `quoted` anywhere (lenient).
+- **What tree-sitter accepts that the parser refuses:** an unknown escape (`"\q"`), `1e5`
+  (the number 1 with the suffix `e5`), a reserved word no rule writes, a section outside a
+  comparison, `\"…\"` outside a hole. Of the
+  error corpus's 16 syntax mistakes, 14 are errors to tree-sitter (the two above are not).
+  `match: 3;`, which the parser reads as a name, is an error here.
+- **Highlights:** a later pattern wins (Neovim; the tree-sitter CLI's `test` too), so
+  `(name) @variable` comes first and the narrower patterns after. The lists of keywords,
+  word operators, symbol operators and brackets are read from the tables (`operators`,
+  `surround`, `Lexeme`); `^`, `=` and the punctuation `;`, `,`, `=>` are the printer's.
+  Capture names are Neovim's.
+- **Checked** with the tree-sitter CLI 0.25.10 (the npm package's binary, in a scratch folder;
+  nothing installed): `tree-sitter generate`, then every `.graph` file the Rust parser reads
+  parses with no `ERROR` or `MISSING` node, and the highlight tests in `test/highlight/` pass
+  (`slow::tree_sitter_reads_what_the_parser_reads`, run when `TREE_SITTER` names the CLI).
+  `src/` (the generated parser) is not committed (`.gitignore`); `tree-sitter.json` (the
+  grammar's name, scope and files) is written by hand.
+
 - `lsp.graph` is an `EventHandler` app: `Opened`, `Edited`, `Asked` in; `Replied`,
   `Published` out; `editor: Entity`; `stdio: Host: { rust: "graph_lsp::Stdio", … }`; a `Doc`
   handler per open file (`text` from `Opened`/`Edited`, `file: (parse: { text, path: uri
@@ -658,7 +720,8 @@ what is left".
 - The web REPL includes the same `tooling.graph` behind its own host, replacing `inspect.rs`
   piece by piece, with agreement tests until it is removed.
 - The tree-sitter grammar and `highlights.scm` are printed by a graphlang program from
-  `operators.*` and `Lexeme.any_of`, checked by parsing the corpus with both.
+  `operators.*` and `Lexeme.any_of`, checked by parsing the corpus with both. **Built**
+  (branch `tree-sitter`, 2026-12-01; the choices above).
 - **Decided F (a):** a new event cancels the kept program's round still running; its
   requests are answered "content modified" (as salsa does). Values are never changed in
   place, so dropping a half-finished round is safe. Checked at the budget's step counter.

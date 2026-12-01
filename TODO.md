@@ -829,6 +829,33 @@ references, completion, document symbols, positions in UTF-16 (or `utf-32`), can
 - Not answered: rename, formatting, semantic tokens, inlay hints, signature help,
   workspace symbols, incremental text sync (the whole text is sent on each change).
 
+## The tree-sitter grammar (branch `tree-sitter`, 2026-12-01) — what is left
+
+Built: `editors/tree-sitter-graph/tree_sitter.graph` prints `grammar.js` and
+`queries/highlights.scm` (`cargo graph tree-sitter`, checked up to date by a test); with the
+CLI (`TREE_SITTER=…`, `slow::tree_sitter_reads_what_the_parser_reads`) every `.graph` file
+the parser reads parses with no error node and the highlight tests pass (DESIGN_TYPES §8).
+Left:
+
+- **Lenient where the parser is not:** `"\q"`, `1e5`, the reserved words no rule writes
+  (`if`, `then`, … read as names: tree-sitter reserves only tokens of the grammar), a section
+  (`% 2`) outside a comparison, `\"…\"` outside a hole. Stricter in one place: `match`
+  as a name (`match: 3;`) is an error here.
+- **A regex's text comes from data**: the host hands in `parse.graph`'s statements (the Rust
+  parser's tree). When `f"{x:?}"` of a regex set is built (the text it is written with), the
+  printer can read `Lexeme.any_of` as values and the host hands in nothing.
+- **The printer's own pieces** (not in a table): the shapes of statements, braces, lists,
+  `match`, `for`, `include`, `extern`, the pieces of a text with holes, the node names
+  (`ts_lexeme_nodes`) and the highlight captures. When the parser's forms become data
+  (`syntax.Expr.any_of` with their shapes), these can be printed from them too.
+- **Not committed:** the generated parser (`src/`); no editor package (Neovim's
+  `parser_config`, Helix's `languages.toml`) yet; no injections or locals queries; the
+  book's ```graph blocks are not in the corpus the slow test parses.
+- **The definition check** of a program's own structs stops at `join` of a list built by a
+  walk over a list of two clauses, and at `replace` of a `replace` written inline, when the
+  givens are not known (`E-UNSUPPORTED`): the printer is written around them (one-clause
+  walks, `replace` in fields of their own).
+
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 
 Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's `str`

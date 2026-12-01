@@ -6661,3 +6661,36 @@ shutdown and exit 0. 4 s with the outline kept; the first run works it out (abou
 Tests run: graph-compiler `sections` `tooling::` and `syntax_data::`, the lib's
 `the_names_every_program_sees_are_frozen`, graph-lsp (all), cargo-graph (all). Not run: the
 full tiers, `slow::names_coverage`.
+
+## 2026-12-01 — The tree-sitter grammar and highlights, printed by the language (branch `tree-sitter`; ROADMAP §6, DESIGN_TYPES §8)
+
+**What it is.** `editors/tree-sitter-graph/tree_sitter.graph` is a program that prints the
+tree-sitter grammar (`grammar.js`) and the highlight queries (`queries/highlights.scm`) from
+the tables the parser reads: the operator tables (each operator's rank and associativity,
+the brackets), `Lexeme` (the kinds of token, in order, with their regexes) and
+`parse_reserved`. `cargo graph tree-sitter` writes the two files beside it; `--check` only
+compares. Changing a table changes the grammar; no copy of a table is kept by hand.
+
+**How the grammar follows the parser.** One rule for each rank of the operators
+(`_rank_1` … `_rank_12`), as precedence climbing reads them: what an operator takes on the
+side it does not repeat on is the next rank's values. So tree-sitter refuses what the parser
+refuses (`a == not b`, `a..b..c`, `a -> b`) without precedence numbers. The regexes are read
+from `parse.graph`'s statements as data (handed in by the host): a regex is a set of texts,
+and nothing in the language gives back the text it was written with.
+
+**Checked** with the tree-sitter CLI 0.25.10 (the npm package's binary, downloaded to a
+scratch folder; nothing installed): the grammar generates; all 81 `.graph` files of the
+repository (each read by the Rust parser) parse with no `ERROR` or `MISSING` node; the
+highlight test (`test/highlight/statements.graph`, 27 assertions) passes. Of the error
+corpus's 16 syntax mistakes, 14 are errors to tree-sitter (`"\q"` and `1e5` are not). The
+printer runs in under 3 s (debug build).
+
+**Tests:** `crates/cargo-graph/tests/all/tree_sitter.rs`: the committed files are what the
+program prints; each operator of the Rust parser's tables is at its rank in the grammar;
+`slow::tree_sitter_reads_what_the_parser_reads` (only when `TREE_SITTER` names the CLI).
+
+**Found on the way:** the check of a program's own definitions (every name worked out at
+`evaluate`) stops with `E-UNSUPPORTED` at `join` of a list made by a two-clause walk over a
+list not known, and at an inline `replace` of a `replace` over a text not known; a field
+typed `[Str; _]` whose list is not known asks its `len`. The printer is written around them
+(TODO.md, "The tree-sitter grammar").
