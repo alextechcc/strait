@@ -368,7 +368,10 @@ impl Ev {
             ProvidedOp::ProgramErrors => return self.program_errors(sv, span).map(Some),
             ProvidedOp::Format => {
                 let t = get(self, "text")?;
-                let w = get(self, "with")?;
+                // (sets that hold no term, kept as they are where nothing is given later
+                // (`field_end`): needed, they would be made one member given later)
+                let w = self.field(sv, "with", span)?;
+                let w = if super::residual::sets_without_term(&w) { w } else { self.need(w, span)? };
                 let Some(t) = known_text(&t) else {
                     return unsupported(span, "`format` with a text that is a set of many texts");
                 };
@@ -1357,6 +1360,11 @@ impl Ev {
     /// Rust's `format!` (section 10): `{}` reads `display`, `{:?}` reads `repr`, with Rust's
     /// whole spec (`fmtspec`). `None` when a value is not known.
     fn format_text(&mut self, t: &str, with: &[V], span: Span) -> R<Option<String>> {
+        // (a set held as a set writes many texts: not one text, and not to be made one member
+        // by needing it, `res_format`)
+        if with.iter().any(super::residual::set_without_term) {
+            return Ok(None);
+        }
         let pieces = fmtspec::split(t).map_err(|m| format_error(m, span))?;
         let mut out = String::new();
         let mut next = 0usize;

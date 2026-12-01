@@ -21,7 +21,6 @@ use super::val::*;
 use crate::value::{Rat, Value};
 use graph_syntax::book as ast;
 use proc_macro2::Span;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// A test with its subject left out, as the evaluator keeps it.
@@ -242,7 +241,7 @@ impl Ev {
 
     /// The test worked out with `v` as its subject: a Bool, known or not.
     pub fn section_test(&mut self, s: &SectV, v: &V) -> R<V> {
-        let mut m = HashMap::new();
+        let mut m = Locals::default();
         m.insert(SUBJECT.to_string(), v.clone());
         let env = push(&s.env, Frame::Local(m));
         let body = s.body.get();

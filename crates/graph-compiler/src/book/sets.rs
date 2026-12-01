@@ -708,6 +708,29 @@ impl Ev {
                 if nothing_new && (b.inst.get().is_some() || a.inst.get().is_none()) {
                     return Ok(Struct(b));
                 }
+                // every piece of this side is one the other has already (`lo: SyntaxPos`
+                // given a value made with `SyntaxPos: { … }`): the other says all it says, and
+                // is the meet as it is, with what it has worked out (no new struct to work
+                // out again)
+                let said_by_b = |p: &Piece| match p {
+                    // (a piece a copy took, `..x`, is not the piece as written: its names are the
+                    // copy's fields; one is the other only when both are copies or neither is)
+                    Piece::Lit { lit, skip, env, group, copied } => b.pieces.iter().any(|q| {
+                        matches!(q, Piece::Lit { lit: l2, skip: s2, env: e2, group: g2, copied: c2 }
+                            if l2.key == lit.key && Rc::ptr_eq(e2, env) && Rc::ptr_eq(g2, group) && s2 == skip && c2 == copied)
+                    }),
+                    Piece::Rule(r) => b.pieces.iter().any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r))),
+                    _ => false,
+                };
+                // (not a copy, `{ ..x, … }`: what it took from `x` is worked out again where a
+                // field it changes is read, and a `:` met on it checks those fields as the copy's)
+                if !a.pieces.is_empty()
+                    && a.pieces.iter().all(said_by_b)
+                    && !b.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }))
+                    && (b.inst.get().is_some() || a.inst.get().is_none())
+                {
+                    return Ok(Struct(b));
+                }
                 let mut pieces = a.pieces.clone();
                 // where each of `b`'s pieces is kept (`None`: said once already), for the
                 // `:`s each side was made by (`StructV::refines`)
@@ -1806,8 +1829,8 @@ impl Ev {
         if self.assuming.contains(&key) {
             return Ok(Fit::Yes);
         }
-        let fields = set.fields();
-        for f in &fields {
+        let fields = self.struct_fields(set);
+        for f in fields.iter() {
             if !v.has(f) {
                 return Ok(Fit::No);
             }
@@ -1822,7 +1845,7 @@ impl Ev {
                     .iter()
                     .any(|p| matches!(p, Piece::Given { name, .. } if name == f))
         };
-        let (mut fields, later): (Vec<String>, Vec<String>) = fields.into_iter().partition(held);
+        let (mut fields, later): (Vec<String>, Vec<String>) = fields.iter().cloned().partition(held);
         fields.extend(later);
         self.assuming.push(key);
         // (whether it is in the set is asked of its narrowings, as whether it has a value

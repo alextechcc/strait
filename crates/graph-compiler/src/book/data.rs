@@ -7,12 +7,11 @@
 //! between requests; each call below is one request of the program, with the whole budget.
 //! A handle given to another program means nothing there.
 
-use super::val::{Frame, V};
+use super::val::{Frame, Locals, V};
 use super::BookProgram;
 use crate::value::Value;
 use crate::Error;
 use proc_macro2::Span;
-use std::collections::HashMap;
 
 /// A value of a program (opaque: read it with [`BookProgram::look`]).
 #[derive(Clone)]
@@ -53,7 +52,7 @@ impl BookProgram {
             let r = (|| {
                 let mut env = ev.file.clone();
                 if !bound.is_empty() {
-                    let m: HashMap<String, V> =
+                    let m: Locals =
                         bound.iter().map(|(n, h)| (n.to_string(), h.0.clone())).collect();
                     env = super::val::push(&env, Frame::Local(m));
                 }
@@ -80,7 +79,7 @@ impl BookProgram {
                     V::Val(x) => match x {
                         Value::Str(s) => Look::Text(s.to_string()),
                         Value::Num(_) | Value::F64(_) | Value::F32(_) => {
-                            let mut m = HashMap::new();
+                            let mut m = Locals::default();
                             m.insert("x".to_string(), v.clone());
                             let env = super::val::push(&ev.file, Frame::Local(m));
                             match ev.eval(&display, &env)? {

@@ -2339,7 +2339,7 @@ impl Walker<'_> {
                             // field by field) is worked out again: its value one step ago is as
                             // it was
                             for s in [sv.clone(), canon] {
-                                let given = s.key_given.borrow().clone();
+                                let given = s.key_given();
                                 s.memo.borrow_mut().retain(|f, _| given.iter().any(|g| **g == **f));
                             }
                         }

@@ -766,7 +766,7 @@ impl Ev {
         if self.walk(&V::Val(Value::Num(std::rc::Rc::new(k))), pattern, &w.env, &mut binds, true)? != Fit::Yes {
             return Ok(None);
         }
-        let names: HashMap<String, V> = binds.into_iter().collect();
+        let names: Locals = binds.into_iter().collect();
         let env2 = push(&w.env, Frame::Local(names));
         self.eval(&f.body, &env2).map(Some)
     }
@@ -833,10 +833,10 @@ impl Ev {
             }
             ev.eval(&inner.body, &push(&d.env, Frame::Local(names)))
         };
-        let take = |ev: &mut Self, made: &V| -> R<(Fit, HashMap<String, V>)> {
+        let take = |ev: &mut Self, made: &V| -> R<(Fit, Locals)> {
             let mut binds = Vec::new();
             let fit = ev.walk(made, pattern, env, &mut binds, true)?;
-            let mut names: HashMap<String, V> = HashMap::new();
+            let mut names: Locals = Locals::default();
             for (n, v) in binds {
                 let v = match names.remove(&n) {
                     Some(old) => ev.meet(old, v, span)?,
@@ -909,12 +909,12 @@ impl Ev {
         x: TermId,
         member: &V,
         span: Span,
-    ) -> R<(Fit, HashMap<String, V>)> {
+    ) -> R<(Fit, Locals)> {
         let pattern = self.clause_pattern(&f.clauses[0]);
         let xv = self.view(x, member.clone())?;
         let mut binds = Vec::new();
         let fit = self.walk(&xv, pattern, env, &mut binds, true)?;
-        let mut names: HashMap<String, V> = HashMap::new();
+        let mut names: Locals = Locals::default();
         for (n, v) in binds {
             let v = match names.remove(&n) {
                 Some(old) => self.meet(old, v, span)?,
@@ -1560,6 +1560,21 @@ impl Ev {
     /// ending in " points", never ""), kept as a regex (`template_set`).
     pub fn res_format(&mut self, text: &str, with: &[V], span: Span) -> R<V> {
         use graph_syntax::fmtspec::{self, Kind, Piece};
+        // a template built only from sets (and known values) is the set of texts it writes,
+        // with no term: a term is made only where a part's value arrives while the program
+        // runs (DESIGN_TYPES §7). (A struct the library works out a field of keeps the sets it
+        // is given as they are, `field_end`; lowered for Rust, or for a host, each is one value
+        // given later, a term.)
+        if !self.for_rust
+            && self.export_reads.is_none()
+            && self.ins.is_none()
+            && !self.vol_on()
+            && with.iter().all(|v| matches!(v, V::Val(_)) || set_without_term(v))
+        {
+            if let Some(set) = self.format_of_sets(text, with, span)? {
+                return Ok(set);
+            }
+        }
         let pieces = fmtspec::split(text).map_err(|m| super::library::format_error(m, span))?;
         let mut lit = String::new();
         let mut holes = Vec::new();
@@ -1706,6 +1721,66 @@ impl Ev {
         let d = Rc::new(Desc::Str);
         let t = self.cx.term(Term::Prim(Op::Format, kids), d);
         Ok(V::Res(t, Rc::new(set)))
+    }
+
+    /// `format` whose holes are each a known value or a set held as a set (no term): the set
+    /// of texts it writes (`template_set`), with no term. `None` when a hole is something
+    /// else (a struct, a value arriving while the program runs), when a set's hole is written
+    /// other than plainly (`{:?}`, `{:x}`, `{:e}`: their checks are the run-time way's), or
+    /// when every hole is known (one text, written by the caller's way).
+    fn format_of_sets(&mut self, text: &str, with: &[V], span: Span) -> R<Option<V>> {
+        use graph_syntax::fmtspec::{self, Kind, Piece};
+        let pieces = fmtspec::split(text).map_err(|m| super::library::format_error(m, span))?;
+        let mut shape: Vec<TemplatePiece> = Vec::new();
+        let mut next = 0usize;
+        let mut sets = 0usize;
+        for p in pieces {
+            let (arg, spec) = match p {
+                Piece::Lit(s) => {
+                    shape.push(TemplatePiece::Written(s));
+                    continue;
+                }
+                Piece::Hole { arg, spec } => (arg, spec),
+            };
+            // (a width or precision read from `with` goes the run-time way's road, which
+            // checks it; and the hole's value is taken as it is: a set needed would be made one
+            // member of it)
+            let counted = |c: &Option<fmtspec::Count>| c.is_none() || matches!(c, Some(fmtspec::Count::Lit(_)));
+            if !counted(&spec.width) || !counted(&spec.precision) {
+                return Ok(None);
+            }
+            let idx = match arg {
+                Some(n) => n,
+                None => {
+                    next += 1;
+                    next - 1
+                }
+            };
+            let Some(v) = with.get(idx).cloned() else {
+                return Ok(None);
+            };
+            if matches!(v, V::Val(_)) {
+                match self.format_one(&v, &spec, span)? {
+                    Some(k) => {
+                        shape.push(TemplatePiece::Written(k));
+                        continue;
+                    }
+                    None => return Ok(None),
+                }
+            }
+            if !set_without_term(&v) || spec.kind != Kind::Display {
+                return Ok(None);
+            }
+            sets += 1;
+            shape.push(match super::regex::text_pattern(&v) {
+                Some(p) if spec.is_plain() && super::opfields::all_texts(&v) => TemplatePiece::Texts(p),
+                _ => TemplatePiece::Texts(ANY_TEXT.into()),
+            });
+        }
+        if sets == 0 {
+            return Ok(None);
+        }
+        self.template_set(&shape, span).map(Some)
     }
 
     /// The set of texts a template writes, from its pieces in turn: `Str` when that is every
@@ -2057,7 +2132,7 @@ impl Ev {
                 let x = ev.view(ps[0], member.clone())?;
                 let mut binds = Vec::new();
                 let fit = ev.walk(&x, pattern, env, &mut binds, true)?;
-                let names: HashMap<String, V> = binds.into_iter().collect();
+                let names: Locals = binds.into_iter().collect();
                 let (t, s) = ev.for_rest_vec(f, 1, env, names, span)?;
                 body_set = s;
                 let t = ev.kept_if(fit, t, span)?;
@@ -2095,7 +2170,7 @@ impl Ev {
         f: &ast::For,
         k: usize,
         env: &Env,
-        names: HashMap<String, V>,
+        names: Locals,
         span: Span,
     ) -> R<(TermId, V)> {
         if k == f.clauses.len() {
@@ -2248,6 +2323,30 @@ enum TemplatePiece {
 
 /// Every text, as a regex (`Str`).
 const ANY_TEXT: &str = "(?s:.*)";
+
+/// A set held as a set with no term (`set_without_term`), or a list written out of such sets
+/// and known values (`[p, Str]`).
+pub(crate) fn sets_without_term(v: &V) -> bool {
+    match v {
+        V::List(l) => {
+            l.items.iter().all(|x| matches!(x, V::Val(_)) || sets_without_term(x))
+                && l.tail.as_ref().is_none_or(|t| matches!(t, V::Val(_)) || sets_without_term(t))
+                && !v.is_value()
+        }
+        other => set_without_term(other),
+    }
+}
+
+/// A set held as a set, with no term anywhere in it (`Str`, a regex, a range of numbers, a
+/// union of such): what a hole of a template built only from sets is (`format_of_sets`).
+pub(crate) fn set_without_term(v: &V) -> bool {
+    match v {
+        V::Ty(_) | V::Regex(_) | V::Num(_) | V::Any => true,
+        V::Union(xs) => xs.iter().all(|x| matches!(x, V::Val(_)) || set_without_term(x)),
+        V::Cmp(_, x) => matches!(**x, V::Val(_)),
+        _ => false,
+    }
+}
 
 /// The longest regex a template's set of texts is kept as (`template_set`).
 const MAX_TEMPLATE_PATTERN: usize = 400;

@@ -355,8 +355,10 @@ tour; slow tier: every program the converter's test reads, with the count printe
 and speed: IMPLEMENTATION_LOG, "parse.graph" and "The parser's speed and memory" (branch
 `parser-speed`: texts with holes with escapes in a hole's code and named widths, `w$`, and
 raw texts with two `#`s; the evaluator lets go of what nothing reads again while it works,
-`collect.rs`, and a copy or a narrowing keeps the fields it does not change). Not built:
-TODO.md, "parse.graph: what is left".
+`collect.rs`, and a copy or a narrowing keeps the fields it does not change; branch
+`parser-speed-2`: the whole prelude and `parse.graph` itself are read, the fixpoint, and every
+file of the repository alike, `slow::parse_graph_coverage`). Not built: TODO.md, "parse.graph:
+what is left".
 
 ### Choices taken while building `parse.graph` (no question needed; recorded here)
 
@@ -370,7 +372,7 @@ TODO.md, "parse.graph: what is left".
   `Parsed`, `ParseFailure`, `ParseToken` for the kinds), as the prelude's own steps are, so
   that no program's pattern reads one by chance (the frozen-names test lists them).
 - **The kinds of token are `LexemeSpace`, `LexemeComment`, `LexemeWord`, `LexemeNumber`,
-  `LexemeQuoted`, `LexemeRaw` (`r"…"`, `r#"…"#`, `r##"…"##`) and `LexemeSymbol`**, `Lexeme` their union in
+  `LexemeQuoted`, `LexemeRaw` (`r"…"` with up to three `#`s) and `LexemeSymbol`**, `Lexeme` their union in
   that order (`Number` is the prelude's numbers). `parse_longest_in: { cs, set: == k, … }`
   passes each kind as itself (question 1 (a)) and stops where `true is (f"{p}{Str}" is set)`
   is `false` (question 127 (a)).
@@ -482,6 +484,25 @@ Rust stack frames. Built on branch `text-speed` (`texts.rs`, `tail_chain`; IMPLE
 "Texts as views"). Found building it: §7.2's walk over a kind's prefixes needs to ask that no
 text beginning with the prefix is in the kind, and `longest_in: { set: k }` passes a set only
 under question 1's answer (OPEN_QUESTIONS 127).
+
+**Decided (2026-11-30, coordinator, on the designer's "take every recommended path"; CLAUDE.md
+"everything boils down to sets"): a template built only from sets needs no term.** A text with
+holes whose every hole is a known value or a set held as a set (`f"{p}{Str}"` with `p` one text,
+`f"{Str} points"`) is the set of texts it writes, a regex set (`f"{p}{Str}"` is the texts that
+begin with `p`): nothing in it arrives while the program runs, so nothing is left for Rust to
+work out and no term is made. A term is made only where a part's value arrives while the
+program runs (a field nobody narrows, an input: a symbol in its set), and then the template is
+that value's `format!` as before, in the same set of texts. So the lexer's question `true is
+(f"{p}{Str}" is k)` is a question about two sets, answered with automata (some text beginning
+with `p` is in `k` or none is), and makes nothing that lives for the rest of the run (it made a
+symbol, a template and a test term for each prefix of each token, kept for the whole run). A
+hole written other than plainly (`{:?}`, `{:x}`, `{:e}`) of such a set keeps the run-time way,
+whose checks say what those write. Built on branch `parser-speed-2`: `format_of_sets`
+(`residual.rs`); a struct the library works out a field of keeps the sets it is given as they
+are, and so the set it gives (`field_end`); `format` does not need a set to try for one text;
+a `match` and `x is P` on a set of texts with no term let it flow through the arms as it is,
+decided with automata (`eval_match`, `fits_regex`). Lexing 10,000 chars made 43,074 terms and
+makes 3,700 (IMPLEMENTATION_LOG, "The parser's speed and memory, round 2").
 
 ## 8. Tooling as one graphlang program
 

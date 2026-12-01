@@ -6,7 +6,6 @@ use crate::facts::V3;
 use crate::value::{range, rat, Desc, Rat, Value};
 use graph_syntax::book as ast;
 use proc_macro2::Span;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The range of exact numbers a value is known to be in, when it is one.
@@ -393,17 +392,11 @@ impl Ev {
     /// The scope a place is in: the program's file (0), an included one, or `None` for the
     /// library's.
     fn scope_here(&self, env: &Env) -> Option<usize> {
-        let mut cur = Some(env.clone());
-        while let Some(e) = cur {
-            match &e.frame {
-                Frame::File => return Some(0),
-                Frame::Scope(k) => return Some(*k),
-                Frame::Library => return None,
-                _ => {}
-            }
-            cur = e.parent.clone();
+        match env.root {
+            Root::File => Some(0),
+            Root::Scope(k) => Some(k),
+            Root::Library | Root::Other => None,
         }
-        None
     }
 
     /// What a value read in a pattern is, for a message: `5`, a struct, `Int32 | Str`.
@@ -726,7 +719,17 @@ impl Ev {
         tail: bool,
     ) -> R<V> {
         let sv = self.eval(subject, env)?;
-        let sv = self.need(sv, subject.span)?;
+        // a set of texts held as a set, with no term (a text with holes each a set,
+        // `f"{p}{Str}"`, DESIGN_TYPES §7): it flows through the arms as the set it is
+        // (`split_set`), each arm's part decided with automata; needing it would make it one
+        // member to be given later, a term (lowered for Rust, or for a host, it is that)
+        let as_set = super::residual::set_without_term(&sv)
+            && super::regex::text_pattern(&sv).is_some()
+            && !self.for_rust
+            && self.export_reads.is_none()
+            && self.ins.is_none()
+            && !self.vol_on();
+        let sv = if as_set { sv } else { self.need(sv, subject.span)? };
         if sv.is_never() {
             return Ok(V::Never);
         }
@@ -805,25 +808,25 @@ impl Ev {
                 let taken_here = i < reached && fits[i] != Fit::No && !never_here;
                 let st = arms[i].span.start();
                 let key = (st.line, st.column);
-                // the arms that cover it: the first above it that fits every value, else
-                // every arm above it that a value may fit
-                let covering: Vec<usize> = match first_yes {
-                    Some(y) if y < i => vec![y],
-                    _ => up.clone(),
-                };
-                let written_as: Vec<String> = covering
-                    .iter()
-                    .map(|&j| {
-                        let p = &arms[j].pattern;
-                        let t = p.span.source_text().unwrap_or_else(|| "_".to_string());
-                        format!("`{}` (line {})", t.split_whitespace().collect::<Vec<_>>().join(" "), ast::line(p.span))
-                    })
-                    .collect();
                 let e = self
                     .rest_arms
                     .entry(key)
                     .or_insert_with(|| (false, false, super::Error::new("W-ARM-NEVER", arms[i].span, String::new())));
                 if never_here && !e.0 {
+                    // the arms that cover it: the first above it that fits every value, else
+                    // every arm above it that a value may fit
+                    let covering: Vec<usize> = match first_yes {
+                        Some(y) if y < i => vec![y],
+                        _ => up.clone(),
+                    };
+                    let written_as: Vec<String> = covering
+                        .iter()
+                        .map(|&j| {
+                            let p = &arms[j].pattern;
+                            let t = p.span.source_text().unwrap_or_else(|| "_".to_string());
+                            format!("`{}` (line {})", t.split_whitespace().collect::<Vec<_>>().join(" "), ast::line(p.span))
+                        })
+                        .collect();
                     let by = match written_as.as_slice() {
                         [one] => format!("the arm {one} above it fits"),
                         more => format!("the arms {} above it fit", more.join(", ")),
@@ -1127,9 +1130,9 @@ impl Ev {
         self.arm_scopes -= 1;
         for (sv, name) in self.arm_memo.drain(start..).collect::<Vec<_>>() {
             if let Some(sv) = sv.upgrade() {
-                let done = matches!(sv.memo.borrow().get(name.as_str()), Some(Slot::Done(_)));
+                let done = matches!(sv.memo.borrow().get(&name), Some(Slot::Done(_)));
                 if done {
-                    sv.memo.borrow_mut().remove(name.as_str());
+                    sv.memo.borrow_mut().remove(&name);
                 }
             }
         }
@@ -1224,17 +1227,11 @@ impl Ev {
     /// Whether `env` is a place in the program's own file (not an included file's, nor the
     /// library's).
     fn in_own_file(&self, env: &Env) -> bool {
-        let mut cur = Some(env.clone());
-        while let Some(e) = cur {
-            match &e.frame {
-                Frame::File => return true,
-                Frame::Scope(k) => return *k == 0,
-                Frame::Library => return false,
-                _ => {}
-            }
-            cur = e.parent.clone();
+        match env.root {
+            Root::File => true,
+            Root::Scope(k) => k == 0,
+            Root::Library | Root::Other => false,
         }
-        false
     }
 
     /// A warning, kept once for its place and text.
@@ -1652,7 +1649,7 @@ impl Ev {
         let known = std::mem::take(&mut self.arm_known);
         let mut binds = Vec::new();
         self.walk(sv, &arm.pattern, env, &mut binds, true)?;
-        let mut m: HashMap<String, V> = HashMap::new();
+        let mut m: Locals = Locals::default();
         for (n, v) in binds {
             let v = match m.remove(&n) {
                 Some(old) => self.meet(old, v, arm.span)?,
@@ -1668,7 +1665,7 @@ impl Ev {
 
     fn take_default(&mut self, sv: &V, arm: &ast::Arm, env: &Env, tail: bool) -> R<V> {
         let known = std::mem::take(&mut self.arm_known);
-        let mut m = HashMap::new();
+        let mut m = Locals::default();
         if let ast::PatternKind::Name(n) = &arm.pattern.kind {
             m.insert(n.name.clone(), sv.clone());
         }

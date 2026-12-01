@@ -58,31 +58,42 @@ fn agree(text: &str) -> Result<usize, String> {
     // (the fields read, not the struct `parse` makes: a name holding that struct is checked
     // with each field nobody narrows as one member to choose, and the lexer's question
     // `f"{p}{Str}" is k` then has more than one answer; TODO.md, "parse.graph")
+    // (two programs, one after the other: what parse.graph gives, shown, then the Rust
+    // parser's data, shown; a long text's are not held at once, `slow`)
     let t = literal(text);
     let mut src = format!(
         "mine_: (parse: {{ text: {t}, path: \"f.graph\" }}).statements;\nn_mine_: mine_.len;\n\
          errors_mine_: (parse: {{ text: {t}, path: \"f.graph\" }}).errors;\n\
-         doc_mine_: (parse: {{ text: {t}, path: \"f.graph\" }}).doc;\ndoc_theirs_: {doc};\n"
+         doc_mine_: (parse: {{ text: {t}, path: \"f.graph\" }}).doc;\n"
     );
+    for i in 0..theirs.len() {
+        src.push_str(&format!("m{i}_: mine_[{i}];\n"));
+    }
+    let shown = |src: &str, paths: &[String]| -> Result<Vec<String>, String> {
+        let p = graph_compiler::Source::text(src).evaluate().map_err(|e| format!("does not build: {e}"))?;
+        Ok(paths.iter().map(|path| p.show(path).unwrap_or_else(|e| format!("error {}: {}", e.code, e.message))).collect())
+    };
+    let mut paths: Vec<String> = ["errors_mine_", "n_mine_", "doc_mine_"].iter().map(|s| s.to_string()).collect();
+    paths.extend((0..theirs.len()).map(|i| format!("m{i}_")));
+    let mine = shown(&src, &paths)?;
+    if mine[0] != "[]" {
+        return Err(format!("parse.graph's errors: {}", mine[0]));
+    }
+    if mine[1] != theirs.len().to_string() {
+        return Err(format!("{} statements, the Rust parser {}", mine[1], theirs.len()));
+    }
+    let mut src = format!("doc_theirs_: {doc};\n");
     for (i, s) in theirs.iter().enumerate() {
-        src.push_str(&format!("m{i}_: mine_[{i}];\nt{i}_: {};\n", s.text()));
+        src.push_str(&format!("t{i}_: {};\n", s.text()));
     }
-    let p = graph_compiler::Source::text(&src).evaluate().map_err(|e| format!("does not build: {e}"))?;
-    let show = |path: &str| p.show(path).unwrap_or_else(|e| format!("error {}: {}", e.code, e.message));
-    let errors = show("errors_mine_");
-    if errors != "[]" {
-        return Err(format!("parse.graph's errors: {errors}"));
-    }
-    let n = show("n_mine_");
-    if n != theirs.len().to_string() {
-        return Err(format!("{n} statements, the Rust parser {}", theirs.len()));
-    }
-    let (a, b) = (show("doc_mine_"), show("doc_theirs_"));
-    if a != b {
-        return Err(format!("the file's doc: {a} against {b}"));
+    let mut paths = vec!["doc_theirs_".to_string()];
+    paths.extend((0..theirs.len()).map(|i| format!("t{i}_")));
+    let rust = shown(&src, &paths)?;
+    if mine[2] != rust[0] {
+        return Err(format!("the file's doc: {} against {}", mine[2], rust[0]));
     }
     for i in 0..theirs.len() {
-        let (a, b) = (show(&format!("m{i}_")), show(&format!("t{i}_")));
+        let (a, b) = (&mine[3 + i], &rust[1 + i]);
         if a != b {
             return Err(format!("statement {i}:\n  parse.graph: {a}\n  Rust:        {b}"));
         }
@@ -111,6 +122,10 @@ fn literals_and_words() {
     agrees("k: \"a \\\"quoted\\\" \\\\ line\\n\";\n");
     // raw texts with one and two `#`s, a `"` and a `"#` inside
     agrees("l: r#\"a\"b\"#;\nm: r##\"x\"#y\"##;\nn: r##\"\"\"##;\n");
+    // three `#`s, with a `"##` inside
+    agrees("o: r###\"a\"##b\"###;\n");
+    // a text going on after a `\` at a line's end: the next line's leading spaces left out
+    agrees("p: \"one \\\n      two\";\n");
 }
 
 #[test]
@@ -133,11 +148,17 @@ fn texts_with_holes_and_externs() {
     agrees("c: f\"{(join: { parts: xs, by: \\\", \\\" }).text} and {y}\";\n");
     // (a width or precision written with a name: its value after the holes' in `with`)
     agrees("d: f\"[{n * 100 / total:>w$}%]\";\ne: f\"{a:w$.p$} {b:>w$} {text:p$}\";\n");
+    // (a spec as Rust writes it: a fill that is a space is not written, an empty spec is `{}`)
+    agrees("f: f\"{x: >5}|{y:}|{z: <w$}\";\n");
+    // (a text with holes going on after a `\\` at a line's end, a hole after it)
+    agrees("g: f\"one {a} \\\n        two {b:?}\";\n");
     agrees("extern Order;\nextern Token = super::helpers::Token;\nextern total: fn ([Order; _], Int32) => Int32;\n");
 }
 
 #[test]
 fn include_and_places_on_later_lines() {
+    // (a list of files read as one, as the prelude includes the program)
+    agrees("include [\"main.graph\", \"tuning.graph\"] as main;\ninclude [\"a.graph\"];\n");
     agrees("include \"other.graph\" as o;\n\nPoint: {\n    x: Int32,\n    y: Int32,\n    sum: x\n        + y,\n};\n");
 }
 
@@ -223,23 +244,46 @@ fn texts() -> Vec<(String, String)> {
 mod slow {
     use super::*;
 
-    /// Every program the converter's test reads, through `parse.graph`: how many it reads as
-    /// the Rust parser does (printed), and every one of `AGREE` among them.
-    #[test]
-    #[ignore = "slow: the full tier"]
-    fn parse_graph_coverage() {
-        // (a large file, such as the prelude, is many more steps than a program the budget is
-        // made for; the memory guard still holds)
+    /// One long text read at a time: each takes up to 1.5 GB (the tests run side by side, and
+    /// the memory guard counts the whole process).
+    static LONG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The budgets a long text needs (the prelude is many more steps than a program the
+    /// budget is made for; the memory guard still holds).
+    fn long_budgets() {
         for (k, v) in [("GRAPH_MAX_STEPS", "2000000000"), ("GRAPH_MAX_TERMS", "40000000"), ("GRAPH_MAX_STRUCTS", "40000000")] {
             if std::env::var(k).is_err() {
                 std::env::set_var(k, v);
             }
         }
+    }
+
+    /// The fixpoint (DESIGN_TYPES §7, "Bootstrapping"): `parse.graph` reads its own text as
+    /// the Rust parser reads it, statement for statement and node for node.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn parse_graph_reads_itself() {
+        let _one = LONG.lock().unwrap_or_else(|e| e.into_inner());
+        long_budgets();
+        let text = std::fs::read_to_string(root().join("crates/graph-compiler/src/book/parse.graph")).unwrap();
+        match agree(&text) {
+            Ok(n) => println!("parse.graph reads itself as the Rust parser does ({n} statements)"),
+            Err(e) => panic!("parse.graph reading itself differs from the Rust parser: {e}"),
+        }
+    }
+
+    /// Every program the converter's test reads, through `parse.graph`: how many it reads as
+    /// the Rust parser does (printed), and every one of `AGREE` among them.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn parse_graph_coverage() {
+        let _one = LONG.lock().unwrap_or_else(|e| e.into_inner());
+        long_budgets();
         let only = std::env::var("PARSE_GRAPH_ONLY").ok();
-        // (a longer text takes more memory than suits a test run beside others: `html.graph`,
-        // 72,000 chars, is read alike in 2.2 GB, `parse.graph` and the prelude go past the
-        // evaluator's guard; IMPLEMENTATION_LOG, "The parser's speed and memory")
-        let longest: usize = std::env::var("PARSE_GRAPH_MAX_CHARS").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000);
+        // (every text, the prelude's 123,000 chars among them, since branch `parser-speed-2`:
+        // IMPLEMENTATION_LOG, "The parser's speed and memory, round 2"; `PARSE_GRAPH_MAX_CHARS`
+        // leaves the longer ones out)
+        let longest: usize = std::env::var("PARSE_GRAPH_MAX_CHARS").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
         let (mut same, mut refused, mut differ, mut long) = (0, 0, Vec::new(), 0);
         let mut statements = 0;
         for (name, text) in texts() {
@@ -271,5 +315,11 @@ mod slow {
         for f in AGREE {
             assert!(!differ.iter().any(|(n, _)| n == f), "{f} is in AGREE but differs");
         }
+        // (every program the Rust parser reads is read alike, since branch `parser-speed-2`)
+        assert!(
+            differ.is_empty(),
+            "parse.graph reads these unlike the Rust parser:\n{}",
+            differ.iter().map(|(n, e)| format!("{n}: {e}")).collect::<Vec<_>>().join("\n")
+        );
     }
 }

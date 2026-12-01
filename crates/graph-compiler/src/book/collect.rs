@@ -28,8 +28,8 @@
 //! a memo only saves work. The same holds for a walk (`[e for x in xs]`) worked out whole.
 //!
 //! Only in the plain way of working out values (not for a program kept for a run of events,
-//! which keeps its own, `vol.rs`), and only every time as many structs were made as were alive
-//! after the last time: the work is in proportion to what was made.
+//! which keeps its own, `vol.rs`), and only every time four times as many structs were made as
+//! were alive after the last time: the work is in proportion to what was made.
 
 use super::eval::Ev;
 use super::val::*;
@@ -280,7 +280,7 @@ fn reads_no_scope(sv: &StructV) -> bool {
 /// Whether the field `f` is kept in `memo` for the plain way to read: under its name (every
 /// way), under the key of every way but Rust's (`rust_key`), or under the plain way's own
 /// (`memo_key`). (Read in another way, it is worked out again: a memo only saves work.)
-fn kept(memo: &FastMap<Rc<str>, Slot>, f: &str) -> bool {
+fn kept(memo: &Memo, f: &str) -> bool {
     let done = |k: &str| matches!(memo.get(k), Some(Slot::Done(_)));
     done(f) || done(&format!("\u{6}{f}"))
 }
@@ -342,7 +342,7 @@ impl Ev {
                 libc::malloc_trim(0);
             }
         }
-        self.collect_at = self.made.mark() + (self.made.alive() as u64).max(COLLECT_MIN);
+        self.collect_at = self.made.mark() + (self.made.alive() as u64 * collect_every() / 100).max(COLLECT_MIN);
         if report_on() {
             eprintln!(
                 "COLLECT {nodes} nodes, {n_gone} structs forgotten, {} alive after, {} ms",
@@ -355,6 +355,16 @@ impl Ev {
 
 /// How many structs are made, at least, between two collections.
 pub(crate) const COLLECT_MIN: u64 = 50_000;
+
+/// How many structs are made between two collections, in hundredths of those alive after the
+/// last (`GRAPH_COLLECT_EVERY`, to measure): four times as many by default. (What a collection
+/// lets go of is what cycles hold, a small part of what is made: the rest goes as it is let
+/// go of. Collecting as often as there were structs alive cost a sixth of the parser's time
+/// and lowered its peak by nothing: IMPLEMENTATION_LOG, "parser-speed-2".)
+fn collect_every() -> u64 {
+    thread_local!(static EVERY: u64 = std::env::var("GRAPH_COLLECT_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(400));
+    EVERY.with(|n| *n)
+}
 
 /// Whether the collector runs (`GRAPH_COLLECT=0` turns it off, to compare).
 fn collect_on() -> bool {

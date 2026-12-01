@@ -21,7 +21,7 @@ use super::val::*;
 use crate::value::Value;
 use graph_syntax::book as ast;
 use proc_macro2::Span;
-use std::collections::HashMap;
+
 use std::rc::Rc;
 
 /// What a `for` takes next: a member of a list, or a field of a struct being walked, whose
@@ -95,7 +95,7 @@ impl Ev {
         f: &ast::For,
         k: usize,
         env: &Env,
-        names: &HashMap<String, V>,
+        names: &Locals,
         l: &V,
         span: Span,
     ) -> R<V> {
@@ -135,7 +135,7 @@ impl Ev {
         f: &ast::For,
         k: usize,
         env: &Env,
-        names: &HashMap<String, V>,
+        names: &Locals,
         l: V,
         span: Span,
     ) -> R<V> {
@@ -239,7 +239,7 @@ impl Ev {
         f: &ast::For,
         k: usize,
         env: &Env,
-        names: &HashMap<String, V>,
+        names: &Locals,
         x: &V,
         out: &mut Vec<SeqPart>,
     ) -> R<()> {
@@ -359,13 +359,13 @@ impl Ev {
         // a struct walked as `[name, value]` pairs: each value is worked out when its name is
         // read, so a walk that keeps some members by their names reads only their values
         self.walk_kind(&src, clause)?;
-        if let Some((sv, fields)) = self.struct_walk(&src, clause, env, &HashMap::new(), list.span)? {
+        if let Some((sv, fields)) = self.struct_walk(&src, clause, env, &Locals::default(), list.span)? {
             // (a value that needs the field being worked out is empty, as `a: a + 1` is,
             // and the list that holds it has no value where it is needed)
             let mut out = Vec::new();
             for field in fields {
                 let m = Member::Field(sv.clone(), field);
-                self.for_clauses(f, 0, env, HashMap::new(), Some(m), &mut out)?;
+                self.for_clauses(f, 0, env, Locals::default(), Some(m), &mut out)?;
             }
             return self.walked(out, span);
         }
@@ -427,7 +427,7 @@ impl Ev {
         // sets of lists: each walked; a set of lists walked with more `in` parts after it
         if matches!(src, V::Union(_) | V::Choice(..)) || (!is_list_value(&src) && f.clauses.len() > 1) {
             if maybe_lists(&src) {
-                return self.walk_lists(f, 0, env, &HashMap::new(), src, list.span);
+                return self.walk_lists(f, 0, env, &Locals::default(), src, list.span);
             }
         }
         if !is_list_value(&src) {
@@ -666,7 +666,7 @@ impl Ev {
                 "more `in` parts when walking a set of lists",
             );
         }
-        let mut m = HashMap::new();
+        let mut m = Locals::default();
         // a member, as a value not known yet in the members' set: its fields can be read
         // (`[m.upper for m in [Str; _]]`)
         let member_set = self.res_member_set(&src).unwrap_or(V::Any);
@@ -747,7 +747,7 @@ impl Ev {
     /// What one member of the first `in` part gives: every combination with the other `in`
     /// parts whose patterns fit, each written by the body.
     pub fn for_first_member(&mut self, f: &ast::For, env: &Env, x: V, out: &mut Vec<SeqPart>) -> R<()> {
-        let names = HashMap::new();
+        let names = Locals::default();
         self.for_clauses(f, 0, env, names, Some(Member::One(x)), out)
     }
 
@@ -761,7 +761,7 @@ impl Ev {
         src: &V,
         clause: &ast::Clause,
         env: &Env,
-        names: &HashMap<String, V>,
+        names: &Locals,
         _span: Span,
     ) -> R<Option<(Rc<StructV>, Vec<String>)>> {
         let V::Struct(sv) = src else {
@@ -798,7 +798,7 @@ impl Ev {
         f: &ast::For,
         k: usize,
         env: &Env,
-        names: HashMap<String, V>,
+        names: Locals,
         first: Option<Member>,
         out: &mut Vec<SeqPart>,
     ) -> R<()> {
@@ -931,10 +931,10 @@ impl Ev {
     /// same in both: when nothing is in both, the combination is left out (`None`).
     fn for_join(
         &mut self,
-        names: &HashMap<String, V>,
+        names: &Locals,
         binds: Vec<(String, V)>,
         span: Span,
-    ) -> R<Option<HashMap<String, V>>> {
+    ) -> R<Option<Locals>> {
         let mut n2 = names.clone();
         for (n, v) in binds {
             let v = match n2.remove(&n) {

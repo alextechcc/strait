@@ -43,7 +43,8 @@ use std::rc::Rc;
 /// A value as a key: equal keys are the same value.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum VKey {
-    Num(BigRational),
+    /// (shared with the value: a number is not copied to be a key)
+    Num(Rc<BigRational>),
     F64(u64),
     F32(u32),
     Str(Rc<str>),
@@ -105,7 +106,7 @@ enum Part {
     /// A literal known by its place, the fields it leaves to a copy, and whether it is a copy.
     Def(usize, Rc<std::collections::BTreeSet<String>>, bool),
     /// A field known by its value (the index of the value in `values`).
-    Given(String, usize),
+    Given(Rc<str>, usize),
     Provided(String),
     /// A rule, known by the rule itself (what it says of which names, written once).
     Rule(usize),
@@ -188,7 +189,7 @@ impl Ev {
         } else {
             super::eval::profile_struct("TW-new", &sv);
         }
-        sv.kept_round.set(self.vol.round);
+        sv.set_kept_round(self.vol.round);
         let held = if key.values.iter().any(VKey::by_address) {
             Held::Weakly(Rc::downgrade(&sv))
         } else {
@@ -204,7 +205,8 @@ impl Ev {
     fn struct_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<(SKey, Vec<V>)> {
         let mut parts = Vec::new();
         let mut names: Vec<usize> = Vec::new();
-        let mut given: Vec<String> = Vec::new();
+        // (the names shared, `memo_key_of`: a key is made for most structs needed)
+        let mut given: Vec<Rc<str>> = Vec::new();
         for p in &sv.pieces {
             match p {
                 Piece::Lit {
@@ -242,12 +244,12 @@ impl Ev {
                             )
                         })
                     {
-                        given.extend(lit.written.iter().filter(|n| !skip.contains(*n)).cloned());
+                        given.extend(lit.written.iter().filter(|n| !skip.contains(*n)).map(|n| memo_key_of(n)));
                     } else {
                         return None;
                     }
                 }
-                Piece::Given { name, .. } => given.push(name.clone()),
+                Piece::Given { name, .. } => given.push(memo_key_of(name)),
                 Piece::Provided { name, .. } => parts.push(Part::Provided(name.clone())),
                 // a rule says the same of the same names in every struct that holds it
                 Piece::Rule(r) => parts.push(Part::Rule(Rc::as_ptr(r) as usize)),
@@ -263,7 +265,7 @@ impl Ev {
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
                 for n in lit.written.iter().filter(|n| !skip.contains(*n)) {
-                    if !given.contains(n) && !fixed.contains(n) && self.field_is_given(sv, n) {
+                    if !given.iter().any(|g| **g == **n) && !fixed.contains(n) && self.field_is_given(sv, n) {
                         fixed.push(n.clone());
                     }
                 }
@@ -277,7 +279,7 @@ impl Ev {
                 V::List(l) if l.items.iter().all(|x| matches!(x, V::Val(_))) && l.tail.is_none() => {}
                 // (a program kept for a run of events: a field the definition gives that is a
                 // value, such as a list of elements, is part of the key, `vol.rs`)
-                V::List(_) if self.vol_on() => given.push(n.clone()),
+                V::List(_) if self.vol_on() => given.push(memo_key_of(n)),
                 _ => return None,
             }
         }
@@ -285,7 +287,10 @@ impl Ev {
         given.dedup();
         let mut values = Vec::new();
         let mut keep = Vec::new();
-        *sv.key_given.borrow_mut() = given.clone();
+        // (kept for the event runtime only, `vol.rs`: nothing else reads it)
+        if self.vol_on() || self.ins.is_some() {
+            sv.rare_mut().key_given = given.iter().map(|g| g.to_string()).collect();
+        }
         for (i, name) in given.into_iter().enumerate() {
             let v = self.outer_field(sv, &name, span)?.ok()?;
             values.push(self.value_key(&v, span)?);
@@ -366,7 +371,7 @@ impl Ev {
     fn name_key(&mut self, i: usize, span: Span) -> Option<VKey> {
         let v = self.name_value(i).ok()?;
         match &v {
-            V::List(l) if self.vol.roots.binary_search(&i).is_ok() => Some(VKey::Num(BigRational::from_integer(l.items.len().into()))),
+            V::List(l) if self.vol.roots.binary_search(&i).is_ok() => Some(VKey::Num(Rc::new(BigRational::from_integer(l.items.len().into())))),
             _ => {
                 self.key_depth += 1;
                 let k = self.value_key(&v, span);
@@ -380,7 +385,7 @@ impl Ev {
     /// set of many values).
     pub fn value_key(&mut self, v: &V, span: Span) -> Option<VKey> {
         Some(match v {
-            V::Val(Value::Num(r)) => VKey::Num(num_rational::BigRational::clone(&r.clone())),
+            V::Val(Value::Num(r)) => VKey::Num(r.clone()),
             V::Val(Value::F64(f)) => VKey::F64(f.to_bits()),
             V::Val(Value::F32(f)) => VKey::F32(f.to_bits()),
             V::Val(Value::Str(s)) => VKey::Str(s.clone()),

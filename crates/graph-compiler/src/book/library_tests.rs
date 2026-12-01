@@ -373,6 +373,9 @@ fn the_names_every_program_sees_are_frozen() {
         "parse_token_kept", "parse_token_skip", "parse_token_step", "parse_tokens",
         "parse_touching", "parse_unescaped", "parse_unquoted", "parse_walk", "parse_walk_next",
         "parse_whole", "parse_word",
+        // (branch `parser-speed-2`: specs as Rust writes them, `\` at a line's end, `include [ … ]`)
+        "parse_after_space", "parse_include_file", "parse_include_files", "parse_spec_shown",
+        "parse_template_continued",
         // the tools over a program's text (`tooling.graph`, DESIGN_TYPES §8)
         "tool_about", "tool_arm", "tool_best", "tool_better", "tool_braces", "tool_chain",
         "tool_chain_parts", "tool_chain_right", "tool_check", "tool_checked", "tool_checks",

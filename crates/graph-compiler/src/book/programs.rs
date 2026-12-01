@@ -201,7 +201,7 @@ impl Ev {
         while self.scope_texts.len() <= k {
             self.scope_texts.push(None);
         }
-        self.scope_envs.push(Rc::new(EnvNode { frame: Frame::Scope(k), parent: None }));
+        self.scope_envs.push(EnvNode::new_root(Frame::Scope(k)));
         let env = self.scope_envs[k].clone();
         let v = self.eval(&tree, &env)?;
         self.programs.done.insert(statements, v.clone());
