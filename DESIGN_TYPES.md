@@ -536,7 +536,7 @@ what is left".
   `W-PATTERN-NEW-NAME` slip is said where the near name is an id or a set by its text (`id`, a
   bound, a range, a regex, a union, a narrowing with no braces); the compiler asks its value.
 - **A walk notes, not returns, what it finds**: one list of `ToolUse`, `ToolDef`,
-  `ToolUnknown` (a name nothing is there for, with its near name, worked out only for it),
+  `ToolUnknown` (a name nothing is there for, with the scopes around it),
   `ToolClash` (a value's name written as a field too) and `ToolSlip`, read apart by their
   ids.
 - **`tool_check: { path, def, reads }`** is given a definition's statements and those of the
@@ -546,6 +546,16 @@ what is left".
   as a `SyntaxDiagnostic`; an empty name is told at its first statement. It is a struct of its
   own, not a field `errors` of `program_of` (tried first): a struct that holds the program
   works the program's names out where it is needed, and the first error stopped it.
+- **The files around are looked up by halves** (`ToolIndex`: their names in order, made with
+  the library's `sorted`, and the entry of each): every name a file reads that its own scopes
+  do not make is looked for among the library's few hundred names. The tools' own lists are
+  typed `List` where they are handed from step to step (a `[Str; _]` given was checked member
+  by member at every step, as parse.graph found for its tokens).
+- **A value's fields** are those of each name reached through the entries' `from`, each once
+  (`tool_from_closure`), merged once: asked name by name with the names already seen as part
+  of the question, the same names were worked out again on every path.
+- **A near name is looked for only in a diagnostic:** a `ToolUnknown` keeps the scopes around
+  it, and `tool_unknown_diagnostic` looks for the closest name among them.
 - **No condition in a `for`**: the queries filter with a struct that gives `[x]` or `[]`
   (`tool_read_at`, `tool_reads_def`), as a `for` keeps only what its pattern fits.
 

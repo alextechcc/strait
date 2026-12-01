@@ -416,8 +416,8 @@ tool_children: { n: _, value: List: match n {
 /// The name a chain of `:`s gives the value it defines (the book's "Naming the value being
 /// defined"): its first part, when that is a name nothing in scope says something about and
 /// the rest of the chain reads it; else `None`.
-tool_value_name: { e: _, cx: ToolContext, value: ToolDef | None: match (tool_leftmost: { e }).value {
-    x: SyntaxName => match (tool_lookup: { frames: cx.frames, wanted: x.name, skip: 0 }).value {
+tool_value_name: { e: _, cx: ToolContext, value: ToolDef | None: match [e, (tool_leftmost: { e }).value] {
+    [_: SyntaxOp: { op: ":" }, x: SyntaxName] => match (tool_lookup: { frames: cx.frames, wanted: x.name, skip: 0 }).value {
         None => match (tool_mentions: { n: (tool_rights: { e }).value, wanted: x.name }).value {
             true  => (tool_def_at: { written: x, kind: ToolValueName, cx }).value,
             false => None,
