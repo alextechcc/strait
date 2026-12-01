@@ -719,6 +719,9 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn names_coverage() {
+        if !crate::support::in_own_process("tooling::slow::names_coverage") {
+            return;
+        }
         let only = std::env::var("TOOL_ONLY").ok();
         let (mut same, mut names, mut not_built, mut differ) = (0, 0, 0, Vec::new());
         for (name, text) in programs() {
