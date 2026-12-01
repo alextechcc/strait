@@ -1,0 +1,17 @@
+{
+  "grammars": [
+    {
+      "name": "graph",
+      "camelcase": "Graph",
+      "scope": "source.graph",
+      "path": ".",
+      "file-types": ["graph"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "graphlang grammar, printed from the language's own tables"
+  }
+}

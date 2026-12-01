@@ -177,13 +177,24 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 - [x] Names and scopes; diagnostics as values with fixes; `check` per definition; going to a
   definition and to its references (`tooling.graph`, branch `tooling-1`; agreement with the
   compiler's lookup in `tests/sections/tooling.rs`; what is left in TODO.md, "tooling.graph").
-- [ ] The hover card in graphlang (`tooling.graph`), checked against `inspect.rs`.
+- [x] The hover card in graphlang (`tool_hover`), checked against `inspect.rs`'s card and the
+  Docs view on the programs `tool_names` finishes (branch `tooling-2`; completion and the
+  names of a file too).
 - [x] Cancelling a round (decided F): built (branch `cancel-round`, 2026-11-30; DESIGN_TYPES
   §8 records the choices). `5688f64e`: the flag at the budget's step counter, nothing kept
   after it, the event runtime put back; `e83626fa`: the web REPL's requests cancelled by a
   newer one.
-- [ ] The `graph_lsp` host (stdio, JSON-RPC) and `cargo graph lsp`; the other queries.
-- [ ] The web REPL on `tooling.graph`; the tree-sitter grammar and highlights printer.
+- [x] The `graph_lsp` host (stdio, JSON-RPC) and `cargo graph lsp` (branch `tooling-2`):
+  diagnostics with fixes, hover, definition, references, completion, document symbols,
+  cancelling; the answers' shapes in the language (`crates/graph-lsp/lsp.graph`). Left
+  (TODO.md, "The language server"): speed (`tooling.graph`'s), rename, formatting,
+  semantic tokens, inlay hints, the host as the `EventHandler` app.
+- [x] The tree-sitter grammar and highlights printer (branch `tree-sitter`):
+  `editors/tree-sitter-graph/tree_sitter.graph` prints `grammar.js` and
+  `queries/highlights.scm` from `operators`, `Lexeme` (read as data where `parse.graph`
+  writes it) and `parse_reserved`; `cargo graph tree-sitter [--check]`; every `.graph` file
+  the parser reads parses with no error node (DESIGN_TYPES §8 records the choices).
+- [ ] The web REPL on `tooling.graph`.
 - [ ] The Rust generated from `parse.graph` replaces the evaluated parser.
 
 ## 7. The compiler, longer term (DESIGN_OPTIMIZER.md)

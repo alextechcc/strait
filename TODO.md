@@ -791,8 +791,70 @@ coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
 - **`tool_check`** reads `program_errors`, which cannot work out a file that includes another
   or names a Rust item (`program_of`'s own limit); a definition's check reads the whole of each
   name it reads, not the fields it reads.
-- **Not built (ROADMAP §6):** hover, completion, rename, semantic tokens, inlay hints,
-  formatting; the `graph_lsp` host; the REPL on `tooling.graph`; cancelling a round.
+- **Not built (ROADMAP §6):** rename, semantic tokens, inlay hints, formatting (a printer in
+  the language); the REPL on `tooling.graph`. Built on `tooling-2`: the hover card,
+  completion, the names of a file, the `graph_lsp` host (below).
+- **The hover card's definition** is the text as written (comments and a `,` before a closing
+  bracket left out), where the compiler writes its tree when the text's chars differ from
+  the tree's: the two can differ in how a numeral or a text is written. A printer of the tree
+  in the language (formatting) settles it. A name of the library has no definition on its
+  card (the outline holds no text).
+- **Completion** offers no names of the scopes inside braces or patterns (the walk keeps no
+  scope at a position), and after a `.` only the fields of a name of a file (`k.`), not of a
+  field or a longer path (`k.room.`).
+
+## The language server, `graph_lsp` (branch `tooling-2`, 2026-12-01) — what is left
+
+Built: `crates/graph-lsp` (`cargo graph lsp`, the `graph-lsp` binary): JSON-RPC over stdio,
+diagnostics on open and change with their fixes as quick fixes, hover, definition,
+references, completion, document symbols, positions in UTF-16 (or `utf-32`), cancelling
+(DESIGN_TYPES §8, "Choices taken while building `tooling-2`"). Tested by a scripted session
+(`crates/graph-lsp/tests/session.rs`). Left:
+
+- **Speed** is `tooling.graph`'s (above). Every request works `tool_names` of the document out
+  again, even about the same text: a `ToolFile` holds the outline (`outside`, a long list),
+  so a struct given it has no twin key and nothing is shared between requests (the index as
+  a name of the program, not a value given, is the fix TODO "Speed" names). Measured
+  (debug test binary, `session.rs`'s `timing`): `03_structs` (2 KB) diagnostics 1.3 s, hover
+  0.7 s, definition 0.3 s; `08_operators` (1.5 KB) diagnostics past the 20,000,000 steps
+  (`tool_checks`), hover 8.6 s, definition 4.4 s; the kept program 0.6 s (the outline read
+  back), the outline worked out once about 10 s, then kept on disk.
+- **Only the document asked about.** A file's `include`s are not read: their names are
+  unknown to it (`program_errors`' limit too). The library's files are the outline's.
+- **The `EventHandler` app** (`lsp.graph` with `Opened`, `Edited`, `Asked` in, as §8 plans):
+  the host asks one query a request of a kept program; the app's rounds would keep each
+  document as a handler's state.
+- **Memory:** the kept program keeps every value it was asked; it is made again after 200
+  edits.
+- Not answered: rename, formatting, semantic tokens, inlay hints, signature help,
+  workspace symbols, incremental text sync (the whole text is sent on each change).
+
+## The tree-sitter grammar (branch `tree-sitter`, 2026-12-01) — what is left
+
+Built: `editors/tree-sitter-graph/tree_sitter.graph` prints `grammar.js` and
+`queries/highlights.scm` (`cargo graph tree-sitter`, checked up to date by a test); with the
+CLI (`TREE_SITTER=…`, `slow::tree_sitter_reads_what_the_parser_reads`) every `.graph` file
+the parser reads parses with no error node and the highlight tests pass (DESIGN_TYPES §8).
+Left:
+
+- **Lenient where the parser is not:** `"\q"`, `1e5`, the reserved words no rule writes
+  (`if`, `then`, … read as names: tree-sitter reserves only tokens of the grammar), a section
+  (`% 2`) outside a comparison, `\"…\"` outside a hole. Stricter in one place: `match`
+  as a name (`match: 3;`) is an error here.
+- **A regex's text comes from data**: the host hands in `parse.graph`'s statements (the Rust
+  parser's tree). When `f"{x:?}"` of a regex set is built (the text it is written with), the
+  printer can read `Lexeme.any_of` as values and the host hands in nothing.
+- **The printer's own pieces** (not in a table): the shapes of statements, braces, lists,
+  `match`, `for`, `include`, `extern`, the pieces of a text with holes, the node names
+  (`ts_lexeme_nodes`) and the highlight captures. When the parser's forms become data
+  (`syntax.Expr.any_of` with their shapes), these can be printed from them too.
+- **Not committed:** the generated parser (`src/`); no editor package (Neovim's
+  `parser_config`, Helix's `languages.toml`) yet; no injections or locals queries; the
+  book's ```graph blocks are not in the corpus the slow test parses.
+- **The definition check** of a program's own structs stops at `join` of a list built by a
+  walk over a list of two clauses, and at `replace` of a `replace` written inline, when the
+  givens are not known (`E-UNSUPPORTED`): the printer is written around them (one-clause
+  walks, `replace` in fields of their own).
 
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 

@@ -1,0 +1,310 @@
+//! The tree-sitter grammar of the language and its highlights, printed from the tables the
+//! parser reads (DESIGN_TYPES §8): `operators` (each operator's rank and associativity, the
+//! brackets), `Lexeme` (the kinds of token, in order, each a regex, as `parse.graph` writes
+//! them) and `parse_reserved` (the words that are no names). Changing a table changes the
+//! grammar: nothing here keeps a copy of one.
+//!
+//! `cargo graph tree-sitter` writes `grammar.js` and `queries/highlights.scm` beside this
+//! file, `(tree_sitter: { lexer }).grammar_js` and `.highlights_scm`, where `lexer` is
+//! `parse.graph`'s statements as data (`[SyntaxItem; _]`): a regex is a set of texts, and the
+//! text it is written with is read where it is written. `cargo graph tree-sitter --check`
+//! (and a test) fails when the files are not what this prints.
+//!
+//! The grammar has one rule for each rank of the operators (`_rank_7`), as precedence
+//! climbing reads them: an operator of a rank takes the next rank's values on the side it
+//! does not repeat on, so `a == not b` and `a..b..c` are refused here as by the parser.
+
+/// A text in single quotes, as JavaScript writes it.
+ts_js: { text: Str,
+    backslashes: (replace: { text, this: "\\", with: "\\\\" }).text_after,
+    plain: (replace: { text: backslashes, this: "'", with: "\\'" }).text_after,
+    value: Str: f"'{plain}'" };
+
+/// A text in double quotes, as a tree-sitter query writes it.
+ts_scm: { text: Str,
+    backslashes: (replace: { text, this: "\\", with: "\\\\" }).text_after,
+    plain: (replace: { text: backslashes, this: "\"", with: "\\\"" }).text_after,
+    value: Str: f"\"{plain}\"" };
+
+/// Texts in double quotes, as a tree-sitter query writes them, with a space between two.
+ts_scm_list: { words: [Str; _], value: Str: (join: { parts: [(ts_scm: { text: w }).value for w in words], by: " " }).text };
+
+/// A regex as JavaScript writes it: `/source/`, each `/` in it written `\/`.
+ts_regex: { source: Str, slashed: (replace: { text: source, this: "/", with: "\\/" }).text_after, value: Str: f"/{slashed}/" };
+
+/// The members of `xs`, each once, in the order they are first met.
+ts_unique: { xs: List, value: List: match xs {
+    []          => [],
+    [x, ..rest] => [x, ..(ts_unique: { xs: [m for m: != x in rest] }).value],
+} };
+
+/// The members of `xs` that are not in `out`.
+ts_without: { xs: List, out: List, value: List: [x for [x, false] in [[x, x is in out] for x in xs]] };
+
+/// The alternatives of a union written `a | b | c` (as data): their names, in order.
+ts_alternatives: { e: _, value: [Str; _]: match e {
+    o: { op: "|", left: _, right: _ } => [..(ts_alternatives: { e: o.left }).value, ..(ts_alternatives: { e: o.right }).value],
+    n: { name: Str }                  => [n.name],
+    _                                 => never,
+} };
+
+/// What `called` is defined as among `statements` (as data): the right side of its statement.
+ts_definition: { statements: List, called: Str, value: match [s.right for s: { left: { name: == called }, right: _ } in statements] {
+    [right, ..] => right,
+    []          => never,
+} };
+
+/// The node each kind of token of `Lexeme` is read as, by the name of its definition: `None`
+/// for a kind that is never a node (the spaces). A kind `Lexeme` gains needs a node here, or
+/// the printer stops at it.
+ts_lexeme_nodes: { LexemeSpace: None, LexemeComment: "comment", LexemeWord: "name", LexemeNumber: "number",
+                   LexemeQuoted: "quoted", LexemeRaw: "regex" };
+
+/// The kinds read between tokens, never part of a statement (`parse_token_step` skips them).
+ts_between: ["LexemeSpace", "LexemeComment"];
+
+/// The words the grammar's own rules write, besides the operators': each is reserved when
+/// the parser does not read it as a name (`parse_name`).
+ts_keywords: ["match", "for", "include", "extern", "as", "fn"];
+ts_words: [..ts_keywords, "id", "never", "_", "true", "false"];
+
+/// The postfix operators with a shape of their own: `a.b` (a name after it) and `xs[i]`.
+ts_shaped_postfix: [".", "["];
+
+/// A kind of token `kind`: its node and its regex when it is a regex (`None` for one that is
+/// not, the symbols, which the rules write as they are).
+ts_token: { lexer: List, kind: Str, def: (ts_definition: { statements: lexer, called: kind }).value,
+    value: match def {
+        r: { source: Str } => { kind, source: r.source,
+                                node: match (get: { from: ts_lexeme_nodes, at: ^kind }).value { Missing => never, n => n } },
+        _                  => { kind, source: None, node: None },
+    } };
+
+/// The rule of the next rank after `r` among `ranks` (sorted): the values an operator of
+/// rank `r` takes on its tighter side.
+ts_next: { ranks: [UInt8; _], r: UInt8, value: Str: match [n for n: > r in ranks] {
+    []      => "$._primary",
+    [n, ..] => f"$._rank_{n}",
+} };
+
+/// One alternative of `_binary_{r}`: `left op right`, the side that repeats at this rank.
+ts_binary_alt: { o: Str, f: operators.Fixity, me: Str, next: Str, r: UInt8, bounds: Bool,
+    left: match f.associativity { LeftAssociative => me, _ => next },
+    right: match [o, bounds, f.associativity] {
+        ["is", true, _]          => f"choice({next}, alias($._prefixed_{r}, $.prefixed))",
+        [_, _, RightAssociative] => me,
+        _                        => next,
+    },
+    op: (ts_js: { text: o }).value,
+    value: f"      seq(field('left', {left}), field('operator', {op}), field('right', {right}))" };
+
+/// One alternative of `_prefixed_{r}`: `op operand`, the operand at this rank when the
+/// operator may repeat (`not not a`), one tighter when not (`in 0..=9`).
+ts_prefix_alt: { o: Str, f: operators.Fixity, me: Str, next: Str,
+    operand: match f.associativity { RightAssociative => me, _ => next },
+    op: (ts_js: { text: o }).value,
+    value: f"      seq(field('operator', {op}), field('operand', {operand}))" };
+
+/// One alternative of `_postfixed_{r}`: `operand op`. One that is a binary operator too
+/// (`1..`, `1..n`) ends where no operand begins: `match 1.. {` opens the arms.
+ts_postfix_alt: { o: Str, f: operators.Fixity, me: Str, next: Str,
+    operand: match f.associativity { LeftAssociative => me, _ => next },
+    op: (ts_js: { text: o }).value,
+    body: f"seq(field('operand', {operand}), field('operator', {op}))",
+    value: match o is in parse_binary_ops {
+        true  => f"      prec(1, {body})",
+        false => f"      {body}",
+    } };
+
+/// One alternative of `_section_{r}`: a test with its subject left out, `% 2`.
+ts_section_alt: { o: Str, next: Str, op: Str: (ts_js: { text: o }).value,
+    value: f"      seq(field('operator', {op}), field('right', {next}))" };
+
+/// A rule `name` that is a choice of `alts`, one a line.
+ts_choice: { name: Str, alts: [Str; _], body: Str: (join: { parts: alts, by: ",\n" }).text,
+    value: f"    {name}: $ => choice(\n{body})," };
+
+/// The rules of the rank `r`: `_rank_{r}` and the forms of its operators.
+ts_level: { r: UInt8, next: Str,
+    me: f"$._rank_{r}",
+    bin: [o for o: { rank: == r } in operators.binary],
+    pre: [o for o: { rank: == r } in operators.prefix],
+    post: [o for o: { rank: == r } in operators.postfix],
+    dot: [o for o: == "." in post],
+    brackets: [o for o: == "[" in post],
+    plain_post: (ts_without: { xs: post, out: ts_shaped_postfix }).value,
+    sections: match r > parse_rank_of_range {
+        true  => (ts_without: { xs: bin, out: parse_prefix_ops }).value,
+        false => [],
+    },
+    alts: [next,
+        ..(match bin        { [] => [], _ => [f"alias($._binary_{r}, $.binary)"] }),
+        ..(match pre        { [] => [], _ => [f"alias($._prefixed_{r}, $.prefixed)"] }),
+        ..(match dot        { [] => [], _ => [f"alias($._field_{r}, $.field)"] }),
+        ..(match brackets   { [] => [], _ => [f"alias($._index_{r}, $.index)"] }),
+        ..(match plain_post { [] => [], _ => [f"alias($._postfixed_{r}, $.postfixed)"] }),
+        ..(match sections   { [] => [], _ => [f"alias($._section_{r}, $.section)"] })],
+    alts_text: (join: { parts: alts, by: ", " }).text,
+    dot_op: (ts_js: { text: "." }).value,
+    open: (ts_js: { text: "[" }).value,
+    close: (ts_js: { text: operators.surround["["].close }).value,
+    rules: [f"    _rank_{r}: $ => choice({alts_text}),",
+        ..(match bin { [] => [], _ => [(ts_choice: { name: f"_binary_{r}", alts: [(ts_binary_alt: {
+            o, f: operators.binary[o], me, next, r, bounds: pre != [] }).value for o in bin] }).value] }),
+        ..(match pre { [] => [], _ => [(ts_choice: { name: f"_prefixed_{r}", alts: [(ts_prefix_alt: {
+            o, f: operators.prefix[o], me, next }).value for o in pre] }).value] }),
+        ..(match dot { [] => [], _ => [f"    _field_{r}: $ => seq(field('base', {me}), {dot_op}, field('name', reserved('any_word', $.name))),"] }),
+        ..(match brackets { [] => [], _ => [f"    _index_{r}: $ => seq(field('base', {me}), {open}, field('index', $._index), {close}),"] }),
+        ..(match plain_post { [] => [], _ => [(ts_choice: { name: f"_postfixed_{r}", alts: [(ts_postfix_alt: {
+            o, f: operators.postfix[o], me, next }).value for o in plain_post] }).value] }),
+        ..(match sections { [] => [], _ => [(ts_choice: { name: f"_section_{r}", alts: [(ts_section_alt: {
+            o, next }).value for o in sections] }).value] })],
+};
+
+/// The grammar and the highlights of the language.
+tree_sitter: {
+    /// The statements of `parse.graph`, as data (`[SyntaxItem; _]`).
+    lexer: List,
+
+    // ---- tokens: the kinds of `Lexeme`, in its order (on a tie the earlier kind wins)
+    kinds: (ts_alternatives: { e: (ts_definition: { statements: lexer, called: "Lexeme" }).value }).value,
+    tokens: [t for t: { kind: Str, node: _, source: Str } in [(ts_token: { lexer, kind: k }).value for k: Str in kinds]],
+    // (the regex of a name, which a number's suffix is too: `5km`)
+    word: match [t.source for t: { node: "name", source: Str } in tokens] {
+        [w, ..] => (ts_regex: { source: w }).value,
+        []      => never,
+    },
+    extras: [match t.node { None => (ts_regex: { source: t.source }).value, n => f"$.{n}" }
+                       for t: { kind: in ts_between, node: _, source: Str } in tokens],
+    token_rules: [f"    {t.node}: $ => {(ts_regex: { source: t.source }).value}," for t: { node: Str, source: Str } in tokens],
+
+    // ---- operators: one rule for each rank, loosest first
+    fixities: [..[f for _: f in operators.binary], ..[f for _: f in operators.prefix], ..[f for _: f in operators.postfix]],
+    ranks: (ts_unique: { xs: [f.rank for f in fixities].sorted }).value,
+    levels: [rule for r in ranks, rule in (ts_level: { r, next: (ts_next: { ranks, r }).value }).rules],
+    expr: f"$._rank_{parse_rank_of_both}",
+    head: (ts_next: { ranks, r: parse_rank_of_both }).value,
+    range_to: (ts_next: { ranks, r: parse_rank_of_range }).value,
+    ranges: (join: { parts: [(ts_js: { text: o }).value for o: { rank: == parse_rank_of_range } in operators.binary], by: ", " }).text,
+
+    // ---- words: those the parser does not read as names, of the ones the grammar writes
+    operator_texts: (ts_unique: { xs: [..parse_binary_ops, ..parse_prefix_ops, ..[k for k: _ in operators.postfix]] }).value,
+    operator_words: [o for o: LexemeWord in operator_texts],
+    reserved: [w for [w, true] in [[w, w is in [..ts_words, ..operator_words]] for w in [..parse_reserved, "_", "true", "false"]]],
+    reserved_text: (join: { parts: [(ts_js: { text: w }).value for w in reserved], by: ", " }).text,
+
+    // ---- brackets
+    paren: (ts_js: { text: "(" }).value,
+    paren_close: (ts_js: { text: operators.surround["("].close }).value,
+    bracket: (ts_js: { text: "[" }).value,
+    bracket_close: (ts_js: { text: operators.surround["["].close }).value,
+    brace: (ts_js: { text: "{" }).value,
+    brace_close: (ts_js: { text: operators.surround["{"].close }).value,
+
+    grammar_lines: [
+        "// The tree-sitter grammar of graphlang, printed by `tree_sitter.graph` from the tables the",
+        "// parser reads (`operators`, `Lexeme`, `parse_reserved`). Do not edit it: change a table, or",
+        "// the printer, and run `cargo graph tree-sitter` (DESIGN_TYPES §8).",
+        "module.exports = grammar({",
+        "  name: 'graph',",
+        "  word: $ => $.name,",
+        f"  extras: $ => [{(join: { parts: extras, by: \", \" }).text}],",
+        "  reserved: {",
+        f"    global: $ => [{reserved_text}],",
+        "    any_word: $ => [],",
+        "  },",
+        "  rules: {",
+        "    source_file: $ => repeat(choice($.statement, $.inclusion, $.extern)),",
+        f"    statement: $ => seq(field('left', {head}), ':', field('right', {expr}), ';'),",
+        f"    inclusion: $ => seq('include', choice(field('file', $.quoted), seq({bracket}, sep1(field('file', $.quoted)), {bracket_close})), optional(seq('as', field('name', $.name))), ';'),",
+        f"    extern: $ => seq('extern', field('name', $.name), optional(seq(':', 'fn', {paren}, sep(field('input', {expr})), {paren_close}, '=>', field('output', {expr}))), optional(seq('=', field('path', $.rust_path))), ';'),",
+        "    rust_path: $ => /[^;]+/,",
+        "",
+        ..levels,
+        "",
+        f"    _index: $ => choice({expr}, $.slice_to),",
+        f"    slice_to: $ => seq(choice({ranges}), field('to', {range_to})),",
+        "    _primary: $ => choice($.numeral, $.quoted, alias($._escaped_quoted, $.quoted), $.regex, $.template, $.name,",
+        "      $.truth, $.anything, $.nothing, $.identity, $.outer, $.field_name, $.parenthesized, $.list, $.repeated,",
+        "      $.walk, $.braces, $.match),",
+        "",
+        ..token_rules,
+        "",
+        f"    numeral: $ => seq(field('digits', $.number), optional(field('suffix', alias(token.immediate({word}), $.suffix)))),",
+        "    _escaped_quoted: $ => /\\\\\"([^\"\\\\]|\\\\[^\"])*\\\\\"/,",
+        "    template: $ => seq(field('start', alias(/[ft]\"/, $.template_start)), repeat(choice($.template_text, $.escape, $.hole)),",
+        "      token.immediate('\"')),",
+        "    template_text: $ => token.immediate(prec(1, /[^\"\\\\{}]+/)),",
+        "    escape: $ => choice(token.immediate(prec(1, /\\\\(.|\\n)/)), token.immediate('{{'), token.immediate('}}')),",
+        f"    hole: $ => seq(token.immediate({brace}), field('value', {head}), optional(field('spec', $.spec)), {brace_close}),",
+        "    spec: $ => token(prec(1, /:[^}]*/)),",
+        "    truth: $ => choice('true', 'false'),",
+        "    anything: $ => '_',",
+        "    nothing: $ => 'never',",
+        "    identity: $ => 'id',",
+        "    outer: $ => seq(repeat1('^'), field('name', $.name)),",
+        "    field_name: $ => seq('.', field('name', reserved('any_word', $.name))),",
+        f"    parenthesized: $ => seq({paren}, {expr}, {paren_close}),",
+        f"    list: $ => seq({bracket}, optional(sep1(choice({expr}, $.spread))), {bracket_close}),",
+        f"    spread: $ => seq('..', optional(field('of', {expr}))),",
+        f"    repeated: $ => seq({bracket}, sep1(choice({expr}, $.spread)), ';', field('count', {expr}), {bracket_close}),",
+        "    walk: $ => choice(",
+        f"      seq({bracket}, field('body', {expr}), 'for', sep1($.clause), {bracket_close}),",
+        f"      seq({brace}, field('body', $.entry), 'for', sep1($.clause), {brace_close})),",
+        f"    clause: $ => seq(field('pattern', {expr}), 'in', field('list', {expr})),",
+        f"    braces: $ => seq({brace}, optional(sep1(choice($.entry, $.shorthand, $.copy))), {brace_close}),",
+        f"    entry: $ => seq(field('left', {head}), ':', field('right', {expr})),",
+        "    shorthand: $ => choice($.name, $.identity),",
+        f"    copy: $ => seq('..', field('from', {expr})),",
+        f"    match: $ => seq('match', field('subject', {expr}), {brace}, sep1($.arm), {brace_close}),",
+        f"    arm: $ => seq(field('pattern', {expr}), '=>', field('result', {expr})),",
+        "  },",
+        "});",
+        "",
+        "function sep(rule) { return optional(sep1(rule)); }",
+        "function sep1(rule) { return seq(rule, repeat(seq(',', rule)), optional(',')); }",
+        "",
+    ],
+    /// `grammar.js`.
+    grammar_js: (join: { parts: grammar_lines, by: "\n" }).text,
+
+    // ---- highlights: a later pattern wins over an earlier one (as Neovim and the
+    // tree-sitter CLI read them), so the names come first and the narrower patterns after
+    brackets: [x for o: s in operators.surround, x in [o, s.close]],
+    operator_symbols: (ts_without: { xs: [..[o for o: LexemeSymbol in operator_texts], "^", "="], out: brackets }).value,
+    highlight_lines: [
+        "; The highlights of graphlang for tree-sitter, printed by `tree_sitter.graph` from the tables",
+        "; the parser reads. Do not edit it: run `cargo graph tree-sitter` (DESIGN_TYPES §8).",
+        "; A later pattern wins over an earlier one.",
+        "(name) @variable",
+        "(comment) @comment",
+        "(quoted) @string",
+        "(regex) @string.regexp",
+        "(template_start) @string",
+        "(template_text) @string",
+        "(template \"\\\"\" @string)",
+        "(escape) @string.escape",
+        "(spec) @string.special",
+        "(number) @number",
+        "(suffix) @type",
+        "(truth) @boolean",
+        "(nothing) @constant.builtin",
+        "(anything) @variable.builtin",
+        "(identity) @variable.builtin",
+        "(rust_path) @string.special",
+        "(statement left: (name) @variable)",
+        "(entry left: (name) @property)",
+        "(field name: (name) @property)",
+        "(field_name name: (name) @property)",
+        "(shorthand (name) @property)",
+        f"[{(ts_scm_list: { words: ts_keywords }).value}] @keyword",
+        f"[{(ts_scm_list: { words: operator_words }).value}] @keyword.operator",
+        f"[{(ts_scm_list: { words: operator_symbols }).value}] @operator",
+        f"[{(ts_scm_list: { words: brackets }).value}] @punctuation.bracket",
+        f"[{(ts_scm_list: { words: [\";\", \",\", \"=>\"] }).value}] @punctuation.delimiter",
+        f"(hole {(ts_scm: { text: \"{\" }).value} @punctuation.special {(ts_scm: { text: operators.surround[\"{\"].close }).value} @punctuation.special)",
+        "",
+    ],
+    /// `queries/highlights.scm`.
+    highlights_scm: (join: { parts: highlight_lines, by: "\n" }).text,
+};

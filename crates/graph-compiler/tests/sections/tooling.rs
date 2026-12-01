@@ -20,14 +20,6 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The library's files, as the compiler reads them (one library, in this order).
-const LIBRARY: &[(&str, &str)] = &[
-    ("graphlang.graph", include_str!("../../src/book/graphlang.graph")),
-    ("events.graph", include_str!("../../src/book/events.graph")),
-    ("parse.graph", include_str!("../../src/book/parse.graph")),
-    ("tooling.graph", include_str!("../../src/book/tooling.graph")),
-];
-
 /// A text's statements as data, written in the language.
 fn statements(text: &str, path: &str) -> String {
     text_data(text, path).unwrap().get("statements").unwrap().text()
@@ -53,26 +45,9 @@ fn library_outline() -> &'static str {
     })
 }
 
-/// The library's outline, worked out.
+/// The library's outline, worked out (`graph_compiler::book::tooling`, as a host works it out).
 fn outline_of_the_library() -> String {
-    {
-        // (each file worked out apart: the library's data at once is more than the memory
-        // the evaluator is given)
-        let mut all = Vec::new();
-        for (path, text) in LIBRARY {
-            let src = format!(
-                "o_: (tool_outline: {{ path: {path:?}, statements: {}, around: [] }}).value;\n",
-                statements(text, path)
-            );
-            let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("the outline of {path}: {e}"));
-            let shown = p.show("o_").unwrap_or_else(|e| panic!("the outline of {path}: {e}"));
-            // (an id is shown by its name, which reads back as another id: the forms' own ids
-            // are given again where `outside` is narrowed to `[ToolEntry; _]`)
-            let shown = shown.replace("id: ToolDef, ", "").replace(", id: ToolEntry", "");
-            all.push(format!("..{shown}"));
-        }
-        format!("[{}]", all.join(", "))
-    }
+    graph_compiler::book::tooling::library_outline().unwrap_or_else(|e| panic!("the library's outline: {e}"))
 }
 
 /// What the test asks of the language about each use: one line each, `line:col name up
@@ -518,6 +493,211 @@ fn definition_and_references() {
     assert_eq!(p.show("none_").unwrap(), "None");
 }
 
+// ---------------------------------------------------------------- the hover card
+
+/// What the card says of a name: the sets it narrows, its definition on one line, its doc.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Card {
+    sets: Vec<String>,
+    definition: Option<String>,
+    doc: Option<String>,
+}
+
+/// The names `text` writes at its top (each once, at its first statement), with where the
+/// name is written (line, column from 1).
+fn top_names(text: &str) -> Vec<(String, (usize, usize))> {
+    let mut out: Vec<(String, (usize, usize))> = Vec::new();
+    let Ok(p) = graph_syntax::book::parse_program_str(text) else { return out };
+    for it in &p.items {
+        if let graph_syntax::book::Item::Statement(st) = it {
+            if let Some(n) = st.left.as_name() {
+                if !out.iter().any(|(m, _)| *m == n.name) {
+                    out.push((n.name.clone(), (n.span.start().line, n.span.start().column + 1)));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The right of the first statement of each name `text` writes at its top, as written.
+fn rights_written(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let Ok(p) = graph_syntax::book::parse_program_str(text) else { return out };
+    for it in &p.items {
+        if let graph_syntax::book::Item::Statement(st) = it {
+            if let (Some(n), Some(src)) = (st.left.as_name(), st.right.span.source_text()) {
+                if !out.iter().any(|(m, _)| *m == n.name) {
+                    out.push((n.name.clone(), src));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A shown `[Str; _]` as texts.
+fn texts_of(shown: &str) -> Vec<String> {
+    let inner = shown.trim().trim_start_matches('[').trim_end_matches(']').trim();
+    if inner.is_empty() {
+        return vec![];
+    }
+    inner.split(", ").map(unquote).collect()
+}
+
+/// A shown `Str | None`.
+fn text_or_none(shown: &str) -> Option<String> {
+    (shown != "None").then(|| unquote(shown))
+}
+
+/// What `tool_hover` says of each name `text` writes at its top, asked at the place it is
+/// written, and the names the file's definitions give their values.
+fn my_cards(text: &str, names: &[(String, (usize, usize))]) -> Result<(Vec<Card>, Vec<String>), String> {
+    let mut src = format!(
+        "outside_: [ToolEntry; _]: {};\nfile_: ToolFile: {{ path: \"f.graph\", statements: {}, outside: outside_ }};\ntext_: {text:?};\n\
+         values_: [d.name for d: ToolDef: {{ kind: ToolValueName }} in (tool_names: {{ path: file_.path, statements: file_.statements, outside: outside_ }}).defs];\n",
+        library_outline(),
+        statements(text, "f.graph")
+    );
+    for (k, (_, (line, col))) in names.iter().enumerate() {
+        src.push_str(&format!(
+            "card{k}_: (tool_hover: {{ file: file_, text: text_, at: {{ line: {line}, col: {col} }} }}).value;\n\
+             sets{k}_: card{k}_.sets;\ndefinition{k}_: card{k}_.definition;\ndoc{k}_: card{k}_.doc;\n"
+        ));
+    }
+    let p = graph_compiler::Source::text(&src).evaluate().map_err(|e| format!("tool_hover does not build: {e}"))?;
+    let show = |n: &str| p.show(n).map_err(|e| format!("tool_hover, {n}: {e}"));
+    let mut cards = Vec::new();
+    for k in 0..names.len() {
+        cards.push(Card {
+            sets: texts_of(&show(&format!("sets{k}_"))?),
+            definition: text_or_none(&show(&format!("definition{k}_"))?),
+            doc: text_or_none(&show(&format!("doc{k}_"))?),
+        });
+    }
+    Ok((cards, texts_of(&show("values_")?)))
+}
+
+/// What the compiler's card (`inspect.rs`: `narrowed_names`, `definition_text`) and the
+/// Docs view (`docs::file_docs`) say of each name.
+fn their_cards(text: &str, names: &[(String, (usize, usize))], values: &[String]) -> Result<Vec<Card>, String> {
+    let p = graph_compiler::Source::text(text).files(Files::Refused).evaluate().map_err(|e| format!("does not build: {e}"))?;
+    let docs = graph_compiler::book::docs::file_docs(text)?;
+    Ok(names
+        .iter()
+        .map(|(n, _)| Card {
+            // (the name a definition gives its value is on its `:` chain, but no set)
+            sets: p.narrowed_names(n).into_iter().filter(|s| !values.contains(s)).collect(),
+            definition: p.definition_text(n),
+            doc: docs.entries.iter().find(|e| e.name == *n).and_then(|e| e.doc.clone()),
+        })
+        .collect())
+}
+
+/// How `tool_hover` and the compiler's card say what each name of `text` is: the number of
+/// names compared, or each difference.
+///
+/// The definitions may differ in one way: where the compiler writes its tree (the text's chars
+/// are not the tree's: `13..=19` is the tree `13..(19 + 1)`, a comment, a `,` before a closing
+/// bracket), the card writes the text as written; it must then be the source's text.
+fn cards_agree(text: &str) -> Result<usize, String> {
+    let names = top_names(text);
+    let (mine, values) = my_cards(text, &names)?;
+    let theirs = their_cards(text, &names, &values)?;
+    let written = rights_written(text);
+    let bare = |t: &str| -> String { t.trim_end_matches('…').chars().filter(|c| !c.is_whitespace() && *c != '(' && *c != ')').collect() };
+    let as_written = |n: &str, m: &Card, t: &Card| -> bool {
+        let Some(src) = written.iter().find(|(k, _)| k == n).map(|(_, w)| w) else { return false };
+        let (Some(md), Some(td)) = (&m.definition, &t.definition) else { return false };
+        m.sets == t.sets && m.doc == t.doc && bare(td) != bare(src) && (src.contains("//") || bare(src).starts_with(&bare(md)))
+    };
+    let differ: Vec<String> = names
+        .iter()
+        .zip(mine.iter().zip(&theirs))
+        .filter(|((n, _), (m, t))| m != t && !as_written(n, m, t))
+        .map(|((n, _), (m, t))| format!("`{n}`:\n    tool_hover: {m:?}\n    compiler:   {t:?}"))
+        .collect();
+    if differ.is_empty() {
+        Ok(names.len())
+    } else {
+        Err(differ.join("\n"))
+    }
+}
+
+#[test]
+fn the_card_says_what_the_compilers_card_says() {
+    let small = [
+        "/// A room.\n///\n/// Two sides.\nRoom: { w: Int32, h: Int32, area: w * h };\n/// One more.\nRoom: { label: \"r\" };\nk: Room: { w: 3, h: 4 };\n",
+        "Shape: { sides: Int32 };\nNamed: { name: Str };\nsq: Shape: Named: { sides: 4, name: \"square\" };\nhall: sq;\n",
+        "Room: r: { w: Int32, h: Int32, area: r.w * r.h };\n/// the long one\nlong: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];\n",
+        "x: (1 + 2);  // three\ny: (1 + 2) * (3 + 4);\nz: {\n    a: 1,   // one\n    b: \"//\",\n};\n",
+    ];
+    for text in small {
+        if let Err(e) = cards_agree(text) {
+            panic!("tool_hover and the compiler's card differ:\n{e}\n--- text ---\n{text}");
+        }
+    }
+    for f in AGREE {
+        let text = std::fs::read_to_string(root().join(f)).unwrap();
+        if let Err(e) = cards_agree(&text) {
+            panic!("{f}: tool_hover and the compiler's card differ:\n{e}");
+        }
+    }
+}
+
+/// The card of a field, of a name of the library and of a set of the language.
+#[test]
+fn cards_of_fields_and_of_the_library() {
+    let text = "Room: {\n    /// how wide\n    w: Int32,\n    h: Int32,\n    area: w * h,\n};\nn: (join: { parts: [\"a\"], by: \"\" }).text;\n";
+    let src = format!(
+        "file_: ToolFile: {{ path: \"f.graph\", statements: {}, outside: {} }};\ntext_: {text:?};\n\
+         w_: (tool_hover: {{ file: file_, text: text_, at: {{ line: 5, col: 11 }} }}).value;\n\
+         wdoc_: w_.doc;\nwdef_: w_.definition;\nwkind_: w_.def.kind;\n\
+         j_: (tool_hover: {{ file: file_, text: text_, at: {{ line: 7, col: 6 }} }}).value;\n\
+         jname_: j_.name;\njdoc_: j_.doc;\njplace_: j_.def.places[0].path;\n\
+         i_: (tool_hover: {{ file: file_, text: text_, at: {{ line: 3, col: 9 }} }}).value;\n\
+         ikind_: i_.def.kind;\nitests_: i_.tests;\n",
+        statements(text, "f.graph"),
+        library_outline()
+    );
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.show("wdoc_").unwrap(), "\"how wide\"");
+    assert_eq!(p.show("wdef_").unwrap(), "\"Int32\"");
+    assert_eq!(p.show("wkind_").unwrap(), "ToolFieldName");
+    assert_eq!(p.show("jname_").unwrap(), "\"join\"");
+    assert!(p.show("jdoc_").unwrap().starts_with("\"The texts `parts`"), "{}", p.show("jdoc_").unwrap());
+    assert_eq!(p.show("jplace_").unwrap(), "\"graphlang.graph\"");
+    assert_eq!(p.show("ikind_").unwrap(), "ToolTopName");
+}
+
+// ---------------------------------------------------------------- completion and the names of a file
+
+#[test]
+fn completion_and_symbols() {
+    let text = "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { w: 3, h: 4 };\ntotal: k.area;\nn: tot + k.a;\n";
+    let src = format!(
+        "file_: ToolFile: {{ path: \"f.graph\", statements: {}, outside: {} }};\ntext_: {text:?};\n\
+         after_dot_: [d.name for d in (tool_completion: {{ file: file_, text: text_, at: {{ line: 4, col: 13 }} }}).value];\n\
+         begun_: [d.name for d in (tool_completion: {{ file: file_, text: text_, at: {{ line: 4, col: 7 }} }}).value];\n\
+         none_: (tool_completion: {{ file: file_, text: text_, at: {{ line: 4, col: 4 }} }}).value;\n\
+         int_: [d.name for d in (tool_completion: {{ file: file_, text: \"x: Int3\", at: {{ line: 1, col: 8 }} }}).value];\n\
+         symbols_: [[y.name, y.tests, [f.name for f in y.fields]] for y in (tool_symbols: {{ file: file_ }}).value];\n\
+         room_: (tool_symbols: {{ file: file_ }}).value[0].place;\n",
+        statements(text, "f.graph"),
+        library_outline()
+    );
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.show("after_dot_").unwrap(), "[\"area\"]");
+    assert_eq!(p.show("begun_").unwrap(), "[\"total\"]");
+    assert_eq!(p.show("none_").unwrap(), "[]");
+    assert_eq!(p.show("int_").unwrap(), "[\"Int32\"]");
+    assert_eq!(
+        p.show("symbols_").unwrap(),
+        "[[\"Room\", false, [\"w\", \"h\", \"area\"]], [\"k\", false, [\"w\", \"h\"]], [\"total\", false, []], [\"n\", false, []]]"
+    );
+    assert_eq!(p.show("room_").unwrap(), "{ hi: { col: 42, line: 1 }, lo: { col: 1, line: 1 } }");
+}
+
 fn files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     let mut es: Vec<_> = rd.flatten().map(|e| e.path()).collect();
@@ -553,6 +733,9 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn names_coverage() {
+        if !crate::support::in_own_process("tooling::slow::names_coverage") {
+            return;
+        }
         let only = std::env::var("TOOL_ONLY").ok();
         let (mut same, mut names, mut not_built, mut differ) = (0, 0, 0, Vec::new());
         for (name, text) in programs() {
@@ -644,3 +827,4 @@ fn bench() {
         }
     }
 }
+

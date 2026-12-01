@@ -30,6 +30,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 mod run;
+mod tree_sitter;
 
 /// The programs of a `.rs` file: the inside of each `graph! { … }`.
 fn units(ts: TokenStream, out: &mut Vec<TokenStream>) {
@@ -273,9 +274,13 @@ fn main() {
     }
     let tuning = files_of(&mut args);
     let Some(cmd) = args.first().cloned() else {
-        eprintln!("usage: cargo graph <lint|dot|expand|repl|run|fmt|program> [--tuning <file>] <file>...");
+        eprintln!("usage: cargo graph <lint|dot|expand|repl|run|fmt|program|lsp|tree-sitter> [--tuning <file>] <file>...");
         std::process::exit(2);
     };
+    if cmd == "lsp" {
+        // the language server, on standard input and output (`graph_lsp`)
+        std::process::exit(graph_lsp::serve(std::io::stdin(), std::io::stdout()));
+    }
     if cmd == "repl" {
         repl(&args[1..], tuning);
         return;
@@ -285,6 +290,9 @@ fn main() {
     }
     if cmd == "run" {
         std::process::exit(run::run(&args[1..], tuning.unwrap_or(graph_compiler::book::include::Files::Read)));
+    }
+    if cmd == "tree-sitter" {
+        std::process::exit(tree_sitter::tree_sitter(&args[1..]));
     }
     if cmd == "program" {
         std::process::exit(programs(&args[1..]));

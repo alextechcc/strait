@@ -1,0 +1,200 @@
+//! The language server's answers (`graph_lsp`, DESIGN_TYPES §8): each query of
+//! `tooling.graph` written in the shape the Language Server Protocol gives it. The host (Rust)
+//! only carries messages: it reads a request, asks one of these with the document's
+//! `ToolFile` and text, and writes back the value it gets as JSON (a struct is an object, a
+//! list an array, `None` is `null`). Positions are the protocol's, counted from 0, in chars;
+//! the host turns them into what the editor counts in (UTF-16 units, by default).
+//!
+//! Every name is spelt `lsp_…`, beside the library's `tool_…`.
+
+// ------------------------------------------------------------------ places
+
+/// A place of a file as the protocol writes a range: lines and chars counted from 0.
+lsp_range: { p: SyntaxPlace, value: {
+    start: { line: p.lo.line - 1, character: p.lo.col - 1 },
+    end:   { line: p.hi.line - 1, character: p.hi.col - 1 },
+} };
+
+/// Where a place is: its file (the document's own uri, or a library file's under `root`, the
+/// folder the host wrote the library's files to) and its range.
+lsp_location: { q: ToolPlace, file: ToolFile, root: Str, value: {
+    uri: match q.path == file.path { true => q.path, false => f"{root}{q.path}" },
+    range: (lsp_range: { p: q.place }).value,
+} };
+
+/// Whether the place `p` and the range from `lo` to `hi` (positions in the file) meet.
+lsp_meets: { p: SyntaxPlace, lo: SyntaxPos, hi: SyntaxPos, value: Bool:
+    (lsp_before: { a: p.lo, b: hi }).value and (lsp_before: { a: lo, b: p.hi }).value };
+/// Whether the position `a` is not after `b`.
+lsp_before: { a: SyntaxPos, b: SyntaxPos, value: Bool: a.line < b.line or (a.line == b.line and a.col <= b.col) };
+
+// ------------------------------------------------------------------ diagnostics
+
+/// What the protocol calls an error and a warning.
+lsp_severity: { s: SyntaxError | SyntaxWarning, value: Nat: match s { SyntaxError => 1, SyntaxWarning => 2 } };
+
+/// A diagnostic as the protocol writes one: its help after its message.
+lsp_diagnostic: { d: SyntaxDiagnostic, value: {
+    range:    (lsp_range: { p: d.place }).value,
+    severity: (lsp_severity: { s: d.severity }).value,
+    code:     d.code,
+    source:   "strait",
+    message:  match d.help { h: Str => f"{d.message}\n= help: {h}", _ => d.message },
+} };
+
+/// What is wrong in a file: what the parser says (`errors`), what the text alone says
+/// (`tool_diagnostics`) and what the check of each definition says (`tool_checks`), each place
+/// and code once (the first said: the text's, which has the edits that fix it).
+lsp_told: { file: ToolFile, errors: [SyntaxDiagnostic; _],
+    all: List: [..errors,
+                ..(tool_diagnostics: { path: file.path, statements: file.statements, outside: file.outside }).value,
+                ..[e for c in (tool_checks: { file }).value, e in c.check.errors]],
+    value: List: (lsp_once: { ds: all, done: [] }).value,
+};
+/// The diagnostics `ds`, each code and place once.
+lsp_once: { ds: List, done: List, value: List: match ds {
+    [] => done,
+    [d, ..more] => match [x for x in done, y in (lsp_same_told: { a: x, b: d }).value] {
+        [] => (lsp_once: { ds: more, done: [..^done, d] }).value,
+        _  => (lsp_once: { ds: more, done }).value,
+    },
+} };
+lsp_same_told: { a: SyntaxDiagnostic, b: SyntaxDiagnostic, value: List:
+    match a.code == b.code and a.place.lo.line == b.place.lo.line and a.place.lo.col == b.place.lo.col {
+        true  => [a],
+        false => [],
+    } };
+
+/// The diagnostics of a file, as `textDocument/publishDiagnostics` gives them.
+lsp_diagnostics: { file: ToolFile, errors: [SyntaxDiagnostic; _],
+    value: [(lsp_diagnostic: { d }).value for d in (lsp_told: { file, errors }).value] };
+
+/// The edits that fix what is wrong at the range from `lo` to `hi` (`textDocument/codeAction`):
+/// a quick fix for each `SyntaxFix` of a diagnostic there.
+lsp_actions: { file: ToolFile, text: Str, errors: [SyntaxDiagnostic; _], lo: SyntaxPos, hi: SyntaxPos,
+    value: [(lsp_action: { file, text, d, f }).value
+            for d in (lsp_told: { file, errors }).value, h in (lsp_if_meets: { d, lo, hi }).value, f in d.fixes] };
+lsp_if_meets: { d: SyntaxDiagnostic, lo: SyntaxPos, hi: SyntaxPos, value: List: match (lsp_meets: { p: d.place, lo, hi }).value {
+    true  => [d],
+    false => [],
+} };
+/// One fix as a code action: the edit of the document, titled by what it writes.
+lsp_action: { file: ToolFile, text: Str, d: SyntaxDiagnostic, f: SyntaxFix,
+    hi: SyntaxPos: match [f.insert, f.remove_comma] {
+        [true, _]      => f.place.lo,
+        [false, true]  => (lsp_past_comma: { text, at: f.place.hi }).value,
+        _              => f.place.hi,
+    },
+    change: { range: (lsp_range: { p: { lo: f.place.lo, hi } }).value, newText: f.text },
+    value: {
+        title: match [f.insert, f.text] {
+            [_, ""]    => "remove this",
+            [true, t]  => f"write `{t}` here",
+            [_, t]     => f"write `{t}`",
+        },
+        kind: "quickfix",
+        diagnostics: [(lsp_diagnostic: { d }).value],
+        edit: { changes: { u: es for [u, es] in [[file.path, [change]]] } },
+    },
+};
+/// The position past the `,` after `at` (spaces between), `at` when no `,` follows on its line.
+lsp_past_comma: { text: Str, at: SyntaxPos,
+    rest: List: (split: { text, by: "\n" }).parts[at.line - 1].chars[at.col - 1..],
+    spaces: Nat: (lsp_spaces: { cs: rest, k: 0 }).value,
+    value: SyntaxPos: match rest[spaces..] {
+        [",", ..] => { line: at.line, col: at.col + spaces + 1 },
+        _         => at,
+    },
+};
+lsp_spaces: { cs: List, k: Nat, value: Nat: match cs {
+    [" ", ..more] => (lsp_spaces: { cs: more, k: ^k + 1 }).value,
+    _             => k,
+} };
+
+// ------------------------------------------------------------------ hover
+
+/// What kind of name a definition is, in words.
+lsp_kind_words: { d: ToolDef, value: Str: match d.kind {
+    ToolTopName     => "a name of the file",
+    ToolFieldName   => "a field",
+    ToolPatternName => "a name a pattern makes",
+    ToolValueName   => "the name of the value being defined",
+    ToolLanguageSet => "a set of the language",
+} };
+
+/// The hover card as Markdown: the definition as written, what the name is (and the sets it
+/// narrows), then its doc comment.
+lsp_card_text: { c: ToolCard,
+    head: Str: match c.definition { t: Str => f"```strait\n{c.name}: {t}\n```", _ => f"```strait\n{c.name}\n```" },
+    kind: Str: (lsp_kind_words: { d: c.def }).value,
+    sets: Str: (join: { parts: [f"`{s}`" for s in c.sets], by: ", " }).text,
+    what: Str: match [c.tests, c.sets] {
+        [false, []] => kind,
+        [true, []]  => f"{kind}, an id or a set",
+        _           => f"{kind}, narrowing {sets}",
+    },
+    value: Str: match c.doc {
+        t: Str => f"{head}\n\n*{what}*\n\n---\n\n{t}",
+        _      => f"{head}\n\n*{what}*",
+    },
+};
+
+/// `textDocument/hover`: the card of the name at `at`, `None` where no name is.
+lsp_hover: { file: ToolFile, text: Str, at: SyntaxPos, value: match (tool_hover: { file, text, at }).value {
+    c: ToolCard => { contents: { kind: "markdown", value: (lsp_card_text: { c }).value } },
+    _ => None,
+} };
+
+// ------------------------------------------------------------------ definition and references
+
+/// `textDocument/definition`: each place that writes the name at `at`.
+lsp_definition: { file: ToolFile, at: SyntaxPos, root: Str, value: match (tool_definition: { file, at }).value {
+    d: ToolDef => [(lsp_location: { q, file, root }).value for q in d.places],
+    _ => [],
+} };
+
+/// `textDocument/references`: each place of the file that reads the name at `at`, and those
+/// that write it when `declarations`.
+lsp_references: { file: ToolFile, at: SyntaxPos, declarations: Bool, root: Str, value: match (tool_definition: { file, at }).value {
+    d: ToolDef => (lsp_references_of: { file, d, declarations, root }).value,
+    _ => [],
+} };
+lsp_references_of: { file: ToolFile, d: ToolDef, declarations: Bool, root: Str,
+    refs: _: (tool_references: { file, def: d }),
+    places: List: match declarations { true => [..refs.defines, ..refs.reads], false => refs.reads },
+    value: List: [{ uri: file.path, range: (lsp_range: { p }).value } for p in places],
+};
+
+// ------------------------------------------------------------------ completion and symbols
+
+/// What the protocol calls the kind of a name offered or listed.
+lsp_item_kind: { d: ToolDef, value: Nat: match d.kind {
+    ToolFieldName   => 5,   // Field
+    ToolLanguageSet => 7,   // Class
+    _               => 6,   // Variable
+} };
+
+/// `textDocument/completion`: the names that may be written at `at` (`tool_completion`).
+lsp_completion: { file: ToolFile, text: Str, at: SyntaxPos,
+    value: [{ label: d.name, kind: (lsp_item_kind: { d }).value, detail: (lsp_kind_words: { d }).value }
+            for d in (tool_completion: { file, text, at }).value] };
+
+/// `textDocument/documentSymbol`: the names of the file, each with the fields its braces
+/// write.
+lsp_symbols: { file: ToolFile, value: [(lsp_symbol: { y }).value for y in (tool_symbols: { file }).value] };
+lsp_symbol: { y: ToolSymbol, value: {
+    name: y.name,
+    kind: match [y.tests, y.fields] { [true, _] => 5, [false, []] => 13, _ => 23 },   // Class, Variable, Struct
+    range: (lsp_range: { p: y.place }).value,
+    selectionRange: (lsp_range: { p: y.at }).value,
+    children: [x for f in y.fields, x in (lsp_field_symbol: { f }).value],
+} };
+lsp_field_symbol: { f: ToolDef, value: List: match f.places {
+    [q, ..] => [{
+        name: f.name,
+        kind: 8,   // Field
+        range: (lsp_range: { p: q.place }).value,
+        selectionRange: (lsp_range: { p: q.place }).value,
+    }],
+    [] => [],
+} };

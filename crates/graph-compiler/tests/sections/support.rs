@@ -31,6 +31,30 @@ pub fn alone() -> std::sync::MutexGuard<'static, ()> {
     ALONE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Runs a heavy test in a process of its own: memory an earlier test of this binary left
+/// behind (the allocator keeps it) counts against the evaluator's memory budget and the
+/// 3 GB scope, and a test that reads a whole library file needs about 1.5 GB by itself.
+/// Called first in the test, with its full path (`parse_graph::slow::parse_graph_reads_itself`):
+/// in the binary cargo started, it runs the test again in a child, one heavy test at a time,
+/// passes its output through, and returns `false` (the caller returns); in the child it
+/// returns `true` and the test runs.
+pub fn in_own_process(test: &str) -> bool {
+    const CHILD: &str = "GRAPH_TEST_OWN_PROCESS";
+    if std::env::var(CHILD).as_deref() == Ok(test) {
+        return true;
+    }
+    let _one = alone();
+    let out = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args([test, "--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(CHILD, test)
+        .output()
+        .expect("the test binary runs again");
+    print!("{}", String::from_utf8_lossy(&out.stdout));
+    eprint!("{}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{test} failed in its own process ({})", out.status);
+    false
+}
+
 /// Compiles `src`, panicking with the error if it does not build.
 pub fn program(src: &str) -> BookProgram {
     source(src)

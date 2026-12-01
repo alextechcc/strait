@@ -511,7 +511,10 @@ makes 3,700 (IMPLEMENTATION_LOG, "The parser's speed and memory, round 2").
 (`tool_names`: `defs`, and `uses` each with the definition it means), what the text alone says
 is wrong (`tool_diagnostics`), the check of one definition (`tool_check`, `tool_checks` for a
 file), going to a definition and to its references (`tool_definition`, `tool_references`), and
-the outline a file shows the files around it (`tool_outline`). `program_errors: { path,
+the outline a file shows the files around it (`tool_outline`). Branch `tooling-2`
+(2026-12-01): the hover card (`tool_hover`), completion (`tool_completion`), the names of a
+file (`tool_symbols`) and the language server (`crates/graph-lsp`, `cargo graph lsp`), whose
+answers are written in the language (`lsp.graph`); the choices below. `program_errors: { path,
 statements }` is new, provided beside `program_of` (`programs.rs`). Tests: `crates/graph-compiler/tests/sections/tooling.rs` (names
 against the compiler's own lookup, `definition::noted_uses`; diagnostics against `cargo graph
 lint`'s error corpus; an edit re-checking only what it touched; definition and references).
@@ -580,6 +583,131 @@ what is left".
 - **No condition in a `for`**: the queries filter with a struct that gives `[x]` or `[]`
   (`tool_read_at`, `tool_reads_def`), as a `for` keeps only what its pattern fits.
 
+### Choices taken while building `tooling-2` (no question needed; recorded here)
+
+- **The hover card is `tool_hover: { file, text, at }`**, a `ToolCard`: the name, its
+  `ToolDef` (what kind of name, the places that write it), `tests` (its statements say it is
+  an id or a set), `doc` (the `///` lines of each statement of the name, a blank line between
+  two, as the Docs view joins them), `sets` (the names of the `:` chains of its statements'
+  rights, as `inspect.rs`'s `narrowed_names`, but not the name itself nor the name the
+  definition gives its value: `r` of `Room: r: { … }` is on the chain and is no set) and
+  `definition` (the right of its first statement on one line, as the compiler's messages
+  quote an expression: `inspect.rs`'s `definition_text`). The value of the name itself (what
+  `inspect.rs` lays out at levels 1–4) is a value worked out, not text, and stays the
+  compiler's.
+- **The definition is cut from the text**, so the card is given the file's `text` (only the
+  card and completion are: the other queries stay keyed by the statements alone). The
+  compiler writes the text as written when it has the tree's chars, else the tree; the
+  language has the text and no printer yet (formatting, ROADMAP §6), so it writes the text
+  as written without its comments (a `//` after an even number of `"`) and without a `,`
+  before a closing bracket (where the compiler writes the tree, which has none). A tree
+  printer in the language replaces this when formatting is built.
+- **A name of the files around has a card from the outline:** a `ToolEntry` now holds its
+  `doc` and `sets` (`tool_docs`, `tool_sets`), so the card of `join` says the library's doc
+  comment without reading the library's text; its `definition` is `None` (the outline has no
+  text), and the editor goes to the place to read it.
+- **Completion (`tool_completion: { file, text, at }`)** offers the definitions whose names
+  begin with the name written before `at`: after a `.`, the fields of the value of the name
+  before it when that is a name of a file (`tool_value_fields`, what braces on the right of
+  it see), else the file's names, the outline's and the sets of the language. Nothing is
+  offered where no name is begun (the library's eight hundred names at once are no help).
+  The names of the scopes inside braces and patterns are not offered yet (the walk keeps no
+  scope at a position).
+- **The names of a file (`tool_symbols: { file }`)** are its statements that write a name, in
+  order, each a `ToolSymbol` with its place, the place of its name and the fields its braces
+  write.
+- **The language server is a thin host (`crates/graph-lsp`, `cargo graph lsp`).** Rust reads
+  and writes JSON-RPC, keeps each open document's text, maps positions (the editor's UTF-16
+  units from 0, or chars when the client offers `utf-32`, to `SyntaxPos`, and back) and
+  writes a value of the language as JSON (a struct an object, a list an array, `None`
+  `null`). Everything else is the language: `lsp.graph`, in the crate, writes each answer in
+  the protocol's shape over `tooling.graph`'s queries (`lsp_diagnostics`, `lsp_actions`,
+  `lsp_hover`, `lsp_definition`, `lsp_references`, `lsp_completion`, `lsp_symbols`). It is
+  not yet the `EventHandler` app below: the host asks one query per request of a kept
+  program, which is what the app's rounds will do once a host feeds it events.
+- **One kept program**, `lsp.graph` with the library's outline as a name (`outside_`): each
+  request is `eval_expr` of a query with the document's `ToolFile` bound, so what a request
+  works out (`tool_names` of a text) the next request about the same text finds. The outline
+  is worked out once (`graph_compiler::book::tooling::library_outline`) and kept on disk
+  beside the library's files, in a folder named by the library's text
+  (`$XDG_CACHE_HOME/graph-lsp/library-<hash>`, `GRAPH_LSP_CACHE`), where an editor opens a
+  place of the library. The program is made again after 200 edits (it keeps every value it
+  was asked for).
+- **Diagnostics are the parser's, the text's and each definition's check**
+  (`tool_diagnostics`, `tool_checks`), each code and place once, the text's first (it has the
+  fixes). A text the compiler's parser refuses is read by the language's parser (`parse`),
+  which reads past an error, so the file's other statements keep their answers. Each fix of
+  a diagnostic in the asked range is a quick fix (`lsp_actions`; `remove_comma` takes the
+  `,` after the place, read from the text).
+- **Cancelling** (decided F, as the web REPL does): one worker answers in order; a reader
+  thread takes each message as it comes. An edit makes every waiting or running request about
+  the document worthless, and so does a newer request of the same kind about it: answered
+  "content modified" (-32801), a running one stopped at the evaluator's next step
+  (`Cancel::within`). `$/cancelRequest` is answered "request cancelled" (-32800). The kept
+  program is made outside every flag, so a cancel never leaves it half made.
+
+### Choices taken while building `tree-sitter` (no question needed; recorded here)
+
+- **The printer is a program of its own**, `editors/tree-sitter-graph/tree_sitter.graph`,
+  not part of the library (every program would read its names). `cargo graph tree-sitter
+  [--check] [<folder>]` evaluates it and writes `(tree_sitter: { lexer }).grammar_js` to
+  `grammar.js` and `.highlights_scm` to `queries/highlights.scm`; `--check` writes nothing
+  and fails when they differ (the test
+  `the_committed_grammar_and_highlights_are_what_the_program_prints`). The host only hands
+  in `lexer` and writes texts out.
+- **The regexes are read where they are written.** A regex is a set of texts; nothing in
+  the language gives the text it was written with (`f"{LexemeWord:?}"` is not built, and a
+  `source` field would be magic). So the host hands the printer `parse.graph`'s statements as
+  data (`tooling::statements_data`, the Rust parser's tree, as the outline is made), and the
+  printer finds `Lexeme`'s statement, its alternatives in order (the `|` chain: the data form
+  of `Lexeme.any_of`) and each one's `SyntaxRegex.source`. The operator tables,
+  `parse_reserved` and the brackets are read as values (`operators.binary[o].rank`).
+- **One rule per rank, as precedence climbing reads the tables** (`_rank_1` … `_rank_12`):
+  a binary operator of rank r is `left op right` with the side it repeats on at rank r and
+  the other at the next rank (`NonAssociative`: both at the next rank, so `a..b..c` is an
+  error); a prefix operator reads its operand at its own rank when `RightAssociative`, one
+  tighter otherwise; `a.b` and `xs[i]` have shapes of their own (as `parse.graph` writes
+  them); a postfix operator that is binary too (`1..`) ends where no operand begins
+  (`prec(1, …)`, so `match 1.. {` opens the arms). `is` takes a bound of its rank
+  (`x is < 4`), as `parse_is_pattern` does. Precedence is the grammar's shape, not `prec`
+  numbers, so tree-sitter refuses what the parser refuses (`a == not b`, `a -> b`). Nodes:
+  `binary`, `prefixed`, `postfixed`, `field`, `index`, `section` (aliases of the rules of a
+  rank).
+- **A test with its subject left out** (`% 2 == 0`) starts with a binary operator tighter
+  than a range that is not a prefix operator (`% * / +`, the parser's `parse_at_section`
+  list, derived): a `section` at that operator's rank. The grammar allows it anywhere an
+  operand of that rank goes; the parser only where a comparison may begin (lenient).
+- **Tokens in `Lexeme`'s order**, so a tie goes to the earlier kind as in the lexer. The node
+  each kind becomes is the printer's table (`ts_lexeme_nodes`: `LexemeWord` is `name`, …); a
+  kind `Lexeme` gains without an entry stops the printer. The kinds `parse_token_step` skips
+  (spaces, comments) are tree-sitter's `extras`. A number's suffix (`5km`) is a word written
+  straight after it (`token.immediate` of the word regex).
+- **Reserved words:** `parse_reserved` with `_`, `true` and `false` (what `parse_name`
+  refuses), less the words no rule writes (`if`, `then`, `else`, `where`, `impl`, `static`,
+  `any`, `export`): tree-sitter takes only tokens of the grammar as reserved, so `x: if;`
+  reads as a name here (lenient). After `.` any word is a field (`handler.id`): the empty word
+  set `any_word` there.
+- **Texts with holes:** `f"`/`t"` is one token (longer than the name `f`), then immediate
+  pieces (text, escapes, `{{`, `}}`) and holes `{value:spec}`, the value read at the rank
+  after `:` (a hole's `:` starts its spec, as `parse_hole_end` says). A hole's code may write
+  a text in quotes as `\"…\"` (three programs do), read as `quoted` anywhere (lenient).
+- **What tree-sitter accepts that the parser refuses:** an unknown escape (`"\q"`), `1e5`
+  (the number 1 with the suffix `e5`), a reserved word no rule writes, a section outside a
+  comparison, `\"…\"` outside a hole. Of the
+  error corpus's 16 syntax mistakes, 14 are errors to tree-sitter (the two above are not).
+  `match: 3;`, which the parser reads as a name, is an error here.
+- **Highlights:** a later pattern wins (Neovim; the tree-sitter CLI's `test` too), so
+  `(name) @variable` comes first and the narrower patterns after. The lists of keywords,
+  word operators, symbol operators and brackets are read from the tables (`operators`,
+  `surround`, `Lexeme`); `^`, `=` and the punctuation `;`, `,`, `=>` are the printer's.
+  Capture names are Neovim's.
+- **Checked** with the tree-sitter CLI 0.25.10 (the npm package's binary, in a scratch folder;
+  nothing installed): `tree-sitter generate`, then every `.graph` file the Rust parser reads
+  parses with no `ERROR` or `MISSING` node, and the highlight tests in `test/highlight/` pass
+  (`slow::tree_sitter_reads_what_the_parser_reads`, run when `TREE_SITTER` names the CLI).
+  `src/` (the generated parser) is not committed (`.gitignore`); `tree-sitter.json` (the
+  grammar's name, scope and files) is written by hand.
+
 - `lsp.graph` is an `EventHandler` app: `Opened`, `Edited`, `Asked` in; `Replied`,
   `Published` out; `editor: Entity`; `stdio: Host: { rust: "graph_lsp::Stdio", … }`; a `Doc`
   handler per open file (`text` from `Opened`/`Edited`, `file: (parse: { text, path: uri
@@ -592,7 +720,8 @@ what is left".
 - The web REPL includes the same `tooling.graph` behind its own host, replacing `inspect.rs`
   piece by piece, with agreement tests until it is removed.
 - The tree-sitter grammar and `highlights.scm` are printed by a graphlang program from
-  `operators.*` and `Lexeme.any_of`, checked by parsing the corpus with both.
+  `operators.*` and `Lexeme.any_of`, checked by parsing the corpus with both. **Built**
+  (branch `tree-sitter`, 2026-12-01; the choices above).
 - **Decided F (a):** a new event cancels the kept program's round still running; its
   requests are answered "content modified" (as salsa does). Values are never changed in
   place, so dropping a half-finished round is safe. Checked at the budget's step counter.

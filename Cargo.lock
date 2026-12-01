@@ -166,6 +166,7 @@ version = "0.1.0"
 dependencies = [
  "graph-codegen",
  "graph-compiler",
+ "graph-lsp",
  "graph-repl",
  "graph-syntax",
  "prettyplease",
@@ -455,6 +456,14 @@ version = "0.1.0"
 dependencies = [
  "graph-compiler",
  "graph-runtime",
+]
+
+[[package]]
+name = "graph-lsp"
+version = "0.1.0"
+dependencies = [
+ "graph-compiler",
+ "serde_json",
 ]
 
 [[package]]

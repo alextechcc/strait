@@ -7,6 +7,8 @@ description = "cargo graph: errors, pictures, the expansion of a program, the RE
 [dependencies]
 graph-codegen.workspace = true
 graph-compiler.workspace = true
+# `cargo graph lsp`: the language server
+graph-lsp.workspace = true
 graph-repl.workspace = true
 graph-syntax.workspace = true
 proc-macro2.workspace = true
