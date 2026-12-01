@@ -369,7 +369,7 @@ TODO.md, "parse.graph: what is left".
   `Parsed`, `ParseFailure`, `ParseToken` for the kinds), as the prelude's own steps are, so
   that no program's pattern reads one by chance (the frozen-names test lists them).
 - **The kinds of token are `LexemeSpace`, `LexemeComment`, `LexemeWord`, `LexemeNumber`,
-  `LexemeQuoted`, `LexemeRaw` (`r"…"`, `r#"…"#`) and `LexemeSymbol`**, `Lexeme` their union in
+  `LexemeQuoted`, `LexemeRaw` (`r"…"`, `r#"…"#`, `r##"…"##`) and `LexemeSymbol`**, `Lexeme` their union in
   that order (`Number` is the prelude's numbers). `parse_longest_in: { cs, set: == k, … }`
   passes each kind as itself (question 1 (a)) and stops where `true is (f"{p}{Str}" is set)`
   is `false` (question 127 (a)).

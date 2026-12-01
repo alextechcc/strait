@@ -109,6 +109,8 @@ fn statements_and_operators() {
 fn literals_and_words() {
     agrees("a: \"text\";\nb: r\"[a-z]+\";\nc: true;\nd: _;\ne: never;\nf: 5km;\ng: -2.5;\nh: ^x;\ni: ^^y;\nj: .len;\n");
     agrees("k: \"a \\\"quoted\\\" \\\\ line\\n\";\n");
+    // raw texts with one and two `#`s, a `"` and a `"#` inside
+    agrees("l: r#\"a\"b\"#;\nm: r##\"x\"#y\"##;\nn: r##\"\"\"##;\n");
 }
 
 #[test]

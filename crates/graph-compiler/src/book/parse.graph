@@ -34,7 +34,7 @@ LexemeComment: r"//[^\n]*";
 LexemeWord:    r"[A-Za-z_][A-Za-z0-9_]*";
 LexemeNumber:  r"[0-9][0-9_]*(\.[0-9][0-9_]*)?";
 LexemeQuoted:  r#""(\\.|[^"\\])*""#;
-LexemeRaw:     r##"r"[^"]*"|r#"([^"]|"+[^"#])*"+#"##;
+LexemeRaw:     r##"r"[^"]*"|r#"([^"]|"+[^"#])*"+#|r##"([^"]|"+[^"#]|"+#[^"#])*"+##"##;
 LexemeSymbol:  in operators.symbols;
 Lexeme:  LexemeSpace | LexemeComment | LexemeWord | LexemeNumber | LexemeQuoted | LexemeRaw | LexemeSymbol;
 
@@ -217,8 +217,9 @@ parse_unescaped: { cs: [Str; _], done: [Str; _], value: match cs {
     ["\\", c, ..more]    => (parse_unescaped: { cs: more, done: [..^done, c] }).value,
     [c, ..more]          => (parse_unescaped: { cs: more, done: [..^done, c] }).value,
 } };
-/// The text a raw text `r"…"` or `r#"…"#` holds.
+/// The text a raw text `r"…"`, `r#"…"#` or `r##"…"##` holds.
 parse_raw_inner: { text: Str, cs: [Str; _]: text.chars, value: Str: match cs {
+    ["r", "#", "#", ..] => (join: { parts: cs[4..cs.len - 3], by: "" }).text,
     ["r", "#", ..] => (join: { parts: cs[3..cs.len - 2], by: "" }).text,
     _              => (join: { parts: cs[2..cs.len - 1], by: "" }).text,
 } };
