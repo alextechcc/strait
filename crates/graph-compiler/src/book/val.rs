@@ -392,6 +392,105 @@ pub enum Slot {
     Failed(Box<super::Error>),
 }
 
+/// A struct's fields worked out, by their memo keys (`memo_key_of`): a short vector while
+/// there are few (most structs have a few fields: no hash table to make, and a look along a
+/// few short keys is as quick as hashing one), a hash table once there are many.
+#[derive(Default)]
+pub struct Memo(MemoKind);
+
+enum MemoKind {
+    Few(Vec<(Rc<str>, Slot)>),
+    Many(FastMap<Rc<str>, Slot>),
+}
+
+impl Default for MemoKind {
+    fn default() -> Self {
+        MemoKind::Few(Vec::new())
+    }
+}
+
+/// The most entries a memo keeps as a vector.
+const MEMO_FEW: usize = 24;
+
+fn memo_few() -> usize {
+    static FEW: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *FEW.get_or_init(|| if off("memovec") { 0 } else { MEMO_FEW })
+}
+
+/// The entries of a memo, in no order.
+pub enum MemoIter<'a> {
+    Few(std::slice::Iter<'a, (Rc<str>, Slot)>),
+    Many(std::collections::hash_map::Iter<'a, Rc<str>, Slot>),
+}
+
+impl<'a> Iterator for MemoIter<'a> {
+    type Item = (&'a Rc<str>, &'a Slot);
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            MemoIter::Few(i) => i.next().map(|(k, s)| (k, s)),
+            MemoIter::Many(i) => i.next(),
+        }
+    }
+}
+
+impl Memo {
+    pub fn get(&self, k: &str) -> Option<&Slot> {
+        match &self.0 {
+            MemoKind::Few(v) => v.iter().find(|(x, _)| &**x == k).map(|(_, s)| s),
+            MemoKind::Many(m) => m.get(k),
+        }
+    }
+    /// Keeps `s` under `k`; what was kept under it before.
+    pub fn insert(&mut self, k: Rc<str>, s: Slot) -> Option<Slot> {
+        match &mut self.0 {
+            MemoKind::Few(v) => {
+                if let Some(e) = v.iter_mut().find(|(x, _)| Rc::ptr_eq(x, &k) || **x == *k) {
+                    return Some(std::mem::replace(&mut e.1, s));
+                }
+                if v.len() >= memo_few() {
+                    let mut m: FastMap<Rc<str>, Slot> = v.drain(..).collect();
+                    m.insert(k, s);
+                    self.0 = MemoKind::Many(m);
+                    return None;
+                }
+                v.push((k, s));
+                None
+            }
+            MemoKind::Many(m) => m.insert(k, s),
+        }
+    }
+    pub fn remove(&mut self, k: &str) -> Option<Slot> {
+        match &mut self.0 {
+            MemoKind::Few(v) => v.iter().position(|(x, _)| &**x == k).map(|i| v.swap_remove(i).1),
+            MemoKind::Many(m) => m.remove(k),
+        }
+    }
+    pub fn retain(&mut self, mut f: impl FnMut(&Rc<str>, &mut Slot) -> bool) {
+        match &mut self.0 {
+            MemoKind::Few(v) => v.retain_mut(|(k, s)| f(k, s)),
+            MemoKind::Many(m) => m.retain(|k, s| f(k, s)),
+        }
+    }
+    pub fn len(&self) -> usize {
+        match &self.0 {
+            MemoKind::Few(v) => v.len(),
+            MemoKind::Many(m) => m.len(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    pub fn iter(&self) -> MemoIter<'_> {
+        match &self.0 {
+            MemoKind::Few(v) => MemoIter::Few(v.iter()),
+            MemoKind::Many(m) => MemoIter::Many(m.iter()),
+        }
+    }
+    pub fn values(&self) -> impl Iterator<Item = &Slot> {
+        self.iter().map(|(_, s)| s)
+    }
+}
+
 thread_local! {
     /// The keys of struct memos (a field's name, after the char of the way it was read,
     /// `memo_key`), each kept once: a memo holds the shared key, not a text of its own.
@@ -464,6 +563,10 @@ impl std::hash::Hasher for FxHasher {
 
 /// A map hashed with [`FxHasher`].
 pub type FastMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
+
+/// The names an arm, a `for` or a rule gives, by name (`Frame::Local`): read at every name
+/// looked up through them, so hashed fast.
+pub type Locals = FastMap<String, V>;
 /// A set hashed with [`FxHasher`].
 pub type FastSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
 
@@ -472,7 +575,7 @@ pub struct StructV {
     /// The term that stands for this struct when it is a value not known when compiling.
     pub inst: Cell<Option<TermId>>,
     /// Fields worked out, by name (a fast hash: field names are short and many)
-    pub memo: RefCell<FastMap<Rc<str>, Slot>>,
+    pub memo: RefCell<Memo>,
     /// Whether the struct has a value (`strict.rs`): being worked out, or what was found.
     pub state: RefCell<Option<Slot>>,
     /// The value with the same definition and the same given values that was needed before
@@ -485,8 +588,6 @@ pub struct StructV {
     /// Whether its memo was emptied by the collector (`collect.rs`): it is not used as the
     /// twin of a struct made later (whose fields it would work out again).
     pub forgotten: Cell<bool>,
-    /// The fields its key holds the values of (`twins.rs`): what it was given.
-    pub key_given: RefCell<Vec<String>>,
     /// The `:`s this value was made by (`A: B`, section 3, "Combining"): which of its pieces
     /// came from `A` and which from `B`. A field `A` says something about may only be
     /// narrowed by `B`; that is checked where the field is worked out (`eval.rs`,
@@ -497,16 +598,63 @@ pub struct StructV {
     /// copies, since copying moves no place. An `id[k]` written in its braces is unique to
     /// this place and `k`. Set the first time it is known; `None` until then.
     pub place: RefCell<Option<Rc<Place>>>,
+    /// What only a program kept for a run of events keeps of a struct (`Rare`): none, in
+    /// the plain way of working out values (a struct is smaller without it).
+    pub rare: RefCell<Option<Box<Rare>>>,
+}
+
+/// What a struct keeps for the event runtime (`vol.rs`) and its twins there.
+#[derive(Default)]
+pub struct Rare {
+    /// The fields its key holds the values of (`twins.rs`): what it was given.
+    pub key_given: Vec<String>,
     /// The fields whose work read anything that follows from the event runtime's log
     /// (`vol.rs`), and whether working out `state` did.
-    pub read_log: RefCell<Option<Box<std::collections::HashSet<String>>>>,
-    pub state_read_log: Cell<bool>,
+    pub read_log: Option<std::collections::HashSet<String>>,
+    pub state_read_log: bool,
     /// The fields whose own work read the event runtime's log itself (`vol.rs`, `twin_still`).
-    pub root_fields: RefCell<Option<Box<Vec<String>>>>,
+    pub root_fields: Option<Vec<String>>,
     /// The round of the event runtime's log it was kept for its twins in, and the last round
     /// it was found to be the value still (`vol.rs`, `twin_still`).
-    pub kept_round: Cell<u64>,
-    pub still_round: Cell<u64>,
+    pub kept_round: u64,
+    pub still_round: u64,
+}
+
+impl StructV {
+    /// What it keeps for the event runtime, made the first time it is written.
+    pub fn rare_mut(&self) -> std::cell::RefMut<'_, Rare> {
+        std::cell::RefMut::map(self.rare.borrow_mut(), |r| &mut **r.get_or_insert_with(Default::default))
+    }
+    /// A part of what it keeps for the event runtime (its default when nothing was kept).
+    pub fn rare<T: Default>(&self, f: impl FnOnce(&Rare) -> T) -> T {
+        self.rare.borrow().as_deref().map(f).unwrap_or_default()
+    }
+    pub fn key_given(&self) -> Vec<String> {
+        self.rare(|r| r.key_given.clone())
+    }
+    pub fn state_read_log(&self) -> bool {
+        self.rare(|r| r.state_read_log)
+    }
+    pub fn kept_round(&self) -> u64 {
+        self.rare(|r| r.kept_round)
+    }
+    pub fn still_round(&self) -> u64 {
+        self.rare(|r| r.still_round)
+    }
+    /// (a round of 0 on a struct that keeps nothing yet keeps nothing)
+    pub fn set_kept_round(&self, n: u64) {
+        if n != 0 || self.rare.borrow().is_some() {
+            self.rare_mut().kept_round = n;
+        }
+    }
+    pub fn set_still_round(&self, n: u64) {
+        if n != 0 || self.rare.borrow().is_some() {
+            self.rare_mut().still_round = n;
+        }
+    }
+    pub fn read_log_has(&self, f: &str) -> bool {
+        self.rare(|r| r.read_log.as_ref().is_some_and(|l| l.contains(f)))
+    }
 }
 
 /// A place in the program, the root of the ids made there (book, "Identity"): one per
@@ -546,7 +694,7 @@ pub struct Refine {
 /// The struct values one evaluator made, so that their memos can be emptied when it is
 /// done: a memo can hold a value whose scope holds the struct again (a cycle of `Rc`s that
 /// would never be freed).
-/// (The record is let go of the values no longer alive each time it doubles: a `Weak` keeps
+/// (The record is let go of the values no longer alive each time it grows by a quarter: a `Weak` keeps
 /// the memory of the value it points to, so a record of every value ever made, most of them
 /// long gone, held as much memory as they did.)
 #[derive(Default)]
@@ -627,9 +775,11 @@ pub fn forget(alive: Vec<Rc<StructV>>) {
                 sv.state.borrow_mut().take(),
                 sv.twin.borrow_mut().take(),
             ));
-            sv.read_log.borrow_mut().take();
-            sv.state_read_log.set(false);
-            sv.root_fields.borrow_mut().take();
+            if let Some(r) = sv.rare.borrow_mut().as_mut() {
+                r.read_log = None;
+                r.state_read_log = false;
+                r.root_fields = None;
+            }
         }
         drop(taken);
         let mut alive = alive;
@@ -640,7 +790,7 @@ pub fn forget(alive: Vec<Rc<StructV>>) {
 }
 
 /// What a struct held, let go of after it (`StructV`'s `drop`).
-type Held = (Vec<Piece>, FastMap<Rc<str>, Slot>, Option<Slot>, Option<Rc<StructV>>);
+type Held = (Vec<Piece>, Memo, Option<Slot>, Option<Rc<StructV>>);
 
 thread_local! {
     /// What structs being let go of held, let go of one after another: a chain of structs each
@@ -684,28 +834,25 @@ impl StructV {
         let sv = Rc::new(StructV {
             pieces,
             inst: Cell::new(inst),
-            memo: RefCell::new(FastMap::default()),
+            memo: RefCell::new(Memo::default()),
             state: RefCell::new(None),
             twin: RefCell::new(None),
             keyed: Cell::new(false),
             keyless: Cell::new(false),
             forgotten: Cell::new(false),
-            key_given: RefCell::new(Vec::new()),
             refines: RefCell::new(Vec::new()),
             place: RefCell::new(None),
-            read_log: RefCell::new(None),
-            state_read_log: Cell::new(false),
-            root_fields: RefCell::new(None),
-            kept_round: Cell::new(0),
-            still_round: Cell::new(0),
+            rare: RefCell::new(None),
         });
         let n = made.1.get();
         made.1.set(n + 1);
         let mut rec = made.0.borrow_mut();
         rec.push((n, Rc::downgrade(&sv)));
-        if rec.len() >= made.2.get().max(1 << 16) {
+        // (let go of the record of the values gone once it grew by a quarter: a `Weak` keeps
+        // the memory of its value, and each value gone is a struct's worth held for nothing)
+        if rec.len() >= made.2.get().max(1 << 14) {
             rec.retain(|(_, w)| w.strong_count() > 0);
-            made.2.set(rec.len() * 2);
+            made.2.set(rec.len() + rec.len() / 4);
         }
         drop(rec);
         sv
@@ -713,6 +860,18 @@ impl StructV {
     /// The fields this struct is known to have.
     pub fn fields(&self) -> BTreeSet<String> {
         self.fields_now()
+    }
+    /// The literals a struct is made of, when it is made only of literals each with nothing
+    /// left to a copy: the key its fields are shared by (`Ev::struct_fields`).
+    pub fn lits_key(&self) -> Option<Vec<usize>> {
+        let mut key = Vec::with_capacity(self.pieces.len());
+        for p in &self.pieces {
+            match p {
+                Piece::Lit { lit, skip, .. } if skip.is_empty() => key.push(lit.key),
+                _ => return None,
+            }
+        }
+        Some(key)
     }
     fn fields_now(&self) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
@@ -782,7 +941,7 @@ pub enum Frame {
     /// braces describe, the `this` of the `Struct` frame just inside this one.
     Refined(Rc<BTreeSet<String>>),
     /// A `match` arm: the names its pattern makes.
-    Local(HashMap<String, V>),
+    Local(Locals),
     /// A name a `for` over a struct gives a member's value (`v` of `for k: v in s`): the
     /// field `field` of `of`, worked out when the name is read (a walk reads only the values
     /// it uses).
@@ -792,8 +951,34 @@ pub enum Frame {
 pub struct EnvNode {
     pub frame: Frame,
     pub parent: Option<Env>,
+    /// The scope at the end of the chain (the file's, an included file's, the library's),
+    /// kept in every node: asked often, and a chain is as long as the steps that made it
+    /// (each step of a lexer is written inside the step before).
+    pub root: Root,
 }
 pub type Env = Rc<EnvNode>;
+
+/// The scope a chain of scopes ends in (`EnvNode::root`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Root {
+    File,
+    Scope(usize),
+    Library,
+    Other,
+}
+
+impl EnvNode {
+    /// A scope with nothing around it.
+    pub fn new_root(frame: Frame) -> Env {
+        let root = match frame {
+            Frame::File => Root::File,
+            Frame::Scope(k) => Root::Scope(k),
+            Frame::Library => Root::Library,
+            _ => Root::Other,
+        };
+        Rc::new(EnvNode { frame, parent: None, root })
+    }
+}
 
 /// Whether a scope is the file's, an included file's or the library's, with nothing around
 /// but the fields of what a definition narrows:
@@ -814,6 +999,7 @@ pub fn push(env: &Env, frame: Frame) -> Env {
     Rc::new(EnvNode {
         frame,
         parent: Some(env.clone()),
+        root: env.root,
     })
 }
 
@@ -901,4 +1087,14 @@ pub fn prune_dead<K: std::hash::Hash + Eq, T, S: std::hash::BuildHasher>(
         map.retain(|_, t| alive(t));
         *mark = map.len();
     }
+}
+
+/// (measuring: `GRAPH_OFF=a,b` turns off the evaluator's shortcuts named so, to measure each
+/// against the way without it; read once)
+pub fn off(what: &str) -> bool {
+    static OFF: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let off = OFF.get_or_init(|| {
+        std::env::var("GRAPH_OFF").map(|v| v.split(',').map(|s| s.trim().to_string()).collect()).unwrap_or_default()
+    });
+    !off.is_empty() && off.iter().any(|o| o == what)
 }

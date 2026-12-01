@@ -16,7 +16,7 @@
 
 use super::eval::{in_library, Ev, Meaning, Source};
 use super::include::Files;
-use super::val::{Env, Frame, Piece, StructV, V};
+use super::val::{Env, Piece, Root, StructV, V};
 use super::view::Bounds;
 use graph_syntax::book as ast;
 use proc_macro2::Span;
@@ -646,20 +646,11 @@ fn key(n: &ast::Name) -> (usize, usize) {
 
 /// Which file a scope is in.
 fn file_of(env: &Env, ev: &Ev) -> File {
-    let mut cur = Some(env.clone());
-    let mut last = File::Program;
-    while let Some(e) = cur {
-        match &e.frame {
-            Frame::Library => return File::Library,
-            Frame::Scope(k) => {
-                last = File::Included(ev.scope_modules.get(*k).cloned().flatten());
-            }
-            Frame::File => last = File::Program,
-            _ => {}
-        }
-        cur = e.parent.clone();
+    match env.root {
+        Root::Library => File::Library,
+        Root::Scope(k) => File::Included(ev.scope_modules.get(k).cloned().flatten()),
+        Root::File | Root::Other => File::Program,
     }
-    last
 }
 
 impl Ev {

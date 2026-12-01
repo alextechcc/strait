@@ -280,17 +280,11 @@ impl Ev {
 /// The file an expression is written in: 0 for the program's own, an included file's
 /// scope, or `None` for the library.
 pub(crate) fn file_of(env: &Env) -> Option<usize> {
-    let mut cur = Some(env.clone());
-    while let Some(e) = cur {
-        match &e.frame {
-            Frame::File => return Some(0),
-            Frame::Scope(k) => return Some(*k),
-            Frame::Library => return None,
-            _ => {}
-        }
-        cur = e.parent.clone();
+    match env.root {
+        Root::File | Root::Other => Some(0),
+        Root::Scope(k) => Some(k),
+        Root::Library => None,
     }
-    Some(0)
 }
 
 /// `(maker: { text: "…" }).value`, every part at the literal's place.

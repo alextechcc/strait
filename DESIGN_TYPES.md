@@ -370,7 +370,7 @@ TODO.md, "parse.graph: what is left".
   `Parsed`, `ParseFailure`, `ParseToken` for the kinds), as the prelude's own steps are, so
   that no program's pattern reads one by chance (the frozen-names test lists them).
 - **The kinds of token are `LexemeSpace`, `LexemeComment`, `LexemeWord`, `LexemeNumber`,
-  `LexemeQuoted`, `LexemeRaw` (`r"…"`, `r#"…"#`, `r##"…"##`) and `LexemeSymbol`**, `Lexeme` their union in
+  `LexemeQuoted`, `LexemeRaw` (`r"…"` with up to three `#`s) and `LexemeSymbol`**, `Lexeme` their union in
   that order (`Number` is the prelude's numbers). `parse_longest_in: { cs, set: == k, … }`
   passes each kind as itself (question 1 (a)) and stops where `true is (f"{p}{Str}" is set)`
   is `false` (question 127 (a)).
@@ -482,6 +482,21 @@ Rust stack frames. Built on branch `text-speed` (`texts.rs`, `tail_chain`; IMPLE
 "Texts as views"). Found building it: §7.2's walk over a kind's prefixes needs to ask that no
 text beginning with the prefix is in the kind, and `longest_in: { set: k }` passes a set only
 under question 1's answer (OPEN_QUESTIONS 127).
+
+**Decided (2026-11-30, coordinator, on the designer's "take every recommended path"; CLAUDE.md
+"everything boils down to sets"): a template built only from sets needs no term.** A text with
+holes whose every hole is a known value or a set held as a set (`f"{p}{Str}"` with `p` one text,
+`f"{Str} points"`) is the set of texts it writes, a regex set (`f"{p}{Str}"` is the texts that
+begin with `p`): nothing in it arrives while the program runs, so nothing is left for Rust to
+work out and no term is made. A term is made only where a part's value arrives while the
+program runs (a field nobody narrows, an input: a symbol in its set), and then the template is
+that value's `format!` as before, in the same set of texts. So the lexer's question `true is
+(f"{p}{Str}" is k)` is a question about two sets, answered with automata (some text beginning
+with `p` is in `k` or none is), and makes nothing that lives for the rest of the run (it made a
+symbol, a template and a test term for each prefix of each token, kept for the whole run). A
+hole written other than plainly (`{:?}`, `{:x}`, `{:e}`) of such a set keeps the run-time way,
+whose checks say what those write. Built on branch `parser-speed-2` (`format_of_sets`,
+`residual.rs`).
 
 ## 8. Tooling as one graphlang program
 

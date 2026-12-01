@@ -26,6 +26,10 @@ what is written, what is left for run time and what is refused are `format`'s.
 - A text with holes whose values are sets is in the set of texts its pieces write: its
   written pieces in turn, each hole the texts its value writes. `f"{points} points"` is a
   text ending in `" points"`, so it is never `""`, and a `match` arm for `""` is left nothing.
+  When every hole is a set written there, or a known value, the text is that set itself:
+  `f"{p}{Str}"` with `p` one text is the texts that begin with `p` (nothing in it waits for
+  the program to run), so `true is (f"{p}{Str}" is Word)` asks whether some text beginning
+  with `p` is a `Word`.
 - Escapes are those of any text, and are read first. A text inside a hole has its quotes
   escaped: `f"{(join: { parts: xs, by: \", \" }).text}"`.
 

@@ -109,7 +109,7 @@ impl Ev {
         if fit != Fit::Yes {
             return Ok(None);
         }
-        let mut m = std::collections::HashMap::new();
+        let mut m = Locals::default();
         m.insert(r.name.clone(), as_text);
         let env = match (&r.whole, this) {
             (Some(group), Some(this)) => push(
@@ -224,7 +224,7 @@ impl Ev {
     /// its names). `None` when what it says mentions a struct (a rule that mentions itself).
     pub(crate) fn rule_map_sets(&mut self, sv: &Rc<StructV>) -> R<Option<(V, V)>> {
         let Some(r) = rule_only(sv) else { return Ok(None) };
-        let mut m = std::collections::HashMap::new();
+        let mut m = Locals::default();
         m.insert(r.name.clone(), r.names.clone());
         let env2 = push(&r.env, Frame::Local(m));
         let v = self.eval(r.value.get(), &env2)?;

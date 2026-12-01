@@ -674,14 +674,16 @@ does (`tests/sections/parse_graph.rs`; coverage in IMPLEMENTATION_LOG, "parse.gr
   yet: the Rust parser stops at the first error, `parse.graph` goes on; compare the first.
 - **A statement that cannot be read is left out:** keep its name (a `SyntaxUnparsed` right
   side) so that tooling still knows it is defined.
-- **Texts with holes:** a hole's spec as written (the Rust parser writes it in Rust's
-  order, `{x: >5}` as `{:>5}`), a `\` at a line's end, and `text`/`with` deeper inside a hole
-  than its whole value (the Rust parser writes each with one `^` more) are not read yet. (An
-  escape in a hole's code and a width or precision written with a name, `{x:>w$}`, are read
-  since branch `parser-speed`.)
-- **Not lexed:** block comments (`/* */`), raw texts with more than two `#`s, `r#name`, byte
-  texts, a number with an exponent or written in another base (the Rust parser refuses
-  them; `parse.graph` reads `0x1F` as `0` and a suffix).
+- **Texts with holes:** `text`/`with` deeper inside a hole than its whole value (the Rust
+  parser writes each with one `^` more) are not read yet. (An escape in a hole's code and a
+  width or precision written with a name, `{x:>w$}`, are read since branch `parser-speed`; a
+  spec as Rust writes it, `{x: >5}` as `{:>5}` and `{x:}` as `{}`, and a `\` at a line's end,
+  in a text with holes and in a plain text, since branch `parser-speed-2`.)
+- **Not lexed:** block comments (`/* */`), raw texts with more than three `#`s (`LexemeRaw` is
+  a regex, and a regex cannot count `#`s: each count is an alternative of its own, written up
+  to three since branch `parser-speed-2`; Rust allows 255), `r#name`, byte texts, a number
+  with an exponent or written in another base (the Rust parser refuses them; `parse.graph`
+  reads `0x1F` as `0` and a suffix).
 - **Speed and memory** (IMPLEMENTATION_LOG, "parse.graph" and "The parser's speed and
   memory"): since branch `parser-speed`, 30,000 chars of the prelude take 13 s and 0.73 GB,
   60,000 chars 29 s and 1.5 GB, and `html.graph` (72,000 chars) is read whole, alike, in 38 s

@@ -7,7 +7,7 @@
 //! shown. Nothing is decided from how a name is spelt.
 
 use super::eval::Ev;
-use super::val::{FastSet, Lit, Piece, StructV, V};
+use super::val::{memo_key_of, FastSet, Lit, Piece, StructV, V};
 use super::Error;
 use graph_syntax::book as ast;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -16,7 +16,8 @@ use std::rc::Rc;
 #[derive(Default)]
 pub struct Unused {
     /// (literal, field): a field some value made from that literal was read by the program.
-    pub reads: FastSet<(usize, String)>,
+    /// (the field's name shared, `memo_key_of`: noted at every read of a field by name)
+    pub reads: FastSet<(usize, Rc<str>)>,
     /// For a literal on the right of `A: B`: how `A` is written, and its fields (a field of
     /// `A` written in `B` narrows it; any other is added).
     pub refines: HashMap<usize, (String, BTreeSet<String>)>,
@@ -75,7 +76,7 @@ impl Ev {
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
                 if lit.written.contains(f) && !skip.contains(f) {
-                    self.unused.reads.insert((lit.key, f.to_string()));
+                    self.unused.reads.insert((lit.key, memo_key_of(f)));
                 }
             }
         }
@@ -109,7 +110,7 @@ impl Ev {
                 if let Piece::Lit { lit, skip, .. } = p {
                     for f in lit.written.iter() {
                         if !skip.contains(f) {
-                            self.unused.reads.insert((lit.key, f.clone()));
+                            self.unused.reads.insert((lit.key, memo_key_of(f)));
                         }
                     }
                 }
@@ -201,7 +202,7 @@ impl Ev {
                 let Some(n) = st.left.as_name() else { continue };
                 let f = &n.name;
                 let key = (lit.key, f.clone());
-                if u.reads.contains(&key) || u.given.contains(&key) || !seen.insert(key) {
+                if u.reads.contains(&(lit.key, memo_key_of(f))) || u.given.contains(&key) || !seen.insert(key) {
                     continue;
                 }
                 match Some(added) {

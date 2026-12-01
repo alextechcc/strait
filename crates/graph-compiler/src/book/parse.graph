@@ -28,13 +28,14 @@
 
 // ------------------------------------------------------------------ 1. tokens
 
-/// The kinds of token, in order: on a tie the earlier kind wins.
+/// The kinds of token, in order: on a tie the earlier kind wins. (A raw text is read with up
+/// to three `#`s: a regex cannot count them, so each count is an alternative of its own.)
 LexemeSpace:   r"\s+";
 LexemeComment: r"//[^\n]*";
 LexemeWord:    r"[A-Za-z_][A-Za-z0-9_]*";
 LexemeNumber:  r"[0-9][0-9_]*(\.[0-9][0-9_]*)?";
-LexemeQuoted:  r#""(\\.|[^"\\])*""#;
-LexemeRaw:     r##"r"[^"]*"|r#"([^"]|"+[^"#])*"+#|r##"([^"]|"+[^"#]|"+#[^"#])*"+##"##;
+LexemeQuoted:  r#""(\\(?s:.)|[^"\\])*""#;
+LexemeRaw:     r##"r"[^"]*"|r#"([^"]|"+[^"#])*"+#|r##"([^"]|"+[^"#]|"+#[^"#])*"+##|r###"([^"]|"+[^"#]|"+#[^"#]|"+##[^"#])*"+###"##;
 LexemeSymbol:  in operators.symbols;
 Lexeme:  LexemeSpace | LexemeComment | LexemeWord | LexemeNumber | LexemeQuoted | LexemeRaw | LexemeSymbol;
 
@@ -214,11 +215,15 @@ parse_unescaped: { cs: [Str; _], done: [Str; _], value: match cs {
     ["\\", "t", ..more]  => (parse_unescaped: { cs: more, done: [..^done, "\t"] }).value,
     ["\\", "r", ..more]  => (parse_unescaped: { cs: more, done: [..^done, "\r"] }).value,
     ["\\", "0", ..more]  => (parse_unescaped: { cs: more, done: [..^done, "\0"] }).value,
+    ["\\", "\n", ..more] => (parse_unescaped: { cs: (parse_after_space: { cs: more }).value, done }).value,
     ["\\", c, ..more]    => (parse_unescaped: { cs: more, done: [..^done, c] }).value,
     [c, ..more]          => (parse_unescaped: { cs: more, done: [..^done, c] }).value,
 } };
-/// The text a raw text `r"…"`, `r#"…"#` or `r##"…"##` holds.
+/// What follows the spaces and lines `cs` begins with.
+parse_after_space: { cs: [Str; _], value: [Str; _]: match cs { [_: LexemeSpace, ..more] => (parse_after_space: { cs: more }).value, _ => cs } };
+/// The text a raw text `r"…"`, `r#"…"#`, `r##"…"##` or `r###"…"###` holds.
 parse_raw_inner: { text: Str, cs: [Str; _]: text.chars, value: Str: match cs {
+    ["r", "#", "#", "#", ..] => (join: { parts: cs[5..cs.len - 4], by: "" }).text,
     ["r", "#", "#", ..] => (join: { parts: cs[4..cs.len - 3], by: "" }).text,
     ["r", "#", ..] => (join: { parts: cs[3..cs.len - 2], by: "" }).text,
     _              => (join: { parts: cs[2..cs.len - 1], by: "" }).text,
@@ -588,11 +593,18 @@ parse_template_pieces: { cs: [Str; _], pos: SyntaxPos, lit: List, holes: List, n
                                      lo: pos, hi: { line: pos.line, col: pos.col + 1 } },
         ["{", ..more] => (parse_template_hole: { cs: more, pos, lit, holes, names, which, cx,
                                                  end: (parse_hole_end: { cs: more, k: 0, depth: 0, in_text: false, esc: false }).value }).value,
-        ["\\", "\n", ..] => ParseFailure: { message: "a text with holes that goes on after `\\` at a line's end is not read by parse.graph yet",
-                                          lo: pos, hi: pos },
+        ["\\", "\n", ..more] => (parse_template_continued: { cs: more, pos: { line: ^pos.line + 1, col: 1 }, lit, holes, names, which, cx }).value,
         ["\\", c, ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 2 }, lit: [..^lit, (parse_escaped: { c }).value], holes, names, which, cx }).value,
         ["\n", ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line + 1, col: 1 }, lit: [..^lit, "\n"], holes, names, which, cx }).value,
         [c, ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 1 }, lit: [..^lit, c], holes, names, which, cx }).value,
+    } };
+/// A text with holes going on after a `\` at a line's end: the spaces and lines that begin
+/// the next line are not part of it (as in Rust).
+parse_template_continued: { cs: [Str; _], pos: SyntaxPos, lit: List, holes: List, names: List, which: Str, cx: ParseContext,
+    value: match cs {
+        [c: LexemeSpace, ..more] => (parse_template_continued: { cs: more, pos: match c { "\n" => { line: ^pos.line + 1, col: 1 }, _ => { line: ^pos.line, col: ^pos.col + 1 } },
+                                                                 lit, holes, names, which, cx }).value,
+        _ => (parse_template_pieces: { cs, pos, lit, holes, names, which, cx }).value,
     } };
 /// The char an escape `\c` writes.
 parse_escaped: { c: Str, value: Str: match c { "n" => "\n", "t" => "\t", "r" => "\r", "0" => "\0", x => x } };
@@ -671,6 +683,8 @@ parse_template_hole: { cs: [Str; _], pos: SyntaxPos, lit: List, holes: List, nam
     // (where the spec is written: from the char after the `:` up to the `}`)
     spec_place: SyntaxPlace: { lo: (parse_past: { pos, text: (join: { parts: ["{", ..cs[..end + 1]], by: "" }).text }).value,
                                hi: (parse_past: { pos, text: (join: { parts: ["{", ..cs[..close]], by: "" }).text }).value },
+    // (the spec as Rust writes it: a fill that is a space is not written)
+    shown: Str: (parse_spec_shown: { spec }).value,
     left: [Str; _]: cs[close + 1..],
     // (the names its spec's widths and precisions are written with, added)
     names_after: List: match (contains: { text: spec, this: "$" }).value {
@@ -684,15 +698,21 @@ parse_template_hole: { cs: [Str; _], pos: SyntaxPos, lit: List, holes: List, nam
         [false, e] => (parse_template_pieces: {
             cs: left,
             pos: after,
-            lit: [..^lit, match [close == end, (contains: { text: spec, this: "$" }).value] {
+            lit: [..^lit, match [close == end or shown == "", (contains: { text: shown, this: "$" }).value] {
                 [true, _]      => "{}",
-                [false, false] => f"{{:{spec}}}",
-                [false, true]  => { spec },
+                [false, false] => f"{{:{shown}}}",
+                [false, true]  => { spec: shown },
             }],
             holes: [..^holes, (parse_outward: { e }).value],
             names: names_after,
             which, cx }).value,
     } };
+/// A hole's spec as Rust writes it (`std::fmt`'s order, as the Rust parser writes it): a fill
+/// that is a space, the fill when none is written, is left out (`{x: >5}` is `{:>5}`).
+parse_spec_shown: { spec: Str, value: Str: match spec.chars {
+    [" ", a: "<" | "^" | ">", ..more] => (join: { parts: [a, ..more], by: "" }).text,
+    _ => spec,
+} };
 /// The code of a hole, written at `at`, as an expression: its tokens, all of them read.
 parse_hole_code: { code: Str, at: SyntaxPos, cx: ParseContext,
     toks: List: (parse_tokens: { cs: code.chars, pos: at, depth: 0, toks: [], doc: [], file_doc: [] }).value.toks,
@@ -955,7 +975,8 @@ parse_statement_after: { first: ParseNode, ts: List, cx: ParseContext,
 
 /// An item of the file: `include …;` or a statement, with its `;`.
 parse_item: { ts: List, cx: ParseContext: { shown: None, field: None, depth: 0, no_brace: false }, value: Parsed | ParseFailure: match ts {
-    [i: { text: "include" }, f: ParseToken: { text: LexemeQuoted }, ..more] => (parse_inclusion: { i, f, ts: more }).value,
+    [i: { text: "include" }, f: ParseToken: { text: LexemeQuoted }, ..more] => (parse_inclusion: { i, files: [(parse_include_file: { f }).value], ts: more }).value,
+    [i: { text: "include" }, ParseToken: { text: "[" }, ..more] => (parse_include_files: { i, ts: more, done: [] }).value,
     [e: { text: "extern" }, ..more] => match (parse_name: { ts: more, what: "the name after `extern`" }).value {
         x: ParseFailure => x,
         n => match n.rest {
@@ -981,17 +1002,31 @@ parse_item: { ts: List, cx: ParseContext: { shown: None, field: None, depth: 0, 
     },
     _ => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
 } };
-parse_inclusion: { i: ParseToken, f: ParseToken, ts: List,
-    file: SyntaxQuoted: { text: (parse_unquoted: { text: f.text }).value, place: (parse_whole: { t: f }).value },
+/// A file an `include` names: its text, where it is written.
+parse_include_file: { f: ParseToken, value: SyntaxQuoted: { text: (parse_unquoted: { text: f.text }).value, place: (parse_whole: { t: f }).value } };
+/// The files of `include ["a.graph", "b.graph"]`, after its `[`, read as one file.
+parse_include_files: { i: ParseToken, ts: List, done: List, value: Parsed | ParseFailure: match ts {
+    [f: ParseToken: { text: LexemeQuoted }, ParseToken: { text: "," }, ..more] =>
+        (parse_include_files: { i, ts: more, done: [..^done, (parse_include_file: { f }).value] }).value,
+    [f: ParseToken: { text: LexemeQuoted }, ParseToken: { text: "]" }, ..more] =>
+        (parse_inclusion: { i, files: [..done, (parse_include_file: { f }).value], ts: more }).value,
+    [c: ParseToken: { text: "]" }, ..more] => match done {
+        [] => (parse_failed_at: { ts, message: "`include [ … ]` lists at least one file name" }).value,
+        _  => (parse_inclusion: { i, files: done, ts: more }).value,
+    },
+    _ => (parse_failed_at: { ts, message: "`include [ … ]` lists file names in double quotes, parted by `,`" }).value,
+} };
+/// The rest of an `include`, after its files: `as` and a name, and the `;`.
+parse_inclusion: { i: ParseToken, files: List, ts: List,
     value: Parsed | ParseFailure: match ts {
         [ParseToken: { text: "as" }, ..more] => match (parse_name: { ts: more, what: "the name after `as`" }).value {
             x: ParseFailure => x,
             p: Parsed => match p.rest {
-                [s: { text: ";" }] => Parsed: { node: SyntaxInclusion: { at: i.lo, files: [file], as_name: p.node, place: { lo: i.lo, hi: s.hi } }, rest: [] },
+                [s: { text: ";" }] => Parsed: { node: SyntaxInclusion: { at: i.lo, files, as_name: p.node, place: { lo: i.lo, hi: s.hi } }, rest: [] },
                 _ => (parse_failed_at: { ts: p.rest, message: f"expected `;` at the end of `include`, found {(parse_describe: { ts: p.rest }).value}" }).value,
             },
         },
-        [s: { text: ";" }] => Parsed: { node: SyntaxInclusion: { at: i.lo, files: [file], as_name: None, place: { lo: i.lo, hi: s.hi } }, rest: [] },
+        [s: { text: ";" }] => Parsed: { node: SyntaxInclusion: { at: i.lo, files, as_name: None, place: { lo: i.lo, hi: s.hi } }, rest: [] },
         _ => (parse_failed_at: { ts, message: f"expected `;` at the end of `include`, found {(parse_describe: { ts }).value}" }).value,
     } };
 

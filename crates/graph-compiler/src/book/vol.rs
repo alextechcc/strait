@@ -339,7 +339,9 @@ impl Ev {
     /// those a copy replaced (`skip`), mention: what a struct of it is depends on their values.
     pub fn reset_mentioned(&self, lit: &Lit, skip: &BTreeSet<String>, env: &Env) -> std::rc::Rc<Vec<usize>> {
         if self.vol.round == 0 {
-            return Default::default();
+            // (none, shared: asked of every struct made)
+            thread_local!(static NONE: std::rc::Rc<Vec<usize>> = Default::default());
+            return NONE.with(|n| n.clone());
         }
         let key = (lit.key, skip.iter().cloned().collect::<Vec<_>>());
         if let Some(m) = self.vol.mentions.borrow().get(&key) {
@@ -397,7 +399,7 @@ impl Ev {
     /// step a struct of the step before, was worked out twice as often for each step.)
     pub fn twin_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
         let round = self.vol.round;
-        if t.kept_round.get() == round {
+        if t.kept_round() == round {
             return true;
         }
         self.own_still(t, span) && self.held_still(t, span, 0)
@@ -409,17 +411,17 @@ impl Ev {
     /// grew, held by a thing whose own input did not.) Looked at once a round for each struct.
     fn held_still(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span, depth: u32) -> bool {
         let round = self.vol.round;
-        if t.kept_round.get() == round || t.still_round.get() == round || depth > HELD_DEPTH {
+        if t.kept_round() == round || t.still_round() == round || depth > HELD_DEPTH {
             return true;
         }
-        t.still_round.set(round);
+        t.set_still_round(round);
         let held: Vec<V> = t.memo.borrow().values().filter_map(|s| match s {
             Slot::Done(v) => Some(v.clone()),
             _ => None,
         }).collect();
         let still = held.iter().all(|v| self.value_still(v, span, depth));
         if !still {
-            t.still_round.set(0);
+            t.set_still_round(0);
         }
         still
     }
@@ -428,7 +430,7 @@ impl Ev {
         match v {
             V::Struct(s) => {
                 let s = s.twin.borrow().clone().unwrap_or_else(|| s.clone());
-                if s.kept_round.get() == self.vol.round || s.still_round.get() == self.vol.round {
+                if s.kept_round() == self.vol.round || s.still_round() == self.vol.round {
                     return true;
                 }
                 self.own_unchanged(&s, span) && self.held_still(&s, span, depth + 1)
@@ -489,8 +491,8 @@ impl Ev {
     /// grown is one still.
     fn refresh(&mut self, t: &std::rc::Rc<StructV>, now: Vec<(String, V)>) -> bool {
         let roots: Vec<String> = now.iter().map(|(f, _)| f.clone()).collect();
-        let given = t.key_given.borrow().clone();
-        let reads = t.read_log.borrow();
+        let given = t.key_given();
+        let reads = t.rare(|r| r.read_log.clone());
         // (nor a struct one of them holds: made from this value's fields, it reads them, the
         // ones worked out again included, when its own fields are worked out, later: a
         // a thing's piece reading its `steps`)
@@ -499,7 +501,6 @@ impl Ev {
                 && !given.iter().any(|g| **g == **f)
                 && (reads.as_ref().is_some_and(|r| r.contains(&**f)) || matches!(slot, Slot::Done(V::Struct(_))))
         });
-        drop(reads);
         if others || now.iter().any(|(_, v)| v.is_never()) {
             return false;
         }
@@ -707,9 +708,9 @@ fn log_fields(t: &StructV) -> Vec<String> {
             _ => false,
         }
     }
-    let mut fields: Vec<String> = t.root_fields.borrow().as_ref().map(|fs| fs.to_vec()).unwrap_or_default();
-    if let Some(reads) = t.read_log.borrow().as_ref() {
-        let given = t.key_given.borrow();
+    let mut fields: Vec<String> = t.rare(|r| r.root_fields.clone().unwrap_or_default());
+    if let Some(reads) = t.rare(|r| r.read_log.clone()).as_ref() {
+        let given = t.key_given();
         let memo = t.memo.borrow();
         let mut more: Vec<String> = reads
             .iter()
@@ -727,7 +728,7 @@ fn log_fields(t: &StructV) -> Vec<String> {
 fn reads_root_around(env: &Env) -> bool {
     structs_around(env).iter().any(|s| {
         let t = s.twin.borrow().clone().unwrap_or_else(|| s.clone());
-        s.root_fields.borrow().is_some() || t.root_fields.borrow().is_some()
+        s.rare(|r| r.root_fields.is_some()) || t.rare(|r| r.root_fields.is_some())
     })
 }
 

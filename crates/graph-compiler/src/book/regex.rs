@@ -72,8 +72,8 @@ fn has_regex(v: &V) -> bool {
 thread_local! {
     /// The automata already built, by pattern: one is built once per pattern, not once per
     /// question asked about it.
-    static DFAS: std::cell::RefCell<HashMap<String, Option<Rc<dense::DFA<Vec<u32>>>>>> =
-        std::cell::RefCell::new(HashMap::new());
+    static DFAS: std::cell::RefCell<FastMap<String, Option<Rc<dense::DFA<Vec<u32>>>>>> =
+        std::cell::RefCell::new(FastMap::default());
 }
 
 /// What `exists` is asked of two patterns: a text in both, or in the first and not the second.
@@ -88,7 +88,7 @@ type Asked = (String, String, Question);
 thread_local! {
     /// What `exists` answered, by the patterns and the question: the same patterns are asked
     /// about again and again (each time a value is checked against a set of texts).
-    static ANSWERS: std::cell::RefCell<HashMap<Asked, Option<bool>>> = std::cell::RefCell::new(HashMap::new());
+    static ANSWERS: std::cell::RefCell<FastMap<Asked, Option<bool>>> = std::cell::RefCell::new(FastMap::default());
 }
 
 /// `answer` of `asked`, worked out once (`ANSWERS`).
@@ -138,7 +138,7 @@ fn build_dfa(pat: &str) -> Option<dense::DFA<Vec<u32>>> {
 thread_local! {
     /// The regexes that are the texts beginning with a text written (`f"{p}{Str}"`, made by
     /// `template_set`), each as `text_pattern` writes it, with that text.
-    static BEGUN: std::cell::RefCell<HashMap<String, Rc<str>>> = std::cell::RefCell::new(HashMap::new());
+    static BEGUN: std::cell::RefCell<FastMap<String, Rc<str>>> = std::cell::RefCell::new(FastMap::default());
 }
 
 /// Notes that the regex `src` is the texts that begin with `prefix`.
@@ -161,7 +161,7 @@ fn begun(p: &str) -> Option<Rc<str>> {
 thread_local! {
     /// Of each state of an automaton (by the automaton's place and the state): whether some
     /// text from it is accepted, and whether every one is.
-    static REACH: std::cell::RefCell<HashMap<(usize, StateID), (bool, bool)>> = std::cell::RefCell::new(HashMap::new());
+    static REACH: std::cell::RefCell<FastMap<(usize, StateID), (bool, bool)>> = std::cell::RefCell::new(FastMap::default());
 }
 
 /// Whether some text, and whether every text, is accepted from the state `s` of `d`: the
@@ -391,6 +391,18 @@ impl Ev {
                     None => Fit::Test(c),
                 })
             }
+            // a set of texts held as a set (a text with holes each a set, `f"{p}{Str}"`): in
+            // the regex wholly, not at all, or in part, decided with automata
+            V::Regex(_) | V::Ty(_) if text_pattern(v).is_some() => {
+                let whole = V::Regex(r.clone());
+                if self.includes(v, &whole)? {
+                    return Ok(Fit::Yes);
+                }
+                if self.disjoint(v, &whole)? {
+                    return Ok(Fit::No);
+                }
+                Ok(Fit::Partly)
+            }
             _ => Ok(Fit::Partly),
         }
     }
@@ -521,4 +533,4 @@ impl Ev {
 }
 
 /// The regexes read so far, by their text (each is compiled once).
-pub type RegexCache = HashMap<String, V>;
+pub type RegexCache = FastMap<String, V>;

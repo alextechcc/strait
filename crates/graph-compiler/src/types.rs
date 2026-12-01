@@ -109,7 +109,9 @@ pub fn alt_set(d: &Desc) -> Option<Vec<Value>> {
 }
 
 pub fn any() -> Rc<Desc> {
-    Rc::new(Desc::Any)
+    // (one, shared: a symbol of no set in particular is made for every value not known)
+    thread_local!(static ANY: Rc<Desc> = Rc::new(Desc::Any));
+    ANY.with(|a| a.clone())
 }
 
 impl Cx {

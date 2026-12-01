@@ -111,6 +111,10 @@ fn literals_and_words() {
     agrees("k: \"a \\\"quoted\\\" \\\\ line\\n\";\n");
     // raw texts with one and two `#`s, a `"` and a `"#` inside
     agrees("l: r#\"a\"b\"#;\nm: r##\"x\"#y\"##;\nn: r##\"\"\"##;\n");
+    // three `#`s, with a `"##` inside
+    agrees("o: r###\"a\"##b\"###;\n");
+    // a text going on after a `\` at a line's end: the next line's leading spaces left out
+    agrees("p: \"one \\\n      two\";\n");
 }
 
 #[test]
@@ -133,11 +137,17 @@ fn texts_with_holes_and_externs() {
     agrees("c: f\"{(join: { parts: xs, by: \\\", \\\" }).text} and {y}\";\n");
     // (a width or precision written with a name: its value after the holes' in `with`)
     agrees("d: f\"[{n * 100 / total:>w$}%]\";\ne: f\"{a:w$.p$} {b:>w$} {text:p$}\";\n");
+    // (a spec as Rust writes it: a fill that is a space is not written, an empty spec is `{}`)
+    agrees("f: f\"{x: >5}|{y:}|{z: <w$}\";\n");
+    // (a text with holes going on after a `\\` at a line's end, a hole after it)
+    agrees("g: f\"one {a} \\\n        two {b:?}\";\n");
     agrees("extern Order;\nextern Token = super::helpers::Token;\nextern total: fn ([Order; _], Int32) => Int32;\n");
 }
 
 #[test]
 fn include_and_places_on_later_lines() {
+    // (a list of files read as one, as the prelude includes the program)
+    agrees("include [\"main.graph\", \"tuning.graph\"] as main;\ninclude [\"a.graph\"];\n");
     agrees("include \"other.graph\" as o;\n\nPoint: {\n    x: Int32,\n    y: Int32,\n    sum: x\n        + y,\n};\n");
 }
 
@@ -223,18 +233,35 @@ fn texts() -> Vec<(String, String)> {
 mod slow {
     use super::*;
 
-    /// Every program the converter's test reads, through `parse.graph`: how many it reads as
-    /// the Rust parser does (printed), and every one of `AGREE` among them.
-    #[test]
-    #[ignore = "slow: the full tier"]
-    fn parse_graph_coverage() {
-        // (a large file, such as the prelude, is many more steps than a program the budget is
-        // made for; the memory guard still holds)
+    /// The budgets a long text needs (the prelude is many more steps than a program the
+    /// budget is made for; the memory guard still holds).
+    fn long_budgets() {
         for (k, v) in [("GRAPH_MAX_STEPS", "2000000000"), ("GRAPH_MAX_TERMS", "40000000"), ("GRAPH_MAX_STRUCTS", "40000000")] {
             if std::env::var(k).is_err() {
                 std::env::set_var(k, v);
             }
         }
+    }
+
+    /// The fixpoint (DESIGN_TYPES §7, "Bootstrapping"): `parse.graph` reads its own text as
+    /// the Rust parser reads it, statement for statement and node for node.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn parse_graph_reads_itself() {
+        long_budgets();
+        let text = std::fs::read_to_string(root().join("crates/graph-compiler/src/book/parse.graph")).unwrap();
+        match agree(&text) {
+            Ok(n) => println!("parse.graph reads itself as the Rust parser does ({n} statements)"),
+            Err(e) => panic!("parse.graph reading itself differs from the Rust parser: {e}"),
+        }
+    }
+
+    /// Every program the converter's test reads, through `parse.graph`: how many it reads as
+    /// the Rust parser does (printed), and every one of `AGREE` among them.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn parse_graph_coverage() {
+        long_budgets();
         let only = std::env::var("PARSE_GRAPH_ONLY").ok();
         // (a longer text takes more memory than suits a test run beside others: `html.graph`,
         // 72,000 chars, is read alike in 2.2 GB, `parse.graph` and the prelude go past the

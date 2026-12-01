@@ -108,7 +108,7 @@ pub struct Ctx {
     pub residual: u32,
     pub over_set: u32,
     pub declare: u32,
-    pub active: Vec<(usize, String)>,
+    pub active: Vec<(usize, Rc<str>)>,
 }
 
 /// An exported struct being lowered (`lower.rs`): the names of the file it reads as values
@@ -233,7 +233,7 @@ pub struct Ev {
     /// with itself, section 8): `match` gives `_`.
     pub declare: u32,
     /// Fields being worked out: (literal, field).
-    pub active: Vec<(usize, String)>,
+    pub active: Vec<(usize, Rc<str>)>,
     /// Fields of struct values (the value's address, the field) whose question "is what this
     /// value is given known in kind?" is being answered (`given_known_in_kind`).
     pub in_kind: Vec<(usize, String)>,
@@ -319,7 +319,15 @@ pub struct Ev {
     /// arms being worked out say of lengths.
     pub arm_known: Vec<(TermId, bool)>,
     pub arm_lengths: Vec<(TermId, bool)>,
-    pub arm_memo: Vec<(std::rc::Weak<StructV>, String)>,
+    pub arm_memo: Vec<(std::rc::Weak<StructV>, Rc<str>)>,
+    /// For each definition (its first literal), how many of its values were met again among
+    /// those keyed, and how many were not (`twins.rs`, `twin`).
+    pub twin_stats: FastMap<usize, (u32, u32)>,
+    /// The fields of structs made only of literals, by the literals (`struct_fields`).
+    pub fields_cache: FastMap<Vec<usize>, Rc<BTreeSet<String>>>,
+    /// The scope of braces given to a statement that writes none (`field_statements`):
+    /// never written to.
+    pub no_group: Rc<Group>,
     /// The names of the program come first in `defs`; the library's follow.
     pub n_user: usize,
     /// Whether a list that ends fits a struct set, by (list, position, set): a list is asked
@@ -511,8 +519,9 @@ pub struct Ev {
 /// A field being worked out, between `field_begin` and `field_end`.
 pub struct FieldWork {
     sv: Rc<StructV>,
-    f: String,
-    mk: String,
+    /// (the field's name and its memo key, shared: `memo_key_of`)
+    f: Rc<str>,
+    mk: Rc<str>,
     keys: Vec<usize>,
     tests_before: u64,
     rust_before: u64,
@@ -643,6 +652,20 @@ impl Drop for Ev {
     fn drop(&mut self) {
         if std::env::var("GRAPH_BUDGET_REPORT").is_ok() {
             eprintln!("BUDGET steps={} terms={} structs={}", self.budget.steps, self.cx.terms.len(), self.made.recorded());
+            // (the terms made, by their kind and, for a step, its operation)
+            let mut by: BTreeMap<String, usize> = BTreeMap::new();
+            for t in self.cx.terms.iter() {
+                let d = format!("{t:?}");
+                let k: String = match d.find('(') {
+                    Some(i) if d.starts_with("Prim(") => d[..d[i + 1..].find([',', '(']).map_or(d.len(), |j| i + 1 + j)].to_string(),
+                    Some(i) => d[..i].to_string(),
+                    None => d,
+                };
+                *by.entry(k).or_default() += 1;
+            }
+            let mut v: Vec<_> = by.into_iter().collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1));
+            eprintln!("TERMS {}", v.iter().take(12).map(|(k, n)| format!("{k}={n}")).collect::<Vec<_>>().join(" "));
         }
         if std::env::var("GRAPH_ALIVE_REPORT").is_ok() {
             let alive = self.made.hold_alive();
@@ -784,10 +807,7 @@ impl Ev {
         let cx = Cx::new();
         let mut ev = Ev {
             cx,
-            file: Rc::new(EnvNode {
-                frame: Frame::File,
-                parent: None,
-            }),
+            file: EnvNode::new_root(Frame::File),
             defs: vec![],
             by_name: HashMap::new(),
             scope_names: vec![HashMap::new()],
@@ -842,6 +862,9 @@ impl Ev {
             arm_known: Vec::new(),
             arm_lengths: Vec::new(),
             arm_memo: Vec::new(),
+            fields_cache: FastMap::default(),
+            twin_stats: FastMap::default(),
+            no_group: Rc::new(Group::default()),
             n_user: 0,
             list_fits: HashMap::new(),
             lib_by_name: HashMap::new(),
@@ -854,12 +877,9 @@ impl Ev {
             float_defs: [None, None],
             float_writing: None,
             float_views: HashMap::new(),
-            lib_env: Rc::new(EnvNode {
-                frame: Frame::Library,
-                parent: None,
-            }),
+            lib_env: EnvNode::new_root(Frame::Library),
             list_views: HashMap::new(),
-            regex_cache: HashMap::new(),
+            regex_cache: FastMap::default(),
             texts_as_written: false,
             same_sets: HashMap::new(),
             list_shape_keys: None,
@@ -1009,10 +1029,7 @@ impl Ev {
                         self.scope_names.push(HashMap::new());
                         self.scope_uses.push(vec![]);
                         self.scope_seen.push(HashMap::new());
-                        self.scope_envs.push(Rc::new(EnvNode {
-                            frame: Frame::Scope(n),
-                            parent: None,
-                        }));
+                        self.scope_envs.push(EnvNode::new_root(Frame::Scope(n)));
                     }
                     if !self.scope_uses[scope].contains(&k) {
                         self.scope_uses[scope].push(k);
@@ -2099,15 +2116,16 @@ impl Ev {
     /// most one name of a spelling.
     pub fn meaning(&self, name: &ast::Name, env: &Env, up: u32) -> Meaning {
         let mut skip = up;
-        let mut cur = Some(env.clone());
+        // (the scopes looked through without holding them: a name is read very often)
+        let mut cur: Option<&Env> = Some(env);
         // the library's definition of the name, as the scope after a file's own
         let lib = self.lib_by_name.get(&name.name).copied();
         // the braces just inside a `Refined` frame: the value `A`'s fields are read from
-        let mut inner: Option<(Rc<Group>, Rc<StructV>)> = None;
+        let mut inner: Option<(&Rc<Group>, &Rc<StructV>)> = None;
         while let Some(e) = cur {
             match &e.frame {
                 Frame::Refined(names) => {
-                    if let Some((group, this)) = &inner {
+                    if let Some((group, this)) = inner {
                         if names.contains(&name.name) && !group.names.borrow().contains(&name.name) {
                             if skip == 0 {
                                 return Meaning::Field(this.clone());
@@ -2117,7 +2135,7 @@ impl Ev {
                     }
                 }
                 Frame::Struct { group, this } => {
-                    inner = Some((group.clone(), this.clone()));
+                    inner = Some((group, this));
                     if group.names.borrow().contains(&name.name) {
                         if skip == 0 {
                             // the name the definition gives its value is the whole value
@@ -2159,16 +2177,11 @@ impl Ev {
                         _ => self.by_name.get(&name.name).copied(),
                     };
                     // its own (or an included file's), then the library's
-                    let mut levels: Vec<usize> = Vec::new();
-                    if let Some(i) = found {
-                        levels.push(i);
-                    }
-                    if let Some(l) = lib {
-                        if found != Some(l) {
-                            levels.push(l);
-                        }
-                    }
-                    for i in levels {
+                    let second = match lib {
+                        Some(l) if found != Some(l) => Some(l),
+                        _ => None,
+                    };
+                    for i in [found, second].into_iter().flatten() {
                         if skip == 0 {
                             return Meaning::Def { i, file: true };
                         }
@@ -2176,7 +2189,7 @@ impl Ev {
                     }
                 }
             }
-            cur = e.parent.clone();
+            cur = e.parent.as_ref();
         }
         Meaning::Outside
     }
@@ -2312,7 +2325,10 @@ impl Ev {
                 && m.memo.borrow().is_empty()
                 && Rc::strong_count(m) == 1;
             if fresh {
-                m.refines.borrow_mut().push(super::val::Refine {
+                let mut refines = m.refines.borrow_mut();
+                // (as long as its `:`s, most often one: a struct lives as long as its value)
+                refines.reserve_exact(1);
+                refines.push(super::val::Refine {
                     start: 0,
                     mid,
                     end: m.pieces.len(),
@@ -2320,13 +2336,30 @@ impl Ev {
                     at: span,
                     braces: matches!(right.kind, ast::ExprKind::Struct { .. }),
                     right: match right.kind {
-                        ast::ExprKind::Struct { .. } => Rc::from("`{ … }`"),
+                        ast::ExprKind::Struct { .. } => memo_key_of("`{ … }`"),
                         _ => self.quoted_of(right),
                     },
                 });
             }
         }
         Ok(r)
+    }
+
+    /// The fields `sv` is known to have (`StructV::fields`), shared by every struct made of
+    /// the same literals.
+    pub fn struct_fields(&mut self, sv: &StructV) -> Rc<BTreeSet<String>> {
+        let Some(key) = sv.lits_key() else {
+            return Rc::new(sv.fields());
+        };
+        if let [Piece::Lit { lit, .. }] = &sv.pieces[..] {
+            return lit.written.clone();
+        }
+        if let Some(f) = self.fields_cache.get(&key) {
+            return f.clone();
+        }
+        let f = Rc::new(sv.fields());
+        self.fields_cache.insert(key, f.clone());
+        f
     }
 
     /// The scope `B` of `A: B` is read in: when `B` is braces, `A`'s fields are names in
@@ -3815,7 +3848,7 @@ impl Ev {
     /// the plain way of working out known values only. (Inside a choice made as the program
     /// runs, while only sets are asked, lowered for Rust, for tooling, or for the event
     /// runtime, a field's value is more than its statement's, and the read is made as written.)
-    fn tail_mode(&self) -> bool {
+    pub(crate) fn tail_mode(&self) -> bool {
         self.residual == 0
             && self.over_set == 0
             && self.declare == 0
@@ -3935,7 +3968,7 @@ impl Ev {
         }
         // (a field the struct was given, which its key holds the value of, is what the struct
         // is: reading it reads no log, whatever working it out read, `vol.rs`)
-        if self.vol.round != 0 && sv.read_log.borrow().as_ref().is_some_and(|r| r.contains(f)) && !sv.key_given.borrow().iter().any(|g| g == f) {
+        if self.vol.round != 0 && sv.read_log_has(f) && !sv.rare(|r| r.key_given.iter().any(|g| g == f)) {
             self.vol_read();
         }
         // (the slot looked at is let go before anything is worked out: a field being worked
@@ -3972,7 +4005,8 @@ impl Ev {
                 None => false,
             }
         };
-        let mk = self.memo_key(f);
+        let mk = memo_key_of(kb.key(self.memo_prefix(), f));
+        let fr = memo_key_of(f);
         let tests_before = self.mode_tests;
         let rust_before = self.rust_tests;
         // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
@@ -4013,14 +4047,17 @@ impl Ev {
         let again = (self.residual > 0 || self.over_set > 0)
             && keys
                 .iter()
-                .any(|k| self.active.iter().any(|(k2, f2)| k2 == k && f2 == f))
+                .any(|k| self.active.iter().any(|(k2, f2)| k2 == k && &**f2 == f))
             && !self.kind_of_given(sv, f, &keys, span);
         // the same field asked again while the set it is in is being built (below): what has
         // been built so far
-        let fix_key = {
+        // (made only for a field asked again: most fields are not)
+        let fix_key = if again {
             let mut k = keys.clone();
             k.sort();
             (k, f.to_string())
+        } else {
+            (Vec::new(), String::new())
         };
         if again {
             if let Some(so_far) = self.fixing.get(&fix_key).cloned() {
@@ -4037,15 +4074,15 @@ impl Ev {
         let mentions_itself = again
             && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
         let hits = self.busy_hits.len();
-        sv.memo.borrow_mut().insert(memo_key_of(&mk), Slot::Busy);
+        sv.memo.borrow_mut().insert(mk.clone(), Slot::Busy);
         self.lenient += 1;
         for k in &keys {
-            self.active.push((*k, f.to_string()));
+            self.active.push((*k, fr.clone()));
         }
         self.vol_push();
         Ok(Err(FieldWork {
             sv: sv.clone(),
-            f: f.to_string(),
+            f: fr,
             mk,
             keys,
             tests_before,
@@ -4062,7 +4099,7 @@ impl Ev {
     /// struct made there (`(lex: { … }).value` in an arm) leaves that read to its caller as
     /// `tail_req` (`field_of_struct`).
     fn field_work(&mut self, w: &FieldWork, span: Span) -> R<V> {
-        let (sv, f, again, mentions_itself) = (&w.sv, w.f.as_str(), w.again, w.mentions_itself);
+        let (sv, f, again, mentions_itself) = (&w.sv, &*w.f, w.again, w.mentions_itself);
         let fix_key = &w.fix_key;
         let built = if mentions_itself { self.build_from_itself(sv, f, fix_key, span) } else { Ok(None) };
         let r = match built {
@@ -4086,8 +4123,8 @@ impl Ev {
 
     /// The end of working out a field: `r`, what its work gave, kept in the struct's memo.
     fn field_end(&mut self, w: FieldWork, r: R<V>, span: Span) -> R<V> {
-        let FieldWork { sv, f, mk, keys, tests_before, rust_before, hits, again, .. } = w;
-        let (sv, f) = (&sv, f.as_str());
+        let FieldWork { sv, f: fr, mk, keys, tests_before, rust_before, hits, again, .. } = w;
+        let (sv, f) = (&sv, &*fr);
         let (read_log, read_root) = self.vol_pop2();
         // the hits on this field while it was being worked out are over: it has its answer
         // now, which is what the fields around it read (only those worked out inside it read
@@ -4104,11 +4141,11 @@ impl Ev {
             }
         }
         if read_log {
-            sv.read_log.borrow_mut().get_or_insert_with(Default::default).insert(f.to_string());
+            sv.rare_mut().read_log.get_or_insert_with(Default::default).insert(f.to_string());
         }
         if read_root {
-            let mut rf = sv.root_fields.borrow_mut();
-            let rf = rf.get_or_insert_with(Default::default);
+            let mut rare = sv.rare_mut();
+            let rf = rare.root_fields.get_or_insert_with(Default::default);
             if !rf.iter().any(|x| x == f) {
                 rf.push(f.to_string());
             }
@@ -4140,6 +4177,20 @@ impl Ev {
                 }
             } else if v.is_value() && !matches!(&v, V::Struct(x) if super::rules::rule_only(x).is_some()) {
                 v
+            } else if !super::val::off("template")
+                && super::residual::sets_without_term(&v)
+                && sv.pieces.iter().any(|p| matches!(p, Piece::Provided { .. }))
+                && !self.for_rust
+                && self.export_reads.is_none()
+                && self.ins.is_none()
+                && !self.vol_on()
+            {
+                // a struct the library works out a field of (`format`, given the pieces of a
+                // text with holes): what it is given as sets that hold no term (`with: [p,
+                // Str]` of `f"{p}{Str}"`), and what it gives from them, are those sets as
+                // they are: nothing in them is given later, so no member of them stands for
+                // it (DESIGN_TYPES §7; lowered for Rust or for a host, a member is made)
+                v
             } else {
                 let base = self.inst(sv);
                 self.make_member(v, Origin::Field(base, Value::kw(f)))?
@@ -4154,23 +4205,23 @@ impl Ev {
                 // going too deep is not kept: it depends on how deep the question was asked;
                 // a value the runtime has not found yet is kept only while it looks
                 // (`inputs.rs`, `as_it_was`)
-                sv.memo.borrow_mut().remove(mk.as_str());
+                sv.memo.borrow_mut().remove(&*mk);
                 if e.code != "E-DEPTH" {
                     let key = if self.mode_tests != tests_before || self.declare > 0 {
                         mk.clone()
                     } else if self.rust_tests != rust_before {
-                        self.rust_key(f)
+                        memo_key_of(&self.rust_key(f))
                     } else {
-                        f.to_string()
+                        fr.clone()
                     };
                     if e.code == super::inputs::PENDING {
                         if let Some(ins) = self.ins.as_mut() {
-                            ins.waiting.push((Rc::downgrade(sv), key.clone()));
+                            ins.waiting.push((Rc::downgrade(sv), key.to_string()));
                         }
                     }
                     sv.memo
                         .borrow_mut()
-                        .insert(memo_key_of(&key), Slot::Failed(Box::new(e.clone())));
+                        .insert(key, Slot::Failed(Box::new(e.clone())));
                 }
                 return Err(e);
             }
@@ -4210,9 +4261,9 @@ impl Ev {
         let key = if self.mode_tests != tests_before || self.declare > 0 {
             mk.clone()
         } else if self.rust_tests != rust_before {
-            self.rust_key(f)
+            memo_key_of(&self.rust_key(f))
         } else {
-            f.to_string()
+            fr.clone()
         };
         // a value worked out while it read a field of another struct that was being worked
         // out (which it then found empty) is not kept: it is worked out again once that field
@@ -4220,9 +4271,9 @@ impl Ev {
         let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|(p, _)| *p != me));
         {
             let mut memo = sv.memo.borrow_mut();
-            memo.remove(mk.as_str());
+            memo.remove(&*mk);
             if !provisional {
-                memo.insert(memo_key_of(&key), Slot::Done(v.clone()));
+                memo.insert(key.clone(), Slot::Done(v.clone()));
             }
         }
         if self.outer_depth == 0 && hits == 0 {
@@ -4364,7 +4415,9 @@ impl Ev {
                             this: sv.clone(),
                         },
                     );
-                    let fg = Rc::new(Group::default());
+                    // (the scope of braces the statement writes, `e: { … }`: made only for
+                    // a statement that writes braces, the same for this piece's statements)
+                    let mut fg: Option<Rc<Group>> = None;
                     for st in &lit.stmts {
                         let about_f = match &st.left {
                             ast::Left::Pattern(ast::Pattern {
@@ -4389,8 +4442,19 @@ impl Ev {
                                 kind: ast::PatternKind::Name(_),
                                 ..
                             }) => {
+                                let writes_braces = matches!(
+                                    st.right.kind,
+                                    ast::ExprKind::Binary { op: ast::BinOp::Both, .. }
+                                        | ast::ExprKind::Struct { .. }
+                                        | ast::ExprKind::StructFor(_)
+                                );
+                                let g = if writes_braces {
+                                    fg.get_or_insert_with(|| Rc::new(Group::default())).clone()
+                                } else {
+                                    self.no_group.clone()
+                                };
                                 self.tail_here = tail;
-                                let v = self.eval_def(&st.right, &env2, &fg);
+                                let v = self.eval_def(&st.right, &env2, &g);
                                 self.tail_here = false;
                                 v
                             }
@@ -5497,14 +5561,7 @@ fn written_by_program(sv: &StructV, f: &str) -> bool {
 }
 
 pub fn in_library(env: &Env) -> bool {
-    let mut cur = Some(env.clone());
-    while let Some(e) = cur {
-        if matches!(e.frame, Frame::Library) {
-            return true;
-        }
-        cur = e.parent.clone();
-    }
-    false
+    env.root == Root::Library
 }
 
 /// "a struct", "an input": the kind of value with its article.

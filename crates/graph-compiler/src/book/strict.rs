@@ -216,7 +216,7 @@ impl Ev {
     }
 
     fn struct_state(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
-        if sv.state_read_log.get() {
+        if sv.state_read_log() {
             self.vol_read();
         }
         match &*sv.state.borrow() {
@@ -259,7 +259,7 @@ impl Ev {
         });
         self.choosing -= 1;
         if self.vol_pop() {
-            sv.state_read_log.set(true);
+            sv.rare_mut().state_read_log = true;
         }
         self.checking_structs.pop();
         self.checking.pop();
@@ -324,7 +324,7 @@ impl Ev {
         // of a list (`sum`, `sorted`, …) are written from those; whether they have a value is
         // asked where they are read (a list of texts has no `sum`, and is still a list).
         let derived = self.list_derived_fields(sv)?;
-        let names = sv.fields();
+        let names = self.struct_fields(sv);
         for f in names.iter() {
             if derived.contains(f) {
                 continue;
@@ -527,6 +527,11 @@ impl Ev {
             // a field that holds a struct is empty when that struct is (at any depth); what
             // it says only about its own open fields narrows it, not its owner
             V::Struct(inner) => {
+                // (one found to have a value already, as most members of a list are: what
+                // `struct_state` would say, without making the definition's key)
+                if matches!(&*inner.state.borrow(), Some(Slot::Done(V::Any))) && !inner.state_read_log() {
+                    return Ok(State::Full);
+                }
                 // (not looked for among the values needed before, `twins.rs`: making a key
                 // works out the fields it is given, which costs more than the state does for
                 // a member of a list needed whole, a `Series`' `history` each round)

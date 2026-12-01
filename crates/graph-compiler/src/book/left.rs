@@ -122,16 +122,11 @@ fn span_text(src: &str, sp: Span) -> Option<String> {
 
 /// The file the scope `env` is in.
 pub(crate) fn file_of(env: &Env) -> InFile {
-    let mut e = Some(env);
-    while let Some(n) = e {
-        match n.frame {
-            Frame::File => break,
-            Frame::Scope(k) => return InFile::Scope(k),
-            Frame::Library => return InFile::Library,
-            _ => e = n.parent.as_ref(),
-        }
+    match env.root {
+        Root::Scope(k) => InFile::Scope(k),
+        Root::Library => InFile::Library,
+        Root::File | Root::Other => InFile::Program,
     }
-    InFile::Program
 }
 
 /// The statements of a struct's pieces about `f`, each with the file it is written in.
