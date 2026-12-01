@@ -7243,7 +7243,6 @@ compiler on every word of eight tour examples: 222 answered alike, the `is` plac
 `tests/all/definition.rs` and `inspect.rs` now ask what the page asks after a run (the tools
 answer them); `tests/browser/tooling.mjs` (the mark, the fix in the menu, completion, the
 Docs pane's cell page).
-||||||| 24a360c3
 
 Tests run (after merging `book-implementation-wip` at b8c75aee): graph-web `tools::`,
 `definition::`, `inspect::`, `cancel::`; graph-compiler `sections` `tooling::` and the lib's
@@ -7327,4 +7326,78 @@ Tests run: graph-compiler lib and `sections` (whole), graph `all` filtered to `b
 `library`, `event`, cargo-graph `tree_sitter` and `error_corpus`, the slow
 `parse_graph_reads_itself` and `parse_graph_coverage` (each in its own process). Not run: the
 full tiers.
-||||||| b8c75aee
+
+## 2026-12-01 — `S: e` in a tail; the prover's chains (branch `eval-tail`)
+
+ROADMAP §5, TODO ("Texts and the evaluator's speed": "A field written `S: e` is no tail read",
+"The prover at the lexer's start"). No definition's meaning changed, nothing proved changed,
+and no library field is answered natively; DESIGN_TYPES §7, "Choices taken while building
+`eval-tail`". Measured in release with `textbench` in the capped scope, the prelude's text as
+at 9c4530e5, instructions and cycles with `perf stat` (user only), MB of 1,048,576 bytes;
+"before" is 6c1817d2:
+
+| | before | after |
+| --- | --- | --- |
+| the lexer's start (`lex.graph`, 1 char) | 58–62 ms, 1.078 G instructions, 0.31 G cycles, heap 12.6 MB | 37–48 ms, 0.644 G instructions, 0.20 G cycles, heap 12.6 MB |
+| lex 10,000 chars | 0.30 s, 4.35 G instructions, heap 20.1 MB | 0.28 s, 3.94 G instructions, heap 20.1 MB |
+| lex 60,000 chars | 2.06–2.09 s, 27.58–27.62 G instructions, 10.7–10.8 G cycles, heap 70.3–75.4 MB | 2.03–2.09 s, 27.32 G instructions, 10.5–10.8 G cycles, heap 70.7–70.9 MB |
+| parse 10,000 chars (19 statements) | 1.02 s, 13.23–13.25 G instructions, 5.31 G cycles, heap 79.8–79.9 MB | 1.03 s, 13.45–13.48 G instructions, 5.41–5.44 G cycles, heap 80.3–80.4 MB |
+| parse 30,000 chars (81 statements) | 4.60 s, 54.4 G instructions, 24.5 G cycles, heap 340.0 MB | 4.62 s, 55.0 G instructions, 24.7 G cycles, heap 341.6 MB |
+| count down from 100,000, `value: Nat: match …` | past 20,000,000 steps from 4,000 | linear, as without `Nat:` |
+| `up: { n: Int, value: Int: (up: { n: n + 1 }).value }` | `E-NEVER` at once | the same (without `Int:` it ran to the 2.5 GB guard before, now `E-NEVER` at once too) |
+
+1. **`S: e` in the tail of a field is a tail too** (`eval_def`, `TailSet`, `tail_chain`).
+   `value: Nat: match n { …, _ => (C: { n: ^n - 1 }).value }` was a meet of `Nat` with the
+   `match`, so the read in its tail was made one level deeper (a Rust frame a step; a count
+   down from 4,000 went past the 20,000,000 steps the budget allows). Now `e` of an `S: e` in
+   a tail is in the tail: when it leaves its read to the field's work, `S` (with the two
+   sides as written) is kept beside the read, and once the loop has the read's value it meets
+   them as `refine` does (`refine_named`, which `refine` now calls with the names it asks
+   only when both sides are structs), at every step, innermost first. A count down of 100,000
+   takes twice the steps of one of 50,000, with `Nat:`, `Int: Nat:` or none; a set that
+   refuses a step (`(<= 100 - n)`) gives the error the deeper read gives.
+2. **A chain whose step is empty stops there** (`given_field_fails`). Taking `Int:` into the
+   loop made the book's `up` (a struct whose `n: n + 1` needs itself) go on without end: the
+   loop needed a step's struct only once the chain ended, and `value` never reads `n`. It ran
+   until the memory guard (2.5 GB, and in the `sections` binary the scope's 3 GB cap took the
+   other tests with it), where the deeper read had said at once that `up.value` is worked out
+   from itself. Each step now works out the fields the pieces that do not write the field read
+   give (what needing the struct works out first), and a step one of which is empty or fails
+   is read as the deeper read reads it: the same `E-NEVER` and message at once. The same
+   program without `Int:`, which ran to the guard before this branch too, stops so as well.
+3. **The structs of a chain are needed with the checks around them in progress**
+   (`struct_check_keys`). A deeper read needs its struct inside the check of the struct read
+   around it, where a struct of a definition being checked is taken as having a value; the
+   loop needed each one on its own, so a chain of one definition was checked once a step.
+   Parsing 10,000 chars: 151,000 struct checks → 125,000 (13.75 → 13.51 G instructions with
+   point 1; 13.36 → 13.19 without it, for the tails without a set).
+4. **The prover keeps what it proved under facts it never reads** (`Cx::prove`,
+   `facts_apart_from`). Of the lexer's start, 342,000 of the prover's steps were six chains
+   of choices (`[… for k in Lexeme.any_of].max` fitted against `Nat`, `fit_select`): each
+   link `select(c, x, rest)` was proved after the link below it, and proving it learnt `not c`
+   and proved `rest` again under that fact, which the memo (kept only with no local facts) did
+   not answer; each link cost four times the one before. A proof reads a truth fact only by
+   its term, for the term proved and its parts, and the other facts by walking them all; so
+   when every local fact is a truth of a term that is no part of the term proved, the answer is
+   the answer with none, and is kept in and found from the same memo. A term's parts are made
+   before it (terms are only added), so the walk that shows it does not go below the oldest
+   term the facts are about, and gives up (taken as reading them) after 256 terms. 342,000 →
+   12,700 prover steps. Checked by proving each term so found or kept both ways (the memo's
+   answer, and the proof under the facts, or with them taken away) over the graph-compiler lib
+   and `sections` tests and the lexer and parser benches (`GRAPH_CHECK_APART`, taken out): no
+   difference.
+5. The loop's vectors on the stack (`SmallVec`, most chains are a step or two): 13.74 →
+   13.68 G instructions parsing 10,000 chars.
+
+**Cost left (TODO):** parsing pays about 1.5% more instructions and holds 0.5–1.6 MB more
+(0.5%), lexing nothing: some checks the deeper read skipped are made after the chain (775 more
+structs with a state and 1,200 more fields kept at 10,000 chars, `ParseContext`s made by
+`{ ..^cx, … }` among them). Tried: checking the given fields only after 16 steps (0.35% fewer
+instructions, not kept: the check is simplest as it is).
+
+**Not done:** the remaining lexer candidates (one struct for `D: { … }`, interning field
+names, no twin key for a view made just now) were not tried on this branch.
+
+Tests run: graph-compiler lib and `sections` (whole), graph `all` filtered to
+`book_examples`, `library`, `event`, the slow `parse_graph_reads_itself`. Not run: the full
+tiers.

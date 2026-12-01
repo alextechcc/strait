@@ -239,10 +239,15 @@ pub struct Cx {
     pub desc_by_value: BTreeMap<Rc<Desc>, u32>,
     pub desc_kept: Vec<Rc<Desc>>,
     pub gfacts: Vec<Fact>,
-    /// `prove` of a term with no local facts, while `gfacts` has this length: facts only
-    /// grow, so an answer stays right until one is added.
+    /// `prove` of a term with no local facts, or with local facts its proof does not read
+    /// (`facts_apart_from`), while `gfacts` has this length: facts only grow, so an answer
+    /// stays right until one is added.
     pub prove_memo: FastMap<TermId, crate::facts::V3>,
     pub prove_memo_at: usize,
+    /// (what `facts_apart_from` works with, kept to be used again)
+    pub apart_asked: Vec<TermId>,
+    pub apart_stack: Vec<TermId>,
+    pub apart_seen: FastSet<TermId>,
     /// `lin` of each term, once worked out.
     pub lin_memo: std::cell::RefCell<FastMap<TermId, crate::facts::Lin>>,
     /// For a test `TagIs(x, Alt(i))` of which set of lists a value is (`[Int32; _] |

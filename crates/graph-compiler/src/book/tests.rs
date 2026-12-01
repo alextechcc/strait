@@ -623,3 +623,72 @@ fn a_list_whose_rest_is_chosen_as_the_program_runs() {
     assert!(p.steps("t").is_ok());
     assert_eq!(show(&format!("{src}\nw: (t: {{ on: true }}).xs;"), "w"), "[\"a\", \"b\"]");
 }
+
+/// The value at `path` of `src`, and the steps the evaluator took to work it out (`Budget`).
+fn show_and_steps(src: &str, path: &str) -> (String, u64) {
+    let program = graph_syntax::book::parse_program_str(src).unwrap_or_else(|e| panic!("{e}\n{src}"));
+    let mut ev = super::eval::Ev::new(&program).unwrap();
+    let sp = proc_macro2::Span::call_site();
+    let i = ev.by_name[path];
+    let shown = match ev.name_value(i).and_then(|v| ev.show_value(&v, sp)) {
+        Ok(s) => s,
+        Err(e) => format!("error {}: {}", e.code, e.message),
+    };
+    (shown, ev.budget.steps)
+}
+
+/// A count down written `value: S: match …` (`S` empty for none).
+fn count_down(set: &str, n: u64) -> String {
+    format!("C: {{ n: Nat, value: {set}match n {{ 0 => 0, _ => (C: {{ n: ^n - 1 }}).value }} }};\nx: (C: {{ n: {n} }}).value;")
+}
+
+#[test]
+fn a_count_down_in_tail_steps_takes_steps_as_long_as_it() {
+    // each step a read in the tail of the field before it: worked out in a loop
+    // (`tail_chain`), at the same depth, the same work each step; `value: Nat: match …` too,
+    // `Nat` met with each step's value (`TailSet`; it was a Rust frame a step, and a count
+    // down from 4,000 went past 20,000,000 steps)
+    for set in ["", "Nat: ", "Int: Nat: "] {
+        let (v, short) = show_and_steps(&count_down(set, 50_000), "x");
+        assert_eq!(v, "0", "{set:?}");
+        let (v, long) = show_and_steps(&count_down(set, 100_000), "x");
+        assert_eq!(v, "0", "{set:?}");
+        assert!(long < 2 * short + 1000, "{set:?}: 50,000 in {short} steps, 100,000 in {long}");
+        assert!(long < 40 * 100_000, "{set:?}: 100,000 in {long} steps");
+    }
+}
+
+#[test]
+fn a_set_in_tail_steps_refuses_where_it_would_as_written() {
+    // `(<= 100 - n)` holds the 0 the count ends in up to `n: 100` and no further: the step
+    // `n: 101` is empty, and so is every step that reads it, as when each step is a read
+    // one level deeper (`+ 0` keeps the read out of the tail)
+    let src = |k: u64, after: &str| {
+        format!("C: {{ n: Nat, value: (<= 100 - n): match n {{ 0 => 0, _ => (C: {{ n: ^n - 1 }}).value{after} }} }};\nx: (C: {{ n: {k} }}).value;")
+    };
+    assert_eq!(show_and_steps(&src(100, ""), "x").0, "0");
+    let (tail, _) = show_and_steps(&src(103, ""), "x");
+    let (deeper, _) = show_and_steps(&src(103, " + 0"), "x");
+    assert!(tail.starts_with("error E-NEVER: "), "{tail}");
+    assert_eq!(tail, deeper);
+    // and a long count, refused at its last steps
+    let (long, _) = show_and_steps(&src(100_000, ""), "x");
+    assert_eq!(long, tail);
+}
+
+#[test]
+fn a_tail_step_whose_struct_fails_fails_at_once() {
+    // `n: n + 1` reads the `n` being written, which needs itself: the struct of the first
+    // step is empty where it is needed, as a read one level deeper finds it, not after a
+    // chain that goes on without end until the budget is spent (with or without a set
+    // narrowing the tail; without one it went on so before too)
+    for set in ["", "Int: "] {
+        let src = format!("up: {{ n: Int, value: {set}(up: {{ n: n + 1 }}).value }};\nv: (up: {{ n: 1 }}).value;");
+        let (v, steps) = show_and_steps(&src, "v");
+        assert!(v.starts_with("error E-NEVER: "), "{set:?}: {v}");
+        // (and the program's error says why, as it did when the step was read one level deeper)
+        let e = crate::Source::text(&src).evaluate().err().expect("an error");
+        assert!(e.message.contains("is worked out from itself"), "{set:?}: {}", e.message);
+        assert!(steps < 100_000, "{set:?}: {steps} steps");
+    }
+}

@@ -948,8 +948,11 @@ impl Cx {
 
     /// Whether `g` holds, given the facts.
     pub fn prove(&mut self, g: TermId) -> V3 {
-        // with no local facts, an answer depends only on the global facts, which only grow
-        if self.lfacts.is_empty() {
+        // with no local facts, an answer depends only on the global facts, which only grow;
+        // so does it with local facts the proof of `g` never reads (`facts_apart_from`): a
+        // chain of choices proved one link at a time (`fit_select`), each link proved under
+        // what the link before it chose, finds the links before it proved
+        if self.lfacts.is_empty() || self.facts_apart_from(g) {
             if self.prove_memo_at != self.gfacts.len() {
                 self.prove_memo.clear();
                 self.prove_memo_at = self.gfacts.len();
@@ -958,12 +961,77 @@ impl Cx {
                 return *v;
             }
             let v = self.prove_inner(g);
-            if self.lfacts.is_empty() && self.prove_memo_at == self.gfacts.len() {
+            if self.prove_memo_at == self.gfacts.len() {
                 self.prove_memo.insert(g, v);
             }
             return v;
         }
         self.prove_inner(g)
+    }
+
+    /// Whether the proof of `g` reads none of the local facts, so that it proves what it
+    /// proves with none: each is that some term holds (or does not), and that term is not
+    /// a part of `g`. (The proof reads the facts other than truths by walking them all, a
+    /// contradiction by its flag, and a truth by its term, looked up only for `g` and its
+    /// parts, `truth_fact`; a term's parts are made before it, so a term made after `g` is
+    /// none of them, and a walk down `g` need not go below the oldest term asked about.)
+    fn facts_apart_from(&mut self, g: TermId) -> bool {
+        if self.lcontra.is_some() {
+            return false;
+        }
+        let mut asked = std::mem::take(&mut self.apart_asked);
+        asked.clear();
+        let mut apart = true;
+        for f in &self.lfacts {
+            match f {
+                Fact::Truth(t, _) if *t > g => {}
+                Fact::Truth(t, _) if *t < g => asked.push(*t),
+                _ => {
+                    apart = false;
+                    break;
+                }
+            }
+        }
+        if apart && !asked.is_empty() {
+            let oldest = *asked.iter().min().expect("one");
+            let mut stack = std::mem::take(&mut self.apart_stack);
+            let mut seen = std::mem::take(&mut self.apart_seen);
+            stack.clear();
+            seen.clear();
+            stack.push(g);
+            // (a walk that goes on long is taken as finding one: the proof then reads the
+            // facts as it always has)
+            let mut left = 256usize;
+            'walk: while let Some(x) = stack.pop() {
+                for k in self.parts_of(x) {
+                    if k < oldest || !seen.insert(k) {
+                        continue;
+                    }
+                    if asked.contains(&k) || left == 0 {
+                        apart = false;
+                        break 'walk;
+                    }
+                    left -= 1;
+                    stack.push(k);
+                }
+            }
+            self.apart_stack = stack;
+            self.apart_seen = seen;
+        }
+        self.apart_asked = asked;
+        apart
+    }
+
+    /// The terms `t` is made of, without making a vector.
+    fn parts_of(&self, t: TermId) -> smallvec::SmallVec<[TermId; 4]> {
+        match &self.terms[t as usize] {
+            Term::Port(_) | Term::Param(..) | Term::Sym(_) | Term::Const(_) => smallvec::SmallVec::new(),
+            Term::Prim(_, a) | Term::Extern(_, a) | Term::Call(_, a) | Term::Each(_, _, a) => a.iter().copied().collect(),
+            Term::Select(a, b, c) => smallvec::smallvec![*a, *b, *c],
+            Term::Same(a, b) => smallvec::smallvec![*a, *b],
+            Term::TagIs(a, _) | Term::KeyIn(a, _) | Term::Field(a, _) | Term::Cast(a) => smallvec::smallvec![*a],
+            Term::MkRecord(es) => es.iter().map(|e| e.1).collect(),
+        }
     }
 
     fn prove_inner(&mut self, g: TermId) -> V3 {

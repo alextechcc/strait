@@ -941,14 +941,21 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   `memcmp` alone gained nothing); no twin key for a struct given a view made just now (a
   short view keyed by its text held 33 MB more); a faster allocator for the binaries (not the
   macro's, which runs in rustc).
-- **A field written `S: e` is no tail read** (found on `lexer-speed`): `value: Nat: match …`
-  meets `Nat` with the `match`, so the read in its tail is not left to a loop (`tail_chain`),
-  and a struct that combines with itself so is a Rust frame a step. A count down from 4,000
-  written so goes past 20,000,000 steps; without `Nat:` it takes 45,000 instructions a step
-  to 100,000. The loop would carry the sets met on the way and meet the value with them.
-- **The prover at the lexer's start** (`lex.graph`, 1.4 G instructions, half of them the
-  prover): a chain of choices fitted against a set (`fit_select`, `from_term`) is proved once
-  for each link, under an arm's facts (`take_default`).
+- (Done, branch `eval-tail`: a field written `S: e` is a tail read, `S` met with each
+  step's value (`TailSet`); a count down of 100,000 with `Nat:` takes as many steps as without;
+  a step whose given field is empty (`n: n + 1`) is read as a deeper read reads it, at once;
+  the structs of a chain are needed with the checks around them in progress. The prover's
+  chains at the lexer's start: a proof under local facts it never reads is the one kept with
+  none (`facts_apart_from`), 1.08 → 0.64 G instructions. IMPLEMENTATION_LOG, "`S: e` in a
+  tail; the prover's chains".)
+- **A `S: e` tail costs parsing a little** (branch `eval-tail`): parsing 10,000 chars of the
+  prelude takes 13.25 → 13.46 G instructions (+1.6%; 30,000 chars +1.2%) and holds 0.5 MB more
+  (80.3 of 79.9 MB; 1.6 MB at 30,000 chars), lexing none: the loop needs each struct of a chain after its field, where
+  a deeper read needed it inside the check of the one around it, and some checks the deeper
+  read skipped are made (`state` set on 775 more structs, 1,200 more fields kept, at 10,000
+  chars). The checks of the chain's own structs are skipped as before (`struct_check_keys`);
+  the rest (the structs those checks read, `ParseContext`s made by `{ ..^cx, … }`) is not
+  found yet.
 - **What a scope holds of a struct the collector emptied stays alive** (the step of a lexer
   holds the one before it through its braces' scope; at the end of lexing 30,000 chars about
   16,000 such structs, a few MB, and the twins table's keys of those steps). A struct's pieces
