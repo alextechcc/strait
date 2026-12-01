@@ -1434,48 +1434,6 @@ impl Ev {
         }
     }
 
-    /// Works out, in a walk's step, each field of the value it makes that more than one piece
-    /// says something about (`deleted` of a `Row` narrowed by the walk's pattern `{ deleted:
-    /// false }`): what they say together is decided there, where what the step knows holds
-    /// (the member passed the walk's test), and is kept for the set of the walk's members
-    /// (`walk_member_set`). Nested structs and lists are settled the same way. A field whose
-    /// work fails is left to be worked out where it is read.
-    pub fn settle_said_twice(&mut self, v: &V, span: Span) {
-        match v {
-            V::List(l) => {
-                for x in l.items.iter().chain(l.tail.iter()) {
-                    self.settle_said_twice(x, span);
-                }
-            }
-            V::Struct(sv) => {
-                let mut said: HashMap<String, usize> = HashMap::new();
-                for p in &sv.pieces {
-                    match p {
-                        Piece::Lit { lit, skip, .. } => {
-                            for w in lit.written.iter().filter(|w| !skip.contains(*w)) {
-                                *said.entry(w.clone()).or_default() += 1;
-                            }
-                        }
-                        Piece::Given { name, .. } | Piece::Provided { name, .. } => *said.entry(name.clone()).or_default() += 1,
-                        Piece::Rule(_) => {}
-                    }
-                }
-                let mut twice: Vec<String> = said.into_iter().filter(|(_, n)| *n >= 2).map(|(f, _)| f).collect();
-                twice.sort();
-                for f in twice {
-                    let saved = self.lenient;
-                    self.lenient += 1;
-                    let x = self.field(sv, &f, span);
-                    self.lenient = saved;
-                    if let Ok(x) = x {
-                        self.settle_said_twice(&x, span);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
     /// The set the members of a list a walk makes are in, from what the walk's step gave for
     /// a member not known (`v`, worked out inside the step, whose terms are the step's own):
     /// a value not known is the set it is in, and a struct is a value of the same definition
@@ -1484,10 +1442,6 @@ impl Ev {
     /// it (`deleted: false` where the walk kept only members whose `deleted` was `false`), not
     /// worked out again from the step's own member, whose terms mean nothing outside the step.
     pub fn walk_member_set(&mut self, v: V) -> V {
-        if std::env::var("WMS_DEBUG").is_ok() {
-            let k = match &v { V::Res(t, s) => format!("Res {} of {}", t, match &**s { V::Struct(_) => "struct", V::List(_) => "list", V::ListSet(_) => "listset", V::Union(_) => "union", V::Inter(_) => "inter", V::Ty(_) => "ty", V::Val(_) => "val", V::Lazy(_) => "lazy", V::Num(_) => "num", _ => "other" }), V::List(l) => format!("List {}", l.items.len()), V::Struct(_) => "Struct".into(), V::Choice(..) => "Choice".into(), V::Guarded(..) => "Guarded".into(), o => format!("other {:?}", std::mem::discriminant(o)) };
-            eprintln!("WMS enter {k} templates {}", self.cx.templates.len());
-        }
         match v {
             V::Res(_, s) => (*s).clone(),
             V::Choice(_, a, b) => {
@@ -1515,9 +1469,6 @@ impl Ev {
                     if let Some(x) = slot {
                         given.push((f, x));
                     }
-                }
-                if std::env::var("WMS_DEBUG").is_ok() {
-                    eprintln!("WMS inst {:?} fields {:?} given {:?} lines {:?}", sv.inst.get(), sv.fields(), given.iter().map(|g| g.0.clone()).collect::<Vec<_>>(), sv.pieces.iter().map(|p| match p { Piece::Lit { lit, skip, .. } => format!("L{}-{}", lit.line, skip.len()), Piece::Given { name, .. } => format!("G{name}"), Piece::Provided { name, .. } => format!("P{name}"), Piece::Rule(_) => "R".into() }).collect::<Vec<_>>());
                 }
                 if given.is_empty() {
                     return V::Struct(sv.fresh(&self.made));
@@ -4424,7 +4375,6 @@ impl Ev {
         // name of the program's)
         let library = matches!(&v, V::Struct(sv) if !written_by_program(sv, name));
         let r = self.get_field_inner(v, name, span);
-        if name == "pairs" && std::env::var("WMS_DEBUG").is_ok() { if let Ok(x) = &r { eprintln!("GET pairs of {} = {}", dbg_v(&keep, 1), dbg_v(x, 0)); } }
         // the first field a value is reached through names it (for the Rust that holds it)
         if let (Ok(V::Res(t, _)), false) = (&r, library) {
             self.cx.name_term(*t, name, false);
@@ -5341,22 +5291,3 @@ fn plain_desc(d: &Desc) -> bool {
     }
 }
 
-/// (debug) a short picture of a value
-pub fn dbg_v(v: &V, d: usize) -> String {
-    if d > 4 { return "…".into(); }
-    match v {
-        V::Res(t, s) => format!("Res#{t}<{}>", dbg_v(s, d + 1)),
-        V::List(l) => format!("[{}{}]", l.items.iter().map(|x| dbg_v(x, d + 1)).collect::<Vec<_>>().join(", "), l.tail.as_ref().map(|t| format!("; ..{}", dbg_v(t, d + 1))).unwrap_or_default()),
-        V::ListSet(ls) => format!("[{}; _]", dbg_v(&ls.member, d + 1)),
-        V::Struct(sv) => format!("S{:?}{{{}}}", sv.inst.get(), sv.pieces.iter().map(|p| match p { Piece::Lit { lit, skip, .. } => format!("L{}-{}", lit.line, skip.len()), Piece::Given { name, .. } => format!("G{name}"), Piece::Provided { name, .. } => format!("P{name}"), Piece::Rule(_) => "R".into() }).collect::<Vec<_>>().join(" ")),
-        V::Inter(xs) => format!("Inter({})", xs.iter().map(|x| dbg_v(x, d + 1)).collect::<Vec<_>>().join(" & ")),
-        V::Union(xs) => format!("Union({})", xs.iter().map(|x| dbg_v(x, d + 1)).collect::<Vec<_>>().join(" | ")),
-        V::Any => "_".into(),
-        V::Ty(_) => "Ty".into(),
-        V::Val(x) => format!("{x}"),
-        V::Choice(..) => "Choice".into(),
-        V::Guarded(_, x) => format!("Guarded({})", dbg_v(x, d + 1)),
-        V::Lazy(i) => format!("Lazy{i}"),
-        o => format!("{:?}", std::mem::discriminant(o)),
-    }
-}

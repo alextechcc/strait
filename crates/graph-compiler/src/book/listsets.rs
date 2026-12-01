@@ -1297,14 +1297,32 @@ impl Ev {
             .map(|set| set.iter().any(|q| n.states[*q].accept))
             .collect();
         let text = self.set_text(s, 0);
-        self.cx.dfas.push(Dfa {
+        let dfa = Dfa {
             start: 0,
             classes,
             table,
             accept,
             text,
-        });
-        let di = self.cx.dfas.len() - 1;
+        };
+        // the same test made before (the same automaton, its classes worked out the same way):
+        // the same step, so that a test asked again is the test already asked, and what is
+        // known of it holds (a member of a list kept by it, walked again)
+        let before = match self.same_template(tpl) {
+            Some(j) => self.cx.dfas.iter().position(|d| *d == dfa).map(|di| (di, j)),
+            None => None,
+        };
+        let (di, tpl) = match before {
+            Some((di, j)) => {
+                if self.cx.templates.len() == tpl + 1 {
+                    self.cx.templates.pop();
+                }
+                (di, j)
+            }
+            None => {
+                self.cx.dfas.push(dfa);
+                (self.cx.dfas.len() - 1, tpl)
+            }
+        };
         let r = self.cx.term(Term::Each(EachKind::Dfa(di), tpl, vec![t]), b);
         Ok(Some(match self.cx.term_const_bool(r) {
             Some(true) => Fit::Yes,

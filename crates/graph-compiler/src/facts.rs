@@ -648,6 +648,15 @@ impl Cx {
         }
         self.push_fact(Fact::Truth(c, truth), global);
         match self.terms[c as usize].clone() {
+            // `a` itself, or its opposite, chosen as a Bool (`match a { true => false, _ => true }`)
+            Term::Select(a, t, f)
+                if self.term_const_bool(t).is_some()
+                    && self.term_const_bool(f).is_some()
+                    && self.term_const_bool(t) != self.term_const_bool(f) =>
+            {
+                let same = self.term_const_bool(t) == Some(true);
+                self.learn(a, if same { truth } else { !truth }, global);
+            }
             Term::Select(a, b, f) if self.term_const_bool(f) == Some(false) => {
                 if truth {
                     self.learn(a, true, global);

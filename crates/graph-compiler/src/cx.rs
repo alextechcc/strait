@@ -96,7 +96,7 @@ pub enum EachKind {
 /// A set of lists as the program runs (`EachKind::Dfa`): a deterministic automaton over the
 /// classes of members. `table[state * classes + class]` is the next state; `accept[state]`
 /// whether a list may end there.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Dfa {
     pub start: u32,
     pub classes: u32,

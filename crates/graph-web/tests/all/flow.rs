@@ -449,7 +449,6 @@ fn a_list_with_a_repeat_is_refused_with_its_condition() {
 /// `EventHandler`s, no list of events written: the pane offers `Clicked` and `Add`, each into
 /// the thing that hears it first.
 #[test]
-#[ignore = "keyed rows fail at the start on book-implementation-wip 6c581092 (`E-NEVER` at `OrderedMap`'s `at`, as `06_rows` and graph-html's `run::` tests); passed on page-2 before that merge"]
 fn a_page_of_things_offers_the_kinds_its_things_hear() {
     let app = app();
     let mut sid = notebook(&app, PAGE_OF_THINGS);

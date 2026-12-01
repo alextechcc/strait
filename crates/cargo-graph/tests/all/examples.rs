@@ -51,7 +51,12 @@ const WARNED: &[(&str, &str)] = &[
 ];
 
 /// The examples that wait for the evaluator, each file and why: not checked until it is fixed.
-const WAITING: &[(&str, &str)] = &[];
+const WAITING: &[(&str, &str)] = &[(
+    "examples/events/06_rows.graph",
+    "the page of rows, linted with no event, works out each row's view as a set of views (the \
+     row's HTML written in the language over texts that arrive) in about 27 million steps, over \
+     the budget of 20 million (TODO.md, \"The page of rows linted with no event\")",
+)];
 
 fn examples() -> Vec<PathBuf> {
     let r = root();

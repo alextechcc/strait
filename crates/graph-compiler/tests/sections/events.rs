@@ -230,6 +230,26 @@ door_log:  EventHandler: { id, receive: None | (Changed: { of: front_door.state 
 }
 
 #[test]
+fn a_watchers_received_holds_the_changes_of_what_it_watches_when_compiled() {
+    // with no event (`cargo graph lint`), what a watcher received is a list of the `Changed`s
+    // of the value it watches (each with `old` and `new`), as its `receive` is: walked whole
+    // or in part (`received[0..100]`, a part as the program runs)
+    let src = r#"
+Warmer: { id };
+room: EventHandler: { id, receive: None | Warmer, temperature: 20 + [w for w: Warmer in received].len };
+temperatures: EventHandler: { id, receive: None | (Changed: { of: room.temperature }) };
+log:    [f"{c.old ?? \"nothing\"} to {c.new}" for c in temperatures.received];
+newest: [f"{c.old ?? \"nothing\"} to {c.new}" for c in temperatures.received[0..100]];
+"#;
+    if let Err(e) = Source::text(src).lower() {
+        panic!("{e}");
+    }
+    let (mut a, _) = app(src);
+    handle(&mut a, "Warmer: { to: room }");
+    assert_eq!(show(&mut a, "newest[0]"), "\"20 to 21\"");
+}
+
+#[test]
 fn case_4_doors_step_on_their_own_inputs() {
     let (mut a, _) = app(DOOR);
     assert_eq!(show(&mut a, "front_door.state"), "Closed");

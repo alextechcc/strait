@@ -162,3 +162,42 @@ fn for_walks_lists_and_structs() {
     // a struct is walked as its `[name, value]` pairs
     shows("point: { x: 3, y: 4 };\nxs: [v for _: v in point];", "xs", "[3, 4]");
 }
+
+#[test]
+fn a_member_kept_by_a_field_it_works_out_is_in_its_set_when_walked_again() {
+    // `deleted` is worked out from what each row is given; the walk keeps the rows whose
+    // `deleted` is `false`, and a member of what it kept, walked again, is one of those: its
+    // fields are its own (not the first walk's member's), and the test it passed holds of it
+    let rows = "Row: { received: [Str; _], deleted: received is [.., \"x\", ..] };
+xs: [[Str; _]; _];";
+    builds(&format!(
+        "{rows}
+rows: [[i, Row: {{ received: x }}] for [i, x] in xs.enumerated];
+kept: [p for p: [_, {{ deleted: false }}] in rows];
+ks: [k for [k, _] in kept];
+rs: [r.received for [_, r] in kept];"
+    ));
+    builds(&format!(
+        "{rows}
+rows: OrderedMap: {{ pairs: [[i, Row: {{ received: x }}] for [i, x] in xs.enumerated] }};
+kept: OrderedMap: {{ pairs: [pair for pair: [_, {{ deleted: false }}] in rows.pairs] }};
+ks: kept.keys;
+vs: kept.values;"
+    ));
+    // the same with rows that are things of their own, made as the program runs
+    builds(
+        "Add: { id, value: Str };
+Delete: { id };
+Row: EventHandler: { title: Str, receive: None | Delete, deleted: received is [.., _: Delete, ..] };
+Todos: EventHandler: {
+    receive: None | Add,
+    rows: OrderedMap: { pairs: [
+        [added.place, Row: { id: id[added.place], title: added.value }]
+        for added in received.reversed
+    ] },
+    kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
+    titles: [r.title for r in kept.values],
+};
+todos: Todos: { id };",
+    );
+}

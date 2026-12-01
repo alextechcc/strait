@@ -1775,7 +1775,6 @@ fn the_state_chapter_runs() {
 }
 
 #[test]
-#[ignore = "waits: `state/the-page.md`'s `Todos` keeps its rows by a field each row works out from what it is given (`[pair for pair: [_, { deleted: false }] in rows.pairs]`), and a member so kept, walked again, is not seen to be in its set (E-NEVER); building `reversed` as the program runs reached it (TODO.md, \"A member kept by a field it works out\")"]
 fn the_state_chapters_page_runs() {
     use graph_compiler::book::events::App;
     let src = state_program(&["state/the-page.md"]);

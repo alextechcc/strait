@@ -96,17 +96,16 @@ impl Ev {
         match self.term_of(v) {
             Some(t) => Ok(t),
             None => match v {
-                V::Guarded(c, _) => {
-                    if std::env::var("STRICT_DEBUG").is_ok() {
-                        eprintln!("DEBUG materialize guarded {}", super::strict::debug_term(&self.cx, *c, 0));
-                        eprintln!("  building {:?} names {:?}", self.cx.building, self.cx.building.iter().map(|i| self.cx.templates[*i].name.clone()).collect::<Vec<_>>());
-                        if std::env::var("GUARD_PANIC").is_ok() { eprintln!("{}", std::backtrace::Backtrace::force_capture()); }
-                    }
-                    err(
+                // a value that has one where a test holds, and the test is known to hold here
+                V::Guarded(c, x) if self.cx.prove(*c) == crate::facts::V3::Yes => {
+                    let x = (**x).clone();
+                    self.materialize(&x, span)
+                }
+                V::Guarded(..) => err(
                     "E-NEVER",
                     span,
                     "this may have no value: its set may be empty (narrow it with a `match`)",
-                )},
+                ),
                 _ => {
                     // (said without writing the value out: `set_text` works out every field
                     // of a struct, and this error is often caught and passed over, so writing
@@ -248,7 +247,7 @@ impl Ev {
 
     /// An earlier template with the same parameters, result, captured values and body (its
     /// own parameters in place of this one's).
-    fn same_template(&mut self, tpl: usize) -> Option<usize> {
+    pub(crate) fn same_template(&mut self, tpl: usize) -> Option<usize> {
         let body = self.cx.templates[tpl].body?;
         for j in 0..tpl {
             let (a, b) = (&self.cx.templates[j], &self.cx.templates[tpl]);
@@ -424,18 +423,12 @@ impl Ev {
         list_set: Option<V>,
         span: Span,
     ) -> R<V> {
-        // (a kept walk seen at a narrower set, `pairs` of an `OrderedMap`, is the same walk)
-        let mut kept = xs;
-        while let Term::Cast(u) = self.cx.terms[kept as usize] {
-            kept = u;
-        }
-        if let Some(d) = self.deferred_maps.get(&kept).cloned() {
+        if let Some(d) = self.deferred_maps.get(&xs).cloned() {
             return self.for_deferred(f, env, d, span);
         }
         if f.clauses.len() > 1 {
             return self.for_flat(f, env, xs, member, span);
         }
-        if std::env::var("WMS_DEBUG").is_ok() { eprintln!("FOR_RESIDUAL xs#{} {:?} line {} templates {} building {:?} member {}", xs, self.cx.terms[xs as usize], f.body.span.start().line, self.cx.templates.len(), self.cx.building, super::eval::dbg_v(&member, 0)); }
         let ed = self.to_desc(&member);
         // which members are kept: worked out once for a member not known
         let mut keep_fit = Fit::Yes;
@@ -480,6 +473,9 @@ impl Ev {
             vec![ed.clone()],
             None,
             |ev, _tpl, ps| {
+                // (what is known of a member of the list walked, before it is taken apart; the
+                // walk's own test is learned once it is taken apart, below)
+                ev.learn_kept_member(xs, ps[0]);
                 let (fit, names) = ev.for_member_test(f, env, ps[0], &coll_member, span)?;
                 // the member is known to be kept here
                 if let Some(t) = ev.fit_term(fit) {
@@ -487,9 +483,7 @@ impl Ev {
                 }
                 ev.learn_range_member(coll, ps[0]);
                 let env2 = push(env, Frame::Local(names));
-                let v = ev.eval(&f.body, &env2)?;
-                if std::env::var("SETTLE").is_ok() { ev.settle_said_twice(&v, span); }
-                Ok(v)
+                ev.eval(&f.body, &env2)
             },
             span,
         );
@@ -508,7 +502,7 @@ impl Ev {
                     t,
                     DeferredMap { f: AstRef(f as *const _), env: env.clone(), coll, member: coll_member.clone() },
                 );
-                let m = self.walk_member_set(member);
+                let m = self.top_ref(member);
                 return self.res_list(t, m);
             }
             Err(e) => return Err(e),
@@ -521,7 +515,6 @@ impl Ev {
         self.keep_range_walk(t, f, env, coll);
         let m = self.walk_member_set(body);
         let made = self.res_list(t, m)?;
-        if std::env::var("WMS_DEBUG").is_ok() { eprintln!("MADE {}", super::eval::dbg_v(&made, 0)); }
         // (round 5) a walk that keeps every member is as long as its list: what the list's
         // set says of `len` (`[Item; <= 4]`) holds of it too (a sum of it is bounded so)
         let lens = match (&keep_fit, &list_set) {
@@ -537,11 +530,120 @@ impl Ev {
         Ok(V::Res(t, Rc::new(V::Inter(Rc::new(parts)))))
     }
 
+    /// What a member `x` of a list a walk kept members of is known of: the walk's test holds
+    /// of it (`[p for p: [_, { deleted: false }] in rows]` keeps only members whose `deleted`
+    /// is `false`, so a member of it, walked again, is seen to be in that set). Through a
+    /// walk that gives each member back as it is (`[p for p: … in xs]`, after its test), and
+    /// through each test the list's members passed on the way.
+    fn learn_kept_member(&mut self, coll: TermId, member: TermId) {
+        let mut c = coll;
+        for _ in 0..16 {
+            while let Term::Cast(u) = self.cx.terms[c as usize] {
+                c = u;
+            }
+            match self.cx.terms[c as usize].clone() {
+                // a walk whose step gives the member back: the members are those of its list
+                Term::Each(EachKind::Map, tpl, a) if self.gives_member_back(tpl) => c = a[0],
+                // a walk that keeps the members its test holds of
+                Term::Each(EachKind::Filter, tpl, a) => {
+                    if let Some(body) = self.cx.templates[tpl].body {
+                        let mut memo = HashMap::new();
+                        let test = self.with_param(body, tpl, member, &mut memo);
+                        self.cx.learn(test, true, false);
+                    }
+                    c = a[0];
+                }
+                _ => return,
+            }
+        }
+    }
+
+    /// Whether the step of the walk `tpl` gives its member back as it is (the member itself,
+    /// or a record of its own parts, `[k, v]` of a pair taken apart and put back).
+    fn gives_member_back(&self, tpl: usize) -> bool {
+        let Some(b) = self.cx.templates[tpl].body else { return false };
+        self.copy_of_member(b, tpl, &mut Vec::new())
+    }
+
+    /// Whether `t` is the part of the walk `tpl`'s member at `path`, or a record of its parts.
+    fn copy_of_member(&self, mut t: TermId, tpl: usize, path: &mut Vec<Value>) -> bool {
+        while let Term::Cast(u) = self.cx.terms[t as usize] {
+            t = u;
+        }
+        if let Term::MkRecord(es) = &self.cx.terms[t as usize] {
+            // (as many parts as the part has, each its own)
+            let whole = match &*self.cx.term_desc[t as usize] {
+                Desc::VecT(ds, None) => ds.len() == es.len(),
+                Desc::MapT(m) => m.closed && m.entries.len() == es.len(),
+                _ => false,
+            };
+            return whole
+                && !es.is_empty()
+                && es.iter().all(|(k, e)| {
+                    path.push(k.clone());
+                    let ok = self.copy_of_member(*e, tpl, path);
+                    path.pop();
+                    ok
+                });
+        }
+        // the parts read, last to first
+        let mut at = t;
+        for k in path.iter().rev() {
+            loop {
+                match &self.cx.terms[at as usize] {
+                    Term::Cast(u) => at = *u,
+                    _ => break,
+                }
+            }
+            match &self.cx.terms[at as usize] {
+                Term::Field(x, k2) if k2 == k => at = *x,
+                _ => return false,
+            }
+        }
+        while let Term::Cast(u) = self.cx.terms[at as usize] {
+            at = u;
+        }
+        matches!(self.cx.terms[at as usize], Term::Param(p, 0) if p == tpl)
+    }
+
+    /// `t` with the member of the walk `tpl` (its parameter) the term `x`.
+    fn with_param(&mut self, t: TermId, tpl: usize, x: TermId, memo: &mut HashMap<TermId, TermId>) -> TermId {
+        if let Some(r) = memo.get(&t) {
+            return *r;
+        }
+        let term = self.cx.terms[t as usize].clone();
+        let r = match &term {
+            Term::Param(p, 0) if *p == tpl => {
+                // (seen at the parameter's set)
+                let d = self.cx.term_desc[t as usize].clone();
+                if self.cx.term_desc[x as usize] == d { x } else { self.cx.term(Term::Cast(x), d) }
+            }
+            _ => {
+                let kids = term.children();
+                if kids.is_empty() {
+                    t
+                } else {
+                    let nk: Vec<TermId> = kids.iter().map(|k| self.with_param(*k, tpl, x, memo)).collect();
+                    if nk == kids {
+                        t
+                    } else {
+                        let d = self.cx.term_desc[t as usize].clone();
+                        let nt = term.with_children(&nk);
+                        self.cx.term(nt, d)
+                    }
+                }
+            }
+        };
+        memo.insert(t, r);
+        r
+    }
+
     /// What a member `x` of the list `coll` is known to be, where `coll` is a range that ends
     /// while the program runs (`from..to`): at least `from` and below `to`; or a list's
     /// `enumerated`: its position below the list's length (a `for` over it learns them,
     /// wherever its members are worked out).
     fn learn_range_member(&mut self, coll: TermId, member: TermId) {
+        self.learn_kept_member(coll, member);
         let ev = self;
         let ps = [member];
         // a member `[i, m]` of `xs.enumerated` (or of a list that is as long, `xs.reversed`):
@@ -785,9 +887,7 @@ impl Ev {
                     ev.cx.learn(t, true, false);
                 }
                 let (_, names) = take(ev, &made)?;
-                let v = ev.eval(&f.body, &push(env, Frame::Local(names)))?;
-                if std::env::var("SETTLE").is_ok() { ev.settle_said_twice(&v, span); }
-                Ok(v)
+                ev.eval(&f.body, &push(env, Frame::Local(names)))
             },
             span,
         )?;

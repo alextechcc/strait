@@ -206,10 +206,6 @@ impl Ev {
                 if self.lenient > 0 {
                     return Ok(guard(c, v));
                 }
-                if std::env::var("STRICT_DEBUG").is_ok() {
-                    eprintln!("DEBUG maybe-empty list cond {}", debug_term(&self.cx, c, 0));
-                    for (i, t) in self.cx.templates.iter().enumerate() { eprintln!("  template {i} {} captured {:?} params {}", t.name, t.captured, t.params.len()); }
-                }
                 super::eval::err(
                     "E-NEVER",
                     span,
@@ -1057,10 +1053,3 @@ pub(crate) fn expr_uses(e: &ast::Expr, name: &str) -> bool {
     free.contains(name)
 }
 
-pub fn debug_term(cx: &crate::cx::Cx, t: TermId, d: usize) -> String {
-                        if d > 8 { return "…".into(); }
-                        let term = &cx.terms[t as usize];
-                        let kids: Vec<String> = term.children().iter().map(|k| debug_term(cx, *k, d + 1)).collect();
-                        let head = match term { crate::cx::Term::Prim(op, _) => format!("{op:?}"), crate::cx::Term::Field(_, k) => format!("Field.{k}"), crate::cx::Term::Each(k, i, _) => format!("Each{k:?}#{i}"), crate::cx::Term::Param(a, b) => format!("Param({a},{b})"), crate::cx::Term::Sym(n) => format!("Sym{n}"), crate::cx::Term::Const(v) => format!("{v}"), crate::cx::Term::Cast(_) => "Cast".into(), crate::cx::Term::Select(..) => "Select".into(), other => format!("{:?}", std::mem::discriminant(other)) };
-                        format!("{head}#{t}({})", kids.join(", "))
-                    }
