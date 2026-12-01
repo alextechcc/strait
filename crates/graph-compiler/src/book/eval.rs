@@ -228,7 +228,8 @@ pub struct Ev {
     /// place: the same set wherever it is worked out, so worked out once (`None`: it reads a
     /// name of the place it is written).
     pub same_sets: HashMap<usize, Option<V>>,
-    /// The literals of the library's `Cons` and `Empty`, found once (`list_derived_fields`).
+    /// The literals of the library's `Cons` and `Empty`, what makes a struct a list, found once
+    /// (`list_makers`).
     pub list_shape_keys: Option<Rc<Vec<usize>>>,
     /// The ids `id` and `id[k]` made, by the place each is written, and for `id[k]` the key
     /// and the place of the struct it is made in (`tag_value`, `keyed_id`).

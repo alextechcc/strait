@@ -41,7 +41,8 @@ impl Ev {
         }
         // a part chosen as the program runs between lists written out: the list with each
         // (each of its own known length, as the walk it is part of writes it)
-        if let Some(i) = out.iter().position(|p| matches!(p, SeqPart::Many(v) if is_written_choice(v) || is_choice_of_list_sets(v))) {
+        let makers = self.list_makers()?;
+        if let Some(i) = out.iter().position(|p| matches!(p, SeqPart::Many(v) if is_written_choice(v) || is_choice_of_list_sets(v, &makers))) {
             let SeqPart::Many(V::Choice(c, a, b)) = &out[i] else { unreachable!() };
             let (c, a, b) = (*c, (**a).clone(), (**b).clone());
             let mut with_a = out.clone();
@@ -77,7 +78,7 @@ impl Ev {
         }
         // a part that is a set of lists (what walking a set of lists gives): the set of lists
         // made of the parts in turn
-        if out.iter().any(|p| matches!(p, SeqPart::Many(v) if super::listsets::is_set_of_lists(v)))
+        if out.iter().any(|p| matches!(p, SeqPart::Many(v) if super::listsets::is_set_of_lists(v, &makers)))
             && !out.iter().any(|p| matches!(p, SeqPart::Many(V::Res(..))))
         {
             return self.seq(out, span);
@@ -181,7 +182,7 @@ impl Ev {
             }
             return self.walked(out, span);
         }
-        if !maybe_lists(&l) {
+        if !self.maybe_lists(&l)? {
             return err("E-NOT-LIST", span, "`for` walks a list, and this is not one");
         }
         // one `in` part: what `walk_set` gives, which keeps the lengths of those walked
@@ -426,7 +427,7 @@ impl Ev {
         // lists where it is the same set, else every alternative walked; a choice between
         // sets of lists: each walked; a set of lists walked with more `in` parts after it
         if matches!(src, V::Union(_) | V::Choice(..)) || (!is_list_value(&src) && f.clauses.len() > 1) {
-            if maybe_lists(&src) {
+            if self.maybe_lists(&src)? {
                 return self.walk_lists(f, 0, env, &Locals::default(), src, list.span);
             }
         }
@@ -529,19 +530,58 @@ impl Ev {
     /// may name its own `first` or `len`, and `main`, the struct of its names, is then still
     /// walked as its fields (`[k for k: _ in main]`, the postlude's passes).
     pub(crate) fn struct_is_list(&mut self, sv: &StructV) -> R<bool> {
-        let mut list_keys = Vec::new();
+        let makers = self.list_makers()?;
+        Ok(made_by(sv, &makers))
+    }
+
+    /// The literals of the library's `Empty` and `Cons`, what every list is made with (`List:
+    /// Empty | Cons`): found once both have a value, and kept (`list_shape_keys`).
+    pub(crate) fn list_makers(&mut self) -> R<Rc<Vec<usize>>> {
+        if let Some(k) = &self.list_shape_keys {
+            return Ok(k.clone());
+        }
+        let mut keys = Vec::new();
+        let mut all = true;
         for name in ["Empty", "Cons"] {
             let Some(i) = self.lib_by_name.get(name).copied() else { continue };
             // (one being worked out has made no value yet: asking would count as reading a
-            // name being worked out, and leave a walk around it waiting)
+            // name being worked out, and leave a walk around it waiting; a struct made with
+            // it is then not among those asked about yet, and the keys are not kept)
             if matches!(*self.defs[i].state.borrow(), super::eval::DefState::Busy) {
+                all = false;
                 continue;
             }
             if let V::Struct(s) = self.name_value(i)? {
-                list_keys.extend(s.lit_keys());
+                keys.extend(s.lit_keys());
             }
         }
-        Ok(sv.lit_keys().iter().any(|k| list_keys.contains(k)))
+        let keys = Rc::new(keys);
+        if all {
+            self.list_shape_keys = Some(keys.clone());
+        }
+        Ok(keys)
+    }
+
+    /// Whether `v` may be a set of lists: not a value or set known to be something else (a
+    /// number, a text, a struct not made with `Empty` or `Cons`). `_` may be.
+    pub(crate) fn maybe_lists(&mut self, v: &V) -> R<bool> {
+        Ok(match v {
+            V::Val(_) | V::Ty(_) | V::Cmp(..) | V::Num(_) | V::Regex(_) => false,
+            V::Struct(sv) => self.struct_is_list(sv)?,
+            V::Union(xs) => {
+                for x in xs.iter() {
+                    if !self.maybe_lists(x)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            V::Any | V::Lazy(_) => true,
+            // a symbol: by the set it is in
+            V::Res(_, s) => self.maybe_lists(s)?,
+            V::Choice(_, a, b) => self.maybe_lists(a)? && self.maybe_lists(b)?,
+            other => !super::sets::may_hold_non_list(other),
+        })
     }
 
     /// The pattern an `in` part walks with: `k: v` over a struct is its fields' `[k, v]`;
@@ -658,8 +698,16 @@ impl Ev {
         src: V,
         span: Span,
     ) -> R<V> {
-        if matches!(src, V::Val(_) | V::Ty(_) | V::Cmp(..))
-            || matches!(&src, V::Struct(sv) if !sv.has("len"))
+        // (a struct is a list when `Empty` or `Cons` made it, not by what its fields are
+        // called)
+        let not_list = |ev: &mut Self, a: &V| -> R<bool> {
+            Ok(match a {
+                V::Val(_) | V::Ty(_) | V::Cmp(..) => true,
+                V::Struct(sv) => !ev.struct_is_list(sv)?,
+                _ => false,
+            })
+        };
+        if not_list(self, &src)?
             || (!matches!(src, V::Lazy(_) | V::Any) && super::sets::may_hold_non_list(&src))
         {
             return err(
@@ -669,15 +717,14 @@ impl Ev {
             );
         }
         if let V::Union(alts) = &src {
-            if alts.iter().any(|a| {
-                matches!(a, V::Val(_) | V::Ty(_) | V::Cmp(..))
-                    || matches!(a, V::Struct(sv) if !sv.has("len"))
-            }) {
-                return err(
-                    "E-NOT-LIST",
-                    span,
-                    "`for` walks a list, and this is not one",
-                );
+            for a in alts.iter() {
+                if not_list(self, a)? {
+                    return err(
+                        "E-NOT-LIST",
+                        span,
+                        "`for` walks a list, and this is not one",
+                    );
+                }
             }
         }
         if f.clauses.len() > 1 {
@@ -872,7 +919,7 @@ impl Ev {
                         self.walks_a_list(&l, *span)?;
                         // a set of lists, not one list: every list in it is walked, and this
                         // part and those after it give the set of what each gives
-                        if !is_list_value(&l) && k > 0 && maybe_lists(&l) {
+                        if !is_list_value(&l) && k > 0 && self.maybe_lists(&l)? {
                             let part = self.walk_lists(f, k, env, &names, l, *span)?;
                             out.push(SeqPart::Many(part));
                             return Ok(());
@@ -1132,37 +1179,27 @@ pub(crate) fn set_of_member(v: &V) -> V {
     }
 }
 
-/// Whether `v` may be a set of lists: not a value or set known to be something else (a number,
-/// a text, a struct with no `len`). `_` may be.
-fn maybe_lists(v: &V) -> bool {
-    match v {
-        V::Val(_) | V::Ty(_) | V::Cmp(..) | V::Num(_) | V::Regex(_) => false,
-        V::Struct(sv) => sv.has("len"),
-        V::Union(xs) => xs.iter().all(maybe_lists),
-        V::Any | V::Lazy(_) => true,
-        // a symbol: by the set it is in
-        V::Res(_, s) => maybe_lists(s),
-        V::Choice(_, a, b) => maybe_lists(a) && maybe_lists(b),
-        other => !super::sets::may_hold_non_list(other),
-    }
+/// Whether a struct is made with one of the literals `makers` (`Ev::list_makers`).
+pub(crate) fn made_by(sv: &StructV, makers: &[usize]) -> bool {
+    sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if makers.contains(&lit.key)))
 }
 
 /// A choice made as the program runs between sets of lists (or lists), at least one of them
 /// a set of lists: what walking a list chosen so gives when a side is a set.
-fn is_choice_of_list_sets(v: &V) -> bool {
-    fn listish(v: &V) -> bool {
+fn is_choice_of_list_sets(v: &V, makers: &[usize]) -> bool {
+    fn listish(v: &V, m: &[usize]) -> bool {
         match v {
-            V::Choice(_, a, b) => listish(a) && listish(b),
-            other => is_list_value(other) || super::listsets::is_set_of_lists(other),
+            V::Choice(_, a, b) => listish(a, m) && listish(b, m),
+            other => is_list_value(other) || super::listsets::is_set_of_lists(other, m),
         }
     }
-    fn any_set(v: &V) -> bool {
+    fn any_set(v: &V, m: &[usize]) -> bool {
         match v {
-            V::Choice(_, a, b) => any_set(a) || any_set(b),
-            other => super::listsets::is_set_of_lists(other),
+            V::Choice(_, a, b) => any_set(a, m) || any_set(b, m),
+            other => super::listsets::is_set_of_lists(other, m),
         }
     }
-    matches!(v, V::Choice(..)) && listish(v) && any_set(v)
+    matches!(v, V::Choice(..)) && listish(v, makers) && any_set(v, makers)
 }
 
 /// A choice made as the program runs between lists written out that end (or such choices).

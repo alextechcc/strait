@@ -973,9 +973,24 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   says it. Until then the exemption stays, marked here.
 - **The evaluator and the generated Rust disagree on `[…].sum` of a list that may be empty.**
   The evaluator refuses it; the Rust gives 0. They must agree, and the book decides which.
-- **Lists still told by their field names.** `for` now tells a list from a struct by what
-  made it: the library's `Empty` or `Cons` (`Ev::struct_is_list`, branch `passes-fix`). Other
-  places still take a struct with a field called `len` or `first` for a list: `listsets.rs`
-  (`has("len")`), `named.rs`, `opfields.rs` (`comparison_v`), `library.rs` (`first` and
-  `rest`), `forc.rs`'s `walk_set` and `maybe_lists`. That is a rule that depends on how a name
-  is spelt. Move them to the same test.
+- **Other rules that tell what made a value by its field names** (found by `list-by-maker`,
+  2026-12-01, which moved every list-or-struct test to `Ev::struct_is_list`). Not about lists,
+  so left: `floats.rs` takes any struct with a `holds` for a float's struct
+  (`float_from_view`, `float_answer`); `view.rs`'s `is_template` / `is_html` and
+  `inputs.rs` / `events.rs` (`id`, `of`, `send`, `place`) use names as a first filter (some
+  then ask `fits`); `lower.rs` reads the postlude's answer by the tag names `Memoized` /
+  `Recomputed` and a `capacity`; the generator's page code (`graph-codegen/src/events/page.rs`)
+  tells an element, a view and keyed rows apart by `element`, `view`, `rows` and `shown`.
+  Each is a rule that depends on how a name is spelt where the question is what made the
+  value; move each to what made it.
+- **`[0, ..s]` of a struct that is no list** (`s: { first: 1, rest: [], len: 1 }`, or `{ len:
+  2 }`) gives `[0, { … }]`, the struct as one member, where the book says `..` takes a list. And
+  `[0, ..s]` of `s: Cons: { first: 1, rest: [] }` gives the same nested form, not `[0, 1]`.
+  Found probing `list-by-maker`; the same before it.
+- **Walking a list written out with the library's shapes**: `[x for x in s]` of `s: Cons: {
+  first: 1, rest: [] }` gives `E-MANY-VALUES`, and `[x * 2 for x in s]` of a two-member one
+  `E-NO-FIELD` (`mul`). It is a list (`Cons` made it), so it should walk as `[1]` does. Found
+  probing `list-by-maker`; the same before it.
+- **`(same: { a, b: [1] }).value` with `a` a struct** stops with `E-NAME` (`w`, inside
+  `data`'s `value`: `[[k, w] for (k: in names): w in of]` with `of` a list). Found probing
+  `list-by-maker`; the same before it.

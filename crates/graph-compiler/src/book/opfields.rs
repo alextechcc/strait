@@ -869,8 +869,9 @@ impl Ev {
     /// value, or a list whose end is not known.
     pub(crate) fn written_list(&mut self, v: &V, span: Span) -> R<Option<V>> {
         let V::Struct(sv) = v else { return Ok(None) };
-        // (a struct that gives its own `eq` or `cmp` answers with them)
-        if (!sv.has("first") && !sv.has("len")) || sv.has("eq") || sv.has("cmp") {
+        // (a struct `Empty` or `Cons` did not make is no list, whatever its fields are called;
+        // one that gives its own `eq` or `cmp` answers with them)
+        if sv.has("eq") || sv.has("cmp") || !self.struct_is_list(sv)? {
             return Ok(None);
         }
         let shape = |ev: &mut Self, name: &str| -> R<Option<V>> {

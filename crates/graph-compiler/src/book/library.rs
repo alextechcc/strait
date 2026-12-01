@@ -594,7 +594,8 @@ impl Ev {
                     .into_iter()
                     .filter(|f| !matches!(f.as_str(), "graph" | "fields"))
                     .collect();
-                if sv.has("first") && sv.has("rest") {
+                // (a list when `Empty` or `Cons` made it, whatever its fields are called)
+                if self.struct_is_list(sv).unwrap_or(false) {
                     ("list", own)
                 } else {
                     ("struct", own)
@@ -1113,17 +1114,24 @@ impl Ev {
             return Ok(None);
         };
         let own = self.list_as_struct(v, span)?;
-        let empty = !own.has("first");
+        // the alternative is `Empty` for a list with no member, else `Cons`: told by the
+        // literal that makes it, not by what its fields are called
+        let Some(ei) = self.lib_by_name.get("Empty").copied() else {
+            return Ok(None);
+        };
+        let V::Struct(empty_def) = self.name_value(ei)? else {
+            return Ok(None);
+        };
+        let empty_keys = empty_def.lit_keys();
+        let empty = self.list_at(v, 0, span)?.is_none();
         let alt = alts.iter().find_map(|a| match a {
-            V::Struct(sv) if sv.has("first") != empty => Some(sv.clone()),
+            V::Struct(sv) if (sv.lit_keys() == empty_keys) == empty => Some(sv.clone()),
             _ => None,
         });
         let Some(alt) = alt else { return Ok(None) };
         let mut pieces = own.pieces.clone();
-        let mine: BTreeSet<String> = ["first", "rest", "len"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        // the list's own fields, which its store answers: those `list_as_struct` gives
+        let mine: BTreeSet<String> = own.fields();
         for p in &alt.pieces {
             if let Piece::Lit {
                 lit,

@@ -170,3 +170,22 @@ fn a_config_read_by_a_key() {
     let src = "config: { port: 80, host: \"local\" };\nkey: \"port\";\nv: config[key];";
     shows(src, "v", "80");
 }
+
+// ---------------------------------------------------------------- a list is what Empty or Cons made
+
+// A whole number reads a position of a list and the field of that name of any other struct.
+// What tells them apart is what made the value (`List: Empty | Cons`), never what its fields
+// are called: a struct with fields called `first`, `len` and `rest` is read by its names.
+#[test]
+fn a_struct_with_fields_called_first_and_len_is_read_by_its_names() {
+    shows("s: { i: n for [i, n] in [[0, \"a\"], [\"first\", 1]] };\nr: s[0];", "r", "\"a\"");
+    shows(
+        "s: { i: n for [i, n] in [[0, \"a\"], [\"len\", 5], [\"rest\", 2]] };\nr: s[0];",
+        "r",
+        "\"a\"",
+    );
+    // the same struct by its other names, and a list written out with the library's shapes
+    // by its positions
+    shows("s: { i: n for [i, n] in [[0, \"a\"], [\"len\", 5]] };\nr: s[\"len\"];", "r", "5");
+    shows("s: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };\nr: s[1];", "r", "20");
+}

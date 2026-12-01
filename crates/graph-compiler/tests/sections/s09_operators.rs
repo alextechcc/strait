@@ -271,6 +271,21 @@ fn ordered_by_fields_compares_field_by_field() {
     shows(&format!("{p}r: b > a;"), "r", "true");
 }
 
+// `==` compares a list written out with the library's shapes as the list it is. A struct
+// with fields called `first`, `rest` and `len` is no list (only `Empty` and `Cons` make one):
+// it compares by its own `eq`, and has none until it says how.
+#[test]
+fn a_struct_with_fields_called_first_rest_and_len_compares_as_a_struct() {
+    let p = "P: OrderedByFields: { first: Int32, rest: Int32, len: Int32 };\n\
+             a: P: { first: 1, rest: 2, len: 2 };\nb: P: { first: 1, rest: 3, len: 2 };\n";
+    shows(&format!("{p}r: a == a;"), "r", "true");
+    shows(&format!("{p}r: a != b;"), "r", "true");
+    shows(&format!("{p}r: a < b;"), "r", "true");
+    shows(&format!("{p}r: [a, b, a].is_unique;"), "r", "false");
+    does_not_build("a: { first: 1, rest: [], len: 1 };\nr: a == [1];");
+    shows("a: Cons: { first: 1, rest: [] };\nr: a == [1];", "r", "true");
+}
+
 #[test]
 fn and_or_not_are_for_bools() {
     fails("r: 1 and true;", "r");

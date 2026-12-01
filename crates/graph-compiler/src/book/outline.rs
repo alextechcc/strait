@@ -599,11 +599,15 @@ impl<'a> Outliner<'a> {
         if !self.busy.insert((2, i)) {
             return None;
         }
-        let k = if self.parts[i].is_tag {
+        // the library's `Empty` and `Cons` make every list (`List: Empty | Cons`); a struct
+        // is a list when one of them made it, whatever its fields are called
+        let list_maker = ["Empty", "Cons"].iter().any(|n| self.ev.lib_by_name.get(*n) == Some(&i));
+        let k = if list_maker {
+            Some("list")
+        } else if self.parts[i].is_tag {
             Some("id")
         } else {
             let others = self.parts[i].others.clone();
-            let structs = self.parts[i].structs.clone();
             let narrows = self.parts[i].narrows.clone();
             let mut found = None;
             for e in &others {
@@ -611,13 +615,6 @@ impl<'a> Outliner<'a> {
             }
             for j in narrows {
                 found = found.or(self.kind(j));
-            }
-            // a struct with a `first` and a `rest` is a list (`value_shape`)
-            for s in &structs {
-                let es = entries_of(s);
-                if es.iter().any(|(n, _, _)| n == "first") && es.iter().any(|(n, _, _)| n == "rest") {
-                    found = found.or(Some("list"));
-                }
             }
             found
         };
@@ -654,11 +651,6 @@ impl<'a> Outliner<'a> {
             }
             K::Binary { op: ast::BinOp::Both, left, right, .. } => {
                 self.kind_expr(i, left).or_else(|| self.kind_expr(i, right))
-            }
-            K::Struct { entries } => {
-                let es = entries_of(entries);
-                (es.iter().any(|(n, _, _)| n == "first") && es.iter().any(|(n, _, _)| n == "rest"))
-                    .then_some("list")
             }
             _ => None,
         }
@@ -1009,6 +1001,17 @@ mod tests {
         assert!(insert.behind.iter().any(|(t, f)| o.items[*t].name == "Cons" && f == "sorted"), "{:?}", insert.behind);
         let order = item(&o, "order");
         assert!(order.behind.iter().any(|(t, f)| o.items[*t].name == "text_operators" && f == "cmp.value"), "{:?}", order.behind);
+    }
+
+    // a list is what the library's `Empty` or `Cons` made, whatever the fields are called
+    #[test]
+    fn a_struct_with_fields_called_first_and_rest_is_no_list() {
+        let src = "p: { first: 1, rest: 2, len: 2 };\nq: Cons: { first: 1, rest: [] };\n";
+        let o = outline(src, Files::Refused).unwrap();
+        assert_eq!(item(&o, "p").kind, None);
+        assert_eq!(item(&o, "q").kind, Some("list"));
+        assert_eq!(item(&o, "Cons").kind, Some("list"));
+        assert_eq!(item(&o, "Empty").kind, Some("list"));
     }
 
     #[test]

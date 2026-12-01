@@ -190,7 +190,8 @@ impl Ev {
                             None => other,
                         },
                     };
-                    if is_set_of_lists(&v) {
+                    let makers = self.list_makers()?;
+                    if is_set_of_lists(&v, &makers) {
                         a_set = true;
                     }
                     vs.push(SeqPart::Many(v));
@@ -552,14 +553,16 @@ impl Ev {
                 Ok(true)
             }
             V::Struct(sv) => {
-                // (a struct with no `len` is no list: its fields are not gathered)
-                if !sv.has("len") {
-                    return Ok(false);
-                }
-                // (asked of its pieces: no set of its fields is made)
+                // a struct that says only what `len` is narrows lists (`List: { len: 3 }`;
+                // asked of its pieces: no set of its fields is made)
                 if sv.only_field("len") {
                     c.len_only = true;
                     return Ok(true);
+                }
+                // any other struct is a set of lists when `Empty` or `Cons` made it, whatever
+                // its fields are called: its fields are not gathered otherwise
+                if !self.struct_is_list(sv)? {
+                    return Ok(false);
                 }
                 c.struct_lists = true;
                 Ok(true)
@@ -973,13 +976,21 @@ fn mentions_name_last(v: &V) -> bool {
 }
 
 /// Whether `v`, written after `..` in brackets, is a set of lists rather than one list.
-pub fn is_set_of_lists(v: &V) -> bool {
+/// `makers` are the literals of the library's `Empty` and `Cons` (`Ev::list_makers`).
+pub fn is_set_of_lists(v: &V, makers: &[usize]) -> bool {
+    let made = |x: &V| matches!(x, V::Struct(sv) if super::forc::made_by(sv, makers));
     match v {
         V::ListSet(_) | V::Seq(_) | V::Rec(_) | V::Any => true,
-        V::Union(xs) => xs.iter().any(|x| is_set_of_lists(x) || matches!(x, V::List(_))),
-        V::Inter(xs) => xs.iter().any(is_set_of_lists),
-        V::Struct(sv) => sv.has("len") && !sv.has("first"),
-        V::List(l) => !l.items.iter().all(|x| x.is_value()) || l.tail.as_ref().is_some_and(is_set_of_lists),
+        // more than one list: some alternative a list (`List`, `Empty | Cons`)
+        V::Union(xs) => xs.iter().any(|x| is_set_of_lists(x, makers) || matches!(x, V::List(_)) || made(x)),
+        V::Inter(xs) => xs.iter().any(|x| is_set_of_lists(x, makers)),
+        // a struct that says only what `len` is (`{ len: <= 3 }`), what narrows lists; any
+        // other struct is read as the one value it is (a list when `Empty` or `Cons` made it,
+        // whatever its fields are called)
+        V::Struct(sv) => sv.only_field("len"),
+        V::List(l) => {
+            !l.items.iter().all(|x| x.is_value()) || l.tail.as_ref().is_some_and(|t| is_set_of_lists(t, makers))
+        }
         _ => false,
     }
 }
