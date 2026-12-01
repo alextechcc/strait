@@ -220,6 +220,34 @@ impl Ev {
         }
     }
 
+    /// The keys `struct_state` would check `sv` under, asked before any of its fields is
+    /// being worked out (`tail_chain`): `None` when it would not begin to (its state known,
+    /// its definition's kept, or the same definition being checked already).
+    pub(crate) fn struct_check_keys(&self, sv: &StructV) -> Option<smallvec::SmallVec<[usize; 4]>> {
+        if matches!(
+            &*sv.state.borrow(),
+            Some(Slot::Busy) | Some(Slot::Done(V::Any)) | Some(Slot::Done(V::Val(Value::Str(_)))) | Some(Slot::Done(V::Guarded(..)))
+        ) {
+            return None;
+        }
+        if let Some(k) = self.definition_key(sv) {
+            if self.strict_memo.contains_key(&k) {
+                return None;
+            }
+        }
+        let mut keys: smallvec::SmallVec<[usize; 4]> = sv
+            .pieces
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Lit { lit, .. } => Some(lit.key),
+                _ => None,
+            })
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        (self.checking.len() < MAX_NEST && !self.checking.contains(&keys)).then_some(keys)
+    }
+
     fn struct_state(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
         if sv.state_read_log() {
             self.vol_read();

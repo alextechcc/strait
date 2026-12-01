@@ -604,6 +604,45 @@ is answered natively; each is how the evaluator keeps or finds what it already h
   kind), but every such step was then kept in the twins table: lexing 60,000 chars held 33 MB
   more for 3% fewer instructions. Taken out; a view is known by where it is kept, as before.
 
+**Choices taken while building `eval-tail` (no question needed; recorded here;
+IMPLEMENTATION_LOG, "`S: e` in a tail; the prover's chains"):** neither changes what a program
+means or what is proved; each is how the evaluator does the same work with less of it.
+
+- **`S: e` in the tail of a field is a tail too** (`eval_def`, `TailSet`, `tail_chain`): when
+  `e` ends in a read of a field of a struct (`value: Nat: match n { …, _ => (C: { … }).value }`),
+  the read is left to the field's work as a bare read is, and `S` is kept beside it. Once the
+  read is worked out, `S` is met with its value at that step, as `refine` meets the two sides
+  of the `:` (the same check, the same message, at every step, innermost first). A count down
+  of 100,000 so written takes as many steps as one without `Nat:`; a step `S` refuses is empty
+  as it was, and so is each step that reads it.
+- **A step's given fields are worked out before the step goes on** (`given_field_fails`): a
+  read one level deeper needs its struct first, and so finds a struct whose given field is
+  empty or fails (`(up: { n: n + 1 }).value`, whose `n` needs itself) before reading on; the
+  loop needed the struct only once the chain ended, and a chain that never ends went on until
+  the budget was spent (2.5 GB, then the guard), where the deeper read had said at once that
+  `up.value` is worked out from itself. Now each step works out the fields the pieces that do
+  not write the field read give (most are read by the step anyway), and when one is empty or
+  fails, that step is read as a read one level deeper reads it: the same answer, the same
+  message, at once.
+- **Each struct of a chain is needed with the checks around it in progress** (`tail_chain`,
+  `struct_check_keys`): a read one level deeper needs its struct inside the check of the
+  struct read around it (`struct_state` works that struct's fields out, the read among them),
+  and there a struct of a definition being checked is taken as having a value. The loop
+  needs each struct once the chain is worked out, innermost first; it now does so with the
+  checks the reads around it would have begun pushed (`checking`, `checking_structs`), so a
+  chain of one definition is checked at its outermost struct, as the deeper reads did, not
+  once a step (parsing 10,000 chars of the prelude: 151,000 checks of a struct → 125,000).
+- **A proof under local facts it never reads is the proof with none** (`Cx::prove`,
+  `facts_apart_from`): the prover reads a truth only by its term, for the term proved and its
+  parts, and the other facts by walking them all. So when the local facts are all truths of
+  terms that are not parts of the term proved (and none is a contradiction), its answer is the
+  answer with no local facts, and is kept and found in the memo that already kept those. A
+  term's parts are made before it, so the walk that shows it does not go below the oldest
+  term the facts are about, and stops (taken as reading them) after 256 terms. A chain of
+  choices proved one link at a time (`fit_select`) proves each link under what the link above
+  it chose, and now finds the links below proved. Checked by proving each such term both ways
+  over the graph-compiler lib and `sections` tests (`GRAPH_CHECK_APART`, taken out).
+
 ## 8. Tooling as one graphlang program
 
 **Status (branch `tooling-1`, 2026-12-01).** Built: `tooling.graph`, in the library after

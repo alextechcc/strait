@@ -424,6 +424,9 @@ pub struct Ev {
     /// A read left by the tail of a field's work: the field's value is this field of this
     /// struct, worked out next by the loop of `tail_chain`, at the same depth.
     pub tail_req: Option<TailRead>,
+    /// The sets `S` of each `S: e` whose `e` left a read to the field's work (`tail_req`), to
+    /// be met with the read's value once it is worked out (`tail_chain`).
+    tail_sets: Vec<TailSet>,
     /// The two arms each `x is P` stands for, by its place in the source.
     pub is_arms: HashMap<usize, Rc<Vec<ast::Arm>>>,
     /// Templates of structs that combine with themselves, by (definition, field).
@@ -603,6 +606,16 @@ pub struct TailRead {
     f: String,
     /// Whether the read is written in the library.
     lib: bool,
+}
+
+/// `S: e` in the tail of a field whose `e` left a read to the field's work: `S` (the value of
+/// the left), met with the read's value once it is worked out, as `refine` meets them.
+struct TailSet {
+    a: V,
+    /// (the two sides as written, `refine_named`)
+    left_q: Rc<str>,
+    right_q: Rc<str>,
+    span: Span,
 }
 
 /// A set made only of sets written out (no value not known, no choice, nothing worked out a
@@ -966,6 +979,7 @@ impl Ev {
             tail_here: false,
             may_tail: false,
             tail_req: None,
+            tail_sets: Vec::new(),
             is_arms: HashMap::default(),
             self_tpls: HashMap::default(),
             record_defs: HashMap::default(),
@@ -2404,7 +2418,16 @@ impl Ev {
                 }
                 let a = self.eval_def(left, env, group)?;
                 let env_b = self.refined_env(&a, right, env)?;
+                // (`S: e` in the tail of a field: `e` is in the tail too, and when it leaves a
+                // read to the field's work (`tail_req`), `S` is met with the read's value
+                // once it is worked out, as here (`tail_chain`, `TailSet`))
+                self.tail_here = tail;
                 let b = self.eval_def(right, &env_b, group)?;
+                if tail && self.tail_req.is_some() {
+                    let (left_q, right_q) = (self.quoted_of(left), self.quoted_of(right));
+                    self.tail_sets.push(TailSet { a, left_q, right_q, span: e.span });
+                    return Ok(V::Any);
+                }
                 self.refine(left, right, a, b, e.span)
             }
             ast::ExprKind::Struct { entries } => {
@@ -2452,6 +2475,16 @@ impl Ev {
     /// field `A` says something about is checked to be only narrowed by `B` where it is
     /// worked out (`field_statements`).
     pub fn refine(&mut self, left: &ast::Expr, right: &ast::Expr, a: V, b: V, span: Span) -> R<V> {
+        self.refine_named(a, b, span, |ev| {
+            let braces = matches!(right.kind, ast::ExprKind::Struct { .. });
+            let right_q = if braces { ev.key_of(None, "`{ … }`") } else { ev.quoted_of(right) };
+            (ev.quoted_of(left), right_q, braces)
+        })
+    }
+
+    /// `A: B` as `refine`, its two sides as written given by `names` (asked only when both
+    /// are structs): the left, the right, and whether the right is braces.
+    fn refine_named(&mut self, a: V, b: V, span: Span, names: impl FnOnce(&mut Ev) -> (Rc<str>, Rc<str>, bool)) -> R<V> {
         let resolve = |ev: &mut Ev, v: V| -> R<V> {
             Ok(match v {
                 V::Lazy(i) => ev.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
@@ -2463,10 +2496,14 @@ impl Ev {
             (V::Struct(x), V::Struct(y)) => (Some(x.clone()), Some(y.clone())),
             _ => (None, None),
         };
-        if let (Some(x), Some(y)) = (&sa, &sb) {
-            let q = self.quoted_of(left);
-            self.note_refine(&q, x, y);
-        }
+        let names = match (&sa, &sb) {
+            (Some(x), Some(y)) => {
+                let n = names(self);
+                self.note_refine(&n.0, x, y);
+                Some(n)
+            }
+            _ => None,
+        };
         // (the pieces of each side kept as they are: the `:` is checked piece by piece, `Refine`)
         self.refining += 1;
         let r = self.meet(a, b, span);
@@ -2490,6 +2527,7 @@ impl Ev {
                 && m.memo.borrow().is_empty()
                 && Rc::strong_count(m) == 1;
             if fresh {
+                let (left, right, braces) = names.expect("both sides are structs");
                 let mut refines = m.refines.borrow_mut();
                 // (as long as its `:`s, most often one: a struct lives as long as its value)
                 refines.reserve_exact(1);
@@ -2497,13 +2535,10 @@ impl Ev {
                     start: 0,
                     mid,
                     end: m.pieces.len(),
-                    left: self.quoted_of(left),
+                    left,
                     at: span,
-                    braces: matches!(right.kind, ast::ExprKind::Struct { .. }),
-                    right: match right.kind {
-                        ast::ExprKind::Struct { .. } => self.key_of(None, "`{ … }`"),
-                        _ => self.quoted_of(right),
-                    },
+                    braces,
+                    right,
                 });
             }
         }
@@ -4056,9 +4091,10 @@ impl Ev {
             Ok(v) => return Ok(v),
             Err(w) => w,
         };
+        let base = self.tail_sets.len();
         let r = self.field_work(&w, span);
         if self.tail_req.is_some() {
-            return self.tail_chain(w, r, span);
+            return self.tail_chain(w, r, base, span);
         }
         self.field_end(w, r, span)
     }
@@ -4083,14 +4119,19 @@ impl Ev {
     /// in a loop, one field after another at the same depth, instead of each one a level
     /// deeper on the Rust stack. Then each is finished, innermost first, as the reads would
     /// have finished them: the struct read is needed (`need_struct`, what its other fields
-    /// say), and each field keeps the value in its memo.
-    fn tail_chain(&mut self, first: FieldWork, r: R<V>, span: Span) -> R<V> {
-        let mut works = vec![first];
-        let mut reads: Vec<TailRead> = Vec::new();
+    /// say), the sets of the `S: e`s the read was in the tail of are met with its value
+    /// (`TailSet`), and each field keeps the value in its memo. `base`: how many `TailSet`s
+    /// there were before the first field's work (those after it are the chain's).
+    fn tail_chain(&mut self, first: FieldWork, r: R<V>, base: usize, span: Span) -> R<V> {
+        // (most chains are a step or two: kept on the stack)
+        let mut works: smallvec::SmallVec<[FieldWork; 2]> = smallvec::smallvec![first];
+        let mut reads: smallvec::SmallVec<[(TailRead, Vec<TailSet>); 2]> = smallvec::SmallVec::new();
         let mut r = r;
         // the value of the last read, when it was there without work (kept, or given)
         let mut last: Option<R<V>> = None;
         while let Some(t) = self.tail_req.take() {
+            // (the sets met on the way to the read, by the work that left it)
+            let sets = self.tail_sets.split_off(base);
             if r.is_err() {
                 break;
             }
@@ -4103,25 +4144,38 @@ impl Ev {
                 }
             };
             let t = TailRead { sv, ..t };
+            // the fields the struct is given where it is made (`{ n: ^n - 1 }`), which its
+            // read would work out first when it needs the struct, worked out first here too
+            // (most are read by the step anyway): when one fails or is empty, the struct is
+            // read as a read one level deeper reads it, and is empty or fails there as it
+            // would (`n: n + 1`, which needs itself, no longer goes on without end until the
+            // budget is spent)
+            if self.given_field_fails(&t.sv, &t.f, span) {
+                let v = self.read_struct_field(t.sv.clone(), &t.f, span);
+                reads.push((t, sets));
+                last = Some(v);
+                break;
+            }
             match self.field_begin(&t.sv, &t.f, span) {
                 Err(e) => {
-                    reads.push(t);
+                    reads.push((t, sets));
                     last = Some(Err(e));
                     break;
                 }
                 Ok(Ok(v)) => {
-                    reads.push(t);
+                    reads.push((t, sets));
                     last = Some(Ok(v));
                     break;
                 }
                 Ok(Err(w)) => {
-                    reads.push(t);
+                    reads.push((t, sets));
                     r = self.field_work(&w, span);
                     works.push(w);
                 }
             }
         }
         self.tail_req = None;
+        self.tail_sets.truncate(base);
         let mut val = match last {
             Some(x) => x,
             None => {
@@ -4129,12 +4183,52 @@ impl Ev {
                 self.field_end(w, r, span)
             }
         };
-        while let Some(t) = reads.pop() {
+        // each struct read is needed once its field is worked out, innermost first; a read
+        // one level deeper needs it before, inside the check of the struct read around it
+        // (`struct_state`, which works that struct's fields out), and a struct of a definition
+        // being checked there is taken as having a value. So each struct read is finished
+        // with the checks the reads around it would have begun in progress (`checking`).
+        let mut begun: smallvec::SmallVec<[bool; 8]> = smallvec::SmallVec::new();
+        for (t, _) in reads.iter().take(reads.len().saturating_sub(1)) {
+            match self.struct_check_keys(&t.sv) {
+                Some(keys) => {
+                    self.checking.push(keys);
+                    self.checking_structs.push(t.sv.clone());
+                    begun.push(true);
+                }
+                None => begun.push(false),
+            }
+        }
+        while let Some((t, sets)) = reads.pop() {
             val = self.finish_tail_read(t, val, span);
+            if begun.pop() == Some(true) {
+                self.checking.pop();
+                self.checking_structs.pop();
+            }
+            for s in sets {
+                val = val.and_then(|v| self.refine_named(s.a, v, s.span, |_| (s.left_q, s.right_q, false)));
+            }
             let w = works.pop().expect("the work that read it");
             val = self.field_end(w, val, span);
         }
         val
+    }
+
+    /// Whether a field the pieces of `sv` that do not write `f` give fails or is empty when
+    /// worked out (`tail_chain`).
+    fn given_field_fails(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> bool {
+        for p in sv.pieces.iter() {
+            let Piece::Lit { lit, skip, .. } = p else { continue };
+            if lit.written.contains(f) {
+                continue;
+            }
+            for n in lit.written.iter() {
+                if !skip.contains(n) && !matches!(self.field(sv, n, span), Ok(v) if !v.is_never()) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// A read left by a field's tail, finished once the field read is worked out: the struct

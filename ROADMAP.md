@@ -162,8 +162,14 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   (IMPLEMENTATION_LOG, "Lexer speed"): a field kept looked up first, keys compared as spelt,
   the commonest meets and fits decided at once, small numbers and written texts made once,
   `Error` behind a box; lexing 60,000 chars 2.9 → 2.0 s, the whole prelude parsed 22.4 → 19.9 s
-  in the same memory. Left: lexing under a second, a field `S: e` as a tail read, the memory a
-  scope holds of structs the collector emptied (TODO.md, "Texts and the evaluator's speed").
+  in the same memory. Branch `eval-tail` (IMPLEMENTATION_LOG, "`S: e` in a tail; the prover's
+  chains"): a field `value: Nat: match …` is a tail read (`Nat` met at each step), so a count
+  down of 100,000 so written runs in as many steps as one without it (4,000 went past the
+  budget); a chain whose step is empty (`n: n + 1`) says so at once instead of running until
+  the budget; a proof under local facts it never reads is found kept, so the lexer's start
+  takes 0.64 G instructions, not 1.08 G (59 → 38 ms). Left: lexing under a second, the memory
+  a scope holds of structs the collector emptied (TODO.md, "Texts and the evaluator's
+  speed").
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,
