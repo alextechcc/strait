@@ -444,7 +444,7 @@ impl Cx {
     }
     pub fn const_term(&mut self, v: Value) -> TermId {
         let d = match &v {
-            Value::Num(r) => range(Some(r.clone()), Some(r.clone()), is_whole(r)),
+            Value::Num(r) => range(Some(num_rational::BigRational::clone(&r.clone())), Some(num_rational::BigRational::clone(&r.clone())), is_whole(r)),
             Value::Tag(k, None) if k.id == self.t_true.id || k.id == self.t_false.id => {
                 self.d_bool.clone()
             }

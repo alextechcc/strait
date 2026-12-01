@@ -120,8 +120,8 @@ impl Inputs {
         for (sv, f) in self.waiting.drain(..) {
             let Some(sv) = sv.upgrade() else { continue };
             let mut memo = sv.memo.borrow_mut();
-            if matches!(memo.get(&f), Some(Slot::Failed(e)) if e.code == PENDING) {
-                memo.remove(&f);
+            if matches!(memo.get(f.as_str()), Some(Slot::Failed(e)) if e.code == PENDING) {
+                memo.remove(f.as_str());
             }
         }
     }
@@ -282,7 +282,7 @@ impl Ev {
                 }
             }
         }
-        let n = V::Val(Value::Num(crate::value::Rat::from_integer(0.into())));
+        let n = V::Val(Value::Num(std::rc::Rc::new(crate::value::Rat::from_integer(0.into()))));
         Ok(Some(self.index(steps, n, Span::call_site())?))
     }
 
@@ -421,7 +421,7 @@ impl Ev {
 
     /// The place of the member `i` of a list of events (`newest_place` of the list from `i`).
     pub fn event_place(&mut self, steps: &V, i: usize) -> R<Option<usize>> {
-        let n = V::Val(Value::Num(crate::value::Rat::from_integer(i.into())));
+        let n = V::Val(Value::Num(std::rc::Rc::new(crate::value::Rat::from_integer(i.into()))));
         let first = self.index(steps.clone(), n, Span::call_site())?;
         let first = self.need(first, Span::call_site())?;
         let V::Struct(sv) = &first else { return Ok(None) };

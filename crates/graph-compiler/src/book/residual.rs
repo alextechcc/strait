@@ -741,14 +741,14 @@ impl Ev {
         use crate::facts::V3;
         let Some(w) = self.range_walks.get(&t).cloned() else { return Ok(None) };
         let V::Val(Value::Num(i)) = i else { return Ok(None) };
-        if !crate::value::is_whole(i) || num_traits::Signed::is_negative(i) {
+        if !crate::value::is_whole(i) || num_traits::Signed::is_negative(&**i) {
             return Ok(None);
         }
         let k = match &self.cx.terms[w.from as usize] {
-            Term::Const(Value::Num(a)) => a + i,
+            Term::Const(Value::Num(a)) => &**a + &**i,
             _ => return Ok(None),
         };
-        let kt = self.cx.const_term(Value::Num(k.clone()));
+        let kt = self.cx.const_term(Value::Num(std::rc::Rc::new(k.clone())));
         let to = self.uncast(w.to);
         let b = self.cx.d_bool.clone();
         let there = self.cx.term(Term::Prim(Op::Lt, vec![kt, to]), b);
@@ -763,7 +763,7 @@ impl Ev {
         let f = w.f.get();
         let pattern = self.clause_pattern(&f.clauses[0]);
         let mut binds = Vec::new();
-        if self.walk(&V::Val(Value::Num(k)), pattern, &w.env, &mut binds, true)? != Fit::Yes {
+        if self.walk(&V::Val(Value::Num(std::rc::Rc::new(k))), pattern, &w.env, &mut binds, true)? != Fit::Yes {
             return Ok(None);
         }
         let names: HashMap<String, V> = binds.into_iter().collect();
@@ -1382,7 +1382,7 @@ impl Ev {
         let int_d =
             |lo: Option<crate::value::Rat>, hi: Option<crate::value::Rat>| range(lo, hi, true);
         let bk = match &self.cx.terms[b as usize] {
-            Term::Const(Value::Num(r)) => Some(r.clone()),
+            Term::Const(Value::Num(r)) => Some(crate::value::Rat::clone(r)),
             _ => None,
         };
         // the quotient lies between a / b's bounds; with b not known, between 0 and a
@@ -1752,7 +1752,11 @@ impl Ev {
                 super::regex::note_begun(&pat, p);
             }
         }
-        self.regex_value(&pat, span)
+        // (written here from texts escaped and patterns already read: not read again)
+        self.writing_pattern = true;
+        let v = self.regex_value(&pat, span);
+        self.writing_pattern = false;
+        v
     }
 
     // ------------------------------------------------------------------ structs that combine with themselves

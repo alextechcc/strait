@@ -84,7 +84,7 @@ pub enum Held {
 }
 
 impl Held {
-    fn get(&self) -> Option<Rc<StructV>> {
+    pub fn get(&self) -> Option<Rc<StructV>> {
         match self {
             Held::Kept(s, ..) => Some(s.clone()),
             Held::Weakly(w) => w.upgrade(),
@@ -103,7 +103,7 @@ impl Held {
 #[derive(Clone, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 enum Part {
     /// A literal known by its place, the fields it leaves to a copy, and whether it is a copy.
-    Def(usize, Vec<String>, bool),
+    Def(usize, Rc<std::collections::BTreeSet<String>>, bool),
     /// A field known by its value (the index of the value in `values`).
     Given(String, usize),
     Provided(String),
@@ -125,6 +125,13 @@ pub struct SKey {
 /// The longest list a key is made of member by member (longer lists are their own value: a
 /// key costs as much to make as the list is long).
 const KEY_LIST_MAX: usize = 4096;
+
+/// The same, in the plain way of working out values: a list given by its members is rarely
+/// met again member for member once it is long (an accumulator, `[..^toks, t]`, is a new
+/// list at each step), and each step's key held all of it again (quadratic in the list).
+/// A program kept for a run of events meets its long lists again each round (a page's
+/// rows), and keys them up to `KEY_LIST_MAX`.
+const KEY_LIST_PLAIN_MAX: usize = 16;
 
 /// How deep structs given to structs are looked for among those needed before.
 const KEY_DEPTH_MAX: u32 = 32;
@@ -160,7 +167,8 @@ impl Ev {
                 used.set(self.round);
             }
         }
-        if let Some(t) = self.twins.get(&key).and_then(Held::get) {
+        // (one the collector emptied is not used: `collect.rs`)
+        if let Some(t) = self.twins.get(&key).and_then(Held::get).filter(|t| !t.forgotten.get()) {
             // (a value being worked out is not used: what it is still working out would be
             // taken as needing itself)
             let busy = matches!(&*t.state.borrow(), Some(Slot::Busy))
@@ -207,7 +215,7 @@ impl Ev {
                     ..
                 } => {
                     if !self.mentions_place(lit, env) {
-                        parts.push(Part::Def(lit.key, skip.iter().cloned().collect(), *copied));
+                        parts.push(Part::Def(lit.key, skip.clone(), *copied));
                         // (a topic it reads is not part of the key: a value found by it in a
                         // later round has what it read of the topic worked out again,
                         // `vol.rs`, `twin_still`)
@@ -372,7 +380,7 @@ impl Ev {
     /// set of many values).
     pub fn value_key(&mut self, v: &V, span: Span) -> Option<VKey> {
         Some(match v {
-            V::Val(Value::Num(r)) => VKey::Num(r.clone()),
+            V::Val(Value::Num(r)) => VKey::Num(num_rational::BigRational::clone(&r.clone())),
             V::Val(Value::F64(f)) => VKey::F64(f.to_bits()),
             V::Val(Value::F32(f)) => VKey::F32(f.to_bits()),
             V::Val(Value::Str(s)) => VKey::Str(s.clone()),
@@ -393,7 +401,8 @@ impl Ev {
                 VKey::Struct(Rc::as_ptr(&t) as usize)
             }
             V::List(l) => {
-                if l.items.len() > KEY_LIST_MAX {
+                let most = if self.vol_on() { KEY_LIST_MAX } else { KEY_LIST_PLAIN_MAX };
+                if l.items.len() > most {
                     return None;
                 }
                 let mut items = Vec::with_capacity(l.items.len());
@@ -432,4 +441,22 @@ pub(crate) fn held_key(s: &V) -> Option<usize> {
         V::Struct(sv) => Rc::as_ptr(sv) as *const u8 as usize,
         _ => return None,
     })
+}
+
+impl VKey {
+    /// How many keys this one is made of, itself included (`GRAPH_ALIVE_REPORT`).
+    pub fn weight(&self) -> usize {
+        match self {
+            VKey::List(xs, tail) => 1 + xs.iter().map(VKey::weight).sum::<usize>() + tail.as_ref().map_or(0, |t| t.weight()),
+            VKey::Shape(_, given, _) => 1 + given.iter().map(|(_, k)| k.weight()).sum::<usize>(),
+            _ => 1,
+        }
+    }
+}
+
+impl SKey {
+    /// How many value keys this key is made of (`GRAPH_ALIVE_REPORT`).
+    pub fn weight(&self) -> usize {
+        self.parts.len() + self.values.iter().map(VKey::weight).sum::<usize>()
+    }
 }

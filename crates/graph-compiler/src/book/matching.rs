@@ -1127,9 +1127,9 @@ impl Ev {
         self.arm_scopes -= 1;
         for (sv, name) in self.arm_memo.drain(start..).collect::<Vec<_>>() {
             if let Some(sv) = sv.upgrade() {
-                let done = matches!(sv.memo.borrow().get(&name), Some(Slot::Done(_)));
+                let done = matches!(sv.memo.borrow().get(name.as_str()), Some(Slot::Done(_)));
                 if done {
-                    sv.memo.borrow_mut().remove(&name);
+                    sv.memo.borrow_mut().remove(name.as_str());
                 }
             }
         }
@@ -1560,7 +1560,7 @@ impl Ev {
                     if !sv.has(n) || skip.contains(n) {
                         return true;
                     }
-                    match sv.memo.borrow().get(n) {
+                    match sv.memo.borrow().get(n.as_str()) {
                         Some(Slot::Done(_)) => return true,
                         Some(_) => return false,
                         None => {}
@@ -1795,7 +1795,7 @@ impl Ev {
                             if let V::Val(Value::Num(b)) = &**y {
                                 match op {
                                     ast::Compare::Gt => {
-                                        nhi = Some(nhi.map_or(b.clone(), |h| h.min(b.clone())))
+                                        nhi = Some(nhi.map_or(num_rational::BigRational::clone(&b.clone()), |h| h.min(num_rational::BigRational::clone(&b.clone()))))
                                     }
                                     // whole numbers below `b`: up to `ceil(b) - 1`
                                     ast::Compare::Ge => match step(&b.ceil(), false) {
@@ -1805,7 +1805,7 @@ impl Ev {
                                         None => return Ok(s),
                                     },
                                     ast::Compare::Lt => {
-                                        nlo = Some(nlo.map_or(b.clone(), |l| l.max(b.clone())))
+                                        nlo = Some(nlo.map_or(num_rational::BigRational::clone(&b.clone()), |l| l.max(num_rational::BigRational::clone(&b.clone()))))
                                     }
                                     // whole numbers above `b`: from `floor(b) + 1`
                                     ast::Compare::Le => match step(&b.floor(), true) {
@@ -1884,7 +1884,7 @@ impl Ev {
                             return Ok(V::Never);
                         }
                         if l == h {
-                            return Ok(V::Val(Value::Num(l.clone())));
+                            return Ok(V::Val(Value::Num(std::rc::Rc::new(l.clone()))));
                         }
                     }
                     return Ok(V::Ty(range(nlo, nhi, whole)));

@@ -20,6 +20,7 @@
 //! generator can later consume what this evaluator leaves for run time.
 
 pub(crate) mod auto;
+pub(crate) mod collect;
 pub mod data;
 pub mod definition;
 pub mod docs;

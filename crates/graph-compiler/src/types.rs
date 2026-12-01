@@ -143,7 +143,7 @@ impl Cx {
         fn bounds(d: &Desc) -> Option<(Option<Rat>, Option<Rat>)> {
             match d {
                 Desc::Range { lo, hi, .. } => Some((lo.clone(), hi.clone())),
-                Desc::Single(Value::Num(n)) => Some((Some(n.clone()), Some(n.clone()))),
+                Desc::Single(Value::Num(n)) => Some((Some(num_rational::BigRational::clone(&n.clone())), Some(num_rational::BigRational::clone(&n.clone())))),
                 _ => None,
             }
         }
@@ -202,12 +202,12 @@ impl Cx {
             acc = self.and_term(acc, w);
         }
         if let Some(l) = lo {
-            let c = self.const_term(Value::Num(l.clone()));
+            let c = self.const_term(Value::Num(std::rc::Rc::new(l.clone())));
             let x = self.term(Term::Prim(Op::Le, vec![c, t]), b.clone());
             acc = self.and_term(acc, x);
         }
         if let Some(h) = hi {
-            let c = self.const_term(Value::Num(h.clone()));
+            let c = self.const_term(Value::Num(std::rc::Rc::new(h.clone())));
             let x = self.term(Term::Prim(Op::Le, vec![t, c]), b.clone());
             acc = self.and_term(acc, x);
         }

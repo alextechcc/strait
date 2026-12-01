@@ -1512,7 +1512,7 @@ impl fmt::Display for Data {
 /// Plain data as a value.
 fn value_of_data(ev: &mut Ev, d: &Data) -> V {
     match d {
-        Data::Num(r) => V::Val(Value::Num(r.clone())),
+        Data::Num(r) => V::Val(Value::Num(std::rc::Rc::new(r.clone()))),
         Data::F64(x) => V::Val(Value::F64(*x)),
         Data::F32(x) => V::Val(Value::F32(*x)),
         Data::Text(t) => V::Val(Value::Str(t.clone())),
@@ -1542,7 +1542,7 @@ fn struct_of(ev: &mut Ev, fields: Vec<(String, V)>) -> V {
 
 /// The number `n`, as a value.
 fn num(n: usize) -> V {
-    V::Val(Value::Num(Rat::from_integer(n.into())))
+    V::Val(Value::Num(std::rc::Rc::new(Rat::from_integer(n.into()))))
 }
 
 /// How many members a list has.
@@ -1744,7 +1744,7 @@ fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
         other => ev.need(other, sp())?,
     };
     Ok(match &v {
-        V::Val(Value::Num(r)) => Data::Num(r.clone()),
+        V::Val(Value::Num(r)) => Data::Num(num_rational::BigRational::clone(&r.clone())),
         V::Val(Value::F64(f)) => Data::F64(*f),
         V::Val(Value::F32(f)) => Data::F32(*f),
         V::Val(Value::Str(s)) => Data::Text(s.clone()),
@@ -2206,7 +2206,7 @@ impl Walker<'_> {
                             // it was
                             for s in [sv.clone(), canon] {
                                 let given = s.key_given.borrow().clone();
-                                s.memo.borrow_mut().retain(|f, _| given.contains(f));
+                                s.memo.borrow_mut().retain(|f, _| given.iter().any(|g| **g == **f));
                             }
                         }
                     }

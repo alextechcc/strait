@@ -352,7 +352,11 @@ texts with holes (`f"…"`, `t"…"`, read into what they are short for), `inclu
 `///` and `//!` lines. Question 127 (a) is what the lexer stops by; `Begins` is gone from
 `lex.graph`. Agreement: `tests/sections/parse_graph.rs` (fast tier: small programs and the
 tour; slow tier: every program the converter's test reads, with the count printed). Coverage
-and speed: IMPLEMENTATION_LOG, "parse.graph". Not built: TODO.md, "parse.graph: what is left".
+and speed: IMPLEMENTATION_LOG, "parse.graph" and "The parser's speed and memory" (branch
+`parser-speed`: texts with holes with escapes in a hole's code and named widths, `w$`, and
+raw texts with two `#`s; the evaluator lets go of what nothing reads again while it works,
+`collect.rs`, and a copy or a narrowing keeps the fields it does not change). Not built:
+TODO.md, "parse.graph: what is left".
 
 ### Choices taken while building `parse.graph` (no question needed; recorded here)
 
@@ -366,7 +370,7 @@ and speed: IMPLEMENTATION_LOG, "parse.graph". Not built: TODO.md, "parse.graph: 
   `Parsed`, `ParseFailure`, `ParseToken` for the kinds), as the prelude's own steps are, so
   that no program's pattern reads one by chance (the frozen-names test lists them).
 - **The kinds of token are `LexemeSpace`, `LexemeComment`, `LexemeWord`, `LexemeNumber`,
-  `LexemeQuoted`, `LexemeRaw` (`r"…"`, `r#"…"#`) and `LexemeSymbol`**, `Lexeme` their union in
+  `LexemeQuoted`, `LexemeRaw` (`r"…"`, `r#"…"#`, `r##"…"##`) and `LexemeSymbol`**, `Lexeme` their union in
   that order (`Number` is the prelude's numbers). `parse_longest_in: { cs, set: == k, … }`
   passes each kind as itself (question 1 (a)) and stops where `true is (f"{p}{Str}" is set)`
   is `false` (question 127 (a)).

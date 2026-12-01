@@ -28,8 +28,17 @@ use std::rc::Rc;
 pub struct RegexV {
     /// As written between the quotes.
     pub src: String,
-    /// Matching the whole text.
-    pub re: regex::Regex,
+    /// Matching the whole text: compiled where a text is first asked about with it (a
+    /// pattern the compiler writes, such as the texts that begin with a text, is mostly asked
+    /// about by its automaton, or not at all).
+    re: std::cell::OnceCell<regex::Regex>,
+}
+
+impl RegexV {
+    /// The regex matching the whole text.
+    pub fn re(&self) -> &regex::Regex {
+        self.re.get_or_init(|| regex::Regex::new(&format!("^(?:{})$", self.src)).expect("a regex checked or written by the compiler"))
+    }
 }
 
 /// The most pairs of states looked at before the compiler gives up deciding.
@@ -306,6 +315,12 @@ impl Ev {
         if let Some(v) = self.regex_cache.get(src) {
             return Ok(v.clone());
         }
+        // (a pattern the compiler wrote, of texts written escaped: read as it is)
+        if self.writing_pattern {
+            let v = V::Regex(Rc::new(RegexV { src: src.to_string(), re: std::cell::OnceCell::new() }));
+            self.regex_cache.insert(src.to_string(), v.clone());
+            return Ok(v);
+        }
         let re = match regex::Regex::new(&format!("^(?:{src})$")) {
             Ok(r) => r,
             Err(e) => {
@@ -323,7 +338,7 @@ impl Ev {
         };
         let v = V::Regex(Rc::new(RegexV {
             src: src.to_string(),
-            re,
+            re: std::cell::OnceCell::from(re),
         }));
         self.regex_cache.insert(src.to_string(), v.clone());
         Ok(v)
@@ -339,7 +354,7 @@ impl Ev {
                 let stepped = if self.texts_as_written { None } else { super::texts::fits_text_stepped(&r.src, s) };
                 let yes = match stepped {
                     Some(b) => b,
-                    None => r.re.is_match(s),
+                    None => r.re().is_match(s),
                 };
                 Ok(if yes { Fit::Yes } else { Fit::No })
             }
