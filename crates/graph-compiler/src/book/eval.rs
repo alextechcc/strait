@@ -492,6 +492,9 @@ pub struct Ev {
     /// Each struct value needed so far that has a key, by its key, with the values the key
     /// names kept alive (`twins.rs`).
     pub twins: super::val::FastMap<super::twins::SKey, super::twins::Held>,
+    /// The addresses of the long lists last met as a value given to a struct (`twins.rs`,
+    /// `value_key`), a few in each slot: a long list met again is known by its address.
+    pub long_lists_met: Box<[usize; super::twins::LONG_MET_SLOTS]>,
     /// How many structs made (`Made::mark`) the next collection waits for (`collect.rs`).
     pub collect_at: u64,
     /// A regex being made of a pattern the compiler wrote (`template_set`): not compiled
@@ -959,6 +962,7 @@ impl Ev {
             checking_structs: Vec::new(),
             made: Made::default(),
             twins: Default::default(),
+            long_lists_met: Box::new([0; super::twins::LONG_MET_SLOTS]),
             collect_at: super::collect::COLLECT_MIN,
             writing_pattern: false,
             refining: 0,
@@ -2527,6 +2531,9 @@ impl Ev {
     }
 
     pub fn eval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+        if field_profile_on() {
+            FIELD_PROFILE.with(|m| *m.borrow_mut().entry(format!("EXPR {}:{}", e.span.start().line, e.span.start().column)).or_insert(0) += 1);
+        }
         self.enter(e.span)?;
         // (only this expression is in the tail of the field being worked out, `tail_here`:
         // nothing it works out on the way is)

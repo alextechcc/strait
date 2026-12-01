@@ -76,6 +76,7 @@ pub fn new_gen(kind: GenKind) -> Rc<Gen> {
         ended: Cell::new(false),
         busy: Cell::new(false),
         read_log: Cell::new(false),
+        within: RefCell::new(None),
     })
 }
 
@@ -265,7 +266,10 @@ impl Ev {
                         continue;
                     };
                     let mut out = Vec::new();
-                    let r = self.for_first_member(f.get(), env, x, &mut out);
+                    // (the set of the pattern kept for the next member, as the program is
+                    // worked out once: a run of events works it out again each round)
+                    let within = (!self.vol_on()).then_some(&g.within);
+                    let r = self.for_first_member(f.get(), env, x, within, &mut out);
                     g.busy.set(false);
                     let (read, root) = self.vol_pop2();
                     if read {
@@ -1381,7 +1385,7 @@ impl Ev {
                 let (f, env, source) = (f.clone(), env.clone(), source.clone());
                 let x = self.endless_at(&source, i, span)?;
                 let mut out = Vec::new();
-                self.for_first_member(f.get(), &env, x, &mut out)?;
+                self.for_first_member(f.get(), &env, x, None, &mut out)?;
                 let mut out = members_only(out, span)?;
                 match out.pop() {
                     Some(m) if out.is_empty() => Ok(m),

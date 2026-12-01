@@ -15,6 +15,7 @@
 //! `{ e for p in xs, … }` gives a struct from `[name, value]` pairs, or the tag `NotUnique`
 //! when two pairs give one name different values.
 
+use std::cell::RefCell;
 use super::eval::{err, unsupported, Ev, R};
 use super::lists::{is_list_value, list_of, new_gen};
 use super::val::*;
@@ -109,7 +110,7 @@ impl Ev {
             V::List(lv) => {
                 let mut out = Vec::new();
                 for x in lv.items.clone().iter() {
-                    self.for_clauses(f, k, env, names.clone(), Some(Member::One(x.clone())), &mut out)?;
+                    self.for_clauses(f, k, env, names.clone(), Some(Member::One(x.clone())), None, &mut out)?;
                 }
                 self.walked(out, span)
             }
@@ -173,7 +174,7 @@ impl Ev {
             match self.list_ends(&l)? {
                 Some(true) => {
                     for x in self.list_items(&l, span)?.unwrap_or_default() {
-                        self.for_clauses(f, k, env, names.clone(), Some(Member::One(x)), &mut out)?;
+                        self.for_clauses(f, k, env, names.clone(), Some(Member::One(x)), None, &mut out)?;
                     }
                 }
                 Some(false) => return super::lists::endless(span),
@@ -207,7 +208,7 @@ impl Ev {
         };
         let member = self.some_member(member_set.unwrap_or(V::Any))?;
         let mut out = Vec::new();
-        self.for_clauses(f, k, env, names.clone(), Some(Member::One(member)), &mut out)?;
+        self.for_clauses(f, k, env, names.clone(), Some(Member::One(member)), None, &mut out)?;
         let mut members = Vec::new();
         for p in &out {
             match p {
@@ -244,11 +245,11 @@ impl Ev {
         out: &mut Vec<SeqPart>,
     ) -> R<()> {
         if x.is_value() {
-            return self.for_clauses(f, k, env, names.clone(), Some(Member::One(x.clone())), out);
+            return self.for_clauses(f, k, env, names.clone(), Some(Member::One(x.clone())), None, out);
         }
         let m = self.some_member(x.clone())?;
         let start = out.len();
-        self.for_clauses(f, k, env, names.clone(), Some(Member::One(m)), out)?;
+        self.for_clauses(f, k, env, names.clone(), Some(Member::One(m)), None, out)?;
         for p in &mut out[start..] {
             if let SeqPart::One(v) = p {
                 *p = SeqPart::One(set_of_member(v));
@@ -365,7 +366,7 @@ impl Ev {
             let mut out = Vec::new();
             for field in fields {
                 let m = Member::Field(sv.clone(), field);
-                self.for_clauses(f, 0, env, Locals::default(), Some(m), &mut out)?;
+                self.for_clauses(f, 0, env, Locals::default(), Some(m), None, &mut out)?;
             }
             return self.walked(out, span);
         }
@@ -471,9 +472,10 @@ impl Ev {
             // its members go on from that one's (`vol.rs`, `walk_again`)
             let (from, mut out) = self.walk_again(f, env, &items);
             self.vol_push();
+            let within = RefCell::new(None);
             let r = (|| {
                 for x in &items[from..] {
-                    self.for_first_member(f, env, x.clone(), &mut out)?;
+                    self.for_first_member(f, env, x.clone(), Some(&within), &mut out)?;
                 }
                 Ok(())
             })();
@@ -746,9 +748,19 @@ impl Ev {
 
     /// What one member of the first `in` part gives: every combination with the other `in`
     /// parts whose patterns fit, each written by the body.
-    pub fn for_first_member(&mut self, f: &ast::For, env: &Env, x: V, out: &mut Vec<SeqPart>) -> R<()> {
+    /// The members the first `in` part's member `x` gives. `within` keeps the set of the
+    /// part's pattern `x: set` for the next member of the same walk, once worked out (it is
+    /// worked out where the pattern is, not from the member).
+    pub fn for_first_member(
+        &mut self,
+        f: &ast::For,
+        env: &Env,
+        x: V,
+        within: Option<&RefCell<Option<V>>>,
+        out: &mut Vec<SeqPart>,
+    ) -> R<()> {
         let names = Locals::default();
-        self.for_clauses(f, 0, env, names, Some(Member::One(x)), out)
+        self.for_clauses(f, 0, env, names, Some(Member::One(x)), within, out)
     }
 
     /// A struct walked by a pattern `[k, v]` whose second part is a new name or `_`: the
@@ -793,6 +805,7 @@ impl Ev {
         Ok(Some((sv, fields)))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn for_clauses(
         &mut self,
         f: &ast::For,
@@ -800,6 +813,7 @@ impl Ev {
         env: &Env,
         names: Locals,
         first: Option<Member>,
+        within: Option<&RefCell<Option<V>>>,
         out: &mut Vec<SeqPart>,
     ) -> R<()> {
         if k == f.clauses.len() {
@@ -824,7 +838,7 @@ impl Ev {
                         if let Some((sv, fields)) = self.struct_walk(&l, &f.clauses[k], &env2, &names, *span)? {
                             for field in fields {
                                 let m = Some(Member::Field(sv.clone(), field));
-                                self.for_clauses(f, k, env, names.clone(), m, out)?;
+                                self.for_clauses(f, k, env, names.clone(), m, None, out)?;
                             }
                             return Ok(());
                         }
@@ -882,6 +896,11 @@ impl Ev {
                     }
                 };
                 let pattern = self.clause_pattern(&f.clauses[k]);
+                // the set of a pattern `x: set` is worked out where the pattern is, so it is
+                // the same for every member: worked out once, at the first (and kept for the
+                // next member of the walk, `within`)
+                let here = RefCell::new(None);
+                let within = within.unwrap_or(&here);
                 for x in members {
                     let env2 = push(env, Frame::Local(names.clone()));
                     let mut binds = Vec::new();
@@ -904,6 +923,19 @@ impl Ev {
                             self.walk(&name, &items[0], &env2, &mut binds, true)?
                         }
                         (Member::Field(..), _) => unreachable!("`struct_walk` gives these to a pattern of two parts"),
+                        (Member::One(x), ast::PatternKind::Within { .. }) => {
+                            let kept = within.borrow().clone();
+                            let set = match kept {
+                                Some(s) => s,
+                                None => {
+                                    let (s, _) = self.within_set(pattern, &env2, true)?;
+                                    *within.borrow_mut() = Some(s.clone());
+                                    s
+                                }
+                            };
+                            let inner = super::matching::within_inner(pattern);
+                            self.walk_within(x, pattern, inner, &set, &env2, &mut binds, true)?
+                        }
                         (Member::One(x), _) => self.walk(x, pattern, &env2, &mut binds, true)?,
                     };
                     let env = &env_in;
@@ -920,7 +952,7 @@ impl Ev {
                     let Some(n2) = self.for_join(&names, binds, *span)? else {
                         continue;
                     };
-                    self.for_clauses(f, k + 1, env, n2, None, out)?;
+                    self.for_clauses(f, k + 1, env, n2, None, None, out)?;
                 }
                 Ok(())
             }

@@ -238,6 +238,9 @@ pub struct Gen {
     /// Whether working out a member read anything that follows from the event runtime's log
     /// (`vol.rs`).
     pub read_log: Cell<bool>,
+    /// For `GenKind::For`: the set of the first `in` part's pattern `x: set`, once worked
+    /// out (`for_first_member`): the same for every member.
+    pub within: RefCell<Option<V>>,
 }
 
 pub enum GenKind {
