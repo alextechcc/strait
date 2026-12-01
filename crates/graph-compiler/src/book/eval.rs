@@ -1325,8 +1325,9 @@ impl Ev {
                 format!("working this out is too big for the compiler: {what} (something here is worked out again and again, or grows without end; `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS`, `GRAPH_MAX_STRUCTS` and `GRAPH_MAX_MEMORY_MB` give a larger budget)"),
             );
             // what was worked out most, when asked (`GRAPH_FIELD_PROFILE`): where it went
-            if std::env::var("GRAPH_FIELD_PROFILE").is_ok() {
-                let (total, top) = field_profile_take(24);
+            if let Ok(v) = std::env::var("GRAPH_FIELD_PROFILE") {
+                // (a number says how many lines to print)
+                let (total, top) = field_profile_take(v.parse().unwrap_or(24));
                 eprintln!("budget spent; fields worked out: {total}");
                 for (k, n) in top {
                     eprintln!("  {n:>9} {k}");

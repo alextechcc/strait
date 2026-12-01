@@ -39,6 +39,23 @@ fn statements(text: &str, path: &str) -> String {
 fn library_outline() -> &'static str {
     static OUTLINE: OnceLock<String> = OnceLock::new();
     OUTLINE.get_or_init(|| {
+        // (`TOOL_OUTLINE_CACHE` names a file to keep it in between runs, while working on the
+        // tools: the library's outline does not change unless the library does)
+        let cache = std::env::var("TOOL_OUTLINE_CACHE").ok();
+        if let Some(text) = cache.as_ref().and_then(|c| std::fs::read_to_string(c).ok()) {
+            return text;
+        }
+        let made = outline_of_the_library();
+        if let Some(c) = cache {
+            let _ = std::fs::write(c, &made);
+        }
+        made
+    })
+}
+
+/// The library's outline, worked out.
+fn outline_of_the_library() -> String {
+    {
         // (each file worked out apart: the library's data at once is more than the memory
         // the evaluator is given)
         let mut all = Vec::new();
@@ -55,7 +72,7 @@ fn library_outline() -> &'static str {
             all.push(format!("..{shown}"));
         }
         format!("[{}]", all.join(", "))
-    })
+    }
 }
 
 /// What the test asks of the language about each use: one line each, `line:col name up
@@ -144,9 +161,27 @@ fn unquote(s: &str) -> String {
 /// Each name the compile of `text` read, as the compiler's own lookup found it.
 fn theirs(text: &str) -> Result<Vec<((usize, usize), String, Meant)>, String> {
     let noted = noted_uses(text, Files::Refused)?;
+    // (a Rust item named with `extern` is found outside every scope, where the compiler's
+    // lookup notes no place; the text has its `extern`)
+    let externs: Vec<(String, (usize, usize))> = graph_syntax::book::parse_program_str(text)
+        .map(|p| {
+            p.items
+                .iter()
+                .filter_map(|i| match i {
+                    graph_syntax::book::Item::ExternType(e) => Some(&e.name),
+                    graph_syntax::book::Item::ExternRustFn(e) => Some(&e.name),
+                    _ => None,
+                })
+                .map(|n| (n.name.clone(), (n.span.start().line, n.span.start().column + 1)))
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(noted
         .into_iter()
         .map(|u| {
+            if let (Kind::Nothing, Some((_, at))) = (&u.definition.kind, externs.iter().find(|(n, _)| *n == u.name)) {
+                return ((u.line, u.col + 1), u.name, Meant { what: "top".into(), here: [*at].into(), elsewhere: false });
+            }
             let d = &u.definition;
             let what = match d.kind {
                 Kind::Nothing => "-",
@@ -540,10 +575,54 @@ fn scratch() {
     let text = std::env::var("TOOL_TEXT").unwrap_or_else(|_| {
         std::fs::read_to_string(root().join(std::env::var("TOOL_FILE").unwrap())).unwrap()
     });
+    let _ = library_outline();
+    let t0 = std::time::Instant::now();
+    let m = mine(&text).map(|m| m.len());
+    println!("tool_names: {m:?} uses, {:?}", t0.elapsed());
+    if let Ok(n) = std::env::var("TOOL_PROFILE") {
+        let (total, top) = graph_compiler::book::field_profile_take(n.parse().unwrap_or(40));
+        println!("fields worked out: {total}");
+        for (k, n) in top {
+            println!("  {n:>9} {k}");
+        }
+    }
     let t0 = std::time::Instant::now();
     match agree(&text) {
         Ok(n) => println!("agree on {n}"),
         Err(e) => println!("{e}"),
     }
     println!("{:?}", t0.elapsed());
+}
+
+/// (while working on the tools) `TOOL_SRC`, with `st_` the statements of `TOOL_FILE`: the
+/// time it takes and each name of `TOOL_SHOW`.
+#[test]
+#[ignore]
+fn bench() {
+    let text = std::fs::read_to_string(root().join(std::env::var("TOOL_FILE").unwrap())).unwrap();
+    let src = format!(
+        "outside_: [ToolEntry; _]: {};\nst_: {};\n{}\n",
+        library_outline(),
+        statements(&text, "f.graph"),
+        std::env::var("TOOL_SRC").unwrap()
+    );
+    let t0 = std::time::Instant::now();
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    println!("built {:?}", t0.elapsed());
+    for n in std::env::var("TOOL_SHOW").unwrap().split(',') {
+        let t0 = std::time::Instant::now();
+        let v = p.show(n).unwrap_or_else(|e| format!("{e}"));
+        println!("{n} = {} ({:?})", v.chars().take(200).collect::<String>(), t0.elapsed());
+        if std::env::var("TOOL_PROFILE").is_ok() {
+            let (total, top) = graph_compiler::book::field_profile_take(8);
+            println!("    fields worked out: {total}; {top:?}");
+        }
+    }
+    if let Ok(n) = std::env::var("TOOL_PROFILE") {
+        let (total, top) = graph_compiler::book::field_profile_take(n.parse().unwrap_or(40));
+        println!("fields worked out: {total}");
+        for (k, n) in top {
+            println!("  {n:>9} {k}");
+        }
+    }
 }
