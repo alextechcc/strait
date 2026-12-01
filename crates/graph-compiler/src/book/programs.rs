@@ -169,7 +169,7 @@ impl Ev {
         let mut entries = Vec::new();
         for it in items {
             match it {
-                ast::Item::Statement(s) => entries.push(ast::Entry::Statement(s)),
+                ast::Item::Statement(s) => entries.push(ast::Entry::statement(s)),
                 ast::Item::Include(i) => {
                     return unsupported(i.span, "the `program` of a file that includes another (`include`)")
                 }
@@ -192,9 +192,9 @@ impl Ev {
         // a scope of its own, as an included file has: it sees the library, and nothing of
         // the program that reads it
         let k = self.scope_names.len();
-        self.scope_names.push(HashMap::new());
+        self.scope_names.push(Default::default());
         self.scope_uses.push(vec![]);
-        self.scope_seen.push(HashMap::new());
+        self.scope_seen.push(Default::default());
         while self.scope_modules.len() <= k {
             self.scope_modules.push(None);
         }

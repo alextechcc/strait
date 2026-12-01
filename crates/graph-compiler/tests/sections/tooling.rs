@@ -64,6 +64,10 @@ fn outline_of_the_library() -> String {
                 "o_: (tool_outline: {{ path: {path:?}, statements: {}, around: [] }}).value;\n",
                 statements(text, path)
             );
+            // TEMP: the program written out, to measure it alone
+            if let Ok(d) = std::env::var("TOOL_DUMP") {
+                let _ = std::fs::write(format!("{d}/outline_{path}"), &src);
+            }
             let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("the outline of {path}: {e}"));
             let shown = p.show("o_").unwrap_or_else(|e| panic!("the outline of {path}: {e}"));
             // (an id is shown by its name, which reads back as another id: the forms' own ids

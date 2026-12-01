@@ -34,7 +34,8 @@ fn statement(st: &ast::Statement, out: &mut Vec<Error>) {
         }
         ast::ExprKind::Struct { entries } => {
             for en in entries {
-                if let ast::Entry::Statement(ast::Statement { left: ast::Left::Pattern(p), .. }) = en {
+                if let ast::Entry::Statement(st) = en {
+                    let ast::Left::Pattern(p) = &st.left else { continue };
                     pattern(p, out);
                 }
             }

@@ -7,7 +7,7 @@
 //! shown. Nothing is decided from how a name is spelt.
 
 use super::eval::Ev;
-use super::val::{memo_key_of, FastMap, FastSet, Lit, Piece, StructV, V};
+use super::val::{memo_key_of, FastMap, FastSet, FxHasher, Lit, Piece, StructV, V};
 use super::Error;
 use graph_syntax::book as ast;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -37,6 +37,23 @@ pub struct Unused {
     /// exports; a file that exports nothing is a set of names to be asked about (a notebook,
     /// the REPL, a file to include), each of them there to be read from outside.
     pub has_exports: bool,
+    /// The pairs of definitions `note_refine` noted already (a hash of the literals of each
+    /// side, when each side is literals alone): what it notes of a pair is the same each time.
+    pub refines_noted: FastSet<u64>,
+}
+
+/// The literals of a struct made of literals alone (nothing left to a copy, no given field),
+/// hashed after `h`; `false` when it is made of anything else.
+fn hash_lits(sv: &StructV, h: &mut FxHasher) -> bool {
+    use std::hash::Hasher;
+    for p in &sv.pieces {
+        match p {
+            Piece::Lit { lit, skip, .. } if skip.is_empty() => h.write_usize(lit.key),
+            _ => return false,
+        }
+    }
+    h.write_usize(usize::MAX);
+    true
 }
 
 /// The literals a field read of `v` reads from.
@@ -130,6 +147,11 @@ impl Ev {
     /// `A: B` with both sides structs: which of `B`'s fields narrow `A`'s, and which of
     /// `A`'s fields `B` gives.
     pub fn note_refine(&mut self, left: &str, a: &Rc<StructV>, b: &Rc<StructV>) {
+        // (a pair of definitions met again: noted already)
+        let mut h = FxHasher::default();
+        if hash_lits(a, &mut h) && hash_lits(b, &mut h) && !self.unused.refines_noted.insert(std::hash::Hasher::finish(&h)) {
+            return;
+        }
         let fa = a.fields();
         // a struct of an included file or the library: what it does with a field added to
         // it (an element walks its attributes, the page's runtime reads a component's `key`)

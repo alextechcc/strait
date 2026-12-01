@@ -531,9 +531,12 @@ impl Ev {
         use V::*;
         let (va, vb) = (Struct(a.clone()), Struct(b.clone()));
         for (x, y, vy) in [(a, b, &vb), (b, a, &va)] {
+            // (the keys made only for a side that stands for a set)
+            if !super::setkinds::stands_for_a_set(&Struct(x.clone())) {
+                continue;
+            }
             let (kx, ky) = (x.lit_keys(), y.lit_keys());
-            if super::setkinds::stands_for_a_set(&Struct(x.clone()))
-                && !kx.is_empty()
+            if !kx.is_empty()
                 && kx.iter().all(|k| ky.contains(k))
                 && kx.len() < ky.len()
             {
@@ -607,7 +610,7 @@ impl Ev {
                 List(l) => l.tail.is_none(),
                 _ => false,
             };
-            if lists && self.every_list(y)?.is_some() {
+            if lists && self.is_every_list(y)? {
                 return Ok(x.clone());
             }
             // a list written with members and then a rest (`[_, _, .._]`, a list pattern's
@@ -616,7 +619,7 @@ impl Ev {
             // or more, and their `first` is there)
             if let List(l) = x {
                 if let Some(t) = &l.tail {
-                    if self.every_list(y)?.is_some() {
+                    if self.is_every_list(y)? {
                         let tail = self.meet(t.clone(), y.clone(), span)?;
                         if tail.is_never() {
                             return Ok(Never);
@@ -1122,7 +1125,7 @@ impl Ev {
         // those whose every member is in both, `[A: B; _]` (`:` works position by position),
         // and `[]` alone when no member is
         if let (ListSet(x), ListSet(y)) = (&a, &b) {
-            if self.every_list(&x.source)?.is_some() && self.every_list(&y.source)?.is_some() {
+            if self.is_every_list(&x.source)? && self.is_every_list(&y.source)? {
                 let member = self.meet(x.member.clone(), y.member.clone(), span)?;
                 if member.is_never() {
                     return Ok(super::lists::empty_list());
@@ -1213,7 +1216,7 @@ impl Ev {
             }
             // every list that ends is in `List`: a list written out member by member, also
             // one whose rest is chosen as the program runs, without looking at its members
-            Union(_) if ends_written(v) && self.every_list(s)?.is_some() => return Ok(Fit::Yes),
+            Union(_) if ends_written(v) && self.is_every_list(s)? => return Ok(Fit::Yes),
             Union(xs) => {
                 // a value chosen as the program runs: each of the two is in the union or not
                 // (where each lies in a different part, no one part holds the choice)
@@ -2014,13 +2017,34 @@ impl Ev {
         };
         if let Some(k) = &k {
             if self.assuming.contains(k) {
+                self.assume_hits += 1;
                 return Ok(false);
             }
+        }
+        // two sets of structs of definitions the same wherever they are made (`Empty` and
+        // `Cons`, two kinds of node): the same question, the same answer, kept
+        let defs = match (a, b) {
+            (V::Struct(x), V::Struct(y)) if self.keeps() && !super::eval::tune_off("disjoint") => match (self.definition_key(x), self.definition_key(y)) {
+                (Some(p), Some(q)) => Some((p, q, self.memo_prefix())),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(d) = defs.as_ref().and_then(|d| self.disjoint_memo.get(d)) {
+            return Ok(*d);
+        }
+        if let Some(k) = &k {
             self.assuming.push(k.clone());
         }
+        let hits = self.assume_hits;
         let r = self.deep(Span::call_site(), |ev| ev.disjoint_inner(a, b));
         if k.is_some() {
             self.assuming.pop();
+        }
+        if let (Some(d), Ok(found), true) = (defs, &r, self.assume_hits == hits) {
+            if self.keeps() {
+                self.disjoint_memo.insert(d, *found);
+            }
         }
         r
     }

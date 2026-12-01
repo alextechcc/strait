@@ -552,7 +552,9 @@ impl std::hash::Hasher for FxHasher {
     }
     #[inline]
     fn finish(&self) -> u64 {
-        self.hash
+        // (the high bits are the best mixed: turned to the low ones, which pick the bucket,
+        // so that keys that are addresses, all multiples of 8, are spread over every bucket)
+        self.hash.rotate_left(26)
     }
 }
 
@@ -886,6 +888,15 @@ impl StructV {
             }
         }
         out
+    }
+    /// Whether `f` is the one field this struct is known to have.
+    pub fn only_field(&self, f: &str) -> bool {
+        self.has(f)
+            && self.pieces.iter().all(|p| match p {
+                Piece::Lit { lit, skip, .. } => lit.written.iter().all(|n| n == f || skip.contains(n)),
+                Piece::Given { name, .. } | Piece::Provided { name, .. } => name == f,
+                Piece::Rule(_) => true,
+            })
     }
     pub fn has(&self, f: &str) -> bool {
         self.pieces.iter().any(|p| match p {

@@ -1038,7 +1038,7 @@ impl Dec<'_> {
                 for en in as_list(field(d, "entries")?)? {
                     entries.push(match en.form() {
                         Some("Copy") => Entry::Copy { from: self.expr(field(en, "from")?)?, span: self.place_of(en)? },
-                        _ => Entry::Statement(self.statement(en)?),
+                        _ => Entry::statement(self.statement(en)?),
                     });
                 }
                 ExprKind::Struct { entries }

@@ -18,15 +18,38 @@ static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 unsafe impl std::alloc::GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
-        let n = LIVE.fetch_add(l.size(), Ordering::Relaxed) + l.size();
-        PEAK.fetch_max(n, Ordering::Relaxed);
+        // (the evaluator works on one thread: a plain load and store, not a locked add, so
+        // that counting costs the allocator nothing it would not otherwise pay)
+        let n = LIVE.load(Ordering::Relaxed) + l.size();
+        LIVE.store(n, Ordering::Relaxed);
+        if n > PEAK.load(Ordering::Relaxed) {
+            PEAK.store(n, Ordering::Relaxed);
+        }
         let p = unsafe { std::alloc::System.alloc(l) };
         prof::alloc(p, l.size());
         prof::count(l.size());
         p
     }
+    /// (the system's own, which may grow a block where it is: the default moves it)
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, new_size: usize) -> *mut u8 {
+        if prof::any_on() {
+            // (followed allocations are counted by where they are made: the long way)
+            let q = unsafe { self.alloc(std::alloc::Layout::from_size_align_unchecked(new_size, l.align())) };
+            if !q.is_null() {
+                unsafe { std::ptr::copy_nonoverlapping(p, q, l.size().min(new_size)) };
+                unsafe { self.dealloc(p, l) };
+            }
+            return q;
+        }
+        let n = LIVE.load(Ordering::Relaxed).wrapping_sub(l.size()) + new_size;
+        LIVE.store(n, Ordering::Relaxed);
+        if n > PEAK.load(Ordering::Relaxed) {
+            PEAK.store(n, Ordering::Relaxed);
+        }
+        unsafe { std::alloc::System.realloc(p, l, new_size) }
+    }
     unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
-        LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+        LIVE.store(LIVE.load(Ordering::Relaxed).wrapping_sub(l.size()), Ordering::Relaxed);
         prof::free(p);
         unsafe { std::alloc::System.dealloc(p, l) }
     }
@@ -40,6 +63,10 @@ mod prof {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Mutex;
     pub static ON: AtomicBool = AtomicBool::new(false);
+    /// Whether allocations are followed or counted by where they are made.
+    pub fn any_on() -> bool {
+        ON.load(Ordering::Relaxed) || COUNT_ON.load(Ordering::Relaxed)
+    }
     pub static EVERY: AtomicUsize = AtomicUsize::new(1000);
     static N: AtomicUsize = AtomicUsize::new(0);
     static LIVE: Mutex<Option<HashMap<usize, (usize, std::backtrace::Backtrace)>>> = Mutex::new(None);

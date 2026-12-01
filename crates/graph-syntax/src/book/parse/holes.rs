@@ -196,7 +196,7 @@ pub(super) fn template(format: bool, prefix: Span, lit: &Literal) -> R<Expr> {
     }
 
     let field = |name: &str, right: Expr| {
-        Entry::Statement(Statement {
+        Entry::statement(Statement {
             left: Left::Pattern(Pattern {
                 kind: PatternKind::Name(Name {
                     name: name.into(),
@@ -471,17 +471,17 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
             let names = entries
                 .iter()
                 .flat_map(|en| match en {
-                    Entry::Statement(Statement {
-                        left: Left::Pattern(p),
-                        ..
-                    }) => p.names().into_iter().map(|n| n.name.clone()).collect(),
+                    Entry::Statement(st) => match &st.left {
+                        Left::Pattern(p) => p.names().into_iter().map(|n| n.name.clone()).collect(),
+                        _ => Vec::new(),
+                    },
                     _ => Vec::new(),
                 })
                 .collect();
             bound.push(names);
             for en in entries {
                 match en {
-                    Entry::Statement(s) => outward_statement(s, bound),
+                    Entry::Statement(s) => outward_statement(std::rc::Rc::make_mut(s), bound),
                     Entry::Copy { from, .. } => outward(from, bound),
                 }
             }

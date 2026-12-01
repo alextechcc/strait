@@ -33,6 +33,16 @@ fn any_list(n: usize, open: bool) -> V {
     }))
 }
 
+/// The key a lint notes a name it looked at under (`slips_checked`): where it is written and
+/// what is written there, and which lint (`tag`).
+fn slip_key(n: &ast::Name, tag: u64) -> (usize, usize, u64) {
+    use std::hash::{Hash, Hasher};
+    let mut h = super::val::FxHasher::default();
+    n.name.hash(&mut h);
+    let at = n.span.byte_range();
+    (at.start, at.end, h.finish() ^ tag)
+}
+
 impl Ev {
     /// The library's shapes a list pattern of `n` items stands for: `Empty` for `[]`,
     /// `Cons: { first: _, rest: … }` for each item, and `List` after `..`.
@@ -746,7 +756,7 @@ impl Ev {
                     let new = !self.pattern_reads(&n.name, env)?;
                     // a new name the arm never reads names nothing: beside a tag or a set of
                     // that spelling, it is most likely that one misspelt
-                    if new && !super::strict::expr_uses(&a.result, &n.name) {
+                    if new && !self.expr_free(&a.result).contains(&n.name) {
                         self.lint_new_slip(n, env);
                     }
                     new
@@ -785,11 +795,16 @@ impl Ev {
         let a_set = matches!(sv, V::Ty(_) | V::Res(..) | V::Union(_) | V::Any | V::Num(_));
         if self.in_own_file(env) {
             for i in 0..n {
-                let written = {
-                    let (x, m) = (arms[i].span.start(), span.start());
-                    (x.line, x.column) != (m.line, m.column)
-                };
+                // (places compared by where they are in the text: a line and a column are worked
+                // out from the text each time they are asked)
+                let written = arms[i].span.byte_range().start != span.byte_range().start;
                 if !written {
+                    continue;
+                }
+                let at = arms[i].span.byte_range();
+                let key = (at.start, at.end);
+                // (an arm taken somewhere is never warned about: nothing more to find)
+                if self.rest_arms.get(&key).is_some_and(|e| e.1) {
                     continue;
                 }
                 let up = above(i, &fits);
@@ -806,8 +821,6 @@ impl Ev {
                         }
                     };
                 let taken_here = i < reached && fits[i] != Fit::No && !never_here;
-                let st = arms[i].span.start();
-                let key = (st.line, st.column);
                 let e = self
                     .rest_arms
                     .entry(key)
@@ -1256,8 +1269,7 @@ impl Ev {
         }
         // once for each place, and only in the program's own file (the library's and an
         // included file's patterns are not the program's to fix)
-        let st = n.span.start();
-        if !self.slips_checked.insert((st.line, st.column, n.name.clone())) || !self.in_own_file(env) {
+        if !self.slips_checked.insert(slip_key(n, 0)) || !self.in_own_file(env) {
             return;
         }
         let Some(near) = self.near_name(&n.name, env) else {
@@ -1310,8 +1322,7 @@ impl Ev {
     /// (The library's names are the language's words, and are meant.) To test against one
     /// value on purpose, write `== name`.
     fn lint_read_from_elsewhere(&mut self, n: &ast::Name, env: &Env) {
-        let st = n.span.start();
-        if !self.slips_checked.insert((st.line, st.column, format!("^{}", n.name))) {
+        if !self.slips_checked.insert(slip_key(n, 1)) {
             return;
         }
         // the scope the pattern is written in: the program's file, an included one, or the
@@ -1360,9 +1371,8 @@ impl Ev {
     /// no member the value is. Told by where the name is defined, never by how it is spelt.
     /// (The library's names are the language's words, and are meant.)
     fn lint_read_before_set(&mut self, n: &ast::Name, env: &Env) {
-        let st = n.span.start();
         // (the same key as `lint_read_from_elsewhere`'s, so one place is warned about once)
-        let key = (st.line, st.column, format!("^{}", n.name));
+        let key = slip_key(n, 1);
         if self.slips_checked.contains(&key) {
             return;
         }
@@ -1426,7 +1436,7 @@ impl Ev {
             V::List(_) => v.is_value(),
             // a struct with an id of its own is a kind (`Push: { id }`) or a thing: a pattern
             // that names it tests for that identity, as one that names a tag does
-            V::Struct(sv) if sv.fields().iter().any(|f| f == "id") && {
+            V::Struct(sv) if sv.has("id") && {
                 let sv = sv.clone();
                 matches!(self.field(&sv, "id", Span::call_site()), Ok(V::Val(Value::Tag(..))))
             } => false,

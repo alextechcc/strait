@@ -500,20 +500,13 @@ impl Ev {
                 if !sv.has("len") {
                     return Ok(false);
                 }
-                let fs = sv.fields();
-                if fs.len() == 1 && fs.contains("len") {
+                // (asked of its pieces: no set of its fields is made)
+                if sv.only_field("len") {
                     c.len_only = true;
                     return Ok(true);
                 }
-                if fs.contains("len") && (fs.contains("first") || fs.len() > 3) {
-                    c.struct_lists = true;
-                    return Ok(true);
-                }
-                if fs.contains("len") {
-                    c.struct_lists = true;
-                    return Ok(true);
-                }
-                Ok(false)
+                c.struct_lists = true;
+                Ok(true)
             }
             _ => Ok(false),
         }
@@ -929,7 +922,7 @@ pub fn is_set_of_lists(v: &V) -> bool {
         V::ListSet(_) | V::Seq(_) | V::Rec(_) | V::Any => true,
         V::Union(xs) => xs.iter().any(|x| is_set_of_lists(x) || matches!(x, V::List(_))),
         V::Inter(xs) => xs.iter().any(is_set_of_lists),
-        V::Struct(sv) => sv.has("len") && !sv.fields().iter().any(|f| f == "first"),
+        V::Struct(sv) => sv.has("len") && !sv.has("first"),
         V::List(l) => !l.items.iter().all(|x| x.is_value()) || l.tail.as_ref().is_some_and(is_set_of_lists),
         _ => false,
     }
@@ -994,7 +987,7 @@ pub fn seq_layout(sq: &SeqV) -> Option<Layout> {
                 for p in ps.iter() {
                     match p {
                         V::ListSet(ls) => member = Some(ls.member.clone()),
-                        V::Struct(sv) if sv.fields().len() == 1 && sv.has("len") => {
+                        V::Struct(sv) if sv.only_field("len") => {
                             let Some(Piece::Given { val, .. }) = sv.pieces.first() else {
                                 return None;
                             };

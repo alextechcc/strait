@@ -294,7 +294,7 @@ fn made_by(maker: &str, text: &str, span: Span) -> ast::Expr {
         name: s.to_string(),
         span,
     };
-    let given = ast::Entry::Statement(ast::Statement {
+    let given = ast::Entry::statement(ast::Statement {
         left: ast::Left::Pattern(ast::Pattern {
             kind: ast::PatternKind::Name(name("text")),
             span,
