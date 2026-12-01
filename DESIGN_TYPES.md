@@ -615,21 +615,30 @@ means or what is proved; each is how the evaluator does the same work with less 
   of the `:` (the same check, the same message, at every step, innermost first). A count down
   of 100,000 so written takes as many steps as one without `Nat:`; a step `S` refuses is empty
   as it was, and so is each step that reads it.
-- **A step's given fields are worked out before the step goes on** (`given_field_fails`): a
-  read one level deeper needs its struct first, and so finds a struct whose given field is
-  empty or fails (`(up: { n: n + 1 }).value`, whose `n` needs itself) before reading on; the
-  loop needed the struct only once the chain ended, and a chain that never ends went on until
-  the budget was spent (2.5 GB, then the guard), where the deeper read had said at once that
-  `up.value` is worked out from itself. Now each step works out the fields the pieces that do
-  not write the field read give (most are read by the step anyway), and when one is empty or
-  fails, that step is read as a read one level deeper reads it: the same answer, the same
-  message, at once.
+- **A step's given fields are worked out before the step goes on, as the check of its struct
+  works them out** (`chain_check_keys`, `given_fields_fail`): a read one level deeper needs
+  its struct first, and so finds a struct whose given field is empty or fails
+  (`(up: { n: n + 1 }).value`, whose `n` needs itself) before reading on; the loop needed the
+  struct only once the chain ended, and a chain that never ends went on until the budget was
+  spent (2.5 GB, then the guard), where the deeper read had said at once that `up.value` is
+  worked out from itself. Each step now does what needing the struct does there: where that
+  check would begin (not for a struct met from inside its own field being worked out, not
+  for one of a definition being checked around it, not past `MAX_NEST`), the fields the
+  pieces that do not write the field read give are worked out inside it (pushed on
+  `checking`, `choosing`, `outer_field`, cut as deep, a field it does not decide taken as
+  having a value; whether a value is empty deeper down is asked where the struct is needed,
+  at the chain's end); and where the check is decided already as maybe empty, or one of those
+  fields is `never` or fails, that step is read as the deeper read reads it: the same answer,
+  the same message, at once. (Worked out outside the check, plainly, as first built, `m.id`
+  in `html.graph`'s `modal` worked out `m`'s `html` while `m`'s own `html` was being worked
+  out, and kept the `E-UNSUPPORTED` that gave: branch `eval-tail-fix`.)
 - **Each struct of a chain is needed with the checks around it in progress** (`tail_chain`,
   `struct_check_keys`): a read one level deeper needs its struct inside the check of the
   struct read around it (`struct_state` works that struct's fields out, the read among them),
   and there a struct of a definition being checked is taken as having a value. The loop
   needs each struct once the chain is worked out, innermost first; it now does so with the
-  checks the reads around it would have begun pushed (`checking`, `checking_structs`), so a
+  checks the reads around it would have begun, as found when each was read, pushed
+  (`checking`, `checking_structs`), so a
   chain of one definition is checked at its outermost struct, as the deeper reads did, not
   once a step (parsing 10,000 chars of the prelude: 151,000 checks of a struct → 125,000).
 - **A proof under local facts it never reads is the proof with none** (`Cx::prove`,

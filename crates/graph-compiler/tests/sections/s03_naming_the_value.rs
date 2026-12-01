@@ -162,3 +162,23 @@ fn the_name_read_outside_its_braces_says_so() {
     let e = source("Up: n: Int: > n - 1;").evaluate().err().expect("refused").to_string();
     assert!(e.contains("names the value being defined"), "{e}");
 }
+
+/// `html.graph` (graph-html): its components name the value they define.
+const HTML: &str = include_str!("../../../graph-html/html.graph");
+
+#[test]
+fn a_field_read_by_the_name_from_inside_the_values_own_field() {
+    // `modal: m: Component: { …, view: dialog: attrs: { id: m.id, … } }`: `m.id` is read
+    // while `m`'s `html` is being worked out (its `view` is part of it). Met from inside its
+    // own field, `m` is taken as having a value there, unchecked. (`m.id` is the tail of the
+    // field `id`, so it goes on in a loop, `tail_chain`; the loop once worked `m`'s other
+    // fields out there, while `html` had none, and kept what that gave: `E-UNSUPPORTED`, a
+    // `format` of a list that is a set of many lists.)
+    let src = format!("{HTML}\nout: modal.html;");
+    shows(
+        &src,
+        "out",
+        "\"<dialog class=\\\"modal\\\" id=\\\"modal\\\"><div class=\\\"modal-box\\\"><div class=\\\"modal-action\\\">\
+         <form method=\\\"dialog\\\"><button class=\\\"btn\\\">Close</button></form></div></div></dialog>\"",
+    );
+}

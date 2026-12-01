@@ -45,7 +45,7 @@
 //!
 //! Everything here is reached from two places in `eval.rs`: `need` and `get_field`.
 
-use super::eval::{guard, Ev, R};
+use super::eval::{guard, CheckKeys, Ev, R};
 use super::val::*;
 use crate::facts::V3;
 use crate::value::{TermId, Value};
@@ -64,6 +64,16 @@ enum State {
 
 /// How deep structs inside structs are checked before the rest is taken as not empty.
 const MAX_NEST: usize = 64;
+
+/// What the check of a struct a chain reads would do (`Ev::chain_check`).
+pub(crate) enum ChainCheck {
+    /// Decided already, as a struct that may be empty.
+    MayBeEmpty,
+    /// Not begun.
+    Not,
+    /// Begun, under these keys.
+    Begins(CheckKeys),
+}
 
 /// How much deeper the evaluator may go while one field is worked out to decide whether a
 /// struct has a value.
@@ -215,22 +225,29 @@ impl Ev {
         }
     }
 
-    /// The keys `struct_state` would check `sv` under, asked before any of its fields is
-    /// being worked out (`tail_chain`): `None` when it would not begin to (its state known,
-    /// its definition's kept, or the same definition being checked already).
-    pub(crate) fn struct_check_keys(&self, sv: &StructV) -> Option<smallvec::SmallVec<[usize; 4]>> {
-        if matches!(
-            &*sv.state.borrow(),
-            Some(Slot::Busy) | Some(Slot::Done(V::Any)) | Some(Slot::Done(V::Val(Value::Str(_)))) | Some(Slot::Done(V::Guarded(..)))
-        ) {
-            return None;
+    /// What `struct_state` would do with `sv` asked now, inside the checks being made and
+    /// those in `around` (`tail_chain`, which asks it of each struct a chain reads, where a
+    /// read one level deeper would need it), in the order `struct_state` asks: decided already
+    /// as one that may be empty (its state, or its definition's, `strict_memo`); not begun (a
+    /// struct decided to have a value, one met from inside its own field being worked out, of
+    /// a definition being checked around it, or past `MAX_NEST`); or begun, with its keys.
+    pub(crate) fn chain_check(&self, sv: &StructV, around: &[(CheckKeys, Rc<StructV>, usize)]) -> ChainCheck {
+        match &*sv.state.borrow() {
+            Some(Slot::Busy) | Some(Slot::Done(V::Any)) => return ChainCheck::Not,
+            Some(Slot::Done(V::Val(Value::Str(_)))) | Some(Slot::Done(V::Guarded(..))) => return ChainCheck::MayBeEmpty,
+            _ => {}
+        }
+        if sv.memo.borrow().values().any(|s| matches!(s, Slot::Busy)) {
+            return ChainCheck::Not;
         }
         if let Some(k) = self.definition_key(sv) {
-            if self.strict_memo.contains_key(&k) {
-                return None;
+            match self.strict_memo.get(&k) {
+                Some(None) => return ChainCheck::Not,
+                Some(Some(_)) => return ChainCheck::MayBeEmpty,
+                None => {}
             }
         }
-        let mut keys: smallvec::SmallVec<[usize; 4]> = sv
+        let mut keys: CheckKeys = sv
             .pieces
             .iter()
             .filter_map(|p| match p {
@@ -240,7 +257,64 @@ impl Ev {
             .collect();
         keys.sort_unstable();
         keys.dedup();
-        (self.checking.len() < MAX_NEST && !self.checking.contains(&keys)).then_some(keys)
+        if self.checking.len() + around.len() >= MAX_NEST || self.checking.contains(&keys) || around.iter().any(|(k, _, _)| *k == keys) {
+            return ChainCheck::Not;
+        }
+        ChainCheck::Begins(keys)
+    }
+
+    /// Whether a field the pieces of `sv` that do not write `f` give (`{ n: ^n - 1 }`, where it
+    /// is made) is `never` or fails, worked out as `struct_state` works them out when it
+    /// begins the check of `sv` under `keys`: inside that check, each read as `outer_field`
+    /// reads it, cut short as deep, and a field it does not decide (not built yet, worked out
+    /// without end, an input not found yet) taken as having a value (`tail_chain`). Whether a
+    /// value there is empty deeper down (`value_state`) is asked where the struct is needed,
+    /// once the chain is worked out: asked here too, it was the whole of `cs` again at each
+    /// token of the lexer.
+    pub(crate) fn given_fields_fail(&mut self, sv: &Rc<StructV>, keys: &[usize], f: &str, span: Span) -> bool {
+        let mut names: Vec<String> = Vec::new();
+        for p in sv.pieces.iter() {
+            let Piece::Lit { lit, skip, .. } = p else { continue };
+            if lit.written.contains(f) {
+                continue;
+            }
+            for n in lit.written.iter() {
+                if !skip.contains(n) && !names.contains(n) {
+                    names.push(n.clone());
+                }
+            }
+        }
+        if names.is_empty() {
+            return false;
+        }
+        self.checking.push(keys.iter().copied().collect());
+        self.checking_structs.push(sv.clone());
+        self.vol_push();
+        self.choosing += 1;
+        let mut fails = false;
+        for n in &names {
+            let saved = self.depth_limit;
+            self.depth_limit = self.depth_limit.min(self.depth.saturating_add(STRICT_DEPTH));
+            let Some(r) = self.outer_field(sv, n, span) else {
+                self.depth_limit = saved;
+                continue;
+            };
+            self.depth_limit = saved;
+            match r {
+                Ok(v) if v.is_never() => fails = true,
+                Ok(_) => {}
+                Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" || e.code == super::inputs::PENDING => {}
+                Err(_) => fails = true,
+            }
+            if fails {
+                break;
+            }
+        }
+        self.choosing -= 1;
+        let _ = self.vol_pop();
+        self.checking_structs.pop();
+        self.checking.pop();
+        fails
     }
 
     fn struct_state(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
