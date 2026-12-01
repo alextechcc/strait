@@ -346,6 +346,30 @@ fn the_names_every_program_sees_are_frozen() {
         "SyntaxStructPattern", "SyntaxFieldPattern", "SyntaxPattern", "SyntaxError",
         "SyntaxWarning", "SyntaxFix", "SyntaxDiagnostic", "SyntaxSilence", "SyntaxFile",
         "pos_from", "place_from", "program_of", "syntax",
+        // the parser written in the language (`parse.graph`, DESIGN_TYPES §7)
+        "Lexeme", "LexemeComment", "LexemeNumber", "LexemeQuoted", "LexemeRaw", "LexemeSpace",
+        "LexemeSymbol", "LexemeWord", "ParseContext", "ParseFailure", "ParseNode", "ParseToken",
+        "Parsed", "parse", "parse_arm_next", "parse_arms", "parse_at_section", "parse_binary",
+        "parse_binary_ops", "parse_climb", "parse_climb_op", "parse_climb_rest", "parse_close_at",
+        "parse_contains", "parse_describe", "parse_diagnostic", "parse_doc_line", "parse_each",
+        "parse_escaped", "parse_expr", "parse_extern_end", "parse_extern_inputs",
+        "parse_extern_made", "parse_failed_at", "parse_field_pattern", "parse_first_char",
+        "parse_habit", "parse_head", "parse_hole_code", "parse_hole_end", "parse_inclusion",
+        "parse_inclusive_end", "parse_index", "parse_index_close", "parse_is_pattern", "parse_item",
+        "parse_last_len", "parse_left_of", "parse_list_body", "parse_list_next", "parse_longest_in",
+        "parse_match_rest", "parse_name", "parse_next_size", "parse_numeral", "parse_numeral_made",
+        "parse_operand", "parse_outer", "parse_outward", "parse_past", "parse_pattern_item",
+        "parse_pattern_of", "parse_prefix_ops", "parse_prefixed", "parse_prefixed_op",
+        "parse_primary", "parse_rank_of_both", "parse_rank_of_cmp", "parse_rank_of_post",
+        "parse_rank_of_range", "parse_raw_inner", "parse_rel", "parse_rel_place", "parse_relative",
+        "parse_relative_item", "parse_relative_node", "parse_reserved", "parse_reserved_hint",
+        "parse_rust_joined", "parse_rust_path", "parse_rust_text", "parse_section",
+        "parse_section_cmp", "parse_slice_end", "parse_starts_operand", "parse_statement_after",
+        "parse_statements", "parse_struct_body", "parse_struct_next", "parse_takes_apart",
+        "parse_template", "parse_template_hole", "parse_template_node", "parse_template_pieces",
+        "parse_token_kept", "parse_token_skip", "parse_token_step", "parse_tokens",
+        "parse_touching", "parse_unescaped", "parse_unquoted", "parse_walk", "parse_walk_next",
+        "parse_whole", "parse_word"
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();

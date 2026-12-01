@@ -465,6 +465,11 @@ pub struct Ev {
     /// How many tests a field nobody narrows decides one way read as its set and another
     /// read as one value given later have been met (`depends_on_reading`, `memo_key`).
     pub mode_tests: u64,
+    /// How many tests have been met that are decided one way lowered for Rust (a field nobody
+    /// narrows is an input given later) and the same way in every other way to read (an
+    /// expression read as a pattern, `as_pattern_expr`): a field worked out with such a test
+    /// is kept apart for Rust only (`rust_key`).
+    pub rust_tests: u64,
     /// The terms of the lists of events nobody narrows (`make_member`): inputs the event
     /// runtime narrows, whoever reads them (`reads_input`).
     pub input_terms: std::collections::HashSet<TermId>,
@@ -483,6 +488,7 @@ pub struct FieldWork {
     mk: String,
     keys: Vec<usize>,
     tests_before: u64,
+    rust_before: u64,
     /// How many hits on busy fields there were when its work began (`busy_hits`).
     hits: usize,
     again: bool,
@@ -777,6 +783,7 @@ impl Ev {
             for_rust: false,
             choosing: 0,
             mode_tests: 0,
+            rust_tests: 0,
             input_terms: std::collections::HashSet::new(),
             key_depth: 0,
             vol: Default::default(),
@@ -1178,6 +1185,14 @@ impl Ev {
                 span,
                 format!("working this out is too big for the compiler: {what} (something here is worked out again and again, or grows without end; `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS`, `GRAPH_MAX_STRUCTS` and `GRAPH_MAX_MEMORY_MB` give a larger budget)"),
             );
+            // what was worked out most, when asked (`GRAPH_FIELD_PROFILE`): where it went
+            if std::env::var("GRAPH_FIELD_PROFILE").is_ok() {
+                let (total, top) = field_profile_take(24);
+                eprintln!("budget spent; fields worked out: {total}");
+                for (k, n) in top {
+                    eprintln!("  {n:>9} {k}");
+                }
+            }
             self.budget.spent = Some(e.clone());
             return Err(e);
         }
@@ -3325,6 +3340,16 @@ impl Ev {
         }
     }
 
+    /// The key a field's value is kept under when working it out met a test that is decided
+    /// one way lowered for Rust and the same way in every other way to read (`rust_tests`).
+    pub fn rust_key(&self, f: &str) -> String {
+        if self.for_rust {
+            format!("\u{5}{f}")
+        } else {
+            format!("\u{6}{f}")
+        }
+    }
+
     /// Whether a test over the term `t` is decided one way for a set and another for a value
     /// given later (`reads_input` depends on where it is asked): it reads a symbol that is not
     /// a list of events. A field worked out with such a test is kept under the key of the way
@@ -3487,15 +3512,22 @@ impl Ev {
         // (the slot looked at is let go before anything is worked out: a field being worked
         // out, read again, works its statements out, which may fill other fields of `sv`)
         let mk = self.memo_key(f);
+        let rk = self.rust_key(f);
         let busy = {
             let memo = sv.memo.borrow();
-            let (slot, own) = match memo.get(&mk) {
-                Some(x) => (Some(x), true),
-                None => (memo.get(f), false),
+            let (slot, own, rust) = match memo.get(&mk) {
+                Some(x) => (Some(x), true, false),
+                None => match memo.get(&rk) {
+                    Some(x) => (Some(x), false, true),
+                    None => (memo.get(f), false, false),
+                },
             };
             // (a value kept for this way to read only says so to what reads it, `mode_tests`)
             if own && !matches!(slot, Some(Slot::Busy)) {
                 self.mode_tests += 1;
+            }
+            if rust && !matches!(slot, Some(Slot::Busy)) {
+                self.rust_tests += 1;
             }
             match slot {
                 Some(Slot::Done(v)) => return Ok(Ok(v.clone())),
@@ -3511,6 +3543,7 @@ impl Ev {
             }
         };
         let tests_before = self.mode_tests;
+        let rust_before = self.rust_tests;
         // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
         // itself": a field whose value needs itself has none. When its other statements (those
         // not being worked out) give it a known value, that is its value.
@@ -3585,6 +3618,7 @@ impl Ev {
             mk,
             keys,
             tests_before,
+            rust_before,
             hits,
             again,
             mentions_itself,
@@ -3621,7 +3655,7 @@ impl Ev {
 
     /// The end of working out a field: `r`, what its work gave, kept in the struct's memo.
     fn field_end(&mut self, w: FieldWork, r: R<V>, span: Span) -> R<V> {
-        let FieldWork { sv, f, mk, keys, tests_before, hits, again, .. } = w;
+        let FieldWork { sv, f, mk, keys, tests_before, rust_before, hits, again, .. } = w;
         let (sv, f) = (&sv, f.as_str());
         let (read_log, read_root) = self.vol_pop2();
         // the hits on this field while it was being worked out are over: it has its answer
@@ -3691,7 +3725,13 @@ impl Ev {
                 // (`inputs.rs`, `as_it_was`)
                 sv.memo.borrow_mut().remove(&mk);
                 if e.code != "E-DEPTH" {
-                    let key = if self.mode_tests != tests_before || self.declare > 0 { mk.clone() } else { f.to_string() };
+                    let key = if self.mode_tests != tests_before || self.declare > 0 {
+                        mk.clone()
+                    } else if self.rust_tests != rust_before {
+                        self.rust_key(f)
+                    } else {
+                        f.to_string()
+                    };
                     if e.code == super::inputs::PENDING {
                         if let Some(ins) = self.ins.as_mut() {
                             ins.waiting.push((Rc::downgrade(sv), key.clone()));
@@ -3736,7 +3776,13 @@ impl Ev {
         if let Some(p) = parent {
             self.place_at(&v, || format!("{} → {f}", p.name));
         }
-        let key = if self.mode_tests != tests_before || self.declare > 0 { mk.clone() } else { f.to_string() };
+        let key = if self.mode_tests != tests_before || self.declare > 0 {
+            mk.clone()
+        } else if self.rust_tests != rust_before {
+            self.rust_key(f)
+        } else {
+            f.to_string()
+        };
         // a value worked out while it read a field of another struct that was being worked
         // out (which it then found empty) is not kept: it is worked out again once that field
         // has its value (`strict.rs`, `outer_field`)
@@ -5128,6 +5174,29 @@ impl Ev {
             _ => {}
         }
         s
+    }
+
+    /// An expression read as a pattern (`true is (f"{p}{Str}" is Word)`), worked out from
+    /// fields nobody narrows alone: the set of what it holds, as `as_pattern` says, also where
+    /// each field nobody narrows is one member to choose (`choosing`): what `choosing`
+    /// changes is a name read as a pattern, and `x is P` over a set is the set of its answers
+    /// whichever way the program is read (OPEN_QUESTIONS 127 (a)). Lowered for Rust, such a
+    /// field is an input given later, and the pattern a test as the program runs.
+    pub fn as_pattern_expr(&mut self, s: V) -> V {
+        // (decided alike in every way to read but Rust's: kept apart for Rust alone,
+        // `rust_tests`)
+        let before = self.mode_tests;
+        let saved = self.choosing;
+        if !self.for_rust {
+            self.choosing = 0;
+        }
+        let r = self.as_pattern(s);
+        self.choosing = saved;
+        if self.mode_tests != before {
+            self.mode_tests = before;
+            self.rust_tests += 1;
+        }
+        r
     }
 
     /// Whether the term is worked out from fields nobody narrows alone (symbols that are no

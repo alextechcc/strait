@@ -180,3 +180,18 @@ fn the_forms_gathered_as_syntax() {
         assert_eq!(&g, want, "{q}");
     }
 }
+
+/// A value of a form that holds forms of its own kind (`SyntaxField`'s `base: SyntaxExpr`),
+/// many deep: made in as many steps as it is deep (each level was met with every alternative
+/// of `SyntaxExpr` again, as many times as there are paths through them).
+#[test]
+fn forms_inside_forms_many_deep() {
+    let pl = "{ lo: { line: 0, col: 0 }, hi: { line: 0, col: 1 } }";
+    let mut e = format!("SyntaxName: {{ name: \"a\", place: {pl} }}");
+    for _ in 0..40 {
+        e = format!("SyntaxField: {{ base: {e}, name: SyntaxName: {{ name: \"b\", place: {pl} }}, place: {pl} }}");
+    }
+    let src = format!("e: {e};\nd: e is SyntaxExpr;\nn: e.base.base.name.name;\n");
+    shows(&src, "d", "true");
+    shows(&src, "n", "\"b\"");
+}

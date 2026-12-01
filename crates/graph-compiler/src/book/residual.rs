@@ -1531,6 +1531,13 @@ impl Ev {
         if pat == ANY_TEXT {
             return Ok(V::Ty(Rc::new(Desc::Str)));
         }
+        // the texts that begin with a text written (`f"{p}{Str}"`): asked about with the other
+        // side's automaton stepped over `p` (`regex::begun`), not an automaton of its own
+        if let [TemplatePiece::Written(p), TemplatePiece::Texts(t)] = shape {
+            if t == ANY_TEXT {
+                super::regex::note_begun(&pat, p);
+            }
+        }
         self.regex_value(&pat, span)
     }
 
