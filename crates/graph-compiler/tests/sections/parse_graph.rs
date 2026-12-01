@@ -241,12 +241,12 @@ fn texts() -> Vec<(String, String)> {
     out
 }
 
-mod slow {
+pub(crate) mod slow {
     use super::*;
 
     /// One long text read at a time: each takes up to 1.5 GB (the tests run side by side, and
     /// the memory guard counts the whole process).
-    static LONG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static LONG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// The budgets a long text needs (the prelude is many more steps than a program the
     /// budget is made for; the memory guard still holds).

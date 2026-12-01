@@ -539,6 +539,8 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn names_coverage() {
+        // one long run in memory at a time, with the parse tests (each takes about 1.5 GB)
+        let _one = crate::parse_graph::slow::LONG.lock().unwrap_or_else(|e| e.into_inner());
         let only = std::env::var("TOOL_ONLY").ok();
         let (mut same, mut names, mut not_built, mut differ) = (0, 0, 0, Vec::new());
         for (name, text) in programs() {
