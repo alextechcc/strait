@@ -248,6 +248,11 @@ fn the_event_test_programs_lint_quietly() {
             continue;
         }
         let (ok, out) = lint(f);
+        // (`log_all` is the program `W-KEEPS-ALL` is shown on: that warning, and only it)
+        if f.ends_with("log_all.graph") {
+            assert!(ok && out.contains("W-KEEPS-ALL") && out.matches("warning[").count() == 1, "{out}");
+            continue;
+        }
         assert!(ok && out.trim().is_empty(), "{} should build quietly:\n{out}", f.display());
     }
 }
