@@ -52,13 +52,18 @@ fn written_len_agrees_with_the_store() {
         let V::Union(alts) = ev.name_value(li).unwrap() else {
             panic!("List is two alternatives")
         };
+        let V::Struct(empty) = ev.name_value(ev.lib_by_name["Empty"]).unwrap() else {
+            panic!("Empty is a struct")
+        };
+        let empty_keys = empty.lit_keys();
         let mut cur = xs.clone();
         for k in 0..=n {
             let own = ev.list_as_struct(&cur, sp).unwrap();
+            // (`Empty` at the end, `Cons` before it: told by the literal that makes it)
             let alt = alts
                 .iter()
                 .find_map(|a| match a {
-                    V::Struct(sv) if sv.has("first") == own.has("first") => Some(sv.clone()),
+                    V::Struct(sv) if (sv.lit_keys() == empty_keys) == (k == n) => Some(sv.clone()),
                     _ => None,
                 })
                 .unwrap();

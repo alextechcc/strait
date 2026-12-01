@@ -1741,7 +1741,8 @@ impl Ev {
                 // a set of lists: the arms together may cover it where no one arm takes a
                 // piece off it (`[]` and `[.._, last]` of `[Int; _]`), which the automata
                 // of `auto.rs` see by comparing it with the union of the arms
-                if super::listsets::is_set_of_lists(s) && !sets.is_empty() {
+                let makers = self.list_makers()?;
+                if super::listsets::is_set_of_lists(s, &makers) && !sets.is_empty() {
                     let all = V::union(sets.to_vec());
                     if let Some(true) = self.includes_list_sets(s, &all, span)? {
                         return Ok(V::Never);

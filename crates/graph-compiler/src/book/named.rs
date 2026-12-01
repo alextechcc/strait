@@ -37,7 +37,7 @@ impl Ev {
             // a whole number names a position of a list, and the field of that name of a
             // struct whose names are numbers
             V::Val(Value::Num(r)) if crate::value::is_whole(r) => {
-                if !self.has_named_fields(b) {
+                if !self.has_named_fields(b)? {
                     return Ok(None);
                 }
                 let Some(name) = super::forc::field_name_of(k) else {
@@ -63,7 +63,7 @@ impl Ev {
             }
             // a whole number not known when compiling, naming a field of a struct whose
             // names are numbers: as a text does
-            V::Res(_, set) if self.has_named_fields(b) && self.is_whole(k, span)? => {
+            V::Res(_, set) if self.has_named_fields(b)? && self.is_whole(k, span)? => {
                 let set = (**set).clone();
                 self.read_by_names(b, k, &set, span).map(Some)
             }
@@ -91,18 +91,23 @@ impl Ev {
     }
 
     /// Whether a value's fields are its own names rather than a list's positions: a struct
-    /// that is not a list, or a map (as `for` tells them apart, section 7).
-    fn has_named_fields(&mut self, b: &V) -> bool {
-        match b {
-            V::Struct(sv) => !sv.has("len") && !sv.has("first"),
+    /// that is not a list (one `Empty` or `Cons` did not make, whatever its fields are
+    /// called), or a map (as `for` tells them apart, section 7).
+    fn has_named_fields(&mut self, b: &V) -> R<bool> {
+        Ok(match b {
+            V::Struct(sv) => !self.struct_is_list(sv)?,
             V::Map(_) | V::Rec(_) => true,
             V::Res(_, set) => {
                 self.res_member_set(set).is_none()
                     && super::listsets::layout_of(set).is_none()
-                    && matches!(&**set, V::Struct(_) | V::Rec(_))
+                    && match &**set {
+                        V::Struct(sv) => !self.struct_is_list(sv)?,
+                        V::Rec(_) => true,
+                        _ => false,
+                    }
             }
             _ => false,
-        }
+        })
     }
 
     /// `s[k]` with `k` not known when compiling, its set `set`.

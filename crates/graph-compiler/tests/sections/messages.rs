@@ -117,6 +117,14 @@ fn another_languages_name_for_a_field() {
     says("n: 3.5f64; a: n.upper;", &["E-NO-FIELD"]);
 }
 
+// What kind of value lacks a field is what made it: a struct with fields called `first` and
+// `rest` is a struct, and is told what a struct has (a list is what `Empty` or `Cons` made)
+#[test]
+fn a_struct_with_fields_called_first_and_rest_is_hinted_as_a_struct() {
+    says("s: { first: 1, rest: 2 };\na: s.length;", &["`s` (a struct)", "a struct has no `len`"]);
+    says("s: Cons: { first: 1, rest: [] };\na: s.length;", &["field `length`", "`len`"]);
+}
+
 // The hint is said once, by the read of the field the error names: the reads that reached it
 // through other fields (`b.y` reading `a.z`) added theirs, each about its own value (`did you
 // mean \`y\`?`), and a value that may have the field in another form was told to use the same

@@ -6971,6 +6971,83 @@ and `s10_library_edge_cases::the_past_pass_keeps_what_its_facts_name`; graph-com
 `sections` (61 and 799 passed); graph `optimizer` and `event` (98 passed). Not run: the full
 tiers.
 
+## 2026-12-01 — A list is what `Empty` or `Cons` made, everywhere (branch `list-by-maker`)
+
+TODO "Found merging `optimizer-passes`", "Lists still told by their field names"; CLAUDE.md: no
+rule of the core may depend on how a name is spelt. `passes-fix` moved `for` (`walk_kind`,
+`walk_order`, `struct_walk`) to `Ev::struct_is_list`: a struct is a list when the library's
+`Empty` or `Cons` made it (`List: Empty | Cons`, read by their literals). Every other place that
+asked "is this a list" by a field called `len`, `first` or `rest` now asks the same:
+
+- **`forc.rs`**: `walk_set`'s refusal of what is no list, and `maybe_lists` (now a method).
+- **`named.rs`**: `has_named_fields`, which tells a struct's names from a list's positions in
+  `s[0]`, also for a struct set that arrives.
+- **`opfields.rs`**: `written_list` (`==` of a list written out with the library's shapes).
+- **`library.rs`**: `value_shape` (what kind of value a hint speaks of); `list_written_view`
+  picks `Empty` or `Cons` by its literal and skips the fields `list_as_struct` gives, not three
+  names written out (`library_tests.rs`' agreement test the same).
+- **`listsets.rs`**: `classify` (which sets of lists the automaton meets) and
+  `is_set_of_lists` (what `..` in brackets takes as many lists). `is_set_of_lists` now takes the
+  makers' literals: a union with an alternative `Empty` or `Cons` made is many lists (`[Str,
+  ..List]`), where it used to rely on `Empty` having a `len` and no `first`.
+- **`outline.rs`** (the Docs pane's kinds): `Empty` and `Cons` are lists; a struct literal with
+  a `first` and a `rest` no longer is.
+
+`Ev::list_makers` finds the two literals once both have a value and keeps them
+(`list_shape_keys`, which `strict.rs`' `list_derived_fields` already kept without the guard).
+A maker being worked out is not read (it would count as a read of a name being worked out,
+leaving a walk around it waiting), and the keys are not kept until both are found.
+
+Left, since they read a field the library writes of a value already known to be a list or a
+set of lists, or a narrowing the program wrote (`{ len: <= 3 }`): the store's own fields
+(`library_list_field`, `list_derived_fields`), the automaton's model of a list (`auto.rs`, whose
+list test is already by the makers' literals), `kmask` of a pattern (`V::Rec`, what `[p, ..r]`
+stands for), and the `len` parts of a set of lists (`residual.rs`, `lower.rs`, `view.rs`,
+`listsets.rs`' layout). Other spelt names that ask what made a value, not about lists, are
+listed in TODO.
+
+**Where the old test and the new one disagree** (probed with 61 programs before and after;
+every difference is a struct with a field of its own called `first` or `len`):
+
+| program | before | after |
+| --- | --- | --- |
+| `s: { i: n for [i, n] in [[0, "a"], ["first", 1]] }; r: s[0];` | `1` (read as position 0: `first`) | `"a"` |
+| the same with `["len", 5]` | `E-NO-FIELD` (`first`) | `"a"` |
+| the same with `[1, "b"]` too, `s[i]` with `i: 0 \| 1` | `E-UNSUPPORTED` (a position in a list) | as any struct whose names are numbers |
+| `s: { first: 1, len: Int }: { len: 3 };` | `E-MANY-VALUES` (met as a set of lists) | `{ first: 1, len: 3 }`, as `{ len: Int }` gives `{ len: 3 }` |
+| `s: { first: 1, len: 3 }: { len: <= 5 };` | `E-MANY-VALUES` | `E-NARROW`, as for `{ len: 3 }` |
+| `s: { first: 1, rest: 2 }; a: s.length;` | the list's hint (`len`) | the struct's (`[k for k: _ in s].len`); `E-NO-FIELD` on such a struct now lists its fields |
+| the outline of `p: { first: 1, rest: 2, len: 2 }` | kind `list` | none (a struct) |
+
+Comparing, walking and `is` gave the same answers in every probe (`==` already refused such a
+struct through `fits`; the walk already went by `walk_kind`); the new test only stops them
+being asked as lists.
+
+**Cost**: the maker test reads two cached literals and the struct's pieces; no read waits.
+Release `textbench`, `(parse: { text: input, path: "x" }).statements.len` and `.errors.len`
+over the prelude, each run in the capped scope, before (b71ffec8) and after, alternated:
+
+| chars | before | after |
+| --- | --- | --- |
+| 10,000 (19 statements; three runs each) | 1.27–1.30 s, heap 80–81 MB | 1.23–1.29 s, heap 81 MB |
+| 30,000 (81 statements, 1 error) | 5.71 s, heap 375 MB | 5.46 s, heap 371 MB |
+
+Found probing, the same before the change (TODO): `[0, ..s]` of a struct that is no list gives
+the struct as one member; walking `Cons: { first: 1, rest: [] }` gives `E-MANY-VALUES`;
+`(same: { a, b: [1] })` stops with `E-NAME` (`w`).
+
+Tests: new `s04_fields_by_name::a_struct_with_fields_called_first_and_len_is_read_by_its_names`,
+`s09_operators::a_struct_with_fields_called_first_rest_and_len_compares_as_a_struct`,
+`s03_narrowing::a_struct_with_fields_called_first_and_len_is_narrowed_as_a_struct`,
+`messages::a_struct_with_fields_called_first_and_rest_is_hinted_as_a_struct`,
+`outline::tests::a_struct_with_fields_called_first_and_rest_is_no_list`, and two more cases in
+`s07_for::a_struct_with_fields_called_first_and_len_is_walked_as_its_fields`. Run: graph-compiler
+lib and `sections` (61 and 803 passed); graph `book_examples`, `library`, `optimizer` and
+`event` (191 passed). After merging `book-implementation-wip` (845322cb): `sections` 804 passed;
+the graph tests 191 passed and 1 failed, `optimizer::a_parallel_sum_of_floats_is_warned_about`
+(no `W-FLOAT-ORDER`), which fails the same with `book-implementation-wip`'s own compiler
+sources, so it came in with that branch. Not run: the full tiers.
+
 ## 2026-12-01 — The sum of a list that may be empty is its members' zero (branch `sum-zero-fix`)
 
 `eval-gaps-2` made `[].sum` `0` (OPEN_QUESTIONS 42 (a)) and the run-time sum of a list of floats

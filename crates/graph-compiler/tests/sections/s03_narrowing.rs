@@ -574,3 +574,19 @@ fn a_condition_whose_left_has_no_value_does_not_hold() {
     // `value / 0` has no value, so the struct has an empty value (section 3)
     does_not_build("W: { value: Rational, (value / 0 == 1): true };\nh: W: { value: 3 };");
 }
+
+// A struct with fields called `first` and `len` is narrowed as a struct, as `{ len: Int }` is:
+// it is no set of lists (only the library's `Empty` and `Cons` make lists), so `:` keeps it and
+// says what its `len` is, and refuses to widen it.
+#[test]
+fn a_struct_with_fields_called_first_and_len_is_narrowed_as_a_struct() {
+    shows("s: { first: 1, len: Int }: { len: 3 };", "s", "{ first: 1, len: 3 }");
+    shows("s: { len: Int }: { len: 3 };", "s", "{ len: 3 }");
+    does_not_build("s: { first: 1, len: 3 }: { len: <= 5 };");
+    does_not_build("s: { len: 3 }: { len: <= 5 };");
+    shows(
+        "P: { first: Int, rest: Str, len: Int };\np: P: { first: 1, rest: \"x\", len: 2 };",
+        "p",
+        "{ first: 1, len: 2, rest: \"x\" }",
+    );
+}
