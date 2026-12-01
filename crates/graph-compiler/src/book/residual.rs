@@ -523,11 +523,33 @@ impl Ev {
     }
 
     /// What a member `x` of the list `coll` is known to be, where `coll` is a range that ends
-    /// while the program runs (`from..to`): at least `from` and below `to` (a `for` over it
-    /// learns both, wherever its members are worked out).
+    /// while the program runs (`from..to`): at least `from` and below `to`; or a list's
+    /// `enumerated`: its position below the list's length (a `for` over it learns them,
+    /// wherever its members are worked out).
     fn learn_range_member(&mut self, coll: TermId, member: TermId) {
         let ev = self;
         let ps = [member];
+        // a member `[i, m]` of `xs.enumerated` (or of a list that is as long, `xs.reversed`):
+        // its position is below the list's length
+        if let Term::Prim(Op::List(ListOp::Enumerated), a) = ev.cx.terms[coll as usize].clone() {
+            if let Desc::VecT(_, Some(pair)) = &*ev.cx.term_desc[coll as usize].clone() {
+                if let Desc::VecT(ds, _) = &**pair {
+                    if let Some(first) = ds.first() {
+                        let i = ev.cx.term(Term::Field(member, Value::int(0)), first.clone());
+                        let len = ev.cx.len_term(a[0]);
+                        // (and below it seen at its set, as `xs.len` is read: `res_len`)
+                        let ld = ev.cx.term_desc[len as usize].clone();
+                        let seen = ev.cx.term(Term::Cast(len), ld);
+                        let b = ev.cx.d_bool.clone();
+                        for l in [len, seen] {
+                            let below = ev.cx.term(Term::Prim(Op::Lt, vec![i, l]), b.clone());
+                            ev.cx.learn(below, true, false);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         if let Term::Prim(Op::List(ListOp::Range), r) = ev.cx.terms[coll as usize].clone() {
             let b = ev.cx.d_bool.clone();
             let from = ev.cx.term(Term::Prim(Op::Le, vec![r[0], ps[0]]), b.clone());
@@ -904,7 +926,20 @@ impl Ev {
                 );
             }
             "reversed" => {
-                return unsupported(span, "`reversed` of a list that is a set of many lists")
+                // the members last to first, as the program runs (the written `reversed`,
+                // `Cons`, reads position `len - 1 - i`): as long as the list, each member in
+                // the members' set, and what the set says of `len` holds of it too
+                let d = Rc::new(Desc::VecT(vec![], Some(ed)));
+                let t1 = self.cx.term(Term::Prim(Op::List(ListOp::Reversed), vec![t]), d);
+                let back = self.res_list(t1, member)?;
+                let V::Res(_, every) = &back else { unreachable!() };
+                let mut parts = vec![(**every).clone()];
+                parts.extend(self.len_parts(s));
+                if parts.len() == 1 {
+                    back
+                } else {
+                    V::Res(t1, Rc::new(V::Inter(Rc::new(parts))))
+                }
             }
             _ => return Ok(None),
         }))
@@ -1134,10 +1169,12 @@ impl Ev {
         if is_text {
             let op = match name {
                 "len" => {
-                    // a `String` holds fewer than 2^63 characters
-                    let d = range(Some(rat(0)), Some(rat(i64::MAX)), true);
-                    let t1 = self.cx.term(Term::Prim(Op::TextLen, vec![t]), d.clone());
-                    return Ok(Some(V::Res(t1, Rc::new(V::Ty(d)))));
+                    // a `String` holds fewer than 2^63 characters, and as many as the texts of
+                    // its set have (`f"<{s}>"` at least 2)
+                    let set = self.text_len_set(s, _span)?;
+                    let d = self.to_desc(&set);
+                    let t1 = self.cx.term(Term::Prim(Op::TextLen, vec![t]), d);
+                    return Ok(Some(V::Res(t1, Rc::new(set))));
                 }
                 "trim" => TextOp::Trim,
                 "upper" => TextOp::Upper,
@@ -1179,8 +1216,12 @@ impl Ev {
             let d = Rc::new(Desc::Str);
             let t1 = self.cx.term(Term::Prim(Op::Text(op), vec![t]), d.clone());
             // in the set of what the step gives each text of a few (`"ab" | "cd"`'s `upper`
-            // is in `"AB" | "CD"`), else in `Str`
-            let set = text_step_set(op, std::slice::from_ref(s)).unwrap_or(V::Ty(d));
+            // is in `"AB" | "CD"`), or of a regex (`r"[a-z]+"`'s in `r"[A-Z]+"`,
+            // `textsets.rs`), else in `Str`
+            let set = match text_step_set(op, std::slice::from_ref(s)) {
+                Some(x) => x,
+                None => self.text_step_regex(op, s, _span)?.unwrap_or(V::Ty(d)),
+            };
             return Ok(Some(V::Res(t1, Rc::new(set))));
         }
         if !matches!(name, "floor" | "ceil" | "f64")
@@ -1268,6 +1309,62 @@ impl Ev {
         };
         let set = V::Ty(range(qlo, qhi, true));
         Ok(Some(V::Res(out, Rc::new(set))))
+    }
+
+    /// The set of the lengths of the texts in `s` (in characters): each length of a few
+    /// texts, the fewest to the most characters of a regex's texts (`textsets.rs`), at least
+    /// 1 for texts other than `""`, and what each set of an intersection says; below 2^63.
+    fn text_len_set(&mut self, s: &V, span: Span) -> R<V> {
+        let all = V::Ty(range(Some(rat(0)), Some(rat(i64::MAX)), true));
+        let set = match s {
+            V::Res(_, x) => return self.text_len_set(x, span),
+            V::Val(Value::Str(x)) => V::Val(Value::int(x.chars().count() as i64)),
+            V::Union(xs) if xs.len() <= 64 => {
+                let mut out = Vec::new();
+                for x in xs.iter() {
+                    out.push(self.text_len_set(x, span)?);
+                }
+                return Ok(V::union(out));
+            }
+            V::Inter(ps) => {
+                let mut acc = all;
+                for p in ps.iter() {
+                    let l = self.text_len_set(p, span)?;
+                    acc = self.meet(acc, l, span)?;
+                }
+                return Ok(acc);
+            }
+            // every text but `""` has a character
+            V::Cmp(ast::Compare::Ne, x) if matches!(&**x, V::Val(Value::Str(e)) if e.is_empty()) => {
+                V::Ty(range(Some(rat(1)), Some(rat(i64::MAX)), true))
+            }
+            other => match super::regex::text_pattern(other).and_then(|p| super::textsets::char_len_bounds(&p)) {
+                Some((lo, hi)) => {
+                    let hi = hi.map_or(i64::MAX, |h| h.min(i64::MAX as u64) as i64);
+                    V::Ty(range(Some(rat(lo.min(i64::MAX as u64) as i64)), Some(rat(hi)), true))
+                }
+                None => return Ok(all),
+            },
+        };
+        self.meet(set, all, span)
+    }
+
+    /// The set of the texts `upper`, `lower` or `trim` gives of the texts of a regex
+    /// (`textsets.rs`): `None` where it is not worked out (the value is then in `Str`).
+    fn text_step_regex(&mut self, op: TextOp, s: &V, span: Span) -> R<Option<V>> {
+        let Some(p) = super::regex::text_pattern(s) else {
+            return Ok(None);
+        };
+        let image = match op {
+            TextOp::Upper => super::textsets::case_image(&p, true),
+            TextOp::Lower => super::textsets::case_image(&p, false),
+            TextOp::Trim => super::textsets::trim_image(&p, super::regex::patterns_meet),
+            _ => None,
+        };
+        match image {
+            Some(i) => Ok(Some(self.regex_value(&i, span)?)),
+            None => Ok(None),
+        }
     }
 
     /// A text operation of the library on texts not known when compiling.
@@ -1835,6 +1932,7 @@ impl Ev {
             vec![ed],
             None,
             |ev, _tpl, ps| {
+                ev.learn_range_member(xs, ps[0]);
                 let x = ev.view(ps[0], member.clone())?;
                 let mut binds = Vec::new();
                 let fit = ev.walk(&x, pattern, env, &mut binds, true)?;
@@ -1908,6 +2006,7 @@ impl Ev {
                         vec![ed],
                         None,
                         |ev, _tpl, ps| {
+                            ev.learn_range_member(t, ps[0]);
                             let x = ev.view(ps[0], member.clone())?;
                             let mut binds = Vec::new();
                             let env3 = push(env, Frame::Local(names.clone()));

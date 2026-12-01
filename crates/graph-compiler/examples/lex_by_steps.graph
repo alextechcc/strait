@@ -65,7 +65,7 @@ next: {
 after: {
     cs: [Str; _],
     n:  Nat,
-    kept: match n {
+    kept: [Str; _]: match n {
         0 => cs,
         _ => match cs { [_, ..more] => (after: { cs: more, n: ^n - 1 }).kept, [] => [] },
     },

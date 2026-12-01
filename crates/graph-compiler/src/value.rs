@@ -108,6 +108,8 @@ pub enum TextOp {
 pub enum ListOp {
     Sum,
     Sort,
+    /// The members last to first: the library's `reversed`.
+    Reversed,
     /// The distinct members of a list, in the order they first come (a set made with `in`).
     Distinct,
     /// Whether a list has a member equal to a value.

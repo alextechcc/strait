@@ -374,8 +374,9 @@ fn completes_and_answers_in_the_holes_of_a_text() {
     ] {
         assert_eq!(r.complete(line, line.len()).1, ["width"], "{line}");
     }
-    // (`p` itself is written whole; the library's `postlude` is the one other name)
-    assert_eq!(r.complete("f\"{a} {p", 8).1, ["postlude", "power"]);
+    // (`po`: the library's names beginning with `po`; those beginning with `p` include the
+    // parser's steps, `parse_…`)
+    assert_eq!(r.complete("f\"{a} {po", 9).1, ["pos_from", "postlude", "power"]);
     assert!(r
         .complete("f\"{a} {spl", 10)
         .1

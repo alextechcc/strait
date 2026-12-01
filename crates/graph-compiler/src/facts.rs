@@ -797,6 +797,41 @@ impl Cx {
                 _ => false,
             });
             // note: diff_form divided by a positive constant, which preserves the sign of l
+        } else if l.0.len() > 2 && l.0.len() <= 6 {
+            // a difference of two of its atoms (`c * (x - y)`) bounded by the facts, and the
+            // rest by its interval: `start + len - 1 - i` with `i < len` and `start >= 0`
+            let atoms: Vec<(TermId, Rat)> = l.0.iter().map(|(t, c)| (*t, c.clone())).collect();
+            for (i, (x, cx)) in atoms.iter().enumerate() {
+                if !cx.is_positive() {
+                    continue;
+                }
+                for (j, (y, cy)) in atoms.iter().enumerate() {
+                    if i == j || !(cx + cy).is_zero() {
+                        continue;
+                    }
+                    let mut rest = l.clone();
+                    rest.0.remove(x);
+                    rest.0.remove(y);
+                    let riv = self.lin_iv(&rest, true);
+                    if let (Some((b, s)), Some(rh)) = (self.upper(Some(*x), Some(*y), true), riv.hi.clone()) {
+                        let cand = (cx * &b + rh, s);
+                        if better_u(&u, cand.clone()) {
+                            u = Some(cand);
+                        }
+                    }
+                    if let (Some((b, s)), Some(rl)) = (self.upper(Some(*y), Some(*x), true), riv.lo.clone()) {
+                        // y - x <= b  ⇒  c * (x - y) >= -c * b
+                        let cand = (rl - cx * &b, s);
+                        let better = match &lo {
+                            None => true,
+                            Some((c, cs)) => cand.0 > *c || (cand.0 == *c && cand.1 && !*cs),
+                        };
+                        if better {
+                            lo = Some(cand);
+                        }
+                    }
+                }
+            }
         }
         let whole = is_whole(&l.1) && l.0.iter().all(|(t, c)| is_whole(c) && self.whole(*t, true));
         if whole {

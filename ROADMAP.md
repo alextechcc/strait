@@ -59,7 +59,17 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   8e04fafe: a watcher's `receive` covered by a `Changed` and a `None` arm, a thing leaving `None`
   out refused as at the start, an event's `to` read by the runtime; cargo-graph's WAITING
   empty; `kept_agrees`' TodoMVC on). Left: the TodoMVC and events browser suites, not run there;
-  TodoMVC's values asked with no event wait for `reversed` as the program runs (TODO.md).
+  TodoMVC's values asked with no event: `reversed` as the program runs is built (branch
+  `eval-gaps`, target `reversed.rs`); they wait now for `id[k]` with a key given while
+  running (TODO.md). The book's `state/the-page.md` waits on a member kept by a field it works
+  out (TODO.md).
+
+- [ ] The handler fields go (`onclick: Toggle`, `onsubmit`, `onkeydown`, … and the rule that
+  fills an event's `value: Str` from the element): every element that hears is an
+  `EventHandler` narrowing `receive` to the browser's own kinds (`Click`, `Submit`, `KeyDown`
+  with their fields) and sends the program's events from them (DESIGN_EVENTS "Elements' own
+  events"). Move TodoMVC, the events examples, the book's page chapter and the hosts, then
+  remove the fields, the fill-in rule and the hosts' routing for them. After `page-2`.
 
 ## 3. Cleanups decided 2026-11-28
 
@@ -103,8 +113,9 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   tests ac2c93f).
 - [~] Number sets in the prelude: `Span`, `Excluded`, `Within`, `Congruent` with `has`,
   `both`, `either`; `numset.rs` as the tested fast form (`library_tests.rs`, `number_sets`);
-  branch `types-2`. Left: `Int8` … `UInt64` restated as `Int: Within: { … }` (TODO.md, "Types
-  as data, part 2").
+  branch `types-2`. Left: `Int8` … `UInt64` restated as `Int: Within: { … }`: `is_unique`'s
+  failure is fixed (branch `eval-gaps`); it waits on the Rust form of a quotient in a program
+  that meets `Congruent` (TODO.md, "Types as data, part 2").
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 

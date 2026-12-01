@@ -42,6 +42,8 @@ mod ranges_rust;
 mod rationals_rust;
 #[path = "../all/round5_rust.rs"]
 mod round5_rust;
+#[path = "../all/reversed_rust.rs"]
+mod reversed_rust;
 #[path = "../all/rust_behaviour.rs"]
 mod rust_behaviour;
 #[path = "../all/tag_structs_rust.rs"]

@@ -436,6 +436,7 @@ dependencies = [
  "proc-macro2",
  "regex",
  "regex-automata",
+ "regex-syntax",
  "stacker",
 ]
 

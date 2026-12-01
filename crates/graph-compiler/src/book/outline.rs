@@ -782,8 +782,12 @@ impl<'a> Outliner<'a> {
         if all_ops && open.iter().all(|f| is_operator_field(f)) {
             return Group::Interface;
         }
+        // (every field given: a value, unless it narrows a type and stands for a set by its
+        // `has`, a narrower set of that type: `Small: Int: Within: { … }`; a structure that
+        // describes a set, `rationals: OrderedField: { has: … }`, is a value)
         if open.is_empty() {
-            return if set_used { Group::Type } else { Group::Value };
+            let narrower_set = parent_groups.contains(&Group::Type) && self.is_set(i);
+            return if set_used || narrower_set { Group::Type } else { Group::Value };
         }
         let worked = fields.iter().any(|f| f.role == Role::WorkedOut);
         // a struct that says how its values are written (`display`, `repr`) is a type of
@@ -1019,6 +1023,9 @@ mod tests {
         assert_eq!(item(&o, "Box").copies, vec![room]);
         assert_eq!(item(&o, "Room").group, Group::Type, "kitchen narrows by it");
         assert_eq!(item(&o, "kitchen").group, Group::Value);
+        // every field given, and a set by its `has`: a narrower set of numbers, not a value
+        let small = outline("Small: Int: Within: { lo: 0, hi: 9 };\n", Files::Refused).unwrap();
+        assert_eq!(item(&small, "Small").group, Group::Type);
         assert_eq!(item(&o, "len_of").group, Group::Operation);
         let room = item(&o, "Room");
         assert!(room.fields.iter().any(|f| f.name == "area" && f.role == Role::WorkedOut));

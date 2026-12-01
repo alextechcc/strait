@@ -177,3 +177,23 @@ fn a_field_holding_a_union_reads_as_that_union() {
     shows(&format!("{src}k: match (OnKey: {{ target: \"t\", key: \"k\" }}) {{ c_: m.F => c_.target }};"), "k", "\"t\"");
     shows(&format!("{src}k: (OnClick: {{ target: \"t\" }}) is m.K;"), "k", "false");
 }
+
+// A user's own copy of `Within`, ends of several kinds (a number, an `Excluded`, `None`), with
+// its own helpers: its definition is checked with its fields as their sets, where an end
+// narrowed to `Excluded` inside a part narrowed to the type is that struct (TODO.md, types-2)
+#[test]
+fn a_users_own_within_with_ends_of_several_kinds_builds() {
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/book/graphlang.graph")).unwrap();
+    let a = src.find("Within: Span: Checked: {").unwrap();
+    let b = src.find("/// The numbers that leave `r` when divided by `m`").unwrap();
+    let mut mine = src[a..b].to_string();
+    for (x, y) in [("Within", "Mine"), ("end_place", "my_place"), ("end_further", "my_further"), ("ends_apart", "my_apart")] {
+        mine = mine.replace(x, y);
+    }
+    let prog = format!(
+        "{mine}w1: Mine: {{ lo: 0, hi: 10 }};\nw2: Mine: {{ lo: 5, hi: Excluded: {{ at: 20 }} }};\nm: (w1: w2).lo;\nu: (w1 | w2).hi;\nr: 5 is w1;\n"
+    );
+    shows(&prog, "m", "5");
+    shows(&prog, "u", "{ at: 20, id: Excluded }");
+    shows(&prog, "r", "true");
+}

@@ -285,7 +285,7 @@ impl Ev {
             if let V::Res(t, _) = v {
                 let d = self.cx.term_desc[*t as usize].clone();
                 if k == NK::Exact && matches!(*d, Desc::F64 | Desc::F32) {
-                    return unsupported(span, "exact arithmetic on the number a float that arrives holds (take the `F64` itself, or `.holds` known when compiling)");
+                    return unsupported(span, "exact arithmetic on the number a float that arrives holds (take the `F64` itself, or `.holds` of one number)");
                 }
             }
         }

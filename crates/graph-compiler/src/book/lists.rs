@@ -646,9 +646,35 @@ impl Ev {
                 return Ok(super::texts::chars_part(c, off, a, z));
             }
         }
-        // an end worked out as the program runs, of a list that arrives: the part as it runs
+        // a part of a set of lists (`cs[..n]` of `[Str; _]`, the chars of a text in `Str`) is
+        // a list of that set's members: the set of such lists, as long as any of them (at
+        // most as long as the list, which a part of each one is)
+        if let Some(member) = self.set_of_lists_member(&b)? {
+            let parts = self.len_parts(&b);
+            let every = self.lists_of(member)?;
+            return Ok(if parts.is_empty() { every } else {
+                let mut all = vec![every];
+                for p in parts {
+                    if let V::Struct(sv) = &p {
+                        let probe = sv.fresh(&self.made);
+                        let n = self.statements_for(sv, &probe, "len")?;
+                        let n = self.top_ref(n);
+                        // as long as it, or shorter: from 0 up to the most it may be
+                        if let Some(hi) = self.most_of(&n) {
+                            let at_most = V::Ty(crate::value::range(Some(crate::value::rat(0)), Some(hi), true));
+                            all.push(self.len_set(at_most));
+                        }
+                    }
+                }
+                V::Inter(Rc::new(all))
+            });
+        }
+        // an end worked out as the program runs, of a list that arrives: the part as it runs;
+        // and any part of a list given while running (`cs[..1]` of `cs: [Str; _]`), whose
+        // members are not there to read one by one
         let runs = |v: &Option<V>| matches!(v, Some(x) if !matches!(x, V::Val(_)));
-        if runs(&from) || runs(&to) {
+        let given = matches!(self.settle_list(&b)?, V::Res(..));
+        if runs(&from) || runs(&to) || given {
             if let Some(part) = self.part_as_it_runs(&b, from.as_ref(), to.as_ref(), span)? {
                 return Ok(part);
             }
@@ -740,6 +766,25 @@ impl Ev {
         Ok(list_of(items))
     }
 
+    /// The members' set of a set of lists that is not one list (`[Str; _]`, `[Int32; <= 4]`),
+    /// with no term of its own: `None` for a list, a list given while running, or another set.
+    fn set_of_lists_member(&mut self, b: &V) -> R<Option<V>> {
+        let b = self.settle_list(b)?;
+        if !matches!(b, V::ListSet(_) | V::Inter(_) | V::Union(_)) {
+            return Ok(None);
+        }
+        Ok(self.res_member_set(&b))
+    }
+
+    /// The greatest number of a set of numbers, where it has one.
+    fn most_of(&mut self, n: &V) -> Option<crate::value::Rat> {
+        match &*self.to_desc(n) {
+            crate::value::Desc::Range { hi, .. } => hi.clone(),
+            crate::value::Desc::Single(Value::Num(x)) => Some(x.clone()),
+            _ => None,
+        }
+    }
+
     /// The library's `List`, as the set of lists made by `for`
     /// that it is: `[_ for _ in List]`, every list with any members. A value not known that is
     /// in it is kept by the list store, which answers its `len` (section 10, "Stores"), so
@@ -773,7 +818,7 @@ impl Ev {
         let V::Val(Value::Num(a)) = &from else {
             return unsupported(
                 span,
-                "a range whose start is not a number known when compiling",
+                "a range whose start is a set of many numbers (a range from one number is built)",
             );
         };
         if !is_whole(a) {

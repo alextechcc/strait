@@ -51,10 +51,7 @@ const WARNED: &[(&str, &str)] = &[
 ];
 
 /// The examples that wait for the evaluator, each file and why: not checked until it is fixed.
-const WAITING: &[(&str, &str)] = &[
-    ("crates/graph-compiler/examples/lex.graph", "a lexer bench: with `input` a text in `Str`, `cs[..n]` of the chars of a set of texts is not built yet (the bench gives a text)"),
-    ("crates/graph-compiler/examples/lex_by_steps.graph", "a lexer bench: with `input` a text in `Str`, `cs[..n]` of the chars of a set of texts is not built yet (the bench gives a text)"),
-];
+const WAITING: &[(&str, &str)] = &[];
 
 fn examples() -> Vec<PathBuf> {
     let r = root();
@@ -244,6 +241,32 @@ fn the_event_test_programs_lint_quietly() {
     for f in &files {
         let (ok, out) = lint(f);
         assert!(ok && out.trim().is_empty(), "{} should build quietly:\n{out}", f.display());
+    }
+}
+
+#[test]
+fn todomvc_is_checked_with_no_event() {
+    // (asked before any event, its filter and theme are worked out, and its list, what is
+    // left to do and the page get past `reversed` of the events, a list given while running,
+    // which is built; what stops them now is the next thing not built, `id[k]` with a key
+    // given while running, TODO.md)
+    let f = root().join("crates/graph-web/examples/todomvc.graph");
+    let (ok, out) = lint(&f);
+    assert!(ok && out.trim().is_empty(), "todomvc should build quietly:\n{out}");
+    let text = std::fs::read_to_string(&f).unwrap();
+    let p = graph_compiler::Source::text(&text)
+        .relative_to(f.parent().map(Path::to_path_buf))
+        .evaluate()
+        .unwrap_or_else(|e| panic!("{e}"));
+    for path in ["todomvc.filter", "todomvc.theme"] {
+        if let Err(e) = p.type_of(path) {
+            panic!("`{path}` with no event: {e}");
+        }
+    }
+    for path in ["todomvc.left", "todomvc.todos", "todomvc.added", "todomvc.view"] {
+        if let Err(e) = p.type_of(path) {
+            assert!(!e.to_string().contains("reversed"), "`{path}` with no event: {e}");
+        }
     }
 }
 

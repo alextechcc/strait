@@ -291,6 +291,10 @@ pub struct Ev {
     pub two_answers: HashMap<usize, String>,
     /// How many times a name being worked out was read (a list that reads itself waits).
     pub busy_seen: u64,
+    /// The names read while being worked out, one for each such read (`busy_seen`): a read of a
+    /// name worked out inside another name's work was answered once that work was done, and is
+    /// not counted outside it (`name_value`).
+    pub busy_names: Vec<usize>,
     /// Walks of a list that arrives while the program runs whose members are structs with no
     /// run-time form (a component for each row): kept by the term that stands for the list,
     /// and worked out where that list is walked in its turn (`residual.rs`, `for_residual`).
@@ -715,6 +719,7 @@ impl Ev {
             assuming: Assuming::default(),
             working: vec![],
             busy_seen: 0,
+            busy_names: Vec::new(),
             deferred_maps: HashMap::new(),
             range_walks: HashMap::new(),
             arm_scopes: 0,
@@ -1229,6 +1234,7 @@ impl Ev {
             DefState::Done(v) => return Ok(v.clone()),
             DefState::Busy => {
                 self.busy_seen += 1;
+                self.busy_names.push(i);
                 return Ok(V::Lazy(i));
             }
             DefState::Todo => {}
@@ -1237,10 +1243,20 @@ impl Ev {
         let saved = self.save();
         let outer_why = self.never_why.take();
         let needs_before = self.needs_itself.len();
+        let names_before = self.busy_names.len();
         let r = self.compute_def(&def);
         for x in &mut self.needs_itself[needs_before..] {
             x.2.get_or_insert(i);
         }
+        // a read of this name, or of a name worked out inside its work (`Within` reading itself
+        // in its own `both`), while it was being worked out was answered now that the work is
+        // done: what reads the name from outside did not read anything being worked out (a
+        // walk of a list whose members first meet `Int32` is not left waiting, `forc.rs`)
+        let mut read = self.busy_names.split_off(names_before);
+        let all = read.len();
+        read.retain(|&j| j != i && matches!(*self.defs[j].state.borrow(), DefState::Busy));
+        self.busy_seen -= (all - read.len()) as u64;
+        self.busy_names.extend(read);
         let why = std::mem::replace(&mut self.never_why, outer_why);
         self.restore(saved);
         match r {
@@ -4548,6 +4564,9 @@ impl Ev {
                     }
                     self.scalar_field(V::Res(t, s.clone()), name, span)
                 }
+                // a set that has a value only where a test holds: its field is the set's,
+                // where it has one
+                V::Guarded(_, x) => self.get_field(V::Res(t, x.clone()), name, span),
                 _ => self.scalar_field(V::Res(t, s.clone()), name, span),
             },
             V::Any => err(

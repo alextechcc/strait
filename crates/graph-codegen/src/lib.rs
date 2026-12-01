@@ -2075,6 +2075,27 @@ impl<'c> Gen<'c> {
                 let e = self.each_expr(kind, tpl, &args, &xr, Some(&el), cx)?;
                 Ok(quote!(<#tt>::from_vec(#e)))
             }
+            // a list reversed, for a store to keep: the store's `Vec` collected from the end
+            // of the list, as it is kept
+            Term::Cast(x)
+                if matches!(&self.cx.terms[x as usize], Term::Prim(Op::List(graph_compiler::value::ListOp::Reversed), _))
+                    && self.default_list_repr(&r) =>
+            {
+                let Term::Prim(_, a) = self.cx.terms[x as usize].clone() else { unreachable!() };
+                let xr = self.repr(a[0])?;
+                let el = match (&xr, self.list_elem_repr(&xr)) {
+                    (_, Some(e)) => e,
+                    (Repr::Vector(e), None) => (**e).clone(),
+                    _ => return self.expr_as(x, &r, cx),
+                };
+                if self.list_elem_repr(&r).as_ref() != Some(&el) {
+                    return self.expr_as(x, &r, cx);
+                }
+                let xe = self.expr_ref(a[0], cx)?;
+                let tt = self.ty(&r);
+                let take = if self.is_copy(&el) { quote!(.copied()) } else { quote!(.cloned()) };
+                Ok(quote!(<#tt>::from_vec((#xe).iter().rev() #take .collect())))
+            }
             Term::Cast(x) => self.expr_as(x, &r, cx),
             Term::Extern(i, args) => {
                 let path: TokenStream = self.cx.extern_fns[i].tokens.clone();
@@ -2843,6 +2864,20 @@ impl<'c> Gen<'c> {
                             _ => unreachable!(),
                         };
                         quote!(#rt::Vector::from(#body.collect::<::std::vec::Vec<(#a0, #a1)>>()))
+                    }
+                    // the members last to first, as a Rust programmer copies a list reversed
+                    // (a walk of it, `walk_iter`, reads it from the end instead)
+                    L::Reversed => {
+                        let v = match &reprs[0] {
+                            Repr::Vector(_) => self.expr_ref(a[0], cx)?,
+                            other if self.list_elem_repr(other).as_ref() == Some(el) => self.expr_ref(a[0], cx)?,
+                            _ => x.clone(),
+                        };
+                        self.coerce(
+                            quote!(#rt::Vector::from((#v).iter().rev().cloned().collect::<::std::vec::Vec<_>>())),
+                            &reprs_vec(el),
+                            r,
+                        )?
                     }
                     L::Sort => {
                         let cmp = by(el);
@@ -7028,6 +7063,16 @@ impl<'c> Gen<'c> {
     fn walk_iter(&mut self, t: TermId, cx: &Ctx) -> G<Option<(Vec<TokenStream>, TokenStream, bool)>> {
         if cx.plan.slots.contains(&t) || cx.leaves.contains(&t) {
             return Ok(None);
+        }
+        // a list reversed is walked from its end: `xs.iter().rev()`, no list made
+        if let Term::Prim(Op::List(graph_compiler::value::ListOp::Reversed), a) = &self.cx.terms[t as usize] {
+            let xs = a[0];
+            let xr = self.repr(xs)?;
+            if !matches!(xr, Repr::Vector(_)) && self.list_elem_repr(&xr).is_none() {
+                return Ok(None);
+            }
+            let v = self.expr_ref(xs, cx)?;
+            return Ok(Some((Vec::new(), quote!((#v).iter().rev()), false)));
         }
         let Term::Each(kind @ (EachKind::Map | EachKind::Filter), tpl, args) = self.cx.terms[t as usize].clone() else {
             return Ok(None);

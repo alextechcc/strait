@@ -330,3 +330,64 @@ fn a_text_step_on_a_text_in_a_few_texts_is_in_their_answers() {
     shows("n: { s: \"ab\" | \"cd\", u: s.upper };\nr: (n: { s: \"cd\" }).u;", "r", "\"CD\"");
 }
 
+
+// A text step on a text in a regex is in the set of what it gives each text of it (book,
+// Text; `textsets.rs`): `upper` and `lower` map each character, `trim` takes the white space at
+// the ends away; where that is not worked out (a class of very many characters), in `Str`.
+#[test]
+fn a_text_step_on_a_text_in_a_regex_is_in_what_it_gives() {
+    let t = |src: &str| type_of(src, "n.u");
+    assert_eq!(t("n: { s: Str: r\"[a-z]+\", u: s.upper };\n"), "r\"[A-Z]+\"");
+    assert_eq!(t("n: { s: Str: r\"[A-Z]+\", u: s.lower };\n"), "r\"[a-z]+\"");
+    assert_eq!(t("n: { s: Str: r\" ?[a-z]+\", u: s.trim };\n"), "r\"[a-z]+\"");
+    // every text trimmed: the texts with no white space at either end
+    assert_eq!(t("n: { s: Str, u: s.trim };\n"), "r\"(?:\\S(?:(?s:.*)\\S)?)?\"");
+    assert_eq!(t("n: { s: Str, u: s.upper };\n"), "Str");
+    // given, the one answer
+    shows("n: { s: Str: r\"[a-zß]+\", u: s.upper };\nr: (n: { s: \"straße\" }).u;", "r", "\"STRASSE\"");
+}
+
+// The `len` of a text given while running is in the lengths its set allows: a template's
+// written parts count, and a text other than `""` has a character.
+#[test]
+fn the_len_of_a_text_keeps_what_its_set_says() {
+    assert_eq!(type_of("n: { s: Str, l: f\"<{s}>\".len };\n", "n.l"), "Int: >= 2: <= 9223372036854775807");
+    assert_eq!(type_of("n: { s: Str: != \"\", l: s.len };\n", "n.l"), "Int: >= 1: <= 9223372036854775807");
+    assert_eq!(type_of("n: { s: Str: r\"<[a-z]{2,5}>\", l: s.len };\n", "n.l"), "Int: >= 4: <= 7");
+    assert_eq!(type_of("n: { s: \"ab\" | \"abcd\", l: s.len };\n", "n.l"), "2 | 4");
+    shows("n: { s: Str, l: f\"<{s}>\".len };\nr: (n: { s: \"ab\" }).l;", "r", "4");
+}
+
+// `reversed` of a list given while running (TODO.md, the lint's TodoMVC check): the members
+// last to first as the program runs, as long as the list, each in the members' set.
+#[test]
+fn reversed_of_a_list_given_while_running() {
+    let s = "B: { xs: [Int32; <= 4], back: xs.reversed, n: back.len, up: [x for x: > 0 in xs.reversed] };\n";
+    assert_eq!(type_of(s, "B.back"), "[Int32; _]: { len: <= 4 }");
+    assert_eq!(type_of(s, "B.up"), "[Int: >= 1: <= 2147483647; _]");
+    assert!(program(s).what_is_left("B.n").unwrap().contains("xs.len"), "as long as the list");
+    shows(&format!("{s}r: (B: {{ xs: [1, -2, 3] }}).back;"), "r", "[3, -2, 1]");
+    shows(&format!("{s}r: (B: {{ xs: [1, -2, 3] }}).up;"), "r", "[3, 1]");
+}
+
+// A part of a list given while running at ends known when compiling (`cs[..1]` of
+// `cs: [Str; _]`, the chars of a text in `Str`) is a part as the program runs, and a part of
+// a set of lists is a list of its members (the lexer benches, `examples/lex*.graph`)
+#[test]
+fn a_part_of_a_list_in_a_set_of_lists() {
+    assert_eq!(type_of("M: { cs: [Str; _], v: (join: { parts: cs[..1], by: \"\" }).text };\n", "M.v"), "Str");
+    assert_eq!(type_of("input: Str;\nN: { v: (join: { parts: input.chars[..2], by: \"\" }).text };\n", "N.v"), "Str");
+    shows("M: { cs: [Str; _], v: (join: { parts: cs[..2], by: \"\" }).text };\nr: (M: { cs: [\"a\", \"b\", \"c\"] }).v;", "r", "\"ab\"");
+}
+
+// A set first worked out inside a walk of a list (`Int32`, `Int: Within: { … }`, met when a
+// member's field is compared inside `is_unique`'s filter): the names its own work read while
+// they were being worked out (`Within` in its own `both`) were answered when that work was
+// done, so the walk does not wait for them, and its list is known
+#[test]
+fn a_set_first_met_inside_a_walk_leaves_the_walk_known() {
+    let list = "[P: { a: 1, b: 2 }, P: { a: 2, b: 1 }, P: { a: 1, b: 2 }]";
+    shows(&format!("P: EqualByFields: {{ a: Int32, b: Int32 }};\nr: {list}.is_unique;"), "r", "false");
+    shows(&format!("P: EqualByFields: {{ a: Int: Within: {{ lo: -5, hi: 5 }}, b: Int8 }};\nr: {list}.is_unique;"), "r", "false");
+    shows("P: EqualByFields: { a: UInt8 };\nr: [m.a for m: == (P: { a: 1 }) in [P: { a: 1 }, P: { a: 2 }]];", "r", "[1]");
+}

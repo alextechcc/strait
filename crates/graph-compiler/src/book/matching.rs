@@ -434,6 +434,12 @@ impl Ev {
             V::Never => Ok(V::Never),
             V::Res(t, vs) => {
                 let m = self.meet_sets((**vs).clone(), s.clone(), span)?;
+                // (inside the arm the value has one: a set met with a condition that may not
+                // hold, `Excluded`'s, is that set there, as for a value below)
+                let m = match m {
+                    V::Guarded(_, x) => (*x).clone(),
+                    other => other,
+                };
                 self.res_in(*t, m)
             }
             V::Choice(c, a, b) => {

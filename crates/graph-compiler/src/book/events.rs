@@ -1539,7 +1539,19 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
             None => ev.ins.as_ref().and_then(|ins| ins.takes(i)).cloned(),
         };
         if let Some(set) = takes {
-            if matches!(ev.condition_fit(&v, &set, sp())?, super::val::Fit::No) {
+            // (the event as it arrives: given its place, a whole number from 0, which the
+            // set of what the input holds says it has)
+            let arriving = match &v {
+                V::Struct(s) if !s.has("place") => {
+                    let placed = ev.placed();
+                    match ev.meet(v.clone(), placed, sp())? {
+                        V::Never => v.clone(),
+                        m => m,
+                    }
+                }
+                _ => v.clone(),
+            };
+            if matches!(ev.condition_fit(&arriving, &set, sp())?, super::val::Fit::No) {
                 let shown = ev.set_text(&set, 0);
                 return Err(Error::new(
                     "E-EVENTS-REFUSED",
@@ -1588,7 +1600,7 @@ fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
                     Ok(d) => fs.push((f, d)),
                     // a field nothing gave (an element's attribute not written): it is not
                     // part of what the value says, and is left out of its data
-                    Err(e) if e.code == "E-EVENTS-UNKNOWN" && f != "to" => {}
+                    Err(e) if e.code == "E-EVENTS-MANY-VALUES" && f != "to" => {}
                     Err(e) => return Err(e),
                 }
             }
@@ -1606,7 +1618,7 @@ fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
         other => {
             let shown = ev.set_text(other, 0);
             return Err(Error::new(
-                "E-EVENTS-UNKNOWN",
+                "E-EVENTS-MANY-VALUES",
                 sp(),
                 format!("an event holds a set of many values (`{shown}`): an event is plain data, one value"),
             ));

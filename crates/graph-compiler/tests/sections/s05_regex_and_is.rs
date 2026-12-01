@@ -125,3 +125,23 @@ fn a_test_over_a_set_is_the_set_of_its_answers() {
     shows(src, "b1.value", "false");
     shows(src, "b2.value", "true");
 }
+
+// A value that is a `Bool` where it has one (`_ => never` elsewhere) is in `Bool`: where it
+// has none there is nothing to ask (TODO.md, the widenings the rename pass found).
+#[test]
+fn a_bool_or_never_is_in_bool() {
+    let a = "a: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x == y, _ => never } };\n";
+    shows(&format!("{a}r: a is {{ left: _, right: _, value: Bool }};"), "r", "true");
+    let b = "b: { left: _, value: match left { x: Number => x == 1, _ => never } };\n";
+    shows(&format!("{b}r: b is {{ left: _, value: Bool }};"), "r", "true");
+    shows("r: number_operators is { eq: { left: _, right: _, value: Bool } };", "r", "true");
+}
+
+// A value given while running tested against a struct or list set: each field and member is
+// in the set the value's set says it is in, so what that already decides is not tested as the
+// program runs (only the length is, here).
+#[test]
+fn a_run_time_fit_reads_each_part_in_its_set() {
+    let left = program("S: { p: [UInt8; _], r: p is [Int32, Int32] };").what_is_left("S.r").unwrap();
+    assert_eq!(left.trim(), "S_r: _.p.len == 2;", "{left}");
+}
