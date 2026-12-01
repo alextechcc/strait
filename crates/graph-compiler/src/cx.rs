@@ -265,6 +265,18 @@ pub struct Cx {
     /// is not bounded). Its Rust form is the narrowest `Ratio` that holds it, or a
     /// `BigRational` (`graph::Cx::repr_of`).
     pub rat_work: std::collections::BTreeMap<Rc<Desc>, Option<num_bigint::BigInt>>,
+    /// For each term, whether it waits for a member to be given: it reads a symbol
+    /// (`Term::Sym`, a value the compiler reasons about while compiling, such as the `x` of
+    /// `Congruent`'s `has`) or a walk's member (`Term::Param`). A term reading a symbol never
+    /// reaches Rust (lowering puts the inputs Rust gives in its place); one reading a walk's
+    /// member reaches it as part of a walk Rust runs. Neither counts for `rat_work` when made:
+    /// a walk's step counts when a walk of it is made of what Rust runs (`count_fractions`).
+    pub deferred: Vec<bool>,
+    /// Whether the terms made or read now count for `rat_work` (not while lowering a struct
+    /// Rust does not see: its steps are not written).
+    pub count_fractions: bool,
+    /// The terms counted for `rat_work`, each once, with what they are made of.
+    pub fraction_counted: FastSet<TermId>,
     pub lfacts: Vec<Fact>,
     /// The first truth fact on each term, kept beside the facts so `learn` need not scan them:
     /// global ones for good, local ones with the index of their fact, undone by `reset`.
@@ -337,16 +349,53 @@ impl Cx {
         let di = self.desc_id(&d);
         let next = self.terms.len() as TermId;
         match self.intern.entry((t, di)) {
-            std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+            std::collections::hash_map::Entry::Occupied(e) => {
+                let id = *e.get();
+                if self.count_fractions && !self.deferred[id as usize] {
+                    self.count_for_rust(id);
+                }
+                id
+            }
             std::collections::hash_map::Entry::Vacant(e) => {
-                self.terms.push(e.key().0.clone());
+                let term = e.key().0.clone();
+                let deferred = matches!(term, Term::Sym(_) | Term::Param(..))
+                    || term.children().iter().any(|k| self.deferred[*k as usize]);
+                self.terms.push(term);
                 self.term_desc.push(d.clone());
+                self.deferred.push(deferred);
                 e.insert(next);
-                if crate::facts::may_be_fraction(&d) {
-                    self.note_fraction(next);
+                if self.count_fractions && !deferred {
+                    self.count_for_rust(next);
                 }
                 next
             }
+        }
+    }
+
+    /// Counts a term Rust may run for the Rust form of exact numbers (`rat_work`): it, what it
+    /// is made of, and the steps of the walks it makes (their members' terms), each once.
+    fn count_for_rust(&mut self, t: TermId) {
+        if self.fraction_counted.contains(&t) {
+            return;
+        }
+        let mut stack = vec![t];
+        while let Some(x) = stack.pop() {
+            if !self.fraction_counted.insert(x) {
+                continue;
+            }
+            // (a step that reads a symbol is reasoning, not a step Rust runs)
+            if matches!(self.terms[x as usize], Term::Sym(_)) {
+                continue;
+            }
+            if crate::facts::may_be_fraction(&self.term_desc[x as usize].clone()) {
+                self.note_fraction(x);
+            }
+            if let Term::Each(_, tpl, _) | Term::Call(tpl, _) = &self.terms[x as usize] {
+                if let Some(b) = self.templates.get(*tpl).and_then(|t| t.body) {
+                    stack.push(b);
+                }
+            }
+            stack.extend(self.terms[x as usize].children());
         }
     }
 

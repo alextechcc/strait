@@ -831,9 +831,15 @@ impl Lower<'_> {
                 },
                 V::Struct(sv) if !store_defs.contains(&i) => {
                     let sv = sv.clone();
+                    // (the steps of a struct Rust does not see are not written: they do not
+                    // decide the Rust form of the numbers it works with, `Cx::rat_work`)
+                    let counting = self.ev.cx.count_fractions;
+                    self.ev.cx.count_fractions = counting && self.exported.contains(&name);
                     // a struct that cannot be run yet gets no Rust item (and a note); the
                     // others are still made
-                    if let Err(d) = self.struct_item(i, &sv, span) {
+                    let made = self.struct_item(i, &sv, span);
+                    self.ev.cx.count_fractions = counting;
+                    if let Err(d) = made {
                         self.note_error(&name, d);
                     }
                 }
