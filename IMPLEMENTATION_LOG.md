@@ -5367,3 +5367,127 @@ Commands now: a reading that raises an alarm sends `TextChange` of the status li
 Tests: graph-html (lib and `all`, with `kept_agrees`' slow cases: the todos example's rows are now
 keyed 4 and 14, the places of their `Add`s, since the page watches fewer parts and so sends fewer
 `Changed`s).
+
+## 2026-11-28 — A page that holds rows, and the board's rows, in Rust (branch `page-2-rows`)
+
+ROADMAP §2's two "Left" items of the generator. (a) is built: `events/page.rs` is generated,
+compared, agreeing with the generated app, and `page_app` serves generated code. (b) is not
+built: what the board needs is below.
+
+### (a) A page that holds rows
+
+- **The program** (`crates/graph/tests/programs/events/page.graph`, the target's `PROGRAM`)
+  is the target's, made one the language runs, with three changes:
+  - `page: BrowserPage: { id, view: … }`: a page is an `EventHandler`, and without an `id`
+    the evaluator refuses it (`E-EVENTS`), as `watching.graph` already writes it;
+  - the rows not deleted are kept by a test, as the book's to-do lists do (`kept: OrderedMap:
+    { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] }`, `keyed_rows: { rows:
+    kept }`): the target's `keyed_rows: { rows, visible: { deleted: false } }` gave
+    `keyed_rows` a field nothing reads, so a deleted row stayed on the page. (`kept`, not
+    `shown`: in `keyed_rows: { rows: shown }` the name is `keyed_rows`' own field `shown`.)
+  - **rows keyed by their position, not by `place`** (`[[n, Row: { id: id[n], title:
+    k.target.value }] for [n, k] in title_box.received.reversed.enumerated]`). Decided (the
+    recommended path): the evaluator counts as places every event that goes inside, the
+    page's own `Changed`s too (the book's "A run": "each event sent inside takes the next"), so
+    with a page the first `Enter` is place 3 (the three parts' first looks) and each later
+    key depends on how many parts changed before; the Rust would have to count every part
+    that changes. The position among the title box's events is the same everywhere and costs
+    one `u64` (`todos_rows_made`). Nothing reads `place`, so nothing counts places.
+- **The generator** (`events/page.rs`, `events/rows.rs`, `events.rs`), rules P6–P8 and R5–R6
+  (README):
+  - the rows read as a list are a value of their own (`V::Rows`: the `for` that makes them,
+    read anywhere, with the test a `for` keeps some by), so a component's `view` that shows
+    them is no longer walked as values (it touched the input and failed the walk);
+  - a keyed list on a page (a struct with `rows` and `shown`, as the host's crate finds one)
+    is one part: the rows' template's `view`, one element known by the row's key; an element
+    in it that hears is written with an address that holds the key (`todos.rows.{k}.done_box`);
+    `row_html(k, &Row)` one `format!`; `page_html` the text before, each row, the text after;
+  - per arm: the arm that makes a row sends one `Insertion` after every row; a row's arm that
+    drops it sends `Removal` by its key when it was there; a row's arm compares the row's parts
+    it changed, at `[..TODOS_ROWS, Key(k), Key("todos.rows.{k}.done_box")]`; a flag flipped by
+    the arm is sent with no comparison (`!row.done` is its value before);
+  - rows keyed by their position (`for [n, a] in xs.reversed.enumerated`): `n` is the input's
+    count before the event, a `u64`; a row is now made before the input's own values are
+    stepped (no other target changed: their rows read no kept value);
+  - `find_sets`: a count read only as whether it is above 0 is a `bool` set by its first
+    event (found by working the field out at 0–3, as `find_flips`); as a row's flag it drops
+    the row when only the row's walk and a test that keeps the rows it is not set on read it
+    (`row_filter`), and nothing reads the rows whole (`rows_whole`); a dropped row's flag reads
+    `false` (every row there has it unset), so the test fits every row and the page shows the
+    whole map;
+  - struct patterns on structs known when compiling (`{ deleted: false }`), and sets written
+    as lists or structs of sets (`pair: [_, { deleted: false }]`, `fit_written`);
+  - the host's impl: `None` in `LISTEN` where a row's key goes, `Step::Key(k)` in the routing,
+    `In::TodosRowsDoneBox(*k, c)`;
+  - a stored value is named for the field whose value it is where that name is shorter
+    (`counter.count`, not `counter.plus.body.count`, the field it was first read in); the
+    given fields of a row get their types where a row is made, before they are read anywhere.
+- **The target, changed to the program and to what the evaluator does**: the program above;
+  `start` sends `FIRST_PAGE` (P2: the page's first look sends it whole; the target had no
+  `start`); an element with an id is known in a path by its address (`Key("counter.plus")`,
+  `Key("todos.rows.0.done_box")`, as `html.graph`'s `step_to` names it; the target had
+  `Place`s); keys are `u64` positions; `row_html(k, &Row)` one `format!` (was `write!` of three
+  values); the box's attributes in the order the generator writes them (`data-at`, `type`,
+  `checked`; to be checked against the evaluator once it runs the program). Kept as the
+  target writes it, where the generator is worse: the counter's `TextChange` sent with no
+  comparison (a count stepped by the arm always changes), `TEN` a `const`.
+- **`page_app` from generated code** (decided: the name kept, moved to the crate that has
+  `graph!`): `crates/graph/examples/page_app.rs` is `graph!` on `page.graph` plus the user's
+  `Outputs` (`Pager`); graph-html's `examples/page_app.rs` (the hand-written target by `#[path]`)
+  is gone; `tests/browser/serve.mjs` says to run `cargo run -p graph --example page_app`.
+- **Line counts** (`targets_compare`): page 278 generated / 139 target = 2.00 (ceiling 2.00:
+  `prettyplease` lays each command and its path out over several lines, the target one line);
+  the others unchanged (watching 2.37, todos 1.04).
+
+**The evaluator cannot run the page program** (its files are another branch's; nothing changed
+here). Found, with reproductions (`cargo graph run`, html.graph included):
+
+1. An element that reads a field of the struct holding it, which reads the element's events,
+   is too big at the start (`E-TOO-BIG`, past 2.5 GB), rows or none:
+   `Row: { title: Str, done_box: input: EventHandler: { id, type_: "checkbox", checked: done,
+   receive: None | Change }, done: done_box.received.len % 2 == 1 }; one: Row: { id, title: "x" };`
+   (with `checked: received.len % 2 == 1` on the box it runs).
+2. An event into a thing inside a row made while running goes to the row: `Change: { to:
+   todos.rows.at[0].done_box, … }` is "sent to `Row`, which steps over another list".
+3. With a page: `E-EVENTS: a list of events whose length is not known` at the first `Enter`,
+   then `walking a list not known when compiling` (html.graph, `members_parts` over the keyed
+   list), when the rows hold things that hear.
+
+So `events_agree::page` compares the generated app and the target (`LISTEN`, the start, and
+for 21 events routed from what the browser reports: the commands, the milestone, the rows
+kept), and its three-way test (`the_three_agree`, with the evaluator) is `#[ignore]` until the
+evaluator runs the program.
+
+### (b) The board's rows: what is left
+
+Not built. The generator stops at the first piece (`the type of a struct`: the `Recurrence`'s
+state `{ order, made }`). What `events/board.rs` needs, each a rule of its own:
+
+1. **A `Recurrence` whose state is a struct holding a list** (`{ order: [Int32; _], made }`):
+   kept as its fields, each stepped in the arm (`made += 1`), the list a run-time list.
+2. **Run-time lists and their steps, in place**: `[..before.order, before.made]` a `push`;
+   `[k for k in before.order, keep in match k == gone.which { … }]` a `retain`; the recursive
+   `moved` a walk (`position` then `swap`), which needs a rule for a struct that names itself
+   to give a list (a prefix, then itself on the rest): no such lowering exists.
+3. **Rows over a kept list's keys** (`[[k, Item: { id: id[k], n: k, … }] for k in order]`):
+   R1's rows are made one per event of an input; these are one per key of a list, so the map
+   and the list are one `Vec<Item>` in the list's order, each row holding its key (R1's note),
+   and the list's steps are done on the rows.
+4. **`said[k]` kept in the row it made**: that the new key's `said` is this `Add`'s trimmed
+   words holds because `made` is `said.len` at every step, which the generator would have to
+   prove (else keep `said` as a `Vec<String>` that only grows, which the target rules out).
+
+The board's evaluator run works (`board.order` and the rows as the target's slow test reads
+them), so a three-way test is ready to write once the generator builds it.
+
+Tests run: graph-codegen `--test targets` (all: 125 passed, 12 ignored); cargo-graph
+`targets_compare` and `examples` (52 passed); graph `events_agree` and `event` (76 passed, 2
+ignored: `page::the_three_agree` and watching's slow evaluator test); graph-html (fast: all
+passed). The generated Rust of every other events target is byte-for-byte what it was (each
+target's `PROGRAM` through `pretty`, before and after). Browser checks (headless Chromium via
+playwright-core, port 8811): `serve.mjs` on the generated `page_app` (11 checks) and
+`watching.mjs` on `watching_page` (9 checks) all passed.
+
+Left: (b) above; the page's evaluator leg (the three evaluator problems above); the counter's
+text compared where the arm always changes it; a page part whose text may be empty among other
+nodes (TODO.md), and a node after a keyed list (not built: its place depends on the rows).
