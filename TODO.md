@@ -769,10 +769,13 @@ does (`tests/sections/parse_graph.rs`; coverage in IMPLEMENTATION_LOG, "parse.gr
 text, `tool_check` per definition, definition and references (`tests/sections/tooling.rs`;
 coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
 
-- **Speed.** The library's outline takes about 11 s to work out (debug, the four files one at
-  a time; held as text by the test binary), and every query program then reads it back as a
-  value (about a second). A host keeps the outline as a value; the evaluator's cost of
-  holding a few hundred structs read from text is the thing to cut (parser-speed).
+- **Speed.** 13 of the repository's programs go past the evaluator's 20,000,000 steps
+  (IMPLEMENTATION_LOG, "tooling.graph"): every lookup and every step of the walk is a struct
+  made, keyed for its twins and checked, and a context holding the library's index (a long
+  list) has no key, so nothing of a walk is shared. To try: a scope's lookups without a struct
+  a frame; the walk's lists built once rather than spread level by level; contexts small
+  enough to key (the index as a name of the program, not a value given). The library's
+  outline takes about 11 s and a host should keep it as a value.
 - **Fields of a value the text cannot name:** braces on the right of `x: { … }` where `x` is
   a field, a pattern's name or a member walked see `x`'s fields in the compiler (it knows the
   value); `tool_names` gives them none. The same for `..x` with `x` not a name of a file.

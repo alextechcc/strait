@@ -288,6 +288,10 @@ const AGREE: &[&str] = &[
     "examples/tour/01_hello.graph",
     "examples/tour/02_narrowing.graph",
     "examples/tour/03_structs.graph",
+    "examples/tour/04_lists.graph",
+    "examples/tour/05_for.graph",
+    "crates/graph/tests/include_modules/held.graph",
+    "crates/graph/tests/programs/events/counter.graph",
 ];
 
 #[test]

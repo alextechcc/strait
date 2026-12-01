@@ -6452,8 +6452,32 @@ Found on the way (each now a choice in DESIGN_TYPES §8):
 5. **The library's four files as data at once** pass the 2,500 MB guard; one at a time they
    do not.
 
-**Agreement** (`tests/sections/tooling.rs`): COVERAGE
+6. **Where the time went** (`GRAPH_FIELD_PROFILE`, which now takes how many lines to print):
+   a `[Str; _]` given to the binary search was checked member by member at each halving (the
+   library's names); a value's fields asked name by name with the names already seen were
+   worked out again on every path; every lookup of a library name scanned its few hundred
+   names. Now the files around are a `ToolIndex` looked up by halves, lists handed from step to
+   step are `List`, and a value's fields come from the closure of the names it gets them from.
+   Tried and taken back: the fields of every name on the left of a `:` worked out once per file
+   (`known`; the extra walk of the file cost more than it saved).
 
-**Measured** (debug test binary, this machine): MEASURED
+**Agreement** (`tests/sections/tooling.rs`): the fast tier compares small programs of each
+kind of scope and seven programs of the repository (`AGREE`) name for name with the
+compiler's lookup; the slow tier (`slow::names_coverage`) every `.graph` file of the
+repository but the library's own: **31 programs read as the compiler reads them (553 names
+the compile reached)**; 13 go past the evaluator's 20,000,000 steps (event programs with many
+`EventHandler`s, the lexer examples, `html.graph`, `notebook.graph`, `display.graph`); 32 do
+not build alone (they include files, or are parts of a test). No program reads a name
+differently. Diagnostics: every `E-NAME` and `W-PATTERN-NEW-NAME` of the error corpus but one
+(`[e..]`, whose help is W-RANGE-MEMBER's) is said alike: code, place, message and help.
+
+**Measured** (debug test binary, this machine, after merging parser-speed): the library's
+outline about 11 s (the four files one at a time, held as text by the test binary, about
+350 KB); a program then reads it back in about 0.5 s. `tool_names` beyond that: the tour's
+programs 0.1–6 s (`03_structs` 0.6 s, `08_operators` 6.2 s), `order.graph` (1.2 KB, 50 names)
+15 s, `inputs.graph` 15 s; a text with holes or a struct of the library given braces
+(`(get: { … })`) costs about a second each. What it costs is the evaluator's cost of a struct
+made (each lookup, each step of a walk is one) and of the lists the walks build: about 40
+structs and a few hundred list cells a name.
 ||||||| a86bf55c
 ||||||| 868cfc0a
