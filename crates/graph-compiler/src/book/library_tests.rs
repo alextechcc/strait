@@ -66,7 +66,7 @@ fn written_len_agrees_with_the_store() {
             let store = ev.list_count(&cur, sp).unwrap();
             match written {
                 V::Val(Value::Num(r)) => {
-                    assert_eq!(r, crate::value::rat(store as i64), "{src}: at position {k}")
+                    assert_eq!(r, std::rc::Rc::new(crate::value::rat(store as i64)), "{src}: at position {k}")
                 }
                 _ => panic!("{src}: the written len at position {k} is not one number"),
             }

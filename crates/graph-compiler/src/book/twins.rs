@@ -380,7 +380,7 @@ impl Ev {
     /// set of many values).
     pub fn value_key(&mut self, v: &V, span: Span) -> Option<VKey> {
         Some(match v {
-            V::Val(Value::Num(r)) => VKey::Num(r.clone()),
+            V::Val(Value::Num(r)) => VKey::Num(num_rational::BigRational::clone(&r.clone())),
             V::Val(Value::F64(f)) => VKey::F64(f.to_bits()),
             V::Val(Value::F32(f)) => VKey::F32(f.to_bits()),
             V::Val(Value::Str(s)) => VKey::Str(s.clone()),

@@ -232,7 +232,7 @@ impl Ev {
                     if to.as_ref().is_some_and(|t| &x >= t) {
                         return Ok(None);
                     }
-                    return Ok(Some(V::Val(Value::Num(x))));
+                    return Ok(Some(V::Val(Value::Num(std::rc::Rc::new(x)))));
                 }
                 GenKind::For { f, env, source } => {
                     if g.busy.get() {
@@ -512,7 +512,7 @@ impl Ev {
     fn known_position(&mut self, v: &V, span: Span) -> R<Option<usize>> {
         match v {
             V::Val(Value::Num(r)) if is_whole(r) => {
-                if num_traits::Signed::is_negative(r) {
+                if num_traits::Signed::is_negative(&**r) {
                     return err("E-NO-FIELD", span, "a position counts from 0");
                 }
                 Ok(Some(
@@ -795,7 +795,7 @@ impl Ev {
     fn most_of(&mut self, n: &V) -> Option<crate::value::Rat> {
         match &*self.to_desc(n) {
             crate::value::Desc::Range { hi, .. } => hi.clone(),
-            crate::value::Desc::Single(Value::Num(x)) => Some(x.clone()),
+            crate::value::Desc::Single(Value::Num(x)) => Some(num_rational::BigRational::clone(&x.clone())),
             _ => None,
         }
     }
@@ -844,15 +844,15 @@ impl Ev {
             );
         }
         let Some(to) = to else {
-            let list = V::Gen(new_gen(GenKind::Count { from: a.clone(), to: None }), 0);
+            let list = V::Gen(new_gen(GenKind::Count { from: num_rational::BigRational::clone(&a.clone()), to: None }), 0);
             return Ok(V::Listed(Rc::new(ListedV {
                 list,
-                members: V::range(Some(a.clone()), None, true),
+                members: V::range(Some(num_rational::BigRational::clone(&a.clone())), None, true),
             })));
         };
         let to = self.need(to, span)?;
         let V::Val(Value::Num(z)) = &to else {
-            let list = self.range_residual(a.clone(), &to, span)?;
+            let list = self.range_residual(num_rational::BigRational::clone(&a.clone()), &to, span)?;
             let members = match &list {
                 V::Res(_, s) => self.res_member_set(s).unwrap_or(V::Any),
                 _ => V::Any,
@@ -862,13 +862,13 @@ impl Ev {
         // the end, rounded up to a whole number: `0..2.5` is 0, 1 and 2
         let z = z.ceil();
         let list = V::Gen(
-            new_gen(GenKind::Count { from: a.clone(), to: Some(z.clone()) }),
+            new_gen(GenKind::Count { from: num_rational::BigRational::clone(&a.clone()), to: Some(z.clone()) }),
             0,
         );
         let members = if &z <= a {
             V::Never
         } else {
-            V::range(Some(a.clone()), Some(z - rat(1)), true)
+            V::range(Some(num_rational::BigRational::clone(&a.clone())), Some(z - rat(1)), true)
         };
         Ok(V::Listed(Rc::new(ListedV { list, members })))
     }
@@ -896,7 +896,7 @@ impl Ev {
                 )
             }
         };
-        let at = self.cx.const_term(Value::Num(a.clone()));
+        let at = self.cx.const_term(Value::Num(std::rc::Rc::new(a.clone())));
         let md = crate::value::range(Some(a.clone()), Some(hi), true);
         let d = Rc::new(Desc::VecT(vec![], Some(md.clone())));
         let t = self
@@ -1320,7 +1320,7 @@ pub(crate) fn for_chooses(f: &ast::For) -> bool {
 /// the same set as `Int: >= 0: < 65536`, and costs as little to keep and to ask.
 fn whole_run(xs: &[V]) -> Option<V> {
     let num = |v: &V| match v {
-        V::Val(Value::Num(n)) if crate::value::is_whole(n) => Some(n.clone()),
+        V::Val(Value::Num(n)) if crate::value::is_whole(n) => Some(crate::value::Rat::clone(n)),
         _ => None,
     };
     if xs.len() < 2 {
@@ -1334,7 +1334,7 @@ fn whole_run(xs: &[V]) -> Option<V> {
             return None;
         }
     }
-    Some(V::Ty(crate::value::range(Some(lo), Some(at), true)))
+    Some(V::Ty(crate::value::range(Some(num_rational::BigRational::clone(&lo)), Some(num_rational::BigRational::clone(&at)), true)))
 }
 
 /// Whether `v` is the walk of a range: the whole numbers from one up, known (`0..5`, `0..`)
@@ -1366,7 +1366,7 @@ impl Ev {
         };
         match &g.kind {
             GenKind::Count { from, .. } => {
-                self.arith(ast::BinOp::Add, V::Val(Value::Num(from.clone())), i, span)
+                self.arith(ast::BinOp::Add, V::Val(Value::Num(std::rc::Rc::new(from.clone()))), i, span)
             }
             GenKind::For { f, env, source } if f.get().clauses.len() == 1 && !for_chooses(f.get()) => {
                 let (f, env, source) = (f.clone(), env.clone(), source.clone());
@@ -1395,7 +1395,7 @@ impl Ev {
         match &g.kind {
             GenKind::Count { from, .. } => {
                 let a = from.clone() + rat(*off as i64);
-                let z = self.arith(ast::BinOp::Add, k, V::Val(Value::Num(a.clone())), span)?;
+                let z = self.arith(ast::BinOp::Add, k, V::Val(Value::Num(std::rc::Rc::new(a.clone()))), span)?;
                 self.range_residual(a, &z, span)
             }
             GenKind::For { f, env, source } if f.get().clauses.len() == 1 && !for_chooses(f.get()) => {

@@ -332,10 +332,10 @@ pub(crate) fn desc_text(d: &crate::value::Desc) -> String {
         Desc::Range { lo, hi, whole } => {
             let mut parts = vec![if *whole { "Int".to_string() } else { "Rational".to_string() }];
             if let Some(l) = lo {
-                parts.push(format!(">= {}", Value::Num(l.clone())));
+                parts.push(format!(">= {}", Value::Num(std::rc::Rc::new(l.clone()))));
             }
             if let Some(h) = hi {
-                parts.push(format!("<= {}", Value::Num(h.clone())));
+                parts.push(format!("<= {}", Value::Num(std::rc::Rc::new(h.clone()))));
             }
             parts.join(": ")
         }

@@ -85,7 +85,7 @@ impl V {
             return V::Never;
         }
         if let Some(x) = ns.single() {
-            return V::Val(Value::Num(x.clone()));
+            return V::Val(Value::Num(std::rc::Rc::new(x.clone())));
         }
         if let Some((l, h, whole)) = ns.one_interval() {
             let end = |b: &Bound<crate::value::Rat>| match b {
@@ -318,7 +318,7 @@ pub struct Lit {
     /// `..from`
     pub copies: Vec<ast::Expr>,
     /// The names its statements make.
-    pub written: BTreeSet<String>,
+    pub written: Rc<BTreeSet<String>>,
     pub line: usize,
 }
 
@@ -326,7 +326,8 @@ pub struct Lit {
 /// of the same definition.
 #[derive(Default)]
 pub struct Group {
-    pub names: RefCell<BTreeSet<String>>,
+    /// (shared with the literal that wrote them while no other piece adds to them)
+    pub names: RefCell<Rc<BTreeSet<String>>>,
     /// The name the definition gives the value being defined (`e` of `e: { … }`), when it
     /// gives one: inside the braces it is `this`, the whole value (`eval.rs`, `value_name`).
     /// It is among `names` too: it is a name of this scope.
@@ -533,13 +534,13 @@ pub struct Refine {
     pub mid: usize,
     pub end: usize,
     /// `A` as the program writes it, for errors.
-    pub left: String,
+    pub left: Rc<str>,
     /// Where `A: B` is written.
     pub at: proc_macro2::Span,
     /// Whether `B` is braces written there (an error about a field is then at the field).
     pub braces: bool,
     /// `B` as the program writes it (`{ … }` for braces), for errors.
-    pub right: String,
+    pub right: Rc<str>,
 }
 
 /// The struct values one evaluator made, so that their memos can be emptied when it is
@@ -718,7 +719,7 @@ impl StructV {
         for p in &self.pieces {
             match p {
                 Piece::Lit { lit, skip, .. } => {
-                    for n in &lit.written {
+                    for n in lit.written.iter() {
                         if !skip.contains(n) {
                             out.insert(n.clone());
                         }

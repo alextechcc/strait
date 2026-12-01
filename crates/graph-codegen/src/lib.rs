@@ -785,7 +785,7 @@ impl<'c> Gen<'c> {
                 (self.ty(&r), self.const_expr(value, &r)?, false)
             }
             Value::Num(n) => {
-                let d = range(Some(n.clone()), Some(n.clone()), true);
+                let d = range(Some(graph_compiler::value::Rat::clone(&n.clone())), Some(graph_compiler::value::Rat::clone(&n.clone())), true);
                 let Repr::Int(t) = diag(self.cx.repr_of(&d, span))? else {
                     return bug("a whole number that is not an integer");
                 };
@@ -797,7 +797,7 @@ impl<'c> Gen<'c> {
                 let nums: Option<Vec<&Rat>> = vals
                     .iter()
                     .map(|v| match v {
-                        Value::Num(n) if is_whole(n) => Some(n),
+                        Value::Num(n) if is_whole(n) => Some(&**n),
                         _ => None,
                     })
                     .collect();
@@ -2225,7 +2225,7 @@ impl<'c> Gen<'c> {
                     return bug("exact division at run time");
                 }
                 // (by a known number above 0 the quotient is no larger than what is divided)
-                let by_positive = matches!(&self.cx.terms[a[1] as usize], Term::Const(Value::Num(n)) if *n > Rat::from_integer(0.into()));
+                let by_positive = matches!(&self.cx.terms[a[1] as usize], Term::Const(Value::Num(n)) if *n > std::rc::Rc::new(Rat::from_integer(0.into())));
                 let mut cty = Self::compute_ty(&[r, &reprs[0], &reprs[1]]);
                 // a quotient can be one step beyond its operands' type (`i32::MIN / -1` is
                 // 2^31): computed one size wider; a remainder fits at its operands' type, but
@@ -2257,7 +2257,7 @@ impl<'c> Gen<'c> {
                         // Rust's own `%` is exact and cannot overflow
                     Op::Rem
                         if matches!(&self.cx.terms[a[1] as usize], Term::Const(Value::Num(n))
-                            if !num_traits::Zero::is_zero(n) && *n != -Rat::from_integer(1.into())) =>
+                            if !num_traits::Zero::is_zero(&**n) && **n != -Rat::from_integer(1.into())) =>
                     {
                         quote!((#x % #y))
                     }
@@ -6324,7 +6324,7 @@ impl<'c> Gen<'c> {
                 }
                 // the operation on the other side's constant is this side's constant
                 let num = |t: TermId| match &self.cx.terms[t as usize] {
-                    Term::Const(Value::Num(n)) => Some(n.clone()),
+                    Term::Const(Value::Num(n)) => Some(Rat::clone(n)),
                     _ => None,
                 };
                 let vals: Option<Vec<Rat>> = (0..args.len())
@@ -6335,9 +6335,9 @@ impl<'c> Gen<'c> {
                     (Op::Lt, [a, b]) => self.cx.term_const_bool(kx) == Some(a < b),
                     (Op::Le, [a, b]) => self.cx.term_const_bool(kx) == Some(a <= b),
                     (Op::Eq, [a, b]) => self.cx.term_const_bool(kx) == Some(a == b),
-                    (Op::Add, [a, b]) => num(kx) == Some(a + b),
-                    (Op::Sub, [a, b]) => num(kx) == Some(a - b),
-                    (Op::Mul, [a, b]) => num(kx) == Some(a * b),
+                    (Op::Add, [a, b]) => num(kx) == Some(graph_compiler::value::Rat::clone(&std::rc::Rc::new(a + b))),
+                    (Op::Sub, [a, b]) => num(kx) == Some(graph_compiler::value::Rat::clone(&std::rc::Rc::new(a - b))),
+                    (Op::Mul, [a, b]) => num(kx) == Some(graph_compiler::value::Rat::clone(&std::rc::Rc::new(a * b))),
                     _ => false,
                 };
                 if !same {
@@ -6935,7 +6935,7 @@ impl<'c> Gen<'c> {
             return false;
         };
         let t = |x: TermId| &self.cx.terms[x as usize];
-        let zero = |x: TermId| matches!(t(x), Term::Const(Value::Num(n)) if *n == Rat::from_integer(0.into()));
+        let zero = |x: TermId| matches!(t(x), Term::Const(Value::Num(n)) if *n == std::rc::Rc::new(Rat::from_integer(0.into())));
         let param = |x: TermId| matches!(t(x), Term::Param(_, 0));
         match t(b) {
             Term::Prim(Op::Not, a) if a.len() == 1 => match t(a[0]) {
@@ -9538,7 +9538,7 @@ impl<'c> Gen<'c> {
         };
         if let Term::Prim(Op::Not, a) = self.cx.terms[t as usize].clone() {
             if let Term::Prim(Op::Eq, v) = self.cx.terms[a[0] as usize].clone() {
-                let zero = |g: &Self, x: TermId| matches!(&g.cx.terms[x as usize], Term::Const(Value::Num(n)) if n == &Rat::from_integer(0.into()));
+                let zero = |g: &Self, x: TermId| matches!(&g.cx.terms[x as usize], Term::Const(Value::Num(n)) if **n == Rat::from_integer(0.into()));
                 let x = if zero(self, v[1]) {
                     v[0]
                 } else if zero(self, v[0]) {
@@ -9753,7 +9753,7 @@ impl<'c> Gen<'c> {
     /// Bools and texts only).
     fn default_value(&self, r: &Repr) -> Option<Value> {
         Some(match r {
-            Repr::Int(_) => Value::Num(Rat::from_integer(0.into())),
+            Repr::Int(_) => Value::Num(std::rc::Rc::new(Rat::from_integer(0.into()))),
             Repr::F64 => Value::F64(0.0),
             Repr::F32 => Value::F32(0.0),
             Repr::Bool => self.cx.bool_val(false),
@@ -9771,7 +9771,7 @@ impl<'c> Gen<'c> {
         }
         let ev = |x: TermId| self.eval_known(x, params, depth + 1);
         let num = |v: Value| match v {
-            Value::Num(n) => Some(n),
+            Value::Num(n) => Some(Rat::clone(&n)),
             _ => None,
         };
         Some(match &self.cx.terms[t as usize] {
@@ -9786,18 +9786,18 @@ impl<'c> Gen<'c> {
                 let vs: Vec<Value> = a.iter().map(|x| ev(*x)).collect::<Option<_>>()?;
                 match (op, vs.as_slice()) {
                     (Op::Not, [x]) => self.cx.bool_val(!self.cx.as_bool(x)?),
-                    (Op::Neg, [x]) => Value::Num(-num(x.clone())?),
+                    (Op::Neg, [x]) => Value::Num(std::rc::Rc::new(-num(x.clone())?)),
                     (Op::Eq, [x, y]) => self.cx.bool_val(x == y),
                     (Op::Lt | Op::Le | Op::Add | Op::Sub | Op::Mul | Op::Rem, [x, y]) => {
                         let (x, y) = (num(x.clone())?, num(y.clone())?);
                         match op {
                             Op::Lt => self.cx.bool_val(x < y),
                             Op::Le => self.cx.bool_val(x <= y),
-                            Op::Add => Value::Num(x + y),
-                            Op::Sub => Value::Num(x - y),
-                            Op::Mul => Value::Num(x * y),
+                            Op::Add => Value::Num(std::rc::Rc::new(x + y)),
+                            Op::Sub => Value::Num(std::rc::Rc::new(x - y)),
+                            Op::Mul => Value::Num(std::rc::Rc::new(x * y)),
                             _ if y.is_zero() => return None,
-                            _ => Value::Num(x.clone() - (x / y.clone()).trunc() * y),
+                            _ => Value::Num(std::rc::Rc::new(x.clone() - (x / y.clone()).trunc() * y)),
                         }
                     }
                     _ => return None,

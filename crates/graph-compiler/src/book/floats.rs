@@ -145,7 +145,7 @@ impl Ev {
         } else if f == 0.0 && f.is_sign_negative() {
             id(self, "MinusZero")
         } else {
-            V::Val(Value::Num(f64_to_rat(f).expect("a finite float")))
+            V::Val(Value::Num(std::rc::Rc::new(f64_to_rat(f).expect("a finite float"))))
         }
     }
 
@@ -392,12 +392,12 @@ impl Ev {
                     Desc::Range { lo, hi, whole: false } => {
                         let mut acc = ev.cx.const_bool(true);
                         if let Some(l) = lo {
-                            let c = ev.cx.const_term(Value::Num(l.clone()));
+                            let c = ev.cx.const_term(Value::Num(std::rc::Rc::new(l.clone())));
                             let x = cmp(ev, Op::Le, c, t);
                             acc = ev.cx.and_term(acc, x);
                         }
                         if let Some(h) = hi {
-                            let c = ev.cx.const_term(Value::Num(h.clone()));
+                            let c = ev.cx.const_term(Value::Num(std::rc::Rc::new(h.clone())));
                             let x = cmp(ev, Op::Le, t, c);
                             acc = ev.cx.and_term(acc, x);
                         }
@@ -442,7 +442,7 @@ impl Ev {
                             Excluded(r) => (r.clone(), true),
                             Unbounded => continue,
                         };
-                        let c = ev.cx.const_term(Value::Num(r));
+                        let c = ev.cx.const_term(Value::Num(std::rc::Rc::new(r)));
                         let x = match (below, strict) {
                             (true, false) => cmp(ev, Op::Le, c, t),
                             (true, true) => cmp(ev, Op::Lt, c, t),
@@ -512,8 +512,8 @@ impl Ev {
             _ => V::Never,
         };
         let k = match digits {
-            V::Val(Value::Num(r)) if r == crate::value::rat(53) => FKind::F64,
-            V::Val(Value::Num(r)) if r == crate::value::rat(24) => FKind::F32,
+            V::Val(Value::Num(r)) if r == std::rc::Rc::new(crate::value::rat(53)) => FKind::F64,
+            V::Val(Value::Num(r)) if r == std::rc::Rc::new(crate::value::rat(24)) => FKind::F32,
             _ => return super::eval::unsupported(span, "IEEE's operation, as the program runs, in a format other than binary64 or binary32"),
         };
         let pop = match op.as_str() {

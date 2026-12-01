@@ -534,7 +534,7 @@ impl Writer<'_> {
             Term::MkRecord(es) => {
                 // positions 0, 1, … are a list; names are a struct
                 let positions = es.iter().enumerate().all(
-                    |(i, (k, _))| matches!(k, Value::Num(r) if *r == crate::value::rat(i as i64)),
+                    |(i, (k, _))| matches!(k, Value::Num(r) if *r == std::rc::Rc::new(crate::value::rat(i as i64))),
                 );
                 let parts: Vec<String> = es
                     .iter()

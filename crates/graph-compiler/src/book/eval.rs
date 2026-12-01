@@ -462,6 +462,10 @@ pub struct Ev {
     pub writing_pattern: bool,
     /// How many `A: B` are being met (`refine`): their pieces are kept as written.
     pub refining: u32,
+    /// The sets of `builtin`, made once: `Number`, `Str`, `Id`.
+    pub builtins: (Option<Rc<Desc>>, Option<Rc<Desc>>, Option<Rc<Desc>>),
+    /// The fields of a struct narrowed (`refined_env`) made of whole literals, by them.
+    pub refined_names: FastMap<Vec<usize>, Rc<BTreeSet<String>>>,
     /// How large each of the caches kept by address was after it was last let go of what
     /// is gone (`prune_dead`): `list_fits`, `list_views`, `rests`, `twins`.
     pub cache_marks: [usize; 6],
@@ -897,6 +901,8 @@ impl Ev {
             collect_at: super::collect::COLLECT_MIN,
             writing_pattern: false,
             refining: 0,
+            builtins: (None, None, None),
+            refined_names: FastMap::default(),
             cache_marks: [0; 6],
             round: 0,
             listed_tested: false,
@@ -1536,7 +1542,7 @@ impl Ev {
             B::Add | B::Sub | B::Mul | B::Div | B::Rem if a.is_never() => self.why_empty(left, env),
             B::Add | B::Sub | B::Mul | B::Div | B::Rem if b.is_never() => self.why_empty(right, env),
             B::Div | B::Rem => match &b {
-                V::Val(Value::Num(r)) if num_traits::Zero::is_zero(r) => Some(format!(
+                V::Val(Value::Num(r)) if num_traits::Zero::is_zero(&**r) => Some(format!(
                     "{} divides by zero, and that has no value (section 2)",
                     quoted(e)
                 )),
@@ -2179,10 +2185,11 @@ impl Ev {
     /// Every other named set (`Rational`, `Int`, `Int32`, `Float64`, `F64`, `Bool`) is written in the
     /// prelude (`prelude.graph`).
     pub fn builtin(&mut self, name: &str) -> Option<V> {
+        // (each kept once: a set is read far more often than it is written)
         Some(match name {
-            "Number" => V::Ty(range(None, None, false)),
-            "Str" => V::Ty(Rc::new(Desc::Str)),
-            "Id" => V::Ty(Rc::new(Desc::Tags)),
+            "Number" => V::Ty(self.builtins.0.get_or_insert_with(|| range(None, None, false)).clone()),
+            "Str" => V::Ty(self.builtins.1.get_or_insert_with(|| Rc::new(Desc::Str)).clone()),
+            "Id" => V::Ty(self.builtins.2.get_or_insert_with(|| Rc::new(Desc::Tags)).clone()),
             // the library's tags (section 10), kept in `opfields.rs`
             _ => return self.library_tag(name).map(V::Val),
         })
@@ -2213,7 +2220,7 @@ impl Ev {
                 // `e: { … }`: `e` names the value being defined (`value_name`)
                 if group.value_name.borrow().is_none() {
                     if let Some(n) = self.value_name(e, env) {
-                        group.names.borrow_mut().insert(n.clone());
+                        Rc::make_mut(&mut group.names.borrow_mut()).insert(n.clone());
                         *group.value_name.borrow_mut() = Some(n);
                     }
                 }
@@ -2235,7 +2242,7 @@ impl Ev {
                 let Some(r) = rule else { return Ok(v) };
                 let name = group.value_name.borrow().clone().expect("just seen");
                 let whole = Rc::new(Group::default());
-                whole.names.borrow_mut().insert(name.clone());
+                Rc::make_mut(&mut whole.names.borrow_mut()).insert(name.clone());
                 *whole.value_name.borrow_mut() = Some(name);
                 let rule = Rc::new(RuleV {
                     names: r.names.clone(),
@@ -2309,12 +2316,12 @@ impl Ev {
                     start: 0,
                     mid,
                     end: m.pieces.len(),
-                    left: self.quoted_of(left).to_string(),
+                    left: self.quoted_of(left),
                     at: span,
                     braces: matches!(right.kind, ast::ExprKind::Struct { .. }),
                     right: match right.kind {
-                        ast::ExprKind::Struct { .. } => "`{ … }`".to_string(),
-                        _ => self.quoted_of(right).to_string(),
+                        ast::ExprKind::Struct { .. } => Rc::from("`{ … }`"),
+                        _ => self.quoted_of(right),
                     },
                 });
             }
@@ -2336,11 +2343,29 @@ impl Ev {
         let V::Struct(sv) = &a else {
             return Ok(env.clone());
         };
-        let names = sv.fields();
+        // (the same definition's fields each time it is narrowed: one set, shared)
+        let key: Vec<usize> = sv
+            .pieces
+            .iter()
+            .map(|p| match p {
+                Piece::Lit { lit, skip, .. } if skip.is_empty() => lit.key,
+                _ => 0,
+            })
+            .collect();
+        let shared = key.iter().all(|k| *k != 0);
+        if shared {
+            if let Some(names) = self.refined_names.get(&key) {
+                return Ok(if names.is_empty() { env.clone() } else { push(env, Frame::Refined(names.clone())) });
+            }
+        }
+        let names = Rc::new(sv.fields());
+        if shared {
+            self.refined_names.insert(key, names.clone());
+        }
         if names.is_empty() {
             return Ok(env.clone());
         }
-        Ok(push(env, Frame::Refined(Rc::new(names))))
+        Ok(push(env, Frame::Refined(names)))
     }
 
     /// The name a definition gives the value it describes: in `e: { … }` (the pattern that
@@ -2531,7 +2556,7 @@ impl Ev {
                     stmts: vec![Rc::new(st)],
                     conds: vec![],
                     copies: vec![],
-                    written: ["right".to_string()].into_iter().collect(),
+                    written: Rc::new(["right".to_string()].into_iter().collect()),
                     line: line_of(e.span),
                 });
                 self.lits.insert(key, l.clone());
@@ -2983,7 +3008,7 @@ impl Ev {
             stmts: vec![],
             conds: vec![],
             copies: vec![],
-            written: BTreeSet::new(),
+            written: Rc::new(BTreeSet::new()),
             line: line_of(e.span),
         };
         for en in entries {
@@ -2992,7 +3017,7 @@ impl Ev {
                     ast::Left::Pattern(p) => {
                         let p = self.resolve_left(p, &own, &super::matching::Around::Env(env))?;
                         for n in p.names() {
-                            lit.written.insert(n.name.clone());
+                            Rc::make_mut(&mut lit.written).insert(n.name.clone());
                         }
                         let mut s = s.clone();
                         s.left = ast::Left::Pattern(p);
@@ -3071,7 +3096,15 @@ impl Ev {
                 );
             }
         }
-        group.names.borrow_mut().extend(lit.written.iter().cloned());
+        {
+            // (the literal's own names, shared, while no other piece adds to them)
+            let mut names = group.names.borrow_mut();
+            if names.is_empty() {
+                *names = lit.written.clone();
+            } else if !lit.written.iter().all(|n| names.contains(n)) {
+                Rc::make_mut(&mut names).extend(lit.written.iter().cloned());
+            }
+        }
         group.copied.borrow_mut().retain(|n, _| !lit.written.contains(n));
         if super::literals::file_of(env) == Some(0) && self.unused.own_keys.insert(lit.key) {
             self.unused.own.push((lit.clone(), e.span));
@@ -3181,7 +3214,7 @@ impl Ev {
                 if Some(f.as_str()) == root && !lit.written.contains(&f) {
                     continue;
                 }
-                if group.names.borrow_mut().insert(f.clone()) {
+                if !group.names.borrow().contains(&f) && Rc::make_mut(&mut group.names.borrow_mut()).insert(f.clone()) {
                     group.copied.borrow_mut().insert(f, (lit_rc.clone(), k));
                 }
             }
@@ -5044,7 +5077,7 @@ impl Ev {
             if let Some(l) = super::listsets::layout_of(set) {
                 let t = *t;
                 return match &i {
-                    V::Val(Value::Num(r)) if crate::value::is_whole(r) && !num_traits::Signed::is_negative(r) => {
+                    V::Val(Value::Num(r)) if crate::value::is_whole(r) && !num_traits::Signed::is_negative(&**r) => {
                         let k = num_traits::ToPrimitive::to_usize(r.numer()).unwrap_or(usize::MAX);
                         self.layout_index(t, &l, k, span)
                     }
@@ -5065,8 +5098,8 @@ impl Ev {
         };
         // a position below 0 counts from the end: `xs[-1]` is the last member, `xs[-2]` the
         // one before (section 4, Lists)
-        if num_traits::Signed::is_negative(&k) {
-            return self.index_from_end(b, k, span);
+        if num_traits::Signed::is_negative(&*k) {
+            return self.index_from_end(b, num_rational::BigRational::clone(&k), span);
         }
         let n = num_traits::ToPrimitive::to_usize(k.numer()).unwrap_or(usize::MAX);
         // a member of a list kept as members is read where it is, not by walking `rest` a
@@ -5107,9 +5140,9 @@ impl Ev {
         // a list whose length is known only as the program runs: its length, then the
         // position counted from the start
         let len = self.get_field(b.clone(), "len", span)?;
-        let j = self.arith(ast::BinOp::Add, len, V::Val(Value::Num(k)), span)?;
+        let j = self.arith(ast::BinOp::Add, len, V::Val(Value::Num(std::rc::Rc::new(k))), span)?;
         if let V::Val(Value::Num(r)) = &j {
-            if num_traits::Signed::is_negative(r) {
+            if num_traits::Signed::is_negative(&**r) {
                 return Ok(self.none_value());
             }
         }

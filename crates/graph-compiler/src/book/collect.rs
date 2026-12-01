@@ -264,7 +264,7 @@ fn reads_no_scope(sv: &StructV) -> bool {
                 if !lit.conds.is_empty() && !checked {
                     return false;
                 }
-                for n in &lit.written {
+                for n in lit.written.iter() {
                     if !skip.contains(n) && !kept(&memo, n) {
                         return false;
                     }

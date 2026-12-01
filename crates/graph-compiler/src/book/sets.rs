@@ -173,25 +173,25 @@ fn ns_of(v: &V, loose: bool) -> Option<NS> {
                 nan: false,
             })
         }
-        V::Val(Value::Num(r)) => Some(NS::point(r.clone(), KE)),
+        V::Val(Value::Num(r)) => Some(NS::point(num_rational::BigRational::clone(&r.clone()), KE)),
         V::Val(x @ Value::F64(_)) => float_rat(x).map(|r| NS::point(r, KF64)),
         V::Val(x @ Value::F32(_)) => float_rat(x).map(|r| NS::point(r, KF32)),
         V::Cmp(op, x) => {
             let r = match &**x {
                 V::Val(Value::Num(r)) => r.clone(),
-                V::Val(f @ (Value::F64(_) | Value::F32(_))) => float_rat(f)?,
+                V::Val(f @ (Value::F64(_) | Value::F32(_))) => std::rc::Rc::new(float_rat(f)?),
                 _ => return None,
             };
             let k = KE | KF64 | KF32;
             let mut n = NS::all(k, false);
             match op {
-                ast::Compare::Gt => n.lo = Some((r, true)),
-                ast::Compare::Ge => n.lo = Some((r, false)),
-                ast::Compare::Lt => n.hi = Some((r, true)),
-                ast::Compare::Le => n.hi = Some((r, false)),
+                ast::Compare::Gt => n.lo = Some((num_rational::BigRational::clone(&r), true)),
+                ast::Compare::Ge => n.lo = Some((num_rational::BigRational::clone(&r), false)),
+                ast::Compare::Lt => n.hi = Some((num_rational::BigRational::clone(&r), true)),
+                ast::Compare::Le => n.hi = Some((num_rational::BigRational::clone(&r), false)),
                 ast::Compare::Eq => {
-                    n.lo = Some((r.clone(), false));
-                    n.hi = Some((r, false));
+                    n.lo = Some((num_rational::BigRational::clone(&r.clone()), false));
+                    n.hi = Some((num_rational::BigRational::clone(&r), false));
                 }
                 ast::Compare::Ne => return None,
             }
@@ -360,7 +360,7 @@ impl Ev {
     pub fn to_desc(&mut self, v: &V) -> Rc<Desc> {
         match v {
             V::Never => Rc::new(Desc::Never),
-            V::Val(Value::Num(r)) => range(Some(r.clone()), Some(r.clone()), is_whole(r)),
+            V::Val(Value::Num(r)) => range(Some(num_rational::BigRational::clone(&r.clone())), Some(num_rational::BigRational::clone(&r.clone())), is_whole(r)),
             V::Val(x) => crate::value::single(x.clone()),
             V::Ty(d) => d.clone(),
             V::Num(ns) => {
@@ -455,10 +455,10 @@ impl Ev {
             }
             V::Cmp(op, x) => match (op, &**x) {
                 (ast::Compare::Gt | ast::Compare::Ge, V::Val(Value::Num(r))) => {
-                    range(Some(r.clone()), None, false)
+                    range(Some(num_rational::BigRational::clone(&r.clone())), None, false)
                 }
                 (ast::Compare::Lt | ast::Compare::Le, V::Val(Value::Num(r))) => {
-                    range(None, Some(r.clone()), false)
+                    range(None, Some(num_rational::BigRational::clone(&r.clone())), false)
                 }
                 _ => crate::types::any(),
             },
@@ -564,8 +564,8 @@ impl Ev {
         for (x, y) in [(&a, &b), (&b, &a)] {
             if let (Val(Value::Num(n)), Ty(d)) = (x, y) {
                 if let crate::value::Desc::Range { lo, hi, whole } = &**d {
-                    let inside = lo.as_ref().is_none_or(|l| n >= l)
-                        && hi.as_ref().is_none_or(|h| n <= h)
+                    let inside = lo.as_ref().is_none_or(|l| &**n >= l)
+                        && hi.as_ref().is_none_or(|h| &**n <= h)
                         && (!*whole || n.is_integer());
                     if inside && self.export_read_of(x).is_none() {
                         return Ok(x.clone());
@@ -1648,7 +1648,7 @@ impl Ev {
                 _ => None,
             };
             if let Some(p) = gap {
-                let c = self.cx.const_term(Value::Num(p));
+                let c = self.cx.const_term(Value::Num(std::rc::Rc::new(p)));
                 let eq = self.cx.term(Term::Prim(Op::Eq, vec![t, c]), b.clone());
                 let ne = self.cx.not_term(eq);
                 if whole && !self.cx.whole(t, true) {
@@ -1666,12 +1666,12 @@ impl Ev {
             };
             let mut one = self.cx.range_test(t, &incl(lo), &incl(hi), whole && !self.cx.whole(t, true));
             if let Excluded(v) = lo {
-                let c = self.cx.const_term(Value::Num(v.clone()));
+                let c = self.cx.const_term(Value::Num(std::rc::Rc::new(v.clone())));
                 let s = self.cx.term(Term::Prim(Op::Lt, vec![c, t]), b.clone());
                 one = self.cx.and_term(one, s);
             }
             if let Excluded(v) = hi {
-                let c = self.cx.const_term(Value::Num(v.clone()));
+                let c = self.cx.const_term(Value::Num(std::rc::Rc::new(v.clone())));
                 let s = self.cx.term(Term::Prim(Op::Lt, vec![t, c]), b.clone());
                 one = self.cx.and_term(one, s);
             }
@@ -1681,7 +1681,7 @@ impl Ev {
             if !whole {
                 // `t % m` is `r` (from 0 up) or `r - m` (below 0), Rust's `%` being signed
                 // as `t`: for one of the remainders
-                let mc = self.cx.const_term(Value::Num(m.clone()));
+                let mc = self.cx.const_term(Value::Num(std::rc::Rc::new(m.clone())));
                 let w = m.is_integer() && res.iter().all(|r| r.is_integer());
                 let below = m - Rat::from_integer(1.into());
                 let rd = range(Some(-below.clone()), Some(below), w);
@@ -1693,7 +1693,7 @@ impl Ev {
                         alts.push(r - m);
                     }
                     for a in alts {
-                        let c = self.cx.const_term(Value::Num(a));
+                        let c = self.cx.const_term(Value::Num(std::rc::Rc::new(a)));
                         let eq = self.cx.term(Term::Prim(Op::Eq, vec![rem, c]), b.clone());
                         step = self.cx.or_term(step, eq);
                     }
@@ -2364,7 +2364,7 @@ pub fn exact_part(v: &V) -> Option<NumSet> {
     match v {
         V::Never => Some(NumSet::empty()),
         V::Any => Some(NumSet::all()),
-        V::Val(Value::Num(r)) => Some(NumSet::point(r.clone())),
+        V::Val(Value::Num(r)) => Some(NumSet::point(num_rational::BigRational::clone(&r.clone()))),
         V::Val(_) => Some(NumSet::empty()),
         V::Num(ns) => Some((**ns).clone()),
         V::Ty(d) => match &**d {
@@ -2374,7 +2374,7 @@ pub fn exact_part(v: &V) -> Option<NumSet> {
             _ => None,
         },
         V::Cmp(op, x) => match &**x {
-            V::Val(Value::Num(r)) => Some(NumSet::compared(*op, r.clone())),
+            V::Val(Value::Num(r)) => Some(NumSet::compared(*op, num_rational::BigRational::clone(&r.clone()))),
             _ => None,
         },
         V::Union(xs) => {
@@ -2450,7 +2450,7 @@ fn ns_to_range(n: &NS) -> V {
     });
     if let (Some(l), Some(h)) = (&lo, &hi) {
         if l == h {
-            return V::Val(Value::Num(l.clone()));
+            return V::Val(Value::Num(std::rc::Rc::new(l.clone())));
         }
     }
     V::Ty(range(lo, hi, n.whole))
@@ -2473,8 +2473,8 @@ pub fn value_in_desc(x: &Value, d: &Desc) -> bool {
         (_, Desc::Any) => true,
         (Value::Num(r), Desc::Range { lo, hi, whole }) => {
             (!*whole || is_whole(r))
-                && lo.as_ref().is_none_or(|l| r >= l)
-                && hi.as_ref().is_none_or(|h| r <= h)
+                && lo.as_ref().is_none_or(|l| &**r >= l)
+                && hi.as_ref().is_none_or(|h| &**r <= h)
         }
         (Value::F64(_), Desc::F64) => true,
         (Value::F32(_), Desc::F32) => true,

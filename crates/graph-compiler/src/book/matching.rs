@@ -1795,7 +1795,7 @@ impl Ev {
                             if let V::Val(Value::Num(b)) = &**y {
                                 match op {
                                     ast::Compare::Gt => {
-                                        nhi = Some(nhi.map_or(b.clone(), |h| h.min(b.clone())))
+                                        nhi = Some(nhi.map_or(num_rational::BigRational::clone(&b.clone()), |h| h.min(num_rational::BigRational::clone(&b.clone()))))
                                     }
                                     // whole numbers below `b`: up to `ceil(b) - 1`
                                     ast::Compare::Ge => match step(&b.ceil(), false) {
@@ -1805,7 +1805,7 @@ impl Ev {
                                         None => return Ok(s),
                                     },
                                     ast::Compare::Lt => {
-                                        nlo = Some(nlo.map_or(b.clone(), |l| l.max(b.clone())))
+                                        nlo = Some(nlo.map_or(num_rational::BigRational::clone(&b.clone()), |l| l.max(num_rational::BigRational::clone(&b.clone()))))
                                     }
                                     // whole numbers above `b`: from `floor(b) + 1`
                                     ast::Compare::Le => match step(&b.floor(), true) {
@@ -1884,7 +1884,7 @@ impl Ev {
                             return Ok(V::Never);
                         }
                         if l == h {
-                            return Ok(V::Val(Value::Num(l.clone())));
+                            return Ok(V::Val(Value::Num(std::rc::Rc::new(l.clone()))));
                         }
                     }
                     return Ok(V::Ty(range(nlo, nhi, whole)));

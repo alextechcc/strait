@@ -485,7 +485,7 @@ impl Ev {
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
                 if shape_keys.contains(&lit.key) {
-                    for f in &lit.written {
+                    for f in lit.written.iter() {
                         if !skip.contains(f) && !matches!(f.as_str(), "first" | "rest" | "len") {
                             out.insert(f.clone());
                         }
@@ -497,7 +497,7 @@ impl Ev {
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
                 if !shape_keys.contains(&lit.key) {
-                    for f in &lit.written {
+                    for f in lit.written.iter() {
                         if !skip.contains(f) {
                             out.remove(f);
                         }
