@@ -646,4 +646,59 @@ things (and a handler that is sent events needs one anyway).
   that read one themselves (`sent`), found from the program's text; a copy one step ago works
   its other fields out from its steps where they are read (a value that reads the world sees
   it as it is now there, as a host's `history[1]` read already did). Not built: inputs kept by
-  what is read of them (every event is kept), the policy as a pass, `W-KEEPS-ALL`.
+  what is read of them (every event is kept), the policy as a pass, `W-KEEPS-ALL`. (Since
+  built: the policy as a pass, `postlude.kept`/`postlude.past`, and `W-KEEPS-ALL`, branch
+  `optimizer-passes`; inputs kept by what is read of them in the evaluator, branch
+  `page-eval`, below.)
+
+### Choices taken on branch `page-eval` (2026-12-01; every recommended path)
+
+- **A field that cannot be decided where it is checked stops at once.** Reading a field
+  through a thing first checks that every field of the thing has a value; a field of an
+  element that reads its holder's field, which reads the element's events (`Row: { done_box:
+  input: EventHandler: { checked: done, … }, done: done_box.received.len % 2 == 1 }`), meets
+  `done` while `done` is being worked out. It was already "not decided there" (`outer_field`),
+  but its work went on with `done` empty, and the element's HTML walked a list not known
+  without end (`E-TOO-BIG`). Now it stops as soon as it meets such a field (a field of another
+  struct, begun before the check: evaluator-internal `E-OUTER-BUSY`, never kept, never told).
+  Nothing about the meaning changed: the field was thrown away before too.
+- **A struct whose own `id` is `id[k]` is at the place that id names** (`todos → rows → 3`),
+  so the things inside it are at its fields (`todos → rows → 3 → done_box`), as a statement's
+  are at its own (book, "Identity": an id is a path). An event into a thing inside a row made
+  while running reaches that thing, not the row.
+- **A thing inside a definition is a thing of each value of it.** A literal that writes a bare
+  `id` in a field's braces mentions its place: two values of `Row` made at two places are not
+  one value (they were twins: both rows' `remove` had the first row's id). `id[k]` is keyed by
+  its key and does not count.
+- **An element's attributes are in the order of their names** (`html.graph` walks the
+  element's fields so): `<input checked data-at="…" type="checkbox">`. The page target
+  (`events/page.rs`) wrote `data-at type checked`; target first, then the generator sorts the
+  names (the address goes where `receive` is).
+- **Inputs are kept by what is read of them** (DESIGN §5 "What is kept", in the evaluator).
+  The runtime gives a thing's input; when nothing reads more of it than its newest few members
+  and its length, each older member is let go of: kept as an event of its kind (`id`) at its
+  `place`, every other field the set it is in (`_`). What reads an input, found once from the
+  text (`events.rs`, `Reads`): its field and the handler's fields worked out from it (found
+  from the library's literal: `steps`, `history`, `sent`, …); a read is bounded when it is
+  `.len`, `[n]` with `n` written (`history[1].done`) or a `match` whose arms are list patterns
+  with no name for the rest. Any other read in a literal's braces keeps every event for the
+  things made with it (TodoMVC's rows, which walk their `received`); an unbounded field read
+  in the program's own text (`row.received`) keeps every event for every thing; a thing with a
+  rate keeps every event. The newest `2 × depth + 4` are kept (`depth` the deepest bounded
+  read: a step, its copies one and two steps ago, the events of one round). Chosen over
+  keeping the members as the input's set: a list holding a set is a set of lists, and every
+  field worked out from it became a value not known (each round made views of it).
+- **One step ago, a field nothing reads is the set it is in, once its steps were let go of.**
+  A copy one step ago given its past (`history[1]`), whose oldest step is an event let go of,
+  is given `_` for each field the keep policy found read by nothing (`Keep::unread`: the
+  library's `sent`), instead of working it out from the copy before: `sent: [one,
+  ..history[1].sent]` went down every step at each look, and down there the events' fields
+  are `_` already. While no event of its input was let go of (or the events let go of lose
+  nothing, `Pressed: { id }`), `sent` is worked out as before, so a host reading `bonus.sent`
+  sees every event sent (`event_examples`, `what_a_thing_sent_is_kept_newest_first`); a page's
+  `sent` (every `Patch`) is not kept once its `Changed`s are let go of.
+- **An input already given is what the runtime gives** before what its thing hears is worked
+  out again (`given_input`): the page's `received` asked `None | in parts` each round, which
+  worked the parts out as sets not known (1,800 terms a round on TodoMVC).
+- **The runtime's walk for things passes over the lists of an input** (`received`, `steps`,
+  `history`, `sent`: events and copies, which hold no thing the program makes).

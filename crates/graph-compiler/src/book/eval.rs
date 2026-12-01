@@ -4826,6 +4826,12 @@ impl Ev {
                 }
             }
         }
+        // an input the runtime has given already: what it gives (`inputs.rs`)
+        if !others && self.ins.is_some() {
+            if let Some(v) = self.given_input(sv, f)? {
+                return Ok(v);
+            }
+        }
         // what a thing that handles events hears, as the members of what it received
         if !others {
             acc = self.received_field(sv, f, acc)?;

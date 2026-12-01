@@ -888,14 +888,20 @@ impl Ev {
         if let Some(&b) = self.lit_place_id.borrow().get(&lit.key) {
             return b;
         }
-        let mut found = false;
+        // (a bare `id`: `id[k]` is keyed by its key and the place of the struct it is made
+        // in, not by the place of a field, `keyed_id`)
+        let mut keyed = std::collections::HashSet::new();
+        let mut ids = Vec::new();
         for st in lit.stmts.iter().chain(lit.conds.iter()) {
-            st.each_expr(&mut |e| {
-                if matches!(&e.kind, ast::ExprKind::Id { field: Some(f), .. } if f != "id") {
-                    found = true;
+            st.each_expr(&mut |e| match &e.kind {
+                ast::ExprKind::Index { base, .. } if matches!(base.kind, ast::ExprKind::Id { .. }) => {
+                    keyed.insert(&**base as *const ast::Expr);
                 }
+                ast::ExprKind::Id { field: Some(f), .. } if f != "id" => ids.push(e as *const ast::Expr),
+                _ => {}
             });
         }
+        let found = ids.iter().any(|e| !keyed.contains(e));
         self.lit_place_id.borrow_mut().insert(lit.key, found);
         found
     }

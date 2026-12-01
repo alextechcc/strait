@@ -7328,3 +7328,88 @@ Tests run: graph-compiler lib and `sections` (whole), graph `all` filtered to `b
 `parse_graph_reads_itself` and `parse_graph_coverage` (each in its own process). Not run: the
 full tiers.
 ||||||| b8c75aee
+
+## 2026-12-01 — The page of rows on the evaluator; inputs kept by what is read of them (branch `page-eval`)
+
+ROADMAP §2: the page program (`events/page.rs`'s, the page of rows) on the evaluator, then the
+memory a click costs. The choices are in DESIGN_EVENTS, "Choices taken on branch `page-eval`".
+
+**1. The page program runs on the evaluator; `events_agree::page::the_three_agree` is on.**
+Three faults, found with `crates/graph-compiler/examples/ev_script.rs` (new: a program on events
+run from a script of `input <- event` lines, `? expression` to show a value):
+
+- *`E-TOO-BIG` at the start* (`Row: { done_box: input: EventHandler: { checked: done, … },
+  done: done_box.received.len % 2 == 1 }`): reading `done_box.received` from `done` checks
+  every field of `done_box`; its `checked` meets `done` while `done` is worked out. The check
+  already threw such a field away (`outer_field`), but worked it out first with `done` empty:
+  the element's attributes became a list not known (`Res` of a `Seq`) and `html_part` of its
+  members (`_`, which may be a list) went down without end. Now the field stops as soon as it
+  meets a field of another struct begun before the check (`strict.rs`, `OUTER_BUSY`; the
+  evaluator keeps the fields being worked out, `fields_working`, and each `outer_field`'s
+  start, `outer_stack`). Never kept, never told.
+- *An event to a thing inside a row went to the row*: a row made in a `for` (`Row: { id:
+  id[n], … }`) had no place of its own, so `id` in its `done_box`'s braces was the definition's
+  (`Row`). A struct whose own `id` is `id[k]` is now at the place that id names (`eval.rs`,
+  `place_by_id`), and a field read of a struct with an `id` works the `id` out first so its
+  fields are placed (`todos → rows → 3 → done_box`).
+- *Two rows' buttons were one thing*: a literal writing a bare `id` in a field's braces was
+  keyed as a definition, so every `Row`'s `remove` was the first row's twin, id and all. Such a
+  literal mentions its place now (`strict.rs`, `writes_place_id`; `id[k]` does not count).
+
+Then the evaluator writes the box `<input checked data-at=… type="checkbox">` (`html.graph`
+walks an element's fields in name order), where the target wrote `data-at type checked`: the
+target first (`row_html`, its test), then the generator sorts the names (`events/page.rs`).
+Generated Rust otherwise unchanged (`targets_compare` passes).
+
+**2. Memory per click.** Measured first, in release, capped (`ev_bench todomvc 1000 -q`: five
+todos added, then clicks on the first row's box, each followed by the page's HTML), then found
+what grows with a counting allocator (`HEAP_PROFILE`) and, for the while, a report of the
+structs the collector keeps by how many events ago they were made and from which root
+(taken out again). What grew, and the fixes:
+
+- *The page's `received` worked out what the page hears each round* (`None | in parts`, the
+  parts as sets not known): 1,800 terms and views a round, held by `alt_sets`. An input the
+  runtime has given already is now what it gives, before what its thing hears is worked out
+  (`inputs.rs`, `given_input`).
+- *`sent` went down every step*: `sent: [one, ..history[1].sent]`, read by nothing, was worked
+  out on each copy one step ago, from the copy before it, at each look (O(events) a round).
+  One step ago a field the keep policy finds read by nothing (`Keep::unread`) is now `_`, the
+  set it is in, once the copy's steps hold an event let go of (`as_it_was_of`); before that it
+  is worked out as before, so a host reading `bonus.sent` (`event_examples`) still sees every
+  event sent.
+- *Inputs kept every event*: each `Changed` the page heard held the part's old and new data
+  (220 KB a click on TodoMVC). The runtime now lets go of the older members of an input when
+  nothing reads more than its newest few (`events.rs`, `Reads`: found once from the text; the
+  newest `2 × depth + 4`, and every event of the round, are kept): a member let go of keeps its
+  kind and its `place`, every other field `_` (`let_go_of`). Tried first and dropped: the
+  input's set in place of the member (a list holding a set is a set of lists: every field
+  worked out from it became a value not known, the run stopped at 4 million terms).
+- *The runtime's walk for things* passes over an input's lists (`received`, `steps`,
+  `history`, `sent`).
+- Also found: a `walk` of a row's `received` in TodoMVC (`[saved for saved: SaveEdit in
+  received]`, `editing`, `deleted`) reads the whole input, so the rows keep every event (as
+  the design says) and each click works their walks out again: the time a click takes grows
+  with the clicks.
+
+| TodoMVC, clicks | before: RSS | heap | ms a click | after: RSS | heap | ms a click |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 | 338 MB | 290 MB | 58 | 149 MB | 61 MB | 33 |
+| 200 | 752 MB | 567 MB | 76 | 173 MB | 66 MB | 37 |
+| 400 | 2,282 MB | 1,281 MB | 114 | 191 MB | 74 MB | 50 |
+| 430 | stopped: past 2,500 MB (`E-TOO-BIG`) | | | | | |
+| 500 | — | | | 222 MB | 81 MB | 49 |
+| 1,000 | — | | | 551 MB | 88 MB | 141 |
+
+(Heap is the counted heap after the event, which swings with the collector: +0.01 MB an
+event over the second half; RSS follows the highest the heap reached between collections,
+which grows with a click's work: the clicked row's whole `received` walked again. 1,000
+clicks: 59 s, mean 59 ms. Before: book-implementation-wip at 6c1817d2.)
+
+**Left** (TODO.md): the two counters still grow (`ev_bench counter 1000`: RSS 85 → 546 MB,
+heap +0.3 MB an event, 8 ms a click flat): about a hundred structs an event stay reachable
+from the page through `html.graph`'s `plain_nodes`/`plain_node`, a twin of an earlier round
+made in that round's scope holding it (a node of round r holds round r−1's `plain_nodes`,
+which holds round r−2's, …). Not following the scope of a struct whose fields are all worked
+out and read nothing of the log (as the plain collector does) did not change it and was taken
+out. The clicked row's walks over its whole `received` (time a click). The board's rows
+(task 3) not reached.
