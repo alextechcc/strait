@@ -32,6 +32,8 @@ pub struct RegexV {
     /// pattern the compiler writes, such as the texts that begin with a text, is mostly asked
     /// about by its automaton, or not at all).
     re: std::cell::OnceCell<regex::Regex>,
+    /// `src` as a part of a longer pattern (`text_pattern`), written once.
+    wrapped: std::cell::OnceCell<Rc<str>>,
 }
 
 impl RegexV {
@@ -45,16 +47,35 @@ impl RegexV {
 const MAX_PAIRS: usize = 200_000;
 
 /// A set of texts as a regex, when it is one the compiler can write so.
-pub(crate) fn text_pattern(v: &V) -> Option<String> {
+/// (Written once for a regex and for a union, which are asked about again and again: a kind
+/// of token is checked against each text the lexer reads.)
+pub(crate) fn text_pattern(v: &V) -> Option<Rc<str>> {
+    thread_local! {
+        /// The patterns of unions, by where the union is kept (each held, so that its place
+        /// stays its own while it is here).
+        static UNIONS: std::cell::RefCell<FastMap<usize, (V, Option<Rc<str>>)>> = std::cell::RefCell::new(FastMap::default());
+    }
     match v {
-        V::Regex(r) => Some(format!("(?:{})", r.src)),
-        V::Val(Value::Str(s)) => Some(regex::escape(s)),
-        V::Ty(d) if matches!(**d, Desc::Str) => Some("(?s:.*)".into()),
+        V::Regex(r) => Some(r.wrapped.get_or_init(|| Rc::from(format!("(?:{})", r.src))).clone()),
+        V::Val(Value::Str(s)) => Some(Rc::from(regex::escape(s))),
+        V::Ty(d) if matches!(**d, Desc::Str) => Some(Rc::from("(?s:.*)")),
         V::Res(_, s) => text_pattern(s),
         V::Listed(l) if !matches!(l.list, V::Res(..)) => text_pattern(&l.members),
         V::Union(xs) => {
-            let parts: Option<Vec<String>> = xs.iter().map(text_pattern).collect();
-            Some(format!("(?:{})", parts?.join("|")))
+            let at = Rc::as_ptr(xs) as *const u8 as usize;
+            if let Some(p) = UNIONS.with(|m| m.borrow().get(&at).map(|(_, p)| p.clone())) {
+                return p;
+            }
+            let parts: Option<Vec<Rc<str>>> = xs.iter().map(text_pattern).collect();
+            let p: Option<Rc<str>> = parts.map(|ps| Rc::from(format!("(?:{})", ps.join("|"))));
+            UNIONS.with(|m| {
+                let mut m = m.borrow_mut();
+                if m.len() > 4096 {
+                    m.clear();
+                }
+                m.insert(at, (v.clone(), p.clone()));
+            });
+            p
         }
         _ => None,
     }
@@ -83,7 +104,7 @@ enum Question {
     OnlyFirst,
 }
 
-type Asked = (String, String, Question);
+type Asked = (Rc<str>, Rc<str>, Question);
 
 thread_local! {
     /// What `exists` answered, by the patterns and the question: the same patterns are asked
@@ -268,7 +289,7 @@ fn exists(a: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
 
 /// Whether some text is in both patterns (`None`: the automata are too large to look through).
 pub(crate) fn patterns_meet(a: &str, b: &str) -> Option<bool> {
-    answered((a.to_string(), b.to_string(), Question::Both), |(p, q, _)| exists(p, q, |x, y| x && y))
+    answered((Rc::from(a), Rc::from(b), Question::Both), |(p, q, _)| exists(p, q, |x, y| x && y))
 }
 
 /// The shortest text accepted by `a` and not by `b`, when there is one and the automata are
@@ -317,7 +338,7 @@ impl Ev {
         }
         // (a pattern the compiler wrote, of texts written escaped: read as it is)
         if self.writing_pattern {
-            let v = V::Regex(Rc::new(RegexV { src: src.to_string(), re: std::cell::OnceCell::new() }));
+            let v = V::Regex(Rc::new(RegexV { src: src.to_string(), re: std::cell::OnceCell::new(), wrapped: std::cell::OnceCell::new() }));
             self.regex_cache.insert(src.to_string(), v.clone());
             return Ok(v);
         }
@@ -339,6 +360,7 @@ impl Ev {
         let v = V::Regex(Rc::new(RegexV {
             src: src.to_string(),
             re: std::cell::OnceCell::from(re),
+            wrapped: std::cell::OnceCell::new(),
         }));
         self.regex_cache.insert(src.to_string(), v.clone());
         Ok(v)

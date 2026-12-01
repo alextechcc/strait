@@ -432,7 +432,17 @@ impl Ev {
     /// every piece is a literal (or a field the library provides) that mentions no field of a
     /// struct around it and no name an arm made, and no field is given as a worked-out value.
     pub(crate) fn definition_key(&self, sv: &StructV) -> Option<Vec<(usize, Vec<String>)>> {
-        let mut key = Vec::new();
+        // (whether it has one, asked first: most structs mention their place, and the key is
+        // made only for those that do not)
+        let keyed = sv.pieces.iter().all(|p| match p {
+            Piece::Lit { lit, env, .. } => !self.mentions_place(lit, env),
+            Piece::Provided { .. } | Piece::Rule(_) => true,
+            _ => false,
+        });
+        if !keyed {
+            return None;
+        }
+        let mut key = Vec::with_capacity(sv.pieces.len());
         for p in &sv.pieces {
             match p {
                 Piece::Lit {
@@ -442,9 +452,6 @@ impl Ev {
                     copied,
                     ..
                 } => {
-                    if self.mentions_place(lit, env) {
-                        return None;
-                    }
                     let mut k: Vec<String> = skip.iter().cloned().collect();
                     if *copied {
                         k.push("\u{0}copied".into());
@@ -880,35 +887,61 @@ impl Ev {
 }
 
 pub(crate) fn free_in_stmt(st: &ast::Statement, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
-    free_in_stmt_at(st, &levels_of(bound), free);
+    let mut levels = Levels::of(bound);
+    free_in_stmt_at(st, &mut levels, free);
 }
 
 /// The names an expression mentions that are not made inside it or in `bound`.
 pub(crate) fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
-    free_at(e, &levels_of(bound), free);
+    let mut levels = Levels::of(bound);
+    free_at(e, &mut levels, free);
 }
 
 /// The names made around a place, each with how many scopes around it make it (one scope,
 /// `bound`, to begin with): `^name` skips as many of them as it has `^`s (section 3).
-type Levels = std::collections::BTreeMap<String, u32>;
-
-fn levels_of(bound: &BTreeSet<String>) -> Levels {
-    bound.iter().map(|n| (n.clone(), 1)).collect()
+/// (One table, counted up as a scope is entered and down as it is left: a walk of a long
+/// text of nested braces does not copy what is around at each level.)
+struct Levels<'a> {
+    counts: FastMap<&'a str, u32>,
+    /// The names of the scopes entered, one after another, and where each scope's begin.
+    entered: Vec<&'a str>,
 }
 
-/// `levels` with one scope more, which makes `names`.
-fn scope_in<'a>(levels: &Levels, names: impl IntoIterator<Item = &'a str>) -> Levels {
-    let mut inner = levels.clone();
-    let mut seen = BTreeSet::new();
-    for n in names {
-        if seen.insert(n) {
-            *inner.entry(n.to_string()).or_default() += 1;
+impl<'a> Levels<'a> {
+    fn of(bound: &'a BTreeSet<String>) -> Levels<'a> {
+        Levels { counts: bound.iter().map(|n| (n.as_str(), 1)).collect(), entered: Vec::new() }
+    }
+    fn get(&self, n: &str) -> u32 {
+        self.counts.get(n).copied().unwrap_or(0)
+    }
+    /// A scope more, which makes `names` (each once); `leave` with what this gives.
+    fn enter(&mut self, names: impl IntoIterator<Item = &'a str>) -> usize {
+        let mark = self.entered.len();
+        for n in names {
+            if !self.entered[mark..].contains(&n) {
+                self.entered.push(n);
+                *self.counts.entry(n).or_default() += 1;
+            }
+        }
+        mark
+    }
+    fn leave(&mut self, mark: usize) {
+        for n in self.entered.drain(mark..) {
+            if let Some(c) = self.counts.get_mut(n) {
+                *c -= 1;
+            }
         }
     }
-    inner
 }
 
-fn free_in_stmt_at(st: &ast::Statement, levels: &Levels, free: &mut BTreeSet<String>) {
+/// `n` noted as read freely (a text made only the first time).
+fn note_free(free: &mut BTreeSet<String>, n: &str) {
+    if !free.contains(n) {
+        free.insert(n.to_string());
+    }
+}
+
+fn free_in_stmt_at<'a>(st: &'a ast::Statement, levels: &mut Levels<'a>, free: &mut BTreeSet<String>) {
     free_at(&st.right, levels, free);
     match &st.left {
         ast::Left::Condition(c) => free_at(c, levels, free),
@@ -916,13 +949,17 @@ fn free_in_stmt_at(st: &ast::Statement, levels: &Levels, free: &mut BTreeSet<Str
     }
 }
 
-fn free_at(e: &ast::Expr, bound: &Levels, free: &mut BTreeSet<String>) {
+/// The names a pattern makes, each once.
+fn pattern_names<'a>(p: &'a ast::Pattern, out: &mut Vec<&'a str>) {
+    out.extend(p.names().into_iter().map(|n| n.name.as_str()));
+}
+
+fn free_at<'a>(e: &'a ast::Expr, bound: &mut Levels<'a>, free: &mut BTreeSet<String>) {
     use ast::ExprKind as K;
-    let f = |x: &ast::Expr, free: &mut BTreeSet<String>| free_at(x, bound, free);
     match &e.kind {
         K::Name(n) => {
-            if !bound.contains_key(&n.name) {
-                free.insert(n.name.clone());
+            if bound.get(&n.name) == 0 {
+                note_free(free, &n.name);
             }
         }
         K::Number(_)
@@ -934,100 +971,104 @@ fn free_at(e: &ast::Expr, bound: &Levels, free: &mut BTreeSet<String>) {
         | K::Id { .. }
         | K::Subject
         | K::FieldName(_) => {}
-        K::Section(x) => f(x, free),
+        K::Section(x) => free_at(x, bound, free),
         // `^name`: the `name` past the `up` nearest scopes that make it: made here when more
         // scopes around make it than that (`{ start }` in braces inside braces that make
         // `start` is the outer braces' `start`), else a name from outside
         K::Outer { name, up } => {
-            if bound.get(&name.name).copied().unwrap_or(0) <= *up {
-                free.insert(name.name.clone());
+            if bound.get(&name.name) <= *up {
+                note_free(free, &name.name);
             }
         }
         K::Is { value, pattern } => {
-            f(value, free);
+            free_at(value, bound, free);
             free_in_pat(pattern, bound, free);
         }
-        K::Field { base, .. } => f(base, free),
+        K::Field { base, .. } => free_at(base, bound, free),
         K::Index { base, index } => {
-            f(base, free);
-            f(index, free);
+            free_at(base, bound, free);
+            free_at(index, bound, free);
         }
         K::Slice { base, from, to } => {
-            f(base, free);
+            free_at(base, bound, free);
             if let Some(x) = from {
-                f(x, free);
+                free_at(x, bound, free);
             }
             if let Some(x) = to {
-                f(x, free);
+                free_at(x, bound, free);
             }
         }
         K::Range { from, to } => {
-            f(from, free);
+            free_at(from, bound, free);
             if let Some(x) = to {
-                f(x, free);
+                free_at(x, bound, free);
             }
         }
-        K::Neg(x) | K::Not(x) | K::In(x) => f(x, free),
-        K::Bound { value, .. } => f(value, free),
+        K::Neg(x) | K::Not(x) | K::In(x) => free_at(x, bound, free),
+        K::Bound { value, .. } => free_at(value, bound, free),
         K::Binary { left, right, .. } => {
-            f(left, free);
-            f(right, free);
+            free_at(left, bound, free);
+            free_at(right, bound, free);
         }
         K::List { items, rest } => {
             for i in items {
-                f(i, free);
+                free_at(i, bound, free);
             }
             if let Some(r) = rest {
-                f(r, free);
+                free_at(r, bound, free);
             }
         }
         K::Concat { parts, .. } => {
             for p in parts {
-                f(p.inner(), free);
+                free_at(p.inner(), bound, free);
             }
         }
         K::Repeat { group, count } => {
-            f(group, free);
-            f(count, free);
+            free_at(group, bound, free);
+            free_at(count, bound, free);
         }
         K::Struct { entries } => {
             // the braces make their fields
-            let mut names: Vec<String> = Vec::new();
+            let mut names: Vec<&'a str> = Vec::new();
             for en in entries {
                 if let ast::Entry::Statement(s) = en {
                     if let ast::Left::Pattern(p) = &s.left {
-                        names.extend(p.names().iter().map(|n| n.name.clone()));
+                        pattern_names(p, &mut names);
                     }
                 }
             }
-            let inner = scope_in(bound, names.iter().map(String::as_str));
+            let mark = bound.enter(names);
             for en in entries {
                 match en {
-                    ast::Entry::Statement(s) => free_in_stmt_at(s, &inner, free),
-                    ast::Entry::Copy { from, .. } => free_at(from, &inner, free),
+                    ast::Entry::Statement(s) => free_in_stmt_at(s, bound, free),
+                    ast::Entry::Copy { from, .. } => free_at(from, bound, free),
                 }
             }
+            bound.leave(mark);
         }
         K::ListFor(fo) | K::StructFor(fo) => {
             // a `for` is one scope: the names its patterns make
-            let mut names: Vec<String> = Vec::new();
+            let mut names: Vec<&'a str> = Vec::new();
             for c in &fo.clauses {
-                names.extend(c.pattern.names().iter().map(|n| n.name.clone()));
+                pattern_names(&c.pattern, &mut names);
             }
-            let inner = scope_in(bound, names.iter().map(String::as_str));
+            let mark = bound.enter(names);
             for ast::Clause { pattern, list, .. } in &fo.clauses {
-                free_at(list, &inner, free);
-                free_in_pat(pattern, &inner, free);
+                free_at(list, bound, free);
+                free_in_pat(pattern, bound, free);
             }
-            free_at(&fo.body, &inner, free);
+            free_at(&fo.body, bound, free);
+            bound.leave(mark);
         }
         K::Match { subject, arms } => {
-            f(subject, free);
+            free_at(subject, bound, free);
             for a in arms {
-                let names: Vec<String> = a.pattern.names().iter().map(|n| n.name.clone()).collect();
-                let inner = scope_in(bound, names.iter().map(String::as_str));
-                free_in_pat(&a.pattern, &inner, free);
-                free_at(&a.result, &inner, free);
+                let mut names: Vec<&'a str> = Vec::new();
+                pattern_names(&a.pattern, &mut names);
+                let mark = bound.enter(names);
+                free_in_pat(&a.pattern, bound, free);
+                free_at(&a.result, bound, free);
+                bound.leave(mark);
             }
         }
     }
@@ -1035,7 +1076,7 @@ fn free_at(e: &ast::Expr, bound: &Levels, free: &mut BTreeSet<String>) {
 
 /// The names a pattern looks up (in its sets and tests; a bare name is made, or is a
 /// top-level name, which is no name of the place).
-fn free_in_pat(p: &ast::Pattern, bound: &Levels, free: &mut BTreeSet<String>) {
+fn free_in_pat<'a>(p: &'a ast::Pattern, bound: &mut Levels<'a>, free: &mut BTreeSet<String>) {
     use ast::PatternKind as P;
     match &p.kind {
         P::Name(_) | P::Any => {}

@@ -517,9 +517,18 @@ impl BinOp {
 #[derive(Debug, Clone)]
 pub enum Entry {
     /// A field statement or a condition: exactly like a statement of a program.
-    Statement(Statement),
+    /// (Shared: the evaluator keeps the statements of braces as they are written, and a
+    /// statement holds every braces written inside it.)
+    Statement(std::rc::Rc<Statement>),
     /// `..from`: copies the fields of `from` into the braces.
     Copy { from: Expr, span: Span },
+}
+
+impl Entry {
+    /// The entry of the statement `st`.
+    pub fn statement(st: Statement) -> Entry {
+        Entry::Statement(std::rc::Rc::new(st))
+    }
 }
 
 /// What follows the opening bracket or brace in `[e for …]` and `{ e for … }`.

@@ -809,16 +809,7 @@ impl Ev {
     /// in it is kept by the list store, which answers its `len` (section 10, "Stores"), so
     /// its fields are not unfolded one `rest` at a time. `None` for any other set.
     pub fn every_list(&mut self, s: &V) -> R<Option<V>> {
-        let V::Union(alts) = s else { return Ok(None) };
-        let Some(i) = self.lib_by_name.get("List").copied() else {
-            return Ok(None);
-        };
-        let list = self.name_value(i)?;
-        let same = match &list {
-            V::Union(l) => Rc::ptr_eq(l, alts),
-            _ => false,
-        };
-        if !same {
+        if !self.is_every_list(s)? {
             return Ok(None);
         }
         Ok(Some(V::ListSet(Rc::new(ListSetV {
@@ -826,6 +817,20 @@ impl Ev {
             member: V::Any,
             source_name: Some("List".into()),
         }))))
+    }
+
+    /// Whether `s` is the library's `List` (`every_list`), asked without making the set of
+    /// lists.
+    pub fn is_every_list(&mut self, s: &V) -> R<bool> {
+        let V::Union(alts) = s else { return Ok(false) };
+        let Some(i) = self.lib_by_name.get("List").copied() else {
+            return Ok(false);
+        };
+        let list = self.name_value(i)?;
+        Ok(match &list {
+            V::Union(l) => Rc::ptr_eq(l, alts),
+            _ => false,
+        })
     }
 
     /// `from..to`: the set of the whole numbers from `from` up to before `to`, and `from..`
@@ -1131,7 +1136,7 @@ impl Ev {
                 V::Ty(d) => matches!(**d, crate::value::Desc::Str | crate::value::Desc::Any),
                 _ => false,
             };
-            if member_any && (matches!(ls.source, V::Any) || self.every_list(&ls.source)?.is_some()) {
+            if member_any && (matches!(ls.source, V::Any) || self.is_every_list(&ls.source)?) {
                 return Ok(Some(Fit::Yes));
             }
         }

@@ -465,7 +465,7 @@ impl<'a> Model<'a> {
         let stmts: Vec<&'a ast::Statement> = entries
             .iter()
             .filter_map(|e| match e {
-                ast::Entry::Statement(s) => Some(s),
+                ast::Entry::Statement(s) => Some(&**s),
                 _ => None,
             })
             .collect();

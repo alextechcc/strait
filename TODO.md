@@ -775,13 +775,18 @@ does (`tests/sections/parse_graph.rs`; coverage in IMPLEMENTATION_LOG, "parse.gr
 text, `tool_check` per definition, definition and references (`tests/sections/tooling.rs`;
 coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
 
-- **Speed.** 13 of the repository's programs go past the evaluator's 20,000,000 steps
-  (IMPLEMENTATION_LOG, "tooling.graph"): every lookup and every step of the walk is a struct
-  made, keyed for its twins and checked, and a context holding the library's index (a long
-  list) has no key, so nothing of a walk is shared. To try: a scope's lookups without a struct
-  a frame; the walk's lists built once rather than spread level by level; contexts small
-  enough to key (the index as a name of the program, not a value given). The library's
-  outline takes about 11 s and a host should keep it as a value.
+- **Speed.** Done on branch `eval-cost-3` (IMPLEMENTATION_LOG, "The evaluator's cost a
+  struct, round 3"): a spread was worked out twice at each level of the walk, and two
+  definitions' disjointness worked out each time; every program of the repository now reads
+  within the budget (44 alike, 1,875 names; `order.graph` 6.7 s → 0.3 s) but `html.graph`
+  (23 million steps of 20). Left: `html.graph`; a context holding the library's index has no
+  key (a long list is no key: keyed by its address, `html.graph` took 18.8 million steps, but
+  the whole prelude's parse held 360 MB more, so it was taken out); the library's outline
+  takes about 4 s in release (most of it the data written as text and parsed, about 4 MB) and
+  a host should keep it as a value.
+- **A name two parts of one `for` make** (found by the coverage once `units.graph` read within
+  the budget): `k` in `{ k: x + y for k: x in a.dims, k: y in b.dims }` (units.graph 129:35),
+  which the compiler reads as the name the first part made, is read otherwise by `tool_names`.
 - **Fields of a value the text cannot name:** braces on the right of `x: { … }` where `x` is
   a field, a pattern's name or a member walked see `x`'s fields in the compiler (it knows the
   value); `tool_names` gives them none. The same for `..x` with `x` not a name of a file.
@@ -871,18 +876,25 @@ Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's
 (decided E, `texts.rs`), tail steps as a loop (`tail_chain`), regex prefixes stepped on one
 automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 
-- **Lexing 60,000 chars is seconds, not well under one** (4.0 s and 0.1 GB since branch
-  `parser-speed-2`, from 5.2 s and 0.3 GB; the template questions make no term since then).
-  What is left is the evaluator's own cost a struct: each `(longest: { … })` and each `(join:
-  { … })` is a struct made, keyed for its twins, needed, its `:` checked (`check_refine`), each
-  given field met with what the definition says; about 40 structs and 1,200 steps a token,
-  and allocation a third of the time. Done on `parser-speed-2`: shared fields sets, keys and
-  names, `FieldWork` and `active` without `String`s, fast-hashed local names and caches.
-  Candidates left: no twin key for a struct given a view made just now (a heuristic keyed on
-  the definition, no key after 4,096 values never met again, was tried and taken out: the
-  whole prelude took 80 s, not 32); the `choosing` pass skipped for a struct whose fields are
-  all values already; the numbers of a step (`n`, `best`) as `BigRational`s (branch
-  `build-leftovers`).
+- **Lexing 60,000 chars is seconds, not well under one** (2.9 s since branch `eval-cost-3`,
+  from 4.0 s on `parser-speed-2` and 5.2 s before). What is left is spread over every part of
+  a struct's work (about 30 structs and 110 fields a token; timed part by part on
+  `eval-cost-3`, no part above a sixth), a third of it the system's `malloc` and `free`. Done:
+  shared fields sets, keys and names, `FieldWork` and `active` without `String`s, fast-hashed
+  tables (`parser-speed-2`); a definition met with braces not copied first, one look along a
+  memo for a field's three keys, a `:` not checked again where the meet has a value, a
+  struct's braces scope made once for its fields, the library's name looked up only where a
+  file's scope is reached, every evaluator table on `FxHasher` (`eval-cost-3`). Candidates
+  left: the struct of the braces and the struct of the meet are two (`D: { … }` could make one);
+  the intermediate keys of a field (`memo_key_of`, each a lookup in a table of texts); no twin
+  key for a struct given a view made just now (a heuristic keyed on the definition was tried
+  and taken out on `parser-speed-2`); the numbers of a step as `BigRational`s.
+- **What a scope holds of a struct the collector emptied stays alive** (the step of a lexer
+  holds the one before it through its braces' scope; at the end of lexing 30,000 chars about
+  16,000 such structs, a few MB, and the twins table's keys of those steps). A struct's pieces
+  never change, so a scope a struct reads no more cannot be let go of from it; cutting it
+  would need a piece's scope that can be let go of (and given back when a copy or a meet
+  works a field out in it again). Not built.
 - **The lexer as §7 writes it** waits on OPEN_QUESTIONS 127 (how the walk asks that no text
   beginning with the prefix is in a kind; `lex.graph` writes the begun sets by hand) and 1
   (`longest_in: { set: k }` holds a set only under its answer).
@@ -925,7 +937,9 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   is the test already known; a value with a guard proven where it is made into a run-time
   value is that value (`materialize`). Tests `a_member_kept_by_a_field_it_works_out_is_in_its_set_when_walked_again`;
   graph `the_state_chapters_page_runs` on again.
-- **The page of rows linted with no event** (`examples/events/06_rows.graph`, WAITING in
+- ~~**The page of rows linted with no event**~~ Done (branch `eval-cost-3`: 18.5 million
+  steps, off cargo-graph's WAITING list; IMPLEMENTATION_LOG, "The evaluator's cost a struct,
+  round 3"). (`examples/events/06_rows.graph`, WAITING in
   cargo-graph's `every_example_program_does_what_it_shows`): with the rows built
   (`received.reversed`, a kept member's `deleted`), `cargo graph lint` works each row's view out
   as a set of views, its HTML written in the language over texts that arrive (`format`,

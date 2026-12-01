@@ -141,7 +141,16 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `text-speed`: built and measured (IMPLEMENTATION_LOG, "Texts as views"; lexing 1,000 chars
   went past 800 MB before, 60,000 now run). Left (TODO.md, "Texts and the evaluator's speed"):
   the evaluator's own cost a struct (60,000 chars is seconds, not well under one). The lexer
-  as §7 writes it is built (OPEN_QUESTIONS 127 (a) and 1 (a), branch `parse-graph`).
+  as §7 writes it is built (OPEN_QUESTIONS 127 (a) and 1 (a), branch `parse-graph`). Branch
+  `eval-cost-3` (IMPLEMENTATION_LOG, "The evaluator's cost a struct, round 3"): a spread
+  `[…, ..xs, …]` worked out once (it was twice at each level: `tooling.graph`'s walks went
+  past the budget on 31-line programs), two definitions' disjointness kept, the statements of
+  braces shared (`Entry::Statement` an `Rc`), free names found with one table, cheaper work a
+  struct; `tool_names` of `order.graph` 6.7 s → 0.3 s, every program of the repository read
+  within the budget but `html.graph`, `06_rows` linted (18.5 million steps), lexing 60,000
+  chars 3.9 s → 2.9 s, the whole prelude parsed in 26 s (was 32). Left: lexing under a
+  second, the memory a scope holds of structs the collector emptied (TODO.md, "Texts and the
+  evaluator's speed").
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,

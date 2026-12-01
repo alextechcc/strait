@@ -163,13 +163,18 @@ impl Ev {
         let Some((key, keep)) = made else {
             return Ok(sv);
         };
-        if let Some(held) = self.twins.get(&key) {
-            if let Held::Kept(_, _, used) = held {
-                used.set(self.round);
+        // (looked up once: a key is as long as what the struct was given)
+        let found = match self.twins.get(&key) {
+            Some(held) => {
+                if let Held::Kept(_, _, used) = held {
+                    used.set(self.round);
+                }
+                held.get()
             }
-        }
+            None => None,
+        };
         // (one the collector emptied is not used: `collect.rs`)
-        if let Some(t) = self.twins.get(&key).and_then(Held::get).filter(|t| !t.forgotten.get()) {
+        if let Some(t) = found.filter(|t| !t.forgotten.get()) {
             // (a value being worked out is not used: what it is still working out would be
             // taken as needing itself)
             let busy = matches!(&*t.state.borrow(), Some(Slot::Busy))

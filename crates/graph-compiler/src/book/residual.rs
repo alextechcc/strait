@@ -1624,7 +1624,7 @@ impl Ev {
             // a hole `{}` of a text writes the text itself, so it writes the texts of its set;
             // any other hole writes some text
             shape.push(match super::regex::text_pattern(v) {
-                Some(p) if spec.is_plain() && super::opfields::all_texts(match v { V::Res(_, s) => s, other => other }) => TemplatePiece::Texts(p),
+                Some(p) if spec.is_plain() && super::opfields::all_texts(match v { V::Res(_, s) => s, other => other }) => TemplatePiece::Texts(p.to_string()),
                 _ => TemplatePiece::Texts(ANY_TEXT.into()),
             });
             if matches!(spec.kind, Kind::DebugLowerHex | Kind::DebugUpperHex) {
@@ -1773,7 +1773,7 @@ impl Ev {
             }
             sets += 1;
             shape.push(match super::regex::text_pattern(&v) {
-                Some(p) if spec.is_plain() && super::opfields::all_texts(&v) => TemplatePiece::Texts(p),
+                Some(p) if spec.is_plain() && super::opfields::all_texts(&v) => TemplatePiece::Texts(p.to_string()),
                 _ => TemplatePiece::Texts(ANY_TEXT.into()),
             });
         }

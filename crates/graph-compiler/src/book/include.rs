@@ -335,7 +335,7 @@ fn load(
                     texts.push(text);
                     for it in inner {
                         match it {
-                            ast::Item::Statement(st) => entries.push(ast::Entry::Statement(st)),
+                            ast::Item::Statement(st) => entries.push(ast::Entry::statement(st)),
                             sc @ ast::Item::Scope(_) => scope_items.push(sc),
                             other => hoisted.push(other),
                         }

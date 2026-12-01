@@ -435,6 +435,31 @@ impl Memo {
             MemoKind::Many(m) => m.get(k),
         }
     }
+    /// The slot kept under the first of `keys` that has one, and which of them that is: one
+    /// look along the memo for the three keys a field may be kept under (`field_begin`).
+    pub fn get_first(&self, keys: [&str; 3]) -> Option<(&Slot, usize)> {
+        match &self.0 {
+            MemoKind::Few(v) => {
+                let mut best: Option<(&Slot, usize)> = None;
+                for (x, s) in v.iter() {
+                    for (i, k) in keys.iter().enumerate() {
+                        if best.is_some_and(|(_, b)| b <= i) {
+                            break;
+                        }
+                        if **x == **k {
+                            best = Some((s, i));
+                            break;
+                        }
+                    }
+                    if best.is_some_and(|(_, b)| b == 0) {
+                        break;
+                    }
+                }
+                best
+            }
+            MemoKind::Many(m) => keys.iter().enumerate().find_map(|(i, k)| m.get(*k).map(|s| (s, i))),
+        }
+    }
     /// Keeps `s` under `k`; what was kept under it before.
     pub fn insert(&mut self, k: Rc<str>, s: Slot) -> Option<Slot> {
         match &mut self.0 {
@@ -552,7 +577,9 @@ impl std::hash::Hasher for FxHasher {
     }
     #[inline]
     fn finish(&self) -> u64 {
-        self.hash
+        // (the high bits are the best mixed: turned to the low ones, which pick the bucket,
+        // so that keys that are addresses, all multiples of 8, are spread over every bucket)
+        self.hash.rotate_left(26)
     }
 }
 
@@ -886,6 +913,15 @@ impl StructV {
             }
         }
         out
+    }
+    /// Whether `f` is the one field this struct is known to have.
+    pub fn only_field(&self, f: &str) -> bool {
+        self.has(f)
+            && self.pieces.iter().all(|p| match p {
+                Piece::Lit { lit, skip, .. } => lit.written.iter().all(|n| n == f || skip.contains(n)),
+                Piece::Given { name, .. } | Piece::Provided { name, .. } => name == f,
+                Piece::Rule(_) => true,
+            })
     }
     pub fn has(&self, f: &str) -> bool {
         self.pieces.iter().any(|p| match p {

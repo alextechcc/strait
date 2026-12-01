@@ -367,9 +367,14 @@ impl Parser {
     /// spells, each character but the last written straight before the next. `<=` is one
     /// symbol, `< =` two, and `->` is not `-`.
     fn sym(&self) -> Option<&'static str> {
+        // (asked very often, mostly where no punctuation is: the first char looked at first)
+        let Some(TokenTree::Punct(first)) = self.tok(0) else {
+            return None;
+        };
+        let first = first.as_char();
         let mut best: Option<&'static str> = None;
         for s in operators::SYMBOLS {
-            if best.is_some_and(|b| b.len() >= s.len()) {
+            if !s.starts_with(first) || best.is_some_and(|b| b.len() >= s.len()) {
                 continue;
             }
             let n = s.chars().count();
@@ -1406,7 +1411,7 @@ impl Parser {
                 if let Some((n, right)) = pun(&e) {
                     if self.at_end() || self.at(",") {
                         let span = e.span;
-                        entries.push(Entry::Statement(Statement {
+                        entries.push(Entry::statement(Statement {
                             left: Left::Pattern(Pattern {
                                 kind: PatternKind::Name(n),
                                 span,
@@ -1452,7 +1457,7 @@ impl Parser {
                     return Ok(mk(ExprKind::StructFor(f), gspan));
                 }
                 st.doc = doc;
-                entries.push(Entry::Statement(st));
+                entries.push(Entry::statement(st));
             }
             if !self.eat_comma() && !self.at_end() {
                 let instead = if self.at(";") {
@@ -1675,13 +1680,10 @@ fn takes_apart(e: &Expr) -> bool {
         ExprKind::Struct { entries } => entries.iter().all(|en| {
             matches!(
                 en,
-                Entry::Statement(Statement {
-                    left: Left::Pattern(Pattern {
+                Entry::Statement(st) if matches!(st.left, Left::Pattern(Pattern {
                         kind: PatternKind::Name(_),
                         ..
-                    }),
-                    ..
-                })
+                    }))
             )
         }),
         _ => false,
@@ -1820,7 +1822,8 @@ pub(crate) fn to_pattern(e: Expr) -> Pattern {
             fields: entries
                 .into_iter()
                 .map(|en| match en {
-                    Entry::Statement(Statement {
+                    Entry::Statement(st) => match std::rc::Rc::try_unwrap(st).unwrap_or_else(|st| (*st).clone()) {
+                    Statement {
                         left:
                             Left::Pattern(Pattern {
                                 kind: PatternKind::Name(field),
@@ -1829,7 +1832,7 @@ pub(crate) fn to_pattern(e: Expr) -> Pattern {
                         right,
                         span,
                         ..
-                    }) => FieldPattern {
+                    } => FieldPattern {
                         // `{ x }` as a pattern names the field `x` as `x`
                         pattern: match &right.kind {
                             ExprKind::Outer { name, up: 1 }
@@ -1845,6 +1848,8 @@ pub(crate) fn to_pattern(e: Expr) -> Pattern {
                         },
                         field,
                         span,
+                    },
+                    _ => unreachable!("checked by takes_apart"),
                     },
                     _ => unreachable!("checked by takes_apart"),
                 })

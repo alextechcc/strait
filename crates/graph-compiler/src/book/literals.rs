@@ -28,6 +28,9 @@ use std::rc::Rc;
 pub struct Literals {
     /// The value of each maker given each text: `(maker, text)`.
     values: HashMap<(usize, String), V>,
+    /// The same by the literal as it is written, for one with no suffix (`numeral` makes it
+    /// wherever it is written): looked up without making a key of its text.
+    by_node: super::val::FastMap<(usize, usize), (usize, V, String)>,
     /// The expression each value is worked out from, kept for as long as the evaluator is
     /// (the evaluator keys some of what it keeps by the place of an expression).
     exprs: HashMap<(usize, String), Rc<ast::Expr>>,
@@ -73,6 +76,14 @@ enum Found {
 impl Ev {
     /// The value of a number written out (book, "Literals").
     pub fn literal_value(&mut self, n: &ast::NumberLit, span: Span, env: &Env) -> R<V> {
+        // (by where it is written and how long its text is: the node is the program's, kept)
+        let node = (n as *const ast::NumberLit as usize, n.text.len());
+        if n.suffix.is_none() {
+            let found = self.literals.by_node.get(&node).filter(|(_, _, t)| *t == n.text).map(|(m, v, _)| (*m, v.clone()));
+            if let Some((maker, v)) = found {
+                return self.literal_given(v, n, maker, span);
+            }
+        }
         let maker = match &n.suffix {
             None => match self.lib_by_name.get("numeral") {
                 Some(i) => *i,
@@ -88,6 +99,9 @@ impl Ev {
         };
         let key = (maker, n.text.clone());
         if let Some(v) = self.literals.values.get(&key).cloned() {
+            if n.suffix.is_none() {
+                self.literals.by_node.insert(node, (maker, v.clone(), n.text.clone()));
+            }
             return self.literal_given(v, n, maker, span);
         }
         let expr = match self.literals.exprs.get(&key) {
@@ -294,7 +308,7 @@ fn made_by(maker: &str, text: &str, span: Span) -> ast::Expr {
         name: s.to_string(),
         span,
     };
-    let given = ast::Entry::Statement(ast::Statement {
+    let given = ast::Entry::statement(ast::Statement {
         left: ast::Left::Pattern(ast::Pattern {
             kind: ast::PatternKind::Name(name("text")),
             span,

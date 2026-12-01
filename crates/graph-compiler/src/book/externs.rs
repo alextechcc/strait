@@ -88,7 +88,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
             span: sp,
         };
         let stmt = |n: &str, right: ast::Expr| {
-            ast::Entry::Statement(ast::Statement {
+            ast::Entry::statement(ast::Statement {
                 left: ast::Left::Pattern(ast::Pattern {
                     kind: ast::PatternKind::Name(name(n)),
                     span: sp,

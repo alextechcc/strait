@@ -349,13 +349,7 @@ fn structs_and_copies() {
     assert!(
         matches!(&entries[1], Entry::Statement(s) if s.left.as_name().unwrap().name == "width")
     );
-    assert!(matches!(
-        &entries[2],
-        Entry::Statement(Statement {
-            left: Left::Condition(_),
-            ..
-        })
-    ));
+    assert!(matches!(&entries[2], Entry::Statement(s) if matches!(s.left, Left::Condition(_))));
     assert!(matches!(&entries[3], Entry::Copy { .. }));
     assert_eq!(ex("{}"), "{}");
     assert_eq!(ex(".x"), ".x");

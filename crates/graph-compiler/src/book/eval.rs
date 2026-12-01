@@ -10,7 +10,9 @@ use crate::value::{range, rat, Desc, TermId, Value};
 use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
+/// (the evaluator's own tables are keyed by what it makes itself: hashed fast, `FxHasher`)
+type HashMap<K, V> = FastMap<K, V>;
 use std::rc::Rc;
 
 pub type R<T> = Result<T, Error>;
@@ -156,6 +158,23 @@ pub struct Ev {
     /// Whether a struct of a definition that does not depend on the place it is written has
     /// a value, by its pieces (`strict.rs`): `None` it has, `Some(why)` it is empty.
     pub strict_memo: HashMap<Vec<(usize, Vec<String>)>, Option<String>>,
+    /// Whether two struct sets of definitions that do not depend on the place they are
+    /// written share no member (`sets.rs`, `disjoint`), by their pieces and the way to read
+    /// (`memo_prefix`): the same question has the same answer wherever it is asked. Only an
+    /// answer found without meeting a question being answered (`assume_hits`) is kept.
+    pub disjoint_memo: HashMap<(Vec<(usize, Vec<String>)>, Vec<(usize, Vec<String>)>, u8), bool>,
+    /// How many times a membership question was met inside its own answer (`assuming`).
+    pub assume_hits: usize,
+    /// The name being read is the left of `:` with braces on its right (`eval_inner`): a
+    /// struct of a definition is given as it is (`lookup_held`).
+    pub raw_top: bool,
+    /// The walk each `[…, ..xs, …]` of the source is short for, reading its list of parts
+    /// from a name (`listsets.rs`, `concat_walk`), by the walk's address and place.
+    pub concat_walks: HashMap<(usize, usize, usize), Rc<ast::Expr>>,
+    /// The scopes of braces of the structs whose fields were worked out last (`braces_scope`),
+    /// and which of them is replaced next.
+    pub braces_scopes: Vec<Env>,
+    pub braces_next: usize,
     /// The same, for a struct held in a field and asked as a set of structs, whose own open
     /// fields narrow only it (`strict.rs`, `open_fields_state`).
     pub open_memo: HashMap<Vec<(usize, Vec<String>)>, Option<String>>,
@@ -197,6 +216,9 @@ pub struct Ev {
     pub mentions_mark: Cell<usize>,
     /// The names each statement reads (`settled_fields`), by its address in the source.
     pub stmt_free: RefCell<HashMap<usize, Rc<BTreeSet<String>>>>,
+    /// The same for an expression of the source (an arm's result), by its address and where
+    /// it is written (`expr_free`).
+    pub expr_free: RefCell<HashMap<(usize, usize, usize), Rc<BTreeSet<String>>>>,
     /// `quoted` of each expression asked, by its address (`quoted_of`).
     pub quoted_memo: RefCell<HashMap<usize, Rc<str>>>,
     /// For each chain looked at (by its place in the source): the name it gives the
@@ -210,7 +232,7 @@ pub struct Ev {
     pub list_shape_keys: Option<Rc<Vec<usize>>>,
     /// The ids `id` and `id[k]` made, by the place each is written, and for `id[k]` the key
     /// and the place of the struct it is made in (`tag_value`, `keyed_id`).
-    pub made_tags: HashMap<IdKey, Value>,
+    pub made_tags: std::collections::HashMap<IdKey, Value>,
     /// The number the next `Place` is told apart by.
     pub next_place: u64,
     /// Above zero while a field is worked out: an empty set where a value is needed makes the
@@ -267,7 +289,7 @@ pub struct Ev {
     /// `k` narrowed by `v`). Set where the walked value is first looked at (`walk_kind`).
     pub walks_struct: HashMap<usize, bool>,
     /// The names of patterns already asked whether they are a slip (`W-PATTERN-NEW-NAME`).
-    pub slips_checked: std::collections::HashSet<(usize, usize, String)>,
+    pub slips_checked: FastSet<(usize, usize, u64)>,
     /// The names read beside a `..` copy already asked about (`lint_copied_name`).
     pub copy_names_checked: std::collections::HashSet<(usize, usize)>,
     /// The patterns (by their address) already asked whether they can never match
@@ -676,7 +698,7 @@ impl Drop for Ev {
         }
         if std::env::var("GRAPH_ALIVE_REPORT").is_ok() {
             let alive = self.made.hold_alive();
-            let mut by: HashMap<usize, (usize, usize)> = HashMap::new();
+            let mut by: HashMap<usize, (usize, usize)> = HashMap::default();
             for sv in &alive {
                 let line = sv.pieces.iter().rev().find_map(|p| match p {
                     Piece::Lit { lit, .. } => Some(lit.line),
@@ -691,7 +713,7 @@ impl Drop for Ev {
             let weight: usize = self.twins.keys().map(|k| k.weight()).sum();
             let kept = self.twins.values().filter(|h| matches!(h, super::twins::Held::Kept(..))).count();
             eprintln!("ALIVE structs={} twins={} (kept {kept}, key weight {weight}) terms={}", alive.len(), self.twins.len(), self.cx.terms.len());
-            let mut wby: HashMap<usize, (usize, usize)> = HashMap::new();
+            let mut wby: HashMap<usize, (usize, usize)> = HashMap::default();
             for (k, h) in self.twins.iter() {
                 let line = h.get().and_then(|sv| {
                     sv.pieces.iter().rev().find_map(|p| match p {
@@ -737,7 +759,7 @@ const MAX_DEPTH: u32 = 200_000;
 thread_local! {
     /// How many times each field (by the line of the literal that writes it) was worked out
     /// (`GRAPH_FIELD_PROFILE`): for finding what a run on events works out again.
-    pub static FIELD_PROFILE: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
+    pub static FIELD_PROFILE: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::default());
 }
 
 pub(crate) fn field_profile_on() -> bool {
@@ -816,30 +838,31 @@ impl Ev {
             cx,
             file: EnvNode::new_root(Frame::File),
             defs: vec![],
-            by_name: HashMap::new(),
-            scope_names: vec![HashMap::new()],
+            by_name: HashMap::default(),
+            scope_names: vec![HashMap::default()],
             scope_uses: vec![vec![]],
-            scope_seen: vec![HashMap::new()],
+            scope_seen: vec![HashMap::default()],
             scope_modules: vec![None],
             scope_texts: vec![None],
-            scope_places: HashMap::new(),
+            scope_places: HashMap::default(),
             file_places: Vec::new(),
             parts: program.parts.clone(),
-            scope_includes: HashMap::new(),
+            scope_includes: HashMap::default(),
             scope_envs: vec![],
             cond_scopes: vec![],
-            lits: HashMap::new(),
-            lit_free: RefCell::new(HashMap::new()),
+            lits: HashMap::default(),
+            lit_free: RefCell::new(HashMap::default()),
             mentions: RefCell::new(FastMap::default()),
             mentions_mark: Cell::new(0),
-            stmt_free: RefCell::new(HashMap::new()),
-            quoted_memo: RefCell::new(HashMap::new()),
-            value_names: HashMap::new(),
-            made_tags: HashMap::new(),
+            stmt_free: RefCell::new(HashMap::default()),
+            expr_free: RefCell::new(HashMap::default()),
+            quoted_memo: RefCell::new(HashMap::default()),
+            value_names: HashMap::default(),
+            made_tags: std::collections::HashMap::new(),
             next_place: 0,
             lenient: 0,
             walk_in_braces: false,
-            rule_refusals: HashMap::new(),
+            rule_refusals: HashMap::default(),
             residual: 0,
             over_set: 0,
             declare: 0,
@@ -847,7 +870,7 @@ impl Ev {
             in_kind: vec![],
             depth: 0,
             depth_limit: MAX_DEPTH,
-            pat_memo: HashMap::new(),
+            pat_memo: HashMap::default(),
             conds: vec![],
             warnings: vec![],
             silences: vec![],
@@ -855,27 +878,27 @@ impl Ev {
             main_literal: 0,
             unused: Default::default(),
             unused_all: 0,
-            rest_arms: HashMap::new(),
-            walks_struct: HashMap::new(),
-            slips_checked: std::collections::HashSet::new(),
+            rest_arms: HashMap::default(),
+            walks_struct: HashMap::default(),
+            slips_checked: FastSet::default(),
             copy_names_checked: std::collections::HashSet::new(),
             never_checked: std::collections::HashSet::new(),
             assuming: Assuming::default(),
             working: vec![],
             busy_seen: 0,
             busy_names: Vec::new(),
-            deferred_maps: HashMap::new(),
-            range_walks: HashMap::new(),
+            deferred_maps: HashMap::default(),
+            range_walks: HashMap::default(),
             arm_scopes: 0,
-            fixing: HashMap::new(),
+            fixing: HashMap::default(),
             arm_known: Vec::new(),
             arm_lengths: Vec::new(),
             arm_memo: Vec::new(),
             fields_cache: FastMap::default(),
             no_group: Rc::new(Group::default()),
             n_user: 0,
-            list_fits: HashMap::new(),
-            lib_by_name: HashMap::new(),
+            list_fits: HashMap::default(),
+            lib_by_name: HashMap::default(),
             setting_fields: None,
             visible: Vec::new(),
             handler_key: None,
@@ -884,19 +907,19 @@ impl Ev {
             recording: Vec::new(),
             float_defs: [None, None],
             float_writing: None,
-            float_views: HashMap::new(),
+            float_views: HashMap::default(),
             lib_env: EnvNode::new_root(Frame::Library),
-            list_views: HashMap::new(),
+            list_views: HashMap::default(),
             regex_cache: FastMap::default(),
             texts_as_written: false,
-            same_sets: HashMap::new(),
+            same_sets: HashMap::default(),
             list_shape_keys: None,
             tail_here: false,
             may_tail: false,
             tail_req: None,
-            is_arms: HashMap::new(),
-            self_tpls: HashMap::new(),
-            record_defs: HashMap::new(),
+            is_arms: HashMap::default(),
+            self_tpls: HashMap::default(),
+            record_defs: HashMap::default(),
             asking_names: Vec::new(),
             asking_own: Vec::new(),
             expanding: Vec::new(),
@@ -904,22 +927,28 @@ impl Ev {
             of_gens: FastMap::default(),
             full_lists: FastMap::default(),
             export_reads: None,
-            strict_memo: HashMap::new(),
-            open_memo: HashMap::new(),
-            rests: HashMap::new(),
-            arrays: HashMap::new(),
-            alt_sets: HashMap::new(),
-            top_reads: HashMap::new(),
-            sym_names: HashMap::new(),
+            strict_memo: HashMap::default(),
+            disjoint_memo: HashMap::default(),
+            assume_hits: 0,
+            raw_top: false,
+            concat_walks: HashMap::default(),
+            braces_scopes: Vec::new(),
+            braces_next: 0,
+            open_memo: HashMap::default(),
+            rests: HashMap::default(),
+            arrays: HashMap::default(),
+            alt_sets: HashMap::default(),
+            top_reads: HashMap::default(),
+            sym_names: HashMap::default(),
             field_cycles: 0,
             busy_hits: Vec::new(),
             outer_depth: 0,
             needs_itself: Vec::new(),
             expanding_sets: Vec::new(),
-            call_texts: HashMap::new(),
+            call_texts: HashMap::default(),
             uses: None,
-            externs: HashMap::new(),
-            given: HashMap::new(),
+            externs: HashMap::default(),
+            given: HashMap::default(),
             origins: Vec::new(),
             maybe: String::new(),
             checking: Vec::new(),
@@ -947,9 +976,9 @@ impl Ev {
             reached_never: None,
             why_none: Vec::new(),
             never_why: None,
-            never_why_of: HashMap::new(),
-            field_why: HashMap::new(),
-            two_answers: HashMap::new(),
+            never_why_of: HashMap::default(),
+            field_why: HashMap::default(),
+            two_answers: HashMap::default(),
             literals: Default::default(),
             programs: Default::default(),
         };
@@ -1034,9 +1063,9 @@ impl Ev {
                     }
                     while self.scope_names.len() <= k {
                         let n = self.scope_names.len();
-                        self.scope_names.push(HashMap::new());
+                        self.scope_names.push(HashMap::default());
                         self.scope_uses.push(vec![]);
-                        self.scope_seen.push(HashMap::new());
+                        self.scope_seen.push(HashMap::default());
                         self.scope_envs.push(EnvNode::new_root(Frame::Scope(n)));
                     }
                     if !self.scope_uses[scope].contains(&k) {
@@ -1106,7 +1135,7 @@ impl Ev {
             }
         }
         for k in 1..self.scope_names.len() {
-            let mut out = HashMap::new();
+            let mut out = HashMap::default();
             seen(
                 k,
                 &self.scope_names,
@@ -1116,7 +1145,7 @@ impl Ev {
             );
             self.scope_seen[k] = out;
         }
-        let mut main = HashMap::new();
+        let mut main = HashMap::default();
         for u in self.scope_uses[0].clone() {
             seen(
                 u,
@@ -1923,6 +1952,8 @@ impl Ev {
     }
 
     fn lookup_held(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
+        // (asked by the `:` this name is the left of, before anything else is worked out)
+        let raw = std::mem::take(&mut self.raw_top);
         match self.meaning(name, env, up) {
             Meaning::Field(this) => {
                 self.note_read_of(&this, &name.name);
@@ -1995,6 +2026,14 @@ impl Ev {
                         }
                         file_struct = true;
                     }
+                }
+                // (a definition met with braces at once, `(next: { cs })`, is not copied to be
+                // met: the meet is a new value, `raw_top`)
+                // (a copy is made without the `:`s the definition was made by, `fresh`: one that
+                // has none is the same either way)
+                // (nor a term that stands for it: a copy is a new value, `inst`)
+                if raw && matches!(&v, V::Struct(s) if s.refines.borrow().is_empty() && s.inst.get().is_none()) && self.export_reads.is_none() && self.ins.is_none() && !self.vol_on() && !self.for_rust {
+                    return Ok(v);
                 }
                 let r = self.top_ref(v);
                 if let (true, V::Struct(sv), Some(er)) = (file_struct, &r, &mut self.export_reads) {
@@ -2146,8 +2185,9 @@ impl Ev {
         let mut skip = up;
         // (the scopes looked through without holding them: a name is read very often)
         let mut cur: Option<&Env> = Some(env);
-        // the library's definition of the name, as the scope after a file's own
-        let lib = self.lib_by_name.get(&name.name).copied();
+        // the library's definition of the name, as the scope after a file's own (looked up
+        // only where a scope of a file is reached: most names are found nearer)
+        let lib = || self.lib_by_name.get(&name.name).copied();
         // the braces just inside a `Refined` frame: the value `A`'s fields are read from
         let mut inner: Option<(&Rc<Group>, &Rc<StructV>)> = None;
         while let Some(e) = cur {
@@ -2192,7 +2232,7 @@ impl Ev {
                     }
                 }
                 Frame::Library => {
-                    if let Some(i) = lib {
+                    if let Some(i) = lib() {
                         if skip == 0 {
                             return Meaning::Def { i, file: false };
                         }
@@ -2205,7 +2245,7 @@ impl Ev {
                         _ => self.by_name.get(&name.name).copied(),
                     };
                     // its own (or an included file's), then the library's
-                    let second = match lib {
+                    let second = match lib() {
                         Some(l) if found != Some(l) => Some(l),
                         _ => None,
                     };
@@ -2339,10 +2379,10 @@ impl Ev {
             let mid = sa.pieces.len();
             // (met field by field: the pieces of the left, then the right's; not the answer
             // of a type's own `both`, `setkinds.rs`)
-            let theirs = sb.lit_keys();
+            let theirs = |k: usize| sb.pieces.iter().any(|q| matches!(q, Piece::Lit { lit, .. } if lit.key == k));
             let pieces_of_both = m.pieces[mid.min(m.pieces.len())..]
                 .iter()
-                .all(|p| !matches!(p, Piece::Lit { lit, .. } if !theirs.contains(&lit.key)));
+                .all(|p| !matches!(p, Piece::Lit { lit, .. } if !theirs(lit.key)));
             // (two sets that stand for a set meet as sets, `setkinds.rs`: neither narrows the
             // other as data)
             let two_sets = super::setkinds::stands_for_a_set(&V::Struct(sa.clone()))
@@ -2834,14 +2874,32 @@ impl Ev {
             K::Binary {
                 op, left, right, ..
             } => {
-                let a = self.eval(left, env)?;
+                // `D: { … }` with `D` a name of a definition: `D`'s value is met with the braces
+                // as it is, not as a new copy of it, since the meet is a new value; where the
+                // meet is that value itself (braces that say nothing), it is copied then
+                let raw = *op == ast::BinOp::Both
+                    && matches!(right.kind, K::Struct { .. })
+                    && matches!(left.kind, K::Name(_))
+                   ;
+                self.raw_top = raw;
+                let a = self.eval(left, env);
+                self.raw_top = false;
+                let a = a?;
+                let def = match &a {
+                    V::Struct(s) if raw => Some(s.clone()),
+                    _ => None,
+                };
                 let b = if *op == ast::BinOp::Both {
                     let env_b = self.refined_env(&a, right, env)?;
                     self.eval(right, &env_b)?
                 } else {
                     self.eval(right, env)?
                 };
-                self.binary_op(e, op, left, right, a, b, env)
+                let r = self.binary_op(e, op, left, right, a, b, env);
+                match (def, r) {
+                    (Some(d), Ok(V::Struct(m))) if Rc::ptr_eq(&d, &m) => Ok(V::Struct(m.fresh(&self.made))),
+                    (_, r) => r,
+                }
             }
             K::List { items, rest } => {
                 let mut vs = Vec::with_capacity(items.len());
@@ -3081,11 +3139,17 @@ impl Ev {
                         for n in p.names() {
                             Rc::make_mut(&mut lit.written).insert(n.name.clone());
                         }
-                        let mut s = s.clone();
-                        s.left = ast::Left::Pattern(p);
-                        lit.stmts.push(Rc::new(s));
+                        // (a statement whose left is one name is kept as it is written, shared:
+                        // only a left a pattern names something around in is made anew)
+                        if matches!(&s.left, ast::Left::Pattern(q) if matches!(q.kind, ast::PatternKind::Name(_))) {
+                            lit.stmts.push(s.clone());
+                        } else {
+                            let mut s = (**s).clone();
+                            s.left = ast::Left::Pattern(p);
+                            lit.stmts.push(Rc::new(s));
+                        }
                     }
-                    ast::Left::Condition(_) => lit.conds.push(Rc::new(s.clone())),
+                    ast::Left::Condition(_) => lit.conds.push(s.clone()),
                 },
                 ast::Entry::Copy { from, .. } => lit.copies.push(from.clone()),
             }
@@ -3423,6 +3487,19 @@ impl Ev {
 
     /// The names a statement reads that its own patterns do not make (`strict.rs`), kept for
     /// each statement of the source.
+    /// The names an expression of the source reads freely (`strict::free_names`), worked out
+    /// once for each: asked each time a `match` is worked out of each of its arms.
+    pub(crate) fn expr_free(&self, e: &ast::Expr) -> Rc<BTreeSet<String>> {
+        let at = e.span.byte_range();
+        let k = (e as *const ast::Expr as usize, at.start, at.end);
+        if let Some(f) = self.expr_free.borrow().get(&k) {
+            return f.clone();
+        }
+        let free = Rc::new(super::strict::free_names(e));
+        self.expr_free.borrow_mut().insert(k, free.clone());
+        free
+    }
+
     fn stmt_free(&self, st: &Rc<ast::Statement>) -> Rc<BTreeSet<String>> {
         let k = Rc::as_ptr(st) as usize;
         if let Some(f) = self.stmt_free.borrow().get(&k) {
@@ -3808,7 +3885,7 @@ impl Ev {
     }
 
     /// The first char of `memo_key`.
-    fn memo_prefix(&self) -> u8 {
+    pub(crate) fn memo_prefix(&self) -> u8 {
         // (worked out while only the sets fields say are asked, `declare`, a `match` is `_`:
         // kept for that way to read alone)
         if self.declare > 0 {
@@ -4007,12 +4084,11 @@ impl Ev {
         let mut rb = KeyBuf::default();
         let busy = {
             let memo = sv.memo.borrow();
-            let (slot, own, rust) = match memo.get(kb.key(self.memo_prefix(), f)) {
-                Some(x) => (Some(x), true, false),
-                None => match memo.get(rb.key(self.rust_prefix(), f)) {
-                    Some(x) => (Some(x), false, true),
-                    None => (memo.get(f), false, false),
-                },
+            let (slot, own, rust) = match memo.get_first([kb.key(self.memo_prefix(), f), rb.key(self.rust_prefix(), f), f]) {
+                Some((x, 0)) => (Some(x), true, false),
+                Some((x, 1)) => (Some(x), false, true),
+                Some((x, _)) => (Some(x), false, false),
+                None => (None, false, false),
             };
             // (a value kept for this way to read only says so to what reads it, `mode_tests`)
             if own && !matches!(slot, Some(Slot::Busy)) {
@@ -4256,7 +4332,8 @@ impl Ev {
         };
         // the field a value is given as names it too (`db` of `UserProfile: { db: … }`),
         // where no field it is read through named it first
-        if written_by_program(sv, f) {
+        // (asked only of a value with a term to name)
+        if matches!(v, V::Res(..) | V::Map(_) | V::Choice(..) | V::Guarded(..)) && written_by_program(sv, f) {
             self.name_terms_of(&v, f, false);
         }
         // a choice of scalars (`class: match user { Missing => "user missing", _ => "user" }`)
@@ -4268,7 +4345,7 @@ impl Ev {
                 _ => false,
             }
         }
-        if let (V::Choice(c, a, b), true, true) = (&v, scalars(&v), written_by_program(sv, f)) {
+        if let (V::Choice(c, a, b), true, true) = (&v, scalars(&v), matches!(v, V::Choice(..)) && written_by_program(sv, f)) {
             let side = |x: &V| match x {
                 V::Val(k) => Some(crate::cx::side_key_val(k)),
                 V::Res(t, _) => Some(crate::cx::side_key_term(*t)),
@@ -4383,6 +4460,28 @@ impl Ev {
 
     /// The meet of the statements about `f`. With `others`, only those not being worked out
     /// now.
+    /// The scope of the braces `group` of `sv`, seen from `env`: the same scope for each field
+    /// of the struct worked out one after another (kept for the last few, `braces_scopes`), not
+    /// a new one each time.
+    fn braces_scope(&mut self, sv: &Rc<StructV>, env: &Env, group: &Rc<Group>) -> Env {
+        let found = self.braces_scopes.iter().find(|e| match (&e.frame, &e.parent) {
+            (Frame::Struct { group: g, this }, Some(p)) => Rc::ptr_eq(this, sv) && Rc::ptr_eq(g, group) && Rc::ptr_eq(p, env),
+            _ => false,
+        });
+        if let Some(e) = found {
+            return e.clone();
+        }
+        let e = push(env, Frame::Struct { group: group.clone(), this: sv.clone() });
+        if self.braces_scopes.len() < 4 {
+            self.braces_scopes.push(e.clone());
+        } else {
+            let k = self.braces_next % 4;
+            self.braces_scopes[k] = e.clone();
+            self.braces_next = self.braces_next.wrapping_add(1);
+        }
+        e
+    }
+
     pub(crate) fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
         // (whether the field's work may leave a read in its tail to its caller: asked once,
         // here, before anything else is worked out)
@@ -4436,13 +4535,7 @@ impl Ev {
                     if skip.contains(f) || !lit.written.contains(f) {
                         continue;
                     }
-                    let env2 = push(
-                        env,
-                        Frame::Struct {
-                            group: group.clone(),
-                            this: sv.clone(),
-                        },
-                    );
+                    let env2 = self.braces_scope(sv, env, group);
                     // (the scope of braces the statement writes, `e: { … }`: made only for
                     // a statement that writes braces, the same for this piece's statements)
                     let mut fg: Option<Rc<Group>> = None;
@@ -4520,7 +4613,7 @@ impl Ev {
             // (held, not copied: a struct's `:`s are written when it is made, never after)
             let refines = sv.refines.borrow();
             for r in refines.iter() {
-                self.check_refine(sv, f, r, &said)?;
+                self.check_refine(sv, f, r, &said, &acc)?;
             }
         }
         // a condition of any piece that reads a path from this field narrows it (book,
@@ -4568,7 +4661,7 @@ impl Ev {
     /// `A: B` only narrows (section 3, "Combining"): what the pieces `B` brings say of the
     /// field `f` must leave something of what `A`'s pieces say of it, and must not hold
     /// every member of it and more. `said` is what each piece of `sv` says of `f`.
-    fn check_refine(&mut self, sv: &Rc<StructV>, f: &str, r: &super::val::Refine, said: &[Option<V>]) -> R<()> {
+    fn check_refine(&mut self, sv: &Rc<StructV>, f: &str, r: &super::val::Refine, said: &[Option<V>], all: &V) -> R<()> {
         let side = |ev: &mut Ev, range: std::ops::Range<usize>| -> R<Option<V>> {
             let mut acc: Option<V> = None;
             for x in said[range].iter().flatten() {
@@ -4579,6 +4672,12 @@ impl Ev {
             }
             Ok(acc)
         };
+        // (what every piece says together, `all`, is in what the two sides say together: when it
+        // has a value, so has that, and a right side that is one value is never wider; nothing
+        // to work out again)
+        if !all.is_never() && said[r.mid..r.end].iter().flatten().all(V::is_value) {
+            return Ok(());
+        }
         let m = self.cx.mark();
         let found = (|| -> R<Option<(bool, V, V)>> {
             let (Some(a), Some(b)) = (side(self, r.start..r.mid)?, side(self, r.mid..r.end)?) else {
@@ -5844,4 +5943,3 @@ fn plain_desc(d: &Desc) -> bool {
         _ => false,
     }
 }
-
