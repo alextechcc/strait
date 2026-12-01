@@ -107,6 +107,18 @@ fn for_in_braces_walks_fields() {
     );
 }
 
+// A struct is walked as its fields whatever they are called: one with fields called `first`
+// and `len` is no list (a list is a value of the library's `Empty` or `Cons`), and neither is
+// `main` of a program that names its own `first`, which the postlude's passes walk whenever
+// a field of the postlude is read (`data`, and so `==` by fields)
+#[test]
+fn a_struct_with_fields_called_first_and_len_is_walked_as_its_fields() {
+    shows("s: { first: 1, len: 2, b: 3 };\nr: [k for k: _ in s];", "r", "[\"b\", \"first\", \"len\"]");
+    shows("s: { first: 1, b: 2 };\nr: { k: v * 2 for k: v in s };", "r", "{ b: 4, first: 2 }");
+    shows("first: 1;\nr: [k for k: _ in main];", "r", "[\"first\", \"r\"]");
+    shows("first: 1;\nP: EqualByFields: { a: Int32 };\nr: (P: { a: 1 }) == (P: { a: 1 });", "r", "true");
+}
+
 #[test]
 fn field_name_as_a_value() {
     shows("s: { .x: 1 for _ in [0] };", "s", "{ x: 1 }");

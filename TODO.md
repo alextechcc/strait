@@ -973,3 +973,9 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   says it. Until then the exemption stays, marked here.
 - **The evaluator and the generated Rust disagree on `[…].sum` of a list that may be empty.**
   The evaluator refuses it; the Rust gives 0. They must agree, and the book decides which.
+- **Lists still told by their field names.** `for` now tells a list from a struct by what
+  made it: the library's `Empty` or `Cons` (`Ev::struct_is_list`, branch `passes-fix`). Other
+  places still take a struct with a field called `len` or `first` for a list: `listsets.rs`
+  (`has("len")`), `named.rs`, `opfields.rs` (`comparison_v`), `library.rs` (`first` and
+  `rest`), `forc.rs`'s `walk_set` and `maybe_lists`. That is a rule that depends on how a name
+  is spelt. Move them to the same test.
