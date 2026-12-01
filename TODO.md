@@ -981,6 +981,7 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 - **One compiler-provided field is left: `graph`** (`library::EVERY_VALUE_PROVIDES`, answered by
   `graph_of`, and skipped by name in `forc.rs`, `named.rs`, `inspect.rs`, `definition.rs` and
   `mod.rs`). CLAUDE.md says there are none. It is what the compiler knows about a value, which
-  is reflection. Move it to the decided `reflect`/`reify` (a field of a type class the prelude
-  writes, read like `text.chars`), then drop the list and the skips by name. Found merging
+  is a separate description of a value. DESIGN_TYPES §1 decided there is none (no `.type`,
+  no `reify`/`reflect`): what it tells should be fields written in the prelude, read off
+  the value itself. Then drop the list and the skips by name. Found merging
   `eval-gaps-2` (coordinator, 2026-12-01).
