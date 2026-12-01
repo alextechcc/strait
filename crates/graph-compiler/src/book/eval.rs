@@ -320,9 +320,6 @@ pub struct Ev {
     pub arm_known: Vec<(TermId, bool)>,
     pub arm_lengths: Vec<(TermId, bool)>,
     pub arm_memo: Vec<(std::rc::Weak<StructV>, Rc<str>)>,
-    /// For each definition (its first literal), how many of its values were met again among
-    /// those keyed, and how many were not (`twins.rs`, `twin`).
-    pub twin_stats: FastMap<usize, (u32, u32)>,
     /// The fields of structs made only of literals, by the literals (`struct_fields`).
     pub fields_cache: FastMap<Vec<usize>, Rc<BTreeSet<String>>>,
     /// The scope of braces given to a statement that writes none (`field_statements`):
@@ -867,7 +864,6 @@ impl Ev {
             arm_lengths: Vec::new(),
             arm_memo: Vec::new(),
             fields_cache: FastMap::default(),
-            twin_stats: FastMap::default(),
             no_group: Rc::new(Group::default()),
             n_user: 0,
             list_fits: HashMap::new(),
@@ -4199,8 +4195,7 @@ impl Ev {
                 }
             } else if v.is_value() && !matches!(&v, V::Struct(x) if super::rules::rule_only(x).is_some()) {
                 v
-            } else if !super::val::off("template")
-                && super::residual::sets_without_term(&v)
+            } else if super::residual::sets_without_term(&v)
                 && sv.pieces.iter().any(|p| matches!(p, Piece::Provided { .. }))
                 && !self.for_rust
                 && self.export_reads.is_none()

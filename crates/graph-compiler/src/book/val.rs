@@ -412,11 +412,6 @@ impl Default for MemoKind {
 /// The most entries a memo keeps as a vector.
 const MEMO_FEW: usize = 24;
 
-fn memo_few() -> usize {
-    static FEW: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *FEW.get_or_init(|| if off("memovec") { 0 } else { MEMO_FEW })
-}
-
 /// The entries of a memo, in no order.
 pub enum MemoIter<'a> {
     Few(std::slice::Iter<'a, (Rc<str>, Slot)>),
@@ -447,7 +442,7 @@ impl Memo {
                 if let Some(e) = v.iter_mut().find(|(x, _)| Rc::ptr_eq(x, &k) || **x == *k) {
                     return Some(std::mem::replace(&mut e.1, s));
                 }
-                if v.len() >= memo_few() {
+                if v.len() >= MEMO_FEW {
                     let mut m: FastMap<Rc<str>, Slot> = v.drain(..).collect();
                     m.insert(k, s);
                     self.0 = MemoKind::Many(m);
@@ -1087,14 +1082,4 @@ pub fn prune_dead<K: std::hash::Hash + Eq, T, S: std::hash::BuildHasher>(
         map.retain(|_, t| alive(t));
         *mark = map.len();
     }
-}
-
-/// (measuring: `GRAPH_OFF=a,b` turns off the evaluator's shortcuts named so, to measure each
-/// against the way without it; read once)
-pub fn off(what: &str) -> bool {
-    static OFF: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    let off = OFF.get_or_init(|| {
-        std::env::var("GRAPH_OFF").map(|v| v.split(',').map(|s| s.trim().to_string()).collect()).unwrap_or_default()
-    });
-    !off.is_empty() && off.iter().any(|o| o == what)
 }

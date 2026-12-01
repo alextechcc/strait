@@ -720,8 +720,7 @@ impl Ev {
                     Piece::Rule(r) => b.pieces.iter().any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r))),
                     _ => false,
                 };
-                if !super::val::off("said")
-                    && !a.pieces.is_empty()
+                if !a.pieces.is_empty()
                     && a.pieces.iter().all(said_by_b)
                     && (b.inst.get().is_some() || a.inst.get().is_none())
                 {

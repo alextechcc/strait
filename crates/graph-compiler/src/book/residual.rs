@@ -1565,8 +1565,7 @@ impl Ev {
         // runs (DESIGN_TYPES §7). (A struct the library works out a field of keeps the sets it
         // is given as they are, `field_end`; lowered for Rust, or for a host, each is one value
         // given later, a term.)
-        if !super::val::off("template")
-            && !self.for_rust
+        if !self.for_rust
             && self.export_reads.is_none()
             && self.ins.is_none()
             && !self.vol_on()

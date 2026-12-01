@@ -723,8 +723,7 @@ impl Ev {
         // `f"{p}{Str}"`, DESIGN_TYPES §7): it flows through the arms as the set it is
         // (`split_set`), each arm's part decided with automata; needing it would make it one
         // member to be given later, a term (lowered for Rust, or for a host, it is that)
-        let as_set = !super::val::off("template")
-            && super::residual::set_without_term(&sv)
+        let as_set = super::residual::set_without_term(&sv)
             && super::regex::text_pattern(&sv).is_some()
             && !self.for_rust
             && self.export_reads.is_none()

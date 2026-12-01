@@ -134,10 +134,6 @@ const KEY_LIST_MAX: usize = 4096;
 /// rows), and keys them up to `KEY_LIST_MAX`.
 const KEY_LIST_PLAIN_MAX: usize = 16;
 
-/// How many values of a definition are keyed, none of them met again, before its values are
-/// no longer keyed (in the plain way of working out values: `twin`).
-const TWINS_UNMET: u32 = 4096;
-
 /// How deep structs given to structs are looked for among those needed before.
 const KEY_DEPTH_MAX: u32 = 32;
 
@@ -155,20 +151,6 @@ impl Ev {
             return Ok(sv);
         }
         sv.keyed.set(true);
-        // (a definition whose values, in the plain way of working out values, were never met
-        // again after many were made, the steps of a lexer each given the chars from where it
-        // is: its values are not keyed, which costs more than it saves, `TWINS_UNMET`)
-        let def = sv.pieces.iter().find_map(|p| match p {
-            Piece::Lit { lit, .. } => Some(lit.key),
-            _ => None,
-        });
-        let plain = self.tail_mode();
-        if let (Some(d), true) = (def, plain) {
-            if self.twin_stats.get(&d).is_some_and(|(met, unmet)| *met == 0 && *unmet >= TWINS_UNMET) && !super::val::off("twinstats") {
-                sv.keyless.set(true);
-                return Ok(sv);
-            }
-        }
         // (what the key reads is what the value is; the one who needs it reads its fields
         // after, and notes then what they read: `vol.rs`)
         self.vol_push();
@@ -194,9 +176,6 @@ impl Ev {
                 || t.memo.borrow().values().any(|s| matches!(s, Slot::Busy));
             let still = !busy && (!self.vol_on() || self.twin_still(&t, span));
             if still {
-                if let (Some(d), true) = (def, plain) {
-                    self.twin_stats.entry(d).or_default().0 += 1;
-                }
                 let t = t.clone();
                 *sv.twin.borrow_mut() = Some(t.clone());
                 super::eval::profile_struct("TW-hit", &sv);
@@ -209,9 +188,6 @@ impl Ev {
             super::eval::profile_struct("TW-stale", &sv);
         } else {
             super::eval::profile_struct("TW-new", &sv);
-            if let (Some(d), true) = (def, plain) {
-                self.twin_stats.entry(d).or_default().1 += 1;
-            }
         }
         sv.set_kept_round(self.vol.round);
         let held = if key.values.iter().any(VKey::by_address) {
