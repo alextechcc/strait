@@ -34,7 +34,7 @@ LexemeComment: r"//[^\n]*";
 LexemeWord:    r"[A-Za-z_][A-Za-z0-9_]*";
 LexemeNumber:  r"[0-9][0-9_]*(\.[0-9][0-9_]*)?";
 LexemeQuoted:  r#""(\\.|[^"\\])*""#;
-LexemeRaw:     r##"r"[^"]*"|r#"([^"]|"[^#])*"#"##;
+LexemeRaw:     r##"r"[^"]*"|r#"([^"]|"+[^"#])*"+#"##;
 LexemeSymbol:  in operators.symbols;
 Lexeme:  LexemeSpace | LexemeComment | LexemeWord | LexemeNumber | LexemeQuoted | LexemeRaw | LexemeSymbol;
 
@@ -99,7 +99,7 @@ parse_tokens: {
     cs:       [Str; _],
     pos:      SyntaxPos,
     depth:    Int,
-    toks:     [ParseToken; _],
+    toks:     List,
     doc:      [Str; _],
     file_doc: [Str; _],
     value: match cs {
@@ -109,7 +109,7 @@ parse_tokens: {
 };
 /// One token of `parse_tokens`: `size` chars.
 parse_token_step: {
-    cs: [Str; _], pos: SyntaxPos, depth: Int, toks: [ParseToken; _], doc: [Str; _], file_doc: [Str; _], size: Nat,
+    cs: [Str; _], pos: SyntaxPos, depth: Int, toks: List, doc: [Str; _], file_doc: [Str; _], size: Nat,
     t:     Str: (join: { parts: cs[..size], by: "" }).text,
     after: SyntaxPos: (parse_past: { pos, text: t }).value,
     value: match t {
@@ -125,7 +125,7 @@ parse_token_step: {
 };
 /// A token of the grammar: kept, with the `///` lines before it.
 parse_token_kept: {
-    cs: [Str; _], pos: SyntaxPos, after: SyntaxPos, depth: Int, toks: [ParseToken; _], doc: [Str; _],
+    cs: [Str; _], pos: SyntaxPos, after: SyntaxPos, depth: Int, toks: List, doc: [Str; _],
     file_doc: [Str; _], t: Str, d: Int,
     written: Str | None: match doc { [] => None, lines => (join: { parts: lines, by: "\n" }).text },
     value: (parse_tokens: { cs, pos: after, depth: ^depth + d, toks: [..^toks, ParseToken: { text: t, lo: ^pos, hi: after, doc: written }],
@@ -133,7 +133,7 @@ parse_token_kept: {
 };
 /// LexemeSpace or a comment: a `///` line is kept for the next token, a `//!` line for the file.
 parse_token_skip: {
-    cs: [Str; _], pos: SyntaxPos, depth: Int, toks: [ParseToken; _], doc: [Str; _], file_doc: [Str; _], t: Str,
+    cs: [Str; _], pos: SyntaxPos, depth: Int, toks: List, doc: [Str; _], file_doc: [Str; _], t: Str,
     value: match t.chars {
         ["/", "/", "/", "/", ..] => (parse_tokens: { cs, pos, depth, toks, doc, file_doc }).value,
         ["/", "/", "/", ..]      => (parse_tokens: { cs, pos, depth, toks, doc: [..^doc, (parse_doc_line: { text: t }).value], file_doc }).value,
@@ -145,7 +145,7 @@ parse_token_skip: {
 
 /// Every statement's tokens, in order, and the file's `//!` lines.
 parse_statements: {
-    cs: [Str; _], pos: SyntaxPos, file_doc: [Str; _], done: [[ParseToken; _]; _],
+    cs: [Str; _], pos: SyntaxPos, file_doc: [Str; _], done: List,
     value: match (parse_tokens: { cs, pos, depth: 0, toks: [], doc: [], file_doc }).value {
         s: { toks: [] } => { statements: done, file_doc: s.docs },
         s => (parse_statements: { cs: s.rest, pos: s.end, file_doc: s.docs, done: [..^done, s.toks] }).value,
@@ -164,7 +164,7 @@ ParseContext: { shown: Str | None, field: Str | None, depth: Nat, no_brace: Bool
 /// the evaluator's check of each definition more: TODO.md, "parse.graph").
 ParseNode: { id: _, place: SyntaxPlace };
 /// A piece read: its node, and the tokens after it.
-Parsed: { id, node: ParseNode, rest: [ParseToken; _] };
+Parsed: { id, node: ParseNode, rest: List };
 /// A piece that cannot be read: what is wrong, and where (in the file).
 ParseFailure: { id, message: Str, lo: SyntaxPos, hi: SyntaxPos };
 
@@ -187,7 +187,7 @@ parse_first_char: { t: ParseToken, value: SyntaxPlace: { lo: t.lo, hi: { line: t
 parse_touching: { a: ParseToken, b: ParseToken, value: Bool: a.hi.line == b.lo.line and a.hi.col == b.lo.col };
 
 /// How a message names the token at the cursor.
-parse_describe: { ts: [ParseToken; _], value: Str: match ts {
+parse_describe: { ts: List, value: Str: match ts {
     [t, ..] => match t.text {
         ")" | "]" | "}"               => "the end",
         w: LexemeWord | LexemeNumber | LexemeQuoted | LexemeRaw => f"`{w}`",
@@ -197,7 +197,7 @@ parse_describe: { ts: [ParseToken; _], value: Str: match ts {
 } };
 
 /// A `ParseFailure` at the token at the cursor (nowhere when there is none).
-parse_failed_at: { ts: [ParseToken; _], message: Str, value: Parsed | ParseFailure: match ts {
+parse_failed_at: { ts: List, message: Str, value: Parsed | ParseFailure: match ts {
     [t, ..] => ParseFailure: { message, lo: t.lo, hi: (parse_first_char: { t }).value.hi },
     _       => ParseFailure: { message, lo: { line: 0, col: 0 }, hi: { line: 0, col: 0 } },
 } };
@@ -224,13 +224,13 @@ parse_raw_inner: { text: Str, cs: [Str; _]: text.chars, value: Str: match cs {
 } };
 
 /// A whole expression: a chain `a: b: c`.
-parse_expr: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailure: (parse_climb: { ts, least: parse_rank_of_both, cx }).value };
+parse_expr: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: (parse_climb: { ts, least: parse_rank_of_both, cx }).value };
 /// What a statement, a field or a `for` narrows: what stands before its first `:`.
-parse_head: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailure: (parse_climb: { ts, least: parse_rank_of_both + 1, cx }).value };
+parse_head: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: (parse_climb: { ts, least: parse_rank_of_both + 1, cx }).value };
 
 /// An expression whose operators bind at least as tightly as `least` (precedence climbing over
 /// `operators.binary`).
-parse_climb: { ts: [ParseToken; _], least: Nat, cx: ParseContext, value: Parsed | ParseFailure: match (parse_operand: { ts, least, cx }).value {
+parse_climb: { ts: List, least: Nat, cx: ParseContext, value: Parsed | ParseFailure: match (parse_operand: { ts, least, cx }).value {
     f: ParseFailure => f,
     p: Parsed         => (parse_climb_rest: { e: p.node, ts: p.rest, least, most: 255, cx }).value,
 } };
@@ -238,7 +238,7 @@ parse_climb: { ts: [ParseToken; _], least: Nat, cx: ParseContext, value: Parsed 
 /// What an operator binding at least as tightly as `least` stands beside: a value after any
 /// prefix operators that bind as tightly, or, where a comparison may begin, a test with its
 /// subject left out.
-parse_operand: { ts: [ParseToken; _], least: Nat, cx: ParseContext, value: Parsed | ParseFailure: match least <= parse_rank_of_cmp and (parse_at_section: { ts }).value {
+parse_operand: { ts: List, least: Nat, cx: ParseContext, value: Parsed | ParseFailure: match least <= parse_rank_of_cmp and (parse_at_section: { ts }).value {
     true  => (parse_section: { ts, cx }).value,
     false => match ts {
         [t: { text: in parse_prefix_ops }, ..] => match operators.prefix[t.text].rank >= least {
@@ -252,7 +252,7 @@ parse_operand: { ts: [ParseToken; _], least: Nat, cx: ParseContext, value: Parse
 /// A prefix operator and its operand: read at its own rank when it may stand before another
 /// of its rank (`not not a`), one rank tighter when not (`in 0..=9`). A minus sign written
 /// straight before a number is part of it.
-parse_prefixed: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_prefixed: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [m: { text: "-" }, n: ParseToken: { text: LexemeNumber }, ..more] => match (parse_touching: { a: m, b: n }).value {
         true  => match (parse_numeral: { ts: [n, ..more], minus: [m] }).value {
             f: ParseFailure => f,
@@ -263,7 +263,7 @@ parse_prefixed: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFa
     [t, ..more] => (parse_prefixed_op: { t, ts: more, cx }).value,
     _ => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
 } };
-parse_prefixed_op: { t: ParseToken, ts: [ParseToken; _], cx: ParseContext, f: operators.prefix[t.text],
+parse_prefixed_op: { t: ParseToken, ts: List, cx: ParseContext, f: operators.prefix[t.text],
     value: Parsed | ParseFailure: match (parse_climb: { ts, least: match f.associativity { RightAssociative => f.rank, _ => f.rank + 1 }, cx }).value {
         e: ParseFailure => e,
         p: Parsed => Parsed: { node: SyntaxPrefixed: { op: t.text, operand: p.node, place: { lo: t.lo, hi: p.node.place.hi } },
@@ -272,7 +272,7 @@ parse_prefixed_op: { t: ParseToken, ts: [ParseToken; _], cx: ParseContext, f: op
 
 /// A number written out: its digits, a minus sign written straight before it, and a word
 /// written straight after it (its suffix, placed where the whole literal is).
-parse_numeral: { ts: [ParseToken; _], minus: [ParseToken; _], value: Parsed | ParseFailure: match ts {
+parse_numeral: { ts: List, minus: List, value: Parsed | ParseFailure: match ts {
     [n, w: ParseToken: { text: LexemeWord }, ..more] => match (parse_touching: { a: n, b: w }).value {
         true  => (parse_numeral_made: { n, minus, suffix: [w], rest: more }).value,
         false => (parse_numeral_made: { n, minus, suffix: [], rest: [w, ..more] }).value,
@@ -280,7 +280,7 @@ parse_numeral: { ts: [ParseToken; _], minus: [ParseToken; _], value: Parsed | Pa
     [n, ..more] => (parse_numeral_made: { n, minus, suffix: [], rest: more }).value,
     _ => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
 } };
-parse_numeral_made: { n: ParseToken, minus: [ParseToken; _], suffix: [ParseToken; _], rest: [ParseToken; _],
+parse_numeral_made: { n: ParseToken, minus: List, suffix: List, rest: List,
     lo: SyntaxPos: match minus { [m] => m.lo, _ => n.lo },
     hi: SyntaxPos: match suffix { [w] => w.hi, _ => n.hi },
     value: Parsed | ParseFailure: Parsed: {
@@ -294,7 +294,7 @@ parse_numeral_made: { n: ParseToken, minus: [ParseToken; _], suffix: [ParseToken
 
 /// The operators after `e` that bind at least as tightly as `least` and no more tightly than
 /// `max` (after an operator, only those that bind no more tightly than it follow).
-parse_climb_rest: { e: ParseNode, ts: [ParseToken; _], least: Nat, most: Nat, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_climb_rest: { e: ParseNode, ts: List, least: Nat, most: Nat, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [ParseToken: { text: "." }, ..more] => match parse_rank_of_post >= least and parse_rank_of_post <= most {
         true  => match more {
             [n: ParseToken: { text: LexemeWord }, ..after] => (parse_climb_rest: {
@@ -320,7 +320,7 @@ parse_climb_rest: { e: ParseNode, ts: [ParseToken; _], least: Nat, most: Nat, cx
     } }).value,
     _ => Parsed: { node: e, rest: ts },
 } };
-parse_climb_op: { e: ParseNode, t: ParseToken, more: [ParseToken; _], least: Nat, most: Nat, cx: ParseContext, f: operators.Fixity,
+parse_climb_op: { e: ParseNode, t: ParseToken, more: List, least: Nat, most: Nat, cx: ParseContext, f: operators.Fixity,
     value: Parsed | ParseFailure: match f.rank >= least and f.rank <= most {
         false => Parsed: { node: e, rest: [t, ..more] },
         true  => match (parse_binary: { e, t, ts: more, f, cx }).value {
@@ -336,7 +336,7 @@ parse_climb_op: { e: ParseNode, t: ParseToken, more: [ParseToken; _], least: Nat
     } };
 
 /// The binary operator `t` with `e` on its left: its right side, and the node it makes.
-parse_binary: { e: ParseNode, t: ParseToken, ts: [ParseToken; _], f: operators.Fixity, cx: ParseContext, value: Parsed | ParseFailure: match t.text {
+parse_binary: { e: ParseNode, t: ParseToken, ts: List, f: operators.Fixity, cx: ParseContext, value: Parsed | ParseFailure: match t.text {
     ".." => match (parse_starts_operand: { ts, cx }).value {
         true => match (parse_climb: { ts, least: f.rank + 1, cx }).value {
             x: ParseFailure => x,
@@ -365,7 +365,7 @@ parse_binary: { e: ParseNode, t: ParseToken, ts: [ParseToken; _], f: operators.F
 
 /// The end of `a..=b`, which is short for `a..b + 1`: the end written, and one more, the `1`
 /// where the `=` is written.
-parse_inclusive_end: { t: ParseToken, ts: [ParseToken; _], cx: ParseContext,
+parse_inclusive_end: { t: ParseToken, ts: List, cx: ParseContext,
     eq: SyntaxPlace: { lo: { line: t.lo.line, col: t.lo.col + 2 }, hi: t.hi },
     value: Parsed | ParseFailure: match (parse_starts_operand: { ts, cx }).value {
         false => ParseFailure: { message: "`..=` needs an end: `a..=b` is the whole numbers from `a` up to and including `b`",
@@ -381,7 +381,7 @@ parse_inclusive_end: { t: ParseToken, ts: [ParseToken; _], cx: ParseContext,
 
 /// Whether the cursor is at something that can begin an operand of `+` (`1..` has no end,
 /// `1..n` has one).
-parse_starts_operand: { ts: [ParseToken; _], cx: ParseContext, value: Bool: match ts {
+parse_starts_operand: { ts: List, cx: ParseContext, value: Bool: match ts {
     [] => false,
     [ParseToken: { text: LexemeNumber | LexemeQuoted | LexemeRaw | "(" | "[" | "-" | "." | "^" }, ..] => true,
     [ParseToken: { text: "{" }, ..] => not cx.no_brace,
@@ -391,7 +391,7 @@ parse_starts_operand: { ts: [ParseToken; _], cx: ParseContext, value: Bool: matc
 
 /// The pattern after `is`: a bound (`< 4`), `in xs`, or a value one rank tighter than the
 /// comparisons.
-parse_is_pattern: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_is_pattern: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [t: { text: in parse_prefix_ops }, ..] => match operators.prefix[t.text].rank == parse_rank_of_cmp {
         true  => (parse_prefixed: { ts, cx }).value,
         false => (parse_climb: { ts, least: parse_rank_of_cmp + 1, cx }).value,
@@ -400,7 +400,7 @@ parse_is_pattern: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | Parse
 } };
 
 /// Whether the cursor is at a test with its subject left out (`% 2 == 0`, `.len <= 80`).
-parse_at_section: { ts: [ParseToken; _], value: Bool: match ts {
+parse_at_section: { ts: List, value: Bool: match ts {
     [ParseToken: { text: "%" | "*" | "/" | "+" }, ..] => true,
     [ParseToken: { text: "." }, ParseToken: { text: LexemeWord }, ParseToken: { text: "is" }, ..] => true,
     [ParseToken: { text: "." }, ParseToken: { text: LexemeWord }, ParseToken: { text: "[" }, ..] => true,
@@ -410,21 +410,21 @@ parse_at_section: { ts: [ParseToken; _], value: Bool: match ts {
 
 /// A test with its subject left out: the subject, what is done to it (the operators tighter
 /// than a range), then its comparisons.
-parse_section: { ts: [ParseToken; _], cx: ParseContext,
+parse_section: { ts: List, cx: ParseContext,
     s: SyntaxPlace: match ts { [t, ..] => (parse_first_char: { t }).value, _ => { lo: { line: 0, col: 0 }, hi: { line: 0, col: 0 } } },
     value: Parsed | ParseFailure: match (parse_climb_rest: { e: SyntaxSubject: { place: s }, ts, least: parse_rank_of_range + 1, most: 255, cx }).value {
         x: ParseFailure => x,
         p: Parsed => match (parse_section_cmp: { e: p.node, ts: p.rest, cx }).value {
             x: ParseFailure => x,
             q: Parsed => match q.node {
-                n: SyntaxPatternTest | SyntaxOp: { op: "==" | "!=" | "<" | "<=" | ">" | ">=" } =>
+                n: SyntaxPatternTest | (SyntaxOp: { op: "==" | "!=" | "<" | "<=" | ">" | ">=" }) =>
                     Parsed: { node: SyntaxSection: { test: n, place: { lo: s.lo, hi: n.place.hi } }, rest: q.rest },
                 n => ParseFailure: { message: "a test with its subject left out ends in a comparison: `% 2 == 0`, `.len <= 80`",
                                lo: s.lo, hi: s.hi },
             },
         },
     } };
-parse_section_cmp: { e: ParseNode, ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_section_cmp: { e: ParseNode, ts: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [t: { text: in parse_binary_ops }, ..more] => match operators.binary[t.text].rank == parse_rank_of_cmp {
         true => match (parse_binary: { e, t, ts: more, f: operators.binary[t.text], cx }).value {
             x: ParseFailure => x,
@@ -436,7 +436,7 @@ parse_section_cmp: { e: ParseNode, ts: [ParseToken; _], cx: ParseContext, value:
 } };
 
 /// `xs[i]`, `xs[a..b]`, `xs[..b]` after `base`.
-parse_index: { base: ParseNode, ts: [ParseToken; _], cx: ParseContext, inner: ParseContext: { ..cx, no_brace: false }, value: Parsed | ParseFailure: match ts {
+parse_index: { base: ParseNode, ts: List, cx: ParseContext, inner: ParseContext: { ..cx, no_brace: false }, value: Parsed | ParseFailure: match ts {
     [o, ParseToken: { text: "]" }, ..] => ParseFailure: { message: "expected a position between the brackets", lo: o.lo, hi: ts[1].hi },
     [o, d: { text: ".." | "..=" }, ..more] => match (parse_slice_end: { d, ts: more, cx: inner }).value {
         x: ParseFailure => x,
@@ -451,14 +451,14 @@ parse_index: { base: ParseNode, ts: [ParseToken; _], cx: ParseContext, inner: Pa
     },
     _ => (parse_failed_at: { ts, message: "expected `[`" }).value,
 } };
-parse_slice_end: { d: ParseToken, ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailure: match d.text {
+parse_slice_end: { d: ParseToken, ts: List, cx: ParseContext, value: Parsed | ParseFailure: match d.text {
     "..=" => (parse_inclusive_end: { t: d, ts, cx }).value,
     _ => match ts {
         [ParseToken: { text: "]" }, ..] => ParseFailure: { message: "`xs[..]` is the whole list: write `xs`", lo: d.lo, hi: d.hi },
         _ => (parse_climb: { ts, least: parse_rank_of_range + 1, cx }).value,
     },
 } };
-parse_index_close: { base: ParseNode, from: ParseNode | None, to: ParseNode | None, ts: [ParseToken; _], o: ParseToken, slice: Bool, value: Parsed | ParseFailure: match ts {
+parse_index_close: { base: ParseNode, from: ParseNode | None, to: ParseNode | None, ts: List, o: ParseToken, slice: Bool, value: Parsed | ParseFailure: match ts {
     [c: { text: "]" }, ..more] => Parsed: {
         node: match slice {
             true  => SyntaxSlice: { base, from, to, place: { lo: base.place.lo, hi: c.hi } },
@@ -469,7 +469,7 @@ parse_index_close: { base: ParseNode, from: ParseNode | None, to: ParseNode | No
 } };
 
 /// A value: a literal, a name, a word of the language, or a group.
-parse_primary: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_primary: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [ParseToken: { text: ")" | "]" | "}" }, ..] => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
     [ParseToken: { text: LexemeNumber }, ..] => (parse_numeral: { ts, minus: [] }).value,
     [t: ParseToken: { text: LexemeQuoted }, ..more] => Parsed: { node: SyntaxQuoted: { text: (parse_unquoted: { text: t.text }).value, place: (parse_whole: { t }).value }, rest: more },
@@ -518,7 +518,7 @@ parse_primary: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFai
 /// `{ text: "{} of {:?}", with: [a, b] }` and `f"…"` is `(format: t"…").value`, every node
 /// of what is added placed where the whole is written. A hole's code is read as tokens and an
 /// expression where it is written.
-parse_template: { t: ParseToken, q: ParseToken, rest: [ParseToken; _], cx: ParseContext,
+parse_template: { t: ParseToken, q: ParseToken, rest: List, cx: ParseContext,
     whole: SyntaxPlace: { lo: t.lo, hi: q.hi },
     which: Str: match t.text { "f" => "f\"…\"", _ => "t\"…\"" },
     cs: [Str; _]: q.text.chars,
@@ -595,7 +595,7 @@ parse_template_hole: { cs: [Str; _], pos: SyntaxPos, lit: [Str; _], holes: List,
     } };
 /// The code of a hole, written at `at`, as an expression: its tokens, all of them read.
 parse_hole_code: { code: Str, at: SyntaxPos, cx: ParseContext,
-    toks: [ParseToken; _]: (parse_tokens: { cs: code.chars, pos: at, depth: 0, toks: [], doc: [], file_doc: [] }).value.toks,
+    toks: List: (parse_tokens: { cs: code.chars, pos: at, depth: 0, toks: [], doc: [], file_doc: [] }).value.toks,
     value: match (parse_contains: { text: code, this: "\\" }).value {
         true => ParseFailure: { message: "a hole whose code holds an escape is not read by parse.graph yet", lo: at, hi: at },
         false => match toks {
@@ -636,7 +636,7 @@ parse_template_node: { f: Bool, whole: SyntaxPlace, text: Str, holes: List,
     } };
 
 /// A word: `true`, `false`, `_`, `never`, `id`, a `match`, or a name.
-parse_word: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_word: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [t: { text: "true" }, ..more]  => Parsed: { node: SyntaxTruth: { holds: true, place: (parse_whole: { t }).value }, rest: more },
     [t: { text: "false" }, ..more] => Parsed: { node: SyntaxTruth: { holds: false, place: (parse_whole: { t }).value }, rest: more },
     [t: { text: "_" }, ..more]     => Parsed: { node: SyntaxAnything: { place: (parse_whole: { t }).value }, rest: more },
@@ -648,7 +648,7 @@ parse_word: { ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailur
 } };
 
 /// A name: a word that is not a word of the language.
-parse_name: { ts: [ParseToken; _], what: Str, value: Parsed | ParseFailure: match ts {
+parse_name: { ts: List, what: Str, value: Parsed | ParseFailure: match ts {
     [t: ParseToken: { text: LexemeWord }, ..more] => match t.text is in parse_reserved or t.text is in ["_", "true", "false"] {
         true  => ParseFailure: { message: f"`{t.text}` is a word of the language and cannot be {what}{(parse_reserved_hint: { word: t.text }).value}",
                            lo: t.lo, hi: t.hi },
@@ -665,7 +665,7 @@ parse_reserved_hint: { word: Str, value: Str: match word {
 } };
 
 /// `^name`, `^^name`: the name the nearest one(s) of that spelling hide.
-parse_outer: { ts: [ParseToken; _], c: ParseToken, up: Nat, value: Parsed | ParseFailure: match ts {
+parse_outer: { ts: List, c: ParseToken, up: Nat, value: Parsed | ParseFailure: match ts {
     [ParseToken: { text: "^" }, ..more] => (parse_outer: { ts: more, c, up: ^up + 1 }).value,
     _ => match (parse_name: { ts, what: "a name after `^`" }).value {
         x: ParseFailure => x,
@@ -674,14 +674,14 @@ parse_outer: { ts: [ParseToken; _], c: ParseToken, up: Nat, value: Parsed | Pars
 } };
 
 /// After `match`: the value looked at (where a `{` opens the arms), then the arms in braces.
-parse_match_rest: { t: ParseToken, ts: [ParseToken; _], cx: ParseContext, value: Parsed | ParseFailure: match (parse_expr: { ts, cx: { ..^cx, no_brace: true } }).value {
+parse_match_rest: { t: ParseToken, ts: List, cx: ParseContext, value: Parsed | ParseFailure: match (parse_expr: { ts, cx: { ..^cx, no_brace: true } }).value {
     x: ParseFailure => x,
     p: Parsed => match p.rest {
         [o: { text: "{" }, ..more] => (parse_arms: { t, subject: p.node, o, ts: more, done: [], cx: { ..^cx, no_brace: false } }).value,
         _ => (parse_failed_at: { ts: p.rest, message: f"expected the arms of the `match` in braces, found {(parse_describe: { ts: p.rest }).value}" }).value,
     },
 } };
-parse_arms: { t: ParseToken, subject: ParseNode, o: ParseToken, ts: [ParseToken; _], done: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_arms: { t: ParseToken, subject: ParseNode, o: ParseToken, ts: List, done: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [c: { text: "}" }, ..more] => match done {
         [] => ParseFailure: { message: "a `match` needs at least one arm", lo: o.lo, hi: c.hi },
         _  => Parsed: { node: SyntaxMatch: { subject, arms: done, place: { lo: t.lo, hi: c.hi } }, rest: more },
@@ -699,14 +699,14 @@ parse_arms: { t: ParseToken, subject: ParseNode, o: ParseToken, ts: [ParseToken;
         },
     },
 } };
-parse_arm_next: { t: ParseToken, subject: ParseNode, o: ParseToken, ts: [ParseToken; _], done: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_arm_next: { t: ParseToken, subject: ParseNode, o: ParseToken, ts: List, done: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [ParseToken: { text: "," }, ..more] => (parse_arms: { t, subject, o, ts: more, done, cx }).value,
     [ParseToken: { text: "}" }, ..] => (parse_arms: { t, subject, o, ts, done, cx }).value,
     _ => (parse_failed_at: { ts, message: f"expected `,` between the arms of a `match`, found {(parse_describe: { ts }).value}" }).value,
 } };
 
 /// `[ … ]` after its `[` (`o`): members and spreads, `[items; n]`, or a walk.
-parse_list_body: { o: ParseToken, ts: [ParseToken; _], parts: [_; _], cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_list_body: { o: ParseToken, ts: List, parts: [_; _], cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [c: { text: "]" }, ..more] => Parsed: { node: SyntaxList: { items: parts, place: { lo: o.lo, hi: c.hi } }, rest: more },
     [s: { text: ";" }, ..more] => match parts {
         [] => ParseFailure: { message: "`[items; n]` needs the members to write out before `;`", lo: s.lo, hi: s.hi },
@@ -740,7 +740,7 @@ parse_list_body: { o: ParseToken, ts: [ParseToken; _], parts: [_; _], cx: ParseC
         },
     },
 } };
-parse_list_next: { o: ParseToken, ts: [ParseToken; _], parts: [_; _], cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_list_next: { o: ParseToken, ts: List, parts: [_; _], cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [ParseToken: { text: "," }, ..more] => (parse_list_body: { o, ts: more, parts, cx }).value,
     [ParseToken: { text: "]" | ";" }, ..] => (parse_list_body: { o, ts, parts, cx }).value,
     _ => (parse_failed_at: { ts, message: f"expected `,` between the members of a list, found {(parse_describe: { ts }).value}" }).value,
@@ -748,7 +748,7 @@ parse_list_next: { o: ParseToken, ts: [ParseToken; _], parts: [_; _], cx: ParseC
 
 /// `for p in xs, q in ys` after the body, up to the closing bracket; `braces` for a walk in
 /// braces (`{ k: v for … }`).
-parse_walk: { body: ParseNode, braces: Bool, o: ParseToken, ts: [ParseToken; _], clauses: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_walk: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, clauses: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [c: { text: "]" | "}" }, ..more] => match clauses {
         [] => (parse_failed_at: { ts, message: "expected `pattern in list` after `for`" }).value,
         _  => Parsed: { node: SyntaxWalk: { body, braces, clauses, place: { lo: o.lo, hi: c.hi } }, rest: more },
@@ -789,7 +789,7 @@ parse_walk: { body: ParseNode, braces: Bool, o: ParseToken, ts: [ParseToken; _],
     },
     _ => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
 } };
-parse_walk_next: { body: ParseNode, braces: Bool, o: ParseToken, ts: [ParseToken; _], clauses: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_walk_next: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, clauses: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [ParseToken: { text: "," }, ..more] => (parse_walk: { body, braces, o, ts: more, clauses, cx }).value,
     [ParseToken: { text: "]" | "}" }, ..] => (parse_walk: { body, braces, o, ts, clauses, cx }).value,
     _ => (parse_failed_at: { ts, message: f"expected `,` between the parts of a `for`, found {(parse_describe: { ts }).value}" }).value,
@@ -797,7 +797,7 @@ parse_walk_next: { body: ParseNode, braces: Bool, o: ParseToken, ts: [ParseToken
 
 /// `{ … }` after its `{` (`o`): fields (statements), copies `..from`, or a walk that writes
 /// a field for each member.
-parse_struct_body: { o: ParseToken, ts: [ParseToken; _], entries: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_struct_body: { o: ParseToken, ts: List, entries: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [c: { text: "}" }, ..more] => Parsed: { node: SyntaxBraces: { entries, place: { lo: o.lo, hi: c.hi } }, rest: more },
     [d: { text: ".." }, ..more] => match (parse_expr: { ts: more, cx }).value {
         x: ParseFailure => x,
@@ -833,7 +833,7 @@ parse_struct_body: { o: ParseToken, ts: [ParseToken; _], entries: List, cx: Pars
     },
     _ => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
 } };
-parse_struct_next: { o: ParseToken, ts: [ParseToken; _], entries: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+parse_struct_next: { o: ParseToken, ts: List, entries: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [ParseToken: { text: "," }, ..more] => (parse_struct_body: { o, ts: more, entries, cx }).value,
     [ParseToken: { text: "}" }, ..] => (parse_struct_body: { o, ts, entries, cx }).value,
     [ParseToken: { text: ";" }, ..] => (parse_failed_at: { ts, message: f"expected `,` between the fields of a struct, found {(parse_describe: { ts }).value}: `;` ends a statement of the file, and the fields in braces are separated by `,`" }).value,
@@ -842,7 +842,7 @@ parse_struct_next: { o: ParseToken, ts: [ParseToken; _], entries: List, cx: Pars
 
 /// The rest of a statement whose first expression (`first`) and `:` have been read: its
 /// right side, read knowing which statement and field it is in.
-parse_statement_after: { first: ParseNode, ts: [ParseToken; _], cx: ParseContext,
+parse_statement_after: { first: ParseNode, ts: List, cx: ParseContext,
     inner: ParseContext: {
         shown: match cx.depth { 0 => match first { n: SyntaxName => n.name, _ => None }, _ => cx.shown },
         field: match cx.depth { 1 => match first { n: SyntaxName => n.name, _ => None }, _ => cx.field },
@@ -858,7 +858,7 @@ parse_statement_after: { first: ParseNode, ts: [ParseToken; _], cx: ParseContext
     } };
 
 /// An item of the file: `include …;` or a statement, with its `;`.
-parse_item: { ts: [ParseToken; _], cx: ParseContext: { shown: None, field: None, depth: 0, no_brace: false }, value: Parsed | ParseFailure: match ts {
+parse_item: { ts: List, cx: ParseContext: { shown: None, field: None, depth: 0, no_brace: false }, value: Parsed | ParseFailure: match ts {
     [i: { text: "include" }, f: ParseToken: { text: LexemeQuoted }, ..more] => (parse_inclusion: { i, f, ts: more }).value,
     [e: { text: "extern" }, ..more] => match (parse_name: { ts: more, what: "the name after `extern`" }).value {
         x: ParseFailure => x,
@@ -885,7 +885,7 @@ parse_item: { ts: [ParseToken; _], cx: ParseContext: { shown: None, field: None,
     },
     _ => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
 } };
-parse_inclusion: { i: ParseToken, f: ParseToken, ts: [ParseToken; _],
+parse_inclusion: { i: ParseToken, f: ParseToken, ts: List,
     file: SyntaxQuoted: { text: (parse_unquoted: { text: f.text }).value, place: (parse_whole: { t: f }).value },
     value: Parsed | ParseFailure: match ts {
         [ParseToken: { text: "as" }, ..more] => match (parse_name: { ts: more, what: "the name after `as`" }).value {
@@ -900,7 +900,7 @@ parse_inclusion: { i: ParseToken, f: ParseToken, ts: [ParseToken; _],
     } };
 
 /// The input sets of `extern name: fn (A, B) => C`, up to the `)`, then the output.
-parse_extern_inputs: { e: ParseToken, name: ParseNode, ts: [ParseToken; _], done: List, cx: ParseContext, value: match ts {
+parse_extern_inputs: { e: ParseToken, name: ParseNode, ts: List, done: List, cx: ParseContext, value: match ts {
     [ParseToken: { text: ")" }, ParseToken: { text: "=>" }, ..more] => match (parse_expr: { ts: more, cx }).value {
         x: ParseFailure => x,
         p => (parse_extern_end: { e, name, inputs: done, output: p.node, ts: p.rest }).value,
@@ -916,13 +916,13 @@ parse_extern_inputs: { e: ParseToken, name: ParseNode, ts: [ParseToken; _], done
     },
 } };
 /// The end of an `extern`: `= rust::path` if there is one, and its `;`.
-parse_extern_end: { e: ParseToken, name: ParseNode, inputs: List, output: _, ts: [ParseToken; _], value: match ts {
+parse_extern_end: { e: ParseToken, name: ParseNode, inputs: List, output: _, ts: List, value: match ts {
     [ParseToken: { text: "=" }, s: { text: ";" }, ..] => ParseFailure: { message: "expected a Rust path after `=`", lo: s.lo, hi: s.hi },
     [ParseToken: { text: "=" }, ..more] => (parse_rust_path: { e, name, inputs, output, ts: more, done: [] }).value,
     _ => (parse_extern_made: { e, name, inputs, output, path: None, ts }).value,
 } };
 /// `= rust::path` up to the `;`: its tokens as Rust writes them, one space between two.
-parse_rust_path: { e: ParseToken, name: ParseNode, inputs: List, output: _, ts: [ParseToken; _], done: [ParseToken; _], value: match ts {
+parse_rust_path: { e: ParseToken, name: ParseNode, inputs: List, output: _, ts: List, done: List, value: match ts {
     [ParseToken: { text: ";" }, ..] => (parse_extern_made: { e, name, inputs, output, ts,
         path: SyntaxRustPath: { text: (parse_rust_text: { toks: done, text: "" }).value,
                                 place: { lo: done[0].lo, hi: done[done.len - 1].hi } } }).value,
@@ -930,7 +930,7 @@ parse_rust_path: { e: ParseToken, name: ParseNode, inputs: List, output: _, ts: 
     _ => (parse_failed_at: { ts, message: "expected `;` at the end of the `extern`, found the end" }).value,
 } };
 /// Rust's tokens written as Rust writes them: a space between two, none inside brackets.
-parse_rust_text: { toks: [ParseToken; _], text: Str, value: Str: match toks {
+parse_rust_text: { toks: List, text: Str, value: Str: match toks {
     [] => text,
     [t, ..more] => (parse_rust_text: { toks: more, text: (parse_rust_joined: { a: ^text, b: t.text }).value }).value,
 } };
@@ -941,7 +941,7 @@ parse_rust_joined: { a: Str, b: Str, value: Str: match [a, b] {
 } };
 /// An `extern` read, with its `;`: a Rust type, or a Rust function when it has inputs or an
 /// output.
-parse_extern_made: { e: ParseToken, name: ParseNode, inputs: List, output: _, path: _, ts: [ParseToken; _], value: match ts {
+parse_extern_made: { e: ParseToken, name: ParseNode, inputs: List, output: _, path: _, ts: List, value: match ts {
     [s: { text: ";" }] => Parsed: {
         node: match output {
             None => SyntaxExternType: { at: e.lo, name, path, place: { lo: e.lo, hi: s.hi } },
@@ -952,7 +952,7 @@ parse_extern_made: { e: ParseToken, name: ParseNode, inputs: List, output: _, pa
 } };
 
 /// What to say after "found …" when the token found is a habit from another language.
-parse_habit: { ts: [ParseToken; _], value: Str: match ts {
+parse_habit: { ts: List, value: Str: match ts {
     [ParseToken: { text: "=" }, ..] => ": a statement is `name: set;`, and says what the name is (section 2)",
     [ParseToken: { text: "^" }, ..] => ": `^name` is the name the nearest one hides (section 3); there is no power operator, write `x * x`",
     [ParseToken: { text: "?" }, ..] => ": there is no `c ? a : b`; choose with `match c { true => a, false => b }` (section 5)",
@@ -1082,7 +1082,7 @@ parse_diagnostic: { f: ParseFailure, value: SyntaxDiagnostic: {
 
 /// Each statement's tokens read in turn: the statements read (their places counted from
 /// their `at`), and an error for each that cannot be read.
-parse_each: { stmts: [[ParseToken; _]; _], done: List, failed: List, value: match stmts {
+parse_each: { stmts: List, done: List, failed: List, value: match stmts {
     [] => { statements: done, errors: failed },
     [ts, ..more] => match (parse_item: { ts }).value {
         f: ParseFailure => (parse_each: { stmts: more, done, failed: [..^failed, (parse_diagnostic: { f }).value] }).value,

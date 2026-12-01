@@ -667,8 +667,16 @@ does (`tests/sections/parse_graph.rs`; coverage in IMPLEMENTATION_LOG, "parse.gr
 - **Not lexed:** block comments (`/* */`), raw texts with more than one `#`, `r#name`, byte
   texts, a number with an exponent or written in another base (the Rust parser refuses
   them; `parse.graph` reads `0x1F` as `0` and a suffix).
-- **Speed:** see IMPLEMENTATION_LOG, "parse.graph". What is left is the evaluator's cost a
-  struct (each token is about 40 structs of the lexer, each node a few of the descent).
+- **Speed and memory** (IMPLEMENTATION_LOG, "parse.graph"): 30,000 chars of the prelude take
+  17 s and 2.2 GB; the whole prelude, and so the fixpoint (`parse.graph` reading itself),
+  goes past the 2.5 GB guard. To try: let go of the structs of a statement's descent once its
+  node is made (they are kept for their twins while the node lives); the lexer's question
+  `true is (f"{p}{Str}" is k)` without making a template's terms for every prefix (the
+  automaton stepped over `p` answers it, `regex::begun`); the tokens of a statement as a view
+  (`ts[i..]`) rather than a list copied at each `[t, ..rest]`.
+- **An unclosed bracket** makes the rest of the file one statement (the `;`s after it are
+  inside the bracket); the Rust tokenizer refuses the whole text. Cut a statement also where
+  a line starts a new `name:` at the top, or say where the bracket opens.
 - **`p: (parse: { … })` as a name of a user's program** is checked as any value: works since
   `as_pattern_expr`; a user file that defines a parser of its own (recursive descent over a
   list of structs) is checked definition by definition with each given its set, which costs

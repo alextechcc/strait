@@ -102,6 +102,7 @@ fn statements_and_operators() {
     agrees("a: 1 + 2 * x;\n");
     agrees("b: (1 + 2) * x - -3;\nc: not a and b or c;\nd: x: Int32: > 0 | Str;\n");
     agrees("e: a.b.c[0][1..n][..=3][2..];\nf: 1..=10;\ng: x is > 3;\nh: % 2 == 0;\n");
+    agrees("i: Rational: .binary is { s: Int };\nj: .len <= 80;\nk: .x[0] == 1;\n");
 }
 
 #[test]
@@ -141,6 +142,12 @@ const AGREE: &[&str] = &[
     "examples/tour/03_structs.graph",
     "examples/tour/05_for.graph",
     "examples/tour/06_match.graph",
+    "crates/graph-compiler/examples/lex.graph",
+    "crates/graph-compiler/src/book/events.graph",
+    "crates/graph/examples/sensor/sensor.graph",
+    "crates/graph/tests/programs/events/alarm.graph",
+    "crates/graph/tests/programs/order.graph",
+    "crates/graph/tests/include_modules/held.graph",
 ];
 
 #[test]
@@ -222,10 +229,18 @@ mod slow {
             }
         }
         let only = std::env::var("PARSE_GRAPH_ONLY").ok();
-        let (mut same, mut refused, mut differ) = (0, 0, Vec::new());
+        // (a longer text takes more memory than the evaluator's guard allows today, which
+        // stops the process: IMPLEMENTATION_LOG, "parse.graph")
+        let longest: usize = std::env::var("PARSE_GRAPH_MAX_CHARS").ok().and_then(|v| v.parse().ok()).unwrap_or(12_000);
+        let (mut same, mut refused, mut differ, mut long) = (0, 0, Vec::new(), 0);
         let mut statements = 0;
         for (name, text) in texts() {
             if only.as_deref().is_some_and(|o| !name.contains(o)) {
+                continue;
+            }
+            if text.chars().count() > longest {
+                long += 1;
+                println!("long    {name} ({} chars)", text.chars().count());
                 continue;
             }
             match agree(&text) {
@@ -242,7 +257,7 @@ mod slow {
             }
         }
         println!(
-            "parse.graph reads {same} programs as the Rust parser does ({statements} statements); {} differ; {refused} the Rust parser refuses",
+            "parse.graph reads {same} programs as the Rust parser does ({statements} statements); {} differ; {refused} the Rust parser refuses; {long} longer than {longest} chars not read",
             differ.len()
         );
         for f in AGREE {

@@ -5657,3 +5657,39 @@ statement's `at`), `errors` and `doc`.
 kind of node and the tour's examples with `parse.graph` and with the Rust parser through the
 converter, statement for statement (`show` of each, so kinds, places, names, texts and docs);
 the slow tier (`slow::parse_graph_coverage`) reads every program the converter's test reads.
+**Coverage** (317 texts: every `.graph` file and every book block): **304 read as the Rust
+parser reads them** (1,518 statements, node for node); 6 the Rust parser refuses (not
+compared yet); 4 longer than 12,000 chars not read (the prelude, `parse.graph`, `html.graph`,
+`todomvc.graph`: memory, below); 3 differ, each a text with holes the parser does not read
+yet (an escaped `\"` inside a hole's code, twice; a named width `{x:>w$}`, once). Not reached
+so: the fixpoint (`parse.graph` reading itself is 72,000 chars).
+
+**`lex.graph` without `Begins`** (release, the prelude's first chars): 10,000 chars 0.77 s,
+88 MB; 60,000 chars (14,547 tokens) 5.5 s, 381 MB. With `Begins` written by hand it was
+0.49 s and 3.6 s: asking the kind whether some text that begins with the prefix is in it
+costs a template and its regex question per prefix (`regex::begun` took 10,000 chars from
+0.85 s to 0.74 s).
+
+Tests run: graph-compiler lib and `sections`, graph-syntax (all), graph `book_examples`,
+graph-repl's completion tests (`p…` names now include the parser's; the test asks `po`),
+`cargo graph lint` of both lexer benches; the slow coverage test above.
+
+**Measured** (release `textbench`, this machine, the prelude `graphlang.graph` from its start,
+`(parse: { text: input, … }).statements.len` and `.errors.len`; budgets raised with
+`GRAPH_MAX_STEPS`, memory guard 2,500 MB):
+
+| chars of the prelude | statements | time | resident peak |
+| --- | --- | --- | --- |
+| 2,097 (the tour's `01_hello.graph`) | — | 0.24 s | 56 MB |
+| 10,000 | 19 | 4.5 s | 520 MB |
+| 30,000 | 82 | 16.9 s | 2,160 MB |
+| 60,000 | — | stopped by the memory guard at 2,500 MB | |
+
+Lexing alone (the statements' tokens, `parse_statements`) of 30,000 chars: 4.2 s, 660 MB,
+12 M steps and 201,000 terms (each prefix's `true is (f"{p}{Str}" is k)` makes a template's
+terms). **Not reached: the whole prelude (123,000 chars)**, nor so the fixpoint
+(`parse.graph`, about 52,000 chars, reading itself). What it costs is memory: every struct the
+descent makes is kept while what it made is alive (each step's `rest` of tokens, each
+`Parsed`), and the lexer's terms. Typing the token lists `List` instead of `[ParseToken; _]`
+(each given list was checked member by member at every step) took 10,000 chars from 7.4 s to
+4.5 s. TODO.md, "parse.graph: what is left", lists what to try next.
