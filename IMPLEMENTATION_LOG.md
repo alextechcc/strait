@@ -6419,13 +6419,19 @@ the capped scope, the prelude's text as at 9c4530e5); "heap" is the most the pro
 | | before (9c4530e5) | after |
 | --- | --- | --- |
 | parse 10,000 chars of the prelude | 2.69 s, heap 163 MB, RSS 203 MB | 1.71 s, 77 MB, 104 MB |
+| parse 20,000 | 8.1 s, 459 MB, 534 MB | 4.6 s, 230 MB, 271 MB |
 | parse 30,000 | 13.2 s, 727 MB, 838 MB | 7.6 s, 378 MB, 450 MB |
 | parse 60,000 | 29.4 s, 1,499 MB, 1,787 MB | 16.0 s, 680 MB, 804 MB |
 | parse the whole prelude (123,000; 278 statements, no error) | stopped by the 2.5 GB guard | 31.4 s, 1,385 MB, 1,539 MB |
 | parse `html.graph` whole (72,000; 216 statements) | 38.1 s, 2,025 MB, 2,235 MB | 21.2 s, 896 MB, 1,018 MB |
 | parse `parse.graph` whole (79,000; 116 statements) | stopped by the guard | 32.5 s, 1,441 MB, 1,619 MB |
+| parse 30,000 chars of `parse.graph` | 23.0 s, 1,153 MB, 1,305 MB | 11.3 s, 503 MB, 578 MB |
+| parse 60,000 chars of `parse.graph` | 44.2 s, 2,132 MB, 2,500 MB | 23.4 s, 1,015 MB, 1,148 MB |
+| parse 40,000 chars of `html.graph` | 20.6 s, 1,127 MB, 1,339 MB | 11.2 s, 551 MB, 629 MB |
 | lex 10,000 (`lex.graph`, 1,559 tokens) | 0.68 s, 52 MB | 0.56 s, 19 MB |
+| lex 30,000 (`lex.graph`) | 2.46 s, 146 MB | 1.91 s, 43 MB |
 | lex 60,000 (`lex.graph`, 14,551 tokens) | 5.19 s, 276 MB, 307 MB | 3.96 s, 76 MB, 98 MB |
+| `parse.graph`'s lexer alone, 30,000 | 4.0 s, 252 MB, 291 MB | 2.7 s, 104 MB, 135 MB |
 | `parse.graph`'s lexer alone, 60,000 | 8.9 s, 497 MB, 565 MB | 5.9 s, 202 MB, 237 MB |
 | terms made lexing 10,000 (`lex.graph`) | 43,074 | about 3,700 |
 
@@ -6480,7 +6486,8 @@ said, time / heap, each against the build before it):
 8. **The collector runs a quarter as often** (`collect_every`, `GRAPH_COLLECT_EVERY` in
    hundredths, 400 by default): what it frees is what cycles hold, a small part of what is
    made. 60,000 chars: every 100 → 18.7 s / 773 MB, 200 → 17.1 s / 776 MB, 400 → 15.9 s /
-   788 MB (at 30,000 the peak was lower collecting less often).
+   788 MB (at 30,000 the peak was lower collecting less often); `html.graph` whole: 100 →
+   24.4 s / 917 MB, 400 → 20.3 s / 896 MB, 800 → 19.6 s / 890 MB.
 9. **Tried and taken out**: no twin key for a definition whose first 4,096 values were never
    met again. Less memory (60,000 chars: 735 → 636 MB) but the whole prelude took 80 s, not
    32: some such definitions are met again later.

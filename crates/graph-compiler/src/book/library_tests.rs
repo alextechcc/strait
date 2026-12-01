@@ -372,7 +372,10 @@ fn the_names_every_program_sees_are_frozen() {
         "parse_template", "parse_template_hole", "parse_template_node", "parse_template_pieces",
         "parse_token_kept", "parse_token_skip", "parse_token_step", "parse_tokens",
         "parse_touching", "parse_unescaped", "parse_unquoted", "parse_walk", "parse_walk_next",
-        "parse_whole", "parse_word"
+        "parse_whole", "parse_word",
+        // (branch `parser-speed-2`: specs as Rust writes them, `\` at a line's end, `include [ … ]`)
+        "parse_after_space", "parse_include_file", "parse_include_files", "parse_spec_shown",
+        "parse_template_continued"
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();
