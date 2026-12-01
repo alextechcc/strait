@@ -659,6 +659,32 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   reads the including struct's name: `E-PATTERN-NEVER` "`m` here is read: it is this file's
   `m`" (found with the tour's `06_match.graph`; the tests name the include `included_`).
 
+## Cancelling a round: what is left (branch `cancel-round`, 2026-11-30)
+
+Built (DESIGN_TYPES §8, decided F; IMPLEMENTATION_LOG, "cancel-round"): `Cancel`, checked at
+the step counter; nothing kept after it; the event runtime put back as it was; the web
+REPL's requests cancelled by a newer one, the page ignoring "content modified". Left:
+
+- **A host that hands the cancelled event in again.** `App` puts itself back, so a cancelled
+  event is as if it had not gone in; the language server (`graph_lsp`, ROADMAP §6) is to
+  keep its events and hand the cancelled one in with the newer. Nothing does yet: the web
+  REPL's pages on events (`/api/page_event`) are not cancelled (each click is an event of the
+  run, never dropped).
+- **A spent budget keeps its error.** `E-TOO-BIG` is still kept as a field's answer
+  (`Slot::Failed`) in a program asked again (the REPL's): the next request meets it at once
+  instead of trying with its own budget. The same rule as a cancel (`Ev::keeps` false once
+  `spent`) would fix it; not done here since tests may lean on the error being met again.
+- **Cut tests of pages.** The cut tests run six programs of the events chapter and a plain
+  program; `graph-html`'s pages (`kept_agrees`, TodoMVC) are not cut. A slow-tier test that
+  cuts each click of TodoMVC at many step counts would cover `html.graph`'s walks and
+  diffs.
+- **A run is still a whole compile.** A newer edit now starts at once, but each run of the
+  notebook compiles every cell again (no kept program across edits): the newest answer comes
+  a run's time after the last keystroke. Keeping the notebook's program across edits is the
+  web REPL on `tooling.graph` (ROADMAP §6).
+- **The runner and the Rust panes** (`/api/runner`, `/api/rust`, `/api/rust_for`) are not
+  in a lane: a newer edit does not stop a cargo build or a lowering under way.
+
 ## parse.graph: what is left (branch `parse-graph`, 2026-11-30)
 
 `parse.graph` (in the library, DESIGN_TYPES §7) reads statements, operators by their ranks,
@@ -675,19 +701,29 @@ does (`tests/sections/parse_graph.rs`; coverage in IMPLEMENTATION_LOG, "parse.gr
 - **A statement that cannot be read is left out:** keep its name (a `SyntaxUnparsed` right
   side) so that tooling still knows it is defined.
 - **Texts with holes:** a hole's spec as written (the Rust parser writes it in Rust's
-  order, `{x: >5}` as `{:>5}`), named widths (`{x:>w$}`), an escape inside a hole's code, a
-  `\` at a line's end, and `text`/`with` deeper inside a hole than its whole value (the
-  Rust parser writes each with one `^` more) are not read yet.
-- **Not lexed:** block comments (`/* */`), raw texts with more than one `#`, `r#name`, byte
+  order, `{x: >5}` as `{:>5}`), a `\` at a line's end, and `text`/`with` deeper inside a hole
+  than its whole value (the Rust parser writes each with one `^` more) are not read yet. (An
+  escape in a hole's code and a width or precision written with a name, `{x:>w$}`, are read
+  since branch `parser-speed`.)
+- **Not lexed:** block comments (`/* */`), raw texts with more than two `#`s, `r#name`, byte
   texts, a number with an exponent or written in another base (the Rust parser refuses
   them; `parse.graph` reads `0x1F` as `0` and a suffix).
-- **Speed and memory** (IMPLEMENTATION_LOG, "parse.graph"): 30,000 chars of the prelude take
-  17 s and 2.2 GB; the whole prelude, and so the fixpoint (`parse.graph` reading itself),
-  goes past the 2.5 GB guard. To try: let go of the structs of a statement's descent once its
-  node is made (they are kept for their twins while the node lives); the lexer's question
-  `true is (f"{p}{Str}" is k)` without making a template's terms for every prefix (the
-  automaton stepped over `p` answers it, `regex::begun`); the tokens of a statement as a view
-  (`ts[i..]`) rather than a list copied at each `[t, ..rest]`.
+- **Speed and memory** (IMPLEMENTATION_LOG, "parse.graph" and "The parser's speed and
+  memory"): since branch `parser-speed`, 30,000 chars of the prelude take 13 s and 0.73 GB,
+  60,000 chars 29 s and 1.5 GB, and `html.graph` (72,000 chars) is read whole, alike, in 38 s
+  and 1.9 GB; `parse.graph` (79,000 chars, denser: 60,000 of it take 2.1 GB) and the whole
+  prelude (123,000) still go past the 2.5 GB guard, and so the fixpoint. What is left is per
+  value: about 7 structs alive a token (its places, its token, the nodes and their places
+  counted from the statement), each a `StructV` of 264 bytes with a memo (a hash map); a
+  struct narrowed with its definition is a new struct where the value was written without it
+  (`{ line, col }` given to a `SyntaxPos` field); the lexer's template questions (`true is
+  (f"{p}{Str}" is k)` makes a term, a symbol and a template set for each prefix of each token,
+  kept for the whole run: whether a template of sets alone needs a term at all is a question
+  for the designer, "a value not narrowed to one member is the set it is in"); and the twins
+  table's keys. To try, measured one at a time: a struct's rarely used parts (`key_given`,
+  `refines`, `read_log`, `root_fields`, the rounds, `place`) behind one box; its state as a
+  small enum, not a `Slot`; a memo as a short vector; the parser writing `SyntaxPos: { … }`
+  where it makes a place.
 - **An unclosed bracket** makes the rest of the file one statement (the `;`s after it are
   inside the bracket); the Rust tokenizer refuses the whole text. Cut a statement also where
   a line starts a new `name:` at the top, or say where the bracket opens.
@@ -735,14 +771,17 @@ Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's
 (decided E, `texts.rs`), tail steps as a loop (`tail_chain`), regex prefixes stepped on one
 automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 
-- **Lexing 60,000 chars is seconds, not well under one.** What is left is the evaluator's own
-  cost a struct: each `(longest: { … })` and each `(join: { … })` is a struct made, keyed for
-  its twins, needed (every field worked out once more under `choosing`), its `:` checked
-  (`check_refine`), each given field met with what the definition says. About 40 structs and
-  1,200 steps a token, 8 µs a struct. Candidates, measured one at a time: memo keys as
-  interned names, not `String`s (`memo_key` makes one each field); `fields()` without a
-  `BTreeSet`; no twin key for a struct given a view made just now (it can never be met again);
-  the `choosing` pass skipped for a struct whose fields are all values already.
+- **Lexing 60,000 chars is seconds, not well under one** (4.9 s since branch `parser-speed`,
+  from 5.4 s). What is left is the evaluator's own cost a struct: each `(longest: { … })` and
+  each `(join: { … })` is a struct made, keyed for its twins, needed (every field worked out
+  once more under `choosing`), its `:` checked (`check_refine`), each given field met with what
+  the definition says; and each prefix's template question makes terms (above, "parse.graph:
+  what is left"). About 40 structs and 1,200 steps a token. Done on `parser-speed`: memo keys
+  shared, looked up without allocating; pieces not cloned to read a field. Candidates left:
+  `fields()` without a `BTreeSet` (`struct_state_inner`, `refined_env` still make one); no twin
+  key for a struct given a view made just now (it can never be met again); the `choosing` pass
+  skipped for a struct whose fields are all values already; `FieldWork` without its three
+  `String`s; `active` entries without a `String` each.
 - **The lexer as §7 writes it** waits on OPEN_QUESTIONS 127 (how the walk asks that no text
   beginning with the prefix is in a kind; `lex.graph` writes the begun sets by hand) and 1
   (`longest_in: { set: k }` holds a set only under its answer).

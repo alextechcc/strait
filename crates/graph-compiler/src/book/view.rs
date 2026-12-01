@@ -545,7 +545,7 @@ impl Ev {
         let start = self.default_of(s, 0, span).map(|(t, _)| t);
         let desc = self.to_desc(s);
         let fits = |ev: &mut Self, n: &crate::value::Rat| {
-            matches!(ev.fits(&V::Val(Value::Num(n.clone())), s, span), Ok(Fit::Yes))
+            matches!(ev.fits(&V::Val(Value::Num(std::rc::Rc::new(n.clone()))), s, span), Ok(Fit::Yes))
         };
         match &*desc {
             Desc::Str => InputShape::Str { set, start },
@@ -699,7 +699,7 @@ impl Ev {
                     if *whole && !crate::value::is_whole(&x) {
                         x = x.ceil();
                     }
-                    let c = V::Val(Value::Num(x.clone()));
+                    let c = V::Val(Value::Num(std::rc::Rc::new(x.clone())));
                     matches!(self.fits(&c, &s, span), Ok(Fit::Yes))
                         .then(|| (super::show::fmt_rat(&x), false))
                         .or_else(|| {

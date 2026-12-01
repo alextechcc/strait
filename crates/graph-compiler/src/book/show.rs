@@ -470,7 +470,7 @@ impl Ev {
                 let mut all_exact = true;
                 for l in &leaves {
                     let (a, b, w) = match l {
-                        V::Val(Value::Num(r)) => (Some(r.clone()), Some(r.clone()), is_whole(r)),
+                        V::Val(Value::Num(r)) => (Some(Rat::clone(r)), Some(Rat::clone(r)), is_whole(r)),
                         V::Ty(d) => match &**d {
                             Desc::Range { lo, hi, whole } => (lo.clone(), hi.clone(), *whole),
                             _ => {

@@ -3,6 +3,7 @@
 //! every pane, speed budgets) are in `slow` modules (the full tier: README, "Tests").
 mod assistant;
 mod book;
+mod cancel;
 mod codex;
 mod definition;
 mod docs;

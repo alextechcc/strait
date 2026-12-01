@@ -6085,6 +6085,193 @@ on two counters, each one `TextChange` at its button, the page carried out each 
 language); `patch::tests::a_member_whose_next_one_stays_as_it_is_is_changed_in_place` and a
 capped log in `a_new_child_is_put_in_and_one_that_is_gone_taken_out` (Rust's `diff`).
 
+## 2026-11-30 — The parser's speed and memory: letting go while working, copies that keep what they do not change, texts with holes finished (branch `parser-speed`)
+
+ROADMAP §5, the brief "keep optimizing the parser/lexer and the language itself". Measured
+first, then each change measured; no definition's meaning changed and no library field is
+answered natively. The measurements are the release `textbench` (`crates/graph-compiler/examples`)
+on the prelude as it was at 146dc50d (the merge of `book-implementation-wip` restated `Int8` …
+`UInt64` and moved its text: the same text before and after), each run in the capped scope;
+"heap" is the most the program held (the bench's counting allocator), "RSS" the resident peak.
+
+**Before** (146dc50d, `(parse: { text: input, … }).statements.len` and `.errors.len`):
+
+| chars of the prelude | statements | time | heap | RSS |
+| --- | --- | --- | --- | --- |
+| 10,000 | 19 | 4.44 s | 477 MB | 522 MB |
+| 30,000 | 82 | 16.9 s | — | 2,160 MB |
+| 60,000 | — | stopped by the guard at 2,500 MB | | |
+| lexing 60,000 (`lex.graph`) | 14,547 tokens | 5.39 s | 346 MB | 385 MB |
+
+**After** (this branch):
+
+| chars of the prelude | statements | time | heap | RSS |
+| --- | --- | --- | --- | --- |
+| 10,000 | 19 | 2.65 s | 163 MB | 204 MB |
+| 30,000 | 82 | 13.0 s | 728 MB | 842 MB |
+| 60,000 | 139 (and the cut statement's error) | 29.1 s | 1,519 MB | 1,742 MB |
+| `html.graph`, whole (71,714) | 216, no error | 37.5 s | 1,923 MB | 2,233 MB |
+| `parse.graph`, 60,000 of 79,000 | 91 | 43.3 s | 2,130 MB | 2,505 MB |
+| `parse.graph`, whole | stopped by the guard at 2,500 MB | | | |
+| lexing 10,000 (`lex.graph`) | 1,559 tokens | 0.66 s | 52 MB | 68 MB |
+| lexing 60,000 (`lex.graph`) | 14,547 tokens | 4.88 s | 275 MB | 307 MB |
+
+Steps along the way (10,000 chars, time / heap): the boxed slot 4.4 s / 444 MB; list rests as
+views, plain list keys up to 64, settled copies (no collector) 3.2 s / 328 MB; with the
+collector 3.9 s / 300 MB; field sets without allocating, keys up to 16, pieces not cloned
+2.9 s / 300 MB; compiler-written regexes compiled lazily, `refine` keeping its pieces 2.67 s /
+205 MB; numbers behind an `Rc` (a `V` of 32 bytes, a slot of 32, a piece of 56) 2.55 s / 188
+MB; shared literal names, refine texts and builtin sets 2.65 s / 163 MB. At 30,000 chars:
+1,507 MB with the collector at first, 934 MB after the lazy regexes and `refine`, 918 MB with
+shared memo keys, 844 MB with boxed numbers, 728 MB now. `parse.graph` read itself as one
+statement from its line 37 on before raw texts with two `#`s were lexed (`LexemeRaw` is
+written `r##"…"##`): 30,000 chars were 5 statements and 2.6 GB at the peak.
+
+**Where the memory went** (found with `GRAPH_ALIVE_REPORT`, the bench's `HEAP_PROFILE`, now
+weighted by bytes and attributed by the places in the compiler's source, and `BIG_STACK=1`,
+which runs on a thread whose stack is large enough that the evaluator never moves to a stack
+of its own, so every frame is seen):
+
+1. **Structs nobody reads again, held by scopes.** A struct's memo holds values whose scopes
+   hold the struct again (cycles), and each step of the lexer and of the descent is written
+   inside the step before, so a token held the whole chain of steps that made it, each with its
+   memo. `collect.rs` is a collector for the plain way of working out values (the event
+   runtime has its own, `vol_collect`): it cannot list the roots in the middle of the work (the
+   Rust stack holds values), so it finds them from the counts (trial deletion, as in Bacon and
+   Rajan's collector for reference counts): every `Rc` reachable from the structs alive is
+   counted as often as something visited holds it; one held more often is held from outside, a
+   root. A struct whose every field is worked out (kept under its own name, for every way to
+   read but Rust's) and that has no rule and no condition left to check does not keep its
+   scopes in use. What the roots do not reach has its memo emptied. It runs when as many
+   structs were made as were alive after the last time (at least 50,000), and gives the freed
+   memory back to the system (`malloc_trim`).
+2. **A struct worked out again where it was copied or narrowed.** `{ ..x, place }` copies the
+   statements of `x`, and a value met with its definition (`t: ParseToken` given a token, a
+   field typed `ParseNode`) is a new struct made of both sides' pieces: each worked out again
+   in the scopes of `x`. With the collector this read scopes it had let go of, and worked a
+   lexer's chain out again (a run of 10,000 chars went past 20 million steps). Now a copy or a
+   meet takes, as given values, the fields the struct worked out whose statements read no field
+   the copy changes (transitively: a field read by a statement is itself kept, and none the
+   other side writes), for the pieces written in a place (a definition written at the top is
+   kept as it is: `number_form` and others read a value's pieces; `A: B: { … }` at the top is
+   a definition too, `top_level`), and only values that are one value, known, holding no term
+   (`settled_fields`, `settled_value`). A `:` (`refine`) keeps its pieces as written, its
+   check being piece by piece. This is the same value: the same statements in the same scopes
+   given the same fields.
+3. **Lists copied at each `[t, ..rest]`.** The rest of a list kept as members was a copy of
+   its members after the first (`list_rest`), and the cache of rests kept every copy while the
+   list lived: quadratic in a statement's tokens. A list of more than 16 members now has its
+   rest as a view (`GenKind::Of`, one view a list, held weakly by `of_gens`); `need` of such a
+   view needs its list once (`full_lists`).
+4. **Twin keys as long as their lists.** A struct given a list was keyed member by member, up
+   to 4,096 members: each step of an accumulator (`toks: [..^toks, t]`) kept a key holding the
+   whole list (2.0 million value keys at 10,000 chars). In the plain way of working out values
+   a list longer than 16 members has no key (the event runtime still keys up to 4,096: its
+   rows are met again each round).
+5. **Values half the size.** A `V` was 64 bytes because `Value::Num` held its `BigRational`
+   inline; it is behind an `Rc` now (`V` 32 bytes, a slot 32, a piece 56): every memo entry,
+   list member and given field is smaller, and a number is shared, not copied. The literal's
+   names are shared by the scopes made from it (`Group::names` copy on write), a `:`'s texts for
+   errors are shared (`Refine`), `Number`, `Str` and `Id` are made once, and the fields a
+   definition is narrowed with are one set for each definition (`refined_env`).
+6. Smaller: `Slot::Failed` boxed (a slot was 144 bytes, as an error is, now 64); a struct's
+   pieces vector as long as its pieces; memo lookups without making the keys (`KeyBuf`);
+   `field_statements` no longer clones each piece (and the whole vector for rules);
+   `mentions_place` kept for each literal and scope (it was a tenth of the time); twin keys
+   share the skip sets; a regex the compiler writes for a template (the texts that begin with a
+   text) is compiled only where a text is asked about with it; a struct drops its chain in a
+   loop (`StructV`'s `drop`), not a Rust frame a link; memo keys are shared texts
+   (`memo_key_of`), not a `String` each entry.
+
+**Texts with holes** (goal 4): an escape inside a hole's code (`f"{c.old ?? \"nothing\"}"`) is
+read as the Rust parser reads it: the code's escapes read and laid out where it is written
+(`parse_hole_layout`: spaces or lines put before a char outside a text in it where an escape
+before it was longer than what it writes); a width or precision written with a name
+(`{x:>w$}`, `{a:w$.p$}`) is the position of that name's value in `with`, after the holes'
+values, each name once (`parse_spec_names`, `parse_lit_piece`). Agreement cases in
+`texts_with_holes_and_externs`.
+
+**Coverage** (`slow::parse_graph_coverage`, texts of up to 20,000 chars, so `todomvc.graph`
+now included): **309 read as the Rust parser reads them** (1,577 statements), 0 differ (the
+three texts with holes that differed read alike), 6 the Rust parser refuses, 3 longer than
+20,000 chars not read (the prelude, `parse.graph`, `html.graph`; `html.graph` is read alike in
+a run of its own, above). Not reached: the fixpoint, `parse.graph` reading itself (79,000
+chars), and the whole prelude: past the 2.5 GB guard still. What is left: TODO.md,
+"parse.graph: what is left".
+
+**Raw texts with two `#`s** (`r##"…"##`, which `parse.graph` itself is written with): lexed
+(`LexemeRaw`), their text read (`parse_raw_inner`); agreement cases in `literals_and_words`.
+
+Tests run (after merging `book-implementation-wip`): graph-compiler lib and `sections` (with
+the new agreement cases), graph `all` (`book_examples`, `library`, `event`), graph-codegen
+`targets`, graph-html (all); the slow `parse_graph_coverage` (above) before the merge. Not run:
+the full tiers.
+
+## 2026-11-30 — Cancelling a round (branch `cancel-round`; ROADMAP §6, DESIGN_TYPES §8 decided F)
+
+**What it is.** A newer event or edit stops the work still running for an older one, which
+is answered "content modified" (salsa's answer, the language server protocol's
+`ContentModified`). DESIGN_TYPES §8 records the choices; in short:
+
+- **The flag** (`graph_compiler::book::cancel`): `Cancel` is an atomic shared between the
+  host and the work, the thread's flag while the work is done `within` it. `Ev::spend`, the
+  budget's step counter, looks at it once a step; once set, every step is `E-CANCELLED`, as
+  every step after a spent budget is `E-TOO-BIG`. `Cancel::after_steps(n)` sets itself after
+  `n` steps (the tests).
+- **Nothing kept after it** (`Ev::keeps`): a field's memo (value or error), a name's value,
+  a member of a list worked out a member at a time, a struct's strict state, a walk, a list
+  fit, a pattern memo, the clean-files check. Without it the first cut kept `E-CANCELLED` as
+  a field's answer and every later request met it (both cut tests fail with the stores
+  ungated).
+- **The event runtime puts itself back** (`App::cancellable`, `vol_put_back`): with a flag
+  there, `handle`/`handle_into`/`reply`/`show`… copy the runtime's state and the kept
+  program's names' values, inputs, ids and topics first, and put them back on a cancel; the
+  program goes on in a round of its own. Not putting the program back fails the cut test at
+  once (a counter at 9 for 1); compiling the run again from the log cannot replace it (the
+  kept program let go of the events its inputs hold).
+- **The web REPL** (`graph-web/src/cancel.rs`): requests of a lane (run, tree, card,
+  definition, outline, flow) take a number before they wait for the session's lock; a newer
+  one of the lane, or any run, makes the older ones worthless: answered 409 `{"cancelled":
+  true}` at once when they get the lock, their job stopped while it runs (the warm worker
+  reads `{"cancel": id}` on a thread of its own and sets the job's flag; a worker of one job
+  is killed), their answer replaced when their job ended meanwhile. The worker keeps no
+  compile, expansion, tree or card program of a cancelled job. The page asks a run at once
+  on each edit (it waited for the run on its way before) and ignores `cancelled` answers.
+  `Limits::cancel: false` gives the old behaviour.
+
+**Tests.** `sections` `events::a_cancelled_round_leaves_the_kept_program_as_it_was`: six
+programs of the events chapter (counter, doors, file viewer, todos, alarm, router), each
+step first handed in within flags that cut it after 0, 3, 6, … steps of work (`n + n/16 +
+3`, until one lets it end; rounds here take 200 to 3,500 steps), each cut checked to leave
+the run as it was (and, in a second pass, the values read between cuts as they were before
+the step), then the step handed in whole compared with a run never cut: what it sends, the
+run, the values read. `events::a_cancelled_request_keeps_nothing_it_found_after`: a plain
+program's questions (a struct's fields, a `Recurrence`'s `history`) cut at many steps, then
+asked whole. graph-web `cancel::a_newer_run_cancels_the_one_still_running` (a 3 s run, a
+quick one asked while it runs: the slow one 409, the quick one answered in under half the
+slow one's time, the session holding the newer cells),
+`cancel::only_the_newest_of_three_quick_runs_is_worked_out`,
+`cancel::a_cancelled_compile_is_not_kept` (`/api/tree` cancelled while it compiles, then
+asked again and again from the worker's kept program: the tree a session never cancelled
+gets), `cancel::with_cancelling_off_each_run_is_answered`.
+
+**Measured** (`cancel::slow::typing_in_a_notebook_answers_the_last_keystroke_sooner`, the dev
+build, its compiler at opt-level 2, the machine busy with another agent's test tiers):
+typing `total: [1, 2, 3].sum * 10;` (26 keystrokes, 120 ms apart) into a new cell of an
+example notebook, a run asked at each keystroke; the time from the last keystroke to its
+answer:
+
+| notebook (a run whole) | each run in turn (cancelling off) | the page before (one run on its way, the newest asked when it is back) | cancelling on |
+|---|---|---|---|
+| `todomvc` (1.9 s) | 107.2 s (26 runs worked out) | 2.4 s (2 runs) | 1.85 s (1 run, 25 content modified) |
+| `page` (0.25 s) | 10.5 s | 0.21 s (8 runs) | 0.19 s (1 run) |
+
+Against a run per keystroke worked out in turn (what the server did with requests sent at
+once) the newest answer comes a run's time after the last keystroke instead of every run's.
+Against the page as it was (it never sent more than one run, so it never queued them) the
+gain is the part of the run on its way that was waited for: up to a run's time (here 0.5 s of
+2.4 s); a run is still a whole compile (TODO.md, "Cancelling a round: what is left").
+
 ## tooling.graph: names, diagnostics, checks, definitions (branch `tooling-1`, 2026-12-01; ROADMAP §6, DESIGN_TYPES §8)
 
 The first tools over a program's text as data, written in the language, in the library after
@@ -6133,3 +6320,4 @@ Found on the way (each now a choice in DESIGN_TYPES §8):
 **Agreement** (`tests/sections/tooling.rs`): COVERAGE
 
 **Measured** (debug test binary, this machine): MEASURED
+||||||| a86bf55c

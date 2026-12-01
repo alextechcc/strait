@@ -287,7 +287,7 @@ impl Cx {
 
     fn lin_uncached(&self, t: TermId) -> Lin {
         match &self.terms[t as usize] {
-            Term::Const(Value::Num(r)) => (BTreeMap::new(), r.clone()),
+            Term::Const(Value::Num(r)) => (BTreeMap::new(), num_rational::BigRational::clone(&r.clone())),
             Term::Prim(Op::Add, a) => lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(1)),
             Term::Prim(Op::Sub, a) => lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1)),
             Term::Prim(Op::Neg, a) => {
@@ -381,7 +381,7 @@ impl Cx {
     /// whole number of `m`s (`len - len % n` is whole `n`s, as `3 * k` is whole 3s).
     pub fn multiple_of(&self, t: TermId, m: TermId, local: bool) -> bool {
         let mc = match &self.terms[m as usize] {
-            Term::Const(Value::Num(r)) if !r.is_zero() => Some(r.clone()),
+            Term::Const(Value::Num(r)) if !r.is_zero() => Some(crate::value::Rat::clone(r)),
             Term::Const(_) => return false,
             _ => None,
         };
@@ -390,7 +390,7 @@ impl Cx {
         let same_modulus = |cx: &Self, n: TermId| {
             n == m
                 || match (&cx.terms[n as usize], &mc) {
-                    (Term::Const(Value::Num(nc)), Some(mc)) => is_whole(&(nc / mc)),
+                    (Term::Const(Value::Num(nc)), Some(mc)) => is_whole(&(&**nc / mc)),
                     _ => false,
                 }
         };

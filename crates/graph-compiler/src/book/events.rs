@@ -64,7 +64,7 @@
 //! `id` was made elsewhere (an event, or a thing that lives at its own place and is found
 //! there), or a copy of a value it is inside (`history`).
 
-use super::eval::{Ev, IdKey, Source, R};
+use super::eval::{DefState, Ev, IdKey, Source, R};
 use super::include::Files;
 use super::inputs::{given_list, InputId, Inputs, Past};
 use super::val::{Piece, StructV, V};
@@ -231,7 +231,7 @@ struct Ids {
 }
 
 /// What the runtime knows of the program's inputs, from every program it worked out.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Known {
     /// Each input met, with the set of events it takes, in the order met.
     inputs: Vec<InputId>,
@@ -318,6 +318,36 @@ pub struct App {
     walked_once: bool,
 }
 
+/// The runtime and its kept program as they were before work that was cancelled
+/// (`App::cancellable`).
+struct Before {
+    log: usize,
+    places: usize,
+    heard: HashMap<String, Heard>,
+    watched: HashMap<String, Data>,
+    pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
+    known: Known,
+    keep: Option<Rc<Keep>>,
+    at: Option<usize>,
+    valid_to: usize,
+    walked_once: bool,
+    ids: Ids,
+    program: Option<ProgramBefore>,
+}
+
+/// The kept program's part of `Before`: each name's value (`None`: not worked out), its
+/// inputs, the ids it made, its topics, and the values its runtime held by address, kept
+/// alive so that no address it names is another value's when they are put back.
+struct ProgramBefore {
+    names: Vec<Option<V>>,
+    ins: Option<Box<Inputs>>,
+    tags: Vec<Rc<TagDef>>,
+    made_tags: HashMap<IdKey, Value>,
+    roots: Vec<usize>,
+    graveyard: Vec<V>,
+    held: Vec<Rc<StructV>>,
+}
+
 fn sp() -> Span {
     Span::call_site()
 }
@@ -383,12 +413,16 @@ impl App {
     /// read where the program's names are), and handles everything it causes. Gives the events
     /// sent to things outside the program, in the order sent.
     pub fn handle(&mut self, event: &str) -> Result<Vec<Sent>, Error> {
-        self.hand_in(event, &[], None)
+        self.cancellable(|a| a.hand_in(event, &[], None))
     }
 
     /// Hands `event` into the input named `input` (`inputs`): `kitchen`, `front_door`,
     /// `todos → rows → 3`.
     pub fn handle_into(&mut self, input: &str, event: &str) -> Result<Vec<Sent>, Error> {
+        self.cancellable(|a| a.hand_into(input, event))
+    }
+
+    fn hand_into(&mut self, input: &str, event: &str) -> Result<Vec<Sent>, Error> {
         self.program_now()?;
         // (the inputs met while values were read since the last step)
         if let Some(ins) = &self.at.as_ref().unwrap().1.ev.borrow().ins {
@@ -426,7 +460,7 @@ impl App {
     /// takes, by their names (`Increment`); `None` for an input that takes any event
     /// (`[Event; _]`).
     pub fn input_kinds(&mut self) -> Result<Vec<(String, Option<Vec<String>>)>, Error> {
-        self.program_now()?;
+        self.cancellable(|a| a.program_now())?;
         let names = self.inputs();
         let p = &self.at.as_ref().unwrap().1;
         let found: Vec<(InputId, V)> = match &p.ev.borrow().ins {
@@ -452,28 +486,30 @@ impl App {
         let Some(to) = sent.reply_to.clone() else {
             return Err(events_error(format!("`{sent}` was sent by nothing with an input, so nothing can be answered")));
         };
-        self.hand_in(event, &[("request", sent.event.clone())], Some(Target::Input(to)))
+        self.cancellable(|a| a.hand_in(event, &[("request", sent.event.clone())], Some(Target::Input(to))))
     }
 
     /// The value of an expression read where the program's names are (`counter.count`,
     /// `front_door.history[1].state`), after every event so far, written as the language
     /// writes it.
     pub fn show(&mut self, path: &str) -> Result<String, Error> {
-        self.program_now()?;
-        let p = &self.at.as_ref().unwrap().1;
-        let h = p.eval_expr(path, &[])?;
-        p.literal(&h)
+        self.cancellable(|a| {
+            a.program_now()?;
+            let p = &a.at.as_ref().unwrap().1;
+            let h = p.eval_expr(path, &[])?;
+            p.literal(&h)
+        })
     }
 
     /// The program after every event so far: read its values with `book::data`.
     pub fn program(&mut self) -> Result<&BookProgram, Error> {
-        self.program_now()?;
+        self.cancellable(|a| a.program_now())?;
         Ok(&self.at.as_ref().unwrap().1)
     }
 
     /// A value an event carried (`Data`), as a value of the program after every event so far.
     pub fn value_of(&mut self, d: &Data) -> Result<super::data::Handle, Error> {
-        self.program_now()?;
+        self.cancellable(|a| a.program_now())?;
         let p = &self.at.as_ref().unwrap().1;
         p.request(|ev| Ok(super::data::Handle(value_of_data(ev, d))))
     }
@@ -523,6 +559,104 @@ impl App {
     /// How many events are in the run.
     pub fn log_len(&self) -> usize {
         self.log.len()
+    }
+
+    // ------------------------------------------------------------------ a cancelled round
+
+    /// Does `f`, work that a newer event or edit may cancel (`cancel.rs`, DESIGN_TYPES §8
+    /// decided F). When it is cancelled, the runtime and the kept program are put back as they
+    /// were before it (`Before`): as if the event had not been handed in. The host hands it in
+    /// again, with the newer one, when it wants its answer. With no flag (`Cancel::within`),
+    /// nothing is kept to put back.
+    fn cancellable<T>(&mut self, f: impl FnOnce(&mut App) -> Result<T, Error>) -> Result<T, Error> {
+        if !super::cancel::active() {
+            return f(self);
+        }
+        let before = self.before();
+        let r = f(self);
+        if super::cancel::cancelled_now() || r.as_ref().is_err_and(super::cancel::is_cancelled) {
+            self.put_back(before);
+            return Err(super::cancel::cancelled_error(sp()));
+        }
+        r
+    }
+
+    /// What `put_back` puts back.
+    fn before(&self) -> Before {
+        let program = match (&self.at, self.recompile) {
+            (Some((_, p)), false) => {
+                let ev = p.ev.borrow();
+                Some(ProgramBefore {
+                    names: ev
+                        .defs
+                        .iter()
+                        .map(|d| match &*d.state.borrow() {
+                            DefState::Done(v) => Some(v.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                    ins: ev.ins.clone(),
+                    tags: ev.cx.tags.clone(),
+                    made_tags: ev.made_tags.clone(),
+                    roots: ev.vol.roots.clone(),
+                    graveyard: ev.vol.graveyard.clone(),
+                    held: ev.ins.as_ref().map(|i| i.held.values().filter_map(|w| w.upgrade()).collect()).unwrap_or_default(),
+                })
+            }
+            _ => None,
+        };
+        Before {
+            log: self.log.len(),
+            places: self.places,
+            heard: self.heard.clone(),
+            watched: self.watched.clone(),
+            pasts: self.pasts.clone(),
+            known: self.known.clone(),
+            keep: self.keep.clone(),
+            at: self.at.as_ref().map(|(m, _)| *m),
+            valid_to: self.valid_to,
+            walked_once: self.walked_once,
+            ids: self.ids.clone(),
+            program,
+        }
+    }
+
+    /// Puts the runtime and the kept program back as `before` says they were. The program's
+    /// names are given back the values they had (a value is never changed in place, so each
+    /// is that value whole), its inputs what they were, and it goes on in a round of its own
+    /// (`vol_put_back`): no struct of the cancelled round is taken for one made from now on.
+    /// A program compiled again for each event (`recompiling`), or one not kept, is compiled
+    /// again when next needed.
+    fn put_back(&mut self, b: Before) {
+        self.log.truncate(b.log);
+        self.places = b.places;
+        self.heard = b.heard;
+        self.watched = b.watched;
+        self.pasts = b.pasts;
+        self.known = b.known;
+        self.keep = b.keep;
+        self.valid_to = b.valid_to;
+        self.walked_once = b.walked_once;
+        self.ids = b.ids;
+        match (b.program, b.at, self.at.as_mut()) {
+            (Some(pb), Some(m), Some((at, p))) => {
+                *at = m;
+                let mut ev = p.ev.borrow_mut();
+                for (d, v) in ev.defs.iter().zip(pb.names) {
+                    *d.state.borrow_mut() = match v {
+                        Some(v) => DefState::Done(v),
+                        None => DefState::Todo,
+                    };
+                }
+                ev.ins = pb.ins;
+                ev.cx.tags = pb.tags;
+                ev.made_tags = pb.made_tags;
+                ev.vol_put_back(pb.roots, pb.graveyard);
+                drop(ev);
+                drop(pb.held);
+            }
+            _ => self.at = None,
+        }
     }
 
     // ------------------------------------------------------------------ a run
@@ -1512,7 +1646,7 @@ impl fmt::Display for Data {
 /// Plain data as a value.
 fn value_of_data(ev: &mut Ev, d: &Data) -> V {
     match d {
-        Data::Num(r) => V::Val(Value::Num(r.clone())),
+        Data::Num(r) => V::Val(Value::Num(std::rc::Rc::new(r.clone()))),
         Data::F64(x) => V::Val(Value::F64(*x)),
         Data::F32(x) => V::Val(Value::F32(*x)),
         Data::Text(t) => V::Val(Value::Str(t.clone())),
@@ -1542,7 +1676,7 @@ fn struct_of(ev: &mut Ev, fields: Vec<(String, V)>) -> V {
 
 /// The number `n`, as a value.
 fn num(n: usize) -> V {
-    V::Val(Value::Num(Rat::from_integer(n.into())))
+    V::Val(Value::Num(std::rc::Rc::new(Rat::from_integer(n.into()))))
 }
 
 /// How many members a list has.
@@ -1744,7 +1878,7 @@ fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
         other => ev.need(other, sp())?,
     };
     Ok(match &v {
-        V::Val(Value::Num(r)) => Data::Num(r.clone()),
+        V::Val(Value::Num(r)) => Data::Num(num_rational::BigRational::clone(&r.clone())),
         V::Val(Value::F64(f)) => Data::F64(*f),
         V::Val(Value::F32(f)) => Data::F32(*f),
         V::Val(Value::Str(s)) => Data::Text(s.clone()),
@@ -2206,7 +2340,7 @@ impl Walker<'_> {
                             // it was
                             for s in [sv.clone(), canon] {
                                 let given = s.key_given.borrow().clone();
-                                s.memo.borrow_mut().retain(|f, _| given.contains(f));
+                                s.memo.borrow_mut().retain(|f, _| given.iter().any(|g| **g == **f));
                             }
                         }
                     }

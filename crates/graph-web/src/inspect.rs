@@ -22,6 +22,12 @@ thread_local! {
     static LIVE: std::cell::RefCell<Option<(String, crate::live::PageRun)>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Lets go of the program kept for the last card (`LIVE`): a job cancelled may have left it
+/// part way (`worker.rs`, `forget_after_cancel`).
+pub(crate) fn forget_live() {
+    LIVE.with(|l| *l.borrow_mut() = None);
+}
+
 /// What time the card is asked about.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Time {

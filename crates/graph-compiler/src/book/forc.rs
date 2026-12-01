@@ -594,7 +594,7 @@ impl Ev {
             V::Num(ns) if ns.is_whole() => match ns.members(100_000) {
                 Some(mut ms) => {
                     ms.sort();
-                    Ok(list_of(ms.into_iter().map(|n| V::Val(Value::Num(n))).collect()))
+                    Ok(list_of(ms.into_iter().map(|n| V::Val(Value::Num(std::rc::Rc::new(n)))).collect()))
                 }
                 None => Ok(src),
             },
@@ -1083,7 +1083,7 @@ pub fn field_name_of(v: &V) -> Option<String> {
     match v {
         V::Val(Value::Str(s)) => Some(s.to_string()),
         V::Val(Value::Num(r))
-            if crate::value::is_whole(r) && !num_traits::Signed::is_negative(r) =>
+            if crate::value::is_whole(r) && !num_traits::Signed::is_negative(&**r) =>
         {
             Some(r.numer().to_string())
         }

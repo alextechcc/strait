@@ -556,7 +556,7 @@ impl Ev {
                 self.float_answer(r, span)
             }
             other => {
-                let minus_one = V::Val(Value::Num(crate::value::rat(-1)));
+                let minus_one = V::Val(Value::Num(std::rc::Rc::new(crate::value::rat(-1))));
                 self.arith(ast::BinOp::Mul, other, minus_one, span)
             }
         }
@@ -714,7 +714,7 @@ impl Ev {
             if r.is_never() && !a.is_never() && !b.is_never() {
                 // say why two numbers have no answer: a division by zero, or two kinds of
                 // number that do not meet (section 2)
-                let zero = matches!(&b, V::Val(Value::Num(n)) if num_traits::Zero::is_zero(n));
+                let zero = matches!(&b, V::Val(Value::Num(n)) if num_traits::Zero::is_zero(&**n));
                 if zero && matches!(op, ast::BinOp::Div | ast::BinOp::Rem) {
                     if self.lenient == 0 {
                         let x = self.short_value(&a).unwrap_or_else(|| "a".into());

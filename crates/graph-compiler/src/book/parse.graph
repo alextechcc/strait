@@ -34,7 +34,7 @@ LexemeComment: r"//[^\n]*";
 LexemeWord:    r"[A-Za-z_][A-Za-z0-9_]*";
 LexemeNumber:  r"[0-9][0-9_]*(\.[0-9][0-9_]*)?";
 LexemeQuoted:  r#""(\\.|[^"\\])*""#;
-LexemeRaw:     r##"r"[^"]*"|r#"([^"]|"+[^"#])*"+#"##;
+LexemeRaw:     r##"r"[^"]*"|r#"([^"]|"+[^"#])*"+#|r##"([^"]|"+[^"#]|"+#[^"#])*"+##"##;
 LexemeSymbol:  in operators.symbols;
 Lexeme:  LexemeSpace | LexemeComment | LexemeWord | LexemeNumber | LexemeQuoted | LexemeRaw | LexemeSymbol;
 
@@ -217,8 +217,9 @@ parse_unescaped: { cs: [Str; _], done: [Str; _], value: match cs {
     ["\\", c, ..more]    => (parse_unescaped: { cs: more, done: [..^done, c] }).value,
     [c, ..more]          => (parse_unescaped: { cs: more, done: [..^done, c] }).value,
 } };
-/// The text a raw text `r"…"` or `r#"…"#` holds.
+/// The text a raw text `r"…"`, `r#"…"#` or `r##"…"##` holds.
 parse_raw_inner: { text: Str, cs: [Str; _]: text.chars, value: Str: match cs {
+    ["r", "#", "#", ..] => (join: { parts: cs[4..cs.len - 3], by: "" }).text,
     ["r", "#", ..] => (join: { parts: cs[3..cs.len - 2], by: "" }).text,
     _              => (join: { parts: cs[2..cs.len - 1], by: "" }).text,
 } };
@@ -524,48 +525,134 @@ parse_template: { t: ParseToken, q: ParseToken, rest: List, cx: ParseContext,
     cs: [Str; _]: q.text.chars,
     inner: [Str; _]: cs[1..cs.len - 1],
     value: Parsed | ParseFailure: match (parse_template_pieces: { cs: inner, pos: { line: q.lo.line, col: q.lo.col + 1 },
-                                                                 lit: [], holes: [], which, cx }).value {
+                                                                 lit: [], holes: [], names: [], which, cx }).value {
         x: ParseFailure => x,
-        p => Parsed: { node: (parse_template_node: { f: t.text == "f", whole, text: (join: { parts: p.lit, by: "" }).text,
-                                                      holes: p.holes }).value,
+        p => Parsed: { node: (parse_template_node: { f: t.text == "f", whole,
+                                                      text: (join: { parts: [(parse_lit_piece: { x, n: p.holes.len, names: p.names }).value for x in p.lit], by: "" }).text,
+                                                      holes: [..p.holes, ..[(parse_outward: { e: SyntaxName: { name: m.name, place: m.place } }).value for m in p.names]] }).value,
                        rest },
     } };
+/// A piece of the format's text: a text as it is, or a hole's spec whose widths and
+/// precisions written `name$` are the positions of those names' values in `with`, after the
+/// `n` holes' values (as Rust's `format!` takes a named argument).
+parse_lit_piece: { x: _, n: Nat, names: List, value: Str: match x {
+    t: Str => t,
+    s => (join: { parts: ["{:", (parse_spec_counts: { parts: (split: { text: s.spec, by: "$" }).parts, n, names, done: [] }).value, "}"], by: "" }).text,
+} };
+parse_spec_counts: { parts: [Str; _], n: Nat, names: List, done: [Str; _], value: Str: match parts {
+    [last] => (join: { parts: [..done, last], by: "$" }).text,
+    [p, ..more] => (parse_spec_counts: { parts: more, n, names, done: [..^done, (parse_spec_count: { p, n, names }).value] }).value,
+} };
+/// `p` (the spec up to a `$`) with the name it ends in written as its position in `with`.
+parse_spec_count: { p: Str, n: Nat, names: List, cs: [Str; _]: p.chars, at: Nat: (parse_word_start: { cs, k: cs.len }).value,
+    before: Str: (join: { parts: cs[..at], by: "" }).text,
+    position: Nat: n + (parse_name_index: { names, name: (join: { parts: cs[at..], by: "" }).text, k: 0 }).value,
+    value: Str: f"{before}{position}" };
+/// Where the word that `cs[..k]` ends in starts.
+parse_word_start: { cs: [Str; _], k: Nat, value: Nat: match k {
+    0 => 0,
+    _ => match cs[k - 1] {
+        _: r"[A-Za-z0-9_]" => (parse_word_start: { cs, k: ^k - 1 }).value,
+        _ => k,
+    },
+} };
+/// The position of the name `name` in `names`, from `k`.
+parse_name_index: { names: List, name: Str, k: Nat, value: Nat: match names {
+    [m, ..more] => match m.name == name { true => k, false => (parse_name_index: { names: more, name, k: ^k + 1 }).value },
+    _ => k,
+} };
+/// The names a hole's spec writes its width and precision with (`>w$`, `.p$`), each with the
+/// place of the spec, added to `names` where they are not there yet.
+parse_spec_names: { parts: [Str; _], names: List, place: SyntaxPlace, value: List: match parts {
+    [p, q, ..rest] => (parse_spec_name: { p, more: [q, ..rest], names, place }).value,
+    _ => names,
+} };
+parse_spec_name: { p: Str, more: [Str; _], names: List, place: SyntaxPlace,
+    cs: [Str; _]: p.chars,
+    word: Str: (join: { parts: cs[(parse_word_start: { cs, k: cs.len }).value..], by: "" }).text,
+    grown: List: (parse_add_name: { names, place, name: word }).value,
+    value: List: (parse_spec_names: { parts: more, names: grown, place }).value };
+parse_add_name: { names: List, name: Str, place: SyntaxPlace, value: List: match (parse_name_index: { names, name, k: 0 }).value < names.len {
+    true  => names,
+    false => [..names, { name, place }],
+} };
 /// The pieces of a text with holes from `cs` (the chars as written, at `pos`): the text of
-/// the format so far (`lit`, a `{}` for each hole) and the holes' values.
-parse_template_pieces: { cs: [Str; _], pos: SyntaxPos, lit: [Str; _], holes: List, which: Str, cx: ParseContext,
+/// the format so far (`lit`: texts, and a `{}` or a spec for each hole) and the holes' values,
+/// and the names that widths and precisions are written with.
+parse_template_pieces: { cs: [Str; _], pos: SyntaxPos, lit: List, holes: List, names: List, which: Str, cx: ParseContext,
     value: match cs {
-        [] => { lit: ^lit, holes: ^holes },
-        ["{", "{", ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 2 }, lit: [..^lit, "{{"], holes, which, cx }).value,
-        ["}", "}", ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 2 }, lit: [..^lit, "}}"], holes, which, cx }).value,
+        [] => { lit: ^lit, holes: ^holes, names: ^names },
+        ["{", "{", ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 2 }, lit: [..^lit, "{{"], holes, names, which, cx }).value,
+        ["}", "}", ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 2 }, lit: [..^lit, "}}"], holes, names, which, cx }).value,
         ["}", ..] => ParseFailure: { message: f"a `}}` in {which} that closes no hole: write `}}}}` for the brace",
                                      lo: pos, hi: { line: pos.line, col: pos.col + 1 } },
-        ["{", ..more] => (parse_template_hole: { cs: more, pos, lit, holes, which, cx,
-                                                 end: (parse_hole_end: { cs: more, k: 0, depth: 0, in_text: false }).value }).value,
+        ["{", ..more] => (parse_template_hole: { cs: more, pos, lit, holes, names, which, cx,
+                                                 end: (parse_hole_end: { cs: more, k: 0, depth: 0, in_text: false, esc: false }).value }).value,
         ["\\", "\n", ..] => ParseFailure: { message: "a text with holes that goes on after `\\` at a line's end is not read by parse.graph yet",
                                           lo: pos, hi: pos },
-        ["\\", c, ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 2 }, lit: [..^lit, (parse_escaped: { c }).value], holes, which, cx }).value,
-        ["\n", ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line + 1, col: 1 }, lit: [..^lit, "\n"], holes, which, cx }).value,
-        [c, ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 1 }, lit: [..^lit, c], holes, which, cx }).value,
+        ["\\", c, ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 2 }, lit: [..^lit, (parse_escaped: { c }).value], holes, names, which, cx }).value,
+        ["\n", ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line + 1, col: 1 }, lit: [..^lit, "\n"], holes, names, which, cx }).value,
+        [c, ..more] => (parse_template_pieces: { cs: more, pos: { line: ^pos.line, col: ^pos.col + 1 }, lit: [..^lit, c], holes, names, which, cx }).value,
     } };
 /// The char an escape `\c` writes.
 parse_escaped: { c: Str, value: Str: match c { "n" => "\n", "t" => "\t", "r" => "\r", "0" => "\0", x => x } };
-/// Where the code of a hole ends in `cs` (the chars after its `{`): the position of the `}`
-/// that closes it, or of a `:` outside brackets and texts before its spec; `cs.len` when it
-/// is not closed.
-parse_hole_end: { cs: [Str; _], k: Nat, depth: Nat, in_text: Bool, value: Nat: match k >= cs.len {
+/// Where the code of a hole ends in `cs` (the chars after its `{`, as written: an escape is
+/// read as the char it writes): the position of the `}` that closes it, or of a `:` outside
+/// brackets and texts before its spec; `cs.len` when it is not closed. In a text in it, a `\`
+/// keeps the char after it in the text (`esc`).
+parse_hole_end: { cs: [Str; _], k: Nat, depth: Nat, in_text: Bool, esc: Bool, value: Nat: match k >= cs.len {
     true  => k,
-    false => match [in_text, cs[k]] {
-        [true, "\\"]  => (parse_hole_end: { cs, k: ^k + 2, depth, in_text }).value,
-        [true, "\""]  => (parse_hole_end: { cs, k: ^k + 1, depth, in_text: false }).value,
-        [true, _]     => (parse_hole_end: { cs, k: ^k + 1, depth, in_text }).value,
-        [false, "\""] => (parse_hole_end: { cs, k: ^k + 1, depth, in_text: true }).value,
-        [false, "(" | "[" | "{"] => (parse_hole_end: { cs, k: ^k + 1, depth: ^depth + 1, in_text }).value,
-        [false, ")" | "]"] => (parse_hole_end: { cs, k: ^k + 1, depth: match ^depth { 0 => 0, d => d - 1 }, in_text }).value,
-        [false, "}"] => match depth { 0 => k, d => (parse_hole_end: { cs, k: ^k + 1, depth: d - 1, in_text }).value },
-        [false, ":"] => match depth { 0 => k, _ => (parse_hole_end: { cs, k: ^k + 1, depth, in_text }).value },
-        _ => (parse_hole_end: { cs, k: ^k + 1, depth, in_text }).value,
+    false => match cs[k] {
+        "\\" => match k + 1 < cs.len {
+            true  => (parse_hole_end_at: { cs, k, depth, in_text, esc, u: (parse_escaped: { c: cs[k + 1] }).value, w: 2 }).value,
+            false => cs.len,
+        },
+        c => (parse_hole_end_at: { cs, k, depth, in_text, esc, u: c, w: 1 }).value,
     },
 } };
+/// One char `u` of a hole's code, written with `w` chars at `k`.
+parse_hole_end_at: { cs: [Str; _], k: Nat, depth: Nat, in_text: Bool, esc: Bool, u: Str, w: Nat, value: Nat: match [in_text, esc, u] {
+    [true, true, _]       => (parse_hole_end: { cs, k: ^k + w, depth, in_text, esc: false }).value,
+    [true, false, "\\"]  => (parse_hole_end: { cs, k: ^k + w, depth, in_text, esc: true }).value,
+    [true, false, "\""]  => (parse_hole_end: { cs, k: ^k + w, depth, in_text: false, esc }).value,
+    [true, _, _]          => (parse_hole_end: { cs, k: ^k + w, depth, in_text, esc }).value,
+    [false, _, "\""]     => (parse_hole_end: { cs, k: ^k + w, depth, in_text: true, esc: false }).value,
+    [false, _, "(" | "[" | "{"] => (parse_hole_end: { cs, k: ^k + w, depth: ^depth + 1, in_text, esc }).value,
+    [false, _, ")" | "]"] => (parse_hole_end: { cs, k: ^k + w, depth: match ^depth { 0 => 0, d => d - 1 }, in_text, esc }).value,
+    [false, _, "}"] => match depth { 0 => k, d => (parse_hole_end: { cs, k: ^k + w, depth: d - 1, in_text, esc }).value },
+    [false, _, ":"] => match depth { 0 => k, _ => (parse_hole_end: { cs, k: ^k + w, depth, in_text, esc }).value },
+    _ => (parse_hole_end: { cs, k: ^k + w, depth, in_text, esc }).value,
+} };
+/// The code of a hole as the Rust parser reads it: its escapes read (`\"` is `"`), and laid
+/// out so that each char outside a text in it is where it is written (spaces, or lines, put
+/// before it where an escape before it was written longer than the char it writes); inside a
+/// text in it nothing is put between chars. `at` is where `cs[k]` is written, `out` where the
+/// code laid out so far ends.
+parse_hole_layout: { cs: [Str; _], k: Nat, at: SyntaxPos, out: SyntaxPos, in_text: Bool, esc: Bool, done: [Str; _],
+    value: Str: match k >= cs.len {
+        true  => (join: { parts: done, by: "" }).text,
+        false => match cs[k] {
+            "\\" => (parse_hole_laid: { cs, k, at, out, in_text, esc, done, u: (parse_escaped: { c: cs[k + 1] }).value, w: 2 }).value,
+            c    => (parse_hole_laid: { cs, k, at, out, in_text, esc, done, u: c, w: 1 }).value,
+        },
+    } };
+parse_hole_laid: { cs: [Str; _], k: Nat, at: SyntaxPos, out: SyntaxPos, in_text: Bool, esc: Bool, done: [Str; _], u: Str, w: Nat,
+    pad: Str: match [in_text, at.line > out.line, at.col > out.col] {
+        [true, _, _]      => "",
+        [false, true, _]  => (parse_repeated: { t: " ", n: at.col - 1, done: (parse_repeated: { t: "\n", n: at.line - out.line, done: "" }).value }).value,
+        [false, false, true] => (parse_repeated: { t: " ", n: at.col - out.col, done: "" }).value,
+        _                 => "",
+    },
+    from: SyntaxPos: match in_text { true => out, false => match [at.line > out.line, at.col > out.col] { [false, false] => out, _ => at } },
+    value: Str: (parse_hole_layout: {
+        cs, k: ^k + w,
+        at: match [w, cs[^k]] { [1, "\n"] => { line: ^at.line + 1, col: 1 }, _ => { line: ^at.line, col: ^at.col + w } },
+        out: match u { "\n" => { line: from.line + 1, col: 1 }, _ => { line: from.line, col: from.col + 1 } },
+        in_text: match [^in_text, ^esc, u] { [true, false, "\""] => false, [false, _, "\""] => true, [x, _, _] => x },
+        esc: match [^in_text, ^esc, u] { [true, false, "\\"] => true, _ => false },
+        done: [..^done, pad, u] }).value };
+/// `t` written `n` times after `done`.
+parse_repeated: { t: Str, n: Nat, done: Str, value: Str: match n { 0 => done, _ => (parse_repeated: { t, n: ^n - 1, done: f"{^done}{t}" }).value } };
 /// The position of the first `}` in `cs` from `k` on (`cs.len` when there is none).
 parse_close_at: { cs: [Str; _], k: Nat, value: Nat: match k >= cs.len {
     true  => k,
@@ -573,15 +660,23 @@ parse_close_at: { cs: [Str; _], k: Nat, value: Nat: match k >= cs.len {
 } };
 /// A hole: its code `cs[..end]` read as an expression where it is written, and its spec
 /// (after a `:`, up to the `}`).
-parse_template_hole: { cs: [Str; _], pos: SyntaxPos, lit: [Str; _], holes: List, which: Str, cx: ParseContext, end: Nat,
-    code: Str: (join: { parts: cs[..end], by: "" }).text,
-    close: Nat: match end < cs.len and cs[end] == ":" { true => (parse_close_at: { cs, k: end }).value, false => end },
+parse_template_hole: { cs: [Str; _], pos: SyntaxPos, lit: List, holes: List, names: List, which: Str, cx: ParseContext, end: Nat,
     at_code: SyntaxPos: { line: pos.line, col: pos.col + 1 },
+    code: Str: (parse_hole_layout: { cs: ^cs[..end], k: 0, at: at_code, out: at_code, in_text: false, esc: false, done: [] }).value,
+    close: Nat: match end < cs.len and cs[end] == ":" { true => (parse_close_at: { cs, k: end }).value, false => end },
     // (the hole as written, from its `{` up to its `}`, and its spec)
     written: Str: (join: { parts: ["{", ..cs[..close + 1]], by: "" }).text,
     after: SyntaxPos: (parse_past: { pos, text: written }).value,
     spec: Str: (join: { parts: cs[end + 1..close], by: "" }).text,
+    // (where the spec is written: from the char after the `:` up to the `}`)
+    spec_place: SyntaxPlace: { lo: (parse_past: { pos, text: (join: { parts: ["{", ..cs[..end + 1]], by: "" }).text }).value,
+                               hi: (parse_past: { pos, text: (join: { parts: ["{", ..cs[..close]], by: "" }).text }).value },
     left: [Str; _]: cs[close + 1..],
+    // (the names its spec's widths and precisions are written with, added)
+    names_after: List: match (contains: { text: spec, this: "$" }).value {
+        false => names,
+        true  => (parse_spec_names: { parts: (split: { text: spec, by: "$" }).parts, names, place: spec_place }).value,
+    },
     value: match [close >= cs.len, (parse_hole_code: { code, at: at_code, cx }).value] {
         [true, _] => ParseFailure: { message: f"a hole of {which} is not closed: end it with `}}`, or write `{{{{` for a brace",
                                      lo: pos, hi: after },
@@ -589,27 +684,28 @@ parse_template_hole: { cs: [Str; _], pos: SyntaxPos, lit: [Str; _], holes: List,
         [false, e] => (parse_template_pieces: {
             cs: left,
             pos: after,
-            lit: [..^lit, match close == end { true => "{}", false => f"{{:{spec}}}" }],
+            lit: [..^lit, match [close == end, (contains: { text: spec, this: "$" }).value] {
+                [true, _]      => "{}",
+                [false, false] => f"{{:{spec}}}",
+                [false, true]  => { spec },
+            }],
             holes: [..^holes, (parse_outward: { e }).value],
+            names: names_after,
             which, cx }).value,
     } };
 /// The code of a hole, written at `at`, as an expression: its tokens, all of them read.
 parse_hole_code: { code: Str, at: SyntaxPos, cx: ParseContext,
     toks: List: (parse_tokens: { cs: code.chars, pos: at, depth: 0, toks: [], doc: [], file_doc: [] }).value.toks,
-    value: match (parse_contains: { text: code, this: "\\" }).value {
-        true => ParseFailure: { message: "a hole whose code holds an escape is not read by parse.graph yet", lo: at, hi: at },
-        false => match toks {
-            [] => ParseFailure: { message: "an empty hole: a hole holds the value it writes, as `{name}`", lo: at, hi: at },
-            _ => match (parse_expr: { ts: toks, cx }).value {
-                x: ParseFailure => x,
-                p => match p.rest {
-                    [] => p.node,
-                    _ => (parse_failed_at: { ts: p.rest, message: f"unexpected {(parse_describe: { ts: p.rest }).value} in the hole: a hole holds one value, and its spec comes after a `:`" }).value,
-                },
+    value: match toks {
+        [] => ParseFailure: { message: "an empty hole: a hole holds the value it writes, as `{name}`", lo: at, hi: at },
+        _ => match (parse_expr: { ts: toks, cx }).value {
+            x: ParseFailure => x,
+            p => match p.rest {
+                [] => p.node,
+                _ => (parse_failed_at: { ts: p.rest, message: f"unexpected {(parse_describe: { ts: p.rest }).value} in the hole: a hole holds one value, and its spec comes after a `:`" }).value,
             },
         },
     } };
-parse_contains: { text: Str, this: Str, value: Bool: (contains: { text, this }).value };
 /// A hole's value: a `text` or `with` written there finds what it finds where the text is
 /// written, not the field of the braces the hole is short for, so it is written with one `^`
 /// more (the name alone, as it stands as the hole's value; deeper ones are not read yet).

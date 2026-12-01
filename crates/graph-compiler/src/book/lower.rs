@@ -1353,8 +1353,8 @@ impl Lower<'_> {
             let Some(k) = sv.pieces.iter().position(|p| matches!(p, Piece::Lit { .. })) else { break r };
             let Piece::Lit { lit, skip, env, group, copied } = sv.pieces[k].clone() else { break r };
             let mut stmts = lit.stmts.clone();
-            let mut written = lit.written.clone();
-            let mut names = group.names.borrow().clone();
+            let mut written: BTreeSet<String> = (*lit.written).clone();
+            let mut names: BTreeSet<String> = (**group.names.borrow()).clone();
             for n in &new {
                 let nm = ast::Name { name: n.clone(), span };
                 stmts.push(Rc::new(ast::Statement {
@@ -1372,10 +1372,10 @@ impl Lower<'_> {
                 stmts,
                 conds: lit.conds.clone(),
                 copies: lit.copies.clone(),
-                written,
+                written: Rc::new(written),
                 line: lit.line,
             });
-            let new_group = Rc::new(Group { names: RefCell::new(names), value_name: RefCell::new(group.value_name.borrow().clone()), copied: RefCell::new(group.copied.borrow().clone()) });
+            let new_group = Rc::new(Group { names: RefCell::new(Rc::new(names)), value_name: RefCell::new(group.value_name.borrow().clone()), copied: RefCell::new(group.copied.borrow().clone()) });
             let pieces: Vec<Piece> = sv
                 .pieces
                 .iter()
@@ -5812,7 +5812,7 @@ impl Lower<'_> {
             let Term::Field(x, Value::Num(n)) = &self.ev.cx.terms[ti as usize] else {
                 return None;
             };
-            if *n != crate::value::rat(i as i64) || whole.is_some_and(|w| w != *x) {
+            if *n != std::rc::Rc::new(crate::value::rat(i as i64)) || whole.is_some_and(|w| w != *x) {
                 return None;
             }
             whole = Some(*x);
@@ -6168,10 +6168,10 @@ fn list_member_desc(ev: &mut Ev, member: &V) -> Rc<Desc> {
         let hi = nums.iter().max().unwrap().clone();
         let i32lo = -crate::value::pow2(31);
         let i32hi = crate::value::pow2(31) - crate::value::rat(1);
-        if lo >= i32lo && hi <= i32hi {
+        if *lo >= i32lo && *hi <= i32hi {
             return crate::value::range(Some(i32lo), Some(i32hi), true);
         }
-        return crate::value::range(Some(lo), Some(hi), true);
+        return crate::value::range(Some(num_rational::BigRational::clone(&lo)), Some(num_rational::BigRational::clone(&hi)), true);
     }
     if vals.iter().all(|v| matches!(v, Value::F64(_))) {
         return Rc::new(Desc::F64);

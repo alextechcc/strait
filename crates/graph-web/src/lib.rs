@@ -49,6 +49,7 @@ pub mod live;
 pub mod notebook;
 
 // the server, by what each part does
+mod cancel;
 mod flow;
 mod http;
 mod inspect;

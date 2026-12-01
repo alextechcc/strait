@@ -739,7 +739,7 @@ impl Ev {
             V::Any => Some(Counts::all()),
             V::Never => Some(Counts::none()),
             V::Val(Value::Num(r)) => {
-                if !is_whole(r) || num_traits::Signed::is_negative(r) {
+                if !is_whole(r) || num_traits::Signed::is_negative(&**r) {
                     Some(Counts::none())
                 } else {
                     match num_traits::ToPrimitive::to_usize(r.numer()) {

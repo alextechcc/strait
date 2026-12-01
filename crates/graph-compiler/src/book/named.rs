@@ -214,7 +214,7 @@ fn listed_names(set: &V) -> Option<Vec<String>> {
                 } if lo <= hi && hi - lo <= crate::value::rat(1000) => {
                     let mut x = lo.clone();
                     while &x <= hi {
-                        if !walk(&V::Val(Value::Num(x.clone())), out) {
+                        if !walk(&V::Val(Value::Num(std::rc::Rc::new(x.clone()))), out) {
                             return false;
                         }
                         x += crate::value::rat(1);

@@ -134,7 +134,7 @@ pub enum ListOp {
 
 #[derive(Clone)]
 pub enum Value {
-    Num(Rat),
+    Num(Rc<Rat>),
     F64(f64),
     F32(f32),
     Str(Rc<str>),
@@ -184,7 +184,7 @@ pub enum Desc {
 
 impl Value {
     pub fn int(n: i64) -> Value {
-        Value::Num(rat(n))
+        Value::Num(std::rc::Rc::new(rat(n)))
     }
     pub fn str(s: &str) -> Value {
         Value::Str(Rc::from(s))
@@ -459,7 +459,7 @@ impl fmt::Display for Desc {
             Desc::Never => write!(f, "never"),
             Desc::Site => write!(f, "Site"),
             Desc::Range { lo, hi, whole } => {
-                let s = |b: &Option<Rat>| b.as_ref().map(|r| Value::Num(r.clone()).to_string());
+                let s = |b: &Option<Rat>| b.as_ref().map(|r| Value::Num(std::rc::Rc::new(r.clone())).to_string());
                 write!(
                     f,
                     "{} in [{}, {}]",

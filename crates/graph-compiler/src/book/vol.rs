@@ -273,6 +273,27 @@ impl Ev {
         self.pat_memo.clear();
     }
 
+    /// The kept program put back as it was before a round that was cancelled (`cancel.rs`,
+    /// `events.rs`, `App::put_back`, which gives the names their values and the inputs theirs):
+    /// its topics, and the values kept alive for the round before. It goes on in a round of its
+    /// own, so that no struct of the cancelled round, which read the longer inputs, is taken
+    /// for one made from now on (`mentions_reset`).
+    pub fn vol_put_back(&mut self, roots: Vec<usize>, graveyard: Vec<V>) {
+        if self.vol.round == 0 {
+            return;
+        }
+        self.vol.round += 1;
+        self.vol.graveyard = graveyard;
+        self.vol.shapes.clear();
+        self.vol.shaped.clear();
+        self.vol.stack.clear();
+        if self.vol.roots != roots {
+            self.vol.roots = roots;
+            self.vol_reset_names();
+        }
+        self.pat_memo.clear();
+    }
+
     /// The names (file's and library's) whose definitions mention, through the names they
     /// mention, one of the names `roots`. A name is counted as it is used: one a
     /// definition's own braces, arms or `for`s make is not a mention (a field of a struct it
@@ -443,7 +464,7 @@ impl Ev {
     fn own_unchanged(&mut self, t: &std::rc::Rc<StructV>, span: proc_macro2::Span) -> bool {
         let fields = log_fields(t);
         for f in fields {
-            let held = match t.memo.borrow().get(&f) {
+            let held = match t.memo.borrow().get(f.as_str()) {
                 Some(Slot::Done(v)) => v.clone(),
                 _ => return false,
             };
@@ -467,7 +488,7 @@ impl Ev {
         let mut now_all = Vec::new();
         let mut changed = false;
         for f in fields {
-            let held = match t.memo.borrow().get(&f) {
+            let held = match t.memo.borrow().get(f.as_str()) {
                 Some(Slot::Done(v)) => v.clone(),
                 _ => return false,
             };
@@ -495,9 +516,9 @@ impl Ev {
         // ones worked out again included, when its own fields are worked out, later: a
         // a thing's piece reading its `steps`)
         let others = t.memo.borrow().iter().any(|(f, slot)| {
-            !roots.contains(f)
-                && !given.contains(f)
-                && (reads.as_ref().is_some_and(|r| r.contains(f)) || matches!(slot, Slot::Done(V::Struct(_))))
+            !roots.iter().any(|r| **r == **f)
+                && !given.iter().any(|g| **g == **f)
+                && (reads.as_ref().is_some_and(|r| r.contains(&**f)) || matches!(slot, Slot::Done(V::Struct(_))))
         });
         drop(reads);
         if others || now.iter().any(|(_, v)| v.is_never()) {
@@ -505,7 +526,7 @@ impl Ev {
         }
         let mut memo = t.memo.borrow_mut();
         for (f, v) in now {
-            if let Some(Slot::Done(old)) = memo.insert(f, Slot::Done(v)) {
+            if let Some(Slot::Done(old)) = memo.insert(memo_key_of(&f), Slot::Done(v)) {
                 self.vol.graveyard.push(old);
             }
         }
@@ -596,7 +617,7 @@ impl Ev {
     /// A walk was worked out whole: kept for the next walk of this `for` here (`walk_again`),
     /// unless its members read anything that follows from the log.
     pub fn walked_now(&mut self, f: &ast::For, env: &Env, items: Vec<V>, made: &[SeqPart], read_log: bool) {
-        if self.vol.round == 0 {
+        if self.vol.round == 0 || !self.keeps() {
             return;
         }
         let Some(sig) = env_sig(env) else { return };
@@ -946,9 +967,7 @@ impl Ev {
         for v in self.alt_sets.values() {
             m.value(v);
         }
-        for (l, _) in self.of_gens.values() {
-            m.value(&V::List(l.clone()));
-        }
+        // (`of_gens` holds its views weakly)
         for l in self.arrays.values() {
             m.value(&V::List(l.clone()));
         }
