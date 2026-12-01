@@ -56,6 +56,7 @@ mod inspect;
 mod routes;
 mod runner;
 mod session;
+mod tools;
 mod ui;
 mod values;
 mod worker;

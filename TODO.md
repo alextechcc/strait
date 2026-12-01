@@ -718,8 +718,8 @@ REPL's requests cancelled by a newer one, the page ignoring "content modified". 
   diffs.
 - **A run is still a whole compile.** A newer edit now starts at once, but each run of the
   notebook compiles every cell again (no kept program across edits): the newest answer comes
-  a run's time after the last keystroke. Keeping the notebook's program across edits is the
-  web REPL on `tooling.graph` (ROADMAP §6).
+  a run's time after the last keystroke. The web REPL's editor questions are on
+  `tooling.graph` now (branch `repl-tooling`); the run's values are the compiler's.
 - **The runner and the Rust panes** (`/api/runner`, `/api/rust`, `/api/rust_for`) are not
   in a lane: a newer edit does not stop a cargo build or a lowering under way.
 
@@ -810,7 +810,7 @@ coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
   or names a Rust item (`program_of`'s own limit); a definition's check reads the whole of each
   name it reads, not the fields it reads.
 - **Not built (ROADMAP §6):** rename, semantic tokens, inlay hints, formatting (a printer in
-  the language); the REPL on `tooling.graph`. Built on `tooling-2`: the hover card,
+  the language). The REPL on `tooling.graph` is begun (branch `repl-tooling`, below). Built on `tooling-2`: the hover card,
   completion, the names of a file, the `graph_lsp` host (below).
 - **The hover card's definition** is the text as written (comments and a `,` before a closing
   bracket left out), where the compiler writes its tree when the text's chars differ from
@@ -829,8 +829,10 @@ references, completion, document symbols, positions in UTF-16 (or `utf-32`), can
 (DESIGN_TYPES §8, "Choices taken while building `tooling-2`"). Tested by a scripted session
 (`crates/graph-lsp/tests/session.rs`). Left:
 
-- **Speed** is `tooling.graph`'s (above). Every request works `tool_names` of the document out
-  again, even about the same text: a `ToolFile` holds the outline (`outside`, a long list),
+- **Speed** is `tooling.graph`'s (above). (Done, branch `repl-tooling`: a file's names are a
+  field of the `ToolFile` the host keeps, so a request about a text asked before reads them;
+  the host is `graph_tool_host`, shared with the web REPL.) Before that, every request worked
+  `tool_names` of the document out again, even about the same text: a `ToolFile` holds the outline (`outside`, a long list),
   so a struct given it has no twin key and nothing is shared between requests (the index as
   a name of the program, not a value given, is the fix TODO "Speed" names). Measured
   (debug test binary, `session.rs`'s `timing`): `03_structs` (2 KB) diagnostics 1.3 s, hover
@@ -846,6 +848,48 @@ references, completion, document symbols, positions in UTF-16 (or `utf-32`), can
   edits.
 - Not answered: rename, formatting, semantic tokens, inlay hints, signature help,
   workspace symbols, incremental text sync (the whole text is sent on each change).
+
+## The web REPL on `tooling.graph` (branch `repl-tooling`, 2026-12-01) — what is left
+
+Built (DESIGN_TYPES §8, "Choices taken while building `repl-tooling`"; IMPLEMENTATION_LOG,
+"repl-tooling"): `graph_tool_host` shared with the language server; a definition, its uses and
+the card's name, doc, sets and definition as written from `tooling.graph`, the compiler's
+answer where the tools have none; the names' diagnostics with their fixes, the names of each
+cell and completion (`/api/diagnostics`, `/api/symbols`, `/api/complete_at`). Left:
+
+- **Making the file of a new text costs `tool_names`**: 12–50 ms for the tour, 120–320 ms for
+  the programs on events, 640 ms for TodoMVC's notebook (release, `tool_speed`, "edited diag";
+  1.8 million steps, spread over the evaluator's work of a struct). So a definition or a card
+  asked before the page's after-run questions made it takes the Rust path (`E-NOT-MADE`), and
+  `/api/diagnostics` holds the session's lock that long after each run (a hover then waits).
+  Each edit works the whole file's names out again: a per-statement `tool_item` kept across
+  texts needs its context (`ToolContext`, holding the file's entries and the outline, long
+  lists) to be a key, which a struct given a long list is not (the address key was tried and
+  taken out twice: TODO, "tooling.graph: what is left").
+- **The first question of a worker** makes the tools' program (about 0.3 s in release: the
+  library and the outline read back, `diagnostics` 270–880 ms the first time). A worker is made
+  again after 120 s of processor time; the server could have a new worker make the program
+  before a question needs it.
+- **What the tools do not answer** (the compiler does, `answered_by: "compiler"`; 19 of 323
+  words of the examples): a field of a kind (`xs.len`, `t.trim`, `f64`), a field of a field
+  (`k.room.w`), a field of a pattern's or a field's name (`x.value` of an arm's `x`), the
+  names braces see of a value the text cannot name. The card's rows (the value at a level)
+  are the compiler's by design.
+- **The compiler's definition finder takes a name read in a pattern for a new name**:
+  `30 is Adult` beside `Adult: Int: >= 18`, `match 7 { n => n * 2 }` beside `n: 4`
+  (`graph_compiler::book::definition`, `Finder`; `uses_at` then leaves those places out of the
+  uses). The book (Taking apart, `W-PATTERN-READS`) and the evaluator read the name, as the
+  tools do (`tests/all/tools.rs` leaves the `is` places out of the agreement;
+  `definition::shadowing_and_caret` records the arm).
+- **The Docs pane's outline** (`/api/outline`) stays the compiler's (groups, operators, the
+  fields of a kind: readings of values). `tool_symbols` gives a cell's names and the names
+  not built yet.
+- **Diagnostics are the text's only** (`tool_diagnostics`); `tool_checks` (each definition's
+  check) is not asked: the run says what stops a cell, and the checks of an events program pass
+  the budget (TODO, "The language server").
+- **A worker's session lock**: the questions of a session are answered one at a time, and a
+  session's jobs may go to another warm worker when its own is busy, which has not read the
+  text (the Rust path then).
 
 ## The tree-sitter grammar (branch `tree-sitter`, 2026-12-01) — what is left
 

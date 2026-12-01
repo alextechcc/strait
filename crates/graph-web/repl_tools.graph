@@ -1,0 +1,64 @@
+//! The web REPL's answers (`graph_web`, `src/tools.rs`; DESIGN_TYPES §8): the queries of
+//! `tooling.graph` in the shape the page asks them in. The host (Rust) writes the notebook's
+//! cells as one text (each cell's lines in order, each question as a statement of its own
+//! after them), asks one of these with the text's `ToolFile`, and maps the places of what it
+//! gets back to the cells. What the page needs of a value the program works out (the card's
+//! rows, a field of a kind such as a list's `len`) stays the compiler's.
+//!
+//! Every name is spelt `repl_…`, beside the library's `tool_…`.
+
+/// What the page calls a kind of name.
+repl_kind: { d: ToolDef, value: Str: match d.kind {
+    ToolTopName     => "name",
+    ToolFieldName   => "field",
+    ToolPatternName => "local",
+    ToolValueName   => "local",
+    ToolLanguageSet => "set",
+} };
+
+/// A definition as the page is given it: its name, its kind and every place that writes it.
+repl_def: { d: ToolDef, value: { name: d.name, kind: (repl_kind: { d }).value, places: d.places } };
+
+/// What the name at `at` is (`tool_definition`), `None` where no name is there or nothing
+/// defines it: its definition, whether `at` is a place that writes it (`here`), every place of
+/// the file that writes or reads it (`uses`, `tool_references`, those that write it first), and
+/// what its hover card says of it (`card`, `tool_hover`: its doc comment, the sets it narrows,
+/// its definition as written).
+repl_definition: { file: ToolFile, text: Str, at: SyntaxPos, value: match (tool_definition: { file, at }).value {
+    d: ToolDef => (repl_found: { file, text, at, d }).value,
+    _ => None,
+} };
+repl_found: { file: ToolFile, text: Str, at: SyntaxPos, d: ToolDef,
+    refs: _: (tool_references: { file, def: d }),
+    shown: ToolCard: (tool_card: { file, text, d }).value,
+    value: {
+        def: (repl_def: { d }).value,
+        here: [q for q: { path: == file.path } in d.places, x in (tool_holds_list: { p: q.place, at }).value].len > 0,
+        uses: [..[{ place: p, defines: true } for p in refs.defines], ..[{ place: p, defines: false } for p in refs.reads]],
+        card: { doc: shown.doc, sets: shown.sets, definition: shown.definition, tests: shown.tests },
+    },
+};
+
+/// What the file's names say is wrong (`tool_diagnostics`), each with the edits that fix it.
+repl_diagnostics: { file: ToolFile, value: [{
+    code: d.code,
+    message: d.message,
+    help: d.help,
+    place: d.place,
+    error: d.severity == SyntaxError,
+    fixes: [{ place: f.place, text: f.text, insert: f.insert } for f in d.fixes],
+} for d in file.diagnostics] };
+
+/// The names of the file (`tool_symbols`): each with where its statement and its name are,
+/// whether its statements say it is an id or a set, and the fields its braces write.
+repl_symbols: { file: ToolFile, value: [{
+    name: y.name,
+    tests: y.tests,
+    place: y.place,
+    at: y.at,
+    fields: [(repl_def: { d: f }).value for f in y.fields],
+} for y in (tool_symbols: { file }).value] };
+
+/// What may be written at `at` (`tool_completion`): each name with its kind.
+repl_completion: { file: ToolFile, text: Str, at: SyntaxPos,
+    value: [(repl_def: { d }).value for d in (tool_completion: { file, text, at }).value] };

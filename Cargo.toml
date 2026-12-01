@@ -46,3 +46,4 @@ graph-html = { path = "crates/graph-html" }
 graph-repl = { path = "crates/graph-repl" }
 graph-ui = { path = "crates/graph-ui" }
 graph-lsp = { path = "crates/graph-lsp" }
+graph-tool-host = { path = "crates/graph-tool-host" }

@@ -165,6 +165,11 @@ fn shrink(memory: u64) {
         }
         give_back();
     }
+    // (the tools' program last: it is made again in about a second)
+    if crate::live::resident() > memory {
+        crate::tools::forget();
+        give_back();
+    }
 }
 
 /// The processor time this process has taken, in seconds.
@@ -401,14 +406,16 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
         "definition" => {
             let cells = cells_of(&job["cells"]);
             let n = |k: &str| job[k].as_u64().unwrap_or(0) as usize;
-            Ok(definition::definition(
-                &text("base"),
-                &cells,
-                n("cell"),
-                n("offset"),
-                &strs(&job["bad"]),
-            ))
+            crate::tools::definition_or_rust(job, &text("base"), &cells, n("cell"), n("offset"), &strs(&job["bad"]))
         }
+        // the language's tools alone (`tools.rs`)
+        "diagnostics" => crate::tools::answer(crate::tools::diagnostics(job, &text("base"), &cells_of(&job["cells"]))),
+        "symbols" => crate::tools::answer(crate::tools::symbols(job, &text("base"), &cells_of(&job["cells"]))),
+        "complete_at" => {
+            let n = |k: &str| job[k].as_u64().unwrap_or(0) as usize;
+            crate::tools::answer(crate::tools::complete(job, &text("base"), &cells_of(&job["cells"]), n("cell"), n("offset")))
+        }
+        "tool_outline" => crate::tools::outline_job(job),
         "inspect" => crate::inspect::job(job),
         "tree" => tree_job(
             &src,

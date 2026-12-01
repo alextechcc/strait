@@ -23,16 +23,22 @@ pub fn statements_data(text: &str, path: &str) -> Result<(String, String), Strin
 pub fn library_outline() -> Result<String, Error> {
     let mut all = Vec::new();
     for (path, text) in LIBRARY_FILES {
-        let (statements, _) = statements_data(text, path).map_err(|e| Error::new("E-SYNTAX", proc_macro2::Span::call_site(), e))?;
-        let src = format!("o_: (tool_outline: {{ path: {path:?}, statements: {statements}, around: [] }}).value;\n");
-        let p = crate::Source::text(&src).evaluate()?;
-        let shown = p.show("o_")?;
-        // (an id is shown by its name, which reads back as another id: the forms' own ids are
-        // given again where the outline is narrowed to `[ToolEntry; _]`)
-        let shown = shown.replace("id: ToolDef, ", "").replace(", id: ToolEntry", "");
-        all.push(format!("..{shown}"));
+        all.push(format!("..{}", file_outline(path, text)?));
     }
     Ok(format!("[{}]", all.join(", ")))
+}
+
+/// The outline of one file (`tool_outline` of its statements, read against nothing around
+/// it), as the language writes it, a list to read back narrowed to `[ToolEntry; _]`: what a
+/// file that includes it sees of it.
+pub fn file_outline(path: &str, text: &str) -> Result<String, Error> {
+    let (statements, _) = statements_data(text, path).map_err(|e| Error::new("E-SYNTAX", proc_macro2::Span::call_site(), e))?;
+    let src = format!("o_: (tool_outline: {{ path: {path:?}, statements: {statements}, around: [] }}).value;\n");
+    let p = crate::Source::text(&src).evaluate()?;
+    let shown = p.show("o_")?;
+    // (an id is shown by its name, which reads back as another id: the forms' own ids are
+    // given again where the outline is narrowed to `[ToolEntry; _]`)
+    Ok(shown.replace("id: ToolDef, ", "").replace(", id: ToolEntry", ""))
 }
 
 /// A text written as the language writes a text in quotes.

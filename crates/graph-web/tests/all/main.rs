@@ -25,5 +25,7 @@ mod shown;
 mod tabs;
 mod template_inputs;
 mod todomvc;
+mod tools;
+mod tool_speed;
 mod waiting;
 mod web;

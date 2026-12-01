@@ -47,7 +47,7 @@ lsp_diagnostic: { d: SyntaxDiagnostic, value: {
 /// and code once (the first said: the text's, which has the edits that fix it).
 lsp_told: { file: ToolFile, errors: [SyntaxDiagnostic; _],
     all: List: [..errors,
-                ..(tool_diagnostics: { path: file.path, statements: file.statements, outside: file.outside }).value,
+                ..file.diagnostics,
                 ..[e for c in (tool_checks: { file }).value, e in c.check.errors]],
     value: List: (lsp_once: { ds: all, done: [] }).value,
 };

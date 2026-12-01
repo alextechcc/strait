@@ -1,0 +1,10 @@
+[package]
+name = "graph-tool-host"
+version.workspace = true
+edition.workspace = true
+description = "The host side of tooling.graph, shared by the language server and the web REPL: one kept program with the library's outline, a file's values in it, a query asked, the answer as JSON, positions mapped"
+
+[dependencies]
+graph-compiler.workspace = true
+graph-syntax.workspace = true
+serde_json = "1"

@@ -213,7 +213,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `queries/highlights.scm` from `operators`, `Lexeme` (read as data where `parse.graph`
   writes it) and `parse_reserved`; `cargo graph tree-sitter [--check]`; every `.graph` file
   the parser reads parses with no error node (DESIGN_TYPES §8 records the choices).
-- [ ] The web REPL on `tooling.graph`.
+- [x] The web REPL on `tooling.graph` (branch `repl-tooling`): `graph_tool_host` shared with
+  `graph_lsp`; definition, uses and the card's name, doc, sets and definition from the queries
+  (the compiler's answer where they have none: 19 of 323 words of the examples); the names'
+  diagnostics with fixes, a cell's names, completion. Faster than the compiler's path on every
+  example (definition 77 → 15 ms on average). Left (TODO, "The web REPL on `tooling.graph`"):
+  the cost of a new text's file (0.6 s for TodoMVC), the card's rows (values, the compiler's).
 - [ ] The Rust generated from `parse.graph` replaces the evaluated parser.
 
 ## 7. The compiler, longer term (DESIGN_OPTIMIZER.md)

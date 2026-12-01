@@ -715,7 +715,10 @@ tool_better: { a: List, b: _, value: match b {
 /// - `W-PATTERN-NEW-NAME`: an arm that is only a new name, which the arm never reads, one
 ///   slip from a name of an id or a set of the language (`Missign => 0` beside `Missing`).
 tool_diagnostics: { path: Str, statements: List, outside: [ToolEntry; _],
-    found: List: (tool_names: { path, statements, outside }).found,
+    value: [SyntaxDiagnostic; _]: (tool_found_diagnostics: { found: (tool_names: { path, statements, outside }).found }).value,
+};
+/// The diagnostics of what a walk of a file found (`tool_names`' `found`).
+tool_found_diagnostics: { found: List,
     values: List: [d.name for d: ToolDef: { kind: ToolValueName } in found],
     value: [SyntaxDiagnostic; _]: [
         ..[(tool_unknown_diagnostic: { k, values }).value for k: ToolUnknown in found],
@@ -805,8 +808,55 @@ tool_slip_diagnostic: { s: ToolSlip, value: SyntaxDiagnostic: {
 // ------------------------------------------------------------------ going to a definition
 
 /// A file as the queries are given it: its path, its statements, and the outline of what it
-/// sees around it (`tool_outline` of the library's files and of those it includes).
-ToolFile: { path: Str, statements: List, outside: [ToolEntry; _] };
+/// sees around it (`tool_outline` of the library's files and of those it includes). What is
+/// worked out of the whole file is a field of it, worked out once for each file (a host keeps
+/// the file while its text stays): its names (`tool_names`), what they say is wrong
+/// (`tool_diagnostics`), and the fields it reads after a `.` of a name (`field_reads`).
+ToolFile: { path: Str, statements: List, outside: [ToolEntry; _],
+    names: (tool_names: { path, statements, outside }),
+    diagnostics: [SyntaxDiagnostic; _]: (tool_found_diagnostics: { found: names.found }).value,
+    field_reads: List: [r for s: SyntaxStatement in statements, r in (tool_fields_in: { n: s, base: { line: 0, col: 0 } }).value],
+};
+
+/// The fields the nodes `n` read after a `.` of a name (`kitchen.area`), each `[x, base]`: the
+/// `SyntaxField` and the position its places are counted from (in the file). A field of a
+/// field (`k.room.w`) is not one.
+tool_fields_in: { n: _, base: SyntaxPos, value: List: match n {
+    s: SyntaxStatement => (tool_fields_in: { n: [s.left, s.right], base: (pos_from: { pos: s.at, at: ^base }).value }).value,
+    x: SyntaxField     => [..(tool_field_of_name: { x, base }).value, ..(tool_fields_in: { n: x.base, base }).value],
+    m                  => [r for c in (tool_children: { n: m }).value, r in (tool_fields_in: { n: c, base }).value],
+} };
+tool_field_of_name: { x: SyntaxField, base: SyntaxPos, value: List: match x.base {
+    _: SyntaxName => [[x, base]],
+    _ => [],
+} };
+/// The read of the field `x` after the name `x.base` (its places counted from `base`), with the
+/// field it means: the field of that spelling of the value of the name, when the name is one
+/// of the file or of the files around (`tool_value_fields`: what its braces write and the names
+/// it gets fields from), `None` where the value has none written (a field of a kind, `xs.len`,
+/// is known from the value: the compiler's) or the name is a pattern's or a field.
+/// (Given the parts of the file's names it reads, `uses`, `entries` and `index`: a field given
+/// `_` and read for its fields leaves the struct with no value.)
+tool_field_use: { x: SyntaxField, base: SyntaxPos, uses: List, entries: List, index: _,
+    lo: SyntaxPos: (pos_from: { pos: x.base.place.lo, at: base }).value,
+    of: List: [u.def for u: ToolUse: { def: ToolDef: { kind: ToolTopName } } in uses, h in (tool_at_pos: { a: u.place.lo, b: lo }).value],
+    value: ToolUse: {
+        name: x.name.name,
+        up: 0,
+        place: (place_from: { place: x.name.place, at: base }).value,
+        def: match of {
+            [d, ..] => (tool_field_named: { fields: (tool_value_fields: { wanted: d.name, entries, outside: index }).value, wanted: x.name.name }).value,
+            []      => None,
+        },
+    },
+};
+/// `[a]` when the positions `a` and `b` are one, else `[]`.
+tool_at_pos: { a: SyntaxPos, b: SyntaxPos, value: List: match (tool_same_pos: { a, b }).value { true => [a], false => [] } };
+/// The field named `wanted` of `fields`, `None` when there is none.
+tool_field_named: { fields: List, wanted: Str, value: ToolDef | None: match [f for f: { name: == wanted } in fields] {
+    [f, ..] => f,
+    []      => None,
+} };
 
 /// Whether the place `p` holds the position `at` (a name is on one line; the position just
 /// after it counts, as an editor's cursor after a word does).
@@ -824,12 +874,15 @@ tool_same_def: { a: ToolDef, b: ToolDef, value: Bool: match [a.name == b.name, a
 /// The definition of the name at `at` in `file` (a name read, or a name where it is
 /// defined), `None` when no name is there or nothing defines it.
 tool_definition: { file: ToolFile, at: SyntaxPos,
-    names: _: (tool_names: { path: file.path, statements: file.statements, outside: file.outside }),
+    names: _: file.names,
     read_here: List: [d for u in names.uses, d in (tool_read_at: { u, at, path: file.path }).value],
     defined_here: List: [d for x in names.defs, d in (tool_defined_at: { d: x, at, in_path: file.path }).value],
     value: ToolDef | None: match [..read_here, ..defined_here] {
         [d, ..] => d,
-        []      => None,
+        []      => match [r for r in file.field_reads, h in (tool_holds_list: { p: (place_from: { place: r[0].name.place, at: r[1] }).value, at }).value] {
+            [r, ..] => (tool_field_use: { x: r[0], base: r[1], uses: names.uses, entries: names.entries, index: names.index }).value.def,
+            []      => None,
+        },
     },
 };
 /// `[u.def]` when the name read `u` is at `at`, else `[]`.
@@ -852,8 +905,13 @@ tool_reads_def: { u: ToolUse, d: ToolDef, value: List: match (tool_same_def: { a
 
 /// The places in `file` that read `def`, in the order written, and those that define it.
 tool_references: { file: ToolFile, def: ToolDef,
-    names: _: (tool_names: { path: file.path, statements: file.statements, outside: file.outside }),
-    reads: [SyntaxPlace; _]: [p for u: { def: ToolDef } in names.uses, p in (tool_reads_def: { u, d: def }).value],
+    names: _: file.names,
+    read: List: match def.kind {
+        ToolFieldName => [..names.uses, ..[(tool_field_use: { x: r[0], base: r[1], uses: names.uses, entries: names.entries, index: names.index }).value
+                                            for r: [SyntaxField: { name: { name: == def.name } }, _] in file.field_reads]],
+        _             => names.uses,
+    },
+    reads: [SyntaxPlace; _]: [p for u: { def: ToolDef } in read, p in (tool_reads_def: { u, d: def }).value],
     defines: [SyntaxPlace; _]: [p.place for p: { path: == file.path } in def.places],
 };
 
@@ -880,7 +938,7 @@ tool_hover: { file: ToolFile, text: Str, at: SyntaxPos,
 
 /// The card of the definition `d` of `file`.
 tool_card: { file: ToolFile, text: Str, d: ToolDef,
-    names: _: (tool_names: { path: file.path, statements: file.statements, outside: file.outside }),
+    names: _: file.names,
     here: List: [q for q: { path: == file.path } in d.places],
     value: ToolCard: match [d.kind, here] {
         [ToolTopName, [_, ..]]   => (tool_card_top: { file, text, d, cx: names.cx }).value,
@@ -1050,14 +1108,37 @@ tool_completion: { file: ToolFile, text: Str, at: SyntaxPos,
     cs: List: (split: { text, by: "\n" }).parts[at.line - 1].chars[..at.col - 1],
     start: Nat: (parse_word_start: { cs, k: cs.len }).value,
     word: Str: (join: { parts: cs[start..], by: "" }).text,
-    names: _: (tool_names: { path: file.path, statements: file.statements, outside: file.outside }),
+    names: _: file.names,
     offered: List: match [match start { 0 => "", k => cs[k - 1] }, word] {
         [".", _] => (tool_fields_after: { cs, dot: start - 1, frames: names.cx.frames, entries: names.entries, index: names.index }).value,
         [_, ""]  => [],
-        _ => [..[e.def for e in names.entries], ..[en.def for en in names.index.items], ..tool_language],
+        _ => [..[e.def for e in names.entries], ..[en.def for en in (tool_index_begins: { index: names.index, word }).value], ..tool_language],
     },
     value: [ToolDef; _]: (tool_merged: { defs: [d for d in offered, x in (tool_begins: { name: d.name, word }).value] }).value,
 };
+/// The entries of `index` whose names begin with `word`, in order: found by halves from the
+/// first name not before `word` (the library's eight hundred names are not each asked).
+tool_index_begins: { index: ToolIndex, word: Str,
+    from: Nat: (tool_lower: { names: index.names, word, lo: 0, hi: index.names.len }).value,
+    value: List: (tool_begins_from: { names: index.names, items: index.items, word, k: from }).value,
+};
+/// The first position of `names` (in order) from `lo` up to `hi` whose name is not before `word`.
+tool_lower: { names: List, word: Str, lo: Nat, hi: Nat, value: Nat: match hi - lo {
+    0 => lo,
+    _ => (tool_lower_at: { names, word, lo, hi, mid: ((lo + hi) / 2).floor }).value,
+} };
+tool_lower_at: { names: List, word: Str, lo: Nat, hi: Nat, mid: Nat, value: Nat: match names[mid] < word {
+    true  => (tool_lower: { names, word, lo: mid + 1, hi }).value,
+    false => (tool_lower: { names, word, lo, hi: mid }).value,
+} };
+/// The items of `names` from `k` on whose names begin with `word`, up to the first that does not.
+tool_begins_from: { names: List, items: List, word: Str, k: Nat, value: List: match k < names.len {
+    false => [],
+    true  => match (starts_with: { text: names[k], this: word }).value {
+        true  => [items[k], ..(tool_begins_from: { names, items, word, k: ^k + 1 }).value],
+        false => [],
+    },
+} };
 /// `[name]` when `name` begins with `word`, else `[]`.
 tool_begins: { name: Str, word: Str, value: List: match (starts_with: { text: name, this: word }).value {
     true  => [name],
@@ -1128,7 +1209,7 @@ ToolChecked: { id, name: Str, check: _ };
 /// A check for each name of a file (`tool_check`), each given only the statements of that
 /// name and of the names of the file it reads, in the order the file writes them.
 tool_checks: { file: ToolFile,
-    names: _: (tool_names: { path: file.path, statements: file.statements, outside: file.outside }),
+    names: _: file.names,
     tops: List: (tool_once: { xs: [x.left.name for x: SyntaxStatement: { left: SyntaxName } in file.statements] }).value,
     direct: List: [[k, (tool_once: { xs: [r for ys in (tool_each_of: { k, file, each: names.each }).value, r in (tool_tops_read: { ys, path: file.path }).value] }).value] for k in tops],
     value: [ToolChecked; _]: [(tool_checked: { k, file, direct }).value for k in tops],

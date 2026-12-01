@@ -41,7 +41,7 @@ pub const WORDS: &[(&str, &str)] = &[
 ];
 
 /// The words that cannot be names but have no use yet (section 2).
-const UNUSED: &[&str] = &[
+pub(crate) const UNUSED: &[&str] = &[
     "any", "type", "if", "then", "else", "where", "impl", "static",
 ];
 
@@ -54,6 +54,9 @@ struct Chunk {
     line: usize,
     col: usize,
     last_line: usize,
+    /// Where it ends (the line, 0-based in the cell, and the column just past its last char,
+    /// its `;` when it has one).
+    end: (usize, usize),
 }
 
 /// Where each name a cell's statements define is written: (the name, the first and the last
@@ -228,12 +231,18 @@ fn chunks(code: &str) -> Vec<Chunk> {
                 t.trim_end_matches(';').to_string()
             };
             if !text.trim().is_empty() {
+                let end_line = l + t.matches('\n').count();
+                let end_col = match t.rsplit_once('\n') {
+                    Some((_, last)) => last.chars().count(),
+                    None => c + t.chars().count(),
+                };
                 out.push(Chunk {
                     text,
                     statement,
                     line: l,
                     col: c,
                     last_line: line,
+                    end: (end_line, end_col),
                 });
             }
         }
@@ -291,6 +300,79 @@ pub(crate) struct Built {
     pub(crate) src: String,
     /// (first line in the program, cell, first line in the cell, lines).
     map: Vec<(usize, usize, usize, usize)>,
+    /// The questions written after the cells (`tool_text`): (first line in the program, cell,
+    /// where the question starts in the cell, where it ends).
+    questions: Vec<(usize, usize, (usize, usize), (usize, usize))>,
+}
+
+/// The name a question of the cells is written under in the text the tools read
+/// (`tool_text`): the host's own, left out of what is shown.
+pub(crate) const QUESTION: &str = "__question_";
+
+/// The text the language's tools read for the cells (`tools.rs`): `base`, then each cell's
+/// lines as written, so that a name's doc comment is read with it and every place of a cell
+/// is at the same column of a line of the text; a command (`:…`) and a question left blank, a
+/// last statement's `;` put back, a cell that still does not read blank; then each question
+/// that reads, as a statement of its own (`__question_<k>:` on a line, its text at the
+/// column it has in its cell, `;` on the next line).
+pub(crate) fn tool_text(base: &str, cells: &[Cell]) -> Built {
+    let mut src = base.trim_end_matches('\n').to_string();
+    // (the line each part starts on: `base` is the first, an empty one too)
+    let mut lines = src.matches('\n').count() + 1;
+    let mut map = Vec::new();
+    let mut asked: Vec<(usize, Chunk)> = Vec::new();
+    for (ci, c) in cells.iter().enumerate() {
+        let mut ls: Vec<Vec<char>> = c.code.split('\n').map(|l| l.chars().collect()).collect();
+        for l in ls.iter_mut() {
+            if l.iter().collect::<String>().trim_start().starts_with(':') {
+                l.iter_mut().for_each(|x| *x = ' ');
+            }
+        }
+        let mut qs = Vec::new();
+        for ch in chunks(&c.code) {
+            let (el, ec) = ch.end;
+            if ch.statement {
+                // a last statement written without its `;`
+                let ended = ls.get(el).and_then(|l| ec.checked_sub(1).and_then(|k| l.get(k))) == Some(&';');
+                if !ended {
+                    if let Some(l) = ls.get_mut(el) {
+                        l.insert(ec.min(l.len()), ';');
+                    }
+                }
+                continue;
+            }
+            for (k, l) in ls.iter_mut().enumerate().take(el + 1).skip(ch.line) {
+                let from = if k == ch.line { ch.col } else { 0 };
+                let to = if k == el { ec.min(l.len()) } else { l.len() };
+                l.iter_mut().take(to).skip(from).for_each(|x| *x = ' ');
+            }
+            qs.push(ch);
+        }
+        let mut text: String = ls.iter().map(|l| l.iter().collect::<String>()).collect::<Vec<_>>().join("\n");
+        if ast::parse_program_str(&text).is_err() {
+            text = "\n".repeat(ls.len().saturating_sub(1));
+            qs.clear();
+        }
+        src.push('\n');
+        lines += 1;
+        map.push((lines, ci, 0, ls.len()));
+        src.push_str(&text);
+        lines += ls.len() - 1;
+        asked.extend(qs.into_iter().map(|q| (ci, q)));
+    }
+    let mut questions = Vec::new();
+    for (k, (ci, q)) in asked.into_iter().enumerate() {
+        let written = format!("{QUESTION}{k}:\n{}{}\n;", " ".repeat(q.col), q.text);
+        if ast::parse_program_str(&written).is_err() {
+            continue;
+        }
+        src.push('\n');
+        src.push_str(&written);
+        questions.push((lines + 2, ci, (q.line, q.col), q.end));
+        lines += written.matches('\n').count() + 1;
+    }
+    src.push('\n');
+    Built { src, map, questions }
 }
 
 /// The program the statements of the cells make after `base` (the questions left out, and
@@ -325,7 +407,7 @@ fn build(base: &str, cells: &[Vec<Chunk>], keep: impl Fn(usize, usize, &Chunk) -
             }
         }
     }
-    Built { src, map }
+    Built { src, map, questions: vec![] }
 }
 
 impl Built {
@@ -336,7 +418,25 @@ impl Built {
             .find(|(at, _, _, n)| *at <= line && line < at + n)
             .map(|(at, ci, l, _)| (*ci, l + (line - at)))
     }
-    fn program_line(&self, cell: usize, line: usize) -> Option<usize> {
+    /// The line of the text the tools read (from 1) of a line and column of a cell: a
+    /// question's own when they are in one (`tool_text`).
+    pub(crate) fn text_line(&self, cell: usize, line: usize, col: usize) -> Option<usize> {
+        let asked = self.questions.iter().find(|(_, ci, a, z)| *ci == cell && *a <= (line, col) && (line, col) <= *z);
+        match asked {
+            Some((at, _, (l, _), _)) => Some(at + (line - l)),
+            None => self.program_line(cell, line),
+        }
+    }
+    /// The cell and the line in it of a line of the text the tools read, the questions'
+    /// lines too.
+    pub(crate) fn text_cell_line(&self, line: usize) -> Option<(usize, usize)> {
+        let asked = self.questions.iter().find(|(at, _, (l, _), (e, _))| *at <= line && line <= at + (e - l));
+        match asked {
+            Some((at, ci, (l, _), _)) => Some((*ci, l + (line - at))),
+            None => self.cell_line(line),
+        }
+    }
+    pub(crate) fn program_line(&self, cell: usize, line: usize) -> Option<usize> {
         self.map
             .iter()
             .find(|(_, ci, l, n)| *ci == cell && *l <= line && line < l + n)
@@ -345,7 +445,7 @@ impl Built {
 }
 
 /// The character offset of a line and column of a text.
-fn offset_of(code: &str, line: usize, col: usize) -> usize {
+pub(crate) fn offset_of(code: &str, line: usize, col: usize) -> usize {
     code.lines()
         .take(line)
         .map(|l| l.chars().count() + 1)
@@ -355,7 +455,7 @@ fn offset_of(code: &str, line: usize, col: usize) -> usize {
 
 /// The word (letters, digits, `_`) at a character offset, with where it starts: the word
 /// the offset is in or just after.
-fn word_at(code: &str, offset: usize) -> Option<(String, usize)> {
+pub(crate) fn word_at(code: &str, offset: usize) -> Option<(String, usize)> {
     let cs: Vec<char> = code.chars().collect();
     let w = |c: char| c.is_alphanumeric() || c == '_';
     let mut at = offset.min(cs.len());
@@ -381,19 +481,12 @@ fn word_at(code: &str, offset: usize) -> Option<(String, usize)> {
 
 /// The library's source of the definition a line of `prelude.graph` is in (its top-level
 /// statement, at most 40 lines from the line asked for on), and the line it starts at.
-fn library_source(line: usize) -> (String, usize) {
+pub(crate) fn library_source(line: usize) -> (String, usize) {
     let src = graph_compiler::book::library::LIBRARY_SOURCE;
     let lines: Vec<&str> = src.lines().collect();
     let (mut first, mut last) = (line, line);
-    if let Ok(p) = ast::parse_program_str(src) {
-        if let Some(sp) = p
-            .items
-            .iter()
-            .map(|i| i.span())
-            .find(|sp| sp.start().line <= line && line <= sp.end().line)
-        {
-            (first, last) = (sp.start().line, sp.end().line);
-        }
+    if let Some((_, a, z)) = library_statement(line) {
+        (first, last) = (a, z);
     }
     if last - first >= 40 {
         first = line.saturating_sub(3).max(first);
@@ -403,39 +496,66 @@ fn library_source(line: usize) -> (String, usize) {
     (lines[first.saturating_sub(1)..last].join("\n"), first)
 }
 
-fn entry_json(e: &library::Entry) -> Value {
+thread_local! {
+    /// The library's statements, each with its name (when its left is one) and its first and
+    /// last line in `LIBRARY_SOURCE`: read once in a worker.
+    static LIBRARY_STATEMENTS: Vec<(Option<String>, usize, usize)> = match ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE) {
+        Ok(p) => p.items.iter().map(|i| {
+            let name = match i {
+                ast::Item::Statement(st) => st.left.as_name().map(|n| n.name.clone()),
+                _ => None,
+            };
+            (name, i.span().start().line, i.span().end().line)
+        }).collect(),
+        Err(_) => vec![],
+    };
+}
+
+/// The statement of the library a line of `LIBRARY_SOURCE` is in: its name (when its left is
+/// one), its first and its last line.
+pub(crate) fn library_statement(line: usize) -> Option<(Option<String>, usize, usize)> {
+    LIBRARY_STATEMENTS.with(|ss| ss.iter().find(|(_, a, z)| *a <= line && line <= *z).cloned())
+}
+
+pub(crate) fn entry_json(e: &library::Entry) -> Value {
     json!({ "name": e.name, "group": e.group, "give": e.give, "read": e.read, "about": e.about })
+}
+
+/// The word at `offset` (characters) of cell `cell`: the word, where it starts (in chars of
+/// the cell), its line in the cell and its column; or the answer when there is no name there
+/// to look for (no such cell, no word, a word of the language: the table above).
+pub(crate) fn word_here(cells: &[Cell], cell: usize, offset: usize) -> Result<(String, usize, usize, usize), Value> {
+    let Some(code) = cells.get(cell).map(|c| c.code.as_str()) else {
+        return Err(json!({ "found": false, "why": "no such cell" }));
+    };
+    let Some((word, wstart)) = word_at(code, offset) else {
+        return Err(json!({ "found": false, "why": "no name here" }));
+    };
+    let before = code.chars().nth(wstart.wrapping_sub(1)).filter(|_| wstart > 0);
+    let field = before == Some('.');
+    let head: String = code.chars().take(wstart).collect();
+    let cl = head.matches('\n').count();
+    let cc = head.rsplit('\n').next().map_or(0, |l| l.chars().count());
+    let span = json!({ "from": wstart, "to": wstart + word.chars().count() });
+    if !field {
+        if let Some((_, about)) = WORDS.iter().find(|(w, _)| *w == word) {
+            return Err(json!({ "found": true, "name": word, "kind": "keyword", "about": about, "at": span, "places": [] }));
+        }
+        if UNUSED.contains(&word.as_str()) {
+            return Err(json!({ "found": true, "name": word, "kind": "keyword", "about": "A word of the language kept for later: it cannot be a name, and nothing uses it yet (section 2).", "at": span, "places": [] }));
+        }
+    }
+    Ok((word, wstart, cl, cc))
 }
 
 /// What the word at `offset` (characters) of cell `cell` is, and where it is defined.
 /// `bad` are the cells the last run found in error.
 pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &[String]) -> Value {
-    let Some(code) = cells.get(cell).map(|c| c.code.as_str()) else {
-        return json!({ "found": false, "why": "no such cell" });
-    };
-    let Some((word, wstart)) = word_at(code, offset) else {
-        return json!({ "found": false, "why": "no name here" });
-    };
-    let before = code
-        .chars()
-        .nth(wstart.wrapping_sub(1))
-        .filter(|_| wstart > 0);
-    let field = before == Some('.');
-    let (cl, cc) = {
-        let head: String = code.chars().take(wstart).collect();
-        let line = head.matches('\n').count();
-        let col = head.rsplit('\n').next().map_or(0, |l| l.chars().count());
-        (line, col)
+    let (word, wstart, cl, cc) = match word_here(cells, cell, offset) {
+        Ok(w) => w,
+        Err(answer) => return answer,
     };
     let span = json!({ "from": wstart, "to": wstart + word.chars().count() });
-    if !field {
-        if let Some((_, about)) = WORDS.iter().find(|(w, _)| *w == word) {
-            return json!({ "found": true, "name": word, "kind": "keyword", "about": about, "at": span, "places": [] });
-        }
-        if UNUSED.contains(&word.as_str()) {
-            return json!({ "found": true, "name": word, "kind": "keyword", "about": "A word of the language kept for later: it cannot be a name, and nothing uses it yet (section 2).", "at": span, "places": [] });
-        }
-    }
     let parts: Vec<Vec<Chunk>> = cells.iter().map(|c| chunks(&c.code)).collect();
     let Some(clicked) = parts[cell]
         .iter()
