@@ -5454,7 +5454,7 @@ here). Found, with reproductions (`cargo graph run`, html.graph included):
    list), when the rows hold things that hear.
 
 So `events_agree::page` compares the generated app and the target (`LISTEN`, the start, and
-for 20 events routed from what the browser reports: the commands, the milestone, the rows
+for 21 events routed from what the browser reports: the commands, the milestone, the rows
 kept), and its three-way test (`the_three_agree`, with the evaluator) is `#[ignore]` until the
 evaluator runs the program.
 
