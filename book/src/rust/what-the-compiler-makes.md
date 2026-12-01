@@ -326,6 +326,40 @@ Rust's threads come from graph-std's feature `parallel` (the `graph` crate's too
 code that runs a walk at once names `graph_std::ParallelFeature`, so a crate without it is told
 which to switch on, and a program that runs nothing at once depends on no thread pool.
 
+### How the program is compiled: `mode` and `passes`
+
+A setting is said of one definition. Two more things are said of the whole program, among its
+own statements (or in its tuning file, below), and read by the postlude's passes:
+
+- **`mode`**: `mode: Debug;` keeps the generated Rust close to the program: every step a step
+  of its own, named, no count folded into the field that reads it, no row dropped; `mode:
+  Release;` takes every pass. Left alone, each pass chooses, as `Release` does. (`mode` is
+  in `CompilerMode`, `Debug | Release`; a program's own `mode` of another set is its own
+  value, and says nothing to the compiler.)
+- **`passes`**: one field for a pass, `false` to switch it off, or a struct of its own
+  settings: `passes: { kept: false, parallel: { at_least: 10000 } }`. The passes a program
+  may name are `kept` (what is stored of a list that grows, [Step by
+  step](../state/machines.md#what-is-kept)), `parallel` (`false`: nothing runs at once,
+  whatever a struct says, for a target with no threads; `at_least`: the fewest members a
+  thread is given) and `inlining` (`false`: every step named). A pass switched on by name is
+  on in `Debug` too; another name does not build (`E-SETTING`).
+
+```graph
+Steps: {
+    n:       Int32,
+    m:       Int32,
+    xs:      [Int32; _],
+    total:   (n * 2) + m,
+    tripled: [x * 3 + n for x in xs],
+    big:     (n * 3) > m,
+};
+Steps.build.visible: true;
+mode: Debug;  // `n * 2` a step of its own, which `total` reads
+```
+
+What a value is never depends on the mode or the passes: a test builds programs both ways and
+checks they agree with the evaluator.
+
 ### A tuning file
 
 How a program is made can be said apart from what it means, in a file of its own: its

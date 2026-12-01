@@ -1,0 +1,3 @@
+Notice: { id, text: Str };
+notices: [Notice; _];
+log: { lines: [n.text for n in notices] };

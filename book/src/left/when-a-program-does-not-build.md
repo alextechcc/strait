@@ -129,6 +129,8 @@ mistake. `cargo graph lint` and `graph!` print them after the errors, in the sam
 | --- | --- | --- |
 | `W-ARM-NEVER` | an arm of a `match` that the arms above it always take first | [Match](../match/README.md) |
 | `W-COPY-HIDES` | a field copied with `..x` that hides a name outside the braces | below |
+| `W-FLOAT-ORDER` | a sum of floats a struct that says `build.parallel: Parallel` works out at once | [What the compiler makes](../rust/what-the-compiler-makes.md#how-a-definition-is-made-build) |
+| `W-KEEPS-ALL` | a walk of the whole of a list that grows as the program runs: every member is kept | [Step by step](../state/machines.md#what-is-kept) |
 | `W-PATTERN-NEW-NAME` | a pattern that makes a new name one slip from a name in scope | [Taking apart](../data/taking-apart.md) |
 | `W-PATTERN-READS` | a name in a pattern that is read, where a new name may have been meant | [Taking apart](../data/taking-apart.md) |
 | `W-RANGE-MEMBER` | `[e..]` in a pattern, one member in a range, where `[e, ..]` may have been meant | below |

@@ -163,23 +163,27 @@ reads its `value`, as a program narrows any computation:
   step. The generator obeys them and decides nothing a pass could decide. A choice the Rust
   cannot honour (a recomputed text cannot be lent) is the pass's to avoid: its rule says so
   (`lent: Memoized`).
-- **Warnings.** A pass may give `warnings: [{ code, at, message }]`, `at` the path of the
-  field it is about; the compiler tells them at that field's line, and `// silence: W-…` on
-  that line silences them, as it does today (`W-KEEPS-ALL` from the keep policy is the first).
-  Not built.
+- **Warnings.** A pass may give `warnings: [PassWarning; _]` (`{ code, at, message, help }`),
+  `at` the path of the field or setting it is about; the compiler tells them at that line,
+  and `// silence: W-…` on that line silences them, as it does today. **Built** (branch
+  `optimizer-passes`, section 10): `W-KEEPS-ALL` from the keep policy, and `W-FLOAT-ORDER`,
+  moved from the lowering into `postlude.parallel`.
 - **Order and modes.** A pass's input is the program and the earlier passes' output, so the
   order is what each reads, not a list position: a pass that removes fields reads the
   program; one that chooses cells reads what is left. The mode (decided 2026-11-25, syntax question C:
   `CompilerMode: Debug | Release; mode: CompilerMode;`, `mode: Release;` in main) is read by
   each pass that cares: `Debug` keeps the generated Rust close to the program (no inlining,
-  every step named), `Release` takes every pass. Not built.
+  every step named), `Release` takes every pass. **Built** (section 10): `mode` and
+  `CompilerMode` in the library, `postlude.mode`; left alone, each pass chooses as in `Release`.
 - **Choosing a policy.** Two levels, both plain graphlang:
   - **Settings.** A struct narrows a setting in its `build` to choose for itself; un-narrowed,
     the setting is its whole set and the pass chooses (section 5). This is how a user, or a
     profiler, refines a finished program without changing what it means.
-  - **Switching a pass.** `passes: { keep: false }` in main, read by the postlude through
+  - **Switching a pass.** `passes: { kept: false }` in main, read by the postlude through
     `main` with `get`, as it reads `mode` (syntax question G, option 1, taken). Adding a
-    pass of one's own waits for the checker below and question 47's rule. Not built.
+    pass of one's own waits for the checker below and question 47's rule. **Built** (section
+    10): `postlude.switch`, for `kept`, `parallel` and `inlining`; another name is
+    `E-SETTING`.
 - **No magic.** The generator reads only data the passes give. What stays in Rust, and why:
   the parser (until it is self-hosted); the evaluator's core forms; the **facts** only the
   Rust side knows (a value's Rust form, whether a step is a few operations or a walk); the
@@ -416,8 +420,10 @@ App: { build: { parallel: Parallel } };   // or Sequential; left alone, the pass
 
 Built (branches `build-settings`, `build-leftovers`): the setting, and the pass's choices per
 kind of walk (`few`, `short`, `more`, `floats`) with `at_least` (64, rayon's `with_min_len`);
-maps, filters, tests of every member and sums of a walk at once; `W-FLOAT-ORDER`. Not built:
-a program's own `passes`, independent fields as `rayon::join` (a demand-driven struct works
+maps, filters, tests of every member and sums of a walk at once; `W-FLOAT-ORDER`. Branch
+`optimizer-passes` (section 10): a program's own `passes: { parallel: { at_least: n } }` and
+`parallel: false`, and `W-FLOAT-ORDER` given by the pass. Not built: independent fields as
+`rayon::join` (a demand-driven struct works
 each field out when it is read, so running two at once needs a reader that asks for both and
 `Sync` cells; TODO.md), and a strategy as data naming what runs where (section 8, step 5).
 
@@ -425,11 +431,11 @@ each field out when it is read, so running two at once needs a reader that asks 
 
 | Pass | What it does | Where it belongs |
 | --- | --- | --- |
-| keep policy (DESIGN_EVENTS) | each reader of a growing list keeps only what can still matter; `W-KEEPS-ALL` | the language: a pass reading each `Recurrence`' patterns and `history[k]` reads; the runtime and generator obey its table. Another agent builds the runtime now: its rule table should be the pass's output. |
+| keep policy (DESIGN_EVENTS) (**built**, section 10) | each reader of a growing list keeps only what can still matter; `W-KEEPS-ALL` | the language: `postlude.kept` (the generator's readers of inputs) and `postlude.past` (the runtime's copies one step ago), given the facts Rust finds; the runtime and the generator obey their tables |
 | `memoize` (built) | cell or recompute, per kind of step | the language; facts from Rust |
-| dead fields | a field nothing listed reads is not made | the language once steps are data; today `plan()` in Rust prunes by reachability |
+| dead fields | a field nothing listed reads is not made | the language once steps are data; today `plan()` in Rust prunes by reachability (a fact, not a choice: section 10) |
 | constants | what is known is worked out while compiling | the evaluator (it is partial evaluation itself); a pass only chooses `const` versus a getter |
-| inlining | a step one reader reads is worked out in it (`lazy.rs`: hosted, placed) | the language, as a choice per step, once steps have paths |
+| inlining (**built** per kind of step, section 10) | a step one reader reads is worked out in it (`lazy.rs`: hosted, placed) | the language: `postlude.inlining`, per kind of step (`once`, `fused`), obeyed by `plan()`; per step once steps have paths |
 | representation | int widths, `Ratio` sizes, `Cow`, enums | facts in Rust (ranges, Rust types); a pass may choose between forms the facts allow |
 | folds | a `Recurrence` kept as one running value; a scan keeps its last member | the language, by pattern on the program as data (TODO, "an optimizer pass for plain comprehensions") |
 | execution strategy (section 6) | independent fields as tasks, parallel walks, SIMD | the language, from the dependency graph and cost facts |
@@ -454,6 +460,11 @@ Order: (1) the keep policy as a pass, on this pattern; (2) the mode and pass swi
 (6) dead fields and inlining moved from `plan()` and `lazy.rs` into passes; (7) the execution
 strategy (section 6); (8) lowering to a small form the Rust emitter reads.
 
+Where it stands (2026-12-01): (1), (2) and (3) are built (section 10); (4) is built (DESIGN_TYPES
+§2–5); (5) is not (the program's *text* is data, DESIGN_TYPES §6, but not its residual
+steps); (6) is built as far as a choice per kind of step allows: inlining is
+`postlude.inlining`, and dead fields stay a fact of `plan()` (section 10 says why).
+
 ## 9. What other compilers do
 
 - **GHC**: Core-to-Core passes (simplifier, specialisation, worker/wrapper) over a small typed
@@ -469,3 +480,115 @@ strategy (section 6); (8) lowering to a small form the Rust emitter reads.
   `opt-level`; `#[inline]` and `#[cold]` are properties.
 - **Leptos, Solid**: `create_memo` versus a plain closure: the memoization choice written
   where the value is made, as `memoize`.
+
+## 10. The passes built on branch `optimizer-passes` (2026-12-01)
+
+The designer: take every recommended path, in section 8's order. What was built, and the
+choices taken while building it (no question needed; recorded here).
+
+**One way to ask a pass** (`crates/graph-compiler/src/book/passes.rs`). A pass is asked
+`(postlude.<part>: { …given })` and gives `value` and, when it has them, `warnings`. The
+lowering asks with the evaluator it compiled the program with (`Ev::pass_answer`); the event
+generator, which reads the program as written, asks through a `Postlude`: the program made
+with nothing checked (`Checks::None`: its names are worked out only when a pass reads them,
+through `main`), the facts given as a text of the language (`{ readers: [ … ] }`), the answer
+read back as data (`events::Data`). The texts are kept as long as the evaluator
+(`Ev::pass_givens`): it knows a literal by where its tree is.
+
+**(1) The keep policy** (DESIGN_EVENTS "What is kept"), two parts of the postlude:
+
+- `postlude.kept`, for the generated Rust. The generator finds each reader of an input (a
+  topic, a thing's `received`) as it lowered it before (`Form`), and what working the field
+  it is read in out at chosen counts shows (the old `find_sums`, `find_flips`, `find_sets`,
+  `find_drops` and `settle`'s test, now facts: `sum_candidates`, `flip_candidates`,
+  `set_candidates`, `row_flag`). It hands the pass one `ListReader` each: `at` (the field's
+  path), `reads` (`CountRead`, `SearchRead`, `WindowRead: { newest }`, `NewestRead`,
+  `WholeRead`) and the Bools `summed`, `parity`, `started`, `row_flag`, `derived`. The pass
+  gives a `Kept` for each (`KeptCount`, `KeptSum`, `KeptParity`, `KeptFlag`, `KeptDropped`,
+  `KeptNewest: { count }`, `KeptValue`, `KeptNothing`, `KeptWhole`; no union of them is
+  named, to add fewer names every program sees), which the generator
+  obeys; a choice that does not keep what the reader reads, or rests on a fact not found, is
+  `E-POSTLUDE` (the checker of section 3, for this pass: a wrong pass is an error, never
+  other Rust). Left alone, the choices are the generator's of before: every target writes
+  the same Rust.
+- `postlude.past`, for the evaluator's runtime: which fields of a value one step ago are kept
+  as data (the old `Keep::keeps`). The runtime finds, from the program's text, each field's
+  facts (`PastField`: `copies`, `written`, `read`, `alone`, `reads_copies`) and keeps the
+  fields the pass names, at its last `steps` steps.
+- **Choices taken.** The facts are found in Rust, the choices made in the language (section
+  3's "facts the generator hands it"): finding how a field reads a list needs the generator's
+  own lowering of the field (its environments, what it worked out at chosen counts), which is
+  not data yet (section 8 (5)). The kinds of read and of keeping are top-level sets, as
+  `Memoized` is (a union of ids written as fields of one struct is not read as a union yet,
+  DESIGN_TYPES §6). A fact that a sum folds several counts is per count; the generator folds a
+  sum only when the pass chose `KeptSum` for every count in it. The derived test (a `match`
+  whose value after any event is a few operations on values kept already) is found after
+  `new()` is worked out, so the generator asks the pass about each such reader then, one by
+  one, in the order the old test ran (each depends on the ones before). Readers first found
+  after the pass is asked keep what they read as written, and are asked about for the
+  warnings and the checker (`keep_policy_rest`). The choices read back by their names
+  (`KeptSum`), as `Memoized` is: they are the postlude's protocol with the generator, not a
+  program's names.
+- **A walk of the whole input** was not built in the generator; it is now `KeptWhole`: every
+  event, newest first (a `VecDeque` with no bound, `const fn new`), with `W-KEEPS-ALL` at the
+  field. Target first: `events/log_all.rs` (`[n.text for n in notices]`), agreeing three ways.
+- **The runtime's past keeps two steps**, said by the pass: `history[2]` and further are
+  worked out from their steps where they are read, and for a value that reads the rest of
+  the program that is what it means today (OPEN_QUESTIONS 102.2): keeping more steps would
+  change answers, so the depth is not a cost the pass may trade. Facts are per field name
+  over every value the runtime runs, where the old rule looked at each value's own literals:
+  a field of the same name in another value is kept too when one value's statement reads a
+  copy, which costs memory, never an answer. The runtime's choices do not follow `mode` or
+  `passes`: the evaluator is the meaning.
+- **Not built.** The runtime still keeps every event of an input (TODO.md "Inputs keep every
+  event"); the generator's facts would let it, once the runtime lowers reads as the generator
+  does. The facts as `Syntax…` data read by the pass itself waits for the program's steps as
+  data.
+
+**(2) The mode and the pass switches.** `Debug`, `Release`, `CompilerMode` and `mode:
+CompilerMode` in the library (syntax question C as decided); `postlude.mode` is the program's
+own `mode` when it is a `CompilerMode`, else `None` (a program's `mode: Mode;` of its own set,
+the thermostat's, says nothing to the compiler). `postlude.switch: { name }` gives `said` (the
+program's `passes.<name>`, `Missing` when it says none) and `on` (what is said, else not in
+`Debug`). `postlude.passes` lists the passes a program may name, `postlude.unknown_passes` the
+names it says that are none (`E-SETTING` at that line); `postlude.compiling` (`mode`,
+`passes`) is what a tuning file may say without `W-TUNING-MEANING`.
+
+- **Choices taken.** `Debug` switches off the passes that fold, drop or inline (`kept`'s
+  refinements, `inlining`); a pass the program switches on by name is on in `Debug` too.
+  `Debug` changes nothing a definition says itself (`build.parallel: Parallel` still runs at
+  once), and `parallel`'s default is `Sequential` already; `passes: { parallel: false }`
+  switches every walk to one thread, whatever a struct says (a target with no threads), and
+  `passes: { parallel: { at_least: n } }` is the threshold (TODO's "a program's own
+  `at_least`"). `memoize` does not follow the mode: a cell or not names no step. Left alone,
+  every pass chooses as before: no target changed.
+
+**(3) Warnings from passes.** `PassWarning: { code, at, message, help }`; `Ev::pass_answer`
+reads them; `span_of_path` finds the line (a path at the top of a file that says it, else the
+field it leads to in the name's braces); a code must be one of `silence::WARNINGS`
+(`E-POSTLUDE` otherwise). `W-FLOAT-ORDER` moved into `postlude.parallel` (given `name` and
+`sums_floats`), at the line that says `Parallel`, as before. `W-KEEPS-ALL` comes from the
+event generator, which `graph!` cannot show; `cargo graph lint` asks it
+(`graph_codegen::app_warnings`) for a program on events and tells its warnings with the
+compiler's (`silence::with_late`, so a `// silence: W-KEEPS-ALL` is no `W-SILENCE-UNUSED`).
+
+**(4) Dead fields and inlining.**
+
+- **Inlining** is `postlude.inlining`, a choice per kind of step, the same for every struct
+  (`Cx::inlining`): `once`, a step one other step reads, and `fused`, a list a loop makes that
+  one walk reads (walked with it, never made). `plan()` obeys it: `Named` makes such a step a
+  slot (a getter or a cell of its own; under a guard, worked out where its guard holds, as any
+  slot). Left alone, both `InlinedStep`, the Rust of before; `mode: Debug;` or `passes: {
+  inlining: false }`, both `NamedStep`: every step named, as section 3 says of `Debug`. A choice
+  per step waits for steps with paths (section 8 (5)).
+- **Dead fields stay a fact.** `plan()` makes what the roots (the outputs) read, and nothing
+  else: a step nothing reads cannot be written as anything Rust uses, so there is no choice to
+  move. Which fields are outputs is the postlude's already (`postlude.properties` leaves
+  `build` out). A pass that removes fields from the program (section 8 (5)) waits for steps as
+  data and the checker.
+
+**Agreement.** Every target writes the same Rust as before (the mode and passes left alone);
+the new target `events/log_all.rs` agrees three ways (`events_agree`); `Debug` and `Release`
+builds of a struct agree with the evaluator (`optimizer.rs`); the pass's choices are tested on
+facts (`optimizer.rs`: left alone, `Release`, `Debug`, switched off, switched on in `Debug`, a
+program's own `mode`).

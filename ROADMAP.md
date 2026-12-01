@@ -208,11 +208,22 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 ## 7. The compiler, longer term (DESIGN_OPTIMIZER.md)
 
-- [ ] More optimizer passes in graphlang (one basic pass is built).
+- [~] More optimizer passes in graphlang. Branch `optimizer-passes` (DESIGN_OPTIMIZER §10;
+  §8's steps 1–3 and 6 as far as a choice per kind of step allows): the keep policy as
+  `postlude.kept` (the generated Rust's store for each reader of a growing list, from the
+  generator's facts, checked; a walk of a whole input kept whole with `W-KEEPS-ALL`, target
+  `events/log_all.rs`) and `postlude.past` (the runtime's copies one step ago); `mode: Debug
+  | Release` and `passes: { kept, parallel, inlining }`; warnings from passes (`W-KEEPS-ALL`,
+  `W-FLOAT-ORDER` moved into `postlude.parallel`), told by `cargo graph lint`;
+  `postlude.inlining` obeyed by `plan()`, `lazy.rs` and `tidy` (in `Debug` every step a getter
+  of its own). Every target writes the same Rust left alone. Left: the facts read by the passes
+  from the program's steps as data (§8 (5)), then dead fields as a pass and inlining per step;
+  the runtime keeping only what readers read of an input.
 - [~] An execution strategy for parallel work (rayon), fully controllable from tuning files.
   Built: `build.parallel` on maps, filters, tests of every member and sums, with a threshold
   (`at_least`, `with_min_len`) and `W-FLOAT-ORDER` (branches `build-settings`,
-  `build-leftovers`); left: a program's own thresholds (`passes`), independent fields as
+  `build-leftovers`); a program's own threshold and switch (`passes: { parallel: { at_least
+  } }`, `parallel: false`, branch `optimizer-passes`); left: independent fields as
   `rayon::join`.
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.

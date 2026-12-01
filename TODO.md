@@ -250,8 +250,16 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
   a lint when a program reads `main` or `postlude`; libraries adding passes (question 47).
   (The `Sound` rule is gone, with no rule in its place: question 111, branch `types-1`.)
 - `events.graph` as an `include` of `graphlang.graph` once the library's files are split.
-- The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
-  the mode and pass switches, warnings from passes, `LRU`.
+- ~~The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
+  the mode and pass switches, warnings from passes, `LRU`.~~ Built (`LRU` on
+  `build-leftovers`; the rest on `optimizer-passes`, DESIGN_OPTIMIZER §10). Left there:
+  - the keep policy's facts found in Rust (the generator's lowering of each reader); read by
+    the pass itself from the program's steps once they are data (§8 (5));
+  - the runtime keeps every event of an input: `postlude.kept`'s choices for the runtime too,
+    once the runtime lowers reads as the generator does (with "Inputs keep every event");
+  - `W-KEEPS-ALL` is told by `cargo graph lint` (the generator's warnings), not by the REPL or
+    the notebook, which do not run the generator;
+  - inlining per step, and dead fields as a pass, wait for steps with paths (§8 (5));
 
 ## Found while writing the event examples on the new design (ev2-examples, 2026-11-27)
 
@@ -382,8 +390,8 @@ copies. Left:
   (`E-NEVER`), as its `Busy` does for a name; (3) the generated work writes `at as i32 == 0`
   and a `match` on `checked_add` where the target writes `at == 0` and `unwrap_or(0)`, as
   every template's work does.
-- **The `at_least` of the parallel pass** is the postlude's (64): a program cannot narrow it
-  yet (`passes: { parallel: { at_least } }`, DESIGN_OPTIMIZER §6, per-pass settings in main).
+- ~~**The `at_least` of the parallel pass** is the postlude's (64)~~ Done (branch
+  `optimizer-passes`): `passes: { parallel: { at_least: n } }` in main, and `parallel: false`.
 - **Reading a setting in the language**: `App.build.memoize` reads `App`'s own braces only;
   a path setting is seen through `BookProgram::settings` (tests, tools), not as a field. A
   REPL command (`:settings App`) could show it.
@@ -420,9 +428,10 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   of `event` was changed without running the agreement tests (the designer asked this branch
   to skip the test suites): the coordinator's run after the merge is the check. The example
   files `02_on` and `03_series` keep their names (other tests and the web's list name them).
-- **The keep policy** (DESIGN_EVENTS section 5, "What is kept"): every input keeps every
-  event for now; the policy (a count, the newest few, a flipped bool, dropping deleted rows,
-  `W-KEEPS-ALL`, `// silence:`) is built next, by another agent.
+- ~~**The keep policy** (DESIGN_EVENTS section 5, "What is kept")~~ Built: the generator's
+  forms (branch `ev-rust`), then the choices as the postlude's `kept` and `past`, with
+  `W-KEEPS-ALL` and a walk of a whole input kept whole (branch `optimizer-passes`,
+  DESIGN_OPTIMIZER §10). The runtime still keeps every event of an input.
 - **The generator** (`crates/graph-codegen/src/app.rs`) still lowers the earlier pieces
   (`Receiver`, `Sender`, `Machine`, a global log): its event targets' tests are ignored
   ("waits for the new design's lowering") until it lowers inputs, `EventMapping` and `Recurrence` against
@@ -952,3 +961,15 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 - **`x is (A: { … })`** in a pattern is a struct pattern (`A` with those fields), not the set
   `A: { … }` stands for: name the set first (`s: Within: { … }; x is s`). Say so in the book's
   Patterns page if it trips readers.
+
+## Found merging `optimizer-passes` (coordinator, 2026-12-01)
+
+- **`E-RESERVED` exempts `main`'s literal by pointer** (`eval.rs`, `make_struct`: `e != self.main_literal`).
+  The passes now read `main` as a struct, and a program defining `sum` at the top was refused.
+  This is a special case. CLAUDE.md says `main.graph` is a struct like any other, so the rule
+  itself needs fixing. Note that `RESERVED_FIELDS` is also a Rust list of names, not
+  something the prelude says. Fix the core instead: the prelude states which fields every
+  value has, and a refusal follows from that statement, as it would for any struct that
+  says it. Until then the exemption stays, marked here.
+- **The evaluator and the generated Rust disagree on `[…].sum` of a list that may be empty.**
+  The evaluator refuses it; the Rust gives 0. They must agree, and the book decides which.

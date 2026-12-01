@@ -332,7 +332,10 @@ impl<'c> Gen<'c> {
             out
         };
         let mut hosted: BTreeSet<TermId> = BTreeSet::new();
-        for t in &p.order {
+        // (a step worked out in the steps that read it, hosted or placed, is the postlude's
+        // choice, `postlude.inlining`: in `Debug` every step is a getter of its own)
+        let inlining = self.cx.inlining.once == graph_compiler::Naming::Inlined;
+        for t in p.order.iter().filter(|_| inlining) {
             let rs = readers(t);
             if read_only.contains(t) || displayed.contains(t) {
                 continue;
@@ -396,7 +399,7 @@ impl<'c> Gen<'c> {
         // written at that place (a guarded step too, worked out only where its reader
         // needs it); when it is cheap, or its reader reads no input it does not
         let mut placed: BTreeSet<TermId> = BTreeSet::new();
-        for t in p.order.clone() {
+        for t in p.order.clone().into_iter().filter(|_| inlining) {
             let rs = readers(&t);
             if rs.len() != 1
                 || rs[0] == t

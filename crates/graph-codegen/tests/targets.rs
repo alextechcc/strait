@@ -304,6 +304,9 @@ mod ev_panel;
 #[path = "targets/events/log.rs"]
 mod ev_log;
 
+#[path = "targets/events/log_all.rs"]
+mod ev_log_all;
+
 #[path = "targets/events/door.rs"]
 mod ev_door;
 

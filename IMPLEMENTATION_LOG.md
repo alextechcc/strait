@@ -6798,3 +6798,56 @@ of `notebook.graph` goes past the budget); graph `all`; graph-syntax; graph-lsp;
 `parse_graph_reads_itself` and `parse_graph_coverage` (319 programs alike, none differ),
 `names_coverage`, cargo-graph's `every_example_program_does_what_it_shows` (release). Not run:
 the full tiers.
+
+## 2026-12-01 — The optimizer's choices as passes in the language: the keep policy, the mode and pass switches, warnings, inlining (branch `optimizer-passes`; ROADMAP §7, DESIGN_OPTIMIZER §8 and §10)
+
+The designer: take every recommended path, in DESIGN_OPTIMIZER §8's order. The choices taken
+while building are recorded in DESIGN_OPTIMIZER §10.
+
+- **Asking a pass** (`graph-compiler/src/book/passes.rs`): `Ev::pass_answer` (the lowering,
+  with values) and `Postlude` (the event generator, with the facts as a text of the language;
+  the program made with `Checks::None`), each reading `value` and `warnings` (`PassWarning`),
+  a warning told at the line its path names (`span_of_path`), its code one of
+  `silence::WARNINGS`.
+- **(1) The keep policy.** `postlude.kept`: the event generator's readers of inputs, as facts
+  (`ListReader`: `at`, `reads`, `summed`, `parity`, `started`, `row_flag`, `derived`; its
+  `find_sums`/`find_flips`/`find_sets`/`find_drops` are now `*_candidates` that find facts
+  only), the pass's `Kept…` choice for each obeyed and checked (`E-POSTLUDE` for a choice that
+  does not keep what the reader reads). A walk of a whole input, `not_built` before, is
+  `KeptWhole` with `W-KEEPS-ALL`: target first, `events/log_all.rs` (a `VecDeque` with no
+  bound, `const fn new`), agreeing three ways. `postlude.past`: the evaluator's runtime's
+  `Keep` gives each field's facts (`PastField`) and keeps what the pass names, two steps (more
+  would change what `history[2]` of a value that reads the program is, OPEN_QUESTIONS 102.2).
+- **(2) Mode and switches.** `Debug`, `Release`, `CompilerMode`, `mode` in the library;
+  `postlude.mode`, `switch`, `passes`, `unknown_passes` (`E-SETTING`), `compiling` (a tuning
+  file may say `mode` and `passes`, no `W-TUNING-MEANING`). `Debug` or `passes: { kept: false
+  }`: each reader keeps what it reads as written (a count, not a flipped `bool`; a deleted row
+  stays). `passes: { parallel: { at_least: n } }` and `parallel: false`.
+- **(3) Warnings.** `W-KEEPS-ALL` (new, in the book's table with `W-FLOAT-ORDER`);
+  `W-FLOAT-ORDER` now given by `postlude.parallel` (`name`, `sums_floats`).
+  `graph_codegen::app_warnings`; `cargo graph lint` tells the event generator's warnings, a
+  `// silence:` on the line leaving them out and taking back the lowering's
+  `W-SILENCE-UNUSED` for it (by line: the generator reads the text apart).
+- **(4) Inlining.** `postlude.inlining` (`once`, `fused`: `InlinedStep` or `NamedStep`),
+  `Cx::inlining`, obeyed by `graph::plan` (a step one other reads is a slot; a list one walk
+  reads is made), `lazy.rs` (no hosting or placing) and `tidy` (no inlining of private steps
+  or small `fn`s). Dead fields stay a fact of `plan()` (DESIGN_OPTIMIZER §10 says why).
+- **Found on the way.** Reading `main` from a pass during every lowering made `main`'s literal
+  (`{ sum: ^sum, … }`) trip `E-RESERVED` for a program naming `sum`: `main`'s literal is the
+  library's (`Ev::main_literal`). The evaluator refuses `[…].sum` of a list that may be empty
+  where the generated Rust gives 0 (seen writing the `Debug` test; not changed).
+
+**Same Rust.** Every target's program expanded before and after (34 programs, the expansions
+compared byte for byte): the same, but `events/log_all.rs`, which did not build before.
+**Compile time**, the same 34 expansions in the test build: 4.80 s → 5.11 s (+6%). Making the
+event generator's `Postlude` and asking it once is about 3 ms of a program's 70 ms
+(`counter`, `todos`).
+
+Tests: graph `optimizer` (the keep policy's choices on facts: left alone, `Release`, `Debug`,
+switched off, switched on in `Debug`, a program's own `mode`; the parallel threshold and
+switch; an unknown pass name; `Debug` names every step; `Debug` and `Release` builds agree with
+the evaluator), `events_agree` (`log_all` three ways and its warning; `todos_debug`: the todos
+in `Debug` against the evaluator and the target's sends), `event`, `rust`, `book_examples`;
+graph-codegen `targets` (`ev_log_all`); cargo-graph `targets_compare` (`ev_log_all`);
+graph-compiler `sections` (tuning, silence), lib `the_names_every_program_sees_are_frozen`.
+Not run: the full tiers.

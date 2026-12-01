@@ -332,6 +332,11 @@ fn the_names_every_program_sees_are_frozen() {
         "shortest_digits", "reads_as", "reads_back_as", "valuation", "valuation_from", "whole_of", "Number",
         // the program and the postlude (`graphlang.graph`)
         "LRU", "Memoization", "Memoized", "Parallel", "Parallelism", "Recomputed", "Sequential", "main", "postlude",
+        // how the program is compiled, and the passes' facts and choices (DESIGN_OPTIMIZER §10)
+        "CompilerMode", "Debug", "Release", "mode", "InlinedStep", "NamedStep", "CountRead", "SearchRead",
+        "WindowRead", "NewestRead", "WholeRead", "ListRead", "ListReader", "KeptCount", "KeptSum",
+        "KeptParity", "KeptFlag", "KeptDropped", "KeptNewest", "KeptValue", "KeptNothing", "KeptWhole",
+        "PastField", "PassWarning",
         // the operators' syntax, which the parser's tables agree with
         "LeftAssociative", "NonAssociative", "RightAssociative", "operators",
         // the program's text as data (DESIGN_TYPES §6)
