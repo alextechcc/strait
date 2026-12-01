@@ -7244,3 +7244,12 @@ compiler on every word of eight tour examples: 222 answered alike, the `is` plac
 answer them); `tests/browser/tooling.mjs` (the mark, the fix in the menu, completion, the
 Docs pane's cell page).
 ||||||| 24a360c3
+
+Tests run (after merging `book-implementation-wip` at b8c75aee): graph-web `tools::`,
+`definition::`, `inspect::`, `cancel::`; graph-compiler `sections` `tooling::` and the lib's
+`the_names_every_program_sees_are_frozen`; graph-lsp (all); `tool_speed` (release, the table
+above, before the merge). Browser (debug server, capped): `tooling.mjs` all pass, `cells.mjs`
+all pass; `hovercard.mjs` passes every desktop check and then stops at an example id that no
+longer exists (`ev-machines`); `docs.mjs` fails three checks of the compiler's outline (its
+groups' names and order, `/api/outline`, which this branch does not change). Not run: the full
+tiers.
