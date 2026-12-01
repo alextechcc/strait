@@ -1,4 +1,4 @@
-//! Things made while running (the README's rules R1–R4; targets `events/todos.rs`,
+//! Things made while running (the README's rules R1–R6; targets `events/todos.rs`,
 //! `events/page.rs`): a list made one member per event of an input, each member a thing of
 //! its own (`[[a.place, Row: { id: id[a.place], title: a.title }] for a in received.reversed]`,
 //! the pairs of an `OrderedMap`).
@@ -15,6 +15,11 @@
 //! - **A row whose flag that never goes back (`received is [.., Delete, ..]`) is read by
 //!   nothing else is dropped once the flag is set**: it can no longer change anything that is
 //!   read.
+//! - **Rows keyed by their position** (`for [n, a] in received.reversed.enumerated`): `n` is
+//!   the count of the input's events before this one, a `u64` read before the event steps it.
+//! - **The rows read as a list** (`rows.pairs`, `V::Rows`) are lowered where they are read: a
+//!   test that keeps some of them (`[pair for pair: [_, { deleted: false }] in rows.pairs]`)
+//!   and the page's keyed list of them (`page`).
 
 use super::*;
 
@@ -23,13 +28,17 @@ pub(super) struct RowsOf<'a> {
     /// The input whose events make the rows, and the name its member is given (`a`).
     pub(super) input: usize,
     var: String,
+    /// The name its position is given (`n` of `for [n, a] in received.reversed.enumerated`).
+    index: Option<String>,
     key: &'a ast::Expr,
     /// The `for` that makes them.
     pub(super) made_by: &'a ast::Expr,
     /// The row as a thing: its given fields read from the row being looked at.
     pub(super) template: Rc<Obj<'a>>,
-    /// The names of the fields the row is given (`title`), with their types.
+    /// The names of the fields the row is given (`title`), with their types (once worked out:
+    /// `typed`).
     pub(super) given: RefCell<Vec<(String, Ty)>>,
+    typed: Cell<bool>,
     /// What is kept of it: `todos_rows`.
     pub(super) name: String,
     /// The struct of a row: `Row`.
@@ -46,8 +55,23 @@ impl<'a> L<'a> {
             return None;
         }
         let c = &lf.clauses[0];
-        let ast::PatternKind::Name(var) = &c.pattern.kind else { return None };
-        let ast::ExprKind::Field { base, name } = &c.list.kind else { return None };
+        // `a in xs.reversed`, or `[n, a] in xs.reversed.enumerated` (`n` its position)
+        let (var, index, list) = match &c.pattern.kind {
+            ast::PatternKind::Name(var) => (var, None, &c.list),
+            ast::PatternKind::List { items, rest: None } if items.len() == 2 => {
+                let (ast::PatternKind::Name(n), ast::PatternKind::Name(var)) = (&items[0].kind, &items[1].kind) else { return None };
+                let ast::ExprKind::Field { base, name } = &c.list.kind else { return None };
+                if name.name != "enumerated" {
+                    return None;
+                }
+                (var, Some(n.name.clone()), &**base)
+            }
+            _ => return None,
+        };
+        if c.member.is_some() {
+            return None;
+        }
+        let ast::ExprKind::Field { base, name } = &list.kind else { return None };
         if name.name != "reversed" {
             return None;
         }
@@ -70,7 +94,7 @@ impl<'a> L<'a> {
                 *v = Some(var.name.clone());
             }
         }
-        let menv = env.locals(vec![(var.name.clone(), V::Row(r))]);
+        let menv = env.locals(Self::row_binds(r, &var.name, &index));
         let path = o.path.clone();
         let mut named = o.named.clone();
         if let Some(last) = named.last_mut() {
@@ -93,8 +117,38 @@ impl<'a> L<'a> {
         }
         let ty_name = template.pieces.iter().find_map(|p| self.def_name(p.lit)).unwrap_or_else(|| camel(&format!("{f}_row")));
         let name = o.name();
-        self.rows.borrow_mut().push(RowsOf { input, var: var.name.clone(), key, made_by: e, template, given: RefCell::new(given), name, ty_name, env });
+        self.rows.borrow_mut().push(RowsOf { input, var: var.name.clone(), index, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env });
         Some(r)
+    }
+
+    /// What the rows' `for` names, where a row is made: the member (`a`), and its position.
+    fn row_binds(r: usize, var: &str, index: &Option<String>) -> Vec<(String, V<'a>)> {
+        let mut binds = vec![(var.to_string(), V::Row(r))];
+        if let Some(n) = index {
+            binds.push((n.clone(), V::RowIndex(r)));
+        }
+        binds
+    }
+
+    /// The position of the member a row of `r` is made from, where it is made: how many events
+    /// of its input came before it, the count of them before this one (kept as a `u64`, the
+    /// key the next row takes).
+    pub(super) fn row_index(&self, r: usize) -> R<V<'a>> {
+        let (input, name) = {
+            let rb = self.rows.borrow();
+            (rb[r].input, rb[r].name.clone())
+        };
+        if !self.making(r) {
+            return not_built("the position of the member a row is made from, read where no row is made");
+        }
+        let fresh = !self.kept_of.borrow().contains_key(&(input, usize::MAX - input));
+        let k = self.keep(input, input, Form::Count(None))?;
+        if fresh {
+            let mut kb = self.kept.borrow_mut();
+            kb[k].ty = Ty::Index;
+            kb[k].name = format!("{name}_made");
+        }
+        self.read_kept(k)
     }
 
     /// Whether `o` holds things made while running (an `OrderedMap` of rows): lowered by
@@ -118,9 +172,36 @@ impl<'a> L<'a> {
         if self.making(r) {
             return None;
         }
+        if !self.rows.borrow()[r].given.borrow().iter().any(|(n, _)| n == name) {
+            return None;
+        }
+        if let Err(e) = self.given_types(r) {
+            return Some(Err(e));
+        }
         let ty = self.rows.borrow()[r].given.borrow().iter().find(|(n, _)| n == name).map(|(_, t)| t.clone())?;
         let id = ident(name);
         Some(Ok(V::place(quote!(row.#id), ty)))
+    }
+
+    /// The types of the fields a row of `r` is given: each worked out where a row is made.
+    fn given_types(&self, r: usize) -> R<()> {
+        if self.rows.borrow()[r].typed.get() {
+            return Ok(());
+        }
+        self.rows.borrow()[r].typed.set(true);
+        let (input, template) = {
+            let rb = self.rows.borrow();
+            (rb[r].input, rb[r].template.clone())
+        };
+        let ev = V::ev(quote!(e), self.member_ty(input)?);
+        let names: Vec<String> = self.rows.borrow()[r].given.borrow().iter().map(|(n, _)| n.clone()).collect();
+        let mut tys = Vec::new();
+        for g in names {
+            let v = self.at(Moment::Arm { input, ev: ev.clone() }, || self.field(&template, &g))?;
+            tys.push((g, self.ty_of(&v)?));
+        }
+        *self.rows.borrow()[r].given.borrow_mut() = tys;
+        Ok(())
     }
 
     /// The member of the rows' `for` (`a`), where the row is made: the event.
@@ -133,14 +214,16 @@ impl<'a> L<'a> {
 
     /// The type of the rows' keys.
     pub(super) fn row_key_ty(&self, r: usize) -> R<Ty> {
-        let (input, key, env) = {
+        let (input, key, env, index) = {
             let rb = self.rows.borrow();
-            (rb[r].input, rb[r].key, rb[r].env.clone())
+            (rb[r].input, rb[r].key, rb[r].env.clone(), rb[r].index.clone())
         };
         let ev_ty = self.member_ty(input)?;
         let var = self.rows.borrow()[r].var.clone();
         let ev = V::ev(quote!(e), ev_ty);
-        let v = self.at(Moment::Arm { input, ev: ev.clone() }, || self.eval(key, &env.locals(vec![(var, ev)])))?;
+        let mut binds = Self::row_binds(r, &var, &index);
+        binds[0].1 = ev.clone();
+        let v = self.at(Moment::Arm { input, ev: ev.clone() }, || self.eval(key, &env.locals(binds)))?;
         self.ty_of(&v)
     }
 
@@ -152,14 +235,23 @@ impl<'a> L<'a> {
             if self.statics_on() {
                 return not_built("a row made before any event");
             }
-            let (key, env, var, template) = {
+            let (key, env, var, index, template) = {
                 let rb = self.rows.borrow();
-                (rb[r].key, rb[r].env.clone(), rb[r].var.clone(), rb[r].template.clone())
+                (rb[r].key, rb[r].env.clone(), rb[r].var.clone(), rb[r].index.clone(), rb[r].template.clone())
             };
             let arm = Moment::Arm { input: i, ev: ev.clone() };
-            let k = self.at(arm.clone(), || self.eval(key, &env.locals(vec![(var, ev.clone())])))?;
+            let mut binds = Self::row_binds(r, &var, &index);
+            binds[0].1 = ev.clone();
+            let k = self.at(arm.clone(), || self.eval(key, &env.locals(binds)))?;
             let kty = self.ty_of(&k)?;
-            let kt = self.to_rust(&k, &kty)?;
+            let mut kt = self.to_rust(&k, &kty)?;
+            // a key read from what is kept (which this event then steps) is taken first
+            if mentions(&kt, "self") {
+                let n = ident(index.as_deref().unwrap_or("key"));
+                code.push(quote!(let #n = #kt;));
+                kt = quote!(#n);
+            }
+            *self.made_key.borrow_mut() = Some(kt.clone());
             let mut fields = Vec::new();
             let given: Vec<String> = self.rows.borrow()[r].given.borrow().iter().map(|(n, _)| n.clone()).collect();
             let mut tys = Vec::new();
@@ -206,6 +298,7 @@ impl<'a> L<'a> {
             let st = format_ident!("{}", self.rows.borrow()[r].ty_name);
             let mut fs = Vec::new();
             let (mut copy, mut eq) = (true, true);
+            self.given_types(r)?;
             let given = self.rows.borrow()[r].given.borrow().clone();
             for (g, t) in &given {
                 let id = ident(g);

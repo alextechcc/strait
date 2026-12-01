@@ -217,3 +217,42 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
     carry_out(&mut app, &mut page, &out);
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 }
+
+// a component holding things (its two buttons) inside the page's `div`
+const ROOM_PAGE: &str = r#"
+room: Component: {
+    warmer:      button: EventHandler: { id, receive: None | Click, body: "warmer" },
+    cooler:      button: EventHandler: { id, receive: None | Click, body: "cooler" },
+    temperature: 20 + warmer.received.len - cooler.received.len,
+    view:        p: { body: [f"{temperature}° ", warmer, cooler] },
+};
+page: BrowserPage: { id, view: div: { body: [room] } };
+"#;
+
+/// A browser that connects is sent the page as it is now, also when a component in the page's
+/// body holds things of its own (TODO.md, "Nested things on a page": a value narrowed, here
+/// by `html_text`'s `of` and `plain_element`'s `el`, is that value at its place, so the
+/// buttons inside it are the room's, not new ones with no events).
+#[test]
+fn a_browser_that_connects_gets_the_page_as_it_is_now_with_things_inside_a_component() {
+    use graph_html::patch::Command;
+    let (mut app, first) = App::new(&format!("{HTML}\n{ROOM_PAGE}")).unwrap_or_else(|e| panic!("{e}"));
+    let mut page = Dom::page::<Node>(&[]);
+    carry_out(&mut app, &mut page, &first);
+    assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled(), "the first page");
+    const CLICK: &str = "Click: { target: { value: \"\", checked: false }, time_ms: 0 }";
+    for (into, now) in [("room → warmer", "21° "), ("room → warmer", "22° "), ("room → cooler", "21° ")] {
+        let out = app.handle_into(into, CLICK).unwrap_or_else(|e| panic!("{into}: {e}"));
+        assert_eq!(commands_sent(&mut app, &out).len(), 1, "a click is one TextChange");
+        carry_out(&mut app, &mut page, &out);
+        assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled(), "after a click on {into}");
+        let html = app.show("page.view.html").unwrap();
+        assert!(html.contains(now), "page.view.html after a click on {into}: {html}");
+        let out = app.handle_into("connected", "Connected: { conn: page.id }").unwrap_or_else(|e| panic!("{e}"));
+        let cmds = commands_sent(&mut app, &out);
+        assert!(
+            matches!(&cmds[..], [Command::Insertion { html, .. }] if html.contains(now) && html.contains("data-at=\"room.warmer\"")),
+            "a browser that connects after a click on {into} is sent {cmds:?}"
+        );
+    }
+}

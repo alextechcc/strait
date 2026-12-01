@@ -5,8 +5,9 @@
 //     node crates/graph-web/tests/browser/events.mjs http://127.0.0.1:8799
 //
 // A notebook of a counter and a to-do list whose rows fade out (`on_removed`) is typed in, on
-// the new events design (each thing's input a list of events nothing narrows, rows keyed by
-// their `Add`'s place). No cell names the page: the Application tab shows it ("The page"),
+// the events design of 2026-11-28 (each thing an `EventHandler` whose `receive` says what it
+// hears, rows keyed by their `Add`'s place). No cell names the page: the Application tab shows
+// it ("The page"),
 // and what the server answers is carried out on its frame with `GraphPatch.apply`, not drawn
 // again:
 // - a click on the counter is one `TextChange`, and the button shows the count;
@@ -16,9 +17,9 @@
 //   opacity going to 0) before it is taken out;
 // - the page's buttons look like buttons, and a click says at once that it is on its way;
 // - the Events pane lists each settle, newest first, by kind and target, offers the kinds the
-//   app takes from outside (Clicked, Add) apart from those it sends to itself (the page's
-//   watches), each going by default to the input it is declared for, and sends one (Add, to
-//   the todos); nothing throws.
+//   app takes from outside (Clicked, Add; the page's watches are the library's `Changed`, which
+//   the page's input takes as any event), each going by default to the input it is declared
+//   for, and sends one (Add, to the todos); nothing throws.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT || "playwright-core");
@@ -30,28 +31,28 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 const PROGRAM = `include "html.graph";
 
 Clicked: { id };
-Counter: Component: {
-    steps: [Clicked; _],
-    count: steps.len,
-    view:  button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
+Counter: EventHandler: Component: {
+    receive: None | Clicked,
+    count:   received.len,
+    view:    button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
 };
 counter: Counter: { id };
 
 Add:    { id, value: Str };
 Delete: { id };
-Row: Component: {
-    steps:   [Delete; _],
+Row: EventHandler: Component: {
+    receive: None | Delete,
     title:   Str,
-    deleted: steps.len > 0,
+    deleted: received.len > 0,
     view:    li: { on_removed: FadeOut: { ms: 400 }, body: [
         span: { body: title },
         input: { class: "note" },
         button: { class: "del", onclick: Delete, body: "x" },
     ] },
 };
-Todos: Component: {
-    steps: [Add; _],
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in steps.reversed] },
+Todos: EventHandler: Component: {
+    receive: None | Add,
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in received.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [
         form: { onsubmit: Add, body: input: { name: "title", id: "title" } },
@@ -127,10 +128,12 @@ check(await until(async () => await rows.count() === 4), `the Events pane has a 
 const firstSent = await rows.last().locator(".ev-sent").innerText();
 check(/Clicked/.test(firstSent) && /counter/.test(firstSent) && !/page\.view/.test(await page.locator("#evlog").innerText()), `a click is shown as its kind and where it went (${firstSent})`);
 check(/Delete/.test(await rows.first().locator(".ev-sent").innerText()) && /FadeOut/.test(await rows.first().locator(".ev-out").innerText()), `the newest is on top, with the page's commands (${await rows.first().innerText()})`);
+// (the kinds come with the program's view, worked out once the program has started)
+await until(async () => await page.locator("#evkinds .ev-kind").count() > 0, 120000);
 const kinds = await page.locator("#evkinds .ev-kind:not(.ev-inside)").allInnerTexts();
 check(["Clicked", "Add"].every(x => kinds.includes(x)), `the picker offers the kinds the app takes from outside (${kinds})`);
 const inside = await page.locator("#evkinds .ev-kind.ev-inside").allInnerTexts();
-check(inside.includes("TextChanged") && !inside.includes("Add") && await page.locator("#evkinds .ev-inside-h").count() === 1, `the kinds the app sends to itself are apart (${inside})`);
+check(!inside.includes("Add") && !inside.includes("Clicked"), `the kinds the app takes from outside are not among those it sends to itself (${inside})`);
 // one sent from the pane: Add, to the todos (where Add goes by default), with its value
 await page.locator("#evkinds .ev-kind", { hasText: /^Add$/ }).click();
 const to = page.locator('#evfields .vfield[data-f="to"] select').first();

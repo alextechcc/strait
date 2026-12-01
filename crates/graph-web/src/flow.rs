@@ -1024,26 +1024,30 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
 fn hearing(p: &graph_compiler::book::BookProgram, src: &str) -> Value {
     let none = json!({ "kinds": [] });
     let Ok(prog) = ast::parse_program_str(src) else { return none };
-    // (a program with no list of any length takes no event)
-    if !src.contains("; _]") {
-        return none;
-    }
     // the files it includes, and those they include, each once
     let mut included = Vec::new();
     let mut seen: Vec<String> = Vec::new();
+    // (a program that writes no list of any length and no `EventHandler`, nor any file it
+    // includes, takes no event: it is not started to find out)
+    let mut may_take = src.contains("; _]") || src.contains("EventHandler");
     let mut todo: Vec<String> = prog.items.iter().filter_map(|i| if let ast::Item::Include(x) = i { Some(x.file.clone()) } else { None }).collect();
     while let Some(f) = todo.pop() {
         if seen.contains(&f) {
             continue;
         }
         seen.push(f.clone());
-        let Some(p) = crate::file_text(&f).and_then(|t| ast::parse_program_str(t).ok()) else { continue };
+        let Some(t) = crate::file_text(&f) else { continue };
+        may_take |= t.contains("; _]") || t.contains("EventHandler");
+        let Ok(p) = ast::parse_program_str(t) else { continue };
         for i in p.items {
             match i {
                 ast::Item::Include(x) => todo.push(x.file.clone()),
                 other => included.push(other),
             }
         }
+    }
+    if !may_take {
+        return none;
     }
     let Ok((mut app, _)) = graph_compiler::book::events::App::with_files(src, None, crate::files()) else { return none };
     let Ok(inputs) = app.input_kinds() else { return none };
@@ -1164,3 +1168,4 @@ fn where_written(items: &[&ast::Item]) -> (std::collections::HashSet<String>, st
     let elsewhere = counts.iter().filter(|(k, n)| **n - sent.get(*k).copied().unwrap_or(0) > 0).map(|(k, _)| k.clone()).collect();
     (inside, elsewhere)
 }
+

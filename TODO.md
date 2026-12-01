@@ -38,23 +38,31 @@ Work that is decided and waiting to be built. Open design questions go in
     lists nothing reaches, no twin followed by the collector). TodoMVC 7.4 → 0.5–1.2 MB a click
     (counted heap, release), 374 → 102 ms; two counters 4.7 → 0.9 MB, 56 → 30 ms; thermostat 12
     readings 1.95 → 1.68 s. **Left:**
-    - **Inputs keep every event**, by meaning, and a page's `received` holds each `Changed` with
-      its part as data (a keyed list's watch holds every row's HTML): what still grows. Bounding an
-      input by what is read (DESIGN_EVENTS "What is kept": the newest one or two for `receive` and
-      `history[1]`) needs the runtime to know every read of the list (strictness checks every
-      member of a list that is needed) and a list whose older members are kept as their count.
-      The runtime's own log (`App::log`, every event as data, for hosts' `:log`) grows the same way.
-    - **A round per event in a cascade works the page out again.** Each `Changed` a page hears is
-      a step, and so a round; the page is a thing, made again each round, and its parts are worked
-      out again (their pieces' twins are keyed by addresses of the round before, which go with the
-      page they were made in). The thermostat sends one `Changed` per alarm on the page (the list
-      shifts every item's text: the known "no `Insert` for a plain `for` list"), so a reading costs
-      rounds × page: 12 readings 1.95 → 1.68 s (release), not under a second. Tried and dropped: checking a twin
-      by which inputs each field read (a bit an input) instead of working its log fields out again;
-      a checking mode (`GRAPH_VOL_CHECK`) found reads that do not report their inputs (an
-      element's `body` over a topic, an input met mid-round), so it is not sound yet. Next: every
-      read path reports its inputs (then a twin whose inputs did not grow is the value, unchecked),
-      or a page's parts kept by the view they were made of rather than by the page.
+    - **Inputs keep every event** (branch `page-2`: built in part). Built: a field read through
+      a copy only by its own statement and named nowhere else (the library's `sent`) is not kept
+      in a thing's past (`Keep::unread`): a page's `sent`, every `Patch` it sent, was kept as data
+      at each step; the kept program's log lets go of each event once its run is over and the
+      program's inputs hold it, keeping its line (`App::log`, each field cut to 160 characters).
+      Left, measured (`ev_bench`, release): two counters 160 clicks +1.5 MB a click, TodoMVC 125
+      events +1.7 MB an event, not flat. What grows is O(events) work kept per round: an input
+      grown is copied whole (`program_at`, `items.insert(0, v)`), each copy one step ago holds
+      `steps[k..]` copied (`Ev::slice`, `to_vec`), and a twin's key holds every member of a list
+      of steps it was given. Next: a list given by the runtime grown at its front without a copy
+      and sliced from the front without one (a chunked list kept as `items` and a `tail`); then
+      the older members of a thing's `received` that no field reads let go of, kept as the set
+      the input takes (no read analysis exists yet: every mention of `received`, `steps` and
+      `history` in a thing's literals and outside it must be `.len` or `history[<number>]`, and
+      the thing writes no rate).
+    - **A round per event in a cascade** (built on `page-2`): the `Changed`s of one look are
+      handled in one round (each thing that heard several takes a step for each, its `send` read
+      from `history[k]`), and a round works out again only the names that follow from the inputs
+      that grew (`vol_follows`; a value of a thing not worked out again keeps its memo and its
+      past). Thermostat 12 readings 1.77 → 0.40 s. Left: a cascade with several looks (the
+      thermostat's alarm: the status line in the first, the alarm's `li` in the second) is a step
+      of the page per look, where the generated Rust compares every part once after the arm.
+    - `kept_agrees`' TodoMVC case is still ignored (its events are the earlier `which` ones): an
+      agreement test of the kept program on today's TodoMVC is missing (graph-web's ten checks
+      pass).
     - ~~`kept_agrees`' TodoMVC case is still ignored~~ Rewritten for today's TodoMVC and on in
       the slow tier (branch `lint-fixes`).
   - `EventHandler` writes its own `history` instead of narrowing `Recurrence`: a narrowing of
@@ -90,10 +98,15 @@ Work that is decided and waiting to be built. Open design questions go in
   - A `Changed`'s `old` and `new` are `_` in the library, so the page's handler is checked with
     `inside_changes` over any lists (`nodes_of` of `_`); with `new` in the set its `of` is in,
     a text part like `f"{n} points"` would be one text node, patched, never added or removed.
-  - `receive: None` (a thing that only looks at the start) is refused; the page sends no
-    `Insert` when a plain `for` list on it grows, it changes the text of an item instead
-    (01's log, 03's moves); hosts still find "the nearest thing around an element" by its id,
-    not by its being an `EventHandler` (graph_html::run, branch `he-rust`).
+  - `receive: None` (a thing that only looks at the start) is refused; hosts still find "the
+    nearest thing around an element" by its id, not by its being an `EventHandler`
+    (graph_html::run, branch `he-rust`). (Built on `page-2`: lines, rows of one kind known by no
+    key each holding texts only, as a plain `for` over texts makes them, are one part, and a
+    member added or gone is one `Insertion` or `Removal`.) Left: rows known by no key that hold
+    elements (`li: { body: [b: { body: x.name }, x.text] }`), and a list of members of several
+    kinds whose count changes (`[h1, ..[p for x in xs]]`), are still watched member by member, so
+    a member added at the end is not put in (by value nothing tells such a list from a fixed
+    one; watching rows that hold things whole would put them in again at each event).
   - The browser events of elements (an element narrowed by `EventHandler` hearing `Change`,
     `KeyDown`; its `state`), the `Host` declaration (a spot is left in `html.graph`), the generated
     Rust (typed `In`, `Outputs`): branch `he-rust`.
@@ -148,24 +161,16 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
 
 ## Found closing the generated-Rust gaps of the events design (branch `ev-rust`, 2026-11-28)
 
-- **Nested things on a page: a browser that connects is sent a stale page.** (Narrowed on
-  `page-rust`: with `room: Component: { warmer: button: EventHandler: { … }, temperature: 20 +
-  warmer.received.len, view: p: { body: [f"{temperature}° ", warmer] } }` and the page's view
-  `div: { body: [room] }`, after a click `room.html` and `room.view.html` are right and
-  `page.view.html` is not; with `div: { body: [room.view] }` or `[room.temperature]` it is
-  right. So the `div` made again in the round holds the component itself, and is found as
-  the twin of the round before (its key the same), whose `with`/`html` keep the room of that
-  round: look at the key a component value gets in `twins.rs` when its definition holds a
-  thing, and at `twin_still` for a field holding a struct that read the log.) With a
-  component's buttons as things inside it (`room: Component: { warmer: button: EventHandler: {
-  id, … }, temperature: 20 + warmer.received.len - …, view: p: { body: [f"{temperature}° ",
-  warmer, cooler] } }`), each click's `SetText` is right, and `room.view.html` is right, but
-  `page.view.html` (and any new `div: { body: [room] }`) keeps the room as it was at the start.
-  Not the twins (`twins.rs`) nor the kept walks (`walk_again`): turning each off changes
-  nothing; making a struct of a literal that makes things of its round (`vol.rs`) does not
-  either. With the buttons at the top of the file it is right (`events/watching.rs` is written
-  so). Next: find which memo keeps the `div`'s text (the `Html` set's `with`, the format of a
-  list of components) across rounds.
+- **Built (`page-2`): nested things on a page, a browser that connects was sent a stale page.**
+  The cause: a value narrowed (`html_text`'s `of: { content_type: …, html: Str }`, `plain_element`'s
+  `el: { element: Str }`) was a new struct at no place, so the things in it (`room → warmer`)
+  were made again with the id of the statement (`room`), whose input is empty: the room's text
+  stayed 20°, and the host, finding `{ id: room }` in a part, wrote the room's view where each
+  button was. Now the meet of a value at a place of the program's own (a statement no other
+  narrows, not the library's) keeps that place (`sets.rs`, `Ev::thing_place`: a copy keeps its
+  ids, book "Identity"), and the host finds a thing held in a part by its id as the runtime last
+  met it (`BookProgram::thing_named`). Test `page_events::a_browser_that_connects_gets_the_page_
+  as_it_is_now_with_things_inside_a_component`.
 - **Built (`page-rust`, 1a2c579): an element's field that reads its holder's field, which reads
   the element**
   (`Counter: { plus: button: EventHandler: { id, …, body: f"{count}" }, count:
@@ -179,15 +184,24 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   the target keeps the sum (the watching target's temperature the same: two counts read only
   as their difference). Needs the readers of each count known (a pass over what is kept).
 - **The page's lowering** (ROADMAP §2): built for pages of texts and attributes
-  (`events/watching.rs` generated, README P1–P5); the browser's host now writes an element that
-  hears with its address (`data-at="room.warmer"`, also its key), as `page.rs` does (the
-  language's own `.html` still writes `hears`: an id has no text in the language). Left: a
-  keyed list of rows on a page (`page.rs`: `Insert`/`Remove` by key, the rows' parts at key
-  paths, a row's elements' addresses with the key), then `page.rs` generated and
-  `examples/page_app.rs` serving generated code; the board's rows (`board.rs`, a `Vec` over a
-  `Recurrence`'s `order`); a row's flag that is a count above 0 (`remove.received.len > 0`)
-  dropping the row as `received is [.., Delete, ..]` does; a page part whose text may be
-  empty among other nodes (its later siblings' places move).
+  (`events/watching.rs`, README P1–P5) and for a keyed list of rows on a page (branch
+  `page-2-rows`: `events/page.rs` generated, README P6–P8 and R5–R6; rows put in at the end and
+  taken out by key, a row's parts at key paths, its elements' addresses with the key; a count
+  read only as "above 0" a `bool` set once that drops the row; `crates/graph/examples/page_app.rs`
+  is `graph!` on the page program, `serve.mjs` passes on it). Left:
+  - the page program on the evaluator (so `events_agree::page::the_three_agree` is ignored):
+    an element reading its holder's field that reads the element's events
+    (`Row: { done_box: input: EventHandler: { id, checked: done, … }, done: done_box.received.len
+    % 2 == 1 }`) is `E-TOO-BIG` at the start; an event to a thing inside a row
+    (`todos.rows.at[0].done_box`) goes to the row and is refused; rows holding things on a page:
+    "a list of events whose length is not known" at the first `Enter`;
+  - the board's rows (`board.rs`, not generated): a `Recurrence` whose state is a struct holding
+    a list, run-time lists stepped in place (`push`, `retain`, the self-naming `moved` as
+    `position` and `swap`), rows over a kept list's keys as one `Vec`, `said[k]` kept in the row
+    (needs `made == said.len` proved);
+  - a node after a keyed list (its place depends on the rows); a page part whose text may be
+    empty among other nodes (its later siblings' places move); the counter's text compared
+    though its arm always changes it.
 - ~~**graph-html's `kept_agrees::todomvc_kept_agrees_with_compiling_again`**~~ Rewritten for the
   rows-as-things TodoMVC and on (slow tier, branch `lint-fixes`).
 
