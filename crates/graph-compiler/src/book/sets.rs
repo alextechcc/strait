@@ -1825,8 +1825,8 @@ impl Ev {
         if self.assuming.contains(&key) {
             return Ok(Fit::Yes);
         }
-        let fields = set.fields();
-        for f in &fields {
+        let fields = self.struct_fields(set);
+        for f in fields.iter() {
             if !v.has(f) {
                 return Ok(Fit::No);
             }
@@ -1841,7 +1841,7 @@ impl Ev {
                     .iter()
                     .any(|p| matches!(p, Piece::Given { name, .. } if name == f))
         };
-        let (mut fields, later): (Vec<String>, Vec<String>) = fields.into_iter().partition(held);
+        let (mut fields, later): (Vec<String>, Vec<String>) = fields.iter().cloned().partition(held);
         fields.extend(later);
         self.assuming.push(key);
         // (whether it is in the set is asked of its narrowings, as whether it has a value

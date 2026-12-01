@@ -31,7 +31,6 @@ use crate::value::Value;
 use regex_automata::dfa::Automaton;
 use regex_automata::util::primitives::StateID;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 /// The chars of a text from a position on, up to `end`: the members of a `GenKind::Chars`
@@ -74,7 +73,7 @@ impl CharsV {
 thread_local! {
     /// Each one-char text, made once (a text of one char is held as that char: a member of
     /// a view of chars is this text, and reading it allocates nothing).
-    static CHAR_TEXTS: RefCell<HashMap<char, Rc<str>>> = RefCell::new(HashMap::new());
+    static CHAR_TEXTS: RefCell<super::val::FastMap<char, Rc<str>>> = RefCell::new(Default::default());
     static ASCII_TEXTS: Vec<Rc<str>> = (0u8..128).map(|b| Rc::from((b as char).to_string().as_str())).collect();
 }
 
@@ -162,12 +161,12 @@ struct Spelt {
 
 #[derive(Default)]
 struct SpeltMap {
-    map: HashMap<usize, Spelt>,
+    map: super::val::FastMap<usize, Spelt>,
     prune_at: usize,
 }
 
 thread_local! {
-    static SPELT: RefCell<SpeltMap> = RefCell::new(SpeltMap { map: HashMap::new(), prune_at: 1 << 12 });
+    static SPELT: RefCell<SpeltMap> = RefCell::new(SpeltMap { map: Default::default(), prune_at: 1 << 12 });
 }
 
 /// The text `s` was spelt from, and where in it `s` starts, when `s` is a part of a longer
@@ -193,7 +192,7 @@ struct Stepped {
 
 thread_local! {
     /// By automaton, text and start: how far it was stepped, and the state it reached.
-    static STEPPED: RefCell<HashMap<(usize, usize, usize), Stepped>> = RefCell::new(HashMap::new());
+    static STEPPED: RefCell<super::val::FastMap<(usize, usize, usize), Stepped>> = RefCell::new(Default::default());
 }
 
 /// Whether the text `s` is in the regex `src` (matched whole), when `s` is a part of a text

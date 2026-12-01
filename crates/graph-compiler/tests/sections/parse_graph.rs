@@ -233,6 +233,10 @@ fn texts() -> Vec<(String, String)> {
 mod slow {
     use super::*;
 
+    /// One long text read at a time: each takes up to 1.5 GB (the tests run side by side, and
+    /// the memory guard counts the whole process).
+    static LONG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// The budgets a long text needs (the prelude is many more steps than a program the
     /// budget is made for; the memory guard still holds).
     fn long_budgets() {
@@ -248,6 +252,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn parse_graph_reads_itself() {
+        let _one = LONG.lock().unwrap_or_else(|e| e.into_inner());
         long_budgets();
         let text = std::fs::read_to_string(root().join("crates/graph-compiler/src/book/parse.graph")).unwrap();
         match agree(&text) {
@@ -261,12 +266,13 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn parse_graph_coverage() {
+        let _one = LONG.lock().unwrap_or_else(|e| e.into_inner());
         long_budgets();
         let only = std::env::var("PARSE_GRAPH_ONLY").ok();
-        // (a longer text takes more memory than suits a test run beside others: `html.graph`,
-        // 72,000 chars, is read alike in 2.2 GB, `parse.graph` and the prelude go past the
-        // evaluator's guard; IMPLEMENTATION_LOG, "The parser's speed and memory")
-        let longest: usize = std::env::var("PARSE_GRAPH_MAX_CHARS").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000);
+        // (every text, the prelude's 123,000 chars among them, since branch `parser-speed-2`:
+        // IMPLEMENTATION_LOG, "The parser's speed and memory, round 2"; `PARSE_GRAPH_MAX_CHARS`
+        // leaves the longer ones out)
+        let longest: usize = std::env::var("PARSE_GRAPH_MAX_CHARS").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
         let (mut same, mut refused, mut differ, mut long) = (0, 0, Vec::new(), 0);
         let mut statements = 0;
         for (name, text) in texts() {
@@ -298,5 +304,11 @@ mod slow {
         for f in AGREE {
             assert!(!differ.iter().any(|(n, _)| n == f), "{f} is in AGREE but differs");
         }
+        // (every program the Rust parser reads is read alike, since branch `parser-speed-2`)
+        assert!(
+            differ.is_empty(),
+            "parse.graph reads these unlike the Rust parser:\n{}",
+            differ.iter().map(|(n, e)| format!("{n}: {e}")).collect::<Vec<_>>().join("\n")
+        );
     }
 }
