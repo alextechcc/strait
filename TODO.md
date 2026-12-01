@@ -698,6 +698,37 @@ does (`tests/sections/parse_graph.rs`; coverage in IMPLEMENTATION_LOG, "parse.gr
   coinductive cuts in `fits`/`disjoint` (sets.rs) keep that finite; measure before relying
   on it.
 
+## tooling.graph: what is left (branch `tooling-1`, 2026-12-01)
+
+`tooling.graph` (in the library, DESIGN_TYPES §8) has names and scopes, diagnostics from the
+text, `tool_check` per definition, definition and references (`tests/sections/tooling.rs`;
+coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
+
+- **Speed.** The library's outline takes about 11 s to work out (debug, the four files one at
+  a time; held as text by the test binary), and every query program then reads it back as a
+  value (about a second). A host keeps the outline as a value; the evaluator's cost of
+  holding a few hundred structs read from text is the thing to cut (parser-speed).
+- **Fields of a value the text cannot name:** braces on the right of `x: { … }` where `x` is
+  a field, a pattern's name or a member walked see `x`'s fields in the compiler (it knows the
+  value); `tool_names` gives them none. The same for `..x` with `x` not a name of a file.
+- **A field's places** are those of the braces that write it (and of the left of the `:`
+  they are on the right of); the compiler's are those of the value it was working out. The
+  agreement test asks the text's to be among the compiler's.
+- **Multi-statement fields in braces** (`{ b: { x }, b: { y: x } }`) share one scope in the
+  compiler's pieces; `tool_names` gives each braces its own (a top-level name's pieces do
+  share).
+- **Diagnostics from the text not built yet:** `W-UNUSED` (a field added with `:` nothing
+  reads), `W-PATTERN-READS`, `W-COPY-HIDES`, `W-RANGE-MEMBER`'s own `E-NAME` help (`[e..]`); a
+  `^name` with nothing hidden gives no fix.
+- **`W-PATTERN-NEW-NAME`** says the near name tests by its text (`id`, a bound, a union, …),
+  where the compiler asks its value: a name defined as another name (`Size: Int32`) is not
+  taken as a set.
+- **`tool_check`** reads `program_errors`, which cannot work out a file that includes another
+  or names a Rust item (`program_of`'s own limit); a definition's check reads the whole of each
+  name it reads, not the fields it reads.
+- **Not built (ROADMAP §6):** hover, completion, rename, semantic tokens, inlay hints,
+  formatting; the `graph_lsp` host; the REPL on `tooling.graph`; cancelling a round.
+
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 
 Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's `str`

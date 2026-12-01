@@ -345,7 +345,7 @@ fn the_names_every_program_sees_are_frozen() {
         "SyntaxUnparsed", "SyntaxExpr", "SyntaxNarrowed", "SyntaxListPattern",
         "SyntaxStructPattern", "SyntaxFieldPattern", "SyntaxPattern", "SyntaxError",
         "SyntaxWarning", "SyntaxFix", "SyntaxDiagnostic", "SyntaxSilence", "SyntaxFile",
-        "pos_from", "place_from", "program_of", "syntax",
+        "pos_from", "place_from", "program_errors", "program_of", "syntax",
         // the parser written in the language (`parse.graph`, DESIGN_TYPES §7)
         "Lexeme", "LexemeComment", "LexemeNumber", "LexemeQuoted", "LexemeRaw", "LexemeSpace",
         "LexemeSymbol", "LexemeWord", "ParseContext", "ParseFailure", "ParseNode", "ParseToken",
@@ -369,7 +369,30 @@ fn the_names_every_program_sees_are_frozen() {
         "parse_template", "parse_template_hole", "parse_template_node", "parse_template_pieces",
         "parse_token_kept", "parse_token_skip", "parse_token_step", "parse_tokens",
         "parse_touching", "parse_unescaped", "parse_unquoted", "parse_walk", "parse_walk_next",
-        "parse_whole", "parse_word"
+        "parse_whole", "parse_word",
+        // the tools over a program's text (`tooling.graph`, DESIGN_TYPES §8)
+        "tool_about", "tool_arm", "tool_best", "tool_better", "tool_braces", "tool_chain",
+        "tool_chain_parts", "tool_chain_right", "tool_check", "tool_checked", "tool_checks",
+        "tool_children", "tool_clash_diagnostic", "tool_clashes", "tool_closest", "tool_closure",
+        "tool_def_at", "tool_defined_at", "tool_definition", "tool_diagnostics", "tool_direct",
+        "tool_distance", "tool_distance_cell", "tool_distance_row", "tool_distance_rows",
+        "tool_each_of", "tool_entry", "tool_entry_parts", "tool_field_names", "tool_field_pattern",
+        "tool_field_patterns", "tool_field_patterns_next", "tool_fields_of", "tool_fields_unless",
+        "tool_holds", "tool_holds_list", "tool_if", "tool_in_file", "tool_in_frame",
+        "tool_is_pattern", "tool_item", "tool_language", "tool_left_names", "tool_left_read",
+        "tool_left_tests", "tool_left_uses", "tool_leftmost", "tool_lookup", "tool_made",
+        "tool_made_too", "tool_mentions", "tool_merged", "tool_name_error", "tool_names",
+        "tool_names_of", "tool_near_one", "tool_once", "tool_other", "tool_other_word",
+        "tool_outline", "tool_pattern", "tool_pattern_then", "tool_patterns", "tool_patterns_next",
+        "tool_place_unless", "tool_placed_in", "tool_places_once", "tool_read", "tool_read_at",
+        "tool_reads_def", "tool_references", "tool_right", "tool_rights", "tool_same_def",
+        "tool_slip", "tool_slip_diagnostic", "tool_statement", "tool_statement_holds",
+        "tool_test_shape", "tool_tests", "tool_top_defs", "tool_top_statement", "tool_tops_read",
+        "tool_unknown_diagnostic", "tool_use_of", "tool_value_fields", "tool_value_fields_own",
+        "tool_value_name", "tool_walk", "tool_walk_clause", "tool_walk_for", "tool_written",
+        "tool_written_by", "tool_written_name", "ToolChecked", "ToolClash", "ToolContext",
+        "ToolDef", "ToolEntry", "ToolFieldName", "ToolFile", "ToolLanguageSet", "ToolPatternName",
+        "ToolPlace", "ToolSlip", "ToolTopName", "ToolUnknown", "ToolUse", "ToolValueName"
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();

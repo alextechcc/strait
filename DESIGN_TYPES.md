@@ -481,6 +481,70 @@ under question 1's answer (OPEN_QUESTIONS 127).
 
 ## 8. Tooling as one graphlang program
 
+**Status (branch `tooling-1`, 2026-12-01).** Built: `tooling.graph`, in the library after
+`parse.graph` (`crates/graph-compiler/src/book/tooling.graph`): names and scopes
+(`tool_names`: `defs`, and `uses` each with the definition it means), what the text alone says
+is wrong (`tool_diagnostics`), the check of one definition (`tool_check`, `tool_checks` for a
+file), going to a definition and to its references (`tool_definition`, `tool_references`), and
+the outline a file shows the files around it (`tool_outline`). `program_errors: { path,
+statements }` is new, provided beside `program_of` (`programs.rs`). Tests: `crates/graph-compiler/tests/sections/tooling.rs` (names
+against the compiler's own lookup, `definition::noted_uses`; diagnostics against `cargo graph
+lint`'s error corpus; an edit re-checking only what it touched; definition and references).
+Coverage and speed: IMPLEMENTATION_LOG, "tooling.graph". Not built: TODO.md, "tooling.graph:
+what is left".
+
+### Choices taken while building `tooling-1` (no question needed; recorded here)
+
+- **What a file sees around it is given, as an outline** (`outside: [ToolEntry; _]`): each
+  name of the library's files (and of the files a file includes), with the fields its value
+  has (`fields`, with their places), the names it gets fields from (`from`: the other names
+  of its `:` chains and its copies) and whether it is an id or a set (`tests`). The outline is
+  worked out in the language from a file's statements (`tool_outline`), once, by whoever holds
+  it (the editor's host; the test binary, a file at a time: the library's data at once is more
+  than the evaluator's memory guard). The library is not reached from inside the library: it
+  has no name of its own as a value.
+- **A query takes the statements, not a `SyntaxFile`:** a `SyntaxFile` value works its
+  `program` out where it is held, which holding a file's data must not do (found: the data of
+  `events.graph` as a `SyntaxFile` does not build, its `program` reads names of the library's
+  own scope). `ToolFile: { path, statements, outside }` is the file the queries are given.
+- **The kinds of definition are ids**, `ToolTopName`, `ToolFieldName`, `ToolPatternName`,
+  `ToolValueName`, `ToolLanguageSet` (`Number`, `Str`, `Id`, which no statement writes, are
+  listed in `tool_language`). A `ToolDef` has every place that writes it, each a
+  `ToolPlace: { path, place }` (a field of the left of `:` is written in another file when
+  the left is the library's).
+- **The lookup follows the evaluator's frames**: a definition's braces in every piece of its
+  `:` chains share one scope (and the value's name, `r` of `Room: r: { … }`); braces on the
+  right of `e: { … }` see `e`'s fields, which their own hide (one scope for `^`); a file's own
+  names are one scope and the files around another (so `^name` in a file reaches the
+  library's); a pattern name is read when any scope says something about it; a name on the
+  left of a statement in a pattern is the scope's own unless only a scope outside says
+  something about it and no statement of the scope writes it on its own.
+- **Where it differs from the compiler on purpose:** a field's places are those of the
+  braces' definition (and the left of the `:` they are on the right of); the compiler names the
+  field of the value it was working out, so a narrowing elsewhere (`k: Room: { w: 3 }`) is a
+  place of `Room`'s `w` too. The agreement test asks the text's places to be among the
+  compiler's.
+- **Diagnostics are the parser's form, `SyntaxDiagnostic`** (one form for whatever pass finds
+  them; `SyntaxFix` for the edits), places in the file. A name nothing is there for gives the
+  name one slip from it (`tool_closest`, Levenshtein's distance as the compiler's `closest`
+  measures it, the first in order of the closest) as a fix, or what another language's word is
+  called here (`tool_other_word`, the compiler's table, now in the language). The
+  `W-PATTERN-NEW-NAME` slip is said where the near name is an id or a set by its text (`id`, a
+  bound, a range, a regex, a union, a narrowing with no braces); the compiler asks its value.
+- **A walk notes, not returns, what it finds**: one list of `ToolUse`, `ToolDef`,
+  `ToolUnknown` (a name nothing is there for, with its near name, worked out only for it),
+  `ToolClash` (a value's name written as a field too) and `ToolSlip`, read apart by their
+  ids.
+- **`tool_check: { path, def, reads }`** is given a definition's statements and those of the
+  names of the file it reads, and what those read (`tool_closure`), in the file's order; its
+  `errors` are `program_errors`' placed in `def`. `program_errors: { path, statements }`
+  (provided beside `program_of`) works out each name of the program and keeps what stops one,
+  as a `SyntaxDiagnostic`; an empty name is told at its first statement. It is a struct of its
+  own, not a field `errors` of `program_of` (tried first): a struct that holds the program
+  works the program's names out where it is needed, and the first error stopped it.
+- **No condition in a `for`**: the queries filter with a struct that gives `[x]` or `[]`
+  (`tool_read_at`, `tool_reads_def`), as a `for` keeps only what its pattern fits.
+
 - `lsp.graph` is an `EventHandler` app: `Opened`, `Edited`, `Asked` in; `Replied`,
   `Published` out; `editor: Entity`; `stdio: Host: { rust: "graph_lsp::Stdio", … }`; a `Doc`
   handler per open file (`text` from `Opened`/`Edited`, `file: (parse: { text, path: uri

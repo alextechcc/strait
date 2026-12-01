@@ -19,7 +19,7 @@
 //! | `format` | Rust's `format!`: text built from values |
 //! | `fields` of a struct | the language has no way to list the fields of a value |
 //! | `graph` | what the compiler knows about a value |
-//! | `program_of`'s `value` (`SyntaxFile`'s `program`) | it is what the language means by a text: the compiler works the program out as it works out any file (DESIGN_TYPES §6), `programs.rs` |
+//! | `program_of`'s `value` (`SyntaxFile`'s `program`) and `program_errors`'s | it is what the language means by a text, and whether it means anything: the compiler works the program out as it works out any file (DESIGN_TYPES §6), `programs.rs` |
 //! | a Rust function's `value` (`extern`) | it is Rust |
 //!
 //! A number's fields `abs` `floor` `ceil` `round` and the operator fields are in `ops.rs` and
@@ -52,10 +52,14 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 /// The library's statements, in the book's notation: `graphlang.graph`, then the event
-/// system, `events.graph`, then the parser written in the language, `parse.graph` (one
-/// library, read as one text).
-pub const LIBRARY_SOURCE: &str =
-    concat!(include_str!("graphlang.graph"), include_str!("events.graph"), include_str!("parse.graph"));
+/// system, `events.graph`, then the parser written in the language, `parse.graph`, then the
+/// tools over a program's text, `tooling.graph` (one library, read as one text).
+pub const LIBRARY_SOURCE: &str = concat!(
+    include_str!("graphlang.graph"),
+    include_str!("events.graph"),
+    include_str!("parse.graph"),
+    include_str!("tooling.graph")
+);
 
 thread_local! {
     /// `LIBRARY_SOURCE` read: it is the same text for every program, so it is read once in a
@@ -265,6 +269,9 @@ pub enum ProvidedOp {
     /// The `value` of `program_of`: the program a file's statements, as data, mean
     /// (`SyntaxFile`'s `program`, `programs.rs`).
     Program,
+    /// The `value` of `program_errors`: what building the program of `program_of` says
+    /// (`programs.rs`).
+    ProgramErrors,
 }
 
 /// Which of the float steps a provided field is (`ProvidedOp::FloatStep`).
@@ -304,6 +311,7 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "float_display_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Display))],
         "float_repr_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Repr))],
         "program_of" => &[("value", ProvidedOp::Program)],
+        "program_errors" => &[("value", ProvidedOp::ProgramErrors)],
         _ => &[],
     }
 }
@@ -357,6 +365,7 @@ impl Ev {
             ProvidedOp::Extern(i) => return self.extern_value(i, sv, span).map(Some),
             ProvidedOp::Fields => return self.fields_of(sv, span).map(Some),
             ProvidedOp::Program => return self.program_of(sv, span).map(Some),
+            ProvidedOp::ProgramErrors => return self.program_errors(sv, span).map(Some),
             ProvidedOp::Format => {
                 let t = get(self, "text")?;
                 let w = get(self, "with")?;

@@ -6084,3 +6084,52 @@ on two counters, each one `TextChange` at its button, the page carried out each 
 `commands::a_line_added_is_put_in_and_a_count_changed_is_changed_in_place` (`Diff` in the
 language); `patch::tests::a_member_whose_next_one_stays_as_it_is_is_changed_in_place` and a
 capped log in `a_new_child_is_put_in_and_one_that_is_gone_taken_out` (Rust's `diff`).
+
+## tooling.graph: names, diagnostics, checks, definitions (branch `tooling-1`, 2026-12-01; ROADMAP §6, DESIGN_TYPES §8)
+
+The first tools over a program's text as data, written in the language, in the library after
+`parse.graph` (`crates/graph-compiler/src/book/tooling.graph`; every name spelt `tool_…` or
+`Tool…`). Each query is a struct given only what it needs (its memo key):
+
+- **`tool_names: { path, statements, outside }`**: `uses` (each name read, a `ToolUse` with the
+  `ToolDef` it means, or `None`) and `defs`, by the book's "Where a name is looked for": a
+  file's own names, then the files around (`outside`, the outline `tool_outline` makes of each
+  of the library's files), then the sets of the language; braces see their own fields (written
+  in any piece of the definition's `:` chains, copied with `..`, the value's name) and then the
+  fields of the left of the `:` they are on the right of; patterns read a name something in
+  scope says something about and make one otherwise; `^name` skips one scope.
+- **`tool_diagnostics`**: `E-NAME` (with the name one slip from it as a `SyntaxFix`, or the
+  other-language table, now in the language as `tool_other_word`; `^` with nothing hidden; a
+  value's name read outside its braces or written as a field too) and `W-PATTERN-NEW-NAME`,
+  as `SyntaxDiagnostic`s.
+- **`tool_check: { path, def, reads }`** and `tool_checks: { file }`: a definition's errors
+  through `program_errors` (new, provided beside `program_of`: each name of the program worked
+  out, what stops one kept as a `SyntaxDiagnostic` at its place in the file), given its
+  statements and those of the names it reads, transitively.
+- **`tool_definition: { file, at }`** and **`tool_references: { file, def }`** over
+  `tool_names`.
+
+The Rust side: `definition::noted_uses` (every name the compile read, with what `Ev::meaning`
+found: the agreement test's other side), `BookProgram::programs_worked_out`, `program_errors`
+(`programs.rs`, `library.rs`'s provided table), `inspect.rs` placing `tooling.graph`'s lines,
+and the frozen-names list.
+
+Found on the way (each now a choice in DESIGN_TYPES §8):
+
+1. **Holding a `SyntaxFile` works its `program` out.** The data of `events.graph` as a
+   `SyntaxFile` does not build (its `program` reads the library's own scope's names); the
+   queries take `statements`.
+2. **A field `errors` of `program_of` stops at the first error:** a struct that holds the
+   program works its names out where it is needed. `program_errors` is a struct of its own.
+3. **A name in the braces of an argument that the argument writes too is that field:**
+   `cx: { ..cx, frames: … cx.frames }` and `entries: [..entries, …]` read themselves (the
+   second built nothing and gave a list's `first` as the error). Written `^cx`, or as a field
+   of the struct around.
+4. **An id is shown by its name** (`id: ToolDef`), which reads back as another id: the
+   outline is held as text with the ids left out, and `[ToolEntry; _]` gives them again.
+5. **The library's four files as data at once** pass the 2,500 MB guard; one at a time they
+   do not.
+
+**Agreement** (`tests/sections/tooling.rs`): COVERAGE
+
+**Measured** (debug test binary, this machine): MEASURED
