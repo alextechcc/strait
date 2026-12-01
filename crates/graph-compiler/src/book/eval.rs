@@ -578,6 +578,9 @@ pub struct Budget {
     pub max_memory_mb: u64,
     /// The error, once the budget is spent.
     pub spent: Option<Error>,
+    /// Whether this request was cancelled (`cancel.rs`): `spent` is then `E-CANCELLED`, and
+    /// nothing worked out from then on is kept (`Ev::keeps`).
+    pub cancelled: bool,
 }
 
 /// The default budget: far more than any program of the book or its case studies needs,
@@ -612,6 +615,7 @@ impl Default for Budget {
             max_structs: env("GRAPH_MAX_STRUCTS").map(|x| x as usize).unwrap_or(MAX_STRUCTS),
             max_memory_mb: env("GRAPH_MAX_MEMORY_MB").unwrap_or(MAX_MEMORY_MB),
             spent: None,
+            cancelled: false,
         }
     }
 }
@@ -1164,6 +1168,13 @@ impl Ev {
         if let Some(e) = &self.budget.spent {
             return Err(e.clone());
         }
+        // a newer event or edit cancels the request (`cancel.rs`): every step after is the error
+        if super::cancel::step() {
+            let e = super::cancel::cancelled_error(span);
+            self.budget.spent = Some(e.clone());
+            self.budget.cancelled = true;
+            return Err(e);
+        }
         self.budget.steps += 1;
         let terms = self.cx.terms.len();
         // the structs alive are counted only when the record of those made grows past the
@@ -1215,6 +1226,15 @@ impl Ev {
         }
         self.budget.steps = 0;
         self.budget.spent = None;
+        self.budget.cancelled = false;
+    }
+
+    /// Whether what is worked out now may be kept (in a memo, a name's value, a cache): not
+    /// once the request is cancelled (`cancel.rs`), since a part of the compiler that caught
+    /// the error may have tried another way and found something else.
+    #[inline]
+    pub(crate) fn keeps(&self) -> bool {
+        !self.budget.cancelled
     }
 
     /// The budget's error, if this request spent it: given instead of whatever the request
@@ -1292,7 +1312,8 @@ impl Ev {
                 };
                 let name = def.name.clone();
                 self.place_at(&v, || name);
-                *def.state.borrow_mut() = DefState::Done(v.clone());
+                // (a request cancelled keeps nothing it found after: `cancel.rs`)
+                *def.state.borrow_mut() = if self.keeps() { DefState::Done(v.clone()) } else { DefState::Todo };
                 Ok(v)
             }
             Err(e) => {
@@ -2667,7 +2688,8 @@ impl Ev {
                     matches!(self.meaning(&name, env, 0), Meaning::Def { .. } | Meaning::Outside)
                 });
                 let v = self.eval_repeat(group, count, env, e.span)?;
-                if !global {
+                if !self.keeps() {
+                } else if !global {
                     self.same_sets.insert(key, None);
                 } else if self.declare == 0 && pure_set(&v) {
                     self.same_sets.insert(key, Some(v.clone()));
@@ -3838,7 +3860,7 @@ impl Ev {
                 // a value the runtime has not found yet is kept only while it looks
                 // (`inputs.rs`, `as_it_was`)
                 sv.memo.borrow_mut().remove(&mk);
-                if e.code != "E-DEPTH" {
+                if e.code != "E-DEPTH" && self.keeps() {
                     let key = if self.mode_tests != tests_before || self.declare > 0 {
                         mk.clone()
                     } else if self.rust_tests != rust_before {
@@ -3904,7 +3926,7 @@ impl Ev {
         {
             let mut memo = sv.memo.borrow_mut();
             memo.remove(&mk);
-            if !provisional {
+            if !provisional && self.keeps() {
                 memo.insert(key.clone(), Slot::Done(v.clone()));
             }
         }
@@ -4419,7 +4441,7 @@ impl Ev {
                 let r = self.eval(&st.right, env)?;
                 let mut binds = Vec::new();
                 let fit = self.walk(&r, p, env, &mut binds, false)?;
-                if memo {
+                if memo && self.keeps() {
                     self.pat_memo.insert(key, (binds.clone(), fit));
                 }
                 (binds, fit)

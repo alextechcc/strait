@@ -270,6 +270,11 @@ impl Ev {
                 return Err(e);
             }
         };
+        // (a request cancelled keeps nothing it found after: `cancel.rs`)
+        if !self.keeps() {
+            *sv.state.borrow_mut() = None;
+            return Ok(st);
+        }
         // (a struct that may be empty is not kept by definition: what it waits for is this
         // struct's own values)
         if let Some(k) = def_key {
@@ -553,7 +558,7 @@ impl Ev {
                     }
                     other => other,
                 };
-                if let Some(k) = key {
+                if let (Some(k), true) = (key, self.keeps()) {
                     match &st {
                         State::Full => {
                             self.open_memo.insert(k, None);

@@ -20,6 +20,7 @@
 //! generator can later consume what this evaluator leaves for run time.
 
 pub(crate) mod auto;
+pub mod cancel;
 pub mod data;
 pub mod definition;
 pub mod docs;
@@ -459,7 +460,11 @@ fn check_names(ev: &mut Ev, checked_before: bool, setup: impl FnOnce(&mut Ev) ->
             unclean.insert(scope);
         }
     }
-    // (a file whose check said anything is checked again each time, to say it again)
+    // (a file whose check said anything is checked again each time, to say it again; a
+    // check cancelled said nothing: `cancel.rs`)
+    if !ev.keeps() {
+        return Ok(());
+    }
     CHECKED.with(|c| {
         let mut c = c.borrow_mut();
         for (k, key) in keys.iter().enumerate() {

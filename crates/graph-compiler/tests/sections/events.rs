@@ -859,3 +859,145 @@ counter: Counter: { id };
     handle_into(&mut a, "counter → plus", "Click");
     assert_eq!(show(&mut a, "[counter.count, counter.plus.body]"), "[2, \"2\"]");
 }
+
+// ------------------------------------------------------------------ a round cancelled (DESIGN_TYPES §8, decided F)
+
+/// Each step is first handed in within flags that cut its work after more and more steps
+/// (`Cancel::after_steps`), until one lets it end: each cut is answered `E-CANCELLED` and
+/// leaves the runtime and its kept program as they were (with `read_between`, the values read
+/// after a cut are those before the step), so that the step handed in whole gives what a run
+/// with no cut gives: what is sent, the run, and each of `reads`. Gives how many cuts there
+/// were.
+fn cuts_agree(src: &str, steps: &[Step], reads: &[&str], read_between: bool) -> usize {
+    use graph_compiler::book::cancel::Cancel;
+    let shown = |a: &mut App, r: &str| a.show(r).map_err(|e| e.code.to_string());
+    let (mut cut, first_c) = App::new(src).unwrap_or_else(|e| panic!("{e}"));
+    let (mut whole, first_w) = App::new(src).unwrap_or_else(|e| panic!("{e}"));
+    let (mut last_c, mut last_w) = (first_c, first_w);
+    let mut cuts = 0;
+    for (i, step) in steps.iter().enumerate() {
+        let before: Vec<_> = reads.iter().map(|r| shown(&mut whole, r)).collect();
+        let log_before = whole.log();
+        let w = match step {
+            H(e) => whole.handle(e),
+            I(n, e) => whole.handle_into(n, e),
+            Rp(e) => whole.reply(&last_w[0], e),
+        };
+        let w = w.unwrap_or_else(|e| panic!("step {i}: {e}"));
+        // more steps of work each time, until the step is not cut
+        let mut n = 0u64;
+        let c = loop {
+            let flag = Cancel::after_steps(n);
+            let r = flag.within(|| match step {
+                H(e) => cut.handle(e),
+                I(n, e) => cut.handle_into(n, e),
+                Rp(e) => cut.reply(&last_c[0], e),
+            });
+            match r {
+                Err(e) if e.code == "E-CANCELLED" => {
+                    cuts += 1;
+                    assert_eq!(cut.log(), log_before, "the run after step {i} cut at {n}");
+                    if read_between {
+                        let now: Vec<_> = reads.iter().map(|r| shown(&mut cut, r)).collect();
+                        assert_eq!(now, before, "{reads:?} after step {i} cut at {n}");
+                    }
+                }
+                Err(e) => panic!("step {i} cut at {n}: {e}"),
+                Ok(sent) => break sent,
+            }
+            n = n + n / 16 + 3;
+        };
+        assert_eq!(texts(&c), texts(&w), "what step {i} sends after its cuts");
+        assert_eq!(cut.log(), whole.log(), "the run after step {i}");
+        for r in reads {
+            assert_eq!(shown(&mut cut, r), shown(&mut whole, r), "`{r}` after step {i}");
+        }
+        (last_c, last_w) = (c, w);
+    }
+    cuts
+}
+
+#[test]
+fn a_cancelled_round_leaves_the_kept_program_as_it_was() {
+    for read_between in [false, true] {
+        let mut cuts = 0;
+        cuts += cuts_agree(COUNTER, &[H("OnClick: { to: counter }"), I("counter", "OnClick"), H("OnClick: { to: counter }")], &["counter.count"], read_between);
+        cuts += cuts_agree(
+            DOOR,
+            &[H("Push: { to: front_door }"), H("Push: { to: back_door }"), H("Push: { to: front_door }"), H("Lock: { to: front_door }"), H("Push: { to: front_door }")],
+            &["front_door.state", "back_door.state", "front_door.history[1].state", "front_door.received.len"],
+            read_between,
+        );
+        cuts += cuts_agree(
+            VIEWER,
+            &[H("Load: { to: viewer, path: \"a.txt\" }"), Rp("ReadCompleted: { request, contents: \"hello\" }"), H("Load: { to: viewer, path: \"b.txt\" }")],
+            &["viewer.shown"],
+            read_between,
+        );
+        cuts += cuts_agree(
+            TODOS,
+            &[
+                H("Add: { to: todos, title: \"milk\" }"),
+                H("Add: { to: todos, title: \"eggs\" }"),
+                H("Toggle: { to: todos.rows.at[1] }"),
+                H("Delete: { to: todos.rows.at[0] }"),
+                H("Add: { to: todos, title: \"jam\" }"),
+                I("todos → rows → 1", "Toggle"),
+            ],
+            &["todos.shown", "todos.rows.at[1].done", "todos.rows.at[0].deleted"],
+            read_between,
+        );
+        cuts += cuts_agree(
+            &alarm(),
+            &[H("Reading: { to: kitchen, value: 25 }"), H("Reading: { to: kitchen, value: 35 }"), H("Push: { to: front_door }"), H("Reading: { to: kitchen, value: 36 }")],
+            &["room.value", "alarm.received[0].new", "log.moves.len"],
+            read_between,
+        );
+        cuts += cuts_agree(
+            ROUTER,
+            &[H("Alarm: { to: incoming, level: 3 }"), H("Reading: { to: incoming, room: hall, value: 21 }"), H("Notice: { to: incoming, text: \"hi\" }")],
+            &["hall.last", "notices.len"],
+            read_between,
+        );
+        // (every step was cut many times: the cuts fall all through its work)
+        assert!(cuts > 200, "{cuts} cuts");
+    }
+}
+
+/// A request of a plain program (no runtime) cut at many steps leaves it as it was: asked
+/// again whole, each value is what a program never cut gives. (The structs the questions make
+/// are the same struct each time they are asked, `twins.rs`, met half worked out after a cut.)
+#[test]
+fn a_cancelled_request_keeps_nothing_it_found_after() {
+    use graph_compiler::book::cancel::Cancel;
+    let asks = [
+        "[x * x for x in 1..60].sum",
+        "(Stats: { xs: [1, 2, 3, 40] }).total",
+        "[(Stats: { xs: [1, 2, 3, 40] }).squares, (Stats: { xs: [5, 6] }).squares]",
+        "(Counter: { received: [Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).count",
+        "(Counter: { received: [Click: { n: 7 }, Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).history[1].count",
+    ];
+    let src = format!("{TODOS}{COUNT_SERIES}\nStats: {{ xs: [Int; _], squares: [x * x for x in xs], total: squares.sum }};\n");
+    let ask = |p: &graph_compiler::book::BookProgram| -> Vec<Result<String, &'static str>> {
+        asks.iter().map(|a| p.eval_expr(a, &[]).and_then(|h| p.literal(&h)).map_err(|e| e.code)).collect()
+    };
+    let whole = Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    let want = ask(&whole);
+    assert!(want.iter().all(|w| w.is_ok()), "{want:?}");
+    let p = Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    let mut n = 0u64;
+    let mut cuts = 0;
+    loop {
+        let flag = Cancel::after_steps(n);
+        let got = flag.within(|| ask(&p));
+        if !flag.is_cancelled() {
+            assert_eq!(got, want);
+            break;
+        }
+        assert!(got.iter().any(|g| *g == Err("E-CANCELLED")), "cut at {n}: {got:?}");
+        cuts += 1;
+        n = n + n / 8 + 5;
+    }
+    assert_eq!(ask(&p), want);
+    assert!(cuts > 20, "{cuts} cuts");
+}

@@ -273,6 +273,10 @@ impl Ev {
                     }
                     r?;
                     let out = members_only(out, span)?;
+                    // (a request cancelled keeps no member it found after: `cancel.rs`)
+                    if let (false, Some(e)) = (self.keeps(), &self.budget.spent) {
+                        return Err(e.clone());
+                    }
                     g.cursor.set(j + 1);
                     g.memo.borrow_mut().extend(out);
                 }
@@ -1172,7 +1176,7 @@ impl Ev {
                     Err(e) => Err(e),
                 };
                 let r = view.and_then(|view| self.fits(&V::Struct(view), s, span))?;
-                if let Some(ck) = ck {
+                if let (Some(ck), true) = (ck, self.keeps()) {
                     self.list_fits.insert(ck, (Weakly::of(v), r));
                     let mut mark = self.cache_marks[0];
                     prune_dead(&mut self.list_fits, |(k, _)| k.alive(), &mut mark);
