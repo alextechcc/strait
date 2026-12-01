@@ -259,7 +259,7 @@ impl Ev {
     /// An error of the compiler as a value of the prelude's `SyntaxDiagnostic`.
     fn diagnostic_value(&mut self, e: &super::Error, span: Span) -> R<V> {
         let text = |s: &str| V::Val(Value::Str(Rc::from(s)));
-        let num = |n: usize| V::Val(Value::Num(num_rational::BigRational::from_integer(n.into())));
+        let num = |n: usize| V::Val(Value::Num(num_rational::BigRational::from_integer(n.into()).into()));
         let tag = |ev: &mut Ev, name: &str| -> R<V> {
             ev.library_tag(name)
                 .map(V::Val)
