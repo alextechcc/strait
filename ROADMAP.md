@@ -158,9 +158,14 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   (`collect.rs`), copies and narrowings keep the fields they do not change, list rests are
   views, values are half the size; 10,000 chars of the prelude 4.4 s / 477 MB → 2.7 s / 163 MB,
   60,000 chars now read (29 s, 1.5 GB), `html.graph` read whole and alike; escapes in a hole's
-  code, named widths and `r##"…"##` read; coverage 309 of 318, none differ. Left: the whole
-  prelude and `parse.graph` (each past 2.5 GB still), so the fixpoint (TODO.md, "parse.graph:
-  what is left").
+  code, named widths and `r##"…"##` read; coverage 309 of 318, none differ. Branch
+  `parser-speed-2`: the whole prelude (31 s, 1.4 GB) and `parse.graph` itself (32 s, 1.4 GB)
+  are read, so the fixpoint (`slow::parse_graph_reads_itself`), and the coverage test reads
+  every file and asserts none differs; templates of sets make no term (decided 2026-11-30);
+  10,000 chars 2.7 s / 163 MB → 1.7 s / 77 MB, lexing 60,000 chars 5.2 s → 4.0 s; specs as
+  Rust writes them, `\` at a line's end, `r###"…"###` and `include [ … ]` read. Left: speed
+  (lexing is seconds, the prelude half a minute), then the compiler reading through
+  `parse.graph` (TODO.md, "parse.graph: what is left").
 
 ## 6. Programs as data: tooling (DESIGN_TYPES §8)
 

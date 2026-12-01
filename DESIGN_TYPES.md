@@ -355,8 +355,10 @@ tour; slow tier: every program the converter's test reads, with the count printe
 and speed: IMPLEMENTATION_LOG, "parse.graph" and "The parser's speed and memory" (branch
 `parser-speed`: texts with holes with escapes in a hole's code and named widths, `w$`, and
 raw texts with two `#`s; the evaluator lets go of what nothing reads again while it works,
-`collect.rs`, and a copy or a narrowing keeps the fields it does not change). Not built:
-TODO.md, "parse.graph: what is left".
+`collect.rs`, and a copy or a narrowing keeps the fields it does not change; branch
+`parser-speed-2`: the whole prelude and `parse.graph` itself are read, the fixpoint, and every
+file of the repository alike, `slow::parse_graph_coverage`). Not built: TODO.md, "parse.graph:
+what is left".
 
 ### Choices taken while building `parse.graph` (no question needed; recorded here)
 
@@ -495,8 +497,12 @@ that value's `format!` as before, in the same set of texts. So the lexer's quest
 with `p` is in `k` or none is), and makes nothing that lives for the rest of the run (it made a
 symbol, a template and a test term for each prefix of each token, kept for the whole run). A
 hole written other than plainly (`{:?}`, `{:x}`, `{:e}`) of such a set keeps the run-time way,
-whose checks say what those write. Built on branch `parser-speed-2` (`format_of_sets`,
-`residual.rs`).
+whose checks say what those write. Built on branch `parser-speed-2`: `format_of_sets`
+(`residual.rs`); a struct the library works out a field of keeps the sets it is given as they
+are, and so the set it gives (`field_end`); `format` does not need a set to try for one text;
+a `match` and `x is P` on a set of texts with no term let it flow through the arms as it is,
+decided with automata (`eval_match`, `fits_regex`). Lexing 10,000 chars made 43,074 terms and
+makes 3,700 (IMPLEMENTATION_LOG, "The parser's speed and memory, round 2").
 
 ## 8. Tooling as one graphlang program
 

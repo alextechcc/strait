@@ -6353,3 +6353,102 @@ once) the newest answer comes a run's time after the last keystroke instead of e
 Against the page as it was (it never sent more than one run, so it never queued them) the
 gain is the part of the run on its way that was waited for: up to a run's time (here 0.5 s of
 2.4 s); a run is still a whole compile (TODO.md, "Cancelling a round: what is left").
+
+## 2026-12-01 — The parser's speed and memory, round 2: the whole prelude and the fixpoint read; templates of sets with no term (branch `parser-speed-2`)
+
+ROADMAP §5, the designer's "please keep optimizing the parser/lexer and the language itself",
+and a decision to build (coordinator, 2026-11-30, on "take every recommended path"): a template
+built only from sets needs no term (DESIGN_TYPES §7). No definition's meaning changed and no
+library field is answered natively. Measured as in round 1 (release `textbench`, each run in
+the capped scope, the prelude's text as at 9c4530e5); "heap" is the most the program held,
+"RSS" the resident peak.
+
+| | before (9c4530e5) | after |
+| --- | --- | --- |
+| parse 10,000 chars of the prelude | 2.69 s, heap 163 MB, RSS 203 MB | 1.71 s, 77 MB, 104 MB |
+| parse 30,000 | 13.2 s, 727 MB, 838 MB | 7.6 s, 378 MB, 450 MB |
+| parse 60,000 | 29.4 s, 1,499 MB, 1,787 MB | 16.0 s, 680 MB, 804 MB |
+| parse the whole prelude (123,000; 278 statements, no error) | stopped by the 2.5 GB guard | 31.4 s, 1,385 MB, 1,539 MB |
+| parse `html.graph` whole (72,000; 216 statements) | 38.1 s, 2,025 MB, 2,235 MB | 21.2 s, 896 MB, 1,018 MB |
+| parse `parse.graph` whole (79,000; 116 statements) | stopped by the guard | 32.5 s, 1,441 MB, 1,619 MB |
+| lex 10,000 (`lex.graph`, 1,559 tokens) | 0.68 s, 52 MB | 0.56 s, 19 MB |
+| lex 60,000 (`lex.graph`, 14,551 tokens) | 5.19 s, 276 MB, 307 MB | 3.96 s, 76 MB, 98 MB |
+| `parse.graph`'s lexer alone, 60,000 | 8.9 s, 497 MB, 565 MB | 5.9 s, 202 MB, 237 MB |
+| terms made lexing 10,000 (`lex.graph`) | 43,074 | about 3,700 |
+
+**What was done, with what each was measured to give** (10,000 chars of the prelude unless
+said, time / heap, each against the build before it):
+
+1. **A value narrowed by what it says already is itself** (`sets.rs`, the meet of two
+   structs): when every piece of one side is a piece the other has (the same literal, scope and
+   names: `lo: SyntaxPos` given a value made with `SyntaxPos: { … }`), the meet is the other
+   value as it is, with what it has worked out, as the meet already was when the other side
+   adds nothing. Before, it was a new struct of the same pieces, worked out again and kept: a
+   token's places, each node's place. 2.58 s / 160 MB → 2.08 s / 128 MB, the largest step.
+2. **A template built only from sets is the set of texts it writes** (the decision;
+   `residual.rs` `format_of_sets`, `library.rs`, `eval.rs` `field_end`, `matching.rs`
+   `eval_match`, `regex.rs` `fits_regex`). `f"{p}{Str}"` with `p` one text is the texts that
+   begin with `p`, a regex set; `true is (f"{p}{Str}" is k)` is answered by automata (some text
+   beginning with `p` is in `k`, all are, or none). Four places made terms on the way, each
+   removed only where nothing arrives while the program runs (not lowered for Rust, for the
+   event runtime or for a host): a struct the library works out a field of (`format`) keeps
+   the sets it is given as they are (`with: [p, Str]` was made one member given later, a
+   symbol and two field terms), and so the set it gives; `format`'s attempt at one known text
+   no longer needs a set (needing one made a symbol); a `match` (and `x is P`) on a set of
+   texts with no term lets it flow through its arms as the set it is (`split_set`), decided
+   with automata. Terms made lexing 10,000 chars: 43,074 → 3,700 (a symbol, two field terms, a
+   template term and a test term for each prefix of each token, kept for the whole run);
+   lexing 60,000: heap 213 → 101 MB; parsing 60,000: 1,100 → 780 MB.
+3. **Scopes keep the scope their chain ends in** (`EnvNode::root`): whether a place is in the
+   library, the program's file or an included one was found by walking the chain of scopes
+   to its end each time (`in_library`, `file_of`, `in_own_file`, `scope_here`), and a chain is
+   as long as the steps that made it (each step of the lexer is written inside the one before):
+   asked at every struct made and every `match`, quadratic in a statement's tokens.
+4. **Fewer allocations a field**: a field's name and memo key are shared texts
+   (`memo_key_of`), not new `String`s for the work, its `active` entry and its key; the key of a
+   field asked again is made only for one; a struct's fields are one shared set for each
+   combination of literals (`struct_fields`, in `struct_state` and `fits_struct`); a field's
+   braces scope (`Group`) only for a statement that writes braces; a name looked up without
+   cloning each scope it passes (`meaning`); a field read noted for `W-UNUSED` without a new
+   text each time; the arms-never message written only when it is said; the empty answer of
+   `reset_mentioned` shared; twin keys hold a number and a field's name shared, not copied; a
+   struct's `:`s kept in a vector as long as they are.
+5. **Fast hashes where std's SipHash was used**: the names an arm, a `for` or a rule gives
+   (`Frame::Local`, `Locals`, read at every name looked up through them), the regex caches
+   (`DFAS`, `ANSWERS`, `BEGUN`, `REACH`, an evaluator's regexes), the text caches (`SPELT`,
+   `STEPPED`).
+6. **Smaller structs**: what only the event runtime keeps of a struct (`key_given`, `read_log`,
+   `root_fields`, the rounds) is behind one box (`StructV::rare`), and `key_given` is kept only
+   for the event runtime or a host (nothing else reads it): a `StructV` of 264 bytes is 200. A
+   memo is a short vector up to 24 entries (`Memo`), a hash table past that: 2.14 → 2.08 s.
+7. **Lists checked faster**: a member of a list found to have a value is answered at once in
+   `value_state` (a step of the token loop checked every token so far, making the definition's
+   key of each).
+8. **The collector runs a quarter as often** (`collect_every`, `GRAPH_COLLECT_EVERY` in
+   hundredths, 400 by default): what it frees is what cycles hold, a small part of what is
+   made. 60,000 chars: every 100 → 18.7 s / 773 MB, 200 → 17.1 s / 776 MB, 400 → 15.9 s /
+   788 MB (at 30,000 the peak was lower collecting less often).
+9. **Tried and taken out**: no twin key for a definition whose first 4,096 values were never
+   met again. Less memory (60,000 chars: 735 → 636 MB) but the whole prelude took 80 s, not
+   32: some such definitions are met again later.
+
+**`parse.graph`** (goal 3): a hole's spec as Rust writes it (`{x: >5}` is `{:>5}`, `{x:}` is
+`{}`, `parse_spec_shown`); a `\` at a line's end, in a text with holes (`parse_template_continued`)
+and in a plain text (`parse_after_space`), the next line's leading spaces left out (and
+`LexemeQuoted` takes an escaped line end); raw texts with three `#`s (a regex cannot count
+them: each count is its own alternative, up to three); `include ["main.graph", "tuning.graph"]
+as main` (the prelude's own, `parse_include_files`). Agreement cases in `literals_and_words`,
+`texts_with_holes_and_externs`, `include_and_places_on_later_lines`.
+
+**The fixpoint and coverage** (goal 1): `slow::parse_graph_reads_itself` reads `parse.graph`
+with `parse.graph` and compares it, statement for statement and node for node, with the Rust
+parser; `slow::parse_graph_coverage` now reads every file (no length limit) and asserts that
+none differs. The two take a lock so that only one long text is read at a time (the memory
+guard counts the whole test process).
+
+**Left** (TODO.md, "parse.graph: what is left" and "Texts and the evaluator's speed"): lexing
+60,000 chars is 4 s, not under one (allocation is a third of the time, `__rust_alloc` and
+`__rust_dealloc` in a profile; about 40 structs a token); the whole prelude is 31 s; a struct
+narrowed with its definition is still a new struct where it says more than the value (a
+token, a node); what nothing reads again but a scope still holds (the steps a token's braces
+were written in) stays alive, emptied. 06_rows' lint budget (goal 4) was not reached.
