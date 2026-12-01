@@ -7,8 +7,8 @@ Something computed from one value alone is a field of that value:
 | On | Fields |
 | --- | --- |
 | any value | `graph` |
-| a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
-| an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` (all written in the prelude) |
+| a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32` `zero`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
+| an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32` `zero`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` (all written in the prelude) |
 | a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
 | a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display` |
 | a Bool | `repr` `display` |
@@ -79,9 +79,15 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. The library's
   `data` gives the pairs a `for` walks that are data:
   `(data: { of: s }).value`. `same`, `EqualByFields` and `OrderedByFields` compare data, and the view writes it.
-- `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`. `sum` of
-  the empty list is `0` (`Empty` says so), so `[x * x for x in xs].sum` needs no `match`; a
-  list with members adds them, and no `0`: `[2.5f64].sum` is the `F64` itself.
+- `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`. `sum`
+  does not: a sum starts from the `zero` of what is added, `0` for exact numbers, `-(0f64)`
+  for `F64`s and `-(0f32)` for `F32`s (IEEE's `-0 + x` is `x` for every float, `-0` included;
+  each kind's `zero` is written in the library, and a struct may give its own). A list with members adds them and no `zero`: `[2.5f64].sum` is the `F64` itself.
+  A list that may be empty is a list of the members its set says, `xs: [F64; _]` or a walk
+  whose members are `F64`s, and an empty one sums to their `zero`: `xs.sum` is an `F64`,
+  `-(0f64)` when `xs` is empty, as Rust's `iter().sum::<f64>()` is. The empty list written alone,
+  `[]`, is a list of no set's members, and its `sum` is `0` (`Empty` says so), as is an empty
+  list of members with no `zero` (a struct that gives none).
 - `sorted` puts the members in the order their `cmp` gives ([Operators](../operators/README.md)). No two members
   may be `Unordered`, so a list of floats, which may hold a value that is not a number,
   is matched first. Lists compare member by member. To sort by a key, sort pairs of key

@@ -316,6 +316,15 @@ fn a_file_included_adds_its_statements() {
 /// `Empty` shape's, while compiling as in the Rust made; a list with members adds them.
 const TOTALS: &str = "totals: { xs: [Int32; _], total: xs.sum };";
 
+const FTOTALS: &str = "ftotals: { xs: [F64; _], total: xs.sum };";
+
+mod ftotals {
+    graph::graph! {
+        ftotals: { xs: [F64; _], total: xs.sum };
+        ftotals.build.visible: true;
+    }
+}
+
 mod totals {
     graph::graph! {
         totals: { xs: [Int32; _], total: xs.sum };
@@ -330,6 +339,17 @@ fn the_sum_of_a_list_that_may_be_empty_agrees() {
         let evaluated = value(&format!("{TOTALS}\nr: (totals: {{ xs: {written} }}).total;"), "r");
         let run = totals::Totals::new(totals::TotalsInputs { xs: xs.clone().into() }).total();
         assert_eq!(evaluated, run.to_string(), "{written}");
+    }
+    // a sum of `F64`s is an `F64`, `-(0f64)` when the list is empty (`float_zero`): the Rust
+    // made is `f64`, and its `sum` starts from `-0.0` too
+    let ftotal: f64 = ftotals::Ftotals::new(ftotals::FtotalsInputs { xs: vec![].into() }).total();
+    assert_eq!(ftotal.to_bits(), (-0f64).to_bits());
+    shows("z: 2.5f64.zero;", "z", "-(0f64)");
+    for xs in [vec![2.5], vec![0.1, 0.2]] {
+        let written = format!("[{}]", xs.iter().map(|x| format!("{x}f64")).collect::<Vec<_>>().join(", "));
+        let evaluated = value(&format!("{FTOTALS}\nr: (ftotals: {{ xs: {written} }}).total;"), "r");
+        let run = ftotals::Ftotals::new(ftotals::FtotalsInputs { xs: xs.clone().into() }).total();
+        assert_eq!(evaluated, format!("{run:?}f64"), "{written}");
     }
     shows("e: [].sum;", "e", "0");
     shows("e: [x * x for x in [1, 2, 3]][3..].sum;", "e", "0");

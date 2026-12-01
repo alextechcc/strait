@@ -399,6 +399,12 @@ Bool: true | false;
 /// 0.1.f64
 /// ```
 number_f64: { of: Number, value: F64: { holds: (nearest: { of, to: binary64 }).value } };
+/// A number's `zero`: what a sum of numbers starts from, the `0` adding changes nothing of.
+///
+/// ```
+/// 7.zero
+/// ```
+number_zero: { of: Number, value: 0 };
 /// A number's `f32`: the `F32` nearest it.
 number_f32: { of: Number, value: F32: { holds: (nearest: { of, to: binary32 }).value } };
 
@@ -679,6 +685,14 @@ float_floor: { of: F64 | F32, value: (float_of: { like: of, holds: (ieee_whole: 
 float_ceil:  { of: F64 | F32, value: (float_of: { like: of, holds: (ieee_whole: { of: ^of.holds, way: "ceil" }).value }).value };
 /// A float's `round`: the nearest whole float, a half away from 0 (Rust's `round`).
 float_round: { of: F64 | F32, value: (float_of: { like: of, holds: (ieee_whole: { of: ^of.holds, way: "round" }).value }).value };
+/// A float's `zero`: what a sum of floats starts from, `-0` of its kind (`-(0f64)` or
+/// `-(0f32)`): IEEE's `-0 + x` is `x` for every float, `-0` included, where `0 + -0` is `0`.
+/// So `[F64; _]`'s empty list sums to `-(0f64)`, as Rust's `iter().sum::<f64>()` does.
+///
+/// ```
+/// 2.5f64.zero
+/// ```
+float_zero:  { of: F64 | F32, value: match of { _: F64 => -(0f64), _ => -(0f32) } };
 /// A float's `f64`: the same value as an `F64`, exactly (`Float32` is inside `Float64`).
 float_f64:   { of: F64 | F32, value: F64: { holds: of.holds } };
 /// A float's `f32`: the nearest `F32`.

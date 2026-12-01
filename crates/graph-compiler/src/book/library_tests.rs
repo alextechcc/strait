@@ -328,7 +328,7 @@ fn the_names_every_program_sees_are_frozen() {
         "floor_log", "floor_log_down", "floor_log_from", "floor_log_up", "ieee", "ieee_abs",
         "ieee_add", "ieee_cmp", "ieee_compared", "ieee_div", "ieee_eq", "ieee_mul", "ieee_narrow",
         "ieee_neg", "ieee_negative", "ieee_rem", "ieee_signed", "ieee_whole", "nearest",
-        "nearest_above", "nearest_at", "nearest_size", "number_f64", "number_f32", "float_abs", "float_floor", "float_ceil", "float_round", "float_f64", "float_f32", "float_of", "power", "round", "shortest", "shortest_at",
+        "nearest_above", "nearest_at", "nearest_size", "number_f64", "number_f32", "number_zero", "float_zero", "float_abs", "float_floor", "float_ceil", "float_round", "float_f64", "float_f32", "float_of", "power", "round", "shortest", "shortest_at",
         "shortest_digits", "reads_as", "reads_back_as", "valuation", "valuation_from", "whole_of", "Number",
         // the program and the postlude (`graphlang.graph`)
         "LRU", "Memoization", "Memoized", "Parallel", "Parallelism", "Recomputed", "Sequential", "main", "postlude",

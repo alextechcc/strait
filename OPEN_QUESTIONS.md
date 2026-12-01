@@ -769,7 +769,15 @@ the reactive page example does now).
   Recommended: (a). **Decided (a)** (branch `eval-gaps-2`, 2026-12-01, under the designer's "take every
   recommended path"): `Empty` says `sum: 0`, so `[].sum` is `0` while compiling as when the
   program runs; `Cons`'s `sum` adds no `0` to a list that has members (`[2.5f64].sum` is the
-  `F64` itself).
+  `F64` itself). **Amended** (branch `sum-zero-fix`, 2026-12-01, coordinator: the sum of a list
+  that may be empty is the zero of its members' own set): a sum starts from the `zero` of what
+  is added (`number_zero`, `float_zero` in the library: `0`, `-(0f64)`, `-(0f32)`, IEEE's `-0` being
+  the float that adding changes nothing of); a list that may be empty, of members a
+  set `M` says (`xs: [F64; _]`, a walk whose members are `F64`s), sums to `M`'s `zero` when
+  empty, so `[F64; _]`'s sum is an `F64` and the Rust made is `.sum::<f64>()`. `[]` written
+  alone is no set's list, and sums to `0`. The empty list is one value, so `Empty`'s own
+  `sum` cannot say which zero: the members' set is read where the list is known only by its
+  set (DESIGN_TYPES §7). Whether an empty list should carry its members' set is question 130.
 - **How the library's written definitions get their quick Rust versions.** `split`, `join`,
   `replace`, `same` and `get` are written in the language, but when their inputs arrive while
   the program runs, the compiler uses Rust's own versions, found by the definition's name. To do
@@ -7085,3 +7093,48 @@ stays out of reach of programs, by the provided fields' table (the language cann
 **Decided (b)** (eval-gaps-2, under the designer's "take every recommended path", 2026-12-01).
 The book's "What a value already has" says so; `RESERVED_FIELDS` and `main`'s exemption are
 gone.
+
+---
+
+## 130. Should an empty list know what it is a list of? (raised 2026-12-01 on branch `sum-zero-fix`; built as recommended for now: (a))
+
+**What it is.** The sum of a list that may be empty must be the zero of its members' set
+(question 42, amended): `xs: [F64; _]` sums to an `F64`, `-(0f64)` when `xs` is empty, as Rust's
+`Vec<f64>` does, while `[Int32; _]` sums to `0`. But the empty list is one value, `[]`
+(`Empty`), in every set of lists: `[] is [F64; _]` and `[] is [Int32; _]` both hold. So
+`Empty`'s own `sum` can be only one of the zeros, and the set of `[F64; _]`'s sums, worked out
+from the written definitions alone, is `F64 | 0`, which has no good Rust form.
+
+**Examples.**
+
+```graph
+r: { xs: [F64; _], total: xs.sum };    // an F64; -(0f64) when xs is empty
+t: { xs: [Int32; _], total: xs.sum };  // a whole number; 0 when empty
+e: [].sum;                             // 0
+c: [2.5f64][1..].sum;                  // the list is `[]`: 0, not -(0f64)
+```
+
+**What other languages do.** Rust's `Vec<f64>::new()` and `Vec<i32>::new()` are values of
+different types, and `iter().sum()` needs the type (`sum::<f64>()`): an empty list's sum is the
+zero of the type it is said to be. Haskell's `sum []` is `0` of whatever `Num` the context
+asks for (type classes chosen by the type). Python's `sum([])` is the integer `0`, and
+`sum([], 0.0)` takes a start.
+
+**Options.**
+
+- **(a) The list's set decides, where the list is known only by its set** (built): a sum
+  starts from its members' `zero` (written per kind), and a list of a set `[M; _]` that may be
+  empty sums to `M`'s `zero`; `[]` written alone sums to `0`. The empty list stays one value;
+  the cost is that a known empty list (`c` above) sums to `0` even when cut from floats.
+- **(b) An empty list carries its members' set**, as a Rust `Vec<T>`: `[]` of `F64`s and `[]`
+  of `Int32`s are two values, the empty list of each set of lists is its own, and `Empty`'s
+  `sum` is its members' `zero`. `[]` written alone would be every empty list (a set), so
+  `[].sum` would be `0 | -(0f64) | -(0f32)` until narrowed; `[] is [F64; _]` would narrow it.
+  Every place that makes an empty list (a walk, a part, `rest`) would say of what.
+- **(c) No `sum` where the list may be empty** (question 42's (b)): the program says the
+  zero, `match xs { [] => -(0f64), _ => xs.sum }`, which the generated Rust already reads as
+  `.sum::<f64>()`. Many programs and tests sum lists that may be empty.
+
+**Recommendation: (a)** now, since it gives the Rust a programmer would write and changes no
+value; (b) is the principled form if the empty list's set is needed elsewhere (a `min` with a
+default, the `repr` of an empty list of a struct's).

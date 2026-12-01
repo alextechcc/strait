@@ -556,8 +556,24 @@ IMPLEMENTATION_LOG, "Evaluator gaps, round 2"):**
   same for every member; a walk worked out a member at a time keeps it with the walk (not in a
   run of events, where a round may read names that grew).
 - **`[].sum` is `0`** (OPEN_QUESTIONS 42 decided (a)): `Empty` says `sum: 0`, the store's answer
-  for an empty list is `0`, and the sum of a list of floats that may be empty, as the program
-  runs, is in the floats' set or `0`. `Cons`'s `sum` adds no `0` to a list with members.
+  for an empty list is `0`. `Cons`'s `sum` adds no `0` to a list with members. (Amended on
+  `sum-zero-fix`, below.)
+
+**Choices taken while building `sum-zero-fix` (OPEN_QUESTIONS 42 amended, 130):**
+
+- **A sum starts from the `zero` of its members' set.** Each kind of number says its `zero`
+  in the library (`number_zero`: `0`; `float_zero`: `-(0f64)` or `-(0f32)`, since IEEE's `-0 + x` is `x` for
+  every float, as Rust's `iter().sum::<f64>()` starts from `-0.0`), a field like `abs`
+  (`7.zero`, `2.5f64.zero`); a struct may give its own. A list known only by its set, `[M;
+  _]` (a field `xs: [F64; _]`, a walk over one whose members are `F64`s), that may be empty
+  sums to `M`'s `zero` when it is: `residual.rs`, `members_zero`, reads the members' set's
+  `zero` as written. So `[F64; _]`'s sum is an `F64` and the Rust made is
+  `.sum::<f64>()`, `[Int32; _]`'s an exact number from `0`. An empty list of members with no
+  `zero` (a struct that gives none) sums to `0`, `Empty`'s own.
+- **The empty list written alone sums to `0`** (`Empty: { sum: 0 }`): it is one value, the
+  same in every set of lists, so its own `sum` cannot be each set's zero. That the empty list
+  of `[F64; _]` sums to `0f64` and `[]` to `0` is the one place a list's set, not the list,
+  decides a field; question 130 asks whether an empty list should carry its members' set.
 - **Which field names a struct may write** (OPEN_QUESTIONS 129, decided (b)): no list of
   reserved names; a field a struct writes meets what the sets it is in say of it. Only `graph`,
   which the library provides for every value (`EVERY_VALUE_PROVIDES`), is refused. `main` is

@@ -972,6 +972,11 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   for every value, is refused (OPEN_QUESTIONS 129, decided (b)). `[].sum` is `0`, `Empty`'s
   (OPEN_QUESTIONS 42, decided (a)), while compiling as in the Rust made; agreement test
   `library::the_sum_of_a_list_that_may_be_empty_agrees`.)
+- (Branch `sum-zero-fix`: a list of a set's members that may be empty sums to their `zero`,
+  `-(0f64)` for `F64`s, so the Rust is `.sum::<f64>()`; `[]` alone sums to `0`.) Left: a known
+  empty list given where `[F64; _]` is said sums to `0` while compiling and `-0.0` in the Rust
+  (equal as numbers, not the same value); OPEN_QUESTIONS 130 asks whether an empty list should
+  carry its members' set.
 - **Lists still told by their field names.** `for` now tells a list from a struct by what
   made it: the library's `Empty` or `Cons` (`Ev::struct_is_list`, branch `passes-fix`). Other
   places still take a struct with a field called `len` or `first` for a list: `listsets.rs`

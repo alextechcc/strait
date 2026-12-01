@@ -697,6 +697,12 @@ impl Ev {
     /// A field of a known value of a kind (`"number"`, `"float"`) written in the library's
     /// struct for that kind (`library::OWN_FIELDS`), given the value as `of`.
     fn own_written_field(&mut self, kind: &str, x: &Value, name: &str, span: Span) -> R<Option<V>> {
+        self.own_written_field_of(kind, V::Val(x.clone()), name, span)
+    }
+
+    /// The same, of a value not narrowed to one member: its set (`[F64; _]`'s members, whose
+    /// `zero` a sum starts from).
+    pub(crate) fn own_written_field_of(&mut self, kind: &str, of: V, name: &str, span: Span) -> R<Option<V>> {
         let Some(home) = super::library::OWN_FIELDS
             .iter()
             .find(|(k, f, _)| *k == kind && *f == name)
@@ -709,7 +715,7 @@ impl Ev {
         };
         let set = self.name_value(i)?;
         let given = V::Struct(StructV::new(
-            vec![Piece::Given { name: "of".into(), val: V::Val(x.clone()) }],
+            vec![Piece::Given { name: "of".into(), val: of }],
             None,
             &self.made,
         ));

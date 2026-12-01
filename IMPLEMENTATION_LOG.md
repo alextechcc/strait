@@ -6970,3 +6970,48 @@ Tests: the three failing tests; new `s07_for::a_struct_with_fields_called_first_
 and `s10_library_edge_cases::the_past_pass_keeps_what_its_facts_name`; graph-compiler lib and
 `sections` (61 and 799 passed); graph `optimizer` and `event` (98 passed). Not run: the full
 tiers.
+
+## 2026-12-01 — The sum of a list that may be empty is its members' zero (branch `sum-zero-fix`)
+
+`eval-gaps-2` made `[].sum` `0` (OPEN_QUESTIONS 42 (a)) and the run-time sum of a list of floats
+that may be empty `F64 | 0`; the generator then made `enum ReadingsTotal { Int32(i32),
+F64(f64) }` and `.map(…).sum::<ReadingsTotal>()`, which is not Rust, and `W-FLOAT-ORDER` was
+gone (graph `optimizer::a_parallel_sum_of_floats_is_warned_about`). The coordinator's rule: the
+sum of a list that may be empty is the zero of its members' own set.
+
+**What was done** (OPEN_QUESTIONS 42 amended, 130 raised and built as recommended; DESIGN_TYPES
+§7, "Choices taken while building `sum-zero-fix`"; the book's "What a value already has"):
+
+- **Each kind of number says its `zero`**, written in the library as the other fields of a
+  number are (`OWN_FIELDS`): `number_zero` (`0`) and `float_zero` (`-(0f64)`, `-(0f32)`).
+  The float's is `-0`: IEEE's `-0 + x` is `x` for every float, where `0 + -0` is `0`, and Rust's
+  `iter().sum::<f64>()` starts from `-0.0` (found by the agreement test: an empty `Vec<f64>`
+  sums to `-0.0`).
+- **A list known only by its set, of members `M`, that may be empty sums to `M`'s `zero`**
+  (`residual.rs`, `members_zero`, which reads the written field of the members' set): a sum
+  of `F64`s is an `F64`, and the Rust is `.sum::<f64>()` again. Members with no `zero` (a struct
+  that gives none, members of several kinds) keep `Empty`'s `0`.
+- **`[]` written alone sums to `0`** (`Empty: { sum: 0 }`): the empty list is one value in every
+  set of lists, so its own `sum` cannot be each set's zero. A known empty list therefore sums
+  to `0` even where its members' set would say `-(0f64)` (`(r: { xs: [] }).total` with `xs:
+  [F64; _]` is `0` while compiling, `-0.0` in the Rust made, equal as numbers): question 130
+  asks whether an empty list should carry its members' set.
+
+**The Rust made** (`cargo graph expand`), each `total: xs.sum` (or a walk's):
+
+| members | before (`eval-gaps-2`) | after |
+| --- | --- | --- |
+| `F64`, a walk, `Parallel` | `enum ReadingsTotal`, not Rust; no `W-FLOAT-ORDER` | `f64`, `.sum::<f64>()`, `W-FLOAT-ORDER` |
+| `F64` | the same enum | `f64`, `.sum::<f64>()` |
+| `F32` | an enum | `f32`, `.sum::<f32>()` |
+| `Int32` | `i128`, `.sum::<i128>()` | the same |
+| `Rational` | `E-UNBOUNDED` (no sized set) | the same |
+| `e: [].sum` | `pub const e: i32 = 0` | the same |
+
+**Tests:** `s10_library::a_sum_starts_from_its_members_zero` (the zeros; the set of a sum of
+`F64`s and of `F32`s that may be empty is `F64`, `F32`); graph
+`library::the_sum_of_a_list_that_may_be_empty_agrees` (the Rust of a sum of `F64`s on `[]` is
+`-0.0`, and agrees with the evaluator on lists with members); the frozen names list has
+`number_zero` and `float_zero`. Run: graph-compiler lib and `sections`; graph `all` filtered to
+`optimizer`, `book_examples`, `library`; graph `rust`; graph-codegen `targets`; cargo-graph
+`targets_compare`. Not run: the full tiers.

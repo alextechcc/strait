@@ -220,6 +220,25 @@ fn fields_of_a_struct_with_computed_fields() {
     );
 }
 
+/// A sum starts from the `zero` of what is added (OPEN_QUESTIONS 42 amended, 130): each kind of
+/// number says its own; a list of a set's members that may be empty sums to their `zero`, so a
+/// sum of `F64`s is an `F64`; `[]` written alone sums to `0`.
+#[test]
+fn a_sum_starts_from_its_members_zero() {
+    shows("a: 7.zero;", "a", "0");
+    shows("a: (1 / 3).zero;", "a", "0");
+    // (IEEE's `-0 + x` is `x` for every float: Rust's `iter().sum::<f64>()` starts from it)
+    shows("a: 2.5f64.zero;", "a", "-(0f64)");
+    shows("a: 2.5f32.zero;", "a", "-(0f32)");
+    shows("a: [].sum;", "a", "0");
+    shows("a: [2.5f64].sum;", "a", "2.5f64");
+    let r = "R: { xs: [F64; _], total: xs.sum, twice: [x * 2.0f64 for x in xs].sum };\n";
+    assert_eq!(type_of(&format!("{r}r: R;"), "r.total"), type_of("f: F64;", "f"));
+    assert_eq!(type_of(&format!("{r}r: R;"), "r.twice"), type_of("f: F64;", "f"));
+    let r = "R: { xs: [F32; _], total: xs.sum };\n";
+    assert_eq!(type_of(&format!("{r}r: R;"), "r.total"), type_of("f: F32;", "f"));
+}
+
 /// OPEN_QUESTIONS 129 (b): a field a struct writes meets what the sets it is in say of it; only
 /// `graph`, which the library provides for every value, is refused.
 #[test]

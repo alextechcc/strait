@@ -1003,8 +1003,8 @@ impl Ev {
                         };
                         sum_bounds(&md, &kmin, &kmax)
                     }
-                    // (an empty list's `sum` is `0`, `Empty`'s: a list of floats that may be
-                    // empty sums to a float or to that `0`)
+                    // a list of `M`s that may be empty starts from `M`'s `zero` (`0f64` for
+                    // `F64`s, written in the library: `float_zero`), so its sum is an `M` too
                     _ => {
                         let len = self.res_len(t, s, span)?;
                         let ld = match &len {
@@ -1016,7 +1016,11 @@ impl Ev {
                             _ => true,
                         };
                         if may_be_empty {
-                            V::union(vec![member.clone(), V::Val(Value::int(0))])
+                            let zero = self.members_zero(&member, span)?;
+                            match self.fits(&zero, &member, span)? {
+                                Fit::Yes => member.clone(),
+                                _ => V::union(vec![member.clone(), zero]),
+                            }
                         } else {
                             member.clone()
                         }
@@ -1498,6 +1502,31 @@ impl Ev {
         match image {
             Some(i) => Ok(Some(self.regex_value(&i, span)?)),
             None => Ok(None),
+        }
+    }
+
+    /// The `zero` of the members' set `member`, which the sum of a list of them starts from
+    /// (`[F64; _]`'s is `0f64`): written in the library for numbers (`number_zero`) and floats
+    /// (`float_zero`); a struct gives its own. Members with none (a struct that gives no
+    /// `zero`, a set of members of several kinds): the empty list's own `sum`, `0`.
+    pub(crate) fn members_zero(&mut self, member: &V, span: Span) -> R<V> {
+        let kind = match super::ops::set_nk(member) {
+            super::ops::NK::F64 | super::ops::NK::F32 => Some("float"),
+            super::ops::NK::Exact => Some("number"),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            if let Some(z) = self.own_written_field_of(kind, member.clone(), "zero", span)? {
+                return Ok(z);
+            }
+        }
+        let saved = self.lenient;
+        self.lenient += 1;
+        let z = self.get_field(member.clone(), "zero", span);
+        self.lenient = saved;
+        match z {
+            Ok(z) if !z.is_never() && !matches!(z, V::Any) => Ok(z),
+            _ => Ok(V::Val(Value::int(0))),
         }
     }
 

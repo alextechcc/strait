@@ -167,15 +167,15 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
     (
         "number",
         &[
-            "abs", "floor", "ceil", "round", "binary", "decimal", "f64", "f32", "repr", "display",
-            "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp",
+            "abs", "floor", "ceil", "round", "binary", "decimal", "f64", "f32", "zero", "repr",
+            "display", "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp",
         ],
     ),
     (
         "float",
         &[
-            "holds", "abs", "floor", "ceil", "round", "f64", "f32", "repr", "display", "add",
-            "sub", "mul", "div", "rem", "neg", "eq", "cmp",
+            "holds", "abs", "floor", "ceil", "round", "f64", "f32", "zero", "repr", "display",
+            "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp",
         ],
     ),
     (
@@ -230,12 +230,14 @@ pub const OWN_FIELDS: &[(&str, &str, &str)] = &[
     ("number", "decimal", "decimal_of"),
     ("number", "f64", "number_f64"),
     ("number", "f32", "number_f32"),
+    ("number", "zero", "number_zero"),
     ("float", "abs", "float_abs"),
     ("float", "floor", "float_floor"),
     ("float", "ceil", "float_ceil"),
     ("float", "round", "float_round"),
     ("float", "f64", "float_f64"),
     ("float", "f32", "float_f32"),
+    ("float", "zero", "float_zero"),
     ("float", "display", "float_display"),
     ("float", "repr", "float_repr"),
 ];
