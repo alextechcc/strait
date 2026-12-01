@@ -6915,3 +6915,30 @@ language lacks. (a) keeps `match receive`, which the designer chose ("you should
 `receive: SetTarget | Reading` then `match receive`"), where (b) would move every program to
 `match event`. The library says the tie in words beside `receive`.
 
+---
+
+## Decided 2026-11-30: every element is an `EventHandler`; the event fields renamed (the designer)
+
+**Every element is an `EventHandler`** (`html.graph` says `Element: EventHandler: { … }`). An
+element's identity is its place on the page; no `: EventHandler` and no `id` to write. What an
+element can hear is its `receives` set: unnarrowed, that is every browser event, and what the
+browser actually sends is only what can make a difference to the program (the optimizer's
+pay-for-what-you-use, as only the fields read cross), never a rule about what it hears. A lint
+asks for `receives` to be written when a field reads `event` and `receives` is all of
+`BrowserEvent` ("write the kinds it hears"). The handler fields (`onclick: Toggle`, …) and the
+rule filling an event's `value: Str` from the element go.
+
+**The fields, renamed** (pairs read the same on both sides):
+
+| holds | was | now |
+|---|---|---|
+| the kinds it is sensitive to (written) | `receive` | `receives` |
+| this step's event, `None` before any | `receive` | `event` (the library says `event: None \| receives`) |
+| what it received, newest first | `received` | `received` |
+| this step's outgoing event(s), `None` or a list (written) | `send` | `sends` |
+| what it sent, newest first | `sent` | `sent` |
+| its own past steps | `history` | `history` |
+
+So nobody writes `None |` any more (it replaces the `receive: None | …` decision of 2026-11-28
+and question 126's reading: the library's `event` is `None | receives`, which narrowing never
+has to widen). Not built.

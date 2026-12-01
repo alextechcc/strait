@@ -64,12 +64,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   running (TODO.md). The book's `state/the-page.md` waits on a member kept by a field it works
   out (TODO.md).
 
-- [ ] The handler fields go (`onclick: Toggle`, `onsubmit`, `onkeydown`, … and the rule that
-  fills an event's `value: Str` from the element): every element that hears is an
-  `EventHandler` narrowing `receive` to the browser's own kinds (`Click`, `Submit`, `KeyDown`
-  with their fields) and sends the program's events from them (DESIGN_EVENTS "Elements' own
-  events"). Move TodoMVC, the events examples, the book's page chapter and the hosts, then
-  remove the fields, the fill-in rule and the hosts' routing for them. After `page-2`.
+- [ ] Every element is an `EventHandler`, and the event fields renamed (decided 2026-11-30,
+  OPEN_QUESTIONS end): `receives` (kinds, written), `event` (`None | receives`, the library's),
+  `received`, `sends` (written), `sent`, `history`; the "write the kinds it hears" lint; the
+  handler fields (`onclick: Toggle`, …) and the `value: Str` fill-in rule go; every program,
+  the library, the runtime, the generator, the hosts, the book and DESIGN_EVENTS moved. After
+  `page-2`.
 
 ## 3. Cleanups decided 2026-11-28
 
