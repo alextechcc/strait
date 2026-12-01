@@ -670,6 +670,7 @@ impl Writer<'_> {
             }
             (Op::List(ListOp::Sum), [x]) => format!("{x}.sum"),
             (Op::List(ListOp::Sort), [x]) => format!("{x}.sorted"),
+            (Op::List(ListOp::Reversed), [x]) => format!("{x}.reversed"),
             (Op::List(ListOp::Enumerated), [x]) => format!("{x}.enumerated"),
             (Op::List(ListOp::Pairs), [x]) => format!("{x}.pairs"),
             (Op::List(ListOp::IsUnique), [x]) => format!("{x}.is_unique"),
@@ -1106,6 +1107,7 @@ mod tests {
             Op::Text(TextOp::Matches),
             Op::List(ListOp::Sum),
             Op::List(ListOp::Sort),
+            Op::List(ListOp::Reversed),
             Op::List(ListOp::Distinct),
             Op::List(ListOp::Contains),
             Op::List(ListOp::ToMap),
@@ -1154,6 +1156,7 @@ mod tests {
                     Op::List(l) => match l {
                         ListOp::Sum
                         | ListOp::Sort
+                        | ListOp::Reversed
                         | ListOp::Distinct
                         | ListOp::ToMap
                         | ListOp::UniqueKeys

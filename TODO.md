@@ -63,6 +63,8 @@ Work that is decided and waiting to be built. Open design questions go in
     - `kept_agrees`' TodoMVC case is still ignored (its events are the earlier `which` ones): an
       agreement test of the kept program on today's TodoMVC is missing (graph-web's ten checks
       pass).
+    - ~~`kept_agrees`' TodoMVC case is still ignored~~ Rewritten for today's TodoMVC and on in
+      the slow tier (branch `lint-fixes`).
   - `EventHandler` writes its own `history` instead of narrowing `Recurrence`: a narrowing of
     `Recurrence` whose rate is found by walking the value (`[ms for "quiet": ms in h]`) over a topic
     is `E-NEVER` in a definition checked (the copies' slices of a list not known).
@@ -71,11 +73,19 @@ Work that is decided and waiting to be built. Open design questions go in
   - Reading a field of a page read from the program compiled again (`App::recompiling`) works its
     whole `history` out (get_field checks every field is not empty): `kept_agrees`' keyed rows read
     `todos.view.html` instead of `page.view.html`.
-  - The lint (`cargo graph lint`, no event) stops on two event examples the runtime runs
-    (cargo-graph's `examples.rs` WAITING; 05, 07 and `state/counter` build since `receive`
-    names `None` itself, branch `ev-none`; 08 and `state/viewer` since parts of a list at
-    run-time positions and list patterns on a list in a set, branch `eval-lists`): the tour's
-    `W-UNUSED` on an event's `to`; TodoMVC's REPL check overflows its stack.
+  - ~~The lint stops on two event examples the runtime runs~~ Done (branch `lint-fixes`): every
+    example lints (cargo-graph's `examples.rs` WAITING is empty). Left: the TodoMVC REPL check
+    named there no longer overflows (no stack overflow under a 512 KB stack and
+    `GRAPH_MAX_MEMORY_MB=800`), but asked with no event, `todomvc.left`, `todomvc.todos` and
+    `todomvc.view` were `E-UNSUPPORTED`. Done (branch `eval-gaps`): `reversed` of a list given
+    while running is built (`ListOp::Reversed`, Rust `xs.iter().rev()`, target `reversed.rs`),
+    every event in `received` has its `place` (the runtime's), and a member of `xs.enumerated`
+    is known to be below `xs.len` (the prover bounds a difference inside a longer sum); TodoMVC
+    lints and its list, `left` and view are worked out with no event as far as `id[k]` (cargo-graph `todomvc_is_checked_with_no_event`). Left:
+    `id[k]` with a key given while running (`Todo: { id: id[n.place], … }`, eval.rs) is not
+    built, so `todomvc.left`, `todos`, `added` and the view still stop there with no event (the
+    ids `id[k]` makes for the keys of a set: no form for that set yet), and the lint still
+    passes over an `E-UNSUPPORTED` field (`check_one_here`) for what is not built.
   - Left by `eval-lists` (IMPLEMENTATION_LOG): (built on `ev-rust`, target `slices.rs`: an
     output that is a part of a list as it is given is lent, `&xs.as_slice()[start..start.max(end)]`
     with `a.min(len)` ends, and a whole quotient is Rust's `/`; a part another step reads is
@@ -192,10 +202,8 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   - a node after a keyed list (its place depends on the rows); a page part whose text may be
     empty among other nodes (its later siblings' places move); the counter's text compared
     though its arm always changes it.
-- **graph-html's `kept_agrees::todomvc_kept_agrees_with_compiling_again`** (slow) hands in
-  `Toggle: { to: todomvc, which: 1 }`, which `todomvc.graph`'s `receive` no longer takes
-  (`E-EVENTS-REFUSED`): the test's events are older than the program (seen on `page-rust`,
-  not caused by it).
+- ~~**graph-html's `kept_agrees::todomvc_kept_agrees_with_compiling_again`**~~ Rewritten for the
+  rows-as-things TodoMVC and on (slow tier, branch `lint-fixes`).
 
 ## Rate shaping (designer approved 2026-11-28) — built (branch `ev2-rate`), moved onto `EventHandler` (branch `he-core`)
 
@@ -288,11 +296,10 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## Found bringing graph-embedded-gui onto `EventHandler` (branch `embedded-display`, 2026-11-28)
 
-- **`E-MATCH` on a watcher's `receive`**: `cargo graph lint` says `match receive { c: Changed =>
-  …, None => None }` does not cover `{ id: Id }` when `receive` is a `Changed: { of: … }` (alone
-  or in a union), though `Changed` and `None` are all it can be (`tests/programs/events/alarm.graph`
-  and `device.graph` fail lint so; `Repaint | Ping` with both arms passes). Written `_ => None`
-  until the evaluator narrows `receive` to the `Changed` its `receive` names.
+- ~~**`E-MATCH` on a watcher's `receive`**~~ Fixed (branch `lint-fixes`): with no event, a
+  watcher's `receive` is `None` or a `Changed` whose `of` and `new` are in the watched value's set
+  and `old` in it or `None` (`events.rs`, `heard_kinds`); graph-embedded-gui's watchers write
+  `None => None`.
 - ~~**`cargo graph run` and an included `export`**~~ Gone with `export` (branch
   `build-settings`): `initial_current.build.visible: true;` is a setting of the included
   name, read the same way by `graph!`, `lint` and `run`.
@@ -376,7 +383,7 @@ checks pass but for the three longest, past the memory cap (the `history` cost, 
 keyed by place; IMPLEMENTATION_LOG). Left: a page's memory grows with its runs (each
 `EventOnChange`'s `seen.history` made whole each run; the recursive `Recurrence` fixes the
 cost but breaks 8 `events` checks), so `todomvc.mjs` stops after ~13 events; `kept_agrees`'
-TodoMVC case and cargo-graph's `WAITING` entry for todomvc; the board and the three
+TodoMVC case and cargo-graph's `WAITING` entry for todomvc (both done, branch `lint-fixes`); the board and the three
 earlier-design targets; the rest of the slow tier's 22 (listed in the log entry).
 
 **The new design in the evaluator** (2026-11-27, branch `nd-runtime`): the library
@@ -593,33 +600,23 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   sets"). Done on branch `renames`: the book, test names, `E-NOT-KNOWN` → `E-MANY-VALUES`,
   `E-NO-FIELD`'s message, and a text step on a few texts (IMPLEMENTATION_LOG "The rename
   pass"). Left:
-  - The evaluator's not-built messages say "… not known when compiling" (about 45, in
-    `lists.rs`, `library.rs`, `forc.rs`, `residual.rs`, `ops.rs`, `maps.rs`, `named.rs`,
-    `events.rs`, the generator's `events.rs`; `E-EVENTS-UNKNOWN` "an event holds a value not
-    known yet"); say the set instead ("walking a list in `[Str; _]` given while running").
-    Left alone here because `text-speed` was changing the evaluator's text code. Test
-    comments and `#[ignore = …]` reasons say it too (`grep -rn "not known" crates/*/tests`).
+  - ~~The evaluator's not-built messages~~ said in terms of sets (branch `text-speed`,
+    586feb89; the last three, a range's start, a float's `.holds` and `E-EVENTS-UNKNOWN`, now
+    `E-EVENTS-MANY-VALUES`, on branch `eval-gaps`). Left: code comments (about 180, `grep -rn "not known" crates/*/src`), test
+    comments and `#[ignore = …]` reasons (`grep -rn "not known" crates/*/tests`).
   - The evaluator's own names: `V::Res` is documented "a value not known when compiling",
     `index_unknown`, `not_known_to_name`, `opfields::Kind::Unknown`, view's `unknown`, the
     REPL's "the steps the value follows from what is not known yet".
-  - **Widenings** (each reproduced in `crates/graph-compiler/tests/sections`, `type_of`):
-    - `{ eq: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x ==
-      y, _ => never } } } is { eq: { left: _, right: _, value: Bool } }` is undecided (in the
-      REPL `number_operators is { eq: { left: _, right: _, value: Bool } }` comes back as
-      itself, `number_operators.eq.value is Bool` is `E-NEVER` "may have no value"): a value
-      that is `Bool` or `never` is in `Bool`. Why `Equatable`'s struct case is `{ eq:
-      Operator }`, not `value: Bool`.
-    - A residual struct tested against a struct pattern at run time (`sets.rs`, the `Struct`
-      and `Rec` and `List` arms of the run-time fit, about line 1380): each field is
-      `V::Res(sub, Any)`, though the value's set `vs` says the field's set; so a test its set
-      already decides is left to run time.
-    - Text steps on a set that is not a few texts: `upper` of a text in `r"[a-z]+"` is in all of
-      `Str` (it is in `r"[A-Z]+"`), `trim` of `r" ?[a-z]+"` likewise (`res_scalar_field`,
-      `res_text`). A few texts (`"ab" | "cd"`) are fixed (`text_step_set`).
-    - `len` of a text whose set bounds its length: `f"<{s}>".len` with `s: Str` is
-      `Int: >= 0` (it is at least 2: the template's constant parts), `(Str: != "").len` is
-      `Int: >= 0` (at least 1), `("ab" | "abc").len` likewise (`res_scalar_field`'s `len` arm
-      gives every length a `String` holds).
+  - ~~**Widenings**~~ Done (branch `eval-gaps`, tests in `sections`): a value that is `Bool`
+    where it has one (`_ => never` elsewhere) is in `Bool` (`number_operators is { eq: { left:
+    _, right: _, value: Bool } }` is `true`); the run-time fit of a struct or list given while
+    running reads each field and member in the set the value's set says (`res_part`); `len` of a
+    text keeps the lengths its set allows (`f"<{s}>".len` is `>= 2`, `(Str: != "").len` `>= 1`,
+    a regex's fewest to most characters); `upper`, `lower`, `trim` of a text in a regex are in
+    the regex of what they give (`textsets.rs`: exact for `upper` and for `trim` where the ends
+    are white space; `lower` maps `Σ` to `σ` or `ς`, a little wider; a class of more than 2^14
+    characters is not mapped, and its step is in `Str`). Left: a text's lengths are a range
+    (`(ab)+` has only even ones); `Equatable`'s struct case still says `{ eq: Operator }`.
     - A list of a map's names walks as `[r"[A-Z]{3}"; _]` already (checked; `maps.rs`'s
       `V::Res(ps[0], Any)` for the key inside the template is not what is seen).
 - **`tests/browser/events.mjs` fails at its first check** ("the page on events is shown in the
@@ -639,24 +636,106 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   `graph-web inspect::a_running_event_program_now` runs on `ev-thermostat` (07), with
   `SetTarget` and `Reading`, now that 07's static check passes.
 
+## Programs as data: what is left (branch `syntax-data`, 2026-11-28)
+
+- **A field holding a union of structs is read as one struct of their fields** (evaluator).
+  `A: { id, x: Int }; B: { id, x: Int }; U: A | B; m: { F: U };` gives `m.F.any_of` "no field
+  `any_of`; its fields are `id`, `x`", and `(m.F: A: { x: 1 }).x` has no value (`id` empty: B's
+  alternative is kept). The same for a union of fields written in one struct (`m: { A: …, B: …,
+  U: A | B }`: `m.U: a` keeps both alternatives, and with a mention of itself through `m` it
+  runs out of memory). So the syntax forms are top-level (`SyntaxOp`), not gathered as
+  `syntax.Op`; once a field holding a union reads as that union, gather them (DESIGN_TYPES §6).
+- **A bare `id` in a field's braces is each value's own** (`m: { A: { id } }; (m.A: { x: 1 }).id`
+  is the value's, not `m → A`'s): a kind written in a struct has no id of its own to tell its
+  values by. Decide whether that is the meaning (the book's Identity page says "the thing at
+  that field") or a kind needs a way to say its id.
+- **`include` as reading a file, parsing it and taking `.program`:** needs a value of the
+  language for a file's text read while compiling (the host's `Files` policy), and `parse`
+  written in the language (`parse.graph`, ROADMAP §5).
+- **`.program` of a file with `include` or `extern` items** (unsupported now), and of
+  statements that arrive while the program runs (links the evaluator: pay for what you use).
+- **`.program`'s messages** point at the places the data says, in a text of its own (spans
+  made from a text with a token at each place): an error inside such a program cannot quote
+  its text. Give `program_of` the file's text when the data was made from one.
+- **`include "f.graph" as m` with a pattern naming `m` in the file** (`match x { m => … }`)
+  reads the including struct's name: `E-PATTERN-NEVER` "`m` here is read: it is this file's
+  `m`" (found with the tour's `06_match.graph`; the tests name the include `included_`).
+
+## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
+
+Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's `str`
+(decided E, `texts.rs`), tail steps as a loop (`tail_chain`), regex prefixes stepped on one
+automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
+
+- **Lexing 60,000 chars is seconds, not well under one.** What is left is the evaluator's own
+  cost a struct: each `(longest: { … })` and each `(join: { … })` is a struct made, keyed for
+  its twins, needed (every field worked out once more under `choosing`), its `:` checked
+  (`check_refine`), each given field met with what the definition says. About 40 structs and
+  1,200 steps a token, 8 µs a struct. Candidates, measured one at a time: memo keys as
+  interned names, not `String`s (`memo_key` makes one each field); `fields()` without a
+  `BTreeSet`; no twin key for a struct given a view made just now (it can never be met again);
+  the `choosing` pass skipped for a struct whose fields are all values already.
+- **The lexer as §7 writes it** waits on OPEN_QUESTIONS 127 (how the walk asks that no text
+  beginning with the prefix is in a kind; `lex.graph` writes the begun sets by hand) and 1
+  (`longest_in: { set: k }` holds a set only under its answer).
+- **Tail steps in other ways to read**: the loop is used only in the plain way of working out
+  known values (`tail_mode`): not inside a choice made as the program runs, while only sets
+  are asked, lowered for Rust, for tooling or for the event runtime. A long `history` walk on
+  events still goes a Rust frame a step.
+- **"Not known" in the compiler**: the evaluator's messages are reworded in terms of sets
+  (branch `text-speed`, after the rename pass); what still says it is comments, the
+  `Look::NotKnown` variant (`data.rs`, read by graph-html and the tests) and a few test
+  comments.
+- **A struct kept for its twins holds its whole chain**: a chain of 100,000 structs keyed by
+  numbers (`C: { n, acc, value: … (C: { n: ^n - 1, … }).value }`) keeps all of them, about
+  5 KB each, for the twins table (a key of numbers is kept, `Held::Kept`). Dropping the
+  evaluator then went 100,000 frames deep (fixed: the twins table is emptied before the
+  structs are let go, newest first).
+
 ## Types as data, part 2: what is left (branch `types-2`, 2026-11-28)
 
-- **The sized sets as `Int: Within: { lo, hi }`** (DESIGN_TYPES §3). Restated so, every
-  test but one passes; `book::library_tests::is_unique_compares_with_eq` fails:
-  `P: EqualByFields: { a: Int32, b: Int32 }; r: [P: { a: 1, b: 2 }, P: { a: 2, b: 1 }, P: { a:
-  1, b: 2 }].is_unique;` gives `_ | false` (the `[] => rest.is_unique` arm reads `_`) when
-  `Int32` is first worked out inside that `is_unique`; with `z: 3 is Int32;` written first, or a
-  field written `a: Small` with `Small: Int: Within: { … }` named in the program, it is `false`.
-  The same with a field written inline, `a: Int: Within: { lo: -5, hi: 5 }`. Not the library
-  definition's own context (`name_value` resets `declare`, `lenient`, `active`; `choosing`,
-  `assuming`, the depth limit and `mode_tests` were tried): something worked out while the
-  `Within` behind it is first met keeps a `match` read as `_` (`declare`). Generated Rust is
-  unchanged either way (the set is the same `Desc::Range`); `graph-codegen` targets pass with
-  the sections form.
-- **A user's own `has` type whose ends are of several kinds** (a copy of `Within` written in a
-  program): its definition is checked with `left`/`right` as their sets, and `e_.at` of an end
-  chosen from `Rational | Excluded | None` there is `E-NO-FIELD`. The prelude's `Within` is not
-  checked so. (A user type over plain numbers, like the book's examples, builds.)
+- **The sized sets as `Int: Within: { lo, hi }`** (DESIGN_TYPES §3). The prelude keeps
+  `Int: >= …: <= …`. What stopped it on `types-2`, `is_unique` of `P: EqualByFields: { a:
+  Int32, … }` giving `_ | false`, is fixed (branch `eval-gaps`): `Int32` first worked out inside
+  the filter `[m for m: == first in rest]` worked `Within` out, which reads itself (`[a: Within,
+  b: Within]` in `both`; `Congruent` the same), and those reads of a name being worked out were
+  counted against the walk around them (`busy_seen`), so the walk waited (`lazy_for`) and its
+  emptiness became a test as the program runs. A read of a name worked out inside another
+  name's work is now answered when that work is done (`busy_names`, `name_value`; test
+  `a_set_first_met_inside_a_walk_leaves_the_walk_known`). The outline groups such a struct
+  (every field given, narrowing a type, a set by its `has`) as a type.
+  What stops it now: generated Rust changes. Restated so, graph's `rust` tests do not build:
+  `door_checks.rs`' `r: { w: Int32, h: Int32, q: Int64: w / h }` is `E-UNSUPPORTED` "a
+  conversion from `BigRational` to `i64`" (it was `Ratio::new(w as i64, h as i64).to_integer()
+  as i64`). Not the restatement itself: with today's prelude, any program that meets
+  `Congruent` does the same (`W: Int: >= -2147483648: <= 2147483647; M: Int: >=
+  -9223372036854775808: <= 9223372036854775807; r: { w: W, h: W, q: M: w / h };
+  r.build.visible: true; z: Congruent: { m: 2, r: 0 };`, `cargo graph expand`): without the `z`
+  line it is `Ratio<i64>`; `Within` meets `Congruent` while it is worked out, so `Int32` written
+  with it always does. Seen so far: in the lowering for Rust, after `Congruent` was worked out,
+  the quotient's `rat_bound` (facts.rs) is `None`, and the last `rat_bound` asked is of a
+  `Port(0)` in `Rational` (an `x: Rational` of a `has`?) rather than of `w`. Next: find which
+  port that is and why the export's own ports are not the ones read.
+- **A member kept by a field it works out** (found on branch `eval-gaps`; the regression it
+  makes is the book's `state/the-page.md`, graph's `the_state_chapters_page_runs`, ignored):
+  `Row: { received: [Str; _], deleted: received is [.., "x", ..] }; xs: [[Str; _]; _]; rows:
+  [[i, Row: { received: x }] for [i, x] in xs.enumerated]; kept: [p for p: [_, { deleted: false
+  }] in rows]; ks: [k for [k, _] in kept];` is `E-NEVER` "this list may have no value" at `[k, _]`:
+  a member of `kept` is seen through its set (`[_, { deleted: false, … }]`, `res_in`), and the
+  `Row` made there works `deleted` out again from `received`, so it has a value only where that
+  test gives `false` (a guard), though every member of `kept` is in the set. The page's `Todos`
+  does this (`kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs]
+  }`); it used to stop earlier, at `received.reversed` (not built, passed over), and building
+  `reversed` reached it: the page's program is refused. Tried on `eval-gaps` and backed out: a
+  value seen through its set learns the test its parts must pass (`value_state`'s `Maybe(c)`,
+  learned in `res_in` and in a walk's member view) and `need_list`/`materialize` take a guard
+  proven to hold: `ks` builds, the page then stops at `ListChanges` over the keys (a guard of
+  each row's `received` inside `keyed_changes`), and `value_state` works out every field of
+  each member seen, a cost on every walk.
+- ~~**A user's own `has` type whose ends are of several kinds**~~ Done (branch `eval-gaps`):
+  an end narrowed to `Excluded` inside a part narrowed to the type (`match left { a: Mine =>
+  … }`, `left: _`) kept the guard of the type's `valid_if` on its set, so `e_.at` read a guarded
+  set (`narrow`, matching.rs). Test `a_users_own_within_with_ends_of_several_kinds_builds`.
 - **`Range: Span: Checked: { valid_if: lo <= hi }`** in the prelude: waits on §4's comparison
   over sets (`_ <= _`).
 - **A `Union` written by hand joined with spans** keeps them as alternatives (`(W0_2 | W6_8) |

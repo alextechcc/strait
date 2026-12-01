@@ -59,8 +59,14 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `state/viewer` lint clean. Their generated Rust (`&xs[a..b]` lent, `.min`/`.max`, a whole
   quotient's `/`): branch `ev-rust`, 9d30d51 (target `slices.rs`).
 - [ ] `Changed`'s `old`/`new` narrowed so a page patches a text node, never adds/removes it.
-- [ ] `cargo graph lint` accepts the 7 examples that run; the TodoMVC and events browser
-  suites confirmed.
+- [x] `cargo graph lint` accepts the 7 examples that run (branch `lint-fixes`, d8d33555,
+  8e04fafe: a watcher's `receive` covered by a `Changed` and a `None` arm, a thing leaving `None`
+  out refused as at the start, an event's `to` read by the runtime; cargo-graph's WAITING
+  empty; `kept_agrees`' TodoMVC on). Left: the TodoMVC and events browser suites, not run there;
+  TodoMVC's values asked with no event: `reversed` as the program runs is built (branch
+  `eval-gaps`, target `reversed.rs`); they wait now for `id[k]` with a key given while
+  running (TODO.md). The book's `state/the-page.md` waits on a member kept by a field it works
+  out (TODO.md).
 
 ## 3. Cleanups decided 2026-11-28
 
@@ -87,6 +93,11 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `parallel` for walks on rayon, target `parallel.rs`). Left: the `LRU` table in the
   generator, `i32` in the evaluator for `Int32`, the parallel threshold (TODO.md).
 
+- [ ] The generator finds library kinds by their spelling (`kind_of.get("TickRequest")`, `Tick`,
+  `Changed`, `RunDone`, `Start`, the rate fields, `LIB_SETS`), a CLAUDE.md violation found by the
+  rename pass: read them by identity (the library's own definitions), and write the rate
+  lowering from the library's definitions rather than natively in the generator.
+
 ## 4. Types as data (DESIGN_TYPES §2–4)
 
 - [x] `Checked` (shared with §3's `Sound` removal): branch `types-1`, commit e4cee3a.
@@ -99,8 +110,9 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   tests ac2c93f).
 - [~] Number sets in the prelude: `Span`, `Excluded`, `Within`, `Congruent` with `has`,
   `both`, `either`; `numset.rs` as the tested fast form (`library_tests.rs`, `number_sets`);
-  branch `types-2`. Left: `Int8` … `UInt64` restated as `Int: Within: { … }` (TODO.md, "Types
-  as data, part 2").
+  branch `types-2`. Left: `Int8` … `UInt64` restated as `Int: Within: { … }`: `is_unique`'s
+  failure is fixed (branch `eval-gaps`); it waits on the Rust form of a quotient in a program
+  that meets `Congruent` (TODO.md, "Types as data, part 2").
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 
@@ -108,10 +120,18 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `symbols`); the Rust parser checked against them (decided 2026-11-25). Branch `op-tables`,
   a076078: the parser climbs by its own copy (`graph_syntax::book::operators`), checked by
   `operators_agree_with_the_parser`.
-- [ ] Evaluator speed: texts as `String`/`char` with views (decided E), tail steps as loops,
-  regex automata stepped a char at a time. Measure lexing 60,000 chars first.
-- [ ] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
-  D), and a converter from the Rust tree for agreement tests.
+- [~] Evaluator speed: texts as `String`/`char` with views (decided E), tail steps as loops,
+  regex automata stepped a char at a time. Measure lexing 60,000 chars first. Branch
+  `text-speed`: built and measured (IMPLEMENTATION_LOG, "Texts as views"; lexing 1,000 chars
+  went past 800 MB before, 60,000 now run). Left (TODO.md, "Texts and the evaluator's speed"):
+  the evaluator's own cost a struct (60,000 chars is seconds, not well under one), and the
+  lexer as §7 writes it waits on OPEN_QUESTIONS 127 and 1.
+- [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
+  D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
+  (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,
+  DESIGN_TYPES §6 says why), the converter and its agreement on every program of the
+  repository and every book block, `SyntaxFile`'s `program`. Left: `include` as a file's `program` (needs `parse.graph` and file reading);
+  gathering the forms as `syntax.…` (an evaluator gap, TODO.md).
 - [ ] `parse.graph`: statements, lexer over `Lexeme.any_of`, descent and precedence climbing,
   recovery, places, messages.
 - [ ] Agreement on every program in the repository and the fixpoint; then the compiler reads

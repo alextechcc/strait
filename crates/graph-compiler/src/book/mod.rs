@@ -45,6 +45,7 @@ pub(crate) mod named;
 pub mod opfields;
 pub mod outline;
 pub(crate) mod ops;
+pub(crate) mod programs;
 pub(crate) mod regex;
 pub(crate) mod residual;
 pub(crate) mod rules;
@@ -55,12 +56,16 @@ pub mod settings;
 pub mod silence;
 pub(crate) mod show;
 pub(crate) mod strict;
+pub(crate) mod texts;
+pub(crate) mod textsets;
 pub(crate) mod twins;
 pub(crate) mod unused;
 pub(crate) mod val;
 pub(crate) mod vol;
 pub mod view;
 pub mod inspect;
+/// What `GRAPH_FIELD_PROFILE` counted: the fields worked out most, and how often.
+pub use eval::field_profile_take;
 
 #[cfg(test)]
 mod library_tests;
@@ -805,11 +810,16 @@ impl Ev {
                 // a list written as a struct (`Cons: { … }`) is checked on its own fields;
                 // the others are the library's, read only where needed
                 let derived = self.list_derived_fields(&sv)?;
+                let handles_events = self.handles_events_pub(&sv);
                 for f in sv.fields() {
                     if derived.contains(&f) {
                         continue;
                     }
                     let x = self.field(&sv, &f, proc_macro2::Span::call_site())?;
+                    // what a thing sends is read by the runtime, which reads where it goes
+                    if handles_events && f == "send" {
+                        self.note_sent(&x);
+                    }
                     // a field holds a value, so it may not be empty (section 3). A field
                     // found empty only because it needs itself, and that has somewhere to
                     // start (`lo: Int32: <= hi`), is one the compiler cannot work out for a

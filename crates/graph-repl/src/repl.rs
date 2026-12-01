@@ -863,7 +863,7 @@ const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "graph",
-                "the steps the value follows from what is not known yet",
+                "the steps the value follows from sets of many values",
             ),
         ],
     ),

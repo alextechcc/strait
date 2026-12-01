@@ -230,7 +230,7 @@ fn s18_5() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #1 (`wrap`'s `into`), and `floor` of an exact number not known when compiling"]
+#[ignore = "OPEN_QUESTIONS #1 (`wrap`'s `into`), and `floor` of a set of many exact numbers"]
 fn s18_5_wrap_and_division() {
     for src in [
         "f: { a: Int32, b: Int32, value: (wrap: { n: a + b, into: Int32 }).value };",

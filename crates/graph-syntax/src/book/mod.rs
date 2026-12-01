@@ -5,6 +5,7 @@
 //! written: several statements about one name stay separate, and nothing is rewritten.
 
 pub mod ast;
+pub mod data;
 pub mod operators;
 pub mod parse;
 pub mod silence;

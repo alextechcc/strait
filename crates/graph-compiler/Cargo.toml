@@ -16,6 +16,8 @@ num-traits.workspace = true
 num-integer = "0.1"
 stacker = "0.1"
 regex = "1"
+# the tree of a regex, to work out the texts a text step gives a set of texts (`textsets.rs`)
+regex-syntax = "0.8"
 regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "dfa-build", "dfa-search", "unicode", "perf"] }
 # Not used here: these two lines give `memchr` and `libc` the features the rest of the
 # workspace turns on (axum's `memchr/default`, rustyline's `libc/extra_traits`). The compiler

@@ -841,7 +841,7 @@ impl Marks {
                         self.value(source);
                     }
                     GenKind::Of { list } => self.todo.push(V::List(list.clone())),
-                    GenKind::Count { .. } => {}
+                    GenKind::Count { .. } | GenKind::Chars(_) => {}
                 }
             }
             V::Res(_, x) | V::Guarded(_, x) | V::Cmp(_, x) => self.value(x),

@@ -1690,7 +1690,7 @@ fn takes_apart(e: &Expr) -> bool {
 
 /// The parts written in brackets as a list: members, then perhaps `..rest` at the end
 /// (`ExprKind::List`), or with a `..` before the end (`ExprKind::Concat`).
-fn list_of_parts(parts: Vec<Part<Expr>>, span: Span) -> Expr {
+pub(crate) fn list_of_parts(parts: Vec<Part<Expr>>, span: Span) -> Expr {
     let inner = parts.len().saturating_sub(1);
     if !parts[..inner].iter().any(|p| p.is_spread()) {
         let mut items = Vec::new();
@@ -2061,7 +2061,7 @@ fn without_subject(e: &Expr, x: &str) -> Option<String> {
 
 /// An expression as text, without the parentheses `Display` puts around every group.
 /// The comparison written `text`.
-fn compare_of(text: &str) -> Compare {
+pub(crate) fn compare_of(text: &str) -> Compare {
     [Compare::Eq, Compare::Ne, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge]
         .into_iter()
         .find(|c| c.text() == text)
@@ -2069,7 +2069,7 @@ fn compare_of(text: &str) -> Compare {
 }
 
 /// The node of the binary operator written `text` (other than `..`, `..=` and `is`).
-fn binop_of(text: &str) -> BinOp {
+pub(crate) fn binop_of(text: &str) -> BinOp {
     match text {
         ":" => BinOp::Both,
         "|" => BinOp::Either,

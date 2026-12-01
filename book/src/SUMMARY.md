@@ -63,6 +63,7 @@
     - [Stores](library/stores.md)
     - [Values that may be missing, maps and sets](library/values-that-may-be-missing.md)
     - [Values by key, in order](library/values-by-key-in-order.md)
+    - [The program's text as data](library/the-programs-text-as-data.md)
 - [Case study: units](units/README.md)
     - [Quantities and units](units/quantities.md)
     - [The operators](units/operators.md)

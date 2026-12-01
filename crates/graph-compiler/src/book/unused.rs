@@ -81,6 +81,25 @@ impl Ev {
         }
     }
 
+    /// `v` is what a thing that handles events sends (its `send`: an event, `None`, or a list
+    /// of them): the runtime reads each event's `to`, to know where it goes.
+    pub fn note_sent(&mut self, v: &V) {
+        match v {
+            V::List(l) => {
+                for x in l.items.iter().chain(l.tail.iter()) {
+                    self.note_sent(x);
+                }
+            }
+            V::Union(xs) => xs.iter().for_each(|x| self.note_sent(x)),
+            V::Choice(_, a, b) => {
+                self.note_sent(a);
+                self.note_sent(b);
+            }
+            V::Guarded(_, x) | V::Res(_, x) => self.note_sent(x),
+            other => self.note_read(other, "to"),
+        }
+    }
+
     /// The program read every field of `v` (a walk, a value shown).
     pub fn note_read_all(&mut self, v: &V) {
         let mut svs = Vec::new();

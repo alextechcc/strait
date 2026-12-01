@@ -720,7 +720,7 @@ impl Ev {
         // what each member gives, as a set: a value not known is in its set
         let member = set_of_member(&member);
         if matches!(src, V::Res(..)) {
-            return unsupported(span, "walking a list not known when compiling");
+            return unsupported(span, "walking a list that is a set of many lists");
         }
         let source_name = match &f.clauses[0].list.kind {
             ast::ExprKind::Name(n) => Some(n.name.clone()),
@@ -875,7 +875,7 @@ impl Ev {
                             None => {
                                 return unsupported(
                                     *span,
-                                    "walking a list not known when compiling",
+                                    "walking a list that is a set of many lists",
                                 )
                             }
                         }
@@ -946,7 +946,7 @@ impl Ev {
                 V::Guarded(..) => {
                     return unsupported(
                         span,
-                        "joining two walks on values not known when compiling",
+                        "joining two walks on sets of many values",
                     )
                 }
                 _ => {}
@@ -1063,7 +1063,7 @@ impl Ev {
                     None => {
                         return unsupported(
                             span,
-                            "a name given twice, with values not known when compiling",
+                            "a name given twice, with sets of many values",
                         )
                     }
                 },

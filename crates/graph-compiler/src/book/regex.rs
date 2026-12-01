@@ -98,6 +98,12 @@ fn answered(asked: Asked, answer: impl FnOnce(&Asked) -> Option<bool>) -> Option
     a
 }
 
+/// The automaton of a regex as written between its quotes, matching the whole text (built
+/// once per regex): what `texts.rs` steps a char at a time.
+pub(crate) fn whole_dfa(src: &str) -> Option<Rc<dense::DFA<Vec<u32>>>> {
+    dfa(src)
+}
+
 /// An anchored DFA matching the whole text (built once per pattern).
 fn dfa(pat: &str) -> Option<Rc<dense::DFA<Vec<u32>>>> {
     if let Some(d) = DFAS.with(|m| m.borrow().get(pat).cloned()) {
@@ -152,6 +158,11 @@ fn exists(a: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
         }
     }
     Some(false)
+}
+
+/// Whether some text is in both patterns (`None`: the automata are too large to look through).
+pub(crate) fn patterns_meet(a: &str, b: &str) -> Option<bool> {
+    answered((a.to_string(), b.to_string(), Question::Both), |(p, q, _)| exists(p, q, |x, y| x && y))
 }
 
 /// The shortest text accepted by `a` and not by `b`, when there is one and the automata are
@@ -225,7 +236,16 @@ impl Ev {
     /// something known to be a text.
     pub fn fits_regex(&mut self, v: &V, r: &Rc<RegexV>, span: Span) -> R<Fit> {
         match v {
-            V::Val(Value::Str(s)) => Ok(if r.re.is_match(s) { Fit::Yes } else { Fit::No }),
+            V::Val(Value::Str(s)) => {
+                // a part of a longer text, asked about as it grows: the automaton stepped on
+                // from where the shorter part left it (`texts.rs`)
+                let stepped = if self.texts_as_written { None } else { super::texts::fits_text_stepped(&r.src, s) };
+                let yes = match stepped {
+                    Some(b) => b,
+                    None => r.re.is_match(s),
+                };
+                Ok(if yes { Fit::Yes } else { Fit::No })
+            }
             // a value known to be something else: a regex asks only about something known to
             // be a text (section 2), as a bound asks only about something with a `cmp`
             V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) => err(
@@ -384,7 +404,7 @@ impl Ev {
                 arms
             }
         };
-        self.eval_match(value, &arms, env, e.span)
+        self.eval_match(value, &arms, env, e.span, false)
     }
 }
 

@@ -249,12 +249,24 @@ impl Ev {
                 // says is asked)
                 let hears = if self.declare > 0 { None } else { self.hearing(sv).ok() };
                 let none = match &hears {
-                    Some(h) if !self.hears_none(h)? => V::Never,
+                    Some(h) if !self.hears_none(h)? => {
+                        // a thing the program holds starts with no step: with no `None` in
+                        // what it hears, it has no value then, and the program does not start
+                        if sv.has("id") && self.cx.term_const_bool(some) != Some(true) {
+                            return Ok(Some(self.no_value_before_an_event(sv, h)));
+                        }
+                        V::Never
+                    }
                     _ => self.none_value(),
                 };
+                // (a value it watches is heard as any `Changed`: a step's is about the value
+                // as it was then)
                 let member = match hears {
-                    Some(hears) if !super::events::watches(self, &hears)? => self.meet(member, hears, Span::call_site())?,
-                    _ => member,
+                    Some(hears) => {
+                        let kinds = super::events::heard_kinds(self, &hears)?;
+                        self.meet(member, kinds, Span::call_site())?
+                    }
+                    None => member,
                 };
                 let d = self.to_desc(&member);
                 let t1 = self.cx.index_term(*t, z, d);
@@ -266,19 +278,25 @@ impl Ev {
         if matches!(&steps, V::List(l) if l.items.is_empty() && l.tail.is_none()) {
             if let Ok(hears) = self.hearing(sv) {
                 if !self.hears_none(&hears)? {
-                    let heard = self.receive_written(sv).unwrap_or_else(|| self.set_text(&hears, 0));
-                    self.field_why.insert((Rc::as_ptr(sv) as usize, "receive".to_string()), (
-                        Rc::downgrade(sv),
-                        format!(
-                            "before its first event `receive` is `None`, and the thing hears `{heard}`, which leaves it out: write `receive: None | {heard}` to give it a value then, and say it in a `None =>` arm"
-                        ),
-                    ));
-                    return Ok(Some(V::Never));
+                    return Ok(Some(self.no_value_before_an_event(sv, &hears)));
                 }
             }
         }
         let n = V::Val(Value::Num(crate::value::Rat::from_integer(0.into())));
         Ok(Some(self.index(steps, n, Span::call_site())?))
+    }
+
+    /// The `receive` of a thing that hears `hears`, which leaves `None` out, before its first
+    /// event: no value, and why (said where it is needed: the struct, the program's start).
+    fn no_value_before_an_event(&mut self, sv: &Rc<StructV>, hears: &V) -> V {
+        let heard = self.receive_written(sv).unwrap_or_else(|| self.set_text(hears, 0));
+        self.field_why.insert((Rc::as_ptr(sv) as usize, "receive".to_string()), (
+            Rc::downgrade(sv),
+            format!(
+                "before its first event `receive` is `None`, and the thing hears `{heard}`, which leaves it out: write `receive: None | {heard}` to give it a value then, and say it in a `None =>` arm"
+            ),
+        ));
+        V::Never
     }
 
     /// What a thing writes of its `receive`, as written (`Push | Lock`, a kind narrowed in
@@ -353,7 +371,25 @@ impl Ev {
         }
         let V::ListSet(ls) = &said else { return Ok(said) };
         let member = self.meet(ls.member.clone(), hears, Span::call_site())?;
+        // every event that arrived has its `place` in the whole run (`events.graph`, `Event`),
+        // given by the runtime whatever its kind says: a whole number from 0
+        let placed = self.placed();
+        let member = match self.meet(member.clone(), placed, Span::call_site())? {
+            // (a kind that cannot be given a `place`: as it says)
+            V::Never => member,
+            m => m,
+        };
         Ok(V::ListSet(Rc::new(ListSetV { source: ls.source.clone(), member, source_name: ls.source_name.clone() })))
+    }
+
+    /// `{ place: Nat }`: what the runtime gives every event that arrives, its place in the
+    /// whole run (`events.graph`, `Event`), whatever its kind says.
+    pub(crate) fn placed(&mut self) -> V {
+        V::Struct(StructV::new(
+            vec![Piece::Given { name: "place".into(), val: V::Ty(crate::value::range(Some(crate::value::rat(0)), None, true)) }],
+            None,
+            &self.made,
+        ))
     }
 
     /// The statement `i`, whose value is `v`, when it is a topic: what the runtime gives it.

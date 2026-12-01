@@ -80,6 +80,23 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   and value, and keep the values: `[p for [_, p] in [[p.y, p] for p in ps].sorted]`.
   Where two keys are the same, the values are compared too, so they need a `cmp`.
 - `int` and `f64` of a text are the number it spells (the `F64` nearest it), or `NotANumber`.
+- `chars` of a text is the list of its characters, each a text of one character, in order. A
+  character is a Unicode scalar value, as Rust's `char`: `"日本".chars` is `["日", "本"]`, and
+  an `é` written as one code point is one character, but written as `e` and a combining accent
+  it is two. A text's `len` is the `len` of its `chars`. Reading `chars`, a part of it
+  (`cs[2..5]`) or its `rest` (`[c, ..rest]`) copies nothing: the list is the text seen from a
+  position, as Rust's `&s[a..b]` is (the evaluator, and the Rust made, hold a text as Rust's
+  `str`).
+
+  ```graph
+  word:  "naïve";
+  n:     word.len;       // 5
+  third: word.chars[2];  // "ï"
+  tail: match word.chars {
+      [first, ..rest] => rest.len,  // 4
+      []              => 0,
+  };
+  ```
 - `enumerated` is each member with its position, `[[0, a], [1, b], …]`: the same as
   `[[i, xs[i]] for i in 0..xs.len]`. `pairs` is each member with the one after it,
   `[[a, b], [b, c], …]`, one fewer than `len`. Each is a list, so they chain, and changing or

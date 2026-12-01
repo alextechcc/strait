@@ -428,7 +428,7 @@ fn taking_apart_a_list_input() {
 }
 
 #[test]
-#[ignore = "not built: whether a list not known when compiling is in a narrower set of lists (`ok: [Level; _]`), member by member as the program runs"]
+#[ignore = "not built: whether a list in a set of many lists is in a narrower set of lists (`ok: [Level; _]`), member by member as the program runs"]
 fn rest_patterns_and_member_tests_while_compiling() {
     let t = |xs: &str, v: &str| {
         shows(
@@ -443,7 +443,7 @@ fn rest_patterns_and_member_tests_while_compiling() {
 }
 
 #[test]
-#[ignore = "not built: a member of a list not known when compiling, read by position (`ys[0]` after `match xs.len { > 0 => … }`)"]
+#[ignore = "not built: a member of a list that is a set of many lists, read by position (`ys[0]` after `match xs.len { > 0 => … }`)"]
 fn lengths_while_compiling() {
     shows(
         &format!("{VECTORS}r: (ends: {{ xs: [5, 6] }}).value;"),

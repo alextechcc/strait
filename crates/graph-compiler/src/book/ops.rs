@@ -285,7 +285,7 @@ impl Ev {
             if let V::Res(t, _) = v {
                 let d = self.cx.term_desc[*t as usize].clone();
                 if k == NK::Exact && matches!(*d, Desc::F64 | Desc::F32) {
-                    return unsupported(span, "exact arithmetic on the number a float that arrives holds (take the `F64` itself, or `.holds` known when compiling)");
+                    return unsupported(span, "exact arithmetic on the number a float that arrives holds (take the `F64` itself, or `.holds` of one number)");
                 }
             }
         }
@@ -302,7 +302,7 @@ impl Ev {
             }
             return unsupported(
                 span,
-                "arithmetic on a value that is not known to be one kind of number",
+                "arithmetic on a value whose set holds more than one kind of number",
             );
         }
         // an exact number beside a float becomes the nearest float of its kind, and an `F32`
@@ -434,9 +434,32 @@ impl Ev {
                 self.comparison(op, V::Val(x), V::Val(y), span)
             }
             (V::Val(x), V::Val(y)) => Ok(self.compare_vals(op, &x, &y)),
+            // two views of the chars of texts, asked whether they are equal: the parts of the
+            // texts they view, compared as Rust compares them (`texts.rs`); a list of one-char
+            // texts is equal to another exactly when the texts they spell are
+            (a, b) if matches!(op, ast::Compare::Eq | ast::Compare::Ne)
+                && super::texts::as_chars(&a).is_some()
+                && super::texts::as_chars(&b).is_some() =>
+            {
+                let ((x, i), (y, j)) = (super::texts::as_chars(&a).unwrap(), super::texts::as_chars(&b).unwrap());
+                let same = x.text[x.byte(i.min(x.end))..x.byte(x.end)] == y.text[y.byte(j.min(y.end))..y.byte(y.end)];
+                Ok(V::Val(self.cx.bool_val(same == (op == ast::Compare::Eq))))
+            }
+            // a list worked out a member at a time that ends (the chars of a text): compared as
+            // the list of its members
+            (a, b) if (matches!(a, V::Gen(..)) || matches!(b, V::Gen(..)))
+                && matches!(a, V::Gen(..) | V::List(_))
+                && matches!(b, V::Gen(..) | V::List(_)) =>
+            {
+                let (Some(x), Some(y)) = (self.list_items(&a, span)?, self.list_items(&b, span)?) else {
+                    return unsupported(span, "comparing lists that do not end");
+                };
+                let (x, y) = (Rc::new(ListV { items: x, tail: None }), Rc::new(ListV { items: y, tail: None }));
+                self.compare_lists(op, &x, &y, span)
+            }
             (V::List(x), V::List(y)) => self.compare_lists(op, &x, &y, span),
             (V::List(_), _) | (_, V::List(_)) => {
-                unsupported(span, "comparing a list with a value not known")
+                unsupported(span, "comparing a list with a set of many values")
             }
             (a, b) => self.compare_res(op, a, b, span),
         }
@@ -517,7 +540,7 @@ impl Ev {
                     if e.bool_val() == Some(false) {
                         return self.compare(op, x.items[i].clone(), y.items[i].clone(), span);
                     }
-                    return unsupported(span, "ordering lists whose members are not known");
+                    return unsupported(span, "ordering lists whose members are sets of many values");
                 }
             }
         }

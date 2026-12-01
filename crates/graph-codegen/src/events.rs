@@ -1482,7 +1482,7 @@ impl<'a> L<'a> {
             ["at_most"] => Ok(Some(RateKind::AtMost(self.field(o, "at_most")?))),
             ["in_groups_of"] => match self.field(o, "in_groups_of")? {
                 V::Int(n, _) if (1..=4096).contains(&n) => Ok(Some(RateKind::Groups(n as usize))),
-                _ => not_built("a group whose size is not known when compiling"),
+                _ => not_built("a group whose size is a set of many sizes"),
             },
             _ => Err(Error::new("E-MATCH", sp(), format!("`{}` has more than one rate (`{}`): one a piece", o.path.join("."), written.join("`, `")))),
         }

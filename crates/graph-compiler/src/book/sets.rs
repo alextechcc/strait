@@ -557,6 +557,26 @@ impl Ev {
 
     fn meet_inner(&mut self, a: V, b: V, span: Span) -> R<V> {
         use V::*;
+        // what is met most, decided at once: a number in a range of numbers it is in (`n: Nat`
+        // given 5), and the chars of a text in a set of lists of texts (`cs: [Str; _]`); what
+        // is not in it goes the long way, which says why
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if let (Val(Value::Num(n)), Ty(d)) = (x, y) {
+                if let crate::value::Desc::Range { lo, hi, whole } = &**d {
+                    let inside = lo.as_ref().is_none_or(|l| n >= l)
+                        && hi.as_ref().is_none_or(|h| n <= h)
+                        && (!*whole || n.is_integer());
+                    if inside && self.export_read_of(x).is_none() {
+                        return Ok(x.clone());
+                    }
+                }
+            }
+            if let (Some(_), ListSet(_)) = (super::texts::as_chars(x), y) {
+                if self.fits_list_forms(x, y, span)? == Some(Fit::Yes) {
+                    return Ok(x.clone());
+                }
+            }
+        }
         // a name of the file an exported struct reads (its copy, `own_copy`) with a set that
         // holds all of it: it, as it is, so that where it is read is still seen
         // (`U: { id: sel }` with `id: Str`)
@@ -797,6 +817,13 @@ impl Ev {
 
     /// A value not known, now known to be in `s`.
     pub fn res_in(&mut self, t: TermId, s: V) -> R<V> {
+        // a set that has members only where a test holds: the value is in the set there, and
+        // has none elsewhere (the guard is the value's, not part of its set)
+        if let V::Guarded(c, x) = &s {
+            let (c, x) = (*c, (**x).clone());
+            let r = self.res_in(t, x)?;
+            return Ok(super::eval::guard(c, r));
+        }
         if let V::Listed(l) = &s {
             let m = l.members.clone();
             return self.res_in(t, m);
@@ -1101,6 +1128,12 @@ impl Ev {
                     let fb = self.fits(b, s, span)?;
                     return Ok(self.fit_select(*c, fa, fb));
                 }
+                // a value that may have none (`match x { n: Number => n == 1, _ => never }`)
+                // is in the union where it has one: what it is there is asked, whole (a
+                // `Bool` given while running is in `true | false`, though in neither alone)
+                if let Guarded(_, x) = v {
+                    return self.fits(x, s, span);
+                }
                 let mut acc = Fit::No;
                 for x in xs.iter() {
                     let f = self.fits(v, x, span)?;
@@ -1290,7 +1323,7 @@ impl Ev {
             (Struct(_) | List(_), Ty(_) | Num(_)) => Ok(Fit::No),
             (Struct(_), List(_)) => Ok(Fit::No),
             (Struct(_) | List(_), Res(..) | Choice(..) | Guarded(..)) => {
-                super::eval::unsupported(span, "comparing a struct with a value not known")
+                super::eval::unsupported(span, "comparing a struct with a set of many values")
             }
             // the subject is a set of many values
             (a, b) => {
@@ -1390,7 +1423,8 @@ impl Ev {
                         if matches!(want, Res(..) | Choice(..) | Guarded(..)) {
                             continue;
                         }
-                        let fit = self.fits(&V::Res(sub, Rc::new(V::Any)), &want, span)?;
+                        let part = self.res_part(t, vs, sub, &Value::kw(&f), span);
+                        let fit = self.fits(&part, &want, span)?;
                         let kf = self.from_term(k);
                         let both = self.fit_and(kf, fit);
                         acc = self.fit_and(acc, both);
@@ -1408,7 +1442,8 @@ impl Ev {
                     let sub = self
                         .cx
                         .term(Term::Field(t, Value::kw(f)), crate::types::any());
-                    let fit = self.fits(&V::Res(sub, Rc::new(V::Any)), want, span)?;
+                    let part = self.res_part(t, vs, sub, &Value::kw(f), span);
+                    let fit = self.fits(&part, want, span)?;
                     let kf = self.from_term(k);
                     let both = self.fit_and(kf, fit);
                     acc = self.fit_and(acc, both);
@@ -1444,7 +1479,8 @@ impl Ev {
                     let sub = self
                         .cx
                         .term(Term::Field(t, Value::int(i as i64)), crate::types::any());
-                    let f = self.fits(&V::Res(sub, Rc::new(V::Any)), it, span)?;
+                    let part = self.res_part(t, vs, sub, &Value::int(i as i64), span);
+                    let f = self.fits(&part, it, span)?;
                     acc = self.fit_and(acc, f);
                 }
                 return Ok(acc);
@@ -1467,6 +1503,33 @@ impl Ev {
             _ => return super::eval::unsupported(span, "this test as the program runs"),
         };
         Ok(self.from_term(term))
+    }
+
+    /// The field or position `k` of a value given while running (`t`, in `vs`), read as the
+    /// term `sub`: in the set `vs` says it is in (`{ a: UInt8 }`'s `a` is in `UInt8`), so that
+    /// a test of it that its set decides is decided now. `Any` where `vs` says nothing of it.
+    fn res_part(&mut self, t: TermId, vs: &V, sub: TermId, k: &Value, span: Span) -> V {
+        let set = match (vs, k) {
+            (V::Rec(fs), Value::Kw(f)) => fs.iter().find(|(g, _)| **g == **f).map(|(_, x)| x.clone()),
+            (V::Struct(_) | V::Union(_) | V::Inter(_), Value::Kw(f)) => {
+                // (a field the set says nothing of is any value: no error is told here)
+                self.lenient += 1;
+                let x = self.get_field(V::Res(t, Rc::new(vs.clone())), f, span);
+                self.lenient -= 1;
+                match x {
+                    Ok(V::Res(_, x)) => Some((*x).clone()),
+                    Ok(x @ V::Val(_)) => Some(x),
+                    _ => None,
+                }
+            }
+            (V::List(l), Value::Num(i)) => {
+                let i = num_traits::ToPrimitive::to_usize(i.numer()).unwrap_or(usize::MAX);
+                l.items.get(i).cloned().or_else(|| self.res_member_set(vs))
+            }
+            (_, Value::Num(_)) => self.res_member_set(vs),
+            _ => None,
+        };
+        V::Res(sub, Rc::new(set.unwrap_or(V::Any)))
     }
 
     /// The test, as the program runs, that the exact number `t` is in `ns`: in one of its
@@ -1610,7 +1673,7 @@ impl Ev {
                                     acc.push(v);
                                 }
                             } else if let ast::Left::Pattern(p) = &st.left {
-                                if p.names().iter().any(|n| n.name == f) {
+                                if p.makes(f) {
                                     let v = self.pattern_piece(st, f, &env2, false)?;
                                     acc.push(v);
                                 }
@@ -2349,6 +2412,8 @@ pub fn question_key(v: &V) -> Option<String> {
 /// such a list, or a choice made as the program runs between such lists.
 fn ends_written(v: &V) -> bool {
     match v {
+        // the chars of a text end where the text does
+        V::Gen(g, _) if matches!(g.kind, GenKind::Chars(_)) => true,
         V::List(l) => match &l.tail {
             None => true,
             Some(t) => ends_written(t),

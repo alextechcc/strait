@@ -48,19 +48,10 @@ const REFUSED: &[(&str, &str, usize)] = &[
 /// every warning it has. (The parser's error set names errors it never produces.)
 const WARNED: &[(&str, &str)] = &[
     ("crates/graph-web/examples/error_sets.graph", "W-UNUSED"),
-    // not shown on purpose: the `to` of an event sent is said to be read by nothing, though
-    // the runtime reads it (the lint does not see the runtime read a `send`); this flips when
-    // it does
-    ("crates/graph/examples/sensor/sensor.graph", "W-UNUSED"),
 ];
 
 /// The examples that wait for the evaluator, each file and why: not checked until it is fixed.
-const WAITING: &[(&str, &str)] = &[
-    // programs on `EventHandler` that run on the runtime (`graph/tests/all/event_examples.rs`)
-    // but that the lint, checking them with no event, stops on
-    ("crates/graph-web/examples/todomvc.graph", "builds and lints; asked its values in a REPL with no event, the REPL's stack overflows"),
-    ("examples/tour/10_rust.graph", "W-UNUSED: `to` added to `Shown` (the runtime reads an event's `to`; the lint of a file that exports does not see it)"),
-];
+const WAITING: &[(&str, &str)] = &[];
 
 fn examples() -> Vec<PathBuf> {
     let r = root();
@@ -237,4 +228,62 @@ fn the_thermostat_passes_its_check() {
     // read, more than the step budget)
     let (ok, text) = lint(&root().join("examples/events/07_thermostat.graph"));
     assert!(ok, "{text}");
+}
+
+#[test]
+fn the_event_test_programs_lint_quietly() {
+    // (a watcher's `match receive { c: Changed => …, None => … }` covers what it hears: the
+    // `Changed`s of the value it watches, and `None`; an event's `to` is read by the runtime)
+    let dir = root().join("crates/graph/tests/programs/events");
+    let mut files = Vec::new();
+    graph_files(&dir, &mut files);
+    assert!(files.len() >= 10, "{files:?}");
+    for f in &files {
+        let (ok, out) = lint(f);
+        assert!(ok && out.trim().is_empty(), "{} should build quietly:\n{out}", f.display());
+    }
+}
+
+#[test]
+fn todomvc_is_checked_with_no_event() {
+    // (asked before any event, its filter and theme are worked out, and its list, what is
+    // left to do and the page get past `reversed` of the events, a list given while running,
+    // which is built; what stops them now is the next thing not built, `id[k]` with a key
+    // given while running, TODO.md)
+    let f = root().join("crates/graph-web/examples/todomvc.graph");
+    let (ok, out) = lint(&f);
+    assert!(ok && out.trim().is_empty(), "todomvc should build quietly:\n{out}");
+    let text = std::fs::read_to_string(&f).unwrap();
+    let p = graph_compiler::Source::text(&text)
+        .relative_to(f.parent().map(Path::to_path_buf))
+        .evaluate()
+        .unwrap_or_else(|e| panic!("{e}"));
+    for path in ["todomvc.filter", "todomvc.theme"] {
+        if let Err(e) = p.type_of(path) {
+            panic!("`{path}` with no event: {e}");
+        }
+    }
+    for path in ["todomvc.left", "todomvc.todos", "todomvc.added", "todomvc.view"] {
+        if let Err(e) = p.type_of(path) {
+            assert!(!e.to_string().contains("reversed"), "`{path}` with no event: {e}");
+        }
+    }
+}
+
+#[test]
+fn a_thing_that_leaves_none_out_is_refused() {
+    // it has no value before its first event, so the program would not start: the lint says
+    // so, as the runtime does
+    let dir = std::env::temp_dir().join(format!("cargo-graph-none-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("echo.graph");
+    std::fs::write(
+        &f,
+        "Ping: { id }; Pong: { id };\npager: Entity: { id };\necho: EventHandler: { id, receive: Ping, send: match receive { _: Ping => Pong: { to: pager } } };\n",
+    )
+    .unwrap();
+    let (ok, out) = lint(&f);
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(!ok, "{out}");
+    assert!(out.contains("error[E-NEVER]") && out.contains("write `receive: None | Ping`"), "{out}");
 }

@@ -184,7 +184,9 @@ impl Ev {
                 }
                 let mut shape = any_list(items.len(), rest.is_some());
                 let mut f = self.fits(v, &shape, p.span)?;
-                if f == Fit::No && !matches!(v, V::List(_) | V::Never) {
+                // (a list worked out a member at a time, or the chars of a text, is a list
+                // value: what does not fit the list shape does not fit the struct either)
+                if f == Fit::No && !matches!(v, V::List(_) | V::Gen(..) | V::Never) {
                     // A list written out as a struct (`Cons: { first: 10, rest: Empty }`):
                     // the pattern is short for the library's shapes, `[]` for `Empty` and
                     // `[a, ..r]` for `Cons: { first: a, rest: r }` (OPEN_QUESTIONS 6).
@@ -432,6 +434,12 @@ impl Ev {
             V::Never => Ok(V::Never),
             V::Res(t, vs) => {
                 let m = self.meet_sets((**vs).clone(), s.clone(), span)?;
+                // (inside the arm the value has one: a set met with a condition that may not
+                // hold, `Excluded`'s, is that set there, as for a value below)
+                let m = match m {
+                    V::Guarded(_, x) => (*x).clone(),
+                    other => other,
+                };
                 self.res_in(*t, m)
             }
             V::Choice(c, a, b) => {
@@ -638,7 +646,7 @@ impl Ev {
             if names {
                 return super::eval::unsupported(
                     p.span,
-                    "taking apart with `..` before the end a list whose members are not known when compiling",
+                    "taking apart with `..` before the end a list that is a set of many lists",
                 );
             }
             return Ok(f);
@@ -715,6 +723,7 @@ impl Ev {
         arms: &[ast::Arm],
         env: &Env,
         span: Span,
+        tail: bool,
     ) -> R<V> {
         let sv = self.eval(subject, env)?;
         let sv = self.need(sv, subject.span)?;
@@ -847,7 +856,7 @@ impl Ev {
         // decided while compiling: the first arm that fits, with none above it to ask
         if tests.is_empty() {
             return match first_yes {
-                Some(y) => self.take_nth(&sv, arms, y, &is_default, &fits, env),
+                Some(y) => self.take_nth(&sv, arms, y, &is_default, &fits, env, tail),
                 // the arms must cover everything the value is known to be (section 5)
                 None => {
                     let what = match self.short_value(&sv) {
@@ -937,7 +946,7 @@ impl Ev {
                 let mut known = above.clone();
                 known.push((t, true));
                 self.arm_known = known;
-                let r = self.take_nth(&sv, arms, k, &is_default, &fits, env);
+                let r = self.take_nth(&sv, arms, k, &is_default, &fits, env, false);
                 self.arm_known.clear();
                 let r = r?;
                 results.push((Some(t), r));
@@ -945,7 +954,7 @@ impl Ev {
             }
             if let Some(y) = first_yes {
                 self.arm_known = above.clone();
-                let r = self.take_nth(&sv, arms, y, &is_default, &fits, env);
+                let r = self.take_nth(&sv, arms, y, &is_default, &fits, env, false);
                 self.arm_known.clear();
                 let r = r?;
                 results.push((None, r));
@@ -1003,7 +1012,7 @@ impl Ev {
                     break;
                 }
                 if is_default[i] {
-                    out.push(self.take_default(&left, arm, env)?);
+                    out.push(self.take_default(&left, arm, env, false)?);
                     left = V::Never;
                     break;
                 }
@@ -1014,7 +1023,7 @@ impl Ev {
                 let s = self.pat_set(&arm.pattern, env)?;
                 let part = if f == Fit::Yes { left.clone() } else { self.narrow(&left, &s, arm.span)? };
                 if !part.is_never() {
-                    out.push(self.take_arm(&part, arm, env)?);
+                    out.push(self.take_arm(&part, arm, env, false)?);
                 }
                 left = if f == Fit::Yes { V::Never } else { self.minus(left, &s)? };
                 taken.push(s);
@@ -1129,7 +1138,8 @@ impl Ev {
 
     /// The arm `k` taken: inside it, the value is known to be in the arm's set and in none
     /// of the sets of the arms above it (section 5).
-    fn take_nth(&mut self, sv: &V, arms: &[ast::Arm], k: usize, is_default: &[bool], fits: &[Fit], env: &Env) -> R<V> {
+    #[allow(clippy::too_many_arguments)]
+    fn take_nth(&mut self, sv: &V, arms: &[ast::Arm], k: usize, is_default: &[bool], fits: &[Fit], env: &Env, tail: bool) -> R<V> {
         let above: Vec<usize> = (0..k).filter(|&j| fits[j] != Fit::No && !is_default[j]).collect();
         let v = if above.is_empty() {
             sv.clone()
@@ -1140,9 +1150,9 @@ impl Ev {
             }
         };
         if is_default[k] {
-            self.take_default(&v, &arms[k], env)
+            self.take_default(&v, &arms[k], env, tail)
         } else {
-            self.take_arm(&v, &arms[k], env)
+            self.take_arm(&v, &arms[k], env, tail)
         }
     }
 
@@ -1636,7 +1646,9 @@ impl Ev {
         Ok(String::new())
     }
 
-    fn take_arm(&mut self, sv: &V, arm: &ast::Arm, env: &Env) -> R<V> {
+    /// The arm taken for `sv`. `tail`: the `match` is the tail of a field being worked out,
+    /// and so is the arm's result (`Ev::tail_here`).
+    fn take_arm(&mut self, sv: &V, arm: &ast::Arm, env: &Env, tail: bool) -> R<V> {
         let known = std::mem::take(&mut self.arm_known);
         let mut binds = Vec::new();
         self.walk(sv, &arm.pattern, env, &mut binds, true)?;
@@ -1650,10 +1662,11 @@ impl Ev {
         }
         let env2 = push(env, Frame::Local(m));
         self.note_never_arm(arm);
+        self.tail_here = tail && known.is_empty();
         self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
     }
 
-    fn take_default(&mut self, sv: &V, arm: &ast::Arm, env: &Env) -> R<V> {
+    fn take_default(&mut self, sv: &V, arm: &ast::Arm, env: &Env, tail: bool) -> R<V> {
         let known = std::mem::take(&mut self.arm_known);
         let mut m = HashMap::new();
         if let ast::PatternKind::Name(n) = &arm.pattern.kind {
@@ -1661,6 +1674,7 @@ impl Ev {
         }
         let env2 = push(env, Frame::Local(m));
         self.note_never_arm(arm);
+        self.tail_here = tail && known.is_empty();
         self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
     }
 
