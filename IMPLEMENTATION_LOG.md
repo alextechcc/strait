@@ -6588,7 +6588,7 @@ other, each in a program of its own. **Coverage: 313 programs read as the Rust p
 them (2,195 statements), the prelude, `html.graph` and `parse.graph` among them; 0 differ; 6 the
 Rust parser refuses.** The fixpoint: `parse.graph` (121 statements) read alike (65 s).
 
-Tests run (after merging `book-implementation-wip` at 5315ddf8): graph-compiler lib and
+Tests run (after merging `book-implementation-wip` at 5315ddf8; lib and `sections` again at 35ef8c0b): graph-compiler lib and
 `sections`; graph `all` (`book_examples`, `library`, `event`); graph-html; graph-codegen
 `targets`; the slow `parse_graph_reads_itself` and `parse_graph_coverage`. Not run: the full
 tiers.
