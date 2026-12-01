@@ -7043,4 +7043,7 @@ Tests: new `s04_fields_by_name::a_struct_with_fields_called_first_and_len_is_rea
 `outline::tests::a_struct_with_fields_called_first_and_rest_is_no_list`, and two more cases in
 `s07_for::a_struct_with_fields_called_first_and_len_is_walked_as_its_fields`. Run: graph-compiler
 lib and `sections` (61 and 803 passed); graph `book_examples`, `library`, `optimizer` and
-`event` (191 passed). Not run: the full tiers.
+`event` (191 passed). After merging `book-implementation-wip` (845322cb): `sections` 804 passed;
+the graph tests 191 passed and 1 failed, `optimizer::a_parallel_sum_of_floats_is_warned_about`
+(no `W-FLOAT-ORDER`), which fails the same with `book-implementation-wip`'s own compiler
+sources, so it came in with that branch. Not run: the full tiers.
