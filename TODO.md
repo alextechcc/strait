@@ -779,9 +779,10 @@ coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
   struct, round 3"): a spread was worked out twice at each level of the walk, and two
   definitions' disjointness worked out each time; every program of the repository now reads
   within the budget (44 alike, 1,875 names; `order.graph` 6.7 s → 0.3 s) but `html.graph`
-  (23 million steps of 20). Branch `eval-gaps-2`: `html.graph` in 13.4 million steps (a long
-  list met again keyed by its address, a `for`'s pattern set worked out once a walk, what a
-  struct set says of a field kept where it reads nothing of the value asked; IMPLEMENTATION_LOG,
+  (23 million steps of 20). Branch `eval-gaps-2`: `html.graph` in 15.9 million steps (a
+  `for`'s pattern set worked out once a walk, what a struct set says of a field kept where it
+  reads nothing of the value asked; a long list keyed by its address once met again gave 13.4
+  but held 286 MB more parsing the prelude, and was taken out; IMPLEMENTATION_LOG,
   "Evaluator gaps, round 2"). What is left there is a scan of a file's top scope (about 200
   names) for each name read that is not in an inner one (`tool_in_frame`, a `for` over a
   list), and a `ToolContext` made for each scope entered (its definition's statements worked

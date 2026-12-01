@@ -290,6 +290,8 @@ const AGREE: &[&str] = &[
     "crates/graph-web/examples/inputs.graph",
     // (a name two `in` parts of one `for` make: one name with both places, branch `eval-gaps-2`)
     "crates/graph/examples/units/units.graph",
+    // (within the budget since branch `eval-gaps-2`: 15.9 million steps)
+    "crates/graph-html/html.graph",
 ];
 
 #[test]

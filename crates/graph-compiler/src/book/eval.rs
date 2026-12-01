@@ -495,9 +495,6 @@ pub struct Ev {
     /// Each struct value needed so far that has a key, by its key, with the values the key
     /// names kept alive (`twins.rs`).
     pub twins: super::val::FastMap<super::twins::SKey, super::twins::Held>,
-    /// The addresses of the long lists last met as a value given to a struct (`twins.rs`,
-    /// `value_key`), a few in each slot: a long list met again is known by its address.
-    pub long_lists_met: Box<[usize; super::twins::LONG_MET_SLOTS]>,
     /// What a struct set's statements say of one field, kept for the next value asked whether
     /// it is in the set, where they read nothing of the value (`fits_struct`): by the set, the
     /// field and the way to read; the set held weakly, so an entry answers only while it lives.
@@ -970,7 +967,6 @@ impl Ev {
             checking_structs: Vec::new(),
             made: Made::default(),
             twins: Default::default(),
-            long_lists_met: Box::new([0; super::twins::LONG_MET_SLOTS]),
             set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
             writing_pattern: false,

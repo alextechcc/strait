@@ -527,8 +527,9 @@ makes 3,700 (IMPLEMENTATION_LOG, "The parser's speed and memory, round 2").
 - **A long list has no key** (tried: by where it is kept). Keyed so, a context holding the
   library's index would have one, and `html.graph`'s names took 18.8 million steps rather than
   23; but each step of the parser handed a long list on was then kept in the twins table, and
-  the whole prelude's parse held 360 MB more. Taken out. (Since `eval-gaps-2` a long list is
-  keyed by its address once it is met again: below.)
+  the whole prelude's parse held 360 MB more. Taken out. (Tried again on `eval-gaps-2`, keyed
+  only once met again: 15.9 → 13.4 million steps, and 286 MB more held parsing the prelude.
+  Taken out again.)
 
 **Choices taken while building `eval-gaps-2` (no question needed unless named; recorded here;
 IMPLEMENTATION_LOG, "Evaluator gaps, round 2"):**
@@ -550,11 +551,6 @@ IMPLEMENTATION_LOG, "Evaluator gaps, round 2"):**
   pattern is: the compiler's definition finder and `tool_names` both give
   `{ k: x + y for k: x in a.dims, k: y in b.dims }`'s `k` the places of both parts. In
   `tool_names` a name the pattern (or an earlier part) made already is made again, not read.
-- **A long list met again is keyed by its address** (`twins.rs`, `VKey::ListAt`): the first
-  time a list longer than a key holds member by member is given to a struct it has no key, as
-  before; met again (the same list: an index every lookup reads, the token list every step of
-  a parser reads) it is known by its address, held weakly as a struct known by its address is.
-  A list met once (an accumulator, a new list at each step) never makes a key.
 - **The set of a `for`'s pattern `x: set` is worked out once a walk** (`within_set`,
   `walk_within`): it is worked out where the pattern is, never from the member, so it is the
   same for every member; a walk worked out a member at a time keeps it with the walk (not in a

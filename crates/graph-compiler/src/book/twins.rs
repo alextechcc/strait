@@ -52,8 +52,6 @@ pub enum VKey {
     Struct(usize),
     List(Vec<VKey>, Option<Box<VKey>>),
     Gen(usize, usize),
-    /// A long list met again, by its address (`value_key`).
-    ListAt(usize),
     /// A set held as one value (`== S`), by where the set is kept.
     Held(usize),
     /// A struct with no key (a set, `NewTodo` waiting for its `value`), known by what it is
@@ -67,7 +65,7 @@ impl VKey {
     /// a time), anywhere inside it.
     fn by_address(&self) -> bool {
         match self {
-            VKey::Struct(_) | VKey::Gen(..) | VKey::Shape(..) | VKey::Held(_) | VKey::ListAt(_) => true,
+            VKey::Struct(_) | VKey::Gen(..) | VKey::Shape(..) | VKey::Held(_) => true,
             VKey::List(xs, tail) => xs.iter().any(VKey::by_address) || tail.as_ref().is_some_and(|t| t.by_address()),
             _ => false,
         }
@@ -135,9 +133,6 @@ const KEY_LIST_MAX: usize = 4096;
 /// A program kept for a run of events meets its long lists again each round (a page's
 /// rows), and keys them up to `KEY_LIST_MAX`.
 const KEY_LIST_PLAIN_MAX: usize = 16;
-
-/// How many long lists `value_key` remembers having met (`Ev::long_lists_met`).
-pub const LONG_MET_SLOTS: usize = 1024;
 
 /// How deep structs given to structs are looked for among those needed before.
 const KEY_DEPTH_MAX: u32 = 32;
@@ -418,18 +413,6 @@ impl Ev {
             V::List(l) => {
                 let most = if self.vol_on() { KEY_LIST_MAX } else { KEY_LIST_PLAIN_MAX };
                 if l.items.len() > most {
-                    // a long list given again, the same list (an index read by every lookup,
-                    // a token list read by every step of a parser), is known by its address:
-                    // its twin holds it, so the address is its own while the twin lives
-                    // (held weakly, as a struct known by its address). One met once (an
-                    // accumulator, `[..^toks, t]`, a new list at each step) has no key, so
-                    // that what a key holds is not made for each step.
-                    let at = Rc::as_ptr(l) as usize;
-                    let slot = &mut self.long_lists_met[(at >> 4) % LONG_MET_SLOTS];
-                    if *slot == at {
-                        return Some(VKey::ListAt(at));
-                    }
-                    *slot = at;
                     return None;
                 }
                 let mut items = Vec::with_capacity(l.items.len());

@@ -6890,26 +6890,30 @@ name `made` already again (merged) rather than reading it. `units.graph` (169 na
 `AGREE`. Tests: `tooling::names_of_patterns`.
 
 **3. `tool_names` of `html.graph`** (1,546 names read, 216 statements): 23.2 million steps
-(over the 20 million budget) → 13.4 million, 10.7 s → 7.2 s (the `sections` test binary, the
+(over the 20 million budget) → 15.9 million, 10.7 s → 8.8 s (the `sections` test binary, the
 budget raised to see the first). Profiled with `GRAPH_FIELD_PROFILE` and, for the while, a
 count of expressions worked out by place (taken out again):
 
-- **A long list met again is keyed by its address** (`twins.rs`, `VKey::ListAt`, `Ev::long_lists_met`):
-  a list longer than a key holds member by member had no key, so no struct given one (the
-  library's index, a file's entries, every `ToolContext`) was shared. The first time such a
-  list is given it still has none; given again (the same list) it is known by its address, its
-  entry held weakly as a struct known by its address. 23.2 → 18.8 million.
 - **The set of a `for`'s pattern `x: set` is worked out once a walk** (`matching.rs`,
   `within_set` and `walk_within`; `forc.rs`, `for_clauses`; a lazy walk keeps it in its `Gen`):
-  it is worked out where the pattern is, never from the member. 18.8 → 17.5 million.
+  it is worked out where the pattern is, never from the member.
 - **What a struct set's statements say of a field, where they read nothing of the value
   asked, is kept for the next value** (`sets.rs`, `set_field_statements`, `says_alone`;
   `Ev::set_field_said`, by the set held weakly, the field, the pieces left to ask and the way
   to read): `[d for d: { name: == wanted } in frame]` worked `== wanted` out for each member
-  (685,000 times). 17.5 → 13.4 million. Not in a run of events (a round may read names that
-  grew).
-- Tried: keying a copy (`{ ..cx, frames: … }`) in the plain way of reading: the contexts were
-  shared, and the steps did not fall (19.1 million); not kept.
+  (685,000 times), and `x: SyntaxStatement: { left: SyntaxName: { name: == d.name } }` its
+  `d.name` for each statement of the file for each name of it. With the first, 23.2 → 15.9
+  million; the library outline these programs read 3.4 → 2.4 million.
+- Tried and taken out: **a long list met again keyed by its address** (`VKey::ListAt`, the
+  second time the same list is given to a struct): 15.9 → 13.4 million, but the whole
+  prelude's parse held 286 MB more (1,454 → 1,740 MB; each step of the parser is given the
+  same token list, so each got a key), as on `eval-cost-3`. And keying a copy (`{ ..cx,
+  frames: … }`) in the plain way of reading: the contexts were shared, and the steps did not
+  fall.
+
+`html.graph` now reads alike (1,112 names) and is in `AGREE`. The rest of the evaluator, in
+release (`textbench`, the prelude as at 9c4530e5): lexing 60,000 chars 2.88 → 2.77 s (heap
+77 MB); the whole prelude parsed 25.6 s, heap 1,546 MB → 24.8 s, 1,470 MB.
 
 What is left is algorithmic in `tooling.graph`: each name read that its inner scopes do not
 make is looked for along the file's top scope (about 200 names) with a walk, and each scope
