@@ -776,6 +776,11 @@ impl Ev {
                 Ok(leaf(w))
             }
             V::Val(x) => Ok(leaf(fmt_value(x))),
+            // a set held as one value: written as it is written, `== Rational`
+            V::Held(s) => {
+                let s = (**s).clone();
+                Ok(leaf(format!("== {}", self.set_text(&s, 1))))
+            }
             V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
             V::Lazy(i) => match self.resolve_lazy(*i)? {
                 Some(x) => self.view_shape(&x, b, span),

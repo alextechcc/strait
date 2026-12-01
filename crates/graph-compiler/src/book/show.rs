@@ -248,6 +248,8 @@ impl Ev {
                 }
             }
             V::Val(x) => Ok(fmt_value(x)),
+            // a set held as one value: written as it is written, `== Rational`
+            V::Held(s) => Ok(format!("== {}", self.set_text(s, 1))),
             V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
             V::Lazy(i) => match self.resolve_lazy(*i)? {
                 Some(x) => self.show_value(&x, span),
@@ -342,6 +344,7 @@ impl Ev {
             V::Num(ns) => numset_text(ns),
             V::Sect(s) => s.text.clone(),
             V::Cmp(op, x) => format!("{} {}", op.text(), self.set_text(x, depth + 1)),
+            V::Held(x) => format!("== {}", self.set_text(x, depth + 1)),
             V::Res(_, s) => self.set_text(&s.clone(), depth),
             V::Lazy(i) => self.defs[*i].name.clone(),
             V::Gen(..) => match self.list_items(v, Span::call_site()) {

@@ -96,7 +96,7 @@ impl Ev {
             P::Any => Ok(Fit::Yes),
             P::Test(e) => {
                 let s = self.eval_pattern_set(e, env)?;
-                let s = self.as_pattern(s);
+                let s = self.as_pattern_expr(s);
                 // a set written empty fits nothing anywhere: a mistake (section 4)
                 if s.is_never() && self.same_everywhere(e, env) {
                     return Err(super::Error::new(
@@ -506,7 +506,7 @@ impl Ev {
             P::Any => V::Any,
             P::Test(e) => {
                 let s = self.eval_pattern_set(e, env)?;
-                self.as_pattern(s)
+                self.as_pattern_expr(s)
             }
             P::Within { pattern, set } => {
                 let a = self.pat_set(pattern, env)?;

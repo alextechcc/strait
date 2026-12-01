@@ -105,6 +105,27 @@ fn is_on_a_set_gives_what_each_part_gives() {
     assert!(left.contains("n < 4") || left.contains("n is < 4"), "{left}");
 }
 
+/// OPEN_QUESTIONS 127 (a): `x is P` over a set is the set of its answers, and as a pattern
+/// that is the set of what it holds, so `true is (f"{p}{Str}" is Word)` asks whether some text
+/// that begins with `p` is a word. The same when a name holds the struct that asks it, whose
+/// fields nobody narrows are then each one member to choose: what that changes is a name read
+/// as a pattern, not an expression.
+#[test]
+fn a_test_over_a_set_is_the_set_of_its_answers() {
+    let src = "Word: r\"[A-Za-z_][A-Za-z0-9_]*\";\np: \"ab\";\nm: \"a-\";\n\
+               some: f\"{p}{Str}\" is Word;\nnone: f\"{m}{Str}\" is Word;\n\
+               c: true is (f\"{p}{Str}\" is Word);\nd: true is (f\"{m}{Str}\" is Word);\n\
+               g: false is (f\"{p}{Str}\" is Word);\n\
+               Begins: { q: Str, value: true is (f\"{q}{Str}\" is Word) };\n\
+               b1: Begins: { q: \"a-\" };\nb2: Begins: { q: \"x\" };\n";
+    shows(src, "none", "false");
+    shows(src, "c", "true");
+    shows(src, "d", "false");
+    shows(src, "g", "true");
+    shows(src, "b1.value", "false");
+    shows(src, "b2.value", "true");
+}
+
 // A value that is a `Bool` where it has one (`_ => never` elsewhere) is in `Bool`: where it
 // has none there is nothing to ask (TODO.md, the widenings the rename pass found).
 #[test]

@@ -638,20 +638,18 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 
 ## Programs as data: what is left (branch `syntax-data`, 2026-11-28)
 
-- **A field holding a union of structs is read as one struct of their fields** (evaluator).
-  `A: { id, x: Int }; B: { id, x: Int }; U: A | B; m: { F: U };` gives `m.F.any_of` "no field
-  `any_of`; its fields are `id`, `x`", and `(m.F: A: { x: 1 }).x` has no value (`id` empty: B's
-  alternative is kept). The same for a union of fields written in one struct (`m: { A: …, B: …,
-  U: A | B }`: `m.U: a` keeps both alternatives, and with a mention of itself through `m` it
-  runs out of memory). So the syntax forms are top-level (`SyntaxOp`), not gathered as
-  `syntax.Op`; once a field holding a union reads as that union, gather them (DESIGN_TYPES §6).
+- ~~A field holding a union of structs is read as one struct of their fields~~ Settled by
+  OPEN_QUESTIONS 1 (a) (branch `parse-graph`): a field written `F: U` holds some member of
+  `U`; `F: == U` holds the union itself, read as that union (`F.any_of` its alternatives), so
+  the forms are gathered as `syntax: { Op: == SyntaxOp, … }` (test
+  `the_forms_gathered_as_syntax`).
 - **A bare `id` in a field's braces is each value's own** (`m: { A: { id } }; (m.A: { x: 1 }).id`
   is the value's, not `m → A`'s): a kind written in a struct has no id of its own to tell its
   values by. Decide whether that is the meaning (the book's Identity page says "the thing at
   that field") or a kind needs a way to say its id.
 - **`include` as reading a file, parsing it and taking `.program`:** needs a value of the
-  language for a file's text read while compiling (the host's `Files` policy), and `parse`
-  written in the language (`parse.graph`, ROADMAP §5).
+  language for a file's text read while compiling (the host's `Files` policy); `parse`
+  written in the language is built (`parse.graph`, below).
 - **`.program` of a file with `include` or `extern` items** (unsupported now), and of
   statements that arrive while the program runs (links the evaluator: pay for what you use).
 - **`.program`'s messages** point at the places the data says, in a text of its own (spans
@@ -660,6 +658,45 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
 - **`include "f.graph" as m` with a pattern naming `m` in the file** (`match x { m => … }`)
   reads the including struct's name: `E-PATTERN-NEVER` "`m` here is read: it is this file's
   `m`" (found with the tour's `06_match.graph`; the tests name the include `included_`).
+
+## parse.graph: what is left (branch `parse-graph`, 2026-11-30)
+
+`parse.graph` (in the library, DESIGN_TYPES §7) reads statements, operators by their ranks,
+lists, braces, walks, matches, texts with holes, `include` and `extern` as the Rust parser
+does (`tests/sections/parse_graph.rs`; coverage in IMPLEMENTATION_LOG, "parse.graph"). Left:
+
+- **`// silence:` comments** (`SyntaxFile.silences`): not read; the agreement test compares
+  statements, the file's doc and errors only.
+- **Error messages and places:** a statement that cannot be read gives an `E-SYNTAX` with a
+  message in most of the Rust parser's words, but no `help`, `because` or `fixes`, and the
+  Rust parser's habits (`->`, `export`'s message with the `build` setting to write, `E-ID-KEY`
+  for a bare `id` in a walk, a reserved word's hint in each place) only in part. Not compared
+  yet: the Rust parser stops at the first error, `parse.graph` goes on; compare the first.
+- **A statement that cannot be read is left out:** keep its name (a `SyntaxUnparsed` right
+  side) so that tooling still knows it is defined.
+- **Texts with holes:** a hole's spec as written (the Rust parser writes it in Rust's
+  order, `{x: >5}` as `{:>5}`), named widths (`{x:>w$}`), an escape inside a hole's code, a
+  `\` at a line's end, and `text`/`with` deeper inside a hole than its whole value (the
+  Rust parser writes each with one `^` more) are not read yet.
+- **Not lexed:** block comments (`/* */`), raw texts with more than one `#`, `r#name`, byte
+  texts, a number with an exponent or written in another base (the Rust parser refuses
+  them; `parse.graph` reads `0x1F` as `0` and a suffix).
+- **Speed and memory** (IMPLEMENTATION_LOG, "parse.graph"): 30,000 chars of the prelude take
+  17 s and 2.2 GB; the whole prelude, and so the fixpoint (`parse.graph` reading itself),
+  goes past the 2.5 GB guard. To try: let go of the structs of a statement's descent once its
+  node is made (they are kept for their twins while the node lives); the lexer's question
+  `true is (f"{p}{Str}" is k)` without making a template's terms for every prefix (the
+  automaton stepped over `p` answers it, `regex::begun`); the tokens of a statement as a view
+  (`ts[i..]`) rather than a list copied at each `[t, ..rest]`.
+- **An unclosed bracket** makes the rest of the file one statement (the `;`s after it are
+  inside the bracket); the Rust tokenizer refuses the whole text. Cut a statement also where
+  a line starts a new `name:` at the top, or say where the bracket opens.
+- **`p: (parse: { … })` as a name of a user's program** is checked as any value: works since
+  `as_pattern_expr`; a user file that defines a parser of its own (recursive descent over a
+  list of structs) is checked definition by definition with each given its set, which costs
+  more the more alternatives the sets the givens are in have (`SyntaxExpr`'s 25). The
+  coinductive cuts in `fits`/`disjoint` (sets.rs) keep that finite; measure before relying
+  on it.
 
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 

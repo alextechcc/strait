@@ -2477,6 +2477,67 @@ SyntaxFile: { id, path: Str, doc: Str | None, statements: [SyntaxItem; _], silen
 /// §6): it is what the language means by a text, so it cannot be written in it.
 program_of: { path: Str, statements: List, value: _ };
 
+/// The forms gathered under one name, each set held as one value (`== SyntaxOp`; written
+/// `SyntaxOp`, a field would be some value of the form, OPEN_QUESTIONS 1): `syntax.Op` is
+/// `SyntaxOp`, and `syntax.Expr.any_of` lists the kinds of expression. A form's own name,
+/// `SyntaxOp`, is the same set.
+///
+/// ```
+/// [a.id for a in syntax.Expr.any_of].len
+/// syntax.Op.id == SyntaxOp.id
+/// ```
+syntax: {
+    Pos:           == SyntaxPos,
+    Place:         == SyntaxPlace,
+    Statement:     == SyntaxStatement,
+    Inclusion:     == SyntaxInclusion,
+    RustPath:      == SyntaxRustPath,
+    ExternType:    == SyntaxExternType,
+    ExternRustFn:  == SyntaxExternRustFn,
+    Item:          == SyntaxItem,
+    Name:          == SyntaxName,
+    Numeral:       == SyntaxNumeral,
+    Quoted:        == SyntaxQuoted,
+    Regex:         == SyntaxRegex,
+    Truth:         == SyntaxTruth,
+    Outer:         == SyntaxOuter,
+    Anything:      == SyntaxAnything,
+    Nothing:       == SyntaxNothing,
+    Identity:      == SyntaxIdentity,
+    FieldName:     == SyntaxFieldName,
+    Field:         == SyntaxField,
+    Index:         == SyntaxIndex,
+    Slice:         == SyntaxSlice,
+    Range:         == SyntaxRange,
+    Prefixed:      == SyntaxPrefixed,
+    Section:       == SyntaxSection,
+    Subject:       == SyntaxSubject,
+    PatternTest:   == SyntaxPatternTest,
+    Op:            == SyntaxOp,
+    List:          == SyntaxList,
+    Spread:        == SyntaxSpread,
+    Repeated:      == SyntaxRepeated,
+    Braces:        == SyntaxBraces,
+    Copy:          == SyntaxCopy,
+    Walk:          == SyntaxWalk,
+    Clause:        == SyntaxClause,
+    Match:         == SyntaxMatch,
+    Arm:           == SyntaxArm,
+    Unparsed:      == SyntaxUnparsed,
+    Expr:          == SyntaxExpr,
+    Narrowed:      == SyntaxNarrowed,
+    ListPattern:   == SyntaxListPattern,
+    StructPattern: == SyntaxStructPattern,
+    FieldPattern:  == SyntaxFieldPattern,
+    Pattern:       == SyntaxPattern,
+    Error:         SyntaxError,     // (an id is one value already)
+    Warning:       SyntaxWarning,
+    Fix:           == SyntaxFix,
+    Diagnostic:    == SyntaxDiagnostic,
+    Silence:       == SyntaxSilence,
+    File:          == SyntaxFile,
+};
+
 // ======================================================================== the program
 //
 // Every program is this file with the program in the middle (DESIGN_OPTIMIZER.md): the

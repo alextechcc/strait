@@ -4,7 +4,8 @@
 //!
 //!     cargo run --release -p graph-compiler --example textbench -- <program> <file> <n> <path>...
 //!
-//! `-` for `file` gives no `input`. Prints the time of each step and the peak memory.
+//! `-` for `file` gives no `input`; a path written `path?` prints the set the value is known
+//! to be in. Prints the time of each step and the peak memory.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -55,6 +56,14 @@ fn main() {
     eprintln!("evaluated in {} ms", t0.elapsed().as_millis());
     for path in &args[3..] {
         let t = Instant::now();
+        // `path?` asks for the set the value is known to be in
+        if let Some(path) = path.strip_suffix('?') {
+            match p.type_of(path) {
+                Ok(s) => println!("{path} in {s}"),
+                Err(e) => println!("{path}: {}", e.render(Some(&args[0]), Some(&src))),
+            }
+            continue;
+        }
         match p.show(path) {
             Ok(s) => {
                 let s = if s.len() > 400 { format!("{}… ({} bytes)", &s[..s.char_indices().nth(400).map(|x| x.0).unwrap_or(s.len())], s.len()) } else { s };

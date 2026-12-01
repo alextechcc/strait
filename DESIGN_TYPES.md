@@ -341,6 +341,64 @@ SyntaxDiagnostic: { id, code: Str, message: Str, place: SyntaxPlace, severity: S
 
 Each pass is a field over the one before; an edit works out again only what it touched.
 
+**Status (branch `parse-graph`, 2026-11-30).** Built: `parse.graph`, in the library
+(`crates/graph-compiler/src/book/parse.graph`, after `events.graph`): `(parse: { text, path
+}).statements`, `.errors` and `.doc` are the values of the syntax forms the Rust parser's tree
+converts to (§6), statement for statement and node for node, places counted from each
+statement's `at`. It reads statements, every operator by its rank, prefix operators and
+bounds, sections, `x is P`, ranges (`..=` as the parser writes it, `b + 1`), postfix reads,
+lists (spreads, `[x; n]`, walks), braces (fields, puns, copies, `{ k: v for … }`), `match`,
+texts with holes (`f"…"`, `t"…"`, read into what they are short for), `include` and `extern`,
+`///` and `//!` lines. Question 127 (a) is what the lexer stops by; `Begins` is gone from
+`lex.graph`. Agreement: `tests/sections/parse_graph.rs` (fast tier: small programs and the
+tour; slow tier: every program the converter's test reads, with the count printed). Coverage
+and speed: IMPLEMENTATION_LOG, "parse.graph". Not built: TODO.md, "parse.graph: what is left".
+
+### Choices taken while building `parse.graph` (no question needed; recorded here)
+
+- **In the library, not a file a program includes.** §8 already calls `parse` as a library
+  name. A file of the program is checked definition by definition with each field nobody
+  narrows read as its set (a definition is worked out for every value it could be given): a
+  recursive descent then lexes a set of texts (not built) and narrows sets of the recursive
+  forms by each other (each check of `SyntaxExpr`'s 25 alternatives starts the others again).
+  The library's definitions are checked where they are used, as `split_from` and `numeral`
+  are. Every name it adds is spelt `parse_…` (`Lexeme…`, `ParseNode`, `ParseContext`,
+  `Parsed`, `ParseFailure`, `ParseToken` for the kinds), as the prelude's own steps are, so
+  that no program's pattern reads one by chance (the frozen-names test lists them).
+- **The kinds of token are `LexemeSpace`, `LexemeComment`, `LexemeWord`, `LexemeNumber`,
+  `LexemeQuoted`, `LexemeRaw` (`r"…"`, `r#"…"#`) and `LexemeSymbol`**, `Lexeme` their union in
+  that order (`Number` is the prelude's numbers). `parse_longest_in: { cs, set: == k, … }`
+  passes each kind as itself (question 1 (a)) and stops where `true is (f"{p}{Str}" is set)`
+  is `false` (question 127 (a)).
+- **Statements are cut while lexing** (`parse_tokens`, one tail loop): a `;` at bracket
+  depth 0 ends a statement, and texts and comments are tokens, so a `;` inside one never
+  counts: §7.1's fold over chars and §7.2's lexer in one pass. Each statement's tokens are
+  then read on their own, so one that cannot be read does not spoil the others.
+- **A token is `ParseToken: { text, lo, hi, doc }`**: its place in the file and the `///`
+  lines written just before it (a doc before a closing bracket is never read, as the Rust
+  parser drops it). `////` is a plain comment, as in Rust; `//!` lines are the file's.
+- **What a piece of the descent gives:** `Parsed: { id, node, rest }` or `ParseFailure: {
+  id, message, lo, hi }`. Both have an `id`: structs are open, so a value without `message`
+  could still be narrowed to have one, and a `match` tells the two apart by their ids. A
+  node is said to be a `ParseNode: { id: _, place: SyntaxPlace }`, not `SyntaxPattern |
+  SyntaxItem`: what the descent makes is a form either way, and the narrower set made each
+  `Parsed` check its node against every alternative.
+- **Places are the file's during the descent, and counted from statements after it**
+  (`parse_relative`, pass 3): a struct pattern (`{ x: p }` in an arm) and `{ k: v for … }` turn
+  statements into a pattern or a list member whose places count from the statement around,
+  which one pass after the descent does once.
+- **A symbol's place is its first char** (`op_place` of `==` is the first `=`), as the Rust
+  parser's tokens are one char each; a word's (`and`) is the word.
+- **A list pattern's tokens are matched as `ParseToken: { text: "(" }`**, a set, not the
+  struct pattern `{ text: "(" }`: in an arm a struct pattern names its fields (`text`), and two
+  of them in one list pattern would ask for the same `text` twice.
+- **Recovery:** a statement that cannot be read is left out and its error (`E-SYNTAX`, the
+  Rust parser's message where it says the same thing, the place in the file) is in `errors`;
+  the next statement is read from its own first token.
+- **Texts with holes** are read in the language as the Rust parser reads them: the pieces of
+  the text, `{{`/`}}` kept, each hole's code lexed and read where it is written, `{x:?}` a
+  `{:?}` in the text; a hole that is the name `text` or `with` is written `^text`.
+
 1. **Statements:** split at each `;` outside braces, brackets, texts and comments
    (`text.statements`, a fold over chars). Each statement is lexed and parsed from its own
    start.
@@ -372,9 +430,11 @@ Each pass is a field over the one before; an edit works out again only what it t
    Names and scopes (`defs`, `uses`, the book's "Where a name is looked for"); to the core
    (`|` → `either`, `:` → `both`, conditions → operator structs, literals → makers); checks →
    `[Diagnostic; _]` per definition from `.program`; optimizer passes (DESIGN_OPTIMIZER).
-5. **Not written yet:** `statements`, `prefixes`, `longest_in`, `longest`, `without_prefix`,
-   `past`, `postfix`, `braces`, `brackets`, `match_arms`, `closed_by`, `numeral` as a field
-   of texts, `unquoted`.
+5. **Written as steps of `parse.graph`** (structs of the library, `parse_…`): the statements
+   (`parse_tokens`), `parse_longest_in`, `parse_past`, the postfix reads, braces, brackets,
+   `match` arms, `parse_unquoted`. **Not written as fields of texts yet:** `prefixes`,
+   `longest`, `without_prefix`, `closed_by`, `numeral` (each is a step of the parser, not a
+   field a text has).
 6. **The operator tables (built 2026-11-28, branch `op-tables`).** `operators` in
    `graphlang.graph`; the Rust parser climbs by its own copy (`graph_syntax::book::operators`)
    and a compiler test (`operators_agree_with_the_parser`) checks the two entry for entry,

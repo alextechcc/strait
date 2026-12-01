@@ -126,9 +126,106 @@ fn build_dfa(pat: &str) -> Option<dense::DFA<Vec<u32>>> {
         .ok()
 }
 
+thread_local! {
+    /// The regexes that are the texts beginning with a text written (`f"{p}{Str}"`, made by
+    /// `template_set`), each as `text_pattern` writes it, with that text.
+    static BEGUN: std::cell::RefCell<HashMap<String, Rc<str>>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Notes that the regex `src` is the texts that begin with `prefix`.
+pub(crate) fn note_begun(src: &str, prefix: &str) {
+    BEGUN.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 1 << 16 {
+            m.clear();
+        }
+        m.insert(format!("(?:{src})"), Rc::from(prefix));
+    });
+}
+
+/// The text the texts of the pattern `p` begin with, when `p` is every text that begins with
+/// one (`note_begun`).
+fn begun(p: &str) -> Option<Rc<str>> {
+    BEGUN.with(|m| m.borrow().get(p).cloned())
+}
+
+thread_local! {
+    /// Of each state of an automaton (by the automaton's place and the state): whether some
+    /// text from it is accepted, and whether every one is.
+    static REACH: std::cell::RefCell<HashMap<(usize, StateID), (bool, bool)>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Whether some text, and whether every text, is accepted from the state `s` of `d`: the
+/// states reachable from it, looked through once.
+fn reach(d: &Rc<dense::DFA<Vec<u32>>>, s: StateID) -> Option<(bool, bool)> {
+    let key = (Rc::as_ptr(d) as usize, s);
+    if let Some(r) = REACH.with(|m| m.borrow().get(&key).copied()) {
+        return Some(r);
+    }
+    let acc = |x: StateID| d.is_match_state(d.next_eoi_state(x));
+    let (mut some, mut every) = (false, true);
+    let mut seen: HashSet<StateID> = HashSet::from([s]);
+    let mut todo = vec![s];
+    while let Some(x) = todo.pop() {
+        if acc(x) {
+            some = true;
+        } else {
+            every = false;
+        }
+        if some && !every {
+            break;
+        }
+        if d.is_dead_state(x) {
+            continue;
+        }
+        for byte in 0..=255u8 {
+            let y = d.next_state(x, byte);
+            if seen.insert(y) {
+                if seen.len() > MAX_PAIRS {
+                    return None;
+                }
+                todo.push(y);
+            }
+        }
+    }
+    REACH.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 1 << 16 {
+            m.clear();
+        }
+        m.insert(key, (some, every));
+    });
+    Some((some, every))
+}
+
+/// `exists` when `a` is the texts that begin with `prefix`: the automaton of `b` stepped over
+/// `prefix`, and what is accepted from where it stops. A text of `a` is `prefix` and then any
+/// text, so (in `a`, in `b`) is (true, whether `b` accepts it).
+fn exists_begun(prefix: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
+    let db = dfa(b)?;
+    let cfg = start::Config::new().anchored(Anchored::Yes);
+    let mut s = db.start_state(&cfg).ok()?;
+    for byte in prefix.bytes() {
+        if db.is_dead_state(s) {
+            break;
+        }
+        s = db.next_state(s, byte);
+    }
+    let (some, every) = reach(&db, s)?;
+    Some((some && want(true, true)) || (!every && want(true, false)))
+}
+
 /// Whether some text is accepted as `want` asks of (in `a`, in `b`). `None` when the
 /// automata are too large to look through.
 fn exists(a: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
+    // the texts that begin with a text: one automaton, stepped (exactly the same answer)
+    if let Some(p) = begun(a) {
+        if begun(b).is_none() {
+            return exists_begun(&p, b, want);
+        }
+    } else if let Some(q) = begun(b) {
+        return exists_begun(&q, a, |x, y| want(y, x));
+    }
     let (da, db) = (dfa(a)?, dfa(b)?);
     let cfg = start::Config::new().anchored(Anchored::Yes);
     let (sa, sb) = (da.start_state(&cfg).ok()?, db.start_state(&cfg).ok()?);

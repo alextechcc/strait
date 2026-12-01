@@ -69,6 +69,10 @@ pub enum V {
     /// a group written out a number of times not known (`[Int32, Str; _]`), section 4. The
     /// compiler reasons about it as an automaton (`auto.rs`).
     Seq(Rc<SeqV>),
+    /// A set held as one value (`== S` for a set `S`, OPEN_QUESTIONS 1 (a)): what a field or
+    /// a list member written `== Rational` holds. It is one value, so a struct holding it is
+    /// one struct; a read of it (a name, a field, a member) is the set itself.
+    Held(Rc<V>),
 }
 
 impl V {
@@ -180,10 +184,27 @@ impl V {
         }
     }
     /// Whether this is a value (one member, known or not) rather than a set of many.
+    /// A set held as one value (`== S`): a value that is one value already (`1`, an id) is
+    /// itself.
+    pub fn held(self) -> V {
+        match self {
+            V::Val(_) | V::Held(_) => self,
+            other => V::Held(std::rc::Rc::new(other)),
+        }
+    }
+
+    /// The value as a read gives it: a set held as one value (`Held`) is the set itself.
+    pub fn read(self) -> V {
+        match self {
+            V::Held(s) => (*s).clone(),
+            other => other,
+        }
+    }
+
     pub fn is_value(&self) -> bool {
         match self {
             V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Never => true,
-            V::Struct(_) | V::Gen(..) | V::Map(_) => true,
+            V::Struct(_) | V::Gen(..) | V::Map(_) | V::Held(_) => true,
             V::List(l) => {
                 l.items.iter().all(|i| i.is_value()) && l.tail.as_ref().is_none_or(|t| t.is_value())
             }

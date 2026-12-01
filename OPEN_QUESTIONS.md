@@ -16,8 +16,11 @@ lists the possible answers.
 127's recommendation takes (a)). A set name written as a member or a field's set means some
 member of that set, which since question 95 is the set itself until something narrows it; to
 hold a set as one value that is not narrowed further, write `==`: `[== Rational, == Float32,
-== Float64]`, `into: == Int32`, `longest_in: { set: == k }`. Not built yet: the evaluator
-keeping `== S` for a set `S` as one value (DESIGN_TYPES §7, `parse.graph`'s lexer needs it).
+== Float64]`, `into: == Int32`, `longest_in: { set: == k }`. Built (branch `parse-graph`): the evaluator keeps
+`== S` for a set `S` as one value (`V::Held`), a read of it is the set, a union's `any_of` holds
+its alternatives so, and the prelude gathers the syntax forms as `syntax: { Op: == SyntaxOp, …
+}` (DESIGN_TYPES §6). Still waiting: `in` of a list of held sets read as a kind of number
+(`NumberKind`, the `Rectangle`/`FloatRect` example).
 
 
 The book uses the same notation for two different things.
@@ -6860,8 +6863,16 @@ the first char that fails, and write longest match over alternatives by hand.
   lexer writes each kind twice, and the two can disagree.
 
 **Recommendation: (a)**, with question 1 decided so that `longest_in: { set: k }` holds the
-set (`set: == k` under its answer (a)). **On hold:** `prefixes`, `longest_in` and `longest` in
-`parse.graph` (DESIGN_TYPES §7.5).
+set (`set: == k` under its answer (a)).
+
+**Built (branch `parse-graph`):** the evaluator reads an expression used as a pattern, worked
+out from fields nobody narrows alone, as the set of what it holds (`as_pattern`), and does so
+also while it asks whether a struct has a value with each such field one member to choose
+(`as_pattern_expr`: what that changes is a name read as a pattern; lowered for Rust it is a test
+as the program runs, kept apart by `rust_tests`). `lex.graph` and the library's `parse.graph`
+stop by it (`parse_longest_in`); `Begins` is gone. The texts that begin with a text are asked
+about with the other side's automaton stepped over that text (`regex::begun`). Test:
+`a_test_over_a_set_is_the_set_of_its_answers`.
 
 ## 126. Can `EventHandler` say in the language which value `receive` is given? (raised 2026-11-28 on branch `ev-none` as 125, renumbered; decided the same day: (a))
 

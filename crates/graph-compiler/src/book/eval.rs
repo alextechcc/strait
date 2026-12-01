@@ -472,6 +472,11 @@ pub struct Ev {
     /// How many tests a field nobody narrows decides one way read as its set and another
     /// read as one value given later have been met (`depends_on_reading`, `memo_key`).
     pub mode_tests: u64,
+    /// How many tests have been met that are decided one way lowered for Rust (a field nobody
+    /// narrows is an input given later) and the same way in every other way to read (an
+    /// expression read as a pattern, `as_pattern_expr`): a field worked out with such a test
+    /// is kept apart for Rust only (`rust_key`).
+    pub rust_tests: u64,
     /// The terms of the lists of events nobody narrows (`make_member`): inputs the event
     /// runtime narrows, whoever reads them (`reads_input`).
     pub input_terms: std::collections::HashSet<TermId>,
@@ -490,6 +495,7 @@ pub struct FieldWork {
     mk: String,
     keys: Vec<usize>,
     tests_before: u64,
+    rust_before: u64,
     /// How many hits on busy fields there were when its work began (`busy_hits`).
     hits: usize,
     again: bool,
@@ -786,6 +792,7 @@ impl Ev {
             for_rust: false,
             choosing: 0,
             mode_tests: 0,
+            rust_tests: 0,
             input_terms: std::collections::HashSet::new(),
             key_depth: 0,
             vol: Default::default(),
@@ -1187,6 +1194,14 @@ impl Ev {
                 span,
                 format!("working this out is too big for the compiler: {what} (something here is worked out again and again, or grows without end; `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS`, `GRAPH_MAX_STRUCTS` and `GRAPH_MAX_MEMORY_MB` give a larger budget)"),
             );
+            // what was worked out most, when asked (`GRAPH_FIELD_PROFILE`): where it went
+            if std::env::var("GRAPH_FIELD_PROFILE").is_ok() {
+                let (total, top) = field_profile_take(24);
+                eprintln!("budget spent; fields worked out: {total}");
+                for (k, n) in top {
+                    eprintln!("  {n:>9} {k}");
+                }
+            }
             self.budget.spent = Some(e.clone());
             return Err(e);
         }
@@ -1733,6 +1748,11 @@ impl Ev {
     /// nearest hides (section 3). Each scope out has at most one name of a spelling; a file
     /// whose name hides the library's has both, its own nearer.
     pub fn lookup_up(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
+        // a set held as one value (`== S`) is read as the set itself
+        self.lookup_held(name, env, up).map(V::read)
+    }
+
+    fn lookup_held(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
         match self.meaning(name, env, up) {
             Meaning::Field(this) => {
                 self.note_read_of(&this, &name.name);
@@ -2566,6 +2586,21 @@ impl Ev {
             }
             K::Bound { op, value, .. } => {
                 let v = self.eval(value, env)?;
+                // `== S` for a set `S`: the set held as one value (OPEN_QUESTIONS 1 (a)), not
+                // "equal to some member of `S`"
+                if *op == ast::Compare::Eq {
+                    let s = match v {
+                        V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
+                        other => other,
+                    };
+                    // (a struct too: one whose fields nobody narrows is the set of its values, and
+                    // one known is held as that one value)
+                    if (!s.is_value() || matches!(s, V::Struct(_))) && !matches!(s, V::Lazy(_)) {
+                        return Ok(V::Held(Rc::new(s)));
+                    }
+                    let v = self.need(s, value.span)?;
+                    return Ok(V::Cmp(*op, Rc::new(v)));
+                }
                 let v = self.need(v, value.span)?;
                 Ok(V::Cmp(*op, Rc::new(v)))
             }
@@ -3413,6 +3448,16 @@ impl Ev {
         }
     }
 
+    /// The key a field's value is kept under when working it out met a test that is decided
+    /// one way lowered for Rust and the same way in every other way to read (`rust_tests`).
+    pub fn rust_key(&self, f: &str) -> String {
+        if self.for_rust {
+            format!("\u{5}{f}")
+        } else {
+            format!("\u{6}{f}")
+        }
+    }
+
     /// Whether a test over the term `t` is decided one way for a set and another for a value
     /// given later (`reads_input` depends on where it is asked): it reads a symbol that is not
     /// a list of events. A field worked out with such a test is kept under the key of the way
@@ -3575,15 +3620,22 @@ impl Ev {
         // (the slot looked at is let go before anything is worked out: a field being worked
         // out, read again, works its statements out, which may fill other fields of `sv`)
         let mk = self.memo_key(f);
+        let rk = self.rust_key(f);
         let busy = {
             let memo = sv.memo.borrow();
-            let (slot, own) = match memo.get(&mk) {
-                Some(x) => (Some(x), true),
-                None => (memo.get(f), false),
+            let (slot, own, rust) = match memo.get(&mk) {
+                Some(x) => (Some(x), true, false),
+                None => match memo.get(&rk) {
+                    Some(x) => (Some(x), false, true),
+                    None => (memo.get(f), false, false),
+                },
             };
             // (a value kept for this way to read only says so to what reads it, `mode_tests`)
             if own && !matches!(slot, Some(Slot::Busy)) {
                 self.mode_tests += 1;
+            }
+            if rust && !matches!(slot, Some(Slot::Busy)) {
+                self.rust_tests += 1;
             }
             match slot {
                 Some(Slot::Done(v)) => return Ok(Ok(v.clone())),
@@ -3599,6 +3651,7 @@ impl Ev {
             }
         };
         let tests_before = self.mode_tests;
+        let rust_before = self.rust_tests;
         // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
         // itself": a field whose value needs itself has none. When its other statements (those
         // not being worked out) give it a known value, that is its value.
@@ -3673,6 +3726,7 @@ impl Ev {
             mk,
             keys,
             tests_before,
+            rust_before,
             hits,
             again,
             mentions_itself,
@@ -3709,7 +3763,7 @@ impl Ev {
 
     /// The end of working out a field: `r`, what its work gave, kept in the struct's memo.
     fn field_end(&mut self, w: FieldWork, r: R<V>, span: Span) -> R<V> {
-        let FieldWork { sv, f, mk, keys, tests_before, hits, again, .. } = w;
+        let FieldWork { sv, f, mk, keys, tests_before, rust_before, hits, again, .. } = w;
         let (sv, f) = (&sv, f.as_str());
         let (read_log, read_root) = self.vol_pop2();
         // the hits on this field while it was being worked out are over: it has its answer
@@ -3779,7 +3833,13 @@ impl Ev {
                 // (`inputs.rs`, `as_it_was`)
                 sv.memo.borrow_mut().remove(&mk);
                 if e.code != "E-DEPTH" {
-                    let key = if self.mode_tests != tests_before || self.declare > 0 { mk.clone() } else { f.to_string() };
+                    let key = if self.mode_tests != tests_before || self.declare > 0 {
+                        mk.clone()
+                    } else if self.rust_tests != rust_before {
+                        self.rust_key(f)
+                    } else {
+                        f.to_string()
+                    };
                     if e.code == super::inputs::PENDING {
                         if let Some(ins) = self.ins.as_mut() {
                             ins.waiting.push((Rc::downgrade(sv), key.clone()));
@@ -3824,7 +3884,13 @@ impl Ev {
         if let Some(p) = parent {
             self.place_at(&v, || format!("{} → {f}", p.name));
         }
-        let key = if self.mode_tests != tests_before || self.declare > 0 { mk.clone() } else { f.to_string() };
+        let key = if self.mode_tests != tests_before || self.declare > 0 {
+            mk.clone()
+        } else if self.rust_tests != rust_before {
+            self.rust_key(f)
+        } else {
+            f.to_string()
+        };
         // a value worked out while it read a field of another struct that was being worked
         // out (which it then found empty) is not kept: it is worked out again once that field
         // has its value (`strict.rs`, `outer_field`)
@@ -4370,11 +4436,13 @@ impl Ev {
 
     /// `v.name` (section 3: "A field can be read only when the value is known to have it").
     pub fn get_field(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // a set held as one value (`== S`) is read as the set itself, and so is its field
+        let v = v.read();
         let keep = v.clone();
         // (a field of one of the library's definitions, `replace`'s `text_after`, is not a
         // name of the program's)
         let library = matches!(&v, V::Struct(sv) if !written_by_program(sv, name));
-        let r = self.get_field_inner(v, name, span);
+        let r = self.get_field_inner(v, name, span).map(V::read);
         // the first field a value is reached through names it (for the Rust that holds it)
         if let (Ok(V::Res(t, _)), false) = (&r, library) {
             self.cx.name_term(*t, name, false);
@@ -4474,8 +4542,10 @@ impl Ev {
         // Its other fields are read through the alternatives (below). A value not known whose
         // set is a union is one of the alternatives, seen through them (`view`), and has no
         // `any_of` of its own
+        // (each held as one value, OPEN_QUESTIONS 1 (a): the list holds the sets themselves,
+        // and a read of a member is that set)
         if let (V::Union(alts), "any_of") = (&v, name) {
-            return Ok(self.make_list(alts.to_vec(), None));
+            return Ok(self.make_list(alts.iter().map(|a| a.clone().held()).collect(), None));
         }
         // the other fields the prelude's `Union` writes (`id`, the kind's, and `has`), read
         // from its struct given the alternatives (`setkinds.rs`)
@@ -4664,6 +4734,11 @@ impl Ev {
     /// `x[k]`: the member of `x` that `k` names. A name (a text) is the field of that name
     /// (`named.rs`); a position of a list is `rest` `i` times, then `first`.
     pub fn index(&mut self, b: V, i: V, span: Span) -> R<V> {
+        // a member that is a set held as one value (`[== Rational, …][0]`) is read as the set
+        self.index_held(b, i, span).map(V::read)
+    }
+
+    fn index_held(&mut self, b: V, i: V, span: Span) -> R<V> {
         let i = self.need(i, span)?;
         if let Some(v) = self.read_by_name(&b, &i, span)? {
             return Ok(v);
@@ -4890,7 +4965,7 @@ impl Ev {
                     "this may have no value: its set may be empty (narrow it with a `match`)",
                 )
             }
-            V::Val(_) | V::Res(..) | V::Choice(..) | V::Map(_) => Ok(v),
+            V::Val(_) | V::Res(..) | V::Choice(..) | V::Map(_) | V::Held(_) => Ok(v),
             // a struct with an empty field is empty (`strict.rs`)
             V::Struct(sv) => self.need_struct(sv, span),
             // a list value, also one whose rest is itself (`xs: [1, ..xs]`)
@@ -5186,20 +5261,72 @@ impl Ev {
     /// A value read as a pattern (`old is was`): a field nobody narrows, read as one, is its
     /// set (OPEN_QUESTIONS 95). The evaluator keeps such a field as a symbol in its set, so
     /// that a field written from it is that same set (`b: a`); as a pattern it is the set.
+    ///
+    /// So is a value worked out from such fields alone (OPEN_QUESTIONS 127 (a)): `x is P` over
+    /// a set is the set of its answers, and as a pattern that is the set of what it holds, so
+    /// `true is (f"{p}{Str}" is Word)` asks whether some text that begins with `p` is a word.
     pub fn as_pattern(&mut self, s: V) -> V {
-        if let V::Res(t, set) = &s {
-            let mut root = *t;
-            while let Term::Field(b, _) = &self.cx.terms[root as usize] {
-                root = *b;
-            }
-            if matches!(self.cx.terms[root as usize], Term::Sym(_)) && !self.input_terms.contains(&root) {
+        match &s {
+            V::Res(t, set) if self.from_sets_alone(*t) => {
                 self.mode_tests += 1;
                 if !self.reads_input(*t) {
                     return (**set).clone();
                 }
             }
+            // a choice made on such fields alone: either value
+            V::Choice(c, a, b) if self.from_sets_alone(*c) => {
+                self.mode_tests += 1;
+                if !self.reads_input(*c) {
+                    let (a, b) = ((**a).clone(), (**b).clone());
+                    let (a, b) = (self.as_pattern(a), self.as_pattern(b));
+                    return V::union(vec![a, b]);
+                }
+            }
+            _ => {}
         }
         s
+    }
+
+    /// An expression read as a pattern (`true is (f"{p}{Str}" is Word)`), worked out from
+    /// fields nobody narrows alone: the set of what it holds, as `as_pattern` says, also where
+    /// each field nobody narrows is one member to choose (`choosing`): what `choosing`
+    /// changes is a name read as a pattern, and `x is P` over a set is the set of its answers
+    /// whichever way the program is read (OPEN_QUESTIONS 127 (a)). Lowered for Rust, such a
+    /// field is an input given later, and the pattern a test as the program runs.
+    pub fn as_pattern_expr(&mut self, s: V) -> V {
+        // (decided alike in every way to read but Rust's: kept apart for Rust alone,
+        // `rust_tests`)
+        let before = self.mode_tests;
+        let saved = self.choosing;
+        if !self.for_rust {
+            self.choosing = 0;
+        }
+        let r = self.as_pattern(s);
+        self.choosing = saved;
+        if self.mode_tests != before {
+            self.mode_tests = before;
+            self.rust_tests += 1;
+        }
+        r
+    }
+
+    /// Whether the term is worked out from fields nobody narrows alone (symbols that are no
+    /// input, and constants): no parameter of a struct that combines with itself, no port.
+    fn from_sets_alone(&self, t: TermId) -> bool {
+        let mut stack = vec![t];
+        let mut seen = std::collections::HashSet::new();
+        let mut sym = false;
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            match &self.cx.terms[x as usize] {
+                Term::Sym(_) if !self.input_terms.contains(&x) => sym = true,
+                Term::Sym(_) | Term::Param(..) | Term::Port(_) | Term::Call(..) | Term::Each(..) => return false,
+                other => stack.extend(other.children()),
+            }
+        }
+        sym
     }
 
     /// The name of the file whose value is a set of maps of the symbol `t`
@@ -5271,7 +5398,7 @@ fn own_ptr(v: &V) -> Option<usize> {
 /// not built before).
 fn known_in_kind(v: &V) -> bool {
     match v {
-        V::Val(_) => true,
+        V::Val(_) | V::Held(_) => true,
         V::Struct(_) => true,
         V::List(l) => l.tail.is_none(),
         V::Res(_, set) => matches!(&**set, V::Ty(d) if matches!(**d, crate::value::Desc::Str)) || matches!(&**set, V::Regex(_)),

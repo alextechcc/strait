@@ -1,11 +1,11 @@
-// The lexer of DESIGN_TYPES §7, pass 2, as the language allows today: how many tokens the
-// text `input` is (the bench, `textbench.rs`, gives it). Measured in IMPLEMENTATION_LOG,
-// "Texts as views" (ROADMAP §5).
+// The lexer of DESIGN_TYPES §7, pass 2: how many tokens the text `input` is (the bench,
+// `textbench.rs`, gives it). Measured in IMPLEMENTATION_LOG, "Texts as views" and
+// "parse.graph" (ROADMAP §5).
 //
-// Not yet as §7 writes it: `prefixes`, `longest_in` and `longest` are not written, so the
-// longest prefix in each kind is walked here (`longest`); and the walk stops where no text
-// that begins with the prefix is in the kind, which the language cannot ask of a regex yet,
-// so each kind comes with the texts that begin a member of it (`Begins`, written by hand).
+// Each kind is passed as itself (`set: == k`, OPEN_QUESTIONS 1 (a)), and the walk over its
+// prefixes stops where no text that begins with the prefix is in it: `f"{p}{Str}" is set` is
+// the set of the answers, `true`, `false` or both, so `true is (…)` asks whether some text
+// beginning with `p` is in the set (OPEN_QUESTIONS 127 (a)). Nothing is written twice.
 Space:   r"\s+";
 Comment: r"//[^\n]*";
 Word:    r"[A-Za-z_][A-Za-z0-9_]*";
@@ -14,30 +14,22 @@ Quoted:  r#""(\\.|[^"\\])*""#;
 Symbol:  in operators.symbols;
 Lexeme:  Space | Comment | Word | Number | Quoted | Symbol;
 
-// The texts that begin a member of each kind, in the same order (the language cannot work
-// these out from the kinds yet).
-Begins: [
-    Space,
-    r"//?[^\n]*",
-    Word,
-    r"[0-9][0-9_]*(\.([0-9][0-9_]*)?)?",
-    r#""(\\.|[^"\\])*\\?"?"#,
-    Symbol | "?" | "!",
-];
-
-// The length of the longest prefix of `cs` in the kind `k` (`Lexeme.any_of[k]`), looking
-// from the first `n` chars on; `best` is the longest found so far (0: none).
-longest: {
+// The length of the longest prefix of `cs` in the set `set`, looking from the first `n` chars
+// on; `best` is the longest found so far (0: none). The walk stops where no text that begins
+// with the prefix is in the set (OPEN_QUESTIONS 127).
+longest_in: {
     cs:   [Str; _],
-    k:    Nat,
+    set:  _,
     n:    Nat,
     best: Nat,
     value: Nat: match n > cs.len {
         true => best,
         false => match (join: { parts: cs[..n], by: "" }).text {
-            p: Lexeme.any_of[k] => (longest: { cs, k, n: ^n + 1, best: ^n }).value,
-            p: Begins[k]        => (longest: { cs, k, n: ^n + 1, best }).value,
-            _                   => best,
+            p: set => (longest_in: { cs, set: == ^set, n: ^n + 1, best: ^n }).value,
+            p => match true is (f"{p}{Str}" is set) {
+                true  => (longest_in: { cs, set: == ^set, n: ^n + 1, best }).value,
+                false => best,
+            },
         },
     },
 };
@@ -46,7 +38,7 @@ longest: {
 // token of its own (the parser's `E-PARSE`).
 next: {
     cs:    [Str; _],
-    found: [(longest: { cs, k, n: 1, best: 0 }).value for k in 0..Begins.len].max,
+    found: [(longest_in: { cs, set: == k, n: 1, best: 0 }).value for k in Lexeme.any_of].max,
     size:  Nat: match found { 0 => 1, n => n },
 };
 

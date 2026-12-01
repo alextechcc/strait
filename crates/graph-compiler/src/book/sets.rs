@@ -247,7 +247,7 @@ fn kmask(v: &V) -> u16 {
         V::Any | V::Lazy(_) => M_ALL,
         V::Val(x) => value_mask(x),
         V::Num(_) => M_EXACT,
-        V::Sect(_) => M_ALL,
+        V::Sect(_) | V::Held(_) => M_ALL,
         V::Ty(d) => match &**d {
             Desc::Range { .. } => M_EXACT,
             Desc::F64 => M_F64,
@@ -942,6 +942,33 @@ impl Ev {
             (Any, _) => return Ok(b),
             (_, Any) => return Ok(a),
             (Union(xs), _) => {
+                // a struct made from one of the alternatives, each of which has an `id` of its
+                // own (so no other alternative holds it), met with the union, is itself (a
+                // type met with a set made from it is that set): met with each alternative in
+                // turn, a value of a set that mentions itself (`SyntaxField`'s `base:
+                // SyntaxExpr`) would be met again with every alternative at each level of it,
+                // as many times as there are paths through the alternatives
+                if let Struct(bv) = &b {
+                    if bv.has("id") {
+                        let bk = bv.lit_keys();
+                        for x in xs.iter() {
+                            let xv = match x {
+                                Struct(s) => Some(s.clone()),
+                                Lazy(i) => match self.resolve_lazy(*i)? {
+                                    Some(Struct(s)) => Some(s),
+                                    _ => None,
+                                },
+                                _ => None,
+                            };
+                            if let Some(xv) = xv {
+                                let xk = xv.lit_keys();
+                                if xv.has("id") && !xk.is_empty() && xk.iter().all(|k| bk.contains(k)) {
+                                    return Ok(b);
+                                }
+                            }
+                        }
+                    }
+                }
                 // "a choice that can never be two things at once" (section 6): an alternative
                 // the compiler sees has nothing in common with the other side is left out
                 let mut out = Vec::new();
@@ -1092,6 +1119,19 @@ impl Ev {
             let m = l.members.clone();
             return self.fits(&m, s, span);
         }
+        // `== S`, a set held as one value: what is in it is that set held so, and a struct
+        // held so is the struct (`== origin` is the values equal to `origin`)
+        if let Held(h) = s {
+            return match (v, &**h) {
+                (Held(x), _) => Ok(if super::twins::held_key(x).is_some() && super::twins::held_key(x) == super::twins::held_key(h) {
+                    Fit::Yes
+                } else {
+                    Fit::No
+                }),
+                (_, Struct(_)) => self.fits_compare(v, ast::Compare::Eq, h, span),
+                _ => Ok(Fit::No),
+            };
+        }
         match s {
             Any => return Ok(Fit::Yes),
             Never => return Ok(if v.is_never() { Fit::Yes } else { Fit::No }),
@@ -1134,13 +1174,41 @@ impl Ev {
                 if let Guarded(_, x) = v {
                     return self.fits(x, s, span);
                 }
+                // a value not known (a part of one being tested as the program runs, a
+                // field of a field), tested against a union of struct sets inside the test of
+                // that same union: taken as holding there, as a struct set is (`test_res`).
+                // Without this, a field of each alternative (`SyntaxOp`'s `left: SyntaxExpr`)
+                // starts the test of every other alternative again, along every path of
+                // alternatives that do not repeat: as many tests as orders of the
+                // alternatives.
+                let key = (2usize, vec![Rc::as_ptr(xs) as usize]);
+                let nested = matches!(v, Res(..)) && xs.iter().any(structural);
+                if nested && self.assuming.contains(&key) {
+                    return Ok(Fit::Yes);
+                }
+                if nested {
+                    self.assuming.push(key);
+                }
                 let mut acc = Fit::No;
+                let mut failed = None;
                 for x in xs.iter() {
-                    let f = self.fits(v, x, span)?;
+                    let f = match self.fits(v, x, span) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            failed = Some(e);
+                            break;
+                        }
+                    };
                     acc = self.fit_or(acc, f);
                     if acc == Fit::Yes {
                         break;
                     }
+                }
+                if nested {
+                    self.assuming.pop();
+                }
+                if let Some(e) = failed {
+                    return Err(e);
                 }
                 // a set as wide as the union may lie in it without lying in any one part, and
                 // so may a value not known, whose set does
@@ -1874,7 +1942,33 @@ impl Ev {
 
     /// Whether the compiler can see that nothing is in both sets.
     pub fn disjoint(&mut self, a: &V, b: &V) -> R<bool> {
-        self.deep(Span::call_site(), |ev| ev.disjoint_inner(a, b))
+        // the same question asked again inside its own answer (two sets that mention
+        // themselves, `SyntaxExpr` and `SyntaxPattern`, compared field by field): nothing
+        // seen there sets them apart, so the answer there is the one that claims nothing,
+        // that they may share members. Without this, each pair of alternatives compares its
+        // fields' sets again, without end.
+        let key = |v: &V| -> Option<Vec<usize>> {
+            match v {
+                V::Union(xs) => Some(vec![1, Rc::as_ptr(xs) as usize]),
+                V::Struct(sv) if !sv.lit_keys().is_empty() => Some([vec![2], sv.lit_keys()].concat()),
+                _ => None,
+            }
+        };
+        let k = match (key(a), key(b)) {
+            (Some(x), Some(y)) => Some((4usize, [x, vec![usize::MAX], y].concat())),
+            _ => None,
+        };
+        if let Some(k) = &k {
+            if self.assuming.contains(k) {
+                return Ok(false);
+            }
+            self.assuming.push(k.clone());
+        }
+        let r = self.deep(Span::call_site(), |ev| ev.disjoint_inner(a, b));
+        if k.is_some() {
+            self.assuming.pop();
+        }
+        r
     }
 
     fn disjoint_inner(&mut self, a: &V, b: &V) -> R<bool> {

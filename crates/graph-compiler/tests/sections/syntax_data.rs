@@ -147,14 +147,52 @@ fn the_book_page() {
     )
     .unwrap();
     let blocks: Vec<&str> = page.split("```graph\n").skip(1).map(|b| b.split("```").next().unwrap()).collect();
-    assert_eq!(blocks.len(), 4);
+    assert_eq!(blocks.len(), 5);
     for (block, checks) in [
         (blocks[1], &[("shown", "\"+\""), ("kind", "true")][..]),
         (blocks[2], &[("in_file", "{ col: 9, line: 3 }")][..]),
-        (blocks[3], &[("w", "3")][..]),
+        (blocks[3], &[("n", "2"), ("op", "\"*\""), ("at", "{ col: 1, line: 2 }"), ("kept", "1")][..]),
+        (blocks[4], &[("w", "3")][..]),
     ] {
         for (name, want) in checks {
             shows(block, name, want);
         }
     }
+}
+
+/// The forms gathered under one name, `syntax` (each set held as one value, `== SyntaxOp`):
+/// `syntax.Op` is `SyntaxOp`, `syntax.Expr` the union of the kinds of expression.
+#[test]
+fn the_forms_gathered_as_syntax() {
+    let e = "e: syntax.Name: { name: \"w\", place: { lo: { line: 0, col: 0 }, hi: { line: 0, col: 1 } } };\n";
+    let asked = [
+        ("[k.id for k in syntax.Expr.any_of].len", "25"),
+        ("[k.id for k in syntax.Expr.any_of] == [k.id for k in SyntaxExpr.any_of]", "true"),
+        ("syntax.Op.id == SyntaxOp.id", "true"),
+        ("e is syntax.Expr", "true"),
+        ("e is SyntaxName", "true"),
+        ("e is syntax.Op", "false"),
+        ("match e { n_: syntax.Name => n_.name, o_: syntax.Op => o_.op }", "\"w\""),
+        ("syntax.Error == SyntaxError", "true"),
+    ];
+    let qs: Vec<&str> = asked.iter().map(|(q, _)| *q).collect();
+    let got = values(e, &qs);
+    for ((q, want), g) in asked.iter().zip(got) {
+        assert_eq!(&g, want, "{q}");
+    }
+}
+
+/// A value of a form that holds forms of its own kind (`SyntaxField`'s `base: SyntaxExpr`),
+/// many deep: made in as many steps as it is deep (each level was met with every alternative
+/// of `SyntaxExpr` again, as many times as there are paths through them).
+#[test]
+fn forms_inside_forms_many_deep() {
+    let pl = "{ lo: { line: 0, col: 0 }, hi: { line: 0, col: 1 } }";
+    let mut e = format!("SyntaxName: {{ name: \"a\", place: {pl} }}");
+    for _ in 0..40 {
+        e = format!("SyntaxField: {{ base: {e}, name: SyntaxName: {{ name: \"b\", place: {pl} }}, place: {pl} }}");
+    }
+    let src = format!("e: {e};\nd: e is SyntaxExpr;\nn: e.base.base.name.name;\n");
+    shows(&src, "d", "true");
+    shows(&src, "n", "\"b\"");
 }

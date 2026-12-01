@@ -56,3 +56,4 @@ mod include;
 mod run;
 mod speed;
 mod syntax_data;
+mod parse_graph;
