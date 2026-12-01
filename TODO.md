@@ -961,3 +961,15 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 - **`x is (A: { … })`** in a pattern is a struct pattern (`A` with those fields), not the set
   `A: { … }` stands for: name the set first (`s: Within: { … }; x is s`). Say so in the book's
   Patterns page if it trips readers.
+
+## Found merging `optimizer-passes` (coordinator, 2026-12-01)
+
+- **`E-RESERVED` exempts `main`'s literal by pointer** (`eval.rs`, `make_struct`: `e != self.main_literal`).
+  The passes now read `main` as a struct, and a program defining `sum` at the top was refused.
+  This is a special case. CLAUDE.md says `main.graph` is a struct like any other, so the rule
+  itself needs fixing. Note that `RESERVED_FIELDS` is also a Rust list of names, not
+  something the prelude says. Fix the core instead: the prelude states which fields every
+  value has, and a refusal follows from that statement, as it would for any struct that
+  says it. Until then the exemption stays, marked here.
+- **The evaluator and the generated Rust disagree on `[…].sum` of a list that may be empty.**
+  The evaluator refuses it; the Rust gives 0. They must agree, and the book decides which.
