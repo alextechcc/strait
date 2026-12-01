@@ -155,7 +155,10 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 - [ ] Names and scopes; diagnostics as values with fixes; `check` per definition.
 - [ ] The hover card in graphlang (`tooling.graph`), checked against `inspect.rs`.
-- [ ] Cancelling a round (decided F).
+- [x] Cancelling a round (decided F): built (branch `cancel-round`, 2026-11-30; DESIGN_TYPES
+  §8 records the choices). `5688f64e`: the flag at the budget's step counter, nothing kept
+  after it, the event runtime put back; `e83626fa`: the web REPL's requests cancelled by a
+  newer one.
 - [ ] The `graph_lsp` host (stdio, JSON-RPC) and `cargo graph lsp`; the other queries.
 - [ ] The web REPL on `tooling.graph`; the tree-sitter grammar and highlights printer.
 - [ ] The Rust generated from `parse.graph` replaces the evaluated parser.

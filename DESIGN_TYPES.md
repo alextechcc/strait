@@ -497,6 +497,49 @@ under question 1's answer (OPEN_QUESTIONS 127).
 - **Decided F (a):** a new event cancels the kept program's round still running; its
   requests are answered "content modified" (as salsa does). Values are never changed in
   place, so dropping a half-finished round is safe. Checked at the budget's step counter.
+  **Built** (branch `cancel-round`, 2026-11-30); the choices taken while building it:
+  - **The flag.** `graph_compiler::book::cancel::Cancel`: one flag shared between threads
+    (an atomic), the host's for each request. The work is done `within` it, which makes it
+    the thread's flag (a thread-local, so nothing is threaded through the compiler's
+    entries and tests in parallel threads do not cancel each other). `Ev::spend` looks at
+    it at each step (one load when a flag is there, a null test otherwise); once set,
+    that step and every one after is `E-CANCELLED` ("content modified: a newer edit or
+    request replaced this one"), exactly as every step after a spent budget is
+    `E-TOO-BIG`, so no part of the compiler that tries another way on an error carries on
+    past it. `Cancel::after_steps(n)` sets itself after `n` steps: the tests cut work at
+    chosen step counts.
+  - **What a cancelled request keeps.** Values are never changed in place, so what a
+    request finished before the flag was seen is what a finished request keeps. But a
+    part of the compiler that catches an error may try another way and find something
+    else from it, so once the request is cancelled nothing more is kept (`Ev::keeps`):
+    no field memo (neither a value nor the error: an `E-CANCELLED` kept as a field's
+    answer was the first thing the tests caught), no name's value, no member of a list
+    worked out a member at a time, no struct's strict state, no walk, no list fit, no
+    pattern memo, no "this file checked clean". Emptying a memo is always safe (a memo
+    only saves work), so these are the stores, not every cache.
+  - **The event runtime puts itself back.** A cancelled round must leave the kept program
+    as it was before the round started, so `App::handle` (and `handle_into`, `reply`,
+    `show`, …) is a transaction when a flag is there (`App::cancellable`; nothing is
+    copied without one): the runtime's own state (the run, places, what each handler
+    heard, the pasts, the inputs known) and the kept program's names' values, its inputs,
+    its ids and its topics are put back, and the program goes on in a round of its own
+    (`vol_put_back`), so that no struct of the cancelled round, which read the longer
+    inputs, is ever taken for one made later. The cancelled event is as if it had not
+    been handed in: the host hands it in again, with the newer one. (Compiling the run
+    again from the log instead does not work: the kept program lets go of the events its
+    inputs hold.)
+  - **The web REPL.** A session's requests are answered one at a time (its lock). Each
+    request of a kind the page asks again and again (a run of the notebook, the previews,
+    the hover card, a definition, the outline, the Runner's view) takes a number before it
+    waits for the lock; a newer one makes the older ones of its kind worthless, and a run
+    (an edit) those of every kind. One no longer wanted is answered "content modified"
+    (409, `{"cancelled": true}`): at once when it gets the lock, by stopping its job when
+    it runs (the warm worker reads `{"cancel": id}` on its standard input on a thread of
+    its own and sets the job's flag; a worker of one job is killed), and in place of its
+    answer when its job ended meanwhile, so the page never shows an answer older than one
+    it asked after. The page asks a run at once on an edit (it used to wait for the run on
+    its way) and ignores answers `cancelled`. The worker keeps no compile, expansion,
+    tree or card program of a cancelled job. `Limits::cancel` turns it off.
 
 ## 9. What the core keeps
 
