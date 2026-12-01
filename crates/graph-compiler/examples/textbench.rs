@@ -262,9 +262,6 @@ fn run() {
     if std::env::var("ALLOC_PROFILE").is_ok() {
         prof::count_report();
     }
-    if std::env::var("GRAPH_TIME").is_ok() {
-        eprint!("{}", graph_compiler::book::timing_report());
-    }
     if std::env::var("GRAPH_FIELD_PROFILE").is_ok() {
         let (total, top) = graph_compiler::book::field_profile_take(24);
         eprintln!("fields worked out: {total}");

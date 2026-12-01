@@ -357,7 +357,6 @@ impl Ev {
         sv: &Rc<StructV>,
         span: Span,
     ) -> R<Option<V>> {
-        let _t = super::eval::timing::scope(13, "provided_answer");
         let get = |ev: &mut Ev, f: &str| -> R<V> {
             let v = ev.field(sv, f, span)?;
             ev.need(v, span)

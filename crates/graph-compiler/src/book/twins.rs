@@ -52,12 +52,6 @@ pub enum VKey {
     Struct(usize),
     List(Vec<VKey>, Option<Box<VKey>>),
     Gen(usize, usize),
-    /// A long list known by where it is kept (in the plain way of working out values): the
-    /// same list handed on from struct to struct (the index of the names around a file, the
-    /// scopes of a walk) is one value at one address, and a key made member by member would
-    /// cost as much as the list is long at every struct given it. Two lists of the same
-    /// members at two addresses are two keys: what is shared is then less, never wrong.
-    ListAt(usize),
     /// A set held as one value (`== S`), by where the set is kept.
     Held(usize),
     /// A struct with no key (a set, `NewTodo` waiting for its `value`), known by what it is
@@ -71,7 +65,7 @@ impl VKey {
     /// a time), anywhere inside it.
     fn by_address(&self) -> bool {
         match self {
-            VKey::Struct(_) | VKey::Gen(..) | VKey::Shape(..) | VKey::Held(_) | VKey::ListAt(_) => true,
+            VKey::Struct(_) | VKey::Gen(..) | VKey::Shape(..) | VKey::Held(_) => true,
             VKey::List(xs, tail) => xs.iter().any(VKey::by_address) || tail.as_ref().is_some_and(|t| t.by_address()),
             _ => false,
         }
@@ -147,7 +141,6 @@ impl Ev {
     /// The value to use for `sv` where it is needed: one with the same key needed before, or
     /// `sv` itself (then kept for the next).
     pub fn twin(&mut self, sv: Rc<StructV>, span: Span) -> R<Rc<StructV>> {
-        let _t = super::eval::timing::scope(1, "twin");
         if let Some(t) = sv.twin.borrow().as_ref() {
             return Ok(t.clone());
         }
@@ -215,7 +208,6 @@ impl Ev {
     }
 
     fn struct_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<(SKey, Vec<V>)> {
-        let _t = super::eval::timing::scope(11, "struct_key");
         let mut parts = Vec::new();
         let mut names: Vec<usize> = Vec::new();
         // (the names shared, `memo_key_of`: a key is made for most structs needed)
@@ -421,12 +413,7 @@ impl Ev {
             V::List(l) => {
                 let most = if self.vol_on() { KEY_LIST_MAX } else { KEY_LIST_PLAIN_MAX };
                 if l.items.len() > most {
-                    // (in the plain way: known by where it is kept, when every member is one
-                    // a key could be made of, `ListAt`)
-                    if self.vol_on() || super::eval::tune_off("listat") || !keyable_list(l) {
-                        return None;
-                    }
-                    return Some(VKey::ListAt(Rc::as_ptr(l) as usize));
+                    return None;
                 }
                 let mut items = Vec::with_capacity(l.items.len());
                 for x in &l.items {
@@ -445,23 +432,6 @@ impl Ev {
             _ => return None,
         })
     }
-}
-
-/// Whether every member of a list is of a kind `value_key` makes a key of (a scalar it
-/// knows, a struct, a list of such, a list worked out a member at a time, a set held as one
-/// value): a list that holds a value not known when compiling, or a set of many values, has
-/// no key, however it is kept. (Looked at by kind only: a struct is known by its twin.)
-fn keyable_list(l: &ListV) -> bool {
-    fn one(v: &V) -> bool {
-        match v {
-            V::Val(Value::Num(_) | Value::F64(_) | Value::F32(_) | Value::Str(_) | Value::Tag(_, None)) => true,
-            V::Struct(_) | V::Gen(..) => true,
-            V::List(l) => keyable_list(l),
-            V::Held(s) => held_key(s).is_some(),
-            _ => false,
-        }
-    }
-    l.items.iter().all(one) && l.tail.as_ref().is_none_or(one)
 }
 
 /// Where a set held as one value is kept: the same set read from the same definition (or a

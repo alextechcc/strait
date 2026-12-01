@@ -64,10 +64,6 @@ fn outline_of_the_library() -> String {
                 "o_: (tool_outline: {{ path: {path:?}, statements: {}, around: [] }}).value;\n",
                 statements(text, path)
             );
-            // TEMP: the program written out, to measure it alone
-            if let Ok(d) = std::env::var("TOOL_DUMP") {
-                let _ = std::fs::write(format!("{d}/outline_{path}"), &src);
-            }
             let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("the outline of {path}: {e}"));
             let shown = p.show("o_").unwrap_or_else(|e| panic!("the outline of {path}: {e}"));
             // (an id is shown by its name, which reads back as another id: the forms' own ids
@@ -294,8 +290,22 @@ const AGREE: &[&str] = &[
     "examples/tour/03_structs.graph",
     "examples/tour/04_lists.graph",
     "examples/tour/05_for.graph",
+    "examples/tour/06_match.graph",
+    "examples/tour/07_self.graph",
+    "examples/tour/08_operators.graph",
+    "examples/tour/09_texts.graph",
+    "examples/tour/10_rust.graph",
     "crates/graph/tests/include_modules/held.graph",
     "crates/graph/tests/programs/events/counter.graph",
+    // (each of these went past the evaluator's 20,000,000 steps before the walk a `[…, ..xs,
+    // …]` is short for read its parts once: IMPLEMENTATION_LOG, "eval-cost-3")
+    "crates/graph/tests/programs/events/readout.graph",
+    "crates/graph/tests/programs/events/alarm.graph",
+    "crates/graph/tests/programs/order.graph",
+    "crates/graph-compiler/examples/lex.graph",
+    "crates/graph-html/notebook.graph",
+    "crates/graph-embedded-gui/display.graph",
+    "crates/graph-web/examples/inputs.graph",
 ];
 
 #[test]

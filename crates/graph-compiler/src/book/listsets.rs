@@ -163,7 +163,6 @@ impl Ev {
         env: &Env,
         span: Span,
     ) -> R<V> {
-        let _t = super::eval::timing::scope(27, "eval_concat");
         let mut vs: Vec<SeqPart> = Vec::new();
         let mut a_set = false;
         for p in parts {
@@ -218,7 +217,7 @@ impl Ev {
         let ast::ExprKind::ListFor(f) = &walk.kind else {
             return self.eval(walk, env);
         };
-        if f.clauses.len() != 2 || super::eval::tune_off("concat") {
+        if f.clauses.len() != 2 {
             return self.eval(walk, env);
         }
         // the walk with its list of parts read from a name the program cannot write, kept

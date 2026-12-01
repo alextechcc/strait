@@ -756,12 +756,6 @@ thread_local! {
     pub static FIELD_PROFILE: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::default());
 }
 
-/// TEMP (measuring): whether the change named `k` is turned off (`GRAPH_OFF=a,b`).
-pub(crate) fn tune_off(k: &str) -> bool {
-    thread_local!(static OFF: Vec<String> = std::env::var("GRAPH_OFF").map(|v| v.split(',').map(str::to_string).collect()).unwrap_or_default());
-    OFF.with(|o| o.iter().any(|x| x == k))
-}
-
 pub(crate) fn field_profile_on() -> bool {
     thread_local!(static ON: bool = std::env::var("GRAPH_FIELD_PROFILE").is_ok());
     ON.with(|b| *b)
@@ -1948,7 +1942,6 @@ impl Ev {
     }
 
     fn lookup_held(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
-        let _t = super::eval::timing::scope(20, "lookup_held");
         // (asked by the `:` this name is the left of, before anything else is worked out)
         let raw = std::mem::take(&mut self.raw_top);
         match self.meaning(name, env, up) {
@@ -2352,7 +2345,6 @@ impl Ev {
     /// field `A` says something about is checked to be only narrowed by `B` where it is
     /// worked out (`field_statements`).
     pub fn refine(&mut self, left: &ast::Expr, right: &ast::Expr, a: V, b: V, span: Span) -> R<V> {
-        let _t = super::eval::timing::scope(8, "refine");
         let resolve = |ev: &mut Ev, v: V| -> R<V> {
             Ok(match v {
                 V::Lazy(i) => ev.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
@@ -2504,7 +2496,6 @@ impl Ev {
     }
 
     pub fn eval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
-        let _t = super::eval::timing::scope(17, "eval");
         self.enter(e.span)?;
         // (only this expression is in the tail of the field being worked out, `tail_here`:
         // nothing it works out on the way is)
@@ -2879,7 +2870,7 @@ impl Ev {
                 let raw = *op == ast::BinOp::Both
                     && matches!(right.kind, K::Struct { .. })
                     && matches!(left.kind, K::Name(_))
-                    && !super::eval::tune_off("raw");
+                   ;
                 self.raw_top = raw;
                 let a = self.eval(left, env);
                 self.raw_top = false;
@@ -2962,7 +2953,6 @@ impl Ev {
         b: V,
         env: &Env,
     ) -> R<V> {
-        let _t = super::eval::timing::scope(26, "binary_op");
         let sides = [(left, a.clone()), (right, b.clone())];
         let r = match op {
             ast::BinOp::Both => self.refine(left, right, a, b, e.span),
@@ -3192,7 +3182,6 @@ impl Ev {
         env: &Env,
         group: Option<Rc<Group>>,
     ) -> R<V> {
-        let _t = super::eval::timing::scope(6, "make_struct");
         let lit = self.lit(e, entries, env)?;
         let group = group.unwrap_or_default();
         // `{ abs: _ }` says nothing about `abs`, and is how the book writes "has `abs`"
@@ -4048,7 +4037,6 @@ impl Ev {
     /// at once (kept, given, being worked out), or else the field marked as being worked out
     /// and what `field_end` needs to finish it.
     fn field_begin(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<Result<V, FieldWork>> {
-        let _t = super::eval::timing::scope(10, "field_begin");
         if !sv.has(f) {
             // a name no one gave, under a rule: what the rule says such a field is, not
             // known yet (section 7, "Rules"). A rule that says such a field is `never` says
@@ -4230,7 +4218,6 @@ impl Ev {
 
     /// The end of working out a field: `r`, what its work gave, kept in the struct's memo.
     fn field_end(&mut self, w: FieldWork, r: R<V>, span: Span) -> R<V> {
-        let _t = super::eval::timing::scope(9, "field_end");
         let FieldWork { sv, f: fr, mk, keys, tests_before, rust_before, hits, again, .. } = w;
         let (sv, f) = (&sv, &*fr);
         let (read_log, read_root) = self.vol_pop2();
@@ -4377,12 +4364,6 @@ impl Ev {
         // out (which it then found empty) is not kept: it is worked out again once that field
         // has its value (`strict.rs`, `outer_field`)
         let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|(p, _)| *p != me));
-        if provisional {
-            profile_struct("PROVISIONAL", sv);
-        }
-        if !Rc::ptr_eq(&key, &fr) {
-            profile_struct(if self.declare > 0 { "KEY-DECLARE" } else if self.mode_tests != tests_before { "KEY-MODE" } else { "KEY-RUST" }, sv);
-        }
         {
             let mut memo = sv.memo.borrow_mut();
             memo.remove(&*mk);
@@ -4492,7 +4473,6 @@ impl Ev {
     }
 
     pub(crate) fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
-        let _t = super::eval::timing::scope(3, "field_statements");
         // (whether the field's work may leave a read in its tail to its caller: asked once,
         // here, before anything else is worked out)
         let may_tail = std::mem::take(&mut self.may_tail);
@@ -4672,7 +4652,6 @@ impl Ev {
     /// field `f` must leave something of what `A`'s pieces say of it, and must not hold
     /// every member of it and more. `said` is what each piece of `sv` says of `f`.
     fn check_refine(&mut self, sv: &Rc<StructV>, f: &str, r: &super::val::Refine, said: &[Option<V>], all: &V) -> R<()> {
-        let _t = super::eval::timing::scope(4, "check_refine");
         let side = |ev: &mut Ev, range: std::ops::Range<usize>| -> R<Option<V>> {
             let mut acc: Option<V> = None;
             for x in said[range].iter().flatten() {
@@ -4959,7 +4938,6 @@ impl Ev {
 
     /// `v.name` (section 3: "A field can be read only when the value is known to have it").
     pub fn get_field(&mut self, v: V, name: &str, span: Span) -> R<V> {
-        let _t = super::eval::timing::scope(21, "get_field");
         // a set held as one value (`== S`) is read as the set itself, and so is its field
         let v = v.read();
         let keep = v.clone();
@@ -5258,7 +5236,6 @@ impl Ev {
     /// `x[k]`: the member of `x` that `k` names. A name (a text) is the field of that name
     /// (`named.rs`); a position of a list is `rest` `i` times, then `first`.
     pub fn index(&mut self, b: V, i: V, span: Span) -> R<V> {
-        let _t = super::eval::timing::scope(24, "index");
         // a member that is a set held as one value (`[== Rational, …][0]`) is read as the set
         self.index_held(b, i, span).map(V::read)
     }
@@ -5954,64 +5931,5 @@ fn plain_desc(d: &Desc) -> bool {
         Desc::Tag(_, payload) => payload.is_none(),
         Desc::Union(ds) => ds.iter().all(|d| plain_desc(d)),
         _ => false,
-    }
-}
-
-
-/// TEMP (measuring): own time (less the parts inside it) and count of a few parts of the
-/// work (`GRAPH_TIME`).
-pub(crate) mod timing {
-    use std::cell::RefCell;
-    thread_local! {
-        static ON: bool = std::env::var("GRAPH_TIME").is_ok();
-        static T: RefCell<Vec<(&'static str, u64, u64)>> = const { RefCell::new(Vec::new()) };
-        static STACK: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
-    }
-    pub struct Scope(Option<(usize, std::time::Instant)>);
-    pub fn on() -> bool {
-        ON.with(|o| *o)
-    }
-    pub fn scope(k: usize, name: &'static str) -> Scope {
-        if !on() {
-            return Scope(None);
-        }
-        T.with(|t| {
-            let mut t = t.borrow_mut();
-            if t.len() <= k {
-                t.resize(k + 1, ("", 0, 0));
-            }
-            t[k].0 = name;
-        });
-        STACK.with(|s| s.borrow_mut().push(0));
-        Scope(Some((k, std::time::Instant::now())))
-    }
-    impl Drop for Scope {
-        fn drop(&mut self) {
-            if let Some((k, t0)) = self.0 {
-                let ns = t0.elapsed().as_nanos() as u64;
-                let inner = STACK.with(|s| {
-                    let mut s = s.borrow_mut();
-                    let inner = s.pop().unwrap_or(0);
-                    if let Some(p) = s.last_mut() {
-                        *p += ns;
-                    }
-                    inner
-                });
-                T.with(|t| {
-                    let mut t = t.borrow_mut();
-                    t[k].1 += ns.saturating_sub(inner);
-                    t[k].2 += 1;
-                });
-            }
-        }
-    }
-    pub fn report() -> String {
-        T.with(|t| {
-            t.borrow()
-                .iter()
-                .filter(|x| x.2 > 0)
-                .map(|(n, ns, c)| format!("{n:>24} {:>9.1} ms {c:>10}\n", *ns as f64 / 1e6))
-                .collect()
-        })
     }
 }

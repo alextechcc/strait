@@ -337,7 +337,6 @@ impl Ev {
 
     /// `[e for p in xs, …]`
     pub fn eval_list_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
-        let _t = super::eval::timing::scope(22, "eval_list_for");
         let clause = &f.clauses[0];
         let ast::Clause { list, .. } = clause;
         let in_braces = std::mem::take(&mut self.walk_in_braces);
