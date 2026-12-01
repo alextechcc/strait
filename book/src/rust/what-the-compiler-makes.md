@@ -225,13 +225,16 @@ many times the work asks for its own answers: once, as a chain does (`tri: { n, 
 givens may be asked for many times, so the 65 536 most recently used are kept.
 
 ```graph
-fib: { n: UInt8, value: UInt64: match n {
-    m: < 2 => m,
-    m      => match (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value {
-        s: UInt64 => s,
-        _         => 0,
+fib: {
+    n: UInt8,
+    value: UInt64: match n {
+        m: < 2 => m,
+        m => match (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value {
+            s: UInt64 => s,
+            _         => 0,
+        },
     },
-} };
+};
 fib.build.visible: true;
 fib.build.memoize: LRU: { capacity: 1000 };
 ```

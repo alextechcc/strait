@@ -5794,7 +5794,8 @@ setting that replaced `export F64 = f64;`; `floats_agree_with_rust` checks them.
 taken away, multiplied and divided with remainder in Rust's `i128`, which holds each answer
 exactly; `sized_ints` checks that `Int8` … `UInt64`'s operators, narrowed to the set, give
 what Rust's `checked_…` give (`None` past the set; `%` as `wrapping_rem`, whose `MIN % -1` is
-the language's 0), and `Bool`'s against Rust's `bool`. Measured in IMPLEMENTATION_LOG.
+the language's 0), and `Bool`'s against Rust's `bool`. A number-heavy program evaluates in
+90 ms against 161 ms (IMPLEMENTATION_LOG).
 
 **Decided (the designer):** "the evaluator can use rust types which perfectly match any of the primitives, like, f32, f64, i32, any of the primitives are fair game if they reflect the same set." Wider than option (b): any Rust primitive whose set and operations match the written definition exactly; agreement tests check them. Recorded in CLAUDE.md.
 

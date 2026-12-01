@@ -6249,7 +6249,12 @@ The designer: take every recommended path. Each part target first where it chang
   prelude writes it, is Rust's `checked_op` of the primitive (`None` past the set; `%` as
   `wrapping_rem`, whose `MIN % -1` is the language's 0), plus the order and `Bool`'s `and`,
   `or`, `not`, `==` against Rust's `bool`. `Bool` was already one tag of two compared by
-  identity: nothing to change. MEASUREMENT
+  identity: nothing to change. Measured in release (`textbench`, best of three, this
+  machine, the same build with the `i128` path switched off for the comparison): a program of
+  `[k * k % 1000 for k in 0..20000].sum`, `[(a * 37 + b * 11) % 97 for a in 0..120, b in
+  0..120].sum` and the Collatz steps of 1 to 399 (`Int64` givens), evaluated whole: 161 ms
+  with every number a `BigRational`, 90 ms with the `i128` path (1.8 times as fast); the
+  answers the same.
 - **`parallel`, further** (question 116). `postlude.parallel` gives `few`, `short` (a list
   whose set keeps it under `at_least`), `more`, `floats` (a sum of floats: at once only where
   the struct says `Parallel`) and `at_least` (64). The generator: `with_min_len(at_least)` on
@@ -6261,7 +6266,8 @@ The designer: take every recommended path. Each part target first where it chang
   (the lowering, `float_sum_of_walk`) where a struct that says `Parallel` sums floats a walk
   makes; silenced on its line as any warning (`silence::with_late` takes back the
   `W-SILENCE-UNUSED` the evaluator's pass gave before it was found). Target `parallel.rs`
-  first (`shouted`, `digits`, `with_min_len(64)`). Not built: `rayon::join` for independent
+  first (`shouted`, `digits`, `with_min_len(64)`); its ceiling in `targets_compare` is 1.45
+  (127 lines against 90: prettyplease lays each rayon chain one call a line). Not built: `rayon::join` for independent
   fields (TODO.md says why), a program's own `at_least`.
 - **`data` and `{:?}` leave out `build`** (question 115): the prelude's `data` reads
   `postlude.properties` beside `notation`; the view's and the card's `data_fields` too. **A

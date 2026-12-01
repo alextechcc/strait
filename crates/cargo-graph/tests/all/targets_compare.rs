@@ -824,7 +824,8 @@ fn parallel_against_its_target() {
     check_with(
         "parallel",
         &code,
-        1.35,
+        // (prettyplease lays each rayon chain one call a line; the target writes it on one)
+        1.45,
         &[
             "use ::graph_std::rayon::prelude::*;",
             ".par_iter().with_min_len(64).map(",
