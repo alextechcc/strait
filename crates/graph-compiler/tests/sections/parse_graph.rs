@@ -126,6 +126,11 @@ fn docs_and_comments() {
 #[test]
 fn texts_with_holes_and_externs() {
     agrees("a: f\"{x} of {y.z:?}\";\nb: t\"{{{n}}} and {m:>4}\";\nc: f\"plain\";\nd: f\"{text}\";\n");
+    // (an escape in a hole's code, as written inside the text: `\"` is a `"` there)
+    agrees("a: f\"{c.old ?? \\\"nothing\\\"} to {c.new}\";\nb: f\"{left} {match left { 1 => \\\"item\\\", _ => \\\"items\\\" }} left\";\n");
+    agrees("c: f\"{(join: { parts: xs, by: \\\", \\\" }).text} and {y}\";\n");
+    // (a width or precision written with a name: its value after the holes' in `with`)
+    agrees("d: f\"[{n * 100 / total:>w$}%]\";\ne: f\"{a:w$.p$} {b:>w$} {text:p$}\";\n");
     agrees("extern Order;\nextern Token = super::helpers::Token;\nextern total: fn ([Order; _], Int32) => Int32;\n");
 }
 

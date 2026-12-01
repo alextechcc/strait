@@ -946,9 +946,7 @@ impl Ev {
         for v in self.alt_sets.values() {
             m.value(v);
         }
-        for (l, _) in self.of_gens.values() {
-            m.value(&V::List(l.clone()));
-        }
+        // (`of_gens` holds its views weakly)
         for l in self.arrays.values() {
             m.value(&V::List(l.clone()));
         }

@@ -386,7 +386,9 @@ pub enum Slot {
     Done(V),
     /// Worked out, and found to be an error: kept as a value is, so asking again gives the
     /// same error without the work.
-    Failed(super::Error),
+    /// (boxed: an error is much bigger than a value, and every memo entry is as big as the
+    /// biggest slot)
+    Failed(Box<super::Error>),
 }
 
 /// A fast hash for the evaluator's own maps, whose keys it makes itself (field names, the
@@ -461,6 +463,9 @@ pub struct StructV {
     pub keyed: Cell<bool>,
     /// Whether it was found to have no key (`twins.rs`).
     pub keyless: Cell<bool>,
+    /// Whether its memo was emptied by the collector (`collect.rs`): it is not used as the
+    /// twin of a struct made later (whose fields it would work out again).
+    pub forgotten: Cell<bool>,
     /// The fields its key holds the values of (`twins.rs`): what it was given.
     pub key_given: RefCell<Vec<String>>,
     /// The `:`s this value was made by (`A: B`, section 3, "Combining"): which of its pieces
@@ -615,8 +620,48 @@ pub fn forget(alive: Vec<Rc<StructV>>) {
     }
 }
 
+/// What a struct held, let go of after it (`StructV`'s `drop`).
+type Held = (Vec<Piece>, FastMap<String, Slot>, Option<Slot>, Option<Rc<StructV>>);
+
+thread_local! {
+    /// What structs being let go of held, let go of one after another: a chain of structs each
+    /// holding the one before (each step of a lexer is written inside the step before, and
+    /// holds it through its scope) is freed in a loop, not a Rust frame a link.
+    static LETTING_GO: (RefCell<Vec<Held>>, Cell<bool>) = const { (RefCell::new(Vec::new()), Cell::new(false)) };
+}
+
+impl Drop for StructV {
+    fn drop(&mut self) {
+        let held: Held = (
+            std::mem::take(&mut self.pieces),
+            std::mem::take(self.memo.get_mut()),
+            self.state.get_mut().take(),
+            self.twin.get_mut().take(),
+        );
+        // (while the thread ends, what it held is let go of at once)
+        let _ = LETTING_GO.try_with(|(queue, busy)| {
+            queue.borrow_mut().push(held);
+            if busy.replace(true) {
+                return;
+            }
+            loop {
+                let next = queue.borrow_mut().pop();
+                match next {
+                    Some(x) => drop(x),
+                    None => break,
+                }
+            }
+            busy.set(false);
+        });
+    }
+}
+
 impl StructV {
-    pub fn new(pieces: Vec<Piece>, inst: Option<TermId>, made: &Made) -> Rc<StructV> {
+    pub fn new(mut pieces: Vec<Piece>, inst: Option<TermId>, made: &Made) -> Rc<StructV> {
+        // (a struct lives as long as what it was made into: its pieces as many as they are)
+        if pieces.capacity() > pieces.len() {
+            pieces.shrink_to_fit();
+        }
         let sv = Rc::new(StructV {
             pieces,
             inst: Cell::new(inst),
@@ -625,6 +670,7 @@ impl StructV {
             twin: RefCell::new(None),
             keyed: Cell::new(false),
             keyless: Cell::new(false),
+            forgotten: Cell::new(false),
             key_given: RefCell::new(Vec::new()),
             refines: RefCell::new(Vec::new()),
             place: RefCell::new(None),
@@ -729,6 +775,21 @@ pub struct EnvNode {
     pub parent: Option<Env>,
 }
 pub type Env = Rc<EnvNode>;
+
+/// Whether a scope is the file's, an included file's or the library's, with nothing around
+/// but the fields of what a definition narrows:
+/// what a definition written at the top is seen from (never forgotten, `collect.rs`).
+pub fn top_level(env: &Env) -> bool {
+    let mut cur = Some(env);
+    while let Some(e) = cur {
+        // (`A: B: { … }` written at the top sees `A`'s fields: still the top)
+        if !matches!(e.frame, Frame::File | Frame::Scope(_) | Frame::Library | Frame::Refined(_)) {
+            return false;
+        }
+        cur = e.parent.as_ref();
+    }
+    true
+}
 
 pub fn push(env: &Env, frame: Frame) -> Env {
     Rc::new(EnvNode {

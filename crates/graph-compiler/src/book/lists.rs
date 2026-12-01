@@ -65,6 +65,9 @@ pub fn is_list_value(v: &V) -> bool {
     }
 }
 
+/// The shortest list whose `rest` is a view of it rather than a copy (`list_rest`).
+const VIEW_REST_MIN: usize = 16;
+
 pub fn new_gen(kind: GenKind) -> Rc<Gen> {
     Rc::new(Gen {
         kind,
@@ -428,6 +431,13 @@ impl Ev {
                 return t.clone();
             }
         }
+        // the members after the first of a long list, seen where they are (one view for each
+        // list, so the rest is the same value each time it is read): taking a list apart a
+        // member at a time copies nothing. (A short one is copied: as cheap, and a list kept as
+        // members is what lowering for Rust reads best.)
+        if l.tail.is_none() && l.items.len() > VIEW_REST_MIN {
+            return V::Gen(self.of_gen(l), 1);
+        }
         let k = Rc::as_ptr(l) as usize;
         if let Some((held, r)) = self.rests.get(&k) {
             if held.alive() {
@@ -445,15 +455,20 @@ impl Ev {
         V::List(r)
     }
 
-    /// The view of a list kept as members, one per list value: so the list seen from each
-    /// position is the same value each time it is asked for (and its fields are kept).
+    /// The view of a list kept as members, one per list value while it lives: so the list
+    /// seen from each position is the same value each time it is asked for (and its fields
+    /// are kept).
     pub fn of_gen(&mut self, l: &Rc<ListV>) -> Rc<Gen> {
         let k = Rc::as_ptr(l) as usize;
-        if let Some((_, g)) = self.of_gens.get(&k) {
-            return g.clone();
+        if let Some(g) = self.of_gens.get(&k).and_then(std::rc::Weak::upgrade) {
+            // (a view alive holds its list, so the address is still this list's)
+            return g;
         }
         let g = new_gen(GenKind::Of { list: l.clone() });
-        self.of_gens.insert(k, (l.clone(), g.clone()));
+        self.of_gens.insert(k, Rc::downgrade(&g));
+        let mut mark = self.cache_marks[4];
+        prune_dead(&mut self.of_gens, |w| w.strong_count() > 0, &mut mark);
+        self.cache_marks[4] = mark;
         g
     }
 

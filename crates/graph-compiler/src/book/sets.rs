@@ -11,6 +11,7 @@ use crate::value::{is_whole, range, union_of, Desc, Rat, TermId, Value};
 use graph_syntax::book as ast;
 use num_traits::Zero;
 use proc_macro2::Span;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 // ---------------------------------------------------------------------- number summaries
@@ -769,6 +770,35 @@ impl Ev {
                 if let Some(r) = self.meet_own_sets(&a, &b, span)? {
                     return Ok(r);
                 }
+                // the fields each side has worked out whose statements read no field
+                // (`settled_fields`): the meet has them as that side does, given, not worked
+                // out again in their scopes (a value met with its definition, `t: ParseToken`
+                // given a token, is a new struct of the same pieces)
+                let base = pieces.len();
+                if a.inst.get().is_none() && b.inst.get().is_none() {
+                    let from_b = self.settled_fields_with(&b, &|n| a.has(n), &BTreeSet::new());
+                    let taken: BTreeSet<String> = from_b.iter().map(|(n, _)| n.clone()).collect();
+                    let from_a = self.settled_fields_with(&a, &|n| b.has(n) && !taken.contains(n), &taken);
+                    let settle = |at: &mut Piece, names: &[(String, V)]| {
+                        if let (Piece::Lit { skip, env, .. }, false) = (at, names.is_empty()) {
+                            if top_level(env) {
+                                return;
+                            }
+                            let mut s2: BTreeSet<String> = (**skip).clone();
+                            s2.extend(names.iter().map(|(n, _)| n.clone()));
+                            *skip = Rc::new(s2);
+                        }
+                    };
+                    for p in pieces.iter_mut().take(a.pieces.len()) {
+                        settle(p, &from_a);
+                    }
+                    for k in kept_at.iter().flatten() {
+                        settle(&mut pieces[*k], &from_b);
+                    }
+                    for (name, val) in from_a.into_iter().chain(from_b) {
+                        pieces.push(Piece::Given { name, val });
+                    }
+                }
                 let inst = a.inst.get().or(b.inst.get());
                 let m = StructV::new(pieces, inst, &self.made);
                 // a value narrowed is that value still, at its place, and so its things are
@@ -785,7 +815,8 @@ impl Ev {
                 }
                 // each side keeps the `:`s it was made by, at its pieces' new places
                 let mut refines = a.refines.borrow().clone();
-                let n = m.pieces.len();
+                // (the given fields put after the pieces are in no `:`)
+                let n = base;
                 let at = |i: usize| kept_at[i..].iter().flatten().next().copied().unwrap_or(n);
                 for r in b.refines.borrow().iter() {
                     let (start, mid, end) = (at(r.start), at(r.mid), at(r.end.min(kept_at.len())));
