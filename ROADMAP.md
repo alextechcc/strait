@@ -61,7 +61,8 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   empty; `kept_agrees`' TodoMVC on). Left: the TodoMVC and events browser suites, not run there;
   TodoMVC's values asked with no event: `reversed` as the program runs is built (branch
   `eval-gaps`, target `reversed.rs`); they wait now for `id[k]` with a key given while
-  running (TODO.md).
+  running (TODO.md). The book's `state/the-page.md` waits on a member kept by a field it works
+  out (TODO.md).
 
 ## 3. Cleanups decided 2026-11-28
 
@@ -105,8 +106,9 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   tests ac2c93f).
 - [~] Number sets in the prelude: `Span`, `Excluded`, `Within`, `Congruent` with `has`,
   `both`, `either`; `numset.rs` as the tested fast form (`library_tests.rs`, `number_sets`);
-  branch `types-2`. Left: `Int8` … `UInt64` restated as `Int: Within: { … }` (TODO.md, "Types
-  as data, part 2").
+  branch `types-2`. Left: `Int8` … `UInt64` restated as `Int: Within: { … }`: `is_unique`'s
+  failure is fixed (branch `eval-gaps`); it waits on the Rust form of a quotient in a program
+  that meets `Congruent` (TODO.md, "Types as data, part 2").
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 

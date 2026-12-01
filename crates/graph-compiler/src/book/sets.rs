@@ -805,6 +805,13 @@ impl Ev {
 
     /// A value not known, now known to be in `s`.
     pub fn res_in(&mut self, t: TermId, s: V) -> R<V> {
+        // a set that has members only where a test holds: the value is in the set there, and
+        // has none elsewhere (the guard is the value's, not part of its set)
+        if let V::Guarded(c, x) = &s {
+            let (c, x) = (*c, (**x).clone());
+            let r = self.res_in(t, x)?;
+            return Ok(super::eval::guard(c, r));
+        }
         if let V::Listed(l) = &s {
             let m = l.members.clone();
             return self.res_in(t, m);

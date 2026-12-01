@@ -162,15 +162,9 @@ What Rust does not see is left out of the Rust items.
   walked a member at a time; several runs only when they have at most 100 000 members.
 - **The sized sets written with `Within`** ([Either and both](../set-operations/either-and-both.md#sets-of-numbers)):
   `Int32` is still written `Int: >= -2147483648: <= 2147483647`, the same set as `Int:
-  Within: { lo: -2147483648, hi: 2147483647 }`. Written so, a struct with an `Int32` field
-  read for the first time deep inside a list's `is_unique` loses what it knows (a set where a
-  value is known), so the prelude keeps the bounds until that is fixed. For the same reason a
-  field written `Int: Within: { … }` in a struct's braces is best given a name first
-  (`Small: Int: Within: { lo: 0, hi: 9 }`, then `x: Small`).
-- **A user's own type with `has` and a `both` over ends that are one of several kinds**
-  (a number, an `Excluded`, `None`, as the prelude's `Within`): written in a program, its own
-  definition is checked with its sides as sets, and reading `.at` of an end chosen from
-  several of them is not built there. The prelude's `Within` is not checked so.
+  Within: { lo: -2147483648, hi: 2147483647 }`. In a program that meets `Congruent` (as
+  `Within` does), the Rust form of a quotient narrowed to a sized set (`q: Int64: w / h` of two
+  `Int32`s) is not built, so the prelude keeps the bounds until that is fixed.
 - **The program's text as data, gathered and read** ([The program's text as
   data](../library/the-programs-text-as-data.md)): the forms under one name (`syntax.Op` for
   `SyntaxOp`; a struct's field holding a union of structs is read as one struct of their fields

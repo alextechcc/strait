@@ -51,10 +51,7 @@ const WARNED: &[(&str, &str)] = &[
 ];
 
 /// The examples that wait for the evaluator, each file and why: not checked until it is fixed.
-const WAITING: &[(&str, &str)] = &[
-    ("crates/graph-compiler/examples/lex.graph", "a lexer bench: with `input` a text in `Str`, `cs[..n]` of the chars of a set of texts is not built yet (the bench gives a text)"),
-    ("crates/graph-compiler/examples/lex_by_steps.graph", "a lexer bench: with `input` a text in `Str`, `cs[..n]` of the chars of a set of texts is not built yet (the bench gives a text)"),
-];
+const WAITING: &[(&str, &str)] = &[];
 
 fn examples() -> Vec<PathBuf> {
     let r = root();

@@ -5520,3 +5520,85 @@ What a program's text is, as values of the language: the step before a parser wr
   `parse.graph`); `.program` with `include`/`extern` items or statements that arrive while the
   program runs.
 - **Book:** the library chapter's page "The program's text as data".
+
+## 2026-11-28 — Evaluator gaps: `reversed` as the program runs, the rename pass's widenings, a user's `Within`, `is_unique` on the sized sets, the lexer benches (branch `eval-gaps`)
+
+TODO.md (the lint's TodoMVC check, the widenings, types-2's leftovers); CLAUDE.md "Everything
+boils down to sets".
+
+- **`reversed` of a list given while running** (`ListOp::Reversed`, residual.rs): the members
+  last to first as the program runs, each in the members' set, as long as the list (its
+  `len` is the list's `len` term, `support.rs`). Rust (target `reversed.rs` first): a walk of
+  it is `xs.iter().rev()` with no list made between (`walk_iter`), a copy for an output is the
+  store's `Vec` collected from the end (`VecList::from_vec(xs.iter().rev().copied().collect())`),
+  and the plan keeps no cell for it (graph.rs: a list reversed is the list read from its end).
+  Tests: graph `reversed_rust` (Rust against the evaluator), cargo-graph
+  `reversed_against_its_target`, sections `reversed_of_a_list_given_while_running`.
+- **What that let the lint see**: every event in `received` has its `place` (`inputs.rs`,
+  `placed`: the runtime's, whatever the kind says; an event sent is checked against what an
+  input takes as it arrives, with its place, `events.rs`); a member of `xs.enumerated` is
+  below `xs.len` (`learn_range_member`, in map, filter and flat walks), and the prover bounds a
+  difference of two atoms inside a longer sum (`start + len - 1 - i >= 0`, facts.rs) — so
+  html.graph's `walk_children` on a list given while running builds. TodoMVC lints, and asked
+  with no event its list and view get past `reversed`; they stop now at `id[k]` with a key given
+  while running (not built: TODO.md), cargo-graph `todomvc_is_checked_with_no_event`.
+- **Widenings** (sections tests `a_bool_or_never_is_in_bool`,
+  `a_run_time_fit_reads_each_part_in_its_set`, `the_len_of_a_text_keeps_what_its_set_says`,
+  `a_text_step_on_a_text_in_a_regex_is_in_what_it_gives`): a value that has one only where a
+  test holds (`Guarded`) is in a union where what it is there is (`number_operators is { eq: {
+  left: _, right: _, value: Bool } }` is `true`); the run-time fit of a struct or list reads each
+  field and member in the set the value's set says (`res_part`, sets.rs); a text's `len` is in
+  the lengths its set allows (a few texts' lengths, a regex's fewest to most characters, `>= 1`
+  for `!= ""`, an intersection's parts met); `upper`, `lower`, `trim` of a text in a regex are in
+  the regex of what they give (`textsets.rs`, on `regex-syntax`'s tree: `upper` maps each
+  character and class exactly; `lower` maps `Σ` to `σ` or `ς`, a little wider; `trim` drops white
+  space parts at the ends when the middle has none at its ends, else the texts with no white
+  space at either end, exactly `trim` of `Str`; a class of more than 2^14 characters is not
+  mapped, its step in `Str`; lengths are a range, not the exact lengths).
+- **A user's own copy of `Within`** with its own helpers builds: a value narrowed inside an
+  arm by a set met with a condition that may not hold kept the guard on its set, so `e_.at`
+  of an `Excluded` end read a guarded set (`narrow`, matching.rs). Test
+  `a_users_own_within_with_ends_of_several_kinds_builds` (s03_either_and_both).
+- **The lexer benches** (after merging book-implementation-wip, the coordinator's item): a part
+  of a list given while running at ends known when compiling (`cs[..1]`) is a part as the
+  program runs (lists.rs, `slice`), and a part of a set of lists with no term (`[Str; _]`) is a
+  list of its members, at most as long. `lex.graph` lints; `lex_by_steps.graph`'s `after.kept`
+  now says its set (`kept: [Str; _]: match n { … }`), as the book asks of each computed field
+  of a struct that combines with itself ("A name that mentions itself"): a struct that combines with itself on
+  lists has no set built from its statements (`build_from_itself` builds plain values only), so
+  `Lex: { cs: ^left }` was a run-time test of a list against `[Str; _]` (not built). Both out of
+  cargo-graph's WAITING. Test `a_part_of_a_list_in_a_set_of_lists`.
+- **`is_unique` with the sized sets written `Int: Within: { lo, hi }`**: `_ | false` for
+  three `P: EqualByFields: { a: Int32, … }` was `Int32` first worked out inside the filter
+  `[m for m: == first in rest]`: working `Within` out reads `Within` itself while it is worked
+  out (`[a: Within, b: Within]` in `both`; `Congruent` the same), and those reads of a name
+  being worked out were counted against the walk around them (`busy_seen`), so the walk waited
+  to be read (`lazy_for`, forc.rs) and the `match` on its emptiness became a test as the program
+  runs, inside which `rest.is_unique`, the same field again, is its set, `_`. A read of a name
+  worked out inside another name's work is answered when that work is done: `name_value`
+  takes those reads back off the count (`busy_names`); only reads of a name still being worked
+  out outside count. The outline groups a struct with every field given that narrows a type
+  and stands for a set by its `has` as a type (`Small: Int: Within: { … }`; `rationals`, a
+  structure over interfaces, stays a value). Test `a_set_first_met_inside_a_walk_leaves_the_walk_known`
+  (sections). **The prelude is not restated**: written so, graph's `rust` tests do not build
+  (`door_checks.rs`, `q: Int64: w / h` of two `Int32`s: "a conversion from `BigRational` to
+  `i64`"). That is not the restatement's: today, a program that meets `Congruent` does the
+  same (TODO.md, "The sized sets as …", with the program), and `Within` meets it. The book's
+  not-built page says so.
+- **Building `reversed` reached the next thing the page needs**: the book's
+  `state/the-page.md` (graph `book_examples::the_state_chapter_runs`) stopped at
+  `received.reversed` and was passed over; now its `Todos` is refused, `E-NEVER` at a member
+  kept by a field it works out (`[pair for pair: [_, { deleted: false }] in rows.pairs]`; TODO.md,
+  "A member kept by a field it works out", with a small program). The page's part of the test
+  is `the_state_chapters_page_runs`, ignored as waiting; a fix was tried and backed out (it
+  works out every field of each member a walk sees).
+- **The last messages that said "known when compiling"**: a range's start ("a set of many
+  numbers"), exact arithmetic on a float's `.holds` ("of one number"), and `E-EVENTS-UNKNOWN`
+  is `E-EVENTS-MANY-VALUES` (the rest were reworded by `text-speed`, 586feb89).
+- **The lint and TodoMVC**: the lint still passes over an `E-UNSUPPORTED` field
+  (`check_one_here`): TodoMVC's `left`, `todos`, `added` and view stop at `id[k]` with a key given
+  while running, which is not built (TODO.md).
+
+Tests run: graph-compiler (lib, `sections`), graph-codegen `targets`, cargo-graph `examples`
+(fast), `error_corpus`, graph `all` (`book_examples`, `library`), graph `rust` (`reversed_rust`,
+`unique_rust`), graph-web `todomvc`.

@@ -586,12 +586,10 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   sets"). Done on branch `renames`: the book, test names, `E-NOT-KNOWN` → `E-MANY-VALUES`,
   `E-NO-FIELD`'s message, and a text step on a few texts (IMPLEMENTATION_LOG "The rename
   pass"). Left:
-  - The evaluator's not-built messages say "… not known when compiling" (about 45, in
-    `lists.rs`, `library.rs`, `forc.rs`, `residual.rs`, `ops.rs`, `maps.rs`, `named.rs`,
-    `events.rs`, the generator's `events.rs`; `E-EVENTS-UNKNOWN` "an event holds a value not
-    known yet"); say the set instead ("walking a list in `[Str; _]` given while running").
-    Left alone here because `text-speed` was changing the evaluator's text code. Test
-    comments and `#[ignore = …]` reasons say it too (`grep -rn "not known" crates/*/tests`).
+  - ~~The evaluator's not-built messages~~ said in terms of sets (branch `text-speed`,
+    586feb89; the last three, a range's start, a float's `.holds` and `E-EVENTS-UNKNOWN`, now
+    `E-EVENTS-MANY-VALUES`, on branch `eval-gaps`). Left: code comments (about 180, `grep -rn "not known" crates/*/src`), test
+    comments and `#[ignore = …]` reasons (`grep -rn "not known" crates/*/tests`).
   - The evaluator's own names: `V::Res` is documented "a value not known when compiling",
     `index_unknown`, `not_known_to_name`, `opfields::Kind::Unknown`, view's `unknown`, the
     REPL's "the steps the value follows from what is not known yet".
@@ -682,22 +680,48 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 
 ## Types as data, part 2: what is left (branch `types-2`, 2026-11-28)
 
-- **The sized sets as `Int: Within: { lo, hi }`** (DESIGN_TYPES §3). Restated so, every
-  test but one passes; `book::library_tests::is_unique_compares_with_eq` fails:
-  `P: EqualByFields: { a: Int32, b: Int32 }; r: [P: { a: 1, b: 2 }, P: { a: 2, b: 1 }, P: { a:
-  1, b: 2 }].is_unique;` gives `_ | false` (the `[] => rest.is_unique` arm reads `_`) when
-  `Int32` is first worked out inside that `is_unique`; with `z: 3 is Int32;` written first, or a
-  field written `a: Small` with `Small: Int: Within: { … }` named in the program, it is `false`.
-  The same with a field written inline, `a: Int: Within: { lo: -5, hi: 5 }`. Not the library
-  definition's own context (`name_value` resets `declare`, `lenient`, `active`; `choosing`,
-  `assuming`, the depth limit and `mode_tests` were tried): something worked out while the
-  `Within` behind it is first met keeps a `match` read as `_` (`declare`). Generated Rust is
-  unchanged either way (the set is the same `Desc::Range`); `graph-codegen` targets pass with
-  the sections form.
-- **A user's own `has` type whose ends are of several kinds** (a copy of `Within` written in a
-  program): its definition is checked with `left`/`right` as their sets, and `e_.at` of an end
-  chosen from `Rational | Excluded | None` there is `E-NO-FIELD`. The prelude's `Within` is not
-  checked so. (A user type over plain numbers, like the book's examples, builds.)
+- **The sized sets as `Int: Within: { lo, hi }`** (DESIGN_TYPES §3). The prelude keeps
+  `Int: >= …: <= …`. What stopped it on `types-2`, `is_unique` of `P: EqualByFields: { a:
+  Int32, … }` giving `_ | false`, is fixed (branch `eval-gaps`): `Int32` first worked out inside
+  the filter `[m for m: == first in rest]` worked `Within` out, which reads itself (`[a: Within,
+  b: Within]` in `both`; `Congruent` the same), and those reads of a name being worked out were
+  counted against the walk around them (`busy_seen`), so the walk waited (`lazy_for`) and its
+  emptiness became a test as the program runs. A read of a name worked out inside another
+  name's work is now answered when that work is done (`busy_names`, `name_value`; test
+  `a_set_first_met_inside_a_walk_leaves_the_walk_known`). The outline groups such a struct
+  (every field given, narrowing a type, a set by its `has`) as a type.
+  What stops it now: generated Rust changes. Restated so, graph's `rust` tests do not build:
+  `door_checks.rs`' `r: { w: Int32, h: Int32, q: Int64: w / h }` is `E-UNSUPPORTED` "a
+  conversion from `BigRational` to `i64`" (it was `Ratio::new(w as i64, h as i64).to_integer()
+  as i64`). Not the restatement itself: with today's prelude, any program that meets
+  `Congruent` does the same (`W: Int: >= -2147483648: <= 2147483647; M: Int: >=
+  -9223372036854775808: <= 9223372036854775807; r: { w: W, h: W, q: M: w / h };
+  r.build.visible: true; z: Congruent: { m: 2, r: 0 };`, `cargo graph expand`): without the `z`
+  line it is `Ratio<i64>`; `Within` meets `Congruent` while it is worked out, so `Int32` written
+  with it always does. Seen so far: in the lowering for Rust, after `Congruent` was worked out,
+  the quotient's `rat_bound` (facts.rs) is `None`, and the last `rat_bound` asked is of a
+  `Port(0)` in `Rational` (an `x: Rational` of a `has`?) rather than of `w`. Next: find which
+  port that is and why the export's own ports are not the ones read.
+- **A member kept by a field it works out** (found on branch `eval-gaps`; the regression it
+  makes is the book's `state/the-page.md`, graph's `the_state_chapters_page_runs`, ignored):
+  `Row: { received: [Str; _], deleted: received is [.., "x", ..] }; xs: [[Str; _]; _]; rows:
+  [[i, Row: { received: x }] for [i, x] in xs.enumerated]; kept: [p for p: [_, { deleted: false
+  }] in rows]; ks: [k for [k, _] in kept];` is `E-NEVER` "this list may have no value" at `[k, _]`:
+  a member of `kept` is seen through its set (`[_, { deleted: false, … }]`, `res_in`), and the
+  `Row` made there works `deleted` out again from `received`, so it has a value only where that
+  test gives `false` (a guard), though every member of `kept` is in the set. The page's `Todos`
+  does this (`kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs]
+  }`); it used to stop earlier, at `received.reversed` (not built, passed over), and building
+  `reversed` reached it: the page's program is refused. Tried on `eval-gaps` and backed out: a
+  value seen through its set learns the test its parts must pass (`value_state`'s `Maybe(c)`,
+  learned in `res_in` and in a walk's member view) and `need_list`/`materialize` take a guard
+  proven to hold: `ks` builds, the page then stops at `ListChanges` over the keys (a guard of
+  each row's `received` inside `keyed_changes`), and `value_state` works out every field of
+  each member seen, a cost on every walk.
+- ~~**A user's own `has` type whose ends are of several kinds**~~ Done (branch `eval-gaps`):
+  an end narrowed to `Excluded` inside a part narrowed to the type (`match left { a: Mine =>
+  … }`, `left: _`) kept the guard of the type's `valid_if` on its set, so `e_.at` read a guarded
+  set (`narrow`, matching.rs). Test `a_users_own_within_with_ends_of_several_kinds_builds`.
 - **`Range: Span: Checked: { valid_if: lo <= hi }`** in the prelude: waits on §4's comparison
   over sets (`_ <= _`).
 - **A `Union` written by hand joined with spans** keeps them as alternatives (`(W0_2 | W6_8) |

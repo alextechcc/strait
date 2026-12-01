@@ -369,3 +369,25 @@ fn reversed_of_a_list_given_while_running() {
     shows(&format!("{s}r: (B: {{ xs: [1, -2, 3] }}).back;"), "r", "[3, -2, 1]");
     shows(&format!("{s}r: (B: {{ xs: [1, -2, 3] }}).up;"), "r", "[3, 1]");
 }
+
+// A part of a list given while running at ends known when compiling (`cs[..1]` of
+// `cs: [Str; _]`, the chars of a text in `Str`) is a part as the program runs, and a part of
+// a set of lists is a list of its members (the lexer benches, `examples/lex*.graph`)
+#[test]
+fn a_part_of_a_list_in_a_set_of_lists() {
+    assert_eq!(type_of("M: { cs: [Str; _], v: (join: { parts: cs[..1], by: \"\" }).text };\n", "M.v"), "Str");
+    assert_eq!(type_of("input: Str;\nN: { v: (join: { parts: input.chars[..2], by: \"\" }).text };\n", "N.v"), "Str");
+    shows("M: { cs: [Str; _], v: (join: { parts: cs[..2], by: \"\" }).text };\nr: (M: { cs: [\"a\", \"b\", \"c\"] }).v;", "r", "\"ab\"");
+}
+
+// A set first worked out inside a walk of a list (`Int32`, `Int: Within: { … }`, met when a
+// member's field is compared inside `is_unique`'s filter): the names its own work read while
+// they were being worked out (`Within` in its own `both`) were answered when that work was
+// done, so the walk does not wait for them, and its list is known
+#[test]
+fn a_set_first_met_inside_a_walk_leaves_the_walk_known() {
+    let list = "[P: { a: 1, b: 2 }, P: { a: 2, b: 1 }, P: { a: 1, b: 2 }]";
+    shows(&format!("P: EqualByFields: {{ a: Int32, b: Int32 }};\nr: {list}.is_unique;"), "r", "false");
+    shows(&format!("P: EqualByFields: {{ a: Int: Within: {{ lo: -5, hi: 5 }}, b: Int8 }};\nr: {list}.is_unique;"), "r", "false");
+    shows("P: EqualByFields: { a: UInt8 };\nr: [m.a for m: == (P: { a: 1 }) in [P: { a: 1 }, P: { a: 2 }]];", "r", "[1]");
+}
