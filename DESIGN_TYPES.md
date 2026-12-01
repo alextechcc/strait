@@ -167,7 +167,7 @@ our `both`).
 **Question 124 H, decided (a):** a struct that writes `has` stands for the set of values it
 holds (opt-in; said in the book as its own reading).
 
-*Built (types-2), but for the sized sets: `Int32` stays `Int: >= …: <= …` (TODO.md).*
+*Built (types-2); the sized sets written with `Within` on `sets-fix`.*
 
 ```graph
 Excluded:  { id, at: Rational };
@@ -177,7 +177,7 @@ Congruent: Checked: { m: Nat, r: Nat, valid_if: r < m,
                       both: /* the Chinese remainder theorem (`congruent_both`), or never */,
                       either: /* the class that holds the other, else a Union */ };
 a: Int: Within: { lo: 0, hi: 255 };     // UInt8, in numset's form
-// to come: Int32: Int: Within: { lo: -2147483648, hi: 2147483647 };
+Int32: Int: Within: { lo: -2147483648, hi: 2147483647 };   // and Int8 … UInt64 alike
 ```
 
 `numset.rs` (intervals, remainders) stays as a tested fast path: the evaluator may use it

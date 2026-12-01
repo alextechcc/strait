@@ -153,7 +153,7 @@ fn statements_that_disagree_are_both_named() {
 
 #[test]
 fn two_sides_of_and_with_nothing_in_common() {
-    says("a: Int8: 300;", &["`a` has no value", "`300` is not in `Int8`", "`Int8` is `Int: >= -128: <= 127` (prelude)"]);
+    says("a: Int8: 300;", &["`a` has no value", "`300` is not in `Int8`", "`Int8` is `Int: Within: { lo: -128, hi: 127 }` (prelude)"]);
     says("a: Int8: > 200;", &["`Int8` and `> 200` have nothing in common"]);
     says("a: (Int8: 300) + 1;", &["`Int8: 300` has no value for `+` to work on", "`300` is not in `Int8`"]);
 }
@@ -234,7 +234,7 @@ fn a_condition_that_does_not_hold_is_said_with_its_values() {
 fn a_value_outside_a_set_names_the_set_and_what_it_is() {
     says(
         "a: Int8;\na: 300;",
-        &["`300` (line 2) is not in `Int8` (line 1)", "`Int8` is `Int: >= -128: <= 127` (prelude)"],
+        &["`300` (line 2) is not in `Int8` (line 1)", "`Int8` is `Int: Within: { lo: -128, hi: 127 }` (prelude)"],
     );
     says(
         "a: Int32: 2000000000;\nb: Int32: a + a;",

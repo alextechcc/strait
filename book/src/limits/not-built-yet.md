@@ -160,11 +160,6 @@ What Rust does not see is left out of the Rust items.
 - **Walking a set of whole numbers in several runs that is too long to lay out**
   (`[n for n in Int: % 2 == 0: >= 0]`): a range, and one run with a least member, are
   walked a member at a time; several runs only when they have at most 100 000 members.
-- **The sized sets written with `Within`** ([Either and both](../set-operations/either-and-both.md#sets-of-numbers)):
-  `Int32` is still written `Int: >= -2147483648: <= 2147483647`, the same set as `Int:
-  Within: { lo: -2147483648, hi: 2147483647 }`. In a program that meets `Congruent` (as
-  `Within` does), the Rust form of a quotient narrowed to a sized set (`q: Int64: w / h` of two
-  `Int32`s) is not built, so the prelude keeps the bounds until that is fixed.
 - **The program's text as data, gathered and read** ([The program's text as
   data](../library/the-programs-text-as-data.md)): the forms under one name (`syntax.Op` for
   `SyntaxOp`; a struct's field holding a union of structs is read as one struct of their fields

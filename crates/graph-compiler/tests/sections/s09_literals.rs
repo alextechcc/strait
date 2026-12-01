@@ -17,7 +17,7 @@ fn a_number_is_the_preludes_number_given_its_text() {
     shows("x: 007;", "x", "7");
     shows("x: 1 / 3 * 3;", "x", "1");
     shows("x: 1_000_000;", "x", "1000000");
-    // the library's own numbers are made by it too: `Int8` is `Int: >= -128: <= 127`
+    // the library's own numbers are made by it too: `Int8` is `Int: Within: { lo: -128, hi: 127 }`
     holds("ok: 127 is Int8 and not (128 is Int8) and not (-129 is Int8);", "ok");
 }
 

@@ -1248,7 +1248,13 @@ impl Ev {
         let outer_why = self.never_why.take();
         let needs_before = self.needs_itself.len();
         let names_before = self.busy_names.len();
+        // (a name has one value, kept for every way to read it: the tests its work met that a
+        // way to read decides are its own, not those of the field that happened to read it
+        // first, which would otherwise be kept for that way to read alone, `mode_tests`)
+        let (tests_before, rust_before) = (self.mode_tests, self.rust_tests);
         let r = self.compute_def(&def);
+        self.mode_tests = tests_before;
+        self.rust_tests = rust_before;
         for x in &mut self.needs_itself[needs_before..] {
             x.2.get_or_insert(i);
         }

@@ -1,6 +1,6 @@
 //! What an error says about the values that decided it: an expression written again with the
 //! values of its names put in their place (`lo <= hi` is `9 <= 2`, which is false), a value
-//! written short, and what a set of the library is (`Int8` is `Int: >= -128: <= 127`).
+//! written short, and what a set of the library is (`Int8` is `Int: Within: { lo: -128, hi: 127 }`).
 //!
 //! Nothing here decides anything: each piece is worked out again, without failing, the way
 //! the program works it out, and only written down.
@@ -295,7 +295,7 @@ impl Ev {
     }
 
     /// What a set the library names is, for a name written in the program that means it
-    /// (`Int8` is `Int: >= -128: <= 127`): its statement in the prelude. `None` for any
+    /// (`Int8` is `Int: Within: { lo: -128, hi: 127 }`): its statement in the prelude. `None` for any
     /// other expression, or a name the program defines itself.
     pub(crate) fn library_gloss(&self, e: &ast::Expr) -> Option<String> {
         let ast::ExprKind::Name(n) = &e.kind else {

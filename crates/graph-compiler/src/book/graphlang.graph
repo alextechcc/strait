@@ -285,26 +285,26 @@ euclid_s: { a: Int, b: Int, s: Int, s_next: Int, value: Int: match b {
 /// 127 is Int8
 /// 128 is Int8
 /// ```
-Int8: Int: >= -128: <= 127;
+Int8: Int: Within: { lo: -128, hi: 127 };
 /// The whole numbers that fit 16 bits with a sign.
-Int16: Int: >= -32768: <= 32767;
+Int16: Int: Within: { lo: -32768, hi: 32767 };
 /// The whole numbers that fit 32 bits with a sign.
-Int32: Int: >= -2147483648: <= 2147483647;
+Int32: Int: Within: { lo: -2147483648, hi: 2147483647 };
 /// The whole numbers that fit 64 bits with a sign.
-Int64: Int: >= -9223372036854775808: <= 9223372036854775807;
+Int64: Int: Within: { lo: -9223372036854775808, hi: 9223372036854775807 };
 /// The whole numbers from 0 that fit 8 bits: 0 to 255.
 ///
 /// ```
 /// 255 is UInt8
 /// -1 is UInt8
 /// ```
-UInt8: Int: >= 0: <= 255;
+UInt8: Int: Within: { lo: 0, hi: 255 };
 /// The whole numbers from 0 that fit 16 bits.
-UInt16: Int: >= 0: <= 65535;
+UInt16: Int: Within: { lo: 0, hi: 65535 };
 /// The whole numbers from 0 that fit 32 bits.
-UInt32: Int: >= 0: <= 4294967295;
+UInt32: Int: Within: { lo: 0, hi: 4294967295 };
 /// The whole numbers from 0 that fit 64 bits.
-UInt64: Int: >= 0: <= 18446744073709551615;
+UInt64: Int: Within: { lo: 0, hi: 18446744073709551615 };
 /// The numbers p / 2^a: those with a finite binary expansion (`.binary` has a value).
 ///
 /// ```

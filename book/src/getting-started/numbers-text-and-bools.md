@@ -53,8 +53,8 @@ is written in the [prelude](../library/prelude.md) as a [pattern](patterns.md):
 | `Rational` | `Number`: every number is rational | `Ratio`, `BigRational` |
 | `Int` | `Rational: % 1 == 0`: the whole numbers | |
 | `Nat` | `Int: >= 0` | |
-| `Int8` … `Int64` | `Int: >= -128: <= 127`, … | `i8` … `i64` |
-| `UInt8` … `UInt64` | `Int: >= 0: <= 255`, … | `u8` … `u64` |
+| `Int8` … `Int64` | `Int: Within: { lo: -128, hi: 127 }`, … | `i8` … `i64` |
+| `UInt8` … `UInt64` | `Int: Within: { lo: 0, hi: 255 }`, … | `u8` … `u64` |
 | `Dyadic` | `Rational: .binary is { significand: Int, exponent: Int }`: p / 2^a | |
 | `Decimal` | `Rational: .decimal is { digits: Int, places: Nat }`: p / (2^a · 5^b) | |
 | `Cents` | `Rational: * 100 % 1 == 0`: at most two decimal places | |

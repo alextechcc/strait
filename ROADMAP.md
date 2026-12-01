@@ -115,11 +115,11 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 - [x] A type's own `both`/`either` for types that write `has`, laws checked on samples
   (`MeetSemilattice`, `JoinSemilattice`, `SetAlgebra`); branch `types-2` (8ec37a8, 20496a2,
   tests ac2c93f).
-- [~] Number sets in the prelude: `Span`, `Excluded`, `Within`, `Congruent` with `has`,
+- [x] Number sets in the prelude: `Span`, `Excluded`, `Within`, `Congruent` with `has`,
   `both`, `either`; `numset.rs` as the tested fast form (`library_tests.rs`, `number_sets`);
-  branch `types-2`. Left: `Int8` … `UInt64` restated as `Int: Within: { … }`: `is_unique`'s
-  failure is fixed (branch `eval-gaps`); it waits on the Rust form of a quotient in a program
-  that meets `Congruent` (TODO.md, "Types as data, part 2").
+  branch `types-2`. `Int8` … `UInt64` are `Int: Within: { … }` (branch `sets-fix`: the Rust
+  form of a quotient is sized by the steps Rust runs, not by what is reasoned about while
+  compiling; `is_unique`'s failure fixed on `eval-gaps`).
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 

@@ -58,7 +58,7 @@ error[E-NEVER]: `a` has no value: `300` (line 2) is not in `Int8` (line 1)
   |
 1 | a: Int8;
   | ^
-  = because: `Int8` is `Int: >= -128: <= 127` (prelude)
+  = because: `Int8` is `Int: Within: { lo: -128, hi: 127 }` (prelude)
 ```
 
 A struct given a field on the right of `:` is checked against what the left says of it, at
@@ -96,7 +96,7 @@ error[E-NEVER]: `k.w` has no value: `"wide"` (line 3) is not in `Int32` (line 1)
 2 | k:    Room;
   | ^
   = because: `k.area` has no value because `k.w` has none
-  = because: `Int32` is `Int: >= -2147483648: <= 2147483647` (prelude)
+  = because: `Int32` is `Int: Within: { lo: -2147483648, hi: 2147483647 }` (prelude)
 ```
 
 An operator a value has no field for names the operator and the value, and says how the same
