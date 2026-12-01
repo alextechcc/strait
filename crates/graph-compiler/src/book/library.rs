@@ -61,6 +61,15 @@ pub const LIBRARY_SOURCE: &str = concat!(
     include_str!("tooling.graph")
 );
 
+/// The library's files, each with its name, in the order `LIBRARY_SOURCE` joins them: what a
+/// tool shows a place of the library in (`tooling`).
+pub const LIBRARY_FILES: [(&str, &str); 4] = [
+    ("graphlang.graph", include_str!("graphlang.graph")),
+    ("events.graph", include_str!("events.graph")),
+    ("parse.graph", include_str!("parse.graph")),
+    ("tooling.graph", include_str!("tooling.graph")),
+];
+
 thread_local! {
     /// `LIBRARY_SOURCE` read: it is the same text for every program, so it is read once in a
     /// thread (each compile reads it otherwise, twice).

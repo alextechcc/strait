@@ -400,7 +400,14 @@ fn the_names_every_program_sees_are_frozen() {
         "tool_walk_clause", "tool_walk_for", "tool_written", "tool_written_by",
         "tool_written_name", "ToolChecked", "ToolClash", "ToolContext", "ToolDef", "ToolEntry",
         "ToolFieldName", "ToolFile", "ToolIndex", "ToolLanguageSet", "ToolPatternName",
-        "ToolPlace", "ToolSlip", "ToolTopName", "ToolUnknown", "ToolUse", "ToolValueName"
+        "ToolPlace", "ToolSlip", "ToolTopName", "ToolUnknown", "ToolUse", "ToolValueName",
+        // (branch `tooling-2`: the hover card, completion, the names of a file)
+        "ToolCard", "ToolSymbol", "tool_balanced", "tool_before_comment", "tool_begins",
+        "tool_card", "tool_card_field", "tool_comment_at", "tool_card_outside", "tool_card_top", "tool_completion",
+        "tool_dedup", "tool_docs", "tool_fields_after", "tool_head", "tool_hover", "tool_line_part",
+        "tool_one_line", "tool_past", "tool_same_pos", "tool_set_named", "tool_sets",
+        "tool_statement_at", "tool_statement_named_at", "tool_symbol", "tool_symbols",
+        "tool_uncommented", "tool_unwrapped", "tool_unwrapped_in"
     ];
     let program = graph_syntax::book::parse_program_str("").unwrap();
     let mut ev = Ev::new(&program).unwrap();

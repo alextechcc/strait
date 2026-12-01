@@ -150,8 +150,41 @@ none:  read.uses[1].def;                     // None: nothing here is called `h`
 - **Going to a definition.** `(tool_definition: { file, at }).value` is the definition of the
   name at the position `at`; `(tool_references: { file, def })` has the places that read it
   (`reads`) and those that write it (`defines`).
-- A test checks `tool_names` against the compiler's own lookup, name for name, on the
-  repository's programs.
+- **The hover card.** `(tool_hover: { file, text, at }).value` is what an editor shows over
+  the name at `at` (a `ToolCard`, `None` where no name is): the name and its definition
+  (`def`), whether its statements say it is an id or a set (`tests`), its doc comment (the
+  `///` lines of each statement of the name), the names of the sets it narrows (`Room` of
+  `k: Room: { … }`), and its definition as written, on one line. The card is given the
+  file's `text` too: the definition is cut from it.
+- **Completion and the names of a file.** `(tool_completion: { file, text, at }).value` is
+  the definitions whose names begin with the name written before `at` (after a `.`, the
+  fields of the value before it); `(tool_symbols: { file }).value` the names the file's
+  statements write, in order, each with its place and its fields.
+- Tests check `tool_names` against the compiler's own lookup, name for name, on the
+  repository's programs, and the card against the compiler's own card.
+
+```graph
+text: "/// The room's sides.\nRoom: { w: Int32, h: Int32 };\nk: Room: { w: 3, h: 4 };\n";
+card: (tool_hover: {
+    file: ToolFile: {
+        path:       "f.graph",
+        statements: (parse: { text, path: "f.graph" }).statements,
+        outside:    [],
+    },
+    text,
+    at: { line: 3, col: 4 },
+}).value;
+doc: card.doc;         // "The room's sides."
+def: card.definition;  // "{ w: Int32, h: Int32 }"
+```
+
+**The language server** (`cargo graph lsp`, the crate `graph_lsp`) speaks the Language
+Server Protocol on standard input and output with these queries: diagnostics with their
+fixes as quick fixes, the hover card, going to a definition, references, completion and the
+names of a file. Rust only carries the messages and counts positions as the editor does;
+the answers, in the protocol's shape, are written in the language (`lsp.graph`). A newer
+edit or request makes an older one still running worthless, and it is answered "content
+modified".
 
 ## What a file means: `program`
 

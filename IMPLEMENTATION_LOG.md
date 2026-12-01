@@ -6599,3 +6599,65 @@ tiers.
 narrowed with its definition is still a new struct where it says more than the value (a
 token, a node); what nothing reads again but a scope still holds (the steps a token's braces
 were written in) stays alive, emptied. 06_rows' lint budget (goal 4) was not reached.
+
+## 2026-12-01 — The hover card in the language, and the language server (branch `tooling-2`; ROADMAP §6, DESIGN_TYPES §8)
+
+**The hover card** (`tooling.graph`, `tool_hover: { file, text, at }`, a `ToolCard`): what the
+name at a place is (its `ToolDef`), whether its statements say it is an id or a set, its doc
+comment, the sets it narrows and its definition as written on one line. A name of the
+library's files has its card from the outline: `ToolEntry` now holds `doc` and `sets`. Also
+built: completion (`tool_completion`: after a `.`, the fields of the name before it; else the
+names beginning with what is typed) and the names of a file (`tool_symbols`).
+
+**Checked against the compiler's card** (`tests/sections/tooling.rs`,
+`the_card_says_what_the_compilers_card_says`): on four small programs and the seven `AGREE`
+programs, for every name at a file's top, the card's `sets` are `inspect.rs`'s
+`narrowed_names` (but the name a definition gives its value), its `definition` is
+`definition_text` (new on `BookProgram`), its `doc` the Docs view's (`docs::file_docs`). The
+one difference allowed: where the compiler writes its tree because the text's chars are not
+the tree's (`in 13..=19` is the tree `in (13..(19 + 1))`; a comment; a `,` before a closing
+bracket), the card writes the text as written, and the test checks it is the source's.
+
+**The language server** (`crates/graph-lsp`, the `graph-lsp` binary and `cargo graph lsp`):
+JSON-RPC over stdio. The host is Rust only for the transport, the documents' texts, the
+positions (UTF-16 units, or chars when the client offers `utf-32`) and writing a value of the
+language as JSON (`BookProgram::look`). The answers are written in the language over the
+queries (`crates/graph-lsp/lsp.graph`): diagnostics on open and change (the parser's, the
+text's, each definition's check; each code and place once) with their fixes as quick fixes,
+hover, definition (into the library's files, written beside the kept outline), references,
+completion, document symbols. A text the compiler's parser refuses is read by `parse.graph`.
+One program is kept (`lsp.graph` and the library's outline as a name); each request is an
+`eval_expr`. A request a newer edit or a newer one of its kind makes worthless is answered
+"content modified" (-32801), stopped while it runs by `Cancel::within`; `$/cancelRequest` is
+"request cancelled" (-32800). Rust support for it: `graph_compiler::book::tooling`
+(`statements_data`, `library_outline`, shared with the tests), `library::LIBRARY_FILES`.
+
+**Tested** by a scripted session over pipes (`crates/graph-lsp/tests/session.rs`): the binary
+started, initialize, open, the diagnostics with the E-NAME and its fix as a code action,
+hover, definition in the file and in the library (a file the server wrote), references,
+UTF-16 positions after a char of two units, an edit followed by two hovers (the first
+"content modified") and a request the client cancels (-32800), completion, document symbols,
+shutdown and exit 0. 4 s with the outline kept; the first run works it out (about 10 s).
+
+**Found on the way:**
+
+1. **A name in the braces of an argument that the argument writes too is that field**
+   (as tooling-1 found): `(join: { parts: parts[..cut] })` and `(… { done: f"{done}…" })`
+   read themselves, and the evaluator says the list's length or the format's list is "a set
+   of many". Written `^parts`.
+2. **A field given `_` and read for its fields** (`names: _`, then `names.cx`) made the struct
+   have no value; the query is given the fields it reads (`frames`, `entries`, `index`).
+3. **A stale outline in a cache** (`TOOL_OUTLINE_CACHE` shared between branches) has no
+   `doc`: a cache of the outline must be named by the library's text, as the server's is.
+4. **Nothing is shared between requests about the same text**: a `ToolFile` holds the outline
+   (a long list), so a struct given it has no twin key; every request works `tool_names` out
+   again (TODO.md, "The language server").
+
+**Measured** (debug test binary, `session.rs`'s ignored `timing`): the kept program made in
+0.6 s; `examples/tour/03_structs.graph` (2 KB): diagnostics 1.3 s, hover 0.7 s, definition
+0.3 s, symbols 8 ms; `08_operators.graph` (1.5 KB): diagnostics past the 20,000,000 steps
+(the checks), hover 8.6 s, definition 4.4 s.
+
+Tests run: graph-compiler `sections` `tooling::` and `syntax_data::`, the lib's
+`the_names_every_program_sees_are_frozen`, graph-lsp (all), cargo-graph (all). Not run: the
+full tiers, `slow::names_coverage`.

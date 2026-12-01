@@ -48,8 +48,10 @@ ToolUse: { id, name: Str, up: UInt32, place: SyntaxPlace, def: ToolDef | None };
 /// A name at the top of a file, with what its value has: the fields its braces write (each
 /// with every place that writes it), and the names whose fields its value has too (written on
 /// the left of a `:` before its braces, or copied in with `..`); and whether its statements
-/// say it is an id or a set, which a pattern that names it tests against (`tests`).
-ToolEntry: { id, def: ToolDef, fields: [ToolDef; _], from: [Str; _], tests: Bool };
+/// say it is an id or a set, which a pattern that names it tests against (`tests`); and what
+/// the hover card says of it (`tool_hover`): its doc comment (`doc`) and the names of the sets
+/// its statements narrow (`sets`).
+ToolEntry: { id, def: ToolDef, fields: [ToolDef; _], from: [Str; _], tests: Bool, doc: Str | None, sets: [Str; _] };
 
 /// The sets of the language (the book's "Sets"): the names every scope sees last.
 tool_language: [ToolDef: { name: "Number", kind: ToolLanguageSet, places: [] },
@@ -584,6 +586,8 @@ tool_entry: { d: ToolDef, statements: List, cx: ToolContext,
         fields: (tool_merged: { defs: [f for p in parts, f in p.fields] }).value,
         from:   [k for p in parts, k in p.from],
         tests:  [x for x in mine, t in (tool_test_shape: { e: x.right }).value].len == mine.len and mine.len > 0,
+        doc:    (tool_docs: { ss: mine }).value,
+        sets:   (tool_sets: { ss: mine, name: d.name, cx }).value,
     },
 };
 /// `[e]` when the expression `e` is written as an id or a set (`id`, a bound, a range, a
@@ -847,6 +851,245 @@ tool_references: { file: ToolFile, def: ToolDef,
     names: _: (tool_names: { path: file.path, statements: file.statements, outside: file.outside }),
     reads: [SyntaxPlace; _]: [p for u: { def: ToolDef } in names.uses, p in (tool_reads_def: { u, d: def }).value],
     defines: [SyntaxPlace; _]: [p.place for p: { path: == file.path } in def.places],
+};
+
+// ------------------------------------------------------------------ the hover card
+
+/// What the hover card says of the name at a place: the name and what it is (`def`: its kind
+/// and the places that write it; `tests`: whether its statements say it is an id or a set),
+/// its doc comment (the `///` lines of each statement that writes it, one after another), the
+/// names of the sets its statements narrow (`Thermostat` and `Receiver` of `hall: Thermostat:
+/// Receiver: { … }`, not the name the definition gives its value), and its definition as
+/// written, on one line (the right of its first statement, its spaces and line ends one space,
+/// cut at 60 chars; `None` where no statement of the file gives it a right).
+ToolCard: { id, name: Str, def: ToolDef, tests: Bool, doc: Str | None, sets: [Str; _], definition: Str | None };
+
+/// The card of the name at `at` in `file`, whose text is `text` (the definition is cut from
+/// it), `None` when no name is there or nothing defines it.
+tool_hover: { file: ToolFile, text: Str, at: SyntaxPos,
+    found: ToolDef | None: (tool_definition: { file, at }).value,
+    value: ToolCard | None: match found {
+        d: ToolDef => (tool_card: { file, text, d }).value,
+        _          => None,
+    },
+};
+
+/// The card of the definition `d` of `file`.
+tool_card: { file: ToolFile, text: Str, d: ToolDef,
+    names: _: (tool_names: { path: file.path, statements: file.statements, outside: file.outside }),
+    here: List: [q for q: { path: == file.path } in d.places],
+    value: ToolCard: match [d.kind, here] {
+        [ToolTopName, [_, ..]]   => (tool_card_top: { file, text, d, cx: names.cx }).value,
+        [ToolTopName, []]        => (tool_card_outside: { d, index: names.index }).value,
+        [ToolFieldName, [q, ..]] => (tool_card_field: { file, text, d, at: q.place.lo, cx: names.cx }).value,
+        _ => ToolCard: { name: d.name, def: d, tests: d.kind == ToolLanguageSet, doc: None, sets: [], definition: None },
+    },
+};
+
+/// The card of a name of the file: its statements at the top of the file.
+tool_card_top: { file: ToolFile, text: Str, d: ToolDef, cx: ToolContext,
+    mine: List: [x for x: SyntaxStatement: { left: SyntaxName: { name: == d.name } } in file.statements],
+    value: ToolCard: {
+        name: d.name,
+        def: d,
+        tests: [x for x in mine, t in (tool_test_shape: { e: x.right }).value].len == mine.len and mine.len > 0,
+        doc: (tool_docs: { ss: mine }).value,
+        sets: (tool_sets: { ss: mine, name: d.name, cx }).value,
+        definition: match mine {
+            [first, ..] => (tool_one_line: { text, place: (place_from: { place: first.right.place, at: first.at }).value }).value,
+            []          => None,
+        },
+    },
+};
+
+/// The card of a name of the files around (its entry in their outline).
+tool_card_outside: { d: ToolDef, index: ToolIndex, value: ToolCard: match (tool_index_find: { index, wanted: d.name }).value {
+    en: ToolEntry => { name: d.name, def: d, tests: en.tests, doc: en.doc, sets: en.sets, definition: None },
+    _ => { name: d.name, def: d, tests: false, doc: None, sets: [], definition: None },
+} };
+
+/// The card of a field written in braces of the file: the statement whose left is the name at
+/// `at` (in the file).
+tool_card_field: { file: ToolFile, text: Str, d: ToolDef, at: SyntaxPos, cx: ToolContext,
+    found: List: [r for s in file.statements, h in (tool_statement_holds: { s, at }).value,
+                    r in (tool_statement_named_at: { n: h, base: { line: 0, col: 0 }, want: at }).value],
+    value: ToolCard: match found {
+        [[s, here], ..] => {
+            name: d.name,
+            def: d,
+            tests: false,
+            doc: (tool_docs: { ss: [s] }).value,
+            sets: (tool_sets: { ss: [s], name: d.name, cx }).value,
+            definition: (tool_one_line: { text, place: (place_from: { place: s.right.place, at: here }).value }).value,
+        },
+        _ => { name: d.name, def: d, tests: false, doc: None, sets: [], definition: None },
+    },
+};
+
+/// Of the nodes `n` (counted from `base`, in the file), the statement whose left is a name at
+/// `want`, with where it starts in the file: `[[statement, at]]`, or `[]`.
+tool_statement_named_at: { n: _, base: SyntaxPos, want: SyntaxPos, value: List: match n {
+    s: SyntaxStatement => (tool_statement_at: { s, base, want }).value,
+    x => [r for c in (tool_children: { n: x }).value, r in (tool_statement_named_at: { n: c, base, want }).value],
+} };
+tool_statement_at: { s: SyntaxStatement, base: SyntaxPos, want: SyntaxPos,
+    here: SyntaxPos: (pos_from: { pos: s.at, at: base }).value,
+    value: List: match s.left {
+        x: SyntaxName => match (tool_same_pos: { a: (pos_from: { pos: x.place.lo, at: here }).value, b: want }).value {
+            true  => [[s, here]],
+            false => (tool_statement_named_at: { n: s.right, base: here, want }).value,
+        },
+        _ => (tool_statement_named_at: { n: [s.left, s.right], base: here, want }).value,
+    },
+};
+tool_same_pos: { a: SyntaxPos, b: SyntaxPos, value: Bool: a.line == b.line and a.col == b.col };
+
+/// The doc comments of the statements `ss`, one after another (a blank line between two),
+/// `None` when none has one.
+tool_docs: { ss: List, value: Str | None: match [t for s in ss, t: Str in [s.doc]] {
+    [] => None,
+    ds => (join: { parts: ds, by: "\n\n" }).text,
+} };
+
+/// The names of sets the statements `ss` narrow, the definition of `name`: each name of the
+/// `:` chain on their right, but `name` itself and the name the definition gives its value
+/// (`r` of `Room: r: { … }`), a name said twice in a row once.
+tool_sets: { ss: List, name: Str, cx: ToolContext,
+    all: List: [x.name for s in ss, x: SyntaxName in (tool_chain_parts: { e: s.right }).value, k in (tool_set_named: { x, s, name, cx }).value],
+    value: List: (tool_dedup: { xs: all }).value,
+};
+tool_set_named: { x: SyntaxName, s: SyntaxStatement, name: Str, cx: ToolContext, value: List: match [x.name == name, (tool_value_name: { e: s.right, cx }).value] {
+    [true, _]                          => [],
+    [false, v: ToolDef: { name: == x.name }] => [],
+    _                                  => [x],
+} };
+/// `xs` with a member said twice in a row once.
+tool_dedup: { xs: List, value: List: match xs {
+    [] => [],
+    [x, ..more] => [x, ..(tool_dedup: { xs: (tool_past: { xs: more, x }).value }).value],
+} };
+tool_past: { xs: List, x: _, value: List: match xs {
+    [y, ..more] => match y == x { true => (tool_past: { xs: more, x }).value, false => xs },
+    [] => [],
+} };
+
+/// The text at `place` of the file `text`, on one line: each run of spaces and line ends one
+/// space, the comments and a `,` before a closing bracket left out, the parentheses around the
+/// whole left out, cut at 60 chars (57 and `…`), as the compiler's messages quote an
+/// expression.
+tool_one_line: { text: Str, place: SyntaxPlace,
+    lines: List: (split: { text, by: "\n" }).parts,
+    cut: List: [(tool_line_part: { line: lines[k - 1], k, place }).value for k in place.lo.line..place.hi.line + 1],
+    words: List: [w for l in cut, w: != "" in (split: { text: (replace: { text: (tool_uncommented: { line: l }).value, this: "\t", with: " " }).text_after, by: " " }).parts],
+    // (a `,` before a closing bracket is the layout of lines, not of one)
+    whole: Str: (replace: { text: (replace: { text: (join: { parts: words, by: " " }).text, this: ", }", with: " }" }).text_after,
+                            this: ", ]", with: " ]" }).text_after,
+    bare: Str: (tool_unwrapped: { t: whole }).value,
+    value: Str: match bare.len > 60 {
+        true  => f"{(tool_head: { t: bare }).value}…",
+        false => bare,
+    },
+};
+/// The first 57 chars of `t`.
+tool_head: { t: Str, value: Str: (join: { parts: t.chars[..57], by: "" }).text };
+/// Of the line `k` of a file, the part inside `place`.
+tool_line_part: { line: Str, k: Nat, place: SyntaxPlace,
+    cs: List: line.chars,
+    from: Nat: match k == place.lo.line { true => place.lo.col - 1, false => 0 },
+    to: Nat: match k == place.hi.line { true => [place.hi.col - 1, cs.len].min, false => cs.len },
+    value: Str: (join: { parts: cs[from..to], by: "" }).text,
+};
+/// A line without the comment at its end: what is before the first `//` outside a text in
+/// quotes (one after an even number of `"`).
+tool_uncommented: { line: Str, value: Str: match (contains: { text: line, this: "//" }).value {
+    false => line,
+    true  => (tool_before_comment: { parts: (split: { text: line, by: "//" }).parts }).value,
+} };
+/// The parts of a line cut at each `//`, joined again up to the first `//` after an even
+/// number of `"`.
+tool_before_comment: { parts: List,
+    quotes: List: [(split: { text: p, by: "\"" }).parts.len - 1 for p in parts],
+    cut: Nat: (tool_comment_at: { quotes, k: 1, seen: quotes[0] }).value,
+    value: Str: (join: { parts: ^parts[..cut], by: "//" }).text,
+};
+/// The first `k` from which the parts before hold an even number of `"` (`seen`).
+tool_comment_at: { quotes: List, k: Nat, seen: Nat, value: Nat: match [k >= quotes.len, seen % 2] {
+    [true, _] => k,
+    [_, 0]    => k,
+    _         => (tool_comment_at: { quotes, k: ^k + 1, seen: ^seen + quotes[^k] }).value,
+} };
+/// `t` without the parentheses around it, when the first opens what the last closes.
+tool_unwrapped: { t: Str, value: Str: match [(starts_with: { text: t, this: "(" }).value, (ends_with: { text: t, this: ")" }).value] {
+    [true, true] => (tool_unwrapped_in: { t, inner: (join: { parts: t.chars[1..t.len - 1], by: "" }).text }).value,
+    _ => t,
+} };
+tool_unwrapped_in: { t: Str, inner: Str, value: Str: match (tool_balanced: { cs: inner.chars, depth: 0 }).value {
+    true  => inner,
+    false => t,
+} };
+/// Whether every `)` of `cs` closes a `(` opened before it in `cs`, and every `(` is closed.
+tool_balanced: { cs: List, depth: Int, value: Bool: match cs {
+    [] => depth == 0,
+    ["(", ..more] => (tool_balanced: { cs: more, depth: ^depth + 1 }).value,
+    [")", ..more] => match depth { 0 => false, _ => (tool_balanced: { cs: more, depth: ^depth - 1 }).value },
+    [_, ..more] => (tool_balanced: { cs: more, depth }).value,
+} };
+
+// ------------------------------------------------------------------ completion
+
+/// What an editor offers to write at `at` of `file` (whose text is `text`): the definitions
+/// whose names begin with the name written before `at` (`word`). After a `.`, the fields of
+/// the value of the name before it, when that is a name of the file or of the files around;
+/// else the names of the file, of the files around and the sets of the language, each name
+/// once, the file's first; nothing where no name is begun.
+tool_completion: { file: ToolFile, text: Str, at: SyntaxPos,
+    cs: List: (split: { text, by: "\n" }).parts[at.line - 1].chars[..at.col - 1],
+    start: Nat: (parse_word_start: { cs, k: cs.len }).value,
+    word: Str: (join: { parts: cs[start..], by: "" }).text,
+    names: _: (tool_names: { path: file.path, statements: file.statements, outside: file.outside }),
+    offered: List: match [match start { 0 => "", k => cs[k - 1] }, word] {
+        [".", _] => (tool_fields_after: { cs, dot: start - 1, frames: names.cx.frames, entries: names.entries, index: names.index }).value,
+        [_, ""]  => [],
+        _ => [..[e.def for e in names.entries], ..[en.def for en in names.index.items], ..tool_language],
+    },
+    value: [ToolDef; _]: (tool_merged: { defs: [d for d in offered, x in (tool_begins: { name: d.name, word }).value] }).value,
+};
+/// `[name]` when `name` begins with `word`, else `[]`.
+tool_begins: { name: Str, word: Str, value: List: match (starts_with: { text: name, this: word }).value {
+    true  => [name],
+    false => [],
+} };
+/// The fields of the value of the name written before the `.` at `dot` of `cs`, looked up in
+/// `frames` (the file's `entries` and the outline's `index` give its fields).
+tool_fields_after: { cs: List, dot: Nat, frames: List, entries: List, index: ToolIndex,
+    from: Nat: (parse_word_start: { cs, k: dot }).value,
+    base: Str: (join: { parts: cs[from..dot], by: "" }).text,
+    value: List: match (tool_lookup: { frames, wanted: base, skip: 0 }).value {
+        d: ToolDef: { kind: ToolTopName } => (tool_value_fields: { wanted: d.name, entries, outside: index }).value,
+        _ => [],
+    },
+};
+
+// ------------------------------------------------------------------ the names of a file
+
+/// A name of a file as an editor lists it: its name, whether its statements say it is an id
+/// or a set, the place of its statement and of its name, and the fields its braces write.
+ToolSymbol: { id, name: Str, tests: Bool, place: SyntaxPlace, at: SyntaxPlace, fields: [ToolDef; _] };
+
+/// The names of a file, one for each statement at its top that writes a name, in order.
+tool_symbols: { file: ToolFile,
+    value: [ToolSymbol; _]: [(tool_symbol: { s, path: file.path }).value for s: SyntaxStatement: { left: SyntaxName } in file.statements],
+};
+tool_symbol: { s: SyntaxStatement, path: Str,
+    cx: ToolContext: { path, at: s.at, frames: [], entries: [], outside: [] },
+    value: ToolSymbol: {
+        name: s.left.name,
+        tests: (tool_test_shape: { e: s.right }).value.len > 0,
+        place: (place_from: { place: s.place, at: s.at }).value,
+        at: (place_from: { place: s.left.place, at: s.at }).value,
+        fields: (tool_merged: { defs: [f for b: SyntaxBraces in (tool_chain_parts: { e: s.right }).value,
+                                         f in (tool_written: { stmts: [x for x: SyntaxStatement in b.entries], cx, kind: ToolFieldName }).value] }).value,
+    },
 };
 
 // ------------------------------------------------------------------ checking one definition

@@ -511,7 +511,10 @@ makes 3,700 (IMPLEMENTATION_LOG, "The parser's speed and memory, round 2").
 (`tool_names`: `defs`, and `uses` each with the definition it means), what the text alone says
 is wrong (`tool_diagnostics`), the check of one definition (`tool_check`, `tool_checks` for a
 file), going to a definition and to its references (`tool_definition`, `tool_references`), and
-the outline a file shows the files around it (`tool_outline`). `program_errors: { path,
+the outline a file shows the files around it (`tool_outline`). Branch `tooling-2`
+(2026-12-01): the hover card (`tool_hover`), completion (`tool_completion`), the names of a
+file (`tool_symbols`) and the language server (`crates/graph-lsp`, `cargo graph lsp`), whose
+answers are written in the language (`lsp.graph`); the choices below. `program_errors: { path,
 statements }` is new, provided beside `program_of` (`programs.rs`). Tests: `crates/graph-compiler/tests/sections/tooling.rs` (names
 against the compiler's own lookup, `definition::noted_uses`; diagnostics against `cargo graph
 lint`'s error corpus; an edit re-checking only what it touched; definition and references).
@@ -579,6 +582,69 @@ what is left".
   it, and `tool_unknown_diagnostic` looks for the closest name among them.
 - **No condition in a `for`**: the queries filter with a struct that gives `[x]` or `[]`
   (`tool_read_at`, `tool_reads_def`), as a `for` keeps only what its pattern fits.
+
+### Choices taken while building `tooling-2` (no question needed; recorded here)
+
+- **The hover card is `tool_hover: { file, text, at }`**, a `ToolCard`: the name, its
+  `ToolDef` (what kind of name, the places that write it), `tests` (its statements say it is
+  an id or a set), `doc` (the `///` lines of each statement of the name, a blank line between
+  two, as the Docs view joins them), `sets` (the names of the `:` chains of its statements'
+  rights, as `inspect.rs`'s `narrowed_names`, but not the name itself nor the name the
+  definition gives its value: `r` of `Room: r: { … }` is on the chain and is no set) and
+  `definition` (the right of its first statement on one line, as the compiler's messages
+  quote an expression: `inspect.rs`'s `definition_text`). The value of the name itself (what
+  `inspect.rs` lays out at levels 1–4) is a value worked out, not text, and stays the
+  compiler's.
+- **The definition is cut from the text**, so the card is given the file's `text` (only the
+  card and completion are: the other queries stay keyed by the statements alone). The
+  compiler writes the text as written when it has the tree's chars, else the tree; the
+  language has the text and no printer yet (formatting, ROADMAP §6), so it writes the text
+  as written without its comments (a `//` after an even number of `"`) and without a `,`
+  before a closing bracket (where the compiler writes the tree, which has none). A tree
+  printer in the language replaces this when formatting is built.
+- **A name of the files around has a card from the outline:** a `ToolEntry` now holds its
+  `doc` and `sets` (`tool_docs`, `tool_sets`), so the card of `join` says the library's doc
+  comment without reading the library's text; its `definition` is `None` (the outline has no
+  text), and the editor goes to the place to read it.
+- **Completion (`tool_completion: { file, text, at }`)** offers the definitions whose names
+  begin with the name written before `at`: after a `.`, the fields of the value of the name
+  before it when that is a name of a file (`tool_value_fields`, what braces on the right of
+  it see), else the file's names, the outline's and the sets of the language. Nothing is
+  offered where no name is begun (the library's eight hundred names at once are no help).
+  The names of the scopes inside braces and patterns are not offered yet (the walk keeps no
+  scope at a position).
+- **The names of a file (`tool_symbols: { file }`)** are its statements that write a name, in
+  order, each a `ToolSymbol` with its place, the place of its name and the fields its braces
+  write.
+- **The language server is a thin host (`crates/graph-lsp`, `cargo graph lsp`).** Rust reads
+  and writes JSON-RPC, keeps each open document's text, maps positions (the editor's UTF-16
+  units from 0, or chars when the client offers `utf-32`, to `SyntaxPos`, and back) and
+  writes a value of the language as JSON (a struct an object, a list an array, `None`
+  `null`). Everything else is the language: `lsp.graph`, in the crate, writes each answer in
+  the protocol's shape over `tooling.graph`'s queries (`lsp_diagnostics`, `lsp_actions`,
+  `lsp_hover`, `lsp_definition`, `lsp_references`, `lsp_completion`, `lsp_symbols`). It is
+  not yet the `EventHandler` app below: the host asks one query per request of a kept
+  program, which is what the app's rounds will do once a host feeds it events.
+- **One kept program**, `lsp.graph` with the library's outline as a name (`outside_`): each
+  request is `eval_expr` of a query with the document's `ToolFile` bound, so what a request
+  works out (`tool_names` of a text) the next request about the same text finds. The outline
+  is worked out once (`graph_compiler::book::tooling::library_outline`) and kept on disk
+  beside the library's files, in a folder named by the library's text
+  (`$XDG_CACHE_HOME/graph-lsp/library-<hash>`, `GRAPH_LSP_CACHE`), where an editor opens a
+  place of the library. The program is made again after 200 edits (it keeps every value it
+  was asked for).
+- **Diagnostics are the parser's, the text's and each definition's check**
+  (`tool_diagnostics`, `tool_checks`), each code and place once, the text's first (it has the
+  fixes). A text the compiler's parser refuses is read by the language's parser (`parse`),
+  which reads past an error, so the file's other statements keep their answers. Each fix of
+  a diagnostic in the asked range is a quick fix (`lsp_actions`; `remove_comma` takes the
+  `,` after the place, read from the text).
+- **Cancelling** (decided F, as the web REPL does): one worker answers in order; a reader
+  thread takes each message as it comes. An edit makes every waiting or running request about
+  the document worthless, and so does a newer request of the same kind about it: answered
+  "content modified" (-32801), a running one stopped at the evaluator's next step
+  (`Cancel::within`). `$/cancelRequest` is answered "request cancelled" (-32800). The kept
+  program is made outside every flag, so a cancel never leaves it half made.
 
 - `lsp.graph` is an `EventHandler` app: `Opened`, `Edited`, `Asked` in; `Replied`,
   `Published` out; `editor: Entity`; `stdio: Host: { rust: "graph_lsp::Stdio", … }`; a `Doc`

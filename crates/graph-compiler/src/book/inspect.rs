@@ -1038,6 +1038,12 @@ impl BookProgram {
         self.ev.borrow().narrowed_names(name)
     }
 
+    /// The definition of a name as the card writes it: its first statement's right, on one
+    /// line (`tooling.graph`'s `tool_hover` is checked against it).
+    pub fn definition_text(&self, name: &str) -> Option<String> {
+        self.ev.borrow().definition_text(name)
+    }
+
     /// The values of the program that narrow the definition `name`, directly or through
     /// another that does.
     pub fn narrowed_by(&self, name: &str) -> Vec<NarrowedBy> {

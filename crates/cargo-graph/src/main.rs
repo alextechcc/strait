@@ -273,9 +273,13 @@ fn main() {
     }
     let tuning = files_of(&mut args);
     let Some(cmd) = args.first().cloned() else {
-        eprintln!("usage: cargo graph <lint|dot|expand|repl|run|fmt|program> [--tuning <file>] <file>...");
+        eprintln!("usage: cargo graph <lint|dot|expand|repl|run|fmt|program|lsp> [--tuning <file>] <file>...");
         std::process::exit(2);
     };
+    if cmd == "lsp" {
+        // the language server, on standard input and output (`graph_lsp`)
+        std::process::exit(graph_lsp::serve(std::io::stdin(), std::io::stdout()));
+    }
     if cmd == "repl" {
         repl(&args[1..], tuning);
         return;
