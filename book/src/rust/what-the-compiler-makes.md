@@ -198,27 +198,85 @@ App.build.visible: true;
 App.build.memoize: Memoized;  // later, by hand or by a profiler
 ```
 
-`build` is said to the compiler: it is not an output, and Rust has no getter for it.
+`build` is said to the compiler: it is not an output, and Rust has no getter for it. Nor is
+it data: `data`, and so `==` by fields, and `{:?}` leave it out (a walk, `for k: v in s`,
+meets it, as any field it writes). A `build` that is not a struct of these settings, each in
+its set, does not build, and the error names the setting:
+
+```text
+error[E-SETTING]: `App.build.visble` is not a setting (did you mean `visible`?): the settings are `memoize`, `parallel`, `rust` and `visible`
+```
 
 **`memoize`.** An output of a struct Rust runs is worked out when it is read. Whether it is
 then kept, in a cell, until an input it reads changes (`Memoized`), or worked out again at
 each read (`Recomputed`), is the struct's `memoize`. A struct that says none leaves the choice
 to the postlude, which keeps a walk of a list or a text made, and works a few operations on
 numbers out again (a cell costs about as much as they do). A text, a list or a struct Rust is
-lent is always kept, to be lent. `LRU: { capacity }` keeps the answers of a definition worked
-out for many givens (`fib: { n, value: … }` asked for many `n`) in a table of the `capacity`
-most recently used; a struct Rust runs is one value, so for it the postlude chooses (the table
-itself is [not built yet](../limits/not-built-yet.md)).
+lent is always kept, to be lent. `LRU: { capacity }` is for the other kind of keeping, below.
+
+**A table of answers.** A definition that asks for its own answers as the program runs
+(`fib: { n, value: … }` asking for its `value` at `n - 1` and `n - 2`) is a Rust `fn` that
+calls itself, given its givens. What its `memoize` says is whether its answers are kept, by
+its givens, across every ask: `Memoized` keeps every one (a `HashMap`), `LRU: { capacity }`
+the `capacity` most recently used (graph-std's `Lru`: an answer past it is forgotten, and
+worked out again when asked), and `Recomputed` none. Left alone, the postlude chooses by how
+many times the work asks for its own answers: once, as a chain does (`tri: { n, value: n +
+(tri: { n: n - 1 }).value }`), nothing is asked twice, so nothing is kept; more, and the same
+givens may be asked for many times, so the 65 536 most recently used are kept.
+
+```graph
+fib: { n: UInt8, value: UInt64: match n {
+    m: < 2 => m,
+    m      => match (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value {
+        s: UInt64 => s,
+        _         => 0,
+    },
+} };
+fib.build.visible: true;
+fib.build.memoize: LRU: { capacity: 1000 };
+```
+
+```rust
+fn fib(n: u8, answers: &mut ::graph_std::Lru<u8, u64>) -> u64 {
+    if let Some(v) = answers.get(&n) {
+        return *v;
+    }
+    let v = if n < 2 { n as u64 } else {
+        match fib(n - 1, answers).checked_add(fib(n - 2, answers)) {
+            Some(t) => t,
+            None => 0,
+        }
+    };
+    answers.insert(n, v);
+    v
+}
+```
+
+The struct Rust runs keeps the table (`fib: RefCell<Lru<u8, u64>>`), lent to the `fn` while
+it runs, and its `value` is the `fn`'s answer at the `n` it is given: kept with the others.
+A definition that asks for its own answer with the same givens never ends, in Rust as in the
+language: such a struct builds without the check ([not built yet](../limits/not-built-yet.md)).
+Which answers are kept never changes what a value is; a test checks the three agree with the
+evaluator.
 
 **`parallel`.** The language has no order: the members of a walk whose work does not read each
 other may be worked out at once. A struct Rust runs that says `parallel: Parallel` has each
 such walk whose work for each member is more than a few operations (it walks a list, makes a
-text or recurses) run on several threads, by [rayon](https://docs.rs/rayon)'s `par_iter`, which
-splits the work only where it pays. A walk whose members' work is a few operations stays one
-loop (a thread costs more than it saves). Left alone, the postlude chooses `Sequential`: it is
-not told how long a list that arrives is, and a program that runs nothing at once needs no
-threads. The sequential form is the meaning, and the two give the same lists, in the same
-order.
+text or recurses) run on several threads, by [rayon](https://docs.rs/rayon), which splits the
+work only where it pays: a map (`par_iter().map`), a filter (`filter`, the members kept in
+their order), a test of every member (`all`), and a sum of whole numbers, worked out in the
+same walk as the members it adds (`map(…).sum()`, no list made between). A walk whose members'
+work is a few operations stays one loop (a thread costs more than it saves). Each thread is
+given at least 64 members (`at_least`, rayon's `with_min_len`): a list that arrives shorter is
+walked on the thread that asks, and one whose set keeps it shorter (`[Int32; <= 32]`) is never
+walked at once. Left alone, the postlude chooses `Sequential`: it is not told how long a list
+that arrives is, and a program that runs nothing at once needs no threads. The sequential form
+is the meaning, and the two give the same lists, in the same order.
+
+A sum of floats is the one answer that may differ: its additions come in another order, and
+the last bits of a float sum depend on the order. It is worked out at once only where the
+struct itself says `Parallel`, and then `W-FLOAT-ORDER` says so (silence it where it is meant;
+say `Sequential` to keep the order).
 
 ```graph
 Scores: {
@@ -237,7 +295,7 @@ member, so it stays one loop:
 pub fn labels(&self) -> &VecList<String> {
     self.labels.get_or_init(|| {
         use graph_std::rayon::prelude::*;
-        VecList::from_vec(self.inputs.points.as_slice().par_iter().map(|p| format!("{p} points")).collect())
+        VecList::from_vec(self.inputs.points.as_slice().par_iter().with_min_len(64).map(|p| format!("{p} points")).collect())
     })
 }
 ```

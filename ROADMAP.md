@@ -97,8 +97,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   `build.memoize` (`Memoized | Recomputed | LRU`), `build.parallel` on rayon. Branch
   `build-settings`: built (`export` refused with a fix; every program, test and page moved;
   `Memoize`/`Recompute`/`Keeping` renamed; a path through `build` is said about the name;
-  `parallel` for walks on rayon, target `parallel.rs`). Left: the `LRU` table in the
-  generator, `i32` in the evaluator for `Int32`, the parallel threshold (TODO.md).
+  `parallel` for walks on rayon, target `parallel.rs`). Branch `build-leftovers`: the table
+  of answers (`Memoized`/`LRU`/`Recomputed`, target `answers.rs`), the evaluator's whole
+  numbers in `i128` checked against the sized sets' Rust primitives, the parallel threshold,
+  filters, tests and sums, `W-FLOAT-ORDER`, `data`/`{:?}` without `build`, `E-SETTING`, the
+  tools' settings read as the compiler reads them. Left (TODO.md): `rayon::join` for fields, a
+  program's own `at_least`, mutual recursion demand-driven.
 
 - [ ] The generator finds library kinds by their spelling (`kind_of.get("TickRequest")`, `Tick`,
   `Changed`, `RunDone`, `Start`, the rate fields, `LIB_SETS`), a CLAUDE.md violation found by the
@@ -164,7 +168,9 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 
 - [ ] More optimizer passes in graphlang (one basic pass is built).
 - [~] An execution strategy for parallel work (rayon), fully controllable from tuning files.
-  First case built (`build.parallel` on walks, branch `build-settings`); left: thresholds,
-  filters and reduces, independent fields as `rayon::join`.
+  Built: `build.parallel` on maps, filters, tests of every member and sums, with a threshold
+  (`at_least`, `with_min_len`) and `W-FLOAT-ORDER` (branches `build-settings`,
+  `build-leftovers`); left: a program's own thresholds (`passes`), independent fields as
+  `rayon::join`.
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.

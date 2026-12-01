@@ -103,8 +103,9 @@ What Rust does not see is left out of the Rust items.
   which may then mean the nearer one.
 - **Seeing that a struct that combines with itself ends, when what it is given arrives
   while the program runs** ([Sets, and names that mention themselves](../sets-and-self/README.md)): such a struct, like `fact` given its `n` by Rust,
-  builds without the check. When what it is given is known, the compiler works it out and
-  does not build if it cannot finish.
+  builds without the check, and one that asks for its own answer with the same givens runs
+  until Rust's stack ends, as one that asks for ever more does. When what it is given is
+  known, the compiler works it out and does not build if it cannot finish.
 - **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`): the statement itself
   does not build, so asking whether a number is in it does not come up.
 - **An input whose set compares it with another input** (the `Window` of

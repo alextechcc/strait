@@ -6084,3 +6084,79 @@ on two counters, each one `TextChange` at its button, the page carried out each 
 `commands::a_line_added_is_put_in_and_a_count_changed_is_changed_in_place` (`Diff` in the
 language); `patch::tests::a_member_whose_next_one_stays_as_it_is_is_changed_in_place` and a
 capped log in `a_new_child_is_put_in_and_one_that_is_gone_taken_out` (Rust's `diff`).
+
+## 2026-11-30 — `build` settings, what was left (branch `build-leftovers`, OPEN_QUESTIONS 114–118)
+
+The designer: take every recommended path. Each part target first where it changes the Rust.
+
+- **The table of answers** (question 114). A definition that asks for its own answers as the
+  program runs (`Term::Call`, a struct that combines with itself) now has a choice of its
+  own, `postlude.answers`, given its settings and `calls` (how many places its work asks):
+  its `memoize` when said (`Memoized`, `LRU: { capacity }`, `Recomputed`), else none for a
+  work that asks once (a chain: nothing is asked twice) and `LRU: { capacity: 65536 }` for one
+  that asks more (65 536 is what the settled form's `TemplateMemo` kept). The lowering asks
+  once per such template (`postlude_answers`, `cx.answers`: the definition, its givens' names,
+  the choice). Target first, `answers.rs` (`fib` with `LRU: { capacity: 1000 }`): a free `fn`
+  named for the definition, its givens named as the definition names them, the table last
+  (`answers: &mut Lru<u8, u64>`), read before the work and added to after; the struct keeps the
+  table in a `RefCell`, lent by a private method of the same name so a getter that asks twice
+  never holds two borrows; the struct's own output, when it is the template's work on its
+  inputs (`same_work`), is the `fn`'s answer (no cell: the table keeps it). `Memoized` is the
+  same with `HashMap`, `Recomputed` the bare `fn` (a `const fn` where it can be). The work is
+  one expression where that asks for each answer once (`answer_expr`), else the template's
+  steps as before.
+  - Choices taken: such a struct is now written demand-driven (`lazy.rs`), not settled, where
+    every template it reaches can be written so (`answerable`: it asks for no other's
+    answers, reads nothing from around it, its givens are numbers or Bools); others stay
+    settled with `TemplateMemo`. A definition that asks for its own answer with the same
+    givens then runs until Rust's stack ends instead of trapping (as one that asks for ever
+    more did already): the book's "seeing that a struct that combines with itself ends". The
+    `tri` test (book_lists_rust) reads `value()` instead of `settle()`.
+  - Found on the way and fixed (the Rust it changes is what rule 8 asks): a set whose ends are
+    exactly `UInt32`'s or `UInt64`'s is that type (`sized_exactly` knew 8 and 16 bits only, so
+    `value: UInt64: match …` was an `i128`); `checked_op` takes `x <= MAX` alone for a sum or
+    product of two unsigned numbers, an operand kept wider whose set fits, and a read of the
+    sum at a wider type (`fib`'s `checked_add`).
+  - graph-std's `Lru<K, V>` (no new dependency): a map from key to slot and the slots linked
+    from newest to oldest, each read, add and forget a few steps; tested against a list kept in
+    order of use.
+- **The evaluator's whole numbers in Rust's `i128`** (question 118, CLAUDE.md's exception).
+  `+ - * %` of two whole numbers that fit `i64` (every sized set's values) are worked out in
+  `i128`, which holds each answer exactly (`ops.rs`, `arith_vals`). `sized_ints` (graph-
+  compiler lib) checks, for `Int8` … `UInt64`, that `a op b` narrowed to the set, as the
+  prelude writes it, is Rust's `checked_op` of the primitive (`None` past the set; `%` as
+  `wrapping_rem`, whose `MIN % -1` is the language's 0), plus the order and `Bool`'s `and`,
+  `or`, `not`, `==` against Rust's `bool`. `Bool` was already one tag of two compared by
+  identity: nothing to change. MEASUREMENT
+- **`parallel`, further** (question 116). `postlude.parallel` gives `few`, `short` (a list
+  whose set keeps it under `at_least`), `more`, `floats` (a sum of floats: at once only where
+  the struct says `Parallel`) and `at_least` (64). The generator: `with_min_len(at_least)` on
+  every walk at once (a list that arrives shorter is walked on the asking thread, rayon wakes
+  no other), filters (`filter`, kept in order) and tests of every member (`all`) at once; and
+  a chain of walks written as one iterator (`walk_iter`: a filter then a map, a map then a sum,
+  `xs.par_iter()…map(…).sum()`) runs whole on rayon's threads when one of its walks is at once
+  (`chain_at_once`), what its bodies read bound before the walk (`par_walk`). `W-FLOAT-ORDER`
+  (the lowering, `float_sum_of_walk`) where a struct that says `Parallel` sums floats a walk
+  makes; silenced on its line as any warning (`silence::with_late` takes back the
+  `W-SILENCE-UNUSED` the evaluator's pass gave before it was found). Target `parallel.rs`
+  first (`shouted`, `digits`, `with_min_len(64)`). Not built: `rayon::join` for independent
+  fields (TODO.md says why), a program's own `at_least`.
+- **`data` and `{:?}` leave out `build`** (question 115): the prelude's `data` reads
+  `postlude.properties` beside `notation`; the view's and the card's `data_fields` too. **A
+  `build` that is not a struct of known settings** is `E-SETTING`, checked against
+  `postlude.settings` (`{ visible: Bool, rust: Str, memoize: Memoization, parallel:
+  Parallelism }`, written in the postlude): a `build` that is not a struct, a setting it does
+  not name (with the nearest, `did you mean`), a value outside its set.
+- **The tools' settings read from the text as the compiler reads them**: `settings_text`
+  (settings.rs) follows a `build` written in braces to every name whose value has it (one
+  that narrows such a name, `B: A: { … }`, or copies it, `{ ..A }`), a path being about its
+  name only; `visible_in_text` and `rust_in_text` are it. Tested against the compiler's own
+  list (`the_tools_read_what_rust_sees_as_the_compiler_does`).
+
+Tests: graph-std `lru`; graph-codegen `targets` (`answers`, `parallel`); cargo-graph
+`targets_compare` (`answers_against_its_target`, `parallel_against_its_target`); graph-compiler
+`sections/tuning` (`a_build_is_not_data`, `a_build_that_is_not_settings_does_not_build`,
+`the_tools_read_what_rust_sees_as_the_compiler_does`), lib `sized_ints`; graph `optimizer`
+(`the_three_tables_of_answers_agree_with_the_evaluator`,
+`left_alone_a_chain_keeps_nothing_and_more_keeps_a_table`,
+`a_parallel_sum_of_floats_is_warned_about`, the pass's choices), `book_lists_rust` (`tri`).

@@ -249,10 +249,14 @@ The designer's points to settle, with the answers taken here:
 - **Two kinds of keeping.** A struct Rust runs keeps each field of one value (the `OnceCell`
   today): that is `Memoized`. A memo table, answers kept across many values of one definition
   keyed by their givens (`fib: { n, value: … }` asked for many `n`), is `LRU: { depth }`
-  (bounded) and needs a table the generator does not make yet. **Decided (a), built in the
-  postlude; the table is not built in the generator:** `Memoized`
-  is per value; `LRU: { capacity: Int: > 0 }` is the table, bounded; an unbounded table, if
-  wanted, is a fourth member (`MemoTable`). Name `capacity` rather than `depth` (what LRU
+  (bounded). **Decided (a), built** (the table on branch `build-leftovers`): `Memoized`
+  is per value; `LRU: { capacity: Int: > 0 }` is the table, bounded. Said of a definition that
+  asks for its own answers as the program runs (`Term::Call`), `postlude.answers` reads it:
+  `Memoized` an unbounded table (a `HashMap`, so no fourth member `MemoTable`), `LRU`
+  graph-std's `Lru`, `Recomputed` none; left alone, none for a work that asks once (a chain)
+  and `LRU: { capacity: 65536 }` for one that asks more (the pass is given `calls`). The
+  generator writes such a definition as a `fn` that calls itself with its table, the struct
+  keeping the table in a `RefCell` lent by a method (target `answers.rs`). Name `capacity` rather than `depth` (what LRU
   caches say, and `depth` reads as recursion depth); `Int: > 0` rather than a new
   `PositiveInt`. (Question 114.)
 - **One place: `build`** (the designer: "maybe they're all in a 'optim' substruct so they're
@@ -267,11 +271,11 @@ The designer's points to settle, with the answers taken here:
     `for k: v in s`, `data`, `repr` and the derives meet it. **Recommendation:** leave it so
     in the language (no special case in `for`; `Closed` allows it, since the struct writes
     it), and let `data` and `repr`, which are written in the prelude, leave out the
-    postlude's `properties` by reading that list, as they read `notation` today. Not built.
+    postlude's `properties` by reading that list, as they read `notation` today. Built
+    (`data`; `{:?}` through the view's `data_fields`).
   - **A user's own field `build`**: in a struct Rust runs it is read as settings. The postlude
     refuses one that is not a struct of known settings, with an error naming the field and
-    saying `build` is the compiler's (not built: today a `memoize` that is not `Memoized` or
-    `Recomputed` is taken as unsaid). A program that wants a data field of that name renames it: one name
+    saying `build` is the compiler's (built: `E-SETTING`, against `postlude.settings`). A program that wants a data field of that name renames it: one name
     taken, not one per setting (question 115).
 - **Steps inside a struct.** `memoize` is per struct; the pass's choice is per kind of step.
   A field that wants its own choice is a struct of its own (`speed: Quantity: { …, build: {
@@ -317,9 +321,9 @@ A program on events needs none of it (its inputs and outside things make `App`, 
   "graph_std::VecList<_>";`) are read from its text (`library::rust_types`), as its `export`
   lines were: the library's statements are not checked as a program's. `F64` and `F32` are
   kept as Rust's floats by the evaluator because their `build.rust` names them (CLAUDE.md's
-  exception for Rust primitives; `floats_agree_with_rust`). The integers are exact numbers in
-  the evaluator, which is already cheap; using `i32` for an `Int32` there is allowed by the
-  same exception and not built.
+  exception for Rust primitives; `floats_agree_with_rust`). Two whole numbers that fit `i64`
+  are worked out in Rust's `i128` (`ops.rs`), and `sized_ints` checks the sized sets'
+  operators against Rust's `checked_…` (branch `build-leftovers`).
 - The tools that ask before compiling (the REPL's Rust panes, the runner, `graph!`'s check
   for a program on events that also shows names) read the settings from the text
   (`settings::visible_in_text`, `rust_in_text`): a path or a `build: { visible: true }` in
@@ -410,8 +414,12 @@ App: { build: { parallel: Parallel } };   // or Sequential; left alone, the pass
   struct narrows `parallel: Parallel` itself, which then accepts the difference (a warning,
   `W-FLOAT-ORDER`, says so).
 
-Not built: all of section 6. It needs the residual steps with paths (section 8, step 5) to
-name what runs where; `parallel` and the thresholds can be added as `memoize` was.
+Built (branches `build-settings`, `build-leftovers`): the setting, and the pass's choices per
+kind of walk (`few`, `short`, `more`, `floats`) with `at_least` (64, rayon's `with_min_len`);
+maps, filters, tests of every member and sums of a walk at once; `W-FLOAT-ORDER`. Not built:
+a program's own `passes`, independent fields as `rayon::join` (a demand-driven struct works
+each field out when it is read, so running two at once needs a reader that asks for both and
+`Sync` cells; TODO.md), and a strategy as data naming what runs where (section 8, step 5).
 
 ## 7. Candidate passes, in order of value
 

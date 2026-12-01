@@ -5785,13 +5785,16 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
 `sqrt`, π, e, `sin`, `C64`, `Interval`, `F64Interval`, `Decimal`'s Rust form
 (`rust_decimal`), the `Places` Rust form (an integer of hundredths), `Float64` from Rust (7).
 
-## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5; decided 2026-11-28; the floats built)
+## 118. May the evaluator use Rust's `f64` for a known `F64`? (raised 2026-11-27 while building numbers stage 1; NUMBERS_PROPOSAL 4.5; decided 2026-11-28; the floats built; the whole numbers on branch `build-leftovers`)
 
 **Built (branch `build-settings`).** The evaluator keeps a value of a library set as one of
 Rust's floats where that set's `build.rust` names it (`F64.build.rust: "f64";`), the
-setting that replaced `export F64 = f64;`; `floats_agree_with_rust` checks them. The sized
-integers are exact numbers in the evaluator (already cheap); using `i32` for an `Int32` there
-is allowed and not built.
+setting that replaced `export F64 = f64;`; `floats_agree_with_rust` checks them. **Branch
+`build-leftovers`:** two whole numbers that fit `i64` (every sized set's values) are added,
+taken away, multiplied and divided with remainder in Rust's `i128`, which holds each answer
+exactly; `sized_ints` checks that `Int8` … `UInt64`'s operators, narrowed to the set, give
+what Rust's `checked_…` give (`None` past the set; `%` as `wrapping_rem`, whose `MIN % -1` is
+the language's 0), and `Bool`'s against Rust's `bool`. Measured in IMPLEMENTATION_LOG.
 
 **Decided (the designer):** "the evaluator can use rust types which perfectly match any of the primitives, like, f32, f64, i32, any of the primitives are fair game if they reflect the same set." Wider than option (b): any Rust primitive whose set and operations match the written definition exactly; agreement tests check them. Recorded in CLAUDE.md.
 
@@ -5987,14 +5990,19 @@ name, a file given by that name), and `graph!` lists its files itself. A tuning 
 narrows more than a setting (`postlude.properties`) is warned about, `W-TUNING-MEANING`.
 IMPLEMENTATION_LOG, "A program's tuning file".
 
-## 114. `Memoize` versus a memo table, and the name of `LRU`'s bound (raised 2026-11-27 with question 79's memoize; decided (a) 2026-11-28; the setting built, the table not)
+## 114. `Memoize` versus a memo table, and the name of `LRU`'s bound (raised 2026-11-27 with question 79's memoize; decided (a) 2026-11-28; built, the table on branch `build-leftovers`)
 
 **Decided (a), the recommendation (designer, 2026-11-28).** Built on branch `build-settings`,
 with the rename pass's names: `Memoized` (per value), `Recomputed`, `LRU: { capacity: Int: > 0
 }` and `Memoization` (their union) in the postlude part. A struct Rust runs is one value, so
-`postlude.keeping` reads `LRU` as unsaid and chooses. The table itself (answers of a
-definition kept across many givens, `fib: { n, value: … }`) is not built in the generator:
-TODO.md, "`build` settings: left".
+`postlude.keeping` reads `LRU` as unsaid and chooses. **The table (branch `build-leftovers`,
+2026-11-30):** a definition that asks for its own answers as the program runs is a Rust `fn`
+that calls itself, given its table (`postlude.answers`): `Memoized` a `HashMap` by its givens,
+`LRU: { capacity }` graph-std's `Lru`, `Recomputed` none; left alone, none for a work that
+asks once and the 65 536 most recently used for one that asks more. Target `answers.rs`; the
+three agree with the evaluator (`optimizer.rs`). Choice taken while building: `Memoized` said
+of such a definition is the unbounded table (option (c)'s `MemoTable`), so no fourth member
+was added.
 
 **What it is.** Two kinds of keeping: one value's fields kept once worked out (what the
 generated `OnceCell`s do), and answers kept across many values of one definition keyed by
@@ -6016,14 +6024,17 @@ table, `MemoTable`.
 **Recommendation: (a)**, `capacity` and `Int: > 0` (no new `PositiveInt`). Built: `Memoize`
 and `Recompute` for structs Rust runs; `LRU` needs a table the generator does not make yet.
 
-## 115. A struct's `build` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `build` (first `optim`) is the designer's, the same day; decided (a) 2026-11-28)
+## 115. A struct's `build` in walks, and a user's own field of that name (raised 2026-11-27 with question 79's memoize; `build` (first `optim`) is the designer's, the same day; decided (a) 2026-11-28; built)
 
 **Decided (a), the recommendation (designer, 2026-11-28).** A `build` written in a struct's
 braces is a field like any other (walks, `Closed` meet it); the Rust outputs leave it out
 (built). Since branch `build-settings`, a setting said by a path (`App.build.memoize:
 Memoized;`) is not a field at all: it is said about the name (question 117), so most programs
-never meet `build` in a walk. Not built: `data` and `repr` leaving out the postlude's
-`properties`, and the error for a `build` that is not a struct of known settings.
+never meet `build` in a walk. **Built (branch `build-leftovers`):** `data` (so `==` by
+fields) and `{:?}` leave out the postlude's `properties`; a `build` that is not a struct of
+the postlude's `settings` (`{ visible: Bool, rust: Str, memoize: Memoization, parallel:
+Parallelism }`), each in its set, is `E-SETTING`, naming the setting (and the nearest name
+for one misspelt).
 
 **What it is.** Every implementation setting is a field of one struct, a struct's `build`
 (the designer: "maybe they're all in a 'optim' substruct so they're easier to sequester in
@@ -6051,7 +6062,7 @@ data field called `build` (one name taken, not one per setting). Built: out of t
 outputs. Not built: `data`/`repr`, and the error (today a `memoize` that is not a `Keeping`
 is taken as unsaid).
 
-## 116. Parallel work: who chooses, and what may differ (raised 2026-11-27 by the designer's ask for an execution strategy; DESIGN_OPTIMIZER.md section 6; decided (a) with (i) 2026-11-28; built for walks)
+## 116. Parallel work: who chooses, and what may differ (raised 2026-11-27 by the designer's ask for an execution strategy; DESIGN_OPTIMIZER.md section 6; decided (a) with (i) 2026-11-28; built for walks, filters, tests and sums)
 
 **Decided (a) with (i), the recommendation (designer, 2026-11-28).** Built on branch
 `build-settings` for the first clear case, a walk (`[f(x) for x in xs]`) whose work for each
@@ -6061,9 +6072,14 @@ read by `postlude.parallel`, which gives a choice per kind of walk (`few`: alway
 a list that arrives is). The generator writes `par_iter().map(…).collect()` through
 `graph_std::rayon` (graph-std's feature `parallel`, named by `graph_std::ParallelFeature`), the
 target first (`crates/graph-codegen/tests/targets/parallel.rs`), and a test checks the
-parallel and sequential builds agree with the evaluator. Not built: the size threshold
-(`passes: { parallel: { at_least } }`), parallel filters and reduces (a float reduce and
-`W-FLOAT-ORDER`), independent fields as `rayon::join`.
+parallel and sequential builds agree with the evaluator. **Branch `build-leftovers`
+(2026-11-30):** the threshold, `at_least` (64) in `postlude.parallel`: each thread is given
+that many members (rayon's `with_min_len`), and a walk of a list whose set keeps it shorter is
+a kind of its own, `short` (`Sequential`); filters (`filter`, kept in order), tests of every
+member (`all`) and sums of whole numbers (`map(…).sum()`, no list made between) at once; a sum
+of floats is a kind of its own, `floats`, at once only where the struct says `Parallel`, and
+then `W-FLOAT-ORDER`. Not built: a program's own `at_least` (`passes: { parallel: { at_least
+} }`), independent fields as `rayon::join` (TODO.md says why).
 
 **What it is.** The language has no order, so fields that do not read each other, and the
 members of a walk, may be worked out at once. A pass can find them and give an execution
