@@ -747,3 +747,41 @@ found by the shape of what is written, never by a name.
   as the target first wrote them); one kind of text is simpler, and the target was changed.
 - **`board.order`, `left` and `all` are worked out where read** (from the rows); nothing in the
   board reads them, so the target has no methods for them (its tests work them out).
+
+### Choices taken on branch `todomvc-rust` (2026-12-01; every recommended path)
+
+TodoMVC in Rust (`events/todomvc.rs`, README T1–T6). Each is a rule of the generator, found by
+the shape of what is written, never by a name.
+
+- **The todos are keyed by where their event is among the events the list heard** (`for [k, n:
+  NewTodo] in received.reversed.enumerated`), not by the event's `place`. The evaluator counts as
+  places every event that goes inside, the page's own `Changed`s too, so a todo's key depended on
+  how many parts of the page changed before (as `page-2-rows` found for the page of rows); the
+  Rust would have had to count them. The position is the same everywhere and costs one `u64`
+  (`todomvc_heard`). The notebook and the program say so.
+- **Words saved empty delete a todo for good**, as `Destroy` does (`deleted: received is [..,
+  _: Destroy, ..] or [s for s: SaveEdit in received, keep in …].len > 0`). It was `words == ""`,
+  which goes back when words are saved again (only an event handed in from Rust could do that:
+  the page shows no deleted todo): a flag that never goes back drops the row (R4, R6).
+- **The filters' tabs read the list's filter** (`open: ^filter == "all"`): inside `filter_tab`'s
+  braces `filter` is the tab's own field, so every tab was open (a fault of the program, found
+  writing the target).
+- **A set of texts the program writes is an `enum`** (`Filter`), a variant per text.
+- **What is inside the card's body is compared from what it is worked out from, as it was**
+  (`BodyWas`: the todos and the filter, cloned at the start of an event that can change it), in
+  `Diff`'s order, as the page watches it (one part: every node there is known by a key). Chosen
+  over code per arm that knows which todo changed (no clone of the map, but a `Diff` written for
+  each arm, and much more of it) and over building the nodes and calling `graph_html`'s `diff`
+  at run time (a tree made twice an event). The cost: the map cloned at each event that changes
+  the card. Left (TODO): a row's own arm keeping only its row.
+- **Every todo's `answer` is one walk of the todos** in the topic's arm (`values_mut`, `retain`
+  where a todo drops itself), not a queue of `Mark`s and `Destroy`s.
+- **The elements send by their handler fields** (`onclick: Toggle`), which the browser's host does
+  not route (it routes elements that are `EventHandler`s, by `data-at`): `LISTEN` is empty, the
+  host hands in only `Connected`, and a Rust host hands in the program's own events (`In`). The
+  page app waits for every element being an `EventHandler` (ROADMAP §2, after the review).
+- **A copy of a struct is a struct** (`{ ..btn, look: "ghost" }`: the fields written, then the
+  copied struct's, whose own fields read the ones written), and a name in a chain that names a
+  field around (`view: button: attrs: { … }`, a component's `attrs`) is that struct, narrowed.
+- **A pattern written in the prelude reads only the prelude's names**: `join`'s `[p, q, ..more]`
+  made a name `p`, not a test of `html.graph`'s paragraph.

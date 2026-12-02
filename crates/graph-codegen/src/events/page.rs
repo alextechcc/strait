@@ -23,7 +23,11 @@
 //! - a keyed list of things made while running (`keyed_rows`) is one part: each row the
 //!   rows' view known by its key, written by `row_html`; a row made is put in after every
 //!   row, a row dropped is taken out by its key, and a row's own parts are compared in its
-//!   arms, at paths that hold its key (P6–P8).
+//!   arms, at paths that hold its key (P6–P8);
+//! - what is inside an element every node of which is known by a key, and some of which come and
+//!   go (a node a `match` chooses, rows a test chosen at run time keeps), is one part (README
+//!   T4): its method compares what it shows from what it is worked out from as it was (kept at
+//!   the start of each arm that can change it) with what it shows now, in `Diff`'s order.
 
 use super::*;
 

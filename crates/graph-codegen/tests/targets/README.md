@@ -432,6 +432,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
 | `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
 | `events/rally.rs` | two things that answer each other: a cycle of events is a run-time queue (`next: Option<In>`), counted against `limit`; `handle` gives a `Cascade` past it (H10) |
+| `events/todomvc.rs` | TodoMVC (T1–T6, branch `todomvc-rust`): `Filter: in […]` an `enum`; the todos made by one kind of the list's events where a second part gives the event (`[k, n: NewTodo] in received.reversed.enumerated, keep in …`), keyed by the events the list heard (`todomvc_heard`); each todo's values named for its fields, `words` starting as the given `added` (not stored); the topic every todo answers one walk of the map (`values_mut`, a `retain` where a todo drops itself); the card's body a part whose nodes come and go, compared from what it is worked out from as it was (`BodyWas`, `body_changes`) in `Diff`'s order; `LISTEN` empty (its elements send by handler fields); generated (2.12) |
 | `events/board.rs` | the htmx board (R7–R10): topics by name (`In::Moves(MovesEvent)`, one arm per kind), a row made while running by its key (`In::BoardItems(k, Toggle)`), the `Recurrence`'s struct kept as its fields, its list the rows in order (`Vec<Item>`) stepped in place (`push`, `retain`, a struct that names itself as `position` and `swap`), `said[k]` kept in the row it made; generated (branch `board-rows`) |
 | `events/watching.rs` | a page lowered (P1–P5): `impl BrowserApp`, `start` the page (`FIRST_PAGE`) and the first look, each part's command to the browser's sink at a `const` path, `page_html` for a browser that connects; two counts read only as their difference one `i64`; generated |
 | `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
@@ -618,6 +619,52 @@ R10. **Rows made from a kept list's members are that list** (R1's note). `[[k, I
     every arm of every `match` the step chooses by, grown by as many as the event adds to the
     list (what is known in an arm decides the list's own choices: the event's kind, the same
     `match` on `value.trim`). Not proved: not built. Such a list read only so is not kept.
+
+### TodoMVC: T1–T6 (`events/todomvc.rs`; the generator's `events/page.rs` "regions", `events/rows.rs`, `events.rs`)
+
+T1. **A set of texts the program writes is an `enum`** (`Filter: in ["all", "active",
+    "completed"]`: `pub enum Filter { All, Active, Completed }`, a variant per text, named for the
+    set). `filter == "all"` is `filter == Filter::All`, a `match` on it takes the variants, a text
+    written beside it (the start, `"all"`) is the variant. Found by what the statement writes
+    (`in` a list of texts), never by a name; no `as_str` unless something writes it as a text.
+T2. **Rows made by some events of an input** (`[[k, Todo: { id: id[k], added: n.value.trim }] for
+    [k, n: NewTodo] in received.reversed.enumerated, keep in match n.value.trim { "" => [], _ =>
+    [n] }]`): made in the arm of the kind the member is narrowed to, where the second part gives
+    the member (`if !n.value.trim().is_empty() { … }`); the key the next row takes counts every
+    event the input heard (`todomvc_heard`). What a row keeps is named for the field that reads
+    it (`done`, `editing`, `words`); a start that reads a field the row is given is worked out
+    where the row is made (`words: n.value.trim().to_string()`), and a given field read only so
+    is not stored (`added`).
+T3. **A handler inside each row that steps over a topic** (`answer: EventHandler: { received:
+    every_todo, send: … }`, sending to the row itself) is one walk of the rows in the topic's arm:
+    `for row in self.todomvc_added.values_mut() { row.done = e.done; }`, and where a row's own
+    event drops it, the rows kept (`self.todomvc_added.retain(|_, row| !row.done)`).
+T4. **What is inside an element is one part when every node there is known by a key and some come
+    and go** (`html.graph`'s `inside_parts`, "by keys"; a node chosen by a `match`, rows a test
+    chosen at run time keeps). Its own method compares what it shows: `body_changes(&self, was:
+    &BodyWas, browser)`, `was` what it is worked out from (the fields of `self` it reads), kept
+    at the start of each arm that can change it (`let was = self.body_was();`, before a row is
+    looked up). The commands are `Diff`'s, in its order: at each element, the nodes whose key is
+    gone first, then each node wanted in order, changed where it is (attributes there now that
+    changed, in the order of their names, then those gone; then what is inside) or put in at its
+    place. A choice of two is compared by which arm it takes (`let was_empty = …; let empty = …;`,
+    named for a node it shows); rows by key, both in order (`self.map.iter().filter(test)` and
+    `was.map.get(&k).filter(test)`). The method names the page's types by their last names
+    (`use graph_html::patch::Step;`) and sends through one closure, every path from its
+    element's (`at(&[Step::Key("foot".into())])`).
+T5. **Choices of known values are worked out as choices.** A `match` on a value a `match` chooses
+    among known values matches each (`spaced: { of }` on `match left { 0 => "…", _ => "…" }`); a
+    format of known values and one such choice is the choice of the texts (`classes`' `text`: one
+    `match left { 0 => "btn join-item tm-all btn-success", _ => "btn join-item tm-all" }`); an arm
+    of a `match` on the same value takes the same arm; such a choice compared with a known value
+    is a test (`theme == "dark"`). A count read only as one of two known values in turn (`theme:
+    match … .len % 2 { 0 => "light", _ => "dark" }`) is a `bool` flipped, the field the choice
+    between the two (`todomvc_theme`).
+T6. **One arm per kind where one arm cannot be written**, and for a row's events always. A part of
+    a `for` that keeps a choice of kinds, one narrowed by tests of its fields (`e: StartEdit |
+    SaveEdit | (EditKey: { value: "Escape" }) in received`), is in each kind's arm known, or the
+    test of the event's fields (`if e.value == "Escape" { row.editing = false; }`); a value it
+    leaves as it was is not written, and a kept value an arm does not write is not compared.
 
 Two rules of what is kept, found by working a field out at chosen counts (`find_sums`,
 `find_flips`): **counts read only as a sum** with fixed coefficients and a constant (`20 +
@@ -828,8 +875,8 @@ the earlier agreement tests (`crates/graph/tests/events_rust.rs`).
 `events_http.rs`, `events_timer.rs`, `events_filter.rs`, `events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
 `Receiver`, `Sender`, `Machine`); `events/` replaces them, and they go once the generator and
 `targets_compare.rs` move. `events_monitor.rs` (the runner cell's), `events_order.rs`,
-`events_mirror.rs` and `events_todomvc.rs` are on the earlier pieces too and have no new
-target yet. The rally, the board and the watches are `events/rally.rs`, `events/board.rs`
+`events_mirror.rs` are on the earlier pieces too and have no new target yet (`events_todomvc.rs`
+is replaced by `events/todomvc.rs`, branch `todomvc-rust`). The rally, the board and the watches are `events/rally.rs`, `events/board.rs`
 and `events/watching.rs` (branch `ev-rust`), on the design's interface, each checked against
 the evaluator event by event.
 

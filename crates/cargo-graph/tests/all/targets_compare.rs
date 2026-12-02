@@ -1319,7 +1319,7 @@ const EV_BOARD: f64 = 1.20;
 const EV_PAGE: f64 = 2.0;
 // (the card's commands are written at their paths in full, where the target writes them
 // through `in_card`; each todo's parts in the walk of the rows)
-const EV_TODOMVC: f64 = 9.99;
+const EV_TODOMVC: f64 = 2.15;
 
 #[test]
 fn ev_todomvc_against_its_target() {

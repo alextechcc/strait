@@ -31,8 +31,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   generated (a `BTreeMap<Place, Row>`, `In::TodosRows(k, RowEvent)`), agreeing three ways.
   The board's rows built on `board-rows` (README R7–R10): `events/board.rs` generated (a
   `Recurrence`'s struct kept as its fields, its list the rows in order stepped in place,
-  `said[k]` kept in the row it made, proved), agreeing three ways. Left: TodoMVC's (its target
-  is on the earlier design; TODO.md).
+  `said[k]` kept in the row it made, proved), agreeing three ways. TodoMVC's: built on
+  `todomvc-rust` (README T1–T6): `events/todomvc.rs` rewritten for today's program and generated
+  (2.12), agreeing three ways; the card's body a part whose nodes come and go, compared in
+  `Diff`'s order. Left (TODO.md): a TodoMVC page app from generated Rust (its elements send by
+  handler fields: after every element is an `EventHandler`); the evaluator's stale page for a
+  browser that connects when the page's view is a thing.
 - [x] Element handlers nested in another struct (`counter → plus`): a bare `id` in a field's
   braces is the thing at that field (book, Identity); generator, evaluator, target
   `events/nested.rs` (branch `ev-rust`, 723dd10). Left: a page whose component holds such

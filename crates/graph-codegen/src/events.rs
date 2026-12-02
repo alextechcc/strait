@@ -5354,7 +5354,7 @@ impl<'a> L<'a> {
                     l.truncate(n);
                     set_static(V::List(Rc::new(l)))?;
                 } else {
-                    let Ty::Deque(et) = &ty else { unreachable!() };
+                    let Ty::Deque(et) = &ty else { return not_built(format!("a window of an input kept as {ty:?}")) };
                     let x = self.to_rust(&elem, et)?;
                     match self.kept.borrow()[k].len_const.clone() {
                         Some(c) => code.push(quote! {

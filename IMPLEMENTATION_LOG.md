@@ -7606,4 +7606,48 @@ three `ignore` doctests fail when run, as they do everywhere). Not run: the full
 
 Left (TODO.md): TodoMVC's rows (its target is on the earlier design; the generator stops at its
 first statements); a kept list given anew; rows from a kept list on a page.
-||||||| eca56595
+
+## 2026-12-01 — TodoMVC in Rust (branch `todomvc-rust`)
+
+ROADMAP §2, "Rows made while running": TodoMVC's target rewritten for today's program, the
+generator taken past its first stops, and TodoMVC generated, agreeing three ways. Choices in
+DESIGN_EVENTS, "Choices taken on branch `todomvc-rust`"; rules README T1–T6.
+
+- **The target, by hand first** (`events/todomvc.rs`, replacing `events_todomvc.rs` of the
+  `Machine` design): a page app as `events/page.rs` is, the todos a `BTreeMap<u64, Todo>`,
+  `FIRST_PAGE` a `const`, the card's body compared as the page's `Diff` changes it. Written from
+  what the evaluator sends (`crates/graph-html/examples/ev_commands.rs`, new: a program and a
+  script of events, each command printed). Its slow test agrees with the evaluator over 34
+  events. Found on the way: the program's todos keyed by `place` (which counts the page's own
+  `Changed`s), a deleted todo that could come back, and every filter tab open (`filter` read
+  inside the tab's braces): the program changed (notebook too), see DESIGN_EVENTS.
+- **The first stops, generically**: `Filter: in [...]` is a set (T1); "the type of a struct" in
+  a `format` came from daisyUI's `classes` (a `join` of texts one of which a `match` chooses):
+  choices of known values are worked out as choices (T5).
+- **The generator** (`events.rs`, `events/rows.rs`, `events/page.rs`): rows made by one kind of
+  an input and kept by a second part of their `for` (T2); a `match` on the members of an input a
+  `for` keeps and works out (`V::Walked`, `read_newest_walked`, `walk_fit`: a kind narrowed by
+  tests of its fields); a count of the members a second part gives; handlers in each row over a
+  topic (`row_ons`, T3); a part whose nodes come and go (`PartKind::Region`, `region_fn`, T4:
+  `Node::Choice`, `Node::Html`, rows a test chosen at run time keeps, `V::RowsShown`); copies of
+  structs; a struct a field around holds, narrowed; the prelude's names in its patterns; `[q,
+  ..more]` lists and their patterns; flips between two known values (`theme`); a value a kind of
+  event leaves as it was neither written nor counted as written; one arm per kind where one arm
+  cannot be written, and for a row's events; `MAX_FIELD_DEPTH` 1000 with the stack grown as
+  needed (`stacker`: `join` of 22 texts); `GRAPH_APP_TRACE` says the fields being worked out.
+- **Agreement**: `events_agree::todomvc` (new): the generated app and the target the same
+  commands and values for each of 34 events, and the generated app the same commands as the
+  evaluator (but a browser that connects: below). `targets_compare::ev_todomvc_against_its_target`
+  (new, replacing the ignored `events_todomvc` one): 1,009 generated lines against 475, 2.12
+  (ceiling 2.15: the region's commands at their paths, each todo's parts inside the walk of the
+  rows). Every other events program and target `PROGRAM`: the same Rust, byte for byte, before and
+  after (`pretty` at 2765ac82 against this branch). One generated name changed outside them: the
+  todos with `mode: Debug` (`events_agree::todos_debug`), whose rows' counts are now named for their
+  fields (`done`, `deleted`).
+- **Found, not fixed (the evaluator's, TODO.md)**: a browser that connects is answered with a page
+  of an earlier round when the page's view is a thing (`view: todomvc`; with `view: todomvc.view`
+  it is right): the three-way tests check only that one `Insertion` is sent there.
+- **Not done**: the browser suite against a generated TodoMVC app: the elements send by handler
+  fields, which `graph_html::serve` does not route (DESIGN_EVENTS); `todomvc.mjs` drives the
+  notebook.
+
