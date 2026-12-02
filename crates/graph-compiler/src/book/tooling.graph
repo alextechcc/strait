@@ -921,10 +921,22 @@ tool_references: { file: ToolFile, def: ToolDef,
 /// and the places that write it; `tests`: whether its statements say it is an id or a set),
 /// its doc comment (the `///` lines of each statement that writes it, one after another), the
 /// names of the sets its statements narrow (`Thermostat` and `Receiver` of `hall: Thermostat:
-/// Receiver: { … }`, not the name the definition gives its value), and its definition as
-/// written, on one line (the right of its first statement, its spaces and line ends one space,
-/// cut at 60 chars; `None` where no statement of the file gives it a right).
-ToolCard: { id, name: Str, def: ToolDef, tests: Bool, doc: Str | None, sets: [Str; _], definition: Str | None };
+/// Receiver: { … }`, not the name the definition gives its value), its definition as written,
+/// on one line (the right of its first statement, its spaces and line ends one space, cut at
+/// 60 chars; `None` where no statement of the file gives it a right), and the steps its value
+/// is narrowed through, the most general first (`steps`, the card's flow view).
+ToolCard: { id, name: Str, def: ToolDef, tests: Bool, doc: Str | None, sets: [Str; _], definition: Str | None,
+            steps: [ToolStep; _] };
+
+/// One definition a value is narrowed through, as the card's flow view shows it: its name,
+/// the place of the name in its first statement, and what it says of each field its braces
+/// write. The steps of `hall: Thermostat: { … }`, with `Thermostat: EventHandler: { … }`, are
+/// `EventHandler`, `Thermostat`, then `hall` (the most general first).
+ToolStep: { name: Str, place: ToolPlace | None, said: [ToolSaid; _] };
+/// A field a step writes: its name, the place of the name, and the right of its statement as
+/// written, on one line (`None` where the text is not at hand: a name of the files around,
+/// read from their outline).
+ToolSaid: { name: Str, place: ToolPlace | None, said: Str | None };
 
 /// The card of the name at `at` in `file`, whose text is `text` (the definition is cut from
 /// it), `None` when no name is there or nothing defines it.
@@ -942,9 +954,9 @@ tool_card: { file: ToolFile, text: Str, d: ToolDef,
     here: List: [q for q: { path: == file.path } in d.places],
     value: ToolCard: match [d.kind, here] {
         [ToolTopName, [_, ..]]   => (tool_card_top: { file, text, d, cx: names.cx }).value,
-        [ToolTopName, []]        => (tool_card_outside: { d, index: names.index }).value,
+        [ToolTopName, []]        => (tool_card_outside: { file, text, d, index: names.index }).value,
         [ToolFieldName, [q, ..]] => (tool_card_field: { file, text, d, at: q.place.lo, cx: names.cx }).value,
-        _ => ToolCard: { name: d.name, def: d, tests: d.kind == ToolLanguageSet, doc: None, sets: [], definition: None },
+        _ => ToolCard: { name: d.name, def: d, tests: d.kind == ToolLanguageSet, doc: None, sets: [], definition: None, steps: [] },
     },
 };
 
@@ -961,13 +973,147 @@ tool_card_top: { file: ToolFile, text: Str, d: ToolDef, cx: ToolContext,
             [first, ..] => (tool_one_line: { text, place: (place_from: { place: first.right.place, at: first.at }).value }).value,
             []          => None,
         },
+        steps: (tool_steps: { file, text, name: d.name }).value,
     },
 };
 
 /// The card of a name of the files around (its entry in their outline).
-tool_card_outside: { d: ToolDef, index: ToolIndex, value: ToolCard: match (tool_index_find: { index, wanted: d.name }).value {
-    en: ToolEntry => { name: d.name, def: d, tests: en.tests, doc: en.doc, sets: en.sets, definition: None },
-    _ => { name: d.name, def: d, tests: false, doc: None, sets: [], definition: None },
+tool_card_outside: { file: ToolFile, text: Str, d: ToolDef, index: ToolIndex, value: ToolCard: match (tool_index_find: { index, wanted: d.name }).value {
+    en: ToolEntry => { name: d.name, def: d, tests: en.tests, doc: en.doc, sets: en.sets, definition: None,
+                       steps: (tool_steps: { file, text, name: d.name }).value },
+    _ => { name: d.name, def: d, tests: false, doc: None, sets: [], definition: None, steps: [] },
+} };
+
+/// The steps the value of the name `name` is narrowed through, the most general first; read
+/// the other way, nearest first (DESIGN_TYPES §8, "The order of the steps"): the value's own,
+/// then the file's names it is narrowed from, nearest first (`tool_flow_near`: breadth first
+/// through the `:` chains and copies, in the order written), then the names of the files
+/// around, taken from the nearest name of the file that reaches them, each before every name
+/// it narrows (`tool_flow_order`: the most general last). For `hall: Thermostat: Component:
+/// { … }`, with `Thermostat: EventHandler: { … }` and the library's `Component: Html: { … }`:
+/// `hall`, `Thermostat`, `Component`, `Html`, `EventHandler`. Each name once. A name copied in
+/// with `..` says nothing of a field the braces that copy it write (`w` of `bigger: {
+/// ..kitchen, w: 5 }` is `bigger`'s alone). A value narrowed from an id or a set written with
+/// no braces (`Int`, under `Int32`) is a member of it, with no fields of its own: it has none.
+tool_steps: { file: ToolFile, text: Str, name: Str,
+    names: _: file.names,
+    reached: List: (tool_flow_near: { ks: [[name, []]], seen: [], near: [], far: [], file }).value,
+    // (`tool_flow_order` lists each name after those it narrows: given the entries the other
+    // way, those reached from a nearer name come last, so nearest once the list is read back)
+    outer: List: (tool_flow_order: { ks: reached[1].reversed, done: [], busy: [], file, entries: names.entries, outside: names.index }).value,
+    order: List: [..outer, ..reached[0].reversed],
+    tested: List: [k for k in order, t in (tool_tested: { k: ^k[0], entries: names.entries, outside: names.index }).value],
+    value: List: match tested {
+        [] => [s for k in order, s in (tool_step: { file, text, k: ^k[0], skip: ^k[1], entries: names.entries, outside: names.index }).value],
+        _  => [],
+    },
+};
+/// `[k]` when the statements of the name `k` say it is an id or a set (`tests`), else `[]`.
+tool_tested: { k: Str, entries: List, outside: _, value: List: match (tool_entry_named: { wanted: k, entries, outside }).value {
+    en: ToolEntry => match en.tests { true => [k], false => [] },
+    _ => [],
+} };
+/// The names of the file the value of `ks[0]` is narrowed from, nearest first: breadth first
+/// through each name's `:` chains and copies, in the order written (each `[name, skip]`: the
+/// fields a copy replaces); and the names of the files around those name (`far`), in the
+/// order reached, not followed further here. `[near, far]`.
+tool_flow_near: { ks: List, seen: List, near: List, far: List, file: ToolFile, value: List: match ks {
+    [] => [near, far],
+    [k, ..more] => (tool_flow_near_next: { k, more, seen, near, far, file }).value,
+} };
+tool_flow_near_next: { k: List, more: List, seen: List, near: List, far: List, file: ToolFile,
+    kn: Str: k[0],
+    mine: List: [x for x: SyntaxStatement: { left: SyntaxName: { name: == kn } } in file.statements],
+    fresh: Bool: not (kn is in seen),
+    // (`[mine?, fresh?]`: a name of the file is followed, one of the files around kept)
+    at: List: match [fresh, mine] {
+        [true, [_, ..]] => [true, false],
+        [true, []]      => [false, true],
+        _               => [false, false],
+    },
+    below: List: match at[0] {
+        true  => [r for s in mine, r in (tool_flow_chain: { s, skip: k[1] }).value],
+        false => [],
+    },
+    value: List: (tool_flow_near: {
+        ks:   [..more, ..below],
+        seen: [..^seen, kn],
+        near: match at[0] { true => [..^near, k], false => ^near },
+        far:  match at[1] { true => [..^far, k], false => ^far },
+        file,
+    }).value,
+};
+/// The names reached from `ks` (each `[name, skip]`: the fields a copy replaces) through each
+/// name's `:` chains and copies, those it reaches before each name (`done`, in order; `busy`:
+/// the names whose own are being found, so that a name that narrows itself ends).
+tool_flow_order: { ks: List, done: List, busy: List, file: ToolFile, entries: List, outside: _, value: List: match ks {
+    [] => done,
+    [k, ..more] => (tool_flow_next: { k, more, done, busy, file, entries, outside }).value,
+} };
+tool_flow_next: { k: List, more: List, done: List, busy: List, file: ToolFile, entries: List, outside: _,
+    fresh: Bool: match [k[0] is in [d[0] for d in done], k[0] is in busy] { [false, false] => true, _ => false },
+    below: List: match fresh {
+        true  => (tool_flow_order: { ks: (tool_flow_below: { k: ^k[0], skip: ^k[1], file, entries, outside }).value,
+                                     done, busy: [..^busy, k[0]], file, entries, outside }).value,
+        false => done,
+    },
+    value: List: (tool_flow_order: { ks: more, done: match fresh { true => [..below, k], false => ^done }, busy, file, entries, outside }).value,
+};
+/// The names the name `k` is narrowed from, each `[name, skip]`: for a name of the file, the
+/// other names of its statements' `:` chains, and the names their braces copy (whose fields
+/// those braces write are replaced); for a name of the files around, its entry's `from`.
+tool_flow_below: { k: Str, skip: List, file: ToolFile, entries: List, outside: _,
+    mine: List: [x for x: SyntaxStatement: { left: SyntaxName: { name: == k } } in file.statements],
+    value: List: match mine {
+        [] => [[f, skip] for f in (tool_from_of: { k, entries, outside }).value],
+        _  => [r for s in mine, r in (tool_flow_chain: { s, skip }).value],
+    },
+};
+tool_flow_chain: { s: SyntaxStatement, skip: List,
+    chain: List: (tool_chain_parts: { e: s.right }).value,
+    value: List: [..[[x.name, skip] for x: SyntaxName in chain],
+                  ..[r for b: SyntaxBraces in chain, r in (tool_flow_copies: { b, skip }).value]],
+};
+tool_flow_copies: { b: SyntaxBraces, skip: List,
+    written: List: [x.left.name for x: SyntaxStatement: { left: SyntaxName } in b.entries],
+    value: List: [[c.from.name, [..skip, ..written]] for c: SyntaxCopy: { from: SyntaxName } in b.entries],
+};
+/// The step of the name `k`, saying nothing of the fields `skip`: `[step]`, or `[]` where `k`
+/// is no name of the file nor of the files around (the name a definition gives its value, `h`
+/// of `EventHandler: h: { … }`) or its braces write no field.
+tool_step: { file: ToolFile, text: Str, k: Str, skip: List, entries: List, outside: _,
+    mine: List: [x for x: SyntaxStatement: { left: SyntaxName: { name: == k } } in file.statements],
+    entry: ToolEntry | None: (tool_entry_named: { wanted: k, entries, outside }).value,
+    found: List: match [mine, entry] {
+        [[first, ..], _] => [ToolStep: {
+            name: k,
+            place: ToolPlace: { path: file.path, place: (place_from: { place: first.left.place, at: first.at }).value },
+            said: [x for s in mine, x in (tool_said_by: { s, text, path: file.path }).value, y in (tool_kept: { name: x.name, skip }).value],
+        }],
+        [[], en: ToolEntry] => [ToolStep: {
+            name: k,
+            place: match en.def.places { [q, ..] => q, [] => None },
+            said: [ToolSaid: { name: f.name, place: match f.places { [q, ..] => q, [] => None }, said: None }
+                   for f in en.fields, y in (tool_kept: { name: f.name, skip }).value],
+        }],
+        _ => [],
+    },
+    // (a name that says nothing of its own, `hall: sq`, is no step)
+    value: List: [st for st in found, t in (tool_says: { st }).value],
+};
+tool_says: { st: ToolStep, value: List: match st.said { [] => [], _ => [st] } };
+/// `[name]` when `name` is not among `skip`, else `[]`.
+tool_kept: { name: Str, skip: List, value: List: match name is in skip { true => [], false => [name] } };
+/// What the braces of the `:` chain of the statement `s` (at the top of the file `text`) say:
+/// each field written in them, with its statement's right on one line.
+tool_said_by: { s: SyntaxStatement, text: Str, path: Str,
+    value: List: [(tool_said: { x, at: (pos_from: { pos: x.at, at: s.at }).value, text, path }).value
+                  for b: SyntaxBraces in (tool_chain_parts: { e: s.right }).value, x: SyntaxStatement: { left: SyntaxName } in b.entries],
+};
+tool_said: { x: SyntaxStatement, at: SyntaxPos, text: Str, path: Str, value: ToolSaid: {
+    name: x.left.name,
+    place: ToolPlace: { path, place: (place_from: { place: x.left.place, at }).value },
+    said: (tool_one_line: { text, place: (place_from: { place: x.right.place, at }).value }).value,
 } };
 
 /// The card of a field written in braces of the file: the statement whose left is the name at
@@ -983,8 +1129,9 @@ tool_card_field: { file: ToolFile, text: Str, d: ToolDef, at: SyntaxPos, cx: Too
             doc: (tool_docs: { ss: [s] }).value,
             sets: (tool_sets: { ss: [s], name: d.name, cx }).value,
             definition: (tool_one_line: { text, place: (place_from: { place: s.right.place, at: here }).value }).value,
+            steps: [],
         },
-        _ => { name: d.name, def: d, tests: false, doc: None, sets: [], definition: None },
+        _ => { name: d.name, def: d, tests: false, doc: None, sets: [], definition: None, steps: [] },
     },
 };
 

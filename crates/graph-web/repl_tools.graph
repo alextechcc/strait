@@ -23,7 +23,7 @@ repl_def: { d: ToolDef, value: { name: d.name, kind: (repl_kind: { d }).value, p
 /// defines it: its definition, whether `at` is a place that writes it (`here`), every place of
 /// the file that writes or reads it (`uses`, `tool_references`, those that write it first), and
 /// what its hover card says of it (`card`, `tool_hover`: its doc comment, the sets it narrows,
-/// its definition as written).
+/// its definition as written, the steps its value is narrowed through).
 repl_definition: { file: ToolFile, text: Str, at: SyntaxPos, value: match (tool_definition: { file, at }).value {
     d: ToolDef => (repl_found: { file, text, at, d }).value,
     _ => None,
@@ -35,7 +35,7 @@ repl_found: { file: ToolFile, text: Str, at: SyntaxPos, d: ToolDef,
         def: (repl_def: { d }).value,
         here: [q for q: { path: == file.path } in d.places, x in (tool_holds_list: { p: q.place, at }).value].len > 0,
         uses: [..[{ place: p, defines: true } for p in refs.defines], ..[{ place: p, defines: false } for p in refs.reads]],
-        card: { doc: shown.doc, sets: shown.sets, definition: shown.definition, tests: shown.tests },
+        card: { doc: shown.doc, sets: shown.sets, definition: shown.definition, tests: shown.tests, steps: shown.steps },
     },
 };
 

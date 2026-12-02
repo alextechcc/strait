@@ -90,8 +90,11 @@ fn the_card_says_what_the_tools_card_says() {
     assert_eq!(v["doc"], "The kitchen.");
     assert_eq!(v["narrows"], json!(["Room"]));
     assert_eq!(v["definition"], "Room: { w: 3, h: 4 }");
-    // the value is still the compiler's
-    assert!(v["rows"].as_array().is_some_and(|r| !r.is_empty()), "{v:#}");
+    // the value is still the compiler's; its flow the tools' steps, each field as written
+    assert!(v["value"]["struct"].as_array().is_some_and(|r| r.len() == 3), "{v:#}");
+    let flow: Vec<(&str, &str)> = v["flow"].as_array().unwrap().iter().map(|s| (s["name"].as_str().unwrap(), s["by"].as_str().unwrap())).collect();
+    assert_eq!(flow, [("Room", "tooling.graph"), ("kitchen", "tooling.graph")], "{v:#}");
+    assert_eq!(v["flow"][0]["said"][2], json!({ "name": "area", "said": "w * h" }));
 }
 
 #[test]

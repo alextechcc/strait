@@ -540,7 +540,7 @@ impl App {
         let job = json!({
             "job": "inspect", "base": s.repl.base(), "cells": cells, "cell": num("cell"), "offset": num("offset"), "bad": bad,
             "path": get(f, "path").unwrap_or(""),
-            "level": get(f, "level").and_then(|l| l.parse::<u64>().ok()).unwrap_or(2), "depth": get(f, "depth").and_then(|d| d.parse::<u64>().ok()),
+            "level": get(f, "level").and_then(|l| l.parse::<u64>().ok()).unwrap_or(3), "depth": get(f, "depth").and_then(|d| d.parse::<u64>().ok()),
             "open": parse("open"), "budget": parse("budget"), "time": time,
             "history": get(f, "history") == Some("true"), "copy": get(f, "copy") == Some("true"),
             "given": s.given_src, "handed": handed, "events": events,

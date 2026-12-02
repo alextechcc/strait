@@ -602,61 +602,88 @@
   .diag { position:absolute; pointer-events:none; border-bottom:2px dotted var(--warn); }
   .diag.warning { border-bottom-color:color-mix(in srgb, var(--warn) 55%, var(--accent)); }
   /* the hover card and the right-click menu */
-  /* the hover card: a value printed in full, at a level and a depth (`/api/inspect`) */
+  /* the hover card: a value as a debugger's watch window shows it, or its flow (`/api/inspect`) */
   #hovercard { position:fixed; z-index:40; width:min(520px, calc(100vw - 16px)); max-height:min(70vh, 560px); overflow:auto; overscroll-behavior:contain;
-    background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgb(0 0 0 / .18); padding:8px 12px 6px; font-size:13px; outline:none; }
+    background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgb(0 0 0 / .18); padding:8px 10px 6px; font-size:13px; outline:none; }
+  #hovercard.wide { width:min(1040px, calc(100vw - 16px)); }
   #hovercard[data-pinned] { box-shadow:0 10px 34px rgb(0 0 0 / .26); border-color:color-mix(in srgb, var(--accent) 45%, var(--line)); }
   #hovercard.sheet { left:0 !important; right:0; top:auto !important; bottom:0; width:100vw; max-height:70vh; border-radius:12px 12px 0 0; }
-  #hovercard .hc-head { display:flex; gap:6px 8px; align-items:baseline; flex-wrap:wrap; }
+  #hovercard .hc-head { display:flex; gap:4px 8px; align-items:baseline; flex-wrap:wrap; }
   #hovercard[data-pinned] .hc-head { cursor:move; }
   #hovercard .hc-name { font-weight:700; }
-  #hovercard .hc-sets { color:var(--muted); }
+  #hovercard .hc-sets { color:var(--muted); font:12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin-left:-6px; }
   #hovercard .hc-crumbs { color:var(--muted); font-size:12px; width:100%; }
   #hovercard .hc-crumbs button { border:0; background:none; padding:0 2px; color:var(--accent); font:inherit; }
   #hovercard .hc-chip { font:600 11.5px/1.6 system-ui, sans-serif; padding:0 7px; border-radius:9px; background:var(--sel); color:var(--accent); white-space:nowrap; }
   #hovercard .hc-chip.waits { background:var(--chg); color:var(--fg); }
   #hovercard .hc-chip.never { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); }
   #hovercard .hc-chip.set { background:var(--edbg); color:var(--muted); border:1px solid var(--line); }
-  #hovercard .hc-doc { color:var(--muted); margin-top:2px; font-size:12.5px; }
-  #hovercard .hc-levels { display:flex; gap:2px; margin:6px 0 4px; border-bottom:1px solid var(--line); }
-  #hovercard .hc-levels button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; padding:2px 7px; font:12px system-ui, sans-serif; color:var(--muted); }
-  #hovercard .hc-levels button b { font-weight:600; color:var(--fg); margin-left:3px; }
-  #hovercard .hc-levels button[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--accent); }
-  #hovercard .hc-levels button.empty { opacity:.45; }
-  #hovercard .hc-body { white-space:normal; line-height:1.5; font-size:12.5px; }
-  #hovercard .hc-row { display:flex; align-items:baseline; gap:6px; min-height:1.5em; border-radius:4px; padding-right:2px; }
+  #hovercard .hc-views { margin-left:auto; display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; flex:none; }
+  #hovercard .hc-views button { border:0; border-radius:0; background:none; padding:1px 9px; font:12px system-ui, sans-serif; color:var(--muted); }
+  #hovercard .hc-views button + button { border-left:1px solid var(--line); }
+  #hovercard .hc-views button[aria-selected="true"] { background:var(--sel); color:var(--accent); font-weight:600; }
+  #hovercard .hc-views button:disabled { opacity:.4; cursor:default; }
+  #hovercard .hc-doc { color:var(--muted); margin-top:1px; font-size:12.5px; }
+  #hovercard .hc-tree, #hovercard .hc-flow { margin-top:5px; font-size:12.5px; line-height:1.55; }
+  #hovercard .hc-tree .hc-row { position:relative; display:grid; grid-template-columns:var(--namew) minmax(0, 1fr); align-items:baseline; column-gap:6px; border-radius:4px; padding:0 3px; }
+  #hovercard .hc-row:hover { background:color-mix(in srgb, var(--sel) 55%, transparent); }
   #hovercard .hc-row.sel { background:var(--sel); }
-  #hovercard .hc-row .hc-v { flex:1; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
-  #hovercard .hc-pos { color:var(--muted); opacity:.75; min-width:2.2em; text-align:right; user-select:none; flex:none; }
-  #hovercard .hc-note { color:var(--muted); font:11.5px system-ui, sans-serif; text-align:right; flex:none; max-width:46%; overflow-wrap:anywhere; }
-  #hovercard .hc-note a, #hovercard .hc-note button { border:0; background:none; padding:0; color:var(--accent); font:inherit; cursor:pointer; }
+  #hovercard .hc-n { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #hovercard .hc-v { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #hovercard .hc-row.sel .hc-v { white-space:pre-wrap; overflow-wrap:anywhere; }
+  #hovercard .hc-tw { display:inline-block; width:1.4ch; color:var(--muted); cursor:pointer; user-select:none; }
+  #hovercard .hc-row[aria-expanded] .hc-n { cursor:pointer; }
+  #hovercard .hc-pos { color:var(--muted); }
+  /* where a field is written: faint, over the row's right end, on hover */
+  #hovercard .hc-from { position:absolute; right:3px; top:0; padding-left:14px; color:var(--muted); font:11px/1.9 system-ui, sans-serif; white-space:nowrap; max-width:60%; overflow:hidden; text-overflow:ellipsis; pointer-events:none;
+    background:linear-gradient(to right, transparent, var(--card) 12px); opacity:0; transition:opacity .12s; }
+  #hovercard .hc-row:hover .hc-from, #hovercard .hc-row.sel .hc-from { opacity:.9; }
+  #hovercard .hc-row:hover .hc-from { background:linear-gradient(to right, transparent, color-mix(in srgb, var(--sel) 55%, var(--card)) 12px); }
+  #hovercard .hc-row.sel .hc-from { background:linear-gradient(to right, transparent, var(--sel) 12px); }
+  #hovercard .hc-self { color:var(--def); font-style:italic; }
+  #hovercard .hc-short { color:var(--muted); }
+  #hovercard .hc-note { color:var(--muted); font:11.5px system-ui, sans-serif; margin-left:6px; }
+  #hovercard .hc-sum { color:var(--muted); font:11.5px system-ui, sans-serif; }
+  #hovercard .hc-was { color:var(--muted); font:11.5px system-ui, sans-serif; margin-left:8px; }
   #hovercard .hc-suf { color:var(--muted); opacity:.7; }
-  #hovercard .hc-dot { color:var(--accent); flex:none; width:.7em; }
-  #hovercard .hc-div { border-top:1px dashed var(--line); margin:3px 0 1px; color:var(--muted); font:10.5px system-ui, sans-serif; letter-spacing:.04em; }
-  #hovercard .hc-fold { border:1px solid var(--line); background:var(--edbg); color:var(--muted); border-radius:8px; padding:0 7px; font:11.5px system-ui, sans-serif; cursor:pointer; }
-  #hovercard .hc-fold:hover { border-color:var(--accent); color:var(--accent); }
-  #hovercard .hc-waits { color:var(--muted); font-style:italic; }
+  #hovercard .hc-dot { color:var(--accent); margin-right:2px; }
   #hovercard .hc-never { color:var(--warn); }
   #hovercard .hc-more { color:var(--muted); font:12px system-ui, sans-serif; }
   #hovercard .hc-more button { border:0; background:none; padding:0; color:var(--accent); font:inherit; }
-  #hovercard .hc-sec { margin-top:7px; border-top:1px solid var(--line); padding-top:4px; }
-  #hovercard .hc-label { font:600 10.5px/1.8 system-ui, sans-serif; letter-spacing:.05em; color:var(--muted); }
-  #hovercard .hc-label b { color:var(--fg); font-weight:600; }
-  #hovercard .hc-nv { color:var(--muted); font:12px system-ui, sans-serif; }
+  #hovercard .hc-nv { color:var(--muted); font:12px system-ui, sans-serif; margin-top:4px; }
   #hovercard .hc-nv code { color:var(--fg); }
-  #hovercard .hc-works { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin-top:6px; font:12px system-ui, sans-serif; color:var(--muted); }
-  #hovercard .hc-sym { font:12px ui-monospace, monospace; padding:0 6px; border-radius:6px; border:1px solid transparent; background:var(--edbg); color:var(--fg); cursor:pointer; }
-  #hovercard .hc-sym.yours { border-color:var(--accent); }
-  #hovercard .hc-lacks { color:var(--muted); }
-  #hovercard .hc-foot { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; margin-top:6px; padding-top:4px; border-top:1px solid var(--line); color:var(--muted); font:11.5px system-ui, sans-serif; }
+  /* the flow: a column for each step, the most general rightmost */
+  #hovercard .hc-flowwrap { overflow-x:auto; overscroll-behavior-x:contain; }
+  #hovercard .hc-flow { display:grid; grid-template-columns:var(--cols); width:max-content; min-width:100%; }
+  #hovercard .hc-flow > .hc-row, #hovercard .hc-flow > .hc-fh { display:contents; }
+  #hovercard .hc-flow > .hc-row > *, #hovercard .hc-flow > .hc-fh > * { padding:0 8px 0 3px; min-width:0; }
+  #hovercard .hc-flow > .hc-row:hover > * { background:color-mix(in srgb, var(--sel) 55%, transparent); }
+  #hovercard .hc-flow > .hc-row.sel > * { background:var(--sel); }
+  #hovercard .hc-flow .hc-v { max-width:26ch; }
+  #hovercard .hc-fh > * { position:sticky; top:0; background:var(--card); font:600 11px/1.9 system-ui, sans-serif; color:var(--muted); white-space:nowrap; border-bottom:1px solid var(--line); }
+  #hovercard .hc-fs { display:flex; align-items:baseline; gap:4px; }
+  #hovercard .hc-fs b { color:var(--fg); font-weight:600; }
+  #hovercard .hc-fs .hc-place { font-weight:400; opacity:.8; overflow:hidden; text-overflow:ellipsis; }
+  #hovercard .hc-arrow { color:var(--accent); opacity:.7; }
+  #hovercard .hc-fs button, #hovercard .hc-fs.hidden button { border:0; background:none; padding:0 2px; color:var(--muted); font:inherit; cursor:pointer; }
+  #hovercard .hc-fs .hc-hide { margin-left:auto; opacity:.6; }
+  #hovercard .hc-fs .hc-hide:hover, #hovercard .hc-fs.hidden button:hover { color:var(--accent); opacity:1; }
+  #hovercard .hc-fs.hidden { padding:0; justify-content:center; }
+  #hovercard .hc-fs.hidden button { writing-mode:vertical-rl; transform:rotate(180deg); max-height:5.5em; overflow:hidden; text-overflow:ellipsis; line-height:1.4; padding:3px 0; }
+  #hovercard .hc-fc { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:24ch; border-left:1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+  #hovercard .hc-fc.said { background:color-mix(in srgb, var(--chg) 45%, transparent); }
+  #hovercard .hc-fc.said.wins { background:var(--chg); box-shadow:inset 2px 0 0 var(--accent); }
+  #hovercard .hc-fc.hidden { padding:0; text-align:center; }
+  #hovercard .hc-tick { color:var(--accent); }
+  #hovercard .hc-foot { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; margin-top:6px; color:var(--muted); font:11.5px system-ui, sans-serif; }
   #hovercard .hc-foot button { border:0; background:none; padding:0 3px; color:var(--accent); font:inherit; }
   #hovercard .hc-foot button:disabled { color:var(--muted); opacity:.5; cursor:default; }
   #hovercard .hc-foot .sp { flex:1; }
-  #hovercard .hc-hist .hc-step { margin-top:4px; }
+  #hovercard .hc-hist { margin-top:5px; font-size:12.5px; }
+  #hovercard .hc-hist .hc-step { margin-top:4px; padding:0 3px; }
   #hovercard .hc-hist .hc-step.sel { background:var(--sel); border-radius:4px; }
+  #hovercard .hc-hist .hc-hrow { padding-left:2ch; }
   #hovercard .hc-hist .hc-when { font:600 11.5px system-ui, sans-serif; color:var(--accent); margin-right:6px; }
-  #hovercard .hc-about div { display:flex; gap:8px; } #hovercard .hc-about div > span:first-child { color:var(--muted); min-width:9em; flex:none; font:12px system-ui, sans-serif; }
-  #hovercard .hc-about pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
   #ctxmenu { position:fixed; z-index:45; min-width:230px; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 28px rgb(0 0 0 / .2); padding:4px; font-size:13.5px; }
   #ctxmenu button { display:flex; width:100%; justify-content:space-between; gap:16px; border:0; border-radius:5px; background:transparent; text-align:left; padding:6px 10px; }
   #ctxmenu button:hover, #ctxmenu button:focus-visible { background:var(--sel); outline:none; }
@@ -5691,14 +5718,18 @@ document.addEventListener("keydown", async e => {
 });
 
 // ---------------------------------------------------------------- the hover card
-// Over a name, after a moment: the value printed in full (`/api/inspect`, laid out by the
-// compiler): its header (the name, the named sets it narrows, where it stands), the first
-// sentence of its doc, then the value at a level (1 Given · 2 + Computed · 3 + Library ·
-// 4 All) and a depth, folds that say their size, the symbols it works with, and a quiet line
-// of what else can be done. It follows the pointer until a click inside it or Alt+Enter at
-// the caret pins it; pinned, it has the keyboard until Esc. Once the program has run (inputs
-// given, events handed in) the values are the running program's, "now": T shows what is known
-// while compiling, H the history newest first, `,` and `.` a step back or forward.
+// Over a name, after a moment: its value (`/api/inspect`, worked out by the compiler, its
+// flow by the language's tools where they answer). One header line (the name, the sets it
+// narrows, where it stands, the view), the first sentence of its doc, then the value: Fields,
+// every field flat as a debugger's watch window shows it (a nested value opens in place, a
+// value that holds itself is `Self`), or Flow, the same rows with a column for each step the
+// value is narrowed through, read right to left. Nothing nested is written on a row: a struct
+// is `{..}`, a list `[3 items]`, opened by the caret left of its name (DESIGN_TYPES §8). A quiet line of what else can be done
+// below. It follows the pointer until a click inside it or Alt+Enter at the caret pins it;
+// pinned, it has the keyboard until Esc (V the other view, ↑↓ a row, → ← open and close,
+// Enter the row's value as the subject). Once the program has run (inputs given, events
+// handed in) the values are the running program's, "now": T shows what is known while
+// compiling, H the history newest first, `,` and `.` a step back or forward.
 let cardTimer = null, cardFor = "", cardHide = null, card = null, cardAsked = 0;
 function hideCard() {
   clearTimeout(cardTimer); cardFor = ""; cardAsked++;
@@ -5763,8 +5794,8 @@ function cardBudget() {
   probe.textContent = "0".repeat(20); document.body.append(probe);
   const cw = probe.getBoundingClientRect().width / 20 || 7.5; probe.remove();
   const w = Math.min(520, innerWidth - 16) - 24 - 40;
-  const h = Math.min(innerHeight * 0.7, 560) - 150;
-  return { lines:Math.max(6, Math.floor(h / 19)), width:Math.max(24, Math.floor(w / cw) - 2), members:card?.members || 1000 };
+  // (the tree opens in place: the inside of a value is sent as deep as a few hundred lines go)
+  return { lines:300, width:Math.max(24, Math.floor(w / cw) - 2), members:card?.members || 1000 };
 }
 // the events the Events pane sent to a program it runs in Rust, as the language writes them
 // (a page on events: the server keeps its own)
@@ -5778,9 +5809,8 @@ async function loadCard(extra) {
   if (!card) return;
   const asked = ++cardAsked;
   const q = { cells:JSON.stringify(cells.map(c => ({ id:c.id, code:c.type === "markdown" ? "" : c.code }))), cell:card.k, offset:card.offset,
-    level:card.level, open:JSON.stringify([...card.open]), budget:JSON.stringify(cardBudget()),
+    open:JSON.stringify([...card.open]), budget:JSON.stringify(cardBudget()),
     time:typeof card.time === "object" ? JSON.stringify(card.time) : card.time, history:String(!!card.history), events:JSON.stringify(cardEvents()) };
-  if (card.depth) q.depth = card.depth;
   if (card.path) q.path = card.path;
   Object.assign(q, extra || {});
   let r;
@@ -5794,8 +5824,7 @@ async function loadCard(extra) {
 function openCard(d, i, pin, path) {
   const ta = d.querySelector(".cm-editor"), wd = wordAround(ta.value, i); if (!wd) return;
   const k = cells.findIndex(c => c.id === d.dataset.id); if (k < 0) return;
-  const keepLevel = card?.pinned ? card.level : 2;
-  card = { d, k, a:wd[0], b:wd[1], offset:chars(ta.value, i), level:keepLevel, depth:null, open:new Set(), path:path || null, crumbs:[], time:"now", history:false, sel:-1, pinned:!!pin, members:1000, data:null };
+  card = { d, k, a:wd[0], b:wd[1], offset:chars(ta.value, i), open:new Set(), expanded:new Set(), path:path || null, crumbs:[], time:"now", history:false, sel:-1, pinned:!!pin, members:1000, data:null, rows:[] };
   cardFor = d.dataset.id + ":" + wd[0] + (path ? ":" + path : "");
   const c = cardEl(); c.hidden = false;
   if (pin) c.dataset.pinned = "1"; else delete c.dataset.pinned;
@@ -5832,58 +5861,213 @@ function placeText(p, subject) {
 }
 // a value's text, highlighted, the suffix of a float in grey
 const valHtml = t => hl(String(t ?? "")).replace(/(?<=\d)f(64|32)\b/g, m => `<span class="hc-suf">${m}</span>`);
-function foldHtml(f, path) {
-  if (!f) return "";
-  if (f.same_as != null) return `<button type="button" class="hc-fold" data-same="${esc(f.same_as)}" title="printed already">▸ same as ${esc(f.same_as)}</button>`;
-  if (f.never != null) return `<span class="hc-never">no value: ${esc(f.never)}</span>`;
-  const z = f.fold || {};
-  const size = z.list ? (z.endless ? "no end is known" : `${numberText(z.members ?? 0)} member${z.members === 1 ? "" : "s"}`) : `${z.fields} field${z.fields === 1 ? "" : "s"}`;
-  return `<button type="button" class="hc-fold" data-open="${esc(path)}" title="open this depth (→)">▸ ${size}</button>`;
-}
-function noteHtml(row, r, subject) {
-  const f = row.f; const parts = [];
-  if (row.start != null) parts.push(`starts at ${valHtml(row.start)}`);
-  if (row.changed) parts.push(row.was != null ? `was ${valHtml(row.was)}` : "new");
-  if (f) {
-    if (f.role === "input") parts.push("input" + (f.sets?.length ? " · " + f.sets.map(s => `${esc(s.name)}: ${valHtml(s.definition)}`).join(" · ") : ""));
-    else if (f.formula) {
-      const at = f.at && f.at.struct && f.at.struct !== subject ? ` · ${esc(placeText(f.at, subject))}` : "";
-      parts.push((f.role === "computed" ? "= " : "") + valHtml(f.formula) + at);
-    } else if (f.sets?.length) parts.push(f.sets.map(s => `${esc(s.name)}: ${valHtml(s.definition)}`).join(" · "));
-    if (f.lib && r.level < 3) parts.push("from the library");
-  }
-  return parts.length ? `<span class="hc-note">${parts.join(" · ")}</span>` : "";
-}
-function rowsHtml(rows, r, subject, offset, bare) {
-  let html = "";
-  const waits = r.state?.kind === "waits" || r.state?.kind === "now";
-  rows.forEach((row, j) => {
-    const k = offset + j;
-    if (row.div) html += `<div class="hc-div" style="margin-left:${row.i * 14}px">${row.div === "library" ? "from the library" : "computed"}</div>`;
-    const pad = `padding-left:${row.i * 14}px`;
-    const pos = row.pos != null ? `<span class="hc-pos">${row.pos}</span>` : "";
-    const dot = `<span class="hc-dot">${row.changed ? "•" : ""}</span>`;
-    let v;
-    if (row.more != null) v = `<span class="hc-more">${row.more === "no end" ? `no end is known: ${numberText(card.members)} members shown.` : `${numberText(row.more)} more.`} <button type="button" data-more="1">↓ the next ${numberText(1000)}</button></span>`;
-    else if (row.fold) v = (row.k != null ? `<span class="k-fld">${esc(row.k)}</span>: ` : "") + foldHtml(row.fold, row.p) + (row.close ? "" : ",");
-    else if (row.close) v = valHtml(row.t) + (row.i > 0 ? "," : "");
-    else {
-      const key = row.k != null ? `<span class="k-fld">${esc(row.k)}</span>: ` : "";
-      let t = row.t, body;
-      if (row.f?.waits && waits && row.f.role !== "input" && row.t !== "{" && row.t !== "[") body = `<span class="hc-waits">waits for ${esc(row.f.waits.join(", ") || "values that arrive while it runs")}</span>`;
-      else if (row.m) body = row.m.map(m => valHtml(m) + ",").join(" ");
-      else body = valHtml(t);
-      v = key + body + (row.t === "{" || row.t === "[" || row.m || row.i === 0 ? "" : ",");
+// The card's two views of one answer: the value as a tree (`value`: a struct's fields, a
+// list's members) and the steps it is narrowed through (`flow`, the most general first, each
+// with what it says of each field it writes; each field's `said` names those steps). Fields:
+// every field, flat, `name: value` like a debugger's watch window, nested values opening in
+// place. Flow: the same rows, and a column for each step, read right to left: the most
+// general on the right, each one to its left narrowing it, the value itself leftmost.
+const CARD_VIEW_KEY = "graph.card.view", CARD_HIDDEN_KEY = "graph.card.hidden";
+function cardPref(k, dflt) { try { const v = localStorage.getItem(k); return v == null ? dflt : JSON.parse(v); } catch (e) { return dflt; } }
+function cardKeep(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* (kept for this page only) */ } }
+let cardView = cardPref(CARD_VIEW_KEY, "flat") === "flow" ? "flow" : "flat";
+let cardHidden = new Set(Array.isArray(cardPref(CARD_HIDDEN_KEY, [])) ? cardPref(CARD_HIDDEN_KEY, []) : []);
+// a value the server has not sent the inside of (a depth not printed, `Self`, a value of the
+// program by its name): opening it asks again with its path open
+const cardNeedsServer = n => !!n && (n.fold != null || n.self != null || n.named != null);
+const cardBranch = n => !!n && (cardNeedsServer(n) && !(n.fold && (n.fold.list ? n.fold.members === 0 : !n.fold.fields)) || (n.struct && n.struct.length > 0) || (n.list && (n.list.length > 0 || (n.more && n.more !== 0))));
+const cardAllSelf = n => n?.list?.length > 0 && n.list.every(x => x.self != null);
+// a value on one line in full, cut near `room` characters (the row's title: what its short
+// form leaves out)
+function cardLine(n, room) {
+  room = room ?? 90;
+  if (!n) return "";
+  if (n.scalar != null) return n.scalar + (n.suffix || "");
+  if (n.text != null) return n.text;
+  if (n.set != null) return n.set;
+  if (n.self != null) return "Self";
+  if (n.named != null) return n.named;
+  if (n.never != null) return "never";
+  if (n.same_as != null) return n.same_as || "Self";
+  if (n.fold) return cardShort(n);
+  if (cardAllSelf(n)) return `[Self; ${n.len ?? (n.more === "no end" ? "_" : n.list.length)}]`;
+  const join = (open, parts, close, more) => {
+    let out = open;
+    for (let k = 0; k < parts.length; k++) {
+      const p = parts[k]();
+      if (out.length + p.length > room) return out + (k ? ", " : "") + "…" + close;
+      out += (k ? ", " : "") + p;
     }
-    html += `<div class="hc-row${card.sel === k ? " sel" : ""}" data-r="${k}" data-p="${esc(row.p || "")}" style="${pad}">${dot}${pos}<span class="hc-v mono">${v}</span>${bare ? "" : noteHtml(row, r, subject)}</div>`;
-  });
-  return html;
+    return out + (more ? (parts.length ? ", " : "") + "…" : "") + close;
+  };
+  if (n.struct) return n.struct.length ? join("{ ", n.struct.map(f => () => `${f.name}: ${cardLine(f.value, room / 2)}`), " }") : "{}";
+  if (n.list) return join("[", n.list.map(x => () => cardLine(x, room / 2)), "]", n.more && n.more !== 0);
+  return "";
 }
-function levelsHtml(r) {
-  const c = r.counts || {}, n = [c.given, c.computed, c.library, c.all];
-  const names = ["Given", "+ Computed", "+ Library", "All"];
-  return `<div class="hc-levels" role="tablist" aria-label="what is shown">` + names.map((nm, k) =>
-    `<button type="button" role="tab" data-level="${k + 1}" aria-selected="${card.level === k + 1}" class="${n[k] ? "" : "empty"}" title="${k + 1}">${k + 1} ${nm}<b>${n[k] == null ? "–" : numberText(n[k])}${k === 0 && r.value?.more === "no end" ? "+" : ""}</b></button>`).join("") + `</div>`;
+// Text as the language writes it with each group that holds more than one part or another
+// group closed: `{ a: 1, b: { … } }` is `{..}`, `[[], [], []]` is `[..]`, `match x { … }` is
+// `match x {..}`; a group of one plain part stays (`[view]`, `[F64; _]`, `{ id }`), and what is
+// in quotes is left as it is (`f"<p>{Str}</p>"`).
+function cardShortText(t) {
+  t = String(t ?? "");
+  const close = { "{": "}", "[": "]" };
+  let out = "", k = 0;
+  // the end of the group opening at `i` (its closing bracket), and whether to close it
+  const group = i => {
+    let d = 0, inner = false, comma = false, q = null;
+    for (let j = i; j < t.length; j++) {
+      const c = t[j];
+      if (q) { if (c === "\\") j++; else if (c === q) q = null; continue; }
+      if (c === '"') { q = c; continue; }
+      if (c === "{" || c === "[" || c === "(") { d++; if (d > 1 && c !== "(") inner = true; continue; }
+      if (c === "}" || c === "]" || c === ")") { d--; if (d === 0) return { end:j, shut:inner || comma || /=>|\bfor\b/.test(t.slice(i + 1, j)) }; continue; }
+      if (c === "," && d === 1) comma = true;
+    }
+    return { end:t.length - 1, shut:true, open:true };
+  };
+  while (k < t.length) {
+    const c = t[k];
+    if (c === '"') {
+      let j = k + 1;
+      while (j < t.length && t[j] !== '"') { if (t[j] === "\\") j++; j++; }
+      out += t.slice(k, j + 1); k = j + 1; continue;
+    }
+    if (c === "{" || c === "[") {
+      const g = group(k);
+      // (a group the text was cut inside: closed, and the cut said)
+      if (g.shut && g.end > k + 1) { out += c + ".." + close[c] + (g.open ? "…" : ""); k = g.end + 1; continue; }
+    }
+    out += c; k++;
+  }
+  return out;
+}
+// a value in its short form, as a debugger shows it beside a closed caret: a struct `{..}`, a
+// list `[3 items]` (`[..]` when its length is not known), nothing nested written out
+function cardShort(n) {
+  if (!n) return "";
+  const items = k => `[${numberText(k)} item${k === 1 ? "" : "s"}]`;
+  if (n.fold) { const z = n.fold; return z.list ? (z.members === 0 ? "[]" : z.members != null && !z.endless ? items(z.members) : "[..]") : z.fields ? "{..}" : "{}"; }
+  if (n.struct) return n.struct.length ? "{..}" : "{}";
+  if (n.list) {
+    const len = n.len ?? (n.more === 0 || n.more == null ? n.list.length : null);
+    return len === 0 ? "[]" : len != null ? items(len) : "[..]";
+  }
+  if (n.set != null) return cardShortText(n.set);
+  return cardLine(n);
+}
+// what a value is, written in its row
+function cardValueHtml(n) {
+  if (!n) return "";
+  if (n.self != null) return `<span class="hc-self" title="the value itself: of the kind of ${esc(n.self || "the value asked for")}, not written again">Self</span>`;
+  if (n.named != null) return `<span class="k-def" title="a value of the program">${esc(n.named)}</span>`;
+  if (n.never != null) return `<span class="hc-never" title="${esc(n.never)}">never</span>`;
+  if (n.set != null) return `<span class="hc-set" title="${esc(n.note ? n.note : n.definition || n.set)}">${valHtml(cardShort(n))}</span>${n.note ? `<span class="hc-note">${esc(n.note.split(":")[0])}</span>` : ""}`;
+  if (n.struct || n.list || n.fold) return `<span class="hc-short">${esc(cardShort(n))}</span>`;
+  return valHtml(cardShort(n));
+}
+// the rows the tree shows: each field (or member) of what is open
+function cardRows(r) {
+  const out = [], v = r.value || {};
+  const open = p => card.expanded.has(p);
+  const walk = (n, path, depth) => {
+    if (n.struct) for (const f of n.struct) {
+      const p = path ? `${path}.${f.name}` : f.name;
+      out.push({ path:p, depth, name:f.name, node:f.value, field:depth === 0 ? f : null, f });
+      if (cardBranch(f.value) && open(p) && !cardNeedsServer(f.value)) walk(f.value, p, depth + 1);
+    }
+    else if (n.list) {
+      const big = n.list.length > 100;
+      for (let g = 0; g < n.list.length; g += big ? 100 : n.list.length) {
+        const gp = `${path}#${g}`, last = Math.min(n.list.length, g + (big ? 100 : n.list.length)) - 1;
+        let d = depth;
+        if (big) { out.push({ path:gp, depth, name:`[${g} … ${last}]`, group:true, node:{ list:n.list.slice(g, last + 1), len:last - g + 1, more:0 } }); if (!open(gp)) continue; d = depth + 1; }
+        for (let k = g; k <= last; k++) {
+          const p = `${path}[${k}]`, x = n.list[k];
+          out.push({ path:p, depth:d, index:k, node:x });
+          if (cardBranch(x) && open(p) && !cardNeedsServer(x)) walk(x, p, d + 1);
+        }
+      }
+      if (n.more && n.more !== 0) out.push({ path:path + "#more", depth, more:n.more });
+    }
+  };
+  if (v.struct || v.list) walk(v, "", 0);
+  else out.push({ path:"", depth:0, name:r.path || r.name || "", node:v, leaf:true });
+  return out;
+}
+// the step that says the most of a field (the one that narrows it last), as a faint note
+function cardFrom(r, row) {
+  const f = row.f; if (!f) return "";
+  const said = f.said || [], st = said.length ? (r.flow || [])[said[said.length - 1]] : null;
+  const subject = (r.path || r.name || "").split(/[.[]/).pop();
+  if (st) return `${st.name === subject ? "its own" : esc(st.name)}${st.place ? " · " + esc(placeText(st.place, st.name)) : ""}`;
+  return f.at ? esc(placeText(f.at, subject)) : "";
+}
+function cardRowCells(r, row, k) {
+  const n = row.node, branch = !row.more && cardBranch(n), open = branch && card.expanded.has(row.path) && !cardNeedsServer(n);
+  const tw = branch ? `<span class="hc-tw" data-tw="${esc(row.path)}" aria-hidden="true">${open ? "▾" : "▸"}</span>` : `<span class="hc-tw"></span>`;
+  const f = row.field;
+  const dot = f?.changed ? `<span class="hc-dot" title="the last event changed it">•</span>` : "";
+  const key = row.more != null ? "" : row.index != null ? `<span class="hc-pos">${row.index}</span>` : row.group ? `<span class="hc-pos">${esc(row.name)}</span>` : `<span class="k-fld">${esc(row.name)}</span>`;
+  let val;
+  if (row.more != null) val = `<span class="hc-more">${row.more === "no end" ? `no end is known: ${numberText(card.members)} members shown.` : `${numberText(row.more)} more.`} <button type="button" data-more="1">↓ the next ${numberText(1000)}</button></span>`;
+  else if (open) val = `<span class="hc-sum">${n.struct ? `${n.struct.length} field${n.struct.length === 1 ? "" : "s"}` : `${numberText(n.len ?? n.list.length)} member${(n.len ?? n.list.length) === 1 ? "" : "s"}`}</span>`;
+  else val = cardValueHtml(n);
+  const notes = [];
+  if (f?.changed) notes.push(`<span class="hc-was"${f.was != null ? ` title="was ${esc(f.was)}"` : ""}>${f.was != null ? "was " + valHtml(cardShortText(f.was)) : "new"}</span>`);
+  if (f?.start != null) notes.push(`<span class="hc-was" title="starts at ${esc(f.start)}">starts at ${valHtml(cardShortText(f.start))}</span>`);
+  const title = row.more == null ? ` title="${esc(n?.note ? cardLine(n, 4000) + " (" + n.note + ")" : cardLine(n, 4000))}"` : "";
+  return { name:`<span class="hc-n" style="padding-left:${row.depth * 1.5}ch">${tw}${dot}${key}</span>`, value:`<span class="hc-v"${title}>${val}${notes.join("")}</span>`, branch };
+}
+// the width of the names' column, in characters: the longest shown, as a watch window lines up
+function cardNameWidth(rows) {
+  let w = 4;
+  for (const row of rows) w = Math.max(w, row.depth * 1.5 + 2 + String(row.index ?? row.name ?? "").length + (row.field?.changed ? 1 : 0));
+  return Math.min(Math.ceil(w) + 1, 28);
+}
+function cardTreeHtml(r, rows) {
+  let html = `<div class="hc-tree mono" role="tree" style="--namew:${cardNameWidth(rows)}ch">`;
+  rows.forEach((row, k) => {
+    const c = cardRowCells(r, row, k);
+    const from = cardFrom(r, row);
+    html += `<div class="hc-row${card.sel === k ? " sel" : ""}" role="treeitem" data-r="${k}" data-p="${esc(row.path)}"${c.branch ? ` aria-expanded="${card.expanded.has(row.path)}"` : ""}>${c.name}${c.value}${from ? `<span class="hc-from">${from}</span>` : ""}</div>`;
+  });
+  return html + `</div>`;
+}
+// the flow: a column for each step, the most general rightmost
+function cardFlowHtml(r, rows) {
+  const steps = (r.flow || []).map((s, i) => ({ ...s, i })).reverse();
+  const cols = steps.map(s => cardHidden.has(s.name) ? "1.7em" : "minmax(9ch, max-content)");
+  const subject = (r.path || r.name || "").split(/[.[]/).pop();
+  const now = r.state?.kind === "now" ? (r.state.step ? `${r.state.step} step${r.state.step === 1 ? "" : "s"} ago` : "now") : r.time?.asked === "compile" && r.time?.ran ? "while compiling" : "the value";
+  let html = `<div class="hc-flowwrap"><div class="hc-flow mono" role="grid" style="--namew:${cardNameWidth(rows)}ch;--cols:var(--namew) minmax(10ch, max-content) ${cols.join(" ")}">`;
+  html += `<div class="hc-fh" role="row"><span class="hc-n">field</span><span class="hc-fv" title="the value itself, with every field">${esc(now)}</span>`;
+  for (const s of steps) {
+    const place = !s.place ? "" : s.place.cell != null ? `cell ${s.place.index + 1}` : `${s.place.file} ${s.place.line}`;
+    if (cardHidden.has(s.name)) html += `<span class="hc-fs hidden"><button type="button" data-show="${esc(s.name)}" title="show ${esc(s.name)}${place ? " (" + esc(place) + ")" : ""}">${esc(s.name)}</button></span>`;
+    else html += `<span class="hc-fs" title="${esc(s.name)}${place ? " · " + esc(place) : ""}${s.by ? " · by " + esc(s.by) : ""}"><span class="hc-arrow" aria-hidden="true">←</span><b>${s.name === subject ? esc(s.name) : esc(s.name)}</b> <span class="hc-place">${esc(place)}</span><button type="button" class="hc-hide" data-hide="${esc(s.name)}" title="hide this step">×</button></span>`;
+  }
+  html += `</div>`;
+  rows.forEach((row, k) => {
+    const c = cardRowCells(r, row, k);
+    const said = row.field?.said || [];
+    const last = said.length ? said[said.length - 1] : -1;
+    html += `<div class="hc-row${card.sel === k ? " sel" : ""}" role="row" data-r="${k}" data-p="${esc(row.path)}"${c.branch ? ` aria-expanded="${card.expanded.has(row.path)}"` : ""}>${c.name}${c.value}`;
+    for (const s of steps) {
+      const x = row.field ? (s.said || []).find(y => y.name === row.field.name) : null;
+      if (cardHidden.has(s.name)) { html += `<span class="hc-fc hidden">${x ? `<span class="hc-tick" title="${esc(s.name)} says ${esc(x.said || "")}">•</span>` : ""}</span>`; continue; }
+      if (!x) { html += `<span class="hc-fc"></span>`; continue; }
+      const text = x.said ?? "";
+      html += `<span class="hc-fc said${s.i === last ? " wins" : ""}" title="${esc(s.name)}: ${esc(row.field.name)}: ${esc(text)}">${valHtml(cardShortText(text))}</span>`;
+    }
+    html += `</div>`;
+  });
+  return html + `</div></div>`;
+}
+function cardViewsHtml(r) {
+  const has = (r.flow || []).length > 0;
+  return `<span class="hc-views" role="tablist" aria-label="view">`
+    + `<button type="button" role="tab" data-view="flat" aria-selected="${cardView !== "flow" || !has}" title="every field (V)">Fields</button>`
+    + `<button type="button" role="tab" data-view="flow" aria-selected="${cardView === "flow" && has}" ${has ? "" : "disabled"} title="where each field is narrowed (V)">Flow</button></span>`;
 }
 function historyHtml(r) {
   const h = r.history || [];
@@ -5892,7 +6076,7 @@ function historyHtml(r) {
   h.forEach((s, k) => {
     const when = s.step === "now" ? "now" : s.step === "start" ? "start" : `${s.step} ago`;
     html += `<div class="hc-step${card.sel === k ? " sel" : ""}" data-step="${k}"><span class="hc-when">${when}</span>${valHtml(s.event)}`;
-    for (const c of s.changed) html += `<div class="hc-row" style="padding-left:14px"><span class="hc-v"><span class="k-fld">${esc(c.name)}</span>: ${valHtml(c.value)},</span>${c.was != null ? `<span class="hc-note">was ${valHtml(c.was)}</span>` : ""}</div>`;
+    for (const c of s.changed) html += `<div class="hc-hrow" title="${esc(c.name)}: ${esc(c.value)}${c.was != null ? " (was " + esc(c.was) + ")" : ""}"><span class="k-fld">${esc(c.name)}</span>: ${valHtml(cardShortText(c.value))}${c.was != null ? `<span class="hc-was">was ${valHtml(cardShortText(c.was))}</span>` : ""}</div>`;
     html += `</div>`;
   });
   const said = [];
@@ -5900,70 +6084,41 @@ function historyHtml(r) {
   if (r.always?.length) said.push(`${r.always.join(", ")} changed with every step`);
   return html + `</div>` + (said.length ? `<div class="hc-nv">${esc(said.join("; "))}.</div>` : "") + `<div class="hc-nv">↑↓ step · Enter the whole value at that step · H back</div>`;
 }
-function libraryHtml(r, subject) {
-  let html = "";
-  for (const g of r.library || []) {
-    const by = g.by || {};
-    if (by.struct === "not written in the library yet") {
-      if (g.rows?.length) html += `<div class="hc-sec"><div class="hc-label">not written in the library yet: the compiler gives them</div><div class="hc-body">${rowsHtml(g.rows, r, "", 100000, true)}</div></div>`;
-      const names = (g.no_value || []).map(n => n.names[0]);
-      if (names.length) html += `<div class="hc-nv"><code>${esc(names.join(", "))}</code>: not written in the library yet: the compiler gives them</div>`;
-      continue;
-    }
-    html += `<div class="hc-sec"><div class="hc-label">from the library · <b>${esc(placeText(by))}</b></div>`;
-    if (g.rows?.length) html += `<div class="hc-body">${rowsHtml(g.rows, r, "", 100000, true)}</div>`;
-    const bare = (g.no_value || []).filter(n => !n.why).map(n => n.names[0]);
-    if (bare.length) html += `<div class="hc-nv"><code>${esc(bare.join(" "))}</code></div>`;
-    // the fields with no value, those of one reason together
-    const why = {}; for (const n of g.no_value || []) if (n.why) (why[n.why] = why[n.why] || []).push(n.names[0]);
-    for (const [w, ns] of Object.entries(why)) html += `<div class="hc-nv"><code>${esc(ns.join(", "))}</code> · no value: ${esc(w.split(/;\s/)[0])}</div>`;
-    html += `</div>`;
-  }
-  if (r.prelude_sets?.length) html += `<div class="hc-sec"><div class="hc-label">in the prelude's sets</div><div class="mono">${r.prelude_sets.map(esc).join(" · ")}</div></div>`;
-  for (const l of r.laws || []) html += `<div class="hc-nv"><code>${esc(l.structure)}</code> (${esc(l.place?.file || "")} ${l.place?.line ?? ""}) says these are ${l.families.map(f => `<code>${esc(f)}</code>`).join(" and ")}: its laws are tried on its samples</div>`;
-  return html;
-}
-function worksHtml(r) {
-  const w = r.works_with || [], lacks = r.lacks || [];
-  if (!w.length && !lacks.length) return "";
-  return `<div class="hc-works">works with ${w.map(s => `<button type="button" class="hc-sym${s.yours ? " yours" : ""}" data-field="${esc(s.field)}" data-yours="${s.yours ? 1 : ""}" title="${esc(s.field)}${s.from ? " · " + esc(placeText(s.from)) : ""}">${esc(s.symbol)}</button>`).join("")}`
-    + (lacks.length ? `<span class="hc-lacks">· no ${lacks.map(l => esc(l.symbol)).join(" or ")}: ${esc(lacks.map(l => l.why).join("; "))}</span>` : "") + `</div>`;
-}
 function drawCard() {
   const c = $("hovercard"), r = card?.data; if (!c || !card || !r) return;
   const def = r.def || {};
-  if (!r.found && !def.kind) { c.innerHTML = `<div class="hc-head"><code class="hc-name">${hl(card.path || "")}</code><span class="hc-chip set">${esc(r.error || r.why || "nothing found")}</span></div>`; placeCard(c, cardRect()); return; }
-  const name = r.name || def.name || "", subject = r.path && r.path !== r.root ? "" : "";
-  const sets = (r.sets || []).length ? `<span class="hc-sets">: ${r.sets.map(esc).join(" · ")}</span>` : "";
+  if (!r.found && !def.kind) { c.classList.remove("wide"); c.innerHTML = `<div class="hc-head"><code class="hc-name">${hl(card.path || "")}</code><span class="hc-chip set">${esc(r.error || r.why || "nothing found")}</span></div>`; placeCard(c, cardRect()); return; }
+  const name = r.name || def.name || "";
+  const sets = (r.sets || []).length ? `<span class="hc-sets">: ${r.sets.map(esc).join(": ")}</span>` : "";
   const crumbs = (r.crumbs || []).length > 1 ? `<div class="hc-crumbs">${r.crumbs.map((x, k) => k < r.crumbs.length - 1 ? `<button type="button" data-crumb="${k}">${esc(x)}</button>` : `<b>${esc(x)}</b>`).join(" › ")}</div>` : "";
-  let html = `<div class="hc-head">${crumbs}<code class="hc-name">${hl(r.path && r.path !== r.root ? r.path : name)}</code>${sets}${r.rows ? chipHtml(r) : r.def?.kind === "keyword" ? `<span class="hc-chip set">a word of the language</span>` : chipHtml(r)}</div>`;
+  const tree = r.value && (r.value.struct || r.value.list);
+  const flow = tree && cardView === "flow" && (r.flow || []).length > 0 && !card.history;
+  c.classList.toggle("wide", flow);
+  let html = `<div class="hc-head">${crumbs}<code class="hc-name">${hl(r.path && r.path !== r.root ? r.path : name)}</code>${sets}${r.value !== undefined && r.value !== null ? chipHtml(r) : def.kind === "keyword" ? `<span class="hc-chip set">a word of the language</span>` : chipHtml(r)}${tree && !card.history ? cardViewsHtml(r) : ""}</div>`;
   const doc = r.doc || def.doc;
   if (doc) html += `<div class="hc-doc">${r.doc_of ? `<b>${esc(r.doc_of)}</b>: ` : ""}${esc(firstSentence(doc))}</div>`;
-  if (!r.rows) {
+  if (r.value === undefined || r.value === null) {
     // a word of the language, a name of a pattern: what the definition says
-    if (def.about) html += `<div class="hc-doc">${esc(def.about)}</div>`;
-    else html += `<div class="hc-doc">${esc(kindText(def))}</div>`;
-    html += footHtml(r);
+    html += `<div class="hc-doc">${esc(def.about || kindText(def))}</div>` + footHtml(r);
     c.innerHTML = html; placeCard(c, cardRect()); return;
   }
-  html += levelsHtml(r);
   if (card.history) html += historyHtml(r);
-  else {
-    // a set written as one (`Int32`): its definition, and what it narrows
-    const one = r.rows.length === 1 && r.value?.set != null;
-    if (one && r.definition) html += `<div class="hc-body"><div class="hc-row"><span class="hc-v mono">${valHtml(r.definition)}</span></div></div>`;
-    else html += `<div class="hc-body">${rowsHtml(r.rows, r, (r.path || name).split(/[.[]/).pop(), 0)}</div>`;
-    if (one && r.narrows?.length) html += `<div class="hc-nv">narrows ${r.narrows.map(n => `<code>${esc(n)}</code>`).join(", ")}</div>`;
-    if (card.level >= 3) html += libraryHtml(r, name);
-    if (card.level >= 4 && r.about?.length) html += `<div class="hc-sec hc-about"><div class="hc-label">about the value</div>${r.about.map(([k, t]) => `<div><span>${esc(k)}</span><pre class="mono">${valHtml(t)}</pre></div>`).join("")}</div>`;
-    if (r.narrowed_by?.length) html += `<div class="hc-sec"><div class="hc-label">narrowed in this program</div>${r.narrowed_by.map(n => `<div class="hc-row"><span class="hc-v mono"><span class="k-def">${esc(n.name)}</span>: ${valHtml(n.value)},</span><span class="hc-note">${n.via ? "narrows " + esc(n.via) : esc(placeText(n.place))}</span></div>`).join("")}</div>`;
-    if (r.used_by) html += `<div class="hc-sec"><div class="hc-label">a field of ${esc(r.field_of || "")} · ${esc(r.reads || "")} reads it · in this program</div>${r.used_by.length ? r.used_by.map(u => `<div class="hc-row"><span class="hc-v mono">${valHtml(u.text)}</span><span class="hc-note">${esc(placeText(u.place))}</span></div><div class="hc-nv mono" style="padding-left:14px">left ${valHtml(u.left)}, right ${valHtml(u.right)}, value ${valHtml(u.value)}</div>`).join("") : `<div class="hc-nv">nothing in the program uses it yet</div>`}</div>`;
-    html += worksHtml(r);
+  else if (!tree) {
+    // one value: a number, a text, a set written as one (`Int32`: its definition)
+    const v = r.value, isSet = v.set != null;
+    const shown = isSet && r.definition ? valHtml(r.definition) : cardValueHtml(v);
+    html += `<div class="hc-tree mono" role="tree" style="--namew:${Math.min(28, name.length + 3)}ch"><div class="hc-row" data-r="0" data-p=""><span class="hc-n"><span class="hc-tw"></span><span class="k-def">${esc(name)}</span></span><span class="hc-v">${shown}</span></div></div>`;
+    if (isSet && r.narrows?.length) html += `<div class="hc-nv">narrows ${r.narrows.map(n => `<code>${esc(n)}</code>`).join(", ")}</div>`;
+  } else {
+    const rows = cardRows(r);
+    card.rows = rows;
+    html += flow ? cardFlowHtml(r, rows) : cardTreeHtml(r, rows);
   }
   html += footHtml(r);
-  const top = c.scrollTop;
+  const top = c.scrollTop, left = c.querySelector(".hc-flowwrap")?.scrollLeft || 0;
   c.innerHTML = html;
   c.scrollTop = top;
+  const fw = c.querySelector(".hc-flowwrap"); if (fw) fw.scrollLeft = left;
   // a pinned card keeps the keyboard when what had it (a fold, a button) is drawn again
   if (card.pinned && !c.contains(document.activeElement)) c.focus({ preventScroll:true });
   if (!c.classList.contains("sheet") && !card.moved) placeCard(c, cardRect());
@@ -5974,10 +6129,7 @@ function firstSentence(t) {
   return (m ? m[0] : plain.split("\n")[0]).trim();
 }
 function footHtml(r) {
-  const d = r.depth || {}, parts = [];
-  if (r.rows && !card.history) {
-    parts.push(`depth ${d.shown ?? 1} of ${d.max ?? (d.shown ?? 1) + "+"} <button type="button" data-depth="-1" title="−" ${d.shown > 1 ? "" : "disabled"}>−</button><button type="button" data-depth="1" title="+" ${d.max == null || d.shown < d.max ? "" : "disabled"}>+</button>${d.deeper_lines ? ` <span>+ shows ${d.deeper_lines} more lines</span>` : ""}`);
-  }
+  const parts = [];
   if (r.time?.ran) {
     if (r.steps != null || card.history) parts.push(`<button type="button" data-k="H">H ${card.history ? "the value" : "history"}</button>`);
     parts.push(`<button type="button" data-k="T">T ${card.time === "compile" ? "now" : "while compiling"}</button>`);
@@ -5990,14 +6142,31 @@ function footHtml(r) {
   parts.push(`<button type="button" data-k="C" title="copy the value in full">copy</button>`);
   return `<div class="hc-foot">${parts.join("")}</div>`;
 }
+// opens or closes the value at `path` (a row of the tree): in place when its inside is here,
+// else asked again with it open
+function cardToggle(path, want) {
+  if (!card) return;
+  const row = (card.rows || []).find(x => x.path === path);
+  const n = row?.node;
+  const open = card.expanded.has(path);
+  if (want === open && !(want && cardNeedsServer(n))) return;
+  if (open && want !== true) { card.expanded.delete(path); card.open.delete(path); drawCard(); return; }
+  card.expanded.add(path);
+  if (cardNeedsServer(n)) { card.open.add(path); loadCard(); } else drawCard();
+}
+function cardSetView(v) {
+  cardView = v === "flow" ? "flow" : "flat"; cardKeep(CARD_VIEW_KEY, cardView); card.sel = -1; drawCard();
+}
+function cardHideStep(name, hide) {
+  if (hide) cardHidden.add(name); else cardHidden.delete(name);
+  cardKeep(CARD_HIDDEN_KEY, [...cardHidden]); drawCard();
+}
 // what a key or a click on the card does
 async function cardAct(k, e) {
   if (!card) return;
   const r = card.data || {}, def = r.def || {};
   const reload = () => { card.sel = -1; loadCard(); };
-  if (k >= "1" && k <= "4") { card.level = +k; reload(); return; }
-  if (k === "+" || k === "=") { card.depth = Math.min(12, (r.depth?.shown || 1) + 1); reload(); return; }
-  if (k === "-") { card.depth = Math.max(1, (r.depth?.shown || 1) - 1); reload(); return; }
+  if (k === "V" || k === "v") { cardSetView(cardView === "flow" ? "flat" : "flow"); return; }
   if (k === "H" || k === "h") { if (!r.time?.ran) return; card.history = !card.history; reload(); return; }
   if (k === "T" || k === "t") { if (!r.time?.ran) return; card.time = card.time === "compile" ? "now" : "compile"; card.history = false; reload(); return; }
   if (k === "," || k === ".") {
@@ -6020,9 +6189,9 @@ async function cardAct(k, e) {
   }
   if (k === "Backspace") {
     if (!card.crumbs.length) return;
-    card.path = card.crumbs.pop() || null; card.open = new Set(); card.depth = null; reload(); return;
+    card.path = card.crumbs.pop() || null; card.open = new Set(); card.expanded = new Set(); reload(); return;
   }
-  const rows = [...($("hovercard")?.querySelectorAll(card.history ? ".hc-step" : ".hc-body > .hc-row[data-r]") || [])];
+  const rows = [...($("hovercard")?.querySelectorAll(card.history ? ".hc-step" : ".hc-row[data-r]") || [])];
   if (k === "ArrowDown" || k === "ArrowUp") {
     if (!rows.length) return;
     const at = rows.findIndex(x => x.classList.contains("sel"));
@@ -6033,11 +6202,20 @@ async function cardAct(k, e) {
     return;
   }
   const sel = rows.find(x => x.classList.contains("sel"));
-  if (k === "ArrowRight" && sel) { const f = sel.querySelector("[data-open]"); if (f) { card.open.add(f.dataset.open); reload(); } return; }
-  if (k === "ArrowLeft" && sel) { const p = sel.dataset.p; if (card.open.delete(p)) reload(); return; }
+  if (k === "ArrowRight" && sel) { cardToggle(sel.dataset.p, true); return; }
+  if (k === "ArrowLeft" && sel) {
+    const p = sel.dataset.p;
+    if (card.expanded.has(p)) { cardToggle(p, false); return; }
+    // to the row of the value it is in
+    const up = p.replace(/(\.[^.[\]]+|\[\d+\])$/, "");
+    const i = (card.rows || []).findIndex(x => x.path === up);
+    if (i >= 0 && up !== p) { card.sel = i; drawCard(); }
+    return;
+  }
   if (k === "Enter" && sel) {
     if (card.history) { const s = +sel.dataset.step; card.history = false; card.time = s ? { step:s } : "now"; reload(); return; }
-    drillTo(sel.dataset.p); return;
+    if (sel.dataset.p && !sel.dataset.p.includes("#")) drillTo(sel.dataset.p);
+    return;
   }
 }
 // a value of the card made its subject, with the path back at the top
@@ -6045,14 +6223,14 @@ function drillTo(rel) {
   if (!card || !rel) return;
   const r = card.data || {}, base = r.path || r.root || "";
   const full = rel.startsWith("[") ? base + rel : base + "." + rel;
-  card.crumbs.push(card.path); card.path = full; card.open = new Set(); card.depth = null; card.sel = -1;
+  card.crumbs.push(card.path); card.path = full; card.open = new Set(); card.expanded = new Set(); card.sel = -1;
   loadCard();
 }
 function cardKeys(e) {
   if (!card || !cardPinned()) return;
   if (e.target.closest?.("input, textarea")) return;
   const k = e.key === "F12" ? "F12" : e.key;
-  const ours = ["1", "2", "3", "4", "+", "=", "-", "H", "h", "T", "t", ",", ".", "Escape", "F12", "U", "u", "D", "d", "R", "r", "C", "c", "Backspace", "ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"];
+  const ours = ["V", "v", "H", "h", "T", "t", ",", ".", "Escape", "F12", "U", "u", "D", "d", "R", "r", "C", "c", "Backspace", "ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"];
   if (!ours.includes(k) || e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault(); e.stopPropagation();
   cardAct(k, e);
@@ -6060,19 +6238,18 @@ function cardKeys(e) {
 function cardClick(e) {
   if (!card) return;
   const t = e.target;
-  const lv = t.closest("[data-level]"); if (lv) { cardAct(lv.dataset.level); return; }
-  const dp = t.closest("[data-depth]"); if (dp) { cardAct(dp.dataset.depth === "1" ? "+" : "-"); return; }
+  const vw = t.closest("[data-view]"); if (vw) { cardSetView(vw.dataset.view); return; }
+  const hd = t.closest("[data-hide]"); if (hd) { cardHideStep(hd.dataset.hide, true); return; }
+  const sh = t.closest("[data-show]"); if (sh) { cardHideStep(sh.dataset.show, false); return; }
   const kk = t.closest(".hc-foot [data-k]"); if (kk) { cardAct(kk.dataset.k); return; }
-  const op = t.closest("[data-open]"); if (op) { card.open.add(op.dataset.open); card.sel = -1; loadCard(); return; }
   const more = t.closest("[data-more]"); if (more) { card.members += 1000; loadCard(); return; }
-  const cr = t.closest("[data-crumb]"); if (cr) { const n = +cr.dataset.crumb; const to = card.crumbs[n]; card.crumbs = card.crumbs.slice(0, n); card.path = to; card.open = new Set(); card.depth = null; loadCard(); return; }
-  const sym = t.closest(".hc-sym"); if (sym) {
-    // a symbol opens its field: one you wrote, as the card's subject
-    if (sym.dataset.yours) drillTo(sym.dataset.field);
-    return;
-  }
+  const cr = t.closest("[data-crumb]"); if (cr) { const n = +cr.dataset.crumb; const to = card.crumbs[n]; card.crumbs = card.crumbs.slice(0, n); card.path = to; card.open = new Set(); card.expanded = new Set(); loadCard(); return; }
   const st = t.closest(".hc-step"); if (st) { const rows = [...$("hovercard").querySelectorAll(".hc-step")]; rows.forEach(x => x.classList.remove("sel")); st.classList.add("sel"); card.sel = +st.dataset.step; return; }
-  const row = t.closest(".hc-body > .hc-row[data-r]"); if (row) { $("hovercard").querySelectorAll(".hc-row.sel").forEach(x => x.classList.remove("sel")); row.classList.add("sel"); card.sel = +row.dataset.r; }
+  const row = t.closest(".hc-row[data-r]"); if (!row) return;
+  $("hovercard").querySelectorAll(".hc-row.sel").forEach(x => x.classList.remove("sel")); row.classList.add("sel"); card.sel = +row.dataset.r;
+  // the arrow, or a name of a value that opens: open or close it
+  if (t.closest(".hc-tw") || (t.closest(".hc-n") && row.hasAttribute("aria-expanded"))) cardToggle(row.dataset.p);
+  else if (row.hasAttribute("aria-expanded") && t.closest(".hc-v")) cardToggle(row.dataset.p);
 }
 function wordRect(d, a, b) { return rangeRects(d.querySelector(".cm-editor"), a, b)[0] || d.getBoundingClientRect(); }
 // Hovering opens a card for a word of the code or a value after ⟶, after a short rest (so

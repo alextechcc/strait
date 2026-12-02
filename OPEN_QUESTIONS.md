@@ -7292,7 +7292,7 @@ The two counters, 1,000 clicks: RSS 557 → 143 MB, heap after each collection +
 
 ---
 
-## 133. A component: one `view`, or an element whose `body` is its children? (raised 2026-12-01 by the designer; open, for the designer)
+## 133. A component: one `view`, or an element whose `body` is its children? (raised 2026-12-01 by the designer; decided by the designer the same day: a component is a literal web component, see the end)
 
 **The designer's words.** "I don't like the way the html library works with view. Shouldn't it
 be like a list of children, and the children are normal Component. Is view like, one, or
@@ -7661,3 +7661,532 @@ renamed, and each `BrowserPage`'s `view` becomes `body`; the table of attributes
 an arm. Under (b) the change is
 mostly `view: x` to `view: [x]` plus the keyed-row and offset work in the page lowering. Under
 (a), none.
+
+**Decided by the designer (2026-12-01), close to (c) with (c-ii):** "I feel like the html should
+somehow make the Components literal web components somehow. Like, they'd match exactly what
+the page would show. We wouldn't leak attributes because you'd put them in attrs: and class: .
+There's no view, there's just 'children'." And: "there is direct html, but you basically
+shouldn't use it - I guess unless you're doing like bold and italic and stuff."
+
+- A component is a literal web component: what the program holds is what the page shows, one
+  element per component (a custom element, `<todo-row>`, or the element it narrows; which, and
+  how its tag is named, is for the design pass to settle with a recommendation).
+- **No `view`.** A component has `children`, a list of ordinary values: elements and other
+  components.
+- **HTML attributes only in `attrs` and `class`.** A component's own fields (`color`, `size`,
+  `title`) are never written out as attributes, so nothing leaks and no table of HTML's
+  attributes is needed; this replaces (c-i).
+- **Direct HTML stays but is for small inline markup** (bold, italic, a line break), not for
+  building pages; the book says so.
+- Not a single model: state stays with each handler (the Elm design doc, same day).
+- **No `onclick` and such.** The designer: "and in that sense - you wouldn't use onclick and
+  such, you'd use receive and specify the events you listen do". An element or component
+  receives the browser's events it lists in its `receive`, like any handler. This answers
+  decision 4 of the identity and events page against its recommendation (elements sending
+  through `on…` fields), and goes back towards the 2026-11-30 decision that every element is
+  an `EventHandler`. The design pass must show how a click inside a component reaches the
+  value that cares about it (the designer's earlier worry that the simple cases then make an
+  event only to receive it again).
+- The designer, later the same day: "all those decisions are mostly final, I'm not 100% sure
+  about onclick yet, but I don't like how we have two ways to have generated events". So the
+  component decisions stand; `receive` over `on…` is the leaning, not final. What is final is
+  the goal: **one way for events to be made**, not both `on…` fields and `receive`. The design
+  pass compares the two single ways (everything through `receive`; everything through `on…`)
+  and recommends one.
+- **Identity is the path; no `id`** (designer, same day, as a direction): "What happens if we
+  consider path identity and get rid of id?" A value is identified by the path where it is
+  made; a kind by its definition. For rows that move: "we need some way to define it by key/id
+  or something, in a simple way, perhaps we just use id for html and generate it with some
+  logical handle, and the html lib does the diffs based on that, it's a semantic thing not an
+  identity thing." So a row's key is page data written in `html.graph` (an attribute the diff
+  matches on, made from a logical handle such as the todo's own key), not the language's
+  identity.
+- **Attributes revised** (designer, later the same day). Asked whether the design puts every
+  attribute in `attrs`: "I feel like, the recognized ones go into the html beacuse of the html
+  library, the unrecognized ones don't", "like placeholder as an attr"; "in html, is there a set
+  of 'well known' attributes we could copy, and then use like x-attrs or something as a nested
+  struct to do the other ones"; then "ok yeah attrs: for the unknown properties sounds fine, with
+  the well known ones at top level, with defined types/properties". So: HTML's well-known
+  attributes (the global ones and each element's own) are fields of the element at the top
+  level, each with the set `html.graph`'s table gives it (`placeholder: Str`, `tabindex: Int32`,
+  a Boolean attribute `Bool`, `type_` its keywords); the table, and the events each element can
+  take, are generated from the standard's index (DESIGN_EVENTS 10.1); attributes outside it
+  (`data-*`, `aria-*`, `hx-*`, a custom element's own) go in `attrs`; a component's own fields are
+  in no table and are never written out. This replaces "HTML attributes only in `attrs` and
+  `class`" above.
+- **What is inside an element is `inner`** (designer, same day): `button: { inner: "Save" }`,
+  a text, one element or a list (lists inside flattened). It replaces today's `body` and the
+  design pass's `children`; `body` stays the name of the `<body>` element only.
+- **Bold and italic are elements** (`i: { inner: "care" }`); a small markup template written in
+  the language (`md"made with *care*"`) may come later, giving the same elements. Direct HTML is
+  an escape hatch for trusted markup, not the way to write bold or italic.
+- **Attributes no library knows go in `x_attrs`**; a library such as `htmx.graph` adds its
+  attributes to the well-known table so they sit at the top level (designer: "it could be
+  x-attrs: {} and then we could have a htmx library which pulls it up to the top").
+- The designer: these are "not like 'never divert from this no matter what' decisions, but a
+  direction". Design passes follow them as a direction, and propose a departure, with reasons,
+  where a better shape turns up.
+
+Before building: a design pass writes the exact shape (the tag, `children` vs `body`,
+`attrs`/`class` on plain elements too, `BrowserPage`, keys, events and identity under the
+identity/events page) into DESIGN_EVENTS and the book, with the four examples, then the
+migration of the ~254 `view:` lines.
+
+## 134. One way to make events: elements take the browser's events through `on`, or make the program's own through `on…`? (raised 2026-12-01 by the design pass of question 133; DESIGN_EVENTS.md section 10)
+
+**What it is.** Today a program's events are made two ways. A handler makes them with `send`
+(`send: TooHot: { to: pager }`), and a page element makes them with a field named after the
+browser's event (`button: { onclick: Bump }`): a click on the button sends a `Bump` to the
+nearest handler around it. The designer: "I don't like how we have two ways to have generated
+events", and leans towards elements that "use receive and specify the events you listen to"
+instead of `onclick`, but is "not 100% sure about onclick yet". The goal is final: one way. This
+question is which.
+
+(Field names below are question 135's recommendation: `on` is what was `receive`, `latest` the
+newest event or `Init`, `events` what was `received`, `previous` the value one step ago. The
+programs have no `id`, as question 136 recommends: a kind narrows `Event`, a value's identity is
+the path where it is made, and `in list` is the set of a list's members.)
+
+**The two designs, on the same programs.**
+
+*(A) Everything through `on`.* The browser is outside the program, like Rust. An element lists
+the browser events it takes in `on`, like any handler, and they go into its `events`. A value
+that cares reads them (dependencies are implied by what fields read), or lists them in its own
+`on` to step on them in order. The program makes events only with `sends`.
+
+```graph
+// a counter: no event of the program's own; the count reads the button's clicks
+Counter: div: {
+    plus:  button: { on: Click, children: ["+1"] },
+    count: plus.events.len,
+    children: [span: { children: [f"{count}"] }, plus],
+};
+
+// a text box that saves on Enter: the key press is the event, and holds the text
+Notes: div: {
+    box:   input: { on: KeyDown: { key: "Enter" } },
+    saved: match box.latest { _: Init => "", k: KeyDown => k.value },
+    children: [box, p: { children: [saved] }],
+};
+
+// a canvas: the click holds its point
+Board: div: {
+    pad:  canvas: { on: Click, width: 400, height: 300 },
+    dots: [[c.x, c.y] for c in pad.events.reversed],      // silence: W-KEEPS-ALL
+    children: [pad],
+};
+
+// a todo done by its box or by "mark all": the row lists its box's changes in its own `on`
+Row: li: {
+    box:  input: { on: Change, type_: "checkbox", checked: done },
+    on:   Mark | (in box.events),
+    done: match latest { _: Init => false, _: in box.events => not previous.done, m: Mark => m.done },
+    children: [box, …],
+};
+```
+
+*(B) Everything through `on…`.* An element never takes events itself; its `onclick` (and the
+others) is the program's own event it makes from the browser's report, which is named `event`
+inside its braces. The event goes to the nearest value around it, in the program's text, that
+takes it (there is no `to` under question 136). Handlers keep `sends` for events they make from
+their own steps (the thermostat telling the pager), since no element is involved there. The
+set a handler writes is named `after` here: `on` beside `onclick` would read as one family.
+
+```graph
+Bump: Event: {};
+Counter: div: {
+    after: Bump,
+    count: events.len,
+    children: [span: { children: [f"{count}"] }, button: { onclick: Bump, children: ["+1"] }],
+};
+
+Saved: Event: { text: Str };
+Notes: div: {
+    after: Saved,
+    saved: match latest { _: Init => "", s: Saved => s.text },
+    children: [
+        input: { onkeydown: Saved: { event: { key: "Enter" }, text: event.value } },
+        p: { children: [saved] },
+    ],
+};
+
+Dot: Event: { at: [Int32, Int32] };
+Board: div: {
+    after: Dot,
+    dots:  [d.at for d in events.reversed],
+    children: [canvas: { width: 400, height: 300, onclick: Dot: { at: [event.x, event.y] } }],
+};
+
+Toggle: Event: {};
+Row: li: {
+    after: Toggle | Mark,
+    done:  match latest { _: Init => false, _: Toggle => not previous.done, m: Mark => m.done },
+    children: [input: { type_: "checkbox", checked: done, onchange: Toggle }, …],
+};
+```
+
+**What other languages do.**
+
+- *The DOM and web components.* Elements receive events (`addEventListener`); an event bubbles
+  from the element it happened on through its ancestors, and a parent listens on itself and
+  asks `event.target` which child it was. A custom element that wants its parent to know
+  something dispatches a `CustomEvent` of its own (`bubbles: true`): the browser's event in, the
+  component's own event out. That is A inside a component and B at its edge.
+- *Elm.* `onClick Bump` makes a message of the program's own; `update` is given it. Every event
+  is the program's own kind: B, with one `update` per program.
+- *React, Vue, Svelte.* `onClick={() => setCount(c + 1)}`: a handler written on the element,
+  running code; state lives in the component. B in form, with code where the event would be.
+- *Reactive streams (RxJS, Cycle.js).* `fromEvent(button, "click")` is a stream the program
+  reads; a count is `clicks.scan(n => n + 1, 0)`. Nothing makes a message: A.
+- *Spreadsheets.* A cell reads other cells; nothing sends. A's "reading" is this.
+
+**Options and their consequences.**
+
+| | (A) through `on` | (B) through `on…` |
+| --- | --- | --- |
+| Ways to make an event | one: `sends`; the browser's events come in as Rust's do | two: `on…` on elements, `sends` on handlers |
+| The simple case | no event made: `plus.events.len` | a kind made (`Bump`), sent, then counted |
+| Dependencies | by what fields read (`plus.events`), as everything else in the language | by where an element sits (the nearest value that takes the kind) |
+| Elements | every element a handler (2026-11-30) | elements make, handlers take; that decision reversed |
+| The browser's report | is the event: `k.value`, `c.x` | is `event` inside the `on…` braces; in a handler, `event` beside it is the handler's own (a lint) |
+| Filters | a narrowing in `on`: `KeyDown: { key: "Enter" }` | a narrowing of `event`: `Saved: { event: { key: "Enter" } }` |
+| Several sources, in order | the value lists them: `on: Mark \| (in box.events)` | natural: every source is a kind in `after` |
+| Names a test or the server can send | the browser's kinds handed in at an element's path (`counter.plus`), or a kind of the program's own listed beside them | the program's own kinds (`Bump`), handed in at the handler's path |
+| Rust's input | by the element: `In::CounterPlus(Click)` (what `events/page.rs` already targets) | by the handler and kind: `In::Counter(Bump)` |
+| Elements that must be named | each one a value reads (`plus: button: { … }`) | none |
+
+**Recommendation: (A).** It is the only one of the two with one way to make events: B keeps
+`sends` beside `on…`, since a thermostat has no element to put an `on…` on. It makes no event
+in the simple cases, which answers the designer's worry that "the simple cases require
+generating an event then consuming it". It fits implied dependencies: a count reads a button's
+clicks as a total reads a list. It keeps the 2026-11-30 decision (every element is a handler)
+and the Rust the page target already has. With no `id` (question 136) it also needs no `to`:
+inside the program every connection is a read. Its costs: an element a value reads is named; a
+value that steps on several sources in order lists them with `in`; and the program's own kinds
+(`Bump`) appear only where a value crosses a component's edge or the program's. If the program's
+own vocabulary in every case matters more than one way, (B), with `after` for the set a handler
+writes.
+
+---
+
+## 135. The names of a handler's fields, and `Init` as its first step (raised 2026-12-01 by the designer; DESIGN_EVENTS.md section 10.3)
+
+**What it is.** The designer: "I feel like the first event should always be Init. I feel like
+matching against 'event' and 'received' is a bit of a misnomer when you read the type. It's like
+the object is receiving that event always. What's actually happening is you're defining the
+object based on the last event that happened. The event names are still awkward."
+
+Today (decided 2026-11-30, not built) a handler writes `receives` (the kinds) and `sends`, and
+reads `event` (this step's event, `None` before any), `received` (every event, newest first),
+`sent` and `history` (`history[1]` the value one step ago; the Elm design doc calls it
+`previous`). Two things are asked: a first step of its own, `Init`, in place of `None`; and names
+that read as "this value is defined by the latest event that happened", not "it receives".
+
+**`Init`.** `Init: Event: {}` is a kind in `events.graph` (a kind as question 136 recommends;
+`Init: { id }` with `id` kept). The library says `latest: match steps {
+[] => Init, [newest, ..] => newest }`, so the start value and the updates are one `match`:
+
+```graph
+count: match latest { _: Init => 0, _: Click => previous.count + 1 },
+```
+
+"The count, by the latest event: at the start, 0; after a click, one more than before." Nobody
+writes `None |` in a set any more, and `None` keeps one meaning ("sends nothing"). The tie
+question 126 could not write is now in the language: nobody narrows `latest`, programs write
+`on`. `Init` is not put among `events`: `events.len` should count clicks, and `Init` is the
+value's start, not something that happened to it. `previous` has no value at `Init`. In Rust,
+`Init` is `App::new`, as `None` was.
+
+**The names, read in real lines.** Each should complete a sentence a newcomer reads right.
+
+| Holds | Was | Candidates | Read in a line |
+| --- | --- | --- | --- |
+| the kinds that define it (written) | `receive`, `receives` | **`on`**, `after`, `events` | `Clicks: button: { on: Click, … }`: "a Clicks is a button; it changes on a click". `after: Click` reads as time, but "after" is no noun to read back (`row.after`). `events` is wanted for the list. |
+| the newest event, `Init` at the start | `receive`, `event` | **`latest`**, `last`, `event`, `now` | `match latest { _: Init => 0, _: Click => … }`: "by the latest event". `last` reads as "final" or as the step before (`last.count`?), the very confusion `previous` must avoid. `event` reads as "the event it receives". |
+| every event so far, newest first | `received` | **`events`**, `so_far`, `happened` | `count: plus.events.len`: "the count is how many events the plus button has had". `so_far.len`: so far what? `happened.len` is a verb. |
+| the value one step ago | `history[1]` | **`previous`**, `before`, `was` | `not previous.done`: "not what it was previously". `before` was removed once as plumbing and reads as a preposition. `history` stays for older steps. |
+| what this step makes | `send`, `sends` | **`sends`**, `emits`, `tells`, `out` | `sends: match latest { … => TooHot }`: "it sends TooHot" (to whoever takes it: question 136 C). `emits` was removed as plumbing; `tells` is warm but odd for a `Patch`. |
+| what it made, newest first | `sent` | **`sent`** | `bell.sent.len`: "how many it sent". |
+
+The three lines the designer asked for, in the recommended names:
+
+```graph
+// the counter: "its count is how many events the plus button has had"
+count: plus.events.len,
+
+// the todo row: "done: at the start, no; after an event of its box, the opposite of before;
+// after a Mark, what the mark says"
+on:   Mark | (in box.events),
+done: match latest { _: Init => false, _: in box.events => not previous.done, m: Mark => m.done },
+
+// the text box: "saved, by the box's latest event: at the start nothing; after Enter, the text"
+saved: match box.latest { _: Init => "", k: KeyDown => k.value },
+```
+
+**Collisions.** Every element is a handler (2026-11-30), so these names are fields of every
+element, and question 129 makes a field a value writes meet the library's:
+
+- `on`: a switch component's own `on: Bool` must take another name (`lit`). Under question
+  134's (B), `on` beside `onclick` reads as one family; there the set is better named `after`.
+  `on_removed` is a hook, not an event field, and keeps its name.
+- `events`: a calendar's own `events` meets the library's (a list of events that happened to
+  it); the calendar names its own `meetings`. `events.graph` is a file, not a field: no clash.
+- `latest`: a news component's own `latest` story meets it; name it `newest_story`.
+- `previous`: a pager's link to the page before; name it `back`.
+- All of them are names inside every element's braces (bare names from the left), so
+  `span: { children: [f"{events.len}"] }` reads the span's own; a lint on a bare name that
+  hides an outer one catches it.
+
+**What other languages do.** Elm: `init` and `update msg model`, the message an argument and
+`model` the value before. Redux: `(state, action) => state`, `@@INIT` dispatched first, an
+action of its own kind, which is this `Init`. Erlang: `receive` and a loop with the state.
+React's `useReducer(reducer, initial)`: the start is apart from the steps. Rx: `scan(f, seed)`
+and `startWith(x)`, the start put into the stream itself.
+
+**Options.**
+
+- **(a) As recommended**: `on`, `latest`, `events`, `previous`, `sends`, `sent`; `Init` first,
+  not among `events`.
+- **(b) `Init` among `events` too**: one list holds every step, the start included; a count
+  is `[c for c: Click in events].len` and `events.len` is never what a reader expects.
+- **(c) Keep the 2026-11-30 names** (`receives`, `event`, `received`) with `Init`: the reading
+  the designer called a misnomer stays.
+- **(d) `after` for the set** in place of `on`: no clash with a switch's `on`; reads less well
+  on its own.
+
+**Recommendation: (a)**, with (d) if question 134 goes to (B).
+
+---
+
+## 136. Identity with no `id`: which definitions are kinds, which places take events, and how an event leaves with no `to` (raised 2026-12-01 by the designer's direction in question 133; DESIGN_EVENTS.md section 10.5)
+
+**What it is.** Today one word gives identity: `id`, a value unique to where it is written.
+`Bump: { id }` makes a kind (a set kept apart from every other set with the same fields);
+`counter: Counter: { id }` makes one particular counter; `id[k]` makes one row per key; and `to:
+counter` reads the counter's `id` to say where an event goes. The designer asked: "Can path be
+entirely identity? Like, everything is just nested structs, including the program itself, the
+outermost program is a struct which holds a struct and so on. Each of them has names. Can that
+handle any event situation you want?" and "What happens if we consider path identity and get
+rid of id?" For rows that move between lists: "perhaps we just use id for html and generate it
+with some logical handle, and the html lib does the diffs based on that, it's a semantic thing
+not an identity thing."
+
+DESIGN_EVENTS 10.5 works this out. Most of it follows directly and is settled there by
+recommendation: the program is one struct and every value is at a **place**, a path of names and
+keys (`counter.plus`, `todos.rows[4].box`); **braces make, a name reads** (a value's identity is
+the place where its braces are written; `children: [counter]` reads the counter made at
+`counter`; a copy `{ ..x }` makes); a row made by a `for` is at its place in the list made
+(`todos.rows[4]`); the page's diff matches moved rows by HTML's `id` attribute, which the program
+makes from a handle it has (`f"todo-{n}"`); identity is not in the value, so `==` compares
+values and nothing compares identities. Three parts are real choices, and are this question.
+
+### A. Which definitions are kinds?
+
+**What it is.** Events need kinds: `Add: { title: Str }` and `Rename: { title: Str }` must be two
+sets, or a `match` could not tell an `Add` from a `Rename`; `Bump: {}` with nothing to mark it is
+every struct. But most named sets must stay "every value that fits": `3` is an `Int32`, a person
+aged 30 is an `Adult` (`Adult: Person: { age: >= 18 }`), and `{ x: Int }` written in two places is
+one set. With no `id`, something else must say which definitions are kept apart, and CLAUDE.md
+rules out reading how a name is spelt.
+
+The designer was told that a kind can be identified by its definition's path, like Haskell's
+`data`, which makes a new type per declaration, so `Bump: {}` and `Toggle: {}` would differ with
+nothing written. The path is the right identity for a kind, but "every definition is a kind"
+does not hold up (option (b) below): some mark is needed to say *which* definitions.
+
+**Examples.**
+
+```graph
+// (a) recommended: a kind narrows Kind (Event is the same set)
+Kind:   { kind: Path };          // prelude: a value made from a kind carries its path
+Event:  Kind;                    // no braces: reads Kind, makes nothing
+Bump:   Event: {};               // a kind: kind is Bump
+Toggle: Event: {};               // apart from Bump
+Add:    Event: { title: Str };
+Rename: Event: { title: Str };   // apart from Add, with the same fields
+Mark:   Bump: { all: Bool };     // a refinement of Bump, no kind of its own
+Metres: Kind: { value: F64 };    // kinds are not only events
+
+// (b) every definition with braces of its own (nothing to their left) is a kind
+Bump:   {};                      // a kind, nothing written
+origin: { x: 0, y: 0 };          // also a kind: origin == { x: 0, y: 0 } is false
+area:   { p: { x: Int }, value: p.x * 2 };   // area.p is a kind
+len:    { p: { x: Int }, value: p.x };       // len.p another: (len: { p: a.p }) is empty
+
+// (c) keep `id` for kinds only
+Bump:   { id };
+counter: Counter: {};            // values by path, as in (a)
+```
+
+The rule of (a), exactly: **a definition whose braces narrow exactly the set `Kind` is a kind;
+its values carry its path in the field `kind`**. "Exactly `Kind`" is a test on the set, not on a
+name: `Event: Kind;` has no braces, so it reads `Kind` and is the same set, and `Bump: Event: {}`
+narrows exactly `Kind`. `Mark: Bump: {…}` narrows `Bump`, a smaller set, so it is a refinement,
+as `KeyDown: { key: "Enter" }` in an `on` is. The rule is a statement the prelude makes about
+what `graphlang.graph` holds, at any depth, reading the program as data (each definition's path,
+and what its braces narrow). `kind` is an ordinary field, so a struct walk shows it and `x is
+Bump` is a structural test of it; a literal `{}` given where a `Bump` is wanted is narrowed by
+`Bump` and becomes one, as with `{ id }` today.
+
+**What other languages do.**
+
+- *Haskell*: `data` and `newtype` make a new type per declaration (nominal); `type` makes an
+  alias (the same type); refinements (LiquidHaskell's `{v: Int | v >= 18}`) are predicates over a
+  type, structural. The keyword decides.
+- *Elm*: custom types (`type Msg = Bump | Toggle`) are nominal; record type aliases (`type alias
+  Point = { x : Int }`) are structural, and two aliases of one record are one type.
+- *Rust*: every `struct` and `enum` is nominal; there are no anonymous structs, so "`{ x: Int }`
+  written twice" cannot happen.
+- *OCaml*: records and variants nominal; objects and polymorphic variants structural.
+- *TypeScript, CUE*: structural throughout; kinds are told apart by a field written by hand
+  (`kind: "click"`, a discriminated union).
+- *Go*: a named type is its own; two struct literals with the same fields are one type.
+
+**Options.**
+
+- **(a) A kind narrows `Kind`** (with `Event: Kind`): one prelude set and one rule; every other
+  set stays "every value that fits". Costs: `Bump: {}` written without `Event` is every struct
+  (a lint when two alternatives of a choice are one set: "narrow `Event`"); a refinement of a kind
+  is not a kind (`Mark` above), which is what filters need; a user field named `kind` meets the
+  prelude's.
+- **(b) Every definition with braces narrowing nothing is a kind** (Haskell's `data` with no
+  keyword). Nothing written for `Bump`. But every value written with braces becomes a kind of its
+  own: `origin` is not equal to `{ x: 0, y: 0 }`, the anonymous struct sets of two definitions
+  (`area.p`, `len.p`) cannot take each other's values, and `{ x: 1, y: 2 } is Point` is false. It
+  changes what `==` and `is` mean across the whole language, not only for events.
+- **(c) Keep `{ id }` for kinds only.** Smallest change from today; values by path as in (a).
+  One word remains whose value depends on where it is written, the primitive the designer asked
+  to remove.
+- **(d) Every named definition is a kind.** Breaks refinements and number patterns: a person
+  made as a `Person` is never an `Adult`, `3` is not an `Int32` unless made as one. Weighed and
+  rejected on the identity page (2026-11-30) for the same reasons.
+
+**Recommendation: (a).** It keeps kinds identified by their path, as the designer was told, and
+asks one word of the program where a kind is meant (`Event:`), which reads better than `{ id }`
+("Bump is an event"). (b) is what "like Haskell's `data`" would mean taken literally, and it
+makes every set of the language nominal.
+
+### B. Which places take events?
+
+**What it is.** With `id`, only a value with one identity took events: `Counter` (a definition)
+had "any identity" and so took nothing, while `counter: Counter: { id }` did. With paths, every
+place has an identity, the definition `Counter` included: it is a field of the program like
+`counter`. Something must say that `Thermostat` (the definition) is not a thermostat that takes
+readings, sends at `Init` and gets a Rust input of its own, while `hall: Thermostat: {}` is.
+
+**Examples.**
+
+```graph
+Thermostat: EventHandler: {
+    on:    Reading,
+    temp:  match latest { _: Init => 20, r: Reading => r.celsius },
+    sends: match latest { _: Init => TickRequest: { ms: 60000 }, _ => None },
+};
+hall:    Thermostat: {};            // makes a thermostat
+cellar:  Thermostat: {};            // makes another
+spare:   Thermostat;                // reads the definition as a value (the trap)
+```
+
+Under (a): `hall` and `cellar` take readings (`In::Hall(Reading)`, `In::Cellar(Reading)`) and
+each asks the clock for a tick at `Init`. `Thermostat` is only used to make them, so it takes
+nothing. `spare` reads `Thermostat` as a value, so `Thermostat` runs too, as `spare`, and a lint
+says "`Thermostat` makes `hall` and `cellar` and is read as a value by `spare`: write
+`Thermostat: {}` to make one".
+
+Under (b): `Thermostat` also takes readings (`In::Thermostat(Reading)`) and asks for a tick at
+`Init`, which the clock carries out.
+
+**What other languages do.** In Rust and Haskell a type does not run and a value does; the
+syntax tells them apart (`struct` and `let`). In React a component (a function) never runs by
+itself; `<Counter/>` makes one where it is written. In Erlang a module holds code and `spawn`
+makes a process. In Smalltalk a class is an object, and runs as one (option (b)).
+
+**Options.**
+
+- **(a) A place used only to make others is a definition and takes no events.** Making a value
+  (`hall: Thermostat: {}`, a copy) reads a place as a mould; showing it, reading its fields or
+  naming it (`spare: Thermostat`) reads it as a value. A place takes events when the outside
+  reaches it (the browser for what a page shows, Rust for a place whose `on` lists a kind by
+  itself), unless it is only used to make others. Costs: whether a
+  place runs depends on how others use it (adding `x: Thermostat: {}` elsewhere stops a running
+  `Thermostat` that nothing read); the lint above covers the case of both.
+- **(b) Every place runs**; the generator drops what nothing reaches. Simplest rule. But every
+  definition with an `on` from Rust gets a Rust input, holds state in `App`, and sends what its
+  `Init` sends (the tick above), unless the program wraps its definitions in a struct nothing
+  reaches.
+- **(c) A mark on what runs** (`hall: Running: Thermostat: {}`). Explicit, and close to `{ id }`
+  again: one word on each running value, which the designer asked to drop.
+
+**Recommendation: (a).** It is the reading of "dependencies are implied by what fields read"
+applied to running: what nothing reads as a value costs nothing and does nothing, as a Rust type
+nothing constructs.
+
+### C. How does an event leave the program with no `to`?
+
+**What it is.** `to: pager` read the pager's `id`, so the event knew where it went. A place is not
+data a program can hold (no field holds an identity), so `to` cannot name one. Inside the
+program, question 134's design A already needs no `to`: the value that cares reads
+(`plus.events`, `in dialog.sent`). What is left is the outside: the pager Rust carries alerts to,
+the clock, the files, the browser.
+
+**Examples.**
+
+```graph
+alarm: EventHandler: {
+    on:    Changed: { of: too_hot },
+    sends: match latest {
+        Changed: { new: true }  => TooHot,
+        Changed: { new: false } => Cooled,
+        _                       => None,
+    },
+};
+
+// (a) a door lists the kinds it carries out, from any place that takes events
+pager: Outside: { on: TooHot | Cooled };            // Rust: fn pager(&mut self, e: Pager)
+
+// (b) a door lists the places it reads
+pager: Outside: { on: in alarm.sent };
+
+// (c) no door: everything a running place sends goes to Rust, one method per place
+//     Rust: fn alarm(&mut self, e: AlarmSends)
+
+// (d) `to` kept for the outside only: a name read in `to` gives its place, not its value
+TooHot: { to: pager }
+```
+
+Under (a) the library's doors are written the same way: `browser: Outside: { on: Patch }`,
+`clock: Outside: { on: TickRequest }`, `files: Outside: { on: Read | Write }`. A reply (a `Tick`,
+a file's contents) comes back into the events of the place that sent the request; the host is
+given its path, as `In` names it.
+
+**What other languages do.** Elm's ports: an outgoing port is named once (`port pager : Msg ->
+Cmd msg`) and any part of the program may send through it; JavaScript subscribes to the port
+((a)). Cycle.js: `main` returns its sinks, one stream per driver (`{ DOM, HTTP }`), and each
+driver reads its own ((b)). Erlang: `Pager ! too_hot` names the receiving process ((d)). Rust: a
+`Sender` per service handed to whoever sends.
+
+**Options.**
+
+- **(a) A door takes kinds.** `on` reads the same on both sides of the program's edge: what
+  comes to a place from the other side (into a place inside, what Rust or the browser hands in;
+  into a door, what the program's places send). One door per service, as Rust passes one channel
+  per service; the library's doors need no list of the program's places. Cost: every `TooHot`
+  any place sends goes to the pager; a program with two pagers gives them two kinds.
+- **(b) A door reads places.** Most explicit; the library's doors (`clock`, `files`) cannot list
+  the program's places, so they would need (a) anyway.
+- **(c) No doors.** Nothing written, but every event any place sends becomes a Rust method,
+  including ones only read inside (a dialog's `Confirmed`), and the program no longer says where
+  its alerts go.
+- **(d) Keep `to` for the outside.** Reads as today, but `to: pager` would give the pager's place
+  where every other read gives a value: a rule for one field.
+
+**Recommendation: (a).** One way to make an event (`sends`), one way to connect it (reading),
+and the edge of the program said once per service.
+
+**What follows from the recommendations together.** `id`, `id[k]`, `Id`, `Entity`, `to` and the
+`target` of browser events go; `E-ID-KEY` and the depth rule of the book's Identity page go;
+the book's Identity, Sameness and brands, and Handlers and topics pages are rewritten. Rust's
+`In` is by path, a kind is a struct named from its path, a door is one `Outputs` method. Costs
+common to every option: renaming or moving where a value is made changes its path (Rust that
+uses the old `In` stops compiling; saved state needs a map from old paths to new), as today's
+`id` paths already do.

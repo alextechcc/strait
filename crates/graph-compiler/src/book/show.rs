@@ -167,6 +167,14 @@ pub(crate) fn alt_text(t: String) -> String {
 }
 
 /// The name a range of exact numbers has, or how it is written.
+/// The set under the members made of it (`V::Res`): what the hover card asks of a set's kind.
+pub(crate) fn bare(v: &V) -> &V {
+    match v {
+        V::Res(_, s) => bare(s),
+        v => v,
+    }
+}
+
 fn range_text(lo: &Option<Rat>, hi: &Option<Rat>, whole: bool) -> String {
     if let (Some(l), Some(h)) = (lo, hi) {
         if l == h {
@@ -194,6 +202,20 @@ fn range_text(lo: &Option<Rat>, hi: &Option<Rat>, whole: bool) -> String {
         }
         if lo.as_ref().is_some_and(|l| l.is_zero()) && hi.is_none() {
             return "Nat".into();
+        }
+        // a far end of a sized type's (not an unsigned one's 0): that type, narrowed at the
+        // other end (`Int64: >= 0`, a length below 2^63), not the long number written out
+        if let (Some(l), Some(h)) = (lo, hi) {
+            for (name, bits, signed) in [("Int32", 32, true), ("Int64", 64, true), ("UInt32", 32, false), ("UInt64", 64, false)] {
+                let iv = crate::facts::sized_iv(bits, signed);
+                let (Some(a), Some(b)) = (&iv.lo, &iv.hi) else { continue };
+                if b == h && a <= l {
+                    return format!("{name}: >= {}", fmt_rat(l));
+                }
+                if signed && a == l && h <= b {
+                    return format!("{name}: <= {}", fmt_rat(h));
+                }
+            }
         }
     } else if lo.is_none() && hi.is_none() {
         return "Rational".into();
@@ -349,8 +371,13 @@ impl Ev {
             V::Lazy(i) => self.defs[*i].name.clone(),
             V::Gen(..) => match self.list_items(v, Span::call_site()) {
                 Ok(Some(xs)) => self.set_text(&super::lists::list_of(xs), depth),
-                _ => "a list worked out a member at a time".into(),
+                // (a list whose members are not all at hand: some list)
+                _ => "List".into(),
             },
+            // the hover card's (`text_selves`): a regex only the compiler wrote (the texts a
+            // template writes) as the texts it is, `f"<p>{Str}</p>"`, else `Str` (a set
+            // too intricate to write so, all of whose members are texts)
+            V::Regex(r) if self.text_selves.is_some() && !r.written.get() => super::textsets::readable(&r.src).unwrap_or_else(|| "Str".into()),
             V::Regex(r) => format!("r\"{}\"", r.src),
             V::Listed(l) => {
                 let m = l.members.clone();
@@ -431,16 +458,39 @@ impl Ev {
                 parts.join(": ")
             }
             V::Struct(sv) => {
+                // the hover card's set: a struct of the kind of one it is written inside is
+                // `Self` (a value that holds itself, an `EventHandler`'s `history`), and a
+                // value of the program inside it is the program's name for it
+                let keys = self.text_selves.as_ref().map(|_| sv.lit_keys());
+                if let (Some(selves), Some(keys)) = (&self.text_selves, &keys) {
+                    if super::inspect::same_kind(selves, keys) {
+                        return "Self".into();
+                    }
+                    if depth > 0 {
+                        if let Some(n) = self.program_value_named(sv) {
+                            return n;
+                        }
+                    }
+                }
+                if let (Some(selves), Some(keys)) = (self.text_selves.as_mut(), keys) {
+                    selves.push(keys);
+                }
                 let mut parts = Vec::new();
                 for f in sorted_fields(sv.fields()) {
                     self.lenient += 1;
                     let x = self.field(sv, &f, Span::call_site());
                     self.lenient -= 1;
+                    // (a field that cannot be worked out is in the set of every value; one with
+                    // no value, in none)
                     let t = match x {
                         Ok(x) => self.set_text(&x, depth + 1),
-                        Err(_) => "?".into(),
+                        Err(e) if e.code == "E-NEVER" => "never".into(),
+                        Err(_) => "_".into(),
                     };
                     parts.push(format!("{f}: {t}"));
+                }
+                if let Some(selves) = self.text_selves.as_mut() {
+                    selves.pop();
                 }
                 if parts.is_empty() {
                     "{}".into()
