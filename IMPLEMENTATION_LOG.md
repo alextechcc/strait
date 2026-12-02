@@ -7675,7 +7675,6 @@ Tests run: graph-compiler lib (64) and `sections` (806), the slow `parse_graph_r
 graph `all` filtered to `book_examples`, `library`, `event` (175, `events_agree` with
 `page::the_three_agree`); graph-html `all` with `--ignored slow::` (15, `kept_agrees` among
 them). Not run: the full tiers.
-||||||| 646ad759
 
 ## 2026-12-01 — The board's rows in Rust (branch `board-rows`)
 
