@@ -2,7 +2,7 @@
 //! 2026-11-28: a handler hears a value's changes with `Changed: { of: … }`). Hand-written
 //! first; the generator is to be changed to match.
 //!
-//! - **`Changed: { of: garage.status }` in `timer`'s `receive`**: the library's `Changed`
+//! - **`Changed: { of: garage.status }` in `timer`'s arms**: the library's `Changed`
 //!   (`{ id, of, old, new }`) reaches `timer` whenever `garage.status` changes, once the event
 //!   that changed it has been handled. In Rust nothing is built: the value it had before the
 //!   event is a local (`was`: it changes only inside `handle`, so the value at the start is
@@ -21,10 +21,9 @@ pub const PROGRAM: &str = r#"Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
 Door: EventHandler: {
-    receive: Push | Lock | Unlock,
     status: match event {
-        Init => Closed,
-        e    => match [state.status, e] {
+        Init                    => Closed,
+        e: Push | Lock | Unlock => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -40,11 +39,11 @@ StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started 
 StopTimer:  { id };
 timer: EventHandler: {
     id,
-    receive: (Changed: { of: garage.status }) | Tick,
     send: match event {
-        Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
-        Changed: { new: Closed } => StopTimer: { to: clock },
-        _                        => None,
+        Changed: { of: garage.status, new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
+        Changed: { of: garage.status, new: Closed } => StopTimer: { to: clock },
+        Tick                                        => None,
+        _                                           => None,
     },
 };
 "#;

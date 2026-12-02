@@ -24,7 +24,6 @@ use graph_runtime::{Cascade, EVENT_LIMIT};
 pub const PROGRAM: &str = r#"Ball: { id, n: Int };
 left: EventHandler: {
     id,
-    receive: Ball,
     send: match event {
         b: Ball => match b.n > 0 {
             true  => Ball: { to: right, n: b.n - 1 },
@@ -35,7 +34,6 @@ left: EventHandler: {
 };
 right: EventHandler: {
     id,
-    receive: Ball,
     send: match event {
         b: Ball => match b.n > 0 {
             true  => Ball: { to: left, n: b.n - 1 },

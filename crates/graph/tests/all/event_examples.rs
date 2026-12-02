@@ -233,17 +233,17 @@ fn series_read_before_their_steps_build_and_run() {
     fn app(src: &str) -> App {
         App::new(src).unwrap_or_else(|e| panic!("{e}")).0
     }
-    let mut a = app("Click: { id, n: Int32 };\nCounter: EventHandler: { receive: Click, count: match event { Init => 0, c => (state.count + c.n) % 100 } };\ncounter: Counter: { id };\n");
+    let mut a = app("Click: { id, n: Int32 };\nCounter: EventHandler: { count: match event { Init => 0, c: Click => (state.count + c.n) % 100 } };\ncounter: Counter: { id };\n");
     assert_eq!(show(&mut a, "counter.count"), "0");
     handle(&mut a, "Click: { to: counter, n: 70 }");
     handle(&mut a, "Click: { to: counter, n: 45 }");
     assert_eq!(show(&mut a, "counter.count"), "15");
-    let door = "Push: { id }; Closed: id; Open: id;\nDoor: EventHandler: { receive: Push, status: match event {\n    Init => Closed, e => match [state.status, e] { [Closed, Push] => Open, [Open, Push] => Closed, [was, _] => was } } };\nfront_door: Door: { id };\nx: front_door.status == Open;\n";
+    let door = "Push: { id }; Closed: id; Open: id;\nDoor: EventHandler: { status: match event {\n    Init => Closed, e: Push => match [state.status, e] { [Closed, Push] => Open, [Open, Push] => Closed, [was, _] => was } } };\nfront_door: Door: { id };\nx: front_door.status == Open;\n";
     let mut a = app(door);
     assert_eq!(show(&mut a, "x"), "false");
     handle(&mut a, "Push: { to: front_door }");
     assert_eq!(show(&mut a, "x"), "true");
-    let mut a = app("Push: { id };\nT: EventHandler: { receive: Push, n: match event { Init => 0, _ => state.n + 1 }, big: n > 3 };\nt: T: { id };\n");
+    let mut a = app("Push: { id };\nT: EventHandler: { n: match event { Init => 0, Push => state.n + 1 }, big: n > 3 };\nt: T: { id };\n");
     for _ in 0..4 {
         handle(&mut a, "Push: { to: t }");
     }

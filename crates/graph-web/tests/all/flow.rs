@@ -276,7 +276,7 @@ const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count
 /// A program on events (DESIGN_EVENTS.md): a thing that handles its `Add`s, a topic Rust
 /// hands readings into, a thing that watches a value (`Changed`) and sends to a topic of the
 /// program's own.
-const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { receive: Add, total: events.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, receive: (Changed: { of: acc.total }), send: match event { c: Changed => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
+const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { events: [Add; _], total: events.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, send: match event { c: Changed: { of: acc.total } => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
 
 /// The Events pane's kinds come from the runtime's inputs: each kind with the input it goes
 /// into first (its `to`), and the kinds only the program sends to itself told apart.
@@ -308,7 +308,7 @@ fn the_events_pane_lists_each_input_with_the_kinds_it_takes() {
 fn the_runner_says_which_kinds_fit() {
     let app = app();
     // (a thing that handles its `Add`s)
-    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: EventHandler: { receive: Add, count: events.len };\ntotal: Total: { id };\n");
+    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: EventHandler: { events: [Add; _], count: events.len };\ntotal: Total: { id };\n");
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
     assert_eq!(r["choice"], "auto");
     assert_eq!(r["kind"], "Events", "{r}");
@@ -463,8 +463,7 @@ const PAGE_OF_THINGS: &str = r#"include "html.graph";
 
 Clicked: { id };
 Counter: EventHandler: Component: {
-    receive: Clicked,
-    count:   events.len,
+    count:   match event { Init => 0, Clicked => state.count + 1 },
     view:    button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
 };
 counter: Counter: { id };
@@ -472,17 +471,19 @@ counter: Counter: { id };
 Add:    { id, value: Str };
 Delete: { id };
 Row: EventHandler: Component: {
-    receive: Delete,
     title:   Str,
-    deleted: events.len > 0,
+    deleted: match event { Init => false, Delete => true },
     view:    li: { on_removed: FadeOut: { ms: 400 }, body: [
         span: { body: title },
         input: { class: "note" },
         button: { class: "del", onclick: Delete, body: "x" },
     ] },
 };
+// (`Todos` names `Add` in an arm: with `events: [Add; _]` in its place, the panel's flow does
+// not build, the rows made from its `events` working `steps` out as no list: TODO, "What a
+// value takes")
 Todos: EventHandler: Component: {
-    receive: Add,
+    newest: match event { Init => "", added: Add => added.value },
     rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [

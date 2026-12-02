@@ -3,7 +3,7 @@
 //! a `Host`). Hand-written first; the generator writes it (README, rules P1–P8, R1–R6 and
 //! T1–T6).
 //!
-//! - **`In` by path**: the list is `In::Todomvc(TodosEvent)` (the kinds its `receive` names,
+//! - **`In` by path**: the list is `In::Todomvc(TodosEvent)` (the kinds its `events` names,
 //!   an `enum` named for its definition), a todo `In::TodomvcAdded(k, TodoEvent)` (the key
 //!   first), the topic every todo answers `In::EveryTodo(EveryTodoEvent)`, and a browser that
 //!   connects `In::Connected`. A kind with fields is a struct; in an `enum` a kind with none
@@ -101,14 +101,16 @@ Destroy:   { id };
 //! is asked something (`every_todo`), it answers itself (`answer`, which steps over that
 //! topic): a `Mark`, or `Destroy` when it is done and the completed ones are cleared. Its words are the newest ones saved, and it is
 //! being edited after a double-click until the words are saved or Escape is pressed. Words
-//! saved empty delete it, for good, as `Destroy` does.
+//! saved empty delete it, for good, as `Destroy` does. It reads its events by walking them
+//! as well as by matching `event`, so it says the kinds it takes once, as the set of its
+//! `events`.
 //!
 //! Double-click the words to edit them: the row is then a form with one box, which keeps the
 //! words on Enter (the form is sent) or when it loses the focus, and forgets them on Escape.
 
 Todo: todo: EventHandler: Component: {
-    added:   Str,
-    receive: Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy,
+    added:  Str,
+    events: [Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy; _],
     done: match event {
         Init      => false,
         _: Toggle => not state.done,
@@ -253,7 +255,8 @@ tm_style: [
 
 //! ## The list
 //!
-//! The list hears the todos typed: each `NewTodo` with words makes a todo, keyed by where
+//! The list takes the todos typed, the filters and the theme's switches (the set of its
+//! `events`, which it walks): each `NewTodo` with words makes a todo, keyed by where
 //! its event is among the events the list heard (`k`, which never changes), in the order they
 //! were added; words are trimmed, and empty words add nothing. A deleted todo is left out.
 //! Which todos are shown is the newest `ShowOnly`'s; the theme is dark after an odd number of
@@ -262,7 +265,7 @@ tm_style: [
 //! "Changing the page in place").
 
 Todos: EventHandler: Component: {
-    receive: NewTodo | ShowOnly | SwitchTheme,
+    events: [NewTodo | ShowOnly | SwitchTheme; _],
     added: OrderedMap: { pairs: [
         [k, Todo: { id: id[k], added: n.value.trim }] for [
             k,

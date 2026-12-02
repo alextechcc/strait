@@ -43,8 +43,8 @@ pub enum Step {
 
 /// Where a host listens, and what crosses: one kind of event on one thing (or on each thing
 /// of a keyed collection). The generator writes a `const LISTEN: &[Listen]` of exactly what
-/// the program reads: the kinds an element's narrowed `receive` names (or, left un-narrowed,
-/// the kinds the program reads), the tests a kind is narrowed by (`KeyDown: { key: "Enter" |
+/// the program reads: the kinds an element takes (those its `match event` names, or its
+/// `events` says), the tests a kind is narrowed by (`KeyDown: { key: "Enter" |
 /// "Escape" }`: other keys never leave the host), and the fields read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Listen {

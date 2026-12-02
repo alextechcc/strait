@@ -67,9 +67,14 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   env and args asked for too, as in Haskell); library folds (`whole_text`, `lines`); a file
   held open is a value with an identity, closed when it stops being part of the program;
   a subscription likewise (141): live while part of the running program.
-- [ ] **Which events a value takes** (134, decided 2026-12-02: option 3): no list; the
+- [x] **Which events a value takes** (134, decided 2026-12-02: option 3): no list; the
   kinds a value's `match event` names are the events it takes, worked out by the compiler.
   `to` stays (`to: counter`, by path); an event with no `to` goes out to Rust (136 C (b)).
+  Built on branch `events-by-match` (DESIGN_EVENTS 10.2, "Built"): `receive` gone;
+  `graph_compiler::book::takes` finds the arms for the evaluator and the generator alike; a
+  bare name that names no kind is `E-EVENT-KIND`; a value that reads its events without
+  matching says them as the set of its `events`; a watch is named in its arm; the page's
+  watches are its arm `c: in parts`; generated Rust byte-identical.
 
 ## 2. Events: what is left of the design (DESIGN_EVENTS.md)
 

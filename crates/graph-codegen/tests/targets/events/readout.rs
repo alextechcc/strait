@@ -18,7 +18,6 @@
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"CurrentSample: { id, milliamps: Int32 };
 CurrentSensor: EventHandler: {
-    receive: CurrentSample,
     current: match event { Init => 0, s: CurrentSample => s.milliamps },
 };
 sensor:  CurrentSensor: { id };
@@ -29,9 +28,8 @@ Repaint: { id };
 Draw:    { id, previous: Str | None, text: Str };
 screen: EventHandler: {
     id,
-    receive: Repaint | (Changed: { of: sensor.current }),
     send: match event {
-        c: Changed => Draw: {
+        c: Changed: { of: sensor.current } => Draw: {
             to: display,
             previous: match c.old {
                 None       => None,

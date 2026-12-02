@@ -407,6 +407,16 @@ pub struct Ev {
     /// The key of the library's `EventHandler` literal, once looked up (`inputs.rs`,
     /// `event_field`).
     pub handler_key: Option<Option<usize>>,
+    /// The patterns of the arms of each literal's `match event`s, by the literal's key
+    /// (`inputs.rs`, `hearing`; `takes.rs`).
+    pub event_arms: HashMap<usize, Rc<Vec<AstRef<ast::Pattern>>>>,
+    /// Above zero while the sets the arms of a `match event` name are worked out as written
+    /// (`inputs.rs`, `kinds_named`): a watch there is the value watched, not the changes of it
+    /// (`matching.rs`, `pat_set`).
+    pub raw_watches: u32,
+    /// The arms of a `match event` whose names were checked to name kinds (`inputs.rs`,
+    /// `kinds_named`), by where they are written.
+    pub event_arms_checked: std::collections::HashSet<usize>,
     /// The program's statements that another of its statements narrows (`Counter` of
     /// `counter: Counter: { id }`), once found (`at_thing_place`).
     pub narrowed_names: Option<Rc<std::collections::HashSet<String>>>,
@@ -1000,6 +1010,9 @@ impl Ev {
             setting_fields: None,
             visible: Vec::new(),
             handler_key: None,
+            event_arms: HashMap::default(),
+            raw_watches: 0,
+            event_arms_checked: std::collections::HashSet::new(),
             narrowed_names: None,
             recording: Vec::new(),
             float_defs: [None, None],

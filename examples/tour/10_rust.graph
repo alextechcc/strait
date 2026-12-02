@@ -28,8 +28,8 @@ scale.build.visible: true;
 
 //! ## A thing that remembers
 //!
-//! `counter` is a thing that handles events (an `EventHandler` with an `id`): it hears
-//! `Click`s (`receive`), and `events`, every click it heard, newest first, is what Rust
+//! `counter` is a thing that handles events (an `EventHandler` with an `id`): it takes
+//! `Click`s (its `match event` names them), and `events`, every click it took, newest first, is what Rust
 //! hands it. Its count is how many clicks it has heard, round again after 99; at each click
 //! it sends `Shown` to `screen`, a thing outside the program (`send`; before any click,
 //! `event` is `Init` and it sends nothing). In Rust the program is one `App`: `App::new()`
@@ -42,10 +42,9 @@ screen: Entity: { id };                   // outside the program: where Rust sho
 
 /// A count of clicks, from 0 to 99 and round again.
 Counter: EventHandler: {
-    receive: Click,
-    count:   events.len % 100,
-    big:     count > 50,
-    send:    match event { Init => None, _ => Shown: { to: screen, count, big } },
+    count: events.len % 100,
+    big:   count > 50,
+    send:  match event { Init => None, Click => Shown: { to: screen, count, big } },
 };
 counter: Counter: { id };
 

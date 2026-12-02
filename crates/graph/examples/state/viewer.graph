@@ -12,11 +12,11 @@ ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
 //! The viewer is an `EventHandler`: `event` is the event of each step (`Init` at the start),
-//! and what it sends for an `Open` is a `Read` for `files`.
+//! and what it sends for an `Open` is a `Read` for `files`. It takes the kinds its `match
+//! event`s name: `Open`, `ReadCompleted` and `ReadFailed`.
 
 Viewer: EventHandler: Component: {
-    receive: Open | ReadCompleted | ReadFailed,
-    send:    match event { o: Open => Read: { to: files, path: o.value }, _ => None },
+    send: match event { o: Open => Read: { to: files, path: o.value }, _ => None },
     shown: match event {
         o: Open          => f"loading {o.value}",
         r: ReadCompleted => r.contents,

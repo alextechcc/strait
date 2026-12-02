@@ -2,7 +2,7 @@
 //! no thing owns that routes by matching, forwarding each event as a copy with a new `to`.
 //! Hand-written first; the generator is to be changed to match.
 //!
-//! - **A handler over a list no thing owns is that list's arm**, its `match` on `receive` a
+//! - **A handler over a list no thing owns is that list's arm**, its `match` on `event` a
 //!   Rust `match` on the handed-in event; `incoming` itself keeps nothing.
 //! - **Forwarding is a move**: `{ ..a, to: pager }` is the same event with another `to`, so
 //!   the event handed in is moved on, never copied.
@@ -24,7 +24,7 @@ Reading: { id, room: Entity, celsius: Int32 };
 Note:    { id, text: Str };
 pager:   Entity: { id };
 
-Thermometer: EventHandler: { receive: Reading, celsius: match event { r: Reading => r.celsius, Init => None } };
+Thermometer: EventHandler: { celsius: match event { r: Reading => r.celsius, Init => None } };
 kitchen: Thermometer: { id };
 hall:    Thermometer: { id };
 
@@ -36,7 +36,7 @@ route: EventHandler: { events: incoming, send: match event {
     Init       => None,
     a: Alarm   => { ..a, to: pager },
     r: Reading => { ..r, to: r.room },
-    e          => { ..e, to: notices },
+    e: Event   => { ..e, to: notices },
 } };
 "#;
 

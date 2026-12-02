@@ -408,8 +408,9 @@ target: a cell for `aim`'s `c.target` where the target lends the field.
 `events/` was rewritten to the settled design (TODO.md, "EventHandler", "Out lists, and
 callbacks for what goes outside"; the coordinator's notes of the same day: `HandleEvents` is
 named `EventHandler`; `runs`, `RunDone`, `Start`, `EventMapping`, `EventOnChange` are gone; a
-handler hears a value's changes with `Changed: { of: … }` in its `receive`). Each program is
-written on `EventHandler` (`receive`, `event`, `send`, `events`, `state`); `page.rs` and the new
+handler hears a value's changes with `Changed: { of: … }` in its `receive`; since OPEN_QUESTIONS
+134, in an arm of its `match event`, and a handler takes the kinds its arms name, or its
+`events` says). Each program is written on `EventHandler` (`event`, `send`, `events`, `state`); `page.rs` and the new
 `knob.rs` are programs that include a library with a `Host`. The section below ("Targets for the
 new design") keeps the earlier rules N1–N10; where these rules differ, these hold.
 
@@ -446,13 +447,13 @@ H1. **`In`, typed by path through ids.** One variant per thing that hears events
     the path is carried first (`TodosRows(Place, RowEvent)`). The variant carries what the
     thing hears: one kind's struct (a unit struct for a kind with no fields: `In::Counter(
     OnClick)`), a choice an `enum` named for its owner (`DoorEvent`), `Event` for every kind.
-    `Changed: { of: … }` in a `receive` is delivered inside and is no part of `In`.
+    `Changed: { of: … }` among what a handler takes is delivered inside and is no part of `In`.
 H2. **A kind is a struct**, a unit struct when it has no fields; in a choice's `enum` a kind
     with no fields is a unit variant. A kind declared by a library with a Rust side (a
     `Host`) is that crate's type, next to its trait (`graph_html::app::Click`,
     `knob::KnobEvent`), and is not generated.
-H3. **`Outputs`: one method per kind sent to an outside thing** (an `Entity` with no
-    `receive`, or no `to`), named for the kind in snake case, taking the kind's struct
+H3. **`Outputs`: one method per kind sent to an outside thing** (an `Entity` that takes
+    nothing, or no `to`), named for the kind in snake case, taking the kind's struct
     (`fn too_hot(&mut self, e: TooHot)`); a `to` chosen at run time that is no field of the
     event is its first argument (`fn reply(&mut self, to: Entity, e: Reply)`). `enum Out`
     has a variant per method (`Out::Reply(Entity, Reply)`), and `impl<F: FnMut(Out)>

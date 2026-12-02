@@ -179,7 +179,7 @@ mod slow {
 
         // a program on events: the Events cell keeps its `App` and hands it one event a run
         // (`acc` hears `Add`, so `In::Acc(Add)` hands one into it; it sends its total each time)
-        let program = "Add: { id, n: Int32 };\nTotal: { id, total: Int64 };\nscreen: Entity: { id };\nacc: EventHandler: {\n    id,\n    receive: Add,\n    total: match event { Init => 0, a: Add => match state.total + a.n { t: Int64 => t, _ => 0 } },\n    send: match event { Init => None, _ => Total: { to: screen, total } },\n};";
+        let program = "Add: { id, n: Int32 };\nTotal: { id, total: Int64 };\nscreen: Entity: { id };\nacc: EventHandler: {\n    id,\n    total: match event { Init => 0, a: Add => match state.total + a.n { t: Int64 => t, _ => 0 } },\n    send: match event { Init => None, Add => Total: { to: screen, total } },\n};";
         let mut sid = notebook(&app, program);
         let r = runner(&app, &mut sid, &[]);
         assert_eq!(r["kind"], "Events", "{r}");

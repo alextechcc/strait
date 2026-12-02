@@ -42,18 +42,22 @@ StopTimer:  { id };
 garage: Door: { id };
 timer: EventHandler: {
     id,
-    receive: Tick | (Changed: { of: garage.status }),
     send: match event {
-        Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
-        Changed: { new: Closed } => StopTimer: { to: clock },
-        _                        => None,
+        Changed: { of: garage.status, new: Open } => StartTimer: {
+            to:       clock,
+            every_ms: 1000,
+        },
+        Changed: { of: garage.status, new: Closed } => StopTimer: { to: clock },
+        Tick => None,
+        _ => None,
     },
 };
 ```
 
 The change of status is the request, so nothing has to be cancelled by hand. At the start the
 door is closed, so the first look sends a `StopTimer`. The `Tick`s the clock sends back go
-into the timer's input, which takes them (`Tick | …`); a tick changes no status.
+into the timer's input, which takes them (its `Tick =>` arm names them); a tick changes no
+status.
 
 ## Clients
 

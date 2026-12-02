@@ -8408,3 +8408,79 @@ None | Self`, `states: [Self; _]`), as the hover card writes it. The job takes 4
 `hall` tree alone 0.8 s, against 2.4 s). None of the four evaluator changes of
 `handler-names` was the cause (each turned off, the job still ran out). New sections test
 `the_tree_of_a_handler_writes_its_earlier_steps_self`.
+
+## 2026-12-02 — A value takes what its `match event` names (branch `events-by-match`; OPEN_QUESTIONS 134, option 3; DESIGN_EVENTS 10.2)
+
+The designer chose option 3 ("Lets do match for events"): one place where a value's events
+are said, never duplicated. `receive` is gone.
+
+- **The library** (`events.graph`): `EventHandler` no longer has `receive`; `event: Init |
+  taken`, with `taken: _` a value nobody narrows (the runtime narrows `event`, as before).
+  Where `event` is read while it is being worked out (a field that needs itself takes what
+  its statements say), it must be one value given later: `Init | _` and `Init | Event` are
+  sets with no symbol, split through every `match event` arm by arm (TodoMVC's check 2.4 s
+  against 0.86 s), and the exact `steps[0] ?? Init` makes `event` a name worked out from the
+  input for the keep policy (`Reads`), and a step's `sent` came out wrong. `taken` plays the
+  part `receive: _` played, and nothing writes it. `Changed`'s
+  doc says a watch is named in an arm. `html.graph`: `BrowserPage`'s arm `c: in parts => …`
+  names its parts' changes (as the set of its `events`, `[in parts; _]`, the parts were worked
+  out wherever `events` was, and Events 7's page read `hall` before its steps could be told
+  apart: it did not build); an element that is a handler is written `hears` where its
+  `events` field is.
+- **What a value takes** (`graph_compiler::book::takes`, used by both sides): the arms of
+  every `match event` (and `event is …`) in a value's braces, at any depth, not inside
+  braces that take events of their own (a handler made inside, found by what the braces
+  narrow) nor under a name `event` a pattern makes.
+- **The evaluator** (`inputs.rs`, `hearing`): when a piece of the value's own writes
+  `events`, what it takes is that set's members, read from those statements alone (met with
+  the library's `[Event; _]` at each asking, it cost TodoMVC a fifth more; a list it steps
+  over: any event, as before); else the union of the sets its arms name (`pat_set`, a watch
+  as written), `Init` left out. A copy (`state`, a row of a kept program) takes what the
+  value it copies takes: the arms of its copied pieces, or the `events` statement they write,
+  read where it is written (a row's refusal of an event it does not take depends on it). A bare name that is no name in scope, or whose value holds no event, is
+  `E-EVENT-KIND` (with the nearest kind as help); two watches with nothing of their own to
+  tell them apart are `E-EVENT-KIND` too. Each literal's arms are found once
+  (`Ev::event_arms`). A copy one step ago takes what the value it copies takes (its copied
+  pieces). `events_field`: a watch the value writes in its own `events` is met as the changes
+  of the value (`heard_kinds`), not as the value now.
+- **A watch in an arm** (`matching.rs`, `within_set`, `pat_set`; `events::watch_in_pattern`):
+  `Changed: { of: too_hot, … }` tested is the library's `Changed` narrowed by the other fields
+  the watch writes (`new: true`), its `of` no test: a change is about the value as it was at
+  its step, so the arm takes every change of that value, and a step one ago or a page that
+  reads the handler before the watch has fired is not left with no arm. (The fields `Changed`
+  leaves open are not narrowed again: read off the meet, they are symbols, and an arm over
+  them was a test no arm covered.)
+- **The generator** (`events.rs`): `Model::takes` writes the sets the arms name as one
+  expression `A | B | …` (kept in `Model::made`, as long as the model), with the scope of the
+  piece they are in and the literal, whose definition names the kinds' `enum` (`DoorEvent`:
+  `Input::written_in`); a value that writes `[K; _]` in its `events` takes `K` as before. A
+  kind named twice is one variant; `LISTEN`'s `only` is dropped for a kind also taken whole,
+  and joined across arms that narrow one field. A change delivered (`watches`) knows the value
+  watched (`L::watching`), so an arm's `of` is decided when compiling. `page.rs` and
+  `graph-html`'s `commands.rs` write `data-at` where `events` is.
+- **Programs**: every `receive` removed; a handler that matches takes what it matches (`_ =>`
+  arms that stood for the kinds became the kinds, `Init => None, Click => …`), one that only
+  counts or walks its events says `events: [K; _]`, watches moved into their arms. Doors'
+  `e =>` is `e: Push | Lock | Unlock =>`; the router's `e =>` is `e: Event =>`. The notebooks
+  regenerated with `cargo graph program`; the targets' `PROGRAM`s follow the files.
+- **Generated Rust** of every program on events (the 49 in `programs/events`, `examples/`,
+  `graph-web/examples`, the state and sensor examples, the board, the embedded GUI) is
+  byte-identical, checked by dumping `pretty`'s output before and after (0.06–0.3 s each,
+  release, as before). `cargo graph lint`, release, before → after: TodoMVC 1.14 → 1.13 s,
+  Events 7 0.91 → 0.90 s, Events 6 1.38 → 1.29 s, Events 8 0.46 → 0.41 s, Events 2 0.57 →
+  0.59 s, `page.graph` 0.26 → 0.29 s, the others within 0.03 s.
+- **Left** (TODO, "What a value takes"): graph-web's Runner panel (`/api/flow`) does not build
+  for a value whose rows are made from `events` it says itself (`Todos: { events: [Add; _],
+  rows: … for added in events.reversed }`), on the base commit too with the program so
+  written; its test names `Add` in an arm until that is found. `taken` goes once a field
+  being worked out can be given a symbol of its own.
+
+**Tests** (targeted): graph-compiler lib (66) and `sections` (834; new
+`a_value_takes_the_kinds_its_arms_name`, `a_bare_name_in_an_event_match_that_names_no_kind_does_not_build`,
+`a_watch_is_named_by_its_arm`); graph `all` filtered `book_examples`, `event`, `events_agree`,
+`rust`, `optimizer` (189; the State chapter's run takes `Click`s and refuses `OnClick` at
+`clicks`) and the `rust` binary (180); graph-html (54, slow 16); graph-codegen `targets` (131);
+cargo-graph `targets_compare`, `error_corpus` (two new entries, `E-EVENT-KIND`), `layout`,
+`examples`, `run` (72); graph-web `todomvc`, `notebook`, `inspect`, `flow`, `runner` (49);
+graph-repl (40). The browser test `hovercard.mjs` (its `receive` row is now `view`) was not
+run.

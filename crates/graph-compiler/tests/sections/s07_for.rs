@@ -204,9 +204,9 @@ vs: kept.values;"
     builds(
         "Add: { id, value: Str };
 Delete: { id };
-Row: EventHandler: { title: Str, receive: Delete, deleted: events is [.., _: Delete, ..] };
+Row: EventHandler: { title: Str, events: [Delete; _], deleted: events is [.., _: Delete, ..] };
 Todos: EventHandler: {
-    receive: Add,
+    events: [Add; _],
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
         for added in events.reversed

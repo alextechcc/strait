@@ -5,7 +5,7 @@
 //     node crates/graph-web/tests/browser/events.mjs http://127.0.0.1:8799
 //
 // A notebook of a counter and a to-do list whose rows fade out (`on_removed`) is typed in, on
-// the events design of 2026-11-28 (each thing an `EventHandler` whose `receive` says what it
+// the events design of 2026-11-28 (each thing an `EventHandler` whose `events` says what it
 // hears, rows keyed by their `Add`'s place). No cell names the page: the Application tab shows
 // it ("The page"),
 // and what the server answers is carried out on its frame with `GraphPatch.apply`, not drawn
@@ -32,7 +32,7 @@ const PROGRAM = `include "html.graph";
 
 Clicked: { id };
 Counter: EventHandler: Component: {
-    receive: Clicked,
+    events:  [Clicked; _],
     count:   events.len,
     view:    button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
 };
@@ -41,7 +41,7 @@ counter: Counter: { id };
 Add:    { id, value: Str };
 Delete: { id };
 Row: EventHandler: Component: {
-    receive: Delete,
+    events:  [Delete; _],
     title:   Str,
     deleted: events.len > 0,
     view:    li: { on_removed: FadeOut: { ms: 400 }, body: [
@@ -51,7 +51,7 @@ Row: EventHandler: Component: {
     ] },
 };
 Todos: EventHandler: Component: {
-    receive: Add,
+    events:  [Add; _],
     rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [

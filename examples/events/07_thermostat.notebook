@@ -10,14 +10,14 @@ include "../../crates/graph-html/html.graph";
 //! ## The thermostat
 //!
 //! What is wanted follows the newest `SetTarget`, and what is read the newest `Reading`,
-//! each 20° before the first (the `None` arm: no event yet). An event of the other kind
-//! leaves a value as it was one step ago, `state`. `heating` follows from the two.
+//! each 20° before the first (the `Init` arm: no event yet). An event of the other kind
+//! leaves a value as it was one step ago, `state`. `heating` follows from the two. The
+//! thermostat takes the kinds its `match event`s name: `SetTarget` and `Reading`.
 
 SetTarget: { id, celsius: F64 };
 Reading:   { id, celsius: F64 };
 
 Thermostat: EventHandler: {
-    receive: SetTarget | Reading,
     target: match event {
         t: SetTarget => t.celsius,
         Init         => 20f64,
@@ -90,14 +90,13 @@ limit: 30f64;
 hot: hall.reading > limit;
 watch_hot: EventHandler: {
     id,
-    receive: (Changed: { of: hot }),
     send: match event {
-        Changed: { new: true } => Alarm: {
+        Changed: { of: hot, new: true } => Alarm: {
             to:      alarms,
             text:    "too hot",
             celsius: hall.reading,
         },
-        Changed: { new: false } => Alarm: {
+        Changed: { of: hot, new: false } => Alarm: {
             to:      alarms,
             text:    "normal",
             celsius: hall.reading,

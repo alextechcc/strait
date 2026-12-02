@@ -7,13 +7,13 @@
 //! writes that trait's impl for a program that includes it. What it writes:
 //!
 //! - **`In` by path, with the library's kinds**: an element that hears is an `EventHandler`
-//!   (an `id` alone makes nothing hear: `title_box: input: EventHandler: { id, receive: … }`),
+//!   (an `id` alone makes nothing hear: `title_box: input: EventHandler: { id, events: [KeyDown: …; _] }`),
 //!   so it is an `In` variant named for its path (`In::CounterPlus`, `In::TodosRowsDoneBox(k,
 //!   _)` for `todos → rows → k → done_box`), carrying the library's Rust type of the kind it
 //!   hears (`graph_html::Click`): a kind declared by a library with a Rust side is that
 //!   crate's type, next to its trait.
 //! - **`LISTEN`: only what the program reads**: the elements that are `EventHandler`s, each
-//!   with the kinds its narrowed `receive` names, the tests that narrow them (`key: "Enter"`:
+//!   with the kinds it takes (its `events`, or what its `match event` names), the tests that narrow them (`key: "Enter"`:
 //!   other keys never leave the browser), and the fields read (`target.value`, and `key`,
 //!   which the title box tests); `None` where a row's key goes.
 //! - **The routing is a `match (at, event)`** from an element's path (constants named for the
@@ -55,19 +55,19 @@ use std::collections::BTreeMap;
 /// The program this is the target of (`crates/graph/tests/programs/events/page.graph`).
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-Counter: { plus: button: EventHandler: { id, receive: Click, body: f"{count}" }, count: plus.events.len };
+Counter: { plus: button: EventHandler: { id, events: [Click; _], body: f"{count}" }, count: plus.events.len };
 counter: Counter: { id };
 
 Milestone: { id, count: Int };
 pager:     Entity: { id };
-ten: EventHandler: { id, receive: (Changed: { of: counter.count >= 10 }),
-    send: match event { Changed: { new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
+ten: EventHandler: { id,
+    send: match event { Changed: { of: counter.count >= 10, new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
-title_box: input: EventHandler: { id, receive: (KeyDown: { key: "Enter" }) };
+title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
 Row: {
     title:    Str,
-    done_box: input: EventHandler: { id, type: "checkbox", checked: done, receive: Change },
-    remove:   button: EventHandler: { id, receive: Click, body: "×" },
+    done_box: input: EventHandler: { id, type: "checkbox", checked: done, events: [Change; _] },
+    remove:   button: EventHandler: { id, events: [Click; _], body: "×" },
     done:     done_box.events.len % 2 == 1,
     deleted:  remove.events.len > 0,
     view:     li: { body: [done_box, title, remove] },

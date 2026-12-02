@@ -1,7 +1,7 @@
 include "../../../../graph-html/html.graph";
 
-warmer: button: EventHandler: { id, receive: Click, body: "warmer" };
-cooler: button: EventHandler: { id, receive: Click, body: "cooler" };
+warmer: button: EventHandler: { id, events: [Click; _], body: "warmer" };
+cooler: button: EventHandler: { id, events: [Click; _], body: "cooler" };
 room: Component: {
     temperature: 20 + warmer.events.len - cooler.events.len,
     view:        p: { body: [f"{temperature}° ", warmer, cooler] },
@@ -9,22 +9,20 @@ room: Component: {
 TooHot: { id };
 alerts: EventHandler: Component: {
     id,
-    receive: TooHot,
+    events:  [TooHot; _],
     view:    p: { body: f"too hot {events.len} times" },
 };
 too_hot: EventHandler: {
     id,
-    receive: (Changed: { of: room.temperature > 22 }),
     send: match event {
-        Changed: { old: false, new: true } => TooHot: { to: alerts },
+        Changed: { of: room.temperature > 22, old: false, new: true } => TooHot: { to: alerts },
         _ => None,
     },
 };
 changes: EventHandler: Component: {
     id,
-    receive: (Changed: { of: room.temperature }),
     view: p: { body: match event {
-        c: Changed => f"was {c.old ?? \"nothing\"}, now {c.new}",
+        c: Changed: { of: room.temperature } => f"was {c.old ?? \"nothing\"}, now {c.new}",
         Init       => "",
     } },
 };

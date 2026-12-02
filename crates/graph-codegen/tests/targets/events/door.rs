@@ -19,10 +19,9 @@ pub const PROGRAM: &str = r#"Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
 Door: EventHandler: {
-    receive: Push | Lock | Unlock,
     status: match event {
-        Init => Closed,
-        e    => match [state.status, e] {
+        Init                    => Closed,
+        e: Push | Lock | Unlock => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,

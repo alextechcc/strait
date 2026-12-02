@@ -18,8 +18,8 @@ let sent = app.handle(In::FrontDoor(Event::Push)); // one event, and what it cau
   (`front_door: Door: { id }` is `In::FrontDoor`), per topic (`kitchen: [Reading; _]` is
   `In::Kitchen`), and per collection of handlers made while the program runs, with the key
   (`todos.rows.at[k]` is `In::TodosRows(k, …)`). A variant carries what its input takes: one
-  kind's fields, or an `enum` of the kinds when it takes several (`receive: Push | Lock |
-  Unlock`). `Init` is no variant: it is every handler's first event, which `App::new` is.
+  kind's fields, or an `enum` of the kinds when it takes several (the door's arm `e: Push |
+  Lock | Unlock`). `Init` is no variant: it is every handler's first event, which `App::new` is.
 - **`Out`** has one variant per kind that reaches a value outside the program (`files`,
   `clock`, `browser`, an `Entity` of the program nobody handles, or no `to` at all). Where it
   goes is not in it when that is known when compiling; a reply to a client the request named

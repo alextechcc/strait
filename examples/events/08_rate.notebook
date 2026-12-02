@@ -21,10 +21,9 @@ Query:   { id, text: Str };
 queries: [Query; _];
 
 SearchBox: EventHandler: Component: {
-    receive: Typed,
-    quiet:   300,
-    send:    match event { t: Typed => Query: { to: queries, text: t.value }, _ => None },
-    view:    input: { oninput: Typed, placeholder: "search" },
+    quiet: 300,
+    send:  match event { t: Typed => Query: { to: queries, text: t.value }, _ => None },
+    view:  input: { oninput: Typed, placeholder: "search" },
 };
 search_box: SearchBox: { id };
 

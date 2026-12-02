@@ -22,13 +22,13 @@ Toggle: { id };
 Delete: { id };
 
 Row: EventHandler: {
-    receive: Toggle | Delete,
+    events:  [Toggle | Delete; _],
     title:   Str,
     done:    [t for t: Toggle in events].len % 2 == 1,
     deleted: events is [.., Delete, ..],
 };
 Todos: EventHandler: {
-    receive: Add,
+    events:  [Add; _],
     rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in events.reversed] },
 };
 todos: Todos: { id };

@@ -189,7 +189,7 @@ Void: in [
 /// `on_removed`.
 NotAttr: in [..[field for field: _ in Element], ..handler_fields, "body", "key", "on_removed"];
 /// The fields an element has when it is an `EventHandler` (and those a handler has only when
-/// it writes them): no attributes (its `receive` is written `hears`, below), and none of a
+/// it writes them): no attributes (its `events` is written `hears`, below), and none of a
 /// plain node.
 handler_fields: [..[field for field: _ in EventHandler], "send", "quiet", "at_most", "in_groups_of"];
 
@@ -267,7 +267,7 @@ attributes_of: { of: {},
         // an element that hears events (an `EventHandler`) is written `hears`, so the browser
         // knows it listens; a name that is not an attribute gives nothing, and its value is
         // not read
-        pair in match [field == "receive", field is NotAttr] {
+        pair in match [field == "events", field is NotAttr] {
             [true, _] => [["hears", true]],
             [_, true] => [],
             _ => match (attr_value: { field, of: given }).value {
@@ -291,7 +291,7 @@ attrs_of: { of: {},
         attr
         for field: given in of,
         // `hears` for an `EventHandler`, as `attributes_of` writes it
-        attr in match [field == "receive", field is NotAttr] {
+        attr in match [field == "events", field is NotAttr] {
             [true, _] => [Html: f" hears"],
             [_, true] => [],
             _ => match (attr_value: { field, of: given }).value {
@@ -803,7 +803,7 @@ Diff: { from: Shown | [], to: Shown,
 // ---- the page, on events (book, "State")
 // A page is sent once whole, when the program starts (or a browser connects), and after that
 // each part that can change asks for its own commands: the page watches each text, each
-// attribute and each keyed list (its `receive` holds a `Changed` for each, with `of` the
+// attribute and each keyed list (its arm `c: in parts` names a `Changed` for each, with `of` the
 // part's value, `at` where it is and `part` what kind of part it is). The runtime looks at
 // what it watches once an event and everything it caused are handled, and the page hears a
 // `Changed` for each part that changed. A part's first look (`old: None`) asks for nothing:
@@ -970,22 +970,24 @@ BrowserPage: EventHandler: {
     // condition on a field nobody narrows".)
     view:    _,
     parts:   (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,
-    receive: in parts,
     whole:   Patch: { to: browser, changes: (Diff: { from: [], to: view }).changes },
+    // (it takes the changes of its parts, which its arm names: a set made of a list is its
+    // members)
     send:    match event {
-        Init       => whole,
-        c: Changed => (patch_of: { changes: (part_changes: { change: c }).changes }).patch,
-        _          => None,
+        Init        => whole,
+        c: in parts => (patch_of: { changes: (part_changes: { change: c }).changes }).patch,
+        _           => None,
     },
     joined:  EventHandler: { events: connected, send: match event { Init => None, _ => whole } },
 };
 
 // ---- the browser as a host (the Rust side)
-// An element that hears events is an `EventHandler` that narrows its `receive` to what it
-// hears: `title_box: input: EventHandler: { id, receive: Change | (KeyDown: { key: "Enter" })
-// }` (an `id` alone is identity only). The host hands what the browser reports on an element
-// to the nearest `EventHandler` around it (the element itself, or a thing it is in) whose
-// `receive` takes it; only the fields the program reads cross from the browser.
+// An element that hears events is an `EventHandler` that takes the kinds its `match event`
+// names: `title_box: input: EventHandler: { id, saved: match event { Init => "", k: KeyDown:
+// { key: "Enter" } => k.target.value } }` (an `id` alone is identity only). The host hands
+// what the browser reports on an element to the nearest `EventHandler` around it (the element
+// itself, or a thing it is in) that takes it; only the fields the program reads cross from
+// the browser.
 
 /// What the browser says of the element an event happened on.
 Target: { value: Str, checked: Bool };

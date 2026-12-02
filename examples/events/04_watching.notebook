@@ -1,12 +1,12 @@
 //! # Events 4 of 8: watching values with `Changed`
 //!
 //! The program never says *when* something happens. What should hold for a while is
-//! written as a plain value, and a thing that handles events watches it: it puts a `Changed`
-//! with `of` narrowed to the value into its `receive`. Once an event and everything it caused
+//! written as a plain value, and a thing that handles events watches it: its `match event`
+//! names a `Changed` with `of` narrowed to the value. Once an event and everything it caused
 //! are handled, the runtime looks at each value watched, and when it is not what it was the
 //! last time, it adds `Changed: { of, old, new }` to the watcher's `events`. At the first
-//! look there was nothing before: `old` is `None`. Which changes matter are patterns in
-//! `send`. (Book: State, "Watching values".)
+//! look there was nothing before: `old` is `None`. Which changes matter are the arms'
+//! patterns. (Book: State, "Watching values".)
 
 include "../../crates/graph-html/html.graph";
 
@@ -20,7 +20,7 @@ Cooler: { id };
 
 room: EventHandler: Component: {
     id,
-    receive:     Warmer | Cooler,
+    events:      [Warmer | Cooler; _],
     temperature: 20 + [w for w: Warmer in events].len - [c for c: Cooler in events].len,
     view: p: { body: [
         f"{temperature}° ",
@@ -33,29 +33,33 @@ room: EventHandler: Component: {
 //!
 //! `hot` is a plain value, true or false, and knows nothing about sending. `too_hot`
 //! watches it, and sends `TooHot` to the alarm each time it changes into true: the pattern
-//! `Changed: { new: true }`. (A watcher has an `id`: it takes events, the `Changed`s.)
+//! `Changed: { of: hot, new: true }`. (A watcher has an `id`: it takes events, the
+//! `Changed`s.)
 
 TooHot: { id };
 
 alarm: EventHandler: Component: {
     id,
-    receive: TooHot,
-    view:    p: { body: f"too hot {events.len} times" },
+    events: [TooHot; _],
+    view:   p: { body: f"too hot {events.len} times" },
 };
 hot: room.temperature > 22;
 too_hot: EventHandler: {
     id,
-    receive: (Changed: { of: hot }),
-    send:    match event { Changed: { new: true } => TooHot: { to: alarm }, _ => None },
+    send: match event {
+        Changed: { of: hot, new: true } => TooHot: { to: alarm },
+        _ => None,
+    },
 };
 
 //! ## Every change
 //!
 //! A watcher need send nothing: what it heard is its `events`, a list like any other.
 //! `temperatures` watches the room's temperature, and the log lists its newest hundred
-//! changes. The first, `old: None`, is the first look.
+//! changes. It matches nothing, so the set of its `events` names the watch. The first, `old:
+//! None`, is the first look.
 
-temperatures: EventHandler: { id, receive: (Changed: { of: room.temperature }) };
+temperatures: EventHandler: { id, events: [Changed: { of: room.temperature }; _] };
 
 log: Component: { view: ul: { body: [
     li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }

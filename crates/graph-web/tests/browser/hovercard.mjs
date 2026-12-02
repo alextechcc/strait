@@ -320,7 +320,7 @@ async function hoverHall(page) {
     const toValue = new Set(g.lines.filter(l => l.kind === "f" && !l.to).map(l => l.f));
     check(fields.length >= 17 && fields.every(f => toValue.has(f)), `hall flow: every field of the value has a line to its row (${fields.filter(f => !toValue.has(f))})`);
     const again = g.lines.filter(l => l.kind === "f" && l.to).map(l => `${l.from}>${l.to}.${l.f}`).sort().join(" ");
-    check(/EventHandler>Thermostat\.receive/.test(again) && /Component>hall\.view/.test(again), `hall flow: a field narrowed again has a line from the farther statement to the nearer (${again})`);
+    check(/Component>hall\.view/.test(again), `hall flow: a field narrowed again has a line from the farther statement to the nearer (${again})`);
     check(g.crossing.length === 0, `hall flow: no line crosses a struct (${g.crossing})`);
     check(g.drawn.length === 0, `hall flow: at rest no field line is drawn, only the five between the steps (${g.drawn.length})`);
     check(!(await card(page).locator(".hc-gr").allTextContents()).some(x => /\{ [a-z_]+: .*\{/.test(x)), "hall flow: nothing nested written out in a step");
@@ -328,15 +328,15 @@ async function hoverHall(page) {
     const hi = await card(page).locator('.hc-gn[data-step="EventHandler"] .hc-gr[data-f="history"]').evaluate(x => [x.textContent, x.title]).catch(() => ["", ""]);
     check(/history: \[\.\.\]/.test(hi[0]) && hi[1].includes("..h"), `hall flow: history is EventHandler's, short, the whole on hover (${hi})`);
     check(/^▾\s*hall: Thermostat: Component: \{/.test((await card(page).locator('.hc-gn[data-step="hall"] .hc-gh').textContent()).trim()), "hall flow: hall's head as written");
-    await card(page).locator(".hc-gv .hc-row[data-f='receive']").hover(); await page.waitForTimeout(150);
+    await card(page).locator(".hc-gv .hc-row[data-f='view']").hover(); await page.waitForTimeout(150);
     g = await graph(page);
-    check(g.lines.filter(l => l.hot && l.f === "receive").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ") === "EventHandler>Thermostat Thermostat>value" && await card(page).locator(".hc-gtap.hot").count() === 2, `hall flow: hovering receive lights its whole path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to + "." + l.f)})`);
+    check(g.lines.filter(l => l.hot && l.f === "view").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ") === "Component>hall hall>value" && await card(page).locator(".hc-gtap.hot").count() === 2, `hall flow: hovering view lights its whole path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to + "." + l.f)})`);
     check(await card(page).locator(".hc-gr.hot").count() === 2, "hall flow: and its two statements");
-    check(g.drawn.length > 0 && g.drawn.every(l => l.f.split(" ").includes("receive")), `hall flow: only receive's lines are drawn (${JSON.stringify(g.drawn)})`);
+    check(g.drawn.length > 0 && g.drawn.every(l => l.f.split(" ").includes("view")), `hall flow: only view's lines are drawn (${JSON.stringify(g.drawn)})`);
     await card(page).locator('.hc-gn[data-step="Thermostat"] .hc-gh').hover(); await page.waitForTimeout(150);
     g = await graph(page);
     check(g.drawn.length > 0 && g.drawn.every(l => l.from === "Thermostat" || l.to === "Thermostat") && g.drawn.some(l => l.from === "EventHandler") && g.drawn.some(l => l.to === ""), `hall flow: hovering a step draws the lines of the fields it says, in and out (${[...new Set(g.drawn.map(l => l.from + ">" + l.to))]})`);
-    await card(page).locator(".hc-gv .hc-row[data-f='receive']").hover(); await page.waitForTimeout(150);
+    await card(page).locator(".hc-gv .hc-row[data-f='view']").hover(); await page.waitForTimeout(150);
     await shot(page, "flow-hall");
     await card(page).locator("[data-lib]").click(); await laid(page);
     g = await graph(page);
@@ -357,7 +357,7 @@ async function hoverHall(page) {
 // ---- a handler given what it heard: `history` is the value itself, each step opening on demand
 {
   const { ctx, page, errors } = await open({ width: 1300, height: 900 });
-  await notebook(page, ["Push: { id };\nDoor: EventHandler: { receive: Push, pushes: events.len };", "front: Door: { events: [Push, Push] }"]);
+  await notebook(page, ["Push: { id };\nDoor: EventHandler: { events: [Push; _], pushes: events.len };", "front: Door: { events: [Push, Push] }"]);
   await hover(page, "front");
   let b = await body(page);
   check(/history:?\s*\[3 items\]/.test(b) && /pushes:?\s*2/.test(b), `front: history is [3 items] (${b.slice(0, 300)})`);
@@ -422,7 +422,7 @@ for (const scheme of ["light", "dark"]) {
     // a door given what it heard, and a plain struct, both views
     await page.keyboard.press("Escape").catch(() => {});
     await card(page).locator('[data-view="flat"]').tap().catch(() => {});
-    await notebook(page, ["Push: { id };\nDoor: EventHandler: { receive: Push, pushes: events.len };", "front: Door: { events: [Push, Push] }", "deep: { a: { b: { c: { d: 1, e: 2 } } }, xs: [1, 2], name: \"a name long enough to be cut short at the edge of a phone\" }"]);
+    await notebook(page, ["Push: { id };\nDoor: EventHandler: { events: [Push; _], pushes: events.len };", "front: Door: { events: [Push, Push] }", "deep: { a: { b: { c: { d: 1, e: 2 } } }, xs: [1, 2], name: \"a name long enough to be cut short at the edge of a phone\" }"]);
     for (const w of ["front", "deep"]) {
       await page.keyboard.press("Escape").catch(() => {});
       await page.waitForTimeout(300);

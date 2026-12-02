@@ -1,18 +1,18 @@
 include "../../../../graph-html/html.graph";
 
-Counter: { plus: button: EventHandler: { id, receive: Click, body: f"{count}" }, count: plus.events.len };
+Counter: { plus: button: EventHandler: { id, events: [Click; _], body: f"{count}" }, count: plus.events.len };
 counter: Counter: { id };
 
 Milestone: { id, count: Int };
 pager:     Entity: { id };
-ten: EventHandler: { id, receive: (Changed: { of: counter.count >= 10 }),
-    send: match event { Changed: { new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
+ten: EventHandler: { id,
+    send: match event { Changed: { of: counter.count >= 10, new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
-title_box: input: EventHandler: { id, receive: (KeyDown: { key: "Enter" }) };
+title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
 Row: {
     title:    Str,
-    done_box: input: EventHandler: { id, type: "checkbox", checked: done, receive: Change },
-    remove:   button: EventHandler: { id, receive: Click, body: "×" },
+    done_box: input: EventHandler: { id, type: "checkbox", checked: done, events: [Change; _] },
+    remove:   button: EventHandler: { id, events: [Click; _], body: "×" },
     done:     done_box.events.len % 2 == 1,
     deleted:  remove.events.len > 0,
     view:     li: { body: [done_box, title, remove] },

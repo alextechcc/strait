@@ -16,10 +16,9 @@ include "../../crates/graph-html/html.graph";
 Typed: { id, value: Str };
 
 TextBox: EventHandler: Component: {
-    hint:    Str,
-    receive: Typed,
-    typed:   match event { t: Typed => t.value, Init => "" },
-    view:    input: { oninput: Typed, placeholder: hint, value: typed },
+    hint:  Str,
+    typed: match event { t: Typed => t.value, Init => "" },
+    view:  input: { oninput: Typed, placeholder: hint, value: typed },
 };
 name:  TextBox: { id, hint: "name" };
 email: TextBox: { id, hint: "email" };
@@ -41,7 +40,7 @@ Delete: { id };
 
 Row: EventHandler: Component: {
     title:   Str,
-    receive: Toggle | Delete,
+    events:  [Toggle | Delete; _],
     done:    [t for t: Toggle in events].len % 2 == 1,
     deleted: events is [.., _: Delete, ..],
     view: li: {
@@ -65,7 +64,7 @@ one_row: Row: { title: "milk", events: [] }
 //! of what is shown. (`added`, not `a`: with the HTML library, `a` is the link element.)
 
 Todos: EventHandler: Component: {
-    receive: Add,
+    events: [Add; _],
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
         for added in events.reversed

@@ -22,7 +22,6 @@ use std::collections::VecDeque;
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Reading: { id, value: F64 };
 ExpFilter: EventHandler: {
-    receive:   Reading,
     smoothing: F64,
     initial:   F64,
     value: match event {
@@ -36,10 +35,9 @@ room:    ExpFilter: { events: kitchen, smoothing: 0.2f64, initial: 20f64 };
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 Door: EventHandler: {
-    receive: Push | Lock | Unlock,
     status: match event {
-        Init => Closed,
-        e    => match [state.status, e] {
+        Init                    => Closed,
+        e: Push | Lock | Unlock => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -53,15 +51,15 @@ front_door: Door: { id };
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-hot_alert: EventHandler: { id, receive: (Changed: { of: room.value > 30 }),
-    send: match event { Changed: { new: true } => TooHot: { to: pager }, _ => None } };
-cooled:    EventHandler: { id, receive: (Changed: { of: room.value <= 30 }),
-    send: match event { Changed: { new: true } => Cooled: { to: pager }, _ => None } };
+hot_alert: EventHandler: { id,
+    send: match event { Changed: { of: room.value > 30, new: true } => TooHot: { to: pager }, _ => None } };
+cooled:    EventHandler: { id,
+    send: match event { Changed: { of: room.value <= 30, new: true } => Cooled: { to: pager }, _ => None } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  EventHandler: { id, receive: (Changed: { of: front_door.status }),
-    send: match event { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, Init => None } };
+door_log:  EventHandler: { id,
+    send: match event { c: Changed: { of: front_door.status } => DoorMoved: { to: notices, old: c.old, new: c.new }, Init => None } };
 log:       { moves: notices[0..100] };
 "#;
 

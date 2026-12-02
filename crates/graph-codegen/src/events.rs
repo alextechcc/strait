@@ -171,14 +171,14 @@ struct Model<'a> {
     lib: HashMap<&'a str, Vec<&'a ast::Statement>>,
     /// The library's literals the runtime knows: `EventMapping`, `Recurrence`, `Entity`, `format`, `same`.
     lit_map: usize,
-    /// `EventHandler`: a thing that takes events (`receive`, `event`) and sends (`send`),
+    /// `EventHandler`: a thing that takes events (the kinds its arms name, `event`) and sends (`send`),
     /// stepping over its `events`; and `Changed`, the kind that says a watched value changed.
     lit_handler: usize,
     lit_changed: usize,
     /// The kind of event whose literal is `lit_changed` (the program's own copy of it is not).
     changed: Option<usize>,
     /// Every handler's first event (`Init`), the kind its `event` is before any step: the one
-    /// `EventHandler`'s `event` names beside what the handler takes (`event: Init | receive`).
+    /// `EventHandler`'s `event` names beside what the handler takes (`event: Init | taken`).
     init: Option<usize>,
     lit_recurrence: usize,
     lit_entity: usize,
@@ -218,6 +218,9 @@ struct Model<'a> {
     /// the program or the files the program includes).
     prelude_names: HashSet<&'a str>,
     prelude_lits: HashSet<usize>,
+    /// Expressions the generator writes from the program's text, kept as long as the model:
+    /// what a handler takes, the sets its arms name (`takes`).
+    made: RefCell<Vec<Box<ast::Expr>>>,
 }
 
 fn statements<'a>(items: &'a [ast::Item], out: &mut Vec<&'a ast::Statement>) {
@@ -567,6 +570,7 @@ impl<'a> Model<'a> {
             text_sets: Vec::new(),
             prelude_names: HashSet::new(),
             prelude_lits: HashSet::new(),
+            made: RefCell::new(Vec::new()),
         };
         {
             let mut prelude = Vec::new();
@@ -653,8 +657,8 @@ impl<'a> Model<'a> {
         m
     }
 
-    /// The kind `EventHandler`'s `event` names beside the handler's own `receive`: its first
-    /// event.
+    /// The kind `EventHandler`'s `event` names beside the value the runtime gives it (`event:
+    /// Init | taken`): its first event.
     fn first_event(&self) -> Option<usize> {
         let ast::ExprKind::Struct { entries } = &self.lib_stmts_of_literal(self.lit_handler)?.kind else { return None };
         let right = entries.iter().find_map(|e| match e {
@@ -876,23 +880,115 @@ impl<'a> Model<'a> {
         parts.iter().all(|p| matches!(&p.kind, ast::ExprKind::Name(n) if n.name == "Event" || self.kind_of.contains_key(n.name.as_str())))
     }
 
-    /// The parts of a `receive`: the kinds of event it takes.
+    /// `e`, kept as long as the model (`made`).
+    fn keep(&'a self, e: ast::Expr) -> &'a ast::Expr {
+        let b = Box::new(e);
+        let at: *const ast::Expr = &*b;
+        self.made.borrow_mut().push(b);
+        // SAFETY: the box is never dropped nor moved out of before the model is (`made` only
+        // grows), and its contents do not move when the vector holding it grows
+        unsafe { &*at }
+    }
+
+    /// What the handler `o` takes when no piece of its own says its `events` (OPEN_QUESTIONS
+    /// 134; `graph_compiler::book::takes`): the sets the arms of its `match event`s name, as
+    /// one set `A | B | …` (`Init` left out: it is every handler's first event, `App::new`),
+    /// with the scope of the piece they are written in. A set that names nothing (`never`)
+    /// when no arm names a kind.
+    fn takes(&'a self, o: &Obj<'a>) -> Option<(&'a ast::Expr, Env<'a>, usize)> {
+        let own: Vec<&Piece<'a>> = o.pieces.iter().filter(|p| p.lit != self.lit_handler).collect();
+        // (it says its `events` itself: a set of lists, `[Click; _]`, is what it takes; a list
+        // it steps over is no input)
+        for p in &own {
+            if !graph_compiler::book::takes::writes_events(p.entries) {
+                continue;
+            }
+            return p.entries.iter().find_map(|en| match en {
+                ast::Entry::Statement(st) if st.left.as_name().is_some_and(|n| n.name == "events") => {
+                    list_set(&st.right).map(|m| (m, p.env.clone(), p.lit))
+                }
+                _ => None,
+            });
+        }
+        let mut parts: Vec<ast::Expr> = Vec::new();
+        let mut env = None;
+        for p in &own {
+            let stmts = p.entries.iter().filter_map(|e| match e {
+                ast::Entry::Statement(st) => Some(&**st),
+                _ => None,
+            });
+            let arms = graph_compiler::book::takes::event_arms(stmts, &mut |chain| self.chain_has(chain, self.lit_handler, p.lib, 0));
+            for a in arms {
+                let Some(x) = self.pattern_set(a) else { continue };
+                let mut each = Vec::new();
+                flatten_either(&x, &mut each);
+                for y in each {
+                    // (`Init` is the start; a kind named twice is taken once)
+                    if let ast::ExprKind::Name(n) = &y.kind {
+                        if self.init.is_some() && self.kind_of.get(n.name.as_str()).copied() == self.init {
+                            continue;
+                        }
+                    }
+                    if !parts.iter().any(|q| same_expr(q, y)) {
+                        parts.push(y.clone());
+                    }
+                }
+                env.get_or_insert_with(|| (p.env.clone(), p.lit));
+            }
+        }
+        let span = proc_macro2::Span::call_site();
+        let set = parts.into_iter().reduce(|left, right| ast::Expr {
+            kind: ast::ExprKind::Binary { op: ast::BinOp::Either, op_span: span, left: Box::new(left), right: Box::new(right) },
+            span,
+        });
+        let set = set.unwrap_or(ast::Expr { kind: ast::ExprKind::Never, span });
+        let (env, lit) = env.or_else(|| own.first().map(|p| (p.env.clone(), p.lit))).unwrap_or_default();
+        Some((self.keep(set), env, lit))
+    }
+
+    /// The set a pattern of an arm of a `match event` names, written as an expression: `Click`,
+    /// `KeyDown: { key: "Enter" }` (of `k: KeyDown: { key: "Enter" }`), `Push | Lock`; `None`
+    /// for `_` and a name made. Before `:`, a name is the kind's when it names one (`Changed:
+    /// { new: true }`), else the name the pattern makes (`k`).
+    fn pattern_set(&self, p: &ast::Pattern) -> Option<ast::Expr> {
+        use ast::PatternKind as P;
+        match &p.kind {
+            P::Any | P::List { .. } | P::Seq { .. } | P::Struct { .. } => None,
+            P::Name(n) => Some(ast::Expr { kind: ast::ExprKind::Name(n.clone()), span: n.span }),
+            P::Test(e) => Some(e.clone()),
+            P::Within { pattern, set } => {
+                let inner = match &pattern.kind {
+                    P::Name(n) if !self.kind_of.contains_key(n.name.as_str()) => None,
+                    _ => self.pattern_set(pattern),
+                };
+                Some(match inner {
+                    Some(i) => ast::Expr {
+                        kind: ast::ExprKind::Binary { op: ast::BinOp::Both, op_span: p.span, left: Box::new(i), right: set.clone() },
+                        span: p.span,
+                    },
+                    None => (**set).clone(),
+                })
+            }
+        }
+    }
+
+    /// The parts of what a handler takes (`takes`): the kinds of event.
     fn heard_parts<'e>(&self, e: &'e ast::Expr) -> Vec<&'e ast::Expr> {
         let mut parts = Vec::new();
         flatten_either(e, &mut parts);
         parts
     }
 
-    /// Whether a part of a `receive` is a narrowing of `Changed` (`Changed: { of: room.temp }`):
+    /// Whether a part of what a handler takes is a narrowing of `Changed` (`Changed: { of: room.temp }`):
     /// what the program delivers to itself when a watched value changes, never handed in.
     fn is_changed(&self, e: &ast::Expr) -> bool {
         self.lit_changed != 0 && self.chain_has(e, self.lit_changed, false, 0)
     }
 
-    /// The values a `receive` watches: the `of` of each `Changed` it narrows.
-    fn watched(&self, receive: &'a ast::Expr) -> Vec<&'a ast::Expr> {
+    /// The values a handler watches: the `of` of each `Changed` among what it takes.
+    fn watched(&self, takes: &'a ast::Expr) -> Vec<&'a ast::Expr> {
         let mut parts = Vec::new();
-        flatten_either(receive, &mut parts);
+        flatten_either(takes, &mut parts);
         let mut out = Vec::new();
         for p in parts.into_iter().filter(|p| self.is_changed(p)) {
             let mut pieces = Vec::new();
@@ -901,7 +997,9 @@ impl<'a> Model<'a> {
                 if let ast::ExprKind::Struct { entries } = &x.kind {
                     for en in entries {
                         if let ast::Entry::Statement(st) = en {
-                            if st.left.as_name().is_some_and(|n| n.name == "of") {
+                            // (a value watched in two arms, `Changed: { of: x, new: Open }` and
+                            // `… new: Closed`, is watched once)
+                            if st.left.as_name().is_some_and(|n| n.name == "of") && !out.iter().any(|o: &&ast::Expr| same_expr(o, &st.right)) {
                                 out.push(&st.right);
                             }
                         }
@@ -1390,10 +1488,13 @@ struct Input<'a> {
     var: RefCell<Option<String>>,
     /// An event went into it at `Start`: it is never empty after.
     started: Cell<bool>,
-    /// The values whose changes its handler hears (`Changed: { of: … }` in its `receive`).
+    /// The values whose changes its handler hears (`Changed: { of: … }` among what it takes).
     watches: Vec<(&'a ast::Expr, Env<'a>)>,
     /// A thing made while running (`rows`): its input is the row's, by its key.
     rows: Option<usize>,
+    /// The literal of the handler's own whose arms (or `events`) say what it takes: its
+    /// definition names the kinds' `enum` (`DoorEvent`).
+    written_in: Option<usize>,
 }
 
 /// An `EventMapping` reached from the program's statements.
@@ -1518,6 +1619,9 @@ struct L<'a> {
     /// While a mapping with a rate sends: the mapping and the events it answers (`events`,
     /// newest first; `event` the first).
     answering: RefCell<Vec<(usize, V<'a>)>>,
+    /// The value watched whose change is being delivered (`watches`), innermost last: an
+    /// arm's `Changed: { of: v }` takes the change of that value, and only of it.
+    watching: RefCell<Vec<&'a ast::Expr>>,
     /// The inputs an event is being delivered into, outermost first: an event sent into one of
     /// them again goes around a cycle (`left` answers `right`, which answers `left`).
     delivering: RefCell<Vec<usize>>,
@@ -1748,6 +1852,7 @@ impl<'a> L<'a> {
             touched: Cell::new(0),
             rates: RefCell::new(Vec::new()),
             answering: RefCell::new(Vec::new()),
+            watching: RefCell::new(Vec::new()),
             delivering: RefCell::new(Vec::new()),
             cyclic: RefCell::new(BTreeSet::new()),
             in_looks: Cell::new(false),
@@ -1810,6 +1915,7 @@ impl<'a> L<'a> {
                 var: RefCell::new(None),
                 started: Cell::new(false),
                 watches: Vec::new(),
+                written_in: None,
                 rows: None,
             });
         }
@@ -1846,7 +1952,7 @@ impl<'a> L<'a> {
     }
 
     /// The inputs of the thing `o` (and of the things in its fields the program writes, at
-    /// any depth): a handler's `events` nobody narrows, of the kinds its `receive` names, and
+    /// any depth): a handler's `events` nobody narrows, of the kinds its arms name, and
     /// any other list of events nothing gives, each named for its path (`CounterPlus`).
     fn thing_inputs(&self, o: &Rc<Obj<'a>>, depth: usize, rows: Option<usize>) {
         let l = self;
@@ -1861,22 +1967,23 @@ impl<'a> L<'a> {
         let hears = o.own_id && (l.m.lit_handler == 0 || l.is_handler(o)) && !l.is_page(o);
         for f in o.names().into_iter().filter(|_| hears) {
             if let Some((e, p, true)) = o.entry(f) {
-                // a handler's `events`, nobody narrowing it: it takes the kinds of its
-                // `receive` (the library's `Event` when it writes none)
+                // a handler's `events`, nobody narrowing it: it takes the kinds its arms name
+                // (`takes`); one that says its `events` itself takes what they say
                 let heard = if f == "events" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
-                    match o.entry("receive") {
-                        Some((r, rp, _)) if rp.lit != l.m.lit_handler => Some((r, rp.env.clone())),
-                        _ => None,
-                    }
+                    l.m.takes(o)
                 } else {
                     None
                 };
+                // (a handler whose arms name no kind takes nothing: no input)
+                if heard.as_ref().is_some_and(|(r, _, _)| matches!(r.kind, ast::ExprKind::Never)) {
+                    continue;
+                }
                 let member = match &heard {
-                    Some((r, _)) => Some(*r),
+                    Some((r, _, _)) => Some(*r),
                     None => list_set(e).filter(|m| l.m.events_set(m)),
                 };
                 if let Some(member) = member {
-                    let p_env = heard.as_ref().map_or_else(|| p.env.clone(), |(_, env)| env.clone());
+                    let p_env = heard.as_ref().map_or_else(|| p.env.clone(), |(_, env, _)| env.clone());
                     // a handler that hears only changes of values is handed nothing from
                     // outside
                     let inside_only = heard.is_some() && l.m.heard_parts(member).iter().all(|x| l.m.is_changed(x));
@@ -1891,7 +1998,8 @@ impl<'a> L<'a> {
                         runtime: inside_only,
                         var: RefCell::new(None),
                         started: Cell::new(false),
-                        watches: heard.as_ref().map(|(r, env)| l.m.watched(r).into_iter().map(|x| (x, env.clone())).collect()).unwrap_or_default(),
+                        watches: heard.as_ref().map(|(r, env, _)| l.m.watched(r).into_iter().map(|x| (x, env.clone())).collect()).unwrap_or_default(),
+                        written_in: heard.as_ref().map(|(_, _, lit)| *lit),
                         rows,
                     });
                 }
@@ -2276,7 +2384,7 @@ impl<'a> L<'a> {
     fn input_of(&self, o: &Rc<Obj<'a>>, field: &str) -> Option<usize> {
         let ins = self.inputs.borrow();
         let (e, _, _) = o.entry(field)?;
-        // a handler's input is its `events`, of the kinds its `receive` names
+        // a handler's input is its `events`, of the kinds it takes
         let events = field == "events" && self.is_handler(o);
         ins.iter().position(|i| i.owner.as_ref().is_some_and(|w| Rc::ptr_eq(w, o)) && (events || std::ptr::eq(i.member, list_set(e).unwrap_or(e))))
     }
@@ -3130,6 +3238,17 @@ impl<'a> L<'a> {
                 for en in entries {
                     let ast::Entry::Statement(st) = en else { return not_built("this pattern on an event") };
                     let Some(f) = st.left.as_name() else { return not_built("this pattern on an event") };
+                    // `of` of a change being delivered: the arm names the value watched, and
+                    // takes the change of that value only (`of` is that value now)
+                    if f.name == "of" && Some(ev.kind) == self.m.changed && !ev.fields.iter().any(|(n, _)| n == "of") {
+                        let watched = self.watching.borrow().last().copied();
+                        if let Some(w) = watched {
+                            if same_expr(w, &st.right) {
+                                continue;
+                            }
+                            return Ok(Fit::No);
+                        }
+                    }
                     let want = self.eval(&st.right, env)?;
                     let have = self.event_field(ev, &f.name)?;
                     match self.fit_set(&have, &want)? {
@@ -4181,7 +4300,7 @@ impl<'a> L<'a> {
         let owner_name = match &owner {
             Some(o) => {
                 // named for the definition the input is written in
-                let mut n = None;
+                let mut n = self.inputs.borrow()[i].written_in.and_then(|lit| self.def_name(lit));
                 for p in &o.pieces {
                     if p.entries.iter().any(|en| matches!(en, ast::Entry::Statement(s) if std::ptr::eq(list_set(&s.right).unwrap_or(&s.right), member))) {
                         n = self.def_name(p.lit);
@@ -4223,14 +4342,22 @@ impl<'a> L<'a> {
                     return Ok(Ty::Kinds(self.external_enum(&path, ks)));
                 }
                 ast::ExprKind::Name(n) => match self.lookup(&n.name, 0, env)? {
-                    V::Kind(k) => kinds.push(k),
+                    V::Kind(k) => {
+                        if !kinds.contains(&k) {
+                            kinds.push(k);
+                        }
+                    }
                     _ => return not_built(format!("a list of `{}`, which is no kind of event", n.name)),
                 },
                 // a kind narrowed by tests of its fields (`KeyDown: { key: "Enter" }`): of that
                 // kind (the tests are the host's to make: `Listen`'s `only`)
                 ast::ExprKind::Binary { op: ast::BinOp::Both, left, .. } => match &left.kind {
                     ast::ExprKind::Name(n) => match self.lookup(&n.name, 0, env)? {
-                        V::Kind(k) => kinds.push(k),
+                        V::Kind(k) => {
+                            if !kinds.contains(&k) {
+                                kinds.push(k);
+                            }
+                        }
                         _ => return not_built(format!("`{}` narrowed, which is no kind of event", n.name)),
                     },
                     _ => return not_built("a list of events of this set"),
@@ -4750,7 +4877,7 @@ impl<'a> L<'a> {
             if given.iter().any(|g| g == f) {
                 continue;
             }
-            if handler && (matches!(f, "receive" | "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send") || self.m.rates.iter().any(|r| r.field == f)) {
+            if handler && (matches!(f, "taken" | "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send") || self.m.rates.iter().any(|r| r.field == f)) {
                 continue;
             }
             for (n, b) in o.path.iter().zip(&o.named) {
@@ -4802,7 +4929,7 @@ impl<'a> L<'a> {
             matches!(o.entry(f), Some((_, p, false)) if !p.lib)
                 // (what a handler hears and sends is no struct of the rows, and is worked out
                 // where it steps)
-                && !(handler && matches!(f, "receive" | "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send" | "states" | "state"))
+                && !(handler && matches!(f, "taken" | "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send" | "states" | "state"))
                 && match self.field(o, f) {
                     Ok(V::Rows(..) | V::RowsShown(..) | V::RowValues(..)) => true,
                     Ok(V::Obj(x)) if depth > 0 => self.given_rows(&x, depth - 1),
@@ -6182,7 +6309,10 @@ impl<'a> L<'a> {
         let mut code = Vec::new();
         self.assigned.borrow_mut().clear();
         self.prelude.borrow_mut().clear();
+        let base = self.watching.borrow().len();
         for (i, x, env) in ws {
+            self.watching.borrow_mut().truncate(base);
+            self.watching.borrow_mut().push(x);
             // in an arm, only the values it can change are looked at
             let outer = self.reads.borrow_mut().replace(BTreeSet::new());
             let new = self.at(Moment::Now, || self.eval(x, &env));
@@ -6271,6 +6401,7 @@ impl<'a> L<'a> {
             }
             code.push(quote!(if #new_op != #old_op { #(#body)* }));
         }
+        self.watching.borrow_mut().truncate(base);
         Ok(self.with_prelude(code))
     }
 
@@ -7390,15 +7521,43 @@ fn reads_local(ts: &TokenStream, name: &str) -> bool {
     false
 }
 
-/// The tests a `receive` narrows the kind `kind` by (`KeyDown: { key: "Enter" | "Escape" }`):
-/// each field and the texts it may be.
-fn narrowing_of(receive: &ast::Expr, kind: &str) -> Vec<(String, Vec<String>)> {
+/// Whether two expressions are written the same.
+fn same_expr(a: &ast::Expr, b: &ast::Expr) -> bool {
+    a.to_string() == b.to_string()
+}
+
+/// The tests what a handler takes narrows the kind `kind` by (`KeyDown: { key: "Enter" |
+/// "Escape" }`): each field and the texts it may be. None when the kind is also taken whole
+/// (`KeyDown` in one arm), and the texts of each narrowing together when it is taken narrowed
+/// in several arms (`KeyDown: { key: "Enter" }`, `KeyDown: { key: "Escape" }`) by one field.
+fn narrowing_of(takes: &ast::Expr, kind: &str) -> Vec<(String, Vec<String>)> {
     let mut parts = Vec::new();
-    flatten_either(receive, &mut parts);
-    let mut out = Vec::new();
+    flatten_either(takes, &mut parts);
+    if parts.iter().any(|p| matches!(&p.kind, ast::ExprKind::Name(n) if n.name == kind)) {
+        return Vec::new();
+    }
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut narrowings = 0;
     for p in parts {
         let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &p.kind else { continue };
         if !matches!(&left.kind, ast::ExprKind::Name(n) if n.name == kind) {
+            continue;
+        }
+        narrowings += 1;
+        if narrowings > 1 {
+            // (another arm's narrowing: each field's texts together, when it narrows the same
+            // one field)
+            let more = narrowing_of(p, kind);
+            match (out.as_mut_slice(), more.as_slice()) {
+                ([(f, texts)], [(g, more)]) if f == g => {
+                    for t in more {
+                        if !texts.contains(t) {
+                            texts.push(t.clone());
+                        }
+                    }
+                }
+                _ => return Vec::new(),
+            }
             continue;
         }
         let ast::ExprKind::Struct { entries } = &right.kind else { continue };

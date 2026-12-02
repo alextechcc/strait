@@ -20,12 +20,12 @@ Delete: { id };
 
 //! ## A row
 //!
-//! A row is an `EventHandler`: it hears `Toggle` and `Delete`, and `events` is every event
-//! it heard, newest first. It is done when it was toggled an odd number of times, and deleted
+//! A row is an `EventHandler`: it takes `Toggle` and `Delete` (the set of its `events`, which
+//! it walks rather than matching `event`), and `events` is every event it took, newest first. It is done when it was toggled an odd number of times, and deleted
 //! once it is sent a `Delete`. It fades out as it leaves the page.
 
 Row: EventHandler: Component: {
-    receive: Toggle | Delete,
+    events:  [Toggle | Delete; _],
     title:   Str,
     done:    [t for t: Toggle in events].len % 2 == 1,
     deleted: events is [.., _: Delete, ..],
@@ -41,11 +41,11 @@ Row: EventHandler: Component: {
 
 //! ## The list
 //!
-//! The list hears `Add`. A row is keyed by the place of its `Add`, which never changes. (`added`, not `a`: with
+//! The list takes `Add` (`events: [Add; _]`). A row is keyed by the place of its `Add`, which never changes. (`added`, not `a`: with
 //! the HTML library, `a` is the link element, and a name in a pattern stands for its value.)
 
 Todos: EventHandler: Component: {
-    receive: Add,
+    events: [Add; _],
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
         for added in events.reversed

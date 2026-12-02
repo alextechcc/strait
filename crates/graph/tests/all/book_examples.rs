@@ -1753,6 +1753,15 @@ fn the_state_chapter_runs() {
     assert_eq!(a.show("email.text").unwrap(), "\"ann@y\"");
     assert_eq!(a.show("name.text").unwrap(), "\"\"");
     assert_eq!(a.show("log.lines").unwrap(), "[\"b\", \"a\"]");
+    // what a value takes is what its arms name: `Click` and `Reset`, not `OnClick`
+    handle(&mut a, "Click: { to: clicks }");
+    handle(&mut a, "Click: { to: clicks }");
+    assert_eq!(a.show("clicks.count").unwrap(), "2");
+    handle(&mut a, "Reset: { to: clicks }");
+    assert_eq!(a.show("clicks.count").unwrap(), "0");
+    assert!(a.handle("OnClick: { to: clicks }").is_err());
+    handle(&mut a, "OnClick: { to: counter }");
+    assert_eq!(a.show("counter.count").unwrap(), "1");
     // sending: the viewer's `Read` and its reply; the router
     let (mut a, _) = start(&["state/senders.md"]);
     let out = a.handle("Load: { to: viewer, path: \"a.txt\" }").unwrap();

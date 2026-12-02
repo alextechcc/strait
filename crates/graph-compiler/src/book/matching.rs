@@ -94,7 +94,55 @@ impl Ev {
             pattern = inner;
         }
         self.never_matches(pattern, &s, &sets, p, env, arm)?;
+        // a watch (`Changed: { of: too_hot }`): the changes of that value, `of` naming which
+        let reads_changed = match &pattern.kind {
+            P::Name(n) => may_be_watch(&s) && self.lib_by_name.get("Changed").is_some() && self.pattern_reads(&n.name, env)? && self.names_changed(n, env),
+            _ => false,
+        };
+        if let Some(w) = self.watches_in_pattern(&s, reads_changed)? {
+            s = w;
+        }
         Ok((s, pattern))
+    }
+
+    /// The watches a pattern's set names, as the changes each arm takes
+    /// (`events::watch_in_pattern`): one watch, or a set made of a list of them (`in parts`, a
+    /// page's), each member so. `None` when it names no watch.
+    fn watches_in_pattern(&mut self, s: &V, changed: bool) -> R<Option<V>> {
+        if !may_be_watch(s) {
+            return Ok(None);
+        }
+        match s {
+            V::Struct(_) => super::events::watch_in_pattern(self, s, changed),
+            V::Listed(l) => {
+                let ms = self.listed_members(l, Span::call_site())?;
+                let Some(items) = self.list_items(&ms, Span::call_site())? else { return Ok(None) };
+                let mut out = Vec::with_capacity(items.len());
+                let mut any = false;
+                for x in items {
+                    match super::events::watch_in_pattern(self, &x, changed)? {
+                        Some(w) => {
+                            any = true;
+                            out.push(w);
+                        }
+                        None => out.push(x),
+                    }
+                }
+                Ok(any.then(|| V::union(out)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether the name `n`, read in a pattern, is the library's `Changed` (the kind a watch
+    /// is made of: `Changed: { of: too_hot }`).
+    fn names_changed(&mut self, n: &ast::Name, env: &Env) -> bool {
+        let Some(&i) = self.lib_by_name.get("Changed") else { return false };
+        let (Ok(a), Ok(b)) = (self.lookup(n, env), self.name_value(i)) else { return false };
+        match (&a, &b) {
+            (V::Struct(x), V::Struct(y)) => Rc::ptr_eq(x, y),
+            _ => false,
+        }
     }
 
     /// Takes `v` apart with the pattern `p: set` (`p` the pattern before the sets, `s` what
@@ -441,7 +489,7 @@ impl Ev {
     }
 
     /// What a value read in a pattern is, for a message: `5`, a struct, `Int32 | Str`.
-    fn what_it_is(&mut self, v: &V) -> String {
+    pub(crate) fn what_it_is(&mut self, v: &V) -> String {
         if let Some(t) = self.short_value(v) {
             if t.len() <= 40 && !matches!(v, V::Struct(_)) {
                 return format!("`{t}`");
@@ -526,7 +574,7 @@ impl Ev {
     }
 
     /// The set a pattern fits, for seeing whether two arms can both fit.
-    fn pat_set(&mut self, p: &ast::Pattern, env: &Env) -> R<V> {
+    pub(crate) fn pat_set(&mut self, p: &ast::Pattern, env: &Env) -> R<V> {
         use ast::PatternKind as P;
         Ok(match &p.kind {
             P::Name(n) => {
@@ -546,7 +594,13 @@ impl Ev {
                 let a = self.pat_set(pattern, env)?;
                 let b = self.eval(set, env)?;
                 let b = self.as_pattern(b);
-                self.meet(a, b, set.span)?
+                let m = self.meet(a, b, set.span)?;
+                // a watch: the changes of that value (`within_set`), where it is tested; what a
+                // value takes reads it as written (`inputs.rs`, `kinds_named`)
+                match self.raw_watches {
+                    0 => self.watches_in_pattern(&m, false)?.unwrap_or(m),
+                    _ => m,
+                }
             }
             P::List { items, rest } => {
                 let mut its = Vec::new();
@@ -1449,7 +1503,7 @@ impl Ev {
     }
 
     /// The name in scope one slip from `name`, if there is one.
-    fn near_name(&mut self, name: &str, env: &Env) -> Option<String> {
+    pub(crate) fn near_name(&mut self, name: &str, env: &Env) -> Option<String> {
         let hint = self.name_hint(name, env)?;
         let start = hint.find("did you mean `")? + "did you mean `".len();
         let rest = &hint[start..];
@@ -2057,6 +2111,18 @@ impl Ev {
             }
             _ => Ok(s),
         }
+    }
+}
+
+/// Whether a set a pattern writes may be a watch (`Changed: { of: too_hot }`), or a list of
+/// them (`in parts`): a struct that has `of`. (Asked first, so that the patterns that are not
+/// pay nothing.)
+fn may_be_watch(v: &V) -> bool {
+    match v {
+        V::Struct(sv) => sv.has("of"),
+        V::Union(xs) => xs.iter().any(may_be_watch),
+        V::Listed(l) => may_be_watch(&l.members) || matches!(l.members, V::Any),
+        _ => false,
     }
 }
 

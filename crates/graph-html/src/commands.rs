@@ -196,7 +196,7 @@ fn element(program: &BookProgram, h: &Handle, fields: &[String], given_key: Opti
         // path of its id (`data-at="counter.plus"`), which the page script names it by and
         // which is also what it is known by (its key); its own fields are no attributes
         // (`html.graph`'s `NotAttr`)
-        if f == "receive" {
+        if f == "events" {
             if let Some(at) = text_of("id")? {
                 attrs.push(Attr::new("data-at", at));
             }
@@ -238,7 +238,7 @@ pub(crate) const NOT_ATTR: &[&str] = &["element", "body", "key", "on_removed", "
 
 /// The fields of an `EventHandler` (and those it has only when written), which an element
 /// that hears has and are no attributes: `html.graph`'s `NotAttr`.
-pub(crate) const HANDLER_FIELDS: &[&str] = &["event", "events", "rates", "rate", "steps", "sent", "state", "states", "send", "quiet", "at_most", "in_groups_of"];
+pub(crate) const HANDLER_FIELDS: &[&str] = &["taken", "event", "events", "rates", "rate", "steps", "sent", "state", "states", "send", "quiet", "at_most", "in_groups_of"];
 
 /// What a browser knows a thing by: the path of its id, its steps joined by `.` (the id
 /// `todos → rows → 4 → done_box` is `todos.rows.4.done_box`), as an element that hears is

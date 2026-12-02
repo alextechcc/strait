@@ -514,12 +514,12 @@ impl<'a> L<'a> {
         };
         let mut attrs = Vec::new();
         // (in the order of their names, as `html.graph`'s walk of the element's fields; an
-        // element that hears is written with its address where `receive` is)
+        // element that hears is written with its address where `events` is)
         let mut names = o.names();
         names.sort_unstable();
         for f in names {
             // an element that hears is written with its address
-            if f == "receive" {
+            if f == "events" {
                 if o.own_id {
                     attrs.push(("data-at".to_string(), Attr::Text(address.clone())));
                 }

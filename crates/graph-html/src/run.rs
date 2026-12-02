@@ -133,7 +133,7 @@ impl Running {
     }
 
     /// Every event a browser's report could hand in, the nearest `EventHandler` around the
-    /// element first (the runtime refuses one whose `receive` does not take it). `Err` when
+    /// element first (the runtime refuses one that does not take it). `Err` when
     /// the page has no such element now, or nothing around it hears the report.
     pub fn events_for(&mut self, page: &str, e: &BrowserEvent) -> R<Vec<String>> {
         let p = self.app.program().map_err(|e| e.to_string())?;
@@ -153,7 +153,7 @@ impl Running {
     }
 
     /// Hands in the first of `texts` (as [`Running::events_for`] gives them) that the thing it
-    /// is sent to takes: one whose `receive` does not take it is refused, and the next is
+    /// is sent to takes: one that does not take it is refused, and the next is
     /// tried. Gives the event handed in and what it caused; `Err` when every one is refused
     /// (the last refusal), or one does not build.
     pub fn handle_first_taken(&mut self, texts: Vec<String>) -> R<(String, Vec<Out>)> {
@@ -357,8 +357,8 @@ fn event_texts(p: &BookProgram, page: &str, e: &BrowserEvent) -> R<Vec<String>> 
         return Err("a browser's event names no element".into());
     };
     // the library's event, to the nearest `EventHandler` around the element (the element
-    // itself first) whose `receive` takes it
-    // (the runtime refuses one whose `receive` does not take it: `Running::interact` tries
+    // itself first) that takes it
+    // (the runtime refuses one that does not take it: `Running::interact` tries
     // the next around)
     let mut texts = Vec::new();
     if let Some(kind) = BROWSER_KINDS.iter().find(|k| k.to_lowercase() == e.name) {

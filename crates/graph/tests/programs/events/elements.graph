@@ -1,6 +1,6 @@
 include "../../../../graph-html/html.graph";
 
-plus: button: EventHandler: { id, receive: Click, body: "+" };
+plus: button: EventHandler: { id, events: [Click; _], body: "+" };
 count: plus.events.len;
-title_box: input: EventHandler: { id, receive: (KeyDown: { key: "Enter" | "Escape" }) };
+title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" | "Escape" }; _] };
 entered: title_box.events.len;

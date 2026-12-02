@@ -292,7 +292,7 @@ fn a_handler_with_no_init_arm_is_refused() {
     let f = dir.join("echo.graph");
     std::fs::write(
         &f,
-        "Ping: { id }; Pong: { id };\npager: Entity: { id };\necho: EventHandler: { id, receive: Ping, send: match event { _: Ping => Pong: { to: pager } } };\n",
+        "Ping: { id }; Pong: { id };\npager: Entity: { id };\necho: EventHandler: { id, send: match event { _: Ping => Pong: { to: pager } } };\n",
     )
     .unwrap();
     let (ok, out) = lint(&f);

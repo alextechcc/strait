@@ -71,6 +71,8 @@ const CORPUS: &[(&str, &str)] = &[
     ("match arm never reached", "s: { n: Int32, v: match n { 0 => 1, _ => 2, _ => 3 } };\n"),
     ("match arm covered by the arm above (warning)", "s: { n: Int32, w: match n { > 0 => 1, > 3 => 2, _ => 0 } };\n"),
     ("match on a known value, no arm", "v: match 5 { 0 => 1, 1 => 2 };\n"),
+    ("event match with a misspelt kind", "Click: { id };\nReset: { id };\nClicks: EventHandler: { count: match event { Init => 0, Click => state.count + 1, Rest => 0 } };\nclicks: Clicks: { id };\n"),
+    ("event match on a name that is no kind", "limit: 3;\nClick: { id };\nClicks: EventHandler: { count: match event { Init => 0, Click => state.count + 1, limit => 0 } };\nclicks: Clicks: { id };\n"),
     // ---------------------------------------------------------------- lists
     ("pattern that fits in several ways", "[..a, ..b]: [1, 2, 3];\n"),
     ("length of an endless list", "naturals: 0..;\nn: naturals.len;\n"),

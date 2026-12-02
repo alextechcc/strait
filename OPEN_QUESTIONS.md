@@ -7739,7 +7739,7 @@ Before building: a design pass writes the exact shape (the tag, `children` vs `b
 identity/events page) into DESIGN_EVENTS and the book, with the four examples, then the
 migration of the ~254 `view:` lines.
 
-## 134. One way to make events: elements take the browser's events through `on`, or make the program's own through `on…`? (raised 2026-12-01 by the design pass of question 133; DESIGN_EVENTS.md section 10)
+## 134. One way to make events: elements take the browser's events through `on`, or make the program's own through `on…`? (raised 2026-12-01 by the design pass of question 133; DESIGN_EVENTS.md section 10; decided 2026-12-02: option 3, a value takes the kinds its `match event` names; built, see the end)
 
 **What it is.** Today a program's events are made two ways. A handler makes them with `send`
 (`send: TooHot: { to: pager }`), and a page element makes them with a field named after the
@@ -7895,6 +7895,31 @@ place, and the same idea as implied dependencies (what you match is what you tak
 a bare name in an event `match` that names no kind is an error, not a new name. Open: the
 designer has not chosen yet. The `on`, `in` and door machinery of the design pass is not the
 designer's and is withdrawn.
+
+**Built** (branch `events-by-match`, 2026-12-02; DESIGN_EVENTS 10.2, "Built"). `receive` is
+gone from `events.graph` (`event: Init | taken`, which the runtime narrows; `taken` is a value nobody narrows) and from every program, notebook, test and the
+book's State chapter. What a value takes is worked out from its text
+(`graph_compiler::book::takes`), the same for the evaluator and the generator:
+
+- the union of the sets the arms of its `match event`s name (a kind, a kind narrowed, a choice
+  of kinds, a watch), not inside braces that take events of their own; `_` and `Init` name
+  nothing; that set is what the runtime refuses others by, what `LISTEN` asks the browser for
+  (a narrowed kind's tests too), and the `In` variant's type;
+- a bare name in a `match event` that is no name in scope, or whose value holds no event, is
+  `E-EVENT-KIND`; an arm that named every event with a new name (`e =>`) is written
+  `e: Push | Lock | Unlock =>` or `e: Event =>`;
+- **decided here, as recommended**: a value that reads its events without matching them
+  (`count: events.len`, a walk of `events`) says them as the set of its `events`, `events:
+  [OnClick; _]`, which is then the one place (a `match event` it also writes uses kinds of
+  it); a value that steps over another list takes what that list holds;
+- a watch is named in its arm, `c: Changed: { of: too_hot }`; there its `of` says which value
+  is watched and is no test (the change is about the value as it was at its step), the other
+  fields it narrows are tested (`new: true`); two watches in one value are told apart by a
+  field each narrows, else `E-EVENT-KIND`;
+- `receive: in parts` (the page) is its arm `c: in parts => …`: a set made of a list is its
+  members, each a watch whose change the arm takes;
+- generated Rust is byte-identical for every program on events (the enum of a handler's kinds
+  is still named for its definition, `DoorEvent`); compile time unchanged.
 
 ## 135. The names of a handler's fields, and `Init` as its first step (raised 2026-12-01 by the designer; DESIGN_EVENTS.md section 10.3; decided the same day: `event`/`events`, `state`/`states`; built 2026-12-02)
 

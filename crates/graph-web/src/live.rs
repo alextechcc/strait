@@ -191,7 +191,7 @@ impl PageRun {
     }
 
     /// Hands in what a browser reports.
-    /// (the nearest `EventHandler` around the element whose `receive` takes it: `interact`
+    /// (the nearest `EventHandler` around the element that takes it: `interact`
     /// tries each around, outermost last, and the element's handler field)
     pub fn event(&mut self, e: &BrowserEvent) -> Result<Answer, String> {
         let before = self.run.app().log_len();

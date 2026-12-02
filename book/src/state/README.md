@@ -17,13 +17,15 @@ click counter's count *is* how many clicks it has heard.
 
 ```graph
 OnClick: { id };
-Counter: EventHandler: { receive: OnClick, count: events.len };
+Counter: EventHandler: { events: [OnClick; _], count: events.len };
 counter: Counter: { id };
 ```
 
-`Counter` is an `EventHandler`: a value that takes events, one step at a time. It writes
-`receive`, the kinds of event it takes, and the library keeps `events`, every event it took,
-newest first. Nobody narrows `events`, and a field nobody narrows is its set; the event
+`Counter` is an `EventHandler`: a value that takes events, one step at a time. What it takes
+is said once: here, as the set of its `events` (`[OnClick; _]`), since it only counts them; a
+handler that matches its events takes the kinds its `match event` names (`match event {
+Init => 0, OnClick => state.count + 1 }`), and nothing lists them again. The library keeps
+`events`, every event it took, newest first. Nobody narrows `events`, and a field nobody narrows is its set; the event
 runtime is a host that narrows it, to the events sent to the handler so far ([What arrives
 while the program runs](../compile-and-run-time/what-arrives-while-the-program-runs.md)). So
 `events` is the handler's **input**. `counter` is one particular counter, with an id of its
@@ -38,14 +40,14 @@ answer). Rust never reads the program's fields; it only carries out what it is s
 
 | What | How it is written |
 | --- | --- |
-| taking events | an `EventHandler` writes `receive`, the kinds it takes; `event` is this step's event (`Init` at the start), and `events` its **input**, every event it took, newest first |
+| taking events | an `EventHandler` takes the kinds its `match event` names (or its `events` says, `[OnClick; _]`); `event` is this step's event (`Init` at the start), and `events` its **input**, every event it took, newest first |
 | a channel | a **topic**: a list of events made at a statement, read by whoever reads it |
 | state | `state`, the handler before this event, and `states`, before each; `Recurrence` for a value step by step over any list |
 | sending | `send`, what this step sends; `sent` is every event it sent, newest first |
-| watching | `Changed: { of: value }` in `receive`: a step each time that value changed |
+| watching | `Changed: { of: value }` in an arm of `match event`: a step each time that value changed |
 | the page | `BrowserPage`: an `EventHandler` that watches each part of its view and sends what changed |
 
-You write `receive` and `send`; you read `event`, `events`, `state`, `states` and `sent`. Both lists only grow at the
+You write `match event` and `send`; you read `event`, `events`, `state`, `states` and `sent`. Both lists only grow at the
 front: nothing can drop or reorder an event. Nobody writes a global log, and only a value
 narrowed by `EventHandler` takes events: an `id` alone is identity, not listening.
 
@@ -67,6 +69,6 @@ A run of events is a value too, so a test gives a handler its events by hand, ne
 first, and states the result ([Step by step](machines.md) tests a door that way).
 
 **Not built yet** ([Not built yet](../limits/not-built-yet.md)): elements of a page that hear
-the browser's events through their own `receive`, `Host` declarations for a library's
+the browser's events through what they take, `Host` declarations for a library's
 runtime, and the generated Rust's typed `In` and `Outputs` are being built separately; the
 page's handler fields (`onclick: Inc`) are today's way to hear a click.

@@ -22,8 +22,7 @@ ReadFailed:    { id, request: Read, error: Str };
 
 viewer: EventHandler: Component: {
     id,
-    receive: Load | ReadCompleted | ReadFailed,
-    send:    match event { l: Load => Read: { to: files, path: l.value }, _ => None },
+    send: match event { l: Load => Read: { to: files, path: l.value }, _ => None },
     shown: match event {
         l: Load          => f"loading {l.value}",
         r: ReadCompleted => f"{r.request.path} has {r.contents.len} characters",
@@ -41,8 +40,8 @@ viewer: EventHandler: Component: {
 //! A garage door opens and closes as the door of Events 3. While it is open, the timer asks
 //! the clock for a `Tick` each second: it watches the door's state, and sends `StartTimer` as
 //! it opens and `StopTimer` as it closes, so nothing is cancelled by hand. The ticks come back
-//! to the timer, which asked, and it counts them. (`Tick | (Changed: …)`: the brackets keep
-//! `Changed: { … }` one kind.)
+//! to the timer, which asked, and it counts them: its `match event` names them, and the
+//! changes of the garage's status.
 
 Push:       { id };
 Tick:       { id };
@@ -52,10 +51,9 @@ Closed:     id;
 Open:       id;
 
 Garage: EventHandler: Component: {
-    receive: Push,
     status: match event {
         Init => Closed,
-        e => match [state.status, e] {
+        e: Push => match [state.status, e] {
             [Closed, Push] => Open,
             [Open, Push]   => Closed,
             [was, _]       => was,
@@ -70,11 +68,14 @@ garage: Garage: { id };
 
 timer: EventHandler: Component: {
     id,
-    receive: Tick | (Changed: { of: garage.status }),
     send: match event {
-        Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
-        Changed: { new: Closed } => StopTimer: { to: clock },
-        _                        => None,
+        Changed: { of: garage.status, new: Open } => StartTimer: {
+            to:       clock,
+            every_ms: 1000,
+        },
+        Changed: { of: garage.status, new: Closed } => StopTimer: { to: clock },
+        Tick => None,
+        _ => None,
     },
     seconds: [t for t: Tick in events].len,
     view:    p: { body: f"open for {seconds} s in all" },

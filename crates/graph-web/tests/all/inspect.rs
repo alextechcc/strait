@@ -166,7 +166,7 @@ fn every_field_and_its_flow() {
 /// `EventHandler` to the value's own braces.
 #[test]
 fn a_handler_and_its_history() {
-    let mut b = Book::new(&["Push: { id };\nDoor: EventHandler: { receive: Push, pushes: events.len };\nfront: Door: { id };"]);
+    let mut b = Book::new(&["Push: { id };\nDoor: EventHandler: { events: [Push; _], pushes: events.len };\nfront: Door: { id };"]);
     let v = b.card("front", 0, &[]);
     assert_eq!(val(&v, "states"), "[Self; _]", "{v:#}");
     assert!(!v["value"].to_string().contains("?"), "{v:#}");
@@ -177,14 +177,14 @@ fn a_handler_and_its_history() {
     // the library's step: the compiler's text where the outline has none
     assert!(said(&v, "EventHandler", "states").unwrap().starts_with("[{ ..h"), "{v:#}");
     assert_eq!(said(&v, "Door", "pushes").as_deref(), Some("events.len"));
-    assert_eq!(row(&v, "receive")["said"], json!([0, 1]));
+    assert_eq!(row(&v, "events")["said"], json!([0, 1]));
     // the steps are a merged tree: each with the steps it narrows (the Flow view's edges)
     let narrows = |n: &str| v["flow"].as_array().unwrap().iter().find(|s| s["name"] == n).map(|s| s["narrows"].clone());
     assert_eq!(narrows("front"), Some(json!(["Door"])), "{v:#}");
     assert_eq!(narrows("Door"), Some(json!(["EventHandler"])), "{v:#}");
     assert_eq!(narrows("EventHandler"), Some(json!([])), "{v:#}");
     // given what it took, `states` are the value before each step, each `Self`, opened on demand
-    let mut g = Book::new(&["Push: { id };\nDoor: EventHandler: { receive: Push, pushes: events.len };\nfront: Door: { events: [Push, Push] };"]);
+    let mut g = Book::new(&["Push: { id };\nDoor: EventHandler: { events: [Push; _], pushes: events.len };\nfront: Door: { events: [Push, Push] };"]);
     let v = g.card("front", 0, &[]);
     assert_eq!(val(&v, "states"), "[Self, Self]", "{v:#}");
     assert_eq!(val(&v, "pushes"), "2");

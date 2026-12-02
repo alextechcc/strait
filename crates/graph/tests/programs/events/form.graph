@@ -1,5 +1,5 @@
 Typed: { id, text: Str };
-Field: EventHandler: { receive: Typed, text: match event { t: Typed => t.text, Init => "" } };
+Field: EventHandler: { text: match event { t: Typed => t.text, Init => "" } };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };

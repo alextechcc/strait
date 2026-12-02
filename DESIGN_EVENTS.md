@@ -821,7 +821,8 @@ own framing"), and nothing below depends on it.
 - An f-string is a `Template { template, values, value }` that keeps its holes; `f"…"` goes;
   an element's markup is `Html: f"<{element}…>{inner}</{element}>"` (question 137).
 - There is no single model: state stays with each handler.
-- One place where a value's events are said, never duplicated (which place is open: 10.2).
+- One place where a value's events are said, never duplicated: the kinds its `match event`
+  names (question 134, option 3; built, 10.2).
 - The names `event`, `events`, `state`, `states`; `Init` is the first event; a bare kind in a
   pattern is matched as that set (10.3).
 - Identity is the path where a value is made; there is no `id`. Braces make a value; a name
@@ -829,13 +830,12 @@ own framing"), and nothing below depends on it.
   the page's diff through HTML's `id` attribute, which the program makes from a handle it has:
   page data, not identity (10.5).
 
-**Open:** which events a value takes (question 134, 10.2); how an event leaves the program, or
-reaches another value, now that `to` is gone (question 136 C, 10.5); which definitions are kinds
-and which places take events (question 136 A and B, 10.5, with recommendations).
+**Open:** which definitions are kinds and which places take events (question 136 A and B, 10.5,
+with recommendations). Decided since: which events a value takes (question 134: option 3,
+built, 10.2); `to` stays, and an event with no `to` goes out to Rust (136 C).
 
 Examples that need events are written in option 3 of question 134 (no list: the events are worked
-out from the kinds the `match` names), the coordinator's recommendation, **not chosen yet**. Each
-such block says so. In them a value takes the events that happen to it, and others read its
+out from the kinds the `match` names), decided by the designer on 2026-12-02 and built. In them a value takes the events that happen to it, and others read its
 fields; nothing reads another value's events.
 
 ### 10.1 What a component is
@@ -948,15 +948,15 @@ Direct HTML, `Html: f"<i>{word}</i>"`, is an escape hatch for trusted markup: `H
 values: [name], value: … }`; where a `Str` is wanted it gives its `value`. In Rust, a template
 only its `value` is read of is `format!`.
 
-### 10.2 Which events a value takes (open: question 134)
+### 10.2 Which events a value takes (decided: question 134, option 3; built)
 
 Today a value's events come two ways: a handler lists the kinds it takes in `receives`, and an
 element makes an event with a field named after the browser's (`button: { onclick: Bump }`). The
 designer: "I said no 'onclick' or such, that there's one place where we list the events we're
 sensitive to, instead of duplicating it."
 
-**Final:** one place, never duplicated. **Open:** which. The designer's options, on one example
-(a button that counts its clicks and goes back to 0 on `Reset`, the program's own event):
+**Final:** one place, never duplicated. The designer's options, on one example (a button that
+counts its clicks and goes back to 0 on `Reset`, the program's own event):
 
 ```graph
 Reset: Event: {};
@@ -987,18 +987,69 @@ Clicks: button: {
 
 4. Something else.
 
-Under 1 and 2 the kinds a value matches are written a second time (its `on…` fields or its
-list); under 3 once, where they are matched. Under 1 a click can become the program's own event
-at the element; under 2 and 3 the program's own events are made some other way, today by `sends`.
+**Decided by the designer (2026-12-02): 3** ("Lets do match for events"). It is the only option
+where the events are named in exactly one place, and the same idea as implied dependencies:
+what you match is what you take. A bare name in an event `match` that names no kind is an
+error, not a new name.
 
-*The coordinator's recommendation: 3*, the only option where the events are named in exactly
-one place, and the same idea as implied dependencies: what you match is what you take. Under 3,
-a bare name in an event `match` that names no kind is an error, not a new name. The designer has
-not chosen.
+**Built (branch `events-by-match`, 2026-12-02).** `receive` is gone from `events.graph` and
+from every program; the rules, as built:
 
-Left open with it: how an event one value makes reaches another value, with no `to` (under 1,
-where `onclick: Bump`'s `Bump` goes; under 2 and 3, how a `sends` finds the values that take it).
-The programs of 10.7 need neither.
+- **What a value takes** is the union of the sets the arms of its `match event`s name, at any
+  depth of its braces but not inside braces that take events of their own (a handler made
+  inside it, `answer: EventHandler: { … }`, whose `event` is its own): `Click`, a kind narrowed
+  (`k: KeyDown: { key: "Enter" }` takes only those keys, and the browser is asked for only
+  those: `LISTEN`'s `only`), a choice (`e: Push | Lock | Unlock => …`), a watch (`c: Changed:
+  { of: too_hot }`). `_` and `Init` name nothing it takes. `graph_compiler::book::takes` finds
+  the arms in the text, for the evaluator (`inputs.rs`, `hearing`) and the generator
+  (`events.rs`, `takes`) alike. That set is what the runtime refuses others by
+  (`E-EVENTS-REFUSED`), what the browser forwards, and the generator's `In` (a kind, or an
+  `enum` named for the definition the arms are written in, `DoorEvent`).
+- **A bare name in a `match event` is always read**: one that is no name in scope, or whose
+  value holds no event, is `E-EVENT-KIND` ("`Rest` names no kind of event", with the nearest
+  kind as help). The programs' `e =>` arms are `e: Push | Lock | Unlock =>` and the router's
+  `e: Event =>`.
+- **A value that reads its events without matching them** (`count: events.len`, a walk of
+  `events`) says them as the set of its `events`: `events: [OnClick; _]`. That is then the one
+  place: what it takes is that set's members, and a `match event` it also writes uses kinds of
+  it (TodoMVC's `Todo` walks its events for its words and matches `event` for `done`, so it
+  says all six kinds in `events` once). A value that steps over another list (`events:
+  alarms`) takes what that list holds, as before. Decided here as the coordinator recommended.
+- **Several `match event`s** take what they name together; each must still cover every event
+  the value takes (`_ => state.label`), as any `match` must.
+- **Watches**: `c: Changed: { of: too_hot }` in an arm names that watch. In an arm the `of` of
+  a watch says which value is watched and is no test (a change is about the value as it was at
+  its step, and the arm takes every change of it; `matching.rs`, `within_set`,
+  `events::watch_in_pattern`); the other fields it narrows are tested (`new: true`). A value
+  that watches two values tells their changes apart by a field each watch narrows (`which:
+  "a"`, carried by each change as `at` is for the page's parts); two watches told apart by
+  nothing are `E-EVENT-KIND`. The generator knows which watch it delivers (`watching`), so the
+  arm's `of` is decided when compiling there too.
+- **Topics read with `in`**: `receive: in parts` (the page's watches) is the page's arm `c: in
+  parts => …`: a set made of a list is its members, each a watch, so the arm names every part
+  the page watches, and takes the change of each (its `of` no test, its `at` and `part` tested,
+  `matching.rs`, `watches_in_pattern`). Written as the set of `events` instead (`events: [in
+  parts; _]`), the parts were worked out wherever `events` was, the thermostat's page read
+  `hall` before its steps could be told apart, and Events 7 did not build. A value may still
+  write `events: [in xs; _]`: its members are what it takes.
+- **The library** writes `event: Init | taken`, `taken: _` a value nobody narrows, and the
+  runtime narrows `event` at each step as before. Where `event` is read while it is being
+  worked out (a field that needs itself takes what its statements say), it must be one value
+  given later, as an input is: `Init | _` or `Init | Event` are sets with no symbol, split arm
+  by arm through every `match event` (TodoMVC's check took 2.4 s against 0.86 s), and the
+  exact `steps[0] ?? Init` makes `event` a name worked out from the input, which the keep
+  policy then reads differently (a step's `sent` came out wrong). `taken` plays the part
+  `receive: _` played; it is no list of kinds and nothing writes it (TODO: a field being
+  worked out given a symbol of its own, and `taken` gone).
+- **`to` stays** (136 C, corrected): `TooHot: { to: pager }` goes to the pager; an event with
+  no `to` goes out to Rust.
+- **Elements**: `onclick: Bump`-style fields work as before (not this branch): the host hands
+  the element's event to the nearest `EventHandler` around it that takes it. An element that
+  is itself an `EventHandler` is written `hears` where its `events` field is (it was where
+  `receive` was; the order of attributes changes only for one between `events` and
+  `receive` in the alphabet). When elements become handlers (`on…` and components), an
+  element's `onclick: Bump` maps onto this model as an arm: `match event { Click => … }` on the
+  element itself, or the program's own kind its arm sends.
 
 *Recommended, what a browser event holds:* its fields flat (no `target.value`), `x` and `y` from
 the element's corner, only the fields a program reads crossing from the browser; a pattern that
@@ -1454,7 +1505,9 @@ Order (each step leaves the tiers green):
 5. An f-string is a `Template { template, values, value }`; `f"…"` goes; an element's markup is
    `Html: f"<{element}…>{inner}</{element}>"`.
 6. No single model: state stays with each handler.
-7. One place where a value's events are said, never duplicated.
+7. One place where a value's events are said, never duplicated: the kinds its `match event`
+   names (question 134, option 3, decided 2026-12-02 and built); a value that reads its events
+   without matching them says them as the set of its `events`.
 8. `event` (this step's, `Init` at the start), `events` (every event so far, `Init` not counted),
    `state` (the value before this event), `states` (all of those; today's `history`).
 9. `Init` is the first event; a bare kind in a pattern is matched as that set; a name only to read
@@ -1465,12 +1518,6 @@ Order (each step leaves the tiers green):
 
 **Open for the designer:**
 
-- **Question 134, which events a value takes**: (1) `onclick: Click`, typed and narrowed to make
-  the program's own event, with default sets for HTML elements; (2) one `receives:` list; (3) no
-  list, worked out from the kinds the `match` names; (4) something else. *Recommended
-  (coordinator): 3.*
-- **Question 136 C, how an event leaves the program (and reaches another value) with no `to`.**
-  Ideas only; no recommendation stands.
 - **Question 136 A, which definitions are kinds.** *Recommended: only definitions narrowing
   `Event`/`Kind`.*
 - **Question 136 B, which places take events.** *Recommended: a place used only to make others
@@ -1490,7 +1537,8 @@ Order (each step leaves the tiers green):
    out from them.
 5. Browser events flat; a pattern that narrows a kind keeps other events in the browser.
 6. `state` has no value at `Init`.
-7. Under option 3, a bare name in an event `match` that names no kind is an error.
+7. A bare name in an event `match` that names no kind is an error (`E-EVENT-KIND`; decided with
+   option 3, built).
 8. Identity is not in the value; `left: Counter;` with no braces gets a lint.
 9. `W-PLACE-MOVES`.
 10. The diff matches by HTML `id` anywhere on the page, by position otherwise; `Step::Id`.

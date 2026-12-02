@@ -823,19 +823,18 @@ Shown:  { id, count: Int64, big: Bool };  // sent out after each click
 screen: Entity: { id };                   // outside the program: where Rust shows it
 
 Counter: EventHandler: {
-    receive: Click,
     count:   events.len % 100,
     big:     count > 50,
-    send:    match event { Init => None, _ => Shown: { to: screen, count, big } },
+    send:    match event { Init => None, Click => Shown: { to: screen, count, big } },
 };
 counter: Counter: { id };
 ```
 
-`Counter` is an `EventHandler`, a thing that handles events. It hears `Click`s (`receive`),
-and `events` is every click it heard, newest first: the list grows, and the program is
+`Counter` is an `EventHandler`, a thing that handles events. It takes `Click`s (its `match
+event` names them), and `events` is every click it took, newest first: the list grows, and the program is
 worked out again from it, so nothing is changed in place. The count is how many clicks there
 have been, round again after 99. `send` is what it sends at each click: a `Shown` to
-`screen`, a thing outside the program. Before any click `receive` is `None`, and it sends
+`screen`, a thing outside the program. Before any click `event` is `Init`, and it sends
 nothing. `counter` is one counter, with an `id` of its own, so it has an input of its own.
 
 In Rust the program on events is one type, `App`: `App::new()` makes it, `app.handle(e)`
@@ -911,22 +910,22 @@ section opens the library and shows how.
 
 A program that runs on events never changes: what grows is what it has been told. Each click,
 file read or tick of a clock arrives as an **event**. A thing that hears events is an
-`EventHandler`: it writes `receive`, the kinds of event it takes, and `send`, what it sends
-at each step; the library keeps `events`, every event it took, newest first, and `sent`,
+`EventHandler`: it takes the kinds its `match event` names (or its `events` says, `[OnClick;
+_]`), and writes `send`, what it sends at each step; the library keeps `events`, every event it took, newest first, and `sent`,
 every event it sent. A thing with only an `id` hears nothing: an id is identity, not
 listening.
 
 ```
-Counter: EventHandler: { receive: OnClick, count: events.len };
+Counter: EventHandler: { events: [OnClick; _], count: events.len };
 counter: Counter: { id };
 ```
 
 At each step `event` is the event the step is about, and at the start it is `Init`, so a
 field's start value goes in an `Init =>` arm; `state` is the thing before this event. An
 event sent with a `to` goes there (a handler, a topic, or a thing outside such as `files` or
-`clock`); with no `to`, it goes outside, to the host. A value is watched by putting
-`Changed: { of: value }` in a `receive`: each time the value changes, the handler hears a
-`Changed` with `old` and `new`.
+`clock`); with no `to`, it goes outside, to the host. A value is watched by naming
+`Changed: { of: value }` in an arm of `match event`: each time the value changes, the handler
+hears a `Changed` with `old` and `new`.
 
 The book's chapter "State: events in, events out" is the full account; these eight notebooks
 show one piece each, and each has a page to click in the Application tab. Open them from the
@@ -1112,9 +1111,9 @@ It has four parts.
    monitor: Monitor: { steps: means };
 
    measured:  EventHandler: { events: adc, send: match event { Init => None, _ => Measured: { to: display, … } } };
-   limit_log: EventHandler: { id, receive: (Changed: { of: monitor.smooth > limit }), send: match event {
-       Changed: { new: true }  => Log: { … "warn" … },
-       Changed: { new: false } => Log: { … "info" … },
+   limit_log: EventHandler: { id, send: match event {
+       Changed: { of: monitor.smooth > limit, new: true }  => Log: { … "warn" … },
+       Changed: { of: monitor.smooth > limit, new: false } => Log: { … "info" … },
        _                       => None,
    } };
    ```
@@ -1342,7 +1341,7 @@ For a program that builds, `lint` prints nothing.
 | Repeating is a name that mentions itself | `Ints: [] \| [Int32, ..Ints];` | 7 |
 | Operators are fields | `a + b` reads `add` | 8 |
 | Known now or known later, one language | the compiler works out what is known; Rust gives the rest | 10 |
-| A thing that hears events is an `EventHandler` | it writes `receive` and `send`; it reads `event`, `events`, `state`, `states` and `sent` | 10, events |
+| A thing that hears events is an `EventHandler` | it takes what its `match event` names, and writes `send`; it reads `event`, `events`, `state`, `states` and `sent` | 10, events |
 
 From here: read [the book](../book/src/SUMMARY.md) from the start. Its examples are these, and
 you have now seen each of them run.

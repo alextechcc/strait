@@ -136,7 +136,7 @@ async fn event(State(server): State<Server>, Form(posted): Form<Posted>) -> (Sta
         Ok(e) => e,
         Err(why) => return (StatusCode::BAD_REQUEST, why),
     };
-    // (the nearest `EventHandler` around the element whose `receive` takes it, else the
+    // (the nearest `EventHandler` around the element that takes it, else the
     // element's handler field)
     let found = server
         .with_run(move |run| run.events_for("page", &e).map(|texts| run.handle_first_taken(texts).map(|(_, out)| commands(out))))

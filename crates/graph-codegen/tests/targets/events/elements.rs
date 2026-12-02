@@ -1,5 +1,5 @@
 //! Target: elements that hear (the events design, browser events decided 2026-11-28): an
-//! element that hears is an `EventHandler` narrowing its `receive`; `html.graph` declares the
+//! element that hears is an `EventHandler` taking the kinds its `events` (or its `match event`) names; `html.graph` declares the
 //! browser as a `Host` (`browser: Host: { rust: "graph_html::BrowserApp", things: Element |
 //! VoidElement, events: BrowserEvent, commands: ElementCommand }`). Hand-written first; the
 //! generator is to be changed to match.
@@ -17,9 +17,9 @@
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-plus: button: EventHandler: { id, receive: Click, body: "+" };
+plus: button: EventHandler: { id, events: [Click; _], body: "+" };
 count: plus.events.len;
-title_box: input: EventHandler: { id, receive: (KeyDown: { key: "Enter" | "Escape" }) };
+title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" | "Escape" }; _] };
 entered: title_box.events.len;
 "#;
 

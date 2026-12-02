@@ -9,7 +9,7 @@
 //! Each program is a file (`tests/programs/events/`), which `graph!` includes; the test checks
 //! it is the target's `PROGRAM`, which the evaluator runs.
 //!
-//! The programs are written on `EventHandler` (`receive`, `send`, `events`, values watched
+//! The programs are written on `EventHandler` (`match event`, `send`, `events`, values watched
 //! with `Changed`); `evaluated` (at the end) also runs each program's steps on the evaluator
 //! alone, against the values they must give.
 

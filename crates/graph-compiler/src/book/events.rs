@@ -27,12 +27,12 @@
 //!   thing (`quiet`, `at_most`, `in_groups_of`) leaves of it: the library says which. A thing
 //!   first met with nothing taken looks once (`event` is `Init`) and sends what `send`
 //!   is then: at the start, that is the program's first look.
-//! - **Watching**: a `Changed` with `of` narrowed, in what a thing's `receive` says it hears,
-//!   is a value it watches. Once an event and everything it caused are handled, each value
+//! - **Watching**: a `Changed` with `of` narrowed, among the kinds a thing takes (its `match
+//!   event` names `c: Changed: { of: too_hot }`), is a value it watches. Once an event and everything it caused are handled, each value
 //!   watched that is not what it was at the last look (as plain data) goes to the thing as
 //!   `Changed: { of, old, new }` (with the other fields its `Changed` narrows), `old` `None`
 //!   the first time. This is the one thing the runtime provides for watching, found by the
-//!   structure of `receive`, never by names.
+//!   structure of what it takes, never by names.
 //! - **A thing one step ago**: each `EventHandler` (and `Recurrence`) reached from the
 //!   statements is, one step ago, as it was then (`inputs.rs`, `Past`): the runtime keeps its
 //!   fields as they were at its last two steps.
@@ -841,8 +841,8 @@ impl App {
         Ok(())
     }
 
-    /// Once everything is handled: each value a thing watches (a `Changed` in what its
-    /// `receive` says, with `of` narrowed) that is not what it was the last time it was looked
+    /// Once everything is handled: each value a thing watches (a `Changed` with `of` narrowed
+    /// among the kinds it takes, `Changed: { of: room.temp }`) that is not what it was the last time it was looked
     /// at sends `Changed: { of, old, new }` into that thing's `events` (`old` is `None` the
     /// first time).
     fn watch(&mut self) -> R<()> {
@@ -1169,7 +1169,7 @@ impl Stepping {
 
 /// The members of a set of events (what a thing hears): each alternative of a union, each
 /// member of a set made of a list (`in parts`), or the set itself.
-fn alternatives(ev: &mut Ev, v: &V) -> R<Vec<V>> {
+pub(crate) fn alternatives(ev: &mut Ev, v: &V) -> R<Vec<V>> {
     Ok(match v {
         V::Union(xs) => {
             let mut out = Vec::new();
@@ -1241,8 +1241,66 @@ pub(crate) fn heard_kinds(ev: &mut Ev, hears: &V) -> R<V> {
     Ok(V::union(out))
 }
 
+/// A watch written in a pattern (`c: Changed: { of: too_hot }`, `Changed: { of: hot, new: true
+/// }`), as the set of events its arm takes: the changes of that value. Its `of` names which
+/// value is watched (what the value takes, `hearing`) and is no test: a change is about the
+/// value as it was at its step, and the arm takes every change of it the runtime makes (the
+/// other fields it narrows, `new: true`, are tested). `None` when `s` is no watch: a struct
+/// with `of` narrowed that is a `Changed` (`changed`: the pattern before the sets reads the
+/// library's `Changed`, else `s` says it is one by its `id`).
+pub(crate) fn watch_in_pattern(ev: &mut Ev, s: &V, changed: bool) -> R<Option<V>> {
+    let V::Struct(sv) = s else { return Ok(None) };
+    if !sv.has("of") {
+        return Ok(None);
+    }
+    let Some(tag) = library_kind(ev, "Changed") else { return Ok(None) };
+    if !changed {
+        let is = sv.has("id") && matches!(one_field(ev, s, "id").and_then(|x| ev.need(x, sp())), Ok(V::Val(t)) if super::ops::same_value(&t, &tag));
+        if !is {
+            return Ok(None);
+        }
+    }
+    // (the library's `Changed`, narrowed by what the watch itself narrows but `of`: the fields
+    // its own braces write, not those `Changed` leaves open)
+    let Some(&i) = ev.lib_by_name.get("Changed") else { return Ok(None) };
+    let kind = ev.name_value(i)?;
+    let kind_lits: Vec<usize> = match &kind {
+        V::Struct(k) => k.pieces.iter().filter_map(|p| match p {
+            Piece::Lit { lit, .. } => Some(lit.key),
+            _ => None,
+        }).collect(),
+        _ => Vec::new(),
+    };
+    let written = |f: &str| {
+        sv.pieces.iter().any(|p| match p {
+            Piece::Lit { lit, skip, .. } => !kind_lits.contains(&lit.key) && lit.written.contains(f) && !skip.contains(f),
+            Piece::Given { name, .. } => name == f,
+            _ => false,
+        })
+    };
+    // (an `of` the watch leaves as `Changed` has it is no watch)
+    if !written("of") {
+        return Ok(None);
+    }
+    let mut fields = Vec::new();
+    for f in field_order(sv) {
+        if f == "of" || f == "id" || !written(&f) {
+            continue;
+        }
+        let x = one_field(ev, s, &f)?;
+        if !matches!(x, V::Any) {
+            fields.push((f, x));
+        }
+    }
+    if fields.is_empty() {
+        return Ok(Some(kind));
+    }
+    let given = struct_of(ev, fields);
+    Ok(Some(ev.meet(kind, given, sp())?))
+}
+
 /// The id of a kind of event the library writes (`Changed: { id, … }`).
-fn library_kind(ev: &mut Ev, name: &str) -> Option<Value> {
+pub(crate) fn library_kind(ev: &mut Ev, name: &str) -> Option<Value> {
     let &i = ev.lib_by_name.get(name)?;
     let v = ev.name_value(i).ok()?;
     match one_field(ev, &v, "id").and_then(|x| ev.need(x, sp())) {
@@ -1252,7 +1310,7 @@ fn library_kind(ev: &mut Ev, name: &str) -> Option<Value> {
 }
 
 /// The `Changed`s the values watched send (`App::watch`): for each thing that handles events
-/// and has an input, each `Changed` in what its `receive` says whose `of` is a value, when that
+/// and has an input, each `Changed` among the kinds it takes whose `of` is a value, when that
 /// value is not what it was the last time (`watched`; the first time, `old` is `None`).
 fn changes(
     ev: &mut Ev,
@@ -1576,7 +1634,7 @@ fn plain(ev: &mut Ev, v: V, on: Option<usize>, own: &HashSet<String>, depth: usi
 /// The field `f` of the struct `v`, worked out alone: reading a field through `get_field`
 /// works every field of the struct out first, to see it is not empty (a `Recurrence`' whole
 /// `history`, each member with every field), which a step needs none of.
-fn one_field(ev: &mut Ev, v: &V, f: &str) -> R<V> {
+pub(crate) fn one_field(ev: &mut Ev, v: &V, f: &str) -> R<V> {
     match v {
         V::Struct(sv) => ev.field(sv, f, sp()),
         other => ev.get_field(other.clone(), f, sp()),
@@ -1828,7 +1886,7 @@ fn thing_target(ev: &mut Ev, id: &Value, v: &V, known: &mut Known, what: &str) -
                 format!("{what} is sent to `{name}`, which is neither a thing that handles events nor an `Entity` outside the program"),
             )
             .with_because("an `id` is identity only: a thing takes events when it is an `EventHandler`")
-            .with_help(format!("narrow it by `EventHandler` and say what it hears: `{name}: …: EventHandler: {{ id, receive: … }}`")))
+            .with_help(format!("narrow it by `EventHandler` and match the kinds it takes: `{name}: …: EventHandler: {{ id, count: match event {{ Init => 0, Click => state.count + 1 }} }}`")))
         }
         [f] => Ok(Target::Input(InputId::Thing(id.clone(), f.clone()))),
         many => {
@@ -1921,7 +1979,7 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
         fs.retain(|(n, d)| n != "to" || matches!(d, Data::Struct(_)));
     }
     // what the input takes: an event outside its set is refused (for a thing that handles
-    // events, outside what its `receive` says it hears)
+    // events, outside the kinds it takes: those its `match event` names, or its `events` says)
     if let Target::Input(i) = &target {
         let takes = match &to_thing {
             Some(t) => match ev.hearing(t) {
@@ -1951,7 +2009,7 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
                     format!("{what} sends `{}` into `{}`, which takes `{shown}`", event_text(&event, None), known.name(i)),
                 )
                 .with_because("an input is a list of the events its set says; an event outside it does not fit")
-                .with_help("widen what it hears (`receive: OnClick | Increment`), or send the event elsewhere"));
+                .with_help("match the kind where it is taken (`match event { …, Increment => … }`), or send the event elsewhere"));
             }
         }
     }

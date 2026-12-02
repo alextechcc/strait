@@ -5,6 +5,19 @@ Work that is decided and waiting to be built. Open design questions go in
 
 ## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
 
+- **What a value takes (branch `events-by-match`, OPEN_QUESTIONS 134):** below, `receive` is
+  gone: a handler takes the kinds its `match event`s name, or what its `events` says
+  (`events: [Click; _]`); a watch is named in an arm (`c: Changed: { of: too_hot }`). Left:
+  an element's `on…` fields map onto it when elements become handlers (components); a watch's
+  `of` in an arm is no test, so two watches in one value need a field of their own each;
+  `EventHandler`'s `taken: _` exists only so that `event`'s own statement (`Init | taken`) is
+  one value given later where `event` is read while being worked out: give such a field a
+  symbol of its own in the evaluator, and `taken` goes. graph-web's Runner panel (`/api/flow`)
+  does not build for a value whose rows are made from its `events` when it says them itself
+  (`Todos: EventHandler: { events: [Add; _], rows: … for added in events.reversed }`):
+  "nothing says `steps` (a value) has a field `len`" (the same on the base commit with the
+  program so written); `flow::a_page_of_things_offers_the_kinds_its_things_hear` names `Add`
+  in an arm instead until it is found.
 - **Renamed (branch `handler-names`, OPEN_QUESTIONS 135):** below, `received` is now `events`,
   the step's event `event` (of `Init | receive`, `Init` at the start, not `None`), `history[1]`
   `state` and the handler's `history` `states` (from one step ago: `states[0]` is `state`). A

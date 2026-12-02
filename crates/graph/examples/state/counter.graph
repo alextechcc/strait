@@ -20,10 +20,9 @@ Inc:   { id };
 Reset: { id };
 
 Counter: EventHandler: Component: {
-    receive: Inc | Reset,
     count: match event {
-        _: Inc => [state.count + 1, 999].min,
-        _      => 0,  // a reset, or no event yet
+        _: Inc       => [state.count + 1, 999].min,
+        Reset | Init => 0,  // a reset, or no event yet
     },
     view: div: {
         class: "counter",

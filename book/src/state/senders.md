@@ -13,8 +13,7 @@ ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent t
 ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: EventHandler: {
-    receive: Load | ReadCompleted | ReadFailed,
-    send:    match event { l: Load => Read: { to: files, path: l.path }, _ => None },
+    send: match event { l: Load => Read: { to: files, path: l.path }, _ => None },
     shown: match event {
         l: Load          => f"loading {l.path}",
         r: ReadCompleted => r.contents,
@@ -45,11 +44,10 @@ A handler that sends to another names it, as a button's handler names a counter:
 OnClick:   { id };
 Increment: { id };
 
-score: EventHandler: { id, receive: Increment, points: events.len };
+score: EventHandler: { id, events: [Increment; _], points: events.len };
 panel: EventHandler: {
     id,
-    receive: OnClick,
-    send:    match event { _: OnClick => Increment: { to: score }, _ => None },
+    send: match event { _: OnClick => Increment: { to: score }, _ => None },
 };
 ```
 
@@ -65,20 +63,20 @@ Rang:    { id };
 
 bell: EventHandler: {
     id,
-    receive: Pressed | Ding,
-    dings:   [d for d: Ding in events].len,
-    send:    match event { _: Pressed => Ding: { to: bell }, _ => None },
+    dings: [d for d: Ding in events].len,
+    send: match event {
+        _: Pressed => Ding: { to: bell },
+        _: Ding    => None,
+        Init       => None,
+    },
 };
-loud: EventHandler: {
-    id,
-    receive: Pressed,
-    send:    match event { _: Pressed => Rang, _ => None },
-};
+loud: EventHandler: { id, send: match event { _: Pressed => Rang, _ => None } };
 
-Bell: b: EventHandler: {
-    receive: Pressed | Ding,
-    send:    match event { _: Pressed => Ding: { to: b }, _ => None },
-};
+Bell: b: EventHandler: { send: match event {
+    _: Pressed => Ding: { to: b },
+    _: Ding    => None,
+    Init       => None,
+} };
 front_bell: Bell: { id };
 back_bell:  Bell: { id };
 ```
@@ -98,11 +96,8 @@ Alarm:   { id, level: Int32 };
 Reading: { id, room: Entity, value: Int32 };
 pager:   Entity: { id };
 notices: [Event; _];
-Room: EventHandler: {
-    receive: Reading,
-    last:    match event { r: Reading => r.value, Init => 0 },
-};
-hall: Room: { id };
+Room:    EventHandler: { last: match event { r: Reading => r.value, Init => 0 } };
+hall:    Room: { id };
 
 incoming: [Event; _];
 route: EventHandler: {
@@ -111,7 +106,7 @@ route: EventHandler: {
         Init       => None,
         a: Alarm   => { ..a, to: pager },
         r: Reading => { ..r, to: r.room },
-        e          => { ..e, to: notices },
+        e: Event   => { ..e, to: notices },
     },
 };
 ```

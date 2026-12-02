@@ -2,8 +2,9 @@
 //!
 //! A program that runs on events never changes: what grows is what it has been told. Each
 //! click arrives as an **event**, and a thing that hears events is an **`EventHandler`**: it
-//! says the kinds it hears in `receive`, and the library keeps every event it heard in
-//! `events`, newest first. (Book: State, "A value that handles events" and "Topics".)
+//! takes the kinds its `match event` names (one that only counts its events says them as the
+//! set of its `events` instead), and the library keeps every event it took in `events`,
+//! newest first. (Book: State, "A value that handles events" and "Topics".)
 //!
 //! `page` is shown in the Application tab: click its buttons. Each click is handed to the
 //! program as an event, and the page is sent only what changed.
@@ -12,8 +13,9 @@ include "../../crates/graph-html/html.graph";
 
 //! ## A counter
 //!
-//! `OnClick` is a kind of event with nothing in it but its id. A counter hears `OnClick` and
-//! `Increment` (`receive`), and its count is how many events it has heard: `events.len`.
+//! `OnClick` is a kind of event with nothing in it but its id. A counter takes `OnClick` and
+//! `Increment`, and its count is how many events it has taken: `events.len`. It matches none
+//! of them, so the set of its `events` says which they are: `[OnClick | Increment; _]`.
 //! Its button's click has no `to`, so the page hands it to the nearest thing around the
 //! button: this counter.
 
@@ -21,10 +23,10 @@ OnClick:   { id };
 Increment: { id };
 
 Counter: EventHandler: Component: {
-    name:    Str,
-    receive: OnClick | Increment,
-    count:   events.len,
-    view:    button: { onclick: OnClick, body: f"{name}: {count}" },
+    name:   Str,
+    events: [OnClick | Increment; _],
+    count:  events.len,
+    view:   button: { onclick: OnClick, body: f"{name}: {count}" },
 };
 
 //! A counter on its own, given by hand the events it took (nothing yet), as it is shown before

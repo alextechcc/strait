@@ -483,7 +483,7 @@ impl Ev {
                 // not built yet, worked out without end (a struct that combines with
                 // itself on values not known, section 8), or a value the runtime has not
                 // found yet (`inputs.rs`), or one an earlier round worked out and let go of
-                // (`vol.rs`, a handler's `receive` read on its parts as they were): not
+                // (`vol.rs`, what a handler takes read on its parts as they were): not
                 // decided here
                 Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" || e.code == super::inputs::PENDING || e.code == super::vol::LET_GO => continue,
                 Err(e) => return Err(e),

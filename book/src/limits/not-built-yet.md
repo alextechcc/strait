@@ -21,8 +21,8 @@ What Rust does not see is left out of the Rust items.
   (`browser: Host: { rust: …, things: …, events: …, commands: … }`) whose trait the
   generator implements. Being built separately.
 - **Elements that hear the browser's events themselves** ([The page](../state/the-page.md)):
-  an element narrowed by `EventHandler`, with the browser's kinds in its `receive`
-  (`title_box: input: EventHandler: { id, receive: Change }`), are being
+  an element narrowed by `EventHandler`, taking the browser's kinds
+  (`title_box: input: EventHandler: { id, events: [Change; _] }`), are being
   built separately. Today a page hears the browser through its elements' handler fields
   (`onclick: Inc`), which the host hands to the event's `to` or to the nearest value with an
   identity around the element.

@@ -35,15 +35,21 @@ Address: Entity | [Event; _];
 /// ```
 Init: { id };
 
-/// A thing that handles events. It writes `receive`, the kinds of event it takes
-/// (`receive: SetTarget | Reading`), and, when it sends anything, `send`: what this step sends
-/// (an event, `None`, or a list of events). The library keeps the rest, in pairs, one for this
-/// step and one for every step so far:
+/// A thing that handles events. What it takes is said once, where it is used: the kinds the
+/// arms of its `match event`s name (`match event { Init => 0, Click => state.count + 1, Reset
+/// => 0 }` takes `Click` and `Reset`; a pattern that narrows a kind, `k: KeyDown: { key:
+/// "Enter" }`, takes only those; `c: Changed: { of: too_hot }` watches `too_hot`). A bare name
+/// there is read, never made: one that names no kind of event does not build. A thing that
+/// reads its events without matching them says them as the set of its `events` instead
+/// (`events: [Click; _]`), and one that steps over another list narrows `events` to it
+/// (`events: alarms`): it takes what that list holds. When it sends anything, it writes
+/// `send`: what this step sends (an event, `None`, or a list of events). The library keeps
+/// the rest, in pairs, one for this step and one for every step so far:
 ///
-/// - `event`: this step's event, `Init` at the start: of `Init | receive`. Nobody narrows it to
-///   one value, so it is an input as `events` is: while the program runs, the runtime narrows
-///   it at each step to the event the step is about, the newest of `steps` (`steps[0]`), and
-///   at the start to `Init`, so start values go in an `Init =>` arm.
+/// - `event`: this step's event: `Init` at the start, then one of the kinds it takes. Nobody
+///   narrows it to one value, so it is an input as `events` is: while the program runs, the
+///   runtime narrows it at each step to the event the step is about, the newest of `steps`
+///   (`steps[0]`), and at the start to `Init`, so start values go in an `Init =>` arm.
 /// - `events`: every event it took, newest first (`Init` not counted). Nobody narrows it, so it
 ///   is the thing's input: the runtime adds each event sent to the thing. Narrowed to another
 ///   list (`events: search.events`), the thing steps over that list instead.
@@ -91,10 +97,12 @@ EventHandler: h: {
         [[], [_], []] => rate.passed,
         [[], [], [_]] => rate.groups,
     },
-    // the kinds it takes, as the thing writes them; the members of its `events` are those
-    receive:  _,
-    // (the runtime gives it `steps[0]` at each step, `Init` at the start)
-    event:    Init | receive,
+    // (the runtime narrows `event` at each step: to the newest of its steps, one of the kinds
+    // it takes, those its arms name or its `events` says, and to `Init` before any. Written
+    // here it is `Init` or `taken`, a value nobody narrows, so that where `event` is read
+    // while it is being worked out it is one value given later, as an input is)
+    taken:    _,
+    event:    Init | taken,
     // (`send` is present only when written: a thing that sends nothing has none)
     sent:     match [x for "send": x in h] {
         []           => [],
@@ -118,12 +126,13 @@ EventHandler: h: {
 
 // ---- watching a value
 
-/// A value that changed: the kind a thing hears to watch a value, by narrowing `of` in its
-/// `receive` (`receive: Changed: { of: room.temp }`). The runtime looks at each value so
-/// watched once an event and everything it caused are handled, and when it is not what it was
-/// the last time it looked, it adds `Changed: { of, old, new }` to the `events` of the thing
-/// that watches it (`old` is `None` the first time it looks). Which changes matter are patterns
-/// on it in `send` (`match event { Changed: { new: true } => TooHot, _ => None }`).
+/// A value that changed: the kind a thing takes to watch a value, by narrowing `of` in an arm
+/// of its `match event` (`c: Changed: { of: room.temp } => …`). The runtime looks at each
+/// value so watched once an event and everything it caused are handled, and when it is not
+/// what it was the last time it looked, it adds `Changed: { of, old, new }` to the `events` of
+/// the thing that watches it (`old` is `None` the first time it looks). Which changes matter
+/// are the arms' patterns (`match event { Changed: { of: too_hot, new: true } => TooHot, _ =>
+/// None }`).
 Changed: { id, of: _, old: _, new: _ };
 
 // ---- rates: which members of a list pass, as lists of their own

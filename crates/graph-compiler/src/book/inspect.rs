@@ -1894,7 +1894,7 @@ mod tests {
     /// the flow is the definitions it is narrowed through, the most general first.
     #[test]
     fn a_value_that_holds_itself_and_its_flow() {
-        let p = compile("Push: { id };\nDoor: EventHandler: { receive: Push, pushes: events.len };\nfront: Door: { id };\n");
+        let p = compile("Push: { id };\nDoor: EventHandler: { events: [Push; _], pushes: events.len };\nfront: Door: { id };\n");
         let i = p.inspect("front", &Ask { level: 3, ..Ask::default() }).unwrap();
         let Node::Struct(fs) = &i.value else { panic!("{:?}", i.value) };
         let field = |n: &str| fs.iter().find(|f| f.name == n).unwrap_or_else(|| panic!("no {n}: {fs:#?}"));
@@ -1906,9 +1906,9 @@ mod tests {
         let steps: Vec<(Option<String>, Vec<String>)> = i.flow.iter().map(|s| (s.place.owner.clone(), s.said.iter().map(|x| x.0.clone()).collect())).collect();
         eprintln!("{steps:?}");
         assert_eq!(steps.iter().map(|s| s.0.clone().unwrap_or_default()).collect::<Vec<_>>(), ["EventHandler", "Door", "front"]);
-        assert!(steps[0].1.contains(&"states".to_string()) && steps[1].1 == ["receive", "pushes"] && steps[2].1 == ["id"], "{steps:?}");
+        assert!(steps[0].1.contains(&"states".to_string()) && steps[1].1 == ["events", "pushes"] && steps[2].1 == ["id"], "{steps:?}");
         assert_eq!(field("pushes").said, vec![1]);
-        assert_eq!(field("receive").said, vec![0, 1]);
+        assert_eq!(field("events").said, vec![0, 1]);
         assert_eq!(i.flow[1].said[1].1, "events.len");
     }
 }

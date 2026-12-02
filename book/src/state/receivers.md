@@ -25,17 +25,17 @@ Address: Entity | [Event; _];
 
 ## A value that handles events
 
-One type handles events: `EventHandler`, written in the library. A handler writes `receive`,
-the kinds of event it takes, as a set (`receive: SetTarget | Reading`). The library keeps the
-rest, in pairs: one for this step, one for every step so far.
+One type handles events: `EventHandler`, written in the library. What a handler takes is said
+once, where it is used: **the kinds its `match event`s name**. Nothing lists them a second
+time. The library keeps the rest, in pairs: one for this step, one for every step so far.
 
 ```graph
 // (its rates, `rates`, `rate` and `steps`, are on the next page)
 Init: { id };
 EventHandler: h: {
-    events:  [Event; _],
-    receive: _,
-    event:   Init | receive,
+    events: [Event; _],
+    taken:  _,
+    event:  Init | taken,
     sent: match [x for "send": x in h] {
         []           => [],
         [many: List] => [..many, ..(state.sent ?? [])],
@@ -59,10 +59,11 @@ EventHandler: h: {
 | the event | `event`: this step's, `Init` at the start | `events`: every event it took, newest first (`Init` not counted) |
 | the value before it | `state`: the handler before this event | `states`: the handler before each, newest first |
 
-- **`event`** is the event this step is about. Its set is `Init | receive`, and nobody
-  narrows it to one value: while the program runs, the runtime narrows it at each step to
-  that step's event, and at the start to `Init`. So a handler's start and its updates are one
-  `match`: start values go in an `Init =>` arm.
+- **`event`** is the event this step is about: `Init` at the start, then one of the kinds the
+  handler takes. Nobody narrows it to one value (it is written `Init | taken`, `taken` a value
+  nobody narrows): while the program runs, the runtime narrows it at each step to that step's
+  event, and at the start to `Init`. So a handler's start and
+  its updates are one `match`: start values go in an `Init =>` arm.
 - **`events`** is every event the handler took, newest first, each with its `place`. Nobody
   narrows it, so it is the handler's **input**: Rust hands events into it, and an event sent
   inside the program to the handler goes into it. Nothing subscribes and nothing delivers.
@@ -74,29 +75,64 @@ EventHandler: h: {
 
 ```graph
 Typed: { id, text: Str };
-Field: EventHandler: {
-    receive: Typed,
-    text:    match event { Init => "", t: Typed => t.text },
-};
+Field: EventHandler: { text: match event { Init => "", t: Typed => t.text } };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };
 ```
 
-Each field has its own input. At each step `event` is the newest event, a `Typed`, and the
-field's text is what it says; at the start it is `Init` and the text is empty. A kind written
-alone in a pattern (`Init =>`) is matched as that set, as `_: Init =>` is; a name is given
-only where the event's fields are read (`t: Typed => t.text`).
+Each field has its own input. Its `match event` names `Typed`, so a field takes `Typed`s. At
+each step `event` is the newest event, a `Typed`, and the field's text is what it says; at the
+start it is `Init` and the text is empty. A kind written alone in a pattern (`Init =>`) is
+matched as that set, as `_: Init =>` is; a name is given only where the event's fields are read
+(`t: Typed => t.text`).
+
+**What a handler takes is what its arms name.** Each arm of a `match event` names a set: a
+kind (`Click`), a kind narrowed (`k: KeyDown: { key: "Enter" }` takes only those keys, so the
+others need not even leave the browser), a choice of kinds (`e: Push | Lock => …`), or a value
+watched (`c: Changed: { of: too_hot }`, [Watching values](watching.md)). `_` and `Init` name
+nothing it takes. With several `match event`s, it takes what they name together; each must
+still have an arm for every event it takes (`_ => state.label`), as any `match` must.
+
+```graph
+Click: { id };
+Reset: { id };
+Clicks: EventHandler: { count: match event {
+    Init  => 0,
+    Click => state.count + 1,
+    Reset => 0,
+} };
+// takes Click | Reset: what Rust hands it, and what can be sent to it
+clicks: Clicks: { id };
+```
+
+A bare name in a `match event` is always read, never made: one that names no kind of event
+does not build (`E-EVENT-KIND`), since a misspelt kind (`Rest =>`) would otherwise be a new
+name taking every event. Write `_` for every other event, and `e: Click` to name the event of
+a kind.
+
+**A handler that reads its events without matching them** (a count, a walk of its events)
+names them as the set of its `events`, still in one place:
+
+```graph
+OnClick: { id };
+Counter: EventHandler: { events: [OnClick; _], count: events.len };
+counter: Counter: { id };
+```
+
+What a handler's `events` says is then what it takes, and a `match event` it also writes uses
+kinds of that set. One that steps over another list (`events: alarms`, [Sending](senders.md))
+takes what that list holds.
 
 A `match event` with no `Init` arm has no value at the start, and a program that holds such a
-handler does not start (checking it with `cargo graph lint` says so too). A handler that
-writes no `receive` takes anything.
+handler does not start (checking it with `cargo graph lint` says so too). A handler whose arms
+name no kind, and whose `events` says none, takes nothing.
 
 By hand (a test, a `check:`), a handler is given its events, newest first:
 `(Field: { events: [Typed: { text: "Anna" }, Typed: { text: "Ann" }] }).text` is `"Anna"`.
 
-An event that is not in what a handler takes (an `Increment` sent to a counter whose
-`receive` is `OnClick`) is refused, with the error `E-EVENTS-REFUSED`.
+An event that is not in what a handler takes (an `Increment` sent to a counter whose `events`
+are `[OnClick; _]`) is refused, with the error `E-EVENTS-REFUSED`.
 
 ## Only a handler takes events
 

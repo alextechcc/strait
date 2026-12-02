@@ -12,19 +12,16 @@ Closed: id;
 Open:   id;
 Locked: id;
 
-Door: EventHandler: {
-    receive: Push | Lock | Unlock,
-    status: match event {
-        Init => Closed,
-        e => match [state.status, e] {
-            [Closed, Push]   => Open,
-            [Open, Push]     => Closed,
-            [Closed, Lock]   => Locked,
-            [Locked, Unlock] => Closed,
-            [s, _]           => s,
-        },
+Door: EventHandler: { status: match event {
+    Init => Closed,
+    e: Push | Lock | Unlock => match [state.status, e] {
+        [Closed, Push]   => Open,
+        [Open, Push]     => Closed,
+        [Closed, Lock]   => Locked,
+        [Locked, Unlock] => Closed,
+        [s, _]           => s,
     },
-};
+} };
 front_door: Door: { id };
 back_door:  Door: { id };
 
@@ -32,7 +29,9 @@ check: (Door: { events: [Lock, Push, Push] }).status;  // newest first
 check: Locked;
 ```
 
-The kind holds the logic, and each door steps on its own input. `[s, _] => s` is real logic:
+The kind holds the logic, and each door steps on its own input. It takes what its arms name:
+`Push`, `Lock` and `Unlock`, named once, as the set its second arm matches (a bare `e =>`
+there would be a name that names no kind, which does not build). `[s, _] => s` is real logic:
 a `Push` while locked changes nothing. By hand, a door is given its events, newest first:
 two pushes and a lock leave it locked. (A door's own field is `status`, not `state`: `state`
 is the library's, the door before this event.)

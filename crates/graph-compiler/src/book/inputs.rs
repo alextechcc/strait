@@ -26,6 +26,7 @@
 //! steps alone (a door, a filter) that is what the copy works out anyway.
 
 use super::eval::{Ev, R};
+use graph_syntax::book as ast;
 use super::val::*;
 use crate::value::Value;
 use proc_macro2::Span;
@@ -252,8 +253,8 @@ impl Ev {
         key.is_some_and(|key| sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key)))
     }
 
-    /// The `event` of a value made with the library's `EventHandler`: of `Init | receive` (what
-    /// the library writes), a set nobody narrows to one value, an input narrowed at each step
+    /// The `event` of a value made with the library's `EventHandler`: `Init`, or one of the
+    /// kinds it takes (`hearing`), a set nobody narrows to one value, an input narrowed at each step
     /// to the event the step is about, the newest of its `steps` (`steps[0]`), and at the start
     /// to the library's `Init` (book, "A value that handles events"). While the program runs
     /// the runtime narrows it so, as it gives `events`; a value whose steps are given in the
@@ -278,7 +279,15 @@ impl Ev {
                 // (what it takes, where that is worked out: not while only the set a field
                 // says is asked; a value it watches is taken as any `Changed`: a step's is
                 // about the value as it was then)
-                let hears = if self.declare > 0 { None } else { self.hearing(sv).ok() };
+                let hears = if self.declare > 0 {
+                    None
+                } else {
+                    match self.hearing(sv) {
+                        Ok(h) => Some(h),
+                        Err(e) if e.code == "E-EVENT-KIND" => return Err(e),
+                        Err(_) => None,
+                    }
+                };
                 let member = match hears {
                     Some(hears) => {
                         let kinds = super::events::heard_kinds(self, &hears)?;
@@ -331,26 +340,230 @@ impl Ev {
         }
     }
 
-    /// What a value made with `EventHandler` hears: what its `receive` says (`Event`, narrowed
-    /// by the kinds the thing writes; the runtime finds the values it watches in it).
+    /// What a value made with `EventHandler` takes (OPEN_QUESTIONS 134; book, "A value that
+    /// handles events"): the members of its `events` when it says them itself (`events:
+    /// [Click; _]`; a list it steps over, `events: alarms`, takes what that list holds, any
+    /// event here), else the kinds the arms of its `match event`s name (`takes.rs`), `Init` left
+    /// out: it is every handler's first event, never one it takes. The runtime finds the values
+    /// it watches in it (`Changed: { of: room.temp }`). A copy of it one step ago (`state`)
+    /// takes what the value takes (the arms of the pieces it copies; any event where the value
+    /// says its `events`: the copy's steps are the value's own, already of those).
     pub(crate) fn hearing(&mut self, sv: &Rc<StructV>) -> R<V> {
         // (what it writes, whatever is being worked out when it is asked: a page asked what
         // it hears while its own `states` are worked out reads the things it shows, whose
         // `states` are not the page's asked again)
         let ctx = self.save();
-        let r = self.field_statements(sv, "receive", Span::call_site(), false);
+        let r = self.hearing_now(sv);
         self.restore(ctx);
-        // (a set made of a list, `in parts`: the union of its members)
-        match r? {
-            V::Listed(l) => {
-                let ms = self.listed_members(&l, Span::call_site())?;
-                Ok(match self.list_items(&ms, Span::call_site())? {
-                    Some(items) => V::union(items),
-                    None => V::Listed(l),
-                })
+        r
+    }
+
+    fn hearing_now(&mut self, sv: &Rc<StructV>) -> R<V> {
+        // (a copy, `{ ..h, steps: … }`, takes what the value it copies takes: its pieces, not
+        // the copy's own braces)
+        let copy = sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }));
+        let handler = self.handler_key.flatten();
+        let pieces: Vec<(Rc<Lit>, Env, Rc<Group>)> = sv
+            .pieces
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Lit { lit, env, group, copied, .. } if Some(lit.key) != handler && (*copied || !copy) => Some((lit.clone(), env.clone(), group.clone())),
+                _ => None,
+            })
+            .collect();
+        // what each piece's arms name (a bare name that names nothing is refused, whichever
+        // way the value says what it takes)
+        let mut named = Vec::new();
+        for (lit, env, group) in &pieces {
+            // (the scope of its braces, made here: the few kept for the fields worked out one
+            // after another, `braces_scope`, are theirs)
+            let env2 = push(env, Frame::Struct { group: group.clone(), this: sv.clone() });
+            let arms = self.event_arms_of(lit, &env2);
+            for p in arms.iter() {
+                named.push((p.clone(), env2.clone()));
             }
-            other => Ok(other),
         }
+        // the value says its `events` itself: that set's members (a copy's own `events` is its
+        // steps as they were, of what the value takes already)
+        if pieces.iter().any(|(lit, _, _)| lit.written.contains("events")) {
+            if copy {
+                // (what the value copied says, read where it says it: a copy given later, a
+                // row of a kept program, takes what the value takes)
+                for (lit, env, group) in &pieces {
+                    let Some(st) = lit.stmts.iter().find(|st| st.left.as_name().is_some_and(|n| n.name == "events")).cloned() else { continue };
+                    let env2 = push(env, Frame::Struct { group: group.clone(), this: sv.clone() });
+                    return Ok(match self.eval(&st.right, &env2) {
+                        Ok(V::ListSet(ls)) => self.members_of_set(&ls.member)?,
+                        _ => V::Any,
+                    });
+                }
+                return Ok(V::Any);
+            }
+            for (p, env2) in &named {
+                if let ast::PatternKind::Name(_) = &p.get().kind {
+                    if !self.event_arms_checked.contains(&(p.get() as *const ast::Pattern as usize)) {
+                        self.kinds_named(p.get(), env2)?;
+                    }
+                }
+            }
+            let said = self.field_statements(sv, "events", Span::call_site(), true)?;
+            return Ok(match said {
+                V::ListSet(ls) => self.members_of_set(&ls.member)?,
+                _ => V::Any,
+            });
+        }
+        let mut sets = Vec::new();
+        for (p, env2) in &named {
+            if let Some(s) = self.kinds_named(p.get(), env2)? {
+                sets.push(s);
+            }
+        }
+        // (two values watched are told apart by a field of their own: a change's `of` is the
+        // value as it was, no test of which value it is)
+        let mut watches: Vec<(String, Vec<String>, proc_macro2::Span)> = Vec::new();
+        for (p, _) in &named {
+            let Some((of, others)) = super::takes::watch_of(p.get()) else { continue };
+            let of_text = of.to_string();
+            if let Some((first, _, _)) = watches.iter().find(|(o, x, _)| *o != of_text && *x == others) {
+                return Err(super::Error::new(
+                    "E-EVENT-KIND",
+                    p.get().span,
+                    format!("this arm watches `{of_text}`, and another watches `{first}`: their changes cannot be told apart"),
+                )
+                .with_because("a change's `of` is the value as it was at its step, not which value is watched")
+                .with_help("narrow a field of each watch to tell them apart (`Changed: { of: a, which: \"a\" }`)"));
+            }
+            watches.push((of_text, others, p.get().span));
+        }
+        // (`Init` is every handler's first event, never one it takes)
+        let init = super::events::library_kind(self, "Init");
+        let mut out = Vec::new();
+        for s in sets {
+            for alt in super::events::alternatives(self, &s)? {
+                let first = match (&init, &alt) {
+                    (Some(t), V::Struct(a)) if a.has("id") => {
+                        matches!(super::events::one_field(self, &alt, "id").and_then(|x| self.need(x, Span::call_site())), Ok(V::Val(i)) if super::ops::same_value(&i, t))
+                    }
+                    _ => false,
+                };
+                if !first {
+                    out.push(alt);
+                }
+            }
+        }
+        Ok(V::union(out))
+    }
+
+    /// A set of events as its members: a set made of a list (`in parts`) is the union of the
+    /// list's members.
+    fn members_of_set(&mut self, m: &V) -> R<V> {
+        Ok(match m {
+            V::Listed(l) => {
+                let ms = self.listed_members(l, Span::call_site())?;
+                match self.list_items(&ms, Span::call_site())? {
+                    Some(items) => V::union(items),
+                    None => V::Listed(l.clone()),
+                }
+            }
+            m => m.clone(),
+        })
+    }
+
+    /// The patterns of the arms of every `match event` the literal `lit` writes (`takes.rs`),
+    /// found once for each literal: braces inside it narrowed by a value that takes events
+    /// (`EventHandler: { … }`) have their own.
+    fn event_arms_of(&mut self, lit: &Rc<Lit>, env: &Env) -> Rc<Vec<AstRef<ast::Pattern>>> {
+        if let Some(a) = self.event_arms.get(&lit.key) {
+            return a.clone();
+        }
+        let lit2 = lit.clone();
+        let stmts: Vec<&ast::Statement> = lit2.stmts.iter().map(|s| &**s).collect();
+        let mut own = |chain: &ast::Expr| -> bool { self.takes_events_itself(chain, env) };
+        let arms: Vec<AstRef<ast::Pattern>> = super::takes::event_arms(stmts, &mut own).into_iter().map(|p| AstRef(p as *const ast::Pattern)).collect();
+        let arms = Rc::new(arms);
+        self.event_arms.insert(lit.key, arms.clone());
+        arms
+    }
+
+    /// Whether braces narrowed by the sets of `chain` (`EventHandler: { … }`, `Row: { … }`)
+    /// make a value that takes events itself: one of the sets it narrows is made with
+    /// `EventHandler`.
+    fn takes_events_itself(&mut self, chain: &ast::Expr, env: &Env) -> bool {
+        let mut parts = Vec::new();
+        super::takes::narrowed_by(chain, &mut parts);
+        for p in parts {
+            let ctx = self.save();
+            let v = self.eval(p, env);
+            self.restore(ctx);
+            if let Ok(V::Struct(s)) = v {
+                if self.handles_events(&s) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// The set the pattern `p` of an arm of a `match event` names, in the scope `env` the
+    /// value's braces make; `None` for `_` and a name made (`e`), which name no kind. A bare
+    /// name that is no name in scope is refused (`E-EVENT-KIND`), as is one whose set holds no
+    /// event: what an event `match` names is what the value takes, so a misspelt kind would
+    /// otherwise be a new name taking every event.
+    fn kinds_named(&mut self, p: &ast::Pattern, env: &Env) -> R<Option<V>> {
+        use ast::PatternKind as P;
+        let bare = match &p.kind {
+            P::Any => return Ok(None),
+            P::Name(n) => Some(n),
+            _ => None,
+        };
+        // (each arm is checked until it passes: what it names is the same wherever it is asked)
+        let key = p as *const ast::Pattern as usize;
+        let bare = if self.event_arms_checked.contains(&key) { None } else { bare };
+        if let Some(n) = bare {
+            if !self.pattern_reads(&n.name, env)? {
+                let near = self.near_name(&n.name, env);
+                let mut e = super::Error::new(
+                    "E-EVENT-KIND",
+                    n.span,
+                    format!("`{}` names no kind of event: a `match event` takes the kinds its arms name", n.name),
+                )
+                .with_because("what a value's `match event` names is what it takes, so a bare name there is read, never made (book, \"A value that handles events\")");
+                e = match near {
+                    Some(k) => e.with_help(format!("did you mean `{k}`? To name every other event, write `_`; to name the event of a kind, `e: {k}`")),
+                    None => e.with_help("name a kind of event (`Click`), or write `_` for every other event; to name the event of a kind, write `e: Click`"),
+                };
+                return Err(e);
+            }
+        }
+        self.raw_watches += 1;
+        let s = self.pat_set(p, env);
+        self.raw_watches -= 1;
+        let s = s?;
+        // (`_: Changed` names every `Changed`; a name made before a set names that set)
+        if matches!(s, V::Any) {
+            self.event_arms_checked.insert(key);
+            return Ok(None);
+        }
+        let ev = match self.lib_by_name.get("Event").copied() {
+            Some(i) => self.name_value(i).ok(),
+            None => None,
+        };
+        if let (Some(ev), Some(n)) = (ev, bare) {
+            self.lenient += 1;
+            let m = self.meet(s.clone(), ev, n.span);
+            self.lenient -= 1;
+            if matches!(m, Ok(V::Never)) {
+                return Err(super::Error::new(
+                    "E-EVENT-KIND",
+                    n.span,
+                    format!("`{}` names no kind of event: it is {}", n.name, self.what_it_is(&s)),
+                )
+                .with_because("what a value's `match event` names is what it takes (book, \"A value that handles events\")")
+                .with_help("name a kind of event (`Click`), or write `_` for every other event"));
+            }
+        }
+        self.event_arms_checked.insert(key);
+        Ok(Some(s))
     }
 
     /// The `events` of a value made with `EventHandler`, when nothing narrows it to a list
@@ -361,15 +574,23 @@ impl Ev {
         if f != "events" || !matches!(said, V::ListSet(_)) || !self.handles_events(sv) {
             return Ok(said);
         }
-        // (a copy of it, one step ago, takes what it takes: its own `receive` is not asked,
-        // which a copy narrowed by more than the thing may not have)
+        // (a copy of it, one step ago, takes what it takes: what its arms name is not asked
+        // again)
         if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. })) {
             return Ok(said);
         }
-        let Ok(hears) = self.hearing(sv) else { return Ok(said) };
+        let hears = match self.hearing(sv) {
+            Ok(h) => h,
+            // (an arm that names no kind is the program's mistake, wherever it is asked)
+            Err(e) if e.code == "E-EVENT-KIND" => return Err(e),
+            Err(_) => return Ok(said),
+        };
         // (a value it watches is heard as any `Changed` of that value's set: a step's is about
-        // the value as it was then, as for `receive`)
-        let hears = if super::events::watches(self, &hears)? {
+        // the value as it was then, as for `event`; so the watch a thing writes in its own
+        // `events`, `[in parts; _]`, is not the set of what it took, whose `of` was the value
+        // then)
+        let watching = super::events::watches(self, &hears)?;
+        let hears = if watching {
             match super::events::heard_kinds(self, &hears) {
                 Ok(kinds) => kinds,
                 Err(_) => return Ok(said),
@@ -378,7 +599,7 @@ impl Ev {
             hears
         };
         let V::ListSet(ls) = &said else { return Ok(said) };
-        let member = self.meet(ls.member.clone(), hears, Span::call_site())?;
+        let member = if watching { hears } else { self.meet(ls.member.clone(), hears, Span::call_site())? };
         // every event that arrived has its `place` in the whole run (`events.graph`, `Event`),
         // given by the runtime whatever its kind says: a whole number from 0
         let placed = self.placed();

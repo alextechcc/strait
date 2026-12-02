@@ -57,16 +57,16 @@ fn report(run: &mut Running, page: &mut Dom, e: BrowserEvent) -> (String, Vec<Co
 const COUNTER: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: EventHandler: Component: { receive: OnClick | Increment, count: events.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: EventHandler: Component: { events: [OnClick | Increment; _], count: events.len, view: button: { onclick: OnClick, body: f"{count}" } };
 counter: Counter: { id };
 panel: EventHandler: Component: {
     id,
-    receive: OnClick,
+    events:  [OnClick; _],
     send:    match event { _: OnClick => Increment: { to: counter }, _ => None },
     view:    button: { onclick: OnClick, body: "+1" },
 };
 Typed: { id, value: Str };
-Field: EventHandler: Component: { receive: Typed, typed: events[0].value ?? "", view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
+Field: EventHandler: Component: { events: [Typed; _], typed: events[0].value ?? "", view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
 name: Field: { id };
 page: BrowserPage: { id, view: div: { body: [counter, panel, name] } };
 "#;
@@ -111,7 +111,7 @@ Toggle: { id };
 Delete: { id };
 
 Row: EventHandler: Component: {
-    receive:   Toggle | Delete,
+    events:  [Toggle | Delete; _],
     title:   Str,
     done:    [t for t: Toggle in events].len % 2 == 1,
     deleted: events is [.., _: Delete, ..],
@@ -122,7 +122,7 @@ Row: EventHandler: Component: {
     ] },
 };
 Todos: EventHandler: Component: {
-    receive: Add,
+    events:  [Add; _],
     // (not `a`: with html.graph, `a` is the link element, and a pattern naming it tests for it)
     rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
@@ -189,17 +189,18 @@ fn the_page_html_is_the_view_with_its_keys() {
     let _ = commands::nodes;
 }
 
-/// An element that hears is an `EventHandler` narrowing its `receive`: what the browser reports
-/// on it, or on an element inside it, goes to the nearest one around whose `receive` takes it
+/// An element that hears is an `EventHandler` taking the browser's kinds (here, the set of its
+/// `events`): what the browser reports on it, or on an element inside it, goes to the nearest
+/// one around that takes it
 /// (an `id` alone makes nothing hear), as the library's event (`Click`, `KeyDown` with its
 /// `key`, the element's `target.value`).
 #[test]
 fn an_element_that_is_an_event_handler_hears_the_browser() {
     let (mut run, mut page) = start(
         r#"
-plus: button: EventHandler: { id, receive: Click, body: "+" };
+plus: button: EventHandler: { id, events: [Click; _], body: "+" };
 counter: { count: plus.events.len };
-title_box: input: EventHandler: { id, receive: (KeyDown: { key: "Enter" }) };
+title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
 named: [k.target.value for k in title_box.events][0] ?? "untitled";
 page: BrowserPage: { id, view: div: { body: [plus, span: { body: f"{counter.count}" }, title_box] } };
 "#,

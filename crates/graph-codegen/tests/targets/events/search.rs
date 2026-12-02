@@ -12,7 +12,7 @@
 //!   since it, and the first passes.
 //! - **`in_groups_of: 3` is a fixed buffer and a count** (`[Reading; 3]` and a `usize`): no
 //!   allocation, the group's size known when compiling. The third reading sends with
-//!   `receive` the group, newest first (`[c, b, a]`: `a` is the buffer's first), and empties
+//!   `event` the group, newest first (`[c, b, a]`: `a` is the buffer's first), and empties
 //!   the buffer.
 //! - Each rate's number is a `const` named for its field. What is sent goes to things
 //!   outside, known when compiling: one `Outputs` method per kind.

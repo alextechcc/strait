@@ -23,19 +23,16 @@ Closed: id;
 Open:   id;
 Locked: id;
 
-Door: EventHandler: {
-    receive: Push | Lock | Unlock,
-    status: match event {
-        Init => Closed,
-        e => match [state.status, e] {
-            [Closed, Push]   => Open,
-            [Open, Push]     => Closed,
-            [Closed, Lock]   => Locked,
-            [Locked, Unlock] => Closed,
-            [was, _]         => was,
-        },
+Door: EventHandler: { status: match event {
+    Init => Closed,
+    e: Push | Lock | Unlock => match [state.status, e] {
+        [Closed, Push]   => Open,
+        [Open, Push]     => Closed,
+        [Closed, Lock]   => Locked,
+        [Locked, Unlock] => Closed,
+        [was, _]         => was,
     },
-};
+} };
 
 //! The kind holds the logic, so a door can be given the events it took by hand, newest first.
 //! Both statements about `check` hold, so the program builds only if a door locked and then
@@ -92,18 +89,26 @@ moves: [Moved; _];
 
 front_moves: EventHandler: {
     id,
-    receive: (Changed: { of: front_door.status }),
     send: match event {
-        c: Changed => Moved: { to: moves, door: "front", old: c.old, new: c.new },
-        _          => None,
+        c: Changed: { of: front_door.status } => Moved: {
+            to:   moves,
+            door: "front",
+            old:  c.old,
+            new:  c.new,
+        },
+        _ => None,
     },
 };
 back_moves: EventHandler: {
     id,
-    receive: (Changed: { of: back_door.status }),
     send: match event {
-        c: Changed => Moved: { to: moves, door: "back", old: c.old, new: c.new },
-        _          => None,
+        c: Changed: { of: back_door.status } => Moved: {
+            to:   moves,
+            door: "back",
+            old:  c.old,
+            new:  c.new,
+        },
+        _ => None,
     },
 };
 

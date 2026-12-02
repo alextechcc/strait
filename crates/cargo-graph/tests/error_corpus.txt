@@ -698,6 +698,38 @@ error[E-MATCH]: no arm of this `match` fits the value `5`
   = help: add an arm for it, or `_ => never` to give no value there
 
 
+## event match with a misspelt kind
+
+Click: { id };
+Reset: { id };
+Clicks: EventHandler: { count: match event { Init => 0, Click => state.count + 1, Rest => 0 } };
+clicks: Clicks: { id };
+
+error[E-EVENT-KIND]: `Rest` names no kind of event: a `match event` takes the kinds its arms name
+ --> program.graph:3:83
+  |
+3 | Clicks: EventHandler: { count: match event { Init => 0, Click => state.count + 1, Rest => 0 } };
+  |                                                                                   ^^^^
+  = because: what a value's `match event` names is what it takes, so a bare name there is read, never made (book, "A value that handles events")
+  = help: did you mean `Reset`? To name every other event, write `_`; to name the event of a kind, `e: Reset`
+
+
+## event match on a name that is no kind
+
+limit: 3;
+Click: { id };
+Clicks: EventHandler: { count: match event { Init => 0, Click => state.count + 1, limit => 0 } };
+clicks: Clicks: { id };
+
+error[E-EVENT-KIND]: `limit` names no kind of event: it is `3`
+ --> program.graph:3:83
+  |
+3 | Clicks: EventHandler: { count: match event { Init => 0, Click => state.count + 1, limit => 0 } };
+  |                                                                                   ^^^^^
+  = because: what a value's `match event` names is what it takes (book, "A value that handles events")
+  = help: name a kind of event (`Click`), or write `_` for every other event
+
+
 ## pattern that fits in several ways
 
 [..a, ..b]: [1, 2, 3];

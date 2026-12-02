@@ -19,32 +19,34 @@ Pressed: { id };
 
 score: EventHandler: Component: {
     id,
-    receive: Point,
-    points:  events.len,
-    view:    h2: { body: f"{points} points" },
+    events: [Point; _],
+    points: events.len,
+    view:   h2: { body: f"{points} points" },
 };
 
 bonus: EventHandler: Component: {
     id,
-    receive: Pressed,
-    send:    match event { _: Pressed => Point: { to: score }, _ => None },
-    view:    button: { onclick: Pressed, body: "+1 point" },
+    send: match event { _: Pressed => Point: { to: score }, _ => None },
+    view: button: { onclick: Pressed, body: "+1 point" },
 };
 
 //! ## Back to itself
 //!
 //! An event with no `to` goes outside the program, to the host. To send to itself, a thing
 //! names itself: each press of the bell sends the bell a `Ding`; a `Ding` sends nothing, so
-//! it ends there.
+//! it ends there. The bell takes what its `match event` names: `Pressed` and `Ding`.
 
 Ding: { id };
 
 bell: EventHandler: Component: {
     id,
-    receive: Pressed | Ding,
-    send:    match event { _: Pressed => Ding: { to: bell }, _ => None },
-    dings:   [d for d: Ding in events].len,
-    view:    button: { onclick: Pressed, body: f"ring ({dings} dings)" },
+    send: match event {
+        _: Pressed => Ding: { to: bell },
+        _: Ding    => None,
+        Init       => None,
+    },
+    dings: [d for d: Ding in events].len,
+    view:  button: { onclick: Pressed, body: f"ring ({dings} dings)" },
 };
 
 //! ## Stepping over another list
@@ -69,9 +71,9 @@ Complaint: { id, text: Str };
 inbox:     [Order | Complaint; _];
 
 Tray: EventHandler: Component: {
-    name:    Str,
-    receive: Order | Complaint,
-    view:    p: { body: f"{name}: {events.len}" },
+    name:   Str,
+    events: [Order | Complaint; _],
+    view:   p: { body: f"{name}: {events.len}" },
 };
 kitchen: Tray: { id, name: "kitchen" };
 manager: Tray: { id, name: "manager" };

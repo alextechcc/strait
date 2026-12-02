@@ -23,7 +23,7 @@ pub const LIBRARY: &str = r#"Turned:    { id, position: Int32 };
 Pressed:   { id };
 KnobEvent: Turned | Pressed;
 SetLed:    { id, on: Bool };
-Knob:      EventHandler: { receive: KnobEvent };
+Knob:      EventHandler: { events: [KnobEvent; _] };
 device:    Host: { rust: "knob::DeviceApp", things: Knob, events: KnobEvent, commands: SetLed };
 "#;
 
@@ -35,13 +35,13 @@ volume: Knob: {
     level: match event { t: Turned => t.position, Init => 0, _ => state.level },
     muted: [p for p: Pressed in events].len % 2 == 1,
 };
-mute_led: EventHandler: { id, receive: (Changed: { of: volume.muted }),
-    send: match event { c: Changed => SetLed: { to: volume, on: c.new }, Init => None } };
+mute_led: EventHandler: { id,
+    send: match event { c: Changed: { of: volume.muted } => SetLed: { to: volume, on: c.new }, Init => None } };
 
 TooLoud: { id, level: Int32 };
 pager:   Entity: { id };
-loud: EventHandler: { id, receive: (Changed: { of: volume.level > 80 }),
-    send: match event { Changed: { new: true } => TooLoud: { to: pager, level: volume.level }, _ => None } };
+loud: EventHandler: { id,
+    send: match event { Changed: { of: volume.level > 80, new: true } => TooLoud: { to: pager, level: volume.level }, _ => None } };
 "#;
 
 /// The device library's crate, written by hand once for every program that includes it.

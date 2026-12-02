@@ -38,7 +38,7 @@ fn counters() -> String {
     format!(
         r#"include "{}";
 Inc: {{ id }};
-Counter: EventHandler: Component: {{ receive: Inc, count: events.len, view: button: {{ onclick: Inc, body: f"{{count}}" }} }};
+Counter: EventHandler: Component: {{ events: [Inc; _], count: events.len, view: button: {{ onclick: Inc, body: f"{{count}}" }} }};
 apples: Counter: {{ id }};
 pears:  Counter: {{ id }};
 page: BrowserPage: {{ id, view: div: {{ body: [apples, pears] }} }};
@@ -70,7 +70,6 @@ Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 Viewer: EventHandler: {
-    receive: Open | ReadCompleted | ReadFailed,
     send:    match event { o: Open => Read: { to: files, path: o.value }, _ => None },
     shown:   match event {
         o: Open          => f"loading {o.value}",
@@ -99,9 +98,8 @@ Tick:       { id };
 Go:         { id };
 StartTimer: { id, every_ms: Int64 };
 Watcher: EventHandler: {
-    receive: Go | Tick,
     ticks:   [t for t: Tick in events].len,
-    send:    match event { _: Go => StartTimer: { to: clock, every_ms: 1000 }, _ => None },
+    send:    match event { _: Go => StartTimer: { to: clock, every_ms: 1000 }, Tick | Init => None },
 };
 watcher: Watcher: { id };
 "#;
