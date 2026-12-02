@@ -1185,4 +1185,3 @@ WALKTHROUGH.md.
 - **graph-web's syntax walks know `f"…"` by its form** (`Template: { … }`: `values.rs`'s roles,
   `definition.rs`'s field places), as the events lowering does (`is_fstring`): a text, whose
   holes are read.
-||||||| be8b8f9d
