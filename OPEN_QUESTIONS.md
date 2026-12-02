@@ -7723,6 +7723,13 @@ shouldn't use it - I guess unless you're doing like bold and italic and stuff."
 - **Attributes no library knows go in `x_attrs`**; a library such as `htmx.graph` adds its
   attributes to the well-known table so they sit at the top level (designer: "it could be
   x-attrs: {} and then we could have a htmx library which pulls it up to the top").
+- **Names (designer, same day):** a quoted name is always allowed where a name holds characters
+  a plain name cannot (`"data-row": "4"`), as in JSON and CUE; `-` stays an operator. The HTML
+  library uses underscores (`data_row`, `aria_label`, `hx_post`), written out with `-`. HTML's
+  pattern-named attributes are rules in `html.graph` over name patterns
+  (`k: Str for k in r"data_.*"`, `aria_.*` typed from ARIA's list), so they sit at the top level.
+  `type_`-style trailing underscores go (CLAUDE.md: never shape the language around a target's
+  reserved words): a program writes `type: "checkbox"`.
 - The designer: these are "not like 'never divert from this no matter what' decisions, but a
   direction". Design passes follow them as a direction, and propose a departure, with reasons,
   where a better shape turns up.
@@ -7869,6 +7876,26 @@ writes.
 
 ---
 
+**The designer's own framing (2026-12-01), which replaces the design pass's options above:**
+"I never said anything along the lines of what 'on' is. I said no 'onclick' or such, that
+there's one place where we list the events we're sensitive to, instead of duplicating it."
+The designer's options:
+
+1. `onclick: Click`, narrowed to emit the program's own event; HTML elements take a default
+   set (`Init | Click | … | Event`) so custom events still reach them.
+2. One `receives:` listing every event the value matches against.
+3. No list: the value matches on `event`, and the compiler works out the events it takes
+   from the kinds its patterns name (`Init | Click | Reset`); that set is what the browser
+   forwards and what can be sent to it. A value that reads events without matching names
+   them by the field's set (`events: [Click; _]`).
+4. Something else.
+
+Coordinator's recommendation: **3**, the only one where the events are named in exactly one
+place, and the same idea as implied dependencies (what you match is what you take). Under 3,
+a bare name in an event `match` that names no kind is an error, not a new name. Open: the
+designer has not chosen yet. The `on`, `in` and door machinery of the design pass is not the
+designer's and is withdrawn.
+
 ## 135. The names of a handler's fields, and `Init` as its first step (raised 2026-12-01 by the designer; DESIGN_EVENTS.md section 10.3)
 
 **What it is.** The designer: "I feel like the first event should always be Init. I feel like
@@ -7957,6 +7984,20 @@ and `startWith(x)`, the start put into the stream itself.
 **Recommendation: (a)**, with (d) if question 134 goes to (B).
 
 ---
+
+**Direction from the designer (2026-12-01):** "ok do event(s) and state(s) for now as a
+direction". The names are a pair, singular for this step and plural for every step so far:
+
+| | this step | every step so far |
+| --- | --- | --- |
+| the event | `event` (`Init` at the start) | `events` (`Init` not counted) |
+| the value before it | `state` | `states` (today's `history`) |
+
+`count: match event { Init => 0, Click => state.count + 1 }`. A bare kind in a pattern is
+matched as that set (`Init =>`, not `_: Init =>`); a name in a pattern only where the event's
+fields are read (`k: KeyDown => k.value`). This replaces the design pass's `on`, `latest`,
+`previous` and `history`. Which events a value takes is still question 134; the designer's
+options are written there.
 
 ## 136. Identity with no `id`: which definitions are kinds, which places take events, and how an event leaves with no `to` (raised 2026-12-01 by the designer's direction in question 133; DESIGN_EVENTS.md section 10.5)
 
@@ -8293,3 +8334,39 @@ it.
 `Template: { template, values }`; `Template`'s `value` is the provided `format!`; `format` is
 written over `Template`; `t"…"` is gone. The lexer and the parser measured no slower
 (IMPLEMENTATION_LOG, 2026-12-01, "f-strings are templates").
+||||||| 95770b68
+## 139. One read, the member at a key: `x.name` and `x[key]`, with computations as members given by a rule (raised and decided by the designer, 2026-12-01)
+
+**What it is.** Getting something out of a value had four forms: a field (`s.len`), an index
+(`xs[0]`), narrowing a struct with givens and reading a result field by convention
+(`(replace: { text, this: "_", with: "-" }).value`), and operators that stand for the third
+(`a + b` narrows `a.add` and reads `.value`). The third uses `:`, which should only narrow, to
+pass inputs, and names its result `value` by habit; it clashed with an element's own `value`
+and pushed f-strings towards an implicit conversion.
+
+**Decided** (designer: "The [] syntax is approved and i think its very cool how it reads. It
+makes so much sense."):
+
+- **One read: the member of a value at a key.** `x.name` is that read with the key written as
+  a name; `x[k]` is the same read with the key worked out (any value). `x["title"]` is
+  `x.title`.
+- **A value's members are given one by one (`title: "milk"`) or by a rule over a set of keys**,
+  the form name-pattern fields already have, with any set as the keys:
+  `{ k: BODY for k in S }`. Reading `[x]` of it, with `x` in `S`, is `BODY` with `k` standing
+  for `x`.
+- **A computation with inputs is such a member**: `double: { n: n * 2 for n in Int }`,
+  `double[4]`; a type-class field with an input is one on the value:
+  `Money: m: { plus: { other: Money: { cents: m.cents + other.cents } for other in Money } }`,
+  `a.plus[b]`. Several inputs: the key is a struct, `text.replace[{ this: "_", with: "-" }]`.
+- **Every operator stands for one such read**, as the operator table says which field:
+  `a + b` is `a.add[b]`, `a ?? b` is `a.or[b]`.
+- **`:` only narrows.** No result field named `value` by convention; no implicit unwrapping.
+
+**Recommended, for the build:** a key no rule covers gives `None` (so `??` reads lists, maps and
+structs alike; a literal name nothing defines keeps a lint); two rules covering one key meet,
+as a field written twice does; a set as the key gives the set of members (lifting); a rule's
+members are kept per key (a memo table, `build.memoize`); in Rust a member at a literal name is
+a struct field, a rule over positions an index, a rule over inputs a `fn` or method
+(`text.replace(this, with)`). Migration: every `(x: { … }).value` in the library, book and
+programs becomes `x[{ … }]` or `x.op[…]`; library results named otherwise (`parts`,
+`text_after`) become the member itself.

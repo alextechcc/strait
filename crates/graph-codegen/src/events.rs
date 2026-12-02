@@ -322,6 +322,64 @@ fn flat_cases<'a>(c: Cases<'a>) -> V<'a> {
     V::Cases(Rc::new(Cases { scrut: c.scrut, arms, bind: c.bind }))
 }
 
+/// A choice (`match`, nested or not) of known texts, none empty and none to escape in HTML,
+/// as Rust: the text it chooses, lent (`match left { 1 => "item", _ => "items" }`).
+fn texts_choice(v: &V<'_>) -> Option<TokenStream> {
+    match v {
+        V::Text(t) if !t.is_empty() && !t.contains(['&', '<', '>', '"']) => {
+            let l = Literal::string(t);
+            Some(quote!(#l))
+        }
+        V::Cases(c) => {
+            let scrut = &c.scrut;
+            let mut arms = Vec::new();
+            for (p, x) in &c.arms {
+                arms.push((strip_binding(p), texts_choice(x)?));
+            }
+            // (a test and the other arm: `if`, as a Rust programmer writes it)
+            if let [(p0, x0), (p1, x1)] = arms.as_slice() {
+                let other = p1.to_string() == "_" || p0.to_string() == "true" && p1.to_string() == "false";
+                if other {
+                    let c = choice_cond(scrut, p0);
+                    let starts_if = matches!(x1.clone().into_iter().next(), Some(TokenTree::Ident(i)) if i == "if");
+                    return Some(if starts_if { quote!(if #c { #x0 } else #x1) } else { quote!(if #c { #x0 } else { #x1 }) });
+                }
+            }
+            let arms = arms.iter().map(|(p, x)| quote!(#p => #x,));
+            Some(quote!(match #scrut { #(#arms)* }))
+        }
+        _ => None,
+    }
+}
+
+/// The test that `scrut` fits the pattern `p` (of a `match` of two arms, the second the rest):
+/// `c`, `!c`, `xs.is_empty()`, `n == 0`, else `matches!`.
+fn choice_cond(scrut: &TokenStream, p: &TokenStream) -> TokenStream {
+    if let Some(c) = bool_condition(scrut, p) {
+        return c;
+    }
+    let literal = matches!(p.clone().into_iter().collect::<Vec<_>>().as_slice(), [TokenTree::Literal(_)]);
+    if !literal {
+        return quote!(matches!(#scrut, #p));
+    }
+    // (`(xs.len() as i64) == 0`: `xs.is_empty()`)
+    if p.to_string() == "0" {
+        if let [TokenTree::Group(g)] = scrut.clone().into_iter().collect::<Vec<_>>().as_slice() {
+            let v: Vec<TokenTree> = g.stream().into_iter().collect();
+            let n = v.len();
+            if n > 5 && g.delimiter() == Delimiter::Parenthesis {
+                if let (TokenTree::Punct(d), TokenTree::Ident(l), TokenTree::Group(e), TokenTree::Ident(a), TokenTree::Ident(_)) = (&v[n - 5], &v[n - 4], &v[n - 3], &v[n - 2], &v[n - 1]) {
+                    if d.as_char() == '.' && l == "len" && e.delimiter() == Delimiter::Parenthesis && e.stream().is_empty() && a == "as" {
+                        let base: TokenStream = v[..n - 5].iter().cloned().collect();
+                        return quote!(#base.is_empty());
+                    }
+                }
+            }
+        }
+    }
+    quote!(#scrut == #p)
+}
+
 /// A known value as a text to tell values apart by.
 fn known_text(v: &V<'_>) -> String {
     match v {
@@ -1518,6 +1576,24 @@ struct L<'a> {
     arm_was: RefCell<Option<TokenStream>>,
     /// The kept values the arm whose page parts are being written changed.
     arm_written: RefCell<BTreeSet<usize>>,
+    /// The nodes a part whose nodes come and go puts in, each written by a `const` or a
+    /// function of its own (`page`).
+    node_fns: RefCell<Vec<page::NodeFn>>,
+    /// The page's HTML is being written with the nodes' `const`s and functions.
+    node_calls: Cell<bool>,
+    /// The node whose function is being written (not written by itself).
+    skip_sig: RefCell<Option<String>>,
+    /// While a region's method is written: which arm each choice shows, by the value and the
+    /// pattern (`page`'s `choice_flags`), and where that is worked out (at the method's start, or
+    /// of a row's changes).
+    region_choices: RefCell<Vec<(String, TokenStream, TokenStream, bool)>>,
+    region_lets: RefCell<Vec<TokenStream>>,
+    row_lets: RefCell<Vec<TokenStream>>,
+    /// The rows whose own changes are being written.
+    region_row: Cell<Option<usize>>,
+    /// The program's fields worked out at run time to a number, by their Rust: a method that
+    /// reads one more than once works it out once, named for its field (`page`'s `bind_named`).
+    named: RefCell<Vec<(String, String)>>,
     /// The program's postlude (`graph_compiler::book::passes`), made the first time a pass is
     /// asked.
     postlude: RefCell<Option<Rc<graph_compiler::book::passes::Postlude>>>,
@@ -1691,6 +1767,14 @@ impl<'a> L<'a> {
             short_names: Cell::new(false),
             arm_was: RefCell::new(None),
             arm_written: RefCell::new(BTreeSet::new()),
+            node_fns: RefCell::new(Vec::new()),
+            node_calls: Cell::new(false),
+            skip_sig: RefCell::new(None),
+            region_choices: RefCell::new(Vec::new()),
+            region_lets: RefCell::new(Vec::new()),
+            row_lets: RefCell::new(Vec::new()),
+            region_row: Cell::new(None),
+            named: RefCell::new(Vec::new()),
             postlude: RefCell::new(None),
             kept_asked: Cell::new(0),
             warnings: RefCell::new(Vec::new()),
@@ -1953,6 +2037,18 @@ impl<'a> L<'a> {
             TRACE_FIELDS.with(|t| t.borrow_mut().push(format!("{}.{name}", o.path.join("."))));
         }
         let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.field_inner(o, name));
+        // (a number the program's field is worked out to from the program as it is now: named for
+        // the field where a method reads it more than once, `page`'s `bind_named`)
+        if let Ok(V::Rust(rv)) = &r {
+            let free = |n: &str| mentions(&rv.ts, n);
+            if !rv.place && matches!(rv.ty, Ty::I32 | Ty::I64) && matches!(self.moment(), Moment::Now) && self.page_row.get().is_none() && free("self") && !free("k") && !free("was_row") && !free("was") && syn::parse_str::<Ident>(name).is_ok() {
+                let t = rv.ts.to_string();
+                let mut nb = self.named.borrow_mut();
+                if !nb.iter().any(|(x, _)| *x == t) {
+                    nb.push((t, name.to_string()));
+                }
+            }
+        }
         if trace {
             TRACE_FIELDS.with(|t| t.borrow_mut().pop());
         }
@@ -2702,6 +2798,8 @@ impl<'a> L<'a> {
         let args = with.iter().map(|v| -> R<(TokenStream, Ty)> {
             match v {
                 V::Rust(r) => Ok((r.ts.clone(), r.ty.clone())),
+                // (a choice of known texts: the text it chooses, lent)
+                V::Cases(_) if texts_choice(v).is_some() => Ok((texts_choice(v).unwrap(), Ty::StrRef)),
                 other => {
                     let t = self.ty_of(other)?;
                     Ok((self.to_rust(other, &t)?, t))
@@ -3984,6 +4082,11 @@ impl<'a> L<'a> {
         if let Moment::Before = self.moment() {
             if self.step_self.get() == Some(k) {
                 return Ok(V::rust(quote!(self), ty));
+            }
+            // a `bool` flipped by each event of the arm whose page parts are written was the
+            // other (as a row's is)
+            if self.kept.borrow()[k].flip && self.arm_written.borrow().contains(&k) {
+                return Ok(V::rust(quote!(!self.#id), ty));
             }
             if self.assigned.borrow().contains(&k) {
                 let b = format_ident!("before_{}", self.kept.borrow()[k].name);
@@ -5678,7 +5781,10 @@ impl<'a> L<'a> {
     /// fields, one per kind (each kind's updates are then known when compiling).
     fn arms_of(&self, i: usize) -> R<Vec<(TokenStream, Vec<TokenStream>)>> {
         let ty = self.member_ty(i)?;
-        let per_kind = |kinds: Vec<usize>| -> R<Vec<(TokenStream, Vec<TokenStream>)>> { kinds.into_iter().map(|k| self.arm_of(i, Some(k))).collect() };
+        let per_kind = |kinds: Vec<usize>| -> R<Vec<(TokenStream, Vec<TokenStream>)>> {
+            let arms = kinds.into_iter().map(|k| self.arm_of(i, Some(k))).collect::<R<Vec<_>>>()?;
+            Ok(self.merge_kind_arms(i, arms))
+        };
         let mut kinds = None;
         if let Ty::Kinds(x) = &ty {
             let (ks, external) = {
@@ -5705,6 +5811,99 @@ impl<'a> L<'a> {
             return Ok(split);
         }
         Ok(vec![(pat, body)])
+    }
+
+    /// The arms of one input's kinds (`In::V(k, E::A)`, …) that start with the same statements
+    /// and end with the same statements are one arm (`In::V(k, e)`): what they share around a
+    /// `match` on the kind, a row found once (`let Some(row) = … else { return };`, a row an arm
+    /// drops taken out in it), as a Rust programmer writes it.
+    fn merge_kind_arms(&self, i: usize, arms: Vec<(TokenStream, Vec<TokenStream>)>) -> Vec<(TokenStream, Vec<TokenStream>)> {
+        if arms.len() < 2 || self.cascades() {
+            return arms;
+        }
+        // `In::V(k, K)` or `In::V(K)`
+        let parts = |p: &TokenStream| -> Option<(TokenStream, Option<TokenStream>, TokenStream)> {
+            let v: Vec<TokenTree> = p.clone().into_iter().collect();
+            let [TokenTree::Ident(_), TokenTree::Punct(_), TokenTree::Punct(_), TokenTree::Ident(_), TokenTree::Group(g)] = v.as_slice() else { return None };
+            let head: TokenStream = v[..4].iter().cloned().collect();
+            match split_commas(g.stream()).as_slice() {
+                [k, kind] => Some((head, Some(k.clone()), kind.clone())),
+                [kind] => Some((head, None, kind.clone())),
+                _ => None,
+            }
+        };
+        let Some(ps) = arms.iter().map(|(p, _)| parts(p)).collect::<Option<Vec<_>>>() else { return arms };
+        if ps.iter().any(|(h, k, _)| h.to_string() != ps[0].0.to_string() || k.is_some() != ps[0].1.is_some()) {
+            return arms;
+        }
+        let bodies: Vec<Vec<TokenStream>> = arms.iter().map(|(_, b)| b.iter().filter(|x| !x.is_empty()).cloned().collect()).collect();
+        // the statements every arm starts with
+        let mut pre = 0;
+        while bodies.iter().all(|b| b.len() > pre && b[pre].to_string() == bodies[0][pre].to_string()) {
+            pre += 1;
+        }
+        // a row's arms: the rest is the row found (or dropped) and what is done with it
+        let rows = self.inputs.borrow()[i].rows;
+        let mut inners: Vec<Vec<TokenTree>> = Vec::new();
+        let mut found = None;
+        for b in &bodies {
+            let rest: TokenStream = b[pre..].iter().cloned().collect();
+            match rows {
+                Some(r) => {
+                    let map = ident(&self.rows.borrow()[r].name);
+                    let v: Vec<TokenTree> = rest.clone().into_iter().collect();
+                    let (Some(TokenTree::Group(g)), head) = (v.last(), v[..v.len().saturating_sub(1)].iter().cloned().collect::<TokenStream>()) else { return arms };
+                    if g.delimiter() != Delimiter::Brace {
+                        return arms;
+                    }
+                    if head.to_string() == quote!(if let Some(row) = self.#map.get_mut(&k)).to_string() {
+                        found = Some(quote!(let Some(row) = self.#map.get_mut(&k) else { return };));
+                        inners.push(g.stream().into_iter().collect());
+                    } else if head.to_string() == quote!(if self.#map.remove(&k).is_some()).to_string() {
+                        inners.push(quote!(self.#map.remove(&k);).into_iter().chain(g.stream()).collect());
+                    } else {
+                        return arms;
+                    }
+                }
+                None => inners.push(rest.into_iter().collect()),
+            }
+        }
+        if rows.is_some() && (found.is_none() || !inners.iter().any(|x| mentions(&x.iter().cloned().collect(), "row"))) {
+            return arms;
+        }
+        // the statements every arm ends with (whole statements: after a `;` or a block)
+        let mut post = 0;
+        while inners.iter().all(|x| x.len() > post && x[x.len() - 1 - post].to_string() == inners[0][inners[0].len() - 1 - post].to_string()) {
+            post += 1;
+        }
+        let ends_statement = |x: &[TokenTree], n: usize| {
+            n == 0 || n == x.len() || matches!(&x[x.len() - 1 - n], TokenTree::Punct(p) if p.as_char() == ';') || matches!(&x[x.len() - 1 - n], TokenTree::Group(g) if g.delimiter() == Delimiter::Brace)
+        };
+        while post > 0 && !inners.iter().all(|x| ends_statement(x, post)) {
+            post -= 1;
+        }
+        if pre == 0 && post == 0 {
+            return arms;
+        }
+        let tail: TokenStream = inners[0][inners[0].len() - post..].iter().cloned().collect();
+        let k = ps[0].1.as_ref().map(|_| if arms.iter().any(|(p, b)| mentions(p, "k") || b.iter().any(|x| mentions(x, "k"))) { quote!(k,) } else { quote!(_,) });
+        let head = &ps[0].0;
+        let kinds: Vec<TokenStream> = ps
+            .iter()
+            .zip(&inners)
+            .map(|((_, _, kind), x)| {
+                let mut body: TokenStream = x[..x.len() - post].iter().cloned().collect();
+                // (an arm's value that gives nothing, `self.rows.retain(…)`: a statement)
+                let text = body.to_string();
+                if text.ends_with(')') {
+                    body = quote!(#body;);
+                }
+                arm_code(kind, &[body])
+            })
+            .collect();
+        let start = &bodies[0][..pre];
+        let body = vec![quote!(#(#start)* #found match e { #(#kinds)* } #tail)];
+        vec![(quote!(#head(#k e)), body)]
     }
 
     fn arm_of(&self, i: usize, kind: Option<usize>) -> R<(TokenStream, Vec<TokenStream>)> {
@@ -6118,6 +6317,7 @@ impl<'a> L<'a> {
             // (the page's functions are written again, from what is kept as it is now)
             self.page_fns.borrow_mut().clear();
             self.page_methods.borrow_mut().clear();
+            self.node_fns.borrow_mut().clear();
             if pass == 1 {
                 self.keep_policy()?;
                 self.settled.set(true);
@@ -6139,6 +6339,7 @@ impl<'a> L<'a> {
         }
         self.page_fns.borrow_mut().clear();
         self.page_methods.borrow_mut().clear();
+        self.node_fns.borrow_mut().clear();
         // (what was found after the keep policy was asked keeps what it reads as written)
         self.keep_policy_rest()?;
         self.start()?;
@@ -6157,6 +6358,8 @@ impl<'a> L<'a> {
         for r in self.quiet_rates() {
             arms.push(self.quiet_arm(r)?);
         }
+        // (the page's functions, with every node's `const` and function known)
+        self.finish_page()?;
         self.write(arms, first)
     }
 
@@ -6908,9 +7111,13 @@ impl<'a> L<'a> {
         if self.places_used.get() {
             snaps.push(quote!(let place = self.next_place; self.next_place += 1;));
         }
+        // (a value as it was at the start of the run, where an arm reads it so)
+        let read: TokenStream = arms.iter().flat_map(|(_, b)| b.iter().cloned()).collect();
         for &k in self.snapshots.borrow().iter() {
             let id = self.kept_ident(k);
-            snaps.push(quote!(let #id = self.#id;));
+            if reads_local(&read, &id.to_string()) {
+                snaps.push(quote!(let #id = self.#id;));
+            }
         }
         let body = if arms.len() == 1 {
             let (p, b) = &arms[0];

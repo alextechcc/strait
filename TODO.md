@@ -217,23 +217,31 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
     from a kept list on a page (P7's keyed list over a `Vec`), the first rows' words as
     `Cow<'static, str>` (decided against for now);
   - ~~TodoMVC's rows~~ Built (branch `todomvc-rust`, README T1–T6): `events/todomvc.rs`
-    rewritten by hand and generated (2.12), agreeing three ways (`events_agree::todomvc`). Left
+    rewritten by hand and generated (2.12, then 1.27), agreeing three ways (`events_agree::todomvc`). Left
     from it: a page app of TodoMVC from generated Rust (its elements send by handler fields,
     which `graph_html::serve` does not route: waits for every element being an `EventHandler`);
-    a row's own arm keeping only its row for the card's comparison (the map is cloned); the
-    theme's `data-theme` compared though it flips with each `SwitchTheme`; a choice of more than
-    two in a part whose nodes come and go; a text that may be empty among other nodes there;
-    `todo_html` written with a `match` and `push_str`s where one `format!` per arm would do;
+    a row's own arm keeping only its row for the card's comparison (the map is cloned: the
+    card's method reads the rows as they were by key on both sides, so keeping one row needs a
+    second form of `was`, the map with one row as it was; not done on branch `todomvc-tight`,
+    which kept the target's one form); a choice of more than two in a part whose nodes come and
+    go; a text that may be empty among other nodes there. ~~The theme's `data-theme` compared
+    though it flips~~ and ~~`todo_html` written with `push_str`s~~: done (branch `todomvc-tight`,
+    README T7–T9: the generated card as the target writes it, 1.27);
   - a node after a keyed list (its place depends on the rows); a page part whose text may be
     empty among other nodes (its later siblings' places move); the counter's text compared
     though its arm always changes it.
-- **The evaluator answers a browser that connects with a page of an earlier round when the
-  page's view is a thing** (`page: BrowserPage: { id, view: todomvc }`, TodoMVC): after a few
-  events, `connected <- Connected: { conn: page.id }` sends the page as it was several rounds
-  before (with `view: todomvc.view` it is right). Found on branch `todomvc-rust`
-  (`crates/graph-html/examples/ev_commands.rs` with a script of `todomvc <- NewTodo…` and
-  `connected <- …` lines); its three-way tests check only that one `Insertion` is sent there.
-  The evaluator's (`joined`'s `whole`); not looked into further.
+- **Built (`connect-stale`): the evaluator answered a browser that connects with a page of an
+  earlier round when the page's view is a thing** (`page: BrowserPage: { id, view: todomvc }`):
+  the page showed what the list itself heard but none of its rows' events. The cause: `Diff`
+  reads its `to` as `Shown` (`to: Shown`), and the meet of the list with `Shown` took no place,
+  since `Shown` (a statement of an included file that nothing narrows) counted as a value's
+  place of its own too, and two places meant none: the meet's rows were made again with ids of
+  no place (`_ → added → 0`), whose inputs are empty. Now a statement that writes no `id` gives
+  a meet no place (`Ev::thing_place`), so the list met with `Shown` is the list, at its place,
+  with its rows. `events_agree`'s TodoMVC and page-of-rows three-way tests compare the page a
+  browser that connects is sent with the evaluator's `page.view` after the same events (and the
+  whole commands with the generated app's); `sections` test
+  `a_page_whose_view_is_a_thing_is_sent_as_it_is_now_to_a_browser_that_connects`.
 - ~~**graph-html's `kept_agrees::todomvc_kept_agrees_with_compiling_again`**~~ Rewritten for the
   rows-as-things TodoMVC and on (slow tier, branch `lint-fixes`).
 
@@ -855,13 +863,21 @@ coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
   `List` for a list not at hand, the steps nearest first (`hall`, `Thermostat`, `Component`,
   `Html`, `EventHandler`), and a running page's card on the program the page runs (the
   `E-EVENTS` after the Inputs pane gave values: the topic `alarms`, given `[]`, was a list
-  and no address). Left: (1) a nested struct's fields have no `said` (only the value's own
-  fields have a flow), so a nested row's step cells are empty. (2) A set of structs not
+  and no address). The Flow view is now a struct per step laid out as the merged tree the
+  steps are, with every line (branch `flow-graph`, DESIGN_TYPES §8, "Flow: a struct per
+  step"). Left: (1) a nested struct's fields have no `said` (only the value's own fields have
+  a flow), so a nested row of the value has no lines. (2) A set of structs not
   named by one definition reads `None | {..} | {..}` (`hall.receive`, whose statement says
   `None | SetTarget | Reading`): naming a struct set by the definition it narrows, with the
   fields a library adds, would read better. (3) The Inputs pane offers a page on events'
   topics (`alarms`) as inputs, and the values it gives them are not the page's (the page runs
   on the program as typed): what `given` may hold of a page on events is the question.
+  (4) The Flow view's head of a step writes `from` after its name, so a name its braces copy
+  shows on the head (`big: sq: {` for `big: { ..sq, … }`), not as a `..sq,` row: the step
+  would need its copies apart from its chain (an outline's `ToolEntry.from` mixes them).
+  (5) Events 7's steps are about 1300 px wide: on a 1040 px screen, or a phone, they scroll
+  sideways (or fit, small); capping a step's rows nearer 34 characters, or letting a long
+  row wrap, would narrow it.
 - **Completion** offers no names of the scopes inside braces or patterns (the walk keeps no
   scope at a position), and after a `.` only the fields of a name of a file (`k.`), not of a
   field or a longer path (`k.room.`).

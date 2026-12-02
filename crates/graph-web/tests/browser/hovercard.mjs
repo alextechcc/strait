@@ -12,14 +12,16 @@
 //   opens on demand; no column grows with what is nested;
 // - a set of texts a template writes reads as the texts it is (`f"<div>…{Str}…"`), never a
 //   regex; a length is `Int64: >= 0`;
-// - Flow: a column for each step, read right to left: the value, the program's definitions
-//   nearest first, then the library's, the most general rightmost; each field
-//   said at a step marked there, the one that narrows it last most; a step hidden and shown
-//   again, kept in the browser with the view;
+// - Flow: each step drawn as its own struct, as written, laid out (ELK) as the merged tree
+//   the steps are, right to left: the value leftmost with every field, the most general
+//   rightmost; a line from each step to each step it narrows; for each field a line from
+//   each statement of it to the nearer one or to the value's row, port to port; no line
+//   crosses a struct; hovering a field lights its lines; a step folded to one line and the
+//   library's steps hidden, kept in the browser with the view;
 // - a list of 100, an endless one stopping at 1 000 members and ↓ showing more;
 // - a value that waits says for what;
 // - Events 7's `hall` (an `EventHandler` and a `Component`): every field, `history: [Self; _]`,
-//   no `?`; its flow from `hall` to `EventHandler`; a door given what it heard: its history's
+//   no `?`; its flow, two lines of steps meeting in `hall`; a door given what it heard: its history's
 //   members `Self`, each opening on demand (the running program's card: `tests/all/inspect.rs`);
 // - Enter makes a value the subject with a path at the top, Backspace goes back; C copies;
 // - a click pins the card, Esc closes it; Alt+Enter pins it at the caret;
@@ -113,10 +115,46 @@ async function shot(page, name) {
 
 const ROOM = "/// A room: its width and height, and the area they make.\nRoom: { w: Int32, h: Int32, area: w * h }";
 const row = async (page, name) => (await rows(page)).find(r => r.startsWith(name + " ") || r.startsWith(name + ":") || r.startsWith("▸ " + name) || r.startsWith("▾ " + name) || r.startsWith("• " + name)) || "";
-async function view(page, v) { await card(page).locator(`[data-view="${v}"]`).click(); await page.waitForTimeout(300); }
+async function view(page, v) {
+  await card(page).locator(`[data-view="${v}"]`).click(); await page.waitForTimeout(300);
+  if (v === "flow") await laid(page);
+}
+// the Flow view laid out
+async function laid(page) {
+  await page.waitForFunction(() => document.querySelector("#hovercard .hc-graph.laid") && window.__cardBusy !== true, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(200);
+}
+// The Flow view as drawn: each struct (its step's name, or "" for the value) with its box;
+// each line (merge `m`, from a step to a step it narrows or to the value; or field `f`, one
+// for each field a bundle carries from a step to a nearer step or the value), whether it is
+// lit; and each drawn piece (a merge line, a bundle's trunk, its lanes, a field's tap) that
+// passes through a struct it does not start or end at.
+async function graph(page) {
+  return card(page).locator(".hc-graph").evaluate(g => {
+    const rect = el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+    const nodes = [...g.querySelectorAll(".hc-gn")].map(n => ({ id: n.dataset.n, name: n.dataset.step || "", box: rect(n.querySelector(".hc-gb")), folded: n.classList.contains("folded") }));
+    const name = id => nodes.find(n => n.id === id)?.name ?? "?";
+    const svg = g.querySelector(".hc-gsvg"), m = svg.getScreenCTM();
+    const lines = [], crossing = [];
+    for (const e of g.querySelectorAll(".hc-ge")) {
+      const p = e.querySelector("path"), len = p.getTotalLength();
+      let crosses = "";
+      for (let d = 0; d <= len && !crosses; d += 3) {
+        const q = p.getPointAtLength(d).matrixTransform(m);
+        for (const n of nodes) if (n.id !== e.dataset.a && n.id !== e.dataset.b && q.x > n.box.l + 1 && q.x < n.box.r - 1 && q.y > n.box.t + 1 && q.y < n.box.b - 1) crosses = n.name || "the value";
+      }
+      const from = name(e.dataset.a), to = name(e.dataset.b), hot = e.classList.contains("hot");
+      if (crosses) crossing.push(`${from}>${to || "value"} ${e.dataset.fs || e.dataset.f || ""} through ${crosses}`);
+      if (e.classList.contains("hc-gm")) lines.push({ kind: "m", from, to, f: "", hot });
+      else if (e.dataset.fs) for (const f of e.dataset.fs.split(" ")) lines.push({ kind: "f", from, to, f, hot });
+    }
+    return { nodes, lines, crossing };
+  });
+}
+const rowText = async (page, step, f) => ((await card(page).locator(`.hc-gn[data-step="${step}"] .hc-gr[data-f="${f}"]`).textContent().catch(() => "")) || "").replace(/\s+/g, " ").trim();
 {
   const { ctx, page, errors } = await open({ width: 1300, height: 900 });
-  await page.evaluate(() => { try { localStorage.removeItem("graph.card.view"); localStorage.removeItem("graph.card.hidden"); } catch (e) {} });
+  await page.evaluate(() => { try { for (const k of ["view", "folded", "library", "fit"]) localStorage.removeItem("graph.card." + k); } catch (e) {} });
   await notebook(page, [ROOM, "kitchen: Room: { w: 3, h: 4 }", "squares: [n * n for n in 0..];\nfirst100: squares[..100]", "deep: { a: { b: { c: { d: 1, e: 2 } } }, xs: [1, 2] }",
     "Calibration: { offset: Int, gain: Rational }", "/// One channel: a calibration and a count in, a volt out.\nchannel: { cal: Calibration, count: Int32, volts: (count - cal.offset) * cal.gain };\nchannel.volts + 1"]);
 
@@ -134,21 +172,26 @@ async function view(page, v) { await card(page).locator(`[data-view="${v}"]`).cl
   await pin(page);
   // ---- Flow
   await view(page, "flow");
-  const heads = await card(page).locator(".hc-fs b").allTextContents();
-  check(heads.join(",") === "kitchen,Room", `kitchen flow: the steps right to left, kitchen then Room (${heads})`);
-  const wCells = await card(page).locator(".hc-row", { hasText: /^w/ }).locator(".hc-fc.said").count();
-  const wWins = await card(page).locator(".hc-row[data-p='w'] .hc-fc.wins").textContent().catch(() => "");
-  check(wWins.trim() === "3", `kitchen flow: w is said where it is narrowed, kitchen's 3 the last (${wWins})`);
-  const areaRoom = await card(page).locator(".hc-row[data-p='area'] .hc-fc.said").allTextContents();
-  check(areaRoom.length === 1 && areaRoom[0].includes("w * h"), `kitchen flow: area is Room's w * h (${areaRoom})`);
+  let g = await graph(page);
+  const x = n => g.nodes.find(k => k.name === n)?.box.l ?? NaN;
+  check(g.nodes.map(n => n.name).sort().join(",") === ",Room,kitchen" && x("") < x("kitchen") && x("kitchen") < x("Room"), `kitchen flow: the value, then kitchen, then Room, left to right (${g.nodes.map(n => n.name + "@" + Math.round(n.box.l))})`);
+  const lines = k => g.lines.filter(l => l.kind === k).map(l => `${l.from}>${l.to}${l.f ? "." + l.f : ""}`).sort().join(" ");
+  check(lines("m") === "Room>kitchen kitchen>", `kitchen flow: Room to kitchen, kitchen to the value (${lines("m")})`);
+  check(lines("f") === "Room>.area Room>kitchen.h Room>kitchen.w kitchen>.h kitchen>.w", `kitchen flow: a line for each statement of a field, to the nearer one or the value (${lines("f")})`);
+  check((await rowText(page, "kitchen", "w")) === "w: 3," && (await rowText(page, "Room", "area")) === "area: w * h,", `kitchen flow: each step as written (${await rowText(page, "kitchen", "w")} / ${await rowText(page, "Room", "area")})`);
+  check(g.crossing.length === 0, `kitchen flow: no line crosses a struct (${g.crossing})`);
+  await card(page).locator(".hc-gv .hc-row[data-f='w']").hover(); await page.waitForTimeout(150);
+  g = await graph(page);
+  check(g.lines.filter(l => l.hot && l.f === "w").map(l => l.from + ">" + l.to).sort().join(" ") === "Room>kitchen kitchen>" && await card(page).locator(".hc-gtap.hot").count() === 2, `kitchen flow: hovering w lights its path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to)})`);
   await shot(page, "flow-kitchen");
-  await card(page).locator('[data-hide="Room"]').click(); await page.waitForTimeout(300);
-  check(await card(page).locator(".hc-fs.hidden").count() === 1, "kitchen flow: Room's column hidden");
+  await card(page).locator('.hc-gtools [data-fold="Room"]').click(); await laid(page);
+  check(await card(page).locator(".hc-gn.folded").count() === 1 && /Room: \{\.\.\}/.test(await card(page).locator(".hc-gn.folded .hc-gh").textContent()), "kitchen flow: Room folded to one line");
+  check((await graph(page)).lines.filter(l => l.kind === "f" && l.from === "Room").length === 3, "kitchen flow: a folded step's lines start at its head");
   await page.keyboard.press("Escape");
-  await hover(page, "kitchen");
-  check(await card(page).locator(".hc-fs.hidden").count() === 1 && await card(page).locator('[data-view="flow"][aria-selected="true"]').count() === 1, "the view and the hidden step are kept for the next card");
+  await hover(page, "kitchen"); await laid(page);
+  check(await card(page).locator(".hc-gn.folded").count() === 1 && await card(page).locator('[data-view="flow"][aria-selected="true"]').count() === 1, "the view and the folded step are kept for the next card");
   await pin(page);
-  await card(page).locator('[data-show="Room"]').click(); await page.waitForTimeout(300);
+  await card(page).locator('.hc-gtools [data-fold="Room"]').click(); await laid(page);
   await view(page, "flat");
   await page.mouse.move(5, 890); await page.waitForTimeout(900);
   check(await card(page).isVisible(), "a pinned card stays when the pointer leaves");
@@ -183,8 +226,10 @@ async function view(page, v) { await card(page).locator(`[data-view="${v}"]`).cl
   check(aTitle.includes("{ b: { c: { d: 1, e: 2 } } }"), `deep: the whole value on hover (${aTitle})`);
   await shot(page, "flat-deep");
   await view(page, "flow"); await shot(page, "flow-deep");
-  const deepCells = await card(page).locator(".hc-fc.said").allTextContents();
-  check(deepCells.some(x => x === "{..}") && !deepCells.some(x => x.includes("b:")), `deep flow: what a step says is short too (${deepCells.join(" | ")})`);
+  const deepCells = await card(page).locator(".hc-gr").allTextContents();
+  check(deepCells.some(x => /a: \{\.\.\}/.test(x)) && !deepCells.some(x => x.includes("b:")), `deep flow: what a step says is short too (${deepCells.join(" | ")})`);
+  const dg = await graph(page);
+  check(dg.nodes.length === 2 && dg.lines.filter(l => l.kind === "m").length === 1 && dg.lines.filter(l => l.kind === "f").length === 2 && await card(page).locator("[data-lib]").count() === 0, `deep flow: one step, its line to the value and a line for each field; no library to hide (${JSON.stringify(dg.lines)})`);
   await view(page, "flat");
   await card(page).locator(".hc-row[data-p='a'] .hc-tw").click(); await page.waitForTimeout(300);
   check((await rows(page)).some(x => /^▸\s*b/.test(x)), `deep: its arrow opens it in place (${(await rows(page)).join(" | ")})`);
@@ -236,7 +281,7 @@ async function hoverHall(page) {
 }
 {
   const { ctx, page, errors } = await open({ width: 1300, height: 900 });
-  await page.evaluate(() => { try { localStorage.removeItem("graph.card.view"); localStorage.removeItem("graph.card.hidden"); } catch (e) {} });
+  await page.evaluate(() => { try { for (const k of ["view", "folded", "library", "fit"]) localStorage.removeItem("graph.card." + k); } catch (e) {} });
   const frame = await thermostat(page);
   check(!!frame, "Events 7: the page is shown");
   if (frame) {
@@ -251,27 +296,39 @@ async function hoverHall(page) {
     check(/view:?\s*\{\.\.\}/.test(b) && !/view:?\s*\{ /.test(b), `hall: view is {..} (${await row(page, "▸ view")})`);
     await shot(page, "flat-hall");
     await pin(page);
-    // the flow, right to left
+    // the flow: two lines of steps meeting in hall
     await view(page, "flow");
-    const heads = await card(page).locator(".hc-fs b").allTextContents();
-    // (`hall: Thermostat: Component: { … }`: Thermostat's steps, then Component's, then hall's)
-    check(heads.join(" ← ") === "hall ← Thermostat ← Component ← Html ← EventHandler", `hall flow: the value, the program's nearest first, then the library's, EventHandler rightmost (${heads.join(" ← ")})`);
-    // no column grows with what is nested: each is at most its cap wide
-    const widths = await card(page).locator(".hc-fh > *").evaluateAll(xs => xs.map(x => Math.round(x.getBoundingClientRect().width)));
-    check(widths.every(w => w <= 260), `hall flow: no column wider than its cap (${widths.join(", ")})`);
-    const cells = await card(page).locator(".hc-fc.said").allTextContents();
-    check(!cells.some(x => /\{ [a-z_]+: .*\{/.test(x)), `hall flow: nothing nested written out in a step's cell (${cells.filter(x => x.includes("{")).join(" | ")})`);
-    const tg = await card(page).locator(".hc-row[data-p='target'] .hc-fc.said").allTextContents();
-    check(tg.length === 1 && tg[0].includes("match receive"), `hall flow: target is narrowed in Thermostat (${tg})`);
-    const hi = await card(page).locator(".hc-row[data-p='history'] .hc-fc.said").evaluateAll(xs => xs.map(x => [x.textContent, x.title]));
-    check(hi.length === 1 && hi[0][0].startsWith("[..]") && hi[0][1].includes("..h"), `hall flow: history is EventHandler's, short, the whole on hover (${hi})`);
-    const wv = await card(page).locator(".hc-row[data-p='view'] .hc-fc.said").count();
-    check(wv === 2 && await card(page).locator(".hc-row[data-p='view'] .hc-fc.wins").count() === 1, "hall flow: view is said by Component and narrowed by hall, hall's the last");
+    let g = await graph(page);
+    const x = n => g.nodes.find(k => k.name === n)?.box.l ?? NaN;
+    check(x("") < x("hall") && x("hall") < x("Thermostat") && x("hall") < x("Component") && x("Thermostat") < x("EventHandler") && x("Component") < x("Html"),
+      `hall flow: the value leftmost, hall, then Thermostat and Component, then EventHandler and Html (${g.nodes.map(n => n.name + "@" + Math.round(n.box.l))})`);
+    const merge = g.lines.filter(l => l.kind === "m").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ");
+    check(merge === "Component>hall EventHandler>Thermostat Html>Component Thermostat>hall hall>value", `hall flow: a line from each step to each step it narrows (${merge})`);
+    const fields = await card(page).locator(".hc-gv .hc-row[data-f]").evaluateAll(rs => rs.map(r => r.dataset.f));
+    const toValue = new Set(g.lines.filter(l => l.kind === "f" && !l.to).map(l => l.f));
+    check(fields.length >= 17 && fields.every(f => toValue.has(f)), `hall flow: every field of the value has a line to its row (${fields.filter(f => !toValue.has(f))})`);
+    const again = g.lines.filter(l => l.kind === "f" && l.to).map(l => `${l.from}>${l.to}.${l.f}`).sort().join(" ");
+    check(/EventHandler>Thermostat\.receive/.test(again) && /Component>hall\.view/.test(again), `hall flow: a field narrowed again has a line from the farther statement to the nearer (${again})`);
+    check(g.crossing.length === 0, `hall flow: no line crosses a struct (${g.crossing})`);
+    check(!(await card(page).locator(".hc-gr").allTextContents()).some(x => /\{ [a-z_]+: .*\{/.test(x)), "hall flow: nothing nested written out in a step");
+    check(/target: match receive \{\.\.\}/.test(await rowText(page, "Thermostat", "target")), `hall flow: target is Thermostat's, short (${await rowText(page, "Thermostat", "target")})`);
+    const hi = await card(page).locator('.hc-gn[data-step="EventHandler"] .hc-gr[data-f="history"]').evaluate(x => [x.textContent, x.title]).catch(() => ["", ""]);
+    check(/history: \[\.\.\]/.test(hi[0]) && hi[1].includes("..h"), `hall flow: history is EventHandler's, short, the whole on hover (${hi})`);
+    check(/^▾\s*hall: Thermostat: Component: \{/.test((await card(page).locator('.hc-gn[data-step="hall"] .hc-gh').textContent()).trim()), "hall flow: hall's head as written");
+    await card(page).locator(".hc-gv .hc-row[data-f='receive']").hover(); await page.waitForTimeout(150);
+    g = await graph(page);
+    check(g.lines.filter(l => l.hot && l.f === "receive").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ") === "EventHandler>Thermostat Thermostat>value" && await card(page).locator(".hc-gtap.hot").count() === 2, `hall flow: hovering receive lights its whole path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to + "." + l.f)})`);
+    check(await card(page).locator(".hc-gr.hot").count() === 2, "hall flow: and its two statements");
     await shot(page, "flow-hall");
-    for (const n of ["Html", "EventHandler"]) { await card(page).locator(`[data-hide="${n}"]`).click(); await page.waitForTimeout(300); }
-    check(await card(page).locator(".hc-fs.hidden").count() === 2, "hall flow: two steps hidden");
-    await shot(page, "flow-hall-hidden");
-    for (const n of ["Html", "EventHandler"]) { await card(page).locator(`[data-show="${n}"]`).click(); await page.waitForTimeout(300); }
+    await card(page).locator("[data-lib]").click(); await laid(page);
+    g = await graph(page);
+    check(g.nodes.map(n => n.name).sort().join(",") === ",Thermostat,hall", `hall flow: the library's steps hidden (${g.nodes.map(n => n.name)})`);
+    await shot(page, "flow-hall-no-library");
+    await page.keyboard.press("l"); await laid(page);
+    check((await graph(page)).nodes.length === 6, "hall flow: L shows them again");
+    // the keyboard: ↓ selects a row and lights its field's lines
+    await card(page).focus(); await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.waitForTimeout(150);
+    check((await graph(page)).lines.some(l => l.hot) && await card(page).locator(".hc-gv .hc-row.sel.hot").count() === 1, "hall flow: ↓ lights the selected field's lines");
     await view(page, "flat");
     await page.keyboard.press("Escape");
   }
@@ -320,10 +377,14 @@ for (const scheme of ["light", "dark"]) {
     check(await c.isVisible() && (await c.getAttribute("data-pinned")) === "1" && box && box.width >= 380 && Math.abs(box.y + box.height - 844) < 3, `phone: a tap opens the card pinned, as a sheet across the bottom (${JSON.stringify(box)})`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "phone: nothing scrolls sideways");
     await shot(page, "phone-flat-hall");
-    await card(page).locator('[data-view="flow"]').tap(); await page.waitForTimeout(600);
+    await card(page).locator('[data-view="flow"]').tap(); await laid(page);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "phone flow: the page does not scroll sideways (the steps scroll inside the card)");
-    check(await card(page).locator(".hc-fs").count() >= 3, "phone flow: the steps are there");
+    check(await card(page).locator(".hc-gn").count() === 6 && await card(page).locator(".hc-gwrap").evaluate(w => w.scrollWidth > w.clientWidth), "phone flow: the steps are there, and scroll inside the card");
     await shot(page, "phone-flow-hall");
+    await card(page).locator("[data-fit]").tap(); await page.waitForTimeout(300);
+    check(await card(page).locator(".hc-gwrap").evaluate(w => w.scrollWidth <= w.clientWidth + 1), "phone flow: fit puts every step in the card's width");
+    await shot(page, "phone-flow-hall-fit");
+    await card(page).locator("[data-fit]").tap(); await page.waitForTimeout(200);
     // a door given what it heard, and a plain struct, both views
     await page.keyboard.press("Escape").catch(() => {});
     await card(page).locator('[data-view="flat"]').tap().catch(() => {});
@@ -338,7 +399,7 @@ for (const scheme of ["light", "dark"]) {
       if (await card(page).locator('[data-view="flat"][aria-selected="false"]').count()) { await card(page).locator('[data-view="flat"]').tap(); await page.waitForTimeout(500); }
       check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `phone ${w}: nothing scrolls sideways`);
       await shot(page, `phone-flat-${w}`);
-      await card(page).locator('[data-view="flow"]').tap(); await page.waitForTimeout(600);
+      await card(page).locator('[data-view="flow"]').tap(); await laid(page);
       await shot(page, `phone-flow-${w}`);
       await card(page).locator('[data-view="flat"]').tap(); await page.waitForTimeout(300);
     }

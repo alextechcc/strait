@@ -1018,7 +1018,8 @@ narrowed through. The choices:
   more than 100 opens by hundreds. Where a field is written (the step that narrows it last,
   else its statement) shows faintly on the row's hover. What the last event changed has a dot
   and "was …"; while compiling, "starts at …".
-- **Flow: a table read right to left.** Rows are the Fields view's rows; the first two
+- **Flow: a table read right to left** (replaced on branch `flow-graph`: "Flow: a struct per
+  step", below). Rows are the Fields view's rows; the first two
   columns the field and the value (now, a step ago, or while compiling); then a column for
   each step, the value's own braces first and the most general (`EventHandler`) last ("The
   order of the steps", below), each header `← name place ×`. A cell is what that step says of the field, shaded; the step that
@@ -1069,6 +1070,60 @@ narrowed through. The choices:
   the language, `order_flow` in the compiler's card, and the agreement test checks that they
   give the same steps in the same order. (Before, each name's chain was walked in turn, each
   name after those it narrows: `hall`, `Component`, `Html`, `Thermostat`, `EventHandler`.)
+- **Flow: a struct per step, as the merged tree the steps are (branch `flow-graph`; the
+  designer chose mockup (a) of five, "it keeps each definition looking like itself, nice and
+  compact, a defined bit of functionality", asked for a graph library so it reads better and
+  for the missing arrows, and: "the types are fundamentally a merged tree").** This replaces
+  the table read right to left ("Flow: a table read right to left", above). The choices:
+  - **The steps say the tree.** `ToolStep` has `from` (the names its statements narrow, as
+    written: their `:` chains' names, then the names their braces copy; as an outline's
+    `ToolEntry.from`) and `narrows` (the steps of the same flow among them; through a name
+    that is no step, `k: Alias: { … }` with `Alias: Room;`, the steps that name narrows,
+    breadth first, each once: `tool_step_narrows`). The compiler's card gives the same
+    (`FlowStep.from`, `narrows`, `Ev::link_flow`), and the agreement test compares both for
+    every top name (with a new text, two lines of steps meeting in `sq`, one through `Alias`,
+    and a copy). `hall: Thermostat: Component: { … }`: `hall` narrows `Thermostat` and
+    `Component`, `Thermostat` narrows `EventHandler`, `Component` narrows `Html`.
+  - **Each step is drawn as written, compactly**: its head as its statement writes it
+    (`hall: Thermostat: Component: {`, `EventHandler: h: {`: the name, then `from`), a row
+    for each field it writes (`target: match receive {..},`, the card's short forms), `}`;
+    above it where it is written (`cell 5`, or a "library" tag and `events.graph 65`). The
+    value is a struct too, leftmost: its name, "the value" (or "what it is now", "while
+    compiling"), and the Fields view's rows (carets open in place, ↑↓ select), each with a dot
+    in the colour of the step that narrows it last (a ring when that step is hidden). A step
+    has a colour of its own (eight, light and dark), on its border, its chip and its lines.
+  - **The layout is ELK's `layered` algorithm** (`/vendor/elkjs`, already vendored for the
+    Visualizer; run in its Web Worker), direction `LEFT` (the most general on the right, the
+    value on the left), orthogonal routing (no line crosses a struct: the browser test samples
+    every line against every box), `NETWORK_SIMPLEX` node placement (the value at the top and
+    the graph about a fifth shorter than `BRANDES_KOEPF` left it). Cytoscape was not used: the
+    structs are HTML (text, highlighting, carets, focus), so only the positions and the routes
+    are ELK's; the lines are an SVG under them. It is laid out only when the Flow view is
+    drawn, after the boxes are measured; a layout is kept by the shapes it was asked for (the
+    boxes' sizes, ports and edges), so hovering, selecting and redrawing the same card do not
+    lay it out again.
+  - **The lines.** A merge line from each step to each step that narrows it (head to head,
+    drawn clearly), and from the steps no step narrows to the value. For each field a step
+    writes, a line to the nearer statements of it (on each line of steps towards the value,
+    the first step that writes it again), else to the value's row: Events 7 has 21, among
+    them `EventHandler.receive` → `Thermostat.receive`, `Html.text` → `Component.text` and
+    `Component.view` → `hall.view`. They are **bundled**: the fields one step sends to one
+    struct are one ELK edge (a trunk between two ports beside the boxes), with a lane beside
+    each box and a tap from the lane to each field's row, port to port, so 21 field lines are
+    8 trunks and the layout stays a tree with a few long edges, not a tangle. Each struct is an
+    ELK node as wide as its box and its lanes (a lane 5 px). Field lines are faint by default;
+    hovering or tapping a field (in the value or in a step), or selecting a value's row with
+    ↑↓, lights its trunks, its taps and its statements; hovering or tapping a step's head
+    lights its lines.
+  - **Controls**: a chip for each step (nearest first) folds it to one line
+    (`▸ EventHandler: h: {..} 7 fields`; its lines then leave from its head), as does the ▾
+    at its head; "library" (and the key L) hides the steps not written in the cells; "fit"
+    scales the steps down to the card's width. The folded steps (by name), the library hidden
+    and fit are kept in the browser (`graph.card.folded`, `graph.card.library`,
+    `graph.card.fit`; `graph.card.hidden` is no longer read). The card is as wide as the
+    steps, up to the window (fitted: a wide card's 1040 px); on a phone, the sheet, the steps
+    scroll sideways inside the card ("Scroll sideways for the steps, or fit them" says so) and
+    the page never does. Keys as before; ↑↓ also light the selected field's lines.
 - **A running page's card follows the page.** A page on events runs on the program as
   typed (`notebook.rs`, `start_live`): the values the Inputs pane gives are not its. Its
   card hands its events in again to that same program (`inspect.rs`, `with_live(&b.src, …)`),

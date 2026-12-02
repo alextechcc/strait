@@ -114,12 +114,18 @@ pub struct Field {
 }
 
 /// One step of a value's flow: a definition it is narrowed from (`EventHandler`, then
-/// `Thermostat`, then `hall`'s own braces), where it is written, and what it says of each
-/// field it writes (the field, its statement's right on one line, and the statement's line).
+/// `Thermostat`, then `hall`'s own braces), where it is written, what it says of each field
+/// it writes (the field, its statement's right on one line, and the statement's line), the
+/// names its statements narrow as written (`from`: their `:` chains' names, then the names
+/// their braces copy) and the steps of the same flow it narrows (`narrows`: each name of
+/// `from` that is a step, and for one that is no step the steps it narrows, and so on), so
+/// that the steps are a merged tree (`tooling.graph`'s `ToolStep` says the same).
 #[derive(Clone, Debug)]
 pub struct FlowStep {
     pub place: Place,
     pub said: Vec<(String, String, usize)>,
+    pub from: Vec<String>,
+    pub narrows: Vec<String>,
 }
 
 /// Whether a struct made of the literals `keys` is of the kind of one of `selves` (each the
@@ -1069,6 +1075,7 @@ impl BookProgram {
             let mut flow = std::mem::take(&mut i.flow);
             let _ = self.request(|ev| {
                 ev.order_flow(&mut flow, &root);
+                ev.link_flow(&mut flow);
                 Ok(())
             });
             i.flow = flow;
@@ -1579,7 +1586,7 @@ impl Ev {
                     said.push((n.name.clone(), one_line(&st.right), st.span.start().line));
                 }
             }
-            out.push(FlowStep { place: Place { line: tops_line(&at), ..at }, said });
+            out.push(FlowStep { place: Place { line: tops_line(&at), ..at }, said, from: vec![], narrows: vec![] });
         }
         out
     }
@@ -1690,6 +1697,34 @@ impl Ev {
             out.insert(after.map_or(0, |i| i + 1), s.clone());
         }
         *flow = out;
+    }
+}
+
+impl Ev {
+    /// Each step's `from` (the names its definition narrows, as written: `flow_below`) and
+    /// `narrows` (the steps of the flow among them; through a name that is no step, the steps
+    /// it narrows, breadth first, each once), as `tool_steps` gives them.
+    pub(crate) fn link_flow(&self, flow: &mut [FlowStep]) {
+        let steps: Vec<String> = flow.iter().filter_map(|s| s.place.owner.clone()).collect();
+        for st in flow.iter_mut() {
+            let Some(name) = st.place.owner.clone() else { continue };
+            st.from = self.flow_below(&name);
+            let mut seen: Vec<String> = vec![name];
+            let mut queue: std::collections::VecDeque<String> = st.from.iter().cloned().collect();
+            let mut out: Vec<String> = Vec::new();
+            while let Some(k) = queue.pop_front() {
+                if seen.contains(&k) || seen.len() > 500 {
+                    continue;
+                }
+                seen.push(k.clone());
+                if steps.contains(&k) {
+                    out.push(k);
+                } else {
+                    queue.extend(self.flow_below(&k));
+                }
+            }
+            st.narrows = out;
+        }
     }
 }
 

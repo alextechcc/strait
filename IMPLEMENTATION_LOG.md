@@ -7948,3 +7948,122 @@ new names); `sections` `tooling::` and `s10_library_edge_cases` (lengths `Int64:
 checks, all pass, among them short forms in both views, the title with the whole value, no
 regex, no long bound, the new order, columns at most their cap, phone shots of `hall`, a door
 given what it heard and a plain struct in both views. Not run: the full tiers.
+
+
+## 2026-12-01 — A browser that connects is sent the page as it is now, when the page's view is a thing (branch `connect-stale`)
+
+Found on `todomvc-rust` (TODO.md): with `page: BrowserPage: { id, view: todomvc }`, a browser
+that connects after some events was sent a page of earlier rounds; with `view: todomvc.view` it
+was right. No meaning changed.
+
+**What the stale page was.** Reproduced with `crates/graph-html/examples/ev_commands.rs` (a
+script of `todomvc <- NewTodo…`, `todomvc → added → 0 <- Toggle`, `connected <- Connected…`):
+the page sent showed every todo added, the theme and the filter (what the list itself heard)
+but none of the rows' events (a ticked todo not done, the count not lowered). So it was not an
+old value kept through a twin: `(Diff: { from: [], to: todomvc }).to.added` held rows with ids
+`_ → added → 0`, whose inputs are empty, where `todomvc.added` holds `todomvc → added → 0`.
+
+**The cause.** `Diff` reads its `to` as `Shown` (`to: Shown`), so the list there is the meet of
+`todomvc` and `Shown`. A meet takes the place of a side at a value's own place (page-2,
+`sets.rs`, `Ev::thing_place`: "a value narrowed is that value still"), but only when the other
+side is at none or the same. `Shown` is a statement of an included file (`html.graph` is the
+program's, not the library's) that nothing narrows with a written `:`, so it counted as a
+value's place too ("Shown"): two places, and the meet took none. Its `added` was worked out
+again in its own braces, and each row's `id[k]` was anchored at a place of no name. A page whose
+view is `todomvc.view` meets a `div` that holds the rows already made, so it was right.
+
+**The fix** (`eval.rs`, `Ev::thing_place`): a statement that writes no `id` gives no place of
+its own to a meet: what makes things is what writes ids, the same rule by which the event
+runtime finds the program's things (`vol.rs`, `makes_id`; its comment already named `Shown` as
+no thing). The list met with `Shown` is the list, at its place, with its rows and what they
+heard. (The designer's direction "identity is the path, no id", OPEN_QUESTIONS 133, would
+change what marks a thing; this rule and the runtime's then change together.)
+
+**Tests.**
+
+- `events_agree::todomvc::the_three_agree` and `events_agree::page::the_three_agree`: at each
+  `Connected`, the commands sent are the generated app's (TodoMVC compared only that one
+  `Insertion` was sent), and the page a browser builds from them is the evaluator's
+  `page.view` after the same events (`page::sent_is_the_page_now`). Without the fix TodoMVC's
+  fails; the page of rows (its view a `div`) passed before and after.
+- `sections` (`events.rs`): `a_page_whose_view_is_a_thing_is_sent_as_it_is_now_to_a_browser_that_connects`,
+  a list of rows that are things, read by the page through `of: Shown`, connected after three
+  events (two added, a row ticked): `"2 rows, 1 ticks"` (it was `"2 rows, 0 ticks"`).
+
+Tests run: graph-compiler lib (64) and `sections` (807); graph `all` filtered to `event` (86:
+`events_agree`, `event_examples`); graph-html lib and `all`, and its `--ignored slow::`
+(`kept_agrees`, 15); graph-web `todomvc` with its ignored ones (10, `memory_per_event` among them). Not run: the full tiers.
+## 2026-12-01 — TodoMVC's generated Rust as its target writes it (branch `todomvc-tight`)
+
+The generated TodoMVC app (`crates/graph-web/examples/todomvc.graph`) went from 1,009 lines to
+604 against the target's 475 (2.12 to 1.27; `targets_compare`'s ceiling 2.15 to 1.28). Rules in
+the targets README, T6 (its last paragraph) and T7–T9. The target was not changed: it already
+wrote what the generator now writes. Every other events program's Rust is the same, byte for
+byte (`pretty` at the branch start against the branch: the 36 target `PROGRAM`s and every
+`.graph` with an `EventHandler` or a `BrowserPage`, 75 programs).
+
+- **The differences found** (the generated card against the target's): each command at its
+  path in full (`Step::Key("todo-list".into()), Step::Key(k.to_string()), …`); the counts
+  (`left`, `completed`) worked out again at each read; the node put in written again where
+  `page_html` writes it (the foot and the list twice); choices of known texts compared as
+  texts made (`.to_string()`), the counter's text made twice to compare; a flag set and unset in
+  two commands; the three tabs written out three times; the rows' test written out four times;
+  the todo's class (three texts) written out three times; `todo_html` with `push_str`s; one arm
+  per kind of a todo's events, each finding the row and comparing the card; the theme's
+  `data-theme` compared though it flips, and the theme kept at the start of `handle` for it.
+- **The rules** (generic; `events/page.rs` and `events.rs`): a `bool` an arm flips read as it was
+  is `!self.x`, so what shows it is not compared (T7, as P8 says of a row's); a value kept at the
+  start of `handle` only where an arm reads it; in a region's method, `key(…)` steps, paths in a
+  row's changes from the row's element, the choices' flags once at the start and shared by
+  choices of the same value, numbers of fields read more than once named for their fields
+  (`bind_named`), choices of two texts compared by their test, a text of one number by the
+  number, one command for a flag, a run of statements that differ only in constants one walk of
+  them (`roll`) (T8); each node a region puts in written by a `const` or a function named for
+  its key, shared by `page_html`, the row's function and the other nodes' (`node_fn`,
+  `finish_page`), a choice in HTML one `format!` (an `if` for two arms), the row's choice of
+  three texts a `const fn` (`todo_class`), the rows' test a `const fn` named for the list
+  (`visible`) (T9); the arms of an input's kinds that share their start and end one arm around a
+  `match` on the kind (T6).
+- **TODO's left-overs**: `data-theme` no longer compared (T7). The map cloned for a todo's own
+  event is still cloned: the card's method reads the rows as they were by key, so keeping only
+  the todo needs a second form of `was` (the map with one row as it was); left in TODO.
+
+Tests run (each capped): cargo-graph `targets_compare`; graph `event` (`events_agree`,
+`event_examples`) and its slow cases; graph `rust`; graph-codegen `targets` and its slow cases.
+Not run: the full tiers.
+
+## 2026-12-01 — The hover card's Flow view: a struct per step, as the merged tree the steps are (branch `flow-graph`; DESIGN_TYPES §8)
+
+The designer chose mockup (a) of five ("it keeps each definition looking like itself, nice
+and compact, a defined bit of functionality"), asked for a graph library so it reads better
+and for the arrows it lacked, and said "the types are fundamentally a merged tree". The
+choices are DESIGN_TYPES §8, "Flow: a struct per step".
+
+- **The steps say the tree, in the language and in the compiler alike.** `ToolStep` gains
+  `from` (the names its statements narrow, as written) and `narrows` (the flow's steps among
+  them, through names that are no step: `tool_step_narrows`, `tool_step_narrows_next`, new
+  library names, frozen list updated); `tool_steps` builds the steps, then their `narrows`.
+  `FlowStep` gains the same two (`Ev::link_flow`, after `order_flow`); `/api/inspect`'s
+  `flow` carries them from either (`flow_json`, `merge_flow` in graph-web's `inspect.rs`).
+  The agreement test compares them for every top name; `tooling::the_steps_are_a_merged_tree`
+  (new) checks `sq: Alias: Named` (narrows `Named`, `Shape` through `Alias`) and a copy.
+- **The view** (`page.html`: `cardFlowModel`, `cardFlowHtml`, `cardFlowGraph`,
+  `cardFlowApply`, `cardFlowFit`, `cardFlowLayout`, `cardLight`): the value leftmost with every
+  field, each step as its own compact struct as written; ELK `layered` (vendored, in its
+  worker), direction LEFT, orthogonal, network-simplex placement, laid out only when the Flow
+  view is drawn and kept by shape. Merge lines head to head; field lines bundled per (step,
+  struct): a trunk ELK routes, a lane beside each box, a tap to each row, port to port; faint,
+  lit by hovering or tapping a field or a step, or by ↑↓. Chips fold a step to one line,
+  "library" (L) hides the library's steps, "fit" scales to the width; kept in the browser.
+  The card is as wide as its steps up to the window. The old table's CSS and
+  `graph.card.hidden` are gone.
+
+**Tests** (targeted): graph-compiler `sections` `tooling::` (the agreement test with `from`
+and `narrows`, the new merged-tree test) and lib `the_names_every_program_sees_are_frozen`;
+graph-web `inspect` (`a_handler_and_its_history`: `front` narrows `Door`, `Door` narrows
+`EventHandler`), `definition`, `tools`, `repl`. Browser: `hovercard.mjs` rewritten for the
+graph (debug server on 8841, capped): the order left to right, every merge line, every value
+field's line, the lines a field narrowed again has, no line through a struct, hover lighting
+a field's whole path, fold, library hidden and L, ↑↓, phone scroll and fit: 72 checks, all pass (after merging `book-implementation-wip`).
+Screenshots (desktop, hover, library folded and hidden, a door, a plain struct, one step,
+phone, phone fitted, dark) in the session's scratchpad `flow-graph/`. Not run: the full tiers.

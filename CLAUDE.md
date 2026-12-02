@@ -72,6 +72,10 @@ it: `const` wherever a value is known, `dyn`, enums and maps only where they mak
 Each codegen target in `crates/graph-codegen/tests/targets/` is hand-written first; the
 generator is changed to match it.
 
+Never shape the language around Rust's (or any target's) reserved words. A program writes
+`type: "checkbox"`; the generator maps a name that is a keyword of its target (`r#type`, or a
+rename it owns). No `type_`-style workarounds in programs or libraries (designer, 2026-12-01).
+
 ## Design questions
 
 The work in order is ROADMAP.md; the working designs are DESIGN_EVENTS.md (events),

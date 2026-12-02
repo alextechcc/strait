@@ -513,8 +513,9 @@ struct Card {
     definition: Option<String>,
     doc: Option<String>,
     /// The steps its value is narrowed through, the most general first, each with the fields
-    /// it writes (in order of their names).
-    steps: Vec<(String, Vec<String>)>,
+    /// it writes (in order of their names), the names it narrows as written (`from`) and the
+    /// steps it narrows (`narrows`: the merged tree the Flow view draws).
+    steps: Vec<(String, Vec<String>, Vec<String>, Vec<String>)>,
 }
 
 /// The names `text` writes at its top (each once, at its first statement), with where the
@@ -578,7 +579,9 @@ fn my_cards(text: &str, names: &[(String, (usize, usize))]) -> Result<(Vec<Card>
             "card{k}_: (tool_hover: {{ file: file_, text: text_, at: {{ line: {line}, col: {col} }} }}).value;\n\
              sets{k}_: card{k}_.sets;\ndefinition{k}_: card{k}_.definition;\ndoc{k}_: card{k}_.doc;\n\
              steps{k}_: [st.name for st in card{k}_.steps];\n\
-             said{k}_: [(join: {{ parts: [x.name for x in st.said], by: \" \" }}).text for st in card{k}_.steps];\n"
+             said{k}_: [(join: {{ parts: [x.name for x in st.said], by: \" \" }}).text for st in card{k}_.steps];\n\
+             from{k}_: [(join: {{ parts: st.from, by: \" \" }}).text for st in card{k}_.steps];\n\
+             narrows{k}_: [(join: {{ parts: st.narrows, by: \" \" }}).text for st in card{k}_.steps];\n"
         ));
     }
     let p = graph_compiler::Source::text(&src).evaluate().map_err(|e| format!("tool_hover does not build: {e}"))?;
@@ -586,11 +589,19 @@ fn my_cards(text: &str, names: &[(String, (usize, usize))]) -> Result<(Vec<Card>
     let mut cards = Vec::new();
     for k in 0..names.len() {
         let said = texts_of(&show(&format!("said{k}_"))?);
+        let from = texts_of(&show(&format!("from{k}_"))?);
+        let narrows = texts_of(&show(&format!("narrows{k}_"))?);
+        let words = |t: &String| t.split_whitespace().map(str::to_string).collect::<Vec<_>>();
         cards.push(Card {
             sets: texts_of(&show(&format!("sets{k}_"))?),
             definition: text_or_none(&show(&format!("definition{k}_"))?),
             doc: text_or_none(&show(&format!("doc{k}_"))?),
-            steps: texts_of(&show(&format!("steps{k}_"))?).into_iter().zip(said).map(|(n, f)| (n, sorted_words(&f))).collect(),
+            steps: texts_of(&show(&format!("steps{k}_"))?)
+                .into_iter()
+                .zip(said)
+                .zip(from.iter().zip(&narrows))
+                .map(|((n, f), (a, b))| (n, sorted_words(&f), words(a), words(b)))
+                .collect(),
         });
     }
     Ok((cards, texts_of(&show("values_")?)))
@@ -617,7 +628,12 @@ fn their_cards(text: &str, names: &[(String, (usize, usize))], values: &[String]
             doc: docs.entries.iter().find(|e| e.name == *n).and_then(|e| e.doc.clone()),
             steps: p
                 .inspect(n, &graph_compiler::book::inspect::Ask { level: 3, ..Default::default() })
-                .map(|i| i.flow.iter().map(|s| (s.place.owner.clone().unwrap_or_default(), sorted_words(&s.said.iter().map(|x| x.0.clone()).collect::<Vec<_>>().join(" ")))).collect())
+                .map(|i| {
+                    i.flow
+                        .iter()
+                        .map(|s| (s.place.owner.clone().unwrap_or_default(), sorted_words(&s.said.iter().map(|x| x.0.clone()).collect::<Vec<_>>().join(" ")), s.from.clone(), s.narrows.clone()))
+                        .collect()
+                })
                 .unwrap_or_default(),
         })
         .collect())
@@ -661,6 +677,7 @@ fn the_card_says_what_the_compilers_card_says() {
         "Shape: { sides: Int32 };\nNamed: { name: Str };\nsq: Shape: Named: { sides: 4, name: \"square\" };\nhall: sq;\n",
         "Room: r: { w: Int32, h: Int32, area: r.w * r.h };\n/// the long one\nlong: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];\n",
         "x: (1 + 2);  // three\ny: (1 + 2) * (3 + 4);\nz: {\n    a: 1,   // one\n    b: \"//\",\n};\n",
+        MERGED,
     ];
     for text in small {
         if let Err(e) = cards_agree(text) {
@@ -673,6 +690,21 @@ fn the_card_says_what_the_compilers_card_says() {
             panic!("{f}: tool_hover and the compiler's card differ:\n{e}");
         }
     }
+}
+
+/// Two lines of steps meeting in `sq`, one through a name that is no step (`Alias`).
+const MERGED: &str = "Shape: { sides: Int32 };\nNamed: { name: Str };\nAlias: Shape;\nsq: Alias: Named: { sides: 4, name: \"square\" };\nbig: sq: { ..sq, label: \"big\" };\n";
+
+/// The steps are a merged tree: each says the names it narrows as written (`from`) and the
+/// steps it narrows (`narrows`), through a name that is no step.
+#[test]
+fn the_steps_are_a_merged_tree() {
+    let names = top_names(MERGED);
+    let (cards, _) = my_cards(MERGED, &names).unwrap_or_else(|e| panic!("{e}"));
+    let at = |n: &str| &cards[names.iter().position(|(m, _)| m == n).unwrap()];
+    let steps = |n: &str| at(n).steps.iter().map(|(s, _, f, k)| format!("{s} from {} narrows {}", f.join(" "), k.join(" "))).collect::<Vec<_>>();
+    assert_eq!(steps("sq"), ["Shape from  narrows ", "Named from  narrows ", "sq from Alias Named narrows Named Shape"]);
+    assert_eq!(steps("big").last().map(String::as_str), Some("big from sq sq narrows sq"));
 }
 
 /// The programs of the repository whose cards are compared (`AGREE` as it was when the cards

@@ -178,6 +178,11 @@ fn a_handler_and_its_history() {
     assert!(said(&v, "EventHandler", "history").unwrap().starts_with("[{ ..h"), "{v:#}");
     assert_eq!(said(&v, "Door", "pushes").as_deref(), Some("received.len"));
     assert_eq!(row(&v, "receive")["said"], json!([0, 1]));
+    // the steps are a merged tree: each with the steps it narrows (the Flow view's edges)
+    let narrows = |n: &str| v["flow"].as_array().unwrap().iter().find(|s| s["name"] == n).map(|s| s["narrows"].clone());
+    assert_eq!(narrows("front"), Some(json!(["Door"])), "{v:#}");
+    assert_eq!(narrows("Door"), Some(json!(["EventHandler"])), "{v:#}");
+    assert_eq!(narrows("EventHandler"), Some(json!([])), "{v:#}");
     // given what it heard, `history` is the value one step ago, each `Self`, opened on demand
     let mut g = Book::new(&["Push: { id };\nDoor: EventHandler: { receive: None | Push, pushes: received.len };\nfront: Door: { received: [Push, Push] };"]);
     let v = g.card("front", 0, &[]);
