@@ -47,11 +47,10 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   elements; the diff matches by HTML `id`. About 254 `view:` and 324 `body:` lines move.
 - [ ] **Identity is the path; no `id`** (136, A and B recommended, C open): kinds narrow
   `Event`/`Kind`; a place used only to make others takes no events; rows at their place;
-  moved rows by HTML `id`. Waits on 136 C.
-- [ ] **Which events a value takes** (134, OPEN): one place, never duplicated; the designer's
-  options 1 (`onclick` typed), 2 (one `receives`), 3 (no list: the `match` names them;
-  recommended). Waits on the designer. Then: how an event leaves the program with no `to`
-  (136 C, open).
+  moved rows by HTML `id`; `to` stays.
+- [ ] **Which events a value takes** (134, decided 2026-12-02: option 3): no list; the
+  kinds a value's `match event` names are the events it takes, worked out by the compiler.
+  `to` stays (`to: counter`, by path); an event with no `to` goes out to Rust (136 C (b)).
 
 ## 2. Events: what is left of the design (DESIGN_EVENTS.md)
 

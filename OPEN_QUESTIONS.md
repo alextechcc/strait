@@ -8301,3 +8301,9 @@ programs becomes `x[{ … }]` or `x.op[…]`; library results named otherwise (`
 works: it reads the value `counter`, and the runtime sends to the place where that value is
 made. 136 C is therefore not a question of replacing `to`, only of whether an event with no
 `to` goes anywhere by default.
+
+**Decided by the designer (2026-12-02):** question 134, option 3 ("Lets do match for events"):
+a value takes the events whose kinds its `match event` names, worked out by the compiler, and
+nothing lists them a second time; a bare name in an event `match` that names no kind is an
+error. Question 136 C, (b): an event sent with no `to` goes out to Rust (one method per kind),
+as today; `TooHot: { to: pager }` goes to the pager.
