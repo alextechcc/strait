@@ -8307,3 +8307,29 @@ a value takes the events whose kinds its `match event` names, worked out by the 
 nothing lists them a second time; a bare name in an event `match` that names no kind is an
 error. Question 136 C, (b): an event sent with no `to` goes out to Rust (one method per kind),
 as today; `TooHot: { to: pager }` goes to the pager.
+
+## 140. The outside world: a request out, a stream of events back (raised and decided by the designer, 2026-12-02)
+
+**Decided** ("Shouldn't all files arrive the same way, as a stream, and an init or a failure
+event, or a state machine or something" / "Ya we should do that"): every interaction with the
+outside world (files, the clock, the network, processes) is a request the program sends and a
+stream of events back to the value that asked, ending in success or `Failed`. A read never
+has an effect: no member read opens a file.
+
+- Reading a file: `sends: files.read[{ path: "settings.toml" }]`; the file answers `Opened: { size }`,
+  `Chunk: { text }` (or `Line: { text }`), then `Ended`, or `Failed: { reason: NotFound | Denied | … }`
+  at any point. The value folds them with `match event`, as any handler does.
+- The library writes the common folds in the language (`whole_text`, `lines`), each a small state
+  machine ending in `Loaded` or `Missing`.
+- Writing mirrors it: `files.write[{ path, text }]` answers `Written` or `Failed`.
+- In Rust the lowering follows what the fold keeps: the whole text is `fs::read_to_string`; a
+  count over lines a `BufReader` loop in constant memory.
+
+**Recommended, for holding a file open** (asked the same day): a one-shot request opens the
+file, streams it and closes it after `Ended` or `Failed`, as conduit's `sourceFile` does. A file
+held open (a log appended to, a file tailed, a socket) is a value with an identity in the
+program, `log: OpenFile: { path: "app.log", mode: Append }`: the runtime opens it when the value
+is made and closes it when the value stops being part of the program (a row deleted, a page
+gone), as Haskell's `withFile`/`bracket` and Rust's `Drop` tie a handle to a scope. Writes go
+to it by path, `Write: { text, to: log }`; it answers `Opened`, `Written` and `Failed`; an
+explicit `Close: { to: log }` ends it early.
