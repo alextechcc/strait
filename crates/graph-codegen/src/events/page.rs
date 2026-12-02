@@ -327,6 +327,10 @@ impl<'a> L<'a> {
             _ => return not_built("a keyed list of rows that are not made while running"),
         };
         let template = self.rows.borrow()[r].template.clone();
+        let shown = match shown {
+            Some(t) => Some(self.rows_test_fn(&map, &t, r)?),
+            None => None,
+        };
         match test {
             None if shown.is_some() => {}
             None => {
@@ -359,6 +363,64 @@ impl<'a> L<'a> {
         Ok(Node::Rows { r, row, empty, test: shown })
     }
 
+    /// The test that keeps the rows of `r` a keyed list shows (`match filter { "active" =>
+    /// !row.done, … }`, chosen at run time): a `const fn` of the values of the program it reads
+    /// and the row, made once and named for the list (`visible(self.todomvc_filter, row)`).
+    fn rows_test_fn(&self, map: &Rc<Obj<'a>>, t: &TokenStream, r: usize) -> R<TokenStream> {
+        if !matches!(self.moment(), Moment::Now) {
+            return Ok(t.clone());
+        }
+        // (`self.x` read: each a value given)
+        fn reads(ts: &TokenStream, out: &mut Vec<String>) {
+            let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+            for (n, t) in v.iter().enumerate() {
+                match t {
+                    TokenTree::Ident(s) if s == "self" => {
+                        if let (Some(TokenTree::Punct(d)), Some(TokenTree::Ident(x))) = (v.get(n + 1), v.get(n + 2)) {
+                            let call = matches!(v.get(n + 3), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis) || matches!(v.get(n + 3), Some(TokenTree::Punct(p)) if p.as_char() == '.');
+                            if d.as_char() == '.' && !call && !out.contains(&x.to_string()) {
+                                out.push(x.to_string());
+                            }
+                        }
+                    }
+                    TokenTree::Group(g) => reads(&g.stream(), out),
+                    _ => {}
+                }
+            }
+        }
+        let mut xs = Vec::new();
+        reads(t, &mut xs);
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        let mut body = t.clone();
+        for x in &xs {
+            let (ty, copy) = self.app_field(x)?;
+            if !copy {
+                return Ok(t.clone());
+            }
+            let id = ident(x);
+            params.push(quote!(#id: #ty));
+            args.push(quote!(self.#id));
+            body = lists::replace_run(body, &quote!(self.#id).into_iter().collect::<Vec<_>>(), &quote!(#id));
+        }
+        if mentions(&body, "self") {
+            return Ok(t.clone());
+        }
+        let name = map.path.last().cloned().unwrap_or_else(|| "shown".into());
+        let Ok(f) = syn::parse_str::<Ident>(&name) else { return Ok(t.clone()) };
+        if !self.page_fns.borrow().iter().any(|(x, _)| *x == f) {
+            let st = format_ident!("{}", self.rows.borrow()[r].ty_name);
+            let doc = format!("Whether `{}` holds a row of `{}`.", map.path.join("."), self.rows.borrow()[r].name.replace('_', "."));
+            self.page_fns.borrow_mut().push((f.clone(), quote! {
+                #[doc = #doc]
+                const fn #f(#(#params,)* row: &#st) -> bool {
+                    #body
+                }
+            }));
+        }
+        Ok(quote!(#f(#(#args,)* row)))
+    }
+
     /// A text worked out at run time, as pieces: a format's texts and values, else one value.
     fn text_pieces(&self, v: &V<'a>) -> R<Vec<Piece>> {
         match v {
@@ -385,23 +447,51 @@ impl<'a> L<'a> {
                     _ => not_built("a value in a page that is no text or whole number"),
                 }
             }
-            // a choice of known texts, none empty and none to escape: the text it chooses, lent
-            V::Cases(c) if c.arms.iter().all(|(_, x)| matches!(x, V::Text(t) if !t.is_empty() && escaped(t) == t.as_ref())) => {
-                let scrut = &c.scrut;
-                let arms = c.arms.iter().map(|(p, x)| {
-                    let p = strip_binding(p);
-                    let V::Text(t) = x else { unreachable!() };
-                    let l = Literal::string(t);
-                    quote!(#p => #l,)
-                });
-                Ok(vec![Piece::Hole(quote!(match #scrut { #(#arms)* }), Ty::StrRef)])
-            }
+            // a choice (nested or not) of known texts, none empty and none to escape: the text it
+            // chooses, lent
+            V::Cases(_) if texts_choice(v).is_some() => Ok(vec![Piece::Hole(texts_choice(v).unwrap(), Ty::StrRef)]),
             V::Cases(_) => {
                 let ts = self.to_rust(v, &Ty::Str)?;
                 Ok(vec![Piece::Hole(ts, Ty::Str)])
             }
             other => not_built(format!("{} as a text of a page", other.describe())),
         }
+    }
+
+    /// A choice of more than two known texts an element in a row has (`class: match editing {
+    /// true => …, false => match done { … } }`), which the row's HTML writes and its changes
+    /// compare and send: a `const fn` of the row, made once, named for the element (the row's
+    /// own: the row's type) and the attribute (`todo_class(row)`).
+    fn row_choice(&self, o: &Rc<Obj<'a>>, attr: &str, ps: Vec<Piece>) -> R<Vec<Piece>> {
+        let Some(r) = self.page_row.get() else { return Ok(ps) };
+        let [Piece::Hole(ts, Ty::StrRef)] = ps.as_slice() else { return Ok(ps) };
+        fn texts(ts: &TokenStream) -> usize {
+            ts.clone().into_iter().map(|t| match t {
+                TokenTree::Literal(l) if l.to_string().starts_with('"') => 1,
+                TokenTree::Group(g) => texts(&g.stream()),
+                _ => 0,
+            }).sum()
+        }
+        if !matches!(self.moment(), Moment::Now) || texts(ts) < 3 || mentions(ts, "self") || !mentions(ts, "row") || mentions(ts, "k") {
+            return Ok(ps);
+        }
+        let (tpath, ty_name) = {
+            let rb = self.rows.borrow();
+            (rb[r].template.path.len(), rb[r].ty_name.clone())
+        };
+        let base = if o.path.len() <= tpath + 1 { snake(&ty_name) } else { name_of(o) };
+        let f = format_ident!("{}_{}", base, attr.trim_end_matches('_'));
+        if !self.page_fns.borrow().iter().any(|(x, _)| *x == f) {
+            let st = format_ident!("{}", ty_name);
+            let doc = format!("`{}` of a row of `{}`.", attr_name(attr), self.rows.borrow()[r].name.replace('_', "."));
+            self.page_fns.borrow_mut().push((f.clone(), quote! {
+                #[doc = #doc]
+                const fn #f(row: &#st) -> &'static str {
+                    #ts
+                }
+            }));
+        }
+        Ok(vec![Piece::Hole(quote!(#f(row)), Ty::StrRef)])
     }
 
     /// An element, as the browser's host writes it.
@@ -444,7 +534,7 @@ impl<'a> L<'a> {
                 V::Int(n, _) => Attr::Text(vec![Piece::Lit(n.to_string())]),
                 v @ (V::Rust(_) | V::Cases(_)) => match self.ty_of(&v)? {
                     Ty::Bool => Attr::Flag(self.to_rust(&v, &Ty::Bool)?),
-                    _ => Attr::Text(self.text_pieces(&v)?),
+                    _ => Attr::Text(self.row_choice(o, f, self.text_pieces(&v)?)?),
                 },
                 _ => continue,
             };
@@ -514,6 +604,20 @@ impl<'a> L<'a> {
                     out.push(Seg::Choice(scrut.clone(), arms));
                 }
                 Node::El { tag, key, attrs, body, .. } => {
+                    // (a node with a `const` or a function of its own is written by it)
+                    if self.node_calls.get() {
+                        let mut raw = Vec::new();
+                        self.node_calls.set(false);
+                        self.html_of(std::slice::from_ref(n), &mut raw);
+                        self.node_calls.set(true);
+                        let sig = segs_sig(&raw);
+                        if self.skip_sig.borrow().as_deref() != Some(sig.as_str()) {
+                            if let Some(f) = self.node_fns.borrow().iter().find(|f| f.sig == sig) {
+                                out.push(Seg::Call(f.call.clone(), f.known));
+                                continue;
+                            }
+                        }
+                    }
                     out.push(Seg::Lit(format!("<{tag}")));
                     let named = |k: &[Piece]| attrs.iter().any(|(n, a)| (n == "id" || n == "data-at") && matches!(a, Attr::Text(ps) if pieces_text(ps) == pieces_text(k)));
                     if let Some(k) = key.as_deref().filter(|k| !pieces_text(k).is_empty() && !named(k)) {
@@ -740,14 +844,14 @@ impl<'a> L<'a> {
         let Some(row) = rows_nodes(&now, r) else {
             return not_built("a row the page does not show");
         };
+        // (its nodes with a `const` or a function of their own written by it)
         let mut segs = Vec::new();
+        let prev = self.node_calls.replace(true);
         self.html_of(&row, &mut segs);
+        self.node_calls.set(prev);
         let krate = self.page_crate();
-        let body = match segs.iter().any(|x| matches!(x, Seg::Choice(..))) {
-            // (a choice in the row, `match row.editing { … }`: written piece by piece)
-            true => segs_rust(&segs, &krate, &|_| unreachable!("rows inside a row")),
-            false => one_format(&segs, &krate),
-        };
+        // (a choice in the row, `match row.editing { … }`: the text each arm writes)
+        let body = segs_rust(&segs, &krate, &|_| unreachable!("rows inside a row"));
         let kt = self.rust_ty(&self.row_key_ty(r)?);
         let st = format_ident!("{}", ty_name);
         let row_id = if mentions(&body, "row") { format_ident!("row") } else { format_ident!("_row") };
@@ -874,14 +978,8 @@ impl<'a> L<'a> {
                 };
                 let path = self.path_rust(&at, &p.name);
                 let text_now = text_rust(now);
-                // one number among known texts: the text changed exactly when the number did
-                let one_number = |ps: &[Piece]| -> Option<(String, TokenStream)> {
-                    let holes: Vec<&Piece> = ps.iter().filter(|x| matches!(x, Piece::Hole(..))).collect();
-                    match holes.as_slice() {
-                        [Piece::Hole(ts, Ty::I32 | Ty::I64)] => Some((ps.iter().map(|x| match x { Piece::Lit(t) => t.clone(), Piece::Hole(..) => "{}".into() }).collect(), ts.clone())),
-                        _ => None,
-                    }
-                };
+                // one number among known texts (and choices by it): the text changed exactly
+                // when the number did
                 if let (Some((shape_now, n)), Some((shape_was, w))) = (one_number(now), one_number(was)) {
                     if shape_now == shape_was {
                         let set = self.page_send(quote!(#cmds::TextChange { at: #path, text: #text_now }));
@@ -949,6 +1047,11 @@ impl<'a> L<'a> {
                         } else {
                             code.push(quote!(if #n != #w { #set }));
                         }
+                    }
+                    // (a choice of two texts by a `bool` this arm flips: changed, not compared)
+                    (Attr::Text(n), Attr::Text(w)) if flipped_choice(n, w) => {
+                        let tn = text_rust(n);
+                        code.push(self.page_send(quote!(#cmds::AttributeChange { at: #path, name: #name.to_string(), value: #krate::patch::Value::Text(#tn) })));
                     }
                     (Attr::Text(n), Attr::Text(w)) => {
                         let tn = text_rust(n);
@@ -1054,7 +1157,9 @@ impl<'a> L<'a> {
     fn page_html_fn(&self) -> R<()> {
         let now = self.page_view(Moment::Now)?;
         let mut segs = Vec::new();
+        let prev = self.node_calls.replace(true);
         self.html_of(&now, &mut segs);
+        self.node_calls.set(prev);
         let krate = self.page_crate();
         let mut fns = Vec::new();
         let mut rs = Vec::new();
@@ -1065,7 +1170,7 @@ impl<'a> L<'a> {
             }
         }
         let rows = |r: usize| (ident(&self.rows.borrow()[r].name), fns.iter().find(|(x, _)| *x == r).map(|(_, f)| f.clone()).unwrap());
-        let body = segs_rust(&segs, &krate, &rows);
+        let body = self.bind_named(segs_rust(&segs, &krate, &rows), false);
         let f = quote! {
             #[doc = "The page as it is now, as a browser that connects is sent it."]
             fn page_html(&self) -> String {
@@ -1090,6 +1195,8 @@ enum Seg {
     Rows(usize, Option<TokenStream>),
     /// What a `match` chooses: each arm's pattern and HTML.
     Choice(TokenStream, Vec<(TokenStream, Vec<Seg>)>),
+    /// A node written by its `const` (`true`) or its function (`node_fn`).
+    Call(TokenStream, bool),
 }
 
 fn text_segs(ps: &[Piece], out: &mut Vec<Seg>) {
@@ -1116,7 +1223,10 @@ fn known_segs(segs: &[Seg]) -> Option<String> {
 /// list's rows, the text before them, each row as its function writes it (`rows` gives the
 /// map and the function), and the text after.
 fn segs_rust(segs: &[Seg], krate: &TokenStream, rows: &dyn Fn(usize) -> (Ident, Ident)) -> TokenStream {
-    if !segs.iter().any(|x| matches!(x, Seg::Rows(..) | Seg::Choice(..))) {
+    // (no rows: one `format!`, a choice the text each of its arms writes)
+    let mut rs = Vec::new();
+    seg_rows(segs, &mut rs);
+    if rs.is_empty() {
         return one_format(segs, krate);
     }
     // (with a choice, or rows a test keeps: written piece by piece)
@@ -1175,9 +1285,11 @@ fn segs_push(segs: &[Seg], krate: &TokenStream, rows: &dyn Fn(usize) -> (Ident, 
             return;
         }
         let chunk: Vec<Seg> = run.drain(..).map(seg_clone).collect();
-        match known_segs(&chunk) {
-            Some(t) => code.push(quote!(html.push_str(#t);)),
-            None => {
+        match (known_segs(&chunk), chunk.as_slice()) {
+            (_, [Seg::Call(c, true)]) => code.push(quote!(html.push_str(#c);)),
+            (_, [Seg::Call(c, false)]) => code.push(quote!(html.push_str(&#c);)),
+            (Some(t), _) => code.push(quote!(html.push_str(#t);)),
+            (None, _) => {
                 let text = one_format(&chunk, krate);
                 code.push(quote!(html.push_str(&#text);));
             }
@@ -1195,11 +1307,25 @@ fn segs_push(segs: &[Seg], krate: &TokenStream, rows: &dyn Fn(usize) -> (Ident, 
             }
             Seg::Choice(scrut, arms) => {
                 flush(&mut run, &mut code);
-                let arms = arms.iter().map(|(p, a)| {
-                    let inner = segs_push(a, krate, rows);
-                    quote!(#p => { #(#inner)* })
+                let arms: Vec<(TokenStream, Vec<TokenStream>)> = arms.iter().map(|(p, a)| (p.clone(), segs_push(a, krate, rows))).collect();
+                code.push(match arms.as_slice() {
+                    // (a test and the other arm: `if`)
+                    [(p0, x0), (p1, x1)] if p1.to_string() == "_" || p0.to_string() == "true" && p1.to_string() == "false" => {
+                        let c = choice_cond(scrut, p0);
+                        if x1.is_empty() {
+                            quote!(if #c { #(#x0)* })
+                        } else if x0.is_empty() {
+                            let n = not(&c);
+                            quote!(if #n { #(#x1)* })
+                        } else {
+                            quote!(if #c { #(#x0)* } else { #(#x1)* })
+                        }
+                    }
+                    _ => {
+                        let arms = arms.iter().map(|(p, x)| quote!(#p => { #(#x)* }));
+                        quote!(match #scrut { #(#arms)* })
+                    }
                 });
-                code.push(quote!(match #scrut { #(#arms)* }));
             }
             other => run.push(other),
         }
@@ -1215,6 +1341,7 @@ fn seg_clone(x: &Seg) -> Seg {
         Seg::Flag(c, a) => Seg::Flag(c.clone(), a.clone()),
         Seg::Rows(r, t) => Seg::Rows(*r, t.clone()),
         Seg::Choice(s, a) => Seg::Choice(s.clone(), a.iter().map(|(p, x)| (p.clone(), x.iter().map(seg_clone).collect())).collect()),
+        Seg::Call(c, k) => Seg::Call(c.clone(), *k),
     }
 }
 
@@ -1237,7 +1364,38 @@ fn one_format(segs: &[Seg], krate: &TokenStream) -> TokenStream {
                 text.push_str("{}");
                 args.push(quote!(if #c { #attr } else { "" }));
             }
-            Seg::Rows(..) | Seg::Choice(..) => unreachable!(),
+            Seg::Call(c, _) => {
+                text.push_str("{}");
+                args.push(c.clone());
+            }
+            // (a choice: the text each arm writes)
+            Seg::Choice(scrut, arms) => {
+                text.push_str("{}");
+                let arms: Vec<(TokenStream, TokenStream)> = arms
+                    .iter()
+                    .map(|(p, a)| {
+                        let x = match a.as_slice() {
+                            [] => quote!(String::new()),
+                            [Seg::Call(c, false)] => c.clone(),
+                            [Seg::Call(c, true)] => quote!(#c.to_string()),
+                            _ => one_format(a, krate),
+                        };
+                        (p.clone(), x)
+                    })
+                    .collect();
+                args.push(match arms.as_slice() {
+                    // (a test and the other arm: `if`)
+                    [(p0, x0), (p1, x1)] if p1.to_string() == "_" || p0.to_string() == "true" && p1.to_string() == "false" => {
+                        let c = choice_cond(scrut, p0);
+                        quote!(if #c { #x0 } else { #x1 })
+                    }
+                    _ => {
+                        let arms = arms.iter().map(|(p, x)| quote!(#p => #x,));
+                        quote!(match #scrut { #(#arms)* })
+                    }
+                });
+            }
+            Seg::Rows(..) => unreachable!(),
         }
     }
     let l = Literal::string(&text);
@@ -1313,6 +1471,68 @@ fn ps_ty(ps: &[Piece]) -> Ty {
         [Piece::Hole(_, Ty::StrRef)] => Ty::StrRef,
         [Piece::Hole(_, Ty::Str)] => Ty::Str,
         _ => Ty::Str,
+    }
+}
+
+/// A choice of texts as the value it chooses by and its arms, each pattern and text: `match
+/// s { arms }`, or `if c { a } else { b }` (`c` is `s == p`, `matches!(s, p)`, else a test:
+/// `true` and `false`).
+fn split_choice(ts: &TokenStream) -> Option<(TokenStream, Vec<(TokenStream, TokenStream)>)> {
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    match (v.first(), v.last()) {
+        (Some(TokenTree::Ident(m)), Some(TokenTree::Group(g))) if m == "match" && g.delimiter() == Delimiter::Brace && v.len() > 2 => {
+            return Some((v[1..v.len() - 1].iter().cloned().collect(), match_arms(g)));
+        }
+        (Some(TokenTree::Ident(i)), _) if i == "if" => {}
+        _ => return None,
+    }
+    let at = v.iter().position(|t| matches!(t, TokenTree::Group(g) if g.delimiter() == Delimiter::Brace))?;
+    let TokenTree::Group(a) = &v[at] else { return None };
+    if !matches!(v.get(at + 1), Some(TokenTree::Ident(e)) if e == "else") {
+        return None;
+    }
+    let b: TokenStream = match &v[at + 2..] {
+        [TokenTree::Group(g)] if g.delimiter() == Delimiter::Brace => g.stream(),
+        rest => rest.iter().cloned().collect(),
+    };
+    let cond: Vec<TokenTree> = v[1..at].to_vec();
+    let (a, rest) = (a.stream(), quote!(_));
+    // `s == p`
+    if let Some(eq) = cond.windows(2).position(|w| matches!((&w[0], &w[1]), (TokenTree::Punct(x), TokenTree::Punct(y)) if x.as_char() == '=' && y.as_char() == '=')) {
+        let (sc, p): (TokenStream, TokenStream) = (cond[..eq].iter().cloned().collect(), cond[eq + 2..].iter().cloned().collect());
+        if eq > 0 && !matches!(&cond[eq - 1], TokenTree::Punct(x) if matches!(x.as_char(), '!' | '<' | '>' | '=')) {
+            return Some((sc, vec![(p, a), (rest, b)]));
+        }
+    }
+    // `matches!(s, p)`
+    if let [TokenTree::Ident(m), TokenTree::Punct(bang), TokenTree::Group(g)] = cond.as_slice() {
+        if m == "matches" && bang.as_char() == '!' {
+            if let [sc, p] = split_commas(g.stream()).as_slice() {
+                return Some((sc.clone(), vec![(p.clone(), a), (rest, b)]));
+            }
+        }
+    }
+    Some((cond.into_iter().collect(), vec![(quote!(true), a), (quote!(false), b)]))
+}
+
+/// Whether a text is a choice of two different texts by a `bool` (`if s { "dark" } else {
+/// "light" }`) that, as it was, chose by its negation (`!s`: the arm flipped it), so it changed.
+fn flipped_choice(now: &[Piece], was: &[Piece]) -> bool {
+    let (Some(n), Some(w)) = (one_choice(now), one_choice(was)) else { return false };
+    let (Some((s, arms)), Some((ws, warms))) = (split_choice(&n), split_choice(&w)) else { return false };
+    let text = |a: &[(TokenStream, TokenStream)]| a.iter().map(|(p, x)| format!("{p} => {x}")).collect::<Vec<_>>().join(", ");
+    let lit = |x: &TokenStream| matches!(x.clone().into_iter().collect::<Vec<_>>().as_slice(), [TokenTree::Literal(_)]);
+    matches!(arms.as_slice(), [(t, a), (f, b)] if t.to_string() == "true" && f.to_string() == "false" && lit(a) && lit(b) && a.to_string() != b.to_string())
+        && ws.to_string() == not(&s).to_string()
+        && text(&arms) == text(&warms)
+}
+
+/// The one choice of known texts a text is (`match s { … }`, lent).
+fn one_choice(ps: &[Piece]) -> Option<TokenStream> {
+    let ps: Vec<&Piece> = ps.iter().filter(|p| !matches!(p, Piece::Lit(t) if t.is_empty())).collect();
+    match ps.as_slice() {
+        [Piece::Hole(ts, Ty::StrRef)] if split_choice(ts).is_some() => Some(ts.clone()),
+        _ => None,
     }
 }
 
@@ -1550,22 +1770,11 @@ impl<'a> L<'a> {
         if self.page_methods.borrow().iter().any(|(n, _)| *n == f) {
             return Ok((f, st));
         }
-        let step = self.page_step();
-        let base: Vec<TokenStream> = at
-            .iter()
-            .map(|s| match s {
-                At::Place(n) => {
-                    let l = Literal::u32_unsuffixed(*n);
-                    quote!(#step::Place(#l))
-                }
-                At::Key(k) => {
-                    let k = key_rust(k);
-                    quote!(#step::Key(#k))
-                }
-            })
-            .collect();
         let mut code = Vec::new();
         let outer = self.short_names.replace(true);
+        self.region_choices.borrow_mut().clear();
+        self.region_lets.borrow_mut().clear();
+        let base: Vec<TokenStream> = at.iter().map(|s| self.step_rust(s)).collect();
         let r = self.region_children(now, &[quote!(__base)], false, &mut code);
         self.short_names.set(outer);
         r?;
@@ -1574,17 +1783,23 @@ impl<'a> L<'a> {
         let cmds = self.page_commands();
         let krate = self.page_crate();
         let short = self.page_commands_short();
-        let base: Vec<TokenStream> = base.iter().map(|b| shorten_step(b, &step)).collect();
+        // (which arm each choice shows, as it was and now, first; then the values read more than
+        // once, named for their fields)
+        let lets = std::mem::take(&mut *self.region_lets.borrow_mut());
+        let body: TokenStream = lets.into_iter().chain(code).collect();
+        let body = roll(self.bind_named(body, true));
+        let uses = if mentions(&body, "Value") { quote!(use #krate::patch::{Step, Value};) } else { quote!(use #krate::patch::Step;) };
+        let use_cmds = if cmds.to_string().ends_with(&format!(":: {short}")) { quote!(use #cmds;) } else { quote!(use #cmds as #short;) };
         let doc = format!("The commands that change what is inside `{}` from what it was (`was`) to what it is now, as the page's `Diff` changes it.", name.replace('_', "."));
         self.page_methods.borrow_mut().push((f.clone(), quote! {
             #[doc = #doc]
             fn #f(&self, was: &#st, #sink: &mut impl FnMut(&[::graph_runtime::host::Step], #cmds)) {
-                use #krate::patch::Step;
-                use #cmds as #short;
+                #uses
+                #use_cmds
                 // (where what is inside it is, and the steps from there)
                 let at = |steps: &[Step]| [&[#(#base),*][..], steps].concat();
                 let mut send = |c: #short| #sink(&[], c);
-                #(#code)*
+                #body
             }
         }));
         let mut fields = Vec::new();
@@ -1597,6 +1812,42 @@ impl<'a> L<'a> {
         let doc = format!("What `{}` shows is worked out from, as it was before an event that can change it.", name.replace('_', "."));
         self.page_fns.borrow_mut().push((st.clone(), quote!(#[doc = #doc] struct #st { #(#fields)* })));
         Ok((f, st))
+    }
+
+    /// A step of a path as Rust (in a region's method, a key by `key`).
+    fn step_rust(&self, s: &At) -> TokenStream {
+        let step = self.page_step();
+        match s {
+            At::Place(n) => {
+                let l = Literal::u32_unsuffixed(*n);
+                quote!(#step::Place(#l))
+            }
+            At::Key(k) => self.key_step(k),
+        }
+    }
+
+    /// A step to the node known by the key `k`: `key("foot")`, `key(k)`; the function `key` is
+    /// made once.
+    fn key_step(&self, k: &[Piece]) -> TokenStream {
+        let f = format_ident!("key");
+        if !self.page_fns.borrow().iter().any(|(n, _)| *n == f) {
+            let krate = self.page_crate();
+            self.page_fns.borrow_mut().push((f.clone(), quote! {
+                #[doc = "A step to the node known by `key`."]
+                fn key(key: impl ToString) -> #krate::patch::Step {
+                    #krate::patch::Step::Key(key.to_string())
+                }
+            }));
+        }
+        let ps: Vec<&Piece> = k.iter().filter(|p| !matches!(p, Piece::Lit(t) if t.is_empty())).collect();
+        match (known(k), ps.as_slice()) {
+            (Some(t), _) => quote!(key(#t)),
+            (None, [Piece::Hole(ts, _)]) => quote!(key(#ts)),
+            _ => {
+                let t = text_rust(k);
+                quote!(key(#t))
+            }
+        }
     }
 
     fn send_at(&self, at: &[TokenStream], command: impl FnOnce(TokenStream) -> TokenStream) -> TokenStream {
@@ -1613,23 +1864,50 @@ impl<'a> L<'a> {
         self.page_send(quote!(#cmds::#c))
     }
 
+    /// The type of an attribute's value (`Value`, which a region's method `use`s).
+    fn page_value(&self) -> TokenStream {
+        if self.short_names.get() {
+            return quote!(Value);
+        }
+        let krate = self.page_crate();
+        quote!(#krate::patch::Value)
+    }
+
+    /// Which arm of a choice of two a part shows, as it was and now (`was_empty`, `empty`),
+    /// named for a node it shows, worked out once at the start of the method (or of a row's
+    /// changes) and the same for every choice of the same value and pattern: the two values,
+    /// each `true` where the arm the name says is shown, and whether that is the first arm.
+    #[allow(clippy::too_many_arguments)]
+    fn choice_flags(&self, scrut: &TokenStream, p0: &TokenStream, a0: &[Node], a1: &[Node], in_row: bool) -> (TokenStream, TokenStream, bool) {
+        let (was_id, now_id, first) = choice_names(a0, a1);
+        let at = format!("{in_row} {scrut} {p0}");
+        let found = self.region_choices.borrow().iter().find(|(x, ..)| *x == at).map(|(_, w, n, f)| (w.clone(), n.clone(), *f));
+        if let Some((w, n, f)) = found {
+            return if f == first { (w, n, first) } else { (not(&w), not(&n), first) };
+        }
+        let w = was_of(scrut, in_row);
+        let (c0, w0) = (choice_cond(scrut, p0), choice_cond(&w, p0));
+        let (c0, w0) = if first { (c0, w0) } else { (negate(&c0), negate(&w0)) };
+        let lets = quote!(let #was_id = #w0; let #now_id = #c0;);
+        if in_row {
+            self.row_lets.borrow_mut().push(lets);
+        } else {
+            self.region_lets.borrow_mut().push(lets);
+        }
+        let (w, n) = (quote!(#was_id), quote!(#now_id));
+        self.region_choices.borrow_mut().push((at, w.clone(), n.clone(), first));
+        (w, n, first)
+    }
+
     /// The commands inside the element at `at` (its steps), in `Diff`'s order: the nodes known
     /// by a key that is gone are taken out first, then each node wanted, in order, is changed
     /// where it is or put in at its place.
     fn region_children(&self, nodes: &[Node], at: &[TokenStream], in_row: bool, code: &mut Vec<TokenStream>) -> R<()> {
         let step = self.page_step();
-        let krate = self.page_crate();
         let with = |at: &[TokenStream], s: TokenStream| -> Vec<TokenStream> {
             let mut v = at.to_vec();
             v.push(s);
             v
-        };
-        let key_step = |k: &[Piece]| match known(k) {
-            Some(t) => quote!(#step::Key(#t.into())),
-            None => {
-                let k = key_rust(k);
-                quote!(#step::Key(#k))
-            }
         };
         let node_key = |n: &Node| -> Option<String> {
             match n {
@@ -1643,48 +1921,35 @@ impl<'a> L<'a> {
                 Node::Choice { scrut, arms } => {
                     let [(p0, a0), (_, a1)] = arms.as_slice() else { return not_built("a choice of more than two in a page's part whose nodes come and go") };
                     // (which it is, as it was and now, named for a node it shows)
-                    let (was_id, now_id, first) = choice_names(a0, a1);
-                    let w = was_of(scrut, in_row);
-                    // (a number or a text written: `==`)
-                    let literal = matches!(p0.clone().into_iter().collect::<Vec<_>>().as_slice(), [TokenTree::Literal(_)]);
-                    let test = |s: &TokenStream| match bool_condition(s, p0) {
-                        Some(c) => c,
-                        None if literal => quote!(#s == #p0),
-                        None => quote!(matches!(#s, #p0)),
-                    };
-                    let (c0, w0) = (test(scrut), test(&w));
-                    let (c0, w0) = if first { (c0, w0) } else { (negate(&c0), negate(&w0)) };
-                    code.push(quote!(let #was_id = #w0; let #now_id = #c0;));
+                    let (was_on, now_on, first) = self.choice_flags(scrut, p0, a0, a1, in_row);
                     let gone = |from: &[Node], to: &[Node]| -> Vec<TokenStream> {
                         let keys: Vec<Option<String>> = to.iter().map(node_key).collect();
                         from.iter()
                             .filter(|x| !keys.contains(&node_key(x)))
                             .filter_map(|x| match x {
-                                Node::El { key: Some(k), .. } => Some(self.send_at(&with(at, key_step(k)), |a| quote!(Removal { at: #a }))),
+                                Node::El { key: Some(k), .. } => Some(self.send_at(&with(at, self.key_step(k)), |a| quote!(Removal { at: #a }))),
                                 _ => None,
                             })
                             .collect()
                     };
                     let (g01, g10) = (gone(a0, a1), gone(a1, a0));
-                    if g01.is_empty() && g10.is_empty() {
-                        continue;
-                    }
                     // (the first arm is the one the name says when `first`)
                     let (g_on, g_off) = if first { (g01, g10) } else { (g10, g01) };
-                    let mut arms = Vec::new();
                     if !g_on.is_empty() {
-                        arms.push(quote!(if #was_id && !#now_id { #(#g_on)* }));
+                        let c = and_not(&was_on, &now_on);
+                        code.push(quote!(if #c { #(#g_on)* }));
                     }
                     if !g_off.is_empty() {
-                        arms.push(quote!(if !#was_id && #now_id { #(#g_off)* }));
+                        let c = and_not(&now_on, &was_on);
+                        code.push(quote!(if #c { #(#g_off)* }));
                     }
-                    code.extend(arms);
                 }
                 Node::Rows { r, test, .. } => {
                     let map = ident(&self.rows.borrow()[*r].name);
                     let t = test.clone().unwrap_or_else(|| quote!(true));
                     let wt = was_of(&t, true);
-                    let removal = self.send_at(&with(at, quote!(#step::Key(k.to_string()))), |a| quote!(Removal { at: #a }));
+                    let kk = self.key_step(&[Piece::Hole(quote!(k), Ty::Index)]);
+                    let removal = self.send_at(&with(at, kk), |a| quote!(Removal { at: #a }));
                     code.push(quote! {
                         for (&k, was_row) in &was.#map {
                             if #wt && !self.#map.get(&k).is_some_and(|row| #t) {
@@ -1702,7 +1967,7 @@ impl<'a> L<'a> {
             match n {
                 Node::El { key, .. } => {
                     let s = match key {
-                        Some(k) if !pieces_text(k).is_empty() => key_step(k),
+                        Some(k) if !pieces_text(k).is_empty() => self.key_step(k),
                         _ => {
                             let p = place.at(0);
                             quote!(#step::Place(#p))
@@ -1719,21 +1984,20 @@ impl<'a> L<'a> {
                             return not_built("a text that may be empty among other nodes of a part whose nodes come and go");
                         }
                         let p = place.at(0);
-                        let set = self.send_at(&with(at, quote!(#step::Place(#p))), |a| quote!(TextChange { at: #a, text }));
-                        code.push(quote!({ let text = #now; if text != #was { #set } }));
+                        code.push(self.text_changes(ps, &with(at, quote!(#step::Place(#p))), in_row));
                     }
                     place.fixed += 1;
                 }
                 Node::Choice { scrut, arms } => {
                     let [(p0, a0), (_, a1)] = arms.as_slice() else { return not_built("a choice of more than two in a page's part whose nodes come and go") };
-                    let (was_id, now_id, first) = choice_names(a0, a1);
+                    let (was_on, now_on, first) = self.choice_flags(scrut, p0, a0, a1, in_row);
                     let alt = |a: &[Node], same: bool| -> R<Vec<TokenStream>> {
                         let mut out = Vec::new();
                         for (j, x) in a.iter().enumerate() {
                             let p = place.at(j as u32);
                             if same {
                                 let s = match x {
-                                    Node::El { key: Some(k), .. } => key_step(k),
+                                    Node::El { key: Some(k), .. } => self.key_step(k),
                                     _ => quote!(#step::Place(#p)),
                                 };
                                 self.element_changes(x, &with(at, s), in_row, &mut out)?;
@@ -1753,7 +2017,7 @@ impl<'a> L<'a> {
                             (true, true) => quote!(),
                             (false, true) => quote!(if #was_same { #(#c)* }),
                             (true, false) => {
-                                let n = negate(&was_same);
+                                let n = not(&was_same);
                                 quote!(if #n { #i })
                             }
                             (false, false) => {
@@ -1762,18 +2026,18 @@ impl<'a> L<'a> {
                             }
                         }
                     };
-                    let on = block(c_on, i_on, quote!(#was_id));
-                    let off = block(c_off, i_off, quote!(!#was_id));
+                    let on = block(c_on, i_on, was_on.clone());
+                    let off = block(c_off, i_off, not(&was_on));
+                    let not_now = not(&now_on);
                     code.push(match (on.is_empty(), off.is_empty()) {
                         (true, true) => quote!(),
-                        (false, true) => quote!(if #now_id { #on }),
-                        (true, false) => quote!(if !#now_id { #off }),
+                        (false, true) => quote!(if #now_on { #on }),
+                        (true, false) => quote!(if #not_now { #off }),
                         (false, false) => {
                             let e = else_of(&off);
-                            quote!(if #now_id { #on } #e)
+                            quote!(if #now_on { #on } #e)
                         }
                     });
-                    let _ = p0;
                     if a0.len() == a1.len() {
                         place.fixed += a0.len() as u32;
                     } else {
@@ -1786,16 +2050,27 @@ impl<'a> L<'a> {
                     let t = test.clone().unwrap_or_else(|| quote!(true));
                     let wt = was_of(&t, true);
                     let [el] = row.as_slice() else { return not_built("a row whose view is no one element") };
+                    // (a row's own changes: at paths from its element, `at` again)
                     let mut changes = Vec::new();
-                    self.element_changes(el, &with(at, quote!(#step::Key(k.to_string()))), true, &mut changes)?;
+                    let outer = (self.region_row.replace(Some(*r)), std::mem::take(&mut *self.row_lets.borrow_mut()));
+                    let made = self.element_changes(el, &[quote!(__base)], true, &mut changes);
+                    let lets = std::mem::replace(&mut *self.row_lets.borrow_mut(), outer.1);
+                    self.region_row.set(outer.0);
+                    self.region_choices.borrow_mut().retain(|(x, ..)| !x.starts_with("true "));
+                    made?;
                     let f = self.row_fn(*r)?;
                     let p = place.at(0);
                     let p = if p.to_string() == "0" { quote!(n as u32) } else { quote!(#p + n as u32) };
                     let put = self.send_at(&with(at, quote!(#step::Place(#p))), |a| quote!(Insertion { at: #a, html: #f(k, row) }));
+                    let row_at = with(&at[1..], self.key_step(&[Piece::Hole(quote!(k), Ty::Index)]));
                     code.push(quote! {
                         for (n, (&k, row)) in self.#map.iter().filter(|(_, row)| #t).enumerate() {
                             match was.#map.get(&k).filter(|was_row| #wt) {
-                                Some(was_row) => { #(#changes)* }
+                                Some(was_row) => {
+                                    let at = |steps: &[Step]| at(&[&[#(#row_at),*][..], steps].concat());
+                                    #(#lets)*
+                                    #(#changes)*
+                                }
                                 None => { #put }
                             }
                         }
@@ -1804,8 +2079,52 @@ impl<'a> L<'a> {
                 }
             }
         }
-        let _ = krate;
         Ok(())
+    }
+
+    /// The commands that change a text node at `at` (a text among others, or the one text inside
+    /// an element) from what it was: a text that is one number among known texts and choices
+    /// by that number is compared by the number; one text read in place, where it is; else the
+    /// text made once. An empty text is no node: put in, or taken out.
+    fn text_changes(&self, ps: &[Piece], at: &[TokenStream], in_row: bool) -> TokenStream {
+        let krate = self.page_crate();
+        let now = text_rust(ps);
+        let was_ps = pieces_was(ps, in_row);
+        if let (Some((shape, n)), Some((was_shape, w))) = (one_number(ps), one_number(&was_ps)) {
+            if shape == was_shape {
+                let set = self.send_at(at, |a| quote!(TextChange { at: #a, text: #now }));
+                return quote!(if #n != #w { #set });
+            }
+        }
+        let (t, owned, wt) = match one_text(ps) {
+            Some(t) => {
+                let wt = was_of(&t, in_row);
+                (t.clone(), quote!(#t.clone()), wt)
+            }
+            None => (quote!(text), quote!(text), was_of(&now, in_row)),
+        };
+        let set = self.send_at(at, |a| quote!(TextChange { at: #a, text: #owned }));
+        let compare = if may_be_empty(ps) {
+            let insert = self.send_at(at, |a| quote!(Insertion { at: #a, html: #krate::patch::Escaped(&#t).to_string() }));
+            let remove = self.send_at(at, |a| quote!(Removal { at: #a }));
+            quote! {
+                if #t != #wt {
+                    if #wt.is_empty() {
+                        #insert
+                    } else if #t.is_empty() {
+                        #remove
+                    } else {
+                        #set
+                    }
+                }
+            }
+        } else {
+            quote!(if #t != #wt { #set })
+        };
+        match one_text(ps) {
+            Some(_) => compare,
+            None => quote!({ let text = #now; #compare }),
+        }
     }
 
     /// The commands that change the element `n` at `at` from what it was: its attributes (each
@@ -1813,9 +2132,11 @@ impl<'a> L<'a> {
     /// is inside it.
     fn element_changes(&self, n: &Node, at: &[TokenStream], in_row: bool, code: &mut Vec<TokenStream>) -> R<()> {
         let Node::El { attrs, body, .. } = n else { return not_built("a node of a part whose nodes come and go that is no element") };
-        let krate = self.page_crate();
         let step = self.page_step();
+        let value = self.page_value();
         let mut gone = Vec::new();
+        // (the last attribute that changed, where it is a flag: put in or taken out)
+        let mut last_flag = None;
         for (name, a) in attrs {
             match a {
                 Attr::On => {}
@@ -1825,29 +2146,45 @@ impl<'a> L<'a> {
                     if now.to_string() == was.to_string() {
                         continue;
                     }
+                    let owned = text_rust(ps);
+                    // a choice of two different known texts: compared by which it chooses
+                    if let Some(c) = choice_test(ps) {
+                        let w = was_of(&c, in_row);
+                        let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.into(), value: #value::Text(#owned) }));
+                        let (c, w) = (paren(&c), paren(&w));
+                        code.push(quote!(if #c != #w { #set }));
                     // (one value: compared where it is, made the text sent only then; else the
                     // text made once)
-                    if one_text(ps).is_some() || ps_ty(ps) == Ty::StrRef && ps.iter().filter(|p| !matches!(p, Piece::Lit(t) if t.is_empty())).count() == 1 {
-                        let owned = text_rust(ps);
-                        let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.to_string(), value: #krate::patch::Value::Text(#owned) }));
+                    } else if one_text(ps).is_some() || ps_ty(ps) == Ty::StrRef && ps.iter().filter(|p| !matches!(p, Piece::Lit(t) if t.is_empty())).count() == 1 {
+                        let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.into(), value: #value::Text(#owned) }));
                         code.push(quote!(if #now != #was { #set }));
                     } else {
-                        let owned = text_rust(ps);
-                        let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.to_string(), value: #krate::patch::Value::Text(text) }));
+                        let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.into(), value: #value::Text(text) }));
                         code.push(quote!({ let text = #owned; if text != #was { #set } }));
                     }
+                    last_flag = None;
                 }
                 Attr::Flag(c) => {
                     let w = was_of(c, in_row);
                     if c.to_string() == w.to_string() {
                         continue;
                     }
-                    let on = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.to_string(), value: #krate::patch::Value::On }));
-                    let off = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.to_string(), value: #krate::patch::Value::Off }));
-                    code.push(quote!(if #c && !#w { #on }));
-                    gone.push(quote!(if !#c && #w { #off }));
+                    let on = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.into(), value: #value::On }));
+                    let off = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.into(), value: #value::Off }));
+                    let (set, unset) = (and_not(c, &w), and_not(&w, c));
+                    code.push(quote!(if #set { #on }));
+                    gone.push(quote!(if #unset { #off }));
+                    last_flag = Some((c.clone(), w, name.clone()));
                 }
             }
+        }
+        // (one flag that changed last, and the only one: set or unset, as it is now)
+        if let (Some((c, w, name)), 1) = (last_flag, gone.len()) {
+            code.pop();
+            gone.clear();
+            let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.into(), value: if #c { #value::On } else { #value::Off } }));
+            let (c2, w2) = (paren(&c), paren(&w));
+            code.push(quote!(if #c2 != #w2 { #set }));
         }
         code.extend(gone);
         match body {
@@ -1858,28 +2195,7 @@ impl<'a> L<'a> {
                 if now.to_string() != was.to_string() {
                     let mut inside = at.to_vec();
                     inside.push(quote!(#step::Place(0)));
-                    let set = self.send_at(&inside, |a| quote!(TextChange { at: #a, text }));
-                    if may_be_empty(ps) {
-                        // an empty text is no node: put in, or taken out
-                        let insert = self.send_at(&inside, |a| quote!(Insertion { at: #a, html: #krate::patch::Escaped(&text).to_string() }));
-                        let remove = self.send_at(&inside, |a| quote!(Removal { at: #a }));
-                        code.push(quote! {
-                            {
-                                let (text, was_text) = (#now, #was);
-                                if text != was_text {
-                                    if was_text.is_empty() {
-                                        #insert
-                                    } else if text.is_empty() {
-                                        #remove
-                                    } else {
-                                        #set
-                                    }
-                                }
-                            }
-                        });
-                    } else {
-                        code.push(quote!({ let text = #now; if text != #was { #set } }));
-                    }
+                    code.push(self.text_changes(ps, &inside, in_row));
                 }
             }
             Body::Nodes(ns) => self.region_children(ns, at, in_row, code)?,
@@ -1893,22 +2209,532 @@ impl<'a> L<'a> {
         syn::parse_str::<syn::Path>(&self.m.hosts[h].commands).ok().and_then(|p| p.segments.last().map(|s| s.ident.clone())).unwrap_or_else(|| format_ident!("Command"))
     }
 
-    /// One node as the browser is sent it (what an `Insertion` puts in).
+    /// One node as the browser is sent it (what an `Insertion` puts in): by its `const` or its
+    /// function (`node_fn`).
     fn node_html(&self, n: &Node) -> R<TokenStream> {
-        let mut segs = Vec::new();
-        self.html_of(std::slice::from_ref(n), &mut segs);
+        let (call, known) = self.node_fn(n)?;
+        Ok(if known { quote!(#call.to_string()) } else { call })
+    }
+
+    /// The `const` (known) or the function that writes node `n`, made once and named for its
+    /// key (`EMPTY`, `self.foot_html()`, `done_html(row)`), and whether it is a `const`: the page's
+    /// HTML and a row's write the node by it too (`finish_page`).
+    fn node_fn(&self, n: &Node) -> R<(TokenStream, bool)> {
+        let mut raw = Vec::new();
+        let prev = self.node_calls.replace(false);
+        self.html_of(std::slice::from_ref(n), &mut raw);
+        self.node_calls.set(prev);
+        let sig = segs_sig(&raw);
+        if let Some(f) = self.node_fns.borrow().iter().find(|f| f.sig == sig) {
+            return Ok((f.call.clone(), f.known));
+        }
         let krate = self.page_crate();
-        let mut fns = Vec::new();
-        let mut rs = Vec::new();
-        seg_rows(&segs, &mut rs);
-        for r in rs {
-            if !fns.iter().any(|(x, _)| *x == r) {
-                fns.push((r, self.row_fn(r)?));
+        let base = match n {
+            Node::El { key: Some(k), .. } if known(k).is_some_and(|t| !t.is_empty()) => known(k).unwrap(),
+            Node::El { name, .. } => name.clone(),
+            _ => "node".to_string(),
+        };
+        let mut base: String = base.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+        if base.starts_with(|c: char| c.is_ascii_digit()) {
+            base = format!("n{base}");
+        }
+        let taken = |id: &Ident| self.page_fns.borrow().iter().any(|(x, _)| x == id) || self.page_methods.borrow().iter().any(|(x, _)| x == id) || self.consts.borrow().iter().any(|(x, ..)| x == id) || self.node_fns.borrow().iter().any(|f| f.name == *id) || *id == "page_html";
+        let unique = |make: &dyn Fn(String) -> Ident| {
+            let mut id = make(base.clone());
+            let mut j = 2;
+            while taken(&id) {
+                id = make(format!("{base}_{j}"));
+                j += 1;
+            }
+            id
+        };
+        let row = self.region_row.get();
+        if known_segs(&raw).is_some() {
+            let name = unique(&|b| format_ident!("{}", b.to_uppercase()));
+            let call = quote!(#name);
+            self.node_fns.borrow_mut().push(NodeFn { sig, node: n.clone(), name, call: call.clone(), known: true, row, params: Vec::new() });
+            return Ok((call, true));
+        }
+        // (what it reads: the program, `self`, a method; a row, `row`; its key, `k`)
+        let rows = |r: usize| (ident(&self.rows.borrow()[r].name), format_ident!("{}_html", snake(&self.rows.borrow()[r].ty_name)));
+        let body = segs_rust(&raw, &krate, &rows);
+        // (outside a row, `k` and `row` are those of a walk of rows inside it)
+        let (on_self, on_row, on_k) = (mentions(&body, "self"), row.is_some() && mentions(&body, "row"), row.is_some() && mentions(&body, "k"));
+        if on_self && on_row {
+            return Ok((body, false));
+        }
+        let name = unique(&|b| format_ident!("{}_html", b));
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        if on_k {
+            let kt = self.rust_ty(&self.row_key_ty(row.unwrap())?);
+            params.push(quote!(k: #kt));
+            args.push(quote!(k));
+        }
+        if on_row {
+            let st = format_ident!("{}", self.rows.borrow()[row.unwrap()].ty_name);
+            params.push(quote!(row: &#st));
+            args.push(quote!(row));
+        }
+        let call = if on_self { quote!(self.#name(#(#args),*)) } else { quote!(#name(#(#args),*)) };
+        if on_self {
+            params.insert(0, quote!(&self));
+        }
+        self.node_fns.borrow_mut().push(NodeFn { sig, node: n.clone(), name, call: call.clone(), known: false, row, params });
+        Ok((call, false))
+    }
+
+    /// `body` with each value of the program's fields (`named`) it reads more than once (with
+    /// `was`, each as it was too, `was.…`) worked out once at its start, named for its field
+    /// (`let left = …;`, `let was_left = …;`).
+    pub(super) fn bind_named(&self, body: TokenStream, was: bool) -> TokenStream {
+        let mut cands: Vec<(String, Vec<TokenTree>, Ident)> = Vec::new();
+        for (text, name) in self.named.borrow().iter() {
+            let Ok(ts) = text.parse::<TokenStream>() else { continue };
+            cands.push((ts.to_string(), ts.clone().into_iter().collect(), ident(name)));
+            if was {
+                let w = was_of(&ts, false);
+                cands.push((w.to_string(), w.into_iter().collect(), format_ident!("was_{}", name)));
             }
         }
-        let rows = |r: usize| (ident(&self.rows.borrow()[r].name), fns.iter().find(|(x, _)| *x == r).map(|(_, f)| f.clone()).unwrap());
-        let body = segs_rust(&segs, &krate, &rows);
-        Ok(if body.clone().into_iter().count() > 1 && matches!(body.clone().into_iter().next(), Some(TokenTree::Ident(i)) if i == "let") { quote!({ #body }) } else { body })
+        // (the longest first: a value read inside another is named inside it)
+        cands.sort_by_key(|(t, ..)| std::cmp::Reverse(t.len()));
+        let marker = quote!(__graph_named);
+        let mut body = body;
+        let mut lets: Vec<(Vec<TokenTree>, Ident)> = Vec::new();
+        for (_, run, id) in cands {
+            if mentions(&body, &id.to_string()) || count_ident(&lists::replace_run(body.clone(), &run, &marker), "__graph_named") < 2 {
+                continue;
+            }
+            body = lists::replace_run(body, &run, &quote!(#id));
+            lets.push((run, id));
+        }
+        lets.reverse();
+        let mut out = Vec::new();
+        for j in 0..lets.len() {
+            let mut e: TokenStream = lets[j].0.iter().cloned().collect();
+            for (run, id) in &lets[..j] {
+                e = lists::replace_run(e, run, &quote!(#id));
+            }
+            // (no parentheses around the whole)
+            let v: Vec<TokenTree> = e.clone().into_iter().collect();
+            let e = match v.as_slice() {
+                [TokenTree::Group(g)] if g.delimiter() == Delimiter::Parenthesis => g.stream(),
+                _ => e,
+            };
+            let id = &lets[j].1;
+            out.push(quote!(let #id = #e;));
+        }
+        quote!(#(#out)* #body)
+    }
+
+    /// The page's functions written again once every node's `const` or function is known: those
+    /// of the nodes (each written with the others'), the rows' (`todo_html`) and `page_html`.
+    pub(super) fn finish_page(&self) -> R<()> {
+        if self.page.borrow().is_none() {
+            return Ok(());
+        }
+        let krate = self.page_crate();
+        let n = self.node_fns.borrow().len();
+        for j in 0..n {
+            let (sig, node, name, is_known, row, params) = {
+                let f = &self.node_fns.borrow()[j];
+                (f.sig.clone(), f.node.clone(), f.name.clone(), f.known, f.row, f.params.clone())
+            };
+            let mut segs = Vec::new();
+            let prev = (self.node_calls.replace(true), self.skip_sig.replace(Some(sig)));
+            self.html_of(std::slice::from_ref(&node), &mut segs);
+            self.node_calls.set(prev.0);
+            *self.skip_sig.borrow_mut() = prev.1;
+            let doc = match &node {
+                Node::El { key: Some(k), .. } if known(k).is_some() => format!("`{}`, as the browser is sent it.", known(k).unwrap()),
+                Node::El { name, .. } => format!("`{}`, as the browser is sent it.", name.replace('_', ".")),
+                _ => "A node, as the browser is sent it.".to_string(),
+            };
+            if is_known {
+                let mut raw = Vec::new();
+                let prev = self.node_calls.replace(false);
+                self.html_of(std::slice::from_ref(&node), &mut raw);
+                self.node_calls.set(prev);
+                let text = known_segs(&raw).unwrap_or_default();
+                if !self.consts.borrow().iter().any(|(c, ..)| *c == name) {
+                    self.consts.borrow_mut().push((name.clone(), quote!(&str), quote!(#text), doc));
+                }
+                continue;
+            }
+            let mut fns = Vec::new();
+            let mut rs = Vec::new();
+            seg_rows(&segs, &mut rs);
+            for r in rs {
+                if !fns.iter().any(|(x, _)| *x == r) {
+                    fns.push((r, self.row_fn(r)?));
+                }
+            }
+            let rows = |r: usize| (ident(&self.rows.borrow()[r].name), fns.iter().find(|(x, _)| *x == r).map(|(_, f)| f.clone()).unwrap());
+            let body = self.bind_named(segs_rust(&segs, &krate, &rows), false);
+            let item = quote! {
+                #[doc = #doc]
+                fn #name(#(#params),*) -> String {
+                    #body
+                }
+            };
+            let _ = row;
+            if params.first().is_some_and(|p| p.to_string() == "& self") {
+                self.page_methods.borrow_mut().push((name, item));
+            } else {
+                self.page_fns.borrow_mut().push((name, item));
+            }
+        }
+        // the rows' functions and the page's HTML, written with the nodes' (`row_fn`)
+        if n > 0 {
+            let rows: Vec<usize> = (0..self.rows.borrow().len()).collect();
+            for r in rows {
+                let f = format_ident!("{}_html", snake(&self.rows.borrow()[r].ty_name));
+                let at = self.page_fns.borrow().iter().position(|(x, _)| *x == f);
+                let Some(at) = at else { continue };
+                self.page_fns.borrow_mut().remove(at);
+                self.row_fn(r)?;
+            }
+            if !self.methods.borrow().is_empty() {
+                self.page_html_fn()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A node a part whose nodes come and go puts in, written by a `const` (known) or a function of
+/// its own, by which the page's HTML and a row's write it too.
+pub(super) struct NodeFn {
+    /// Its HTML's pieces, as text: what it is found by.
+    sig: String,
+    node: Node,
+    name: Ident,
+    /// How it is written where it goes (`EMPTY`, `self.foot_html()`, `done_html(row)`).
+    call: TokenStream,
+    /// A `const` text (else a function that gives a `String`).
+    known: bool,
+    /// The rows it is in.
+    row: Option<usize>,
+    params: Vec<TokenStream>,
+}
+
+/// HTML pieces as one text to find a node by.
+fn segs_sig(segs: &[Seg]) -> String {
+    let mut s = String::new();
+    for x in segs {
+        match x {
+            Seg::Lit(t) => s.push_str(t),
+            Seg::Hole(ts, _) => s.push_str(&format!("{{{ts}}}")),
+            Seg::Flag(c, a) => s.push_str(&format!("{{{c}?{a}}}")),
+            Seg::Rows(r, t) => s.push_str(&format!("{{rows {r} {}}}", t.as_ref().map(|t| t.to_string()).unwrap_or_default())),
+            Seg::Choice(sc, arms) => {
+                s.push_str(&format!("{{match {sc}"));
+                for (p, a) in arms {
+                    s.push_str(&format!(" {p} => {}", segs_sig(a)));
+                }
+                s.push('}');
+            }
+            Seg::Call(c, _) => s.push_str(&format!("{{call {c}}}")),
+        }
+    }
+    s
+}
+
+/// The pieces of a text as it was (`self.x` read from `was`; in a row, `was_row`).
+fn pieces_was(ps: &[Piece], in_row: bool) -> Vec<Piece> {
+    ps.iter()
+        .map(|p| match p {
+            Piece::Lit(t) => Piece::Lit(t.clone()),
+            Piece::Hole(ts, ty) => Piece::Hole(was_of(ts, in_row), ty.clone()),
+        })
+        .collect()
+}
+
+/// A text that is one whole number among known texts and choices of known texts by that number
+/// (`f"{left} {match left { 1 => "item", _ => "items" }} left"`): its shape (the known texts and
+/// the choices' arms), and the number. It changed exactly when the number did.
+fn one_number(ps: &[Piece]) -> Option<(String, TokenStream)> {
+    let mut n: Option<TokenStream> = None;
+    let mut scruts = Vec::new();
+    let mut shape = String::new();
+    for p in ps {
+        match p {
+            Piece::Lit(t) => shape.push_str(t),
+            Piece::Hole(ts, Ty::I32 | Ty::I64) if n.is_none() => {
+                n = Some(ts.clone());
+                shape.push_str("{}");
+            }
+            Piece::Hole(ts, Ty::StrRef) => {
+                let (s, arms) = split_choice(ts)?;
+                scruts.push(s.to_string());
+                for (p, x) in arms {
+                    shape.push_str(&format!("{{{p} => {x}}}"));
+                }
+            }
+            _ => return None,
+        }
+    }
+    let n = n?;
+    scruts.iter().all(|s| *s == n.to_string()).then_some((shape, n))
+}
+
+/// The arms of a `match`'s braces: each pattern and value.
+fn match_arms(g: &Group) -> Vec<(TokenStream, TokenStream)> {
+    split_commas(g.stream())
+        .into_iter()
+        .filter_map(|arm| {
+            let v: Vec<TokenTree> = arm.into_iter().collect();
+            let at = v.windows(2).position(|w| matches!((&w[0], &w[1]), (TokenTree::Punct(a), TokenTree::Punct(b)) if a.as_char() == '=' && b.as_char() == '>'))?;
+            Some((v[..at].iter().cloned().collect(), v[at + 2..].iter().cloned().collect()))
+        })
+        .collect()
+}
+
+/// A text that is a choice of two different known texts (`match left { 0 => "…", _ => "…" }`):
+/// the test that it is the first (`left == 0`), by which two such texts are compared.
+fn choice_test(ps: &[Piece]) -> Option<TokenStream> {
+    let ch = one_choice(ps)?;
+    let (s, arms) = split_choice(&ch)?;
+    // (`if c { … } else { … }`: `c`)
+    let v: Vec<TokenTree> = ch.clone().into_iter().collect();
+    let cond = match v.first() {
+        Some(TokenTree::Ident(i)) if i == "if" => v.iter().position(|t| matches!(t, TokenTree::Group(g) if g.delimiter() == Delimiter::Brace)).map(|at| v[1..at].iter().cloned().collect::<TokenStream>()),
+        _ => None,
+    };
+    let [(p0, v0), (_, v1)] = arms.as_slice() else { return None };
+    let lit = |v: &TokenStream| matches!(v.clone().into_iter().collect::<Vec<_>>().as_slice(), [TokenTree::Literal(_)]);
+    if !lit(v0) || !lit(v1) || v0.to_string() == v1.to_string() {
+        return None;
+    }
+    Some(cond.unwrap_or_else(|| choice_cond(&s, p0)))
+}
+
+/// `ts` with each run of three or more statements that differ only in constants (texts,
+/// numbers, paths of `::`: `Filter::All`, `"all"`) written as one walk of those constants (`for
+/// (name, filter) in [("all", Filter::All), …] { … }`), in every block.
+fn roll(ts: TokenStream) -> TokenStream {
+    let v: Vec<TokenTree> = ts.into_iter().map(|t| match t {
+        TokenTree::Group(g) => {
+            let mut x = Group::new(g.delimiter(), roll(g.stream()));
+            x.set_span(g.span());
+            TokenTree::Group(x)
+        }
+        t => t,
+    }).collect();
+    // the statements: each ends at a `;`, or at the block of an `if`, `for`, `while` or `match`
+    // that no `else` follows
+    let mut stmts: Vec<Vec<TokenTree>> = Vec::new();
+    let mut cur: Vec<TokenTree> = Vec::new();
+    for (n, t) in v.iter().enumerate() {
+        cur.push(t.clone());
+        let block_kw = matches!(cur.first(), Some(TokenTree::Ident(i)) if matches!(i.to_string().as_str(), "if" | "for" | "while" | "match"));
+        let ends = match t {
+            TokenTree::Punct(p) => p.as_char() == ';',
+            TokenTree::Group(g) => g.delimiter() == Delimiter::Brace && block_kw && !matches!(v.get(n + 1), Some(TokenTree::Ident(e)) if e == "else"),
+            _ => false,
+        };
+        if ends {
+            stmts.push(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        stmts.push(cur);
+    }
+    // each statement's shape (its constants left out) and its constants, in order
+    fn leaves(ts: &[TokenTree], shape: &mut String, out: &mut Vec<TokenStream>) {
+        let mut n = 0;
+        while n < ts.len() {
+            match &ts[n] {
+                TokenTree::Literal(l) => {
+                    out.push(quote!(#l));
+                    shape.push_str(" #");
+                }
+                // (a path of `::` that is no call, macro or struct)
+                TokenTree::Ident(_) if path_end(ts, n).is_some() => {
+                    let (end, value) = path_end(ts, n).unwrap();
+                    let path: TokenStream = ts[n..=end].iter().cloned().collect();
+                    if value {
+                        out.push(path);
+                        shape.push_str(" #");
+                    } else {
+                        shape.push_str(&format!(" {path}"));
+                    }
+                    n = end;
+                }
+                TokenTree::Group(g) => {
+                    let (open, close) = match g.delimiter() {
+                        Delimiter::Parenthesis => ("(", ")"),
+                        Delimiter::Brace => ("{", "}"),
+                        Delimiter::Bracket => ("[", "]"),
+                        Delimiter::None => ("", ""),
+                    };
+                    shape.push_str(&format!(" {open}"));
+                    leaves(&g.stream().into_iter().collect::<Vec<_>>(), shape, out);
+                    shape.push_str(&format!(" {close}"));
+                }
+                t => shape.push_str(&format!(" {t}")),
+            }
+            n += 1;
+        }
+    }
+    let shaped: Vec<(String, Vec<TokenStream>)> = stmts.iter().map(|st| {
+        let (mut shape, mut out) = (String::new(), Vec::new());
+        leaves(st, &mut shape, &mut out);
+        (shape, out)
+    }).collect();
+    let mut out: Vec<TokenStream> = Vec::new();
+    let mut n = 0;
+    while n < stmts.len() {
+        let mut end = n + 1;
+        while end < stmts.len() && shaped[end].0 == shaped[n].0 && shaped[end].1.len() == shaped[n].1.len() {
+            end += 1;
+        }
+        let run = &shaped[n..end];
+        let st: TokenStream = stmts[n].iter().cloned().collect();
+        // (no pattern among the constants: no `match`, `let` or `matches!`)
+        let patterns = mentions(&st, "match") || mentions(&st, "let") || mentions(&st, "matches");
+        let varying: Vec<usize> = (0..run[0].1.len()).filter(|&j| run.iter().any(|x| x.1[j].to_string() != run[0].1[j].to_string())).collect();
+        if run.len() < 3 || varying.is_empty() || patterns {
+            out.push(st);
+            n += 1;
+            continue;
+        }
+        // one name per way the constants vary: `filter` for a path of a type, `name` for a text
+        let mut groups: Vec<(Vec<String>, Ident, Vec<usize>)> = Vec::new();
+        for &j in &varying {
+            let col: Vec<String> = run.iter().map(|x| x.1[j].to_string()).collect();
+            if let Some(g) = groups.iter_mut().find(|g| g.0 == col) {
+                g.2.push(j);
+                continue;
+            }
+            let first: Vec<TokenTree> = run[0].1[j].clone().into_iter().collect();
+            let base = match first.as_slice() {
+                [TokenTree::Literal(l)] if l.to_string().starts_with('"') => "name".to_string(),
+                [TokenTree::Literal(_)] => "i".to_string(),
+                path if path.len() >= 4 => snake(&path[path.len() - 4].to_string()),
+                _ => "x".to_string(),
+            };
+            let mut name = base.clone();
+            let mut k = 2;
+            while names_var(&st, &name) || groups.iter().any(|g| g.1 == name) {
+                name = format!("{base}{k}");
+                k += 1;
+            }
+            groups.push((col, ident(&name), vec![j]));
+        }
+        // the statement with each varying constant its name
+        let mut at = 0;
+        fn put(ts: TokenStream, at: &mut usize, names: &[(usize, Ident)]) -> TokenStream {
+            let v: Vec<TokenTree> = ts.into_iter().collect();
+            let mut out: Vec<TokenTree> = Vec::new();
+            let mut n = 0;
+            while n < v.len() {
+                let leaf_end = match &v[n] {
+                    TokenTree::Literal(_) => Some(n),
+                    TokenTree::Ident(_) if path_end(&v, n).is_some() => {
+                        let (end, value) = path_end(&v, n).unwrap();
+                        if !value {
+                            out.extend(v[n..=end].iter().cloned());
+                            n = end + 1;
+                            continue;
+                        }
+                        Some(end)
+                    }
+                    _ => None,
+                };
+                match (leaf_end, &v[n]) {
+                    (Some(end), _) => {
+                        match names.iter().find(|(j, _)| *j == *at) {
+                            Some((_, id)) => out.push(TokenTree::Ident(id.clone())),
+                            None => out.extend(v[n..=end].iter().cloned()),
+                        }
+                        *at += 1;
+                        n = end + 1;
+                    }
+                    (None, TokenTree::Group(g)) => {
+                        let mut x = Group::new(g.delimiter(), put(g.stream(), at, names));
+                        x.set_span(g.span());
+                        out.push(TokenTree::Group(x));
+                        n += 1;
+                    }
+                    (None, t) => {
+                        out.push(t.clone());
+                        n += 1;
+                    }
+                }
+            }
+            out.into_iter().collect()
+        }
+        let names: Vec<(usize, Ident)> = groups.iter().flat_map(|g| g.2.iter().map(|&j| (j, g.1.clone()))).collect();
+        let body = put(st.clone(), &mut at, &names);
+        let ids: Vec<&Ident> = groups.iter().map(|g| &g.1).collect();
+        let rows: Vec<TokenStream> = run.iter().map(|x| {
+            let vals: Vec<&TokenStream> = groups.iter().map(|g| &x.1[g.2[0]]).collect();
+            if vals.len() == 1 { quote!(#(#vals)*) } else { quote!((#(#vals),*)) }
+        }).collect();
+        let pat = if ids.len() == 1 { quote!(#(#ids)*) } else { quote!((#(#ids),*)) };
+        out.push(quote!(for #pat in [#(#rows),*] { #body }));
+        n = end;
+    }
+    out.into_iter().collect()
+}
+
+/// Whether `ts` names `name` other than as a field of a struct it writes (`name: …`).
+fn names_var(ts: &TokenStream, name: &str) -> bool {
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    v.iter().enumerate().any(|(n, t)| match t {
+        TokenTree::Ident(i) => i == name && !(matches!(v.get(n + 1), Some(TokenTree::Punct(c)) if c.as_char() == ':') && !matches!(v.get(n + 2), Some(TokenTree::Punct(c)) if c.as_char() == ':')),
+        TokenTree::Group(g) => names_var(&g.stream(), name),
+        _ => false,
+    })
+}
+
+/// Where a path of `::` that starts at `n` ends (`Filter::All`), and whether it is a value (no
+/// call, macro, struct or longer path follows it).
+fn path_end(v: &[TokenTree], n: usize) -> Option<(usize, bool)> {
+    let colons = |at: usize| matches!((v.get(at), v.get(at + 1), v.get(at + 2)), (Some(TokenTree::Punct(a)), Some(TokenTree::Punct(b)), Some(TokenTree::Ident(_))) if a.as_char() == ':' && b.as_char() == ':');
+    if !colons(n + 1) {
+        return None;
+    }
+    let mut end = n;
+    while colons(end + 1) {
+        end += 3;
+    }
+    let value = match v.get(end + 1) {
+        Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Brace => {
+            // (a struct: `Path { field: …, .. }`; else the block of an `if`)
+            let inner: Vec<TokenTree> = g.stream().into_iter().collect();
+            !(inner.is_empty() || matches!((inner.first(), inner.get(1), inner.get(2)), (Some(TokenTree::Ident(_)), Some(TokenTree::Punct(c)), next) if c.as_char() == ':' && !matches!(next, Some(TokenTree::Punct(d)) if d.as_char() == ':')) || matches!(inner.first(), Some(TokenTree::Punct(d)) if d.as_char() == '.'))
+        }
+        Some(TokenTree::Group(_)) => false,
+        Some(TokenTree::Punct(p)) => p.as_char() != '!',
+        _ => true,
+    };
+    Some((end, value))
+}
+
+/// `a && !b`, written as a Rust programmer writes it.
+fn and_not(a: &TokenStream, b: &TokenStream) -> TokenStream {
+    let nb = not(b);
+    quote!(#a && #nb)
+}
+
+/// `!c` of a value that is a name, a field or `!` of one (no `!!`).
+fn not(c: &TokenStream) -> TokenStream {
+    let v: Vec<TokenTree> = c.clone().into_iter().collect();
+    match v.first() {
+        Some(TokenTree::Punct(p)) if p.as_char() == '!' && v.len() > 1 && is_path(&v[1..].iter().cloned().collect::<TokenStream>()) => v[1..].iter().cloned().collect(),
+        _ => negate(c),
+    }
+}
+
+/// `c` where it is a name or a field, else in parentheses (an operand of `!=`).
+fn paren(c: &TokenStream) -> TokenStream {
+    if c.clone().into_iter().count() == 1 || is_path(c) {
+        c.clone()
+    } else {
+        quote!((#c))
     }
 }
 
@@ -1952,14 +2778,6 @@ fn choice_names(a0: &[Node], a1: &[Node]) -> (Ident, Ident, bool) {
     (format_ident!("was_{}", base), ident(&base), first)
 }
 
-/// A step of a path written with the step type's short name (`Step::Place(2)`), its key's text
-/// made with `into`.
-fn shorten_step(ts: &TokenStream, long: &TokenStream) -> TokenStream {
-    let text = ts.to_string();
-    let long = long.to_string();
-    let short = text.replacen(&long, "Step", 1).replace(". to_string ()", ". into ()");
-    short.parse().unwrap_or_else(|_| ts.clone())
-}
 
 /// Whether the nodes read the value named `n` where it is no field of `self` (a row's own,
 /// `row.done`).

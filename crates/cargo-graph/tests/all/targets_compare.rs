@@ -1317,9 +1317,9 @@ const EV_TODOS: f64 = 1.05;
 const EV_BOARD: f64 = 1.20;
 // (prettyplease lays the commands and their paths out over several lines, the target on one)
 const EV_PAGE: f64 = 2.0;
-// (the card's commands are written at their paths in full, where the target writes them
-// through `in_card`; each todo's parts in the walk of the rows)
-const EV_TODOMVC: f64 = 2.15;
+// (branch `todomvc-tight`, README T7–T9: the card's method as the target writes it, with
+// `prettyplease` laying each command over several lines where the target writes one)
+const EV_TODOMVC: f64 = 1.28;
 
 #[test]
 fn ev_todomvc_against_its_target() {
@@ -1342,9 +1342,15 @@ fn ev_todomvc_against_its_target() {
                 "todomvc_added: ::std::collections::BTreeMap<u64, Todo>,",
                 "todomvc_heard: u64,",
                 "self.todomvc_theme = !self.todomvc_theme;",
-                "self.todomvc_added.retain(|_, row| !row.done);",
+                "EveryTodoEvent::ClearCompleted => { self.todomvc_added.retain(|_, row| !row.done) }",
                 "for row in self.todomvc_added.values_mut() { row.done = e.done; }",
-                "if self.todomvc_added.remove(&k).is_some() {",
+                "let Some(row) = self.todomvc_added.get_mut(&k) else { return };",
+                "if (left == 0) != (was_left == 0) {",
+                "if left != was_left {",
+                "const fn visible(todomvc_filter: Filter, row: &Todo) -> bool {",
+                "const fn todo_class(row: &Todo) -> &'static str {",
+                "html: self.foot_html(),",
+                "html: EMPTY.to_string(),",
             ],
         ]
         .concat(),
