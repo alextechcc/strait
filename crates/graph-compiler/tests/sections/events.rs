@@ -1044,3 +1044,33 @@ fn a_cancelled_request_keeps_nothing_it_found_after() {
     assert_eq!(ask(&p), want);
     assert!(cuts > 20, "{cuts} cuts");
 }
+
+/// A handler's `state` and `states` hold copies of it at its earlier steps; the tree view of
+/// it (the notebook's Values pane, with a topic given a value as the Inputs pane gives it)
+/// writes each such copy `Self`, as the hover card does, and does not work it out again field
+/// by field, copy after copy.
+#[test]
+fn the_tree_of_a_handler_writes_its_earlier_steps_self() {
+    let src = r#"
+SetTarget: { id, celsius: F64 };
+Reading:   { id, celsius: F64 };
+Thermostat: EventHandler: {
+    receive: SetTarget | Reading,
+    target:  match event { t: SetTarget => t.celsius, Init => 20f64, _ => state.target },
+    reading: match event { r: Reading => r.celsius, Init => 20f64, _ => state.reading },
+    heating: reading < target,
+};
+Alarm:  { id, text: Str };
+alarms: [Alarm; _];
+hall:   Thermostat: { id };
+watch:  EventHandler: { id, receive: (Changed: { of: hall.reading > 30f64 }),
+    send: match event { Changed: { new: true } => Alarm: { to: alarms, text: "hot" }, _ => None } };
+alarms: [];
+"#;
+    let p = Source::text(src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    let t = p.tree("hall", 1, 50).unwrap_or_else(|e| panic!("{e}"));
+    let text = |f: &str| t.children.iter().find(|(n, _)| n == f).map(|(_, x)| x.text.clone()).unwrap_or_else(|| panic!("no {f}: {t:?}"));
+    assert_eq!(text("state"), "None | Self");
+    assert_eq!(text("states"), "[Self; _]");
+    assert_eq!(text("target"), "F64 | 20f64");
+}

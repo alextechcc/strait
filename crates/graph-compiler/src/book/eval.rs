@@ -245,6 +245,10 @@ pub struct Ev {
     /// is written `Self` rather than again (an `EventHandler`'s `states`), and the program's
     /// values by their names. `None` elsewhere: a set is written in full.
     pub text_selves: Option<Vec<Vec<usize>>>,
+    /// The kinds (literal keys) of the structs a view is opening (`view.rs`): a copy of one of
+    /// them at another of its steps (a handler's `state`, a member of its `states`), met
+    /// inside it, is written `Self`, not worked out again field by field.
+    pub view_selves: Vec<Vec<usize>>,
     /// Above zero inside the arm of a `match` decided as the program runs.
     pub residual: u32,
     /// Above zero inside the arms of a `match` over a set kept as a set, with no symbol of its
@@ -944,6 +948,7 @@ impl Ev {
             next_place: 0,
             lenient: 0,
             text_selves: None,
+            view_selves: Vec::new(),
             walk_in_braces: false,
             rule_refusals: HashMap::default(),
             rule_sets_open: Vec::new(),

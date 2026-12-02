@@ -467,6 +467,14 @@ impl Ev {
                 let parts: Vec<String> = ps.iter().map(|p| self.set_text(p, depth + 1)).collect();
                 parts.join(": ")
             }
+            // a copy, at another of its steps, of a struct a view is opening (`view_selves`)
+            V::Struct(sv)
+                if !self.view_selves.is_empty()
+                    && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }))
+                    && super::inspect::same_kind(&self.view_selves, &sv.lit_keys()) =>
+            {
+                "Self".into()
+            }
             V::Struct(sv) => {
                 // the hover card's set: a struct of the kind of one it is written inside is
                 // `Self` (a value that holds itself, an `EventHandler`'s `states`), and a

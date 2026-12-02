@@ -1075,6 +1075,10 @@ saved: match event { Init => "", k: KeyDown => k.value },
   check of a page asks its `receive` (`in parts`), whose parts of an earlier round may have
   been let go of (`vol.rs`); such a field (`E-LET-GO`) is not decided by the check, as one
   not built yet is not, and the error comes where it is read (`strict.rs`).
+- The tree view (the notebook's Values pane, `view.rs`) writes a copy of the struct it is
+  opening, met inside it (`state`, a member of `states`), `Self`, as the hover card does
+  (branch `handler-fix`): written in full, each copy's `state` was another copy, and the
+  Events 7 thermostat with its topic given a value took past the worker's 1 GB and 15 s.
 - Whether a `match`'s arms cover its value is now judged with what the arms around it say of
   lengths, as each arm's own test already was (`matching.rs`, `covered`): a copy one step ago,
   worked out inside the library's `match event`, has its own `send` checked there, and

@@ -798,6 +798,14 @@ impl Ev {
                     None => Ok(self.view_set(v)),
                 }
             }
+            // a copy, at another of its steps, of a struct being opened: `Self`
+            V::Struct(sv)
+                if !self.view_selves.is_empty()
+                    && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }))
+                    && super::inspect::same_kind(&self.view_selves, &sv.lit_keys()) =>
+            {
+                Ok(leaf("Self".into()))
+            }
             V::Struct(sv) => {
                 // the conditions first: a struct whose condition fails has no value at all
                 for (x, s, sp) in self.struct_conditions(sv)? {
@@ -860,6 +868,22 @@ impl Ev {
             more = items.len() - shown;
         } else if let V::Struct(sv) = &value {
             let sv = sv.clone();
+            // (a copy of it at another of its steps, inside it, is `Self`: `view_selves`)
+            self.view_selves.push(sv.lit_keys());
+            let r = self.view_open_fields(a, &sv, b, span, &mut xs);
+            self.view_selves.pop();
+            r?;
+        }
+        if let Shape::Many { open, .. } = &mut a.nodes[i] {
+            *open = Some((xs, more));
+        }
+        Ok(())
+    }
+
+    /// The entries of the fields of `sv`, being opened.
+    fn view_open_fields(&mut self, a: &mut Arena, sv: &std::rc::Rc<StructV>, b: Bounds, span: Span, xs: &mut Vec<(Option<String>, usize)>) -> R<()> {
+        {
+            let sv = sv.clone();
             for f in data_fields(&sv) {
                 let made = self
                     .field(&sv, &f, span)
@@ -888,9 +912,6 @@ impl Ev {
                 }
                 xs.push((Some(f), n));
             }
-        }
-        if let Shape::Many { open, .. } = &mut a.nodes[i] {
-            *open = Some((xs, more));
         }
         Ok(())
     }

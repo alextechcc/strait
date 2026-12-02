@@ -8395,3 +8395,16 @@ The designer's names for a handler's fields, in pairs (this step, every step so 
 `examples` (69); graph-web `todomvc`, `notebook`, `inspect`: 29 of 30,
 `inspect::a_running_page_with_inputs_given` fails (it fails on the base commit too, earlier,
 "no page"; here the Inputs pane's compile runs past 15 s).
+
+## 2026-12-02 — The Values pane writes a handler's earlier steps `Self` (branch `handler-fix`)
+
+After `handler-names`, graph-web's `inspect::a_running_page_with_inputs_given` failed: the
+Inputs pane's `/api/tree` job for Events 7 (the thermostat, `alarms` given `[]`) ran out of
+the worker's 1 GB (18 s, against 7.8 s before). The tree view wrote each field of `hall` as
+its set, and `state` is now a field holding a copy of the handler, whose own `state` is
+another copy: written in full, copy after copy. `view.rs` now keeps the kinds of the structs
+it opens (`Ev::view_selves`), and a copy of one of them met inside it is `Self` (`state:
+None | Self`, `states: [Self; _]`), as the hover card writes it. The job takes 4.8 s (the
+`hall` tree alone 0.8 s, against 2.4 s). None of the four evaluator changes of
+`handler-names` was the cause (each turned off, the job still ran out). New sections test
+`the_tree_of_a_handler_writes_its_earlier_steps_self`.
