@@ -18,7 +18,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("text never closed", "a: \"abc;\n"),
     ("semicolon in braces", "p: { x: 1; y: 2 };\n"),
     ("and written &&", "a: true && false;\n"),
-    ("word the language keeps", "match: 3;\n"),
+    ("word the language keeps", "x: for + 1;\n"),
     ("id with no key inside a for", "Row: { id: Id, n: Int32 };\nrows: [Row: { id, n } for n in 0..3];\n"),
     ("bad escape", "a: \"\\q\";\n"),
     // ---------------------------------------------------------------- names

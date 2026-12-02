@@ -767,6 +767,59 @@ every event).
 - **The notebook shows a template as the text it is**, with no preview of its own; an `Html`
   previews as a page.
 
+### Choices taken while building `names-cleanup` (OPEN_QUESTIONS 133, "Names"; recorded here)
+
+- **A quoted name is a name** (`"data-row": "4"`), wherever a statement's name stands (a
+  field in braces, a statement of the file) and after `.` (`row."data-row"`, `."data-row"`).
+  It is the plain name with the same text: both parsers make the same `Name` of it (the Rust
+  parser in `left_of` and `field_name`, `parse.graph` in `parse_left_of` and the `.` steps),
+  so `"title"` is `title` with nothing further to say. A text after a `for` in braces stays a
+  value (`{ "x": v for … }` writes the field whose name is that text), and a text in a
+  pattern stays a text (`"" => …`). A name that is no word is shown quoted
+  (`graph_syntax::book::name_text`: the evaluator's values, the syntax tree's text). `-`
+  outside quotes stays subtraction.
+- **A word of the language straight before a statement's `:` is a name** (`label: { for:
+  "q" }`, `match: 3;`), read with `.` as any word after `.` already was (`label.for`). This
+  is what `id` already did, made one rule: every word of `parse_reserved` but `id` (which
+  stays the field `id` through `left_of`, unchanged). `for` alone, or as a value, is still
+  refused; the error corpus's "word the language keeps" is now `x: for + 1;`. Inside the
+  braces such a field is read through the value's name (`v: { for: Str, x: v.for }`), as an
+  `id` field is.
+- **No `type_`-style names.** `type_`, `for_`, `min_`, `max_` became `type`, `for`, `min`,
+  `max` in every program, library and test; `html.graph`'s `attr_name` is `_` for `-` only
+  (and `notebook.graph`'s JSON keys are written as spelt, through `json_text`, since a quoted
+  name may hold a `"`). The port parser's `input_`/`port_`/`outside_` (which dodged the HTML
+  library's `input`) are `written`/`port`/`outside`. The host's own `outside_`, `uses_`, … in
+  `tooling.graph`'s programs are not workarounds for a target and stay.
+- **The generator writes a keyword as Rust writes such a name.** One list,
+  `graph_compiler::rust_keyword` (include.rs's module names, the generator's `is_keyword`,
+  `events.rs` and `runner.rs` read it). The generator makes a program's names as they are
+  spelt; `post::raw_program_keywords`, its last pass, takes a keyword for a name where Rust's
+  grammar has no keyword (after `.`, `::` or `fn`, before a single `:`, alone between `{`/`,`
+  and `,`/`}` in braces; and `type` with no name after it, as before) and writes it raw
+  (`r#type`), or, for `self`, `Self`, `super`, `crate`, with a `_` after it (`self_`), a
+  rename it owns. The tidying passes before it see names as spelt. Locals and template `fn`s
+  keep the generator's own `for_`. A name Rust cannot spell at all (a quoted name with a `-`)
+  is refused where Rust would see it, `E-UNSUPPORTED` "not built yet" (`generate`), instead of
+  a panic; an HTML attribute so named is folded into the page's text and never meets Rust.
+- **HTML's pattern-named attributes are rules in `html.graph`** (`PatternAttributes`, given to
+  `Element` and `VoidElement` with `:`): one rule over `r"(data|aria)_.*"` whose set is a
+  `match` on the name: ARIA's states and properties (WAI-ARIA 1.2) by regexes of their names,
+  `AriaBool` (true/false), `AriaTristate` (`Bool | "mixed"`), `aria_current`,
+  `aria_invalid`, `aria_haspopup` and the token attributes, `AriaInt`, `AriaNumber`; any other
+  name (`data_…`, the other `aria_…`) `Str`. (Built first as a rule per set, the text rule
+  leaving the typed names out with `!=` each; reading the set out of a table with `get` over a
+  struct of sets left the rule undecided, "or nothing". Branch `names-cost` made it the one
+  `match`.) An ARIA `Bool` is written as a text (`aria-hidden="true"`), in `attr_value` and
+  its Rust mirrors (`commands.rs`, `events/page.rs`). The underscore spelling is the library's; a quoted
+  `"data-row"` is written out as spelt and no rule is about it. The full table of HTML's
+  attributes and `x_attrs` are the components work (ROADMAP §1a).
+- **Highlighters**: a word of the language or a quoted text straight before `:` is drawn as
+  a name (terminal, web notebook, book); tree-sitter's `statement`/`entry` take a
+  `_keyword_name` (each keyword aliased to a `name` leaf) and a `field`/`field_name` step
+  takes a `quoted`, with highlights for both. The tree-sitter CLI was not at hand: the grammar
+  is printed and checked as committed, not generated or run.
+
 ### Choices taken while building `member-reads` (OPEN_QUESTIONS 139, phase 1; recorded here)
 
 - **Which `{ k: T for k in S }` is a rule.** A rule as before when `S` is a set of texts that
@@ -803,6 +856,38 @@ every event).
   next without end: refused as not built (`rule_sets_open`), never worked on.
 - **Key given by Rust** (`double[n]`, `n` an input): worked out by the evaluator as a choice
   of the member and `None`; it has no Rust form yet (phase 2: a `fn`, or a method).
+
+### Choices taken while building `match-narrowing` (no question needed; recorded here)
+
+The rule (book, Match): **inside an arm, the name matched is the arm's part of it.** Where the
+value matched is written as a name or a field read (`n`, `x.y`), the arm's result reads it as
+the part the arm takes, in the arm's set and in none of the sets of the arms above, the flow
+of question 123's (b) applied to the name itself (TypeScript and Kotlin narrow a variable
+after an `if`/`when` test the same way). `match n { 0 => 0, 1 => 1, _ => fib[n - 1] + … }`
+over `Nat` then reads `fib` at keys of at least 1: the same as naming the arm (`m =>`).
+
+- **Not a new name** (`Frame::Narrowed`, `val.rs`): the arm's scope says that the name, or
+  the field `f` of one value, reads this value there. The name is still resolved as before
+  (`meaning` is unchanged, so go-to-definition and the hover still find the field), `^n`
+  still names what the nearest `n` hides, and the read itself is still made (`field`), so
+  what notes the fields a field reads sees it. A name the pattern makes hides it as before.
+- **A field read is matched by its value**: `x.y` read in the arm is narrowed when its `x`
+  is the same struct (or the same value given later, the same term) as where the `match` read
+  it, so a nearer `x` that is another value is not. Looked for only in scopes that hold such
+  a narrowing (`EnvNode::narrowed_fields`; `Root::Scope` is a `u32` so that the flag costs
+  `EnvNode` nothing: 80 bytes as before).
+- **Only where there is a part**: a value that is one value (a scalar, a struct, a list)
+  goes whole to its arm, and nothing is pushed; nor where the arm's result does not read the
+  name (`expr_free`). The arm's own set is met in (`own_part`) only for a value given later
+  and a pattern that is a set (`> 0`, `Int8`, `m: Int8`); a pattern that takes a value apart
+  names its pieces instead.
+- **The same in Rust**: the narrowed value is the term matched in the narrower set (the
+  `Cast` an arm's new name already had), so the Rust read is the same read, now known to be
+  in range: `fib[n - 1]` is a call of the rule's `fn`, as with `m`.
+- **`None` at an operator, named** (`why_none`, `eval.rs`): where an operator refuses
+  `None` and a side is a member read (`h[n]`, `xs[i]`) that may be `None`, the error says
+  that read may be `None`, which keys the read may be at, and which its rules are about (or
+  that a position no member is at gives `None`), with `match` or `??` as the help.
 
 ## 8. Tooling as one graphlang program
 

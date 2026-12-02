@@ -216,7 +216,7 @@ filter_tab: Component: {
     view: button: {
         key:     filter,
         role:    "tab",
-        type_:   "button",
+        type:    "button",
         class:   match open { true => "tab tab-active", false => "tab" },
         body:    words,
         onclick: ShowOnly: { filter },
@@ -306,7 +306,7 @@ Todos: EventHandler: Component: {
                     body: "✓",
                     attrs: {
                         key:        "toggle-all",
-                        type_:      "button",
+                        type:       "button",
                         title:      "Mark all as complete",
                         aria_label: "Mark all as complete",
                         onclick:    MarkAll: { to: every_todo, done: left > 0 },

@@ -8131,6 +8131,52 @@ graph tree-sitter`: no change beyond the hand edit), `layout`, `examples` (70); 
 `parse_graph_reads_itself`; graph-web `docs`, `inspect`, `notebook`, `waiting` (44). Not run:
 the full tiers.
 
+## 2026-12-02 — Names cleanup (branch `names-cleanup`; OPEN_QUESTIONS 133 "Names", ROADMAP §1a, DESIGN_TYPES §7)
+
+The designer's direction: never shape the language around a target's reserved words; a quoted
+name is always allowed; the HTML library uses underscores, written out with `-`, and types
+HTML's pattern-named attributes by rules over name patterns.
+
+- **Quoted names** (`"data-row": "4"`, `row."data-row"`): the plain name with the same text,
+  in the Rust parser (`left_of`, `field_name`) and `parse.graph` (`parse_left_of`, the `.`
+  steps) alike; the formatter puts a quoted name in the column; values show a name that is
+  no word quoted (`name_text`); highlighters (terminal, web notebook, book, tree-sitter) draw
+  it as a name. The program's `main` struct is made as a tree, so a file's statement named
+  `"x-y"` or `for` is one of its fields.
+- **A word of the language straight before a statement's `:` is a name** (`label: { for:
+  "q" }`, read `label.for`): what `id` already did, one rule for all. The error corpus's
+  "word the language keeps" is `x: for + 1;` now.
+- **No `type_`-style names**: `type_`, `for_`, `min_`, `max_` and the port parser's `input_`,
+  `port_`, `outside_` are gone from programs, notebooks, targets, tests, the book and
+  DESIGN_EVENTS; `attr_name` (and its Rust mirrors) is `_` for `-` only; `notebook.graph`
+  writes a JSON key as spelt, escaped.
+- **The generator** reads one keyword list (`graph_compiler::rust_keyword`) and writes a
+  program's keyword name raw (`pub r#type: String`, `g.r#for()`), or `self_`/`Self_`/
+  `super_`/`crate_` where `r#` cannot be (`post::raw_program_keywords`, its last pass, by
+  position); locals named for an input take its own `_` (`for_`). A name Rust cannot spell
+  (`"data-row"`) is refused where Rust sees it, `E-UNSUPPORTED`, not a panic.
+- **`html.graph`**: `PatternAttributes` on `Element` and `VoidElement`: `{ k: Str for k in
+  r"data_.*" }` and a rule per set ARIA gives (true/false, tristate, token, integer and number
+  attributes, each a regex of names; the rest, `AriaText`, `Str`); an ARIA `Bool` is written
+  `"true"`/`"false"`. (Branch `names-cost` made it one rule; below.)
+
+**Every codegen program and target byte-identical**: `pretty` over the 37 targets with a
+`PROGRAM` and the 87 `.graph` files of the repository, before (book-implementation-wip at
+d6cdeb2b) and after: no output and no exit status changed. (On the way: the tidying pass named
+a template's parameters after the program's keyword names and then inlined them into a format
+text, `{r#for}`, which Rust refuses; `given_name` reads a name as spelt and `inline_names`
+leaves a raw name as an argument. The raw pass also takes a keyword a `fn`'s parameters or a
+`let` bind for a name through that `fn`.)
+
+**Tests** (targeted, after merging book-implementation-wip at f62d3fc8): graph-syntax (all),
+graph-repl (31); graph-compiler lib (66) and `sections` (824), the slow
+`parse_graph_reads_itself` (and, before the merge, `parse_graph_coverage`); graph `all` for
+`book_examples rust event components target_rules` (204) and the `rust` binary (179, with the
+keyword export); graph-html with its ignored (`--tests --include-ignored`, 70; the crate's
+`ignore` doctests are examples that do not compile alone, as before); graph-codegen `targets`
+(130) and lib (35); cargo-graph `targets_compare`, `error_corpus`, `tree_sitter`, `layout`,
+`examples` (70). Not run: the full tiers; the tree-sitter CLI check (no CLI at hand).
+
 ## 2026-12-02 — One read, the member at a key: the evaluator (branch `member-reads`; OPEN_QUESTIONS 139, DESIGN_TYPES §7)
 
 Question 139, phase 1. The designer's example builds as approved:
@@ -8221,6 +8267,91 @@ page's new example), `library`, `rust`, `event`, `optimizer` (new: the evaluator
 set stated); the `rust` binary; graph-codegen `targets` (the new target's scenarios);
 cargo-graph `targets_compare` (new), `error_corpus`, `layout`.
 
+## 2026-12-02 — The cost of `html.graph`'s attribute rules (branch `names-cost`)
+
+After `names-cleanup`, `examples/events/06_rows.graph` went past the step budget (slow tier,
+`examples::slow::every_example_program_does_what_it_shows`). `cargo graph lint` on it
+(`GRAPH_BUDGET_REPORT`, a larger `GRAPH_MAX_STEPS`): 20.00 M steps with `PatternAttributes`;
+13.57 M with the rules taken off `Element`/`VoidElement`.
+
+- **Where the steps went**: a copy or meet of an element (`settled_fields_with`, `eval.rs`)
+  kept none of the fields the element had worked out when any piece was a rule, so every
+  element made from another worked all its fields out again: with that one check lifted,
+  13.56 M. A rule written at the top that does not read the value it is about (no `whole`,
+  the `b` of `b: { … }: { k: … b.limit … }`) says of each field in the copy what it said in
+  the original, whose kept value already meets it; such a rule no longer stops the settling.
+  A rule written in a scope, or reading the value, still does.
+- **A rule decides once per field name** whether the name is one of its keys
+  (`RuleV::keys_of_names`, `rule_key_of_name`): its keys do not change. (0.2 M of the 6.4 M.)
+- **`PatternAttributes` is one rule** over `r"(data|aria)_.*"`, its set a `match` on the name
+  (`AriaBool => Bool`, …, `_ => Str`), in place of thirteen rules and `AriaText`'s 32 `!=`:
+  the same sets, one regex asked per field. (The cost was the same: a rule's presence, not its
+  shape.)
+
+**Measured**: 06_rows 20.00 M → 13.56 M steps (13.57 M without the rules at all).
+
+**Tests**: cargo-graph `examples::slow::every_example_program_does_what_it_shows`; graph-html
+`--tests --include-ignored`; graph-compiler lib and `sections`.
+
+
+## 2026-12-02 — A later arm sees the name matched without what the arms above took (branch `match-narrowing`)
+
+Found building `member-reads-2` (TODO, question 139): in `match n { 0 => 0, 1 => 1, _ => fib[n
+- 1] + fib[n - 2] }` over `Nat`, the `_` arm read all of `Nat` for `n`, so `n - 1` could be
+`-1`, `fib[-1]` is `None`, and `None + …` was refused with a message about `None`'s `add`.
+Naming the arm (`m => fib[m - 1]`) worked. Now the name itself is narrowed, the flow of question
+123's (b) applied to the name (as TypeScript and Kotlin narrow a variable after a test); the
+book's Match page says so (it said "an arm does not narrow the value matched") and DESIGN_TYPES
+§7, "Choices taken while building `match-narrowing`", records how.
+
+- **The rule**: where the value matched is written as a name or a field read (`n`, `x.y`), an
+  arm's result reads it as the part of its value the arm takes: in the arm's set and in none
+  of the sets of the arms above. `{ n: UInt8, r: match n { 0 => 0, _ => n - 1 } }` gives `r`
+  in `Int: >= 0: <= 254` (was `>= -1`); `200 / n` there is `Rational: >= 0: <= 200`;
+  `match n { > 0 => n, _ => 0 - n }` over `Int8` is `Int: >= 0: <= 128`.
+- **The evaluator** (`matching.rs`, `take_nth`, `split_set`, `arm_env`, `own_part`): the
+  arm's result is worked out in a scope with a `Frame::Narrowed` (`val.rs`): the name (or the
+  field `f` of one value) reads the arm's part there. Not a new name: `meaning` resolves the
+  name as before (definitions and hovers unchanged), `^n` still names what `n` hides, the read
+  itself is still made (`field`, for what notes reads), and a name the pattern makes still
+  hides it. A field read `x.y` is narrowed where its `x` is the same struct or the same term
+  as where the `match` read it (`narrowed_field`), looked for only in scopes that hold such a
+  narrowing (`EnvNode::narrowed_fields`). Nothing is pushed for one value (it goes whole to its
+  arm) or where the arm's result does not read the name. Caches that hold a value for every
+  place a name means the same (`same_sets`, `name_same_everywhere`) do not count a narrowed
+  name as the same.
+- **Rust**: the narrowed value is the matched term in the narrower set (the `Cast` an arm's
+  new name already had), so `fib[n - 1]` in the `_` arm is a call of the rule's `fn`, as with
+  `m`. The `rule_answers` target is now written with `_` (its `fn` `_ => fib(n - 1, …)`), as
+  the book's page "Members at a key" is again.
+- **`None` at an operator** (`why_none`, `eval.rs`): where an operator refuses `None` and a
+  side is a member read that may be `None`, the error names the read, the keys it may be read
+  at and those its rules are about: "`h[n]` may be `None`, which `+` cannot work on; because
+  `n` may be any of `Int8`, the rules of `h` are about the keys in `% 2 == 0`, and a key no
+  rule is about gives `None`", help: narrow the key (a `match`) or `??`. A list read past its
+  end likewise ("a position no member is at gives `None`").
+- **Size**: `Frame::Narrowed` holds an `Rc`, and `Root::Scope` is a `u32`, so `EnvNode` stays
+  80 bytes (a first version, unboxed, made it 120 and cost the lexer 5 MB of heap).
+
+**Measured** (release `textbench`, each run in the capped scope, the prelude's text as at
+9c4530e5, `perf stat` user instructions; "before" is book-implementation-wip at 57fa4008,
+alternated run for run, three rounds; the values read the same, 14,551 tokens, 19 statements):
+
+| | before | after |
+| --- | --- | --- |
+| lex 60,000 chars | 2.03–2.12 s, 27.85–27.94 G instructions, heap 70.3–73.4 MB | 2.07–2.11 s, 27.96–27.97 G instructions, heap 70.2–73.3 MB |
+| parse 10,000 chars | 1.00–1.07 s, 13.26–13.31 G instructions, heap 80.3–80.8 MB | 1.01–1.04 s, 13.30–13.33 G instructions, heap 80.3–80.5 MB |
+
+The lexer narrows a name 47 times in 60,000 chars (its subjects are one value); the 0.1 G
+(0.4%) is the name lookup's extra case.
+
+**Tests** (targeted): graph-compiler lib (66) and `sections` (830; new in `s05_match`: a later
+arm, the arm's own set, `^n` and a pattern's own name, a field read; in
+`s04_members_at_a_key`: the rule both ways at a set of keys, at keys and from a struct, and the
+`None` message); graph `all` filtered `book_examples optimizer rust` (103; new in `optimizer`:
+the `_` form `Memoized` and `Recomputed` agree with the `m` form, the loop and the evaluator);
+the `rust` binary (180); graph-codegen `targets` (131); cargo-graph `error_corpus` and
+`targets_compare` (`rule_answers` against its target, now written with `_`).
 ## 2026-12-02 — Handler names and `Init` (branch `handler-names`; OPEN_QUESTIONS 135, DESIGN_EVENTS 10.3)
 
 The designer's names for a handler's fields, in pairs (this step, every step so far), and

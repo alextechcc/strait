@@ -12,7 +12,7 @@
 //!   has (`kind`, `minimum`, `maximum`) is an associated `const`. `EmptyInput`'s one value is
 //!   known whole, a `const` whose text is borrowed.
 //! - **`.int` is `str::parse::<i64>`**, which is what the library's `int` does
-//!   (`graph_std::text::parse_int`), and `port_: UInt16` is `u16::try_from`: a number that is
+//!   (`graph_std::text::parse_int`), and `port: UInt16` is `u16::try_from`: a number that is
 //!   no `u16` is the `OutOfRange` arm, and the `Int64` it holds is the number itself. The
 //!   `match text { "" => … }` comes first, as written: `"".parse()` would fail as
 //!   `NotInteger`.
@@ -36,10 +36,10 @@ parse_port: {
     text: Str,
     value: match text {
         "" => EmptyInput: { expected: "a port number" },
-        input_ => match input_.int {
-            port_: UInt16 => port_,
-            NotANumber    => NotInteger: { text: input_ },
-            outside_      => OutOfRange: { number: outside_ },
+        written => match written.int {
+            port: UInt16 => port,
+            NotANumber   => NotInteger: { text: written },
+            outside      => OutOfRange: { number: outside },
         },
     },
 };

@@ -404,6 +404,9 @@ pub struct RuleV {
     /// (`fib[n - 1]`) reads each of them once. Kept by the rule, not the struct: the copies
     /// and meets of a struct that hold the rule share it.
     pub kept: RefCell<FastMap<(u8, Value), Slot>>,
+    /// Whether each field name asked about is one of its keys, and as which key
+    /// (`rules.rs`, `rule_key_of_name`): decided once per name, since its keys do not change.
+    pub keys_of_names: RefCell<FastMap<Rc<str>, Option<V>>>,
 }
 
 pub enum Slot {
@@ -1040,11 +1043,28 @@ pub enum Frame {
     /// field `field` of `of`, worked out when the name is read (a walk reads only the values
     /// it uses).
     Member { name: String, of: Rc<StructV>, field: String },
+    /// Inside a `match` arm, the value matched, written as a name or a field read (`n`,
+    /// `x.y`), narrowed to the part of it the arm takes: in the arm's set and in none of the
+    /// sets of the arms above it (section 5). Not a new name: the name (with `of` `None`) or
+    /// the field `name` of the value `of` reads this value here, and `^n` still names what the
+    /// nearest `n` hides.
+    Narrowed(Rc<Narrowing>),
+}
+
+/// What a `Frame::Narrowed` says: the name, or the field `name` of the value `of`, and the
+/// value it has there.
+pub struct Narrowing {
+    pub name: String,
+    pub of: Option<V>,
+    pub value: V,
 }
 
 pub struct EnvNode {
     pub frame: Frame,
     pub parent: Option<Env>,
+    /// Whether a frame of this chain narrows a field read (`Frame::Narrowed` with an `of`):
+    /// a field read looks for one only then.
+    pub narrowed_fields: bool,
     /// The scope at the end of the chain (the file's, an included file's, the library's),
     /// kept in every node: asked often, and a chain is as long as the steps that made it
     /// (each step of a lexer is written inside the step before).
@@ -1056,7 +1076,8 @@ pub type Env = Rc<EnvNode>;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Root {
     File,
-    Scope(usize),
+    /// (a `u32`, so that the scope and `EnvNode::narrowed_fields` fit in one word)
+    Scope(u32),
     Library,
     Other,
 }
@@ -1066,11 +1087,12 @@ impl EnvNode {
     pub fn new_root(frame: Frame) -> Env {
         let root = match frame {
             Frame::File => Root::File,
-            Frame::Scope(k) => Root::Scope(k),
+            Frame::Scope(k) => Root::Scope(k as u32),
             Frame::Library => Root::Library,
             _ => Root::Other,
         };
-        Rc::new(EnvNode { frame, parent: None, root })
+        let narrowed_fields = matches!(&frame, Frame::Narrowed(n) if n.of.is_some());
+        Rc::new(EnvNode { frame, parent: None, root, narrowed_fields })
     }
 }
 
@@ -1090,10 +1112,12 @@ pub fn top_level(env: &Env) -> bool {
 }
 
 pub fn push(env: &Env, frame: Frame) -> Env {
+    let narrowed_fields = env.narrowed_fields || matches!(&frame, Frame::Narrowed(n) if n.of.is_some());
     Rc::new(EnvNode {
         frame,
         parent: Some(env.clone()),
         root: env.root,
+        narrowed_fields,
     })
 }
 

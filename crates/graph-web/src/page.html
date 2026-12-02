@@ -1015,17 +1015,22 @@ function hl(src, inner) {
     if (isQ(i) || (c === "r" && isQ(i + 1))) {
       let j = i + (c === "r" ? 1 : 0) + q;
       while (j < n && !isQ(j)) { if (!inner && src[j] === "\\") j++; j++; }
-      out += span("str", src.slice(i, Math.min(n, j + q))); i = j + q; start = false; continue;
+      // a quoted name before its `:` (`"data-row": 4`) is a name, as a word there is
+      const qn = c === '"' && !inner && /^\s*:(?!:)/.test(src.slice(j + q));
+      const qk = qn && start ? "def" : qn && /[{,]\s*$/.test(src.slice(Math.max(0, i - 200), i)) ? "fld" : "str";
+      out += span(qk, src.slice(i, Math.min(n, j + q))); i = j + q; start = false; continue;
     }
     if (/[0-9]/.test(c)) { const m = /^[0-9][0-9_]*(\.[0-9]+)?/.exec(src.slice(i)); out += span("num", m[0]); i += m[0].length; start = false; continue; }
     if (/[A-Za-z_^]/.test(c)) {
       const m = /^\^?[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i)); const w = m[0]; const rest = src.slice(i + w.length);
       const colon = /^\s*:(?!:)/.test(rest);
       let k = "";
-      if (w === "match") pendingMatch = true;
-      if (w === "for") forAt = depth;
-      if (w === "in" && forAt === depth) forAt = -1;
-      if (KW.has(w)) k = "kw";
+      // (a word of the language straight before `:` is a name there: `{ for: "q" }`)
+      const word = KW.has(w) && !colon;
+      if (w === "match" && word) pendingMatch = true;
+      if (w === "for" && word) forAt = depth;
+      if (w === "in" && word && forAt === depth) forAt = -1;
+      if (word) k = "kw";
       else if (inPattern() && w !== "_" && !/^\^/.test(w) && src[i - 1] !== "." && !(colon && forAt < 0)) k = patternNames.has(w) ? "read" : "bind";
       else if (colon && depth === 0 && start) k = "def";
       // a word before `:` names a field only where an entry of braces starts; elsewhere the

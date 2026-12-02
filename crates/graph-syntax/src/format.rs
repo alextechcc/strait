@@ -476,11 +476,19 @@ fn key_of(nodes: &[Node]) -> Option<(usize, bool)> {
         return Some((a, true));
     }
     match nodes {
-        [Node::Atom(n), Node::Atom(c), _, ..] if n.k == K::Atom && n.text.chars().all(word_char) && c.k == K::Colon => {
+        // (a name is a word, or quoted: `"data-row": 4`)
+        [Node::Atom(n), Node::Atom(c), _, ..]
+            if n.k == K::Atom && (n.text.chars().all(word_char) || quoted_name(&n.text)) && c.k == K::Colon =>
+        {
             Some((2, false))
         }
         _ => None,
     }
+}
+
+/// Whether a token is a quoted name, a text with no escapes in it (`"data-row"`).
+fn quoted_name(t: &str) -> bool {
+    t.len() >= 2 && t.starts_with('"') && t.ends_with('"') && !t[1..t.len() - 1].contains(['"', '\\'])
 }
 
 // ---------------------------------------------------------------- lines
@@ -916,6 +924,18 @@ mod tests {
     fn what_fits_stays_on_its_line() {
         check("room:  {w:3,h: 4 ,area: w*h};\n", "room: { w: 3, h: 4, area: w*h };\n");
         check("xs: [ 1, 2, 3, ];\nys: xs[0];\n", "xs: [1, 2, 3];\nys: xs[0];\n");
+    }
+
+    #[test]
+    fn a_quoted_name_is_in_the_column_too() {
+        check(
+            "row: {\n    \"data-row\": 4,\n    title: \"Home\",\n    for: \"q\",\n};\n",
+            "row: { \"data-row\": 4, title: \"Home\", for: \"q\" };\n",
+        );
+        check(
+            "\"data-row\": 4;\ntitle: \"Home\";\n",
+            "\"data-row\": 4;\ntitle:      \"Home\";\n",
+        );
     }
 
     #[test]

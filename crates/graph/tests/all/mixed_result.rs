@@ -10,10 +10,10 @@ graph::graph! {
     parse_port: { text: Str,
         value: match text {
             "" => EmptyInput: { expected: "a port number" },
-            input_ => match input_.int {
-                port_: UInt16 => port_,
-                NotANumber => NotInteger: { text: input_ },
-                outside_ => OutOfRange: { number: outside_ },
+            written => match written.int {
+                port: UInt16 => port,
+                NotANumber => NotInteger: { text: written },
+                outside => OutOfRange: { number: outside },
             },
         },
     };

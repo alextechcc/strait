@@ -128,8 +128,8 @@ mod slow {
 
         // A new parser failure is reported by the assertions, including after forwarding.
         let widened = source.replacen(
-            "input_ => match input_.int {",
-            "\"timeout\" => Timeout: { service: \"settings\" },\n        input_ => match input_.int {",
+            "written => match written.int {",
+            "\"timeout\" => Timeout: { service: \"settings\" },\n        written => match written.int {",
             1,
         );
         assert_ne!(widened, source);

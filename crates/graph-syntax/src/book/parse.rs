@@ -510,10 +510,38 @@ impl Parser {
         }
     }
 
+    /// Whether the cursor is at a word of the language written as a statement's name,
+    /// straight before its `:` (`{ for: "email" }`): there it is a name, as any word after `.`
+    /// is (`x.for`). (`id` is a name there already: `left_of`.)
+    fn at_word_name(&self) -> bool {
+        matches!(self.tok(0), Some(TokenTree::Ident(i)) if {
+            let s = i.to_string();
+            s != "id" && RESERVED.contains(&s.as_str())
+        }) && self.punct_at(1, ':')
+            && !(self.joint_at(1) && self.punct_at(2, ':'))
+    }
+
+    /// What a statement narrows: a word of the language before its `:` (`at_word_name`), or
+    /// what stands before its first `:`.
+    fn statement_head(&mut self) -> R<Expr> {
+        if self.at_word_name() {
+            let Some(TokenTree::Ident(i)) = self.tok(0) else { unreachable!() };
+            let (name, span) = (i.to_string(), i.span());
+            self.pos += 1;
+            return Ok(mk(ExprKind::Name(Name { name, span }), span));
+        }
+        self.head()
+    }
+
     // ---- items ----
 
     fn item(&mut self) -> R<Item> {
         let start = self.span();
+        if self.at_word_name() {
+            let s = self.statement()?;
+            self.end_item("the statement")?;
+            return Ok(Item::Statement(s));
+        }
         if self.eat_word("include") {
             // `include ["a.graph", "b.graph"]`: the files, read as one file
             if self.group(Delimiter::Bracket) {
@@ -714,7 +742,7 @@ impl Parser {
     // ---- statements ----
 
     fn statement(&mut self) -> R<Statement> {
-        let first = self.head()?;
+        let first = self.statement_head()?;
         self.statement_after(first)
     }
 
@@ -1102,7 +1130,8 @@ impl Parser {
             Some(TokenTree::Punct(_)) => self.at("-") || self.at(".") || self.at("^"),
         }
     }
-    /// The word after `.`: any identifier, words of the language included (`v.type`).
+    /// The word after `.`: any identifier, words of the language included (`v.type`), or a
+    /// quoted name (`v."data-row"`).
     fn field_name(&mut self) -> R<Name> {
         match self.tok(0) {
             Some(TokenTree::Ident(i)) => {
@@ -1113,6 +1142,15 @@ impl Parser {
                     name: s.strip_prefix("r#").unwrap_or(&s).to_string(),
                     span,
                 })
+            }
+            // a quoted name, `x."data-row"`
+            Some(TokenTree::Literal(l)) if l.to_string().starts_with('"') => {
+                let span = l.span();
+                let Some(name) = text_literal(&l.to_string(), span)? else {
+                    return err(span, format!("expected a field name after `.`, found {}", self.describe()));
+                };
+                self.pos += 1;
+                Ok(Name { name, span })
             }
             Some(TokenTree::Literal(l))
                 if l.to_string().starts_with(|c: char| c.is_ascii_digit()) =>
@@ -1399,7 +1437,7 @@ impl Parser {
                 let span = join(start, from.span);
                 entries.push(Entry::Copy { from, span });
             } else {
-                let e = self.head()?;
+                let e = self.statement_head()?;
                 if entries.is_empty() && self.is_word("for") {
                     return err(
                         e.span,
@@ -1880,11 +1918,19 @@ fn id_field(span: Span) -> Name {
 }
 
 /// The left of a statement: a pattern when it has that shape, otherwise a condition. The
-/// word `id` there is the field `id` (`{ id: Id }`), as any word after `.` is a field.
+/// word `id` there is the field `id` (`{ id: Id }`), as any word after `.` is a field, and a
+/// text is the name it spells (`"data-row": "4"`).
 fn left_of(e: Expr) -> Left {
     if let ExprKind::Id { .. } = e.kind {
         return Left::Pattern(Pattern {
             kind: PatternKind::Name(id_field(e.span)),
+            span: e.span,
+        });
+    }
+    // a quoted name, `"data-row": "4"`: the name with that text (`"title"` is `title`)
+    if let ExprKind::Text(t) = e.kind {
+        return Left::Pattern(Pattern {
+            kind: PatternKind::Name(Name { name: t, span: e.span }),
             span: e.span,
         });
     }

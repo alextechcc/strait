@@ -143,23 +143,98 @@ pub(crate) fn replace_number(ts: TokenStream, lit: &str, name: &Ident) -> TokenS
     go(ts, lit, name, &mut false)
 }
 
-/// A program's name that is a Rust keyword (`type`, the field a type computes): written as a
-/// raw identifier, `r#type`. The generator's own `type Name = …;` (a name follows it) is left.
+/// A program's name that is a Rust keyword, written as Rust writes such a name: a raw
+/// identifier (`r#type`), or, for the four `r#` cannot take (`self`, `Self`, `super`,
+/// `crate`), with a `_` after it, a rename the generator owns. The generator writes a program's
+/// names as they are spelt; here a keyword is taken for a name where Rust's grammar has no
+/// keyword: after `.` (`g.r#type()`, `self.inputs.r#for`), after `::` or `fn`, before a
+/// single `:` (a field, `pub r#for: String`, `Inputs { r#for: x }`), and alone between `{` or
+/// `,` and `,` or `}` in braces (`Inputs { r#for, .. }`); and `type` wherever no name follows
+/// it (the generator's own `type Name = …;` has one).
 pub(crate) fn raw_program_keywords(ts: TokenStream) -> TokenStream {
-    use proc_macro2::{Group, TokenTree};
+    raw_keywords_in(ts, false, &std::collections::BTreeSet::new())
+}
+
+/// `raw_program_keywords` over `ts`, the inside of braces or not; `bound` are the keywords
+/// named as parameters or locals around it (`fn label(for: &String) { … for … }`), names
+/// wherever they stand.
+fn raw_keywords_in(ts: TokenStream, braces: bool, bound: &std::collections::BTreeSet<String>) -> TokenStream {
+    use proc_macro2::{Delimiter, Group, Spacing, TokenTree};
     let toks: Vec<TokenTree> = ts.into_iter().collect();
+    let punct = |k: usize, c: char| matches!(toks.get(k), Some(TokenTree::Punct(p)) if p.as_char() == c);
+    let joint = |k: usize| matches!(toks.get(k), Some(TokenTree::Punct(p)) if p.spacing() == Spacing::Joint);
+    let word = |k: usize, w: &str| matches!(toks.get(k), Some(TokenTree::Ident(i)) if i == w);
+    let mut bound = bound.clone();
+    // (the keywords a `fn`'s parameters name, for its body: the parentheses after `fn name`)
+    let mut params_for_body: Option<std::collections::BTreeSet<String>> = None;
     let mut out = Vec::with_capacity(toks.len());
     for (k, t) in toks.iter().enumerate() {
         out.push(match t {
-            TokenTree::Ident(i)
-                if i == "type" && !matches!(toks.get(k + 1), Some(TokenTree::Ident(_))) =>
-            {
-                TokenTree::Ident(Ident::new_raw("type", i.span()))
+            TokenTree::Ident(i) if is_keyword(&i.to_string()) => {
+                let s = i.to_string();
+                let before = k.checked_sub(1);
+                let after_dot = before.is_some_and(|b| punct(b, '.') && !(b > 0 && punct(b - 1, '.') && joint(b - 1)));
+                let after_path = before.is_some_and(|b| b > 0 && punct(b, ':') && punct(b - 1, ':') && joint(b - 1));
+                let after_fn = before.is_some_and(|b| word(b, "fn"));
+                let after_let = before.is_some_and(|b| word(b, "let")) && !matches!(s.as_str(), "mut" | "ref");
+                let field = punct(k + 1, ':') && !(joint(k + 1) && punct(k + 2, ':'));
+                let alone = braces
+                    && (k == 0 || punct(k - 1, ','))
+                    && (k + 1 == toks.len() || punct(k + 1, ','))
+                    && !matches!(s.as_str(), "true" | "false" | "break" | "continue" | "return");
+                let plain_type = s == "type" && !matches!(toks.get(k + 1), Some(TokenTree::Ident(_)));
+                let fixed = matches!(s.as_str(), "self" | "Self" | "super" | "crate");
+                if after_let && !fixed {
+                    bound.insert(s.clone());
+                }
+                let name = after_dot
+                    || after_fn
+                    || field
+                    || (!fixed && (after_path || alone || after_let || bound.contains(&s)))
+                    || plain_type;
+                match (name, fixed) {
+                    (false, _) => t.clone(),
+                    (true, false) => TokenTree::Ident(Ident::new_raw(&s, i.span())),
+                    (true, true) => TokenTree::Ident(Ident::new(&format!("{s}_"), i.span())),
+                }
             }
             TokenTree::Group(g) => {
-                let mut ng = Group::new(g.delimiter(), raw_program_keywords(g.stream()));
+                let inner_bound = match (g.delimiter(), params_for_body.take()) {
+                    (Delimiter::Brace, Some(ps)) => bound.union(&ps).cloned().collect(),
+                    (_, ps) => {
+                        params_for_body = ps;
+                        bound.clone()
+                    }
+                };
+                // the parameters of `fn name(…)`: each keyword before a single `:`
+                let fn_params = g.delimiter() == Delimiter::Parenthesis
+                    && k >= 2
+                    && (word(k - 2, "fn") || (k >= 3 && punct(k - 1, '>') && toks[..k].iter().rev().take(16).any(|t| matches!(t, TokenTree::Ident(f) if f == "fn"))));
+                if fn_params {
+                    let ps: Vec<TokenTree> = g.stream().into_iter().collect();
+                    let named: std::collections::BTreeSet<String> = (0..ps.len())
+                        .filter_map(|q| match (&ps[q], ps.get(q + 1), ps.get(q + 2)) {
+                            (TokenTree::Ident(n), Some(TokenTree::Punct(c)), next)
+                                if c.as_char() == ':'
+                                    && !(c.spacing() == Spacing::Joint && matches!(next, Some(TokenTree::Punct(d)) if d.as_char() == ':'))
+                                    && is_keyword(&n.to_string())
+                                    && !matches!(n.to_string().as_str(), "self" | "Self" | "super" | "crate") =>
+                            {
+                                Some(n.to_string())
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    params_for_body = Some(named);
+                }
+                let mut ng = Group::new(g.delimiter(), raw_keywords_in(g.stream(), g.delimiter() == Delimiter::Brace, &inner_bound));
                 ng.set_span(g.span());
                 TokenTree::Group(ng)
+            }
+            // (a `fn` with no body, in a trait, gives its parameters to nothing after it)
+            TokenTree::Punct(p) if p.as_char() == ';' => {
+                params_for_body = None;
+                t.clone()
             }
             other => other.clone(),
         });
@@ -171,61 +246,9 @@ pub(crate) fn is_keyword_pub(n: &str) -> bool {
     is_keyword(n)
 }
 
-/// Whether a name is one of Rust's keywords (a program's name that is one takes a `_`).
+/// Whether a name is one of Rust's keywords (`graph_compiler::rust_keyword`).
 pub(crate) fn is_keyword(n: &str) -> bool {
-    matches!(
-        n,
-        "as" | "break"
-            | "const"
-            | "continue"
-            | "crate"
-            | "else"
-            | "enum"
-            | "extern"
-            | "false"
-            | "fn"
-            | "for"
-            | "if"
-            | "impl"
-            | "in"
-            | "let"
-            | "loop"
-            | "match"
-            | "mod"
-            | "move"
-            | "mut"
-            | "pub"
-            | "ref"
-            | "return"
-            | "self"
-            | "static"
-            | "struct"
-            | "super"
-            | "trait"
-            | "true"
-            | "type"
-            | "unsafe"
-            | "use"
-            | "where"
-            | "while"
-            | "async"
-            | "await"
-            | "dyn"
-            | "abstract"
-            | "become"
-            | "box"
-            | "do"
-            | "final"
-            | "macro"
-            | "override"
-            | "priv"
-            | "typeof"
-            | "unsized"
-            | "virtual"
-            | "yield"
-            | "try"
-            | "gen"
-    )
+    graph_compiler::rust_keyword(n)
 }
 
 /// The names these items define: of a `struct`, `enum`, `type`, `const`, `static`, `fn`,

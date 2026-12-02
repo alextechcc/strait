@@ -747,3 +747,18 @@ impl Pattern {
         }
     }
 }
+
+/// A name as a program writes it: plain where it reads as a word (no digit first, and no
+/// symbol, space or control character of ASCII but `_`) or as a whole number (a struct keyed
+/// by numbers, `{ 0: "zero" }`), else quoted, `"data-row"` (book, "Basic syntax": a quoted
+/// name is the plain name with the same text).
+pub fn name_text(name: &str) -> std::borrow::Cow<'_, str> {
+    let number = !name.is_empty() && name.chars().all(|c| c.is_ascii_digit());
+    let word = number
+        || name.chars().next().is_some_and(|c| !c.is_ascii_digit())
+            && name.chars().all(|c| !c.is_ascii() || c.is_ascii_alphanumeric() || c == '_');
+    match word {
+        true => std::borrow::Cow::Borrowed(name),
+        false => std::borrow::Cow::Owned(format!("{name:?}")),
+    }
+}

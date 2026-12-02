@@ -369,6 +369,7 @@ fn the_names_every_program_sees_are_frozen() {
         "parse_name_index", "parse_repeated", "parse_spec_count", "parse_spec_counts", "parse_spec_name",
         "parse_spec_names", "parse_word_start",
         "parse_inclusive_end", "parse_index", "parse_index_close", "parse_is_pattern", "parse_item",
+        "parse_item_statement", "parse_statement_head",
         "parse_last_len", "parse_left_of", "parse_list_body", "parse_list_next", "parse_longest_in",
         "parse_match_rest", "parse_name", "parse_next_size", "parse_numeral", "parse_numeral_made",
         "parse_operand", "parse_outer", "parse_outward", "parse_past", "parse_pattern_item",

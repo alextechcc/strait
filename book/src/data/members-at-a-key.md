@@ -119,7 +119,7 @@ fib: {
     n: UInt64: match n {
         0 => 0,
         1 => 1,
-        m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 },
+        _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
     }
     for n in Nat
 };
@@ -128,12 +128,17 @@ nth: { n: UInt8, number: fib[n] };
 ```
 
 `fib[n]`, with `n` given by Rust, is `fn fib(n: u8) -> u64`: its key is in the set of the
-first key it is read at (`UInt8`), its answer in the set the rule says (`UInt64`). The last
-arm names what it matched, `m`, which the arms before it have left at least 2: the key `m - 1`
-is then one of the rule's keys, where `n - 1` could be `-1` for all the compiler knows of `n`,
-and that member is `None`. A member
-past that set has no value, as any narrowing; here the rule says 0 instead. A rule that reads
-itself and says no set is refused where it is read at such a key, with what to write.
+first key it is read at (`UInt8`), its answer in the set the rule says (`UInt64`). In the last
+arm, `n` is what the arms above it left, a whole number of at least 2
+([Match](../match/README.md)): the keys `n - 1` and `n - 2` are then keys of the rule. A member
+past the set the rule says has no value, as any narrowing; here the rule says 0 instead. A rule
+that reads itself and says no set is refused where it is read at such a key, with what to
+write.
+
+A member read at a key that may be outside the rule's keys may be `None`, and an operator
+refuses it with that read named: written `{ n: Int8, r: h[n] + 1 }` with `h` a rule over the
+even numbers, `h[n]` may be `None` (the odd keys), and the program does not build until the
+key is narrowed (a `match` on `n`) or `??` gives another value.
 
 The `fn` keeps no answers unless the program says so, with the setting of the definition
 that holds the rule ([What the compiler makes](../rust/what-the-compiler-makes.md)):

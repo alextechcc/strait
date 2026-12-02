@@ -159,7 +159,7 @@ Row: EventHandler: Component: {{
     receive: Toggle,
     title: Str,
     done:  events.len % 2 == 1,
-    view:  li: {{ body: [input: {{ type_: "checkbox", checked: done, onclick: Toggle }}, span: {{ body: title }}] }},
+    view:  li: {{ body: [input: {{ type: "checkbox", checked: done, onclick: Toggle }}, span: {{ body: title }}] }},
 }};
 Todos: EventHandler: Component: {{
     receive: Add,

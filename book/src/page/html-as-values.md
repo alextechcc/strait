@@ -26,11 +26,17 @@ br:   VoidElement: { element: "br" };
   list is, so a list of rows is a walk: `ul: { body: [li: { body: w } for w in words] }`.
   Anything else in a `body` (a `Bool`, an id, a struct that is not `Html`) does not build.
 - **Every other field is an attribute.** Its name is the attribute's with `_` for `-`, so
-  `hx_post` is `hx-post` and `data_id` is `data-id`. A `_` at the end is left out, for the
-  names the language or the library keeps: `for_`, `min_`, `max_` (`type` is an ordinary
-  name, and `type_` is the same attribute). An attribute that is
-  `true` is written alone (`disabled`), one that is `false` is left out, and a number is
-  written as it is.
+  `hx_post` is `hx-post` and `data_id` is `data-id`. A word of the language is a name before
+  `:` like any other ([Basic syntax](../getting-started/basic-syntax.md#names)), so
+  `label: { for: "q" }` and `input: { type: "checkbox" }` are written as HTML writes them. An
+  attribute that is `true` is written alone (`disabled`), one that is `false` is left out,
+  and a number is written as it is.
+- **The attributes HTML names by a pattern are rules** ([Rules](../for/rules.md)):
+  `PatternAttributes` says every `data_…` field of an element is a text, and every `aria_…`
+  field is in the set ARIA gives it (`aria_hidden: Bool`, `aria_live: "off" | "polite" |
+  "assertive"`, `aria_level: Int`), else a text. An ARIA `Bool` is written as a text
+  (`aria-hidden="true"`). A quoted name (`"data-row": "4"`) is written as it is spelt, with no
+  rule about it.
 - **Nobody escapes anything.** A text is escaped where it is written out, whether it is
   inside an element or the value of an attribute, so a name a user typed is safe wherever
   it is put. An `Html` is put in as it is, so nothing is escaped twice.
@@ -90,7 +96,7 @@ tags, with holes for its name, its attributes and what is inside it. (An `f"…"
 Element: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>{[inside for \"body\": inside in e]}</{e.element}>": {
     element: Str,
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
-};
+}: PatternAttributes;
 
 NotAttr: in [
     ..[field for field: _ in Element],

@@ -19,6 +19,21 @@ pub use cx::{
 pub use source::Source;
 pub use value::*;
 
+/// Whether a name is one of Rust's keywords (strict and reserved, every edition): the one list
+/// the generator reads to write a program's name that is one (`r#type`; CLAUDE.md, "Generated
+/// Rust": the language is never shaped around a target's reserved words).
+pub fn rust_keyword(name: &str) -> bool {
+    matches!(
+        name,
+        "as" | "break" | "const" | "continue" | "crate" | "else" | "enum" | "extern" | "false"
+            | "fn" | "for" | "if" | "impl" | "in" | "let" | "loop" | "match" | "mod" | "move"
+            | "mut" | "pub" | "ref" | "return" | "self" | "Self" | "static" | "struct" | "super"
+            | "trait" | "true" | "type" | "unsafe" | "use" | "where" | "while" | "async"
+            | "await" | "dyn" | "abstract" | "become" | "box" | "do" | "final" | "macro"
+            | "override" | "priv" | "typeof" | "unsized" | "virtual" | "yield" | "try" | "gen"
+    )
+}
+
 use proc_macro2::Span;
 use std::rc::Rc;
 

@@ -312,7 +312,10 @@ fn ty(t: &str) -> TokenStream {
 }
 
 fn ident(name: &str) -> syn::Ident {
-    syn::parse_str::<syn::Ident>(name).unwrap_or_else(|_| format_ident!("r#{}", name))
+    match name {
+        "self" | "Self" | "super" | "crate" => format_ident!("{}_", name),
+        _ => syn::parse_str::<syn::Ident>(name).unwrap_or_else(|_| format_ident!("r#{}", name)),
+    }
 }
 
 fn docs(lines: &[String]) -> TokenStream {
@@ -799,8 +802,10 @@ pub fn widget_set(ui: &Ui) -> Option<String> {
 pub fn rust_type(s: &S, hint: &str, decls: &mut Vec<(String, String)>) -> (String, bool) {
     const WRITTEN: &str = "graph_ui::Written";
     let ident = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !t.starts_with(|c: char| c.is_ascii_digit());
+    // (a keyword of Rust is a raw name, `r#type`, but for the four that cannot be: `self_`)
     let field = |f: &str| match f {
-        "type" | "match" | "struct" | "enum" | "fn" | "impl" | "mod" | "use" | "let" | "loop" | "move" | "ref" | "trait" | "where" | "while" | "for" | "in" | "if" | "else" | "const" | "static" | "pub" | "as" | "dyn" | "async" | "await" | "break" | "continue" | "return" | "true" | "false" | "unsafe" | "extern" | "box" | "do" | "try" | "yield" | "macro" | "final" | "override" | "priv" | "typeof" | "unsized" | "virtual" | "become" | "abstract" => format!("r#{f}"),
+        "self" | "Self" | "super" | "crate" => format!("{f}_"),
+        _ if graph_compiler::rust_keyword(f) => format!("r#{f}"),
         _ => f.to_string(),
     };
     let camel = |t: &str| -> String {

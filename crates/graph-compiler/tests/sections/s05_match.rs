@@ -79,6 +79,48 @@ fn inside_a_later_arm_the_value_is_in_none_of_the_arms_above() {
     shows(&format!("{src}x: (t: {{ n: 7 }}).v;"), "x", "8");
 }
 
+#[test]
+fn a_later_arm_sees_the_name_matched_without_what_the_arms_above_took() {
+    // in the `_` arm, `n` is `UInt8` without 0: `n - 1` is at least 0, and `200 / n` divides
+    // by a number that is not 0
+    let src = "d: { n: UInt8, r: match n { 0 => 0, _ => n - 1 } };\n";
+    assert_eq!(type_of(&format!("{src}v: d.r;"), "v"), "Int: >= 0: <= 254");
+    shows(&format!("{src}v: (d: {{ n: 7 }}).r;"), "v", "6");
+    let src = "d: { n: UInt8, r: match n { 0 => 0, _ => 200 / n } };\n";
+    assert_eq!(type_of(&format!("{src}v: d.r;"), "v"), "Rational: >= 0: <= 200");
+    // `Str` taken above: the `_` arm's `n` is an `Int32`, and `n + 1` builds
+    let src = "t: { n: Int32 | Str, v: match n { Str => 0, _ => n + 1 } };\n";
+    shows(&format!("{src}x: (t: {{ n: 4 }}).v;"), "x", "5");
+    shows(&format!("{src}x: (t: {{ n: \"a\" }}).v;"), "x", "0");
+}
+
+#[test]
+fn inside_an_arm_the_name_matched_is_in_the_arms_set() {
+    // `n` is above 0 in the first arm and at most 0 in the second
+    let src = "o: { n: Int8, g: match n { > 0 => n, _ => 0 - n } };\n";
+    assert_eq!(type_of(&format!("{src}v: o.g;"), "v"), "Int: >= 0: <= 128");
+    // each arm between two others: at most 10 after `> 10`, at least -10 after `< -10`
+    let src = "o: { n: Int8, g: match n { > 10 => 0, < -10 => 0, _ => n } };\n";
+    assert_eq!(type_of(&format!("{src}v: o.g;"), "v"), "Int: >= -10: <= 10");
+}
+
+#[test]
+fn a_name_narrowed_in_an_arm_is_the_same_name() {
+    // `^n` in the arm still names the `n` the matched one hides, not the one matched
+    let src = "o: { n: Int8, f: { n: UInt8, g: match n { 0 => ^n, _ => n - 1 } } };\n";
+    assert_eq!(type_of(&format!("{src}v: o.f.g;"), "v"), "Int: >= -128: <= 254");
+    // a name an arm's pattern makes is still new, and hides the one matched
+    let src = "o: { n: UInt8, g: match n { 0 => 0, n: _ => n } };\n";
+    assert_eq!(type_of(&format!("{src}v: o.g;"), "v"), "UInt8");
+}
+
+#[test]
+fn a_field_read_matched_is_narrowed_in_later_arms() {
+    let src = "p: { at: { x: UInt8 }, r: match at.x { 0 => 0, _ => at.x - 1 } };\n";
+    assert_eq!(type_of(&format!("{src}v: p.r;"), "v"), "Int: >= 0: <= 254");
+    shows(&format!("{src}v: (p: {{ at: {{ x: 9 }} }}).r;"), "v", "8");
+}
+
 fn warnings_of(src: &str) -> Vec<String> {
     source(src).evaluate().unwrap_or_else(|e| panic!("{e}")).warnings().iter().map(|w| format!("{}: {}", w.code, w.text())).collect()
 }

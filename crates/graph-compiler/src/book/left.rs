@@ -123,7 +123,7 @@ fn span_text(src: &str, sp: Span) -> Option<String> {
 /// The file the scope `env` is in.
 pub(crate) fn file_of(env: &Env) -> InFile {
     match env.root {
-        Root::Scope(k) => InFile::Scope(k),
+        Root::Scope(k) => InFile::Scope(k as usize),
         Root::Library => InFile::Library,
         Root::File | Root::Other => InFile::Program,
     }

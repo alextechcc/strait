@@ -1,6 +1,7 @@
 //! Writing a value as the language writes it (`show`, section 10), and writing the set a
 //! value is known to be in.
 
+use graph_syntax::book::name_text;
 use super::eval::{err, Ev, R};
 use super::val::*;
 use crate::facts::V3;
@@ -308,7 +309,7 @@ impl Ev {
                         }
                         e
                     })?;
-                    parts.push(format!("{f}: {s}"));
+                    parts.push(format!("{}: {s}", name_text(&f)));
                 }
                 if parts.is_empty() {
                     Ok("{}".into())
@@ -458,7 +459,7 @@ impl Ev {
             V::Rec(fs) => {
                 let parts: Vec<String> = fs
                     .iter()
-                    .map(|(f, s)| format!("{f}: {}", self.set_text(s, depth + 1)))
+                    .map(|(f, s)| format!("{}: {}", name_text(f), self.set_text(s, depth + 1)))
                     .collect();
                 format!("{{ {} }}", parts.join(", "))
             }
@@ -496,7 +497,7 @@ impl Ev {
                         Err(e) if e.code == "E-NEVER" => "never".into(),
                         Err(_) => "_".into(),
                     };
-                    parts.push(format!("{f}: {t}"));
+                    parts.push(format!("{}: {t}", name_text(&f)));
                 }
                 if let Some(selves) = self.text_selves.as_mut() {
                     selves.pop();

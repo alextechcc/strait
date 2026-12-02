@@ -80,7 +80,8 @@ this as data, `operators` (`operators.binary["*"].rank` is 10, `operators.binary
 These words belong to the language and cannot be names: `match` `for` `in` `is` `and`
 `or` `not` `export` `include` `extern` `id` `as` `fn` `any` `never` `if`
 `then` `else` `where` `impl` `static` (`export` only to say what is written instead: what
-Rust sees is a setting, `name.build.visible: true;`). A field may still be called `id`: `{ id }`,
-`{ id: Str }` and `x.id` ([Identity](../structs/identity.md)). Inside braces with a field
+Rust sees is a setting, `name.build.visible: true;`). Straight before a statement's `:` each
+is a name all the same (`label: { for: "email" }`, read `label.for`: [Basic syntax](basic-syntax.md#names)),
+and a field may be called `id` in every way: `{ id }`, `{ id: Str }` and `x.id` ([Identity](../structs/identity.md)). Inside braces with a field
 `id`, the field is read through the value's name (`m: { id: "modal", … m.id … }`), since
 `id` alone is the word.

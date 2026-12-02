@@ -361,11 +361,12 @@ fn ampersand_binds_tighter_than_bar() {
 
 #[test]
 fn reserved_words_cannot_be_names() {
+    // (straight before a statement's `:` each is a name: "Names", below)
     for w in [
         "match", "for", "in", "and", "or", "not", "include", "extern", "as", "fn", "any",
         "never", "if", "then", "else", "where", "impl", "static",
     ] {
-        rejected(&format!("{w}: 3;"));
+        rejected(&format!("x: {w};"));
     }
     // `type` is a name like any other
     shows("type: 3;", "type", "3");
@@ -383,4 +384,40 @@ fn remainder_of_any_exact_numbers() {
     shows("x: -3.5 % 1;", "x", "-0.5");
     shows("x: 7 % 2.5;", "x", "2");
     shows("x: 1 / 3 % (1 / 4);", "x", "1 / 12");
+}
+
+// ---------------------------------------------------------------------------------------
+// 2. Basic syntax, "Names"
+// ---------------------------------------------------------------------------------------
+
+#[test]
+fn a_quoted_name_is_the_plain_name_with_the_same_text() {
+    let src = r#"row: { "data-row": "4", "title": "Home" };
+key: row."data-row";
+title: row.title;
+alike: (same: { a: row, b: { title: "Home", "data-row": "4" } }).value;
+"#;
+    shows(src, "key", r#""4""#);
+    shows(src, "title", r#""Home""#);
+    holds(src, "alike");
+    // a value is shown with the name as it must be written
+    shows(src, "row", r#"{ "data-row": "4", title: "Home" }"#);
+    // a file's statement, and a walk over the names
+    shows("\"top-level\": 3;\nn: 1;", "n", "1");
+    shows(r#"names: [k for k: _ in { "a-b": 1, c: 2 }];"#, "names", r#"["a-b", "c"]"#);
+    // `-` outside quotes is subtraction
+    shows("data: 5;\nrow: 2;\nd: data-row;", "d", "3");
+}
+
+#[test]
+fn a_word_of_the_language_before_a_colon_is_a_name() {
+    let src = r#"label: { for: "email", type: "text", in: 2, match: 3 };
+f: label.for;
+t: label.type;
+n: label.in + label.match;
+"#;
+    shows(src, "f", r#""email""#);
+    shows(src, "t", r#""text""#);
+    shows(src, "n", "5");
+    shows("for: 4;\n\"data-row\": 2;\nk: 1;", "k", "1");
 }

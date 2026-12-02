@@ -662,7 +662,7 @@ fn env_sig(env: &Env) -> Option<Vec<u64>> {
             Frame::Scope(i) => out.push(u64::MAX - 2 - *i as u64),
             Frame::Struct { this, .. } => out.push(this.place.borrow().as_ref().map_or(0, |p| p.key)),
             Frame::Refined(_) => out.push(u64::MAX - 1_000_000),
-            Frame::Local(_) | Frame::Member { .. } => return None,
+            Frame::Local(_) | Frame::Member { .. } | Frame::Narrowed(_) => return None,
         }
         cur = e.parent.as_ref();
     }
@@ -967,6 +967,7 @@ impl<'a> Marks<'a> {
                         Frame::Struct { this, .. } => self.todo.push(V::Struct(this.clone())),
                         Frame::Local(m) => self.todo.extend(m.values().cloned()),
                         Frame::Member { of, .. } => self.todo.push(V::Struct(of.clone())),
+                        Frame::Narrowed(n) => self.todo.extend(n.of.iter().chain([&n.value]).cloned()),
                         _ => {}
                     }
                     cur = n.parent.clone();

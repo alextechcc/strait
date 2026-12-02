@@ -134,3 +134,39 @@ fn a_rule_reading_itself_at_a_set_of_keys_says_its_set() {
     holds(&format!("{said}v: fib[Nat] is UInt64;"), "v");
     shows(&format!("{said}v: fib[90];"), "v", "2880067194370816120");
 }
+
+#[test]
+fn a_rule_reading_itself_in_a_later_arm_reads_its_own_keys() {
+    // the `_` arm sees `n` without 0 and 1, so `n - 1` and `n - 2` are keys of the rule: the
+    // rule written so is the rule that names the arm's part (`m`), at a set of keys and at one
+    let under = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+    let named = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+    for fib in [under, named] {
+        holds(&format!("{fib}v: fib[Nat] is UInt64;"), "v");
+        assert_eq!(type_of(&format!("{fib}v: fib[Nat];"), "v"), "UInt64");
+        for (n, f) in [(0, "0"), (1, "1"), (2, "1"), (30, "832040"), (90, "2880067194370816120"), (94, "0")] {
+            shows(&format!("{fib}v: fib[{n}];"), "v", f);
+        }
+        let nth = "nth: { n: UInt8, number: fib[n] };\n";
+        shows(&format!("{fib}{nth}v: (nth: {{ n: 40 }}).number;"), "v", "102334155");
+    }
+}
+
+#[test]
+fn none_from_a_key_no_rule_is_about_is_named_where_an_operator_refuses_it() {
+    // `h[n]` with `n` any `Int8` may be `None` (the odd keys): the refusal names the read
+    // and the keys, not `None`'s missing `add`
+    let src = "h: { n: n / 2 for n in Int: % 2 == 0 };\nd: { n: Int8, r: h[n] + 1 };\nv: d.r;";
+    let e = source(src).evaluate().and_then(|p| p.show("v")).err().expect("`None + 1` refused");
+    assert_eq!(e.code, "E-NO-FIELD", "{e}");
+    assert!(e.message.contains("`h[n]` may be `None`, which `+` cannot work on"), "{e}");
+    assert!(e.to_string().contains("`n` may be any of `Int8`"), "{e}");
+    assert!(e.to_string().contains("a key no rule is about gives `None`"), "{e}");
+    // a list read past its end likewise
+    let src = "o: { n: Int8, xs: [1, 2, 3], g: xs[n] + 1 };\nv: o.g;";
+    let e = source(src).evaluate().and_then(|p| p.show("v")).err().expect("`None + 1` refused");
+    assert!(e.message.contains("`xs[n]` may be `None`"), "{e}");
+    // narrowed by a `match`, the key is the rule's: it builds
+    let src = "h: { n: n / 2 for n in Int: % 2 == 0 };\nd: { n: Int8, r: match n { Int: % 2 == 0 => h[n] + 1, _ => 0 } };\nv: (d: { n: 8 }).r;";
+    shows(src, "v", "5");
+}

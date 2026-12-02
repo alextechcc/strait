@@ -869,8 +869,8 @@ x-attrs: {} and then we could have a htmx library which pulls it up to the top")
   flattened, so `inner: "Save"` and `inner: ["Save"]` are one page.
 - A field whose name `html.graph`'s table of well-known attributes lists for that element (the
   global ones such as `id`, `class`, `title`, `hidden`, and the element's own, such as `input`'s
-  `placeholder`, `value`, `type_`) is written as that attribute, and must fit the set the table
-  gives it (`placeholder: Str`, `tabindex: Int32`, a Boolean attribute `Bool`, `type_` its
+  `placeholder`, `value`, `type`) is written as that attribute, and must fit the set the table
+  gives it (`placeholder: Str`, `tabindex: Int32`, a Boolean attribute `Bool`, `type` its
   keywords).
 - Attributes no library knows (`data-*`, `aria-*`, a custom element's own) go in `x_attrs`,
   named as today (`data_row` is `data-row`).
@@ -1339,7 +1339,7 @@ Row: li: {
     n:      Int,                              // given: which Enter made it
     words:  Str,
     box:    input: {
-        type_:   "checkbox",
+        type:    "checkbox",
         checked: match event { Init => false, Change => not state.checked },
     },
     remove: button: {

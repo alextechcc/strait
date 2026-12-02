@@ -296,7 +296,7 @@ impl Ev {
 pub(crate) fn file_of(env: &Env) -> Option<usize> {
     match env.root {
         Root::File | Root::Other => Some(0),
-        Root::Scope(k) => Some(k),
+        Root::Scope(k) => Some(k as usize),
         Root::Library => None,
     }
 }

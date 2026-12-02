@@ -394,6 +394,62 @@ mod fib_rule_none {
     }
 }
 
+// the same rule with its last arm `_`: there `n` is what the arms above left, at least 2
+// (section 5), so `fib[n - 1]` and `fib[n - 2]` are members at keys of the rule, as `m`'s are
+const FIB_RULE_UNDER: &str = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+
+mod fib_rule_under_all {
+    graph::graph! {
+        fib: { n: UInt64: match n {
+            0 => 0,
+            1 => 1,
+            _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
+        } for n in Nat };
+        fib.build.memoize: Memoized;
+        nth: { n: UInt8, number: fib[n] };
+        nth.build.visible: true;
+    }
+}
+
+mod fib_rule_under_none {
+    graph::graph! {
+        fib: { n: UInt64: match n {
+            0 => 0,
+            1 => 1,
+            _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
+        } for n in Nat };
+        fib.build.memoize: Recomputed;
+        nth: { n: UInt8, number: fib[n] };
+        nth.build.visible: true;
+    }
+}
+
+#[test]
+fn a_rule_whose_last_arm_reads_the_name_matched_agrees_with_one_that_names_the_arm() {
+    let mut named = fib_rule_all::Nth::new(fib_rule_all::NthInputs { n: 0 });
+    let mut under = fib_rule_under_all::Nth::new(fib_rule_under_all::NthInputs { n: 0 });
+    let mut under_none = fib_rule_under_none::Nth::new(fib_rule_under_none::NthInputs { n: 0 });
+    for n in [0u8, 1, 2, 3, 10, 20, 24] {
+        under_none.set_n(n);
+        assert_eq!(under_none.number(), fib_by_loop(n), "{n}");
+    }
+    for n in [0u8, 1, 2, 10, 50, 93, 94, 95, 200, 255, 7, 93] {
+        named.set_n(n);
+        under.set_n(n);
+        assert_eq!(under.number(), named.number(), "{n}");
+        assert_eq!(under.number(), fib_by_loop(n), "{n}");
+    }
+    // the evaluator, both ways, at keys known when compiling and given to a narrowed struct
+    for n in [0u8, 1, 10, 30, 93, 94, 120] {
+        for rule in [FIB_RULE, FIB_RULE_UNDER] {
+            let src = format!("{rule}x: fib[{n}];\nnth: {{ n: UInt8, number: fib[n] }};\ny: (nth: {{ n: {n} }}).number;\n");
+            let p = graph_compiler::Source::text(&src).evaluate().unwrap();
+            assert_eq!(p.show("x").unwrap(), fib_by_loop(n).to_string(), "{n}");
+            assert_eq!(p.show("y").unwrap(), fib_by_loop(n).to_string(), "{n}");
+        }
+    }
+}
+
 #[test]
 fn a_rule_that_reads_its_own_members_agrees_with_the_evaluator() {
     let mut all = fib_rule_all::Nth::new(fib_rule_all::NthInputs { n: 0 });

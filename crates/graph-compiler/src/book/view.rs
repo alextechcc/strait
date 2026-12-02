@@ -1057,7 +1057,7 @@ impl InputShape {
             InputShape::Struct { name, fields } => {
                 let mut parts = Vec::new();
                 for (f, s) in fields {
-                    parts.push(format!("{f}: {}", s.start()?));
+                    parts.push(format!("{}: {}", graph_syntax::book::name_text(f), s.start()?));
                 }
                 let body = if parts.is_empty() {
                     "{}".to_string()
@@ -1078,10 +1078,10 @@ impl InputShape {
                 };
                 let mut parts = Vec::new();
                 if let Some((f, vals)) = tell {
-                    parts.push(format!("{f}: {}", vals.first()?));
+                    parts.push(format!("{}: {}", graph_syntax::book::name_text(f), vals.first()?));
                 }
                 for (f, s) in fields {
-                    parts.push(format!("{f}: {}", s.start()?));
+                    parts.push(format!("{}: {}", graph_syntax::book::name_text(f), s.start()?));
                 }
                 let body = format!("{{ {} }}", parts.join(", "));
                 Some(match name {
