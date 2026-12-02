@@ -8535,7 +8535,7 @@ did not say:
   reads.
 - **The families** (`Addable` … `Comparable`) are sets by their `has`: a value is in one when
   the table has a member at the value on both sides (question 47's "sets that have an arm in
-  `add`"). `EqualByFields` and `OrderedByFields` are question 144: a program writes the rule,
+  `add`"). `EqualByFields` and `OrderedByFields` are question 146: a program writes the rule,
   reading the prelude's `equal_by_fields` and `ordered_by_fields`.
 - **Not changed:** `:` and `|` still read a set's own `both` and `either` (`Within`,
   `Congruent`; DESIGN_TYPES §2); `??` is still `otherwise`. **Rust:** a struct's operators were
@@ -8736,7 +8736,7 @@ watched value without the clean way of reading `heard_kinds` uses (`Ev::save`) m
 term there, and broke `the_tree_of_a_handler_writes_its_earlier_steps_self` (`hall.reading`
 read inside a copy one step ago).
 
-## 143. How a rule is written: where its key, the key's set and its value's set go (raised by the designer, 2026-12-02; open)
+## 143. How a rule is written: where its key, the key's set and its value's set go (raised by the designer, 2026-12-02; decided (d))
 
 *What it is.* A rule says what a struct's member is at every key of a set (question 139). Today it
 is written as a comprehension, `{ KEY: VALUE for KEY in SET }`, and a value's set goes before the
@@ -8770,6 +8770,9 @@ others as any two statements about one field meet. TypeScript's index signatures
 (`{ [k: string]: number }`) and Julia's methods (`*(a::Number, b::Quantity) = …`) look like this.
 Two statements whose keys overlap must agree, so a base case and a general case need disjoint
 keys (`fib[n: Nat: >= 2]`) or one `match`.
+The set before the value is the language's ordinary chain (Narrowing: "the wider set comes
+first", as `level: Int32: >= 0;`), and since statements combine, the set may stand alone as a
+signature, Haskell's split: `fib[n: Nat]: UInt64;` and `fib[n: Nat]: match n { … };`.
 
 (e) Arms, as a `match` over the key: `fib: { 0 => 0, 1 => 1, n: Nat => fib[n - 1] + fib[n - 2] }`.
 Piecewise rules need no inner `match`; arms are tried in order as in `match`. Scala's
@@ -8783,8 +8786,125 @@ the key is a pattern, as in `match`; the value's set sits where every field's se
 option C's rules from several libraries are plain statements that meet. Keep (a)'s comprehension
 for building a struct from a list.
 
+**Decided by the designer (2026-12-02): (d)** ("do d"). A rule is written with its key as a
+pattern in brackets, `fib[n: Nat]: UInt64: match n { … };` or `{ [n: Nat]: … }` inside braces;
+(a)'s comprehension stays for building a struct from a list.
 
-## 144. How a struct says it is compared by its fields, now that operators are tables (raised 2026-12-02 on branch `operators-c`; recommendation (b) taken, as the brief says)
+## 144. Does `Recurrence` go, now that a rule can read itself? (raised by the designer, 2026-12-02; decided (a))
+
+*What it is.* `Recurrence` (events.graph) is a struct over a list `steps`, newest first, whose
+fields read their own earlier steps through `history[1]`, `history[2]`: `history` is
+`[{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1]`, the same struct given shorter lists.
+That is a rule keyed by the list, reading itself at its tail. With rules that read themselves
+(139) it can be written without a library type:
+
+```
+// today
+Monitor: Recurrence: {
+    steps: [F64; _],
+    pressure: match steps { [] => 50f64, [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount },
+    smooth:   match steps { [] => 50f64, [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25 },
+    rate:     match steps { [] => 0f64, [_, ..] => pressure - history[1].pressure },
+};
+monitor: Monitor: { steps: means };
+
+// as a rule (143 (d)), the base case once
+monitor[steps: [F64; _]]: match steps {
+    []             => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
+    [mean, ..rest] => {
+        before:   monitor[rest],
+        pressure: (channel: { cal: calibration[0], count: mean }).pressure.amount,
+        smooth:   before.smooth + (pressure - before.smooth) * 0.25,
+        rate:     pressure - before.pressure,
+    },
+};
+now: monitor[means];
+```
+
+`history[k]` is `monitor[steps[k..]]`. *Other languages:* Haskell writes this as a fold
+(`foldr step base`) or plain recursion on the list; Elm's `update` is the same fold, given one
+message at a time; none has a separate "recurrence" type. *What it needs:* the folds pass
+(DESIGN_OPTIMIZER §11) to take a list's tail as "one key back" (so the rule becomes one running
+value, as `KeptValue` keeps `Recurrence` today) and members that are structs (built for numbers
+and Bools only). `before` is an ordinary field of the result, so a reader can follow it back, as
+`state` in a handler. *Options:* (a) `Recurrence` goes; every use (`Monitor`, `Board`, `Throttled`,
+the State chapter's `ExpFilter`) becomes a rule keyed by its list. (b) Keep `Recurrence` as a
+library name written as such a rule, for programs that like `history[1]`. (c) Keep it as is.
+`EventHandler`'s `state`/`states` (135) are the same construction over `steps`; they keep their
+names whatever is chosen here. *Recommendation:* (a), after 143 is settled.
+
+**Decided by the designer (2026-12-02): (a), `Recurrence` goes** ("recurrance goes"). Built after
+143 (d), with the folds pass taking a list's tail as one key back and struct-valued members.
+
+## 145. One form for rules and comprehensions (raised by the designer, 2026-12-02; open)
+
+*What it is.* After 143 (d) the language has two forms that say "for each of these, this":
+rules (`fib[n: Nat]: …`) and comprehensions (`[x * 2 for x in xs]`, `{ x: c[x] for x in xs }`).
+The designer: "I kinda want one unified syntax for this." (d) alone covers struct comprehensions
+whose keys are the members walked, but not lists: a filtered or flattened list's positions
+depend on what came before, so it is no rule over positions.
+
+*The one form proposed:* `[binding]: value`, where a binding is `p: S` (every value of the set
+`S`) or `p in xs` (each member of the list `xs`, in order, duplicates kept), and several bindings
+nest left to right. In braces, or as a statement `name[…]: …`, it gives the member at the key the
+binding names. In a list, it gives one member per binding, in the order walked.
+
+```
+fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };   // a rule over a set
+mul[{ left: a: Number, right: b: Quantity }]: Quantity: { … };                      // a pattern key
+counts:  { [x in numbers]: numbers.count[x] };    // a struct from a list (was { x: … for x in … })
+doubled: [[x in xs] x * 2];                      // a list (was [x * 2 for x in xs])
+big:     [[x: > 3 in xs] x];                     // a filter, by pattern
+flat:    [[part in parts, m in part] m];         // nested walks flatten
+around:  [0, [x in xs] x * 2, 99];               // with members before and after
+pairs:   [[[k, v] in counts] [k, v]];            // walking a struct, as `for [k, v] in s` did
+double:  { [x: Int]: x * 2 };                     // a rule as a value, with no name
+sorted:  people.sorted_by[{ [p: Person]: p.age }];  // so a key computation is handed in as a value
+```
+
+`for` goes. A rule written with no name is a value like any struct, which settles how a
+computation is handed to another (`sorted_by`, `min_by`, `map`). A struct whose key is computed
+from the member (`{ p.name: p.age for p in people }`) is written through pairs
+(`OrderedMap: { pairs: [[p in people] [p.name, p.age]] }`).
+
+*A key computed from the member, without pairs* (the designer: "is there a syntax that makes map
+to map or list to map comprehensions better"): the binding is a prefix of the entry it repeats.
+In braces the entry is a statement, `key: value`; `[b]: value` is short for it with the key the
+binding's name. In a list the entry is a member.
+
+```
+by_name: { [p in people] p.name: p.age };            // a list to a map, the key worked out
+lengths: { [w in words]: w.len };                    // the key is the member itself
+raised:  { [[k, v] in prices] k: v * 1.2 };          // a map to a map, same keys
+renamed: { [[k, v] in prices] f"{k}_eur": v };       // a map to a map, new keys
+index:   { [[i, w] in words.enumerated] w: i };      // each word to its position
+by_city: { [p in people] p.city: [[q: { city: == p.city } in people] q] };   // grouping
+```
+
+*Where `:` goes* (asked by the designer): `:` only ever separates a key from its value. A
+binding written where the key goes (`fib[n: Nat]: …`, `{ [w in words]: w.len }`) is the key,
+so `:` follows it; a binding before a statement (`[p in people] p.name: p.age`) is followed by
+the statement, whose own `:` follows its key; a list member has no key, so a binding before it
+has no `:` (`[[x in xs] x * 2]`).
+
+Two members given one key must agree, as any two statements about one field (Python's and Rust's
+`collect` keep the last instead); `by_city` builds because every person of a city gives that
+city the same list.
+
+*Other languages:* Haskell's list comprehensions and Python's put the binding after
+(`[x * 2 | x <- xs]`, `[x * 2 for x in xs]`); math writes the binding as an index
+(`{ 2x : x ∈ xs }`, `a_n = …`); Mathematica's `Table[2 x, {x, xs}]`; TypeScript's index
+signatures (`{ [k: string]: T }`) are this form for types only.
+
+*Options:* (a) the one form above; (b) keep `[e for p in xs]` for lists only and (d) for the
+rest (two forms); (c) rules only, lists built by prelude fields that take rules
+(`xs.map[{ [x]: x * 2 }]`, `xs.only[> 3]`, `parts.flat`), with one walk left in the prelude.
+
+*Recommendation:* (a). One form with one reading ("for each binding, this"), matching (d); the
+list case keeps order and duplicates; rules become values for free. Cost: the doubled bracket
+of a list (`[[x in xs] …]`), and every comprehension in the repository is rewritten.
+
+## 146. How a struct says it is compared by its fields, now that operators are tables (raised 2026-12-02 on branch `operators-c`; recommendation (b) taken, as the brief says)
 
 **What it is.** Before question 139's option C, `P: EqualByFields: { x: Int32 }` gave every `P`
 a field `eq`, and `a == b` read the sides' `eq` fields. Under C a value has no operator fields:
@@ -8818,7 +8938,7 @@ Each is said once, beside the type, and writes the comparison of the fields.
 
 **Recommendation: (b).** It is option C as decided: what `==` means for a set is a rule of the
 table, and the prelude only provides the member such a rule reads, as Rust's derive writes an
-`impl`. When question 143 settles how a rule is written ((d): `operators.eq[{ left: a: P, right:
-b: P }]: equal_by_fields[{ left: a, right: b }];`), it gets shorter with every other rule.
+`impl`. Once question 143's decided form (d) is built (`operators.eq[{ left: a: P, right: b: P
+}]: equal_by_fields[{ left: a, right: b }];`), it gets shorter with every other rule.
 Taken and built (branch `operators-c`): `EqualByFields` and `OrderedByFields` are gone; the
 book's pages, the prelude's examples and the tests write the rule.

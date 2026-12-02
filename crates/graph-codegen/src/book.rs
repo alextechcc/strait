@@ -3104,7 +3104,7 @@ pub fn library_names() -> Vec<(String, String)> {
     let src = graph_compiler::book::library::LIBRARY_SOURCE;
     let lines: Vec<&str> = src.lines().collect();
     let mut out: Vec<(String, String)> = Vec::new();
-    let Ok(p) = ast::parse_program_str(src) else {
+    let Ok(p) = graph_compiler::book::library::library_program() else {
         return out;
     };
     for it in &p.items {
@@ -3130,7 +3130,7 @@ pub fn library_names() -> Vec<(String, String)> {
 /// `graph::library`: one item per library name, documented with its statements.
 pub fn library_anchors() -> TokenStream {
     let mut out = Vec::new();
-    let docs = graph_syntax::book::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)
+    let docs = graph_compiler::book::library::library_program()
         .map(|p| program_docs(&p))
         .unwrap_or_default();
     for (n, text) in library_names() {

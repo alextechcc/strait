@@ -1743,7 +1743,7 @@ const DROP_ROW: &str = "__graph_drop_row";
 
 /// The `App` of a program on events, or `None` when the program has no input.
 pub(crate) fn app(program: &ast::Program) -> R<Option<TokenStream>> {
-    let lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)?;
+    let lib = graph_compiler::book::library::library_program()?;
     app_with(program, &lib)
 }
 
@@ -1776,7 +1776,7 @@ fn app_and_warnings(program: &ast::Program, lib: &ast::Program) -> R<(Option<Tok
 /// compiler's own (`cargo graph lint`). A program the generator does not write yet gives
 /// that error.
 pub fn app_warnings(program: &ast::Program) -> R<Vec<Error>> {
-    let lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)?;
+    let lib = graph_compiler::book::library::library_program()?;
     app_and_warnings(program, &lib).map(|(_, w)| w)
 }
 
@@ -1784,7 +1784,7 @@ pub fn app_warnings(program: &ast::Program) -> R<Vec<Error>> {
 /// names, read with the files it includes as the library is: for a host that hands events in
 /// as the program writes them.
 pub fn hearing(program: &ast::Program, included: Vec<ast::Item>) -> R<(Vec<(String, Vec<String>)>, Vec<String>)> {
-    let mut lib = ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)?;
+    let mut lib = (*graph_compiler::book::library::library_program()?).clone();
     lib.items.extend(included);
     let m = Model::new(program, &lib);
     let kinds = m.kinds.iter().filter(|k| k.user).map(|k| (k.name.to_string(), k.fields.iter().map(|(f, _)| f.to_string()).collect())).collect();

@@ -583,6 +583,9 @@ pub struct Ev {
     /// How large each of the caches kept by address was after it was last let go of what
     /// is gone (`prune_dead`): `list_fits`, `list_views`, `rests`, `twins`.
     pub cache_marks: [usize; 6],
+    /// Whether a long list's rests are being checked from its end up (`lists.rs`,
+    /// `fits_rests_first`): the checks made then do not start another such walk.
+    pub checking_rests: bool,
     /// How many times a host has let go of its work (`BookProgram::let_go_since`): a value
     /// kept for its twins records the last time it was met (`twins.rs`).
     pub round: u64,
@@ -1090,6 +1093,7 @@ impl Ev {
             builtins: (None, None, None),
             refined_names: FastMap::default(),
             cache_marks: [0; 6],
+            checking_rests: false,
             round: 0,
             listed_tested: false,
             listed_seen: Vec::new(),

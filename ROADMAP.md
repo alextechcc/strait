@@ -46,7 +46,7 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   the set the rule states (`rule_answers.rs`). Branch `operators-c`: the operators as reads,
   one table per operator keyed by both sides, a library adding rules with a path statement
   (`operators.mul: { … }`), which now narrows the name it starts at wherever it is written;
-  units, `Money`, `Vec2`, the families and `equal_by_fields` (144) rewritten. Left: the
+  units, `Money`, `Vec2`, the families and `equal_by_fields` (146) rewritten. Left: the
   library's `(x: { … }).value` reads, and the operators' `impl` for a pair Rust gives whole
   (TODO, "Question 139: what is left").
 - [ ] **Defaults** (`Defaulted: { default }`, narrowed with `:`; a short operator later):
@@ -277,6 +277,17 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   Rust writes them, `\` at a line's end, `r###"…"###` and `include [ … ]` read. Left: speed
   (lexing is seconds, the prelude 20 s since `lexer-speed`), then the compiler reading through
   `parse.graph` (TODO.md, "parse.graph: what is left").
+- [~] Compiling from zero (the designer, 2026-12-02: "even compiling from zero is lightning
+  quick"; caching earlier results does not count). Branch `cold-speed` (IMPLEMENTATION_LOG,
+  "Compiling from zero"): the library's tree read when the compiler is built (`build.rs` packs
+  it, each thread unpacks it at the places it was read), one tree a process (the generator
+  read the text again), the Rust parser's symbols worked out once a token, `// silence:`
+  looked up only where it can be, and a clean build that compiles graph-compiler and
+  graph-codegen once (`smallvec`'s features). `cargo graph lint` of `x: 1 + 2;`: 50.4 → 6.9 ms
+  release, 150 → 8.7 ms debug; with `include "html.graph"`: 157 → 113 ms, 293 → 152 ms; a
+  `tool_names` agreement program 405 → 267 ms. Left (TODO.md, "Compiling from zero"): the
+  lowering of names nothing exports (55 ms with `html.graph`), checking `html.graph` (37 ms),
+  the tooling test's outline checked in each program.
 
 ## 6. Programs as data: tooling (DESIGN_TYPES §8)
 
@@ -341,3 +352,27 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   a filter collected before it is counted, a scan kept as its last member.
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.
+
+## Queued (coordinator, 2026-12-02): the prelude split into files, and its conveniences
+
+The designer: "the prelude should have the conveniences. I think the prelude should be split up
+into different categories of stuff now that it's gotten large". Starts after `operators-c` and
+`rules-d` merge (both rewrite most of `graphlang.graph`).
+
+- Split `graphlang.graph` (3,010 lines) by its own sections into files `graphlang.graph`
+  includes, so the program sees the same names: numbers (numbers and Bools, sets of numbers,
+  Rust's floats, literals), sets (checked types, unions, defaults), lists (lists, runs, values
+  by key in order, more than one value), text (split, join, format, numeral, templates),
+  operators (operator fields, families, the operators' syntax), structs, the program as data
+  (statements, expressions, patterns), and the postlude (build settings, mode and passes, the
+  keep policy, folds). The packed library (`build.rs`, `graph_syntax::book::packed`), the
+  library pages, go-to-definition and the book's prelude page follow the files.
+- Conveniences, written in the language as fields of their class, in the 143 (d) form:
+  `xs.product`, `xs.distinct` (first appearance kept, in order), `xs.take[n]` / `xs.drop[n]`
+  (fewer when short), `xs.count[x]`, `xs.counts` (each value once with how many times, in
+  order of first appearance), `text.lines` (as Rust's `lines`), `text.split[by]`,
+  `text.trimmed`, and a text to a number that gives `None` when it is no number. A key
+  computation passed in (`sorted_by`, `min_by`) waits on how a rule is handed to another as a
+  value: an OPEN_QUESTIONS entry.
+- Test: the day-1 program (TODO, "Found converting a Rust program by hand") written with them,
+  also as a codegen target once its Rust form builds.

@@ -316,7 +316,7 @@ fn the_names_every_program_sees_are_frozen() {
         "numeral_fraction", "numeral_whole", "order", "otherwise", "rationals", "replace", "run", "same",
         "split", "split_from", "starts_with", "texts", "zip",
         // what the operators mean: the pairs the prelude's rules are about, and the members a
-        // rule of `operators.eq` and `operators.cmp` reads (OPEN_QUESTIONS 139, 144)
+        // rule of `operators.eq` and `operators.cmp` reads (OPEN_QUESTIONS 139, 146)
         "NumberPair", "FloatPair", "SameKindPair", "IdPair", "equal_by_fields", "ordered_by_fields",
         // sets that stand for a set (`has`), with their own `both` and `either`
         "Congruent", "Excluded", "JoinSemilattice", "MeetSemilattice", "SetAlgebra", "Span", "Within",
@@ -1090,5 +1090,43 @@ mod number_sets {
             assert_eq!(show(&p, "r"), holds.to_string(), "{x} is {set}");
             assert_eq!(show(&p, "t"), holds.to_string(), "{x} has {set}");
         }
+    }
+}
+
+/// The library's tree read when the compiler was built (`LIBRARY_PACKED`, `build.rs`) is the
+/// tree the parser gives its text now, node for node and place for place: packed again, the
+/// parsed tree and the unpacked one are the bytes built in. Every place is where it was read
+/// (line, column and the text written there), and none is on the text's first line (where
+/// the unpacked text's `r#"` is).
+#[test]
+fn the_packed_library_is_the_library_read() {
+    use graph_syntax::book::packed;
+    use super::library::{LIBRARY_PACKED, LIBRARY_SOURCE};
+    assert!(!LIBRARY_PACKED.is_empty(), "the library was not packed when the compiler was built");
+    let parsed = graph_syntax::book::parse_program_str(LIBRARY_SOURCE).unwrap();
+    assert!(packed::pack(&parsed, LIBRARY_SOURCE).unwrap() == LIBRARY_PACKED, "the library's text changed since it was packed, or the packer writes it otherwise");
+    let unpacked = packed::unpack(LIBRARY_PACKED, LIBRARY_SOURCE).unwrap();
+    assert!(packed::pack(&unpacked, LIBRARY_SOURCE).unwrap() == LIBRARY_PACKED);
+    // (the trees' shapes, written with no places: the same)
+    let plain = |p: &graph_syntax::book::Program| {
+        let d = format!("{p:?}");
+        let mut out = String::with_capacity(d.len());
+        let mut rest = d.as_str();
+        while let Some(at) = rest.find("bytes(") {
+            out.push_str(&rest[..at]);
+            rest = &rest[at..];
+            rest = &rest[rest.find(')').unwrap() + 1..];
+        }
+        out.push_str(rest);
+        out
+    };
+    assert!(plain(&parsed) == plain(&unpacked), "the unpacked tree is not the parsed one");
+    // the text written at each statement's place
+    let (a, b) = (&parsed.items, &unpacked.items);
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(b) {
+        let (x, y) = (x.span(), y.span());
+        assert_eq!((x.start(), x.end()), (y.start(), y.end()));
+        assert_eq!(x.source_text(), y.source_text());
     }
 }

@@ -1894,7 +1894,7 @@ data: { of: {},
 
 // A struct is compared where a rule of `operators.eq` is about it (section 9). These two
 // say how, for a rule to read: their members at a pair of structs compare the structs' data
-// fields one by one, in the order a `for` walks them (OPEN_QUESTIONS 144).
+// fields one by one, in the order a `for` walks them (OPEN_QUESTIONS 146).
 /// Whether two structs' data fields are equal, one by one, in the order a `for` walks them:
 /// the member at a pair, `{ left, right }`, for a rule of `operators.eq` to read.
 ///

@@ -69,16 +69,27 @@ pub const LIBRARY_FILES: [(&str, &str); 4] = [
     ("tooling.graph", include_str!("tooling.graph")),
 ];
 
+/// `LIBRARY_SOURCE`'s tree, read when the compiler was built (`build.rs`): the bytes
+/// `graph_syntax::book::packed` writes (empty when the packer could not write it).
+pub const LIBRARY_PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/library.packed"));
+
 thread_local! {
     /// `LIBRARY_SOURCE` read: it is the same text for every program, so it is read once in a
-    /// thread (each compile reads it otherwise, twice).
+    /// thread (each compile reads it otherwise, twice), from the tree read when the compiler
+    /// was built (`LIBRARY_PACKED`), the same tree the parser gives
+    /// (`the_packed_library_is_the_library_read`).
     static LIBRARY_PROGRAM: Result<Rc<ast::Program>, graph_syntax::Error> =
-        ast::parse_program_str(LIBRARY_SOURCE).map(Rc::new);
+        match (!LIBRARY_PACKED.is_empty()).then(|| ast::packed::unpack(LIBRARY_PACKED, LIBRARY_SOURCE)).flatten() {
+            Some(p) => Ok(Rc::new(p)),
+            None => ast::parse_program_str(LIBRARY_SOURCE).map(Rc::new),
+        };
 }
 
-/// The library's statements, read (`LIBRARY_PROGRAM`). Inside `graph!` each expansion reads
-/// it afresh: its tokens belong to the expansion that made them.
-pub(crate) fn library_program() -> Result<Rc<ast::Program>, graph_syntax::Error> {
+/// The library's statements, read (`LIBRARY_PROGRAM`): every part of the compiler and of the
+/// generator that reads the library's text reads this one tree, so a process reads the text
+/// once. Inside `graph!` each expansion reads it afresh: its tokens belong to the expansion
+/// that made them.
+pub fn library_program() -> Result<Rc<ast::Program>, graph_syntax::Error> {
     if graph_syntax::in_macro() {
         return ast::parse_program_str(LIBRARY_SOURCE).map(Rc::new);
     }

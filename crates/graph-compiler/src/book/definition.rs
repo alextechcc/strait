@@ -538,11 +538,9 @@ fn left_names<'a>(st: &'a ast::Statement, name: &str) -> Vec<&'a ast::Name> {
 /// them too: every other set is a statement of the library).
 pub const SETS: &[&str] = &["Number", "Str", "Id"];
 
-/// The library's statements, read once per call.
-fn library_program() -> Vec<ast::Item> {
-    ast::parse_program_str(super::library::LIBRARY_SOURCE)
-        .map(|p| p.items)
-        .unwrap_or_default()
+/// The library's statements (`library::library_program`, read once).
+fn library_program() -> std::rc::Rc<ast::Program> {
+    super::library::library_program().unwrap_or_else(|_| std::rc::Rc::new(ast::Program { items: vec![], doc: None, silences: vec![], parts: vec![] }))
 }
 
 /// The places the library defines a name at (its statements, or its `id`).
@@ -670,7 +668,7 @@ fn from_syntax(target: &Target, frames: &[SFrame], program: &ast::Program) -> De
             if !own.is_empty() && *up == 0 {
                 return definition(&name.name, Kind::Name, own);
             }
-            let lib = library_places(&library_program(), &name.name);
+            let lib = library_places(&library_program().items, &name.name);
             if !lib.is_empty() {
                 return definition(&name.name, Kind::Name, lib);
             }
@@ -896,7 +894,8 @@ impl Ev {
             ("list", None) => vec!["Empty", "Cons"],
             _ => vec![],
         };
-        let items = library_program();
+        let lib = library_program();
+        let items = &lib.items;
         for h in homes {
             places.extend(library_field_places(&items, h, f));
             if super::library::provided_fields(h)

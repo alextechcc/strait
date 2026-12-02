@@ -1124,6 +1124,43 @@ impl Ev {
         Ok(Some(V::List(Rc::new(ListV { items, tail }))))
     }
 
+    /// Checks each rest of a long list in the struct set `s` (`Cons`, a list's `rest: List`)
+    /// before the list itself, from the end up, so that the check of the list finds the
+    /// answer for its rest kept (`list_fits`) and goes no deeper for a longer list. Checked
+    /// the other way, the list first, each member was a few steps deeper than the one before:
+    /// near 800 members a check made where a struct's fields are decided passed
+    /// `STRICT_DEPTH`, was given up undecided, kept nothing, and was made again at every step
+    /// (`parse.graph` reading a long statement: three times the steps). Only what is checked
+    /// changes order; each answer is the one the list's own check would find. A check that
+    /// fails stops the walk, and the list's own check goes on as before.
+    fn fits_rests_first(&mut self, v: &V, s: &V, span: Span) {
+        const LONG: usize = 64;
+        let mut rests: Vec<V> = Vec::new();
+        let mut cur = v.clone();
+        loop {
+            let next = match &cur {
+                V::List(l) if l.tail.is_none() && !l.items.is_empty() => self.list_rest(l),
+                V::Gen(g, off) => match &g.kind {
+                    GenKind::Of { list } if list.tail.is_none() && *off < list.items.len() => V::Gen(g.clone(), off + 1),
+                    _ => break,
+                },
+                _ => break,
+            };
+            rests.push(next.clone());
+            cur = next;
+        }
+        if rests.len() < LONG {
+            return;
+        }
+        self.checking_rests = true;
+        for r in rests.iter().rev() {
+            if self.fits(r, s, span).is_err() {
+                break;
+            }
+        }
+        self.checking_rests = false;
+    }
+
     /// Whether a list value fits a set, where the set is one this module knows how to ask:
     /// a set of lists made by `for` from a set, a struct set (the list seen as its struct),
     /// or a list shape when the value is worked out a member at a time. `None` otherwise.
@@ -1188,6 +1225,10 @@ impl Ev {
                             return Ok(Some(*f));
                         }
                     }
+                }
+                // a long list: its rests checked first, from the end up
+                if ck.is_some() && self.keeps() && !self.checking_rests {
+                    self.fits_rests_first(v, s, span);
                 }
                 // the list as a struct: its own fields, and those every list has from the
                 // library's `List`

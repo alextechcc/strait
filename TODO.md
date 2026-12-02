@@ -999,6 +999,35 @@ Left:
   `text` inside `(join: { … })` being `join`'s own; they are `E-NEVER` now, naming the name,
   and the printer's `replace`s in fields of their own were the right form. DESIGN_TYPES §7.)
 
+## Compiling from zero: what is left (branch `cold-speed`, 2026-12-02)
+
+Built (IMPLEMENTATION_LOG, "Compiling from zero"): the library's tree read when the compiler
+is built (`build.rs`, `graph_syntax::book::packed`), one tree a process, a cheaper Rust parser
+and `// silence:` lookup, one copy of the compiler in a clean build. `cargo graph lint` of a
+one-line program: 50 → 7 ms release, 150 → 9 ms debug. Left:
+
+- **Lowering what nothing exports** (55 ms of a program that includes `html.graph`, release):
+  `Lower::run` analyses every name of the program and of the files it includes and makes each
+  a Rust item, then the generator writes only what is exported and what that needs. Lowering
+  only that would need what an export needs before lowering (now found from the lowered
+  items), and the warnings lowering gives (`W-FLOAT-ORDER`, from the postlude's `parallel`
+  pass, asked of every struct) would then be given only for what is written: a change of what
+  `lint` says, for the designer.
+- **Checking an included file's names** (37 ms for `html.graph`): every `Html`'s `html` text is
+  worked out to see that it has one (`format`, `html_part` 950 times). The evaluator's cost;
+  checked once per process for a file that checks clean (`CHECKED`), not across processes.
+- **The tooling agreement's outline** (`tests/sections/tooling.rs`): each program the test
+  builds holds the library's outline as a 507 KB literal narrowed to `[ToolEntry; _]`: 24% of
+  a program's time is reading it, 58% checking its 605 entries. The language server keeps one
+  program with the outline instead; the test could do the same (`eval_expr` a program each),
+  which is a change of what the test builds, not of the evaluator.
+- **The packed tree's places**: a span's byte offset counts the literal's `r#"`, and a hole's
+  code is a part of the library's text rather than a text of its own (the same lines,
+  columns and text). Nothing reads either; a test that compared byte offsets of the library's
+  places would see them.
+- **The rest of a cold compile** (tiny, release, 6.9 ms): unpacking the library 2–3 ms (half
+  of it allocating the tree), the process and the evaluator's tables the rest.
+
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 
 Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's `str`
@@ -1294,3 +1323,18 @@ WALKTHROUGH.md.
 - **The other §7 folds**: a `Recurrence` already keeps one running value (`postlude.kept`'s
   `KeptValue` for its `NewestRead`); a scan (a list each of whose members reads the one before,
   `[… for …]` over its own earlier members) kept as its last member is not built.
+
+## Found converting a Rust program by hand (2026-12-02, coordinator)
+
+- Rules keyed by lists or structs are not built: `{ xs: … for xs in Numbers }` with
+  `Numbers: [Int; _]` is `E-NOT-PAIR` ("the names of a map are texts or whole numbers from 0").
+  139 and 144 need them (sent to branch `rules-d`).
+- `for xs in [Nat; _]` in a rule walks `Nat`; `for xs in List` makes the key `_`.
+- In today's rule form `{ xs: Nat: match xs … for xs in … }`, the `xs` of the `match` is the
+  member, not the key (E-MATCH). Form (d) of 143 removes it.
+- `enumerated`, `pairs` and `xs[0..i]` on a list whose length depends on an input fail while
+  compiling: `E-UNSUPPORTED: a position that is a set of many positions, in a list whose length
+  is a set of many lengths`.
+- A recursion through a narrowed struct (`(Product: { xs: rest }).value`) needs its `value`'s
+  set stated (`value: Int: match …`) before `x * …` builds (`E-NO-FIELD … mul`).
+- No `product`, `distinct`/`dedup`, `take`, `sort_by` in the prelude.

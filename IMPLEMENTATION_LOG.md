@@ -8595,7 +8595,7 @@ to count it (`.sum` of a map is already `iter().map().sum()`); a recurrence of m
 are not numbers or Bools, or over a struct key, is no fold; a run on events keeps no member of
 a rule, so a recurrence there still recurses.
 
-## 2026-12-02 — Operators as tables keyed by both sides (branch `operators-c`; OPEN_QUESTIONS 139 option C, 144)
+## 2026-12-02 — Operators as tables keyed by both sides (branch `operators-c`; OPEN_QUESTIONS 139 option C, 146)
 
 The designer's option C: `a * b` is `operators.mul[{ left: a, right: b }]`, the member of one
 table per operator at the pair; any file adds rules for the pairs of sets it knows; two rules
@@ -8631,7 +8631,7 @@ about one pair meet; a pair no rule is about is the error it was.
   and new, `1 / trip`), `Money` and `Vec2` in the book and tests, the families (`Addable` …
   `Comparable` are sets by their `has`: the table has a member at the value on both sides; the
   prelude's own kinds named first, as a `has` asked of a value not known yet must not work out
-  a float's answer over a set of floats), `EqualByFields`/`OrderedByFields` (question 144:
+  a float's answer over a set of floats), `EqualByFields`/`OrderedByFields` (question 146:
   a program writes `operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } }`),
   tour 8 and 11, the walkthrough, 17 book pages, the section tests, the error corpus
   (wording, checked).
@@ -8662,3 +8662,148 @@ too), `top_conditions`; graph `all` filtered `book_examples`, `library`, `rust`,
 cargo-graph `targets_compare`, `error_corpus` (rewritten with `UPDATE_ERRORS=1`, wording only,
 checked), `examples` (and its slow `every_example_program_does_what_it_shows`), `layout`;
 graph-html (all); graph-web `docs`, `definition`. Not run: the full tiers.
+## 2026-12-02 — Compiling from zero: the library read when the compiler is built (branch `cold-speed`)
+
+The designer: "the goal here is making it so even compiling from zero is lightning quick";
+caching earlier results does not count. No definition's meaning changed and no library field
+is answered natively. Measured with `perf stat -r 5..10` (user instructions), each run in the
+capped scope, `x: 1 + 2;` alone ("tiny") and after `include "html.graph";` ("html");
+`crates/cargo-graph/examples/cold.rs` times each step of a lint in a fresh process.
+
+| `cargo graph lint` | before | after |
+| --- | --- | --- |
+| tiny, release | 50.4 ms, 752 M instructions | 6.9 ms, 77 M |
+| tiny, debug (the dev profile) | 149.6 ms, 1,678 M | 8.7 ms, 100 M |
+| html, release | 156.5 ms, 2,126 M | 113.1 ms, 1,418 M |
+| html, debug | 293.2 ms, 3,574 M | 152.4 ms, 1,880 M |
+| peak RSS, `cold` example, tiny / html (release) | 39 / 47 MB | 20 / 42 MB |
+
+**Where a cold compile's time went** (release, tiny, 50 ms): reading the library's text
+(`graphlang.graph`, `events.graph`, `parse.graph`, `tooling.graph`: 320 KB, 617 items) twice,
+22 ms each: once for the compiler (`LIBRARY_PROGRAM`) and once more for the generator
+(`app_warnings` parsed it afresh, as did `app`, `hearing`, `library_names`, the definition
+finder, and `is_library_tag` in a thread-local of its own). Of each read: the tokenizer 3.3 ms,
+`// silence:` 4 ms (the line and column of every token of the text, because the library says
+`silence:` in a doc comment), the tree 14.6 ms (`Parser::sym` 11% of it, every symbol worked
+out again at each `at("…")`; each group's tokens copied twice; an identifier made a `String`
+for every `is_word`). The compile itself: 1.6 ms; generating: 0.1 ms. Regex automata, number
+tables and the evaluator's start are under a millisecond together.
+
+With `include "html.graph"` (release, the library already read): reading `html.graph` 3 ms,
+checking the program's names 37 ms (`html.graph`'s 216 statements, under 0.5 ms each: every
+`Html`'s `html` is worked out, `format` and `html_part` 950 times), lowering for Rust 55 ms
+(`Lower::run`: every name of `html.graph` analysed, 22 ms, and made a Rust item, 33 ms, though
+the program exports nothing and the Rust it gives is empty), the postlude's settings 3 ms.
+
+**What was done:**
+
+1. **The library's tree is read when the compiler is built** (`crates/graph-compiler/build.rs`,
+   `graph_syntax::book::packed`). The build script parses the library's text and packs the
+   tree as bytes (557 KB, `LIBRARY_PACKED`); each thread unpacks it (2–3 ms) where it parsed
+   the text (22 ms). Places: each span is packed as where it starts and ends in chars, from its
+   line and column; unpacked, the text is given to the tokenizer as one raw literal
+   `r#"…"#` (put in its map of places in one step) and each span is a `subspan` of it, so
+   every place is at its line and column and its `source_text` is the text written there.
+   Two things differ from a parsed tree, and nothing reads them: a span's byte offset counts
+   the literal's `r#"` (on the first line, a `//!` line: no node is there, and `pack` refuses a
+   tree with one), and the code of a hole (`f"{a + 1}"`), which the parser reads as a text of its
+   own laid out to the hole's lines and columns, is a part of the one text at those lines and
+   columns. `the_packed_library_is_the_library_read` (graph-compiler lib) checks the parsed
+   tree packs to the bytes built in, the unpacked one packs back to them, the two trees'
+   shapes are the same and each statement's place and text are. A tree the packer does not
+   write (an `extern` with a Rust path, a part of a program) is not packed and the text is read
+   as before; inside `graph!` it is read as before (its tokens are the expansion's).
+2. **One library tree a process**: the generator (`app`, `app_warnings`, `hearing`,
+   `library_names`, `library_anchors`), `definition.rs` and `is_library_tag` read
+   `library::library_program()` (now `pub`), not the text again.
+3. **The Rust parser**: each token's symbol worked out once (`Parser::syms`, `symbol_at`),
+   words compared without making a `String` (`is_word`, `at_word_name`, `op_here`), a group's
+   tokens moved out of the parser rather than copied (it never goes back). Tree from tokens
+   14.6 → 10.6 ms for the library.
+4. **`// silence:` looked up only where it can be**: the lines with `//` and `silence:` after
+   it, each by halves over the tokens in order (the last token starting on or before it is the
+   only one that can end on it or run past it), looking inside a group only when it opens on
+   or before such a line and closes after it. `the_lines_looked_up_alone_say_what_every_token_says`
+   checks it against the old way on every `.graph` file of the repository and made-up texts.
+5. **The tiny lint, step by step** (release): 50.4 ms → 21.0 ms (2, 3 and the first form of 4)
+   → 20.6 ms (groups moved) → 6.9 ms (1 and 4's groups).
+
+**The agreement tests' cost a program** (debug test binary, the library's outline from
+`TOOL_OUTLINE_CACHE`; before is `64bf4c30`): `tool_names` of a three-line program 405 → 267
+ms; `names_coverage` of the tour's nine programs 4.04 → 2.63 s (403–481 → 275–302 ms each);
+`parse_graph_coverage` of the same nine 3.37 → 3.15 s; `parse_graph_reads_itself` 46 s.
+What is left of a `tool_names` program (release profile with call graphs): 24% the Rust
+parser reading the 507 KB outline the test writes into each program, 58% checking it
+(`outside_: [ToolEntry; _]: [ … 605 entries … ]`: each entry met with `ToolEntry` and each of
+its fields checked), 10% letting go of the evaluator.
+
+**Building from scratch** (`cargo build -j 2`, this worktree's own target): the `graph!`
+macro's copy of the compiler and the generator differed from the tests' by one crate,
+`smallvec`, whose features `hyper` turns on for the rest of the workspace, so graph-compiler
+(56 + 38 s) and graph-codegen (42 + 37 s) were each compiled twice. graph-compiler now asks for
+those features too (as it already does for `memchr` and `libc`); `cargo build --unit-graph`
+shows one unit of each (148 → 145 units; `cargo test --no-run`: no unit twice).
+
+| clean build, `-j 2`, own target | before | after |
+| --- | --- | --- |
+| `cargo build` (cargo's time) | 2 m 24 s | 1 m 26 s |
+| its units' compile time added up | 268 s | 172 s |
+| then `cargo test --no-run` | not measured | 2 m 15 s more |
+
+What dominates now: graph-compiler (39 s) and graph-codegen (38 s), each one crate at
+opt-level 2, then `syn` 3 (10 s, rustyline's and the web crates' macros), `serde_derive`,
+`async-trait` and `regex-automata` (5–8 s each); in the test build, `graph`'s two test binaries
+(40 and 35 s) and the compiler's and generator's own test copies (36 and 22 s). Not changed:
+codegen units and opt-levels (the dev profile's choices, IMPLEMENTATION_LOG "The edit→test
+loop"), and the generated Rust.
+
+**Tried and measured, not kept:** none taken out; a lazy parse of the library's statements
+was weighed and not built (the generator's `Model` and the evaluator read the library's
+statements by reference, all of them), as was not lowering what the program does not export
+(below).
+
+**Found, not built (TODO "Compiling from zero: what is left"):** a program that includes
+`html.graph` spends 55 ms lowering `html.graph`'s names for Rust that the generator then does
+not write (only what is exported, and what that needs, is written), and 37 ms checking them;
+the tooling agreement checks the 605-entry outline in every program.
+
+**Tests** (targeted, after merging `book-implementation-wip` at 671a6ab9): graph-syntax (all),
+graph-compiler lib and `sections` (new: `the_packed_library_is_the_library_read`, graph-syntax's
+`the_lines_looked_up_alone_say_what_every_token_says`), graph `all` filtered `book_examples
+library`, cargo-graph `examples layout error_corpus targets_compare` (and, before the merge,
+`examples::slow::every_example_program_does_what_it_shows`), graph-codegen `targets`, the slow
+`parse_graph_reads_itself`. Not run: the full tiers.
+
+## 2026-12-02 — A long list checked from its end up (branch `folds-fix`)
+
+After `folds-pass` merged, the slow tier's `parse_graph::slow::parse_graph_coverage` failed
+on `graphlang.graph` (`E-TOO-BIG`, past 2500 MB). The cause was not the fold. 42c0bccc's
+evaluator reading the new prelude text failed the same way. The text had grown by 4 KB:
+`folds` and `members` in the `postlude` statement.
+
+- **A cliff, not growth.** `parse.graph` read the `postlude` statement (13 KB) in 12.4 M
+  steps. With either new part, or with ten trivial fields, it took 34.6 M. Thirty more
+  numbers in a list (63 tokens) did not do it. The steps went to `fits`. A list's check
+  against `Cons` (the lexer's `toks: List`) went through the list's view, one member a few
+  steps deeper than the one before. Past about 800 members, a check made where a struct's
+  fields are decided went deeper than `STRICT_DEPTH` (4000). It was given up undecided, kept
+  nothing in `list_fits`, and was made again at every token. With `STRICT_DEPTH` at 40 000 the
+  same text took 14.2 M steps.
+- **The fix** (`lists.rs`, `fits_rests_first`): when a list of 64 or more members is checked
+  against a struct set and its answer is not kept yet, its rests are checked first, from the
+  end up. These are the values its view's `rest` reads: `list_rest`, `Gen(g, off + 1)`. Each
+  check then finds its rest's answer kept, so the walk goes no deeper for a longer list. Only
+  the order of the checks changes, never an answer. A check that fails stops the walk
+  (`Ev::checking_rests` keeps those checks from starting walks of their own).
+
+**Measured** (debug, capped scope, `parse.graph` on `graphlang.graph` alone): before
+`folds-pass`, 154.1 M steps, 53 s. With `folds-pass`, `E-TOO-BIG` at 66 s. With this fix,
+158.0 M steps, 52 s, passing.
+
+The run still peaks near 2.8–3.0 GB, as it did before `folds-pass` (2.89 GB peak resident on
+42c0bccc): `parse.graph`'s memory on a 140 KB text sits at the edge of the 3 GB scope. That
+is its per-text cost (`cold-speed`'s work), not this.
+
+**Tests**: graph-compiler `sections` slow `parse_graph_coverage`, `parse_graph_reads_itself`,
+`tooling::slow::names_coverage` (3 passed, 469 s); `sections` (834); graph `optimizer` (23);
+graph-codegen `targets` (132).
