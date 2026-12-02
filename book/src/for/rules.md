@@ -48,6 +48,12 @@ anything else is refused (`E-RULE`), since there is nothing to walk. The names a
 of texts that cannot be listed: `Str`, a regex, or either narrowed, as in
 `{ k: never for k in Str: != "x": != "y" }`, a rule about every name but `x` and `y`.
 
+**The keys of a rule are any set that is not walked**, not only names: numbers (`Int`,
+`Nat`), a struct set (`Money`), tags. `{ n: n * 2 for n in Int }` has a member at every
+whole number, read with brackets, `double[4]`; a list, a range that ends and a set that can
+be listed (`in xs`) are still walked. Reading a rule's member at a key is
+[Members at a key](../data/members-at-a-key.md).
+
 **A rule that says a name is `never`** says no field has that name: a struct given one is
 empty, the error names the field where it is given, and reading the name is the usual
 error for a field that is not there. That is how the prelude's `Closed` says a struct has no

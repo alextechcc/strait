@@ -257,6 +257,9 @@ pub struct Ev {
     pub walk_in_braces: bool,
     /// The fields a rule left empty, by rule and field, with what to say (`rules.rs`).
     pub rule_refusals: HashMap<(usize, String), super::rules::RuleRefusal>,
+    /// The rules whose member at a key that is not one value (a set of keys, or a key known
+    /// only as the program runs) is being worked out (`rules.rs`, `rule_at_set`).
+    pub rule_sets_open: Vec<usize>,
     /// Above zero while working out only the set a field says it is in (a struct that combines
     /// with itself, section 8): `match` gives `_`.
     pub declare: u32,
@@ -936,6 +939,7 @@ impl Ev {
             text_selves: None,
             walk_in_braces: false,
             rule_refusals: HashMap::default(),
+            rule_sets_open: Vec::new(),
             residual: 0,
             over_set: 0,
             declare: 0,
@@ -2482,6 +2486,7 @@ impl Ev {
                     span: r.span,
                     owner: r.owner.clone(),
                     whole: Some(whole),
+                    kept: Default::default(),
                 });
                 Ok(V::Struct(StructV::new(vec![Piece::Rule(rule)], None, &self.made)))
             }
@@ -4375,7 +4380,8 @@ impl Ev {
         if !sv.has(f) {
             // a name no one gave, under a rule: what the rule says such a field is, not
             // known yet (section 7, "Rules"). A rule that says such a field is `never` says
-            // there is none: the name is not a field, as without the rule
+            // there is none: the name is not a field, as without the rule. (Kept per name: a
+            // rule that reads its own members, `fib[n - 1]`, works each out once.)
             if let Some(t) = self.rules_for(sv, f, span)? {
                 if !t.is_never() {
                     return Ok(Ok(t));
@@ -5654,6 +5660,15 @@ impl Ev {
         let i = self.as_text(i, span)?;
         if let Some(v) = self.read_by_name(&b, &i, span)? {
             return Ok(v);
+        }
+        // a struct whose members are named, at a key that is no name it may have: the member
+        // its rules give, or `None` (`rules.rs`)
+        if !matches!(&i, V::Val(Value::Str(_)) | V::Never)
+            && !matches!(&i, V::Val(Value::Num(r)) if crate::value::is_whole(r) && !num_traits::Signed::is_negative(&**r))
+        {
+            if let Some(v) = self.member_of_named(&b, &i, span)? {
+                return Ok(v);
+            }
         }
         // a list not known when compiling: a position read as the program runs
         if let V::Res(t, set) = &b {

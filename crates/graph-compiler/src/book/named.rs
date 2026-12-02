@@ -43,6 +43,13 @@ impl Ev {
                 let Some(name) = super::forc::field_name_of(k) else {
                     return Ok(None);
                 };
+                // a number is no name written in the program: of a struct with rules, one
+                // that no field has and no rule is about is `None` (`rules.rs`)
+                if let V::Struct(sv) = b {
+                    if !sv.has(&name) && sv.pieces.iter().any(|p| matches!(p, Piece::Rule(_))) && !self.rules_about(sv, &name, span)? {
+                        return Ok(Some(self.none_value()));
+                    }
+                }
                 Ok(Some(self.get_field(b.clone(), &name, span)?))
             }
             // a name chosen as the program runs: the field of each, chosen the same way
@@ -64,6 +71,13 @@ impl Ev {
             // a whole number not known when compiling, naming a field of a struct whose
             // names are numbers: as a text does
             V::Res(_, set) if self.has_named_fields(b)? && self.is_whole(k, span)? => {
+                // (one a rule gives, of a struct with a rule over numbers: `rules.rs`)
+                if let V::Struct(sv) = b {
+                    let fields = |ns: &Vec<String>| ns.iter().all(|n| sv.has(n));
+                    if sv.pieces.iter().any(|p| matches!(p, Piece::Rule(_))) && !listed_names(set).as_ref().is_some_and(fields) {
+                        return Ok(None);
+                    }
+                }
                 let set = (**set).clone();
                 self.read_by_names(b, k, &set, span).map(Some)
             }

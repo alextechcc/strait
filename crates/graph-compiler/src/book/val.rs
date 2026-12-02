@@ -383,9 +383,10 @@ pub enum Piece {
 }
 
 pub struct RuleV {
-    /// The names it is about: a set of texts.
+    /// The keys it is about: a set of texts (names), or any other set that is not walked
+    /// (`rules.rs`, `keys_of_a_rule`).
     pub names: V,
-    /// The name the `for` gives each name (`k`).
+    /// The name the `for` gives each key (`k`).
     pub name: String,
     /// What any such field is (`T` of `k: T`), worked out where it is read.
     pub value: AstRef<ast::Expr>,
@@ -398,6 +399,11 @@ pub struct RuleV {
     /// { k: Int & <= b.limit for k in … }`), as a scope of that one name: what the rule
     /// says is worked out with it the struct the field is read from.
     pub whole: Option<Rc<Group>>,
+    /// Its members worked out, by the way they were read (`Ev::memo_prefix`) and key, each
+    /// worked out once (`rules.rs`, `rule_at_kept`): a rule that reads its own members
+    /// (`fib[n - 1]`) reads each of them once. Kept by the rule, not the struct: the copies
+    /// and meets of a struct that hold the rule share it.
+    pub kept: RefCell<FastMap<(u8, Value), Slot>>,
 }
 
 pub enum Slot {
