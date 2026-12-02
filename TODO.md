@@ -1315,3 +1315,23 @@ WALKTHROUGH.md.
 - **The other §7 folds**: a `Recurrence` already keeps one running value (`postlude.kept`'s
   `KeptValue` for its `NewestRead`); a scan (a list each of whose members reads the one before,
   `[… for …]` over its own earlier members) kept as its last member is not built.
+
+## Question 144: what is left (branch `rules-d`, OPEN_QUESTIONS 144 and 145)
+
+- **The Rust of a rule over lists.** The evaluator folds a rule keyed by lists over its key's
+  tails (`rules::rule_at_list`); the generator has no rule keyed by lists at all, and
+  `postlude.members` gives a struct member `by_value: false`, so `answers` chooses.
+- **A rule over a topic, stepped per new member.** `now: monitor[means]`, with `means` a list
+  Rust appends to, is to be one kept value (the member at the whole list) stepped by the
+  `[x, ..rest]` arm with `monitor[rest]` the value kept, as `Recurrence`'s `history[1]` is
+  today (`events.rs`: `V::History`, `V::Before`, the R7 kept struct, `RateShape::AtMost` for
+  `Throttled`). The events generator would need an object made from a rule's step arm, its
+  fields read from the `[]` arm at `Init` and from the step arm at each event, `before` (the
+  rule at `rest`) its value one step ago. Hand-write the targets first (`events/board.rs` and
+  the sensor's), then rewrite `Monitor`, `Board`, `Throttled` and the State chapter's
+  `ExpFilter`, then remove `Recurrence` from `events.graph`, the book and the event runtime
+  (`events.rs` `LiveRecurrence`, `inputs.rs`, `inspect.rs`).
+- **The evaluator in a run on events** keeps no member of a rule (`vol_on`), so such a rule
+  recurses over the whole list at each step: correct, and linear per event.
+- **Held: 143 (d)** is on branch `rules-d-syntax` (OPEN_QUESTIONS 143), waiting on the
+  designer.

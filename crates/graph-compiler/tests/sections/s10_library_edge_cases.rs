@@ -277,13 +277,13 @@ fn a_field_that_holds_a_map_takes_a_given_map() {
     );
 }
 
-// A map whose names are the members of a set of texts (operators agent's finding): the
-// names are texts, so it builds; every pair gives `None`, so it is always a map
+// A map whose names are the members of a list given later (operators agent's finding): the
+// names are texts, so it builds; every pair gives `None`, so it is always a map. A set of lists
+// written in the `for` is the keys of a rule over lists (OPEN_QUESTIONS 145)
 #[test]
 fn a_map_from_the_members_of_a_set_of_texts() {
-    let src = "Seen: { m: None for m in [Str; _] };\n";
-    builds(src);
-    assert_eq!(type_of(src, "Seen"), "a map of Str to None");
+    let src = "Seen: { m: None for m in [Str; _] };\nv: Seen[[\"a\"]];\n";
+    shows(src, "v", "None");
     let s = "s: { names: [Str; _], seen: { m: None for m in names } };\n";
     shows(
         &format!("{s}t: (s: {{ names: [\"a\", \"b\", \"a\"] }}).seen;"),

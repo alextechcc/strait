@@ -265,6 +265,10 @@ pub struct Ev {
     /// only as the program runs) is being worked out (`rules.rs`, `rule_at_key`): the rule,
     /// and the set of the key it was first read at.
     pub rule_sets_open: Vec<(Rc<RuleV>, V)>,
+    /// The recurrences over a list being worked out (`rules.rs`, `rule_at_list`): each rule
+    /// (by address) and its members at the tails worked out so far, by their lengths, the
+    /// window of them.
+    pub list_folds: Vec<(usize, std::collections::BTreeMap<usize, R<V>>)>,
     /// The set each rule that reads its own members says they are in (`rules.rs`,
     /// `rule_declared`), by the rule; and the rules whose set is being worked out.
     pub rule_sets_said: HashMap<usize, V>,
@@ -962,6 +966,7 @@ impl Ev {
             walk_in_braces: false,
             rule_refusals: HashMap::default(),
             rule_sets_open: Vec::new(),
+            list_folds: Vec::new(),
             rule_sets_said: HashMap::default(),
             rule_saying: Vec::new(),
             rule_tpls: Vec::new(),

@@ -2706,10 +2706,12 @@ PastField: { name: Str, copies: Bool, written: Bool, read: Bool, alone: Bool, re
 
 /// How a rule reads its own members, as the compiler finds it in what the rule writes
 /// (`fib: { n: … fib[n - 1] + fib[n - 2] … for n in Nat }`): `back`, for each read at its key
-/// less a whole number written there, that number (`[1, 2]`); `other`, whether it reads its
-/// own members in any other way too (`fib[n / 2]`, `fib[n + 1]`, `fib` as a whole); `from`,
-/// the least of its keys when they are every whole number from it on (`0` for `Nat`), else
-/// `None`.
+/// less a whole number written there, that number (`[1, 2]`), and for a rule keyed by a list,
+/// for each read at the list less some of its first members (`monitor[rest]` with `[x, ..rest]`
+/// the key taken apart by a `match`: 1; `monitor[steps[2..]]`: 2), that many; `other`, whether
+/// it reads its own members in any other way too (`fib[n / 2]`, `fib[n + 1]`, `fib` as a
+/// whole); `from`, the least of its keys when they are every whole number from it on (`0` for
+/// `Nat`; `0` for lists, counted by their lengths from `[]`), else `None`.
 RuleReads: { back: [Int; _], other: Bool, from: Int | None };
 
 /// A rule's member at a key worked out in one loop, from the rule's least key (`from`) up to

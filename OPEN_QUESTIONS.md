@@ -8753,6 +8753,16 @@ for building a struct from a list.
 pattern in brackets, `fib[n: Nat]: UInt64: match n { … };` or `{ [n: Nat]: … }` inside braces;
 (a)'s comprehension stays for building a struct from a list.
 
+**Built, then held (branch `rules-d-syntax`, 2026-12-02).** (d) was built whole: the parser
+(`name[key]: value` the statement `name: { [key]: value }`, `[key]: value` a rule in braces,
+`Entry::Rule`, the data form `SyntaxRule`, `parse.graph` agreeing), the evaluator (a rule's key
+a pattern taken apart as an arm takes its value), every rule of the library, tests and book
+converted, the old form refused with the new one in its help, and question 145 of that branch
+(`[x]: xs` on the left is a rule's key). The designer is reconsidering it in favour of the
+opposite unification, everything in today's trailing-`for` form (`{ n: UInt64: match n { … }
+for n in Nat }`), so the conversion is held on that branch, not merged; branch `rules-d` keeps
+today's form, with rules keyed by lists and structs (145 below).
+
 
 ## 144. Does `Recurrence` go, now that a rule can read itself? (raised by the designer, 2026-12-02; decided (a))
 
@@ -8799,3 +8809,43 @@ names whatever is chosen here. *Recommendation:* (a), after 143 is settled.
 
 **Decided by the designer (2026-12-02): (a), `Recurrence` goes** ("recurrance goes"). Built after
 143 (d), with the folds pass taking a list's tail as one key back and struct-valued members.
+
+**Partly built (branch `rules-d`, 2026-12-02), in today's form.** A rule keyed by lists
+(`{ xs: … for xs in [F64; _] }`, question 145) reading itself at its key's rest is a fold in
+the evaluator (`RuleReads` counts `rest` of `[x, ..rest]` and `xs[c..]` as keys back, the keys
+counted by their lengths from `[]`), with struct members worked out as they are made: 20 000
+members in 0.2 s, holding a window. **Not built:** its Rust (the generator has no rules over
+lists, and `postlude.members` still gives a struct member `answers`), and the generator's and
+the event runtime's way to step such a rule once per new member of a topic, which is what
+`Recurrence` + `KeptValue` gives today; so `Monitor`, `Board`, `Throttled` and `ExpFilter` are
+not rewritten and `Recurrence` stays, since rewriting them would make their Rust worse (TODO,
+"Question 144: what is left").
+
+## 145. `{ xs: … for xs in S }` with `S` a set of lists: a rule over lists, or a walk of each list? (raised building 144 on branch `rules-d`, 2026-12-02; recommendation (a) taken)
+
+*What it is.* A `for` in braces over a set that is not walked is a rule (139): `{ n: n * 2 for n
+in Int }`. 144 needs rules keyed by lists, `{ xs: match xs { [] => …, [x, ..rest] => … } for xs
+in [F64; _] }`. But a `for` in braces over a list writes a field for each member, and a set of
+lists is what a list is before it is given: in `s: { names: [Str; _], seen: { m: None for m in
+names } }`, `names` is the set `[Str; _]` while `s` is checked, and the list given later, whose
+members `seen` is to have as names. Written alike, `for xs in Numbers` (with `Numbers: [Int; _]`)
+must be a rule. Until now every set of lists was walked (each list's members), so `{ xs: … for xs
+in Numbers }` was `E-NOT-PAIR` (a member `-1` is no name).
+
+*What other languages do.* None has one form for both: Python's dict comprehension walks
+(`{k: f(k) for k in xs}`), and a function over lists is a `def`; Haskell's `Map.fromList [(k, f k)
+| k <- xs]` against `f :: [Int] -> Int`. TypeScript tells an index signature (`{ [k: string]: T }`,
+a type) from a mapped object by where it is written.
+
+*Options.*
+- (a) **By what the `in` part reads**: a set of lists written there (`[Int; _]`) or named by a
+  definition (`Numbers`) is a rule's keys; a field of a struct around, a member walked or a name
+  a pattern made (a value given later) is walked as the list it will be. This is the same
+  distinction a name already has (`Meaning::Def` against a field), not a spelling.
+- (b) Every set of lists is a rule's keys. `seen` above is then a rule while `s` is checked and a
+  map once `names` is given: two shapes for one field, and the check of `s` says nothing of the
+  map.
+- (c) A form of its own for a rule (143 (d), `name[xs: [Int; _]]: …`), which is held while the
+  designer reconsiders it; with it the question goes away.
+
+*Recommendation:* (a), until 143 is settled; (c) would replace it. Taken (branch `rules-d`).

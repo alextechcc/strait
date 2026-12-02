@@ -46,6 +46,13 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   the set the rule states (`rule_answers.rs`). Left: the operators as reads (waits on the
   designer: question 139's three points for step 2), and the library's `(x: { … }).value`
   reads (TODO, "Question 139: what is left").
+- [~] **How a rule is written** (143) and **`Recurrence` goes** (144): (d) built whole and
+  held on branch `rules-d-syntax` (the designer is reconsidering it); branch `rules-d`, in
+  today's form: rules keyed by lists and structs (145), statements about one rule's keys meet
+  for its stated set, and a rule over lists folded over its key's tails in the evaluator. Left:
+  the Rust of a rule over lists, a rule stepped per new member of a topic, then the rewrite of
+  `Monitor`, `Board`, `Throttled`, `ExpFilter` and `Recurrence` removed (TODO, "Question 144:
+  what is left").
 - [ ] **Defaults** (`Defaulted: { default }`, narrowed with `:`; a short operator later):
   components narrowed (`save: btn: { color: "primary" }`) instead of copied, no `is`
   conditions. To write up as its own question (138 on the f-string branch is taken).

@@ -35,6 +35,21 @@ joined: {
 dashed: joined[{ parts: ["a", "b", "c"], by: "-" }];  // "a-b-c"
 ```
 
+The keys may be lists. A set of lists written in the `for`, or named by a definition, is the
+keys of a rule over lists; the rule takes its key apart with a `match` and may read itself at
+the key's rest:
+
+```graph
+Numbers: [Int; _];
+product: { xs: match xs { [] => 1, [x, ..rest] => x * product[rest] } for xs in Numbers };
+
+six: product[[1, 2, 3]];  // 6
+```
+
+(A field of the struct around that holds a set of lists is a list given later, and is walked as
+that list: `s: { names: [Str; _], seen: { m: None for m in names } }` writes a field for each
+name it is given.)
+
 A member a type gives each of its values, with an input, is a rule written in the type. The
 name of the value ([Naming the value being defined](../names/naming-the-value.md)) reads
 the value the member is read from:
@@ -131,6 +146,24 @@ postlude's `folds` pass ([What the compiler makes](../rust/what-the-compiler-mak
 that reads itself any other way (`fib[n / 2]`), or whose keys have no least or leave some out,
 keeps each member as above, and so does one whose `build.memoize` says how its members are
 kept.
+
+A rule over lists that reads itself at the rest of its key is one too, its keys counted by
+their lengths from `[]`: `running[rest]`, with `[x, ..rest]` the key taken apart, is one key
+back, and `running[xs[2..]]` two. Read at a list of twenty thousand members, its members at the
+list's tails are worked out from `[]` up, each from the one before:
+
+```graph
+running: { xs: match xs {
+    []          => { total: 0, count: 0 },
+    [x, ..rest] => { before: running[rest], total: before.total + x, count: before.count + 1 },
+} for xs in [Int; _] };
+
+r: running[[3, 4, 5]];  // total 12, count 3, and `before`, the member at [4, 5]
+```
+
+Its members are structs: each is worked out, its fields with it, while the member before it is
+at hand. `before` is a field of the member, the member one step back, which a reader follows as
+any field (`r.before.total` is 9).
 
 ## Lists
 

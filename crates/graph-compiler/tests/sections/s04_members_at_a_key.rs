@@ -170,3 +170,65 @@ fn none_from_a_key_no_rule_is_about_is_named_where_an_operator_refuses_it() {
     let src = "h: { n: n / 2 for n in Int: % 2 == 0 };\nd: { n: Int8, r: match n { Int: % 2 == 0 => h[n] + 1, _ => 0 } };\nv: (d: { n: 8 }).r;";
     shows(src, "v", "5");
 }
+
+// ---------------------------------------------------------------- keys that are lists or structs
+
+#[test]
+fn a_rule_keyed_by_lists_reads_itself_at_the_rest() {
+    let product = "Numbers: [Int; _];\n\
+                   product: { xs: match xs { [] => 1, [x, ..rest] => x * product[rest] } for xs in Numbers };\n";
+    shows(&format!("{product}v: product[[1, 2, 3, 4]];"), "v", "24");
+    shows(&format!("{product}v: product[[]];"), "v", "1");
+    // the set written where the rule is
+    let distinct = "distinct: { xs: match xs {\n\
+                        [] => [],\n\
+                        [x, ..rest] => match x is in rest { true => distinct[rest], false => [x, ..distinct[rest]] },\n\
+                    } for xs in [Int; _] };\n";
+    shows(&format!("{distinct}v: distinct[[1, 2, 1, 3, 2]];"), "v", "[1, 3, 2]");
+    // the member's set before it, and the `match` reading the key
+    let sum = "sum_of: { xs: Nat: match xs { [] => 0, [x, ..rest] => x + sum_of[rest] } for xs in [Nat; _] };\n";
+    shows(&format!("{sum}v: sum_of[[1, 2, 3]];"), "v", "6");
+}
+
+#[test]
+fn a_field_holding_a_set_of_lists_is_walked() {
+    // a list given later: walked as one, a field for each member
+    let s = "s: { names: [Str; _], seen: { m: None for m in names } };\n";
+    shows(&format!("{s}t: (s: {{ names: [\"a\", \"b\", \"a\"] }}).seen;"), "t", "{ a: None, b: None }");
+}
+
+#[test]
+fn a_rule_keyed_by_structs_reads_their_fields() {
+    let area = "area: { p: p.w * p.h for p in { w: Int, h: Int } };\n";
+    shows(&format!("{area}v: area[{{ w: 3, h: 4 }}];"), "v", "12");
+    let mul = "Quantity: { value: Number, unit: Str };\n\
+               mul: { p: Quantity: { value: p.left * p.right.value, unit: p.right.unit } for p in { left: Number, right: Quantity } };\n";
+    shows(&format!("{mul}v: mul[{{ left: 2, right: Quantity: {{ value: 5, unit: \"m\" }} }}].value;"), "v", "10");
+}
+
+#[test]
+fn a_rule_that_says_the_set_of_the_members_meets_one_that_reads_itself() {
+    // the set of the members said by one rule, what they are by another: met, as a set said
+    // before a field's value is
+    let fib = "fib: { n: UInt64 for n in Nat }: { n: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+    shows(&format!("{fib}v: fib[30];"), "v", "832040");
+    let nth = "nth: { n: UInt8, number: fib[n] };\n";
+    shows(&format!("{fib}{nth}v: (nth: {{ n: 40 }}).number;"), "v", "102334155");
+    shows("g: { n: Int for n in Int }: { n: 7 for n in Int: > 5 };\nv: g[9];", "v", "7");
+    fails("g: { n: n for n in Int }: { n: 7 for n in Int: > 5 };\nv: g[9];", "v");
+}
+
+#[test]
+fn a_recurrence_over_a_list_holds_a_window() {
+    // a rule over lists that reads itself at the list's rest is worked out from `[]` up, each
+    // member from the one before; its members are structs, worked out as they are made
+    let running = "running: { xs: match xs {\n\
+                       [] => { total: 0, count: 0 },\n\
+                       [x, ..rest] => { before: running[rest], total: before.total + x, count: before.count + 1 },\n\
+                   } for xs in [Int; _] };\n";
+    shows(&format!("{running}v: running[[3, 4, 5]].total;"), "v", "12");
+    shows(&format!("{running}v: running[[3, 4, 5]].before.before.total;"), "v", "5");
+    shows(&format!("{running}big: [k for k in 0..20000];\nv: running[big].count;"), "v", "20000");
+    let fold = "steps: { xs: match xs { [] => 1, [x, ..rest] => (steps[rest] * 3 + x) % 1000007 } for xs in [Int; _] };\n";
+    shows(&format!("{fold}big: [k for k in 0..50000];\nv: steps[big] >= 0;"), "v", "true");
+}

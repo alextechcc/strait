@@ -664,3 +664,22 @@ and no deep recursion.
   decided once per name for a page's attributes): a position spelt as a name (`fib.5000`'s
   read path for a whole-number key) is decided each time, or memory grew with every key a fold
   passed.
+
+**Over lists (branch `rules-d`, 2026-12-02, for question 144).** A rule keyed by lists that
+reads itself at its key's rest (`running: { xs: match xs { [] => …, [x, ..rest] => { before:
+running[rest], … } } for xs in [Int; _] }`) is a recurrence too, its keys counted by their
+lengths from `[]`: the fact's `back` holds, for each read at a name a `match` on the key gives
+the rest after `c` members (`[x, ..rest]`: 1), or at `key[c..]`, that `c`, and `from` is `0`.
+The evaluator (`rules::rule_at_list`) works the members at the key's tails out from `[]` up,
+keeping the window of them by length (`Ev::list_folds`); a read of the rule at a tail while it
+does so is the kept member, found by the tail's length before the key is checked against the
+rule's set (which walks the list). A member that is a struct has its fields worked out as it is
+made (`work_fields_out`), while the member before it is kept: read later, a field would ask
+for a member the window has let go of and work the recurrence out again from `[]` (that made
+`running` over 4 000 members run out of steps; 20 000 now take 0.2 s in a debug REPL).
+
+*Left (TODO, "Folds: what is left"):* the Rust of a recurrence over lists, and of members that
+are structs (`by_value: false`, so `answers` still chooses); a recurrence over a list that grows
+with events (a topic Rust appends to) as one kept value stepped per new member, which is what
+removing `Recurrence` (144) needs; the evaluator keeps no member of a rule in a run on events
+(`vol_on`), so there it recurses over the whole list each step.
