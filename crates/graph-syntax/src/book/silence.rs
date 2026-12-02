@@ -34,10 +34,10 @@ pub fn silences(src: &str, ts: &TokenStream) -> Vec<Silence> {
         return Vec::new();
     }
     // every token that is not a group, and each group's brackets, in the order of the text:
-    // none overlaps another, so each starts after the one before ends. (A group with none of
-    // those lines between its brackets is kept as its brackets: what is inside it starts
-    // after its `(` and ends before its `)`, so it is never the last token before such a line
-    // nor the first after it.)
+    // none overlaps another, so each starts after the one before ends. (A group is kept as
+    // its brackets unless one of those lines is from its `(` to the line before its `)`: what
+    // is inside it starts after the `(` and ends before the `)`, so it is the last token
+    // starting on or before a line only when the `)` is on a later line.)
     let mut toks = Vec::new();
     leaves(ts, &candidates, &mut toks);
     let (Some(first), Some(last)) = (toks.first(), toks.last()) else {
@@ -100,15 +100,16 @@ fn ids(text: &str) -> Vec<String> {
 }
 
 /// Every token that is not a group (and each group's brackets), in the order of the text,
-/// looking inside only the groups that hold one of the `lines` between their brackets.
+/// looking inside only the groups that open on or before one of the `lines` and close after
+/// it.
 fn leaves(ts: &TokenStream, lines: &[usize], out: &mut Vec<proc_macro2::Span>) {
     for t in ts.clone() {
         match t {
             TokenTree::Group(g) => {
                 let (open, close) = (g.span_open(), g.span_close());
                 out.push(open);
-                let (from, to) = (open.start().line, close.end().line);
-                if lines.iter().any(|&l| from <= l && l <= to) {
+                let (from, to) = (open.start().line, close.start().line);
+                if lines.iter().any(|&l| from <= l && l < to) {
                     leaves(&g.stream(), lines, out);
                 }
                 out.push(close);
@@ -156,12 +157,25 @@ mod tests {
         assert_eq!(of("a: 1; // silence:\n"), vec![(1, vec![], false)]);
     }
 
+    /// Every token that is not a group (and each group's brackets), in the order of the text.
+    fn leaves_all(ts: &TokenStream, out: &mut Vec<proc_macro2::Span>) {
+        for t in ts.clone() {
+            match t {
+                TokenTree::Group(g) => {
+                    out.push(g.span_open());
+                    leaves_all(&g.stream(), out);
+                    out.push(g.span_close());
+                }
+                other => out.push(other.span()),
+            }
+        }
+    }
+
     /// The comments found by looking at every token's lines, as this file did before it
     /// looked up only the lines that may say one.
     fn by_every_token(src: &str, ts: &TokenStream) -> Vec<(usize, Vec<String>, bool, proc_macro2::LineColumn)> {
         let mut spans = Vec::new();
-        let every: Vec<usize> = (0..=src.lines().count() + 1).collect();
-        leaves(ts, &every, &mut spans);
+        leaves_all(ts, &mut spans);
         let toks: Vec<_> = spans.iter().map(|s| (*s, s.start(), s.end())).collect();
         if toks.is_empty() {
             return Vec::new();
@@ -234,6 +248,7 @@ mod tests {
         texts.push("a: \"x\n// silence: W-A\n\"; // silence: W-B\n// silence: W-C\n".into());
         texts.push("// silence: W-A\na: 1;\nb: { c: 2, // silence: W-B\n};\n// silence: W-C\n".into());
         texts.push("a: f\"{x}\n// silence: W-A\";\nb: \"http://x\" // silence: W-B\n".into());
+        texts.push("a: [1, \"// silence: W-A\"]; // silence: W-B\nb: [\n1, // silence: W-C\n[2, // silence: W-D\n3]]; c: { d: \"x\n// silence: W-E\ny\" } // silence: W-F\n".into());
         let mut said = 0;
         for src in &texts {
             let Ok(ts) = src.parse::<TokenStream>() else { continue };
