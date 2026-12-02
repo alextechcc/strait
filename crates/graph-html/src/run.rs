@@ -218,7 +218,7 @@ impl Running {
 /// none (as `html.graph`'s `nodes_of` reads a `body`).
 enum Item {
     Text,
-    /// Finished HTML (`Html: t"…"`): one node here, whatever it holds.
+    /// Finished HTML (`Html: f"…"`): one node here, whatever it holds.
     Other,
     El {
         h: Handle,

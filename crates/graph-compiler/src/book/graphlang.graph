@@ -1796,39 +1796,49 @@ texts: TotalOrder: {
 //
 //     [k for k: _ in { b: 2, a: 1 }]   gives ["a", "b"]
 
-// Renderable templates are ordinary values. A template's `display` is its finished text, so
-// `{}` writes it into another text as it is.
-/// A text with holes (`{}`), filled from `with` as `format` fills them; the notebook shows its
-/// finished text, and a hole of another text writes it as it is.
+// A text with holes, `f"…"`, is a `Template` (OPEN_QUESTIONS 137): its parts kept, and its
+// finished text worked out from them. A template is a text: where a text is wanted it is its
+// `value`, so `f"…"` read only as a text is that text.
+/// A text with holes: `f"{n} of {total}"` is `Template: { template: "{} of {}", values: [n,
+/// total] }`. `template` is the text with a `{}` for each hole, `values` what fills the holes
+/// in turn, and `value` the finished text, filled as Rust's `format!` fills it (`{}` writes a
+/// value's `display`, `{:?}` its `repr`): one text when every hole is known, the set of texts
+/// it can be otherwise. A template is a text: where a text is wanted (a set of texts, `==`, a
+/// text's fields, a hole of another template) it is its `value`. One that gives its own
+/// `display` (an `Html`) is written as that, and is not a text.
 ///
 /// ```
-/// (Template: { text: "{} + {}", with: [1, 2] }).value
+/// (Template: { template: "{} + {}", values: [1, 2] }).value
+/// f"{1} + {2}".template
 /// ```
-Template: { text: Str, with: List,
-    value: (format: { text, with }).value,
-    display: value };
+// `value` is provided: it is Rust's `format!`, and writing text from numbers is not something
+// the language can state.
+Template: { template: Str, values: List, value: Str };
 
 // HTML is one set, `Html`, told apart by its `content_type`. A text of HTML with holes is
-// one (`Html: t"<b>{name}</b>"`), and so is every element and component of the HTML
+// one (`Html: f"<b>{name}</b>"`), and so is every element and component of the HTML
 // library (`crates/graph-html/html.graph`): an element is a text of HTML too, its tags with
 // holes for its attributes and for what is inside it. Merely having a field named `html`
 // does not make a struct HTML.
-/// HTML: the notebook shows it as a page. Its finished text is `html`: `text` with each hole
-/// filled as HTML fills it (`html_part`): a text is escaped, a number written, an `Html` put
-/// in as it is (so nothing is escaped twice), a list each of its members side by side. In a
-/// hole with a format (`{:.1}`) a number is formatted as `format` formats it.
+/// HTML: the notebook shows it as a page. It has a template's parts, `template` and `values`,
+/// and its finished text is `html`: `template` with each hole filled as HTML fills it
+/// (`html_part`): a text is escaped, a number written, an `Html` put in as it is (so nothing
+/// is escaped twice), a list each of its members side by side. In a hole with a format
+/// (`{:.1}`) a number is formatted as `format` formats it. `Html: f"…"` is one, and a
+/// `Template` too; an element or a component gives its parts as fields, and is no `Template`
+/// (an `input`'s `value` is its attribute, not a finished text).
 ///
 /// ```
 /// name: "Tom & Jerry";
-/// part: Html: t"<b>{name}</b>";
+/// part: Html: f"<b>{name}</b>";
 /// part.html
 /// x: 2.25;
-/// (Html: t"<p>{part} {x:.1}</p>").html
+/// (Html: f"<p>{part} {x:.1}</p>").html
 /// ```
-Html: { content_type: "text/html", text: Str, with: List,
-    html: (format: { text, with: [
+Html: { content_type: "text/html", template: Str, values: List,
+    html: (Template: { template, values: [
         match one { number: Number | F64 | F32 => number, _ => (html_part: { of: one }).html }
-        for one in ^with
+        for one in ^values
     ] }).value,
     display: html };
 
@@ -1837,7 +1847,7 @@ Html: { content_type: "text/html", text: Str, with: List,
 /// or a `body` holding a `Bool`, an id or a struct that is not `Html` does not build.
 ///
 /// ```
-/// (html_part: { of: ["a<b", 3, Html: t"<br>"] }).html  // => "a&lt;b3<br>"
+/// (html_part: { of: ["a<b", 3, Html: f"<br>"] }).html  // => "a&lt;b3<br>"
 /// ```
 html_part: { of: _, html: Str: match of {
     words: Str      => (esc: { of: words }).html,
@@ -1847,7 +1857,7 @@ html_part: { of: _, html: Str: match of {
 } };
 
 /// What a hole or a `body` reads of an `Html`: that it is one (its `content_type`) and its
-/// text. (Not `Html` itself, whose `html` is worked out from `text` and `with`: a value is
+/// text. (Not `Html` itself, whose `html` is worked out from `template` and `values`: a value is
 /// not asked to work it out again to be read.) Given anything else, it has no value.
 html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
 
@@ -2040,15 +2050,14 @@ contains: { text: Str, this: Str, value: match this {
     _  => (split: { text, by: this }).parts.len > 1,
 } };
 
-// `format` is provided: it is Rust's `format!`, and writing text from numbers is not
-// something the language can state.
+// `format` fills a text with holes from a list: a `Template`'s finished text.
 /// `text` with each `{}` filled from `with`, in turn, as Rust's `format!`: `{}` writes a
-/// value's `display`, `{:?}` its `repr`.
+/// value's `display`, `{:?}` its `repr`. (`f"…"` writes the values in the holes instead.)
 ///
 /// ```
 /// (format: { text: "{} of {:?}", with: [2, "three"] }).value
 /// ```
-format: { text: Str, with: List, value: Str };
+format: { text: Str, with: List, value: (Template: { template: text, values: with }).value };
 
 // `same`: whether two values are the same, field by field.
 /// Whether two values are the same: numbers, texts and Bools by `==`, lists member by

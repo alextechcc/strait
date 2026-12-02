@@ -348,7 +348,7 @@ converts to (§6), statement for statement and node for node, places counted fro
 statement's `at`. It reads statements, every operator by its rank, prefix operators and
 bounds, sections, `x is P`, ranges (`..=` as the parser writes it, `b + 1`), postfix reads,
 lists (spreads, `[x; n]`, walks), braces (fields, puns, copies, `{ k: v for … }`), `match`,
-texts with holes (`f"…"`, `t"…"`, read into what they are short for), `include` and `extern`,
+texts with holes (`f"…"`, read into what it is short for), `include` and `extern`,
 `///` and `//!` lines. Question 127 (a) is what the lexer stops by; `Begins` is gone from
 `lex.graph`. Agreement: `tests/sections/parse_graph.rs` (fast tier: small programs and the
 tour; slow tier: every program the converter's test reads, with the count printed). Coverage
@@ -716,6 +716,40 @@ every event).
 - **The things the runtime's last walk met, and the fields its values had at their last
   steps, are roots of the event collector** (`ins.things`, `ins.pasts`): the runtime reads them
   again at the next event.
+
+### Choices taken while building `fstring-template` (OPEN_QUESTIONS 137 and 138; recorded here)
+
+- **`f"…"` is `Template: { template: "…", values: [ … ] }`**, in the Rust parser
+  (`parse/holes.rs`) and in `parse.graph` (`parse_template_node`) alike: the struct given its
+  parts, narrowed by the library's `Template`. A hole's `template` or `values` is written with
+  one `^` more (it was `text` and `with`). `t"…"` is gone from both parsers, the formatter,
+  the highlighters (terminal, web, book, tree-sitter: `template_start` is `f"` only).
+- **`Template: { template: Str, values: List, value: Str }`, its `value` provided** (Rust's
+  `format!`, `ProvidedOp::Format`, which `format` held before). `format` is written over it,
+  `format: { text, with, value: (Template: { template: text, values: with }).value }`, so the
+  long form stays and nothing is provided twice. An `f"…"` read as a text is one struct and one
+  provided field, as `(format: …).value` was: the lexer and the parser measured no slower.
+- **A template is a text** (OPEN_QUESTIONS 138 (a), `templates.rs`). The evaluator knows a
+  value made with `Template` by the provided `value` it holds (`is_template`), as it knows a
+  list by `Empty` and `Cons`; one with no `display` of its own is a text. Where a text is told
+  apart it is its `value`: `fits` (a set of structs as the struct, any other as the text, and
+  `Yes` if either holds), `meet` (a set that holds texts meets the text; a struct or a struct
+  pattern meets the struct), `comparison`, a field it does not have (`get_field_of`, before
+  the library's fields of a value), a hole (`format_hole`, and a struct's `display` that is a
+  template), `show_value`, `view_shape`, the card (`node_of`), `set_text`, `to_desc`,
+  `term_of` and `materialize` (Rust is given its text). Its own fields (`template`, `values`,
+  `value`) are read as a struct's.
+- **`Html` is its own struct with a template's parts** (OPEN_QUESTIONS 138 (i)):
+  `{ content_type, template, values, html, display: html }`, not a narrowing of `Template`.
+  `Html: f"…"` is both, and its own `display` makes it no text (HTML is not a text: its text is
+  `html`). Elements, components, `document` and `keyed_rows` give `template` and `values` as
+  fields, as they gave `text` and `with`: an element made with `f"…"` would hold `Template`'s
+  `value`, which meets its `value` attribute. The attributes `attrs_of` writes are
+  `Html: f" {name}=\"{words}\""`.
+- **The events lowering (`graph-codegen/src/events.rs`) reads an `f"…"` where it is written
+  as its `value`** (the literal `Template: { … }` as an expression), and makes it a struct only
+  where it is narrowed further (`Html: f"…"`, `make_value`): the Rust it writes is the same
+  `format!`.
 
 ## 8. Tooling as one graphlang program
 
@@ -1090,7 +1124,7 @@ narrowed through. The choices:
   `any`, `export`): tree-sitter takes only tokens of the grammar as reserved, so `x: if;`
   reads as a name here (lenient). After `.` any word is a field (`handler.id`): the empty word
   set `any_word` there.
-- **Texts with holes:** `f"`/`t"` is one token (longer than the name `f`), then immediate
+- **Texts with holes:** `f"` is one token (longer than the name `f`), then immediate
   pieces (text, escapes, `{{`, `}}`) and holes `{value:spec}`, the value read at the rank
   after `:` (a hole's `:` starts its spec, as `parse_hole_end` says). A hole's code may write
   a text in quotes as `\"…\"` (three programs do), read as `quoted` anywhere (lenient).

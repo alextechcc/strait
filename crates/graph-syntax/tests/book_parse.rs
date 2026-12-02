@@ -583,72 +583,73 @@ fn dump_book() {
 // ---------------------------------------------------------------- texts with holes
 
 #[test]
-fn f_texts_are_short_for_format() {
+fn f_texts_are_short_for_template() {
     assert_eq!(
         ex(r#"f"{a} of {b:?}""#),
-        r#"(format: { text: "{} of {:?}", with: [a, b] }).value"#
+        r#"(Template: { template: "{} of {:?}", values: [a, b] })"#
     );
     assert_eq!(
-        ex(r#"t"<p>{name}</p>""#),
-        r#"{ text: "<p>{}</p>", with: [name] }"#
-    );
-    assert_eq!(
-        ex(r#"Html: t"<p>{name}</p>""#),
-        r#"(Html: { text: "<p>{}</p>", with: [name] })"#
+        ex(r#"Html: f"<p>{name}</p>""#),
+        r#"(Html: (Template: { template: "<p>{}</p>", values: [name] }))"#
     );
     // any expression in a hole; `{{` and `}}` are braces
     assert_eq!(
         ex(r#"f"{{{c.kind}}} {a * 2 + 1} {xs.len} {(c: { x: 1 }).y} {[x for x in xs]:?}""#),
-        r#"(format: { text: "{{{}}} {} {} {} {:?}", with: [c.kind, ((a * 2) + 1), xs.len, (c: { x: 1 }).y, [x for x in xs]] }).value"#
+        r#"(Template: { template: "{{{}}} {} {} {} {:?}", values: [c.kind, ((a * 2) + 1), xs.len, (c: { x: 1 }).y, [x for x in xs]] })"#
     );
     // a text inside a hole, its quotes escaped as in any text
     assert_eq!(
         ex(r#"f"{(join: { parts: xs, by: \", \" }).text}!""#),
-        r#"(format: { text: "{}!", with: [(join: { parts: xs, by: ", " }).text] }).value"#
+        r#"(Template: { template: "{}!", values: [(join: { parts: xs, by: ", " }).text] })"#
     );
     // an f text inside a hole
     assert_eq!(
         ex(r#"f"<{f\"{a}\"}>""#),
-        r#"(format: { text: "<{}>", with: [(format: { text: "{}", with: [a] }).value] }).value"#
+        r#"(Template: { template: "<{}>", values: [(Template: { template: "{}", values: [a] })] })"#
     );
     // Rust's whole spec, after the first `:` outside brackets and texts
     assert_eq!(
         ex(r#"f"{a:+05} {b:#x} {c:*^9.3} {d:#?} {e:.2e} {g:<8}""#),
-        r#"(format: { text: "{:+05} {:#x} {:*^9.3} {:#?} {:.2e} {:<8}", with: [a, b, c, d, e, g] }).value"#
+        r#"(Template: { template: "{:+05} {:#x} {:*^9.3} {:#?} {:.2e} {:<8}", values: [a, b, c, d, e, g] })"#
     );
     assert_eq!(
         ex(r#"f"{({ x: 1 }).x:>3}""#),
-        r#"(format: { text: "{:>3}", with: [{ x: 1 }.x] }).value"#
+        r#"(Template: { template: "{:>3}", values: [{ x: 1 }.x] })"#
     );
     // `name$`: a position of a value put after the holes' values, once for each name
     assert_eq!(
         ex(r#"f"{x:>w$.p$} {y:w$}""#),
-        r#"(format: { text: "{:>2$.3$} {:2$}", with: [x, y, w, p] }).value"#
+        r#"(Template: { template: "{:>2$.3$} {:2$}", values: [x, y, w, p] })"#
     );
     // the same escapes as any text, read before the holes are (as Rust's `format!` reads them)
     assert_eq!(
         ex(r#"f"\t{a}\n\u{7b}\u{7b}""#),
-        r#"(format: { text: "\t{}\n{{", with: [a] }).value"#
+        r#"(Template: { template: "\t{}\n{{", values: [a] })"#
     );
-    // a text with no holes, and `f` and `t` as names
+    // a text with no holes, and `f` and `t` as names (`t"…"` is no more: a name and a text)
     assert_eq!(
         ex(r#"f"plain""#),
-        r#"(format: { text: "plain", with: [] }).value"#
+        r#"(Template: { template: "plain", values: [] })"#
     );
     assert_eq!(ex("f + t"), "(f + t)");
     // the parts are read where they are: `.len` of the text
     assert_eq!(
         ex(r#"f"{a}".len"#),
-        r#"(format: { text: "{}", with: [a] }).value.len"#
+        r#"(Template: { template: "{}", values: [a] }).len"#
     );
 }
 
 #[test]
 fn names_in_a_hole_are_those_where_the_text_is() {
-    // `text` and `with` are not the fields of the struct `t"…"` is short for
+    // `template` and `values` are not the fields of the struct `f"…"` is short for
     assert_eq!(
-        ex(r#"f"{text} {with} {^text} {[text for text in xs]} {({ text }).text}""#),
-        r#"(format: { text: "{} {} {} {} {}", with: [^text, ^with, ^^text, [text for text in xs], { text: ^^text }.text] }).value"#
+        ex(r#"f"{template} {values} {^template} {[template for template in xs]} {({ template }).template}""#),
+        r#"(Template: { template: "{} {} {} {} {}", values: [^template, ^values, ^^template, [template for template in xs], { template: ^^template }.template] })"#
+    );
+    // `text` and `with` are names like any other there
+    assert_eq!(
+        ex(r#"f"{text} {with}""#),
+        r#"(Template: { template: "{} {}", values: [text, with] })"#
     );
 }
 
@@ -657,10 +658,10 @@ fn hole_errors() {
     let e = parse_error(r#"x: f"{}";"#);
     assert!(e.contains("empty hole"), "{e}");
     let e = parse_error(r#"x: f"{0} {1:?}";"#);
-    assert!(e.contains("position of `with`"), "{e}");
+    assert!(e.contains("position of `values`"), "{e}");
     let e = parse_error(r#"x: f"{a";"#);
     assert!(e.contains("not closed"), "{e}");
-    let e = parse_error(r#"x: t"a }";"#);
+    let e = parse_error(r#"x: f"a }";"#);
     assert!(e.contains("closes no hole"), "{e}");
     let e = parse_error(r#"x: f"{a:q}";"#);
     assert!(e.contains("not a spec Rust knows"), "{e}");

@@ -29,12 +29,12 @@ page: {
     twice:      count * 2,
     title:      match name { "" => "Hello, World!", _ => f"Hello, {name}!" },
 
-    heading:   Html: t"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
-    name_box:  Html: t"<label>Name <input name=\"name\" value=\"{name}\" placeholder=\"World\"></label>",
-    count_box: Html: t"<label>Count <input name=\"count\" type=\"number\" min=\"0\" step=\"1\" value=\"{count}\"></label>",
-    results:   Html: t"<p>Count: <output id=\"count\">{count}</output></p><p>Twice: <output id=\"twice\">{twice}</output></p>",
+    heading:   Html: f"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
+    name_box:  Html: f"<label>Name <input name=\"name\" value=\"{name}\" placeholder=\"World\"></label>",
+    count_box: Html: f"<label>Count <input name=\"count\" type=\"number\" min=\"0\" step=\"1\" value=\"{count}\"></label>",
+    results:   Html: f"<p>Count: <output id=\"count\">{count}</output></p><p>Twice: <output id=\"twice\">{twice}</output></p>",
 
-    html: Html: t"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
+    html: Html: f"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
 };
 
 //! ## What it shows

@@ -231,27 +231,29 @@ fn text_operators_lists_what_has_it_and_what_narrows_by_it() {
 }
 
 #[test]
-fn format_is_behind_fields_and_used_in_others() {
-    let o = outline(&["t: Template: { text: \"{}\", with: [1] };"], None);
+fn template_is_behind_fields_and_used_in_others() {
+    let o = outline(&["t: f\"{1}\";"], None);
+    let behind = |x: &serde_json::Value| -> Vec<String> {
+        x["behind"].as_array().unwrap().iter()
+            .map(|b| format!("{}.{}", o["items"][b["item"].as_u64().unwrap() as usize]["name"].as_str().unwrap(), b["field"].as_str().unwrap()))
+            .collect()
+    };
     let f = item(&o, "format", "library");
     assert_eq!(f["group"], "operation");
-    let behind: Vec<String> = f["behind"].as_array().unwrap().iter()
-        .map(|b| format!("{}.{}", o["items"][b["item"].as_u64().unwrap() as usize]["name"].as_str().unwrap(), b["field"].as_str().unwrap()))
-        .collect();
-    for b in ["Template.value", "Html.html", "Cons.repr"] {
-        assert!(behind.contains(&b.to_string()), "{behind:?}");
-    }
-    let used = names_of(&o, &f["used_in"]);
-    assert!(used.contains(&"Template".to_string()) && used.contains(&"html_part".to_string()) || used.contains(&"Html".to_string()), "{used:?}");
+    assert!(behind(f).contains(&"Cons.repr".to_string()), "{:?}", behind(f));
+    // `format` is written over `Template`, whose `value` is the one `format!` (OPEN_QUESTIONS 137)
     let t = item(&o, "Template", "library");
+    for b in ["format.value", "Html.html"] {
+        assert!(behind(t).contains(&b.to_string()), "{:?}", behind(t));
+    }
     assert!(names_of(&o, &t["narrowed_by"]).contains(&"t".to_string()));
     // its own fields are in its definition, not listed again
     assert!(t["operations"].as_array().unwrap().is_empty(), "{t:#}");
-    // an element's `html`, from `Html`, is format's answer
+    // an element's `html`, from `Html`, is a template's answer
     let o = outline(&[], Some("html.graph"));
     let el = item(&o, "Element", "html.graph");
     let h = el["operations"].as_array().unwrap().iter().find(|x| x["field"] == "html").unwrap();
-    assert_eq!(names_of(&o, &h["by"]), ["format"]);
+    assert_eq!(names_of(&o, &h["by"]), ["Template"]);
     // `join` has no field form
     assert!(item(&o, "join", "library")["behind"].as_array().unwrap().is_empty());
     // a tag's `repr` is about any value, not a number
@@ -273,5 +275,5 @@ fn an_included_librarys_names() {
 fn a_definition_laid_out_once() {
     let v = get(&app(), "/api/docs", "file=library");
     let t = v["entries"].as_array().unwrap().iter().find(|e| e["name"] == "Template").unwrap();
-    assert_eq!(t["pretty"], "Template: {\n    text:    Str,\n    with:    List,\n    value:   (format: { text, with }).value,\n    display: value,\n};");
+    assert_eq!(t["pretty"], "Template: { template: Str, values: List, value: Str };");
 }

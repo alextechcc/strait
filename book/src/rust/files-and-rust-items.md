@@ -31,7 +31,7 @@
   or constant), so Rust's tools show it. An example in it is marked as written in this
   language, so Rust does not take it for Rust to test.
 
-Inside `graph! { … }` Rust reads the program's tokens itself, and it keeps `f"` and `t"` for
+Inside `graph! { … }` Rust reads the program's tokens itself, and it keeps `f"` for
 itself: there a text with holes is written with a space, `f "{n} of {total}"`, which is the
 same. A file `graph!` includes may write `f"…"`.
 

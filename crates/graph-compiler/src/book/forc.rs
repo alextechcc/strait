@@ -1125,6 +1125,8 @@ impl Ev {
                 );
             }
             let name = self.need(name, span)?;
+            // a name written as a template is the text it is (`templates.rs`)
+            let name = self.as_text(name, span)?;
             let key = match field_name_of(&name) {
                 Some(k) => k,
                 None if matches!(name, V::Val(_)) => {

@@ -31,7 +31,7 @@
 //! by side are one text node, and an empty text is none, as a browser reads them. What is
 //! sent to a browser is written with its keys ([`ForBrowser`]), so that a path finds them.
 //!
-//! An element with finished HTML inside it (a text of HTML, `Html: t"…"`: a [`Look::Raw`]
+//! An element with finished HTML inside it (a text of HTML, `Html: f"…"`: a [`Look::Raw`]
 //! node) is compared as the text it writes: what is inside finished HTML is not known here,
 //! so when it changed, the element is put in again.
 

@@ -99,7 +99,7 @@ each, each building on the one before.
 | [`06_match.notebook`](examples/tour/06_match.notebook) | `match`; narrowing with an arm; an id for what went wrong | 5 |
 | [`07_self.notebook`](examples/tour/07_self.notebook) | names that mention themselves: the one way to repeat | 8 |
 | [`08_operators.notebook`](examples/tour/08_operators.notebook) | `+` reads the field `add` | 9 |
-| [`09_texts.notebook`](examples/tour/09_texts.notebook) | `f"…"`, regexes as sets, `t"…"` and `Html` | 2, 10 |
+| [`09_texts.notebook`](examples/tour/09_texts.notebook) | `f"…"` (a `Template`), regexes as sets, and `Html` | 2, 10 |
 | [`10_rust.notebook`](examples/tour/10_rust.notebook) | `export`; inputs, outputs and `update`; `next` and `^` | 12 |
 | [`11_units.notebook`](examples/tour/11_units.notebook) | `include`; the units library at work | 11, 12 |
 

@@ -13,8 +13,8 @@ pub mod format;
 pub mod notebook;
 
 /// The tokens of a program's text. Inside `graph!` the text is read by Rust's own tokenizer,
-/// which refuses `f"…"` and `t"…"` (Rust reserves such prefixes): there a space is put after
-/// the `f` or `t` first, which the parser reads the same (section 2). Only lines are kept
+/// which refuses `f"…"` (Rust reserves such prefixes): there a space is put after
+/// the `f` first, which the parser reads the same (section 2). Only lines are kept
 /// there, as every span inside `graph!` is the macro's.
 pub fn tokens(src: &str) -> Result<TokenStream, LexError> {
     if proc_macro::is_available() {
@@ -106,7 +106,7 @@ pub fn space_prefixes(src: &str) -> String {
                 continue;
             }
         }
-        if (c == 'f' || c == 't') && starts && next == Some('"') {
+        if c == 'f' && starts && next == Some('"') {
             out.push(c);
             out.push(' ');
             i += 1;
@@ -139,11 +139,12 @@ pub fn space_prefixes(src: &str) -> String {
 mod prefix_tests {
     #[test]
     fn spaces_only_the_prefixes_of_texts() {
+        // (`t"…"` is no text with holes: no longer spaced)
         assert_eq!(
             super::space_prefixes(
                 "a: f\"{x}\"; b: t\"y\" // f\"no\"\nc: \"f\\\"\"; elf\"q\"; r\"t\"; /* t\"z\" */"
             ),
-            "a: f \"{x}\"; b: t \"y\" // f\"no\"\nc: \"f\\\"\"; elf\"q\"; r\"t\"; /* t\"z\" */"
+            "a: f \"{x}\"; b: t\"y\" // f\"no\"\nc: \"f\\\"\"; elf\"q\"; r\"t\"; /* t\"z\" */"
         );
     }
 }

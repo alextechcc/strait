@@ -232,7 +232,7 @@ fn field(program: &BookProgram, h: &Handle, name: &str) -> R<Handle> {
 }
 
 /// The fields of an element that are not attributes: `html.graph`'s `NotAttr`.
-pub(crate) const NOT_ATTR: &[&str] = &["element", "body", "key", "on_removed", "content_type", "text", "with", "html", "display"];
+pub(crate) const NOT_ATTR: &[&str] = &["element", "body", "key", "on_removed", "content_type", "template", "values", "html", "display"];
 
 /// The fields of an `EventHandler` (and those it has only when written), which an element
 /// that hears has and are no attributes: `html.graph`'s `NotAttr`.

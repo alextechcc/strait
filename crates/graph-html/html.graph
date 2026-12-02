@@ -16,7 +16,7 @@
 //     greeting: p: { class: "lead", body: h1: { body: f"Hello {name}" } };
 //
 // That struct is the page: pure data, and it is `Html`, the library's set of HTML values,
-// as a text of HTML with holes (`Html: t"…"`) is. Its field `html` is the page written out:
+// as a text of HTML with holes (`Html: f"…"`) is. Its field `html` is the page written out:
 // each element's `html` is made from what is inside it (an element its own `html`, a text
 // escaped, a number written, an `Html` text as it is), so `greeting.html` is the whole page
 // and no part is written out by hand.
@@ -58,8 +58,8 @@ Interaction: { name: Str, value: Str };
 // nothing inside and no closing tag, is a `VoidElement`: its text has no closing tag.
 
 Element: e: Html: { element: Str,
-    text: "<{}{}>{}</{}>",
-    with: [
+    template: "<{}{}>{}</{}>",
+    values: [
         element,
         (attrs_of: { of: e }).attrs,
         [inside for "body": inside in e],
@@ -71,8 +71,8 @@ Element: e: Html: { element: Str,
 
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
 VoidElement: e: Html: { element: Str,
-    text: "<{}{}>",
-    with: [element, (attrs_of: { of: e }).attrs],
+    template: "<{}{}>",
+    values: [element, (attrs_of: { of: e }).attrs],
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 
@@ -267,20 +267,14 @@ attrs_of: { of: {},
         for field: given in of,
         // `hears` for an `EventHandler`, as `attributes_of` writes it
         attr in match [field == "receive", field is NotAttr] {
-            [true, _] => [Html: { text: " hears", with: [] }],
+            [true, _] => [Html: f" hears"],
             [_, true] => [],
             _ => match (attr_value: { field, of: given }).value {
-                true             => [Html: { text: " {}", with: [(attr_name: { of: field }).name] }],
+                true             => [Html: f" {(attr_name: { of: field }).name}"],
                 false            => [],
-                words: Str      => [Html: {
-                    text: " {}=\"{}\"",
-                    with: [(attr_name: { of: field }).name, words],
-                }],
-                number: Number | F64 | F32 => [Html: {
-                    text: " {}=\"{}\"",
-                    with: [(attr_name: { of: field }).name, number],
-                }],
-                _: Event        => [Html: { text: " {}", with: [(attr_name: { of: field }).name] }],
+                words: Str      => [Html: f" {(attr_name: { of: field }).name}=\"{words}\""],
+                number: Number | F64 | F32 => [Html: f" {(attr_name: { of: field }).name}=\"{number}\""],
+                _: Event        => [Html: f" {(attr_name: { of: field }).name}"],
                 _ => [],
             },
         }
@@ -359,7 +353,7 @@ shown_of: { of: _, shown: match of {
 } };
 
 /// The nodes something a `body` holds is in a browser, in order: an element (a component
-/// as its view, a keyed list as its rows), a text, or finished HTML (`Html: t"…"`). Texts
+/// as its view, a keyed list as its rows), a text, or finished HTML (`Html: f"…"`). Texts
 /// side by side are one text, an empty text is none, and a number is its text.
 ///
 /// ```
@@ -427,7 +421,7 @@ plain_element: { el: { element: Str }, node: {
             keep in match name is in handler_fields { true => [], false => [name] }
         },
         body: [(plain_node: { of: one }).node for one in (inside_of: { of: el }).nodes],
-        with: match el.element is Void {
+        values: match el.element is Void {
             true  => [el.element, (attrs_of: { of: el }).attrs],
             false => [
                 el.element,
@@ -689,9 +683,9 @@ htmls: { of: [Str | Shown; _], texts: [(node_html: { of: one }).html for one in 
 /// escaped, finished HTML as it is. (Not the `html` the element was made with: an element
 /// holding a component that is not `Html`, shown as its view, has none.)
 node_html: { of: _, html: Str: match of {
-    el: { element: Str, text: Str, with: List, body: List } => (format: {
-        text: el.text,
-        with: match el.with {
+    el: { element: Str, template: Str, values: List, body: List } => (Template: {
+        template: el.template,
+        values: match el.values {
             [tag: Str, attrs: List, _, closing: Str] => [
                 tag,
                 (html_part: { of: attrs }).html,
@@ -1072,8 +1066,8 @@ keyed_row: { key: _, of: _, shown: { ..of, key } };
 keyed_rows: Html: { id, rows: { pairs: [[_, _]; _] },
     pairs: [[k, (keyed_row: { key: k, of: v }).shown] for [k, v] in rows.pairs],
     shown: [shown_row for [_, shown_row] in pairs],
-    text:  "{}",
-    with:  [shown],
+    template: "{}",
+    values:   [shown],
 };
 
 /// A keyed list of rows that changed: the rows inside the element at `at`, after `before`
@@ -1154,7 +1148,7 @@ frame: {
 };
 
 // `document` is an `Html` too: the doctype, then its `view`.
-document: Html: { ..frame, text: "<!doctype html>{}", with: [view] };
+document: Html: { ..frame, template: "<!doctype html>{}", values: [view] };
 
 // ---- components ------------------------------------------------------------------------
 // A component is a struct that shows something: its `view`, an `Html` made from its other
@@ -1162,7 +1156,7 @@ document: Html: { ..frame, text: "<!doctype html>{}", with: [view] };
 // and a page holding it is written out with it. (Its `view` is said to be what a `body`
 // reads of an `Html`, its `content_type` and its text, not all of `Html`.)
 
-Component: Html: { view: { content_type: "text/html", html: Str }, text: "{}", with: [view] };
+Component: Html: { view: { content_type: "text/html", html: Str }, template: "{}", values: [view] };
 
 // ---- the page on events --------------------------------------------------------------
 // The language keeps nothing between clicks: a program runs on events (book, "State: events

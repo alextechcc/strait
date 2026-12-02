@@ -1,6 +1,6 @@
 //! Rust's format texts (`std::fmt`), as the library's `format` reads them (section 10): the
-//! pieces of a text, and the spec after the `:` of a hole. Shared by `f"…"` and `t"…"` (which
-//! check their specs while parsing) and by `format` in the evaluator.
+//! pieces of a text, and the spec after the `:` of a hole. Shared by `f"…"` (which checks its
+//! specs while parsing) and by `format` in the evaluator.
 
 use std::fmt;
 

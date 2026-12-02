@@ -869,8 +869,8 @@ clicks: Clicks: {};          // braces: one Clicks made here; its identity is th
 - **The tag** is the narrowed element's `element`; nothing derives it from the component's name
   (that would be a rule over spelling). A program that wants a custom element writes its tag as
   any element is written: `TodoRow: Element: { element: "todo-row" }`. Nothing else is needed.
-- **Direct HTML** (`Html: t"…"`) stays, for small inline markup inside a text: `p: { children:
-  ["Made with ", Html: t"<i>care</i>"] }`. The book says to build pages from elements; `i: {
+- **Direct HTML** (`Html: f"…"`) stays, for small inline markup inside a text: `p: { children:
+  ["Made with ", Html: f"<i>care</i>"] }`. The book says to build pages from elements; `i: {
   children: ["care"] }` says the same.
 
 ```graph
@@ -1433,7 +1433,7 @@ milk: { ..card, heading: "Milk",
 page: BrowserPage: { children: [
     h1: { class: ["text-3xl"], children: ["Shopping"] },
     milk, todos,
-    p: { children: ["Made with ", Html: t"<i>care</i>"] },
+    p: { children: ["Made with ", Html: f"<i>care</i>"] },
 ] };
 ```
 

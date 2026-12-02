@@ -93,7 +93,7 @@ module.exports = grammar({
 
     numeral: $ => seq(field('digits', $.number), optional(field('suffix', alias(token.immediate(/[A-Za-z_][A-Za-z0-9_]*/), $.suffix)))),
     _escaped_quoted: $ => /\\"([^"\\]|\\[^"])*\\"/,
-    template: $ => seq(field('start', alias(/[ft]"/, $.template_start)), repeat(choice($.template_text, $.escape, $.hole)),
+    template: $ => seq(field('start', alias(/f"/, $.template_start)), repeat(choice($.template_text, $.escape, $.hole)),
       token.immediate('"')),
     template_text: $ => token.immediate(prec(1, /[^"\\{}]+/)),
     escape: $ => choice(token.immediate(prec(1, /\\(.|\n)/)), token.immediate('{{'), token.immediate('}}')),

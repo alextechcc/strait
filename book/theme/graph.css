@@ -1,4 +1,4 @@
-/* The holes of `f"…"` and `t"…"` in `graph` blocks, set apart from the text around them as
+/* The holes of `f"…"` in `graph` blocks, set apart from the text around them as
    the REPL does (its yellow). */
 .language-graph .hljs-subst { color: #9a6700; }
 .coal .language-graph .hljs-subst,

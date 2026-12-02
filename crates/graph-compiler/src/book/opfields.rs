@@ -807,6 +807,9 @@ impl Ev {
         }
         let a = self.need(a, span)?;
         let b = self.need(b, span)?;
+        // a template that is a text compares as its text (`templates.rs`)
+        let a = self.as_text(a, span)?;
+        let b = self.as_text(b, span)?;
         self.comparison_v(op, a, b, span)
     }
 

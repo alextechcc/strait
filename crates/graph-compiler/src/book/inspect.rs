@@ -575,6 +575,14 @@ impl Ev {
 
     /// The node of a value, printed `depth` levels deep (folds below), at `path`.
     fn node_of(&mut self, b: &mut Build, v: &V, path: &str, depth: usize, span: Span) -> Node {
+        // a template that is a text is shown as its text (`templates.rs`)
+        if super::templates::text_template(v) {
+            match self.template_text(v, span) {
+                Ok(Some(t)) => return self.node_of(b, &t, path, depth, span),
+                Ok(None) => {}
+                Err(e) => return Node::Never(e.one_line()),
+            }
+        }
         b.nodes += 1;
         let k = match self.deep(span, |ev| ev.kind_of(v, span)) {
             Ok(k) => k,

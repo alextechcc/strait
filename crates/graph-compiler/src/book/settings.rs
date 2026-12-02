@@ -323,7 +323,9 @@ impl Ev {
             let given = V::Struct(StructV::new(pieces, None, &self.made));
             let m = self.meet(p, given, span)?;
             let v = self.get_field(m, "value", span)?;
-            self.need(v, span)
+            let v = self.need(v, span)?;
+            // a template that is a text is the text it is (`templates.rs`)
+            self.as_text(v, span)
         })();
         self.restore(saved);
         r

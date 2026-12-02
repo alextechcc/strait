@@ -994,9 +994,9 @@ mod tests {
         assert_eq!(names(&o, &nat.narrows), ["Int"]);
         assert_eq!(names(&o, &item(&o, "List").unites), ["Empty", "Cons"]);
         let fmt = o.items.iter().position(|it| it.name == "format").unwrap();
-        // `format` is used in `Template`'s `value` and is behind it
+        // `Template` is used in `format`'s `value` and is behind it
         let template = o.items.iter().position(|it| it.name == "Template").unwrap();
-        assert!(o.items[template].mentions.contains(&fmt));
+        assert!(o.items[fmt].mentions.contains(&template));
         let insert = item(&o, "insert");
         assert!(insert.behind.iter().any(|(t, f)| o.items[*t].name == "Cons" && f == "sorted"), "{:?}", insert.behind);
         let order = item(&o, "order");

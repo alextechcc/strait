@@ -75,6 +75,8 @@ impl BookProgram {
             let saved = ev.save();
             let r = (|| {
                 let v = ev.need(h.0.clone(), sp)?;
+                // a template that is a text is the text it is (`templates.rs`)
+                let v = ev.as_text(v, sp)?;
                 Ok(match &v {
                     V::Val(x) => match x {
                         Value::Str(s) => Look::Text(s.to_string()),
@@ -82,7 +84,8 @@ impl BookProgram {
                             let mut m = Locals::default();
                             m.insert("x".to_string(), v.clone());
                             let env = super::val::push(&ev.file, Frame::Local(m));
-                            match ev.eval(&display, &env)? {
+                            let shown = ev.eval(&display, &env)?;
+                            match ev.as_text(shown, sp)? {
                                 V::Val(Value::Str(s)) => Look::Number(s.to_string()),
                                 _ => Look::Number(super::show::fmt_value(x)),
                             }

@@ -297,7 +297,7 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "split" => &[("parts", ProvidedOp::Split)],
         "join" => &[("text", ProvidedOp::Join)],
         "replace" => &[("text_after", ProvidedOp::Replace)],
-        "format" => &[("value", ProvidedOp::Format)],
+        "Template" => &[("value", ProvidedOp::Format)],
         "same" => &[("value", ProvidedOp::Same)],
         "get" => &[("value", ProvidedOp::Get)],
         "starts_with" => &[("value", ProvidedOp::TextTest(At::Start))],
@@ -373,13 +373,13 @@ impl Ev {
             ProvidedOp::Program => return self.program_of(sv, span).map(Some),
             ProvidedOp::ProgramErrors => return self.program_errors(sv, span).map(Some),
             ProvidedOp::Format => {
-                let t = get(self, "text")?;
+                let t = get(self, "template")?;
                 if t.is_never() {
                     return Ok(Some(V::Never));
                 }
                 // (sets that hold no term, kept as they are where nothing is given later
                 // (`field_end`): needed, they would be made one member given later)
-                let w = self.field(sv, "with", span)?;
+                let w = self.field(sv, "values", span)?;
                 let w = if super::residual::sets_without_term(&w) { w } else { self.need(w, span)? };
                 if w.is_never() {
                     return Ok(Some(V::Never));
@@ -1345,6 +1345,7 @@ impl Ev {
         let sv = sv.clone();
         let x = self.field(&sv, name, span)?;
         let x = self.need(x, span)?;
+        let x = self.as_text(x, span)?;
         match x {
             V::Val(Value::Str(s)) => Ok(Some(s.to_string())),
             V::Res(..) | V::Choice(..) => Ok(None),
@@ -1416,6 +1417,8 @@ impl Ev {
         };
         let v = take(idx)?;
         let v = self.need(v, span)?;
+        // a template that is a text writes the text it is (`templates.rs`)
+        let v = self.as_text(v, span)?;
         for c in [&mut spec.width, &mut spec.precision].into_iter().flatten() {
             match c {
                 fmtspec::Count::Lit(_) => {}

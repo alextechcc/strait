@@ -41,22 +41,22 @@ br:   VoidElement: { element: "br" };
 ## Every element is `Html`
 
 The library's `Html` ([Templates](../library/templates.md)) is the set of HTML values. A text of HTML with holes is
-one (`Html: t"<b>{name}</b>"`), and so is every element: `Element` narrows `Html`, so
+one (`Html: f"<b>{name}</b>"`), and so is every element: `Element` narrows `Html`, so
 `greeting is Html` holds, and nothing says so again. Each has its text in the field `html`:
 
 ```graph
 Html: {
     content_type: "text/html",
-    text:         Str,
-    with:         List,
-    html: (format: {
-        text,
-        with: [
+    template:     Str,
+    values:       List,
+    html: (Template: {
+        template,
+        values: [
             match one {
                 number: Number | F64 | F32 => number,
                 _ => (html_part: { of: one }).html,
             }
-            for one in ^with
+            for one in ^values
         ],
     }).value,
     display: html,
@@ -86,9 +86,9 @@ tags, with holes for its name, its attributes and what is inside it.
 
 ```graph
 Element: e: Html: {
-    element: Str,
-    text:    "<{}{}>{}</{}>",
-    with: [
+    element:  Str,
+    template: "<{}{}>{}</{}>",
+    values: [
         element,
         (attrs_of: { of: e }).attrs,
         [inside for "body": inside in e],
@@ -119,7 +119,7 @@ attributes.) So an element's `html` is made from what is inside it, each child w
 attributes are whatever fields a program gave the element, so its definition cannot name
 them. It names the element instead: `e` is the element being written out, with every field
 it was given later ([Naming the value being defined](../names/naming-the-value.md)), and `attrs_of` walks it. A walk reads
-the names, and a value only where it is used, so the element's own `with` and `html`, which
+the names, and a value only where it is used, so the element's own `values` and `html`, which
 are being worked out, are passed over by name and never read. Which names are not attributes
 is not a list kept by hand: `NotAttr` is the fields `Element` itself is written with (its
 own and `Html`'s), the fields of an `EventHandler` (an element that hears events is one, and

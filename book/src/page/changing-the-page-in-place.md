@@ -106,7 +106,7 @@ one there writes what is wanted after the wanted one), and the one there is take
 opposite case. So a line added at the top of a log is one `Insertion`, not a `TextChange` of
 every line below it, and of two buttons that showed `0`, the first now showing `1` is a
 `TextChange` of its text: the button after it is as it was, so the first changed where it
-is. An element with finished HTML inside it (`Html: t"…"`) is compared
+is. An element with finished HTML inside it (`Html: f"…"`) is compared
 as the text it writes, and put in again when that changed, since finished HTML is a text
 whose elements are not taken apart.
 

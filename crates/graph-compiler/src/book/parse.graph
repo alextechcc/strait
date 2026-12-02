@@ -480,7 +480,7 @@ parse_primary: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match
     [ParseToken: { text: LexemeNumber }, ..] => (parse_numeral: { ts, minus: [] }).value,
     [t: ParseToken: { text: LexemeQuoted }, ..more] => Parsed: { node: SyntaxQuoted: { text: (parse_unquoted: { text: t.text }).value, place: (parse_whole: { t }).value }, rest: more },
     [t: ParseToken: { text: LexemeRaw }, ..more] => Parsed: { node: SyntaxRegex: { source: (parse_raw_inner: { text: t.text }).value, place: (parse_whole: { t }).value }, rest: more },
-    [t: { text: "f" | "t" }, q: ParseToken: { text: LexemeQuoted }, ..more] => match (parse_touching: { a: t, b: q }).value {
+    [t: { text: "f" }, q: ParseToken: { text: LexemeQuoted }, ..more] => match (parse_touching: { a: t, b: q }).value {
         true  => (parse_template: { t, q, rest: more, cx }).value,
         false => (parse_word: { ts, cx }).value,
     },
@@ -519,26 +519,26 @@ parse_primary: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match
 
 // ---- texts with holes
 
-/// `f"…"` and `t"…"` (the word `t` written straight before the quoted text `q`): a text with
-/// holes, read into what it is short for, as the Rust parser reads it. `t"{a} of {b:?}"` is
-/// `{ text: "{} of {:?}", with: [a, b] }` and `f"…"` is `(format: t"…").value`, every node
-/// of what is added placed where the whole is written. A hole's code is read as tokens and an
-/// expression where it is written.
+/// `f"…"` (the word `f` written straight before the quoted text `q`): a text with holes, read
+/// into what it is short for, as the Rust parser reads it. `f"{a} of {b:?}"` is
+/// `Template: { template: "{} of {:?}", values: [a, b] }`, every node of what is added placed
+/// where the whole is written. A hole's code is read as tokens and an expression where it is
+/// written.
 parse_template: { t: ParseToken, q: ParseToken, rest: List, cx: ParseContext,
     whole: SyntaxPlace: { lo: t.lo, hi: q.hi },
-    which: Str: match t.text { "f" => "f\"…\"", _ => "t\"…\"" },
+    which: Str: "f\"…\"",
     cs: [Str; _]: q.text.chars,
     inner: [Str; _]: cs[1..cs.len - 1],
     value: Parsed | ParseFailure: match (parse_template_pieces: { cs: inner, pos: { line: q.lo.line, col: q.lo.col + 1 },
                                                                  lit: [], holes: [], names: [], which, cx }).value {
         x: ParseFailure => x,
-        p => Parsed: { node: (parse_template_node: { f: t.text == "f", whole,
+        p => Parsed: { node: (parse_template_node: { whole,
                                                       text: (join: { parts: [(parse_lit_piece: { x, n: p.holes.len, names: p.names }).value for x in p.lit], by: "" }).text,
                                                       holes: [..p.holes, ..[(parse_outward: { e: SyntaxName: { name: m.name, place: m.place } }).value for m in p.names]] }).value,
                        rest },
     } };
 /// A piece of the format's text: a text as it is, or a hole's spec whose widths and
-/// precisions written `name$` are the positions of those names' values in `with`, after the
+/// precisions written `name$` are the positions of those names' values in `values`, after the
 /// `n` holes' values (as Rust's `format!` takes a named argument).
 parse_lit_piece: { x: _, n: Nat, names: List, value: Str: match x {
     t: Str => t,
@@ -548,7 +548,7 @@ parse_spec_counts: { parts: [Str; _], n: Nat, names: List, done: [Str; _], value
     [last] => (join: { parts: [..done, last], by: "$" }).text,
     [p, ..more] => (parse_spec_counts: { parts: more, n, names, done: [..^done, (parse_spec_count: { p, n, names }).value] }).value,
 } };
-/// `p` (the spec up to a `$`) with the name it ends in written as its position in `with`.
+/// `p` (the spec up to a `$`) with the name it ends in written as its position in `values`.
 parse_spec_count: { p: Str, n: Nat, names: List, cs: [Str; _]: p.chars, at: Nat: (parse_word_start: { cs, k: cs.len }).value,
     before: Str: (join: { parts: cs[..at], by: "" }).text,
     position: Nat: n + (parse_name_index: { names, name: (join: { parts: cs[at..], by: "" }).text, k: 0 }).value,
@@ -726,30 +726,23 @@ parse_hole_code: { code: Str, at: SyntaxPos, cx: ParseContext,
             },
         },
     } };
-/// A hole's value: a `text` or `with` written there finds what it finds where the text is
+/// A hole's value: a `template` or `values` written there finds what it finds where the text is
 /// written, not the field of the braces the hole is short for, so it is written with one `^`
 /// more (the name alone, as it stands as the hole's value; deeper ones are not read yet).
 parse_outward: { e: ParseNode, value: match e {
-    n: SyntaxName: { name: "text" | "with" } => SyntaxOuter: { name: n, up: 1, place: n.place },
-    o: SyntaxOuter: { name: { name: "text" | "with" } } => { ..o, up: o.up + 1 },
+    n: SyntaxName: { name: "template" | "values" } => SyntaxOuter: { name: n, up: 1, place: n.place },
+    o: SyntaxOuter: { name: { name: "template" | "values" } } => { ..o, up: o.up + 1 },
     x => x,
 } };
 /// What a text with holes is short for, every node added placed at `whole`.
-parse_template_node: { f: Bool, whole: SyntaxPlace, text: Str, holes: List,
+parse_template_node: { whole: SyntaxPlace, text: Str, holes: List,
     fields: SyntaxBraces: { entries: [
-        SyntaxStatement: { at: whole.lo, left: SyntaxName: { name: "text", place: whole }, right: SyntaxQuoted: { text: ^text, place: whole },
+        SyntaxStatement: { at: whole.lo, left: SyntaxName: { name: "template", place: whole }, right: SyntaxQuoted: { text: ^text, place: whole },
                            doc: None, place: whole },
-        SyntaxStatement: { at: whole.lo, left: SyntaxName: { name: "with", place: whole }, right: SyntaxList: { items: holes, place: whole },
+        SyntaxStatement: { at: whole.lo, left: SyntaxName: { name: "values", place: whole }, right: SyntaxList: { items: holes, place: whole },
                            doc: None, place: whole },
     ], place: whole },
-    value: match f {
-        false => fields,
-        true  => SyntaxField: {
-            base: SyntaxOp: { op: ":", left: SyntaxName: { name: "format", place: whole }, right: fields, op_place: whole, place: whole },
-            name: SyntaxName: { name: "value", place: whole },
-            place: whole,
-        },
-    } };
+    value: SyntaxOp: { op: ":", left: SyntaxName: { name: "Template", place: whole }, right: fields, op_place: whole, place: whole } };
 
 /// A word: `true`, `false`, `_`, `never`, `id`, a `match`, or a name.
 parse_word: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {

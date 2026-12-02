@@ -59,6 +59,7 @@ pub mod settings;
 pub mod silence;
 pub(crate) mod show;
 pub(crate) mod strict;
+pub(crate) mod templates;
 pub(crate) mod texts;
 pub mod tooling;
 pub(crate) mod textsets;

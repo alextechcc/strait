@@ -360,12 +360,12 @@ fn only_template_values_get_notebook_previews() {
     let app = app();
     let mut sid = None;
     let r = run(&app, &mut sid, &[
-        ("1", "card: { who: Str, html: Html: { text: \"<p id=\\\"w\\\">{}</p>\", with: [who] } }; sam: card: { who: \"Sam\" };"),
+        ("1", "card: { who: Str, html: Html: { template: \"<p id=\\\"w\\\">{}</p>\", values: [who] } }; sam: card: { who: \"Sam\" };"),
         ("2", "sam"),
         ("3", "sam.html"),
         ("4", "plain: { html: \"<p>ordinary text</p>\" }; plain"),
         ("5", "plain.html"),
-        ("6", "message: Template: { text: \"Hello, {}!\", with: [\"Sam\"] }; message"),
+        ("6", "message: Template: { template: \"Hello, {}!\", values: [\"Sam\"] }; message"),
         ("7", "another_name: sam.html; another_name"),
         ("8", "sam.html is Template"),
     ]);
@@ -376,7 +376,9 @@ fn only_template_values_get_notebook_previews() {
     assert!(res[3]["html"].is_null());
     assert!(res[4]["html"].is_null(), "a string is not Html");
     assert!(res[5]["html"].is_null());
-    assert_eq!(res[5]["template"], "Hello, Sam!");
+    // a template is a text (OPEN_QUESTIONS 138): shown as the text it is, with no preview
+    assert!(res[5]["template"].is_null(), "{r}");
+    assert_eq!(res[5]["output"], "\"Hello, Sam!\"", "{r}");
     assert_eq!(
         res[6]["html"], res[2]["html"],
         "recognition follows the type, not the name"

@@ -132,8 +132,9 @@ item of its own; it is used where it is named.
 
 A field known to be one value, like the `kind` that tells `Inc` from `Dbl`, and a
 computed field, like their `result`, are not stored, so the Rust struct does not hold
-them. A template is kept as the text it makes: its `text` is known, and its `with`
-is what the text is made from, so Rust reads only its `value`. `Int` and `Nat` values and
+them. A template is kept as the text it makes: its `template` is known, and its `values`
+are what the text is made from, so Rust reads only its `value` (a `String` made with
+`format!`); an `Html` keeps its parts until its `html` is written. `Int` and `Nat` values and
 fields that hold sets have no default Rust form: what uses them must be known when the
 program is compiled, or given a store with `Name.build.rust: "rust::Path";`.
 

@@ -8218,3 +8218,78 @@ but the holes are gone, so `Html` could not escape them and `t"…"` would stay 
 fills each hole as HTML does. An element's markup is written with it:
 `Html: f"<{element}{attrs}>{inner}</{element}>"`. In Rust, a template only its `value` is read
 of is `format!`; one `Html` reads keeps its parts (pay for what you use).
+
+## 138. Where a text is wanted, what is a template? And is HTML a text? (raised 2026-12-01 building question 137 on branch `fstring-template`; (a) built on the branch, then turned down by the designer the same day: no conversion; a template *is* a `Str`, see the end)
+
+**Designer, on review (2026-12-01):** no implicit conversion. Narrowing gives a member of
+the set narrowed, so a value cannot quietly become its `.value` (that breaks `:`, `==`, `is`
+and `match`). Instead a template IS a `Str`: `Str`'s set holds templates, and a template
+compares, matches, hashes and prints by its finished text; `Html` reads `template` and
+`values` from a `Str` that is a template. The conversion built on `fstring-template` is to be
+replaced.
+
+**What it is.** Question 137 made `f"…"` a struct, `Template: { template, values, value }`,
+which "where a `Str` is wanted gives its `value`", and `Html` "a `Template` whose `html` fills
+each hole as HTML does". Building it raised two things the decision does not settle.
+
+1. *How the language says "where a text is wanted".* The language had no such rule: a value
+   is a text, a number, a list or a struct, and a struct is never in `Str`. Yet `f"…"` is
+   read as a text everywhere today: `label: Str: f"{n} of {total}"`, `match f"{a}{b}" { "" =>
+   … }`, `f"{p}{Str}" is set` (the lexer, thousands of times), `f"…".len`, `f"…" == "x"`,
+   `(join: { parts: [f"…", …] })`, a field `body: f"Hello {name}"` that the HTML library
+   matches with `words: Str`.
+2. *Whether an `Html` is a text.* If every `Template` is a text and `Html` narrows `Template`,
+   an element is a text: `nodes_of`'s arm `words: Str => [words]` would take a `p` for a text
+   node and escape its markup, and `joined_texts` would glue an element to the text beside it.
+   And if an element is made with `f"…"` it has `Template`'s field `value`, which meets the
+   element's own `value`: the attribute of `input: { value: name }`, `option`, `progress`, a
+   daisyUI `range`'s `value: 0`. The attribute would be lost, or the element would have none.
+
+**What other languages do.** Python's t-strings (3.14) make a `Template` that is *not* a `str`:
+it has no `__str__` that fills it, and a library fills it explicitly. JavaScript's template
+literal is a string, and a *tagged* one (`html\`…\``) hands the parts to a function instead.
+Rust's `format_args!` is an `Arguments` value that is `Display` but not a `String`. Swift
+decides by the type wanted (`ExpressibleByStringInterpolation`): the same literal builds a
+`String` or a type of the program's.
+
+**Options for 1.**
+
+- **(a) A template is a text.** The evaluator knows a value made with `Template` (by the
+  library's provided `value` it holds, as it knows a list by `Empty` and `Cons`), and wherever a
+  text is told apart from other values it is its `value`: a set of texts it is asked to be in
+  or met with (a field's set, a `match` arm, `is`, `[Str; _]`), the comparisons, a field it
+  does not have itself (`len`, `chars`, …), a hole of another template, what is shown of it,
+  and what Rust is given. A set of structs (`{ template: Str }`, `Html`) has it as the struct
+  it is. No field name is a rule, and an `f"…"` read only as a text is exactly what it was.
+- **(b) Any struct with a `display` is a text where a text is wanted.** Wider: `money ==
+  "3.00 EUR"` would hold, and every element (whose `display` is its `html`) would be a text.
+- **(c) Nothing new: write `.value`.** No rule, but every `f"…"` read as a text changes
+  (hundreds in the library and the examples), and question 137 says it gives its `value`.
+- **(d) Decide by the set wanted, as Swift does.** The language has no such inference from
+  where a literal is used.
+
+**Options for 2.**
+
+- **(i) `Html` has a template's parts, and is no `Template` of its own.** `Html: { content_type,
+  template, values, html, display: html }`. `Html: f"…"` is both an `Html` and a `Template`;
+  a template that gives a `display` of its own is written as that display and is not a text
+  (HTML is not a text; its text is its `html`). An element or a component gives its parts as
+  fields, `Element: e: Html: { element: Str, template: "<{}{}>{}</{}>", values: […] }`, as
+  today with the new names, so its fields stay its attributes.
+- **(ii) Call `Template`'s finished text something no element or component uses** (not
+  `value`), so that an element can be `Html: f"<{element}{attrs}>{…}</{element}>"`. Keeps the
+  element written as 137 shows, but renames a field 137 named.
+- **(iii) `Html: Template: { value: never, … }`.** A struct with an empty field is empty, so
+  every `Html` would have no value.
+
+**Recommendation, built: (a) and (i).** (a) is what 137 says ("where a `Str` is wanted it gives
+its `value`") in the one place the evaluator already tells kinds of values apart, and costs one
+test where a struct meets a set of texts. (i) keeps an element's fields its attributes; the
+element's markup is still a template's parts, `template` and `values`, which `Html` fills.
+If you prefer (ii), the rename is small: `Template`'s third field and the evaluator's reads of
+it.
+
+**What is built** (DESIGN_TYPES §7, "Choices taken while building `fstring-template`"): `f"…"` is
+`Template: { template, values }`; `Template`'s `value` is the provided `format!`; `format` is
+written over `Template`; `t"…"` is gone. The lexer and the parser measured no slower
+(IMPLEMENTATION_LOG, 2026-12-01, "f-strings are templates").

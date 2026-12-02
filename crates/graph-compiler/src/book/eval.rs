@@ -5443,6 +5443,13 @@ impl Ev {
                 return Ok(x);
             }
         }
+        // a template that is a text has a text's fields besides its own (`templates.rs`)
+        if let V::Struct(sv) = &v {
+            if !sv.has(name) && super::templates::is_text_template(sv) {
+                let t = self.template_text(&v, span)?.unwrap_or(V::Never);
+                return self.get_field(t, name, span);
+            }
+        }
         if let Some(x) = self.library_value_field(&v, name, span)? {
             return Ok(x);
         }
@@ -5627,6 +5634,8 @@ impl Ev {
 
     fn index_held(&mut self, b: V, i: V, span: Span) -> R<V> {
         let i = self.need(i, span)?;
+        // a field's name written as a template is the text it is (`templates.rs`)
+        let i = self.as_text(i, span)?;
         if let Some(v) = self.read_by_name(&b, &i, span)? {
             return Ok(v);
         }

@@ -254,6 +254,11 @@ impl Ev {
                 "this value is too deep to write out (does it hold itself?)",
             );
         }
+        // a template that is a text is written as its text (`templates.rs`)
+        if super::templates::text_template(v) {
+            let t = self.template_text(v, span)?.unwrap_or(V::Never);
+            return self.show_value(&t, span);
+        }
         self.show_depth += 1;
         let r = self.deep(span, |ev| ev.show_value_inner(v, span));
         self.show_depth -= 1;
@@ -357,6 +362,10 @@ impl Ev {
     pub fn set_text(&mut self, v: &V, depth: u32) -> String {
         if depth > 6 {
             return "…".into();
+        }
+        // a template that is a text is the set of texts it is (`templates.rs`)
+        if let Some(t) = self.template_text_quiet(v) {
+            return self.set_text(&t, depth);
         }
         match v {
             V::Never => "never".into(),

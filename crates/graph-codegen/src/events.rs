@@ -181,7 +181,7 @@ struct Model<'a> {
     changed: Option<usize>,
     lit_recurrence: usize,
     lit_entity: usize,
-    lit_format: usize,
+    lit_template: usize,
     lit_same: usize,
     /// `BrowserPage`: a page shown in a browser, lowered by `page`.
     lit_page: usize,
@@ -483,7 +483,7 @@ impl<'a> Model<'a> {
             changed: None,
             lit_recurrence: lit_of("Recurrence"),
             lit_entity: lit_of("Entity"),
-            lit_format: lit_of("format"),
+            lit_template: lit_of("Template"),
             lit_same: lit_of("same"),
             lit_page: lit_of("BrowserPage"),
             order,
@@ -2027,8 +2027,8 @@ impl<'a> L<'a> {
     /// `field_inner` once the expression is found: `e`, written in a piece of the library or
     /// not (`lib`), read in `env`.
     fn field_value(&self, o: &Rc<Obj<'a>>, name: &str, e: &'a ast::Expr, lib: bool, env: Env<'a>) -> R<V<'a>> {
-        // (a format's own fields, `text` and `with`, are no part of a name)
-        let named = !lib && !o.lits().any(|l| l == self.m.lit_format);
+        // (a template's own fields, `template` and `values`, are no part of a name)
+        let named = !lib && !o.lits().any(|l| l == self.m.lit_template);
         if self.makes_obj(e, lib) {
             let mut path = o.path.clone();
             path.push(name.to_string());
@@ -2257,6 +2257,15 @@ impl<'a> L<'a> {
 
     fn eval_inner(&self, e: &'a ast::Expr, env: &Env<'a>) -> R<V<'a>> {
         use ast::ExprKind as K;
+        // `f"…"`, `Template: { template, values }` (OPEN_QUESTIONS 137): read where it is written
+        // as the text it is, its `value` (`format!`); narrowed further (`Html: f"…"`) it is made
+        // as a struct where it is narrowed (`make_value`)
+        if let K::Binary { op: ast::BinOp::Both, left, right, .. } = &e.kind {
+            if matches!(&left.kind, K::Name(n) if n.name == "Template") && matches!(right.kind, K::Struct { .. }) {
+                let v = self.make_value(e, env)?;
+                return self.get_field(v, "value");
+            }
+        }
         match &e.kind {
             K::Number(n) => {
                 // `0.2f64`: the `F64` nearest the number written (Rust's own reading of it)
@@ -2438,7 +2447,7 @@ impl<'a> L<'a> {
             V::Obj(o) => {
                 if name == "value" {
                     for lit in o.lits() {
-                        if lit == self.m.lit_format || lit == self.m.lit_same {
+                        if lit == self.m.lit_template || lit == self.m.lit_same {
                             return self.lib_value(lit, &o);
                         }
                     }
@@ -2620,7 +2629,7 @@ impl<'a> L<'a> {
         }
     }
 
-    /// `(format: { … }).value` and `(same: { … }).value`: Rust's `format!` and `==`, which do
+    /// `(Template: { … }).value` and `(same: { … }).value`: Rust's `format!` and `==`, which do
     /// exactly what the library's definitions say.
     fn lib_value(&self, lit: usize, o: &Rc<Obj<'a>>) -> R<V<'a>> {
         if lit == self.m.lit_same {
@@ -2628,8 +2637,8 @@ impl<'a> L<'a> {
             let b = self.field(o, "b")?;
             return self.compare(ast::Compare::Eq, a, b);
         }
-        let V::Text(text) = self.field(o, "text")? else { return not_built("a format whose text is worked out at run time") };
-        let V::List(with) = self.field(o, "with")? else { return not_built("a format whose values are worked out at run time") };
+        let V::Text(text) = self.field(o, "template")? else { return not_built("a format whose text is worked out at run time") };
+        let V::List(with) = self.field(o, "values")? else { return not_built("a format whose values are worked out at run time") };
         if with.iter().all(V::known) {
             let mut out = String::new();
             let mut it = with.iter();

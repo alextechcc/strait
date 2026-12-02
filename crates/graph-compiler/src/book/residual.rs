@@ -57,6 +57,11 @@ impl Ev {
     /// The term a value is at run time. A value that may be empty, or a set of many values,
     /// has none.
     pub fn materialize(&mut self, v: &V, span: Span) -> R<TermId> {
+        // a template that is a text is given to Rust as its text (`templates.rs`)
+        if super::templates::text_template(v) {
+            let t = self.template_text(v, span)?.unwrap_or(V::Never);
+            return self.materialize(&t, span);
+        }
         match v {
             // a struct value: a record of its fields (`record_defs` says which definition)
             V::Struct(sv) if sv.inst.get().is_none() => return self.record_term(sv, span),
@@ -1654,7 +1659,8 @@ impl Ev {
                         );
                     }
                     let x = self.field(&sv.clone(), "display", span)?;
-                    self.need(x, span)?
+                    let x = self.need(x, span)?;
+                    self.as_text(x, span)?
                 }
                 _ => v,
             };

@@ -96,7 +96,8 @@ impl Ev {
         let bad = |why: String| Error::new("E-POSTLUDE", span, format!("`postlude.{part}` gives a warning that {why}"));
         let text = |ev: &mut Ev, f: &str| -> R<String> {
             let x = ev.get_field(w.clone(), f, span)?;
-            match ev.need(x, span)? {
+            let x = ev.need(x, span)?;
+            match ev.as_text(x, span)? {
                 V::Val(Value::Str(s)) => Ok(s.to_string()),
                 other => Err(bad(format!("has a `{f}` of `{}`, not a text", ev.set_text(&other, 0)))),
             }
@@ -108,7 +109,8 @@ impl Ev {
         let at = self.need(at, span)?;
         let mut path = Vec::new();
         for x in self.list_items(&at, span)?.unwrap_or_default() {
-            match self.need(x, span)? {
+            let x = self.need(x, span)?;
+            match self.as_text(x, span)? {
                 V::Val(Value::Str(s)) => path.push(s.to_string()),
                 other => return Err(bad(format!("is at `{}`, not a path of names", self.set_text(&other, 0)))),
             }
@@ -158,7 +160,8 @@ impl Ev {
             let v = self.need(v, span)?;
             let mut out = Vec::new();
             for x in self.list_items(&v, span)?.unwrap_or_default() {
-                if let V::Val(Value::Str(s)) = self.need(x, span)? {
+                let x = self.need(x, span)?;
+                if let V::Val(Value::Str(s)) = self.as_text(x, span)? {
                     out.push(s.to_string());
                 }
             }
