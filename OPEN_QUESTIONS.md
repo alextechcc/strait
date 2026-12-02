@@ -7714,6 +7714,15 @@ shouldn't use it - I guess unless you're doing like bold and italic and stuff."
   (`data-*`, `aria-*`, `hx-*`, a custom element's own) go in `attrs`; a component's own fields are
   in no table and are never written out. This replaces "HTML attributes only in `attrs` and
   `class`" above.
+- **What is inside an element is `inner`** (designer, same day): `button: { inner: "Save" }`,
+  a text, one element or a list (lists inside flattened). It replaces today's `body` and the
+  design pass's `children`; `body` stays the name of the `<body>` element only.
+- **Bold and italic are elements** (`i: { inner: "care" }`); a small markup template written in
+  the language (`md"made with *care*"`) may come later, giving the same elements. Direct HTML is
+  an escape hatch for trusted markup, not the way to write bold or italic.
+- **Attributes no library knows go in `x_attrs`**; a library such as `htmx.graph` adds its
+  attributes to the well-known table so they sit at the top level (designer: "it could be
+  x-attrs: {} and then we could have a htmx library which pulls it up to the top").
 - The designer: these are "not like 'never divert from this no matter what' decisions, but a
   direction". Design passes follow them as a direction, and propose a departure, with reasons,
   where a better shape turns up.
