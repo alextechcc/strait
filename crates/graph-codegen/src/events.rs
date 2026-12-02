@@ -39,6 +39,8 @@
 //!   (OPEN_QUESTIONS 128).
 //! - **Values known when compiling** (N6) are literals, or `const`s where they are an
 //!   instance's fields (named for the field).
+//! - **Kept structs and lists** (`lists`, README R7–R10): a kept struct is one kept value per
+//!   field, a kept list a `Vec` stepped in place, and rows made from its members that list.
 
 use graph_compiler::Error;
 use graph_syntax::book as ast;
@@ -48,6 +50,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+mod lists;
 mod page;
 mod rows;
 
@@ -906,6 +909,10 @@ enum Ty {
     /// How many members of a list came before a member (`n` of `for [n, k] in
     /// xs.enumerated`), where it keys rows: a `u64`, as a host's key is.
     Index,
+    /// A list kept as the program runs, stepped in place (`lists`): a `Vec`.
+    Vec(Box<Ty>),
+    /// A text lent from another (`value.trim`): a `&str`, made a `String` where one is kept.
+    StrRef,
 }
 
 /// A value worked out at run time: Rust tokens and their type.
@@ -937,6 +944,8 @@ struct EvV<'a> {
 struct Cases<'a> {
     scrut: TokenStream,
     arms: Vec<(TokenStream, V<'a>)>,
+    /// The name the arm that takes every other value gives the value matched (`typed`).
+    bind: Option<String>,
 }
 
 #[derive(Clone)]
@@ -984,6 +993,20 @@ enum V<'a> {
     /// The rows themselves, as a list (`rows.pairs`), and the test a `for` keeps them by
     /// (`pair: [_, { deleted: false }]`), if any.
     Rows(usize, Option<(&'a ast::Pattern, Env<'a>)>),
+    /// The rows' things (`rows.values`), and the test a `for` keeps them by
+    /// (`one: { done: false }`), if any.
+    RowValues(usize, Option<(&'a ast::Pattern, Env<'a>)>),
+    /// A struct whose fields are values of their own (a kept struct, read: each field is kept
+    /// on its own, `lists`).
+    Rec(Rc<Vec<(String, V<'a>)>>),
+    /// A kept list, as it is where it is read (`lists`).
+    KList(usize),
+    /// A kept list after a step done in place (`[..xs, x]`, a walk that keeps some, a struct
+    /// that names itself to walk it): `lists`.
+    ListOp(Rc<lists::ListOp<'a>>),
+    /// A list of known members, then one member list per event of an input, oldest first
+    /// (`[..first, ..[w.text for w in steps.reversed]]`): `lists`.
+    Grown(Rc<lists::Grown<'a>>),
 }
 
 /// How a number known when compiling is written where it is read: a `const` named for the
@@ -1036,6 +1059,11 @@ impl<'a> V<'a> {
             V::Row(_) => "the member a row is made from",
             V::RowIndex(_) => "the position of the member a row is made from",
             V::Rows(..) => "the things made while running",
+            V::RowValues(..) => "the things made while running, without their keys",
+            V::Rec(_) => "a kept struct",
+            V::KList(_) => "a kept list",
+            V::ListOp(_) => "a kept list stepped",
+            V::Grown(_) => "a list that grows with an input",
         }
     }
 }
@@ -1056,6 +1084,8 @@ enum Form<'a> {
     /// cooler.received.len`), where nothing else reads the counts: one number, which each
     /// count's events step by its coefficient.
     Sum,
+    /// A field of a kept struct (`Kept::part_of`): stepped with it.
+    Part,
 }
 
 struct Kept<'a> {
@@ -1082,6 +1112,13 @@ struct Kept<'a> {
     drops: bool,
     /// A count read only as whether it is above 0: a `bool` set by its first event.
     once: bool,
+    /// A struct kept as its fields, each a kept value of its own (`lists`): the fields.
+    parts: Option<Vec<(String, usize)>>,
+    /// The kept struct this is a field of.
+    part_of: Option<usize>,
+    /// A kept list whose members are the keys of rows made from them (`rows`): kept as the
+    /// rows, in its order.
+    fused: Option<usize>,
 }
 
 /// A field whose value may be kept as one sum of counts (`sum_candidates`): the counts it reads,
@@ -1314,6 +1351,10 @@ struct L<'a> {
     kept_asked: Cell<usize>,
     /// The warnings the passes gave (`W-KEEPS-ALL`).
     warnings: RefCell<Vec<Error>>,
+    /// What is known where code is being written inside the arms of a `match` (`lists`).
+    facts: RefCell<Vec<lists::Fact>>,
+    /// The kept whole numbers proved equal to a growing list's length (`lists`).
+    proofs: RefCell<HashMap<(usize, usize), bool>>,
 }
 
 /// How deep deliveries straight into a thing inside may nest (a chain of things each sending
@@ -1463,6 +1504,8 @@ impl<'a> L<'a> {
             postlude: RefCell::new(None),
             kept_asked: Cell::new(0),
             warnings: RefCell::new(Vec::new()),
+            facts: RefCell::new(Vec::new()),
+            proofs: RefCell::new(HashMap::new()),
         };
         // the inputs: the program's things' lists of events nothing gives (a thing anywhere in a
         // value, `counter → plus`), then the topics
@@ -1724,6 +1767,10 @@ impl<'a> L<'a> {
             o.memo.borrow_mut().insert(name.to_string(), v.clone());
             return Ok(v);
         }
+        // a field that walks a kept list by naming its own definition on the list's rest
+        if let Some(v) = self.self_walk(o, name, e, &env)? {
+            return Ok(v);
+        }
         self.naming.borrow_mut().push((name.to_string(), named));
         let v = self.eval(e, &env);
         // the newest members of an input, kept as they are (`moves: notices[0..100]`)
@@ -1949,6 +1996,8 @@ impl<'a> L<'a> {
             K::Name(n) => match self.lookup(&n.name, 0, env)? {
                 // the position of the member a row is made from: read where the row is made
                 V::RowIndex(r) => self.row_index(r),
+                // the member of a list a row is made from: its key, where the row is made
+                V::Row(r) if self.rows_over(r).is_some() => self.row_member(r),
                 v => Ok(v),
             },
             K::Outer { name, up } => self.lookup(&name.name, *up, env),
@@ -2025,6 +2074,7 @@ impl<'a> L<'a> {
                 }
             },
             K::Struct { .. } => self.make_value(e, env),
+            K::Concat { parts, .. } => self.concat(parts, env),
             K::List { items, rest } => {
                 if rest.is_some() {
                     return not_built("a list with a rest");
@@ -2123,6 +2173,17 @@ impl<'a> L<'a> {
                 self.get_field(m, name)
             }
             V::Input(i) if name == "len" => self.read_count(i, None),
+            // the input oldest first
+            V::Input(i) if name == "reversed" => Ok(self.oldest_first(i, &Env::default())),
+            V::Rec(fs) => match fs.iter().find(|(n, _)| n == name) {
+                Some((_, v)) => Ok(v.clone()),
+                None => not_built(format!("the field `{name}` of a kept struct that has none")),
+            },
+            V::KList(c) if name == "len" => {
+                let (store, _) = self.list_store(c);
+                Ok(V::rust(quote!(#store.len()), Ty::I64))
+            }
+            V::RowValues(r, test) if name == "len" => self.rows_count(r, test),
             V::Filtered(i, p, env) if name == "len" => self.read_count(i, Some((p, env))),
             V::Rust(r) => match &r.ty {
                 // an event's place: each event handed in takes the next
@@ -2144,6 +2205,12 @@ impl<'a> L<'a> {
                         return not_built(format!("the field `{name}` of a `{def}`"));
                     };
                     self.part_field(&r, Some(kind), name, set, &full)
+                }
+                // a text with no white space at either end: Rust's `str::trim`, which removes
+                // what the library's `trim` does
+                Ty::Str | Ty::StrRef if name == "trim" => {
+                    let t = &r.ts;
+                    Ok(V::rust(quote!(#t.trim()), Ty::StrRef))
                 }
                 _ => not_built(format!("the field `{name}` of a value worked out at run time")),
             },
@@ -2226,6 +2293,9 @@ impl<'a> L<'a> {
     }
 
     fn index(&self, b: V<'a>, i: V<'a>) -> R<V<'a>> {
+        if let V::Grown(g) = &b {
+            return self.grown_at(g, &i);
+        }
         let V::Int(k, _) = i else { return not_built("an index worked out at run time") };
         match b {
             V::History(o) => match (k, self.moment()) {
@@ -2434,8 +2504,12 @@ impl<'a> L<'a> {
         }
         let ta = self.ty_of(&a)?;
         let tb = self.ty_of(&b)?;
+        // (a whole number written, beside an `Int32`, is one: `made + 1`, as Rust reads it)
+        let lit32 = |v: &V<'a>| matches!(v, V::Int(n, None) if i32::try_from(*n).is_ok());
         let ty = if ta == Ty::F64 || tb == Ty::F64 {
             Ty::F64
+        } else if (ta == Ty::I32 && lit32(&b) || tb == Ty::I32 && lit32(&a)) && matches!(op, B::Add | B::Sub) {
+            Ty::I32
         } else if matches!(ta, Ty::I32 | Ty::I64) && matches!(tb, Ty::I32 | Ty::I64) {
             if ta == Ty::I64 || tb == Ty::I64 || !(a.known() || b.known()) { if ta == tb { ta.clone() } else { Ty::I64 } } else { Ty::I32 }
         } else {
@@ -2736,7 +2810,7 @@ impl<'a> L<'a> {
                 let l = Literal::i128_unsuffixed(*n);
                 SetFit::Rust(quote!(#l), None)
             }
-            (Ty::Str, V::Text(t)) => {
+            (Ty::Str | Ty::StrRef, V::Text(t)) => {
                 let l = Literal::string(t);
                 SetFit::Rust(quote!(#l), None)
             }
@@ -2747,10 +2821,18 @@ impl<'a> L<'a> {
     /// Matches a value on arms: known when compiling, or a Rust `match`.
     fn eval_match(&self, s: V<'a>, arms: &'a [ast::Arm], env: &Env<'a>) -> R<V<'a>> {
         let mut out = Vec::new();
+        let mut bind = None;
+        // (what is known where the code is written: an arm of a `match` on the same value around
+        // it, `lists`)
+        let known = !self.facts.borrow().is_empty();
+        let scrut = if known { self.scrut(&s).ok() } else { None };
         for arm in arms {
             match self.fit(&s, &arm.pattern, env)? {
                 Fit::No => {}
                 Fit::Yes(b) => {
+                    if let ast::PatternKind::Name(n) = &arm.pattern.kind {
+                        bind = Some(n.name.clone());
+                    }
                     let v = self.eval(&arm.result, &env.locals(b))?;
                     if out.is_empty() {
                         return Ok(v);
@@ -2759,6 +2841,23 @@ impl<'a> L<'a> {
                     break;
                 }
                 Fit::Rust(p, b) => {
+                    match scrut.as_ref().and_then(|sc| self.fact_says(sc, &p)) {
+                        Some((false, _)) => continue,
+                        Some((true, bound)) => {
+                            // the arm taken around: its pattern binds the value it holds
+                            let b = b.into_iter().map(|(n, v)| match (&bound, v) {
+                                (Some(id), V::Rust(r)) => (n, V::Rust(Rc::new(RV { ts: quote!(#id), ty: r.ty.clone(), place: r.place, ev: r.ev, by_ref: r.by_ref, fmt: None }))),
+                                (_, v) => (n, v),
+                            });
+                            let v = self.eval(&arm.result, &env.locals(b.collect()))?;
+                            if out.is_empty() {
+                                return Ok(v);
+                            }
+                            out.push((quote!(_), v));
+                            break;
+                        }
+                        None => {}
+                    }
                     let v = self.eval(&arm.result, &env.locals(b))?;
                     out.push((p, v));
                 }
@@ -2768,7 +2867,7 @@ impl<'a> L<'a> {
             return not_built("a match no arm of which fits");
         }
         let scrut = self.scrut(&s)?;
-        Ok(V::Cases(Rc::new(Cases { scrut, arms: out })))
+        Ok(V::Cases(Rc::new(Cases { scrut, arms: out, bind })))
     }
 
     /// What a Rust `match` is on: a value, or the tuple of the members of a list worked out at
@@ -2884,15 +2983,22 @@ impl<'a> L<'a> {
             return not_built("a match on an input that no arm takes");
         }
         let scrut = self.scrut(&ev)?;
-        Ok(V::Cases(Rc::new(Cases { scrut, arms: out })))
+        Ok(V::Cases(Rc::new(Cases { scrut, arms: out, bind: None })))
     }
 
     fn list_for(&self, f: &'a ast::For, env: &Env<'a>) -> R<V<'a>> {
-        if f.fields || f.clauses.len() != 1 {
+        if f.fields || f.clauses.is_empty() {
             return not_built("a `for` of more than one list");
         }
         let c = &f.clauses[0];
         let list = self.eval(&c.list, env)?;
+        // a list that grows with an input, or a kept list walked to keep some of it (`lists`)
+        if let Some(v) = self.for_over(&list, f, env)? {
+            return Ok(v);
+        }
+        if f.clauses.len() != 1 {
+            return not_built("a `for` of more than one list");
+        }
         // `t: K in xs`: the members that fit
         let (pat, member) = match (&c.pattern.kind, &c.member) {
             (_, Some(m)) => (&c.pattern, Some(m)),
@@ -2955,7 +3061,16 @@ impl<'a> L<'a> {
                 // a member narrowed, `P`)
                 (ast::PatternKind::List { items, rest: None }, Some(m), ast::ExprKind::Name(b)) if c.fields && items.len() == 2 && matches!(&items[0].kind, ast::PatternKind::Name(a) if a.name == b.name) => Ok(V::Rows(r, Some((m, env.clone())))),
                 (ast::PatternKind::Within { pattern, .. }, None, ast::ExprKind::Name(b)) if matches!(&pattern.kind, ast::PatternKind::Name(a) if a.name == b.name) => Ok(V::Rows(r, Some((pat, env.clone())))),
+                // the rows' things, their keys left out (`[v for [_, v] in pairs]`)
+                (ast::PatternKind::List { items, rest: None }, None, ast::ExprKind::Name(b)) if items.len() == 2 && matches!(items[0].kind, ast::PatternKind::Any) && matches!(&items[1].kind, ast::PatternKind::Name(a) if a.name == b.name) => Ok(V::RowValues(r, None)),
                 _ => not_built("a `for` over things made while running, other than one that keeps some of them"),
+            },
+            // the rows' things that fit a test (`[one for one: { done: false } in rows.values]`)
+            V::RowValues(r, None) => match (&pat.kind, member, &f.body.kind) {
+                (ast::PatternKind::List { items, rest: None }, Some(m), ast::ExprKind::Name(b)) if c.fields && items.len() == 2 && matches!(&items[0].kind, ast::PatternKind::Name(a) if a.name == b.name) => Ok(V::RowValues(r, Some((m, env.clone())))),
+                (ast::PatternKind::Name(a), Some(m), ast::ExprKind::Name(b)) if a.name == b.name => Ok(V::RowValues(r, Some((m, env.clone())))),
+                (ast::PatternKind::Name(a), None, ast::ExprKind::Name(b)) if a.name == b.name => Ok(V::RowValues(r, None)),
+                _ => not_built("a `for` over the things made while running, other than one that keeps some of them"),
             },
             other => not_built(format!("a `for` over {}", other.describe())),
         }
@@ -3007,10 +3122,10 @@ impl<'a> L<'a> {
             Some((o, f)) => o.path.iter().cloned().chain(std::iter::once(f.clone())).collect(),
             None => vec![self.inputs.borrow()[i].name.clone()],
         };
-        self.kept.borrow_mut().push(Kept { name: name.clone(), at: reader_at, input: i, form: form.clone(), ty: Ty::Bool, init: V::Bool(false), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false, once: false });
+        self.kept.borrow_mut().push(Kept { name: name.clone(), at: reader_at, input: i, form: form.clone(), ty: Ty::Bool, init: V::Bool(false), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false, once: false, parts: None, part_of: None, fused: None });
         self.kept_of.borrow_mut().insert((at, owner), k);
         let (ty, init) = match &form {
-            Form::Count(_) | Form::Sum => (Ty::I64, V::Int(0, None)),
+            Form::Count(_) | Form::Sum | Form::Part => (Ty::I64, V::Int(0, None)),
             Form::Any(..) => (Ty::Bool, V::Bool(false)),
             Form::Window(n, body) => {
                 let elem = match body {
@@ -3036,6 +3151,11 @@ impl<'a> L<'a> {
             }
             Form::Newest(e, env) => {
                 let init = self.at(Moment::Init, || self.eval(e, env))?;
+                // a struct the program writes: kept as its fields (`lists`)
+                if self.plain_struct(&init) {
+                    self.keep_struct(k, i, e, env, init)?;
+                    return Ok(k);
+                }
                 let mut ty = self.ty_of(&init)?;
                 // a whole number written at the start takes the type the events give it, where it
                 // fits (`None => 0` beside an `Int32`)
@@ -3123,8 +3243,20 @@ impl<'a> L<'a> {
                 }
             }
         }
+        // a kept struct: each field as it is read
+        let parts = self.kept.borrow()[k].parts.clone();
+        if let Some(parts) = parts {
+            return self.read_struct(&parts);
+        }
         if let Some(st) = self.statics.borrow().as_ref() {
             return Ok(st[k].clone());
+        }
+        // a kept list: stepped in place, read where it is (`lists`)
+        if matches!(self.kept.borrow()[k].ty, Ty::Vec(_)) {
+            if matches!(self.moment(), Moment::Before) && self.assigned.borrow().contains(&k) {
+                return not_built("a kept list read as it was before the arm stepped it");
+            }
+            return Ok(V::KList(k));
         }
         let (ty, derived) = {
             let kb = self.kept.borrow();
@@ -3429,6 +3561,15 @@ impl<'a> L<'a> {
             }
             V::NoneV => Ty::Opt(Box::new(Ty::Bool)),
             V::List(l) if l.is_empty() => Ty::Deque(Box::new(Ty::Bool)),
+            V::List(l) => {
+                let mut t = self.ty_of(&l[0])?;
+                for x in &l[1..] {
+                    t = self.join(&t, &self.ty_of(x)?);
+                }
+                Ty::Vec(Box::new(t))
+            }
+            V::KList(c) => self.kept.borrow()[*c].ty.clone(),
+            V::ListOp(op) => self.kept.borrow()[op.list()].ty.clone(),
             V::Outside(_) => {
                 self.entity_used.set(true);
                 Ty::Entity
@@ -3456,6 +3597,8 @@ impl<'a> L<'a> {
                 Ty::Tags(Rc::new(set))
             }
             (Ty::I32, Ty::I64) | (Ty::I64, Ty::I32) => Ty::I64,
+            (Ty::Vec(x), Ty::Vec(y)) => Ty::Vec(Box::new(self.join(x, y))),
+            (Ty::Str, Ty::StrRef) | (Ty::StrRef, Ty::Str) => Ty::Str,
             (Ty::Deque(x), Ty::Deque(y)) if **x == Ty::Bool => Ty::Deque(y.clone()),
             _ => a.clone(),
         }
@@ -3463,7 +3606,7 @@ impl<'a> L<'a> {
 
     fn copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Str | Ty::Deque(_) | Ty::Part { .. } => false,
+            Ty::Str | Ty::Deque(_) | Ty::Part { .. } | Ty::Vec(_) => false,
             Ty::Opt(x) => self.copy(x),
             Ty::Kind(k) => self.m.kinds[*k].fields.iter().all(|(f, s)| self.set_ty(s, &Env::default(), f).map(|t| self.copy(&t)).unwrap_or(false)),
             Ty::Kinds(e) => {
@@ -3477,7 +3620,7 @@ impl<'a> L<'a> {
     fn eq(&self, t: &Ty) -> bool {
         match t {
             Ty::F64 => false,
-            Ty::Opt(x) | Ty::Deque(x) => self.eq(x),
+            Ty::Opt(x) | Ty::Deque(x) | Ty::Vec(x) => self.eq(x),
             // a host's kind: its crate's type, which derives `Eq` and `Hash` (a convention of the
             // host crates, as of the generated kinds)
             Ty::Kind(k) if self.m.kinds[*k].rust.is_some() => true,
@@ -3497,6 +3640,11 @@ impl<'a> L<'a> {
             Ty::F64 => quote!(f64),
             Ty::Bool => quote!(bool),
             Ty::Str => quote!(String),
+            Ty::StrRef => quote!(&str),
+            Ty::Vec(x) => {
+                let x = self.rust_ty(x);
+                quote!(Vec<#x>)
+            }
             Ty::Place => quote!(Place),
             Ty::Index => quote!(u64),
             Ty::Tags(s) => {
@@ -3587,6 +3735,8 @@ impl<'a> L<'a> {
                 // which never loses anything)
                 Ok(match (&r.ty, ty) {
                     (Ty::I32, Ty::I64) => quote!(i64::from(#x)),
+                    // (a text lent, where one is kept: made one's own)
+                    (Ty::StrRef, Ty::Str) => quote!(#x.to_string()),
                     _ => x,
                 })
             }
@@ -3669,6 +3819,8 @@ impl<'a> L<'a> {
     /// Every value of the program read for what it keeps, and every `EventMapping` found, in the order
     /// written (depth first).
     fn walk(&self) -> R<()> {
+        // (rows made from a kept list's members are stored as that list)
+        self.resolve_list_rows()?;
         for (name, _) in self.roots.clone() {
             let before = self.touched.get();
             let v = match self.root(name) {
@@ -4297,7 +4449,16 @@ impl<'a> L<'a> {
                 self.assigned.borrow_mut().push(k);
                 return Ok(());
             }
-            Form::Sum => return Ok(()),
+            Form::Sum | Form::Part => return Ok(()),
+            // a kept struct: worked out once, each field written where it changes (`lists`)
+            Form::Newest(e, env) if self.kept.borrow()[k].parts.is_some() => {
+                let v = self.at(arm.clone(), || self.eval(e, &env))?;
+                if statics {
+                    self.at(arm, || self.step_struct_static(k, &v))?;
+                } else {
+                    self.at(arm, || self.assign_struct(k, &v, code))?;
+                }
+            }
             Form::Any(p, env) => match self.fit(ev, p, &env)? {
                 Fit::No => {}
                 // a row's flag read by nothing else: the row is gone (`rows`)
@@ -4638,7 +4799,10 @@ impl<'a> L<'a> {
                 }
             }
         }
-        Ok(vec![self.arm_of(i, None)?])
+        let (pat, body) = self.arm_of(i, None)?;
+        // an arm that is one `match` on the event's kind: one arm per kind (`In::Moves(
+        // MovesEvent::Add(adding))`), as a Rust programmer writes it
+        Ok(split_kind_match(&pat, &body).unwrap_or_else(|| vec![(pat, body)]))
     }
 
     fn arm_of(&self, i: usize, kind: Option<usize>) -> R<(TokenStream, Vec<TokenStream>)> {
@@ -4721,7 +4885,19 @@ impl<'a> L<'a> {
             if let Some(r) = rows {
                 let map = ident(&self.rows.borrow()[r].name);
                 let all: TokenStream = body.iter().cloned().collect();
-                body = if mentions(&all, DROP_ROW) {
+                body = if self.rows_over(r).is_some() {
+                    // rows made from a list's members: found by their key, in order; the list
+                    // holds them, so none is dropped by its own events
+                    if mentions(&all, DROP_ROW) {
+                        return not_built("a row made from a list's member dropped by its own events");
+                    }
+                    let kf = ident(&self.row_key_field(r)?);
+                    if all.is_empty() {
+                        body
+                    } else {
+                        vec![quote!(if let Some(row) = self.#map.iter_mut().find(|row| row.#kf == k) { #(#body)* })]
+                    }
+                } else if mentions(&all, DROP_ROW) {
                     // (where the page shows the rows, the row leaves it too)
                     match self.row_removal(r)? {
                         Some(removal) => vec![quote!(if self.#map.remove(&k).is_some() { #removal })],
@@ -5015,7 +5191,7 @@ impl<'a> L<'a> {
             Form::Window(WHOLE, _) => "WholeRead".to_string(),
             Form::Window(n, _) => format!("WindowRead: {{ newest: {n} }}"),
             Form::Newest(..) => "NewestRead".to_string(),
-            Form::Sum => return None,
+            Form::Sum | Form::Part => return None,
         };
         let at: Vec<String> = kb[k].at.iter().map(|p| graph_compiler::book::passes::quoted(p)).collect();
         drop(kb);
@@ -5231,7 +5407,7 @@ impl<'a> L<'a> {
         };
         let s = self.kept.borrow().len();
         let input = self.kept.borrow()[counts[0]].input;
-        self.kept.borrow_mut().push(Kept { name, at: Vec::new(), input: usize::MAX - input, form: Form::Sum, ty: Ty::I64, init: V::Int(*start, None), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false, once: false });
+        self.kept.borrow_mut().push(Kept { name, at: Vec::new(), input: usize::MAX - input, form: Form::Sum, ty: Ty::I64, init: V::Int(*start, None), derived: false, len_const: None, step: None, folded: None, flip: false, drops: false, once: false, parts: None, part_of: None, fused: None });
         for (&k, &c) in counts.iter().zip(coef) {
             self.kept.borrow_mut()[k].folded = Some((s, c));
         }
@@ -5385,7 +5561,7 @@ impl<'a> L<'a> {
     fn write(&self, arms: Vec<(TokenStream, Vec<TokenStream>)>, first: Vec<TokenStream>) -> R<TokenStream> {
         let mut items = Vec::new();
         // what the stored values are
-        let stored: Vec<usize> = (0..self.kept.borrow().len()).filter(|&k| !self.kept.borrow()[k].derived && self.kept.borrow()[k].folded.is_none() && !self.kept.borrow()[k].drops && self.kept_row(k).is_none()).collect();
+        let stored: Vec<usize> = (0..self.kept.borrow().len()).filter(|&k| !self.kept.borrow()[k].derived && self.kept.borrow()[k].folded.is_none() && !self.kept.borrow()[k].drops && self.kept_row(k).is_none() && self.kept.borrow()[k].parts.is_none()).collect();
         let mut fields = Vec::new();
         let mut inits = Vec::new();
         let mut all_default = true;
@@ -5396,6 +5572,16 @@ impl<'a> L<'a> {
                 (kb[k].name.clone(), kb[k].ty.clone(), kb[k].init.clone(), kb[k].len_const.clone())
             };
             let id = ident(&name);
+            // a kept list whose members are rows' keys: the rows, in its order
+            if let Some(r) = self.kept.borrow()[k].fused {
+                let st = format_ident!("{}", self.rows.borrow()[r].ty_name);
+                let d = format!("`{}`, in the order of the list their keys are in.", name.replace('_', "."));
+                fields.push(quote!(#[doc = #d] #id: Vec<#st>,));
+                let x = self.list_rows_init(r, &init)?;
+                all_default &= x.to_string() == quote!(Vec::new()).to_string();
+                inits.push(quote!(#id: #x));
+                continue;
+            }
             let t = self.rust_ty(&ty);
             let d = format!("`{}`.", name.replace('_', "."));
             fields.push(quote!(#[doc = #d] #id: #t,));
@@ -5434,6 +5620,11 @@ impl<'a> L<'a> {
         let mut rows_copy = true;
         let nrows = self.rows.borrow().len();
         for r in 0..nrows {
+            // (rows made from a list's members are that list, above)
+            if self.rows_over(r).is_some() {
+                rows_copy = false;
+                continue;
+            }
             let kty = self.row_key_ty(r)?;
             let kt = self.rust_ty(&kty);
             let (name, st) = {
@@ -6022,7 +6213,9 @@ fn arm_code(p: &TokenStream, body: &[TokenStream]) -> TokenStream {
             let t: Vec<TokenTree> = (*one).clone().into_iter().collect();
             // `self.x += 1;` is `self.x += 1,` (but a method of a field, `self.rows.insert(…)`,
             // may give a value, which an arm does not)
-            let of_a_field = t.len() > 5 && matches!((&t[0], &t[1], &t[2], &t[3], &t[4]), (TokenTree::Ident(s), TokenTree::Punct(d1), TokenTree::Ident(_), TokenTree::Punct(d2), TokenTree::Ident(_)) if s == "self" && d1.as_char() == '.' && d2.as_char() == '.');
+            // (a `Vec`'s steps in place give nothing: `self.items.retain(…)` is an arm's value)
+            let gives_nothing = matches!(&t[..], [TokenTree::Ident(s), TokenTree::Punct(d1), TokenTree::Ident(_), TokenTree::Punct(d2), TokenTree::Ident(m), TokenTree::Group(g), TokenTree::Punct(_)] if s == "self" && d1.as_char() == '.' && d2.as_char() == '.' && g.delimiter() == Delimiter::Parenthesis && matches!(m.to_string().as_str(), "push" | "retain" | "swap" | "clear"));
+            let of_a_field = !gives_nothing && t.len() > 5 && matches!((&t[0], &t[1], &t[2], &t[3], &t[4]), (TokenTree::Ident(s), TokenTree::Punct(d1), TokenTree::Ident(_), TokenTree::Punct(d2), TokenTree::Ident(_)) if s == "self" && d1.as_char() == '.' && d2.as_char() == '.');
             if s.ends_with(';') && !of_a_field && !s.starts_with("if ") && !s.starts_with("let ") && !s.starts_with("match ") && t.iter().filter(|x| matches!(x, TokenTree::Punct(p) if p.as_char() == ';')).count() == 1 {
                 let inner: TokenStream = t[..t.len() - 1].iter().cloned().collect();
                 quote!(#p => #inner,)
@@ -6032,6 +6225,60 @@ fn arm_code(p: &TokenStream, body: &[TokenStream]) -> TokenStream {
         }
         many => quote!(#p => { #(#many)* }),
     }
+}
+
+/// The arm `In::V(e) => match e { K::A(a) => …, K::B(b) => … }` as one arm per arm of the
+/// `match` (`In::V(K::A(a)) => …`), when the arm's body is only that `match` on its event.
+fn split_kind_match(pat: &TokenStream, body: &[TokenStream]) -> Option<Vec<(TokenStream, Vec<TokenStream>)>> {
+    let p: Vec<TokenTree> = pat.clone().into_iter().collect();
+    // `In::V(var)`
+    let [TokenTree::Ident(_), TokenTree::Punct(_), TokenTree::Punct(_), TokenTree::Ident(_), TokenTree::Group(g)] = p.as_slice() else { return None };
+    let inner: Vec<TokenTree> = g.stream().into_iter().collect();
+    let [TokenTree::Ident(var)] = inner.as_slice() else { return None };
+    let body: Vec<&TokenStream> = body.iter().filter(|b| !b.is_empty()).collect();
+    let [one] = body.as_slice() else { return None };
+    let syn::Expr::Match(m) = syn::parse2::<syn::Expr>((*one).clone()).ok()? else { return None };
+    // (on the event, or lent: then no arm may read what its pattern binds as a reference)
+    let (scrut, lent) = match &*m.expr {
+        syn::Expr::Reference(r) => (&*r.expr, true),
+        e => (e, false),
+    };
+    let syn::Expr::Path(scrut) = scrut else { return None };
+    if !scrut.path.is_ident(var) || m.arms.iter().any(|a| a.guard.is_some()) {
+        return None;
+    }
+    if lent {
+        for a in &m.arms {
+            let pat = &a.pat;
+            let names: Vec<String> = quote!(#pat).into_iter().filter_map(|t| match t {
+                TokenTree::Group(g) => Some(g.stream().to_string()),
+                _ => None,
+            }).collect();
+            let body = &a.body;
+            let b: Vec<TokenTree> = quote!(#body).into_iter().collect();
+            fn derefs(ts: &[TokenTree], names: &[String]) -> bool {
+                ts.windows(2).any(|w| matches!(w, [TokenTree::Punct(p), TokenTree::Ident(i)] if p.as_char() == '*' && names.contains(&i.to_string())))
+                    || ts.iter().any(|t| matches!(t, TokenTree::Group(g) if derefs(&g.stream().into_iter().collect::<Vec<_>>(), names)))
+            }
+            if derefs(&b, &names) {
+                return None;
+            }
+        }
+    }
+    let head: TokenStream = p[..4].iter().cloned().collect();
+    let mut out = Vec::new();
+    for a in &m.arms {
+        let ap = &a.pat;
+        let code = match &*a.body {
+            syn::Expr::Block(b) if b.label.is_none() && b.attrs.is_empty() => {
+                let stmts = &b.block.stmts;
+                quote!(#(#stmts)*)
+            }
+            e => quote!(#e;),
+        };
+        out.push((quote!(#head(#ap)), vec![code]));
+    }
+    Some(out)
 }
 
 /// What a `match` written to send does: one arm that does something is an `if let`.
@@ -6050,6 +6297,12 @@ fn match_code(scrut: &TokenStream, arms: Vec<(TokenStream, Vec<TokenStream>)>) -
                     return quote!(#(#b)*);
                 }
                 let before: Vec<TokenStream> = arms[..pos].iter().map(|(q, _)| q.clone()).collect();
+                // (not the empty text: a text that is not empty)
+                if let [one] = before.as_slice() {
+                    if one.to_string() == "\"\"" {
+                        return quote!(if !#scrut.is_empty() { #(#b)* });
+                    }
+                }
                 return quote!(if !matches!(#scrut, #(#before)|*) { #(#b)* });
             }
             if let Some(c) = bool_condition(scrut, p) {

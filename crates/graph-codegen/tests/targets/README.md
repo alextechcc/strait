@@ -432,7 +432,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
 | `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
 | `events/rally.rs` | two things that answer each other: a cycle of events is a run-time queue (`next: Option<In>`), counted against `limit`; `handle` gives a `Cascade` past it (H10) |
-| `events/board.rs` | the htmx board: topics by name (`In::Moves(MovesEvent)`), a row made while running by its key (`In::BoardItems(k, Toggle)`), an `OrderedMap` of rows one `Vec` in order; not generated yet: rows over a `Recurrence`'s list, run-time lists, a recursive struct as a walk (IMPLEMENTATION_LOG, `page-2-rows`, "The board's rows: what is left") |
+| `events/board.rs` | the htmx board (R7–R10): topics by name (`In::Moves(MovesEvent)`, one arm per kind), a row made while running by its key (`In::BoardItems(k, Toggle)`), the `Recurrence`'s struct kept as its fields, its list the rows in order (`Vec<Item>`) stepped in place (`push`, `retain`, a struct that names itself as `position` and `swap`), `said[k]` kept in the row it made; generated (branch `board-rows`) |
 | `events/watching.rs` | a page lowered (P1–P5): `impl BrowserApp`, `start` the page (`FIRST_PAGE`) and the first look, each part's command to the browser's sink at a `const` path, `page_html` for a browser that connects; two counts read only as their difference one `i64`; generated |
 | `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
 
@@ -550,7 +550,7 @@ P8. **The list's commands, by arm**: the arm that makes a row sends one `Inserti
     changed, at `[..TODOS_ROWS, Key(k), …]` (an attribute that flips with each event of the
     arm is sent with no comparison).
 
-### Things made while running: R1–R6 (`events/todos.rs`, `events/page.rs`; the generator's `events/rows.rs`)
+### Things made while running: R1–R10 (`events/todos.rs`, `events/page.rs`, `events/board.rs`; the generator's `events/rows.rs` and `events/lists.rs`)
 
 R1. **A list made one member per event of an input, each member a thing** (`[[a.place, Row: {
     id: id[a.place], title: a.title }] for a in received.reversed]`, an `OrderedMap`'s pairs)
@@ -558,7 +558,7 @@ R1. **A list made one member per event of an input, each member a thing** (`[[a.
     key is the event's place, which only grows, and the list is oldest first, so the map's
     order is the list's; lookup, insert at the end and removal anywhere are `O(log n)`, a walk
     is in order. (A list whose order is not its keys' order, the board's `items` over its
-    `order`, is a `Vec` in that order: `events/board.rs`, not generated yet.)
+    `order`, is a `Vec` in that order: R10.)
 R2. **A row is its given fields** (`title`, from the event that made it, put in where it is
     made) **and what is kept of its own events**, as for any thing (H5), in the row.
 R3. **A row's input is by its path, the key first** (`In::TodosRows(k, RowEvent)`), one arm per
@@ -579,6 +579,45 @@ R6. **A count read only as whether it is above 0** (`deleted: remove.received.le
     back; as a row's flag it drops the row (R4) when nothing but the walk of the row and the
     tests that keep the rows it is not set on (P7) read it, and nothing reads the rows whole.
     A row whose flag is set being gone, every row the map holds has it unset (`false`).
+
+R7. **A kept struct is kept as its fields** (`events/board.rs`; the generator's `events/lists.rs`).
+    A value a `match` on an input's newest member gives that is a struct the program writes
+    (a `Recurrence`'s `state: match steps { [] => { order: [0, 1, 2], made: 3 }, [m, ..] =>
+    (order_step: { before: history[1].state, move: m }).after }`) is one kept value per field
+    (`board_made: i32`, the list below), each typed by its start and what the arms give it (a
+    whole number written at the start an `i32`, as a kept value's is; `made + 1` stays one).
+    The arm works the step out once, then writes each field where it changes: a `match` the
+    step chooses by is one `match` around the fields' steps (`let typed =
+    adding.value.trim(); if !typed.is_empty() { … }`: the value matched is named for the arm
+    that names it where an arm reads it again), a field given back as it was is not written,
+    and one that grows by a constant is `+=`. What one arm writes the others do not see.
+R8. **A kept list is a `Vec`, stepped in place.** `[..before.order, x]` is a `push`; a walk that
+    gives each member or nothing (`[k for k in before.order, keep in match k == gone.which {
+    true => [], false => [k] }]`) is a `retain` by the arms that give the member (`row.n !=
+    gone.which`). A list given anew is not built.
+R9. **A struct that names itself to walk a kept list is a walk done in place.** `moved: { order,
+    which, list: match order { [first, second, ..later] => match second == which { true =>
+    [second, first, ..later], false => [first, ..(moved: { order: [second, ..later], which
+    }).list] }, short => short } }` (the arm with the list's first members, which either puts
+    them in a new order and keeps the rest, or keeps the first and is the definition again on
+    the rest with every other field as it is; the short list as it is) is the first place
+    whose members pass the test, put in the new order: `if let Some(i) =
+    xs.iter().skip(1).position(|row| row.n == which) { xs.swap(i, i + 1); }` where the test
+    reads the window's last member alone, else `windows(w).position(…)`. Found by the shape of
+    what is written, never by a name.
+R10. **Rows made from a kept list's members are that list** (R1's note). `[[k, Item: { id: id[k],
+    n: k, … }] for k in order]` over a kept list is one `Vec<Item>` in the list's order, each row
+    holding its key in the field the key is given to (`n`); the list's steps are done on the
+    rows (a member put last is a row made last, `let n = self.board_made;` where the key is read
+    from what is kept), its first members the first rows (`vec![Item { … }, …]`), a row's
+    input found by a walk (`iter_mut().find(|row| row.n == k)`), and no row dropped by its own
+    events. A row's given field that reads a list made of known members and then one member
+    list per event (`said: [..first_words, ..[w.value.trim for w: Add in steps.reversed, keep
+    in …]]`) at the key (`said[k]`) is the member the event adds, where the kept number the key
+    is (`made`) is **proved** the list's length before every event: equal at the start, and in
+    every arm of every `match` the step chooses by, grown by as many as the event adds to the
+    list (what is known in an arm decides the list's own choices: the event's kind, the same
+    `match` on `value.trim`). Not proved: not built. Such a list read only so is not kept.
 
 Two rules of what is kept, found by working a field out at chosen counts (`find_sums`,
 `find_flips`): **counts read only as a sum** with fixed coefficients and a constant (`20 +

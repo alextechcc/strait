@@ -1,26 +1,33 @@
 //! Target: the htmx demo's board without its page (`crates/htmx-demo/src/board.graph`: the
 //! list, its rows and the count of viewers; the elements left out), on the events design of
-//! 2026-11-28 (`EventHandler`, `Recurrence`, topics). Hand-written first; the generator is to
-//! be changed to match (it does not build this yet: the rows are things made while running,
-//! as in `todos.rs`, ROADMAP §2).
+//! 2026-11-28 (`EventHandler`, `Recurrence`, topics). Hand-written first; the generator writes
+//! it (README, rules R7–R10; branch `board-rows`).
 //!
 //! - **`In` by path**: the topics are variants by their names (`In::Moves(MovesEvent)`, an
 //!   `enum` named for the list, and `In::Watching(Watching)`); a row, `board → items → k`, is
 //!   `In::BoardItems(k, Toggle)`, its key first. Each kind is a struct of its fields (`Toggle`
-//!   a unit struct).
+//!   a unit struct). The arm of `moves` is one `match` on the event's kind, so it is one arm
+//!   per kind (`In::Moves(MovesEvent::Add(adding))`), each binding what the program names it.
+//! - **A kept struct is kept as its fields** (R7): the `Recurrence`'s `state`, `{ order, made
+//!   }`, is `board_made` and the list below; the step is worked out once and each field written
+//!   where it changes (`made += 1` in the arm whose words are not empty, nothing where the step
+//!   gives `before` back).
 //! - **An `OrderedMap` whose keys are a list the board's `Recurrence` keeps, each value made
-//!   from its key, is one `Vec` of the values in the keys' order, each holding its key.**
+//!   from its key, is one `Vec` of the values in the keys' order, each holding its key** (R10).
 //!   `items` is `[[k, Item: { id: id[k], n: k, words: said[k] }] for k in order]`: the key is
-//!   the item's `n`, so `order` is `items.iter().map(|i| i.n)` and is not kept apart. The steps
-//!   of `order` (`order_step`) are done on the items: `Add` pushes one, `Up` swaps two,
-//!   `Delete` `retain`s. A key is no place in the `Vec` (rows move and go), so a row is found
-//!   by its key, a walk of the rows (they are shown on a page: a few). Not a `HashMap` beside
-//!   the `Vec`: nothing reads a row by key often enough to pay for one.
-//! - **`moved` is a walk, done in place.** The struct that names itself (`moved: { order:
+//!   the item's `n`, so `order` is `items.iter().map(|row| row.n)` and is not kept apart. The
+//!   steps of `order` (`order_step`) are done on the items in place (R8): `Add` pushes one,
+//!   `Delete` `retain`s, `Up` swaps two. A key is no place in the `Vec` (rows move and go), so
+//!   a row is found by its key, a walk of the rows (they are shown on a page: a few). Not a
+//!   `HashMap` beside the `Vec`: nothing reads a row by key often enough to pay for one.
+//! - **`moved` is a walk, done in place** (R9). The struct that names itself (`moved: { order:
 //!   [second, ..later], which }`) finds the first place after the first with `which` and
 //!   swaps it with the place before: `position` then `swap`.
-//! - **`said[k]` is kept in the row it made** (`words`): the first three are the program's
-//!   texts, borrowed (`Cow::Borrowed`); each later one is an `Add`'s trimmed words, made once.
+//! - **`said[k]` is kept in the row it made** (`words`, R10): the first three are the
+//!   program's texts; each later one is an `Add`'s trimmed words, made once (`typed`, the
+//!   value the step's `match` names, is read once). That the new key's member of `said` is this
+//!   `Add`'s words holds because `made` is `said.len` before every event: 3 at the start, and
+//!   in each arm of the step one more exactly where `said` gains one (proved when compiling).
 //!   `said` itself is not kept: nothing else reads it. `made` is the state's, an `i32`.
 //! - **A row (`Item`) keeps what its readers need of its events** (`done`, an odd number of
 //!   `Toggle`s, a `bool` flipped). A key with no row (deleted, or never made) takes nothing:
@@ -28,9 +35,10 @@
 //!   deleted is `E-NO-FIELD`), so the arm does nothing for it.
 //! - **`viewers.now`** is the newest `Watching`, `0` before any: an `i32` set by each.
 //! - **Nothing goes outside**: `Outputs` is empty, and `new` is no `const fn` (the first rows
-//!   are a `Vec`).
-
-use std::borrow::Cow;
+//!   are a `Vec`). `board.order`, `left` and `all` are worked out where they are read, from the
+//!   rows (nothing reads them here).
+//! - **A text is a `String`**, as every text the program keeps (the first three rows' words
+//!   could be borrowed, a `Cow<'static, str>`; not worth a second kind of text here).
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Add:      { id, value: Str };
@@ -115,9 +123,6 @@ board: Board: {
 viewers: { now: match watching { [w, ..] => w.now, [] => 0 } };
 "#;
 
-/// `first_words`.
-const FIRST_WORDS: [&str; 3] = ["Write the page as structs", "Run it on events", "Open it in two windows"];
-
 /// `Add`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Add {
@@ -180,7 +185,7 @@ impl Outputs for () {}
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Item {
     pub n: i32,
-    pub words: Cow<'static, str>,
+    pub words: String,
     /// An odd number of `Toggle`s heard.
     pub done: bool,
 }
@@ -200,7 +205,11 @@ impl App {
     /// The program before any event: the board's first three rows.
     #[must_use]
     pub fn new() -> Self {
-        let board_items = (0..).zip(FIRST_WORDS).map(|(n, words)| Item { n, words: Cow::Borrowed(words), done: false }).collect();
+        let board_items = vec![
+            Item { n: 0, words: "Write the page as structs".to_string(), done: false },
+            Item { n: 1, words: "Run it on events".to_string(), done: false },
+            Item { n: 2, words: "Open it in two windows".to_string(), done: false },
+        ];
         Self { board_items, board_made: 3, viewers_now: 0 }
     }
 
@@ -208,47 +217,26 @@ impl App {
     pub fn handle(&mut self, e: In, _out: &mut impl Outputs) {
         match e {
             In::BoardItems(k, Toggle) => {
-                if let Some(item) = self.board_items.iter_mut().find(|item| item.n == k) {
-                    item.done = !item.done;
+                if let Some(row) = self.board_items.iter_mut().find(|row| row.n == k) {
+                    row.done = !row.done;
                 }
             }
-            In::Moves(MovesEvent::Add(a)) => {
-                let typed = a.value.trim();
+            In::Moves(MovesEvent::Add(adding)) => {
+                let typed = adding.value.trim();
                 if !typed.is_empty() {
                     let n = self.board_made;
-                    self.board_items.push(Item { n, words: Cow::Owned(typed.to_string()), done: false });
+                    self.board_items.push(Item { n, words: typed.to_string(), done: false });
                     self.board_made += 1;
                 }
             }
-            In::Moves(MovesEvent::Up(u)) => {
-                if let Some(i) = self.board_items.iter().skip(1).position(|item| item.n == u.which) {
+            In::Moves(MovesEvent::Up(moving)) => {
+                if let Some(i) = self.board_items.iter().skip(1).position(|row| row.n == moving.which) {
                     self.board_items.swap(i, i + 1);
                 }
             }
-            In::Moves(MovesEvent::Delete(d)) => self.board_items.retain(|item| item.n != d.which),
+            In::Moves(MovesEvent::Delete(gone)) => self.board_items.retain(|row| row.n != gone.which),
             In::Watching(w) => self.viewers_now = w.now,
         }
-    }
-
-    /// `board.order`.
-    fn board_order(&self) -> impl Iterator<Item = i32> + '_ {
-        self.board_items.iter().map(|item| item.n)
-    }
-
-    /// `board.left`: the rows not done.
-    fn board_left(&self) -> usize {
-        self.board_items.iter().filter(|item| !item.done).count()
-    }
-
-    /// `board.all`.
-    fn board_all(&self) -> usize {
-        self.board_items.len()
-    }
-}
-
-impl Default for App {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -266,6 +254,21 @@ mod scenarios {
             In::Moves(MovesEvent::Delete(d)) => format!("Delete: {{ to: moves, which: {} }}", d.which),
             In::Watching(w) => format!("Watching: {{ to: watching, now: {} }}", w.now),
         }
+    }
+
+    /// `board.order`: the rows' keys, in order.
+    fn board_order(app: &App) -> impl Iterator<Item = i32> + '_ {
+        app.board_items.iter().map(|row| row.n)
+    }
+
+    /// `board.left`: the rows not done.
+    fn board_left(app: &App) -> usize {
+        app.board_items.iter().filter(|row| !row.done).count()
+    }
+
+    /// `board.all`.
+    fn board_all(app: &App) -> usize {
+        app.board_items.len()
     }
 
     fn list(xs: impl Iterator<Item = String>) -> String {
@@ -288,13 +291,13 @@ mod scenarios {
         for e in [add("  Buy milk "), In::BoardItems(1, Toggle), up(3), up(3), up(3), up(3), In::Moves(MovesEvent::Delete(Delete { which: 0 })), add("  ")] {
             app.handle(e, &mut ());
         }
-        assert_eq!(app.board_order().collect::<Vec<_>>(), [3, 1, 2]);
-        assert_eq!((app.board_made, app.board_left(), app.board_all()), (4, 2, 3));
+        assert_eq!(board_order(&app).collect::<Vec<_>>(), [3, 1, 2]);
+        assert_eq!((app.board_made, board_left(&app), board_all(&app)), (4, 2, 3));
         assert_eq!(app.board_items[0].words, "Buy milk");
         // a key with no row takes nothing
         app.handle(In::BoardItems(0, Toggle), &mut ());
         app.handle(In::Watching(Watching { now: 2 }), &mut |o: Out| match o {});
-        assert_eq!((app.board_left(), app.viewers_now), (2, 2));
+        assert_eq!((board_left(&app), app.viewers_now), (2, 2));
     }
 
     /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
@@ -334,10 +337,10 @@ mod scenarios {
                 app.handle(rust, &mut ());
                 assert!(ev.handle(&e).unwrap_or_else(|err| panic!("{e}: {err}")).is_empty());
                 let mut show = |path: &str| ev.show(path).unwrap_or_else(|err| panic!("{e}: {path}: {err}"));
-                assert_eq!(list(app.board_order().map(|k| k.to_string())), show("board.order"), "{e}");
+                assert_eq!(list(board_order(&app).map(|k| k.to_string())), show("board.order"), "{e}");
                 assert_eq!(app.board_made.to_string(), show("board.made"), "{e}");
-                assert_eq!(app.board_left().to_string(), show("board.left"), "{e}");
-                assert_eq!(app.board_all().to_string(), show("board.all"), "{e}");
+                assert_eq!(board_left(&app).to_string(), show("board.left"), "{e}");
+                assert_eq!(board_all(&app).to_string(), show("board.all"), "{e}");
                 assert_eq!(app.viewers_now.to_string(), show("viewers.now"), "{e}");
                 for (i, item) in app.board_items.iter().enumerate() {
                     let at = format!("board.items.values[{i}]");
@@ -346,7 +349,7 @@ mod scenarios {
                     assert_eq!(item.done.to_string(), show(&format!("{at}.done")), "{e}: row {i}");
                 }
             }
-            assert_eq!(list(app.board_order().map(|k| k.to_string())), "[3, 2, 1, 4]");
+            assert_eq!(list(board_order(&app).map(|k| k.to_string())), "[3, 2, 1, 4]");
             // what no input takes is refused, and changes nothing: the board takes no event
             // (it steps over `moves`), a row only its `Toggle`s, a topic only its kinds
             for e in ["Add: { to: board, value: \"y\" }", "Toggle: { to: moves }", "Add: { to: board.items.at[2], value: \"x\" }", "Delete: { to: watching, which: 2 }"] {

@@ -29,8 +29,10 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   program on the evaluator: built on `page-eval` (its three-way test is on).
 - [~] Rows made while running: built on `page-rust` (4feaf77; README R1–R4): `events/todos.rs`
   generated (a `BTreeMap<Place, Row>`, `In::TodosRows(k, RowEvent)`), agreeing three ways.
-  Left: the board's rows (`events/board.rs`: rows over a `Recurrence`'s `order`, a `Vec` in
-  that order; tried on `page-2-rows`, needs four generic rules, TODO.md) and TodoMVC's.
+  The board's rows built on `board-rows` (README R7–R10): `events/board.rs` generated (a
+  `Recurrence`'s struct kept as its fields, its list the rows in order stepped in place,
+  `said[k]` kept in the row it made, proved), agreeing three ways. Left: TodoMVC's (its target
+  is on the earlier design; TODO.md).
 - [x] Element handlers nested in another struct (`counter → plus`): a bare `id` in a field's
   braces is the thing at that field (book, Identity); generator, evaluator, target
   `events/nested.rs` (branch `ev-rust`, 723dd10). Left: a page whose component holds such
@@ -42,8 +44,8 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
 - [ ] htmx-demo on the new route.
 - [x] The board, rally and watching targets on the design's Rust interface (`In` by path,
   `Outputs`): `events/rally.rs` generated (a cycle of events a run-time queue, H10; dd2ea7a),
-  `events/board.rs` (0ef649e) and `events/watching.rs` (0a99a1c) agree with the evaluator and
-  wait for rows made while running and the page's lowering (branch `ev-rust`).
+  `events/board.rs` (0ef649e; generated on `board-rows`) and `events/watching.rs` (0a99a1c)
+  agree with the evaluator (branch `ev-rust`).
 - [~] The keep policy (branch `keep-policy`): a thing's past keeps what is read of it; the kept
   program lets go of old rounds; TodoMVC 7.4 → 0.5–1.2 MB a click, 374 → 102 ms (release).
   Branch `page-2`: a plain `for` list on a page is one `Insertion`/`Removal` a member; the

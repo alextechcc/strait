@@ -163,8 +163,8 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   an element that hears is an `EventHandler` (`title_box: input: EventHandler: { id, receive:
   None | (KeyDown: { key: "Enter" }) }`; an `id` alone makes nothing hear), written with its path (`data-at="todos.rows.4.done_box"`), which the page script
   names it by. Today's `html.graph` keeps handlers and watches parts at DOM positions.
-- **The generator**: things made while running (`todos.rs`, the board's rows, the page's
-  paths), `only` from a narrowed `receive`, two hosts in one program, arms with the same body
+- **The generator**: things made while running (`todos.rs`, the board's rows (built,
+  `board-rows`), the page's paths), `only` from a narrowed `receive`, two hosts in one program, arms with the same body
   joined (`panel.rs`). (Built on `ev-rust`: nested things, `counter → plus`; nested fields in
   `LISTEN`, `target.value`; a cycle of events as a run-time queue, `rally.rs`.)
 - **The evaluator**: a command to a host's thing is outside (handed to the host), not into the
@@ -206,10 +206,18 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   - ~~the page program on the evaluator~~ Built (branch `page-eval`):
     `events_agree::page::the_three_agree` is on (DESIGN_EVENTS, "Choices taken on branch
     `page-eval`");
-  - the board's rows (`board.rs`, not generated): a `Recurrence` whose state is a struct holding
-    a list, run-time lists stepped in place (`push`, `retain`, the self-naming `moved` as
-    `position` and `swap`), rows over a kept list's keys as one `Vec`, `said[k]` kept in the row
-    (needs `made == said.len` proved);
+  - ~~the board's rows~~ Built (branch `board-rows`, README R7–R10): `events/board.rs`
+    generated, agreeing three ways (`events_agree::board`). Left from it: a kept list given
+    anew (not a step of the one before), a field of a kept struct read after another is
+    written in the same step, `said`'s own `.len` (a count of the members each event adds), a
+    list that grows with an input and is read by nothing else (kept whole, not built), rows
+    from a kept list on a page (P7's keyed list over a `Vec`), the first rows' words as
+    `Cow<'static, str>` (decided against for now);
+  - TodoMVC's rows (`crates/graph-web/examples/todomvc.graph`): the generator stops at its
+    first statements (`Filter: in ["all", …]`, a set written with `in`, read as a root value;
+    then "the type of a struct" in a `format` of a struct on its page). Its target
+    (`events_todomvc.rs`) is still on the earlier design (`Machine`): to be rewritten on the
+    rows-as-things program first;
   - a node after a keyed list (its place depends on the rows); a page part whose text may be
     empty among other nodes (its later siblings' places move); the counter's text compared
     though its arm always changes it.
