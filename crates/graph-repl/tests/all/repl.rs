@@ -311,9 +311,11 @@ fn completes_the_fields_of_a_list() {
     ] {
         assert!(cs.contains(&f.to_string()), "{f} in {cs:?}");
     }
-    // the fields that back notation come last
-    let add = cs.iter().position(|c| c == "eq").unwrap();
-    assert!(cs.iter().position(|c| c == "sum").unwrap() < add);
+    // the fields that back notation (`repr`) come last; the operators are no fields of a
+    // list (`==` reads the prelude's `operators.eq`, OPEN_QUESTIONS 139), so none is offered
+    let repr = cs.iter().position(|c| c == "repr").unwrap();
+    assert!(cs.iter().position(|c| c == "sum").unwrap() < repr);
+    assert!(!cs.iter().any(|c| c == "eq" || c == "cmp"), "{cs:?}");
     assert_eq!(r.complete("a.so", 4).1, ["sorted"]);
     assert_eq!(r.complete("[1, 2].en", 9).1, ["enumerated"]);
     // a struct's own fields

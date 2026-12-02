@@ -440,9 +440,19 @@ fn narrowed_in(e: &ast::Expr, out: &mut HashSet<String>) {
 
 /// The library's names of sets of values, not values, found from their statements (never by
 /// their spelling), worked out until no more are found: the language's own sets (`Str`,
-/// `Number`, `Id`), and a statement whose value writes a set (`writes_set`).
+/// `Number`, `Id`), a name the library keeps in a Rust type of its own, which only a set of
+/// values is (`F64.build.rust: "f64";`, `Int32.build.rust: "i32";`), and a statement whose
+/// value writes a set (`writes_set`).
 fn library_sets<'a>(lib: &[&'a ast::Statement]) -> HashSet<&'a str> {
     let mut sets: HashSet<&'a str> = graph_compiler::book::definition::SETS.iter().copied().collect();
+    let kept = graph_compiler::book::library::rust_types();
+    for st in lib {
+        if let Some(n) = st.left.as_name() {
+            if kept.contains_key(&n.name) {
+                sets.insert(n.name.as_str());
+            }
+        }
+    }
     loop {
         let before = sets.len();
         for st in lib {
@@ -462,9 +472,10 @@ fn library_sets<'a>(lib: &[&'a ast::Statement]) -> HashSet<&'a str> {
 /// and by givens (`Int: Rational: % 1 == 0`, `Int8: Int: Within: { lo: -128, hi: 127 }`), not
 /// by a struct that adds fields (`Host: Entity: { rust: Str, … }` is a struct); a struct whose
 /// `id` is any id (`Event: { id: Id }`); and a struct with an id of its own some of whose fields
-/// are sets and some worked out (`F64: { id, holds: Float64 | …, add: float_operators.add }`;
-/// one whose fields are all sets or names of sets is a kind of event, `Click: { id, target:
-/// Target, time_ms: Int64 }`).
+/// are sets and some worked out (one whose fields are all sets or names of sets is a kind of
+/// event, `Click: { id, target: Target, time_ms: Int64 }`; `F64: { id, holds: Float64 | … }`
+/// is that shape too, and is a set because the library keeps it in a Rust type,
+/// `library_sets`).
 fn writes_set(e: &ast::Expr, sets: &HashSet<&str>) -> bool {
     let set = |e: &ast::Expr| is_set(e, sets);
     match &e.kind {
