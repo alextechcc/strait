@@ -53,7 +53,8 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
 - [ ] **The outside world** (140, decided 2026-12-02): every interaction is a request out and a
   stream of events back, ending in success or `Failed` (files: `Opened`/`Chunk`/`Ended`;
   env and args asked for too, as in Haskell); library folds (`whole_text`, `lines`); a file
-  held open is a value with an identity, closed when it stops being part of the program.
+  held open is a value with an identity, closed when it stops being part of the program;
+  a subscription likewise (141): live while part of the running program.
 - [ ] **Which events a value takes** (134, decided 2026-12-02: option 3): no list; the
   kinds a value's `match event` names are the events it takes, worked out by the compiler.
   `to` stays (`to: counter`, by path); an event with no `to` goes out to Rust (136 C (b)).
