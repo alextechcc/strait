@@ -1807,8 +1807,8 @@ texts: TotalOrder: {
 /// (provided: Rust's `format!`, as `format`'s `value` is).
 ///
 /// ```
-/// f"{1} + {2}" == "1 + 2"
-/// f"{1} + {2}".template
+/// f"{2 * 3} + {1 + 1}" == "6 + 2"
+/// f"{2 * 3} + {1 + 1}".template
 /// ```
 Template: { template: Str, values: List, text: Str };
 

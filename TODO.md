@@ -1185,3 +1185,6 @@ WALKTHROUGH.md.
 - **graph-web's syntax walks know `f"…"` by its form** (`Template: { … }`: `values.rs`'s roles,
   `definition.rs`'s field places), as the events lowering does (`is_fstring`): a text, whose
   holes are read.
+- **graph-web finds a template by the name `Template`** (`definition.rs:173`, `values.rs:913`:
+  `n.name == "Template"`), a spelling read in the tooling. Find it by what made it, as the
+  evaluator does (found merging `fstring-template`, 2026-12-02).
