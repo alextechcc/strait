@@ -136,6 +136,12 @@ fn lists_braces_walks_and_matches() {
 }
 
 #[test]
+fn quoted_names_and_words_before_a_colon() {
+    agrees("a: { \"data-row\": 4, \"title\": 1, for: 2, match: 3, id: 4 };\n\"x-y\": 5;\nfor: 6;\nextern: 7;\n");
+    agrees("b: a.\"data-row\" + a.for;\nc: .\"x-y\";\nd: { \"k\": v for v in xs };\ne: match p { { \"data-row\": r } => r, _ => 0 };\n");
+}
+
+#[test]
 fn docs_and_comments() {
     agrees("//! The file.\n//! Two lines.\n\n/// The answer.\n/// More.\na: 42; // a comment\n\nb: {\n    /// A field.\n    x: 1,\n};\n");
 }

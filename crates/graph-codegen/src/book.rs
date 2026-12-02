@@ -26,65 +26,6 @@ impl FieldFn {
     }
 }
 
-const RUST_KEYWORDS: &[&str] = &[
-    "as",
-    "break",
-    "const",
-    "continue",
-    "crate",
-    "else",
-    "enum",
-    "extern",
-    "false",
-    "fn",
-    "for",
-    "if",
-    "impl",
-    "in",
-    "let",
-    "loop",
-    "match",
-    "mod",
-    "move",
-    "mut",
-    "pub",
-    "ref",
-    "return",
-    "self",
-    "Self",
-    "static",
-    "struct",
-    "super",
-    "trait",
-    "true",
-    "type",
-    "unsafe",
-    "use",
-    "where",
-    "while",
-    "async",
-    "await",
-    "dyn",
-    "abstract",
-    "become",
-    "box",
-    "do",
-    "final",
-    "macro",
-    "override",
-    "priv",
-    "typeof",
-    "unsized",
-    "virtual",
-    "yield",
-    "try",
-    "gen",
-    "new",
-    "look",
-    "make",
-    "from_look",
-];
-
 /// (round 5) The arms after a variant's: every other value `be`, or, when `be` is itself a
 /// `match` on the same value (a choice of the same term, worked out once), its arms, so the
 /// value is matched once.
@@ -1909,7 +1850,7 @@ impl Gen<'_> {
         let (mut consts, mut items) = (Vec::new(), Vec::new());
         let mut fns = Vec::new();
         for o in &ge.outputs {
-            if RUST_KEYWORDS.contains(&o.name.as_str())
+            if graph_compiler::rust_keyword(&o.name)
                 || o.name.contains('_') && o.name.starts_with('_')
             {
                 continue;

@@ -1336,14 +1336,29 @@ impl Ev {
             .collect();
         names.sort();
         names.dedup();
-        let fields: Vec<String> = names.iter().map(|n| format!("{n}: ^{n}")).collect();
-        let text = format!("{name}: {{ {} }};", fields.join(", "));
+        // (each `n: ^n`, made as a tree: a name no text writes bare, `for` or `"data-row"`, is
+        // a field all the same)
+        let text = format!("{name}: {{}};");
         let parsed = ast::parse_program_str(&text).map_err(|e| {
             Error::new(e.code, Span::call_site(), format!("in the library's `main`: {}", e.message))
         })?;
-        let Some(ast::Item::Statement(s)) = parsed.items.into_iter().next() else {
+        let Some(ast::Item::Statement(mut s)) = parsed.items.into_iter().next() else {
             return Ok(());
         };
+        let sp = Span::call_site();
+        let entries: Vec<ast::Entry> = names
+            .iter()
+            .map(|n| {
+                let name = ast::Name { name: n.clone(), span: sp };
+                ast::Entry::statement(ast::Statement {
+                    left: ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(name.clone()), span: sp }),
+                    right: ast::Expr { kind: ast::ExprKind::Outer { name, up: 1 }, span: sp },
+                    span: sp,
+                    doc: None,
+                })
+            })
+            .collect();
+        s.right.kind = ast::ExprKind::Struct { entries };
         let i = self.defs.len();
         let s = Rc::new(s);
         self.defs.push(Rc::new(NameDef {

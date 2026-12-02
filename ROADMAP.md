@@ -28,9 +28,13 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   `fstring-template`: built (elements written `Html: f"<{e.element}…>"`, the lexer and parser
   at parity; IMPLEMENTATION_LOG, "f-strings are templates"). Left: question 139's `[ ]`
   reads (a later branch).
-- [ ] **Names cleanup** (133 notes, CLAUDE.md): no `type_`-style names (the generator writes
+- [x] **Names cleanup** (133 notes, CLAUDE.md): no `type_`-style names (the generator writes
   `r#type`); quoted names always allowed (`"data-row": …`); the HTML library uses
-  underscores; `data_*`/`aria_*` as name-pattern rules in `html.graph`. After 137.
+  underscores; `data_*`/`aria_*` as name-pattern rules in `html.graph`. After 137. Built,
+  branch `names-cleanup` (IMPLEMENTATION_LOG, "Names cleanup"; DESIGN_TYPES §7): a word of
+  the language before a statement's `:` is a name too (`for: "q"`); every codegen target
+  byte-identical. Left: a quoted name with a `-` where Rust sees it (refused, "not built
+  yet"); the tree-sitter grammar not run through the CLI.
 - [~] **One read, the member at a key** (139): `x.name` / `x[k]`; members given by a rule over
   any set of keys (`{ k: BODY for k in S }`); computations as members (`a.plus[b]`,
   `text.replace[{ … }]`); operators as reads (`a + b` is `a.add[b]`); no `.value`

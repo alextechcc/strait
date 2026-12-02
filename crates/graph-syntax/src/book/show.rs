@@ -10,7 +10,7 @@ impl Display for Expr {
             ExprKind::Number(n) => f.write_str(&n.written()),
             ExprKind::Text(s) => write!(f, "{s:?}"),
             ExprKind::Bool(b) => write!(f, "{b}"),
-            ExprKind::Name(n) => f.write_str(&n.name),
+            ExprKind::Name(n) => f.write_str(&name_text(&n.name)),
             ExprKind::Outer { name, up } => {
                 for _ in 0..*up {
                     f.write_char('^')?;
@@ -20,8 +20,8 @@ impl Display for Expr {
             ExprKind::Any => f.write_str("_"),
             ExprKind::Never => f.write_str("never"),
             ExprKind::Id { .. } => f.write_str("id"),
-            ExprKind::FieldName(n) => write!(f, ".{}", n.name),
-            ExprKind::Field { base, name } => write!(f, "{base}.{}", name.name),
+            ExprKind::FieldName(n) => write!(f, ".{}", name_text(&n.name)),
+            ExprKind::Field { base, name } => write!(f, "{base}.{}", name_text(&name.name)),
             ExprKind::Index { base, index } => write!(f, "{base}[{index}]"),
             ExprKind::Slice { base, from, to } => {
                 write!(f, "{base}[")?;
@@ -147,7 +147,7 @@ impl Display for For {
 impl Display for Pattern {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match &self.kind {
-            PatternKind::Name(n) => f.write_str(&n.name),
+            PatternKind::Name(n) => f.write_str(&name_text(&n.name)),
             PatternKind::Any => f.write_str("_"),
             PatternKind::Within { pattern, set } => write!(f, "({pattern}: {set})"),
             PatternKind::List { items, rest } => {

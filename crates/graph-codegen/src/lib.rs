@@ -4213,7 +4213,11 @@ impl<'c> Gen<'c> {
             taken.insert(n.to_string());
         }
         let mut fresh = |want: String| -> Ident {
-            let mut n = want;
+            // (a keyword of Rust takes the generator's `_`, as a local does)
+            let mut n = match is_keyword(&want) {
+                true => format!("{want}_"),
+                false => want,
+            };
             while !taken.insert(n.clone()) {
                 n.push('_');
             }
@@ -10662,7 +10666,28 @@ fn door_call(f: &Ident, plain: bool, args: Vec<TokenStream>) -> TokenStream {
 /// The Rust for a compiled program (`Source::lower`), with or without the items only Rust
 /// tooling reads.
 pub fn generate(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error> {
-    generate_items(c, tooling).map(post::raw_program_keywords)
+    // a quoted name with what no Rust name holds (`"data-row"`) has no Rust spelling yet: the
+    // generator makes its names as the program spells them, and Rust refuses that one
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| generate_items(c, tooling)));
+    std::panic::set_hook(prev);
+    match made {
+        Ok(r) => r.map(post::raw_program_keywords),
+        Err(p) => {
+            let said = p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+            // (proc_macro2 says `"data-row" is not a valid Ident`, rustc's bridge `… identifier`)
+            let invalid = said.contains("is not a valid Ident") || said.contains("is not a valid identifier");
+            match said.split('"').nth(1).filter(|_| invalid) {
+                Some(name) => Err(Error::new(
+                    "E-UNSUPPORTED",
+                    Span::call_site(),
+                    format!("not built yet: a name Rust cannot spell, `{name}` (a quoted name with what no Rust name holds), where Rust sees it"),
+                )),
+                None => std::panic::resume_unwind(p),
+            }
+        }
+    }
 }
 
 fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error> {

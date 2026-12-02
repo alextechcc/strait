@@ -71,6 +71,19 @@ fn s2_patterns() {
     shows(&m("10 { Digit => true, _ => false }"), "r", "false");
 }
 
+/// Basic syntax, "Names": a quoted name, and a word of the language before a statement's `:`.
+#[test]
+fn s2_names() {
+    let src = "row:   { \"data-row\": \"4\", \"title\": \"Home\" };\n\
+               key:   row.\"data-row\";  // \"4\"\n\
+               title: row.title;       // \"Home\": \"title\" is title\n\
+               label: { for: \"email\", text: \"Your email\" };\n\
+               which: label.for;  // \"email\"\n";
+    shows(src, "key", "\"4\"");
+    shows(src, "title", "\"Home\"");
+    shows(src, "which", "\"email\"");
+}
+
 // ---------------------------------------------------------------- 3. Narrowing, combining and copying
 
 #[test]

@@ -140,13 +140,14 @@ fn escaped(s: &str) -> String {
     out
 }
 
-/// `html.graph`'s `attr_name`: `_` is `-`, and a `_` at the end is left out.
+/// `html.graph`'s `attr_name`: `_` is `-`.
 fn attr_name(field: &str) -> String {
-    let dashed = field.replace('_', "-");
-    match field.ends_with('_') {
-        true => dashed[..dashed.len() - 1].to_string(),
-        false => dashed,
-    }
+    field.replace('_', "-")
+}
+
+/// `html.graph`'s `AriaName`: an ARIA attribute, whose `Bool` is written as a text.
+fn aria(field: &str) -> bool {
+    field.starts_with("aria_")
 }
 
 /// `html.graph`'s `Void`.
@@ -480,7 +481,9 @@ impl<'a> L<'a> {
             (rb[r].template.path.len(), rb[r].ty_name.clone())
         };
         let base = if o.path.len() <= tpath + 1 { snake(&ty_name) } else { name_of(o) };
-        let f = format_ident!("{}_{}", base, attr.trim_end_matches('_'));
+        // (a quoted name may hold what no Rust name does: `"data-row"`)
+        let attr_part: String = attr.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let f = format_ident!("{}_{}", base, attr_part);
         if !self.page_fns.borrow().iter().any(|(x, _)| *x == f) {
             let st = format_ident!("{}", ty_name);
             let doc = format!("`{}` of a row of `{}`.", attr_name(attr), self.rows.borrow()[r].name.replace('_', "."));
@@ -528,6 +531,8 @@ impl<'a> L<'a> {
                 continue;
             }
             let value = match self.field(o, f)? {
+                // (ARIA's `true` and `false` are texts: `aria-hidden="true"`)
+                V::Bool(b) if aria(f) => Attr::Text(vec![Piece::Lit(b.to_string())]),
                 V::Bool(true) | V::Kind(_) | V::Event(_) => Attr::On,
                 V::Bool(false) => continue,
                 V::Text(t) => Attr::Text(vec![Piece::Lit(t.to_string())]),

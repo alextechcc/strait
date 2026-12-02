@@ -356,6 +356,38 @@ fn structs_and_copies() {
     assert_eq!(ex("{ len: <= 64 }"), "{ len: (<= 64) }");
 }
 
+/// A quoted name is the plain name with the same text, in a struct, as a file's statement and
+/// after `.`; a word of the language straight before a statement's `:` is a name.
+#[test]
+fn quoted_names_and_words_before_a_colon() {
+    let field = |src: &str, k: usize| {
+        let ExprKind::Struct { entries } = parse_expr_str(src).unwrap().kind else { panic!("{src}") };
+        match &entries[k] {
+            Entry::Statement(s) => s.left.as_name().unwrap_or_else(|| panic!("{src}: {}", s.left)).name.clone(),
+            _ => panic!("{src}"),
+        }
+    };
+    assert_eq!(field(r#"{ "data-row": "4" }"#, 0), "data-row");
+    assert_eq!(field(r#"{ "title": "x" }"#, 0), "title");
+    assert_eq!(field(r#"{ "say \"hi\"": 1 }"#, 0), "say \"hi\"");
+    for w in ["for", "type", "match", "in", "is", "not", "as", "include", "extern", "if", "never"] {
+        assert_eq!(field(&format!("{{ x: 1, {w}: 2 }}"), 1), w);
+        assert_eq!(stmt(&format!("{w}: 3;")).left.as_name().unwrap().name, w);
+    }
+    // `id` stays the field `id`; a quoted name is shown quoted
+    assert_eq!(field("{ id: Str }", 0), "id");
+    assert_eq!(stmt(r#""data-row": 4;"#).left.as_name().unwrap().name, "data-row");
+    assert_eq!(ex(r#"row."data-row""#), r#"row."data-row""#);
+    assert_eq!(ex(r#"row."title""#), "row.title");
+    assert_eq!(ex(r#"."data-row""#), r#"."data-row""#);
+    // a `for` after a field is still a walk; a text in a pattern is still a text
+    assert!(matches!(parse_expr_str("{ k: 1 for k in xs }").unwrap().kind, ExprKind::StructFor(_)));
+    assert!(ex(r#"match x { "a" => 1, _ => 2 }"#).contains(r#""a""#));
+    // anywhere else a word of the language is no name
+    assert!(parse_error("x: for + 1;").contains("`for` is a word of the language"));
+    assert!(parse_error("x: { for };").contains("`for` is a word of the language"));
+}
+
 #[test]
 fn walks() {
     let e = parse_expr_str("[x for x: > 1 in xs, y in ys]").unwrap();
@@ -515,15 +547,16 @@ fn items() {
             "extern clock: fn () => Int64;",
         ]
     );
-    // the words of the language are not names; `store` is not a word of the book, `export`
-    // is (section 12)
-    assert!(parse_error("match: 1;").contains("word of the language"));
-    assert!(parse_error("for: 1;").contains("word of the language"));
+    // the words of the language are not names (but straight before a statement's `:`);
+    // `store` is not a word of the book, `export` is (section 12)
+    assert!(parse_error("x: match;").contains("word of the language"));
+    assert!(parse_error("x: 1 + for;").contains("word of the language"));
     // `type` is a name like any other
     assert_eq!(ex("type"), "type");
     assert_eq!(ex("v.type"), "v.type");
     assert!(prog("store: 1;").items.len() == 1);
-    assert!(parse_error("export: 2;").contains("expected the name after `export`"));
+    assert!(parse_error("export x: 2;").contains("`export` is not part of the language"));
+    assert_eq!(stmt("export: 2;").left.as_name().unwrap().name, "export");
     // what Rust sees is a setting: `x.build.visible: true;` is a statement like any other
     let p = prog("x: 1; x.build.visible: true; Reading.build.rust: \"crate::Reading\";");
     assert_eq!(p.items.len(), 3);

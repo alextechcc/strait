@@ -8131,6 +8131,52 @@ graph tree-sitter`: no change beyond the hand edit), `layout`, `examples` (70); 
 `parse_graph_reads_itself`; graph-web `docs`, `inspect`, `notebook`, `waiting` (44). Not run:
 the full tiers.
 
+## 2026-12-02 — Names cleanup (branch `names-cleanup`; OPEN_QUESTIONS 133 "Names", ROADMAP §1a, DESIGN_TYPES §7)
+
+The designer's direction: never shape the language around a target's reserved words; a quoted
+name is always allowed; the HTML library uses underscores, written out with `-`, and types
+HTML's pattern-named attributes by rules over name patterns.
+
+- **Quoted names** (`"data-row": "4"`, `row."data-row"`): the plain name with the same text,
+  in the Rust parser (`left_of`, `field_name`) and `parse.graph` (`parse_left_of`, the `.`
+  steps) alike; the formatter puts a quoted name in the column; values show a name that is
+  no word quoted (`name_text`); highlighters (terminal, web notebook, book, tree-sitter) draw
+  it as a name. The program's `main` struct is made as a tree, so a file's statement named
+  `"x-y"` or `for` is one of its fields.
+- **A word of the language straight before a statement's `:` is a name** (`label: { for:
+  "q" }`, read `label.for`): what `id` already did, one rule for all. The error corpus's
+  "word the language keeps" is `x: for + 1;` now.
+- **No `type_`-style names**: `type_`, `for_`, `min_`, `max_` and the port parser's `input_`,
+  `port_`, `outside_` are gone from programs, notebooks, targets, tests, the book and
+  DESIGN_EVENTS; `attr_name` (and its Rust mirrors) is `_` for `-` only; `notebook.graph`
+  writes a JSON key as spelt, escaped.
+- **The generator** reads one keyword list (`graph_compiler::rust_keyword`) and writes a
+  program's keyword name raw (`pub r#type: String`, `g.r#for()`), or `self_`/`Self_`/
+  `super_`/`crate_` where `r#` cannot be (`post::raw_program_keywords`, its last pass, by
+  position); locals named for an input take its own `_` (`for_`). A name Rust cannot spell
+  (`"data-row"`) is refused where Rust sees it, `E-UNSUPPORTED`, not a panic.
+- **`html.graph`**: `PatternAttributes` on `Element` and `VoidElement`: `{ k: Str for k in
+  r"data_.*" }` and a rule per set ARIA gives (true/false, tristate, token, integer and number
+  attributes, each a regex of names; the rest, `AriaText`, `Str`); an ARIA `Bool` is written
+  `"true"`/`"false"`.
+
+**Every codegen program and target byte-identical**: `pretty` over the 37 targets with a
+`PROGRAM` and the 87 `.graph` files of the repository, before (book-implementation-wip at
+d6cdeb2b) and after: no output and no exit status changed. (On the way: the tidying pass named
+a template's parameters after the program's keyword names and then inlined them into a format
+text, `{r#for}`, which Rust refuses; `given_name` reads a name as spelt and `inline_names`
+leaves a raw name as an argument. The raw pass also takes a keyword a `fn`'s parameters or a
+`let` bind for a name through that `fn`.)
+
+**Tests** (targeted, after merging book-implementation-wip at f62d3fc8): graph-syntax (all),
+graph-repl (31); graph-compiler lib (66) and `sections` (824), the slow
+`parse_graph_reads_itself` (and, before the merge, `parse_graph_coverage`); graph `all` for
+`book_examples rust event components target_rules` (204) and the `rust` binary (179, with the
+keyword export); graph-html with its ignored (`--tests --include-ignored`, 70; the crate's
+`ignore` doctests are examples that do not compile alone, as before); graph-codegen `targets`
+(130) and lib (35); cargo-graph `targets_compare`, `error_corpus`, `tree_sitter`, `layout`,
+`examples` (70). Not run: the full tiers; the tree-sitter CLI check (no CLI at hand).
+
 ## 2026-12-02 — One read, the member at a key: the evaluator (branch `member-reads`; OPEN_QUESTIONS 139, DESIGN_TYPES §7)
 
 Question 139, phase 1. The designer's example builds as approved:

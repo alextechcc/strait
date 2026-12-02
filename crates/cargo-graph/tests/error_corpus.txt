@@ -92,13 +92,13 @@ error[E-SYNTAX]: `&&` is not part of the language: `:` narrows, `and` combines B
 
 ## word the language keeps
 
-match: 3;
+x: for + 1;
 
-error[E-SYNTAX]: `match` is a word of the language and cannot be a name
- --> program.graph:1:1
+error[E-SYNTAX]: `for` is a word of the language and cannot be a name
+ --> program.graph:1:4
   |
-1 | match: 3;
-  | ^^^^^
+1 | x: for + 1;
+  |    ^^^
 
 
 ## id with no key inside a for

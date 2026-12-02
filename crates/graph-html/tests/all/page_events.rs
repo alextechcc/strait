@@ -143,7 +143,7 @@ Row: EventHandler: Component: {
     done:    [t for t: Toggle in received].len % 2 == 1,
     deleted: received is [.., Delete, ..],
     view:    li: { on_removed: FadeOut: { ms: 200 }, body: [
-        input: { type_: "checkbox", checked: done, onclick: Toggle },
+        input: { type: "checkbox", checked: done, onclick: Toggle },
         span: { body: title },
         button: { onclick: Delete, body: "x" },
     ] },
