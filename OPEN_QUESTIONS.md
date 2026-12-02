@@ -7292,7 +7292,7 @@ The two counters, 1,000 clicks: RSS 557 → 143 MB, heap after each collection +
 
 ---
 
-## 133. A component: one `view`, or an element whose `body` is its children? (raised 2026-12-01 by the designer; open, for the designer)
+## 133. A component: one `view`, or an element whose `body` is its children? (raised 2026-12-01 by the designer; decided by the designer the same day: a component is a literal web component, see the end)
 
 **The designer's words.** "I don't like the way the html library works with view. Shouldn't it
 be like a list of children, and the children are normal Component. Is view like, one, or
@@ -7661,3 +7661,26 @@ renamed, and each `BrowserPage`'s `view` becomes `body`; the table of attributes
 an arm. Under (b) the change is
 mostly `view: x` to `view: [x]` plus the keyed-row and offset work in the page lowering. Under
 (a), none.
+
+**Decided by the designer (2026-12-01), close to (c) with (c-ii):** "I feel like the html should
+somehow make the Components literal web components somehow. Like, they'd match exactly what
+the page would show. We wouldn't leak attributes because you'd put them in attrs: and class: .
+There's no view, there's just 'children'." And: "there is direct html, but you basically
+shouldn't use it - I guess unless you're doing like bold and italic and stuff."
+
+- A component is a literal web component: what the program holds is what the page shows, one
+  element per component (a custom element, `<todo-row>`, or the element it narrows; which, and
+  how its tag is named, is for the design pass to settle with a recommendation).
+- **No `view`.** A component has `children`, a list of ordinary values: elements and other
+  components.
+- **HTML attributes only in `attrs` and `class`.** A component's own fields (`color`, `size`,
+  `title`) are never written out as attributes, so nothing leaks and no table of HTML's
+  attributes is needed; this replaces (c-i).
+- **Direct HTML stays but is for small inline markup** (bold, italic, a line break), not for
+  building pages; the book says so.
+- Not a single model: state stays with each handler (the Elm design doc, same day).
+
+Before building: a design pass writes the exact shape (the tag, `children` vs `body`,
+`attrs`/`class` on plain elements too, `BrowserPage`, keys, events and identity under the
+identity/events page) into DESIGN_EVENTS and the book, with the four examples, then the
+migration of the ~254 `view:` lines.
