@@ -8699,7 +8699,7 @@ watched value without the clean way of reading `heard_kinds` uses (`Ev::save`) m
 term there, and broke `the_tree_of_a_handler_writes_its_earlier_steps_self` (`hall.reading`
 read inside a copy one step ago).
 
-## 143. How a rule is written: where its key, the key's set and its value's set go (raised by the designer, 2026-12-02; open)
+## 143. How a rule is written: where its key, the key's set and its value's set go (raised by the designer, 2026-12-02; decided (d))
 
 *What it is.* A rule says what a struct's member is at every key of a set (question 139). Today it
 is written as a comprehension, `{ KEY: VALUE for KEY in SET }`, and a value's set goes before the
@@ -8749,8 +8749,12 @@ the key is a pattern, as in `match`; the value's set sits where every field's se
 option C's rules from several libraries are plain statements that meet. Keep (a)'s comprehension
 for building a struct from a list.
 
+**Decided by the designer (2026-12-02): (d)** ("do d"). A rule is written with its key as a
+pattern in brackets, `fib[n: Nat]: UInt64: match n { … };` or `{ [n: Nat]: … }` inside braces;
+(a)'s comprehension stays for building a struct from a list.
 
-## 144. Does `Recurrence` go, now that a rule can read itself? (raised by the designer, 2026-12-02; open)
+
+## 144. Does `Recurrence` go, now that a rule can read itself? (raised by the designer, 2026-12-02; decided (a))
 
 *What it is.* `Recurrence` (events.graph) is a struct over a list `steps`, newest first, whose
 fields read their own earlier steps through `history[1]`, `history[2]`: `history` is
@@ -8792,3 +8796,6 @@ the State chapter's `ExpFilter`) becomes a rule keyed by its list. (b) Keep `Rec
 library name written as such a rule, for programs that like `history[1]`. (c) Keep it as is.
 `EventHandler`'s `state`/`states` (135) are the same construction over `steps`; they keep their
 names whatever is chosen here. *Recommendation:* (a), after 143 is settled.
+
+**Decided by the designer (2026-12-02): (a), `Recurrence` goes** ("recurrance goes"). Built after
+143 (d), with the folds pass taking a list's tail as one key back and struct-valued members.
