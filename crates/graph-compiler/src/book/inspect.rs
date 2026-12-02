@@ -140,7 +140,9 @@ pub enum Node {
     Text(String),
     /// A set: as the language writes it, or by its name; `waits` when it is a value not known
     /// when compiling, with the inputs it waits for.
-    Set { text: String, name: Option<String>, waits: Option<Vec<String>>, term: Option<crate::value::TermId> },
+    /// `note`: what the text leaves out (a set of texts written `Str`, too intricate to
+    /// write out as the texts it is).
+    Set { text: String, name: Option<String>, waits: Option<Vec<String>>, term: Option<crate::value::TermId>, note: Option<String> },
     /// No value, and why.
     Never(String),
     /// A depth not printed: how many fields or members it has.
@@ -606,12 +608,13 @@ impl Ev {
                 let name = self.set_name(&s);
                 let text = set_text(self, &s);
                 let term = self.term_of(&s);
-                Node::Set { text, name, waits: unknown.then(Vec::new), term }
+                let note = (text == "Str" && !matches!(super::show::bare(&s), V::Ty(_))).then(|| "some of the texts: a set of them too intricate to write out here".to_string());
+                Node::Set { text, name, waits: unknown.then(Vec::new), term, note }
             }
             Kind::Struct(sv) if !sv.fields().is_empty() && self.set_name(v).is_some() && !self.known_data(v) => {
                 let name = self.set_name(v);
                 let term = self.term_of(v);
-                Node::Set { text: set_text(self, v), name, waits: None, term }
+                Node::Set { text: set_text(self, v), name, waits: None, term, note: None }
             }
             // (a list of values that hold the value itself, `history`: `Self` each, at any depth)
             Kind::List(l) if (depth == 0 || b.nodes > MAX_NODES) && b.stack.is_some() && self.selves_list(b, &l, path, span).is_some() => {
@@ -1050,6 +1053,18 @@ impl BookProgram {
             }
         }
         merge_flow(&mut i.flow);
+        // nearest first, read the other way (DESIGN_TYPES §8, "The order of the steps"): from
+        // the value's name, else from its own braces (the last piece)
+        let top = path.split(['.', '[']).next().unwrap_or(path).to_string();
+        let root = if top == path { Some(top) } else { i.flow.last().and_then(|s| s.place.owner.clone()) };
+        if let Some(root) = root {
+            let mut flow = std::mem::take(&mut i.flow);
+            let _ = self.request(|ev| {
+                ev.order_flow(&mut flow, &root);
+                Ok(())
+            });
+            i.flow = flow;
+        }
         if let Node::Struct(fs) = &mut i.value {
             for f in fs.iter_mut() {
                 f.said = i.flow.iter().enumerate().filter(|(_, s)| s.said.iter().any(|(n, _, _)| *n == f.name)).map(|(k, _)| k).collect();
@@ -1559,6 +1574,124 @@ impl Ev {
             out.push(FlowStep { place: Place { line: tops_line(&at), ..at }, said });
         }
         out
+    }
+}
+
+impl Ev {
+    /// The names the definition `name` is narrowed from, as its statements write them, each
+    /// statement in turn: the names of its `:` chain, then the names its braces copy (`..k`).
+    fn flow_below(&self, name: &str) -> Vec<String> {
+        let Some(&i) = self.by_name.get(name).or_else(|| self.lib_by_name.get(name)) else { return vec![] };
+        let mut out = Vec::new();
+        for s in &self.defs[i].sources {
+            let super::eval::Source::Stmt(st) = s else { continue };
+            let mut parts = Vec::new();
+            chain_parts(&st.right, &mut parts);
+            for p in &parts {
+                if let ast::ExprKind::Name(n) = &p.kind {
+                    out.push(n.name.clone());
+                }
+            }
+            for p in &parts {
+                if let ast::ExprKind::Struct { entries } = &p.kind {
+                    for e in entries {
+                        if let ast::Entry::Copy { from: ast::Expr { kind: ast::ExprKind::Name(n), .. }, .. } = e {
+                            out.push(n.name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether the name `name` is written in the program's own text (not the library's, nor
+    /// a file it includes).
+    fn written_in_program(&self, name: &str) -> bool {
+        let Some(&i) = self.by_name.get(name) else { return false };
+        let d = &self.defs[i];
+        !d.lib
+            && i < self.n_user
+            && d.sources.iter().any(|s| matches!(s, super::eval::Source::Stmt(st) if self.file_of(st.span).is_none()))
+    }
+
+    /// The steps of a flow in the order the card shows them, the most general first; read the
+    /// other way, nearest first (DESIGN_TYPES §8, "The order of the steps", as `tool_steps`):
+    /// `root`'s own; the program's names it is narrowed from, breadth first through the `:`
+    /// chains and copies in the order written; then the names of the library and of the files
+    /// included, taken from the nearest name of the program that reaches them, each before
+    /// every name it narrows. A step reached by none of these follows the step it followed.
+    pub(crate) fn order_flow(&self, flow: &mut Vec<FlowStep>, root: &str) {
+        let program = |n: &str| match flow.iter().find(|s| s.place.owner.as_deref() == Some(n)) {
+            Some(s) => s.place.file.is_empty(),
+            None => self.written_in_program(n),
+        };
+        // the program's names, nearest first; the others reached from them, in order
+        let mut near: Vec<String> = Vec::new();
+        let mut far: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut queue: std::collections::VecDeque<String> = [root.to_string()].into();
+        while let Some(k) = queue.pop_front() {
+            if !seen.insert(k.clone()) || seen.len() > 500 {
+                continue;
+            }
+            if program(&k) || k == root {
+                queue.extend(self.flow_below(&k));
+                near.push(k);
+            } else {
+                far.push(k);
+            }
+        }
+        // the others: each after every name it narrows (the most general first), those
+        // reached from a nearer name last
+        let mut done: Vec<String> = Vec::new();
+        fn post(ev: &Ev, k: &str, done: &mut Vec<String>, busy: &mut Vec<String>) {
+            if done.iter().any(|d| d == k) || busy.iter().any(|b| b == k) || busy.len() > 200 {
+                return;
+            }
+            busy.push(k.to_string());
+            for b in ev.flow_below(k) {
+                post(ev, &b, done, busy);
+            }
+            busy.pop();
+            done.push(k.to_string());
+        }
+        for k in far.iter().rev() {
+            post(self, k, &mut done, &mut Vec::new());
+        }
+        let mut order: Vec<String> = done.into_iter().filter(|n| !near.contains(n)).collect();
+        order.extend(near.into_iter().rev());
+        let at = |s: &FlowStep| s.place.owner.as_ref().and_then(|o| order.iter().position(|n| n == o));
+        let before = std::mem::take(flow);
+        let mut out: Vec<FlowStep> = Vec::new();
+        let mut placed = vec![false; before.len()];
+        for name in &order {
+            for (k, s) in before.iter().enumerate() {
+                if !placed[k] && s.place.owner.as_deref() == Some(name.as_str()) {
+                    out.push(s.clone());
+                    placed[k] = true;
+                }
+            }
+        }
+        for (k, s) in before.iter().enumerate() {
+            if placed[k] || at(s).is_some() {
+                continue;
+            }
+            // (after the step it followed)
+            let after = before[..k].iter().rev().find_map(|p| out.iter().position(|o| o.place == p.place && o.said == p.said));
+            out.insert(after.map_or(0, |i| i + 1), s.clone());
+        }
+        *flow = out;
+    }
+}
+
+fn chain_parts<'a>(e: &'a ast::Expr, out: &mut Vec<&'a ast::Expr>) {
+    match &e.kind {
+        ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
+            chain_parts(left, out);
+            chain_parts(right, out);
+        }
+        _ => out.push(e),
     }
 }
 

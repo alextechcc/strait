@@ -307,7 +307,7 @@ fn a_walk_over_a_set_of_lists_reads_the_members_fields() {
     );
     assert_eq!(
         type_of("v: [m.len for m in [Str; _]];", "v"),
-        "[Int: >= 0: <= 9223372036854775807 for _ in [Str; _]]"
+        "[Int64: >= 0 for _ in [Str; _]]"
     );
     let p = "P: { x: Int32, y: Int32 };\nv: [p.x + 1 for p in [P; _]];\n";
     builds(p);
@@ -351,8 +351,8 @@ fn a_text_step_on_a_text_in_a_regex_is_in_what_it_gives() {
 // written parts count, and a text other than `""` has a character.
 #[test]
 fn the_len_of_a_text_keeps_what_its_set_says() {
-    assert_eq!(type_of("n: { s: Str, l: f\"<{s}>\".len };\n", "n.l"), "Int: >= 2: <= 9223372036854775807");
-    assert_eq!(type_of("n: { s: Str: != \"\", l: s.len };\n", "n.l"), "Int: >= 1: <= 9223372036854775807");
+    assert_eq!(type_of("n: { s: Str, l: f\"<{s}>\".len };\n", "n.l"), "Int64: >= 2");
+    assert_eq!(type_of("n: { s: Str: != \"\", l: s.len };\n", "n.l"), "Int64: >= 1");
     assert_eq!(type_of("n: { s: Str: r\"<[a-z]{2,5}>\", l: s.len };\n", "n.l"), "Int: >= 4: <= 7");
     assert_eq!(type_of("n: { s: \"ab\" | \"abcd\", l: s.len };\n", "n.l"), "2 | 4");
     shows("n: { s: Str, l: f\"<{s}>\".len };\nr: (n: { s: \"ab\" }).l;", "r", "4");
@@ -364,7 +364,7 @@ fn the_len_of_a_text_keeps_what_its_set_says() {
 fn reversed_of_a_list_given_while_running() {
     let s = "B: { xs: [Int32; <= 4], back: xs.reversed, n: back.len, up: [x for x: > 0 in xs.reversed] };\n";
     assert_eq!(type_of(s, "B.back"), "[Int32; _]: { len: <= 4 }");
-    assert_eq!(type_of(s, "B.up"), "[Int: >= 1: <= 2147483647; _]");
+    assert_eq!(type_of(s, "B.up"), "[Int32: >= 1; _]");
     assert!(program(s).what_is_left("B.n").unwrap().contains("xs.len"), "as long as the list");
     shows(&format!("{s}r: (B: {{ xs: [1, -2, 3] }}).back;"), "r", "[3, -2, 1]");
     shows(&format!("{s}r: (B: {{ xs: [1, -2, 3] }}).up;"), "r", "[3, 1]");

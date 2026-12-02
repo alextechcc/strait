@@ -7,9 +7,13 @@
 // It checks
 // - Fields, the default view: every field flat, `name: value`, no rules and no "from the
 //   library"; a field nobody narrowed is its set; where a field is written shows on hover;
-// - a nested value opens in place (its arrow), a value that holds itself (`history`) is
-//   `[Self; _]`, not written again, and opens on demand;
-// - Flow: a column for each step, read right to left (the most general rightmost), each field
+// - a nested value is short, `{..}` or `[3 items]`, in every column, and opens in place by
+//   its caret on the left; a value that holds itself (`history`) is not written again, and
+//   opens on demand; no column grows with what is nested;
+// - a set of texts a template writes reads as the texts it is (`f"<div>…{Str}…"`), never a
+//   regex; a length is `Int64: >= 0`;
+// - Flow: a column for each step, read right to left: the value, the program's definitions
+//   nearest first, then the library's, the most general rightmost; each field
 //   said at a step marked there, the one that narrows it last most; a step hidden and shown
 //   again, kept in the browser with the view;
 // - a list of 100, an endless one stopping at 1 000 members and ↓ showing more;
@@ -174,7 +178,14 @@ async function view(page, v) { await card(page).locator(`[data-view="${v}"]`).cl
   // ---- nested values open in place; drill in; copy
   await hover(page, "deep");
   await pin(page);
-  check(/^▸\s*a\s*\{ b: \{ c: \{ d: 1, e: 2 \} \} \}/.test(await row(page, "▸ a") || (await rows(page))[0]), `deep: a nested value is closed, its value on one line (${(await rows(page))[0]})`);
+  check(/^▸\s*a\s*\{\.\.\}(\s|$)/.test((await rows(page))[0]) && (await rows(page)).some(x => /^▸\s*xs\s*\[2 items\](\s|$)/.test(x)), `deep: a nested value is closed and short, {..} and [2 items] (${(await rows(page)).join(" | ")})`);
+  const aTitle = await card(page).locator(".hc-row[data-p='a'] .hc-v").getAttribute("title");
+  check(aTitle.includes("{ b: { c: { d: 1, e: 2 } } }"), `deep: the whole value on hover (${aTitle})`);
+  await shot(page, "flat-deep");
+  await view(page, "flow"); await shot(page, "flow-deep");
+  const deepCells = await card(page).locator(".hc-fc.said").allTextContents();
+  check(deepCells.some(x => x === "{..}") && !deepCells.some(x => x.includes("b:")), `deep flow: what a step says is short too (${deepCells.join(" | ")})`);
+  await view(page, "flat");
   await card(page).locator(".hc-row[data-p='a'] .hc-tw").click(); await page.waitForTimeout(300);
   check((await rows(page)).some(x => /^▸\s*b/.test(x)), `deep: its arrow opens it in place (${(await rows(page)).join(" | ")})`);
   await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowRight"); await page.waitForTimeout(300);
@@ -235,17 +246,25 @@ async function hoverHall(page) {
     check(/history:?\s*\[Self; _\]/.test(b) && !/history: \[\{/.test(b), `hall: history is [Self; _], not written again (${b.slice(0, 400)})`);
     check(!/: \?/.test(b) && !/\?,/.test(b), "hall: no field is ?");
     check(/received/.test(b) && /view/.test(b) && /heating/.test(b) && /content_type/.test(b), "hall: every field, the library's among them");
+    check(!/r"\(\?/.test(b) && /html:?\s*(f"<|Str)/.test(b), `hall: html is the texts it is, no regex (${(await row(page, "html")) || ""})`);
+    check(!/9223372036854775807|worked out a member at a time/.test(b), "hall: no long bound, no phrase for a list");
+    check(/view:?\s*\{\.\.\}/.test(b) && !/view:?\s*\{ /.test(b), `hall: view is {..} (${await row(page, "▸ view")})`);
     await shot(page, "flat-hall");
     await pin(page);
     // the flow, right to left
     await view(page, "flow");
     const heads = await card(page).locator(".hc-fs b").allTextContents();
     // (`hall: Thermostat: Component: { … }`: Thermostat's steps, then Component's, then hall's)
-    check(heads.join(" ← ") === "hall ← Component ← Html ← Thermostat ← EventHandler", `hall flow: hall leftmost, EventHandler rightmost (${heads.join(" ← ")})`);
+    check(heads.join(" ← ") === "hall ← Thermostat ← Component ← Html ← EventHandler", `hall flow: the value, the program's nearest first, then the library's, EventHandler rightmost (${heads.join(" ← ")})`);
+    // no column grows with what is nested: each is at most its cap wide
+    const widths = await card(page).locator(".hc-fh > *").evaluateAll(xs => xs.map(x => Math.round(x.getBoundingClientRect().width)));
+    check(widths.every(w => w <= 260), `hall flow: no column wider than its cap (${widths.join(", ")})`);
+    const cells = await card(page).locator(".hc-fc.said").allTextContents();
+    check(!cells.some(x => /\{ [a-z_]+: .*\{/.test(x)), `hall flow: nothing nested written out in a step's cell (${cells.filter(x => x.includes("{")).join(" | ")})`);
     const tg = await card(page).locator(".hc-row[data-p='target'] .hc-fc.said").allTextContents();
     check(tg.length === 1 && tg[0].includes("match receive"), `hall flow: target is narrowed in Thermostat (${tg})`);
-    const hi = await card(page).locator(".hc-row[data-p='history'] .hc-fc.said").allTextContents();
-    check(hi.length === 1 && hi[0].includes("..h"), `hall flow: history is EventHandler's (${hi})`);
+    const hi = await card(page).locator(".hc-row[data-p='history'] .hc-fc.said").evaluateAll(xs => xs.map(x => [x.textContent, x.title]));
+    check(hi.length === 1 && hi[0][0].startsWith("[..]") && hi[0][1].includes("..h"), `hall flow: history is EventHandler's, short, the whole on hover (${hi})`);
     const wv = await card(page).locator(".hc-row[data-p='view'] .hc-fc.said").count();
     check(wv === 2 && await card(page).locator(".hc-row[data-p='view'] .hc-fc.wins").count() === 1, "hall flow: view is said by Component and narrowed by hall, hall's the last");
     await shot(page, "flow-hall");
@@ -266,14 +285,15 @@ async function hoverHall(page) {
   await notebook(page, ["Push: { id };\nDoor: EventHandler: { receive: None | Push, pushes: received.len };", "front: Door: { received: [Push, Push] }"]);
   await hover(page, "front");
   let b = await body(page);
-  check(/history:?\s*\[Self; 3\]/.test(b) && /pushes:?\s*2/.test(b), `front: history is [Self; 3] (${b.slice(0, 300)})`);
+  check(/history:?\s*\[3 items\]/.test(b) && /pushes:?\s*2/.test(b), `front: history is [3 items] (${b.slice(0, 300)})`);
+  await shot(page, "flat-door");
   await pin(page);
   await card(page).locator(".hc-row[data-p='history'] .hc-tw").click(); await settle(page);
   const hs = (await rows(page)).filter(x => /^▸\s*\d\s*Self/.test(x));
   check(hs.length === 3, `front: history opens to its three members, each Self (${(await rows(page)).slice(0, 12).join(" | ")})`);
   await card(page).locator(".hc-row[data-p='history[1]'] .hc-tw").click(); await settle(page);
   b = await body(page);
-  check(/pushes:?\s*1/.test(b) && /history:?\s*\[Self; 2\]/.test(b), `front: history[1] opens on demand: the door one push ago (${b.slice(0, 500)})`);
+  check(/pushes:?\s*1/.test(b) && /history:?\s*\[2 items\]/.test(b), `front: history[1] opens on demand: the door one push ago (${b.slice(0, 500)})`);
   await shot(page, "flat-door-history-open");
   await view(page, "flow");
   await shot(page, "flow-door");
@@ -304,6 +324,24 @@ for (const scheme of ["light", "dark"]) {
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "phone flow: the page does not scroll sideways (the steps scroll inside the card)");
     check(await card(page).locator(".hc-fs").count() >= 3, "phone flow: the steps are there");
     await shot(page, "phone-flow-hall");
+    // a door given what it heard, and a plain struct, both views
+    await page.keyboard.press("Escape").catch(() => {});
+    await card(page).locator('[data-view="flat"]').tap().catch(() => {});
+    await notebook(page, ["Push: { id };\nDoor: EventHandler: { receive: None | Push, pushes: received.len };", "front: Door: { received: [Push, Push] }", "deep: { a: { b: { c: { d: 1, e: 2 } } }, xs: [1, 2], name: \"a name long enough to be cut short at the edge of a phone\" }"]);
+    for (const w of ["front", "deep"]) {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.waitForTimeout(300);
+      const p = await wordAt(page, w);
+      if (!p) { check(false, `phone: found ${w}`); continue; }
+      await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(4000);
+      check(await card(page).isVisible(), `phone: ${w}'s card is shown`);
+      if (await card(page).locator('[data-view="flat"][aria-selected="false"]').count()) { await card(page).locator('[data-view="flat"]').tap(); await page.waitForTimeout(500); }
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `phone ${w}: nothing scrolls sideways`);
+      await shot(page, `phone-flat-${w}`);
+      await card(page).locator('[data-view="flow"]').tap(); await page.waitForTimeout(600);
+      await shot(page, `phone-flow-${w}`);
+      await card(page).locator('[data-view="flat"]').tap(); await page.waitForTimeout(300);
+    }
   } else {
     await notebook(page, [ROOM, "kitchen: Room: { w: 3, h: 4 }"]);
     await hover(page, "kitchen");

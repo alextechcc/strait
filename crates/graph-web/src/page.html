@@ -641,6 +641,8 @@
   #hovercard .hc-row:hover .hc-from { background:linear-gradient(to right, transparent, color-mix(in srgb, var(--sel) 55%, var(--card)) 12px); }
   #hovercard .hc-row.sel .hc-from { background:linear-gradient(to right, transparent, var(--sel) 12px); }
   #hovercard .hc-self { color:var(--def); font-style:italic; }
+  #hovercard .hc-short { color:var(--muted); }
+  #hovercard .hc-note { color:var(--muted); font:11.5px system-ui, sans-serif; margin-left:6px; }
   #hovercard .hc-sum { color:var(--muted); font:11.5px system-ui, sans-serif; }
   #hovercard .hc-was { color:var(--muted); font:11.5px system-ui, sans-serif; margin-left:8px; }
   #hovercard .hc-suf { color:var(--muted); opacity:.7; }
@@ -657,7 +659,7 @@
   #hovercard .hc-flow > .hc-row > *, #hovercard .hc-flow > .hc-fh > * { padding:0 8px 0 3px; min-width:0; }
   #hovercard .hc-flow > .hc-row:hover > * { background:color-mix(in srgb, var(--sel) 55%, transparent); }
   #hovercard .hc-flow > .hc-row.sel > * { background:var(--sel); }
-  #hovercard .hc-flow .hc-v { max-width:34ch; }
+  #hovercard .hc-flow .hc-v { max-width:26ch; }
   #hovercard .hc-fh > * { position:sticky; top:0; background:var(--card); font:600 11px/1.9 system-ui, sans-serif; color:var(--muted); white-space:nowrap; border-bottom:1px solid var(--line); }
   #hovercard .hc-fs { display:flex; align-items:baseline; gap:4px; }
   #hovercard .hc-fs b { color:var(--fg); font-weight:600; }
@@ -668,7 +670,7 @@
   #hovercard .hc-fs .hc-hide:hover, #hovercard .hc-fs.hidden button:hover { color:var(--accent); opacity:1; }
   #hovercard .hc-fs.hidden { padding:0; justify-content:center; }
   #hovercard .hc-fs.hidden button { writing-mode:vertical-rl; transform:rotate(180deg); max-height:5.5em; overflow:hidden; text-overflow:ellipsis; line-height:1.4; padding:3px 0; }
-  #hovercard .hc-fc { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:26ch; border-left:1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+  #hovercard .hc-fc { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:24ch; border-left:1px solid color-mix(in srgb, var(--line) 60%, transparent); }
   #hovercard .hc-fc.said { background:color-mix(in srgb, var(--chg) 45%, transparent); }
   #hovercard .hc-fc.said.wins { background:var(--chg); box-shadow:inset 2px 0 0 var(--accent); }
   #hovercard .hc-fc.hidden { padding:0; text-align:center; }
@@ -5721,7 +5723,8 @@ document.addEventListener("keydown", async e => {
 // narrows, where it stands, the view), the first sentence of its doc, then the value: Fields,
 // every field flat as a debugger's watch window shows it (a nested value opens in place, a
 // value that holds itself is `Self`), or Flow, the same rows with a column for each step the
-// value is narrowed through, read right to left. A quiet line of what else can be done
+// value is narrowed through, read right to left. Nothing nested is written on a row: a struct
+// is `{..}`, a list `[3 items]`, opened by the caret left of its name (DESIGN_TYPES §8). A quiet line of what else can be done
 // below. It follows the pointer until a click inside it or Alt+Enter at the caret pins it;
 // pinned, it has the keyboard until Esc (V the other view, ↑↓ a row, → ← open and close,
 // Enter the row's value as the subject). Once the program has run (inputs given, events
@@ -5874,8 +5877,9 @@ let cardHidden = new Set(Array.isArray(cardPref(CARD_HIDDEN_KEY, [])) ? cardPref
 const cardNeedsServer = n => !!n && (n.fold != null || n.self != null || n.named != null);
 const cardBranch = n => !!n && (cardNeedsServer(n) && !(n.fold && (n.fold.list ? n.fold.members === 0 : !n.fold.fields)) || (n.struct && n.struct.length > 0) || (n.list && (n.list.length > 0 || (n.more && n.more !== 0))));
 const cardAllSelf = n => n?.list?.length > 0 && n.list.every(x => x.self != null);
-// a value on one line, cut near `room` characters
-function cardPreview(n, room) {
+// a value on one line in full, cut near `room` characters (the row's title: what its short
+// form leaves out)
+function cardLine(n, room) {
   room = room ?? 90;
   if (!n) return "";
   if (n.scalar != null) return n.scalar + (n.suffix || "");
@@ -5885,7 +5889,7 @@ function cardPreview(n, room) {
   if (n.named != null) return n.named;
   if (n.never != null) return "never";
   if (n.same_as != null) return n.same_as || "Self";
-  if (n.fold) { const z = n.fold; return z.list ? (z.endless ? "[…]" : z.members === 0 ? "[]" : `[…; ${z.members ?? "_"}]`) : z.fields ? `{ …${z.fields} field${z.fields === 1 ? "" : "s"} }` : "{}"; }
+  if (n.fold) return cardShort(n);
   if (cardAllSelf(n)) return `[Self; ${n.len ?? (n.more === "no end" ? "_" : n.list.length)}]`;
   const join = (open, parts, close, more) => {
     let out = open;
@@ -5896,9 +5900,60 @@ function cardPreview(n, room) {
     }
     return out + (more ? (parts.length ? ", " : "") + "…" : "") + close;
   };
-  if (n.struct) return n.struct.length ? join("{ ", n.struct.map(f => () => `${f.name}: ${cardPreview(f.value, room / 2)}`), " }") : "{}";
-  if (n.list) return join("[", n.list.map(x => () => cardPreview(x, room / 2)), "]", n.more && n.more !== 0);
+  if (n.struct) return n.struct.length ? join("{ ", n.struct.map(f => () => `${f.name}: ${cardLine(f.value, room / 2)}`), " }") : "{}";
+  if (n.list) return join("[", n.list.map(x => () => cardLine(x, room / 2)), "]", n.more && n.more !== 0);
   return "";
+}
+// Text as the language writes it with each group that holds more than one part or another
+// group closed: `{ a: 1, b: { … } }` is `{..}`, `[[], [], []]` is `[..]`, `match x { … }` is
+// `match x {..}`; a group of one plain part stays (`[view]`, `[F64; _]`, `{ id }`), and what is
+// in quotes is left as it is (`f"<p>{Str}</p>"`).
+function cardShortText(t) {
+  t = String(t ?? "");
+  const close = { "{": "}", "[": "]" };
+  let out = "", k = 0;
+  // the end of the group opening at `i` (its closing bracket), and whether to close it
+  const group = i => {
+    let d = 0, inner = false, comma = false, q = null;
+    for (let j = i; j < t.length; j++) {
+      const c = t[j];
+      if (q) { if (c === "\\") j++; else if (c === q) q = null; continue; }
+      if (c === '"') { q = c; continue; }
+      if (c === "{" || c === "[" || c === "(") { d++; if (d > 1 && c !== "(") inner = true; continue; }
+      if (c === "}" || c === "]" || c === ")") { d--; if (d === 0) return { end:j, shut:inner || comma || /=>|\bfor\b/.test(t.slice(i + 1, j)) }; continue; }
+      if (c === "," && d === 1) comma = true;
+    }
+    return { end:t.length - 1, shut:true, open:true };
+  };
+  while (k < t.length) {
+    const c = t[k];
+    if (c === '"') {
+      let j = k + 1;
+      while (j < t.length && t[j] !== '"') { if (t[j] === "\\") j++; j++; }
+      out += t.slice(k, j + 1); k = j + 1; continue;
+    }
+    if (c === "{" || c === "[") {
+      const g = group(k);
+      // (a group the text was cut inside: closed, and the cut said)
+      if (g.shut && g.end > k + 1) { out += c + ".." + close[c] + (g.open ? "…" : ""); k = g.end + 1; continue; }
+    }
+    out += c; k++;
+  }
+  return out;
+}
+// a value in its short form, as a debugger shows it beside a closed caret: a struct `{..}`, a
+// list `[3 items]` (`[..]` when its length is not known), nothing nested written out
+function cardShort(n) {
+  if (!n) return "";
+  const items = k => `[${numberText(k)} item${k === 1 ? "" : "s"}]`;
+  if (n.fold) { const z = n.fold; return z.list ? (z.members === 0 ? "[]" : z.members != null && !z.endless ? items(z.members) : "[..]") : z.fields ? "{..}" : "{}"; }
+  if (n.struct) return n.struct.length ? "{..}" : "{}";
+  if (n.list) {
+    const len = n.len ?? (n.more === 0 || n.more == null ? n.list.length : null);
+    return len === 0 ? "[]" : len != null ? items(len) : "[..]";
+  }
+  if (n.set != null) return cardShortText(n.set);
+  return cardLine(n);
 }
 // what a value is, written in its row
 function cardValueHtml(n) {
@@ -5906,9 +5961,9 @@ function cardValueHtml(n) {
   if (n.self != null) return `<span class="hc-self" title="the value itself: of the kind of ${esc(n.self || "the value asked for")}, not written again">Self</span>`;
   if (n.named != null) return `<span class="k-def" title="a value of the program">${esc(n.named)}</span>`;
   if (n.never != null) return `<span class="hc-never" title="${esc(n.never)}">never</span>`;
-  if (n.set != null) return `<span class="hc-set" title="${esc(n.definition || n.set)}">${valHtml(n.set)}</span>`;
-  if (cardAllSelf(n)) return `[<span class="hc-self" title="each the value itself, of an earlier step">Self</span>; ${esc(String(n.len ?? "_"))}]`;
-  return valHtml(cardPreview(n));
+  if (n.set != null) return `<span class="hc-set" title="${esc(n.note ? n.note : n.definition || n.set)}">${valHtml(cardShort(n))}</span>${n.note ? `<span class="hc-note">${esc(n.note.split(":")[0])}</span>` : ""}`;
+  if (n.struct || n.list || n.fold) return `<span class="hc-short">${esc(cardShort(n))}</span>`;
+  return valHtml(cardShort(n));
 }
 // the rows the tree shows: each field (or member) of what is open
 function cardRows(r) {
@@ -5958,9 +6013,9 @@ function cardRowCells(r, row, k) {
   else if (open) val = `<span class="hc-sum">${n.struct ? `${n.struct.length} field${n.struct.length === 1 ? "" : "s"}` : `${numberText(n.len ?? n.list.length)} member${(n.len ?? n.list.length) === 1 ? "" : "s"}`}</span>`;
   else val = cardValueHtml(n);
   const notes = [];
-  if (f?.changed) notes.push(`<span class="hc-was">${f.was != null ? "was " + valHtml(f.was) : "new"}</span>`);
-  if (f?.start != null) notes.push(`<span class="hc-was">starts at ${valHtml(f.start)}</span>`);
-  const title = row.more == null && !branch ? ` title="${esc(cardPreview(n, 4000))}"` : "";
+  if (f?.changed) notes.push(`<span class="hc-was"${f.was != null ? ` title="was ${esc(f.was)}"` : ""}>${f.was != null ? "was " + valHtml(cardShortText(f.was)) : "new"}</span>`);
+  if (f?.start != null) notes.push(`<span class="hc-was" title="starts at ${esc(f.start)}">starts at ${valHtml(cardShortText(f.start))}</span>`);
+  const title = row.more == null ? ` title="${esc(n?.note ? cardLine(n, 4000) + " (" + n.note + ")" : cardLine(n, 4000))}"` : "";
   return { name:`<span class="hc-n" style="padding-left:${row.depth * 1.5}ch">${tw}${dot}${key}</span>`, value:`<span class="hc-v"${title}>${val}${notes.join("")}</span>`, branch };
 }
 // the width of the names' column, in characters: the longest shown, as a watch window lines up
@@ -5984,7 +6039,7 @@ function cardFlowHtml(r, rows) {
   const cols = steps.map(s => cardHidden.has(s.name) ? "1.7em" : "minmax(9ch, max-content)");
   const subject = (r.path || r.name || "").split(/[.[]/).pop();
   const now = r.state?.kind === "now" ? (r.state.step ? `${r.state.step} step${r.state.step === 1 ? "" : "s"} ago` : "now") : r.time?.asked === "compile" && r.time?.ran ? "while compiling" : "the value";
-  let html = `<div class="hc-flowwrap"><div class="hc-flow mono" role="grid" style="--namew:${cardNameWidth(rows)}ch;--cols:var(--namew) minmax(12ch, max-content) ${cols.join(" ")}">`;
+  let html = `<div class="hc-flowwrap"><div class="hc-flow mono" role="grid" style="--namew:${cardNameWidth(rows)}ch;--cols:var(--namew) minmax(10ch, max-content) ${cols.join(" ")}">`;
   html += `<div class="hc-fh" role="row"><span class="hc-n">field</span><span class="hc-fv" title="the value itself, with every field">${esc(now)}</span>`;
   for (const s of steps) {
     const place = !s.place ? "" : s.place.cell != null ? `cell ${s.place.index + 1}` : `${s.place.file} ${s.place.line}`;
@@ -6002,7 +6057,7 @@ function cardFlowHtml(r, rows) {
       if (cardHidden.has(s.name)) { html += `<span class="hc-fc hidden">${x ? `<span class="hc-tick" title="${esc(s.name)} says ${esc(x.said || "")}">•</span>` : ""}</span>`; continue; }
       if (!x) { html += `<span class="hc-fc"></span>`; continue; }
       const text = x.said ?? "";
-      html += `<span class="hc-fc said${s.i === last ? " wins" : ""}" title="${esc(s.name)}: ${esc(row.field.name)}: ${esc(text)}">${valHtml(text)}</span>`;
+      html += `<span class="hc-fc said${s.i === last ? " wins" : ""}" title="${esc(s.name)}: ${esc(row.field.name)}: ${esc(text)}">${valHtml(cardShortText(text))}</span>`;
     }
     html += `</div>`;
   });
@@ -6021,7 +6076,7 @@ function historyHtml(r) {
   h.forEach((s, k) => {
     const when = s.step === "now" ? "now" : s.step === "start" ? "start" : `${s.step} ago`;
     html += `<div class="hc-step${card.sel === k ? " sel" : ""}" data-step="${k}"><span class="hc-when">${when}</span>${valHtml(s.event)}`;
-    for (const c of s.changed) html += `<div class="hc-hrow"><span class="k-fld">${esc(c.name)}</span>: ${valHtml(c.value)}${c.was != null ? `<span class="hc-was">was ${valHtml(c.was)}</span>` : ""}</div>`;
+    for (const c of s.changed) html += `<div class="hc-hrow" title="${esc(c.name)}: ${esc(c.value)}${c.was != null ? " (was " + esc(c.was) + ")" : ""}"><span class="k-fld">${esc(c.name)}</span>: ${valHtml(cardShortText(c.value))}${c.was != null ? `<span class="hc-was">was ${valHtml(cardShortText(c.was))}</span>` : ""}</div>`;
     html += `</div>`;
   });
   const said = [];

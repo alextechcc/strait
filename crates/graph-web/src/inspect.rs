@@ -4,9 +4,9 @@
 //! compiling.
 //!
 //! "Now" is the session's program as it runs: the values given to its inputs (the last
-//! `/api/tree`), and the events handed in to its page on events (or sent from the Events
-//! pane), handed in again to the program the cells make, so that the card says what the
-//! page says. Who wrote each field is the compiler's: the statement that gives it; a
+//! `/api/tree`); or, for a page on events, the events handed in to it (or sent from the
+//! Events pane), handed in again to the program the cells make, as the page runs it (with no
+//! values given), so that the card says what the page says. Who wrote each field is the compiler's: the statement that gives it; a
 //! statement of the cells is told as its cell and the definition it is in.
 
 use super::*;
@@ -77,7 +77,7 @@ fn node_json(n: &Node, ev: &dyn Fn(&str) -> Option<String>, place: &dyn Fn(&Plac
         }),
         Node::Scalar { text, suffix } => json!({ "scalar": text, "suffix": suffix }),
         Node::Text(t) => json!({ "text": t }),
-        Node::Set { text, name, waits, .. } => json!({ "set": name.clone().unwrap_or_else(|| text.clone()), "definition": name.as_ref().and_then(|n| ev(n)).unwrap_or_else(|| text.clone()), "waits_for": waits }),
+        Node::Set { text, name, waits, note, .. } => json!({ "set": name.clone().unwrap_or_else(|| text.clone()), "definition": name.as_ref().and_then(|n| ev(n)).unwrap_or_else(|| text.clone()), "waits_for": waits, "note": note }),
         Node::Never(why) => json!({ "never": why }),
         Node::Fold { fields, members, endless, list } => json!({ "fold": { "fields": fields, "members": members, "endless": endless, "list": list } }),
         Node::SameAs(p) => json!({ "same_as": p }),
@@ -343,8 +343,12 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
                 }
                 v
             };
+            // a page on events runs on the program as typed (`notebook.rs`, `start_live`: the
+            // values the Inputs pane gives are not its), so its events are handed in again to
+            // that program: with them, a topic given a value (`alarms: []`) would be a list,
+            // no address (`E-EVENTS: … has a to that is no address`)
             if live {
-                with_live(&src_now, &handed, |p| read(p))?
+                with_live(&b.src, &handed, |p| read(p))?
             } else {
                 let p = crate::worker::compile(&src_now).ok().map_or_else(|| compiled.clone(), Ok)?;
                 read(&p)
@@ -366,7 +370,7 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
     } else if let Time::Step(k) = time {
         json!({ "kind": "now", "step": k, "after_events": handed.len() })
     } else if time == Time::Now && ran {
-        json!({ "kind": "now", "after_events": handed.len(), "given": !given.trim().is_empty() })
+        json!({ "kind": "now", "after_events": handed.len(), "given": !live && !given.trim().is_empty() })
     } else if a_set {
         json!({ "kind": "set" })
     } else if out["known"] == true {

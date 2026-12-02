@@ -423,7 +423,7 @@ fn the_names_every_program_sees_are_frozen() {
         "tool_field_use", "tool_fields_in", "tool_found_diagnostics", "tool_index_begins",
         "tool_lower", "tool_lower_at",
         // (branch `hover-card`: the steps a value is narrowed through, the card's flow)
-        "ToolSaid", "ToolStep", "tool_flow_below", "tool_flow_chain", "tool_flow_copies",
+        "ToolSaid", "ToolStep", "tool_flow_below", "tool_flow_chain", "tool_flow_copies", "tool_flow_near", "tool_flow_near_next",
         "tool_flow_next", "tool_flow_order", "tool_kept", "tool_said", "tool_said_by",
         "tool_says", "tool_step", "tool_steps", "tool_tested"
     ];

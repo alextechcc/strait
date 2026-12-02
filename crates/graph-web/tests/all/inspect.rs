@@ -172,6 +172,8 @@ fn a_handler_and_its_history() {
     assert!(!v["value"].to_string().contains("?"), "{v:#}");
     assert!(lines(&v).iter().any(|l| l.starts_with("received: [{ id: Push")), "{:?}", lines(&v));
     assert_eq!(steps(&v), ["EventHandler", "Door", "front"]);
+    // a length is the set it is in, by name (below 2^63: `Int64: >= 0`)
+    assert_eq!(val(&v, "pushes"), "Int64: >= 0", "{v:#}");
     // the library's step: the compiler's text where the outline has none
     assert!(said(&v, "EventHandler", "history").unwrap().starts_with("[{ ..h"), "{v:#}");
     assert_eq!(said(&v, "Door", "pushes").as_deref(), Some("received.len"));
@@ -303,3 +305,34 @@ fn a_running_event_program_now() {
     assert_eq!(val(&back, "reading"), "20f64", "{back:#}");
     assert_eq!(back["state"]["step"], 1);
 }
+
+/// The card of a running page once the Inputs pane has given values (`/api/tree`): the page
+/// runs on the program as typed, so its events are handed in again to that program, not to
+/// one where the topic `alarms` is given a list (which would be no address for `watch_hot`'s
+/// alarms: `E-EVENTS`).
+#[test]
+fn a_running_page_with_inputs_given() {
+    let mut b = thermostat();
+    let cells = b.cells_json();
+    let ran = post(&b.app, &mut b.sid, "/api/notebook", &[("cells", &cells)]);
+    let page = ran["results"].as_array().unwrap().iter().find(|r| r["live"] == true).unwrap_or_else(|| panic!("no page: {ran:#}"))["id"].as_str().unwrap().to_string();
+    let a = post(&b.app, &mut b.sid, "/api/page_event", &[("cell", &page), ("handle", "SetTarget: { to: hall, celsius: 22f64 }")]);
+    assert!(a.get("error").is_none(), "{a:#}");
+    let given = json!([["alarms", "[]", "value"], ["limit", "25f64", "value"]]).to_string();
+    let r = b.app.handle(&Request { method: "GET".into(), path: "/api/tree".into(), query: format!("given={}", enc(&given)), body: String::new(), session: b.sid.clone(), client: None });
+    let t: Value = serde_json::from_str(&r.body).unwrap_or_else(|_| panic!("{}", r.body));
+    assert!(t["given_src"].as_str().is_some_and(|g| g.contains("alarms")), "the Inputs pane gave alarms a value: {t:#}");
+    let now = b.card("hall", 0, &[]);
+    assert!(now.get("error").is_none() && now["state"]["kind"] == "now", "{now:#}");
+    assert_eq!(val(&now, "target"), "22f64", "{now:#}");
+    // the steps, nearest first read back: the program's (`hall`, `Thermostat`), then the
+    // library's, the most general (`EventHandler`) last
+    assert_eq!(steps(&now), ["EventHandler", "Html", "Component", "Thermostat", "hall"], "{now:#}");
+    // while compiling: a set of texts a template writes is the texts it is, never a regex
+    let t = b.card("hall", 0, &[("time", "compile")]);
+    for f in ["html", "display"] {
+        let v = val(&t, f);
+        assert!(!v.starts_with("r\"") && (v.starts_with("f\"") || v.starts_with('"') || v == "Str"), "{f}: {v}");
+    }
+}
+

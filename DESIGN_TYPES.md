@@ -977,21 +977,70 @@ narrowed through. The choices:
   where it stands, the Fields | Flow switch), the doc's first sentence, then one row per
   field, `name: value`, names in a column as wide as the longest shown, values on one line
   (cut, the whole in the row's title, wrapped when the row is selected). A field nobody
-  narrowed shows its set. A struct or list is closed with its value on one line beside its
-  arrow (`▸ view { content_type: "text/html", … }`), and opens in place; what the server has
-  not sent (a depth not printed, `Self`, a name) is asked for with its path open. A list of
+  narrowed shows its set. A struct or list is closed, in its short form beside a caret left
+  of its name (`▸ view {..}`; "Short forms", below), and opens in place into indented rows;
+  what the server has not sent (a depth not printed, `Self`, a name) is asked for with its
+  path open. A list of
   more than 100 opens by hundreds. Where a field is written (the step that narrows it last,
   else its statement) shows faintly on the row's hover. What the last event changed has a dot
   and "was …"; while compiling, "starts at …".
 - **Flow: a table read right to left.** Rows are the Fields view's rows; the first two
   columns the field and the value (now, a step ago, or while compiling); then a column for
-  each step, the value's own braces first and the most general (`EventHandler`) last, each
-  header `← name place ×`. A cell is what that step says of the field, shaded; the step that
+  each step, the value's own braces first and the most general (`EventHandler`) last ("The
+  order of the steps", below), each header `← name place ×`. A cell is what that step says of the field, shaded; the step that
   narrows it last more strongly. A step's column hides to a thin strip with its name upright
   (click to show it again). The view and the hidden steps (by name) are kept in the browser
   (`localStorage`, `graph.card.view`, `graph.card.hidden`, read and written in `try`). The
   value's column cannot be hidden. On a phone the card is the sheet across the bottom and the
   table scrolls sideways inside it.
+- **Short forms (branch `hover-card-2`; the designer: nested values made the columns wide
+  and stretched the card far to the right, "it should be like `{..}` … and then only show if
+  you expand out the thing like a debugger in the leftmost side with a caret").** Nothing
+  nested is written on a row, in either view or any column: a struct is `{..}` (`{}` with no
+  field), a list `[3 items]` where its length is known, else `[..]` (`[]` empty); a set is
+  its text with each group of more than one part closed (`None | {..} | {..}`; a group of
+  one part stays: `[F64; _]`, `{ id }`), and so is what a step says in the Flow view
+  (`div: {..}`, `match receive {..}`, `(format: {..}).text`; what is in quotes is left as it
+  is). A caret left of the name opens the value into indented rows below, as a debugger's
+  watch window does. Columns are capped (the value 26 characters, a step 24): a value longer
+  than its column is cut with an ellipsis, and the whole value, on one line, is the row's
+  title (shown on hover).
+- **A set of texts is the texts it is, never a regex.** A set the compiler keeps as a regex
+  it wrote (the texts a template writes: `display`, `html`) is written as the language writes
+  such a set (`textsets::readable`, on the regex's tree, for any set of texts, not by field):
+  the texts with each part that varies as its set, `f"<div><p>{Str}</p>…"`, a choice
+  `"on" | "off"`, or `{"heating" | "off"}` inside one. Where a part is none of those (a class
+  of characters, a repetition), it is `Str`, noted "some of the texts" (the row's title says
+  the set was too intricate to write out). A regex the program wrote (`r"[a-z]+"`,
+  `RegexV::written`) is written as written. Only the card does this (`set_text` with
+  `text_selves`); the messages still write the regex.
+- **Lengths** (and other whole numbers up to a sized type's far end) are written by that
+  type, narrowed at the other end (`range_text`): a length is `Int64: >= 0` (the evaluator's
+  bound below 2^63), not `Int: >= 0: <= 9223372036854775807`; `Nat` stays `Nat`. A list
+  `set_text` cannot list is `List` (it wrote "a list worked out a member at a time").
+- **The order of the steps (branch `hover-card-2`; the designer: `Thermostat`, the
+  program's own definition, sat right of `Component` and `Html`).** Read left to right, the
+  Flow view's columns are: the value; then the program's own definitions, nearest first;
+  then the library's (and an included file's), the most general at the far right. Nearer is
+  by the narrowing chain, not by file: a name the value's `:` chain or a copy in its braces
+  names (`hall: Thermostat: Component: { … }`: `Thermostat`, then `Component`, in the order
+  written) is one step out, a name those name one more, and so on (breadth first through the
+  program's names). The library's names are taken from the nearest name of the program that
+  reaches them, and from each along the library's chains, each name left of every name it
+  narrows. So `hall: Thermostat: Component: { … }`, with `Thermostat: EventHandler: { … }`
+  and the library's `Component: Html: { … }`, reads `hall`, `Thermostat`, `Component`,
+  `Html`, `EventHandler`: `Component` is reached from `hall` itself, `EventHandler` only from
+  `Thermostat`, a step further. `ToolCard.steps` keeps the most general first (the list read
+  back): `tool_steps` (`tool_flow_near`, then `tool_flow_order` over the library's names) in
+  the language, `order_flow` in the compiler's card, and the agreement test checks that they
+  give the same steps in the same order. (Before, each name's chain was walked in turn, each
+  name after those it narrows: `hall`, `Component`, `Html`, `Thermostat`, `EventHandler`.)
+- **A running page's card follows the page.** A page on events runs on the program as
+  typed (`notebook.rs`, `start_live`): the values the Inputs pane gives are not its. Its
+  card hands its events in again to that same program (`inspect.rs`, `with_live(&b.src, …)`),
+  not to the program with the values given: there the topic `alarms`, given `[]`, was a
+  list and no address, and Events 7's card stopped at `E-EVENTS: watch_hot's send has a to
+  that is no address`.
 - **Keys** (a pinned card): V the other view, ↑↓ a row, → opens, ← closes (or goes to the row
   of the value it is in), Enter makes the row's value the subject (Backspace back), H the
   history, T while compiling, `,` `.` a step back and forward, C copies, U, F12, D, R as

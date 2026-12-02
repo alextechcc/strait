@@ -984,15 +984,24 @@ tool_card_outside: { file: ToolFile, text: Str, d: ToolDef, index: ToolIndex, va
     _ => { name: d.name, def: d, tests: false, doc: None, sets: [], definition: None, steps: [] },
 } };
 
-/// The steps the value of the name `name` is narrowed through, the most general first: those
-/// of each name it narrows (its entry's `from`, in order), each once, then its own. A name
-/// copied in with `..` says nothing of a field the braces that copy it write (`w` of
-/// `bigger: { ..kitchen, w: 5 }` is `bigger`'s alone). A value narrowed from an id or a set
-/// written with no braces (`Int`, under `Int32`) is a member of it, with no fields of its own:
-/// it has none.
+/// The steps the value of the name `name` is narrowed through, the most general first; read
+/// the other way, nearest first (DESIGN_TYPES §8, "The order of the steps"): the value's own,
+/// then the file's names it is narrowed from, nearest first (`tool_flow_near`: breadth first
+/// through the `:` chains and copies, in the order written), then the names of the files
+/// around, taken from the nearest name of the file that reaches them, each before every name
+/// it narrows (`tool_flow_order`: the most general last). For `hall: Thermostat: Component:
+/// { … }`, with `Thermostat: EventHandler: { … }` and the library's `Component: Html: { … }`:
+/// `hall`, `Thermostat`, `Component`, `Html`, `EventHandler`. Each name once. A name copied in
+/// with `..` says nothing of a field the braces that copy it write (`w` of `bigger: {
+/// ..kitchen, w: 5 }` is `bigger`'s alone). A value narrowed from an id or a set written with
+/// no braces (`Int`, under `Int32`) is a member of it, with no fields of its own: it has none.
 tool_steps: { file: ToolFile, text: Str, name: Str,
     names: _: file.names,
-    order: List: (tool_flow_order: { ks: [[name, []]], done: [], busy: [], file, entries: names.entries, outside: names.index }).value,
+    reached: List: (tool_flow_near: { ks: [[name, []]], seen: [], near: [], far: [], file }).value,
+    // (`tool_flow_order` lists each name after those it narrows: given the entries the other
+    // way, those reached from a nearer name come last, so nearest once the list is read back)
+    outer: List: (tool_flow_order: { ks: reached[1].reversed, done: [], busy: [], file, entries: names.entries, outside: names.index }).value,
+    order: List: [..outer, ..reached[0].reversed],
     tested: List: [k for k in order, t in (tool_tested: { k: ^k[0], entries: names.entries, outside: names.index }).value],
     value: List: match tested {
         [] => [s for k in order, s in (tool_step: { file, text, k: ^k[0], skip: ^k[1], entries: names.entries, outside: names.index }).value],
@@ -1004,6 +1013,36 @@ tool_tested: { k: Str, entries: List, outside: _, value: List: match (tool_entry
     en: ToolEntry => match en.tests { true => [k], false => [] },
     _ => [],
 } };
+/// The names of the file the value of `ks[0]` is narrowed from, nearest first: breadth first
+/// through each name's `:` chains and copies, in the order written (each `[name, skip]`: the
+/// fields a copy replaces); and the names of the files around those name (`far`), in the
+/// order reached, not followed further here. `[near, far]`.
+tool_flow_near: { ks: List, seen: List, near: List, far: List, file: ToolFile, value: List: match ks {
+    [] => [near, far],
+    [k, ..more] => (tool_flow_near_next: { k, more, seen, near, far, file }).value,
+} };
+tool_flow_near_next: { k: List, more: List, seen: List, near: List, far: List, file: ToolFile,
+    kn: Str: k[0],
+    mine: List: [x for x: SyntaxStatement: { left: SyntaxName: { name: == kn } } in file.statements],
+    fresh: Bool: not (kn is in seen),
+    // (`[mine?, fresh?]`: a name of the file is followed, one of the files around kept)
+    at: List: match [fresh, mine] {
+        [true, [_, ..]] => [true, false],
+        [true, []]      => [false, true],
+        _               => [false, false],
+    },
+    below: List: match at[0] {
+        true  => [r for s in mine, r in (tool_flow_chain: { s, skip: k[1] }).value],
+        false => [],
+    },
+    value: List: (tool_flow_near: {
+        ks:   [..more, ..below],
+        seen: [..^seen, kn],
+        near: match at[0] { true => [..^near, k], false => ^near },
+        far:  match at[1] { true => [..^far, k], false => ^far },
+        file,
+    }).value,
+};
 /// The names reached from `ks` (each `[name, skip]`: the fields a copy replaces) through each
 /// name's `:` chains and copies, those it reaches before each name (`done`, in order; `busy`:
 /// the names whose own are being found, so that a name that narrows itself ends).

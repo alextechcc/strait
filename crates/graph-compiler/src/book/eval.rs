@@ -2845,7 +2845,14 @@ impl Ev {
                 self.text_lits.insert(at, t.clone());
                 Ok(V::Val(Value::Str(t)))
             }
-            K::Regex(r) => self.regex_value(r, e.span),
+            K::Regex(r) => {
+                let v = self.regex_value(r, e.span)?;
+                // (a regex written as one, `r"[a-z]+"`: the card writes it as written)
+                if let V::Regex(x) = &v {
+                    x.written.set(true);
+                }
+                Ok(v)
+            }
             K::Is { value, pattern } => self.eval_is(e, value, pattern, env),
             K::Bool(b) => Ok(V::Val(self.cx.bool_val(*b))),
             K::Name(n) => {

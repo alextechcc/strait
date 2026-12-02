@@ -849,19 +849,19 @@ coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
   the tree's: the two can differ in how a numeral or a text is written. A printer of the tree
   in the language (formatting) settles it. A name of the library has no definition on its
   card (the outline holds no text).
-- **The hover card (branch `hover-card`) — what is left.** (1) The card's replay of a page
-  the browser runs stops: once the Inputs pane gives the session's inputs (`given`), the card
-  of a running program hands the page's events in again to the program with those values
-  (`inspect.rs`, `with_live(src_now, …)`) and Events 7 stops with `E-EVENTS: watch_hot's
-  send has a to that is no address` (on the base commit too); the same events handed in
-  with no values given (`tests/all/inspect.rs`, `a_running_event_program_now`) work. A
-  topic given a value by the Inputs pane is no topic any more: what `given` may hold of a
-  page on events is the question. (2) A list's length is written `Int: >= 0: <=
-  9223372036854775807` (the evaluator's bound below 2^63): `Int64: >= 0` would say the same
-  set by name; the set's text is `set_text`'s, used by messages too. (3) A nested struct's
-  fields have no `said` (only the value's own fields have a flow). (4) `set_text` writes a
-  list it cannot list "a list worked out a member at a time" (a `parts` of a page): the set
-  is `List`.
+- **The hover card (branches `hover-card`, `hover-card-2`) — what is left.** Done on
+  `hover-card-2` (DESIGN_TYPES §8): short forms (`{..}`, `[3 items]`, a caret to open), a
+  set of texts as the texts it is (`f"<div>{Str}…"`, never a regex), lengths `Int64: >= 0`,
+  `List` for a list not at hand, the steps nearest first (`hall`, `Thermostat`, `Component`,
+  `Html`, `EventHandler`), and a running page's card on the program the page runs (the
+  `E-EVENTS` after the Inputs pane gave values: the topic `alarms`, given `[]`, was a list
+  and no address). Left: (1) a nested struct's fields have no `said` (only the value's own
+  fields have a flow), so a nested row's step cells are empty. (2) A set of structs not
+  named by one definition reads `None | {..} | {..}` (`hall.receive`, whose statement says
+  `None | SetTarget | Reading`): naming a struct set by the definition it narrows, with the
+  fields a library adds, would read better. (3) The Inputs pane offers a page on events'
+  topics (`alarms`) as inputs, and the values it gives them are not the page's (the page runs
+  on the program as typed): what `given` may hold of a page on events is the question.
 - **Completion** offers no names of the scopes inside braces or patterns (the walk keeps no
   scope at a position), and after a `.` only the fields of a name of a file (`k.`), not of a
   field or a longer path (`k.room.`).
