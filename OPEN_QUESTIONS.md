@@ -7693,6 +7693,14 @@ shouldn't use it - I guess unless you're doing like bold and italic and stuff."
   the goal: **one way for events to be made**, not both `on…` fields and `receive`. The design
   pass compares the two single ways (everything through `receive`; everything through `on…`)
   and recommends one.
+- **Identity is the path; no `id`** (designer, same day, as a direction): "What happens if we
+  consider path identity and get rid of id?" A value is identified by the path where it is
+  made; a kind by its definition. For rows that move: "we need some way to define it by key/id
+  or something, in a simple way, perhaps we just use id for html and generate it with some
+  logical handle, and the html lib does the diffs based on that, it's a semantic thing not an
+  identity thing." So a row's key is page data written in `html.graph` (an attribute the diff
+  matches on, made from a logical handle such as the todo's own key), not the language's
+  identity.
 - The designer: these are "not like 'never divert from this no matter what' decisions, but a
   direction". Design passes follow them as a direction, and propose a departure, with reasons,
   where a better shape turns up.
