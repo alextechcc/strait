@@ -34,8 +34,7 @@ time. The library keeps the rest, in pairs: one for this step, one for every ste
 Init: { id };
 EventHandler: h: {
     events: [Event; _],
-    taken:  _,
-    event:  Init | taken,
+    event:  Init | in steps[0..1],
     sent: match [x for "send": x in h] {
         []           => [],
         [many: List] => [..many, ..(state.sent ?? [])],
@@ -60,10 +59,10 @@ EventHandler: h: {
 | the value before it | `state`: the handler before this event | `states`: the handler before each, newest first |
 
 - **`event`** is the event this step is about: `Init` at the start, then one of the kinds the
-  handler takes. Nobody narrows it to one value (it is written `Init | taken`, `taken` a value
-  nobody narrows): while the program runs, the runtime narrows it at each step to that step's
-  event, and at the start to `Init`. So a handler's start and
-  its updates are one `match`: start values go in an `Init =>` arm.
+  handler takes. It is written `Init | in steps[0..1]`: `Init`, or the newest of its steps,
+  whose members are the kinds it takes. Nobody narrows it to one value: while the program runs,
+  the runtime narrows it at each step to that step's event, and at the start to `Init`. So a
+  handler's start and its updates are one `match`: start values go in an `Init =>` arm.
 - **`events`** is every event the handler took, newest first, each with its `place`. Nobody
   narrows it, so it is the handler's **input**: Rust hands events into it, and an event sent
   inside the program to the handler goes into it. Nothing subscribes and nothing delivers.
