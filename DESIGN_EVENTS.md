@@ -786,113 +786,127 @@ the shape of what is written, never by a name.
 - **A pattern written in the prelude reads only the prelude's names**: `join`'s `[p, q, ..more]`
   made a name `p`, not a test of `html.graph`'s paragraph.
 
-## 10. Components are elements, one way to make events, identity by path
+## 10. Components are elements; which events a value takes; identity by path
 
-Design pass, 2026-12-01; revised the same day for identity by path, with no `id`.
+Design pass, 2026-12-01; rewritten the same day to say only what the designer has decided, with
+the open choices shown as open.
 
-Not built. This section turns the designer's decisions of 2026-12-01 (OPEN_QUESTIONS 133, its
-decision notes) into one shape. The designer gave them as a direction, not as fixed rules, so
-where this pass found a better shape it says so (10.9). Three choices are the designer's and stay
-open: **one way to make events** (question 134), **the names of a handler's fields, and `Init`**
-(question 135), and **identity with no `id`** (question 136: which definitions are kinds, which
-places take events, and how an event reaches the outside with no `to`). The identity and events
-page's decisions 1–3 (one `id`, bare names, routing with no `to`) are superseded by 10.5. The page
-`web-components.html` is the same design, written for reading cold.
+Not built. This section collects the designer's decisions of 2026-12-01 (OPEN_QUESTIONS 133 and
+its notes, 135's direction, 137, and the newest note of 134), given as a direction, not as fixed
+rules. What is still open is marked **open**, with the designer's own options; a recommendation
+is marked *recommended* and is not a decision. The page `web-components.html` ("Components and
+Events") says the same for reading cold.
 
-The examples use the names question 135 recommends: a handler writes `on` (the kinds of event
-that define it; was `receive`/`receives`) and `sends`; the library gives `latest` (the newest
-event, `Init` before any; was `receive`/`event`), `events` (every event so far, newest first;
-was `received`), `previous` (the value one step ago, `history[1]`) and `sent`. They use design A
-of question 134 (elements take the browser's events through `on`; nothing has `on…` fields), and
-question 136's recommendations: no `id` anywhere, a kind is a definition that narrows `Event`,
-a value's identity is the path where it is made. Attributes follow the designer's later
-decision (10.1): the ones HTML knows are fields of the element (`input: { placeholder: "name"
-}`), the rest in `attrs`.
+An earlier version of this section built an events model the designer never asked for: an `on`
+field listing the browser's events on each element, a holder listing another element's events
+with `in plus.events`, values reading another element's events (`plus.events.len`), and doors
+(`Outside`) for events leaving the program. It is withdrawn (OPEN_QUESTIONS 134, "The designer's
+own framing"), and nothing below depends on it.
+
+**Decided, as a direction:**
+
+- A component is the element it narrows (`Row: li: { … }`): a literal web component. No `view`,
+  no `Component` set.
+- What is inside an element is `inner`: a text, one element, or a list (lists inside are
+  flattened). It replaces `body` and `children`; `body` is only the name of the `<body>` element.
+- Well-known HTML attributes are top-level fields of the element, typed by a table in
+  `html.graph` generated from the standard. Unknown attributes go in `x_attrs`. A library such as
+  `htmx.graph` adds its attributes to the table, so they are written at the top level. A
+  component's own fields are in no table and are never written out.
+- Bold and italic are elements (`i: { inner: "care" }`). A markup template may come later.
+  Direct HTML is an escape hatch for trusted markup.
+- An f-string is a `Template { template, values, value }` that keeps its holes; `t"…"` goes;
+  an element's markup is `Html: f"<{element}…>{inner}</{element}>"` (question 137).
+- There is no single model: state stays with each handler.
+- One place where a value's events are said, never duplicated (which place is open: 10.2).
+- The names `event`, `events`, `state`, `states`; `Init` is the first event; a bare kind in a
+  pattern is matched as that set (10.3).
+- Identity is the path where a value is made; there is no `id`. Braces make a value; a name
+  reads one. Rows made by a `for` are at their place in the list. A row that moves is matched by
+  the page's diff through HTML's `id` attribute, which the program makes from a handle it has:
+  page data, not identity (10.5).
+
+**Open:** which events a value takes (question 134, 10.2); how an event leaves the program, or
+reaches another value, now that `to` is gone (question 136 C, 10.5); which definitions are kinds
+and which places take events (question 136 A and B, 10.5, with recommendations).
+
+Examples that need events are written in option 3 of question 134 (no list: the events are worked
+out from the kinds the `match` names), the coordinator's recommendation, **not chosen yet**. Each
+such block says so. In them a value takes the events that happen to it, and others read its
+fields; nothing reads another value's events.
 
 ### 10.1 What a component is
 
-**A component is the HTML element it narrows.** `Row: li: { … }` is an `li`: what the program
-holds is what the page shows, one element per component, and the element's own tag is its tag.
-There is no `view`, no second value and no `Component` set: a component is any element narrowed
-with fields of its own.
+**A component is the HTML element it narrows** (decided). `Row: li: { … }` is an `li`: what the
+program holds is what the page shows, one element per component, and the narrowed element's tag
+is its tag. There is no `view`, no second value and no `Component` set.
 
 ```graph
-Clicks: button: {
-    on:       Click,
-    count:    events.len,
-    class:    ["btn"],
-    children: [f"{count} clicks"],
+Row: li: {
+    words: Str,                  // the row's own: in no table, never written out
+    done:  Bool,
+    class: match done { true => ["done"], false => [] },
+    inner: words,
 };
-clicks: Clicks: {};          // braces: one Clicks made here; its identity is the path `clicks`
-// <button class="btn" data-at="clicks">0 clicks</button>
+// { ..Row, words: "milk", done: true } is <li class="done">milk</li>
 ```
 
-- **An element's fields** (decided by the designer, 2026-12-01, *revising* "attributes only in
-  `attrs` and `class`" of question 133: "ok yeah attrs: for the unknown properties sounds fine,
-  with the well known ones at top level, with defined types/properties").
-  `element` is its tag and `children` what is inside. A field whose name `html.graph`'s table of
-  HTML's well-known attributes lists for that element (the global ones such as `id`, `class`,
-  `title`, `hidden`, and the element's own, such as `input`'s `placeholder`, `value`, `type_`)
-  is written as that attribute, and must fit the set the table gives it. Attributes outside the
-  table (`data-*`, `aria-*`, `hx-*`, a custom element's own) go in one nested struct,
-  `attrs`, named as today (`hx_post` is `hx-post`). Every other field is the component's
-  own and is never written out: `color`, `done`, `words` cannot leak. `NotAttr`,
-  `handler_fields` and the special `receive` → `hears` arm of `attributes_of` go. (The `key`
-  field goes too: the page's diff matches on HTML's `id` attribute, 10.5.)
-- **The tables.** `html.graph` holds, as data in the language, HTML's well-known attributes
-  (about 30 global, and about 250 element and attribute pairs over some 110 elements, with each
-  attribute's set: a Boolean attribute is `Bool`, an enumerated one its keywords) and the
-  browser events each element can take (about 85 event handlers, most of them global). They are
-  generated once from machine-readable sources, MDN's `browser-compat-data` (`html.elements.*`,
-  `html.global_attributes`) checked against the WHATWG standard's attribute index, and W3C's
-  `@webref/events` with `@webref/elements` for which events reach which element; a `cargo graph`
-  command regenerates them, as the tree-sitter grammar is generated. A program writes only the
-  attributes and events it uses; an `on` that lists an event its element cannot take does not
-  build.
-- **Considered and not taken**: every attribute in `attrs` (`input: { attrs: { placeholder:
-  "name" } }`, the first draft of this pass: explicit, but a level of braces on every attribute
-  of every element), and every field written out ("our language is data", but a component's
-  `color`, `done` and `words` would leak into the page).
-- **`children` on every element**, components and plain elements alike (`p: { children: ["Hi"]
-  }`): one name for one thing. Its set is today's `body`'s: a node or a list of nodes, a list
-  inside a list flattened, so `children: "Save"` and `children: ["Save"]` are one page. The
-  rename also frees `body`, which today is both a field and the `<body>` element (`frame` wrote
-  `^body` to reach the element).
-- **Plain elements and components alike**: `a: { href: "/", children: ["Home"] }`. A component
-  is an element, so the rule cannot differ between them. The cost: a component's own field
-  named like an attribute its element knows is written out (a card's `title` would be a tooltip),
-  so it takes another name (`heading`), and a lint says when a component's field meets the table.
-  A custom element may list its own attributes in its definition's `known`, as a web component
-  lists its `observedAttributes`.
-- **`class` is a list of texts**, written in order, the empty ones left out, no attribute when
-  none is left: `class: ["btn", (variant: { name: "btn", of: color }).class]`.
-- **The tag** is the narrowed element's `element`; nothing derives it from the component's name
-  (that would be a rule over spelling). A program that wants a custom element writes its tag as
-  any element is written: `TodoRow: Element: { element: "todo-row" }`. Nothing else is needed.
-- **Direct HTML** (`Html: t"…"`) stays, for small inline markup inside a text: `p: { children:
-  ["Made with ", Html: t"<i>care</i>"] }`. The book says to build pages from elements; `i: {
-  children: ["care"] }` says the same.
+*Recommended:* nothing works a tag out from the component's name (a rule over spelling); a
+program that wants a custom element writes its tag: `TodoRow: Element: { element: "todo-row" }`.
+A `<todo-row>` around every `li` would add a node per component to every path, break HTML's
+content rules (`ul` holds only `li`; inside a table the parser moves an unknown element out),
+stop daisyUI's child selectors (`.menu > li`), and leave a `<save-button>` with no `<button>` in
+it unfocusable.
+
+**An element's fields** (decided; the designer: "ok yeah attrs: for the unknown properties sounds
+fine, with the well known ones at top level, with defined types/properties", and "it could be
+x-attrs: {} and then we could have a htmx library which pulls it up to the top"):
+
+- `element` is its tag; `inner` what is inside: a text, one element or a list, lists inside
+  flattened, so `inner: "Save"` and `inner: ["Save"]` are one page.
+- A field whose name `html.graph`'s table of well-known attributes lists for that element (the
+  global ones such as `id`, `class`, `title`, `hidden`, and the element's own, such as `input`'s
+  `placeholder`, `value`, `type_`) is written as that attribute, and must fit the set the table
+  gives it (`placeholder: Str`, `tabindex: Int32`, a Boolean attribute `Bool`, `type_` its
+  keywords).
+- Attributes no library knows (`data-*`, `aria-*`, a custom element's own) go in `x_attrs`,
+  named as today (`data_row` is `data-row`).
+- A library adds to the table: an `htmx.graph` adds htmx's attributes with their sets, so a
+  program that includes it writes `button: { hx_post: "/save" }` at the top level. How a library
+  adds to the table is for the build.
+- Every other field is the component's own and is never written out: `color`, `done`, `words`
+  cannot leak. `NotAttr`, `handler_fields`, the `receive` → `hears` arm of `attributes_of`, `attrs`
+  (now `x_attrs`) and `body` as a field go. The `key` field goes too (10.5).
+- The cost: a component's own field named like an attribute its element knows is written out (a
+  card's `title` would be a tooltip), so it takes another name (`heading`); a lint says when a
+  component's field meets the table.
+
+*Recommended, the tables' source:* data in the language, generated once from MDN's
+`browser-compat-data` (`html.elements.*`, `html.global_attributes`) checked against the WHATWG
+standard's attribute index, and regenerated by a `cargo graph` command as the tree-sitter grammar
+is. The same sources with W3C's `@webref/events` and `@webref/elements` say which browser events
+reach which element; how a program uses that depends on question 134. Roughly 110 elements,
+about 30 global attributes, about 250 element and attribute pairs, about 85 events. A misspelt
+attribute gets a lint.
 
 ```graph
 // html.graph (sketch): one kind of HTML value
-Element: e: EventHandler: Html: {
-    element:    Str,
-    known:      global_attributes,   // data: the attributes this element knows, and their sets
-    takes:      global_events,       // data: the browser events it can take
-    attrs: {},                  // attributes outside the table: data_…, aria_…, hx_…
-    children:   _,                   // a node, or a list of them
-    text:       "<{}{}{}>{}</{}>",
-    with:       [element, (attrs_of: { of: e }).text,   // the fields `known` names, then attrs
-                 [inside for "children": inside in e], element],
+Element: {
+    element: Str,                  // the tag
+    known:   global_attributes,    // data, from the generated table: names and their sets
+    x_attrs: {},                   // attributes no library knows
+    inner:   _,                    // a text, one element, or a list of them
 };
+// its markup is a template (question 137):
+//     Html: f"<{element}{attributes}>{inner}</{element}>"
+// where `attributes` writes the fields `known` names, then x_attrs
 li:    Element: { element: "li" };
-input: Element: { element: "input", known: { ..global_attributes, ..input_attributes },
-                  takes: global_events | Input | Change };
+input: Element: { element: "input", known: { ..global_attributes, ..input_attributes } };
 ```
 
-**Styled components.** A daisyUI component is the element it styles; its own fields work out
-its `class`. Classes a user adds go in `more_classes`, since a copy that writes `class` replaces
-the field whole, as every copy does:
+**Styled components** (*recommended*). A daisyUI component is the element it styles; its own
+fields work out its `class`, a list of texts (written in order, the empty ones left out). Classes
+a user adds go in `more_classes`, since a copy that writes `class` replaces the field whole:
 
 ```graph
 btn: button: {
@@ -904,444 +918,310 @@ btn: button: {
         (variant: { name: "btn", of: look }).class,
         ..more_classes],
 };
-save: { ..btn, color: "primary", more_classes: ["w-full"], attrs: { hx_post: "/save" }, children: ["Save"] };
+// with include "htmx.graph", hx_post is well known; without it, x_attrs: { hx_post: "/save" }
+save: { ..btn, color: "primary", more_classes: ["w-full"], hx_post: "/save", inner: "Save" };
 // <button class="btn btn-primary w-full" hx-post="/save">Save</button>
 ```
 
-A component with parts of its own (a card's heading, what goes inside it, its buttons) names
-them as fields, as a web component names its slots, and works its `children` out from them:
+A component with parts of its own names them as fields, as a web component names its slots, and
+works its `inner` out from them:
 
 ```graph
 card: div: {
     heading: "", content: [], actions: [], more_classes: [],
     class: ["card", "bg-base-100", "shadow-sm", ..more_classes],
-    children: [div: { class: ["card-body"], children: [
-        ..match heading { "" => [], _ => [h2: { class: ["card-title"], children: [heading] }] },
-        ..content,
-        ..match actions { [] => [], _ => [div: { class: ["card-actions", "justify-end"], children: actions }] },
-    ] }],
+    inner: div: { class: ["card-body"], inner: [
+        match heading { "" => [], _ => h2: { class: ["card-title"], inner: heading } },
+        content,
+        match actions { [] => [], _ => div: { class: ["card-actions", "justify-end"], inner: actions } },
+    ] },
 };
 ```
 
-`heading`, not `title`: `title` is an attribute every element knows (a tooltip), so a card field
-of that name would be written on its `div`: the one cost of well-known attributes at the top level.
+**Markup** (decided). Bold and italic are elements: `p: { inner: ["Made with ", i: { inner:
+"care" }] }`. A markup template written in the language (`md"made with *care*"`) may come later.
+Direct HTML, `Html: f"<i>{word}</i>"`, is an escape hatch for trusted markup: `Html` is a
+`Template` that escapes each hole by its kind. `f"Hello {name}"` is `{ template: "Hello {}",
+values: [name], value: … }`; where a `Str` is wanted it gives its `value`. In Rust, a template
+only its `value` is read of is `format!`.
 
-### 10.2 How events are made, and how a click reaches the value that cares
+### 10.2 Which events a value takes (open: question 134)
 
-**One way to make an event: `sends`.** The browser's events are not made by the program: they
-come in from outside, as Rust's do. An element lists the ones it takes in `on`, like any handler,
-and they go into its `events`. Nothing has `on…` fields.
+Today a value's events come two ways: a handler lists the kinds it takes in `receives`, and an
+element makes an event with a field named after the browser's (`button: { onclick: Bump }`). The
+designer: "I said no 'onclick' or such, that there's one place where we list the events we're
+sensitive to, instead of duplicating it."
 
-**A click goes to the element it happened on**: the innermost element around the clicked node
-whose `on` takes `Click` (a click on the `<b>` inside a button is a click on the button). That is
-the DOM's own bubbling, used only to find which element was clicked; it goes no further, and it
-never routes through the program. The browser names the element by its `data-at`, the path where
-the element was made (10.5).
-
-**The value that cares reads it.** Dependencies are implied by what fields read, so a count
-reads its button's events and no event is made at all:
+**Final:** one place, never duplicated. **Open:** which. The designer's options, on one example
+(a button that counts its clicks and goes back to 0 on `Reset`, the program's own event):
 
 ```graph
-Counter: div: {
-    minus: button: { on: Click, children: ["−"] },
-    plus:  button: { on: Click, children: ["+"] },
-    count: plus.events.len - minus.events.len,
-    children: [minus, span: { children: [f"{count}"] }, plus],
+Reset: Event: {};
+
+// 1. `onclick: Click`, typed, and narrowed to make the program's own event (`onclick: Bump`);
+//    HTML elements take a default set (Init | Click | … | Event), so Reset still reaches it
+Clicks: button: {
+    onclick: Click,
+    count:   match event { Init => 0, Click => state.count + 1, Reset => 0 },
+    inner:   f"{count} clicks",
 };
-```
 
-This answers the designer's worry that "the simple cases require generating an event then
-consuming it": in the simple cases there is no event of the program's own, only the browser's
-click, read where it is.
-
-**A value that steps on its elements' events in order lists them in its own `on`**, with `in`,
-which makes a set of a list's members: `in plus.events` is "an event of plus's". One click, two
-readers; nothing is sent, and no event says which element took it (it is in that element's
-`events`).
-
-```graph
-Counter: div: {
-    plus:  button: { on: Click, children: ["+1"] },
-    reset: button: { on: Click, children: ["reset"] },
-    on:    (in plus.events) | (in reset.events),
-    count: match latest {
-        _: Init            => 0,
-        _: in plus.events  => previous.count + 1,
-        _: in reset.events => 0,
-    },
-    children: [span: { children: [f"{count}"] }, plus, reset],
+// 2. one `receives:` list of every event the value matches against
+Clicks: button: {
+    receives: Init | Click | Reset,
+    count:    match event { Init => 0, Click => state.count + 1, Reset => 0 },
+    inner:    f"{count} clicks",
 };
-```
 
-The membership is exact: every event is given its `place` in the whole run as it arrives, so two
-clicks are never equal and a click of `plus`'s is never in `reset.events`. In Rust the arms are the
-two `In` variants, decided when compiling; nothing is searched.
-
-**The program's own kinds stay for what crosses the program's edge or a component's**: a dialog
-sends `Confirmed` and the page around it reads `in dialog.sent`; the server hands in a `Reset`. A
-handler may list both (`on: Reset | (in reset.events)`).
-
-Weighed and not taken:
-
-- *Bubbling through the program to the nearest value that takes the kind.* A `div` with `on:
-  Click` would catch every click inside it, and must then test which element was clicked
-  anyway; which value gets a click depends on where it sits, not on what it says.
-- *A `target` field on each browser event, matched against the element* (`Click: { target: plus
-  }`, the first draft of this pass). It needs a place as data, which only `id` gave; `in
-  plus.events` says the same with what the program already holds.
-- *Only reading, no listing.* A count is a read, but a value set by the newest of two buttons
-  (count, then reset) would have to compare the `place`s of two lists by hand.
-
-**Filters** are narrowings in `on`: `box: input: { on: KeyDown: { key: "Enter" | "Escape" } }`.
-Other keys never leave the browser (`LISTEN`'s `only`).
-
-**What a browser event holds**: its fields flat, no `target.value`; `x` and `y` are from the
-element's corner (a canvas's point). Each is a kind (10.5): it narrows `Event`.
-
-```graph
-Init:     Event: {};                                                 // events.graph
-Click:    Event: { x: Int32, y: Int32, time_ms: Int64 };             // html.graph
-DblClick: Event: { x: Int32, y: Int32, time_ms: Int64 };
-Input:    Event: { value: Str, time_ms: Int64 };
-Change:   Event: { value: Str, checked: Bool, time_ms: Int64 };
-KeyDown:  Event: { key: Str, value: Str, time_ms: Int64 };
-Submit:   Event: { value: Str, time_ms: Int64 };                     // the form's first box, as built
-FocusOut: Event: { value: Str, time_ms: Int64 };
-```
-
-Only the fields a program reads cross from the browser.
-
-### 10.3 `Init`, and the handler's fields
-
-```graph
-EventHandler: h: {
-    on:       Event,                                  // written: what defines it
-    events:   [Event; _],                             // the input: every event so far, newest first
-    steps:    …,                                      // `events`, or what its rate leaves, as today
-    latest:   match steps { [] => Init, [newest, ..] => newest },
-    previous: history[1],
-    sent:     …,                                      // as today, from `sends` when written
-    history:  [{ ..h, steps: ^steps[k..] } for k in 0..steps.len + 1],
+// 3. no list: the compiler works the events out from the kinds the patterns name
+Clicks: button: {
+    count: match event { Init => 0, Click => state.count + 1, Reset => 0 },
+    inner: f"{count} clicks",
 };
+// takes Init | Click | Reset: what the browser forwards and what can be sent to it.
+// A value that reads events without matching names them by the field's set: events: [Click; _]
 ```
 
-- **`Init` is the first step of every handler**: `latest` is `Init` before any event, so the
-  start value and the updates are one `match`: `match latest { _: Init => 0, _: Click =>
-  previous.count + 1 }`. Nobody writes `None |` any more, and `None` keeps one meaning: "sends
-  nothing".
-- **`Init` is not among `events`**: `events.len` counts clicks, not clicks and the start. `Init`
-  is the step before any event, not something that happened to the value.
-- **The tie question 126 could not write is now written**: `latest` is worked out from `steps`
-  in the library, since nobody narrows `latest` (programs write `on`).
-- `previous` has no value at `Init` (no step before the start); an `Init` arm that reads it does
-  not build.
-- In Rust, `Init` is `App::new` (and a row's constructor), as `None` was.
+4. Something else.
+
+Under 1 and 2 the kinds a value matches are written a second time (its `on…` fields or its
+list); under 3 once, where they are matched. Under 1 a click can become the program's own event
+at the element; under 2 and 3 the program's own events are made some other way, today by `sends`.
+
+*The coordinator's recommendation: 3*, the only option where the events are named in exactly
+one place, and the same idea as implied dependencies: what you match is what you take. Under 3,
+a bare name in an event `match` that names no kind is an error, not a new name. The designer has
+not chosen.
+
+Left open with it: how an event one value makes reaches another value, with no `to` (under 1,
+where `onclick: Bump`'s `Bump` goes; under 2 and 3, how a `sends` finds the values that take it).
+The programs of 10.7 need neither.
+
+*Recommended, what a browser event holds:* its fields flat (no `target.value`), `x` and `y` from
+the element's corner, only the fields a program reads crossing from the browser; a pattern that
+narrows a kind (`k: KeyDown: { key: "Enter" }`) names that smaller set, so other keys need not
+leave the browser.
+
+```graph
+Init:    Event: {};                                                 // events.graph
+Click:   Event: { x: Int32, y: Int32, time_ms: Int64 };             // html.graph
+Input:   Event: { value: Str, time_ms: Int64 };
+Change:  Event: { value: Str, checked: Bool, time_ms: Int64 };
+KeyDown: Event: { key: Str, value: Str, time_ms: Int64 };
+Submit:  Event: { value: Str, time_ms: Int64 };                     // the form's first box
+```
+
+### 10.3 The names, and `Init` (decided, as a direction)
+
+The designer: "I feel like the first event should always be Init", and "ok do event(s) and
+state(s) for now as a direction".
+
+| | this step | every step so far | was |
+| --- | --- | --- | --- |
+| the event | `event`: this step's, `Init` at the start | `events`: every event so far, `Init` not counted | `event` (`None` at the start), `received` |
+| the value before it | `state`: the value before this event | `states`: all of those | `history[1]`, `history` |
+
+```graph
+count: match event { Init => 0, Click => state.count + 1 },
+saved: match event { Init => "", k: KeyDown => k.value },
+```
+
+- `Init` is the first event, so the start value and the updates are one `match`; nobody writes
+  `None |` in a set, and `None` keeps one meaning. `events.len` counts clicks, not the start. In
+  Rust, `Init` is `App::new`.
+- A bare kind in a pattern is matched as that set (`Init =>`, not `_: Init =>`); a name is
+  written only where the event's fields are read (`k: KeyDown => k.value`).
+- *Recommended:* `state` has no value at `Init`; an `Init` arm that reads it does not build.
+- `sends` and `sent` (2026-11-30) are unchanged; where a sent event goes is open (10.5).
+- Collisions: a component's own field named `state` (a US state in an address form) or `events`
+  (a calendar's) meets these; it takes another name (`region`, `meetings`), and a lint catches it.
 
 ### 10.4 BrowserPage and the page's diff
 
 ```graph
-BrowserPage: EventHandler: {
-    children: _,
-    parts:    (parts_of: { at: [], nodes: (nodes_of: { of: children }).nodes }).parts,
-    on:       in parts,
-    whole:    Patch: { changes: (Diff: { from: [], to: children }).changes },
-    sends:    match latest {
-        _: Init    => whole,
-        c: Changed => (patch_of: { changes: (part_changes: { change: c }).changes }).patch,
-    },
-    joined:   EventHandler: { events: connected, sends: match latest { _: Connected => whole, _ => None } },
-};
-page: BrowserPage: { children: [h1: { children: ["Shopping"] }, todos] };
+page: BrowserPage: { inner: [h1: { inner: "Shopping" }, todos] };
 ```
 
-- The page is no element: it is the place the host shows its `children` in, and every path
-  starts there (`[{ place: 0 }]` is its first child, as today when the view was one element).
-  Its patches go to the browser through the library's door `browser: Outside: { on: Patch }`
-  (10.5); a `Patch` no longer carries `to: browser`.
-- `frame` and `document` take what they show in `content` (`{ ..document, title: "Hi",
-  content: [greeting] }`); their `title` is their own field.
-- **The diff**: `shown_of`, the `view` arms of `nodes_of` and `plain_node`, `keyed_row`,
-  `keyed_rows` and `NotAttr` go; `plain_element` keeps `element`, the known attributes,
-  `attrs`, `children`, `on_removed`. Children are matched by their HTML `id` where they have
-  one, else by position (10.5, rows that move). An element whose `on` takes a browser event is written with its
-  address, `data-at` (the path where it was made), as an element that hears is today.
-- The host's two walks (`graph-html/src/run.rs`, `commands.rs`) and the page lowering
-  (`graph-codegen/src/events/page.rs`) lose their `view` arms; the host's lookup of `on…` fields
-  (`run.rs`, `codegen/src/events.rs`) goes.
+- *Recommended:* the page is no element: it is the place the host shows its `inner` in, and
+  every path on the page starts there. How the page takes the browser's events and sends its
+  patches waits on question 134 and 136 C.
+- *Recommended:* `frame` and `document` take what they show in `content`; their `title` is their
+  own field.
+- **The diff** walks `element`, the known attributes, `x_attrs`, `inner`, `on_removed`, and matches
+  elements by their HTML `id` (10.5). `shown_of`, the `view` arms of `nodes_of` and `plain_node`,
+  `keyed_row`, `keyed_rows` and `NotAttr` go; "a row whose view is no one element" can no longer
+  happen. The host's two walks (`graph-html/src/run.rs`, `commands.rs`) and the page lowering
+  (`graph-codegen/src/events/page.rs`) lose their `view` arms.
 
 ### 10.5 Identity is the path; no `id`
 
 The designer: "Can path be entirely identity? Like, everything is just nested structs, including
 the program itself, the outermost program is a struct which holds a struct and so on. Each of
-them has names." And: "What happens if we consider path identity and get rid of id?" This
-section is the answer: yes, with one mark kept for kinds (narrowing `Event`), and three choices
-for the designer (question 136).
+them has names." And: "What happens if we consider path identity and get rid of id?" Decided as
+a direction: **a value's identity is the path where it is made, and there is no `id`.** `id`,
+`id[k]`, `Id` and `to` go. Three parts are open (question 136 A, B, C).
 
 **The program is one struct.** `graphlang.graph` holds the prelude, `main.graph` and the
-postlude; each statement is a field of it, and each field of a struct a field below that. A
-**place** is a path of names, and of keys in lists, from the program down: `counter`,
-`counter.plus`, `todos.rows[4].box`. Every value in the program is at a place. Nothing in the
-language is written to give an identity: `id`, `id[k]`, `Id` and `Entity` go.
+postlude; each statement is a field of it. A value's **path** is the names, and keys in lists,
+from the program down: `counter`, `counter.plus`, `todos.rows[4].box`. It tells two values apart,
+names a clicked element to the browser (`data-at`), and names Rust's input.
 
-#### Kinds
-
-A **kind** is a set of its own: two kinds with the same fields are still two sets, and a value
-of one is never a value of the other. Events need this: `Add: { title: Str }` and `Rename: {
-title: Str }` must not be one set, or a `match` could not tell them apart, and `Bump: {}` with no
-mark is every struct.
-
-Most named sets must stay "every value that fits": `3` is an `Int32` because it fits, a person
-aged 30 is an `Adult` (`Adult: Person: { age: >= 18 }`) because they fit, and `{ x: Int }` written
-in two places is one set. So the rule must say which definitions are kinds, without reading how a
-name is spelt:
-
-**A definition whose braces narrow exactly the prelude's `Kind` is a kind, identified by its
-path.**
+**Braces make a value; a name reads one** (decided). A place makes a value when braces are
+written there: `{ … }`, `Counter: { … }`, a copy `{ ..x, … }`, and each member a `for` makes. A
+place that holds a name or a path reads a value made elsewhere and makes nothing. A field made
+inside a definition's braces is made again in each value made from it, under that value's path.
 
 ```graph
-// prelude (sketch)
-Kind:  { kind: Path };     // a value made from a kind carries its definition's path
-Event: Kind;               // no braces: reads Kind, the same set, and makes nothing
-// written as a statement graphlang.graph makes about what it holds, at any depth: each
-// definition whose braces narrow exactly `Kind` has `kind` its own path
-
-Bump:   Event: {};                 // kind: Bump
-Toggle: Event: {};                 // kind: Toggle, apart from Bump
-Add:    Event: { title: Str };
-Rename: Event: { title: Str };     // apart from Add, with the same fields
-Mark:   Bump: { all: Bool };       // narrows Bump, not Kind: a Bump that says `all`, no kind of its own
-syntax: { Op: Event: { op: Str } };  // a kind written as a field: syntax.Op
-Metres: Kind: { value: F64 };      // kinds are not only events
-Feet:   Kind: { value: F64 };      // apart from Metres
-```
-
-- `kind` is an ordinary field, written in the prelude, so a struct walk sees it and `x is Bump`
-  is a structural test like any other: it asks whether `x.kind` is `Bump`'s path. A struct
-  literal `{}` has no `kind`, so it is no `Bump`; given where a `Bump` is wanted, it is narrowed
-  by `Bump` and becomes one, as with today's `{ id }`.
-- Refinements stay refinements: `Mark`, `KeyDown: { key: "Enter" }` in an `on`, and `Adult:
-  Person: { … }` narrow a set already there, and add no kind.
-- The tag is the definition's path, so a kind written as a field of a value (`syntax.Op`) is
-  one kind, not one per value of `syntax` (today's depth rule gave each its own).
-- The rule needs two things of the program as data (DESIGN_TYPES): the path of each definition
-  (the walk's names) and what its braces narrow. Both are in the program's text.
-
-*Why not every definition with braces*, as Haskell's `data` makes a type per declaration. Then
-`origin: { x: 0, y: 0 }` would not equal `{ x: 0, y: 0 }`; `area: { p: { x: Int } }` and `len: {
-p: { x: Int } }` would make two kinds `area.p` and `len.p`, so a point read from one could not be
-given to the other; and `{ x: 1, y: 2 } is Point` would be false. Haskell has a keyword for it,
-Elm splits custom types (apart) from record aliases (one set), Rust has no anonymous structs at
-all. Here narrowing `Kind` plays the role of `data`: a set in the prelude, not a keyword and not
-a spelling. Question 136 A weighs the others.
-
-#### Values: made here, or read from there
-
-**A value's identity is the place where it is made.** A place *makes* a value when braces are
-written there: `{ … }`, `Counter: { … }`, `button: { on: Click }`, a copy `{ ..x, … }`, and each
-member a `for` makes. A place that holds a name or a path (`counter`, `todos.rows`, `^mark_all`)
-*reads* a value made elsewhere and makes nothing. A field made inside a definition's braces is
-made again in each value made from the definition, under that value's path.
-
-```graph
-Counter: div: {
-    minus: button: { on: Click, children: ["−"] },          // made in each counter: <it>.minus
-    plus:  button: { on: Click, children: ["+"] },          // <it>.plus
-    count: plus.events.len - minus.events.len,
-    children: [minus, span: { children: [f"{count}"] }, plus],   // reads minus and plus; makes the span
+// written in option 3 of question 134, the recommendation; not chosen yet
+Tally: button: {
+    count: match event { Init => 0, Click => state.count + 1 },
+    class: ["btn"],
 };
-left:  Counter: {};          // makes a counter
+Counter: div: {
+    minus: Tally: { inner: "−" },                // made inside every counter
+    plus:  Tally: { inner: "+" },
+    count: plus.count - minus.count,            // reads two fields
+    inner: [minus, span: { inner: f"{count}" }, plus],
+};
+left:  Counter: {};          // makes a counter: left, left.minus, left.plus
 right: Counter: {};          // makes another
-same:  left;                 // reads left
-fresh: { ..left };           // makes a counter, from left's fields
-page:  BrowserPage: { children: [left, right, same] };   // reads all three
+same:  left;                 // reads left: no identity of its own
+fresh: { ..left };           // makes a counter from left's fields
+page:  BrowserPage: { inner: [left, right, same] };   // shows left twice
 ```
 
-| Written | Makes or reads | Identities |
-| --- | --- | --- |
-| `left: Counter: {}` | makes (braces) | `left`, `left.minus`, `left.plus`, `left.children[1]` (the span) |
-| `right: Counter: {}` | makes | `right`, `right.minus`, `right.plus`: two buttons apart from left's |
-| `same: left` | reads (a name) | none of its own: `same` is `left` |
-| `fresh: { ..left }` | makes (a copy is braces) | `fresh`, `fresh.minus`, `fresh.plus`, with no events yet |
-| `children: [left, right, same]` | reads; the list itself is made, its members are not | the page shows `left` twice: two `<button data-at="left.plus">`, one count |
-| `Counter: div: { … }` | makes at `Counter` | used only to make others: a definition, which takes no events (question 136 B) |
+`left: Counter;` with no braces reads `Counter`: it is the definition's own value, and `left:
+Counter; right: Counter;` is one counter under two names. *Recommended:* a lint when a definition
+is used both to make values and as a value; identity is not in the value (`==` compares values,
+nothing compares identities).
 
-What a reader checks, in order: braces here, so made here; a name or path, so read from where
-it was made; inside a definition's braces, so made again in each value made from it.
-
-The trap the identity page fell into: `left: Counter;` with no braces *reads* `Counter`. It is
-the definition's own value, not one of its own, and `left: Counter; right: Counter;` is one
-counter under two names. Write `Counter: {}` to make one. A lint says so when a place both makes
-values from a definition and reads it as a value (question 136 B).
-
-**Identity is not in the value.** `==` compares values: `left == right` is true while their
-counts agree. No field holds an identity, so no program asks "the same one?" (`a.id == b.id`
-goes); a program reads the place it cares about. The old weakness "equal values are one value"
-(section 9) goes with it: two handlers equal in every field at two places are two places.
-
-#### Which places take events
-
-A place takes events when the outside reaches it: the browser reaches the elements shown on a
-page whose `on` takes a browser kind; Rust reaches the places whose `on` lists a kind by itself
-(not the members of a list read, `in x`); and a place is reached when something reached reads
-it. **A place used only to make others (`hall: Thermostat: {…}`, `left: Counter: {}`) is a
-definition**: making a value reads it as a mould, not as a running value, so it takes nothing,
-sends nothing at `Init` and has no Rust input. This is question 136 B; the alternative is that every place runs and the generator
-drops what nothing reaches.
-
-#### Rows made while running
-
-A member made by a `for` is at the list's place and its place in the list made:
+**Rows made while running** (decided): a member made by a `for` is at the list's path and its
+place in the list; no key is written for identity.
 
 ```graph
-rows: [Row: { n, words: k.value } for [n, k] in entry.events.reversed.enumerated],
-// row n, made by the n-th Enter: todos.rows[n], its box todos.rows[n].box
+rows: [Row: { n, words } for [n, words] in entry.entered.reversed.enumerated],
+// the row the n-th Enter made: todos.rows[n]; its box: todos.rows[n].box
 kept: [r for r: { deleted: false } in rows],     // reads: the rows keep their identities
 ```
 
-The place must not change while the program runs, or the member becomes another value (its
-events lost). A list made over events oldest first only grows at its end, so its members never
-move. A list made over something that can lose or reorder members gives them new places: the
-compiler warns (`W-PLACE-MOVES`) when the members of such a list take events, and the fix is to
-make the rows from the events and filter or sort where they are shown, as `kept` does. In an
-`OrderedMap` the place is the member's key (`rows[k]`). No key is written for identity: `id[k]`
-goes.
+*Recommended:* the place must not change while the program runs; a list made over what was
+entered, oldest first, only grows at its end. The compiler warns (`W-PLACE-MOVES`) when the
+members of a list that can lose or reorder members take events; the fix is to make the rows once
+and filter or sort where they are shown. In an `OrderedMap` the place is the member's key.
 
-#### Rows that move: HTML's `id`, for the page's diff
-
-A row that moves between lists, or is sorted, stays the same value: it is read from where it was
-made, so its identity and its `data-at` do not change. What must know that it moved is the page's
-diff: without help, an `li` that leaves one `ul` and appears in another is a removal and an
-insertion (the box loses focus, the fade plays). The designer: "perhaps we just use id for html
-and generate it with some logical handle, and the html lib does the diffs based on that, it's a
-semantic thing not an identity thing."
-
-So **the diff matches elements by HTML's own `id` attribute**, which the program makes from a
-handle it already has (`id` is no word of the language any more, only HTML's global attribute):
+**Rows that move: HTML's `id`, for the page's diff** (decided). The designer: "perhaps we just use
+id for html and generate it with some logical handle, and the html lib does the diffs based on
+that, it's a semantic thing not an identity thing."
 
 ```graph
-Row: li: { n: Int, words: Str, id: f"todo-{n}", … };
+Row: li: { n: Int, words: Str, id: f"todo-{n}", … };   // HTML's id attribute, made from n
 Todos: div: {
-    entry:    input: { on: KeyDown: { key: "Enter" } },
-    rows:     [Row: { n, words: k.value } for [n, k] in entry.events.reversed.enumerated],
+    entry:    input: { entered: …, … },
+    rows:     [Row: { n, words } for [n, words] in entry.entered.reversed.enumerated],
     open:     [r for r: { done: false } in rows],         // reads
     finished: [r for r: { done: true } in rows],          // reads
-    children: [entry, ul: { children: open }, ul: { children: finished }],
+    inner:    [entry, ul: { inner: open }, ul: { inner: finished }],
 };
 ```
 
-Ticking row 4 takes it out of the first `ul` and into the second. Its identity stays
-`todos.rows[4]` and its box's `data-at` stays `todos.rows.4.box`. Its HTML id `todo-4` tells the
-diff that the `li` that left one list is the one that joined the other: one `Move`, the node kept.
+Ticking row 4 moves it from the first `ul` to the second. Its identity stays `todos.rows[4]` and
+its box's `data-at` stays `todos.rows.4.box`; its HTML id `todo-4` tells the diff that the `li`
+that left one list joined the other. The id is page data, made from a handle the program has (a
+todo's number, a product's code); `id` is no word of the language, only HTML's attribute.
+*Recommended:* elements with no `id` are matched by position; an id that leaves one place and
+appears in another anywhere on the page is one `Move`; commands address a node by its id (a step
+`Id`); two elements with one id are an error the page reports; the id is given where the row is
+made, never added by copying.
 
-- Why HTML's `id`: HTML already requires one per document, which is the uniqueness a move
-  between lists needs; the host finds the node with `getElementById`; styles, `label for` and
-  links use the same name. Elements with no `id` are matched by position, as unkeyed children are
-  today.
-- It is page data, not identity: the program chooses it (a todo's number, a product's code, an
-  email address), and the language gives it no meaning. Two elements with one `id` on a page are
-  an error the page reports; a component used twice makes its ids differ (`f"{list}-{n}"`).
-- A copy makes a new value, so the id is given where the row is made, never added by copying
-  (`keyed_row`'s `{ ..row, key }` goes).
-- New in the diff: an id removed in one place and added in another anywhere on the page is a
-  `Move` there (today's `Move` is within one keyed list), and commands address a node by its id
-  (a step `Id`, in place of `Key`).
+#### A. Which definitions are kinds (open)
 
-#### Sending, with no `to`
-
-`to` held a place as data, which only `id` made possible. It goes:
-
-- **Inside the program nothing is sent to a place.** The value that cares reads: `plus.events`,
-  `in dialog.sent`, `in ^mark_all.events` (a row reading its list's button). The one way to make
-  an event, `sends`, makes it at the sender; whoever wants it reads the sender's `sent`.
-- **Out of the program, through a door.** A door is a value made from the library's `Outside`
-  (which replaces `Entity`); its `on` lists the kinds it carries out, and every event of those
-  kinds that a place taking events sends goes out through it (question 136 C):
+Events need kinds: `Add: { title: Str }` and `Rename: { title: Str }` must be two sets, and
+`Reset: {}` with nothing to mark it is every struct. Most named sets must stay "every value that
+fits" (`3` is an `Int32`, a person aged 30 an `Adult`). *Recommended (136 A):* **only a definition
+whose braces narrow exactly `Kind` is a kind, told apart by its path**; `Event` is `Kind` under
+another name. This refines what the designer was told (a kind identified by its
+definition's path with nothing written, like Haskell's `data`): with no mark, every set of the
+language would be apart.
 
 ```graph
-alarm: EventHandler: {
-    on:    Changed: { of: too_hot },
-    sends: match latest {
-        Changed: { new: true }  => TooHot,
-        Changed: { new: false } => Cooled,
-        _                       => None,
-    },
-};
-pager: Outside: { on: TooHot | Cooled };      // Rust: fn pager(&mut self, e: Pager)
+Kind:   { kind: Path };          // prelude: a value made from a kind carries its path
+Event:  Kind;                    // no braces: reads Kind, makes nothing
+Reset:  Event: {};               // a kind
+Add:    Event: { title: Str };
+Rename: Event: { title: Str };   // apart from Add, with the same fields
+Mark:   Reset: { all: Bool };    // narrows Reset, not Kind: a refinement, no kind of its own
 ```
 
-`on` then says the same on both sides of the program's edge: what comes to a place from the
-other side. Into a place inside, what Rust or the browser hands in; into a door, what the
-program's places send. `in list` takes the members of a list read, on either side. The library's
-doors: `browser: Outside: { on: Patch }`, `clock: Outside: { on: TickRequest }`, `files:
-Outside: { on: Read | Write }`. A reply (a `Tick`, a file's contents) comes back into the events
-of the place that sent the request: the host is given its path, as `In` names it, and that place
-lists the reply's kind in its `on`.
+`kind` is an ordinary field the prelude gives, as a statement `graphlang.graph` makes about the
+definitions it holds at any depth; in Rust a kind is a struct named from its path, its `kind` not
+stored. The other options: every definition with braces a kind (then `origin: { x: 0, y: 0 }` is
+not `{ x: 0, y: 0 }`, and `{ x: 1, y: 2 } is Point` is false); `{ id }` kept for kinds only; every
+named definition a kind (breaks refinements).
 
-- **A test or the server hands events in at a path**, as Rust does: a test narrows the input,
-  `(Counter: { plus: { events: [Click: {}, Click: {}] } }).count == 2`.
-- **Identities from outside are data**: `Connected: Event: { conn: Int64 }`, the host's number
-  for a browser connection.
+#### B. Which places take events (open)
 
-#### Topics
+Every place has a path now, a definition such as `Thermostat` included.
 
-A topic is a place holding a list nobody narrows (`kitchen: [Reading; _]`): Rust hands events
-into it by path (`In::Kitchen(Reading)`), and any number of places read it (`on: in kitchen`,
-`kitchen.len`). A stage that sent into a topic of its own now just sends: its `sent` is that
-topic, and the next stage reads it (`on: in doubler.sent`). A reader of several senders lists
-them (`on: (in a.sent) | (in b.sent)`) and steps in the order the events happened, by their
-`place`.
+```graph
+// written in option 3 of question 134, the recommendation; not chosen yet
+Thermostat: EventHandler: {
+    temp:  match event { Init => 20, r: Reading => r.celsius },
+    sends: match event { Init => TickRequest: { ms: 60000 }, Reading => None },
+};
+hall:   Thermostat: {};       // takes readings: In::Hall(Reading); asks for a tick at Init
+cellar: Thermostat: {};       // another
+```
+
+*Recommended (136 B):* a place used only to make others is a definition and takes no events, so
+`Thermostat` itself takes no readings and asks for no tick. The alternatives: every place runs
+and the generator drops what nothing reaches; a mark on what runs.
+
+#### C. How an event leaves the program with no `to` (open)
+
+`to: pager` read the pager's `id`. With no `id`, no field holds a place. Where an event goes when
+a value sends it, out to Rust (a pager, the clock, the files, the browser) or to another value
+inside, is not decided. Ideas, none chosen: a door that lists the kinds it carries out (the
+earlier pass's recommendation, written with its withdrawn `on`, and withdrawn with it); a door
+that names the places it reads; no doors, everything a running place sends going to Rust, one
+method per place; `to` kept for the outside only; something else, such as whatever question 134
+settles for events inside the program. No recommendation stands.
 
 #### Costs
 
-- **Renaming changes paths.** Renaming `plus` to `add` changes `In::CounterPlus` to
-  `In::CounterAdd` (the Rust that uses it stops compiling, the failure wanted) and the button's
-  `data-at` (a page open across a deploy sends clicks to a path that is gone: dropped, and the
-  host reloads a page whose version changed). Renaming a kind changes its tag. Today's `id` is
-  shown by the same paths, so this is not new; what is new is that every place has one.
-- **Moving a definition to another container** changes the path of every value made there: they
-  are new values, with no events (React remounts a component moved to another parent the same
-  way). Moving where a value is *shown* costs nothing.
-- **Saved state is by path.** A program that keeps state across versions (a saved session, a
-  database of past events) needs a map from old paths to new when it renames or moves; it is data
-  the program writes, not designed here.
-- **The kinds rule** needs one prelude set and a rule over the program's paths. `Bump: {}`
-  written without `Event` is every struct; the compiler warns when two definitions of a choice are
-  one set ("`Bump` and `Toggle` are the same set: narrow `Event`").
-- **Definitions do not take events** (question 136 B): a place used both to make values and
-  as a value runs as itself too; a lint says so.
-- **No program can compare identities.** Where one did (the library's routing, `a.id == b.id`),
-  it reads a place or compares data instead (a todo's `n`).
+- **Renaming changes paths**: `plus` to `add` changes `In::CounterPlus` to `In::CounterAdd` (the
+  Rust that uses it stops compiling) and the button's `data-at` (a page open across a deploy
+  sends clicks to a path that is gone: dropped, and the host reloads). Today's `id` was shown by
+  the same paths.
+- **Moving where a value is made** changes the path of every value made there: new values, as
+  React remounts a component moved to another parent. Moving where it is shown costs nothing.
+- **Saved state is by path**: a program that keeps state across versions needs a map from old
+  paths to new; data the program writes, not designed here.
+- Under 136 A's recommendation, `Reset: {}` written without `Event` is every struct; a warning
+  when two alternatives of a choice are one set.
 
-### 10.6 The generated Rust
+### 10.6 The generated Rust (recommended)
 
-What changes is only where events come from; the shape is the one `events/page.rs` already
-targets:
+The shape `events/page.rs` already targets:
 
-- **`In` by the path of the place the event comes to**, carrying `graph_html`'s type of the
-  kind: `In::CounterPlus(Click)`, `In::TodosRowsBox(u64, Change)` for `todos.rows[n].box`, the
-  `u64` the row's place `n`; `In::Kitchen(Reading)` for a topic. A value that lists `in
-  plus.events` is stepped in that arm too.
-- **The state by path**: `App { left: Counter, right: Counter }`; rows a `BTreeMap<u64, Row>`
-  keyed by the row's place, a deleted row dropped.
-- **A kind is a Rust struct named from its path** (`Bump`, `syntax.Op` as `SyntaxOp`); its tag is
-  not stored: a choice of kinds is an `enum`, the variant the tag.
-- **A door is one method of `Outputs`**, with an `enum` of what it carries: `trait Outputs { fn
-  pager(&mut self, e: Pager); }`, `enum Pager { TooHot(TooHot), Cooled(Cooled) }`, one channel
-  per service as a Rust programmer passes them.
-- **`LISTEN`**: one entry per element and kind, with the tests of its narrowing (`only: &[("key",
-  &["Enter"])]`) and the fields read; nothing else leaves the browser.
+- **`In` by the path of the element that takes the event**: `In::CounterPlus(Click)`,
+  `In::TodosRowsBox(u64, Change)` for `todos.rows[n].box`, the `u64` the row's place.
+- **The state by path**: `App { left: Counter, right: Counter }`; rows a `BTreeMap<u64, Row>` keyed
+  by the row's place, a deleted row dropped.
+- **A kind is a Rust struct named from its path**; a choice of kinds is an `enum`.
+- **`LISTEN`**: one entry per element and kind, with the tests of its pattern (`only: &[("key",
+  &["Enter"])]`) and the fields read.
 - **`browser`** is a `match (at, event)` from the `data-at` paths to `In`, then `handle`.
 - **The page's ids** are the program's data: `id="todo-4"`, addressed `At::Id("todo-4")`.
-- **`Init` is `App::new`**; the start arm of each `match latest` is what `new` writes.
-- New generator rule needed by the counter: **counts read only as their difference are kept as
-  one number** (`plus.events.len - minus.events.len` is one `i64`, as a Rust programmer writes
-  it), found by the keep policy, not by names.
+- **`Init` is `App::new`**; the `Init` arm of each `match event` is what `new` writes.
+- New generator rule: **counts read only as their difference are kept as one number**
+  (`plus.count - minus.count` is one `i64`), found by the keep policy, not by names.
+- How a sent event reaches Rust waits on 136 C.
 
-The counter of 10.2 (minus and plus), as it should compile:
+The counter of 10.5 (minus and plus), as it should compile:
 
 ```rust
 pub enum In { CounterMinus(Click), CounterPlus(Click), Connected(Connected) }
-pub struct App { counter_count: i64 }         // plus.events.len - minus.events.len
+pub struct App { counter_count: i64 }         // plus.count - minus.count
 const COUNTER_TEXT: [At; 3] = [At::Place(0), At::Place(1), At::Place(0)];   // the span's text
 
 impl App {
@@ -1380,43 +1260,62 @@ dropped, and taken out by `FadeOut` at its id `todo-n`). The page shows that Rus
 
 ### 10.7 The seven programs
 
+Written in option 3 of question 134, the recommendation; **not chosen yet**. Each value takes the
+events that happen to it; nothing lists its events and nothing reads another value's events,
+only its fields. No `id` is written except HTML's attribute in program 4.
+
 ```graph
 // 1. A button that counts its own clicks
 Clicks: button: {
-    on: Click, count: events.len,
-    class: ["btn"], type_: "button",
-    children: [f"{count} clicks"],
+    count: match event { Init => 0, Click => state.count + 1 },
+    class: ["btn"],
+    inner: f"{count} clicks",
 };
 clicks: Clicks: {};
 
-// 2. A counter: the counter of 10.2 (minus and plus)
+// 2. A counter: Tally and Counter of 10.5
 counter: Counter: {};
 
 // 3. A text box that saves on Enter
 Notes: div: {
-    box:   input: { on: KeyDown: { key: "Enter" }, placeholder: "Write, then Enter" },
-    saved: match box.latest { _: Init => "", k: KeyDown => k.value },
-    children: [box, p: { children: [saved] }],
+    box: input: {
+        saved: match event { Init => "", k: KeyDown: { key: "Enter" } => k.value },
+        placeholder: "Write, then press Enter",
+    },
+    inner: [box, p: { inner: box.saved }],
 };
 notes: Notes: {};
 
 // 4. A todo list with rows
 Row: li: {
-    n:       Int,
-    words:   Str,
-    box:     input: { on: Change, type_: "checkbox", checked: done },
-    remove:  button: { on: Click, class: ["btn", "btn-ghost", "btn-sm"], children: ["×"] },
-    done:    box.events.len % 2 == 1,
-    deleted: remove.events.len > 0,
-    id:      f"todo-{n}",
+    n:      Int,                              // given: which Enter made it
+    words:  Str,
+    box:    input: {
+        type_:   "checkbox",
+        checked: match event { Init => false, Change => not state.checked },
+    },
+    remove: button: {
+        pressed: match event { Init => false, Click => true },
+        class:   ["btn", "btn-ghost", "btn-sm"],
+        inner:   "×",
+    },
+    done:    box.checked,
+    deleted: remove.pressed,
+    id:      f"todo-{n}",                     // HTML's id attribute: the page's handle for this li
     on_removed: FadeOut: { ms: 200 },
-    children: [box, span: { children: [words] }, remove],
+    inner: [box, span: { inner: words }, remove],
 };
 Todos: div: {
-    entry: input: { on: KeyDown: { key: "Enter" }, placeholder: "What needs doing?" },
-    rows:  [Row: { n, words: k.value } for [n, k] in entry.events.reversed.enumerated],
+    entry: input: {
+        entered: match event {
+            Init => [],
+            k: KeyDown: { key: "Enter" } => [k.value, ..state.entered],   // newest first
+        },
+        placeholder: "What needs doing?",
+    },
+    rows:  [Row: { n, words } for [n, words] in entry.entered.reversed.enumerated],
     kept:  [r for r: { deleted: false } in rows],
-    children: [entry, ul: { children: kept }],
+    inner: [entry, ul: { inner: kept }],
 };
 todos: Todos: {};
 
@@ -1424,126 +1323,124 @@ todos: Todos: {};
 left:  Counter: {};
 right: Counter: {};          // left.plus and right.plus: two buttons, two counts
 
-// 6. A daisyUI card
+// 6. A daisyUI card (no events)
 milk: { ..card, heading: "Milk",
-    content: [p: { children: ["2 litres, ", b: { children: ["whole"] }] }],
-    actions: [{ ..btn, color: "primary", children: ["Buy"] }] };
+    content: p: { inner: ["2 litres, ", b: { inner: "whole" }] },
+    actions: { ..btn, color: "primary", inner: "Buy" } };
 
 // 7. A page
-page: BrowserPage: { children: [
-    h1: { class: ["text-3xl"], children: ["Shopping"] },
+page: BrowserPage: { inner: [
+    h1: { class: ["text-3xl"], inner: "Shopping" },
     milk, todos,
-    p: { children: ["Made with ", Html: t"<i>care</i>"] },
+    p: { inner: ["Made with ", i: { inner: "care" }] },
 ] };
 ```
 
 ### 10.8 Migration: size and order
 
-Counted on `book-implementation-wip`, 2026-12-01, outside `target/` and vendored files.
+Counted on `book-implementation-wip`, 2026-12-01, outside `target/` and vendored files. Rows that
+wait on an open question say so.
 
 | What changes | Programs (`.graph`, `.notebook`) | Book | Rust (tests' programs, targets, walks) | Notes (history, stay) |
 | --- | --- | --- | --- | --- |
 | `view:` lines | 141 (98 + 43, in 34 files) | 14 | 108 (41 files) | 51 |
-| `on…` fields | 90 (52 in 14 `.graph` files + 38) | 9 | 34 (31 in programs, 3 Rust lookups) | 17 |
 | `Component:` narrowings | 97 | 10 | 42 | 24 |
 | `BrowserPage:` | 26 | 2 | 15 | 11 |
-| `body:` to `children:` | about 324 | 52 | about 300 (some are not HTML) | — |
-| attributes outside HTML's table into `attrs` (`hx_…`, `data_…`, `aria_…`) | most of the htmx examples | — | — | — |
+| `body:` to `inner:` | about 324 | 52 | about 300 (some are not HTML) | — |
+| `attrs` to `x_attrs`, or to the top level (HTML's table, or `htmx.graph`'s for `hx_…`) | most of the htmx examples | — | — | — |
 | component fields renamed where they meet the table (`card`'s `title`, `size` on input-based components) | about 10 | a few | — | — |
-| `class:` texts into lists | 130 | — | — | — |
-| `receive:` to `on:` | 103 | 33 | 130 | — |
+| `t"` to `f"` (question 137) | 31 | 16 | 108 | — |
 | `received` to `events` | 169 | 52 | 201 | — |
-| `history[1]` to `previous` | 57 | 24 | 52 | — |
-| `{ id }` and `id,` (a kind gets `Event:`, a value `{}` or nothing) | 387 (58 files) | 135 | 494 | 189 |
+| `history[1]` to `state` | 57 | 24 | 52 | — |
+| `history` to `states` (all uses, the row above among them) | 77 | 34 | about 166 | — |
+| start arms `None =>` to `Init =>` | 56 | 12 | the programs' share | — |
+| `receive:`/`receives:`: kept under option 2, gone under 3, `on…` fields under 1 (waits on 134) | 103 | 33 | 130 | — |
+| `on…` fields: typed under option 1, gone under 2 and 3 (waits on 134) | 90 (52 in 14 `.graph` files + 38) | 9 | 34 (31 in programs, 3 Rust lookups) | 17 |
+| `{ id }` and `id,`: gone; kinds marked as 136 A decides (recommended `Event:`) | 387 (58 files) | 135 | 494 | 189 |
 | `id[k]` (gone: a row's place is its key) | 17 | 20 | 85 | 49 |
-| `to:` on events (gone: read, or a door) | about 160 | about 45 | most of the programs' | — |
-| `Entity` (to `Outside`, or gone) | 32 | — | — | — |
-
-The `on…` fields by name: 124 `onclick`, 17 `onsubmit`, 6 `oninput`, 3 `onkeydown`, 3
-`onfocusout`, 3 `ondblclick` (156 in all, notes included). Each becomes an element with an `on`,
-and the value that cared reads it or lists it with `in`; where the program's own kind is still
-wanted (a dialog telling its page), a `sends` read by the other side.
+| `to:` on events: gone; what replaces it waits on 136 C | about 160 | about 45 | most of the programs' | — |
+| `Entity`: waits on 136 C | 32 | — | — | — |
 
 Order (each step leaves the tiers green):
 
-1. **The names and `Init`** (question 135), alone: `events.graph`, the evaluator's protocol
-   (`inputs.rs`, `events.rs`), the generator and the host; every program by a mechanical
-   rename; the `None =>` start arms become `_: Init =>`. Builds with question 128's marks.
-2. **Identity by path** (question 136): `Kind` and its rule in the prelude, `Event: Kind`;
-   kinds rewritten `Name: Event: { … }`; `id`, `id[k]`, `Id`, `Entity` and `to` removed from the
-   evaluator (`E-ID-KEY`, the depth rule) and the library; doors (`Outside`); which places take
-   events decided by reads; `W-PLACE-MOVES`. The book's Identity and Sameness pages rewritten.
-3. **`html.graph`**: the generated tables of attributes and events, and the command that makes
-   them; `Element` with `children`, the known attributes and `attrs`; the browser kinds flattened;
-   `Component`, `view`, `NotAttr`, `handler_fields`, `shown_of`, the keyed-row helpers and the
-   view arms go; the diff by HTML `id`, with `Move` across the page; the daisyUI components
-   rewritten as elements; `BrowserPage` and `frame`/`document`.
-4. **The Rust walks**: the host's two walks and the page lowering lose `view`; the `on…`
-   lookups go; `Step::Id`.
-5. **The codegen targets first** (`events/page.rs`, `todomvc.rs`, `events_page.rs`), then the
-   generator to match.
-6. **The programs**: the event notebooks (11, then regenerate their `.graph`), TodoMVC, the
-   board, `crates/graph/examples/state`, the demo, the tests' inline programs.
-7. **The book**: the page chapter (`the-component.md` becomes "A component is an element"),
-   `html-as-values`, `components-and-styles`, `passing-it-down`, `giving-the-database-once`,
-   `state/the-page.md`, `style.md`; the State chapter's names; Identity, Sameness and brands,
-   Handlers and topics.
+1. **The names and `Init`**, alone: `events.graph`, the evaluator's protocol (`inputs.rs`,
+   `events.rs`), the generator and the host; every program by a mechanical rename (`received`,
+   `history`, `history[1]`, `None =>` start arms, `_: Kind =>` patterns to bare kinds).
+2. **f-strings as templates** (question 137): `Template`'s fields `template`, `values`, `value`;
+   `Html` a `Template`; `t"…"` renamed `f"…"`.
+3. **`html.graph`**: the generated table of attributes and the command that makes it; `Element`
+   with `inner`, the known attributes and `x_attrs`; `Component`, `view`, `NotAttr`,
+   `handler_fields`, `shown_of`, the keyed-row helpers and the `view` arms go; the diff by HTML
+   `id`; the daisyUI components rewritten as elements; `BrowserPage`, `frame`/`document`; an
+   `htmx.graph` that adds htmx's attributes.
+4. **The Rust walks**: the host's two walks and the page lowering lose `view`; `Step::Id`.
+5. **Identity by path**, once 136 A and B are decided: `id`, `id[k]`, `Id` out of the evaluator
+   (`E-ID-KEY`, the depth rule) and the library; kinds marked as decided; `W-PLACE-MOVES`. The
+   book's Identity and Sameness pages rewritten.
+6. **Events**, once question 134 and 136 C are decided: where a value's events are said; `to` and
+   `Entity` replaced.
+7. **The codegen targets first** (`events/page.rs`, `todomvc.rs`, `events_page.rs`), then the
+   generator to match; then the programs (the event notebooks, TodoMVC, the board,
+   `crates/graph/examples/state`, the demo, the tests' inline programs) and the book (the page
+   chapter, `html-as-values`, `components-and-styles`, `passing-it-down`,
+   `giving-the-database-once`, `state/the-page.md`, `style.md`; the State chapter's names;
+   Identity, Sameness and brands, Handlers and topics).
 
 ### 10.9 Decisions
 
-Settled here by recommendation (each can be revisited; none is the designer's alone):
+**Decided by the designer, as a direction** (OPEN_QUESTIONS 133, 134's final goal, 135, 137):
 
-1. **A component is the element it narrows**, not a custom element around it. *This departs
-   from "literal custom elements"*: a `<todo-row>` around an `<li>` adds a node per component,
-   breaks HTML's content rules (`ul` holds only `li`; inside `table`, `tbody` and `tr` the HTML
-   parser moves an unknown element out of the table when the page is put in as text, as every
-   `Insertion` is), breaks daisyUI's styles that select children (`.menu > li`), shows inline
-   by default, and a `<save-button>` with no `<button>` in it is not focusable or pressed with
-   the keyboard. It would solve one thing the narrowed element does not (the user's `class` and
-   the component's would sit on two nodes); `more_classes` does that at the cost of a name. A
-   custom element is written when wanted: `element: "todo-row"`.
-2. **No `Component` set and no `EventHandler:` in a component's head**: every element is an
-   `EventHandler` (2026-11-30), and a component is an element with fields of its own, so both
-   would add nothing.
-3. **`children` on every element**, a node or a list.
-4. **Well-known attributes at the top level, typed by the generated table; the rest in `attrs`**
-   (the designer's, revising question 133's "only in `attrs` and `class`"). `class` is a list of
-   texts; `on_removed` stays a field.
-5. **Classes a user adds to a styled component go in `more_classes`.** *A departure if "you'd
-   put them in class" meant the user's classes*: a copy that writes `class` replaces the
-   component's own. The alternative is to write the classes outright, as daisyUI's own pages
-   do: `button: { class: ["btn", "btn-primary", "w-full"] }`.
-6. **A component's parts are fields** (`card`'s `title`, `content`, `actions`), its `children`
-   worked out from them.
-7. **A browser event goes to the innermost element around its node that takes its kind, and no
-   further.**
-8. **A value steps on an element's events by listing them with `in`**: `on: (in plus.events) |
-   (in reset.events)`. *An extension of "an element lists the events it receives"*: the holder
-   lists them too. Browser events carry no `target`.
-9. **Browser events are flat** (`x`, `y`, `value`, `checked`, `key`).
-10. **`Init` is not among `events`.** *A small departure from "the first event is always
-    `Init`"*: it is `latest` at the first step, but `events` holds what happened, so
-    `events.len` counts clicks.
-11. **Braces make, a name reads.** A value's identity is the path where its braces are written;
-    a name or a path reads a value made elsewhere; a copy makes. `left: Counter: {}` makes one;
-    `left: Counter;` is the definition itself (a lint).
-12. **Identity is not in the value**: `==` compares values; nothing compares identities.
-13. **A row made by a `for` is at its place in the list made**; `W-PLACE-MOVES` when the members
-    of a list that can lose or reorder members take events.
-14. **The page's diff matches elements by HTML's `id` attribute**, made by the program from a
-    handle it has, unique on the page; a moved id is a `Move` anywhere on the page. *Follows the
-    designer's "use id for html"*; the alternative is a field `key` written `data-key`, as
-    today, which leaves HTML's `id` alone but invents a second name for the same uniqueness.
-15. **`to` goes**: inside the program the value that cares reads (`in x.sent`); a test hands
-    events in at a path.
-16. **Topics are places Rust fills**; a sender's `sent` is its own topic.
+1. A component is the element it narrows (`Row: li: { … }`): a literal web component. No
+   `view`, no `Component` set.
+2. What is inside an element is `inner`: a text, one element or a list, lists inside flattened;
+   it replaces `body` and `children`.
+3. Well-known HTML attributes are top-level fields, typed by a table in `html.graph` generated
+   from the standard; unknown ones in `x_attrs`; a library such as `htmx.graph` adds its
+   attributes to the table; a component's own fields are in no table and never written out.
+4. Bold and italic are elements; a markup template may come later; direct HTML is an escape
+   hatch for trusted markup.
+5. An f-string is a `Template { template, values, value }`; `t"…"` goes; an element's markup is
+   `Html: f"<{element}…>{inner}</{element}>"`.
+6. No single model: state stays with each handler.
+7. One place where a value's events are said, never duplicated.
+8. `event` (this step's, `Init` at the start), `events` (every event so far, `Init` not counted),
+   `state` (the value before this event), `states` (all of those; today's `history`).
+9. `Init` is the first event; a bare kind in a pattern is matched as that set; a name only to read
+   the event's fields.
+10. Identity is the path where a value is made; no `id`. Braces make, a name reads; rows made by
+    a `for` are at their place; a row that moves is matched by the diff through HTML's `id`,
+    made by the program from a handle it has: page data, not identity.
 
-The designer's (OPEN_QUESTIONS):
+**Open for the designer:**
 
-- **Question 134: one way to make events.** Recommended: A, everything through `on` and
-  `sends`.
-- **Question 135: the names of a handler's fields, and `Init`.** Recommended: `on`, `latest`,
-  `events`, `previous`, `sends`, `sent`; `Init: Event: {}` in `events.graph`.
-- **Question 136: identity with no `id`.** Recommended: A, a kind is a definition whose braces
-  narrow `Kind` (`Bump: Event: {}`); B, a place used only to make others takes no events; C, a
-  door lists the kinds it carries out (`pager: Outside: { on: TooHot | Cooled }`).
+- **Question 134, which events a value takes**: (1) `onclick: Click`, typed and narrowed to make
+  the program's own event, with default sets for HTML elements; (2) one `receives:` list; (3) no
+  list, worked out from the kinds the `match` names; (4) something else. *Recommended
+  (coordinator): 3.*
+- **Question 136 C, how an event leaves the program (and reaches another value) with no `to`.**
+  Ideas only; no recommendation stands.
+- **Question 136 A, which definitions are kinds.** *Recommended: only definitions narrowing
+  `Event`/`Kind`.*
+- **Question 136 B, which places take events.** *Recommended: a place used only to make others
+  takes none.*
+
+**Recommended here** (each can be revisited; none is the designer's):
+
+1. A custom element only when its tag is written (`element: "todo-row"`).
+2. The attribute (and event) tables generated from MDN's browser-compat-data, the WHATWG
+   attribute index and W3C's webref by a `cargo graph` command; lints for a misspelt attribute and
+   for a component field that meets the table.
+3. `class` a list of texts; classes a user adds to a styled component in `more_classes` (*a
+   departure if "you'd put them in class" meant the user's classes*: a copy that writes `class`
+   replaces the component's own; the alternative is to write the classes outright); `on_removed`
+   stays a field.
+4. A component's parts are fields (`card`'s `heading`, `content`, `actions`), its `inner` worked
+   out from them.
+5. Browser events flat; a pattern that narrows a kind keeps other events in the browser.
+6. `state` has no value at `Init`.
+7. Under option 3, a bare name in an event `match` that names no kind is an error.
+8. Identity is not in the value; `left: Counter;` with no braces gets a lint.
+9. `W-PLACE-MOVES`.
+10. The diff matches by HTML `id` anywhere on the page, by position otherwise; `Step::Id`.
+11. The page is no element; `frame` and `document` take `content`.
+12. The Rust of 10.6.

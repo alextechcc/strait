@@ -7869,6 +7869,26 @@ writes.
 
 ---
 
+**The designer's own framing (2026-12-01), which replaces the design pass's options above:**
+"I never said anything along the lines of what 'on' is. I said no 'onclick' or such, that
+there's one place where we list the events we're sensitive to, instead of duplicating it."
+The designer's options:
+
+1. `onclick: Click`, narrowed to emit the program's own event; HTML elements take a default
+   set (`Init | Click | … | Event`) so custom events still reach them.
+2. One `receives:` listing every event the value matches against.
+3. No list: the value matches on `event`, and the compiler works out the events it takes
+   from the kinds its patterns name (`Init | Click | Reset`); that set is what the browser
+   forwards and what can be sent to it. A value that reads events without matching names
+   them by the field's set (`events: [Click; _]`).
+4. Something else.
+
+Coordinator's recommendation: **3**, the only one where the events are named in exactly one
+place, and the same idea as implied dependencies (what you match is what you take). Under 3,
+a bare name in an event `match` that names no kind is an error, not a new name. Open: the
+designer has not chosen yet. The `on`, `in` and door machinery of the design pass is not the
+designer's and is withdrawn.
+
 ## 135. The names of a handler's fields, and `Init` as its first step (raised 2026-12-01 by the designer; DESIGN_EVENTS.md section 10.3)
 
 **What it is.** The designer: "I feel like the first event should always be Init. I feel like
@@ -7957,6 +7977,20 @@ and `startWith(x)`, the start put into the stream itself.
 **Recommendation: (a)**, with (d) if question 134 goes to (B).
 
 ---
+
+**Direction from the designer (2026-12-01):** "ok do event(s) and state(s) for now as a
+direction". The names are a pair, singular for this step and plural for every step so far:
+
+| | this step | every step so far |
+| --- | --- | --- |
+| the event | `event` (`Init` at the start) | `events` (`Init` not counted) |
+| the value before it | `state` | `states` (today's `history`) |
+
+`count: match event { Init => 0, Click => state.count + 1 }`. A bare kind in a pattern is
+matched as that set (`Init =>`, not `_: Init =>`); a name in a pattern only where the event's
+fields are read (`k: KeyDown => k.value`). This replaces the design pass's `on`, `latest`,
+`previous` and `history`. Which events a value takes is still question 134; the designer's
+options are written there.
 
 ## 136. Identity with no `id`: which definitions are kinds, which places take events, and how an event leaves with no `to` (raised 2026-12-01 by the designer's direction in question 133; DESIGN_EVENTS.md section 10.5)
 
@@ -8190,3 +8224,31 @@ the book's Identity, Sameness and brands, and Handlers and topics pages are rewr
 common to every option: renaming or moving where a value is made changes its path (Rust that
 uses the old `In` stops compiling; saved state needs a map from old paths to new), as today's
 `id` paths already do.
+
+## 137. What is an f-string: a finished text, or a template that keeps its holes? (raised and decided by the designer, 2026-12-01)
+
+**What it is.** Today `f"<b>{name}</b>"` fills its holes at once and is a `Str` (a set of texts
+when a hole is not known while compiling). A second literal, `t"<b>{name}</b>"`, keeps the
+holes apart as `Template`/`Html: { text: "<b>{}</b>", with: [name] }`, so that `Html` can
+escape a text hole and put an `Html` hole in as it is. Two literals for one idea, and the
+template's fields (`text`, `with`) read like an element's own text next to `inner`.
+
+**The designer's words:** "An f string shouldn't fill its holes immediately, it should turn
+into a Template: {value: Str, template: Str, values: []} or something. You know, it should
+follow the language. Or, it should be a leaf type - like int32 or something. A compile time
+template should be the same as a runtime template. A template known at compile time turns
+into a Str that you actually have a value to. A runtime one is a Str which you don't know the
+value yet." Then, on the recommendation below: "yes do that template thing".
+
+**Options.** (a) An f-string is a struct `Template: { template: Str, values: List, value: Str }`:
+`value` is its finished text, a set like any value (one text when every hole is known, the
+texts it can be otherwise); where a `Str` is wanted it gives its `value` (its `display`, as
+`Template` already says); `Html` reads `template` and `values` to escape each hole by its kind,
+so `t"…"` goes and `Html: f"…"` is safe. (b) A leaf, a `Str` like `Int32` is a number: simpler,
+but the holes are gone, so `Html` could not escape them and `t"…"` would stay as a second kind.
+
+**Decided: (a).** One template literal. `t"…"` is removed (a rename to `f"…"` everywhere).
+`Template`'s fields are `template`, `values` and `value`; `Html` is a `Template` whose `html`
+fills each hole as HTML does. An element's markup is written with it:
+`Html: f"<{element}{attrs}>{inner}</{element}>"`. In Rust, a template only its `value` is read
+of is `format!`; one `Html` reads keeps its parts (pay for what you use).
