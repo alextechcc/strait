@@ -25,7 +25,9 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
 
 - [~] **f-strings are templates** (137): `f"…"` is `Template { template, values }`, a member
   of `Str`; `t"…"` gone; `Html` its own set, not a `Str`; no field named `value`. Branch
-  `fstring-template` (running).
+  `fstring-template`: built (elements written `Html: f"<{e.element}…>"`, the lexer and parser
+  at parity; IMPLEMENTATION_LOG, "f-strings are templates"). Left: question 139's `[ ]`
+  reads (a later branch).
 - [ ] **Names cleanup** (133 notes, CLAUDE.md): no `type_`-style names (the generator writes
   `r#type`); quoted names always allowed (`"data-row": …`); the HTML library uses
   underscores; `data_*`/`aria_*` as name-pattern rules in `html.graph`. After 137.
@@ -175,11 +177,6 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   branch `types-2`. `Int8` … `UInt64` are `Int: Within: { … }` (branch `sets-fix`: the Rust
   form of a quotient is sized by the steps Rust runs, not by what is reasoned about while
   compiling; `is_unique`'s failure fixed on `eval-gaps`).
-
-- [~] f-strings are templates (questions 137–139): branch `fstring-template`. `f"…"` is
-  `Template: { template, values }`, a `Str` (compares, matches, hashes and shows by its text;
-  narrowing keeps the template); `t"…"` gone; `Html` reads a template's parts and is no `Str`;
-  elements written `Html: f"<{e.element}…>"`. Left: question 139's `[ ]` reads (a later branch).
 
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 
