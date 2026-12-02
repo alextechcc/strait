@@ -3,7 +3,7 @@
 //!
 //! - **A handler that hears `Changed: { of: v }` stores nothing of `v`**: the value before
 //!   the event is worked out at the start of the arm that can change it (from what is kept:
-//!   `room.value` before the step, `front_door.state`), compared after, and the change goes
+//!   `room.value` before the step, `front_door.status`), compared after, and the change goes
 //!   straight into the handler's update. `room.value > 30` and `room.value <= 30` are two
 //!   values, each compared on its own (with a NaN neither holds).
 //! - **Only the arms that can change a value look at it**: a door's event cannot change the
@@ -22,24 +22,24 @@ use std::collections::VecDeque;
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Reading: { id, value: F64 };
 ExpFilter: EventHandler: {
-    receive:   None | Reading,
+    receive:   Reading,
     smoothing: F64,
     initial:   F64,
-    value: match receive {
-        None       => initial,
-        r: Reading => history[1].value * smoothing + r.value * (1 - smoothing),
+    value: match event {
+        Init       => initial,
+        r: Reading => state.value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { received: kitchen, smoothing: 0.2f64, initial: 20f64 };
+room:    ExpFilter: { events: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
 Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 Door: EventHandler: {
-    receive: None | Push | Lock | Unlock,
-    state: match receive {
-        None => Closed,
-        e    => match [history[1].state, e] {
+    receive: Push | Lock | Unlock,
+    status: match event {
+        Init => Closed,
+        e    => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -53,15 +53,15 @@ front_door: Door: { id };
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-hot_alert: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }),
-    send: match receive { Changed: { new: true } => TooHot: { to: pager }, _ => None } };
-cooled:    EventHandler: { id, receive: None | (Changed: { of: room.value <= 30 }),
-    send: match receive { Changed: { new: true } => Cooled: { to: pager }, _ => None } };
+hot_alert: EventHandler: { id, receive: (Changed: { of: room.value > 30 }),
+    send: match event { Changed: { new: true } => TooHot: { to: pager }, _ => None } };
+cooled:    EventHandler: { id, receive: (Changed: { of: room.value <= 30 }),
+    send: match event { Changed: { new: true } => Cooled: { to: pager }, _ => None } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  EventHandler: { id, receive: None | (Changed: { of: front_door.state }),
-    send: match receive { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, None => None } };
+door_log:  EventHandler: { id, receive: (Changed: { of: front_door.status }),
+    send: match event { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, Init => None } };
 log:       { moves: notices[0..100] };
 "#;
 
@@ -91,23 +91,23 @@ pub enum DoorEvent {
     Unlock,
 }
 
-/// `Closed | Open | Locked`: a door's `state`.
+/// `Closed | Open | Locked`: a door's `status`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum State {
+pub enum Status {
     #[default]
     Closed,
     Open,
     Locked,
 }
 
-impl State {
-    /// `Door`'s step: the state after `e`, from the state one step ago.
-    const fn step(self, e: DoorEvent) -> State {
+impl Status {
+    /// `Door`'s step: the status after `e`, from the status one step ago.
+    const fn step(self, e: DoorEvent) -> Status {
         match (self, e) {
-            (State::Closed, DoorEvent::Push) => State::Open,
-            (State::Open, DoorEvent::Push) => State::Closed,
-            (State::Closed, DoorEvent::Lock) => State::Locked,
-            (State::Locked, DoorEvent::Unlock) => State::Closed,
+            (Status::Closed, DoorEvent::Push) => Status::Open,
+            (Status::Open, DoorEvent::Push) => Status::Closed,
+            (Status::Closed, DoorEvent::Lock) => Status::Locked,
+            (Status::Locked, DoorEvent::Unlock) => Status::Closed,
             (s, _) => s,
         }
     }
@@ -116,8 +116,8 @@ impl State {
 /// `DoorMoved`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DoorMoved {
-    pub old: Option<State>,
-    pub new: State,
+    pub old: Option<Status>,
+    pub new: Status,
 }
 
 /// `TooHot`.
@@ -168,8 +168,8 @@ impl<F: FnMut(Out)> Outputs for F {
 pub struct App {
     /// `room.value`.
     room_value: f64,
-    /// `front_door.state`.
-    front_door: State,
+    /// `front_door.status`.
+    front_door: Status,
     /// `log.moves`: the newest hundred moves, newest first.
     log_moves: VecDeque<DoorMoved>,
 }
@@ -180,8 +180,8 @@ impl App {
     #[must_use]
     pub fn new() -> Self {
         let mut log_moves = VecDeque::with_capacity(LOG_MOVES);
-        log_moves.push_front(DoorMoved { old: None, new: State::Closed });
-        Self { room_value: INITIAL, front_door: State::Closed, log_moves }
+        log_moves.push_front(DoorMoved { old: None, new: Status::Closed });
+        Self { room_value: INITIAL, front_door: Status::Closed, log_moves }
     }
 
     /// Sends what the program sends before any event: the first look at `room.value <= 30`.
@@ -208,7 +208,7 @@ impl App {
             In::FrontDoor(e) => {
                 let was = self.front_door;
                 self.front_door = was.step(e);
-                // `door_log` hears the state's change
+                // `door_log` hears the status's change
                 if self.front_door != was {
                     self.log(DoorMoved { old: Some(was), new: self.front_door });
                 }
@@ -234,7 +234,7 @@ mod scenarios {
         In::Kitchen(Reading { value })
     }
 
-    fn moved(old: Option<State>, new: State) -> DoorMoved {
+    fn moved(old: Option<Status>, new: Status) -> DoorMoved {
         DoorMoved { old, new }
     }
 
@@ -252,7 +252,7 @@ mod scenarios {
         let mut first = Vec::new();
         app.start(&mut |o| first.push(o));
         assert_eq!(first, [Out::Cooled(Cooled)]);
-        assert_eq!(app.log_moves, [moved(None, State::Closed)]);
+        assert_eq!(app.log_moves, [moved(None, Status::Closed)]);
         // 20 → 28 → 36 → 44: hot once
         assert_eq!(sent(&mut app, reading(30.0)), []);
         assert_eq!(sent(&mut app, reading(38.0)), [Out::TooHot(TooHot)]);
@@ -262,10 +262,10 @@ mod scenarios {
         assert_eq!(sent(&mut app, In::FrontDoor(DoorEvent::Push)), []);
         assert_eq!(sent(&mut app, In::FrontDoor(DoorEvent::Unlock)), []);
         assert_eq!(sent(&mut app, In::FrontDoor(DoorEvent::Push)), []);
-        assert_eq!(app.log_moves, [moved(Some(State::Open), State::Closed), moved(Some(State::Closed), State::Open), moved(None, State::Closed)]);
+        assert_eq!(app.log_moves, [moved(Some(Status::Open), Status::Closed), moved(Some(Status::Closed), Status::Open), moved(None, Status::Closed)]);
         // handed straight into the list
-        sent(&mut app, In::Notices(moved(None, State::Locked)));
-        assert_eq!(app.log_moves[0], moved(None, State::Locked));
+        sent(&mut app, In::Notices(moved(None, Status::Locked)));
+        assert_eq!(app.log_moves[0], moved(None, Status::Locked));
     }
 
     /// A NaN: neither value holds, so nothing is sent, then or after.
@@ -285,6 +285,6 @@ mod scenarios {
             app.handle(In::FrontDoor(DoorEvent::Push), &mut |_| {});
         }
         assert_eq!(app.log_moves.len(), LOG_MOVES);
-        assert_eq!(app.log_moves[0], moved(Some(State::Open), State::Closed));
+        assert_eq!(app.log_moves[0], moved(Some(Status::Open), Status::Closed));
     }
 }

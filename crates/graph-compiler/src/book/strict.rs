@@ -416,7 +416,7 @@ impl Ev {
 
     /// A field of `sv`, or `None` when working it out read a field of another struct that is
     /// being worked out (an element's `body: f"{count}"`, where `count` reads the element's
-    /// `received`, and needing the element is how `count` began). Such a field cannot be
+    /// `events`, and needing the element is how `count` began). Such a field cannot be
     /// decided here, as a struct met again from inside its own field is not: its value is
     /// forgotten, so that it is worked out again once that field has its value, and whether it
     /// has one is asked where it is read.
@@ -482,16 +482,17 @@ impl Ev {
                 Ok(x) => x,
                 // not built yet, worked out without end (a struct that combines with
                 // itself on values not known, section 8), or a value the runtime has not
-                // found yet (`inputs.rs`): not decided here
-                Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" || e.code == super::inputs::PENDING => continue,
+                // found yet (`inputs.rs`), or one an earlier round worked out and let go of
+                // (`vol.rs`, a handler's `receive` read on its parts as they were): not
+                // decided here
+                Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" || e.code == super::inputs::PENDING || e.code == super::vol::LET_GO => continue,
                 Err(e) => return Err(e),
             };
             let (v, st) = st;
             match st {
                 State::Full => {}
                 State::Empty(why) => {
-                    // (why a field it read is empty, when that was said: a thing's `receive`
-                    // before its first event, which its other fields are worked out from)
+                    // (why a field it read is empty, when that was said)
                     let said = self.field_said(sv, &f, true);
                     return Ok(State::Empty(if let Some((g, said)) = said {
                         format!("its field `{g}` is empty: {said}")
@@ -655,6 +656,11 @@ impl Ev {
             },
             // a field that holds a struct is empty when that struct is (at any depth); what
             // it says only about its own open fields narrows it, not its owner
+            // a copy of a struct being checked, at another of its steps (a handler's `state`,
+            // `{ ..h, steps: … }`): whether it has a value is that struct's own question, asked
+            // here already; its fields are asked where they are read, as a member of its
+            // `states` is
+            V::Struct(inner) if self.copy_of_checked(inner) => State::Full,
             V::Struct(inner) => {
                 // (one found to have a value already, as most members of a list are: what
                 // `struct_state` would say, without making the definition's key)
@@ -747,6 +753,23 @@ impl Ev {
 }
 
 impl Ev {
+    /// Whether `inner` is a copy (`{ ..s, … }`) of a struct being checked: made of that
+    /// struct's literals.
+    fn copy_of_checked(&self, inner: &Rc<StructV>) -> bool {
+        let copied: Vec<usize> = inner
+            .pieces
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Lit { lit, copied: true, .. } => Some(lit.key),
+                _ => None,
+            })
+            .collect();
+        !copied.is_empty()
+            && self.checking_structs.iter().any(|s| {
+                copied.iter().all(|k| s.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == *k)))
+            })
+    }
+
     /// A state as the Bool term that holds exactly when there is a value.
     fn state_term(&mut self, st: &State) -> TermId {
         match st {

@@ -10,22 +10,22 @@
 //!
 //! What the runtime does is only what the library (`events.graph`) cannot say:
 //!
-//! - **Inputs** (`inputs.rs`). The `received` of a thing that handles events (made with the
+//! - **Inputs** (`inputs.rs`). The `events` of a thing that handles events (made with the
 //!   library's `EventHandler`, and given an id of its own) that nothing narrows is its input;
 //!   a list of events nothing narrows made at a statement is a topic. An `id` alone makes
 //!   nothing an input. The runtime gives each every event sent to it so far, newest first,
-//!   each with its `place` in the whole run, and narrows each thing's `receive` to the event
-//!   of its step (`steps[0]`, `None` before any). An input's name, for a host, is its path:
+//!   each with its `place` in the whole run, and narrows each thing's `event` to the event
+//!   of its step (`steps[0]`, `Init` at the start). An input's name, for a host, is its path:
 //!   the thing's id (`front_door`, `todos → rows → 3`), or the topic's statement (`kitchen`).
 //! - **Where an event goes**: into the input its `to` names (a thing that handles events: its
-//!   `received`; a topic); to an `Entity` (or an address carried as data, `{ id }`), outside;
+//!   `events`; a topic); to an `Entity` (or an address carried as data, `{ id }`), outside;
 //!   with no `to`, outside. Outside is what `handle` gives back; the host's answer (`reply`)
 //!   goes into the input of the nearest thing around the piece that sent the request.
 //! - **A step**: each `EventHandler` reached from the program's statements (in written order,
 //!   depth first) whose `steps` gained a member sends its `send` (when written), worked out in
-//!   the program just after the event. `steps` is `received`, or what the rate written on the
+//!   the program just after the event. `steps` is `events`, or what the rate written on the
 //!   thing (`quiet`, `at_most`, `in_groups_of`) leaves of it: the library says which. A thing
-//!   first met with nothing received looks once (`receive` is `None`) and sends what `send`
+//!   first met with nothing taken looks once (`event` is `Init`) and sends what `send`
 //!   is then: at the start, that is the program's first look.
 //! - **Watching**: a `Changed` with `of` narrowed, in what a thing's `receive` says it hears,
 //!   is a value it watches. Once an event and everything it caused are handled, each value
@@ -358,7 +358,7 @@ fn events_error(message: String) -> Error {
 
 impl App {
     /// Starts the program written in `source`: it is compiled, and each `EventHandler` takes
-    /// its first look (`receive` is `None`), each value watched its first `Changed`. Gives the
+    /// its first look (`event` is `Init`), each value watched its first `Changed`. Gives the
     /// app and what the program sent at launch.
     pub fn new(source: &str) -> Result<(App, Vec<Sent>), Error> {
         App::with_files(source, None, Files::Read)
@@ -492,7 +492,7 @@ impl App {
     }
 
     /// The value of an expression read where the program's names are (`counter.count`,
-    /// `front_door.history[1].state`), after every event so far, written as the language
+    /// `front_door.state.status`), after every event so far, written as the language
     /// writes it.
     pub fn show(&mut self, path: &str) -> Result<String, Error> {
         self.cancellable(|a| {
@@ -810,7 +810,7 @@ impl App {
     /// for each, in the order they came (`Stepping::run`). What each step sends is what it
     /// sends handled one by one: a `Changed` changes nothing but the input of the thing that
     /// hears it, and a thing that heard several reads each of its steps' `send` from itself as
-    /// it was after that one (`history[k]`).
+    /// it was after that one (`states[k]`).
     fn look_many(&mut self, start: usize, end: usize) -> R<()> {
         let places: Vec<usize> = self.log[start..end].iter().filter_map(|e| e.place).collect();
         self.look_at(end, &places)
@@ -843,7 +843,7 @@ impl App {
 
     /// Once everything is handled: each value a thing watches (a `Changed` in what its
     /// `receive` says, with `of` narrowed) that is not what it was the last time it was looked
-    /// at sends `Changed: { of, old, new }` into that thing's `received` (`old` is `None` the
+    /// at sends `Changed: { of, old, new }` into that thing's `events` (`old` is `None` the
     /// first time).
     fn watch(&mut self) -> R<()> {
         let n = self.log.len();
@@ -1049,7 +1049,7 @@ impl Stepping {
         // what each step sent, by the place of the event it took (`None`: the first look)
         let mut sent: Vec<(Option<usize>, Entry)> = Vec::new();
         for on in &ons {
-            // what it steps over: `received`, or what its rate leaves of it
+            // what it steps over: `events`, or what its rate leaves of it
             let steps = one_field(ev, &on.value, "steps")?;
             // a list of events has gained one when its newest is another (read alone: the
             // length of a list a rate leaves may need all of it worked out); any other list
@@ -1066,7 +1066,7 @@ impl Stepping {
                     Heard::Len(n) => n > b,
                     Heard::Newest(_) => true,
                 },
-                // first met: it looks once with nothing heard yet (`receive` is `None`), or
+                // first met: it looks once with nothing taken yet (`event` is `Init`), or
                 // takes the step of this event when it is its newest; what came before it was
                 // there is not answered
                 None => now == Heard::Len(0) || newest.is_some_and(|p| places.contains(&p)),
@@ -1098,13 +1098,14 @@ impl Stepping {
                 }
             }
             let what = format!("`{}`'s `send`", on.key);
-            // oldest first: the thing as it was after each, `history[k]`
+            // oldest first: the thing as it was after each, `states[k - 1]` (the thing `k`
+            // steps ago)
             for (k, place) in took.iter().enumerate().rev() {
                 let at = if k == 0 {
                     on.value.clone()
                 } else {
-                    let history = one_field(ev, &on.value, "history")?;
-                    ev.index(history, num(k), sp())?
+                    let states = one_field(ev, &on.value, "states")?;
+                    ev.index(states, num(k - 1), sp())?
                 };
                 let send = one_field(ev, &at, "send")?;
                 let send = ev.need(send, sp())?;
@@ -1317,13 +1318,14 @@ fn changes(
 }
 
 /// What of a thing's past the program reads (DESIGN_EVENTS, "What is kept"): a value the
-/// runtime runs is, one step ago, its copy in its `history` (`{ ..h, steps: ^steps[k..] }`),
+/// runtime runs is, one step ago, its copy in its `states` (`{ ..h, steps: ^steps[k..] }`),
 /// and the runtime keeps of each step only the fields `postlude.past` chooses
 /// (`graphlang.graph`), given the facts about each field found here from the program's text,
 /// once, by what is written, never by a name's spelling: the fields of the library's
-/// `Recurrence` and `EventHandler` whose members are copies of the value (their `history`),
+/// `Recurrence` and `EventHandler` whose members are copies of the value (their `history`,
+/// `states`) or that are one (`state`),
 /// what those copies write themselves (their steps), every field read through one of them
-/// anywhere (`history[1].done`, `fold.history[2].last`, a walk of a history with what its
+/// anywhere (`state.done`, `fold.history[2].last`, a walk of a history with what its
 /// pattern and body read of each member), the fields read so only by their own statement,
 /// and those whose statement reads a copy.
 pub(crate) struct Keep {
@@ -1342,9 +1344,18 @@ impl Keep {
     pub(crate) fn of(ev: &mut Ev) -> R<Keep> {
         let mut copies = HashSet::new();
         let mut copy_writes = HashSet::new();
+        // (a field that is one member of a list of copies, where it is one, is a copy too:
+        // `state: match event { Init => None, _ => states[0] }`)
+        let mut copy_ones = HashSet::new();
         for name in ["Recurrence", "EventHandler"] {
             let Some(key) = library_literal(ev, name) else { continue };
             let Some(lit) = ev.lits.get(&key) else { continue };
+            for st in &lit.stmts {
+                let Some(n) = st.left.as_name() else { continue };
+                if let Some((b, _)) = member_read(&st.right) {
+                    copy_ones.insert((n.name.clone(), b));
+                }
+            }
             for st in &lit.stmts {
                 let Some(n) = st.left.as_name() else { continue };
                 let ast::ExprKind::ListFor(fo) = &st.right.kind else { continue };
@@ -1362,15 +1373,23 @@ impl Keep {
                 }
             }
         }
+        let copy_ones: HashSet<String> = copy_ones.into_iter().filter(|(_, b)| copies.contains(b)).map(|(n, _)| n).collect();
         let is_copies = |e: &ast::Expr| match &e.kind {
             ast::ExprKind::Name(n) => copies.contains(&n.name),
             ast::ExprKind::Field { name, .. } => copies.contains(&name.name),
             _ => false,
         };
+        // one copy: a member of a list of copies (`states[k]`), or a field that is one
+        // (`state`)
+        let is_copy = |e: &ast::Expr| match &e.kind {
+            ast::ExprKind::Index { base: h, .. } => is_copies(h),
+            ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } => copy_ones.contains(&n.name),
+            _ => false,
+        };
         let mentions_copies = |e: &ast::Expr| {
             let mut found = false;
             e.each(&mut |x| match &x.kind {
-                ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } if copies.contains(&n.name) => found = true,
+                ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } if copies.contains(&n.name) || copy_ones.contains(&n.name) => found = true,
                 _ => {}
             });
             found
@@ -1378,12 +1397,10 @@ impl Keep {
         let mut read = HashSet::new();
         let mut reads_copies = HashSet::new();
         let mut look = |e: &ast::Expr| match &e.kind {
-            // `history[k].f`
+            // `states[k].f`, `state.f`
             ast::ExprKind::Field { base, name } => {
-                if let ast::ExprKind::Index { base: h, .. } = &base.kind {
-                    if is_copies(h) {
-                        read.insert(name.name.clone());
-                    }
+                if is_copy(base) {
+                    read.insert(name.name.clone());
                 }
             }
             // a walk of a history: what its patterns and its body read of each member
@@ -1401,7 +1418,7 @@ impl Keep {
                     }
                 });
             }
-            // a field whose own statement reads a copy (`done: … history[1].done`)
+            // a field whose own statement reads a copy (`done: … state.done`)
             ast::ExprKind::Struct { entries } => {
                 for en in entries {
                     let ast::Entry::Statement(st) = en else { continue };
@@ -1421,7 +1438,7 @@ impl Keep {
             }
         }
         // a field read through a copy only by its own statement (`sent: [one,
-        // ..history[1].sent]`), and named nowhere else, is read by nothing
+        // ..state.sent]`), and named nowhere else, is read by nothing
         let mut named: HashMap<String, usize> = HashMap::new();
         let mut own: HashMap<String, usize> = HashMap::new();
         let mut count = |e: &ast::Expr| match &e.kind {
@@ -1432,7 +1449,7 @@ impl Keep {
                     let Some(f) = st.left.as_name() else { continue };
                     st.right.each(&mut |x| {
                         if let ast::ExprKind::Field { base, name } = &x.kind {
-                            if name.name == f.name && matches!(&base.kind, ast::ExprKind::Index { base: h, .. } if is_copies(h)) {
+                            if name.name == f.name && is_copy(base) {
                                 *own.entry(f.name.clone()).or_default() += 1;
                             }
                         }
@@ -1449,6 +1466,7 @@ impl Keep {
         }
         let alone: HashSet<String> = own.into_iter().filter(|(f, n)| named.get(f) == Some(n)).map(|(f, _)| f).collect();
         // the facts, one for each field any of them names, given to `postlude.past`
+        let copies: HashSet<String> = copies.iter().chain(&copy_ones).cloned().collect();
         let mut names: Vec<&String> = copies.iter().chain(&copy_writes).chain(&read).chain(&alone).chain(&reads_copies).collect();
         names.sort();
         names.dedup();
@@ -1801,7 +1819,7 @@ fn thing_target(ev: &mut Ev, id: &Value, v: &V, known: &mut Known, what: &str) -
             };
             if handler {
                 return Err(events_error(format!(
-                    "{what} is sent to `{name}`, which steps over another list (its `received` is narrowed), so nothing can be sent to it"
+                    "{what} is sent to `{name}`, which steps over another list (its `events` is narrowed), so nothing can be sent to it"
                 )));
             }
             Err(Error::new(
@@ -1933,7 +1951,7 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
                     format!("{what} sends `{}` into `{}`, which takes `{shown}`", event_text(&event, None), known.name(i)),
                 )
                 .with_because("an input is a list of the events its set says; an event outside it does not fit")
-                .with_help("widen what it hears (`receive: None | OnClick | Increment`), or send the event elsewhere"));
+                .with_help("widen what it hears (`receive: OnClick | Increment`), or send the event elsewhere"));
             }
         }
     }
@@ -2188,20 +2206,21 @@ fn let_go_of(v: &V, made: &super::val::Made) -> V {
 /// can still matter". (Not the input's set itself: a list holding a set is a set of lists,
 /// and every field worked out from it would be a value not known.)
 ///
-/// The names that read an input are its field (`received`) and the fields of the library's
-/// `EventHandler` worked out from it (`steps`, `history`, `sent`, …: those whose statements
+/// The names that read an input are its field (`events`) and the fields of the library's
+/// `EventHandler` worked out from it (`steps`, `states`, `state`, `sent`, …: those whose statements
 /// mention one already, found from the library's literal, not spelt). A read is bounded when
-/// it is `x.len`, `x[n]` with `n` written (`history[1].done`), or a `match` on `x` whose
+/// it is `x.len`, `x[n]` with `n` written (`states[0].done`), a field that is one such member
+/// (`state.done`), or a `match` on `x` whose
 /// every arm is a list pattern with no name for the rest (`[e, ..]`). Any other read in the
 /// braces of a literal makes that literal's things keep every event; a field read
-/// (`row.received`) in the program's own text that is not bounded, or a read outside any
+/// (`row.events`) in the program's own text that is not bounded, or a read outside any
 /// braces, makes every thing keep every event (which thing it reads is not known from the
 /// text). The library's own field reads are of its own parts (`Throttled`'s `fold.history`)
 /// and count for its literal only.
 pub(crate) struct Reads {
     /// The literals (by key) whose braces read an input's names unbounded.
     whole: HashSet<usize>,
-    /// The deepest member a bounded read reads (`history[1]`: 2), over the whole program.
+    /// The deepest member a bounded read reads (`state`, `states[0]`: 2), over the whole program.
     depth: usize,
     /// A read that may be of any thing's input, unbounded: nothing is let go of.
     every: bool,
@@ -2217,7 +2236,7 @@ impl Reads {
         // the names worked out from the input: those of the handler's statements that mention
         // the input's field, or one of them, in turn
         let mut names: HashSet<String> = HashSet::new();
-        names.insert("received".to_string());
+        names.insert("events".to_string());
         let mut stmts: Vec<(String, *const ast::Expr)> = Vec::new();
         if let Some(key) = handler {
             for d in &ev.defs {
@@ -2241,6 +2260,46 @@ impl Reads {
         }
         // (SAFETY of the pointers: the statements are the program's, alive with `ev`)
         let stmts: Vec<(String, &ast::Expr)> = stmts.into_iter().map(|(n, e)| (n, unsafe { &*e })).collect();
+        // the handler's lists of copies of itself, each with how many steps ago its first
+        // member is (`states: [{ ..h, steps: ^steps[k + 1..] } for k in 0..…]`: 1, the steps
+        // its first copy leaves out), and its fields that are one member of such a list, with
+        // how deep that member reads (`state: states[0]`: 2)
+        let number = |e: &ast::Expr| match &e.kind {
+            ast::ExprKind::Number(x) => x.text.parse::<usize>().ok(),
+            _ => None,
+        };
+        let mut first_ago: HashMap<String, usize> = HashMap::new();
+        for (n, right) in &stmts {
+            let ast::ExprKind::ListFor(fo) = &right.kind else { continue };
+            let ast::ExprKind::Struct { entries } = &fo.body.kind else { continue };
+            if !entries.iter().any(|e| matches!(e, ast::Entry::Copy { .. })) {
+                continue;
+            }
+            let from = match fo.clauses.first().map(|c| &c.list.kind) {
+                Some(ast::ExprKind::Range { from, .. }) => number(from).unwrap_or(0),
+                _ => 0,
+            };
+            // (what each copy's steps leave out beyond `k`: `^steps[k + 1..]`)
+            let mut past = 0;
+            for en in entries {
+                let ast::Entry::Statement(st) = en else { continue };
+                st.right.each(&mut |x| {
+                    if let ast::ExprKind::Slice { from: Some(f), .. } = &x.kind {
+                        if let ast::ExprKind::Binary { op: ast::BinOp::Add, right, .. } = &f.kind {
+                            past = past.max(number(right).unwrap_or(0));
+                        }
+                    }
+                });
+            }
+            first_ago.insert(n.clone(), from + past);
+        }
+        let mut one_deep: HashMap<String, usize> = HashMap::new();
+        for (n, right) in &stmts {
+            let Some((b, k)) = member_read(right) else { continue };
+            if let Some(from) = first_ago.get(&b) {
+                one_deep.insert(n.clone(), from + k + 1);
+            }
+        }
         loop {
             let before = names.len();
             for (n, right) in &stmts {
@@ -2278,9 +2337,17 @@ impl Reads {
                     ast::ExprKind::Index { base, index } if occurrence(base) => {
                         if let ast::ExprKind::Number(n) = &index.kind {
                             if let Ok(k) = n.text.parse::<usize>() {
-                                bounded.insert(&**base as *const ast::Expr as usize, k + 1);
+                                let from = match &base.kind {
+                                    ast::ExprKind::Name(b) | ast::ExprKind::Outer { name: b, .. } | ast::ExprKind::Field { name: b, .. } => first_ago.get(&b.name).copied().unwrap_or(0),
+                                    _ => 0,
+                                };
+                                bounded.insert(&**base as *const ast::Expr as usize, from + k + 1);
                             }
                         }
+                    }
+                    // a field that is one copy (`state`): as deep as that copy reads
+                    ast::ExprKind::Name(b) | ast::ExprKind::Outer { name: b, .. } | ast::ExprKind::Field { name: b, .. } if one_deep.contains_key(&b.name) => {
+                        bounded.insert(e as *const ast::Expr as usize, one_deep[&b.name]);
                     }
                     ast::ExprKind::Match { subject, arms } if occurrence(subject) => {
                         let mut most = Some(0);
@@ -2343,7 +2410,7 @@ impl Reads {
 
     /// How many of the newest members of the input `id` its thing can read, when it reads no
     /// more (`None`: every member may be read). Each step of the thing, and its copies one
-    /// and two steps ago (`history[k]`, given what they were), read as deep as the program's
+    /// and two steps ago (`states[k]`, given what they were), read as deep as the program's
     /// deepest bounded read; the events of one round are newer still.
     fn depth_of(&self, ev: &mut Ev, id: &InputId) -> Option<usize> {
         if self.every {
@@ -2365,6 +2432,26 @@ impl Reads {
             _ => return None,
         }
         Some(2 * self.depth + 4)
+    }
+}
+
+/// The list and the position of the one member of a list `e` reads, written out (`states[0]`
+/// in `match event { Init => None, _ => states[0] }`): a field that is that member where it
+/// is one.
+fn member_read(e: &ast::Expr) -> Option<(String, usize)> {
+    let mut found: Vec<(String, usize)> = Vec::new();
+    e.each(&mut |x| {
+        if let ast::ExprKind::Index { base, index } = &x.kind {
+            if let (ast::ExprKind::Name(b), ast::ExprKind::Number(k)) = (&base.kind, &index.kind) {
+                if let Ok(k) = k.text.parse::<usize>() {
+                    found.push((b.name.clone(), k));
+                }
+            }
+        }
+    });
+    match found.as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
     }
 }
 

@@ -1,11 +1,11 @@
 // Generated from `03_series.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # Events 3 of 8: a value step by step
 //!
-//! Most things need no earlier value of themselves: a count is how many events were heard.
-//! A thing that handles events is also a value step by step: `history[1]` is the thing one
-//! event ago, so a field can be worked out from what it was. `receive` is the event of the
-//! step, and `None` before any, which is where the start value goes. A value step by step
-//! over any list, not only what a thing heard, is a `Recurrence`. (Book: State, "A thing
+//! Most things need no earlier value of themselves: a count is how many events were taken.
+//! A thing that handles events is also a value step by step: `state` is the thing before
+//! this event, so a field can be worked out from what it was. `event` is the event of the
+//! step, and `Init` at the start, which is where the start value goes. A value step by step
+//! over any list, not only the events a thing took, is a `Recurrence`. (Book: State, "A thing
 //! that handles events" and "Recurrence".)
 
 include "../../crates/graph-html/html.graph";
@@ -24,10 +24,10 @@ Open:   id;
 Locked: id;
 
 Door: EventHandler: {
-    receive: None | Push | Lock | Unlock,
-    state: match receive {
-        None => Closed,
-        e => match [history[1].state, e] {
+    receive: Push | Lock | Unlock,
+    status: match event {
+        Init => Closed,
+        e => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open, Push]     => Closed,
             [Closed, Lock]   => Locked,
@@ -37,17 +37,17 @@ Door: EventHandler: {
     },
 };
 
-//! The kind holds the logic, so a door can be given what it received by hand, newest first.
+//! The kind holds the logic, so a door can be given the events it took by hand, newest first.
 //! Both statements about `check` hold, so the program builds only if a door locked and then
 //! pushed twice is still locked.
 
-check: (Door: { received: [Push, Push, Lock] }).state;
+check: (Door: { events: [Push, Push, Lock] }).status;
 check: Locked;
 
 //! Step by step: a door pushed once is open, and one step before, it was closed.
 //!
 //! ```
-//! (Door: { received: [Push] }).history[1].state
+//! (Door: { events: [Push] }).state.status
 //! ```
 //!
 //! ## Two doors
@@ -92,16 +92,16 @@ moves: [Moved; _];
 
 front_moves: EventHandler: {
     id,
-    receive: None | (Changed: { of: front_door.state }),
-    send: match receive {
+    receive: (Changed: { of: front_door.status }),
+    send: match event {
         c: Changed => Moved: { to: moves, door: "front", old: c.old, new: c.new },
         _          => None,
     },
 };
 back_moves: EventHandler: {
     id,
-    receive: None | (Changed: { of: back_door.state }),
-    send: match receive {
+    receive: (Changed: { of: back_door.status }),
+    send: match event {
         c: Changed => Moved: { to: moves, door: "back", old: c.old, new: c.new },
         _          => None,
     },
@@ -109,13 +109,13 @@ back_moves: EventHandler: {
 
 doors: Component: { view: div: { body: [
     p: { body: [
-        f"front ({front_door.state:?}): ",
+        f"front ({front_door.status:?}): ",
         button: { onclick: Push: { to: front_door }, body: "push" },
         button: { onclick: Lock: { to: front_door }, body: "lock" },
         button: { onclick: Unlock: { to: front_door }, body: "unlock" },
     ] },
     p: { body: [
-        f"back ({back_door.state:?}): ",
+        f"back ({back_door.status:?}): ",
         button: { onclick: Push: { to: back_door }, body: "push" },
         button: { onclick: Lock: { to: back_door }, body: "lock" },
         button: { onclick: Unlock: { to: back_door }, body: "unlock" },

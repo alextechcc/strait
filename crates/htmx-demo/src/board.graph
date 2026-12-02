@@ -46,10 +46,10 @@ moved: {
 // a note stays as it is when the item moves (the browser moves the element itself).
 
 Item: EventHandler: Component: {
-    receive: None | Toggle,
+    receive: Toggle,
     n:       Int32,
     words:   Str,
-    done:    received.len % 2 == 1,
+    done:    events.len % 2 == 1,
     view: li: {
         id:    f"item-{n}",
         class: "list-row items-center",

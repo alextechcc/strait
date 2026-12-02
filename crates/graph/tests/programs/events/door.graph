@@ -2,10 +2,10 @@ Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
 Door: EventHandler: {
-    receive: None | Push | Lock | Unlock,
-    state: match receive {
-        None => Closed,
-        e    => match [history[1].state, e] {
+    receive: Push | Lock | Unlock,
+    status: match event {
+        Init => Closed,
+        e    => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -17,5 +17,5 @@ Door: EventHandler: {
 front_door: Door: { id };
 back_door:  Door: { id };
 
-check: (Door: { received: [Lock, Push, Push] }).state;
+check: (Door: { events: [Lock, Push, Push] }).status;
 check: Locked;

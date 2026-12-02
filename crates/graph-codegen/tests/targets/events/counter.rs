@@ -3,17 +3,17 @@
 //!
 //! - **In, typed by path.** `counter` hears `OnClick`, so `In::Counter(OnClick)` hands one
 //!   into it. A kind with no fields is a unit struct: the variant still says which kind it is.
-//! - **What is kept is what the readers need**: `count` is `received.len`, one count, `+= 1`
+//! - **What is kept is what the readers need**: `count` is `events.len`, one count, `+= 1`
 //!   per event; the events themselves are never kept.
 //! - **Out through callbacks.** `handle(e, out)` takes the program's `Outputs`, one method per
 //!   kind sent to an outside thing: none here, so the trait is empty and `()` implements it.
 //!   `Out` (one value per kind sent outside) is for hosts that want one `enum`, through the
 //!   impl for `FnMut(Out)`. Nothing is allocated, so the same code runs on `no_std`.
-//! - **`new` is a `const fn`**: nothing is sent before any event (no `send` in a `None` arm).
+//! - **`new` is a `const fn`**: nothing is sent before any event (no `send` in an `Init` arm).
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"OnClick: { id };
-Counter: EventHandler: { receive: None | OnClick, count: received.len };
+Counter: EventHandler: { receive: OnClick, count: events.len };
 counter: Counter: { id };
 "#;
 

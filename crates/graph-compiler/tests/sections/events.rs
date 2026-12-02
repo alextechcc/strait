@@ -43,7 +43,7 @@ fn value(src: &str, expr: &str) -> String {
 
 const COUNTER: &str = r#"
 OnClick: { id };
-Counter: EventHandler: { receive: None | OnClick, count: received.len };
+Counter: EventHandler: { receive: OnClick, count: events.len };
 counter: Counter: { id };
 "#;
 
@@ -59,7 +59,7 @@ fn case_1_a_click_counter_counts_its_input() {
     assert_eq!(show(&mut a, "counter.count"), "2");
     assert!(a.inputs().contains(&"counter".to_string()), "{:?}", a.inputs());
     // each arrived event has its place, newest first
-    assert_eq!(show(&mut a, "[e.place for e in counter.received]"), "[1, 0]");
+    assert_eq!(show(&mut a, "[e.place for e in counter.events]"), "[1, 0]");
 }
 
 // ------------------------------------------------------------------ 2. a button on another counter
@@ -67,9 +67,9 @@ fn case_1_a_click_counter_counts_its_input() {
 const PANEL: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: EventHandler: { receive: None | OnClick | Increment, count: received.len };
+Counter: EventHandler: { receive: OnClick | Increment, count: events.len };
 counter: Counter: { id };
-panel: EventHandler: { id, receive: None | OnClick, send: match receive { _: OnClick => Increment: { to: counter }, _ => None } };
+panel: EventHandler: { id, receive: OnClick, send: match event { _: OnClick => Increment: { to: counter }, _ => None } };
 "#;
 
 #[test]
@@ -93,7 +93,7 @@ fn case_2_a_button_that_counts_on_another_counter() {
 #[test]
 fn an_input_refuses_an_event_outside_its_set() {
     // case 2 as first written: case 1's counter takes only clicks
-    let src = PANEL.replace("receive: None | OnClick | Increment, count", "receive: None | OnClick, count");
+    let src = PANEL.replace("receive: OnClick | Increment, count", "receive: OnClick, count");
     let (mut a, _) = app(&src);
     let e = a.handle("OnClick: { to: panel }").unwrap_err();
     assert_eq!(e.code, "E-EVENTS-REFUSED", "{e}");
@@ -127,10 +127,10 @@ Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
 Door: EventHandler: {
-    receive: None | Push | Lock | Unlock,
-    state: match receive {
-        None => Closed,
-        e    => match [history[1].state, e] {
+    receive: Push | Lock | Unlock,
+    status: match event {
+        Init => Closed,
+        e    => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -142,84 +142,84 @@ Door: EventHandler: {
 front_door: Door: { id };
 back_door:  Door: { id };
 
-check: (Door: { received: [Lock, Push, Push] }).state;
+check: (Door: { events: [Lock, Push, Push] }).status;
 check: Locked;
 "#;
 
 #[test]
 fn case_4_a_door_given_its_steps_by_hand() {
     // newest first: Push, Push, then Lock
-    assert_eq!(value(DOOR, "(Door: { received: [Lock, Push, Push] }).state"), "Locked");
-    assert_eq!(value(DOOR, "(Door: { received: [] }).state"), "Closed");
-    assert_eq!(value(DOOR, "(Door: { received: [Push] }).history[1].state"), "Closed");
-    assert_eq!(value(DOOR, "(Door: { received: [Push, Push] }).history[-1].state"), "Closed");
-    assert_eq!(value(DOOR, "(Door: { received: [Push, Push] }).history.len"), "3");
+    assert_eq!(value(DOOR, "(Door: { events: [Lock, Push, Push] }).status"), "Locked");
+    assert_eq!(value(DOOR, "(Door: { events: [] }).status"), "Closed");
+    assert_eq!(value(DOOR, "(Door: { events: [Push] }).state.status"), "Closed");
+    assert_eq!(value(DOOR, "(Door: { events: [Push, Push] }).states[-1].status"), "Closed");
+    assert_eq!(value(DOOR, "(Door: { events: [Push, Push] }).states.len"), "2");
     // a Push while locked changes nothing
-    assert_eq!(value(DOOR, "(Door: { received: [Push, Lock] }).state"), "Locked");
+    assert_eq!(value(DOOR, "(Door: { events: [Push, Lock] }).status"), "Locked");
     // the program's own `check`s hold (else it would not build)
     assert!(Source::text(DOOR).evaluate().is_ok());
     let wrong = DOOR.replace("check: Locked;", "check: Open;");
     assert!(Source::text(&wrong).evaluate().is_err());
 }
 
-/// `receive` names `None` itself (OPEN_QUESTIONS, "Decided 2026-11-28"): a door whose
-/// `receive` leaves it out has no value before its first event. The runtime gives it no first
-/// look, and reading it then says to write `None`.
+/// `Init` is every handler's first event (OPEN_QUESTIONS 135): nobody writes `None` in what a
+/// handler takes, and start values go in an `Init =>` arm. A `match event` with no arm for
+/// `Init` has no value at the start: given its steps it has one, given none it has none, and
+/// a program holding such a handler does not start.
 #[test]
-fn a_receive_without_none_has_no_value_before_an_event() {
-    let src = "Typed: { id, text: Str };\nField: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text } };";
-    // given its steps, it has a value
-    assert_eq!(value(src, r#"(Field: { received: [Typed: { text: "Ann" }] }).text"#), r#""Ann""#);
-    // given none, it has none: the error says what to write
-    let e = Source::text(&format!("{src}\nasked: (Field: {{ received: [] }}).text;")).evaluate().and_then(|p| p.show("asked")).unwrap_err();
-    assert!(e.to_string().contains("write `receive: None | Typed`"), "{e}");
-    // a door whose first event reads its state before it needs that state: with no `None`,
-    // it has none even after an event (the kind alone: a program holding a door would not
-    // start, below)
-    let door = DOOR.replace("receive: None | Push | Lock | Unlock", "receive: Push | Lock | Unlock")
-        .replace("front_door: Door: { id };\nback_door:  Door: { id };", "")
-        .replace("check: (Door: { received: [Lock, Push, Push] }).state;\ncheck: Locked;", "");
-    let e = Source::text(&format!("{door}\nasked: (Door: {{ received: [] }}).state;")).evaluate().and_then(|p| p.show("asked")).unwrap_err();
-    assert!(e.to_string().contains("write `receive: None | Push | Lock | Unlock`"), "{e}");
-    let e = Source::text(&format!("{door}\nasked: (Door: {{ received: [Push] }}).state;")).evaluate().and_then(|p| p.show("asked")).unwrap_err();
-    assert!(e.to_string().contains("`state` is empty"), "{e}");
-    // a program that holds such a thing has none before its first event either: it does not
-    // start (whether it could, its first step an event, is question 12's)
+fn init_is_every_handlers_first_event() {
+    let src = "Typed: { id, text: Str };\nField: EventHandler: { receive: Typed, text: match event { Init => \"\", t: Typed => t.text } };";
+    assert_eq!(value(src, r#"(Field: { events: [Typed: { text: "Ann" }] }).text"#), r#""Ann""#);
+    assert_eq!(value(src, "(Field: { events: [] }).text"), r#""""#);
+    // the event at the start is `Init`, never among `events`
+    assert_eq!(value(src, "(Field: { events: [] }).event is Init"), "true");
+    assert_eq!(value(src, "(Field: { events: [] }).events.len"), "0");
+    // a bare kind in a pattern is matched as that set, as `_: Init` is
+    let bare = "Typed: { id, text: Str };\nField: EventHandler: { receive: Typed, n: match event { _: Init => 0, Typed => 1 } };";
+    assert_eq!(value(bare, "(Field: { events: [] }).n"), "0");
+    assert_eq!(value(bare, r#"(Field: { events: [Typed: { text: "a" }] }).n"#), "1");
+    // with no `Init` arm, the arms do not cover what `event` may be: refused when checked
+    let partial = "Typed: { id, text: Str };\nField: EventHandler: { receive: Typed, text: match event { t: Typed => t.text } };";
+    let e = Source::text(partial).evaluate().err().expect("an `Init` left out");
+    assert!(e.code == "E-MATCH" && e.to_string().contains("{ id: Init }"), "{e}");
+    // the door's start and its steps in one `match`; `state` (the door before this event)
+    // is read only in the arms after `Init`
+    assert_eq!(value(DOOR, "(Door: { events: [] }).event is Init"), "true");
+    assert_eq!(value(DOOR, "(Door: { events: [Push] }).state.event is Init"), "true");
+    // a program that holds a handler with no `Init` arm does not start
     let lonely = r#"
 Ping: { id }; Pong: { id };
 pager: Entity: { id };
-echo: EventHandler: { id, receive: Ping, send: match receive { _: Ping => Pong: { to: pager } } };
+echo: EventHandler: { id, receive: Ping, send: match event { _: Ping => Pong: { to: pager } } };
 "#;
-    let e = App::new(lonely).err().expect("no start");
-    assert!(e.to_string().contains("`echo.receive` has no value") && e.to_string().contains("write `receive: None | Ping`"), "{e}");
-    let (mut a, first) = app(&lonely.replace("receive: Ping", "receive: None | Ping").replace("} } };", "}, None => None } };"));
+    assert!(App::new(lonely).is_err());
+    let (mut a, first) = app(&lonely.replace("} } };", "}, Init => None } };"));
     assert!(first.is_empty(), "{first:?}");
     assert_eq!(handle(&mut a, "Ping: { to: echo }").len(), 1);
-    // and its static check (`cargo graph lint`, no event) refuses it the same way
-    let e = Source::text(lonely).lower().err().expect("refused when compiling");
-    assert!(e.to_string().contains("`echo.receive` has no value") && e.to_string().contains("write `receive: None | Ping`"), "{e}");
-    assert!(Source::text(&lonely.replace("receive: Ping", "receive: None | Ping").replace("} } };", "}, None => None } };")).lower().is_ok());
+    if let Err(e) = Source::text(&lonely.replace("} } };", "}, Init => None } };")).lower() {
+        panic!("{e}");
+    }
 }
 
 #[test]
-fn a_watcher_hears_its_changes_and_none_when_compiled() {
-    // with no event (`cargo graph lint`), a watcher's `receive` is a `Changed` or `None`, so
+fn a_watcher_takes_its_changes_and_init_when_compiled() {
+    // with no event (`cargo graph lint`), a watcher's `event` is a `Changed` or `Init`, so
     // an arm for each covers it (the `Changed`s it steps on are about the value as it was)
     let src = r#"
 Push: { id };
 Closed: id; Open: id;
 Door: EventHandler: {
-    receive: None | Push,
-    state: match receive {
-        None => Closed,
-        _    => match history[1].state { Closed => Open, Open => Closed },
+    receive: Push,
+    status: match event {
+        Init => Closed,
+        _    => match state.status { Closed => Open, Open => Closed },
     },
 };
 front_door: Door: { id };
 DoorMoved: { id, old: Closed | Open | None, new: Closed | Open };
 notices:   [DoorMoved; _];
-door_log:  EventHandler: { id, receive: None | (Changed: { of: front_door.state }),
-    send: match receive { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, None => None } };
+door_log:  EventHandler: { id, receive: (Changed: { of: front_door.status }),
+    send: match event { c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new }, Init => None } };
 "#;
     if let Err(e) = Source::text(src).lower() {
         panic!("{e}");
@@ -231,15 +231,15 @@ door_log:  EventHandler: { id, receive: None | (Changed: { of: front_door.state 
 
 #[test]
 fn a_watchers_received_holds_the_changes_of_what_it_watches_when_compiled() {
-    // with no event (`cargo graph lint`), what a watcher received is a list of the `Changed`s
+    // with no event (`cargo graph lint`), what a watcher took is a list of the `Changed`s
     // of the value it watches (each with `old` and `new`), as its `receive` is: walked whole
-    // or in part (`received[0..100]`, a part as the program runs)
+    // or in part (`events[0..100]`, a part as the program runs)
     let src = r#"
 Warmer: { id };
-room: EventHandler: { id, receive: None | Warmer, temperature: 20 + [w for w: Warmer in received].len };
-temperatures: EventHandler: { id, receive: None | (Changed: { of: room.temperature }) };
-log:    [f"{c.old ?? \"nothing\"} to {c.new}" for c in temperatures.received];
-newest: [f"{c.old ?? \"nothing\"} to {c.new}" for c in temperatures.received[0..100]];
+room: EventHandler: { id, receive: Warmer, temperature: 20 + [w for w: Warmer in events].len };
+temperatures: EventHandler: { id, receive: (Changed: { of: room.temperature }) };
+log:    [f"{c.old ?? \"nothing\"} to {c.new}" for c in temperatures.events];
+newest: [f"{c.old ?? \"nothing\"} to {c.new}" for c in temperatures.events[0..100]];
 "#;
     if let Err(e) = Source::text(src).lower() {
         panic!("{e}");
@@ -252,19 +252,19 @@ newest: [f"{c.old ?? \"nothing\"} to {c.new}" for c in temperatures.received[0..
 #[test]
 fn case_4_doors_step_on_their_own_inputs() {
     let (mut a, _) = app(DOOR);
-    assert_eq!(show(&mut a, "front_door.state"), "Closed");
+    assert_eq!(show(&mut a, "front_door.status"), "Closed");
     handle(&mut a, "Push: { to: front_door }");
-    assert_eq!(show(&mut a, "front_door.state"), "Open");
-    assert_eq!(show(&mut a, "back_door.state"), "Closed");
+    assert_eq!(show(&mut a, "front_door.status"), "Open");
+    assert_eq!(show(&mut a, "back_door.status"), "Closed");
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Lock: { to: front_door }");
-    assert_eq!(show(&mut a, "front_door.state"), "Locked");
-    assert_eq!(show(&mut a, "front_door.history[1].state"), "Closed");
-    assert_eq!(show(&mut a, "front_door.history[2].state"), "Open");
-    assert_eq!(show(&mut a, "front_door.history[-1].state"), "Closed");
-    assert_eq!(show(&mut a, "front_door.history.len"), "4");
+    assert_eq!(show(&mut a, "front_door.status"), "Locked");
+    assert_eq!(show(&mut a, "front_door.state.status"), "Closed");
+    assert_eq!(show(&mut a, "front_door.states[1].status"), "Open");
+    assert_eq!(show(&mut a, "front_door.states[-1].status"), "Closed");
+    assert_eq!(show(&mut a, "front_door.states.len"), "3");
     // a copy is the same thing
-    assert_eq!(show(&mut a, "front_door.history[1].id == front_door.id"), "true");
+    assert_eq!(show(&mut a, "front_door.state.id == front_door.id"), "true");
 }
 
 // ------------------------------------------------------------------ 5. an exponential filter
@@ -302,7 +302,7 @@ fn case_5_an_exponential_filter_over_a_topic() {
 
 const FORM: &str = r#"
 Typed: { id, text: Str };
-Field: EventHandler: { receive: None | Typed, text: match receive { t: Typed => t.text, None => "" } };
+Field: EventHandler: { receive: Typed, text: match event { t: Typed => t.text, Init => "" } };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };
@@ -329,13 +329,13 @@ ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: EventHandler: {
-    receive: None | Load | ReadCompleted | ReadFailed,
-    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
-    shown:   match receive {
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match event { l: Load => Read: { to: files, path: l.path }, _ => None },
+    shown:   match event {
         l: Load          => f"loading {l.path}",
         r: ReadCompleted => r.contents,
         f: ReadFailed    => f"could not read: {f.error}",
-        None             => "",
+        Init             => "",
     },
 };
 viewer: Viewer: { id };
@@ -353,12 +353,12 @@ fn case_7_a_file_viewer_asks_files_and_shows_the_answer() {
     let back = a.reply(&out[0], "ReadCompleted: { request, contents: \"hello\" }").unwrap();
     assert!(back.is_empty(), "{back:?}");
     assert_eq!(show(&mut a, "viewer.shown"), "\"hello\"");
-    assert_eq!(show(&mut a, "viewer.received[0].request.path"), "\"a.txt\"");
+    assert_eq!(show(&mut a, "viewer.events[0].request.path"), "\"a.txt\"");
     let out = a.handle("Load: { to: viewer, path: \"b.txt\" }").unwrap();
     a.reply(&out[0], "ReadFailed: { request, error: \"no such file\" }").unwrap();
     assert_eq!(show(&mut a, "viewer.shown"), "\"could not read: no such file\"");
     // an answer is no `Load`: it sends nothing
-    assert_eq!(show(&mut a, "viewer.received.len"), "4");
+    assert_eq!(show(&mut a, "viewer.events.len"), "4");
 }
 
 // ------------------------------------------------------------------ 8. a todo list
@@ -369,14 +369,14 @@ Toggle: { id };
 Delete: { id };
 
 Row: EventHandler: {
-    receive: None | Toggle | Delete,
+    receive: Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in received].len % 2 == 1,
-    deleted: received is [.., Delete, ..],
+    done:    [t for t: Toggle in events].len % 2 == 1,
+    deleted: events is [.., Delete, ..],
 };
 Todos: EventHandler: {
-    receive: None | Add,
-    rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in received.reversed] },
+    receive: Add,
+    rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in events.reversed] },
     shown: [r.title for r: { deleted: false } in rows.values],
 };
 todos: Todos: { id };
@@ -411,7 +411,7 @@ Reply:   { id, status: Int32, body: Str };
 client:  Entity: { id };
 
 http:  [Request; _];
-hello: EventHandler: { received: http, send: match receive {
+hello: EventHandler: { events: http, send: match event {
     r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
     _          => None,
 } };
@@ -434,7 +434,7 @@ StartTimer: { id, every_ms: Int64 };
 StopTimer:  { id };
 
 garage: Door: { id };
-timer:  EventHandler: { id, receive: None | Tick | (Changed: { of: garage.state }), send: match receive {
+timer:  EventHandler: { id, receive: Tick | (Changed: { of: garage.status }), send: match event {
     Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
     Changed: { new: Closed } => StopTimer: { to: clock },
     _                        => None,
@@ -450,11 +450,11 @@ fn case_10_a_timer_that_runs_only_while_a_door_is_open() {
     // a tick changes no state: nothing is sent
     assert!(handle(&mut a, "Tick: { to: timer }").is_empty());
     assert!(handle(&mut a, "Tick: { to: timer }").is_empty());
-    assert_eq!(show(&mut a, "garage.state"), "Open");
+    assert_eq!(show(&mut a, "garage.status"), "Open");
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StopTimer: { to: clock }"]);
     assert!(handle(&mut a, "Lock: { to: garage }").is_empty());
     assert!(handle(&mut a, "Push: { to: garage }").is_empty());
-    assert_eq!(show(&mut a, "garage.state"), "Locked");
+    assert_eq!(show(&mut a, "garage.status"), "Locked");
 }
 
 // ------------------------------------------------------------------ 12. an alarm
@@ -463,7 +463,7 @@ const ALARM: &str = r#"
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-alarm: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }), send: match receive {
+alarm: EventHandler: { id, receive: (Changed: { of: room.value > 30 }), send: match event {
     Changed: { new: true }  => TooHot: { to: pager },
     Changed: { new: false } => Cooled: { to: pager },
     _                       => None,
@@ -471,7 +471,7 @@ alarm: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }), s
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
-door_log:  EventHandler: { id, receive: None | (Changed: { of: front_door.state }), send: match receive {
+door_log:  EventHandler: { id, receive: (Changed: { of: front_door.status }), send: match event {
     c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
     _          => None,
 } };
@@ -518,13 +518,13 @@ Alarm:   { id, level: Int32 };
 Reading: { id, room: Entity, value: Int32 };
 Notice:  { id, text: Str };
 pager:   Entity: { id };
-Room:    EventHandler: { receive: None | Reading, last: match receive { r: Reading => r.value, None => 0 } };
+Room:    EventHandler: { receive: Reading, last: match event { r: Reading => r.value, Init => 0 } };
 hall:    Room: { id };
 notices: [Event; _];
 
 incoming: [Event; _];
-route: EventHandler: { received: incoming, send: match receive {
-    None       => None,
+route: EventHandler: { events: incoming, send: match event {
+    Init       => None,
     a: Alarm   => { ..a, to: pager },
     r: Reading => { ..r, to: r.room },
     e          => { ..e, to: notices },
@@ -548,26 +548,26 @@ fn the_router_forwards_each_event_by_matching() {
 fn answers_come_before_answers_to_answers() {
     let src = r#"
 Go: { id }; A: { id }; B: { id }; C: { id };
-first:  EventHandler: { id, receive: None | Go, send: match receive { None => None, _ => [A: { to: second }, B: { to: third }] } };
-second: EventHandler: { id, receive: None | A, send: match receive { None => None, _ => C: { to: third } } };
-third:  EventHandler: { id, receive: None | B | C, seen: [e.id for e in received.reversed] };
+first:  EventHandler: { id, receive: Go, send: match event { Init => None, _ => [A: { to: second }, B: { to: third }] } };
+second: EventHandler: { id, receive: A, send: match event { Init => None, _ => C: { to: third } } };
+third:  EventHandler: { id, receive: B | C, seen: [e.id for e in events.reversed] };
 "#;
     let (mut a, _) = app(src);
     handle(&mut a, "Go: { to: first }");
     // a list sent in written order, and each answer's answers after them
     assert_eq!(show(&mut a, "third.seen"), "[B, C]");
-    assert_eq!(show(&mut a, "[e.place for e in third.received.reversed]"), "[2, 3]");
+    assert_eq!(show(&mut a, "[e.place for e in third.events.reversed]"), "[2, 3]");
 }
 
 #[test]
 fn a_step_sees_the_program_just_after_the_event_before_its_own() {
     let src = r#"
 Go: { id }; Bump: { id }; Saw: { id, count: Int32 };
-counter: EventHandler: { id, receive: None | Bump, count: received.len };
+counter: EventHandler: { id, receive: Bump, count: events.len };
 outside: Entity: { id };
-watcher: EventHandler: { id, receive: None | Go, send: match receive { None => None, _ => Saw: { to: outside, count: counter.count } } };
-panel:   EventHandler: { id, receive: None | Go, send: match receive { None => None, _ => Bump: { to: counter } } };
-both:    EventHandler: { id, receive: None | Go, send: match receive { None => None, _ => [Go: { to: panel }, Go: { to: watcher }] } };
+watcher: EventHandler: { id, receive: Go, send: match event { Init => None, _ => Saw: { to: outside, count: counter.count } } };
+panel:   EventHandler: { id, receive: Go, send: match event { Init => None, _ => Bump: { to: counter } } };
+both:    EventHandler: { id, receive: Go, send: match event { Init => None, _ => [Go: { to: panel }, Go: { to: watcher }] } };
 "#;
     let (mut a, _) = app(src);
     // `both` sends Go to the panel, then to the watcher; the panel's Bump comes after both,
@@ -581,14 +581,14 @@ both:    EventHandler: { id, receive: None | Go, send: match receive { None => N
 fn an_event_with_no_to_goes_outside() {
     let src = r#"
 Go: { id }; Again: { id };
-echo: EventHandler: { id, receive: None | Go | Again, n: received.len, send: match receive { _: Go => Again: { to: echo }, _ => None } };
-loud: EventHandler: { id, receive: None | Go, send: match receive { _: Go => Again, _ => None } };
+echo: EventHandler: { id, receive: Go | Again, n: events.len, send: match event { _: Go => Again: { to: echo }, _ => None } };
+loud: EventHandler: { id, receive: Go, send: match event { _: Go => Again, _ => None } };
 "#;
     let (mut a, _) = app(src);
     // to itself, by its name
     assert!(handle(&mut a, "Go: { to: echo }").is_empty());
     assert_eq!(show(&mut a, "echo.n"), "2");
-    assert_eq!(show(&mut a, "echo.received[0].id == Again.id"), "true");
+    assert_eq!(show(&mut a, "echo.events[0].id == Again.id"), "true");
     // with no `to`: outside, to the host
     assert_eq!(handle(&mut a, "Go: { to: loud }"), vec!["Again"]);
 }
@@ -599,16 +599,16 @@ fn places_count_the_events_that_go_inside() {
     assert!(a.log().is_empty(), "{:?}", a.log());
     // the Load takes place 0; the Read sent outside takes none
     let out = a.handle("Load: { to: viewer, path: \"a.txt\" }").unwrap();
-    assert_eq!(show(&mut a, "viewer.received[0].place"), "0");
+    assert_eq!(show(&mut a, "viewer.events[0].place"), "0");
     a.reply(&out[0], "ReadCompleted: { request, contents: \"x\" }").unwrap();
-    assert_eq!(show(&mut a, "viewer.received[0].place"), "1");
+    assert_eq!(show(&mut a, "viewer.events[0].place"), "1");
     // an event sent outside takes no place
     let before = a.log_len();
     assert!(a.handle("Read: { to: files, path: \"z\" }").unwrap().len() == 1);
     assert_eq!(a.log_len(), before + 1);
     let out = a.handle("Load: { to: viewer, path: \"b.txt\" }").unwrap();
     assert_eq!(out.len(), 1);
-    assert_eq!(show(&mut a, "viewer.received[0].place"), "2");
+    assert_eq!(show(&mut a, "viewer.events[0].place"), "2");
 }
 
 #[test]
@@ -618,7 +618,7 @@ fn only_a_thing_that_handles_events_takes_them() {
 Push: { id };
 door:   { id, pushes: [Push; _] };
 pager:  Entity: { id };
-copier: EventHandler: { received: pushes, n: received.len };
+copier: EventHandler: { events: pushes, n: events.len };
 pushes: [Push; _];
 "#;
     let (mut a, _) = app(src);
@@ -637,9 +637,9 @@ fn a_change_into_true_sends_once_everything_is_handled() {
     let src = r#"
 Bump: { id }; Big: { id }; Small: { id };
 outside: Entity: { id };
-counter: EventHandler: { id, receive: None | Bump, count: received.len };
-big:   EventHandler: { id, receive: None | (Changed: { of: counter.count >= 2 }), send: match receive { Changed: { new: true } => Big: { to: outside }, _ => None } };
-small: EventHandler: { id, receive: None | (Changed: { of: counter.count < 2 }),  send: match receive { Changed: { new: true } => Small: { to: outside }, _ => None } };
+counter: EventHandler: { id, receive: Bump, count: events.len };
+big:   EventHandler: { id, receive: (Changed: { of: counter.count >= 2 }), send: match event { Changed: { new: true } => Big: { to: outside }, _ => None } };
+small: EventHandler: { id, receive: (Changed: { of: counter.count < 2 }),  send: match event { Changed: { new: true } => Small: { to: outside }, _ => None } };
 "#;
     let (mut a, first) = app(src);
     // true when first looked at: sent at the start
@@ -655,9 +655,9 @@ fn a_change_is_looked_at_once_everything_is_handled_not_at_each_event() {
     let src = r#"
 Go: { id }; Bump: { id }; Saw: { id, old: _, new: _ };
 outside: Entity: { id };
-counter: EventHandler: { id, receive: None | Bump, count: received.len };
-twice: EventHandler: { id, receive: None | Go, send: match receive { None => None, _ => [Bump: { to: counter }, Bump: { to: counter }] } };
-seen: EventHandler: { id, receive: None | (Changed: { of: counter.count }), send: match receive {
+counter: EventHandler: { id, receive: Bump, count: events.len };
+twice: EventHandler: { id, receive: Go, send: match event { Init => None, _ => [Bump: { to: counter }, Bump: { to: counter }] } };
+seen: EventHandler: { id, receive: (Changed: { of: counter.count }), send: match event {
     c: Changed => Saw: { to: outside, old: c.old, new: c.new },
     _          => None,
 } };
@@ -666,15 +666,15 @@ seen: EventHandler: { id, receive: None | (Changed: { of: counter.count }), send
     assert_eq!(first, vec!["Saw: { to: outside, old: None, new: 0 }"]);
     // two Bumps for one event: one change, from 0 to 2
     assert_eq!(handle(&mut a, "Go: { to: twice }"), vec!["Saw: { to: outside, old: 0, new: 2 }"]);
-    assert_eq!(show(&mut a, "seen.received[0].new"), "2");
-    assert_eq!(show(&mut a, "seen.received.len"), "2");
+    assert_eq!(show(&mut a, "seen.events[0].new"), "2");
+    assert_eq!(show(&mut a, "seen.events.len"), "2");
 }
 
 #[test]
 fn a_cascade_that_never_ends_stops_at_the_limit() {
     let src = r#"
 Ping: { id };
-echo: EventHandler: { id, receive: None | Ping, send: match receive { None => None, _ => Ping: { to: echo } } };
+echo: EventHandler: { id, receive: Ping, send: match event { Init => None, _ => Ping: { to: echo } } };
 "#;
     let (mut a, _) = app(src);
     a.set_limit(20);
@@ -722,12 +722,12 @@ fn agree(src: &str, steps: &[Step], reads: &[&str]) {
 #[test]
 fn the_kept_program_agrees_with_compiling_again_for_each_case() {
     agree(COUNTER, &[H("OnClick: { to: counter }"), I("counter", "OnClick"), H("OnClick: { to: counter }")], &["counter.count"]);
-    agree(PANEL, &[H("OnClick: { to: panel }"), H("OnClick: { to: panel }"), H("Increment: { to: counter }")], &["counter.count", "panel.received.len"]);
+    agree(PANEL, &[H("OnClick: { to: panel }"), H("OnClick: { to: panel }"), H("Increment: { to: counter }")], &["counter.count", "panel.events.len"]);
     agree(LOG, &[H("Notice: { to: notices, text: \"a\" }"), I("notices", "Notice: { text: \"b\" }"), H("Notice: { to: notices, text: \"c\" }")], &["log.lines"]);
     agree(
         DOOR,
         &[H("Push: { to: front_door }"), H("Push: { to: back_door }"), H("Push: { to: front_door }"), H("Lock: { to: front_door }"), H("Push: { to: front_door }"), H("Unlock: { to: front_door }")],
-        &["front_door.state", "back_door.state", "front_door.history[1].state", "front_door.history.len", "front_door.history[-1].state", "front_door.received.len"],
+        &["front_door.status", "back_door.status", "front_door.state.status", "front_door.states.len", "front_door.states[-1].status", "front_door.events.len"],
     );
     agree(FILTER, &[H("Reading: { to: kitchen, value: 30 }"), I("kitchen", "Reading: { value: 30 }"), H("Reading: { to: kitchen, value: 3 }")], &["room.value", "room.history[1].value"]);
     agree(FORM, &[H("Typed: { to: name, text: \"Ann\" }"), H("Typed: { to: email, text: \"ann@x\" }"), H("Typed: { to: name, text: \"Anna\" }")], &["name.text", "email.text", "age.text"]);
@@ -752,12 +752,12 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
     agree(
         &format!("{DOOR}{TIMED}"),
         &[H("Push: { to: garage }"), H("Tick: { to: timer }"), H("Push: { to: garage }"), H("Tick: { to: timer }"), H("Lock: { to: garage }"), H("Push: { to: garage }")],
-        &["garage.state", "garage.history[1].state", "timer.received[0].new", "timer.received.len"],
+        &["garage.status", "garage.state.status", "timer.events[0].new", "timer.events.len"],
     );
     agree(
         &alarm(),
         &[H("Reading: { to: kitchen, value: 25 }"), H("Reading: { to: kitchen, value: 35 }"), H("Push: { to: front_door }"), H("Reading: { to: kitchen, value: 36 }"), H("Reading: { to: kitchen, value: 20 }"), H("Push: { to: front_door }")],
-        &["room.value", "alarm.received[0].new", "log.moves.len", "[m.new for m in log.moves]"],
+        &["room.value", "alarm.events[0].new", "log.moves.len", "[m.new for m in log.moves]"],
     );
     agree(
         ROUTER,
@@ -768,13 +768,13 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
 
 // ------------------------------------------------------------------ a Recurrence read while its steps are not known
 
-/// A `Recurrence` field worked out from `history[1]`, read where its steps are not known (when
+/// A `Recurrence` field worked out from `state`, read where its steps are not known (when
 /// the program is checked, before any event), waits for its steps, as any field reading an
-/// input not given yet: `history[1]` of a value whose steps are not known is the value being
+/// input not given yet: `state` of a value whose steps are not known is the value being
 /// worked out, not a new one to work out again.
 const COUNT_SERIES: &str = r#"
 Click: { id, n: Int32 };
-Counter: EventHandler: { receive: None | Click, count: match steps { [] => 0, [c, ..] => (history[1].count + c.n) % 100 } };
+Counter: EventHandler: { receive: Click, count: match steps { [] => 0, [c, ..] => (state.count + c.n) % 100 } };
 counter: Counter: { id };
 "#;
 
@@ -783,18 +783,18 @@ fn a_series_of_ints_read_before_its_steps() {
     if let Err(e) = Source::text(COUNT_SERIES).evaluate() {
         panic!("{e}");
     }
-    assert_eq!(value(COUNT_SERIES, "(Counter: { received: [Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).count"), "13");
+    assert_eq!(value(COUNT_SERIES, "(Counter: { events: [Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).count"), "13");
     let (mut a, _) = app(COUNT_SERIES);
     assert_eq!(show(&mut a, "counter.count"), "0");
     handle(&mut a, "Click: { to: counter, n: 70 }");
     handle(&mut a, "Click: { to: counter, n: 45 }");
     assert_eq!(show(&mut a, "counter.count"), "15");
-    assert_eq!(show(&mut a, "counter.history[1].count"), "70");
+    assert_eq!(show(&mut a, "counter.state.count"), "70");
 }
 
 #[test]
 fn a_statement_reading_a_series_waits_while_compiling() {
-    let src = format!("{DOOR}\nx: front_door.state == Open;\n");
+    let src = format!("{DOOR}\nx: front_door.status == Open;\n");
     let p = Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
     match p.show("x") {
         Err(e) => assert_eq!(e.code, "E-MANY-VALUES", "{e}"),
@@ -810,7 +810,7 @@ fn a_statement_reading_a_series_waits_while_compiling() {
 
 const BIG_SERIES: &str = r#"
 Push: { id };
-T: EventHandler: { receive: None | Push, n: match receive { None => 0, _ => history[1].n + 1 }, big: n > 3 };
+T: EventHandler: { receive: Push, n: match event { Init => 0, _ => state.n + 1 }, big: n > 3 };
 t: T: { id };
 "#;
 
@@ -819,7 +819,7 @@ fn a_field_beside_a_series_count_reads_it() {
     if let Err(e) = Source::text(BIG_SERIES).evaluate() {
         panic!("{e}");
     }
-    assert_eq!(value(BIG_SERIES, "(T: { received: [Push, Push, Push, Push] }).big"), "true");
+    assert_eq!(value(BIG_SERIES, "(T: { events: [Push, Push, Push, Push] }).big"), "true");
     let (mut a, _) = app(BIG_SERIES);
     assert_eq!(show(&mut a, "[t.n, t.big]"), "[0, false]");
     for _ in 0..4 {
@@ -832,7 +832,7 @@ fn a_field_beside_a_series_count_reads_it() {
 fn what_a_thing_sent_is_kept_newest_first() {
     let src = r#"
 Go: { id }; Out: { id, n: Int32 };
-sender: EventHandler: { id, receive: None | Go, send: match receive { None => None, _ => Out: { n: received.len } } };
+sender: EventHandler: { id, receive: Go, send: match event { Init => None, _ => Out: { n: events.len } } };
 "#;
     let (mut a, _) = app(src);
     for _ in 0..3 {
@@ -840,17 +840,17 @@ sender: EventHandler: { id, receive: None | Go, send: match receive { None => No
     }
     // one step ago it had heard one event fewer, and sent what it sent then
     assert_eq!(show(&mut a, "[o.n for o in sender.sent]"), "[3, 2, 1]");
-    assert_eq!(show(&mut a, "sender.history[1].received.len"), "2");
+    assert_eq!(show(&mut a, "sender.state.events.len"), "2");
 }
 
 /// A thing inside a thing whose field reads its holder's field, which reads the thing
-/// (`Counter: { plus: EventHandler: { …, body: f"{count}" }, count: plus.received.len }`):
+/// (`Counter: { plus: EventHandler: { …, body: f"{count}" }, count: plus.events.len }`):
 /// `count` has a value, and so has `body` (TODO.md, "an element's field that reads its
 /// holder's field").
 #[test]
 fn a_field_of_a_thing_inside_may_read_its_holder() {
     let src = r#"Click: { id };
-Counter: { plus: EventHandler: { id, receive: None | Click, body: f"{count}" }, count: plus.received.len };
+Counter: { plus: EventHandler: { id, receive: Click, body: f"{count}" }, count: plus.events.len };
 counter: Counter: { id };
 "#;
     let (mut a, _) = app(src);
@@ -874,21 +874,21 @@ Connected: { id, conn: Id };
 connected: [Connected; _];
 Whole: { id, text: Str };
 Shown: { text: Str };
-Row: EventHandler: { receive: None | Tick };
+Row: EventHandler: { receive: Tick };
 List: EventHandler: {
-    receive: None | Add,
-    rows:    [Row: { id: id[k] } for [k, _] in received.enumerated],
-    ticks:   [tick for row in rows, tick in row.received].len,
+    receive: Add,
+    rows:    [Row: { id: id[k] } for [k, _] in events.enumerated],
+    ticks:   [tick for row in rows, tick in row.events].len,
     text:    f"{rows.len} rows, {ticks} ticks",
 };
 list: List: { id };
 shown: { of: Shown, text: of.text };
 Page: EventHandler: {
     view:    _,
-    receive: None | Add,
+    receive: Add,
     whole:   Whole: { text: (shown: { of: view }).text },
-    send:    match receive { None => whole, _ => None },
-    joined:  EventHandler: { received: connected, send: match receive { None => None, _ => whole } },
+    send:    match event { Init => whole, _ => None },
+    joined:  EventHandler: { events: connected, send: match event { Init => None, _ => whole } },
 };
 page: Page: { id, view: list };
 "#;
@@ -968,7 +968,7 @@ fn a_cancelled_round_leaves_the_kept_program_as_it_was() {
         cuts += cuts_agree(
             DOOR,
             &[H("Push: { to: front_door }"), H("Push: { to: back_door }"), H("Push: { to: front_door }"), H("Lock: { to: front_door }"), H("Push: { to: front_door }")],
-            &["front_door.state", "back_door.state", "front_door.history[1].state", "front_door.received.len"],
+            &["front_door.status", "back_door.status", "front_door.state.status", "front_door.events.len"],
             read_between,
         );
         cuts += cuts_agree(
@@ -993,7 +993,7 @@ fn a_cancelled_round_leaves_the_kept_program_as_it_was() {
         cuts += cuts_agree(
             &alarm(),
             &[H("Reading: { to: kitchen, value: 25 }"), H("Reading: { to: kitchen, value: 35 }"), H("Push: { to: front_door }"), H("Reading: { to: kitchen, value: 36 }")],
-            &["room.value", "alarm.received[0].new", "log.moves.len"],
+            &["room.value", "alarm.events[0].new", "log.moves.len"],
             read_between,
         );
         cuts += cuts_agree(
@@ -1017,8 +1017,8 @@ fn a_cancelled_request_keeps_nothing_it_found_after() {
         "[x * x for x in 1..60].sum",
         "(Stats: { xs: [1, 2, 3, 40] }).total",
         "[(Stats: { xs: [1, 2, 3, 40] }).squares, (Stats: { xs: [5, 6] }).squares]",
-        "(Counter: { received: [Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).count",
-        "(Counter: { received: [Click: { n: 7 }, Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).history[1].count",
+        "(Counter: { events: [Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).count",
+        "(Counter: { events: [Click: { n: 7 }, Click: { n: 60 }, Click: { n: 50 }, Click: { n: 3 }] }).state.count",
     ];
     let src = format!("{TODOS}{COUNT_SERIES}\nStats: {{ xs: [Int; _], squares: [x * x for x in xs], total: squares.sum }};\n");
     let ask = |p: &graph_compiler::book::BookProgram| -> Vec<Result<String, &'static str>> {

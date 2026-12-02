@@ -109,7 +109,7 @@ apart:      upstairs.front.id == downstairs.front.id;  // false
 two_doors:  upstairs.front.id == upstairs.back.id;     // false
 ```
 
-So `Counter: { plus: button: EventHandler: { id, … }, count: plus.received.len }` gives
+So `Counter: { plus: button: EventHandler: { id, … }, count: plus.events.len }` gives
 `counter: Counter: { id }` its own `counter → plus`, which is where the browser hands that
 button's clicks ([Handlers and topics](../state/receivers.md)).
 

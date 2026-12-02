@@ -1711,7 +1711,7 @@ fn the_rates_on_the_sending_page_run() {
         a.handle_into("samples", &format!("Sample: {{ celsius: {c} }}")).unwrap();
     }
     assert_eq!(a.show("[t.celsius for t in totals]").unwrap(), "[9]");
-    assert_eq!(a.show("summed.receive.len").unwrap(), "3");
+    assert_eq!(a.show("summed.event.len").unwrap(), "3");
 }
 
 #[test]
@@ -1754,7 +1754,7 @@ fn the_state_chapter_runs() {
     assert_eq!(a.show("bell.dings").unwrap(), "1");
     assert_eq!(handle(&mut a, "Pressed: { to: loud }"), vec!["Rang"]);
     handle(&mut a, "Pressed: { to: front_bell }");
-    assert_eq!(a.show("[front_bell.received.len, back_bell.received.len]").unwrap(), "[2, 0]");
+    assert_eq!(a.show("[front_bell.events.len, back_bell.events.len]").unwrap(), "[2, 0]");
     // rows in a list: rows keyed by the place of their `Add` (places count from 0)
     let (mut a, _) = start(&["state/things-in-a-list.md"]);
     handle(&mut a, "Add: { to: todos, title: \"milk\" }");
@@ -1768,9 +1768,9 @@ fn the_state_chapter_runs() {
     let (mut a, _) = start(&["state/machines.md"]);
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Lock: { to: front_door }");
-    assert_eq!(a.show("front_door.state").unwrap(), "Open");
-    assert_eq!(a.show("front_door.history[1].state").unwrap(), "Open");
-    assert_eq!(a.show("front_door.history[-1].state").unwrap(), "Closed");
+    assert_eq!(a.show("front_door.status").unwrap(), "Open");
+    assert_eq!(a.show("front_door.state.status").unwrap(), "Open");
+    assert_eq!(a.show("front_door.states[-1].status").unwrap(), "Closed");
     handle(&mut a, "Reading: { to: kitchen, value: 30f64 }");
     assert_eq!(a.show("room.value").unwrap(), "28f64");
     assert_eq!(a.show("check_filter").unwrap(), "0.9600000000000001f64");

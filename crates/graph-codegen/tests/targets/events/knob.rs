@@ -23,7 +23,7 @@ pub const LIBRARY: &str = r#"Turned:    { id, position: Int32 };
 Pressed:   { id };
 KnobEvent: Turned | Pressed;
 SetLed:    { id, on: Bool };
-Knob:      EventHandler: { receive: None | KnobEvent };
+Knob:      EventHandler: { receive: KnobEvent };
 device:    Host: { rust: "knob::DeviceApp", things: Knob, events: KnobEvent, commands: SetLed };
 "#;
 
@@ -32,16 +32,16 @@ pub const PROGRAM: &str = r#"include "knob.graph";
 
 volume: Knob: {
     id,
-    level: match receive { t: Turned => t.position, None => 0, _ => history[1].level },
-    muted: [p for p: Pressed in received].len % 2 == 1,
+    level: match event { t: Turned => t.position, Init => 0, _ => state.level },
+    muted: [p for p: Pressed in events].len % 2 == 1,
 };
-mute_led: EventHandler: { id, receive: None | (Changed: { of: volume.muted }),
-    send: match receive { c: Changed => SetLed: { to: volume, on: c.new }, None => None } };
+mute_led: EventHandler: { id, receive: (Changed: { of: volume.muted }),
+    send: match event { c: Changed => SetLed: { to: volume, on: c.new }, Init => None } };
 
 TooLoud: { id, level: Int32 };
 pager:   Entity: { id };
-loud: EventHandler: { id, receive: None | (Changed: { of: volume.level > 80 }),
-    send: match receive { Changed: { new: true } => TooLoud: { to: pager, level: volume.level }, _ => None } };
+loud: EventHandler: { id, receive: (Changed: { of: volume.level > 80 }),
+    send: match event { Changed: { new: true } => TooLoud: { to: pager, level: volume.level }, _ => None } };
 "#;
 
 /// The device library's crate, written by hand once for every program that includes it.

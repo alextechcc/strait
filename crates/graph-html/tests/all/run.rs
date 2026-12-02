@@ -57,16 +57,16 @@ fn report(run: &mut Running, page: &mut Dom, e: BrowserEvent) -> (String, Vec<Co
 const COUNTER: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: EventHandler: Component: { receive: None | OnClick | Increment, count: received.len, view: button: { onclick: OnClick, body: f"{count}" } };
+Counter: EventHandler: Component: { receive: OnClick | Increment, count: events.len, view: button: { onclick: OnClick, body: f"{count}" } };
 counter: Counter: { id };
 panel: EventHandler: Component: {
     id,
-    receive: None | OnClick,
-    send:    match receive { _: OnClick => Increment: { to: counter }, _ => None },
+    receive: OnClick,
+    send:    match event { _: OnClick => Increment: { to: counter }, _ => None },
     view:    button: { onclick: OnClick, body: "+1" },
 };
 Typed: { id, value: Str };
-Field: EventHandler: Component: { receive: None | Typed, typed: received[0].value ?? "", view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
+Field: EventHandler: Component: { receive: Typed, typed: events[0].value ?? "", view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
 name: Field: { id };
 page: BrowserPage: { id, view: div: { body: [counter, panel, name] } };
 "#;
@@ -111,10 +111,10 @@ Toggle: { id };
 Delete: { id };
 
 Row: EventHandler: Component: {
-    receive:   None | Toggle | Delete,
+    receive:   Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in received].len % 2 == 1,
-    deleted: received is [.., _: Delete, ..],
+    done:    [t for t: Toggle in events].len % 2 == 1,
+    deleted: events is [.., _: Delete, ..],
     view:    li: { on_removed: FadeOut: { ms: 200 }, body: [
         input: { type_: "checkbox", checked: done, onclick: Toggle },
         span: { body: title },
@@ -122,9 +122,9 @@ Row: EventHandler: Component: {
     ] },
 };
 Todos: EventHandler: Component: {
-    receive: None | Add,
+    receive: Add,
     // (not `a`: with html.graph, `a` is the link element, and a pattern naming it tests for it)
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in received.reversed] },
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [
         form: { onsubmit: Add, body: input: { name: "title" } },
@@ -197,10 +197,10 @@ fn the_page_html_is_the_view_with_its_keys() {
 fn an_element_that_is_an_event_handler_hears_the_browser() {
     let (mut run, mut page) = start(
         r#"
-plus: button: EventHandler: { id, receive: None | Click, body: "+" };
-counter: { count: plus.received.len };
-title_box: input: EventHandler: { id, receive: None | (KeyDown: { key: "Enter" }) };
-named: [k.target.value for k in title_box.received][0] ?? "untitled";
+plus: button: EventHandler: { id, receive: Click, body: "+" };
+counter: { count: plus.events.len };
+title_box: input: EventHandler: { id, receive: (KeyDown: { key: "Enter" }) };
+named: [k.target.value for k in title_box.events][0] ?? "untitled";
 page: BrowserPage: { id, view: div: { body: [plus, span: { body: f"{counter.count}" }, title_box] } };
 "#,
     );

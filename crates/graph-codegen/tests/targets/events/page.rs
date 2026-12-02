@@ -29,9 +29,9 @@
 //!   of its id), in a command's path too (`Key("counter.plus")`), as the evaluator's
 //!   `step_to` names it.
 //! - **The rows (R1–R4)**: `todos.rows` is made one row per `Enter`, keyed by how many came
-//!   before it (`for [n, k] in title_box.received.reversed.enumerated`): a `BTreeMap<u64,
+//!   before it (`for [n, k] in title_box.events.reversed.enumerated`): a `BTreeMap<u64,
 //!   Row>`, the next key a `u64` count. A row is its title and `done`, a flipped `bool` (a
-//!   count read only as whether it is odd); `deleted` (`remove.received.len > 0`, a count read
+//!   count read only as whether it is odd); `deleted` (`remove.events.len > 0`, a count read
 //!   only as whether it is above 0) is a flag that never goes back, read only by the walk of
 //!   the row and by `kept`'s test, which keeps the rows it is not set on: a row is dropped once
 //!   it is set, so every row in the map is shown.
@@ -55,25 +55,25 @@ use std::collections::BTreeMap;
 /// The program this is the target of (`crates/graph/tests/programs/events/page.graph`).
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-Counter: { plus: button: EventHandler: { id, receive: None | Click, body: f"{count}" }, count: plus.received.len };
+Counter: { plus: button: EventHandler: { id, receive: Click, body: f"{count}" }, count: plus.events.len };
 counter: Counter: { id };
 
 Milestone: { id, count: Int };
 pager:     Entity: { id };
-ten: EventHandler: { id, receive: None | (Changed: { of: counter.count >= 10 }),
-    send: match receive { Changed: { new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
+ten: EventHandler: { id, receive: (Changed: { of: counter.count >= 10 }),
+    send: match event { Changed: { new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
-title_box: input: EventHandler: { id, receive: None | (KeyDown: { key: "Enter" }) };
+title_box: input: EventHandler: { id, receive: (KeyDown: { key: "Enter" }) };
 Row: {
     title:    Str,
-    done_box: input: EventHandler: { id, type_: "checkbox", checked: done, receive: None | Change },
-    remove:   button: EventHandler: { id, receive: None | Click, body: "×" },
-    done:     done_box.received.len % 2 == 1,
-    deleted:  remove.received.len > 0,
+    done_box: input: EventHandler: { id, type_: "checkbox", checked: done, receive: Change },
+    remove:   button: EventHandler: { id, receive: Click, body: "×" },
+    done:     done_box.events.len % 2 == 1,
+    deleted:  remove.events.len > 0,
     view:     li: { body: [done_box, title, remove] },
 };
 todos: {
-    rows:  OrderedMap: { pairs: [[n, Row: { id: id[n], title: k.target.value }] for [n, k] in title_box.received.reversed.enumerated] },
+    rows:  OrderedMap: { pairs: [[n, Row: { id: id[n], title: k.target.value }] for [n, k] in title_box.events.reversed.enumerated] },
     kept:  OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view:  ul: { body: keyed_rows: { rows: kept } },
 };

@@ -5,6 +5,12 @@ Work that is decided and waiting to be built. Open design questions go in
 
 ## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
 
+- **Renamed (branch `handler-names`, OPEN_QUESTIONS 135):** below, `received` is now `events`,
+  the step's event `event` (of `Init | receive`, `Init` at the start, not `None`), `history[1]`
+  `state` and the handler's `history` `states` (from one step ago: `states[0]` is `state`). A
+  `Recurrence` keeps `history`. Left: `DESIGN_EVENTS.md` before section 10 still writes the old
+  names; the evaluator finds `Init` by its name until question 128's marks are built.
+
 - **Built** (IMPLEMENTATION_LOG, "EventHandler in the evaluator"): `EventHandler` (renamed from
   `HandleEvents`) in `events.graph`: a thing writes `receive` (the kinds it hears) and `send`
   (present only when written); the library keeps `received`, `steps` (what its rate leaves of

@@ -2,8 +2,8 @@
 //!
 //! Nobody writes a list of what a thing sends. A thing that handles events writes `send`:
 //! what it sends at this step (an event, `None` for nothing, or a list of events), worked
-//! out from `receive`, the event the step is about. Before any event `receive` is `None`, so
-//! a `send` that answers only events says `None` for it. The library keeps what was sent in
+//! out from `event`, the event the step is about. At the start `event` is `Init`, so a
+//! `send` that answers only events says `None` for it. The library keeps what was sent in
 //! `sent`, newest first. (Book: State, "Sending".)
 
 include "../../crates/graph-html/html.graph";
@@ -19,15 +19,15 @@ Pressed: { id };
 
 score: EventHandler: Component: {
     id,
-    receive: None | Point,
-    points:  received.len,
+    receive: Point,
+    points:  events.len,
     view:    h2: { body: f"{points} points" },
 };
 
 bonus: EventHandler: Component: {
     id,
-    receive: None | Pressed,
-    send:    match receive { _: Pressed => Point: { to: score }, _ => None },
+    receive: Pressed,
+    send:    match event { _: Pressed => Point: { to: score }, _ => None },
     view:    button: { onclick: Pressed, body: "+1 point" },
 };
 
@@ -41,21 +41,21 @@ Ding: { id };
 
 bell: EventHandler: Component: {
     id,
-    receive: None | Pressed | Ding,
-    send:    match receive { _: Pressed => Ding: { to: bell }, _ => None },
-    dings:   [d for d: Ding in received].len,
+    receive: Pressed | Ding,
+    send:    match event { _: Pressed => Ding: { to: bell }, _ => None },
+    dings:   [d for d: Ding in events].len,
     view:    button: { onclick: Pressed, body: f"ring ({dings} dings)" },
 };
 
 //! ## Stepping over another list
 //!
-//! A thing whose `received` is narrowed to another list steps over that list instead, and
-//! takes no event of its own. The echo steps over what the bonus received: each press of the
+//! A thing whose `events` is narrowed to another list steps over that list instead, and
+//! takes no event of its own. The echo steps over the bonus's events: each press of the
 //! bonus rings the bell too.
 
 echo: EventHandler: {
-    received: bonus.received,
-    send:     match receive { _: Pressed => Pressed: { to: bell }, _ => None },
+    events: bonus.events,
+    send:   match event { _: Pressed => Pressed: { to: bell }, _ => None },
 };
 
 //! ## Choosing where
@@ -70,15 +70,15 @@ inbox:     [Order | Complaint; _];
 
 Tray: EventHandler: Component: {
     name:    Str,
-    receive: None | Order | Complaint,
-    view:    p: { body: f"{name}: {received.len}" },
+    receive: Order | Complaint,
+    view:    p: { body: f"{name}: {events.len}" },
 };
 kitchen: Tray: { id, name: "kitchen" };
 manager: Tray: { id, name: "manager" };
 
 desk: EventHandler: {
-    received: inbox,
-    send: match receive {
+    events: inbox,
+    send: match event {
         o: Order     => { ..o, to: kitchen },
         c: Complaint => { ..c, to: manager },
         _            => None,

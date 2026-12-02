@@ -8,10 +8,10 @@ Changed: { id, of: _, old: _, new: _ };
 ```
 
 A handler watches a value by putting a `Changed` with `of` narrowed into its `receive`:
-`receive: None | (Changed: { of: room.value > 30 })`. Once an event and everything it caused are
+`receive: (Changed: { of: room.value > 30 })`. Once an event and everything it caused are
 handled ([A run](a-run.md)), the runtime looks at each value watched, and when it differs
 from what it was at the last look, it adds `Changed: { of, old, new }` to that handler's
-`received`: `old` is what the value was, `new` what it is. The first look is when the app is
+`events`: `old` is what the value was, `new` what it is. The first look is when the app is
 made (or when the handler is first met, a row made while the program runs), and there was
 nothing before it, so it has `old: None`. Which changes matter are patterns in `send`:
 
@@ -22,8 +22,8 @@ pager:  Entity: { id };
 
 alarm: EventHandler: {
     id,
-    receive: None | (Changed: { of: room.value > 30 }),
-    send: match receive {
+    receive: (Changed: { of: room.value > 30 }),
+    send: match event {
         Changed: { new: true }  => TooHot: { to: pager },
         Changed: { new: false } => Cooled: { to: pager },
         _                       => None,
@@ -31,8 +31,8 @@ alarm: EventHandler: {
 };
 too_hot: EventHandler: {
     id,
-    receive: None | (Changed: { of: room.value > 30 }),
-    send: match receive {
+    receive: (Changed: { of: room.value > 30 }),
+    send: match event {
         Changed: { old: false, new: true } => TooHot: { to: pager },
         _ => None,
     },
@@ -42,10 +42,10 @@ DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked
 notices:   [DoorMoved; _];
 door_log: EventHandler: {
     id,
-    receive: None | (Changed: { of: front_door.state }),
-    send: match receive {
+    receive: (Changed: { of: front_door.status }),
+    send: match event {
         c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
-        None       => None,
+        Init       => None,
     },
 };
 ```
@@ -56,11 +56,12 @@ nothing to `false`. `too_hot` sends only as the value goes from `false` to `true
 at the start (`old` is `None` there). `door_log` writes every move of the front door into a
 topic, the first look too: a change from nothing to `Closed`.
 
-What a watcher hears is `None` and the changes of the value it watches: a step's `Changed` has
-`of` and `new` in that value's set, and `old` in it or `None`. So `door_log`'s two arms, one for
-a `Changed` and one for `None`, cover its `receive`, and `c.old` is a `Closed | Open | Locked |
-None`. (A step's `Changed` is about the value as it was at that step, not as it is now: it is
-not the `Changed` written in `receive`, whose `of` is the value now.)
+What a watcher's `event` may be is `Init` and the changes of the value it watches: a step's
+`Changed` has `of` and `new` in that value's set, and `old` in it or `None`. So `door_log`'s
+two arms, one for a `Changed` and one for `Init`, cover its `event`, and `c.old` is a
+`Closed | Open | Locked | None`. (A step's `Changed` is about the value as it was at that
+step, not as it is now: it is not the `Changed` written in `receive`, whose `of` is the value
+now.)
 
 **This is all the runtime provides for watching: a step when a watched value
 changed.** It finds what is watched by structure, a `Changed` with `of` narrowed in a
@@ -73,7 +74,7 @@ is sent events does.
   that changes and changes back makes none.
 - **Its own events and a value's changes together**: a union in `receive`. A `|` binds less
   tightly than a narrowing, so `A | Changed: { … }` reads as `(A | Changed): { … }`: write
-  the parentheses, `receive: None | Tick | (Changed: { of: garage.state })`
+  the parentheses, `receive: Tick | (Changed: { of: garage.status })`
   ([The outside world](the-outside-world.md)).
 - **More of the change**: other fields the subscription narrows come with each `Changed`
   (the page watches each of its parts with an `at` saying where it is,
@@ -89,19 +90,19 @@ SetTarget:   { id, celsius: Int32 };
 Temperature: { id, celsius: Int32 };
 
 Thermostat: EventHandler: {
-    receive: None | SetTarget | Temperature,
-    temp: match receive {
+    receive: SetTarget | Temperature,
+    temp: match event {
         r: Temperature => r.celsius,
-        None           => 20,
-        _              => history[1].temp,
+        Init           => 20,
+        _              => state.temp,
     },
-    target: match receive {
+    target: match event {
         t: SetTarget => t.celsius,
-        None         => 20,
-        _            => history[1].target,
+        Init         => 20,
+        _            => state.target,
     },
     hot: temp > 30,
-    send: match [history[1].hot, hot] {
+    send: match [state.hot, hot] {
         [false, true] => TooHot: { to: pager },
         [true, false] => Cooled: { to: pager },
         _             => None,
@@ -110,6 +111,6 @@ Thermostat: EventHandler: {
 hall: Thermostat: { id };
 ```
 
-Each field keeps what it was (`history[1]`) unless the event is the one it is about. `send`
-sends `TooHot` as the hall goes over 30 degrees and `Cooled` as it comes back; before any
-event there is no handler one step ago, and nothing is sent.
+Each field keeps what it was (`state`) unless the event is the one it is about. `send`
+sends `TooHot` as the hall goes over 30 degrees and `Cooled` as it comes back; at `Init`
+there is no handler one step ago (`state` has no value), and nothing is sent.

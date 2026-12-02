@@ -8220,3 +8220,47 @@ page's new example), `library`, `rust`, `event`, `optimizer` (new: the evaluator
 `Memoized` and `Recomputed` Rust agree, keys from Rust and known), `export_errors` (new: no
 set stated); the `rust` binary; graph-codegen `targets` (the new target's scenarios);
 cargo-graph `targets_compare` (new), `error_corpus`, `layout`.
+
+## 2026-12-02 — Handler names and `Init` (branch `handler-names`; OPEN_QUESTIONS 135, DESIGN_EVENTS 10.3)
+
+The designer's names for a handler's fields, in pairs (this step, every step so far), and
+`Init` as every handler's first event.
+
+- **The library** (`events.graph`): `Init: { id }`; in `EventHandler`, `events` (was
+  `received`), `event: Init | receive` (the step's event, narrowed by the runtime: `Init` at
+  the start, `steps[0]` at each step; was `receive` narrowed in place), `states` (the handler
+  before each of its events, newest first, `states[k]` `k + 1` steps ago; was `history`, which
+  held the handler itself first) and `state: match event { Init => None, _ => states[0] }`
+  (was `history[1]`). `receive` stays the kinds a handler writes (question 134 is a later
+  branch); `None` is in no `receive` any more and every `None =>` start arm is `Init =>`. A
+  `Recurrence` keeps `history`.
+- **The evaluator**: `inputs.rs` `event_field` (was `receive_field`; the error that asked for
+  `receive: None | …` is gone: a `match event` with no `Init` arm does not cover `event`,
+  `E-MATCH`); `events_field`; the runtime's first look is with `Init`; the one-step-back
+  analyses (`Keep`, `Reads`) find `state` as a copy from the library's text (a field that is
+  one member of a list of copies) and the depth of `states[k]` from the copies' slices
+  (`^steps[k + 1..]`), so what is kept is as before; `inspect` shows a handler's history as
+  itself then its `states`, its first step's event `Init`. Three changes came with `state`
+  being a field where `history[1]` was only read inside arms, and with `receive` no longer
+  being the step's event: a field kept from before is, read inside an arm, what the arm's
+  facts leave of it (`eval.rs`, `known_in_arm`); a `match`'s coverage is judged with the arm
+  facts around it, as its tests were (`matching.rs`, `covered`); a check does not go into a
+  copy of the struct it checks (`strict.rs`, `copy_of_checked`) nor decide a field an earlier
+  round let go of (`E-LET-GO`, a page's `receive` on its old parts).
+- **The generator**: `event` (`Init` is the kind `EventHandler`'s `event` names beside
+  `receive`, `V::Kind` at `App::new`), `events`, `state` and `states` (`V::States`, read as
+  `history[k + 1]`); `None` is no longer filtered out of a `receive`. The generated Rust of
+  every target is byte-identical but for the door's type, `State` → `Status` (its field was
+  renamed: `state` is the library's now), checked by dumping `targets_compare`'s output before
+  and after.
+- **Programs, notebooks, the book, the targets, html.graph, the tests**: renamed throughout
+  (`cargo graph program` regenerated the examples; `cargo graph fmt` laid out what the rename
+  unaligned). Doors and the garage call their own field `status`.
+
+**Tests** (targeted): graph-compiler lib (66) and `sections` (821; new
+`init_is_every_handlers_first_event`); graph `all` filtered `book_examples`, `event`,
+`events_agree`, `rust`, `optimizer` (187) and the `rust` binary (179); graph-html (33, slow
+15); graph-codegen `targets` (131); cargo-graph `targets_compare`, `error_corpus`, `layout`,
+`examples` (69); graph-web `todomvc`, `notebook`, `inspect`: 29 of 30,
+`inspect::a_running_page_with_inputs_given` fails (it fails on the base commit too, earlier,
+"no page"; here the Inputs pane's compile runs past 15 s).

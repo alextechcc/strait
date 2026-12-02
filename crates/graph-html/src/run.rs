@@ -259,10 +259,10 @@ fn has_id(p: &BookProgram, h: &Handle) -> R<bool> {
     })
 }
 
-/// Whether `h` hears events: an `EventHandler` (it has the list of what it heard, `received`)
+/// Whether `h` hears events: an `EventHandler` (it has the list of what it took, `events`)
 /// with an id of its own. An `id` alone makes nothing hear.
 fn hears(p: &BookProgram, h: &Handle) -> R<bool> {
-    Ok(has_id(p, h)? && field(p, h, "received")?.is_some())
+    Ok(has_id(p, h)? && field(p, h, "events")?.is_some())
 }
 
 /// The library's kinds of what an element reports (`html.graph`'s `BrowserEvent`), by the

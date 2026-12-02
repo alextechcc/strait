@@ -1,15 +1,15 @@
 Reading: { id, value: F64 };
 ExpFilter: EventHandler: {
-    receive:   None | Reading,
+    receive:   Reading,
     smoothing: F64,
     initial:   F64,
-    value: match receive {
-        None       => initial,
-        r: Reading => history[1].value * smoothing + r.value * (1 - smoothing),
+    value: match event {
+        Init       => initial,
+        r: Reading => state.value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { received: kitchen, smoothing: 0.2f64, initial: 20f64 };
+room:    ExpFilter: { events: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
-check: (ExpFilter: { smoothing: 0.5f64, initial: 0f64, received: [Reading: { value: 1f64 }, Reading: { value: 1f64 }] }).value;
+check: (ExpFilter: { smoothing: 0.5f64, initial: 0f64, events: [Reading: { value: 1f64 }, Reading: { value: 1f64 }] }).value;
 check: 0.75f64;

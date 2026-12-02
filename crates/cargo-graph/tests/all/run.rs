@@ -38,7 +38,7 @@ fn counters() -> String {
     format!(
         r#"include "{}";
 Inc: {{ id }};
-Counter: EventHandler: Component: {{ receive: None | Inc, count: received.len, view: button: {{ onclick: Inc, body: f"{{count}}" }} }};
+Counter: EventHandler: Component: {{ receive: Inc, count: events.len, view: button: {{ onclick: Inc, body: f"{{count}}" }} }};
 apples: Counter: {{ id }};
 pears:  Counter: {{ id }};
 page: BrowserPage: {{ id, view: div: {{ body: [apples, pears] }} }};
@@ -70,13 +70,13 @@ Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 Viewer: EventHandler: {
-    receive: None | Open | ReadCompleted | ReadFailed,
-    send:    match receive { o: Open => Read: { to: files, path: o.value }, _ => None },
-    shown:   match receive {
+    receive: Open | ReadCompleted | ReadFailed,
+    send:    match event { o: Open => Read: { to: files, path: o.value }, _ => None },
+    shown:   match event {
         o: Open          => f"loading {o.value}",
         r: ReadCompleted => r.contents,
         f: ReadFailed    => f"could not read: {f.error}",
-        None             => "",
+        Init             => "",
     },
 };
 viewer: Viewer: { id };
@@ -99,9 +99,9 @@ Tick:       { id };
 Go:         { id };
 StartTimer: { id, every_ms: Int64 };
 Watcher: EventHandler: {
-    receive: None | Go | Tick,
-    ticks:   [t for t: Tick in received].len,
-    send:    match receive { _: Go => StartTimer: { to: clock, every_ms: 1000 }, _ => None },
+    receive: Go | Tick,
+    ticks:   [t for t: Tick in events].len,
+    send:    match event { _: Go => StartTimer: { to: clock, every_ms: 1000 }, _ => None },
 };
 watcher: Watcher: { id };
 "#;

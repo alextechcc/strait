@@ -20,15 +20,15 @@ Delete: { id };
 
 //! ## A row
 //!
-//! A row is an `EventHandler`: it hears `Toggle` and `Delete`, and `received` is every event
+//! A row is an `EventHandler`: it hears `Toggle` and `Delete`, and `events` is every event
 //! it heard, newest first. It is done when it was toggled an odd number of times, and deleted
 //! once it is sent a `Delete`. It fades out as it leaves the page.
 
 Row: EventHandler: Component: {
-    receive: None | Toggle | Delete,
+    receive: Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in received].len % 2 == 1,
-    deleted: received is [.., _: Delete, ..],
+    done:    [t for t: Toggle in events].len % 2 == 1,
+    deleted: events is [.., _: Delete, ..],
     view: li: {
         on_removed: FadeOut: { ms: 200 },
         body: [
@@ -45,10 +45,10 @@ Row: EventHandler: Component: {
 //! the HTML library, `a` is the link element, and a name in a pattern stands for its value.)
 
 Todos: EventHandler: Component: {
-    receive: None | Add,
+    receive: Add,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
-        for added in received.reversed
+        for added in events.reversed
     ] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,

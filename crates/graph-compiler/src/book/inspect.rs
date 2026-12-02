@@ -1285,10 +1285,12 @@ pub(crate) fn read_at(ev: &mut Ev, path: &str) -> R<V> {
 }
 
 /// Where a value's history comes from: a `Series` (its `history`, newest first, and its
-/// `steps`, newest first) or a `Machine` (its `states` and `steps`, oldest first). One place,
+/// `steps`, newest first), an `EventHandler` (itself and its `states`) or a `Machine` (its `states` and `steps`, oldest first). One place,
 /// so that `Series` replaces `Machine` here alone.
 enum HistorySource {
     Series,
+    /// An `EventHandler`: the value itself, then its `states`, newest first.
+    Handler,
     Machine,
 }
 
@@ -1296,6 +1298,8 @@ impl HistorySource {
     fn path_of(&self, path: &str, k: usize) -> String {
         match self {
             HistorySource::Series => format!("{path}.history[{k}]"),
+            HistorySource::Handler if k == 0 => path.to_string(),
+            HistorySource::Handler => format!("{path}.states[{}]", k - 1),
             // `states` oldest first: the `k`th from the end
             HistorySource::Machine => format!("{path}.states[-{}]", k + 1),
         }
@@ -1311,12 +1315,13 @@ impl Ev {
 
     fn history_source(&mut self, v: &V) -> R<Option<HistorySource>> {
         let V::Struct(sv) = v else { return Ok(None) };
-        // made with the library's `Recurrence` or `EventHandler`: `steps` and `history`, newest
-        // first, `history` one longer (the value before any step)
-        for name in ["Recurrence", "EventHandler"] {
+        // made with the library's `Recurrence` (`steps` and `history`, newest first, `history`
+        // one longer: the value before any step) or `EventHandler` (`steps` and `states`, as
+        // long: the value before each step)
+        for (name, src) in [("EventHandler", HistorySource::Handler), ("Recurrence", HistorySource::Series)] {
             if let Some(k) = super::events::library_literal(self, name) {
                 if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == k)) {
-                    return Ok(Some(HistorySource::Series));
+                    return Ok(Some(src));
                 }
             }
         }
@@ -1337,18 +1342,25 @@ impl Ev {
         let steps = self.get_field(v.clone(), "steps", sp)?;
         let (values, newest_first) = match src {
             HistorySource::Series => (self.get_field(v.clone(), "history", sp)?, true),
+            HistorySource::Handler => (self.get_field(v.clone(), "states", sp)?, true),
             HistorySource::Machine => (self.get_field(v.clone(), "states", sp)?, false),
         };
         let (Some(mut steps), Some(mut values)) = (self.list_items(&steps, sp)?, self.list_items(&values, sp)?) else {
             return Ok(None);
         };
+        // (a handler's `states` are the values before each step: the value itself first)
+        if matches!(src, HistorySource::Handler) {
+            values.insert(0, v.clone());
+        }
         if !newest_first {
             steps.reverse();
             values.reverse();
         }
-        // (the value before any step has no event: `None`)
+        // (the value before any step: a handler's first event is `Init`; a `Recurrence`'s
+        // has none, `None`)
         if values.len() == steps.len() + 1 {
-            steps.push(self.none_value());
+            let first = if matches!(src, HistorySource::Handler) { self.init_value() } else { self.none_value() };
+            steps.push(first);
         }
         Ok(Some(steps.into_iter().zip(values).collect()))
     }
@@ -1878,15 +1890,15 @@ mod tests {
         assert_eq!(p.pretty("kitchen", 80).unwrap(), "{\n    h: 4,\n    w: 3,\n    area: 12,\n}");
     }
 
-    /// A value that holds itself (an `EventHandler`'s `history`) is `Self`, not printed again;
+    /// A value that holds itself (an `EventHandler`'s `states`) is `Self`, not printed again;
     /// the flow is the definitions it is narrowed through, the most general first.
     #[test]
     fn a_value_that_holds_itself_and_its_flow() {
-        let p = compile("Push: { id };\nDoor: EventHandler: { receive: None | Push, pushes: received.len };\nfront: Door: { id };\n");
+        let p = compile("Push: { id };\nDoor: EventHandler: { receive: Push, pushes: events.len };\nfront: Door: { id };\n");
         let i = p.inspect("front", &Ask { level: 3, ..Ask::default() }).unwrap();
         let Node::Struct(fs) = &i.value else { panic!("{:?}", i.value) };
         let field = |n: &str| fs.iter().find(|f| f.name == n).unwrap_or_else(|| panic!("no {n}: {fs:#?}"));
-        let history = match &field("history").value {
+        let history = match &field("states").value {
             Node::Set { text, .. } => text.clone(),
             other => format!("{other:?}"),
         };
@@ -1894,10 +1906,10 @@ mod tests {
         let steps: Vec<(Option<String>, Vec<String>)> = i.flow.iter().map(|s| (s.place.owner.clone(), s.said.iter().map(|x| x.0.clone()).collect())).collect();
         eprintln!("{steps:?}");
         assert_eq!(steps.iter().map(|s| s.0.clone().unwrap_or_default()).collect::<Vec<_>>(), ["EventHandler", "Door", "front"]);
-        assert!(steps[0].1.contains(&"history".to_string()) && steps[1].1 == ["receive", "pushes"] && steps[2].1 == ["id"], "{steps:?}");
+        assert!(steps[0].1.contains(&"states".to_string()) && steps[1].1 == ["receive", "pushes"] && steps[2].1 == ["id"], "{steps:?}");
         assert_eq!(field("pushes").said, vec![1]);
         assert_eq!(field("receive").said, vec![0, 1]);
-        assert_eq!(i.flow[1].said[1].1, "received.len");
+        assert_eq!(i.flow[1].said[1].1, "events.len");
     }
 }
 

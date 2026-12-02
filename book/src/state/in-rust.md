@@ -18,8 +18,8 @@ let sent = app.handle(In::FrontDoor(Event::Push)); // one event, and what it cau
   (`front_door: Door: { id }` is `In::FrontDoor`), per topic (`kitchen: [Reading; _]` is
   `In::Kitchen`), and per collection of handlers made while the program runs, with the key
   (`todos.rows.at[k]` is `In::TodosRows(k, …)`). A variant carries what its input takes: one
-  kind's fields, or an `enum` of the kinds when it takes several (`receive: None | Push | Lock |
-  Unlock`). `None` is no variant: it is the handler before any event, which `App::new` is.
+  kind's fields, or an `enum` of the kinds when it takes several (`receive: Push | Lock |
+  Unlock`). `Init` is no variant: it is every handler's first event, which `App::new` is.
 - **`Out`** has one variant per kind that reaches a value outside the program (`files`,
   `clock`, `browser`, an `Entity` of the program nobody handles, or no `to` at all). Where it
   goes is not in it when that is known when compiling; a reply to a client the request named
@@ -39,12 +39,12 @@ Only what can still matter, updated in place: how a field reads its input says h
 
 | The field | What `App` keeps |
 | --- | --- |
-| `received.len` | a count, `+= 1` |
-| `[t for t: Toggle in received].len % 2 == 1` | a `bool`, flipped by each |
-| `received is [.., Delete, ..]` | a `bool`, set by the first, or nothing when the handler is dropped once it is true |
-| `match receive { t: Typed => t.text, None => "" }` | the newest event's field |
+| `events.len` | a count, `+= 1` |
+| `[t for t: Toggle in events].len % 2 == 1` | a `bool`, flipped by each |
+| `events is [.., Delete, ..]` | a `bool`, set by the first, or nothing when the handler is dropped once it is true |
+| `match event { t: Typed => t.text, Init => "" }` | the newest event's field |
 | `notices[0..100]` | a window of the newest hundred (a `VecDeque`) |
-| a field that reads `history[1]` | its value, stepped |
+| a field that reads `state` | its value, stepped |
 | a value watched with `Changed` | what it was at the last look, or nothing when that is the state before the run |
 
 A handler's step is a fold, and the compiler writes it as one: a type with a start and a
@@ -52,22 +52,22 @@ step, shared by every handler made from one definition. For the doors of
 [Step by step](machines.md):
 
 ```rust
-pub enum State { Closed, Open, Locked }        // `Default` is `Closed`: `None => Closed`
+pub enum Status { Closed, Open, Locked }       // `Default` is `Closed`: `Init => Closed`
 
-impl State {
-    /// `Door`'s step: the state after `e`, from the state one step ago.
-    const fn step(self, e: Event) -> State {
+impl Status {
+    /// `Door`'s step: the status after `e`, from the status one step ago.
+    const fn step(self, e: Event) -> Status {
         match (self, e) {
-            (State::Closed, Event::Push) => State::Open,
-            (State::Open, Event::Push) => State::Closed,
-            (State::Closed, Event::Lock) => State::Locked,
-            (State::Locked, Event::Unlock) => State::Closed,
+            (Status::Closed, Event::Push) => Status::Open,
+            (Status::Open, Event::Push) => Status::Closed,
+            (Status::Closed, Event::Lock) => Status::Locked,
+            (Status::Locked, Event::Unlock) => Status::Closed,
             (was, _) => was,
         }
     }
 }
 
-pub struct App { front_door: State, back_door: State }
+pub struct App { front_door: Status, back_door: Status }
 
 impl App {
     pub fn handle(&mut self, event: In) -> Vec<Out> {
@@ -80,8 +80,8 @@ impl App {
 }
 ```
 
-The recursion is never worked out again, and no history is stored: the deepest `history`
-read is `history[1]`, so one value is kept. An instance's values known when compiling
+The recursion is never worked out again, and no earlier steps are stored: the deepest read
+back is `state`, so one value is kept. An instance's values known when compiling
 (`smoothing: 0.2`) are folded into the step as `const`s.
 
 ## Watching a value
@@ -105,9 +105,9 @@ pub fn handle(&mut self, event: In) -> Vec<Out> {
         return Vec::new();
     }
     match self.garage {
-        State::Open => vec![Out::StartTimer(START_TIMER)],   // `every_ms: 1000`, a `const`
-        State::Closed => vec![Out::StopTimer],
-        State::Locked => Vec::new(),
+        Status::Open => vec![Out::StartTimer(START_TIMER)],   // `every_ms: 1000`, a `const`
+        Status::Closed => vec![Out::StopTimer],
+        Status::Locked => Vec::new(),
     }
 }
 ```

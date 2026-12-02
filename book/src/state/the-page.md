@@ -5,7 +5,7 @@ something changes: it is sent **commands** that change it where it changed
 ([Changing the page in place](../page/changing-the-page-in-place.md)). `html.graph` gives
 `BrowserPage`, itself an `EventHandler`:
 
-- at its first look (`receive` is `None`) it sends the whole page, and again each time a
+- at its first look (`event` is `Init`) it sends the whole page, and again each time a
   browser connects (the host adds a `Connected` to the topic `connected`);
 - it watches each part of its `view` that can change, each text, each attribute and each
   keyed list, with a `Changed` of its own (its `of` the part, its `at` where the part is),
@@ -22,8 +22,8 @@ include "html.graph";
 
 Clicked: { id };
 Clicks: EventHandler: Component: {
-    receive: None | Clicked,
-    count:   received.len,
+    receive: Clicked,
+    count:   events.len,
     view:    button: { onclick: Clicked, body: f"{count} clicks" },
 };
 clicks: Clicks: { id };
@@ -52,10 +52,10 @@ Add:    { id, title: Str };
 Toggle: { id };
 Delete: { id };
 Row: EventHandler: Component: {
-    receive: None | Toggle | Delete,
+    receive: Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in received].len % 2 == 1,
-    deleted: received is [.., _: Delete, ..],
+    done:    [t for t: Toggle in events].len % 2 == 1,
+    deleted: events is [.., _: Delete, ..],
     view: li: {
         on_removed: FadeOut: { ms: 200 },
         body: [
@@ -66,10 +66,10 @@ Row: EventHandler: Component: {
     },
 };
 Todos: EventHandler: Component: {
-    receive: None | Add,
+    receive: Add,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.title }]
-        for added in received.reversed
+        for added in events.reversed
     ] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: ul: { body: keyed_rows: { rows: kept } },
@@ -99,7 +99,7 @@ compiler warns, `W-PATTERN-READS`.)
 An element that hears events is an `EventHandler` that narrows its `receive` to what it hears,
 the library's kinds of browser event (`Click`, `DblClick`, `Input`, `Change`, `KeyDown`,
 `Submit`, `FocusOut`, each with the element's `target` and the event's `time_ms`):
-`title_box: input: EventHandler: { id, receive: None | Change | (KeyDown: { key: "Enter" }) }`. An
+`title_box: input: EventHandler: { id, receive: Change | (KeyDown: { key: "Enter" }) }`. An
 `id` alone makes nothing hear: it is identity only. Such an element is written `hears`, and
 the host hands what the browser reports on it, or on an element inside it, to the nearest
 `EventHandler` around whose `receive` takes it (the runtime refuses the others, and the next
@@ -124,8 +124,8 @@ include "html.graph";
 
 Typed: { id, value: Str };
 Greeting: EventHandler: Component: {
-    receive: None | Typed,
-    typed:   match receive { t: Typed => t.value, None => "" },
+    receive: Typed,
+    typed:   match event { t: Typed => t.value, Init => "" },
     view:    p: { body: [input: { oninput: Typed, value: typed }, f"Hello, {typed}"] },
 };
 greeting: Greeting: { id };
@@ -136,7 +136,7 @@ always means what the page now says it means; an element no longer there hands n
 
 **Not built yet**: an element that hears the browser's events itself, narrowed by
 `EventHandler` with the browser's kinds in its `receive`
-(`title_box: input: EventHandler: { id, receive: None | Change }`), is being built separately; a
+(`title_box: input: EventHandler: { id, receive: Change }`), is being built separately; a
 plain element (`span: { id, … }`) hears nothing. Until then the handler fields above are how
 a page hears the browser.
 

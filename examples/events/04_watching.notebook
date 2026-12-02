@@ -4,7 +4,7 @@
 //! written as a plain value, and a thing that handles events watches it: it puts a `Changed`
 //! with `of` narrowed to the value into its `receive`. Once an event and everything it caused
 //! are handled, the runtime looks at each value watched, and when it is not what it was the
-//! last time, it adds `Changed: { of, old, new }` to the watcher's `received`. At the first
+//! last time, it adds `Changed: { of, old, new }` to the watcher's `events`. At the first
 //! look there was nothing before: `old` is `None`. Which changes matter are patterns in
 //! `send`. (Book: State, "Watching values".)
 
@@ -20,11 +20,8 @@ Cooler: { id };
 
 room: EventHandler: Component: {
     id,
-    receive: None | Warmer | Cooler,
-    temperature: 20 + [w for w: Warmer in received].len - [
-        c
-        for c: Cooler in received
-    ].len,
+    receive:     Warmer | Cooler,
+    temperature: 20 + [w for w: Warmer in events].len - [c for c: Cooler in events].len,
     view: p: { body: [
         f"{temperature}° ",
         button: { onclick: Warmer, body: "warmer" },
@@ -42,27 +39,27 @@ TooHot: { id };
 
 alarm: EventHandler: Component: {
     id,
-    receive: None | TooHot,
-    view:    p: { body: f"too hot {received.len} times" },
+    receive: TooHot,
+    view:    p: { body: f"too hot {events.len} times" },
 };
 hot: room.temperature > 22;
 too_hot: EventHandler: {
     id,
-    receive: None | (Changed: { of: hot }),
-    send:    match receive { Changed: { new: true } => TooHot: { to: alarm }, _ => None },
+    receive: (Changed: { of: hot }),
+    send:    match event { Changed: { new: true } => TooHot: { to: alarm }, _ => None },
 };
 
 //! ## Every change
 //!
-//! A watcher need send nothing: what it heard is its `received`, a list like any other.
+//! A watcher need send nothing: what it heard is its `events`, a list like any other.
 //! `temperatures` watches the room's temperature, and the log lists its newest hundred
 //! changes. The first, `old: None`, is the first look.
 
-temperatures: EventHandler: { id, receive: None | (Changed: { of: room.temperature }) };
+temperatures: EventHandler: { id, receive: (Changed: { of: room.temperature }) };
 
 log: Component: { view: ul: { body: [
     li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }
-    for c in temperatures.received[0..100]
+    for c in temperatures.events[0..100]
 ] } };
 
 page: BrowserPage: { id, view: div: { body: [room, alarm, log] } };

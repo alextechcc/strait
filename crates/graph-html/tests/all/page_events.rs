@@ -13,19 +13,19 @@ const HTML: &str = include_str!("../../html.graph");
 const PAGE: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: EventHandler: Component: { receive: None | OnClick | Increment, count: received.len, view: button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
+Counter: EventHandler: Component: { receive: OnClick | Increment, count: events.len, view: button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
 counter: Counter: { id };
 panel: Component: { view: button: { onclick: Increment: { to: counter }, body: "+1" } };
 Load: { id, path: Str };
 Read: { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 Viewer: EventHandler: Component: {
-    receive: None | Load | ReadCompleted,
-    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
-    view:    pre: { body: match receive {
+    receive: Load | ReadCompleted,
+    send:    match event { l: Load => Read: { to: files, path: l.path }, _ => None },
+    view:    pre: { body: match event {
         l: Load          => f"loading {l.path}",
         r: ReadCompleted => r.contents,
-        None             => "",
+        Init             => "",
     } },
 };
 viewer: Viewer: { id };
@@ -106,7 +106,7 @@ fn case_11_the_page_sends_what_changed() {
 // each holding a text, watched as one part (`inside_parts`' lines)
 const COUNTERS_PAGE: &str = r#"
 Inc: { id };
-Counter: EventHandler: Component: { receive: None | Inc, count: received.len, view: button: { onclick: Inc, body: f"{count}" } };
+Counter: EventHandler: Component: { receive: Inc, count: events.len, view: button: { onclick: Inc, body: f"{count}" } };
 apples: Counter: { id };
 pears:  Counter: { id };
 page: BrowserPage: { id, view: div: { body: [apples, pears] } };
@@ -138,10 +138,10 @@ Add: { id, title: Str };
 Toggle: { id };
 Delete: { id };
 Row: EventHandler: Component: {
-    receive:   None | Toggle | Delete,
+    receive:   Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in received].len % 2 == 1,
-    deleted: received is [.., Delete, ..],
+    done:    [t for t: Toggle in events].len % 2 == 1,
+    deleted: events is [.., Delete, ..],
     view:    li: { on_removed: FadeOut: { ms: 200 }, body: [
         input: { type_: "checkbox", checked: done, onclick: Toggle },
         span: { body: title },
@@ -149,8 +149,8 @@ Row: EventHandler: Component: {
     ] },
 };
 Todos: EventHandler: Component: {
-    receive: None | Add,
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.title }] for added in received.reversed] },
+    receive: Add,
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.title }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,
     view: div: { body: [
@@ -249,9 +249,9 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
 // a component holding things (its two buttons) inside the page's `div`
 const ROOM_PAGE: &str = r#"
 room: Component: {
-    warmer:      button: EventHandler: { id, receive: None | Click, body: "warmer" },
-    cooler:      button: EventHandler: { id, receive: None | Click, body: "cooler" },
-    temperature: 20 + warmer.received.len - cooler.received.len,
+    warmer:      button: EventHandler: { id, receive: Click, body: "warmer" },
+    cooler:      button: EventHandler: { id, receive: Click, body: "cooler" },
+    temperature: 20 + warmer.events.len - cooler.events.len,
     view:        p: { body: [f"{temperature}° ", warmer, cooler] },
 };
 page: BrowserPage: { id, view: div: { body: [room] } };

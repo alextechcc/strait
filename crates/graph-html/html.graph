@@ -927,7 +927,7 @@ Connected: { id, conn: Id };
 connected: [Connected; _];
 
 /// A page shown in a browser (not `Page`: a program's own `page` is named `Page` in Rust):
-/// sent whole to the browser when the program starts (its first look, `receive` `None`) and
+/// sent whole to the browser when the program starts (its first look, `event` `Init`) and
 /// when one connects (`joined`, stepping over `connected`); after that it watches each of
 /// its parts (`parts`, each a `Changed` with `of` narrowed) and sends the browser the commands
 /// of each that changed. A page is a thing: `page: BrowserPage: { id, view: … }`.
@@ -935,24 +935,24 @@ BrowserPage: EventHandler: {
     // `view` is what is shown, not narrowed (`view: Shown` would make a new value of a thing
     // shown as the whole page, with ids of its own: `page → view → rows → 1`, not the rows
     // of `todos`); `parts` and `whole` read it as HTML. (A condition `(view is Shown): true`
-    // is not written: a copy of the page one step ago, `history[1]`, read for `sent`, would
+    // is not written: a copy of the page one step ago, `state`, read for `sent`, would
     // hold `view` as given and the condition might not hold, TODO "a copy of a value with a
     // condition on a field nobody narrows".)
     view:    _,
     parts:   (parts_of: { at: [], nodes: (nodes_of: { of: view }).nodes }).parts,
-    receive: None | in parts,
+    receive: in parts,
     whole:   Patch: { to: browser, changes: (Diff: { from: [], to: view }).changes },
-    send:    match receive {
-        None       => whole,
+    send:    match event {
+        Init       => whole,
         c: Changed => (patch_of: { changes: (part_changes: { change: c }).changes }).patch,
         _          => None,
     },
-    joined:  EventHandler: { received: connected, send: match receive { None => None, _ => whole } },
+    joined:  EventHandler: { events: connected, send: match event { Init => None, _ => whole } },
 };
 
 // ---- the browser as a host (the Rust side)
 // An element that hears events is an `EventHandler` that narrows its `receive` to what it
-// hears: `title_box: input: EventHandler: { id, receive: None | Change | (KeyDown: { key: "Enter" })
+// hears: `title_box: input: EventHandler: { id, receive: Change | (KeyDown: { key: "Enter" })
 // }` (an `id` alone is identity only). The host hands what the browser reports on an element
 // to the nearest `EventHandler` around it (the element itself, or a thing it is in) whose
 // `receive` takes it; only the fields the program reads cross from the browser.

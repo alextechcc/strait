@@ -2,7 +2,7 @@
 //! `EventHandler`). Hand-written first; the generator is to be changed to match.
 //!
 //! `left` and `right` send a `Ball` back and forth while its `n` lasts; `hits` counts what
-//! both heard (`left.received.len + right.received.len`: one count, since nothing reads either
+//! both heard (`left.events.len + right.events.len`: one count, since nothing reads either
 //! alone).
 //!
 //! - **`In` by path**: `In::Left(Ball)`, `In::Right(Ball)`; `Ball` is a struct of its fields.
@@ -24,27 +24,27 @@ use graph_runtime::{Cascade, EVENT_LIMIT};
 pub const PROGRAM: &str = r#"Ball: { id, n: Int };
 left: EventHandler: {
     id,
-    receive: None | Ball,
-    send: match receive {
+    receive: Ball,
+    send: match event {
         b: Ball => match b.n > 0 {
             true  => Ball: { to: right, n: b.n - 1 },
             false => None,
         },
-        None => None,
+        Init => None,
     },
 };
 right: EventHandler: {
     id,
-    receive: None | Ball,
-    send: match receive {
+    receive: Ball,
+    send: match event {
         b: Ball => match b.n > 0 {
             true  => Ball: { to: left, n: b.n - 1 },
             false => None,
         },
-        None => None,
+        Init => None,
     },
 };
-hits: { count: left.received.len + right.received.len };
+hits: { count: left.events.len + right.events.len };
 "#;
 
 /// `Ball`.

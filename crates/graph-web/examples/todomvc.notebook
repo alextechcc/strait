@@ -48,7 +48,7 @@ Destroy:   { id }
 //! ## A todo
 //!
 //! A todo is done after an odd number of ticks, or as the newest `Mark` says: an
-//! `EventHandler`, each step reading the value one step ago (`history[1]`). When every todo
+//! `EventHandler`, each step reading the value one step ago (`state`). When every todo
 //! is asked something (`every_todo`), it answers itself (`answer`, which steps over that
 //! topic): a `Mark`, or `Destroy` when it is done and the completed ones are cleared. Its words are the newest ones saved, and it is
 //! being edited after a double-click until the words are saved or Escape is pressed. Words
@@ -59,16 +59,16 @@ Destroy:   { id }
 
 Todo: todo: EventHandler: Component: {
     added:   Str,
-    receive: None | Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy,
-    done: match receive {
-        None      => false,
-        _: Toggle => not history[1].done,
+    receive: Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy,
+    done: match event {
+        Init      => false,
+        _: Toggle => not state.done,
         m: Mark   => m.done,
-        _         => history[1].done,
+        _         => state.done,
     },
     answer: EventHandler: {
-        received: every_todo,
-        send: match receive {
+        events: every_todo,
+        send: match event {
             all: MarkAll => Mark: { to: todo, done: all.done },
             _: ClearCompleted => match done {
                 true  => Destroy: { to: todo },
@@ -77,16 +77,16 @@ Todo: todo: EventHandler: Component: {
             _ => None,
         },
     },
-    words: match [saved.value.trim for saved: SaveEdit in received] {
+    words: match [saved.value.trim for saved: SaveEdit in events] {
         [w, ..] => w,
         []      => added,
     },
     editing: match [
         e
-        for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in received
+        for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in events
     ] { [_: StartEdit, ..] => true, _ => false },
-    deleted: received is [.., _: Destroy, ..] or [
-        saved for saved: SaveEdit in received,
+    deleted: events is [.., _: Destroy, ..] or [
+        saved for saved: SaveEdit in events,
         keep in match saved.value.trim { "" => [saved], _ => [] },
     ].len > 0,
     view: li: {
@@ -148,7 +148,7 @@ check: [
     [t.words, t.done, t.editing]
     for t in [Todo: {
         added: "Walk the dog",
-        received: [
+        events: [
             Toggle,
             Mark: { done: true },
             Toggle,
@@ -213,22 +213,22 @@ tm_style: [
 //! "Changing the page in place").
 
 Todos: EventHandler: Component: {
-    receive: None | NewTodo | ShowOnly | SwitchTheme,
+    receive: NewTodo | ShowOnly | SwitchTheme,
     added: OrderedMap: { pairs: [
         [k, Todo: { id: id[k], added: n.value.trim }] for [
             k,
             n: NewTodo,
-        ] in received.reversed.enumerated,
+        ] in events.reversed.enumerated,
         keep in match n.value.trim { "" => [], _ => [n] },
     ] },
     todos: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in added.pairs] },
     left: [t for t: { done: false } in todos.values].len,
     completed: todos.values.len - left,
-    filter: match [show for show: ShowOnly in received] {
+    filter: match [show for show: ShowOnly in events] {
         [show, ..] => show.filter,
         []         => "all",
     },
-    theme: match [flip for flip: SwitchTheme in received].len % 2 {
+    theme: match [flip for flip: SwitchTheme in events].len % 2 {
         0 => "light",
         _ => "dark",
     },

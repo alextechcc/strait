@@ -320,7 +320,7 @@ fn the_names_every_program_sees_are_frozen() {
         "class_holds", "classes", "congruent_both", "either_all", "end_further", "end_place",
         "ends_apart", "euclid", "euclid_s", "spans", "spans_apart",
         // the event system (`events.graph`)
-        "Address", "Changed", "Event", "EventHandler", "Host", "Recurrence", "clock", "files",
+        "Address", "Changed", "Event", "EventHandler", "Host", "Init", "Recurrence", "clock", "files",
         // (rate shaping: `EventHandler`'s `quiet`, `at_most` and `in_groups_of`, and the
         // clock's events)
         "TickRequest", "Batched", "Debounced", "Throttled", "Tick", "newest_before",

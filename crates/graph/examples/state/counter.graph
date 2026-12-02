@@ -20,9 +20,9 @@ Inc:   { id };
 Reset: { id };
 
 Counter: EventHandler: Component: {
-    receive: None | Inc | Reset,
-    count: match receive {
-        _: Inc => [history[1].count + 1, 999].min,
+    receive: Inc | Reset,
+    count: match event {
+        _: Inc => [state.count + 1, 999].min,
         _      => 0,  // a reset, or no event yet
     },
     view: div: {
@@ -45,8 +45,8 @@ page:   BrowserPage: { id, view: div: { id: "app", body: [apples, pears] } };
 
 //! ## Steps by hand
 //!
-//! The kind holds the logic, so a test gives it what it received, newest first: two "+1", a
+//! The kind holds the logic, so a test gives it the events it took, newest first: two "+1", a
 //! reset, one more "+1" leave 1.
 
-check: (Counter: { received: [Inc, Reset, Inc, Inc] }).count;
+check: (Counter: { events: [Inc, Reset, Inc, Inc] }).count;
 check: 1;

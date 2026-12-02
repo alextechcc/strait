@@ -25,8 +25,8 @@ app.handle(Load: { to: viewer, path: "a.txt" })  → [Read: { to: files, path: "
 app.reply(read, ReadCompleted: { … })            → []    viewer.shown is the contents
 ```
 
-There are no callbacks or `await`, and a test is what the viewer received, by hand
-(`(Viewer: { received: [ReadCompleted: { … }, Load: { path: "a.txt" }] }).shown`, newest
+There are no callbacks or `await`, and a test gives the viewer its events by hand
+(`(Viewer: { events: [ReadCompleted: { … }, Load: { path: "a.txt" }] }).shown`, newest
 first).
 
 ## A timer while a door is open
@@ -42,8 +42,8 @@ StopTimer:  { id };
 garage: Door: { id };
 timer: EventHandler: {
     id,
-    receive: None | Tick | (Changed: { of: garage.state }),
-    send: match receive {
+    receive: Tick | (Changed: { of: garage.status }),
+    send: match event {
         Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
         Changed: { new: Closed } => StopTimer: { to: clock },
         _                        => None,
@@ -51,9 +51,9 @@ timer: EventHandler: {
 };
 ```
 
-The change of state is the request, so nothing has to be cancelled by hand. At the start the
+The change of status is the request, so nothing has to be cancelled by hand. At the start the
 door is closed, so the first look sends a `StopTimer`. The `Tick`s the clock sends back go
-into the timer's input, which hears them (`Tick | …`); a tick changes no state.
+into the timer's input, which takes them (`Tick | …`); a tick changes no status.
 
 ## Clients
 
@@ -63,8 +63,8 @@ Reply:   { id, status: Int32, body: Str };              // to the client
 
 http: [Request; _];
 hello: EventHandler: {
-    received: http,
-    send: match receive {
+    events: http,
+    send: match event {
         r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
         _          => None,
     },

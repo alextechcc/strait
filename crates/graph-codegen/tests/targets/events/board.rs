@@ -61,12 +61,7 @@ moved: {
     },
 };
 
-Item: EventHandler: {
-    receive: None | Toggle,
-    n:       Int32,
-    words:   Str,
-    done:    received.len % 2 == 1,
-};
+Item: EventHandler: { receive: Toggle, n: Int32, words: Str, done: events.len % 2 == 1 };
 
 first_words: ["Write the page as structs", "Run it on events", "Open it in two windows"];
 

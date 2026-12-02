@@ -1,16 +1,16 @@
 //! Target: a door, two doors (the events design of 2026-11-28). Hand-written first; the
 //! generator is to be changed to match.
 //!
-//! - **An `EventHandler` is a fold.** `state`'s match is the recursion: `None` (before any
-//!   event) is where it starts, the event with `history[1].state` one step from the value one
-//!   step ago. The deepest `history` read is `history[1]`, so one value is kept and each event
+//! - **An `EventHandler` is a fold.** `status`'s match is the recursion: `Init` (the first
+//!   event) is where it starts, the event with `state.status` one step from the value one
+//!   step ago. The deepest read back is `state`, so one value is kept and each event
 //!   steps it in place: `self.front_door = self.front_door.step(e)`. No history is stored.
 //! - **The step is a `const fn` of the value one step ago and the event**, one arm per arm of
 //!   the match, in order; `[s, _] => s` is the last arm, `(s, _) => s`.
-//! - **A kind made twice is written once**: both doors are `State`s stepped by the same
+//! - **A kind made twice is written once**: both doors are `Status`s stepped by the same
 //!   `step`; each door is its own `In` variant, carrying what a door hears (`DoorEvent`).
 //! - **The set of the field, unnamed, is named for the field**: `Closed | Open | Locked` is
-//!   `State`, its start (`None => Closed`) the `Default`.
+//!   `Status`, its start (`Init => Closed`) the `Default`.
 //! - `check:` lines are proved when compiling and are not in the Rust; the test below runs
 //!   the same fold.
 
@@ -19,10 +19,10 @@ pub const PROGRAM: &str = r#"Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
 Door: EventHandler: {
-    receive: None | Push | Lock | Unlock,
-    state: match receive {
-        None => Closed,
-        e    => match [history[1].state, e] {
+    receive: Push | Lock | Unlock,
+    status: match event {
+        Init => Closed,
+        e    => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -34,7 +34,7 @@ Door: EventHandler: {
 front_door: Door: { id };
 back_door:  Door: { id };
 
-check: (Door: { received: [Lock, Push, Push] }).state;
+check: (Door: { events: [Lock, Push, Push] }).status;
 check: Locked;
 "#;
 
@@ -46,23 +46,23 @@ pub enum DoorEvent {
     Unlock,
 }
 
-/// `Closed | Open | Locked`: a door's `state`.
+/// `Closed | Open | Locked`: a door's `status`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum State {
+pub enum Status {
     #[default]
     Closed,
     Open,
     Locked,
 }
 
-impl State {
-    /// `Door`'s step: the state after `e`, from the state one step ago.
-    const fn step(self, e: DoorEvent) -> State {
+impl Status {
+    /// `Door`'s step: the status after `e`, from the status one step ago.
+    const fn step(self, e: DoorEvent) -> Status {
         match (self, e) {
-            (State::Closed, DoorEvent::Push) => State::Open,
-            (State::Open, DoorEvent::Push) => State::Closed,
-            (State::Closed, DoorEvent::Lock) => State::Locked,
-            (State::Locked, DoorEvent::Unlock) => State::Closed,
+            (Status::Closed, DoorEvent::Push) => Status::Open,
+            (Status::Open, DoorEvent::Push) => Status::Closed,
+            (Status::Closed, DoorEvent::Lock) => Status::Locked,
+            (Status::Locked, DoorEvent::Unlock) => Status::Closed,
             (s, _) => s,
         }
     }
@@ -88,20 +88,20 @@ impl<F: FnMut(Out)> Outputs for F {}
 
 impl Outputs for () {}
 
-/// The program running: each door's state.
+/// The program running: each door's status.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct App {
-    /// `front_door.state`.
-    front_door: State,
-    /// `back_door.state`.
-    back_door: State,
+    /// `front_door.status`.
+    front_door: Status,
+    /// `back_door.status`.
+    back_door: Status,
 }
 
 impl App {
     /// The program before any event.
     #[must_use]
     pub const fn new() -> Self {
-        Self { front_door: State::Closed, back_door: State::Closed }
+        Self { front_door: Status::Closed, back_door: Status::Closed }
     }
 
     /// Hands in one event and handles what it causes; what goes outside goes to `out`.
@@ -121,22 +121,22 @@ mod scenarios {
     #[test]
     fn the_check_holds() {
         let steps = [DoorEvent::Lock, DoorEvent::Push, DoorEvent::Push];
-        let state = steps.iter().rev().fold(State::default(), |s, &e| s.step(e));
-        assert_eq!(state, State::Locked);
+        let status = steps.iter().rev().fold(Status::default(), |s, &e| s.step(e));
+        assert_eq!(status, Status::Locked);
     }
 
     /// Each door steps on its own events; a push while locked changes nothing.
     #[test]
-    fn each_door_has_its_own_state() {
+    fn each_door_has_its_own_status() {
         let mut app = App::new();
         let script = [
-            (In::FrontDoor(DoorEvent::Push), State::Open, State::Closed),
-            (In::BackDoor(DoorEvent::Lock), State::Open, State::Locked),
-            (In::BackDoor(DoorEvent::Push), State::Open, State::Locked),
-            (In::FrontDoor(DoorEvent::Lock), State::Open, State::Locked),
-            (In::FrontDoor(DoorEvent::Push), State::Closed, State::Locked),
-            (In::BackDoor(DoorEvent::Unlock), State::Closed, State::Closed),
-            (In::FrontDoor(DoorEvent::Unlock), State::Closed, State::Closed),
+            (In::FrontDoor(DoorEvent::Push), Status::Open, Status::Closed),
+            (In::BackDoor(DoorEvent::Lock), Status::Open, Status::Locked),
+            (In::BackDoor(DoorEvent::Push), Status::Open, Status::Locked),
+            (In::FrontDoor(DoorEvent::Lock), Status::Open, Status::Locked),
+            (In::FrontDoor(DoorEvent::Push), Status::Closed, Status::Locked),
+            (In::BackDoor(DoorEvent::Unlock), Status::Closed, Status::Closed),
+            (In::FrontDoor(DoorEvent::Unlock), Status::Closed, Status::Closed),
         ];
         for (event, front, back) in script {
             app.handle(event, &mut ());

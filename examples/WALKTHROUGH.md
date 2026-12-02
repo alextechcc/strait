@@ -823,16 +823,16 @@ Shown:  { id, count: Int64, big: Bool };  // sent out after each click
 screen: Entity: { id };                   // outside the program: where Rust shows it
 
 Counter: EventHandler: {
-    receive: None | Click,
-    count:   received.len % 100,
+    receive: Click,
+    count:   events.len % 100,
     big:     count > 50,
-    send:    match receive { None => None, _ => Shown: { to: screen, count, big } },
+    send:    match event { Init => None, _ => Shown: { to: screen, count, big } },
 };
 counter: Counter: { id };
 ```
 
 `Counter` is an `EventHandler`, a thing that handles events. It hears `Click`s (`receive`),
-and `received` is every click it heard, newest first: the list grows, and the program is
+and `events` is every click it heard, newest first: the list grows, and the program is
 worked out again from it, so nothing is changed in place. The count is how many clicks there
 have been, round again after 99. `send` is what it sends at each click: a `Shown` to
 `screen`, a thing outside the program. Before any click `receive` is `None`, and it sends
@@ -856,7 +856,7 @@ at the start: 0 sent
 Three clicks make 3; fifty more make 53, which is big; forty-seven more take it past 99 and
 round to 0.
 
-The same file still loads in the REPL, where a counter is tried with what it received written
+The same file still loads in the REPL, where a counter is tried with what it events written
 out by hand. And `cargo graph expand examples/tour/10_rust.notebook` prints the Rust that the
 compiler writes, if you want to see `Scale` and `App` themselves.
 
@@ -864,7 +864,7 @@ compiler writes, if you want to see `Scale` and `App` themselves.
 $ cargo graph repl examples/tour/10_rust.notebook
 > (scale: { a: 1.5f64, b: 1f64 }).double
 3f64
-> (Counter: { received: [Click; 102] }).count
+> (Counter: { events: [Click; 102] }).count
 2
 ```
 
@@ -911,18 +911,18 @@ section opens the library and shows how.
 
 A program that runs on events never changes: what grows is what it has been told. Each click,
 file read or tick of a clock arrives as an **event**. A thing that hears events is an
-`EventHandler`: it writes `receive`, the kinds of event it hears, and `send`, what it sends
-at each step; the library keeps `received`, every event it heard, newest first, and `sent`,
+`EventHandler`: it writes `receive`, the kinds of event it takes, and `send`, what it sends
+at each step; the library keeps `events`, every event it took, newest first, and `sent`,
 every event it sent. A thing with only an `id` hears nothing: an id is identity, not
 listening.
 
 ```
-Counter: EventHandler: { receive: None | OnClick, count: received.len };
+Counter: EventHandler: { receive: OnClick, count: events.len };
 counter: Counter: { id };
 ```
 
-At each step `receive` is the event the step is about, and before any event it is `None`, so
-a field's start value goes in a `None =>` arm; `history[1]` is the thing one event ago. An
+At each step `event` is the event the step is about, and at the start it is `Init`, so a
+field's start value goes in an `Init =>` arm; `state` is the thing before this event. An
 event sent with a `to` goes there (a handler, a topic, or a thing outside such as `files` or
 `clock`); with no `to`, it goes outside, to the host. A value is watched by putting
 `Changed: { of: value }` in a `receive`: each time the value changes, the handler hears a
@@ -937,7 +937,7 @@ line typed is an event handed in:
 | --- | --- |
 | [`01_inputs`](events/01_inputs.notebook) | things that handle events: a counter, a button for another thing; a topic and a log of its newest hundred |
 | [`02_on`](events/02_on.notebook) | `send`: one event to another thing, one back to itself by naming itself, stepping over another thing's list, choosing where by matching |
-| [`03_series`](events/03_series.notebook) | a value step by step: a door with `history[1]`, two doors, a smoothed reading over a topic (`Recurrence`) |
+| [`03_series`](events/03_series.notebook) | a value step by step: a door with `state`, two doors, a smoothed reading over a topic (`Recurrence`) |
 | [`04_watching`](events/04_watching.notebook) | `Changed`: an alarm as a value becomes true, every change into a topic |
 | [`05_outside`](events/05_outside.notebook) | a file read and its answer, a timer that watches a door and runs while it is open |
 | [`06_rows`](events/06_rows.notebook) | a form of three boxes; rows keyed by place, `OrderedMap`, a row that fades out |
@@ -955,7 +955,7 @@ Pressed: { to: bell }
 ```
 
 (The page's commands, printed after each event, are left out above.) A press on `bonus`
-sends the score one `Point`, and `echo`, which steps over what the bonus received, sends the
+sends the score one `Point`, and `echo`, which steps over the bonus's events, sends the
 bell a `Pressed` too; a press on the bell sends the bell itself a `Ding` (`Ding: { to: bell }`:
 a thing that sends to itself names itself). So two presses ring the bell twice.
 
@@ -1111,8 +1111,8 @@ It has four parts.
    };
    monitor: Monitor: { steps: means };
 
-   measured:  EventHandler: { received: adc, send: match receive { None => None, _ => Measured: { to: display, … } } };
-   limit_log: EventHandler: { id, receive: None | (Changed: { of: monitor.smooth > limit }), send: match receive {
+   measured:  EventHandler: { events: adc, send: match event { Init => None, _ => Measured: { to: display, … } } };
+   limit_log: EventHandler: { id, receive: (Changed: { of: monitor.smooth > limit }), send: match event {
        Changed: { new: true }  => Log: { … "warn" … },
        Changed: { new: false } => Log: { … "info" … },
        _                       => None,
@@ -1342,7 +1342,7 @@ For a program that builds, `lint` prints nothing.
 | Repeating is a name that mentions itself | `Ints: [] \| [Int32, ..Ints];` | 7 |
 | Operators are fields | `a + b` reads `add` | 8 |
 | Known now or known later, one language | the compiler works out what is known; Rust gives the rest | 10 |
-| A thing that hears events is an `EventHandler` | it writes `receive` and `send`; it reads `received`, `sent` and `history[1]` | 10, events |
+| A thing that hears events is an `EventHandler` | it writes `receive` and `send`; it reads `event`, `events`, `state`, `states` and `sent` | 10, events |
 
 From here: read [the book](../book/src/SUMMARY.md) from the start. Its examples are these, and
 you have now seen each of them run.

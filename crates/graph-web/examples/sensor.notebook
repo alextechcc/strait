@@ -117,13 +117,13 @@ Monitor: Recurrence: {
 monitor: Monitor: { steps: means };
 
 //! After each window it sends what it measured: a thing that handles events, stepping over
-//! `adc` (its `received` is that list). Before any window `receive` is `None`, and it sends
+//! `adc` (its `events` is that list). Before any window `event` is `Init`, and it sends
 //! nothing.
 
 measured: EventHandler: {
-    received: adc,
-    send: match receive {
-        None => None,
+    events: adc,
+    send: match event {
+        Init => None,
         _ => Measured: {
             to:       display,
             pressure: monitor.pressure,
@@ -142,8 +142,8 @@ measured: EventHandler: {
 
 limit_log: EventHandler: {
     id,
-    receive: None | (Changed: { of: monitor.smooth > limit }),
-    send: match receive {
+    receive: (Changed: { of: monitor.smooth > limit }),
+    send: match event {
         Changed: { new: true } => Log: {
             to:      console,
             level:   "warn",

@@ -32,8 +32,8 @@ const PROGRAM = `include "html.graph";
 
 Clicked: { id };
 Counter: EventHandler: Component: {
-    receive: None | Clicked,
-    count:   received.len,
+    receive: Clicked,
+    count:   events.len,
     view:    button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
 };
 counter: Counter: { id };
@@ -41,9 +41,9 @@ counter: Counter: { id };
 Add:    { id, value: Str };
 Delete: { id };
 Row: EventHandler: Component: {
-    receive: None | Delete,
+    receive: Delete,
     title:   Str,
-    deleted: received.len > 0,
+    deleted: events.len > 0,
     view:    li: { on_removed: FadeOut: { ms: 400 }, body: [
         span: { body: title },
         input: { class: "note" },
@@ -51,8 +51,8 @@ Row: EventHandler: Component: {
     ] },
 };
 Todos: EventHandler: Component: {
-    receive: None | Add,
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in received.reversed] },
+    receive: Add,
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [
         form: { onsubmit: Add, body: input: { name: "title", id: "title" } },

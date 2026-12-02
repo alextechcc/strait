@@ -161,38 +161,38 @@ fn every_field_and_its_flow() {
     assert_eq!(room["narrowed_by"], json!(["kitchen"]), "{room:#}");
 }
 
-/// A value that holds itself (an `EventHandler`'s `history`) is `Self`, not written again; a
+/// A value that holds itself (an `EventHandler`'s `states`) is `Self`, not written again; a
 /// field nobody narrowed is its set, never `?`; the flow runs from the library's
 /// `EventHandler` to the value's own braces.
 #[test]
 fn a_handler_and_its_history() {
-    let mut b = Book::new(&["Push: { id };\nDoor: EventHandler: { receive: None | Push, pushes: received.len };\nfront: Door: { id };"]);
+    let mut b = Book::new(&["Push: { id };\nDoor: EventHandler: { receive: Push, pushes: events.len };\nfront: Door: { id };"]);
     let v = b.card("front", 0, &[]);
-    assert_eq!(val(&v, "history"), "[Self; _]", "{v:#}");
+    assert_eq!(val(&v, "states"), "[Self; _]", "{v:#}");
     assert!(!v["value"].to_string().contains("?"), "{v:#}");
-    assert!(lines(&v).iter().any(|l| l.starts_with("received: [{ id: Push")), "{:?}", lines(&v));
+    assert!(lines(&v).iter().any(|l| l.starts_with("events: [{ id: Push")), "{:?}", lines(&v));
     assert_eq!(steps(&v), ["EventHandler", "Door", "front"]);
     // a length is the set it is in, by name (below 2^63: `Int64: >= 0`)
     assert_eq!(val(&v, "pushes"), "Int64: >= 0", "{v:#}");
     // the library's step: the compiler's text where the outline has none
-    assert!(said(&v, "EventHandler", "history").unwrap().starts_with("[{ ..h"), "{v:#}");
-    assert_eq!(said(&v, "Door", "pushes").as_deref(), Some("received.len"));
+    assert!(said(&v, "EventHandler", "states").unwrap().starts_with("[{ ..h"), "{v:#}");
+    assert_eq!(said(&v, "Door", "pushes").as_deref(), Some("events.len"));
     assert_eq!(row(&v, "receive")["said"], json!([0, 1]));
     // the steps are a merged tree: each with the steps it narrows (the Flow view's edges)
     let narrows = |n: &str| v["flow"].as_array().unwrap().iter().find(|s| s["name"] == n).map(|s| s["narrows"].clone());
     assert_eq!(narrows("front"), Some(json!(["Door"])), "{v:#}");
     assert_eq!(narrows("Door"), Some(json!(["EventHandler"])), "{v:#}");
     assert_eq!(narrows("EventHandler"), Some(json!([])), "{v:#}");
-    // given what it heard, `history` is the value one step ago, each `Self`, opened on demand
-    let mut g = Book::new(&["Push: { id };\nDoor: EventHandler: { receive: None | Push, pushes: received.len };\nfront: Door: { received: [Push, Push] };"]);
+    // given what it took, `states` are the value before each step, each `Self`, opened on demand
+    let mut g = Book::new(&["Push: { id };\nDoor: EventHandler: { receive: Push, pushes: events.len };\nfront: Door: { events: [Push, Push] };"]);
     let v = g.card("front", 0, &[]);
-    assert_eq!(val(&v, "history"), "[Self, Self, Self]", "{v:#}");
+    assert_eq!(val(&v, "states"), "[Self, Self]", "{v:#}");
     assert_eq!(val(&v, "pushes"), "2");
-    let open = g.card("front", 0, &[("open", r#"["history", "history[1]"]"#)]);
-    let h1 = &row(&open, "history")["value"]["list"][1];
+    let open = g.card("front", 0, &[("open", r#"["states", "states[0]"]"#)]);
+    let h1 = &row(&open, "states")["value"]["list"][0];
     let pushes = h1["struct"].as_array().unwrap().iter().find(|f| f["name"] == "pushes").unwrap();
     assert_eq!(line(&pushes["value"]), "1", "{open:#}");
-    assert_eq!(line(&h1["struct"].as_array().unwrap().iter().find(|f| f["name"] == "history").unwrap()["value"]), "[Self, Self]");
+    assert_eq!(line(&h1["struct"].as_array().unwrap().iter().find(|f| f["name"] == "states").unwrap()["value"]), "[Self]");
 }
 
 #[test]
@@ -279,8 +279,8 @@ fn a_running_event_program_now() {
     assert_eq!(val(&now, "reading"), "23f64");
     assert_eq!(val(&now, "heating"), "false");
     // its history: the value itself at each step, not written again (opened: it is deep)
-    let opened = b.card("hall", 0, &[("open", r#"["history"]"#)]);
-    assert_eq!(val(&opened, "history"), "[Self, Self, Self]", "{opened:#}");
+    let opened = b.card("hall", 0, &[("open", r#"["states"]"#)]);
+    assert_eq!(val(&opened, "states"), "[Self, Self]", "{opened:#}");
     assert_eq!(steps(&now).first().map(String::as_str), Some("EventHandler"), "{now:#}");
     assert_eq!(steps(&now).last().map(String::as_str), Some("hall"));
     // what the newest event changed, and what it was
@@ -294,14 +294,14 @@ fn a_running_event_program_now() {
     // (`heating` changed at every step: said once, in `always`)
     assert_eq!(changed(0), ["reading"], "{h:#?}");
     assert_eq!(changed(1), ["target"]);
-    assert_eq!(now["always"], json!(["heating", "receive", "view"]));
+    assert_eq!(now["always"], json!(["heating", "view"]));
     assert_eq!(h[2]["step"], "start");
     // while compiling: the set each field is in, waiting for the events, and the value it
-    // starts at (its `None` arm)
+    // starts at (its `Init` arm)
     let t = b.card("hall", 0, &[("time", "compile")]);
     assert_eq!(t["state"]["kind"], "waits", "{t:#}");
-    // (every field is the card's: what it waits for is its own input, the events it received)
-    assert_eq!(t["state"]["waits_for"], json!(["received"]));
+    // (every field is the card's: what it waits for is its own input, the events it took)
+    assert_eq!(t["state"]["waits_for"], json!(["events"]));
     assert_eq!(val(&t, "target"), "F64 | 20f64", "{t:#}");
     assert_eq!(row(&t, "target")["start"], "20f64");
     assert_eq!(t["time"]["asked"], "compile");

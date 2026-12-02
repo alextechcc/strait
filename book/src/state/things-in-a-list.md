@@ -12,16 +12,16 @@ Toggle: { id };              // to a row
 Delete: { id };              // to a row
 
 Row: EventHandler: {
-    receive: None | Toggle | Delete,
+    receive: Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in received].len % 2 == 1,
-    deleted: received is [.., Delete, ..],
+    done:    [t for t: Toggle in events].len % 2 == 1,
+    deleted: events is [.., Delete, ..],
 };
 Todos: EventHandler: {
-    receive: None | Add,
+    receive: Add,
     rows: OrderedMap: { pairs: [
         [a.place, Row: { id: id[a.place], title: a.title }]
-        for a in received.reversed
+        for a in events.reversed
     ] },
     shown: [r.title for r: { deleted: false } in rows.values],
 };

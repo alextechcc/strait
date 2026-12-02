@@ -9,7 +9,7 @@
 //!   `request`: the host answers by moving the request it was sent into the reply.
 //! - **A reply goes back to whoever sent the request**: only the viewer sends `Read`, so the
 //!   host hands `ReadCompleted` and `ReadFailed` into the viewer (`In::Viewer`).
-//! - **`match receive { l: Load => …, … }` keeps the event as the match reads it** (`Body`):
+//! - **`match event { l: Load => …, … }` keeps the event as the match reads it** (`Body`):
 //!   which arm it chose, and only the fields that arm reads (`l.path`, `r.contents`,
 //!   `f.error`; not the `request`). The text is worked out when read (`viewer_shown`):
 //!   nothing reads it while the program runs, so no `format!` is paid per event.
@@ -23,13 +23,13 @@ ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: EventHandler: {
-    receive: None | Load | ReadCompleted | ReadFailed,
-    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
-    shown:   match receive {
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match event { l: Load => Read: { to: files, path: l.path }, _ => None },
+    shown:   match event {
         l: Load          => f"loading {l.path}",
         r: ReadCompleted => r.contents,
         f: ReadFailed    => f"could not read: {f.error}",
-        None             => "",
+        Init             => "",
     },
 };
 viewer: Viewer: { id };

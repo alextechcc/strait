@@ -7,7 +7,7 @@
 //! every field of the library and of the program is worked out as written.
 //!
 //! - A field is an input when what its statements say together is a list of events not known
-//!   (`received` nobody narrows), of a thing that handles events (made with the library's
+//!   (`events` nobody narrows), of a thing that handles events (made with the library's
 //!   `EventHandler`) whose `id` is a thing's: made under a statement that is a thing, not a
 //!   definition other statements narrow (`counter` of `counter: Counter: { id }`, a row
 //!   `todos → rows → 3`, not the kind `OnClick`). An `id` alone makes nothing an input.
@@ -19,7 +19,7 @@
 //!
 //! **A thing one step ago.** An `EventHandler` or `Recurrence` the runtime runs (one reached from the program's
 //! statements) is, one step ago, as it was then (`DESIGN_EVENTS.md`, "What a step sees"):
-//! `history[1].temp` of a thermostat is its value one event ago, not worked out again from
+//! `state.temp` of a thermostat is its value one event ago, not worked out again from
 //! the world as it is now. The runtime keeps, for each such value, what its fields were at its last
 //! steps (`Past`), and a copy of it given its steps as they were then (`{ ..s, steps: rest }`,
 //! the library's `Recurrence`) is the value with those fields. For a value worked out from its
@@ -190,13 +190,13 @@ impl Ev {
     }
 
     /// The field `f` of `sv` when it is an input the runtime has met and given already: what
-    /// it gives it. (What the thing hears, which `received_field` works out to say which
+    /// it gives it. (What the thing hears, which `events_field` works out to say which
     /// events the input takes, is asked only the first time: the input takes them already.)
     pub fn given_input(&mut self, sv: &Rc<StructV>, f: &str) -> R<Option<V>> {
-        if f != "received" || !self.ins.as_ref().is_some_and(|i| !i.given.is_empty()) || !sv.has("id") || !self.handles_events(sv) {
+        if f != "events" || !self.ins.as_ref().is_some_and(|i| !i.given.is_empty()) || !sv.has("id") || !self.handles_events(sv) {
             return Ok(None);
         }
-        // (a thing that steps over another list: its `received` is narrowed, no input)
+        // (a thing that steps over another list: its `events` is narrowed, no input)
         if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, skip, .. } if !skip.contains(f) && lit.written.contains(f) && Some(lit.key) != self.handler_key.flatten())) {
             return Ok(None);
         }
@@ -252,47 +252,33 @@ impl Ev {
         key.is_some_and(|key| sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key)))
     }
 
-    /// The `receive` of a value made with the library's `EventHandler`: what it hears is a
-    /// set nobody narrows to one value (the kinds it writes, `hearing`), an input narrowed at
-    /// each step to the event the step is about, the newest of its `steps` (`steps[0]`), and
-    /// before any event to `None` (book, "A value that handles events"). `None` is one of
-    /// the values it may be given only when the thing writes it in what it hears (`receive:
-    /// None | Push`, as `send` is an event or `None`): a thing that does not has no value
-    /// before its first event. While the program runs the runtime narrows it so, as it gives
-    /// `received`; a value whose steps are given in the program (`(Door: { received: [Push]
-    /// }).state`) is narrowed the same way; one whose steps are not known (a definition
-    /// checked) is the newest of them when there is one, in what it hears, else `None` when
-    /// it hears `None`.
-    pub(crate) fn receive_field(&mut self, sv: &Rc<StructV>, f: &str) -> R<Option<V>> {
-        if f != "receive" || self.hearing.contains(&(Rc::as_ptr(sv) as usize)) || !self.handles_events(sv) {
+    /// The `event` of a value made with the library's `EventHandler`: of `Init | receive` (what
+    /// the library writes), a set nobody narrows to one value, an input narrowed at each step
+    /// to the event the step is about, the newest of its `steps` (`steps[0]`), and at the start
+    /// to the library's `Init` (book, "A value that handles events"). While the program runs
+    /// the runtime narrows it so, as it gives `events`; a value whose steps are given in the
+    /// program (`(Door: { events: [Push] }).status`) is narrowed the same way; one whose steps
+    /// are not known (a definition checked) is the newest of them when there is one, in what
+    /// it takes, else `Init`.
+    pub(crate) fn event_field(&mut self, sv: &Rc<StructV>, f: &str) -> R<Option<V>> {
+        if f != "event" || !self.handles_events(sv) {
             return Ok(None);
         }
         let steps = self.field(sv, "steps", Span::call_site())?;
         // steps not known when compiling: the newest when there is one (and then there is one
         // step at least, as inside `[e, ..]`: what reads one step ago knows it is there), else
-        // `None`, when it hears it
+        // `Init`
         if let V::Res(t, set) = &steps {
             if let Some(member) = self.res_member_set(set) {
                 let lt = self.cx.len_term(*t);
                 let b = self.cx.d_bool.clone();
                 let z = self.cx.const_term(Value::int(0));
                 let some = self.cx.term(crate::cx::Term::Prim(crate::cx::Op::Lt, vec![z, lt]), b);
-                // (what it hears, where that is worked out: not while only the set a field
-                // says is asked)
+                let init = self.init_value();
+                // (what it takes, where that is worked out: not while only the set a field
+                // says is asked; a value it watches is taken as any `Changed`: a step's is
+                // about the value as it was then)
                 let hears = if self.declare > 0 { None } else { self.hearing(sv).ok() };
-                let none = match &hears {
-                    Some(h) if !self.hears_none(h)? => {
-                        // a thing the program holds starts with no step: with no `None` in
-                        // what it hears, it has no value then, and the program does not start
-                        if sv.has("id") && self.cx.term_const_bool(some) != Some(true) {
-                            return Ok(Some(self.no_value_before_an_event(sv, h)));
-                        }
-                        V::Never
-                    }
-                    _ => self.none_value(),
-                };
-                // (a value it watches is heard as any `Changed`: a step's is about the value
-                // as it was then)
                 let member = match hears {
                     Some(hears) => {
                         let kinds = super::events::heard_kinds(self, &hears)?;
@@ -303,73 +289,56 @@ impl Ev {
                 let d = self.to_desc(&member);
                 let t1 = self.cx.index_term(*t, z, d);
                 let newest = self.view(t1, member)?;
-                return Ok(Some(self.choice(some, newest, none)));
+                return Ok(Some(self.choice(some, newest, init)));
             }
         }
-        // no step yet: `None`, when the thing hears it; else no value
+        // no step yet: `Init`
         if matches!(&steps, V::List(l) if l.items.is_empty() && l.tail.is_none()) {
-            if let Ok(hears) = self.hearing(sv) {
-                if !self.hears_none(&hears)? {
-                    return Ok(Some(self.no_value_before_an_event(sv, &hears)));
-                }
-            }
+            return Ok(Some(self.init_value()));
         }
         let n = V::Val(Value::Num(std::rc::Rc::new(crate::value::Rat::from_integer(0.into()))));
-        Ok(Some(self.index(steps, n, Span::call_site())?))
-    }
-
-    /// The `receive` of a thing that hears `hears`, which leaves `None` out, before its first
-    /// event: no value, and why (said where it is needed: the struct, the program's start).
-    fn no_value_before_an_event(&mut self, sv: &Rc<StructV>, hears: &V) -> V {
-        let heard = self.receive_written(sv).unwrap_or_else(|| self.set_text(hears, 0));
-        self.field_why.insert((Rc::as_ptr(sv) as usize, "receive".to_string()), (
-            Rc::downgrade(sv),
-            format!(
-                "before its first event `receive` is `None`, and the thing hears `{heard}`, which leaves it out: write `receive: None | {heard}` to give it a value then, and say it in a `None =>` arm"
-            ),
-        ));
-        V::Never
-    }
-
-    /// What a thing writes of its `receive`, as written (`Push | Lock`, a kind narrowed in
-    /// brackets: `(Changed: { of: hot })`), when it writes it once.
-    fn receive_written(&self, sv: &Rc<StructV>) -> Option<String> {
-        let lib = self.handler_key.flatten();
-        let mut texts = Vec::new();
-        for p in &sv.pieces {
-            let Piece::Lit { lit, skip, .. } = p else { continue };
-            if Some(lit.key) == lib || skip.contains("receive") {
-                continue;
-            }
-            for st in &lit.stmts {
-                if st.left.as_name().is_some_and(|n| n.name == "receive") {
-                    texts.push((super::eval::quoted(&st.right), &st.right));
+        // (past the end of steps that turn out empty: `None`, which no event is; the step is
+        // then the start, `Init`)
+        let newest = self.index(steps, n, Span::call_site())?;
+        let none = self.none_value();
+        let is_none = |x: &V| matches!((x, &none), (V::Val(a), V::Val(b)) if super::ops::same_value(a, b));
+        if is_none(&newest) {
+            return Ok(Some(self.init_value()));
+        }
+        if let V::Union(xs) = &newest {
+            let mut out = Vec::with_capacity(xs.len());
+            let mut any = false;
+            for x in xs.iter() {
+                if is_none(x) {
+                    any = true;
+                    out.push(self.init_value());
+                } else {
+                    out.push(x.clone());
                 }
             }
+            if any {
+                return Ok(Some(V::union(out)));
+            }
         }
-        let [(text, e)] = texts.as_slice() else { return None };
-        let text = text.trim_matches('`').to_string();
-        let narrowed = matches!(&e.kind, graph_syntax::book::ExprKind::Binary { op: graph_syntax::book::BinOp::Both, .. });
-        Some(if narrowed { format!("({text})") } else { text })
+        Ok(Some(newest))
     }
 
-    /// Whether what a thing hears (`hearing`) holds `None`: whether it has a value before
-    /// its first event.
-    pub(crate) fn hears_none(&mut self, hears: &V) -> R<bool> {
-        let none = self.none_value();
-        Ok(!self.meet(none, hears.clone(), Span::call_site())?.is_never())
+    /// The library's `Init`: every handler's first event (`events.graph`).
+    pub(crate) fn init_value(&mut self) -> V {
+        match self.lib_by_name.get("Init").copied() {
+            Some(i) => self.name_value(i).unwrap_or(V::Never),
+            None => V::Never,
+        }
     }
 
     /// What a value made with `EventHandler` hears: what its `receive` says (`Event`, narrowed
     /// by the kinds the thing writes; the runtime finds the values it watches in it).
     pub(crate) fn hearing(&mut self, sv: &Rc<StructV>) -> R<V> {
         // (what it writes, whatever is being worked out when it is asked: a page asked what
-        // it hears while its own `history` is worked out reads the things it shows, whose
-        // `history` is not the page's asked again)
+        // it hears while its own `states` are worked out reads the things it shows, whose
+        // `states` are not the page's asked again)
         let ctx = self.save();
-        self.hearing.push(Rc::as_ptr(sv) as usize);
         let r = self.field_statements(sv, "receive", Span::call_site(), false);
-        self.hearing.pop();
         self.restore(ctx);
         // (a set made of a list, `in parts`: the union of its members)
         match r? {
@@ -384,12 +353,12 @@ impl Ev {
         }
     }
 
-    /// The `received` of a value made with `EventHandler`, when nothing narrows it to a list
+    /// The `events` of a value made with `EventHandler`, when nothing narrows it to a list
     /// (`said`, a set of lists): its members are what the thing hears. As an input, it takes
     /// those events and no others. (Not for a thing that watches values, whose `Changed`s
     /// change as it runs.)
-    pub(crate) fn received_field(&mut self, sv: &Rc<StructV>, f: &str, said: V) -> R<V> {
-        if f != "received" || !matches!(said, V::ListSet(_)) || !self.handles_events(sv) {
+    pub(crate) fn events_field(&mut self, sv: &Rc<StructV>, f: &str, said: V) -> R<V> {
+        if f != "events" || !matches!(said, V::ListSet(_)) || !self.handles_events(sv) {
             return Ok(said);
         }
         // (a copy of it, one step ago, takes what it takes: its own `receive` is not asked,
@@ -477,7 +446,7 @@ impl Ev {
     /// looks): what reads it (one step ago of a thing, worked out when a list holding it is
     /// checked for empty members) is worked out again once the walk has reached it.
     pub fn as_it_was(&mut self, made: &Rc<StructV>, copied: &Rc<StructV>, written: &std::collections::BTreeSet<String>) -> R<Option<V>> {
-        // A copy of a value one step ago (`history` written step by step: the value two steps
+        // A copy of a value one step ago (`states` written step by step: the value two steps
         // ago is a copy of the one one step ago) is a copy of that value as written: the fields
         // it was given as they were are not copied with it.
         let given = self.ins.as_ref().and_then(|i| i.was_given.get(&(Rc::as_ptr(copied) as usize)).cloned());
@@ -545,7 +514,7 @@ impl Ev {
             // (a copy itself, a value one step ago, is never one the runtime runs)
             let pending = ins.finding.is_some_and(|key| {
                 written.contains("steps")
-                    && written.iter().all(|w| w == "steps" || w == "received")
+                    && written.iter().all(|w| w == "steps" || w == "events")
                     && copied.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == key || Some(lit.key) == self.handler_key.flatten()))
                     && !copied.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. }))
             });
@@ -555,7 +524,7 @@ impl Ev {
             return Ok(None);
         };
         // (the copy writes its steps, and what it heard when that is what it steps over)
-        if !written.contains(&*steps) || !written.iter().all(|w| w.as_str() == &*steps || w == "received") {
+        if !written.contains(&*steps) || !written.iter().all(|w| w.as_str() == &*steps || w == "events") {
             return Ok(None);
         }
         let given = self.field(made, &steps, Span::call_site())?;
@@ -565,7 +534,7 @@ impl Ev {
             _ => return Ok(None),
         };
         // a copy given the steps the value has now, and so what it heard then too, is the
-        // value itself (`history[0]`): every field it writes is the value's own
+        // value itself: every field it writes is the value's own
         if self.same_steps(copied, made, &steps, len, written)? {
             return Ok(Some(V::Struct(copied.clone())));
         }

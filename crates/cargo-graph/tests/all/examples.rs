@@ -234,8 +234,8 @@ fn the_thermostat_passes_its_check() {
 
 #[test]
 fn the_event_test_programs_lint_quietly() {
-    // (a watcher's `match receive { c: Changed => …, None => … }` covers what it hears: the
-    // `Changed`s of the value it watches, and `None`; an event's `to` is read by the runtime)
+    // (a watcher's `match event { c: Changed => …, Init => … }` covers what it hears: the
+    // `Changed`s of the value it watches, and `Init`; an event's `to` is read by the runtime)
     let dir = root().join("crates/graph/tests/programs/events");
     let mut files = Vec::new();
     graph_files(&dir, &mut files);
@@ -284,19 +284,19 @@ fn todomvc_is_checked_with_no_event() {
 }
 
 #[test]
-fn a_thing_that_leaves_none_out_is_refused() {
-    // it has no value before its first event, so the program would not start: the lint says
-    // so, as the runtime does
-    let dir = std::env::temp_dir().join(format!("cargo-graph-none-{}", std::process::id()));
+fn a_handler_with_no_init_arm_is_refused() {
+    // its `match event` leaves out `Init`, its first event, so it has no value at the start
+    // and the program would not start: the lint says so, as the runtime does
+    let dir = std::env::temp_dir().join(format!("cargo-graph-init-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("echo.graph");
     std::fs::write(
         &f,
-        "Ping: { id }; Pong: { id };\npager: Entity: { id };\necho: EventHandler: { id, receive: Ping, send: match receive { _: Ping => Pong: { to: pager } } };\n",
+        "Ping: { id }; Pong: { id };\npager: Entity: { id };\necho: EventHandler: { id, receive: Ping, send: match event { _: Ping => Pong: { to: pager } } };\n",
     )
     .unwrap();
     let (ok, out) = lint(&f);
     std::fs::remove_dir_all(&dir).ok();
     assert!(!ok, "{out}");
-    assert!(out.contains("error[E-NEVER]") && out.contains("write `receive: None | Ping`"), "{out}");
+    assert!(out.contains("error[E-MATCH]") && out.contains("{ id: Init }"), "{out}");
 }

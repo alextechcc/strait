@@ -11,27 +11,27 @@ include "../../crates/graph-html/html.graph";
 //!
 //! What is wanted follows the newest `SetTarget`, and what is read the newest `Reading`,
 //! each 20° before the first (the `None` arm: no event yet). An event of the other kind
-//! leaves a value as it was one step ago, `history[1]`. `heating` follows from the two.
+//! leaves a value as it was one step ago, `state`. `heating` follows from the two.
 
 SetTarget: { id, celsius: F64 };
 Reading:   { id, celsius: F64 };
 
 Thermostat: EventHandler: {
-    receive: None | SetTarget | Reading,
-    target: match receive {
+    receive: SetTarget | Reading,
+    target: match event {
         t: SetTarget => t.celsius,
-        None         => 20f64,
-        _            => history[1].target,
+        Init         => 20f64,
+        _            => state.target,
     },
-    reading: match receive {
+    reading: match event {
         r: Reading => r.celsius,
-        None       => 20f64,
-        _          => history[1].reading,
+        Init       => 20f64,
+        _          => state.reading,
     },
     heating: reading < target,
 };
 
-check: (Thermostat: { received: [
+check: (Thermostat: { events: [
     Reading:   { celsius: 19f64 },
     SetTarget: { celsius: 22f64 },
 ] }).heating;
@@ -41,7 +41,7 @@ check: true;
 //!
 //! Each alarm is an `Alarm`, sent into the topic `alarms`, which the page lists. `log` is an
 //! `Entity`: it is outside the program, and what is sent to it is what `app.handle(e)`
-//! returns. `to_log` steps over the topic (`received: alarms`), and passes each alarm on: a
+//! returns. `to_log` steps over the topic (`events: alarms`), and passes each alarm on: a
 //! copy with a new `to`.
 
 Alarm:  { id, text: Str, celsius: F64 };
@@ -49,8 +49,8 @@ alarms: [Alarm; _];
 
 log: Entity: { id };
 to_log: EventHandler: {
-    received: alarms,
-    send:     match receive { alarm: Alarm => { ..alarm, to: log }, _ => None },
+    events: alarms,
+    send:   match event { alarm: Alarm => { ..alarm, to: log }, _ => None },
 };
 
 //! ## On a page
@@ -90,8 +90,8 @@ limit: 30f64;
 hot: hall.reading > limit;
 watch_hot: EventHandler: {
     id,
-    receive: None | (Changed: { of: hot }),
-    send: match receive {
+    receive: (Changed: { of: hot }),
+    send: match event {
         Changed: { new: true } => Alarm: {
             to:      alarms,
             text:    "too hot",

@@ -1014,7 +1014,7 @@ KeyDown: Event: { key: Str, value: Str, time_ms: Int64 };
 Submit:  Event: { value: Str, time_ms: Int64 };                     // the form's first box
 ```
 
-### 10.3 The names, and `Init` (decided, as a direction)
+### 10.3 The names, and `Init` (decided, as a direction; built)
 
 The designer: "I feel like the first event should always be Init", and "ok do event(s) and
 state(s) for now as a direction".
@@ -1038,6 +1038,51 @@ saved: match event { Init => "", k: KeyDown => k.value },
 - `sends` and `sent` (2026-11-30) are unchanged; where a sent event goes is open (10.5).
 - Collisions: a component's own field named `state` (a US state in an address form) or `events`
   (a calendar's) meets these; it takes another name (`region`, `meetings`), and a lint catches it.
+
+**Built (branch `handler-names`, 2026-12-02).** The choices made while building it:
+
+- `events.graph` writes `Init: { id }` (a kind, as `Tick` is) and, in `EventHandler`,
+  `event: Init | receive`. `receive` stays what the handler writes (the kinds it takes;
+  question 134 is a later branch). `event` is an input the runtime narrows, as `receive` was
+  under question 126 (a), but its set is now written in the language and narrowing never
+  widens it: `Init` at the start, `steps[0]` at each step. `None` means only "nothing" again.
+- `states[k]` is the handler `k + 1` steps ago, so `states[0]` is `state` (`state: match
+  event { Init => None, _ => states[0] }`: written on `event`, so that where the steps are not
+  known (a definition checked) an arm of a program's `match event` other than `Init` knows the
+  step is there, and so `state`), `states.len` is `steps.len`, and `states[-1]` is the handler at `Init`, as
+  `events[0]` is `event` after the start. The library writes `states` as copies given
+  `^steps[k + 1..]` for `k in 0..steps.len` (a range of `steps.len` members, so a definition
+  checked with its steps not known knows `states[0]` is there exactly when a step is);
+  `history` stays a `Recurrence`'s (the value after each step, `history[0]` itself):
+  a `Recurrence` takes no events and is not renamed.
+- What reads one step back is found from the library's text, not from the names: a field that
+  is one member of a list of copies where it is one (`state`, `states[0]`) is a copy, and a read of it is as deep
+  as that member (each copy leaves out one step more than `k`, so `state` reads two members
+  deep, as `history[1]` did). The generator reads `states[k]` as the `history[k + 1]` it lowered before;
+  the generated Rust is the same but for names.
+- The evaluator finds `Init` by its name, as it finds `None` and `Changed` until question 128's
+  marks are built; the generator finds it as the kind `EventHandler`'s `event` names beside
+  `receive`.
+- A `match event` with no `Init` arm has no value at the start, so a program that holds such a
+  handler does not start (the evaluator's error, and `cargo graph lint`'s). The special error
+  that said to write `receive: None | …` is gone.
+- Two changes to the evaluator came with `state` being a field, where `history[1]` was only
+  ever read inside an arm: a field kept from before is, read inside an arm, what the arm's
+  facts leave of it (`eval.rs`, `known_in_arm`: a choice on whether a step is there, decided);
+  and a copy of a struct being checked (`state`, `{ ..h, steps: … }`) is not checked again
+  field by field (`strict.rs`, `copy_of_checked`), as a member of `history` was not. A third
+  came with `receive` being only the set written (it used to be the step's event too): a
+  check of a page asks its `receive` (`in parts`), whose parts of an earlier round may have
+  been let go of (`vol.rs`); such a field (`E-LET-GO`) is not decided by the check, as one
+  not built yet is not, and the error comes where it is read (`strict.rs`).
+- Whether a `match`'s arms cover its value is now judged with what the arms around it say of
+  lengths, as each arm's own test already was (`matching.rs`, `covered`): a copy one step ago,
+  worked out inside the library's `match event`, has its own `send` checked there, and
+  `_: Ping` is then known not to fit while `Init` is.
+- A bare kind in a pattern already worked: a name in scope in a pattern is a test against its
+  value (`[Closed, Push] => Open`), so `Init =>` is `_: Init =>`; a test says so.
+- Programs whose own field was `state` (the doors, the garage) call it `status`; their Rust
+  type is `Status`.
 
 ### 10.4 BrowserPage and the page's diff
 

@@ -242,7 +242,7 @@ pub struct Ev {
     pub lenient: u32,
     /// While the hover card writes a set (`inspect.rs`): the definitions (their literals'
     /// keys) of each struct the set is written inside, so that a struct of one of those kinds
-    /// is written `Self` rather than again (an `EventHandler`'s `history`), and the program's
+    /// is written `Self` rather than again (an `EventHandler`'s `states`), and the program's
     /// values by their names. `None` elsewhere: a set is written in full.
     pub text_selves: Option<Vec<Vec<usize>>>,
     /// Above zero inside the arm of a `match` decided as the program runs.
@@ -346,8 +346,7 @@ pub struct Ev {
     pub never_why: Option<String>,
     pub never_why_of: HashMap<usize, String>,
     /// Why a field of a struct value is empty, where that is more than "it is `never`": by
-    /// the struct's address and the field (`inputs.rs`: a thing's `receive` before its first
-    /// event when it does not hear `None`), said where the struct is needed (`strict.rs`).
+    /// the struct's address and the field, said where the struct is needed (`strict.rs`).
     pub field_why: HashMap<(usize, String), (std::rc::Weak<StructV>, String)>,
     /// Unions made of two sides' different answers to one operator (by the address of the
     /// union's alternatives), with which side gave which: said where such a value is used
@@ -402,15 +401,11 @@ pub struct Ev {
     /// (`settings.rs`, `visible_names`).
     pub visible: Vec<super::settings::Visible>,
     /// The key of the library's `EventHandler` literal, once looked up (`inputs.rs`,
-    /// `receive_field`).
+    /// `event_field`).
     pub handler_key: Option<Option<usize>>,
     /// The program's statements that another of its statements narrows (`Counter` of
     /// `counter: Counter: { id }`), once found (`at_thing_place`).
     pub narrowed_names: Option<Rc<std::collections::HashSet<String>>>,
-    /// The things that handle events whose hearing is being worked out (`inputs.rs`,
-    /// `hearing`), by address: their `receive` is what its statements say, not the event of a
-    /// step.
-    pub hearing: Vec<usize>,
     /// The definitions (their literals' keys) whose values' run-time records are being made
     /// (`residual.rs`, `record_term`).
     pub recording: Vec<Vec<usize>>,
@@ -1001,7 +996,6 @@ impl Ev {
             visible: Vec::new(),
             handler_key: None,
             narrowed_names: None,
-            hearing: Vec::new(),
             recording: Vec::new(),
             float_defs: [None, None],
             float_writing: None,
@@ -4065,14 +4059,40 @@ impl Ev {
     pub fn field(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
         // what an export holds is read by Rust (`unused.rs`); what its fields are worked out
         // from is read only where the program reads it
-        if self.unused_all == 0 {
-            return self.field_of_struct(sv, f, span);
+        let r = if self.unused_all == 0 {
+            self.field_of_struct(sv, f, span)
+        } else {
+            self.note_read_of(sv, f);
+            let saved = std::mem::replace(&mut self.unused_all, 0);
+            let r = self.field_of_struct(sv, f, span);
+            self.unused_all = saved;
+            r
+        };
+        // a field worked out apart from the arm it is read in (kept since) is, inside the
+        // arm, what the arm's facts leave of it: a handler's `state`, a choice on whether a
+        // step is there, read in an arm that knows one is
+        match r {
+            Ok(v @ (V::Choice(..) | V::Guarded(..))) if !self.arm_lengths.is_empty() => Ok(self.known_in_arm(v)),
+            other => other,
         }
-        self.note_read_of(sv, f);
-        let saved = std::mem::replace(&mut self.unused_all, 0);
-        let r = self.field_of_struct(sv, f, span);
-        self.unused_all = saved;
-        r
+    }
+
+    /// `v` with each choice the facts of the arms around decide made.
+    fn known_in_arm(&mut self, v: V) -> V {
+        use crate::facts::V3;
+        match v {
+            V::Choice(c, a, b) => match self.prove_in_arm(c) {
+                V3::Yes => self.known_in_arm((*a).clone()),
+                V3::No => self.known_in_arm((*b).clone()),
+                V3::Unknown => V::Choice(c, a, b),
+            },
+            V::Guarded(c, x) => match self.prove_in_arm(c) {
+                V3::Yes => self.known_in_arm((*x).clone()),
+                V3::No => V::Never,
+                V3::Unknown => V::Guarded(c, x),
+            },
+            other => other,
+        }
     }
 
     /// The key a field's value is kept under in its struct's memo when working it out met a
@@ -4874,10 +4894,10 @@ impl Ev {
             let copy = if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. })) { "copy " } else { "" };
             FIELD_PROFILE.with(|m| *m.borrow_mut().entry(format!("{copy}{}:{f}", lit.unwrap_or(0))).or_insert(0) += 1);
         }
-        // what a thing that handles events hears at this step (`inputs.rs`): the set its
-        // statements say is worked out only where it is asked for (`hearing`)
+        // what a thing that handles events takes at this step, its `event` (`inputs.rs`): worked
+        // out from its steps, as the runtime gives it
         if !others {
-            if let Some(v) = self.receive_field(sv, f)? {
+            if let Some(v) = self.event_field(sv, f)? {
                 return Ok(v);
             }
         }
@@ -5055,7 +5075,7 @@ impl Ev {
         }
         // what a thing that handles events hears, as the members of what it received
         if !others {
-            acc = self.received_field(sv, f, acc)?;
+            acc = self.events_field(sv, f, acc)?;
         }
         // an input of a thing: what the runtime gives it (`inputs.rs`)
         if !others && self.ins.is_some() {

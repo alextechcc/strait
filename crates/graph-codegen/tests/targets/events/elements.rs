@@ -17,10 +17,10 @@
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-plus: button: EventHandler: { id, receive: None | Click, body: "+" };
-count: plus.received.len;
-title_box: input: EventHandler: { id, receive: None | (KeyDown: { key: "Enter" | "Escape" }) };
-entered: title_box.received.len;
+plus: button: EventHandler: { id, receive: Click, body: "+" };
+count: plus.events.len;
+title_box: input: EventHandler: { id, receive: (KeyDown: { key: "Enter" | "Escape" }) };
+entered: title_box.events.len;
 "#;
 
 use graph_html::{BrowserApp, BrowserEvent, Click, ElementCommand, KeyDown, Listen, Step};

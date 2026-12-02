@@ -409,7 +409,7 @@ target: a cell for `aim`'s `c.target` where the target lends the field.
 callbacks for what goes outside"; the coordinator's notes of the same day: `HandleEvents` is
 named `EventHandler`; `runs`, `RunDone`, `Start`, `EventMapping`, `EventOnChange` are gone; a
 handler hears a value's changes with `Changed: { of: … }` in its `receive`). Each program is
-written on `EventHandler` (`receive`, `send`, `received`, `history`); `page.rs` and the new
+written on `EventHandler` (`receive`, `event`, `send`, `events`, `state`); `page.rs` and the new
 `knob.rs` are programs that include a library with a `Host`. The section below ("Targets for the
 new design") keeps the earlier rules N1–N10; where these rules differ, these hold.
 
@@ -418,9 +418,9 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/counter.rs` | `In::Counter(OnClick)` (a unit struct); empty `Outputs`, `impl Outputs for ()`; `const fn new` |
 | `events/panel.rs` | a handler that only sends to a thing inside is a direct update in its own `In` arm |
 | `events/log.rs` | a list no thing owns is an `In` variant by its name; a window |
-| `events/door.rs` | the fold over `receive` (`None =>` its start); `DoorEvent` named for the owner |
-| `events/filter.rs` | `received` narrowed to a list no thing owns: the handler is that list's arm |
-| `events/form.rs` | `match receive { t: Typed => t.text, None => "" }` keeps the value |
+| `events/door.rs` | the fold over `event` (`Init =>` its start); `DoorEvent` named for the owner |
+| `events/filter.rs` | `events` narrowed to a list no thing owns: the handler is that list's arm |
+| `events/form.rs` | `match event { t: Typed => t.text, Init => "" }` keeps the value |
 | `events/viewer.rs` | `send` in the arm; `out.read(Read)`; a host implementing `Outputs` by hand |
 | `events/todos.rs` | rows made while running (R1–R4): a `BTreeMap<Place, Row>`, `In::TodosRows(k, RowEvent)` by path with one arm per kind, `done` a flipped `bool`, a deleted row dropped; places from 0, one per event handed in; generated |
 | `events/http.rs` | a `to` chosen at run time is the method's first argument (`reply(to, Reply)`) |
@@ -432,7 +432,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
 | `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
 | `events/rally.rs` | two things that answer each other: a cycle of events is a run-time queue (`next: Option<In>`), counted against `limit`; `handle` gives a `Cascade` past it (H10) |
-| `events/todomvc.rs` | TodoMVC (T1–T6, branch `todomvc-rust`): `Filter: in […]` an `enum`; the todos made by one kind of the list's events where a second part gives the event (`[k, n: NewTodo] in received.reversed.enumerated, keep in …`), keyed by the events the list heard (`todomvc_heard`); each todo's values named for its fields, `words` starting as the given `added` (not stored); the topic every todo answers one walk of the map (`values_mut`, a `retain` where a todo drops itself); the card's body a part whose nodes come and go, compared from what it is worked out from as it was (`BodyWas`, `body_changes`) in `Diff`'s order; `LISTEN` empty (its elements send by handler fields); generated (2.12; 1.28 on branch `todomvc-tight`, T7–T9) |
+| `events/todomvc.rs` | TodoMVC (T1–T6, branch `todomvc-rust`): `Filter: in […]` an `enum`; the todos made by one kind of the list's events where a second part gives the event (`[k, n: NewTodo] in events.reversed.enumerated, keep in …`), keyed by the events the list heard (`todomvc_heard`); each todo's values named for its fields, `words` starting as the given `added` (not stored); the topic every todo answers one walk of the map (`values_mut`, a `retain` where a todo drops itself); the card's body a part whose nodes come and go, compared from what it is worked out from as it was (`BodyWas`, `body_changes`) in `Diff`'s order; `LISTEN` empty (its elements send by handler fields); generated (2.12; 1.28 on branch `todomvc-tight`, T7–T9) |
 | `events/board.rs` | the htmx board (R7–R10): topics by name (`In::Moves(MovesEvent)`, one arm per kind), a row made while running by its key (`In::BoardItems(k, Toggle)`), the `Recurrence`'s struct kept as its fields, its list the rows in order (`Vec<Item>`) stepped in place (`push`, `retain`, a struct that names itself as `position` and `swap`), `said[k]` kept in the row it made; generated (branch `board-rows`) |
 | `events/watching.rs` | a page lowered (P1–P5): `impl BrowserApp`, `start` the page (`FIRST_PAGE`) and the first look, each part's command to the browser's sink at a `const` path, `page_html` for a browser that connects; two counts read only as their difference one `i64`; generated |
 | `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
@@ -467,12 +467,12 @@ H4. **`new` is the program before any event**, a `const fn` where every kept val
     &mut impl Outputs)`; a program that includes a host takes the host's command sink before
     `out`, named for the host (`browser`, `device`): `&mut impl FnMut(&[Step], Command)`,
     each command with the path of the thing it is sent to (empty: the host itself).
-H5. **What is kept** is N3's keep policy, read on `received` (`received.len` a count, a
-    `match receive` the value it gives, `history[1]` a step in place).
+H5. **What is kept** is N3's keep policy, read on `events` (`events.len` a count, a
+    `match event` the value it gives, `state` a step in place).
 H6. **`Changed: { of: v }`**: `v` is worked out at the start of each arm that can change it
     (from what is kept: nothing is stored for it, since after every `handle` the handler
     has seen the value as it is), compared after the arm's updates, and the change goes
-    straight into the handler's update: its `match` on `receive`, `old` and `new` the two
+    straight into the handler's update: its `match` on `event`, `old` and `new` the two
     values; a `Changed` value is built only where one is read whole. A value that changes
     with every event of an arm (a flipped `bool`) is not compared. `old` is `None` only at
     the first look (`start`); in `handle` it is the value before, of the value's own type
@@ -554,7 +554,7 @@ P8. **The list's commands, by arm**: the arm that makes a row sends one `Inserti
 ### Things made while running: R1–R10 (`events/todos.rs`, `events/page.rs`, `events/board.rs`; the generator's `events/rows.rs` and `events/lists.rs`)
 
 R1. **A list made one member per event of an input, each member a thing** (`[[a.place, Row: {
-    id: id[a.place], title: a.title }] for a in received.reversed]`, an `OrderedMap`'s pairs)
+    id: id[a.place], title: a.title }] for a in events.reversed]`, an `OrderedMap`'s pairs)
     is a `BTreeMap` from the key to a struct of the row, named for its definition (`Row`): the
     key is the event's place, which only grows, and the list is oldest first, so the map's
     order is the list's; lookup, insert at the end and removal anywhere are `O(log n)`, a walk
@@ -566,16 +566,16 @@ R3. **A row's input is by its path, the key first** (`In::TodosRows(k, RowEvent)
     kind it hears when its kinds have no fields; the arm finds the row by its key (`if let
     Some(row) = self.todos_rows.get_mut(&k)`), and an event to a key with no row is taken by
     nobody.
-R4. **A row whose flag that never goes back (`received is [.., Delete, ..]`) is read by nothing
+R4. **A row whose flag that never goes back (`events is [.., Delete, ..]`) is read by nothing
     but the walk of the row's own fields is dropped once the flag is set** (`remove(&k)`): it
     can no longer change anything that is read.
 R5. **Rows keyed by their position** (`[[n, Row: { id: id[n], … }] for [n, k] in
-    title_box.received.reversed.enumerated]`, `events/page.rs`): `n` is how many events of the
+    title_box.events.reversed.enumerated]`, `events/page.rs`): `n` is how many events of the
     input came before, the input's count before this event steps it, a `u64` (`todos_rows_made`,
     the key the next row takes), read first (`let n = self.todos_rows_made;`). A row is made
     before the input's own values are stepped. (Not `place` on a page: the evaluator counts
     every event that goes inside, the page's own `Changed`s too.)
-R6. **A count read only as whether it is above 0** (`deleted: remove.received.len > 0`) is a
+R6. **A count read only as whether it is above 0** (`deleted: remove.events.len > 0`) is a
     `bool` set by the first event (`find_sets`, found as the flips are), a flag that never goes
     back; as a row's flag it drops the row (R4) when nothing but the walk of the row and the
     tests that keep the rows it is not set on (P7) read it, and nothing reads the rows whole.
@@ -628,14 +628,14 @@ T1. **A set of texts the program writes is an `enum`** (`Filter: in ["all", "act
     written beside it (the start, `"all"`) is the variant. Found by what the statement writes
     (`in` a list of texts), never by a name; no `as_str` unless something writes it as a text.
 T2. **Rows made by some events of an input** (`[[k, Todo: { id: id[k], added: n.value.trim }] for
-    [k, n: NewTodo] in received.reversed.enumerated, keep in match n.value.trim { "" => [], _ =>
+    [k, n: NewTodo] in events.reversed.enumerated, keep in match n.value.trim { "" => [], _ =>
     [n] }]`): made in the arm of the kind the member is narrowed to, where the second part gives
     the member (`if !n.value.trim().is_empty() { … }`); the key the next row takes counts every
     event the input heard (`todomvc_heard`). What a row keeps is named for the field that reads
     it (`done`, `editing`, `words`); a start that reads a field the row is given is worked out
     where the row is made (`words: n.value.trim().to_string()`), and a given field read only so
     is not stored (`added`).
-T3. **A handler inside each row that steps over a topic** (`answer: EventHandler: { received:
+T3. **A handler inside each row that steps over a topic** (`answer: EventHandler: { events:
     every_todo, send: … }`, sending to the row itself) is one walk of the rows in the topic's arm:
     `for row in self.todomvc_added.values_mut() { row.done = e.done; }`, and where a row's own
     event drops it, the rows kept (`self.todomvc_added.retain(|_, row| !row.done)`).
@@ -662,7 +662,7 @@ T5. **Choices of known values are worked out as choices.** A `match` on a value 
     between the two (`todomvc_theme`).
 T6. **One arm per kind where one arm cannot be written**, and for a row's events always. A part of
     a `for` that keeps a choice of kinds, one narrowed by tests of its fields (`e: StartEdit |
-    SaveEdit | (EditKey: { value: "Escape" }) in received`), is in each kind's arm known, or the
+    SaveEdit | (EditKey: { value: "Escape" }) in events`), is in each kind's arm known, or the
     test of the event's fields (`if e.value == "Escape" { row.editing = false; }`); a value it
     leaves as it was is not written, and a kept value an arm does not write is not compared.
     The arms of one input's kinds that start with the same statements and end with the same
@@ -705,7 +705,7 @@ T9. **Each node a region puts in is written by a `const` or a function of its ow
 
 Two rules of what is kept, found by working a field out at chosen counts (`find_sums`,
 `find_flips`): **counts read only as a sum** with fixed coefficients and a constant (`20 +
-warmer.received.len - cooler.received.len`, rally's `hits.count`) are one number, stepped by
+warmer.events.len - cooler.events.len`, rally's `hits.count`) are one number, stepped by
 each count's coefficient; **a count read only as whether it is odd** (`len % 2 == 1`) is a
 `bool`, flipped.
 
@@ -861,7 +861,7 @@ Where the generated code differs from the target (each target left as the ideal)
 - `viewer.rs`: the newest event is kept as the text (`viewer_shown: String`, `format!` per
   event), not as the arm it chose (`Body`, N3b's second clause, not built).
 - `timer.rs`: the two `EventOnChange`s are two `if`s on the state before and after (`if
-  !(garage == self.garage) { if let State::Open = self.garage { … } }`), not one `match` after
+  !(garage == self.garage) { if let Status::Open = self.garage { … } }`), not one `match` after
   an early return.
 - `alarm.rs`: the `EventOnChange`s assign their `bool` and compare with a copy
   (`before_hot_alert`);
@@ -1995,7 +1995,7 @@ around it, is still settled (`graph_pass`, `TemplateMemo`).
 The rates' target (`events/search.rs`) is unchanged, and is now generated from the library's
 own definitions: the rates a handler may write are the fields `EventHandler`'s `rates` walks it
 for; `quiet` is lowered as the definition its `rate` narrows holds a handler that asks a thing
-outside (`TickRequest`, the kind it sends; `Tick`, the kind of `Debounced`'s `received`),
+outside (`TickRequest`, the kind it sends; `Tick`, the kind of `Debounced`'s `events`),
 `at_most` as one that holds a `Recurrence` (by the field its fold reads, `time_ms`),
 `in_groups_of` as neither (its `const` named for the field). A unit test of `events.rs` spells
 all of these otherwise in a copy of `events.graph` and gets the same `App`, spelt otherwise.

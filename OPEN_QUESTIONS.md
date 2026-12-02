@@ -7896,7 +7896,7 @@ a bare name in an event `match` that names no kind is an error, not a new name. 
 designer has not chosen yet. The `on`, `in` and door machinery of the design pass is not the
 designer's and is withdrawn.
 
-## 135. The names of a handler's fields, and `Init` as its first step (raised 2026-12-01 by the designer; DESIGN_EVENTS.md section 10.3)
+## 135. The names of a handler's fields, and `Init` as its first step (raised 2026-12-01 by the designer; DESIGN_EVENTS.md section 10.3; decided the same day: `event`/`events`, `state`/`states`; built 2026-12-02)
 
 **What it is.** The designer: "I feel like the first event should always be Init. I feel like
 matching against 'event' and 'received' is a bit of a misnomer when you read the type. It's like
@@ -7998,6 +7998,13 @@ matched as that set (`Init =>`, not `_: Init =>`); a name in a pattern only wher
 fields are read (`k: KeyDown => k.value`). This replaces the design pass's `on`, `latest`,
 `previous` and `history`. Which events a value takes is still question 134; the designer's
 options are written there.
+
+**Built** (branch `handler-names`, 2026-12-02; DESIGN_EVENTS 10.3, "Built"): `Init: { id }` and
+`event: Init | receive` in `events.graph`; `events`, `state` (`states[0]`) and `states` (the
+handler before each of its events, newest first; `states[-1]` at `Init`) in place of
+`received` and `history`; `None` no longer in any `receive`, and every `None =>` start arm
+`Init =>`. `receive` stays how a handler lists its kinds until question 134 is built. A
+program's own field named `state` (the doors) is `status`.
 
 ## 136. Identity with no `id`: which definitions are kinds, which places take events, and how an event leaves with no `to` (raised 2026-12-01 by the designer's direction in question 133; DESIGN_EVENTS.md section 10.5)
 

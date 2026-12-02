@@ -10,21 +10,21 @@
 //! - **Only what is read crosses, nested fields too.** `title` reads `k.target.value` of the
 //!   `KeyDown`, so `LISTEN` asks the browser for `target.value` (and `key`, which the narrowed
 //!   `receive` tests), not the whole `target`: `target.checked` never leaves the browser.
-//! - **`title` is the newest `Enter`'s text**: a `match receive` kept as the value it gives,
+//! - **`title` is the newest `Enter`'s text**: a `match event` kept as the value it gives,
 //!   the event's text moved in.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
 Counter: {
-    plus:  button: EventHandler: { id, receive: None | Click, body: "+" },
-    count: plus.received.len,
+    plus:  button: EventHandler: { id, receive: Click, body: "+" },
+    count: plus.events.len,
     view:  div: { body: [plus, f"{count}"] },
 };
 counter: Counter: { id };
 entry: {
-    title_box: input: EventHandler: { id, receive: None | (KeyDown: { key: "Enter" }) },
-    title:     match title_box.receive { None => "", k: KeyDown => k.target.value },
+    title_box: input: EventHandler: { id, receive: (KeyDown: { key: "Enter" }) },
+    title:     match title_box.event { Init => "", k: KeyDown => k.target.value },
 };
 "#;
 

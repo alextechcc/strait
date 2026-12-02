@@ -1172,7 +1172,7 @@ impl Ev {
                         continue;
                     }
                     // (a name of the struct is one of its braces' or of any other piece of
-                    // it: `received` in the braces of `Todo: EventHandler: { … }` is
+                    // it: `events` in the braces of `Todo: EventHandler: { … }` is
                     // `EventHandler`'s field, so a field reading it is worked out from it)
                     let group_names = group.names.borrow();
                     let is_one = |n: &str| group_names.contains(n) || lit.written.contains(n) || sv.has(n);

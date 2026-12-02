@@ -14,8 +14,8 @@ Draw:    { id, previous: Str | None, text: Str };
 /// with nothing before it, is a full frame), and a full frame when asked to repaint.
 screen: EventHandler: {
     id,
-    receive: None | Repaint | (Changed: { of: sensor.current }),
-    send: match receive {
+    receive: Repaint | (Changed: { of: sensor.current }),
+    send: match event {
         change: Changed => Draw: {
             to: display,
             previous: match change.old {
@@ -29,6 +29,6 @@ screen: EventHandler: {
             previous: None,
             text:     (current_label: { milliamps: sensor.current }).text,
         },
-        None => None,
+        Init => None,
     },
 };

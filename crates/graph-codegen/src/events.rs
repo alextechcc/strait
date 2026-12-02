@@ -173,12 +173,15 @@ struct Model<'a> {
     lib: HashMap<&'a str, Vec<&'a ast::Statement>>,
     /// The library's literals the runtime knows: `EventMapping`, `Recurrence`, `Entity`, `format`, `same`.
     lit_map: usize,
-    /// `EventHandler`: a thing that hears (`receive`) and sends (`send`), stepping over its
-    /// `received`; and `Changed`, the kind that says a watched value changed.
+    /// `EventHandler`: a thing that takes events (`receive`, `event`) and sends (`send`),
+    /// stepping over its `events`; and `Changed`, the kind that says a watched value changed.
     lit_handler: usize,
     lit_changed: usize,
     /// The kind of event whose literal is `lit_changed` (the program's own copy of it is not).
     changed: Option<usize>,
+    /// Every handler's first event (`Init`), the kind its `event` is before any step: the one
+    /// `EventHandler`'s `event` names beside what the handler takes (`event: Init | receive`).
+    init: Option<usize>,
     lit_recurrence: usize,
     lit_entity: usize,
     lit_format: usize,
@@ -540,6 +543,7 @@ impl<'a> Model<'a> {
             lit_handler: lit_of("EventHandler"),
             lit_changed: lit_of("Changed"),
             changed: None,
+            init: None,
             lit_recurrence: lit_of("Recurrence"),
             lit_entity: lit_of("Entity"),
             lit_format: lit_of("format"),
@@ -647,7 +651,21 @@ impl<'a> Model<'a> {
         }
         m.find_hosts();
         m.rates = m.handler_rates();
+        m.init = m.first_event();
         m
+    }
+
+    /// The kind `EventHandler`'s `event` names beside the handler's own `receive`: its first
+    /// event.
+    fn first_event(&self) -> Option<usize> {
+        let ast::ExprKind::Struct { entries } = &self.lib_stmts_of_literal(self.lit_handler)?.kind else { return None };
+        let right = entries.iter().find_map(|e| match e {
+            ast::Entry::Statement(s) if s.left.as_name().is_some_and(|n| n.name == "event") => Some(&s.right),
+            _ => None,
+        })?;
+        let ast::ExprKind::Binary { op: ast::BinOp::Either, left, .. } = &right.kind else { return None };
+        let ast::ExprKind::Name(n) = &left.kind else { return None };
+        self.kind_of.get(n.name.as_str()).copied()
     }
 
     /// The rates a handler may write, read from `EventHandler`'s definition: its walk of
@@ -860,18 +878,10 @@ impl<'a> Model<'a> {
         parts.iter().all(|p| matches!(&p.kind, ast::ExprKind::Name(n) if n.name == "Event" || self.kind_of.contains_key(n.name.as_str())))
     }
 
-    /// Whether a part of a `receive` is the library's `None`: what the thing is before any
-    /// event (`receive: None | Push`), the program's start (`App::new`), which nothing hands
-    /// in (no variant of `In`).
-    fn is_start(&self, e: &ast::Expr) -> bool {
-        matches!(&e.kind, ast::ExprKind::Name(n) if n.name == "None" && !self.user.contains_key("None"))
-    }
-
-    /// The parts of a `receive` that are events: all but `None` (`is_start`).
+    /// The parts of a `receive`: the kinds of event it takes.
     fn heard_parts<'e>(&self, e: &'e ast::Expr) -> Vec<&'e ast::Expr> {
         let mut parts = Vec::new();
         flatten_either(e, &mut parts);
-        parts.retain(|p| !self.is_start(p));
         parts
     }
 
@@ -1161,7 +1171,7 @@ enum V<'a> {
     Outside(usize),
     /// An input or a topic, whole.
     Input(usize),
-    /// What a handler hears at this step: the newest member of the input (`receive`), read
+    /// What a handler takes at this step: the newest member of the input (`event`), read
     /// where it is kept.
     Receive(usize),
     Obj(Rc<Obj<'a>>),
@@ -1170,9 +1180,11 @@ enum V<'a> {
     Cases(Rc<Cases<'a>>),
     /// A `Recurrence`' `history`.
     History(Rc<Obj<'a>>),
-    /// A value as it was before the event being handled (`history[1]`).
+    /// A handler's `states`: its `history` from one step ago.
+    States(Rc<Obj<'a>>),
+    /// A value as it was before the event being handled (`state`, `history[1]`).
     Before(Rc<Obj<'a>>),
-    /// A value before any step (`history[-1]`).
+    /// A value before any step (`states[-1]`, `history[-1]`).
     InitOf(Rc<Obj<'a>>),
     /// The newest `n` of an input (`xs[0..n]`).
     Window(usize, usize),
@@ -1186,9 +1198,9 @@ enum V<'a> {
     /// An event worked out at run time of any kind, sent to `to` (`{ ..e, to: notices }`).
     Routed(Rc<RV>, Box<V<'a>>),
     /// The member of a `for` that makes things while running (`a` of `[… for a in
-    /// received.reversed]`): the event where a row is made.
+    /// events.reversed]`): the event where a row is made.
     Row(usize),
-    /// Its position in that list (`n` of `[… for [n, a] in received.reversed.enumerated]`): how
+    /// Its position in that list (`n` of `[… for [n, a] in events.reversed.enumerated]`): how
     /// many events of the input came before it.
     RowIndex(usize),
     /// The rows themselves, as a list (`rows.pairs`), and the test a `for` keeps them by
@@ -1253,7 +1265,7 @@ impl<'a> V<'a> {
             V::List(_) => "a list",
             V::Rust(_) => "a value worked out at run time",
             V::Cases(_) => "a value a match chooses at run time",
-            V::History(_) => "a history",
+            V::History(_) | V::States(_) => "a history",
             V::Before(_) => "a value one step ago",
             V::InitOf(_) => "a value before any step",
             V::Window(..) => "the newest members of an input",
@@ -1285,8 +1297,8 @@ enum Form<'a> {
     Window(usize, Option<(&'a ast::Pattern, &'a ast::Expr, Env<'a>)>),
     /// A `match` on the list that looks at its newest member only.
     Newest(&'a ast::Expr, Env<'a>),
-    /// A whole number that is a sum of counts and a constant (`20 + warmer.received.len -
-    /// cooler.received.len`), where nothing else reads the counts: one number, which each
+    /// A whole number that is a sum of counts and a constant (`20 + warmer.events.len -
+    /// cooler.events.len`), where nothing else reads the counts: one number, which each
     /// count's events step by its coefficient.
     Sum,
     /// A field of a kept struct (`Kept::part_of`): stepped with it.
@@ -1566,7 +1578,7 @@ struct L<'a> {
     /// While the start of what a row keeps is worked out where it is made: the rows, and the
     /// moment it is made in (`row_given`).
     making_start: RefCell<Option<(usize, Moment<'a>)>>,
-    /// The handlers inside rows that step over a topic (`answer: EventHandler: { received:
+    /// The handlers inside rows that step over a topic (`answer: EventHandler: { events:
     /// every_todo, … }`): the rows, the handler (in the rows' template) and the topic.
     row_ons: RefCell<Vec<(usize, Rc<Obj<'a>>, usize)>>,
     /// The maps of rows the arm being written changes (a row made, dropped or stepped there).
@@ -1812,7 +1824,7 @@ impl<'a> L<'a> {
         Ok(l)
     }
 
-    /// The handlers in a row's fields that step over a topic (`answer: EventHandler: { received:
+    /// The handlers in a row's fields that step over a topic (`answer: EventHandler: { events:
     /// every_todo, … }`): each row's, stepped by the topic's events (`row_ons`).
     fn row_handlers(&self, r: usize, o: &Rc<Obj<'a>>, depth: usize) {
         if depth > 4 {
@@ -1824,8 +1836,8 @@ impl<'a> L<'a> {
                 continue;
             }
             let Ok(V::Obj(x)) = self.field(o, f) else { continue };
-            if self.is_handler(&x) && !x.own_id && x.has("received") {
-                if let Ok(V::Input(t)) = self.at(Moment::Now, || self.field(&x, "received")) {
+            if self.is_handler(&x) && !x.own_id && x.has("events") {
+                if let Ok(V::Input(t)) = self.at(Moment::Now, || self.field(&x, "events")) {
                     if self.inputs.borrow()[t].owner.is_none() && !self.row_ons.borrow().iter().any(|(_, y, _)| y.path == x.path) {
                         self.row_ons.borrow_mut().push((r, x.clone(), t));
                     }
@@ -1836,7 +1848,7 @@ impl<'a> L<'a> {
     }
 
     /// The inputs of the thing `o` (and of the things in its fields the program writes, at
-    /// any depth): a handler's `received` nobody narrows, of the kinds its `receive` names, and
+    /// any depth): a handler's `events` nobody narrows, of the kinds its `receive` names, and
     /// any other list of events nothing gives, each named for its path (`CounterPlus`).
     fn thing_inputs(&self, o: &Rc<Obj<'a>>, depth: usize, rows: Option<usize>) {
         let l = self;
@@ -1851,9 +1863,9 @@ impl<'a> L<'a> {
         let hears = o.own_id && (l.m.lit_handler == 0 || l.is_handler(o)) && !l.is_page(o);
         for f in o.names().into_iter().filter(|_| hears) {
             if let Some((e, p, true)) = o.entry(f) {
-                // a handler's `received`, nobody narrowing it: it hears the kinds of its
+                // a handler's `events`, nobody narrowing it: it takes the kinds of its
                 // `receive` (the library's `Event` when it writes none)
-                let heard = if f == "received" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
+                let heard = if f == "events" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
                     match o.entry("receive") {
                         Some((r, rp, _)) if rp.lit != l.m.lit_handler => Some((r, rp.env.clone())),
                         _ => None,
@@ -2103,15 +2115,23 @@ impl<'a> L<'a> {
         if o.lits().any(|l| l == self.m.lit_map) && matches!(name, "event" | "events" | "rates" | "rate" | "heard") {
             return self.mapping_field(o, name);
         }
-        // what an `EventHandler` hears and steps over, as the runtime gives it: `receive` the
-        // event of this step (`None` before any), `steps` its `received` (or what its rate
+        // what an `EventHandler` takes and steps over, as the runtime gives it: `event` the
+        // event of this step (`Init` at the start), `steps` its `events` (or what its rate
         // leaves of it)
-        if self.is_handler(o) && matches!(name, "receive" | "steps" | "rates" | "rate" | "sent") {
+        if self.is_handler(o) && matches!(name, "event" | "steps" | "rates" | "rate" | "sent") {
             return self.handler_field(o, name);
         }
-        // a `Recurrence`' history: the value after each step, kept as the fold needs it
-        if name == "history" && (o.lits().any(|l| l == self.m.lit_recurrence) || self.is_handler(&o)) {
+        // a `Recurrence`' history: the value after each step, kept as the fold needs it; a
+        // handler's `states`, the same from one step ago
+        if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
             return Ok(V::History(o.clone()));
+        }
+        if name == "states" && self.is_handler(o) {
+            return Ok(V::States(o.clone()));
+        }
+        // its `state`: the value one step ago, none at the start
+        if name == "state" && self.is_handler(o) {
+            return self.index(V::History(o.clone()), V::Int(1, None));
         }
         let Some((e, p, set)) = o.entry(name) else {
             return not_built(format!("`{}` has no field `{name}`", o.path.join(".")));
@@ -2171,12 +2191,12 @@ impl<'a> L<'a> {
         self.m.lit_handler != 0 && o.lits().any(|l| l == self.m.lit_handler)
     }
 
-    /// `receive` and `steps` of an `EventHandler`.
+    /// `event` and `steps` of an `EventHandler`.
     fn handler_field(&self, o: &Rc<Obj<'a>>, name: &str) -> R<V<'a>> {
         let rate = self.rate_of(o)?;
         let answering = self.answering.borrow().iter().rev().find(|(k, _)| *k == Rc::as_ptr(o) as usize).map(|(_, v)| v.clone());
         match name {
-            "receive" => {
+            "event" => {
                 if let Some(events) = answering {
                     // a group is heard whole; any other rate passes one event at a time
                     return match rate {
@@ -2185,18 +2205,21 @@ impl<'a> L<'a> {
                     };
                 }
                 if rate.is_some() {
-                    return not_built("`receive` of a handler with a rate, read where it does not step");
+                    return not_built("`event` of a handler with a rate, read where it does not step");
                 }
-                match self.field(o, "received")? {
+                match self.field(o, "events")? {
                     V::Input(i) => match self.moment() {
                         Moment::Arm { input, ev } if input == i => Ok(ev),
-                        Moment::Init => Ok(V::NoneV),
+                        Moment::Init => match self.m.init {
+                            Some(k) => Ok(V::Kind(k)),
+                            None => not_built("a handler's first event, with no `Init` in the library"),
+                        },
                         _ => Ok(V::Receive(i)),
                     },
                     other => not_built(format!("a handler stepping over {}", other.describe())),
                 }
             }
-            "steps" if rate.is_none() => self.field(o, "received"),
+            "steps" if rate.is_none() => self.field(o, "events"),
             _ => not_built(format!("the field `{name}` of a handler read")),
         }
     }
@@ -2255,9 +2278,9 @@ impl<'a> L<'a> {
     fn input_of(&self, o: &Rc<Obj<'a>>, field: &str) -> Option<usize> {
         let ins = self.inputs.borrow();
         let (e, _, _) = o.entry(field)?;
-        // a handler's input is its `received`, of the kinds its `receive` names
-        let received = field == "received" && self.is_handler(o);
-        ins.iter().position(|i| i.owner.as_ref().is_some_and(|w| Rc::ptr_eq(w, o)) && (received || std::ptr::eq(i.member, list_set(e).unwrap_or(e))))
+        // a handler's input is its `events`, of the kinds its `receive` names
+        let events = field == "events" && self.is_handler(o);
+        ins.iter().position(|i| i.owner.as_ref().is_some_and(|w| Rc::ptr_eq(w, o)) && (events || std::ptr::eq(i.member, list_set(e).unwrap_or(e))))
     }
 
     // ------------------------------------------------------------ names
@@ -2561,8 +2584,14 @@ impl<'a> L<'a> {
                         }
                     }
                 }
-                if name == "history" && (o.lits().any(|l| l == self.m.lit_recurrence) || self.is_handler(&o)) {
+                if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
                     return Ok(V::History(o));
+                }
+                if name == "states" && self.is_handler(&o) {
+                    return Ok(V::States(o));
+                }
+                if name == "state" && self.is_handler(&o) {
+                    return self.index(V::History(o), V::Int(1, None));
                 }
                 self.field(&o, name)
             }
@@ -2714,6 +2743,9 @@ impl<'a> L<'a> {
         }
         let V::Int(k, _) = i else { return not_built("an index worked out at run time") };
         match b {
+            // a handler's `states[k]`: the value `k + 1` steps ago, `history[k + 1]` of a
+            // `Recurrence`
+            V::States(o) => self.index(V::History(o), V::Int(if k < 0 { k } else { k + 1 }, None)),
             V::History(o) => match (k, self.moment()) {
                 (0, _) => Ok(V::Obj(o)),
                 (-1, _) => Ok(V::InitOf(o)),
@@ -3532,7 +3564,7 @@ impl<'a> L<'a> {
     }
 
     /// A `match` on the members of an input a `for` keeps and works out (`match [s.value.trim
-    /// for s: SaveEdit in received] { [w, ..] => w, [] => added }`): kept, and stepped by each
+    /// for s: SaveEdit in events] { [w, ..] => w, [] => added }`): kept, and stepped by each
     /// event the `for` keeps, with its member worked out; another event leaves it as it was.
     fn read_newest_walked(&self, i: usize, f: &'a ast::For, fenv: &Env<'a>, e: &'a ast::Expr, arms: &'a [ast::Arm], env: &Env<'a>) -> R<V<'a>> {
         match self.moment() {
@@ -3591,7 +3623,7 @@ impl<'a> L<'a> {
     }
 
     /// Whether the event `ev` is a member the part of a `for` keeps (`e: StartEdit | SaveEdit |
-    /// (EditKey: { value: "Escape" }) in received`), with the name it is given: a choice of
+    /// (EditKey: { value: "Escape" }) in events`), with the name it is given: a choice of
     /// kinds, each perhaps narrowed by tests of its fields, which hold or not when the kind is
     /// known (`key.value == "Escape"`).
     fn walk_fit(&self, ev: &V<'a>, c: &'a ast::Clause, env: &Env<'a>) -> R<WFit<'a>> {
@@ -4714,13 +4746,13 @@ impl<'a> L<'a> {
             self.ons.borrow_mut().push(MapP { obj: o.clone(), near: near.clone() });
         }
         for f in o.names() {
-            if f == "id" || f == "history" || f == "steps" && o.lits().any(|l| l == self.m.lit_recurrence) && self.input_of(o, f).is_none() {
+            if f == "id" || f == "history" || handler && matches!(f, "states" | "state") || f == "steps" && o.lits().any(|l| l == self.m.lit_recurrence) && self.input_of(o, f).is_none() {
                 continue;
             }
             if given.iter().any(|g| g == f) {
                 continue;
             }
-            if handler && (matches!(f, "receive" | "received" | "steps" | "rates" | "rate" | "sent" | "send") || self.m.rates.iter().any(|r| r.field == f)) {
+            if handler && (matches!(f, "receive" | "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send") || self.m.rates.iter().any(|r| r.field == f)) {
                 continue;
             }
             for (n, b) in o.path.iter().zip(&o.named) {
@@ -4772,7 +4804,7 @@ impl<'a> L<'a> {
             matches!(o.entry(f), Some((_, p, false)) if !p.lib)
                 // (what a handler hears and sends is no struct of the rows, and is worked out
                 // where it steps)
-                && !(handler && matches!(f, "receive" | "received" | "steps" | "rates" | "rate" | "sent" | "send" | "history"))
+                && !(handler && matches!(f, "receive" | "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send" | "states" | "state"))
                 && match self.field(o, f) {
                     Ok(V::Rows(..) | V::RowsShown(..) | V::RowValues(..)) => true,
                     Ok(V::Obj(x)) if depth > 0 => self.given_rows(&x, depth - 1),
@@ -5035,7 +5067,7 @@ impl<'a> L<'a> {
         let ons: Vec<(Rc<Obj<'a>>, Option<Rc<Obj<'a>>>)> = self.ons.borrow().iter().map(|o| (o.obj.clone(), o.near.clone())).collect();
         let mut out = Vec::new();
         for (o, near) in ons {
-            let each = if self.is_handler(&o) { "received" } else { "each" };
+            let each = if self.is_handler(&o) { "events" } else { "each" };
             if let V::Input(j) = self.at(Moment::Now, || self.field(&o, each))? {
                 if j == i {
                     out.push((o, near));
@@ -6084,7 +6116,7 @@ impl<'a> L<'a> {
     }
 
     /// The first name the program gives an event of kind `k` in the thing that hears input `i`
-    /// (`show` of `[show for show: ShowOnly in received]`, `m` of `m: Mark => …`).
+    /// (`show` of `[show for show: ShowOnly in events]`, `m` of `m: Mark => …`).
     fn kind_var(&self, i: usize, k: usize) -> Option<String> {
         let owner = self.inputs.borrow()[i].owner.clone()?;
         let kind = self.m.kinds[k].name;
@@ -6538,7 +6570,7 @@ impl<'a> L<'a> {
     }
 
     /// The fields whose value is a whole number made of counts read nowhere else, each with a
-    /// coefficient, and a constant (`20 + warmer.received.len - cooler.received.len`): kept as
+    /// coefficient, and a constant (`20 + warmer.events.len - cooler.events.len`): kept as
     /// that one number (TODO.md, "counts read only as their sum"). The coefficients are found
     /// by working the field out, as written, with the counts at chosen values.
     fn sum_candidates(&self) -> R<Vec<SumCand<'a>>> {
@@ -6625,7 +6657,7 @@ impl<'a> L<'a> {
     }
 
     /// The counts read nowhere but in one field whose value is whether the count is odd (or
-    /// even): kept as that `bool`, flipped by each event (`[t for t: Toggle in received].len %
+    /// even): kept as that `bool`, flipped by each event (`[t for t: Toggle in events].len %
     /// 2 == 1`). Found as the sums are, by working the field out at chosen counts.
     fn flip_candidates(&self) -> Vec<(usize, Rc<Obj<'a>>, String, V<'a>, V<'a>)> {
         let mut found = Vec::new();
@@ -6693,7 +6725,7 @@ impl<'a> L<'a> {
     }
 
     /// The counts read nowhere but in one field whose value is whether the count is above 0
-    /// (`remove.received.len > 0`): kept as that `bool`, set by the first event, a flag that
+    /// (`remove.events.len > 0`): kept as that `bool`, set by the first event, a flag that
     /// never goes back. Found as the flips are, by working the field out at chosen counts.
     fn set_candidates(&self) -> Vec<(usize, Rc<Obj<'a>>, String)> {
         let mut found = Vec::new();
@@ -6709,8 +6741,8 @@ impl<'a> L<'a> {
             *self.reads.borrow_mut() = Some(BTreeSet::new());
             let v = self.at(Moment::Now, || self.field(o, f));
             let read = self.reads.borrow_mut().take().unwrap_or_default();
-            // (beside other flags that never go back: `received is [.., Destroy, ..] or
-            // [s for s: SaveEdit in received, …].len > 0`, each false at the start)
+            // (beside other flags that never go back: `events is [.., Destroy, ..] or
+            // [s for s: SaveEdit in events, …].len > 0`, each false at the start)
             let others_flags = read.iter().all(|&x| x == k || matches!(self.kept.borrow()[x].form, Form::Any(..)));
             if !others_flags || !matches!(v, Ok(V::Rust(ref r)) if r.ty == Ty::Bool) {
                 continue;
@@ -6751,7 +6783,7 @@ impl<'a> L<'a> {
         self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.to_string(), kept: k, start: V::Bool(false), choose: None });
     }
 
-    /// A row's flag that never goes back (`received is [.., Delete, ..]`, a count above 0), read
+    /// A row's flag that never goes back (`events is [.., Delete, ..]`, a count above 0), read
     /// by nothing but the walk of the row's own fields and the tests that keep the rows it is
     /// not set on, of rows nothing reads whole: once it is set the row can no longer change
     /// anything that is read, so it is dropped (`rows`).

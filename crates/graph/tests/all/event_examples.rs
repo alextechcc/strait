@@ -57,7 +57,7 @@ fn events_2_sending_with_send() {
     handle(&mut a, "Pressed: { to: bonus }");
     handle(&mut a, "Pressed: { to: bonus }");
     assert_eq!(show(&mut a, "score.points"), "2");
-    // the echo steps over what the bonus received: each press rang the bell too
+    // the echo steps over the bonus's events: each press rang the bell too
     assert_eq!(show(&mut a, "bell.dings"), "2");
     // the bell sends itself one `Ding`, which sends nothing
     handle(&mut a, "Pressed: { to: bell }");
@@ -67,21 +67,21 @@ fn events_2_sending_with_send() {
     handle(&mut a, "Order: { to: inbox, dish: \"soup\" }");
     handle(&mut a, "Complaint: { to: inbox, text: \"cold\" }");
     handle(&mut a, "Order: { to: inbox, dish: \"tea\" }");
-    assert_eq!(show(&mut a, "[kitchen.received.len, manager.received.len]"), "[2, 1]");
+    assert_eq!(show(&mut a, "[kitchen.events.len, manager.events.len]"), "[2, 1]");
 }
 
 #[test]
 fn events_3_a_series_a_door_and_a_smoothed_reading() {
     let (mut a, _) = start("examples/events/03_series.graph");
     handle(&mut a, "Push: { to: front_door }");
-    assert_eq!(show(&mut a, "[front_door.state, front_door.history[1].state, back_door.state]"), "[Open, Closed, Closed]");
+    assert_eq!(show(&mut a, "[front_door.status, front_door.state.status, back_door.status]"), "[Open, Closed, Closed]");
     // a door must be closed to lock, and a push while locked changes nothing
     handle(&mut a, "Lock: { to: front_door }");
     handle(&mut a, "Push: { to: front_door }");
     handle(&mut a, "Lock: { to: front_door }");
     handle(&mut a, "Push: { to: front_door }");
-    assert_eq!(show(&mut a, "front_door.state"), "Locked");
-    assert_eq!(show(&mut a, "front_door.history[-1].state"), "Closed");
+    assert_eq!(show(&mut a, "front_door.status"), "Locked");
+    assert_eq!(show(&mut a, "front_door.states[-1].status"), "Closed");
     handle(&mut a, "Lock: { to: back_door }");
     // what the page lists: each door's moves, the first look of each included
     assert_eq!(
@@ -117,13 +117,13 @@ fn events_4_watching_values() {
         handle(&mut a, "Warmer: { to: room }");
     }
     // 23°: too hot once
-    assert_eq!(show(&mut a, "[room.temperature, alarm.received.len]"), "[23, 1]");
+    assert_eq!(show(&mut a, "[room.temperature, alarm.events.len]"), "[23, 1]");
     handle(&mut a, "Cooler: { to: room }");
     handle(&mut a, "Warmer: { to: room }");
-    assert_eq!(show(&mut a, "alarm.received.len"), "2");
+    assert_eq!(show(&mut a, "alarm.events.len"), "2");
     // every change the watcher heard, the first look with nothing before it
     assert_eq!(
-        show(&mut a, "[[c.old, c.new] for c in temperatures.received.reversed]"),
+        show(&mut a, "[[c.old, c.new] for c in temperatures.events.reversed]"),
         "[[None, 20], [20, 21], [21, 22], [22, 23], [23, 22], [22, 23]]"
     );
 }
@@ -219,7 +219,7 @@ fn a_series_on_a_page_builds_and_updates() {
     assert!(sent.iter().any(|s| s.starts_with("Patch:") && s.contains('1')), "{sent:?}");
     handle(&mut a, "Inc: { to: apples }");
     handle(&mut a, "Inc: { to: pears }");
-    assert_eq!(show(&mut a, "[apples.count, pears.count, apples.history[1].count]"), "[2, 1, 1]");
+    assert_eq!(show(&mut a, "[apples.count, pears.count, apples.state.count]"), "[2, 1, 1]");
     handle(&mut a, "Reset: { to: apples }");
     handle(&mut a, "Inc: { to: apples }");
     assert_eq!(show(&mut a, "[apples.count, pears.count]"), "[1, 1]");
@@ -233,17 +233,17 @@ fn series_read_before_their_steps_build_and_run() {
     fn app(src: &str) -> App {
         App::new(src).unwrap_or_else(|e| panic!("{e}")).0
     }
-    let mut a = app("Click: { id, n: Int32 };\nCounter: EventHandler: { receive: None | Click, count: match receive { None => 0, c => (history[1].count + c.n) % 100 } };\ncounter: Counter: { id };\n");
+    let mut a = app("Click: { id, n: Int32 };\nCounter: EventHandler: { receive: Click, count: match event { Init => 0, c => (state.count + c.n) % 100 } };\ncounter: Counter: { id };\n");
     assert_eq!(show(&mut a, "counter.count"), "0");
     handle(&mut a, "Click: { to: counter, n: 70 }");
     handle(&mut a, "Click: { to: counter, n: 45 }");
     assert_eq!(show(&mut a, "counter.count"), "15");
-    let door = "Push: { id }; Closed: id; Open: id;\nDoor: EventHandler: { receive: None | Push, state: match receive {\n    None => Closed, e => match [history[1].state, e] { [Closed, Push] => Open, [Open, Push] => Closed, [was, _] => was } } };\nfront_door: Door: { id };\nx: front_door.state == Open;\n";
+    let door = "Push: { id }; Closed: id; Open: id;\nDoor: EventHandler: { receive: Push, status: match event {\n    Init => Closed, e => match [state.status, e] { [Closed, Push] => Open, [Open, Push] => Closed, [was, _] => was } } };\nfront_door: Door: { id };\nx: front_door.status == Open;\n";
     let mut a = app(door);
     assert_eq!(show(&mut a, "x"), "false");
     handle(&mut a, "Push: { to: front_door }");
     assert_eq!(show(&mut a, "x"), "true");
-    let mut a = app("Push: { id };\nT: EventHandler: { receive: None | Push, n: match receive { None => 0, _ => history[1].n + 1 }, big: n > 3 };\nt: T: { id };\n");
+    let mut a = app("Push: { id };\nT: EventHandler: { receive: Push, n: match event { Init => 0, _ => state.n + 1 }, big: n > 3 };\nt: T: { id };\n");
     for _ in 0..4 {
         handle(&mut a, "Push: { to: t }");
     }

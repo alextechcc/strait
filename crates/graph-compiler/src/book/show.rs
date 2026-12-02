@@ -468,7 +468,7 @@ impl Ev {
             }
             V::Struct(sv) => {
                 // the hover card's set: a struct of the kind of one it is written inside is
-                // `Self` (a value that holds itself, an `EventHandler`'s `history`), and a
+                // `Self` (a value that holds itself, an `EventHandler`'s `states`), and a
                 // value of the program inside it is the program's name for it
                 let keys = self.text_selves.as_ref().map(|_| sv.lit_keys());
                 if let (Some(selves), Some(keys)) = (&self.text_selves, &keys) {

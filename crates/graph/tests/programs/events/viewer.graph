@@ -4,13 +4,13 @@ ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: EventHandler: {
-    receive: None | Load | ReadCompleted | ReadFailed,
-    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
-    shown:   match receive {
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match event { l: Load => Read: { to: files, path: l.path }, _ => None },
+    shown:   match event {
         l: Load          => f"loading {l.path}",
         r: ReadCompleted => r.contents,
         f: ReadFailed    => f"could not read: {f.error}",
-        None             => "",
+        Init             => "",
     },
 };
 viewer: Viewer: { id };

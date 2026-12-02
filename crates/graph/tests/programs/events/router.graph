@@ -3,7 +3,7 @@ Reading: { id, room: Entity, celsius: Int32 };
 Note:    { id, text: Str };
 pager:   Entity: { id };
 
-Thermometer: EventHandler: { receive: None | Reading, celsius: match receive { r: Reading => r.celsius, None => None } };
+Thermometer: EventHandler: { receive: Reading, celsius: match event { r: Reading => r.celsius, Init => None } };
 kitchen: Thermometer: { id };
 hall:    Thermometer: { id };
 
@@ -11,8 +11,8 @@ notices: [Event; _];
 noticed: notices.len;
 
 incoming: [Event; _];
-route: EventHandler: { received: incoming, send: match receive {
-    None       => None,
+route: EventHandler: { events: incoming, send: match event {
+    Init       => None,
     a: Alarm   => { ..a, to: pager },
     r: Reading => { ..r, to: r.room },
     e          => { ..e, to: notices },

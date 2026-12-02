@@ -256,8 +256,8 @@ Screen: EventHandler: {
         to:      target,
         regions: [(paint_region: { clip: viewport, background, items }).region],
     },
-    receive: None | Repaint | (Changed: { of: items }),
-    send: match receive {
+    receive: Repaint | (Changed: { of: items }),
+    send: match event {
         _: Repaint => whole,
         change: Changed => match change.old {
             None => whole,
@@ -276,6 +276,6 @@ Screen: EventHandler: {
                 },
             },
         },
-        None => None,
+        Init => None,
     },
 };

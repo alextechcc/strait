@@ -1005,9 +1005,9 @@ fn ev_door_against_its_target() {
         "door",
         EV_DOOR,
         &[
-            "pub enum State { #[default] Closed, Open, Locked, }",
-            "const fn step(self, e: DoorEvent) -> State",
-            "(State::Closed, DoorEvent::Push) => State::Open,",
+            "pub enum Status { #[default] Closed, Open, Locked, }",
+            "const fn step(self, e: DoorEvent) -> Status",
+            "(Status::Closed, DoorEvent::Push) => Status::Open,",
             "In::FrontDoor(e) => self.front_door = self.front_door.step(e),",
             "In::BackDoor(e) => self.back_door = self.back_door.step(e),",
         ],
@@ -1016,13 +1016,13 @@ fn ev_door_against_its_target() {
 
 #[test]
 fn ev_filter_against_its_target() {
-    // `received` narrowed to a list: the instance's values `const`s, the step one line of `f64`
+    // `events` narrowed to a list: the instance's values `const`s, the step one line of `f64`
     check_events("filter", EV_FILTER, &["const SMOOTHING: f64 = 0.2;", "const INITIAL: f64 = 20.0;", "self.room_value = self.room_value * SMOOTHING + r.value * (1.0 - SMOOTHING);"]);
 }
 
 #[test]
 fn ev_form_against_its_target() {
-    // `match receive`: the event's text, moved in
+    // `match event`: the event's text, moved in
     check_events("form", EV_FORM, &["In::Name(t) => self.name_text = t.text,", "email_text: String,"]);
 }
 
@@ -1041,7 +1041,7 @@ fn ev_http_against_its_target() {
 #[test]
 fn ev_timer_against_its_target() {
     // `Changed`: the value at the start of `handle`, nothing stored; the first look `start`
-    check_events("timer", EV_TIMER, &["let garage = self.garage;", "pub fn start(&mut self, out: &mut impl Outputs)", "out.stop_timer(StopTimer);", "garage: State,", "In::Timer(Tick)"]);
+    check_events("timer", EV_TIMER, &["let garage = self.garage;", "pub fn start(&mut self, out: &mut impl Outputs)", "out.stop_timer(StopTimer);", "garage: Status,", "In::Timer(Tick)"]);
 }
 
 #[test]

@@ -10,9 +10,9 @@
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Press: { id };
 Increment: { id };
-Counter: EventHandler: { receive: None | Press | Increment, count: received.len };
+Counter: EventHandler: { receive: Press | Increment, count: events.len };
 counter: Counter: { id };
-panel: EventHandler: { id, receive: None | Press, send: Increment: { to: counter } };
+panel: EventHandler: { id, receive: Press, send: Increment: { to: counter } };
 "#;
 
 /// `Press`.

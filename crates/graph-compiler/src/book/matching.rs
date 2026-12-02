@@ -1561,6 +1561,11 @@ impl Ev {
         // usually written so); the others only when it is not
         for last in (0..terms.len()).rev() {
             let m = self.cx.mark();
+            // (what the arms around say of lengths holds here too, as it does for the tests:
+            // `walk_within`, `prove_in_arm`)
+            for (t, truth) in self.arm_lengths.clone() {
+                self.cx.learn(t, truth, false);
+            }
             for (j, t) in terms.iter().enumerate() {
                 if j != last {
                     self.cx.learn(*t, false, false);

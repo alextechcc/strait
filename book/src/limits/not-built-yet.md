@@ -22,7 +22,7 @@ What Rust does not see is left out of the Rust items.
   generator implements. Being built separately.
 - **Elements that hear the browser's events themselves** ([The page](../state/the-page.md)):
   an element narrowed by `EventHandler`, with the browser's kinds in its `receive`
-  (`title_box: input: EventHandler: { id, receive: None | Change }`), and its `state`, are being
+  (`title_box: input: EventHandler: { id, receive: Change }`), are being
   built separately. Today a page hears the browser through its elements' handler fields
   (`onclick: Inc`), which the host hands to the event's `to` or to the nearest value with an
   identity around the element.
@@ -46,8 +46,8 @@ What Rust does not see is left out of the Rust items.
   event costs a few tenths of a second, more as the inputs grow. The generated `App` keeps
   only what it needs, updated in place.
 - **One step ago, further back** ([Step by step](../state/machines.md)): a handler the runtime
-  runs is, one step ago, as it was then (`history[1]`); two or more steps back
-  (`history[2]`) it is worked out again from its steps, so a value that reads the rest of
+  runs is, one step ago, as it was then (`state`); two or more steps back
+  (`states[1]`) it is worked out again from its steps, so a value that reads the rest of
   the program sees the program as it is now there.
 - **What is kept** ([Step by step](../state/machines.md)): the generated Rust keeps what the
   keep policy chooses (a count, the newest few, a flipped `bool`, a row dropped once it can no

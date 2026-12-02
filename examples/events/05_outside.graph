@@ -3,7 +3,7 @@
 //!
 //! Files, the clock and the browser are things outside the program, addressed like any
 //! thing: `files`, `clock`, `browser`. A request is an event sent to one of them, and the
-//! answer comes back into the `received` of the thing that asked. There are no callbacks and
+//! answer comes back into the `events` of the thing that asked. There are no callbacks and
 //! no `await`: waiting is a state like any other. (Book: State, "The outside world".)
 
 include "../../crates/graph-html/html.graph";
@@ -22,13 +22,13 @@ ReadFailed:    { id, request: Read, error: Str };
 
 viewer: EventHandler: Component: {
     id,
-    receive: None | Load | ReadCompleted | ReadFailed,
-    send:    match receive { l: Load => Read: { to: files, path: l.value }, _ => None },
-    shown: match receive {
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match event { l: Load => Read: { to: files, path: l.value }, _ => None },
+    shown: match event {
         l: Load          => f"loading {l.value}",
         r: ReadCompleted => f"{r.request.path} has {r.contents.len} characters",
         f: ReadFailed    => f"could not read it: {f.error}",
-        None             => "",
+        Init             => "",
     },
     view: div: { body: [
         form: { onsubmit: Load, body: input: { name: "path", placeholder: "a file" } },
@@ -52,10 +52,10 @@ Closed:     id;
 Open:       id;
 
 Garage: EventHandler: Component: {
-    receive: None | Push,
-    state: match receive {
-        None => Closed,
-        e => match [history[1].state, e] {
+    receive: Push,
+    status: match event {
+        Init => Closed,
+        e => match [state.status, e] {
             [Closed, Push] => Open,
             [Open, Push]   => Closed,
             [was, _]       => was,
@@ -63,20 +63,20 @@ Garage: EventHandler: Component: {
     },
     view: p: { body: [
         button: { onclick: Push, body: "push" },
-        f" the garage is {state:?}",
+        f" the garage is {status:?}",
     ] },
 };
 garage: Garage: { id };
 
 timer: EventHandler: Component: {
     id,
-    receive: None | Tick | (Changed: { of: garage.state }),
-    send: match receive {
+    receive: Tick | (Changed: { of: garage.status }),
+    send: match event {
         Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
         Changed: { new: Closed } => StopTimer: { to: clock },
         _                        => None,
     },
-    seconds: [t for t: Tick in received].len,
+    seconds: [t for t: Tick in events].len,
     view:    p: { body: f"open for {seconds} s in all" },
 };
 

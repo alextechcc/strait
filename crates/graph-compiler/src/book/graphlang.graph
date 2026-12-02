@@ -2660,8 +2660,8 @@ ListRead: CountRead | SearchRead | WindowRead | NewestRead | WholeRead;
 /// A reader of a growing list, as the generator finds it: `at`, the path of the field that
 /// reads it (`["log", "lines"]`); `reads`, how; and what the generator found of the value
 /// the reader gives, by working it out at chosen counts: `summed`, the count is read only in
-/// one whole number that is a sum of counts and a constant (`20 + warmer.received.len -
-/// cooler.received.len`); `parity`, only as whether it is odd (or even); `started`, only as
+/// one whole number that is a sum of counts and a constant (`20 + warmer.events.len -
+/// cooler.events.len`); `parity`, only as whether it is odd (or even); `started`, only as
 /// whether it is above 0; `row_flag`, the reader is a flag of a row made while running that
 /// nothing reads but the walk of the row's own fields and the tests that keep the rows it is
 /// not set on; `derived`, a `match` on the newest member whose value after any event is a few
@@ -2691,11 +2691,11 @@ KeptNothing: id;
 KeptWhole: id;
 
 /// A field of a value the runtime runs (an `EventHandler`, a `Recurrence`), as the evaluator
-/// finds it in what is written, for what it keeps of the value one step ago: `copies`, its
-/// members are copies of the value one step ago and earlier (its `history`); `written`, a
-/// copy writes it itself (its steps); `read`, it is read through a copy (`history[1].done`,
-/// a walk of a history with what it reads of each member); `alone`, read through a copy only
-/// by its own statement and named nowhere else (`sent: [one, ..history[1].sent]`);
+/// finds it in what is written, for what it keeps of the value one step ago: `copies`, it is
+/// a copy of the value one step ago (`state`) or its members are, and earlier (`states`, a
+/// `Recurrence`'s `history`); `written`, a copy writes it itself (its steps); `read`, it is
+/// read through a copy (`state.done`, a walk of a history with what it reads of each member); `alone`, read through a copy only
+/// by its own statement and named nowhere else (`sent: [one, ..state.sent]`);
 /// `reads_copies`, its own statement reads a copy.
 PastField: { name: Str, copies: Bool, written: Bool, read: Bool, alone: Bool, reads_copies: Bool };
 
@@ -2922,10 +2922,10 @@ postlude: {
         },
     },
     /// What the runtime keeps of a value it runs, one step ago, for reading it there (a
-    /// field of a copy in its `history`; DESIGN_EVENTS "What is kept"): each field read
+    /// field of a copy in its `states`; DESIGN_EVENTS "What is kept"): each field read
     /// through a copy, and each whose own statement reads a copy (worked out on a copy, it
     /// would read the copy before, and so on back to the start), as data, at each of its
-    /// last two steps: `history[1]` is the value as it was then. A copy's own `history` and
+    /// last two steps: `state` is the value as it was then. A copy's own `states` and
     /// steps are never kept (the runtime gives them), nor a field read through a copy only by
     /// its own statement (read by nothing). Any other field of a copy, and any field of a
     /// copy further back, is worked out on it, from its steps, where it is read: a value that

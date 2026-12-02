@@ -1,21 +1,21 @@
 //! Things made while running (the README's rules R1–R6; targets `events/todos.rs`,
 //! `events/page.rs`): a list made one member per event of an input, each member a thing of
-//! its own (`[[a.place, Row: { id: id[a.place], title: a.title }] for a in received.reversed]`,
+//! its own (`[[a.place, Row: { id: id[a.place], title: a.title }] for a in events.reversed]`,
 //! the pairs of an `OrderedMap`).
 //!
 //! - **The rows are a `BTreeMap` from the key to a struct of each row.** The key is the
 //!   event's `place`, which only grows, and the list is in the order the events came
-//!   (`received.reversed`), so the map's order is the list's: a new key is the greatest. A
+//!   (`events.reversed`), so the map's order is the list's: a new key is the greatest. A
 //!   lookup by key, an insert at the end and a removal anywhere are each `O(log n)`, and a walk
 //!   is in order.
 //! - **A row is its given fields (`title`, from the event that made it) and what is kept of
 //!   its own events** (`done`, a flipped `bool`): the struct `Row`, named for the definition.
 //! - **A row is a thing**: its input is `In::TodosRows(k, RowEvent)` by its path, the key
 //!   first; an event to a key with no row (deleted, or never made) is taken by nobody.
-//! - **A row whose flag that never goes back (`received is [.., Delete, ..]`) is read by
+//! - **A row whose flag that never goes back (`events is [.., Delete, ..]`) is read by
 //!   nothing else is dropped once the flag is set**: it can no longer change anything that is
 //!   read.
-//! - **Rows keyed by their position** (`for [n, a] in received.reversed.enumerated`): `n` is
+//! - **Rows keyed by their position** (`for [n, a] in events.reversed.enumerated`): `n` is
 //!   the count of the input's events before this one, a `u64` read before the event steps it.
 //! - **The rows read as a list** (`rows.pairs`, `V::Rows`) are lowered where they are read: a
 //!   test that keeps some of them (`[pair for pair: [_, { deleted: false }] in rows.pairs]`)
@@ -29,7 +29,7 @@ pub(super) struct RowsOf<'a> {
     /// The input whose events make the rows, and the name its member is given (`a`).
     pub(super) input: usize,
     var: String,
-    /// The name its position is given (`n` of `for [n, a] in received.reversed.enumerated`).
+    /// The name its position is given (`n` of `for [n, a] in events.reversed.enumerated`).
     index: Option<String>,
     key: &'a ast::Expr,
     /// The `for` that makes them.

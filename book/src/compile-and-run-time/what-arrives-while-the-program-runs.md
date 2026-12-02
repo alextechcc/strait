@@ -17,8 +17,8 @@ it to one value each time:
   worked out once for every value Rust may give: a `match` on an input is a test the program
   makes as it runs, and a value outside the input's set never reaches the struct.
 - **The event runtime, for a list of events nobody narrows** ([State](../state/README.md)):
-  a handler's `received`, or a topic. It narrows the list to every event sent to it so far,
-  and a handler's `receive` to the event each step is about (`None` before any).
+  a handler's `events`, or a topic. It narrows the list to every event sent to it so far,
+  and a handler's `event` to the event each step is about (`Init` at the start).
 
 The same field, read in the program itself (another statement, the REPL), is its set: an
 input is a field the host narrows, not a different kind of field. A computation over an

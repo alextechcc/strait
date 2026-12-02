@@ -1,6 +1,6 @@
 # Handlers and topics
 
-How a program hears what happens: events, the handlers that take them, and topics, lists of
+How a program takes what happens: events, the handlers that take them, and topics, lists of
 events that anyone may read.
 
 ## Events and where they go
@@ -26,72 +26,77 @@ Address: Entity | [Event; _];
 ## A value that handles events
 
 One type handles events: `EventHandler`, written in the library. A handler writes `receive`,
-what it hears, as a set: `None`, which it is before any event, and the kinds of event
-(`receive: None | SetTarget | Reading`). The library keeps the rest:
+the kinds of event it takes, as a set (`receive: SetTarget | Reading`). The library keeps the
+rest, in pairs: one for this step, one for every step so far.
 
 ```graph
 // (its rates, `rates`, `rate` and `steps`, are on the next page)
+Init: { id };
 EventHandler: h: {
-    received: [Event; _],
-    receive:  _,
+    events:  [Event; _],
+    receive: _,
+    event:   Init | receive,
     sent: match [x for "send": x in h] {
         []           => [],
-        [many: List] => [..many, ..(history[1].sent ?? [])],
-        [None]       => history[1].sent ?? [],
-        [one]        => [one, ..(history[1].sent ?? [])],
+        [many: List] => [..many, ..(state.sent ?? [])],
+        [None]       => state.sent ?? [],
+        [one]        => [one, ..(state.sent ?? [])],
     },
-    history: [
+    states: [
         {
             ..h,
-            steps:    ^steps[k..],
-            received: match rates { [[], [], []] => ^steps[k..], _ => ^received },
+            steps:  ^steps[k + 1..],
+            events: match rates { [[], [], []] => ^steps[k + 1..], _ => ^events },
         }
-        for k in 0..steps.len + 1
+        for k in 0..steps.len
     ],
+    state: match event { Init => None, _ => states[0] },
 };
 ```
 
-- **`received`** is every event the handler heard, newest first, each with its `place`. Nobody
+| | this step | every step so far |
+| --- | --- | --- |
+| the event | `event`: this step's, `Init` at the start | `events`: every event it took, newest first (`Init` not counted) |
+| the value before it | `state`: the handler before this event | `states`: the handler before each, newest first |
+
+- **`event`** is the event this step is about. Its set is `Init | receive`, and nobody
+  narrows it to one value: while the program runs, the runtime narrows it at each step to
+  that step's event, and at the start to `Init`. So a handler's start and its updates are one
+  `match`: start values go in an `Init =>` arm.
+- **`events`** is every event the handler took, newest first, each with its `place`. Nobody
   narrows it, so it is the handler's **input**: Rust hands events into it, and an event sent
   inside the program to the handler goes into it. Nothing subscribes and nothing delivers.
-- **`receive`** is what it hears. Nobody narrows it to one value, so it is its set, what the
-  handler writes. While the program runs, the runtime narrows it at each step to the event the
-  step is about, and before any event to `None`, so start values go in a `None =>` arm.
-- **`sent`** is every event it sent ([Sending](senders.md)), and **`history[1]`** the handler
-  one event ago ([Step by step](machines.md)).
+  `Init` is not in it: nothing sent it, and `events.len` counts what happened.
+- **`state`** is the handler before this event, and **`states`** the handler before each of
+  its events ([Step by step](machines.md)). At `Init` there is none: an `Init =>` arm does not
+  read `state`.
+- **`sent`** is every event it sent ([Sending](senders.md)).
 
 ```graph
 Typed: { id, text: Str };
 Field: EventHandler: {
-    receive: None | Typed,
-    text:    match receive { t: Typed => t.text, None => "" },
+    receive: Typed,
+    text:    match event { Init => "", t: Typed => t.text },
 };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };
 ```
 
-Each field has its own input. At each step `receive` is the newest event, a `Typed`, and the
-field's text is what it says; before any, it is `None` and the text is empty.
+Each field has its own input. At each step `event` is the newest event, a `Typed`, and the
+field's text is what it says; at the start it is `Init` and the text is empty. A kind written
+alone in a pattern (`Init =>`) is matched as that set, as `_: Init =>` is; a name is given
+only where the event's fields are read (`t: Typed => t.text`).
 
-**`None` is written, as any member of the set is.** Narrowing only makes a set smaller, so
-`receive: Typed` would leave `None` out: such a field has no value before its first event, and
-a program that holds one does not start (checking it with `cargo graph lint` says so too):
+A `match event` with no `Init` arm has no value at the start, and a program that holds such a
+handler does not start (checking it with `cargo graph lint` says so too). A handler that
+writes no `receive` takes anything.
 
-```text
-Field: EventHandler: { receive: Typed, text: match receive { t: Typed => t.text } };
-name:  Field: { id };
-error[E-NEVER]: `name.receive` has no value: before its first event `receive` is `None`, and the thing hears `Typed`, which leaves it out: write `receive: None | Typed` to give it a value then, and say it in a `None =>` arm
-```
+By hand (a test, a `check:`), a handler is given its events, newest first:
+`(Field: { events: [Typed: { text: "Anna" }, Typed: { text: "Ann" }] }).text` is `"Anna"`.
 
-It is the same with `send`, which is an event or `None`: the set says what the field may be,
-`None` among the rest. A handler that writes no `receive` hears anything, `None` with it.
-
-By hand (a test, a `check:`), a handler is given what it received, newest first:
-`(Field: { received: [Typed: { text: "Anna" }, Typed: { text: "Ann" }] }).text` is `"Anna"`.
-
-An event that is not in what a handler hears (an `Increment` sent to a counter whose `receive`
-is `None | OnClick`) is refused, with the error `E-EVENTS-REFUSED`.
+An event that is not in what a handler takes (an `Increment` sent to a counter whose
+`receive` is `OnClick`) is refused, with the error `E-EVENTS-REFUSED`.
 
 ## Only a handler takes events
 
@@ -124,5 +129,5 @@ log:     { lines: [n.text for n in notices[0..100]] };  // the newest hundred
 Newest first makes "the newest hundred" a slice from the front. Rust hands a sensor's
 readings into a topic the same way, `kitchen: [Reading; _];`: the host adds to a topic by its
 name. A topic is a plain list: `log` reads it and takes no events. A handler that should take
-a step for each event a topic gains has its `received` narrowed to that list
+a step for each event a topic gains has its `events` narrowed to that list
 ([Sending](senders.md)).

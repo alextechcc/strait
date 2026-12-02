@@ -4,12 +4,12 @@
 //! Numbers: `F64` (NUMBERS_PROPOSAL.md, stage 1: a float is an `F64`, Rust's `f64`, written
 //! `0.2f64`).
 //!
-//! - **A handler steps over whatever list its `received` is narrowed to**: `room`'s
-//!   `received` is `kitchen`, so a reading handed into `kitchen` (`In::Kitchen`) steps the
+//! - **A handler steps over whatever list its `events` is narrowed to**: `room`'s
+//!   `events` is `kitchen`, so a reading handed into `kitchen` (`In::Kitchen`) steps the
 //!   room in place. The list itself keeps nothing: its one reader reads only the newest.
 //! - **An instance's values known when compiling are `const`s folded into its step**:
 //!   `smoothing` is `0.2`, `1 - smoothing` is worked out when compiling (`KEEP`, the same
-//!   `f64` subtraction the program does); `initial` (`None => initial`) is where the room
+//!   `f64` subtraction the program does); `initial` (`Init => initial`) is where the room
 //!   starts. The step is one line of `f64` arithmetic, and `handle` cannot fail.
 //! - The `check:` lines are proved when compiling; the test below runs the same fold with
 //!   their values.
@@ -17,18 +17,18 @@
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Reading: { id, value: F64 };
 ExpFilter: EventHandler: {
-    receive:   None | Reading,
+    receive:   Reading,
     smoothing: F64,
     initial:   F64,
-    value: match receive {
-        None       => initial,
-        r: Reading => history[1].value * smoothing + r.value * (1 - smoothing),
+    value: match event {
+        Init       => initial,
+        r: Reading => state.value * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { received: kitchen, smoothing: 0.2f64, initial: 20f64 };
+room:    ExpFilter: { events: kitchen, smoothing: 0.2f64, initial: 20f64 };
 
-check: (ExpFilter: { smoothing: 0.5f64, initial: 0f64, received: [Reading: { value: 1f64 }, Reading: { value: 1f64 }] }).value;
+check: (ExpFilter: { smoothing: 0.5f64, initial: 0f64, events: [Reading: { value: 1f64 }, Reading: { value: 1f64 }] }).value;
 check: 0.75f64;
 "#;
 

@@ -17,8 +17,8 @@ Typed: { id, value: Str };
 
 TextBox: EventHandler: Component: {
     hint:    Str,
-    receive: None | Typed,
-    typed:   match receive { t: Typed => t.value, None => "" },
+    receive: Typed,
+    typed:   match event { t: Typed => t.value, Init => "" },
     view:    input: { oninput: Typed, placeholder: hint, value: typed },
 };
 name:  TextBox: { id, hint: "name" };
@@ -41,9 +41,9 @@ Delete: { id };
 
 Row: EventHandler: Component: {
     title:   Str,
-    receive: None | Toggle | Delete,
-    done:    [t for t: Toggle in received].len % 2 == 1,
-    deleted: received is [.., _: Delete, ..],
+    receive: Toggle | Delete,
+    done:    [t for t: Toggle in events].len % 2 == 1,
+    deleted: events is [.., _: Delete, ..],
     view: li: {
         on_removed: FadeOut: { ms: 200 },
         body: [
@@ -54,21 +54,21 @@ Row: EventHandler: Component: {
     },
 };
 
-//! One row on its own, given by hand what it received (nothing yet), as it is shown:
+//! One row on its own, given by hand the events it took (nothing yet), as it is shown:
 
-one_row: Row: { title: "milk", received: [] }
+one_row: Row: { title: "milk", events: [] }
 
 //! ## The list
 //!
 //! The form sends `Add` with the words typed. Each `Add` makes a row keyed by its place;
-//! `received.reversed` puts the rows in the order they were added. A deleted row is left out
+//! `events.reversed` puts the rows in the order they were added. A deleted row is left out
 //! of what is shown. (`added`, not `a`: with the HTML library, `a` is the link element.)
 
 Todos: EventHandler: Component: {
-    receive: None | Add,
+    receive: Add,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
-        for added in received.reversed
+        for added in events.reversed
     ] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,

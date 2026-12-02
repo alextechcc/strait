@@ -45,9 +45,11 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
 - [ ] **Defaults** (`Defaulted: { default }`, narrowed with `:`; a short operator later):
   components narrowed (`save: btn: { color: "primary" }`) instead of copied, no `is`
   conditions. To write up as its own question (138 on the f-string branch is taken).
-- [ ] **Handler names and `Init`** (135): `event`/`events`, `state`/`states`; `Init` the first
+- [x] **Handler names and `Init`** (135): `event`/`events`, `state`/`states`; `Init` the first
   event; a bare kind in a pattern (`Init =>`). A mechanical rename across `events.graph`,
-  the evaluator, the generator and every program.
+  the evaluator, the generator and every program. Built on branch `handler-names`
+  (DESIGN_EVENTS 10.3, "Built"): `event: Init | receive` in the library, `states[0]` is
+  `state`, a `Recurrence` keeps `history`; programs' own `state` fields are `status`.
 - [ ] **Components are the element they narrow** (133): no `view`, no `Component` set;
   `inner` for what is inside (not `body`/`children`); well-known HTML attributes at the top
   level, typed by a table generated from the standard (MDN browser-compat-data, WHATWG,

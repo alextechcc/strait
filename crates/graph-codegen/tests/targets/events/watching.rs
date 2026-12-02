@@ -38,32 +38,32 @@ use graph_html::{BrowserApp, BrowserEvent, Click, Connected, ElementCommand, Lis
 /// The program this is the target of (`crates/graph/tests/programs/events/watching.graph`).
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-warmer: button: EventHandler: { id, receive: None | Click, body: "warmer" };
-cooler: button: EventHandler: { id, receive: None | Click, body: "cooler" };
+warmer: button: EventHandler: { id, receive: Click, body: "warmer" };
+cooler: button: EventHandler: { id, receive: Click, body: "cooler" };
 room: Component: {
-    temperature: 20 + warmer.received.len - cooler.received.len,
+    temperature: 20 + warmer.events.len - cooler.events.len,
     view:        p: { body: [f"{temperature}° ", warmer, cooler] },
 };
 TooHot: { id };
 alerts: EventHandler: Component: {
     id,
-    receive: None | TooHot,
-    view:    p: { body: f"too hot {received.len} times" },
+    receive: TooHot,
+    view:    p: { body: f"too hot {events.len} times" },
 };
 too_hot: EventHandler: {
     id,
-    receive: None | (Changed: { of: room.temperature > 22 }),
-    send: match receive {
+    receive: (Changed: { of: room.temperature > 22 }),
+    send: match event {
         Changed: { old: false, new: true } => TooHot: { to: alerts },
         _ => None,
     },
 };
 changes: EventHandler: Component: {
     id,
-    receive: None | (Changed: { of: room.temperature }),
-    view: p: { body: match receive {
+    receive: (Changed: { of: room.temperature }),
+    view: p: { body: match event {
         c: Changed => f"was {c.old ?? \"nothing\"}, now {c.new}",
-        None       => "",
+        Init       => "",
     } },
 };
 page: BrowserPage: { id, view: div: { body: [room, alerts, changes] } };
@@ -118,7 +118,7 @@ impl Outputs for () {}
 /// The program running: the count of alerts, what `changes` shows, and the temperature.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct App {
-    /// `alerts.view.body`'s count: `alerts.received.len`.
+    /// `alerts.view.body`'s count: `alerts.events.len`.
     alerts_view_body: i64,
     /// `changes.view.body`: what `changes` shows.
     changes_view_body: String,

@@ -1,7 +1,7 @@
 //! Target: an HTTP endpoint that answers each request to the client that asked (the events
 //! design of 2026-11-28). Hand-written first; the generator is to be changed to match.
 //!
-//! - **A handler over a list no thing owns is that list's arm**: `hello`'s `received` is
+//! - **A handler over a list no thing owns is that list's arm**: `hello`'s `events` is
 //!   `http`; nothing else reads `http`, so it keeps nothing, and `App` is a unit struct.
 //! - **A `to` chosen at run time is an argument of the method**: `r.conn` is an `Entity` that
 //!   came in with the request, and no thing of this program has an id, so every entity is
@@ -15,9 +15,9 @@ pub const PROGRAM: &str = r#"Request: { id, conn: Entity, method: Str, path: Str
 Reply:   { id, status: Int32, body: Str };
 
 http:  [Request; _];
-hello: EventHandler: { received: http, send: match receive {
+hello: EventHandler: { events: http, send: match event {
     r: Request => Reply: { to: r.conn, status: 200, body: f"hello {r.path}" },
-    None       => None,
+    Init       => None,
 } };
 "#;
 

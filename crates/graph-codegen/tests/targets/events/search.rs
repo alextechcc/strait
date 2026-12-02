@@ -1,5 +1,5 @@
 //! Target: rates on `EventHandler` (TODO.md, "Fewer pieces": `quiet`, `at_most`,
-//! `in_groups_of` apply to `received`): a debounced search box, a throttled pointer and
+//! `in_groups_of` apply to `events`): a debounced search box, a throttled pointer and
 //! readings in groups. Hand-written first; the generator is to be changed to match.
 //!
 //! - **`quiet: 300` is the newest event waiting, and a `TickRequest`**: each `Typed` replaces the
@@ -32,15 +32,15 @@ finder:   Entity: { id };
 screen:   Entity: { id };
 log:      Entity: { id };
 
-search: EventHandler: { id, received: typed, quiet: 300, send: match receive {
+search: EventHandler: { id, events: typed, quiet: 300, send: match event {
     t: Typed => Query: { to: finder, text: t.text },
     _        => None,
 } };
-follow: EventHandler: { received: pointer, at_most: 50, send: match receive {
+follow: EventHandler: { events: pointer, at_most: 50, send: match event {
     m: Moved => Point: { to: screen, x: m.x, y: m.y },
     _        => None,
 } };
-batched: EventHandler: { received: readings, in_groups_of: 3, send: match receive {
+batched: EventHandler: { events: readings, in_groups_of: 3, send: match event {
     [c, b, a] => Total: { to: log, celsius: a.celsius + b.celsius + c.celsius },
     _         => None,
 } };

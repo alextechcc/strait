@@ -212,7 +212,7 @@ impl<'a> L<'a> {
         // the list its browsers connect into: what `joined` steps over
         let connected = obj.entry("joined").and_then(|(e, _, _)| first_literal(e)).and_then(|lit| match &lit.kind {
             ast::ExprKind::Struct { entries } => entries.iter().find_map(|en| match en {
-                ast::Entry::Statement(s) if s.left.as_name().is_some_and(|n| n.name == "received") => match &s.right.kind {
+                ast::Entry::Statement(s) if s.left.as_name().is_some_and(|n| n.name == "events") => match &s.right.kind {
                     ast::ExprKind::Name(n) => Some(n.name.clone()),
                     _ => None,
                 },

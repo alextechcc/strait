@@ -3,7 +3,7 @@
 // The event system (book, "State"; `DESIGN_EVENTS.md`), read with the prelude as one library.
 // Rust hands a program one event at a time and gets back the events it sends to the world
 // outside it. Everything here is written in the language; the runtime does only what no text
-// can: it puts each event into the list it is sent to (a thing's `received`, or a topic: a list
+// can: it puts each event into the list it is sent to (a thing's `events`, or a topic: a list
 // of events nothing narrows), it gives each `EventHandler` a step for each event the list it
 // steps over gains and hands on what it sends, and it gives each `Watcher` a step when its
 // `value` has changed.
@@ -20,98 +20,110 @@
 /// ```
 Event: { id: Id };
 
-/// Where an event goes: a thing (into its `received`), or a list of events itself (a topic).
+/// Where an event goes: a thing (into its `events`), or a list of events itself (a topic).
 Address: Entity | [Event; _];
 
 // ---- a thing that handles events
 
-/// A thing that handles events. It writes `receive`, what it hears: `None` (before any event)
-/// and the kinds of event (`receive: None | SetTarget | Reading`), and, when it sends anything,
-/// `send`: what this step sends (an event, `None`, or a list of events). The library keeps the
-/// rest:
+/// The first event of every handler: the step before anything has happened to it. A handler's
+/// `event` is `Init` at the start, so its start values and its updates are one `match`
+/// (`match event { Init => 0, Click => state.count + 1 }`). It is never in `events`: nothing
+/// sent it, and `events.len` counts what happened.
 ///
-/// - `received`: every event it heard, newest first. Nobody narrows it, so it is the thing's
-///   input: the runtime adds each event sent to the thing. Narrowed to another list
-///   (`received: search.received`), the thing steps over that list instead.
-/// - `receive`: what it hears. Nobody narrows it to one value, so it is its set: what the
-///   thing writes. It is an input as `received` is: while the program runs, the runtime narrows
+/// ```
+/// (Init: {}) is Event
+/// ```
+Init: { id };
+
+/// A thing that handles events. It writes `receive`, the kinds of event it takes
+/// (`receive: SetTarget | Reading`), and, when it sends anything, `send`: what this step sends
+/// (an event, `None`, or a list of events). The library keeps the rest, in pairs, one for this
+/// step and one for every step so far:
+///
+/// - `event`: this step's event, `Init` at the start: of `Init | receive`. Nobody narrows it to
+///   one value, so it is an input as `events` is: while the program runs, the runtime narrows
 ///   it at each step to the event the step is about, the newest of `steps` (`steps[0]`), and
-///   before any event to `None`, so start values go in a `None =>` arm. Narrowing only makes a
-///   set smaller, so `None` is in it only when the thing writes it, as `send` is an event or
-///   `None`: a thing whose `receive` leaves it out (`receive: Push`) has no value before its
-///   first event, and a program that holds one does not start (the error says to write
-///   `receive: None | Push`).
-/// - `sent`: every event it sent, newest first (`[..send, ..history[1].sent]`): read-only, it
-///   only grows at the front.
-/// - `history[1]`: the thing one event ago, as for a `Recurrence` over `steps`.
+///   at the start to `Init`, so start values go in an `Init =>` arm.
+/// - `events`: every event it took, newest first (`Init` not counted). Nobody narrows it, so it
+///   is the thing's input: the runtime adds each event sent to the thing. Narrowed to another
+///   list (`events: search.events`), the thing steps over that list instead.
+/// - `state`: the thing as it was before this event (`states[0]`); at `Init` there is none, so
+///   an `Init =>` arm does not read it.
+/// - `states`: the thing as it was before each of its events, newest first: `states[k]` is the
+///   thing `k + 1` steps ago (given its steps but the newest `k + 1`), `states[-1]` the thing
+///   at `Init`.
+/// - `sent`: every event it sent, newest first (`[..send, ..state.sent]`): read-only, it only
+///   grows at the front.
 ///
 /// A rate, written only when wanted (a field not written does not apply), says which of the
-/// events of `received` it steps on, one rate a thing:
+/// events of `events` it steps on, one rate a thing:
 ///
-/// - `quiet: 300`: once `received` has been quiet that many milliseconds, with the newest
-///   event as `receive` (`Debounced`);
+/// - `quiet: 300`: once `events` has been quiet that many milliseconds, with the newest event
+///   as `event` (`Debounced`);
 /// - `at_most: 50`: at most one each that many milliseconds, by the events' own times, their
 ///   `time_ms` (`Throttled`);
-/// - `in_groups_of: 10`: once each that many events, with `receive` the group, newest first
+/// - `in_groups_of: 10`: once each that many events, with `event` the group, newest first
 ///   (`Batched`).
 ///
 /// The runtime gives the thing a step for each event its `steps` gains (what its rate leaves
-/// of `received`), and sends what `send` is then; before any event it looks once, with
-/// `receive` `None` (when `None` is in it), and sends what `send` is then.
+/// of `events`), and sends what `send` is then; at the start it looks once, with `event`
+/// `Init`, and sends what `send` is then.
 ///
 /// ```
-/// (EventHandler: { received: [] }).sent
+/// (EventHandler: { events: [] }).sent
 /// ```
 EventHandler: h: {
-    received: [Event; _],
+    events:   [Event; _],
     // the rate written, if any: each a list of the one value written, or none (a field not
     // written does not apply); one rate a thing, so two written fit no arm below
     rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
     rate:     match rates {
         [[], [], []]   => None,
-        // (`^received`: a `Debounced` handles events too, with a `received` of its own)
-        [[ms], [], []] => Debounced: { list: ^received, ms },
-        [[], [ms], []] => Throttled: { list: received, ms },
-        [[], [], [n]]  => Batched: { list: received, size: n },
+        // (`^events`: a `Debounced` handles events too, with `events` of its own)
+        [[ms], [], []] => Debounced: { list: ^events, ms },
+        [[], [ms], []] => Throttled: { list: events, ms },
+        [[], [], [n]]  => Batched: { list: events, size: n },
     },
-    // what it steps over: `received`, or what its rate leaves of it
+    // what it steps over: `events`, or what its rate leaves of it
     steps:    match rates {
-        [[], [], []]  => received,
+        [[], [], []]  => events,
         [[_], [], []] => rate.settled,
         [[], [_], []] => rate.passed,
         [[], [], [_]] => rate.groups,
     },
-    // (the runtime gives it `steps[0]` at each step, `None` before any; what the thing
-    // writes is `None` and a set of events, and the members of its `received` are those
-    // events)
+    // the kinds it takes, as the thing writes them; the members of its `events` are those
     receive:  _,
+    // (the runtime gives it `steps[0]` at each step, `Init` at the start)
+    event:    Init | receive,
     // (`send` is present only when written: a thing that sends nothing has none)
     sent:     match [x for "send": x in h] {
         []           => [],
-        [many: List] => [..many, ..(history[1].sent ?? [])],
-        [None]       => history[1].sent ?? [],
-        [one]        => [one, ..(history[1].sent ?? [])],
+        [many: List] => [..many, ..(state.sent ?? [])],
+        [None]       => state.sent ?? [],
+        [one]        => [one, ..(state.sent ?? [])],
     },
-    // a value step by step over `steps`, as a `Recurrence` is: `history[1]` is the thing one
-    // step ago (written here rather than narrowing `Recurrence`: walked for its rate above,
+    // a value step by step over `steps`, as a `Recurrence` is: `states[k]` is the thing `k + 1`
+    // steps ago (written here rather than narrowing `Recurrence`: walked for its rate above,
     // a narrowing of it is not built yet, TODO "a walk of a Recurrence's narrowing")
-    // (one step ago it had heard one event fewer: `received` as it was then, when it steps on
-    // every event it heard; with a rate, what it heard is kept whole)
-    history:  [{
+    // (one step ago it had taken one event fewer: `events` as it was then, when it steps on
+    // every event it took; with a rate, what it took is kept whole)
+    states:   [{
         ..h,
-        steps:    ^steps[k..],
-        received: match rates { [[], [], []] => ^steps[k..], _ => ^received },
-    } for k in 0..steps.len + 1],
+        steps:  ^steps[k + 1..],
+        events: match rates { [[], [], []] => ^steps[k + 1..], _ => ^events },
+    } for k in 0..steps.len],
+    // (none at `Init`: a step is there exactly when `event` is not `Init`)
+    state:    match event { Init => None, _ => states[0] },
 };
 
 // ---- watching a value
 
 /// A value that changed: the kind a thing hears to watch a value, by narrowing `of` in its
-/// `receive` (`receive: None | (Changed: { of: room.temp })`). The runtime looks at each value so
+/// `receive` (`receive: Changed: { of: room.temp }`). The runtime looks at each value so
 /// watched once an event and everything it caused are handled, and when it is not what it was
-/// the last time it looked, it adds `Changed: { of, old, new }` to the `received` of the thing
+/// the last time it looked, it adds `Changed: { of, old, new }` to the `events` of the thing
 /// that watches it (`old` is `None` the first time it looks). Which changes matter are patterns
-/// on it in `send` (`match receive { Changed: { new: true } => TooHot, _ => None }`).
+/// on it in `send` (`match event { Changed: { new: true } => TooHot, _ => None }`).
 Changed: { id, of: _, old: _, new: _ };
 
 // ---- rates: which members of a list pass, as lists of their own
@@ -130,11 +142,11 @@ Debounced: EventHandler: {
     list:    [Event; _],
     ms:      Int64,
     // what it hears: the clock's answers
-    received: [Tick; _],
+    events:  [Tick; _],
     // (a `TickRequest` for each new member: its answer goes back to this, the nearest thing
     // around)
-    wake:    EventHandler: { received: list, send: match receive { None => None, _ => TickRequest: { to: clock, ms: ^ms } } },
-    settled: [(newest_before: { list, place: [p for "place": p in t][0] ?? 0 }).event for t in received],
+    wake:    EventHandler: { events: list, send: match event { Init => None, _ => TickRequest: { to: clock, ms: ^ms } } },
+    settled: [(newest_before: { list, place: [p for "place": p in t][0] ?? 0 }).event for t in events],
 };
 
 /// The newest member of `list` (newest first) that came before `place`, else `None`.

@@ -23,9 +23,9 @@ Monitor: Recurrence: {
 monitor: Monitor: { steps: means };
 
 measured: EventHandler: {
-    received: adc,
-    send: match receive {
-        None => None,
+    events: adc,
+    send: match event {
+        Init => None,
         _ => Measured: {
             to:       display,
             pressure: monitor.pressure,
@@ -37,8 +37,8 @@ measured: EventHandler: {
 
 limit_log: EventHandler: {
     id,
-    receive: None | (Changed: { of: monitor.smooth > limit }),
-    send: match receive {
+    receive: (Changed: { of: monitor.smooth > limit }),
+    send: match event {
         Changed: { new: true } => Log: {
             to:      console,
             level:   "warn",
@@ -67,7 +67,7 @@ limit_log: EventHandler: {
 - **Smoothing** moves a quarter of the way from the smoothed pressure one window earlier
   towards the new pressure; **the rate of change** is the difference from the pressure one
   window earlier.
-- **It sends** what it measured after each window: `measured` is a handler whose `received`
+- **It sends** what it measured after each window: `measured` is a handler whose `events`
   is `adc`, so it takes a step for each window and sends a `Measured`; before the first it
   sends nothing ([Sending: `send`](../state/senders.md)).
 - **The log lines** come from `limit_log`, which watches `monitor.smooth > limit` with a

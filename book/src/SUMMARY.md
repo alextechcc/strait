@@ -79,7 +79,7 @@
     - [Handlers and topics](state/receivers.md)
     - [Sending: send](state/senders.md)
     - [Rows in a list](state/things-in-a-list.md)
-    - [Step by step: history](state/machines.md)
+    - [Step by step: state](state/machines.md)
     - [Watching: Changed](state/watching.md)
     - [A run](state/a-run.md)
     - [The outside world](state/the-outside-world.md)

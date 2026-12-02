@@ -1,9 +1,8 @@
-# Step by step: `history`
+# Step by step: `state`
 
 A value that follows from its own earlier value is a fold over the steps it reads. A handler
-reads itself one event ago as `history[1]`, and says what each step makes of it, with a
-`None =>` arm for the start, before any event (`None` is in what it hears, written as the
-kinds are):
+reads itself before this event as `state`, and says what each step makes of it, with an
+`Init =>` arm for the start (`Init` is every handler's first event):
 
 ```graph
 Push:   { id };
@@ -14,10 +13,10 @@ Open:   id;
 Locked: id;
 
 Door: EventHandler: {
-    receive: None | Push | Lock | Unlock,
-    state: match receive {
-        None => Closed,
-        e => match [history[1].state, e] {
+    receive: Push | Lock | Unlock,
+    status: match event {
+        Init => Closed,
+        e => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open, Push]     => Closed,
             [Closed, Lock]   => Locked,
@@ -29,28 +28,31 @@ Door: EventHandler: {
 front_door: Door: { id };
 back_door:  Door: { id };
 
-check: (Door: { received: [Lock, Push, Push] }).state;  // newest first
+check: (Door: { events: [Lock, Push, Push] }).status;  // newest first
 check: Locked;
 ```
 
 The kind holds the logic, and each door steps on its own input. `[s, _] => s` is real logic:
-a `Push` while locked changes nothing. By hand, a door is given what it received, newest
-first: two pushes and a lock leave it locked.
+a `Push` while locked changes nothing. By hand, a door is given its events, newest first:
+two pushes and a lock leave it locked. (A door's own field is `status`, not `state`: `state`
+is the library's, the door before this event.)
 
-`history` is the handler after each step, newest first: `history[0]` is the handler now,
-`history[1]` the handler given its steps but the newest, `history[-1]` the handler before
-any step. A copy keeps its ids, so `front_door.history[1]` is the front door, one step ago. It
-reads as Haskell's `door (e : older) = step (door older) e`, with `receive` for `e` and
-`history[1]` for the result over the older steps. There is no start event: `None` is the
-start.
+`states` is the handler before each of its steps, newest first: `states[0]` is `state`, the
+handler given its steps but the newest, `states[1]` the one before that, `states[-1]` the
+handler at `Init`, before any step. A copy keeps its ids, so `front_door.state` is the front
+door, one step ago. It reads as Haskell's `door (e : older) = step (door older) e`, with
+`event` for `e` and `state` for the result over the older steps; `Init` is the start, the
+first event of every handler.
 
-A field may also take apart `steps`, what the handler steps over (its `received`, or what its
-rate leaves of it), with a base case for each history too short to go on:
-`count: match steps { [] => 0, [c, ..] => history[1].count + c.n }`.
+A field may also take apart `steps`, what the handler steps over (its `events`, or what its
+rate leaves of it), with a base case for each list of steps too short to go on:
+`count: match steps { [] => 0, [c, ..] => state.count + c.n }`.
 
 ## `Recurrence`: step by step over any list
 
-The fold is the library's `Recurrence`, a value over any list `steps`, newest first:
+The fold is the library's `Recurrence`, a value over any list `steps`, newest first. Its
+`history` is the value after each step, newest first: `history[0]` is the value itself,
+`history[1]` the value one step ago, `history[-1]` the value before any step:
 
 ```graph
 Recurrence: s: {
@@ -96,7 +98,7 @@ was at its previous step: for a door, which is worked out from its steps alone, 
 value given the older steps; for a value that reads the rest of the program, it is what it
 read then (`OPEN_QUESTIONS.md` 102).
 
-A count is not a fold: it is `received.len`.
+A count is not a fold: it is `events.len`.
 
 ## What is kept
 
@@ -105,11 +107,11 @@ what a field reads of a growing list says how much that is:
 
 | A reader of a growing list | Keeps |
 | --- | --- |
-| `received.len` | a count |
-| `receive`, `[e, ..]`, `[b, a, ..]` | the newest event, the newest two |
-| `history[1]`, `history[2]` | one, two earlier values |
-| `[t for t: Toggle in received].len % 2 == 1` | one `bool`, flipped |
-| `received is [.., Delete, ..]` | one `bool`, set once |
+| `events.len` | a count |
+| `event`, `[e, ..]`, `[b, a, ..]` | the newest event, the newest two |
+| `state`, `states[1]` (a `Recurrence`'s `history[1]`, `history[2]`) | one, two earlier values |
+| `[t for t: Toggle in events].len % 2 == 1` | one `bool`, flipped |
+| `events is [.., Delete, ..]` | one `bool`, set once |
 | `notices[0..100]` | the newest hundred |
 | `sent`, which nothing reads | nothing: what is new at its front is handed on and forgotten |
 | a value that can no longer change any output (a row whose `deleted` became true, and which is only filtered out) | nothing: it is dropped |
@@ -130,4 +132,4 @@ makes](../rust/what-the-compiler-makes.md#how-the-program-is-compiled-mode-and-p
 reader keeps what it reads as written: a count is a count, not a flipped `bool`, and a row
 stays once deleted. The runtime the REPL uses keeps every event of an input for now ([Not
 built yet](../limits/not-built-yet.md)); of a value one step ago it keeps, as data, only the
-fields a copy in its `history` is read for, which the postlude's `past` chooses.
+fields a copy in its `states` is read for, which the postlude's `past` chooses.

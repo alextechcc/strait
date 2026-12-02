@@ -2,8 +2,8 @@
 //! 2026-11-28: a handler hears a value's changes with `Changed: { of: … }`). Hand-written
 //! first; the generator is to be changed to match.
 //!
-//! - **`Changed: { of: garage.state }` in `timer`'s `receive`**: the library's `Changed`
-//!   (`{ id, of, old, new }`) reaches `timer` whenever `garage.state` changes, once the event
+//! - **`Changed: { of: garage.status }` in `timer`'s `receive`**: the library's `Changed`
+//!   (`{ id, of, old, new }`) reaches `timer` whenever `garage.status` changes, once the event
 //!   that changed it has been handled. In Rust nothing is built: the value it had before the
 //!   event is a local (`was`: it changes only inside `handle`, so the value at the start is
 //!   the one last compared), compared in the one arm that can change it, and the change goes
@@ -21,10 +21,10 @@ pub const PROGRAM: &str = r#"Push: { id }; Lock: { id }; Unlock: { id };
 Closed: id; Open: id; Locked: id;
 
 Door: EventHandler: {
-    receive: None | Push | Lock | Unlock,
-    state: match receive {
-        None => Closed,
-        e    => match [history[1].state, e] {
+    receive: Push | Lock | Unlock,
+    status: match event {
+        Init => Closed,
+        e    => match [state.status, e] {
             [Closed, Push]   => Open,
             [Open,   Push]   => Closed,
             [Closed, Lock]   => Locked,
@@ -40,8 +40,8 @@ StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started 
 StopTimer:  { id };
 timer: EventHandler: {
     id,
-    receive: None | (Changed: { of: garage.state }) | Tick,
-    send: match receive {
+    receive: (Changed: { of: garage.status }) | Tick,
+    send: match event {
         Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
         Changed: { new: Closed } => StopTimer: { to: clock },
         _                        => None,
@@ -74,23 +74,23 @@ pub struct StopTimer;
 /// What `timer` sends as the garage opens.
 const START_TIMER: StartTimer = StartTimer { every_ms: 1000 };
 
-/// `Closed | Open | Locked`: a door's `state`.
+/// `Closed | Open | Locked`: a door's `status`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum State {
+pub enum Status {
     #[default]
     Closed,
     Open,
     Locked,
 }
 
-impl State {
-    /// `Door`'s step: the state after `e`, from the state one step ago.
-    const fn step(self, e: DoorEvent) -> State {
+impl Status {
+    /// `Door`'s step: the status after `e`, from the status one step ago.
+    const fn step(self, e: DoorEvent) -> Status {
         match (self, e) {
-            (State::Closed, DoorEvent::Push) => State::Open,
-            (State::Open, DoorEvent::Push) => State::Closed,
-            (State::Closed, DoorEvent::Lock) => State::Locked,
-            (State::Locked, DoorEvent::Unlock) => State::Closed,
+            (Status::Closed, DoorEvent::Push) => Status::Open,
+            (Status::Open, DoorEvent::Push) => Status::Closed,
+            (Status::Closed, DoorEvent::Lock) => Status::Locked,
+            (Status::Locked, DoorEvent::Unlock) => Status::Closed,
             (s, _) => s,
         }
     }
@@ -132,18 +132,18 @@ impl<F: FnMut(Out)> Outputs for F {
 /// The program running.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct App {
-    /// `garage.state`.
-    garage: State,
+    /// `garage.status`.
+    garage: Status,
 }
 
 impl App {
     /// The program before any event: the garage closed.
     #[must_use]
     pub const fn new() -> Self {
-        Self { garage: State::Closed }
+        Self { garage: Status::Closed }
     }
 
-    /// Sends what the program sends before any event: the first look at `garage.state`.
+    /// Sends what the program sends before any event: the first look at `garage.status`.
     pub fn start(&mut self, out: &mut impl Outputs) {
         out.stop_timer(StopTimer);
     }
@@ -154,12 +154,12 @@ impl App {
             In::Garage(e) => {
                 let was = self.garage;
                 self.garage = was.step(e);
-                // `timer` hears `garage.state`'s change
+                // `timer` hears `garage.status`'s change
                 if self.garage != was {
                     match self.garage {
-                        State::Open => out.start_timer(START_TIMER),
-                        State::Closed => out.stop_timer(StopTimer),
-                        State::Locked => {}
+                        Status::Open => out.start_timer(START_TIMER),
+                        Status::Closed => out.stop_timer(StopTimer),
+                        Status::Locked => {}
                     }
                 }
             }
@@ -196,6 +196,6 @@ mod scenarios {
             app.handle(e, &mut |o| out.push(o));
             assert_eq!(out, sent, "{e:?}");
         }
-        assert_eq!(app.garage, State::Open);
+        assert_eq!(app.garage, Status::Open);
     }
 }

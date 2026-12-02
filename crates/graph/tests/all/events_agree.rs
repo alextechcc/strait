@@ -9,7 +9,7 @@
 //! Each program is a file (`tests/programs/events/`), which `graph!` includes; the test checks
 //! it is the target's `PROGRAM`, which the evaluator runs.
 //!
-//! The programs are written on `EventHandler` (`receive`, `send`, `received`, values watched
+//! The programs are written on `EventHandler` (`receive`, `send`, `events`, values watched
 //! with `Changed`); `evaluated` (at the end) also runs each program's steps on the evaluator
 //! alone, against the values they must give.
 
@@ -323,7 +323,7 @@ mod door {
             gen: (made!(self::App), handled!(self::App)),
             target: (made!(target::App), handled!(target::App)),
             said: |o| match *o {},
-            shown: |a| vec![("front_door.state", format!("{:?}", a.front_door)), ("back_door.state", format!("{:?}", a.back_door))],
+            shown: |a| vec![("front_door.status", format!("{:?}", a.front_door)), ("back_door.status", format!("{:?}", a.back_door))],
             same_fields: true,
         };
         macro_rules! step {
@@ -499,7 +499,7 @@ mod timer {
                 self::Out::StartTimer(s) => format!("StartTimer: {{ to: clock, every_ms: {} }}", s.every_ms),
                 self::Out::StopTimer(_) => "StopTimer: { to: clock }".into(),
             },
-            shown: |a| vec![("garage.state", format!("{:?}", a.garage))],
+            shown: |a| vec![("garage.status", format!("{:?}", a.garage))],
             same_fields: true,
         };
         macro_rules! step {
@@ -553,7 +553,7 @@ mod alarm {
     graph::graph! { include "tests/programs/events/alarm.graph"; }
     use super::alarm_target as target;
 
-    fn state(s: Option<self::State>) -> String {
+    fn state(s: Option<self::Status>) -> String {
         s.map_or("None".into(), |s| format!("{s:?}"))
     }
 
@@ -572,7 +572,7 @@ mod alarm {
                 let moves: Vec<String> = a.log_moves.iter().map(|m| format!("[{}, {}]", state(m.old), state(Some(m.new)))).collect();
                 vec![
                     ("room.value", float(a.room_value)),
-                    ("front_door.state", format!("{:?}", a.front_door)),
+                    ("front_door.status", format!("{:?}", a.front_door)),
                     ("[[m.old, m.new] for m in log.moves]", format!("[{}]", moves.join(", "))),
                 ]
             },
@@ -590,8 +590,8 @@ mod alarm {
             };
         }
         let moved = Step {
-            gen: self::In::Notices(self::DoorMoved { old: None, new: self::State::Locked }),
-            target: target::In::Notices(target::DoorMoved { old: None, new: target::State::Locked }),
+            gen: self::In::Notices(self::DoorMoved { old: None, new: self::Status::Locked }),
+            target: target::In::Notices(target::DoorMoved { old: None, new: target::Status::Locked }),
             input: "notices",
             text: "DoorMoved: { old: None, new: Locked }".into(),
         };
@@ -1434,7 +1434,7 @@ mod evaluated {
         ] {
             assert!(r.step(input, e).is_empty());
         }
-        assert_eq!(r.show("[front_door.state, back_door.state, front_door.history[1].state]"), "[Locked, Closed, Closed]");
+        assert_eq!(r.show("[front_door.status, back_door.status, front_door.state.status]"), "[Locked, Closed, Closed]");
         // the program's own `check`s hold (else it would not build)
         assert!(Evaluated::new(&src.replace("check: Locked;", "check: Open;")).is_err());
     }
@@ -1450,8 +1450,8 @@ mod evaluated {
             assert!((v - want).abs() < 1e-9, "{v} is not {want}");
         };
         near(r.show("room.value"), 0.0368);
-        near(r.show("room.history[1].value"), -0.816);
-        assert!(same_value(&r.show("room.history[-1].value"), "20f64"));
+        near(r.show("room.state.value"), -0.816);
+        assert!(same_value(&r.show("room.states[-1].value"), "20f64"));
     }
 
     #[test]
@@ -1510,7 +1510,7 @@ mod evaluated {
             assert_eq!(&r.step(input, e), sent, "{input} ← {e}");
         }
         // two ticks, and six changes of the state, the first look among them
-        assert_eq!(r.show("[garage.state, timer.received.len]"), "[Open, 8]");
+        assert_eq!(r.show("[garage.status, timer.events.len]"), "[Open, 8]");
     }
 
     #[test]

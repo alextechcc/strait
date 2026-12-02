@@ -1,10 +1,10 @@
 # Sending: `send`
 
 Nobody writes a list of everything a handler emits. A handler writes **`send`**: what this
-step sends, worked out from the event the step is about (`receive`), as any field is. It is
+step sends, worked out from the event the step is about (`event`), as any field is. It is
 an event, `None` (nothing), or a list of events, sent in written order; a handler that sends
 nothing writes no `send` at all. The library keeps **`sent`**, every event the handler sent,
-newest first (`[..send, ..history[1].sent]`): it is read-only and only grows at the front.
+newest first (`[..send, ..state.sent]`): it is read-only and only grows at the front.
 
 ```graph
 Load:          { id, path: Str };
@@ -13,13 +13,13 @@ ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent t
 ReadFailed:    { id, request: Read, error: Str };
 
 Viewer: EventHandler: {
-    receive: None | Load | ReadCompleted | ReadFailed,
-    send:    match receive { l: Load => Read: { to: files, path: l.path }, _ => None },
-    shown: match receive {
+    receive: Load | ReadCompleted | ReadFailed,
+    send:    match event { l: Load => Read: { to: files, path: l.path }, _ => None },
+    shown: match event {
         l: Load          => f"loading {l.path}",
         r: ReadCompleted => r.contents,
         f: ReadFailed    => f"could not read: {f.error}",
-        None             => "",
+        Init             => "",
     },
 };
 viewer: Viewer: { id };
@@ -27,14 +27,14 @@ viewer: Viewer: { id };
 
 On each `Load` the viewer sends a `Read` to `files`; the host's answer comes back into the
 viewer's input, and the viewer shows it. Waiting is a state: the newest event is a `Load`.
-`send` has a value before any event too (`receive` is `None`, and the arm `_` sends nothing):
-what it is then is sent at the handler's first look ([A run](a-run.md)).
+`send` has a value at the start too (`event` is `Init`, and the arm `_` sends nothing): what
+it is then is sent at the handler's first look ([A run](a-run.md)).
 
 ## Where an event goes
 
 | `to` names | The event goes |
 | --- | --- |
-| a handler (an `EventHandler` with an input of its own) | into its `received`, in the same run |
+| a handler (an `EventHandler` with an input of its own) | into its `events`, in the same run |
 | a topic (`notices`) | into the topic |
 | a value outside the program (an `Entity` nobody handles: `files`, `clock`, `browser`, `pager`, a client) | outside: `app.handle(e)` returns it |
 | nothing (no `to`) | outside, to the host |
@@ -45,11 +45,11 @@ A handler that sends to another names it, as a button's handler names a counter:
 OnClick:   { id };
 Increment: { id };
 
-score: EventHandler: { id, receive: None | Increment, points: received.len };
+score: EventHandler: { id, receive: Increment, points: events.len };
 panel: EventHandler: {
     id,
-    receive: None | OnClick,
-    send:    match receive { _: OnClick => Increment: { to: score }, _ => None },
+    receive: OnClick,
+    send:    match event { _: OnClick => Increment: { to: score }, _ => None },
 };
 ```
 
@@ -65,19 +65,19 @@ Rang:    { id };
 
 bell: EventHandler: {
     id,
-    receive: None | Pressed | Ding,
-    dings:   [d for d: Ding in received].len,
-    send:    match receive { _: Pressed => Ding: { to: bell }, _ => None },
+    receive: Pressed | Ding,
+    dings:   [d for d: Ding in events].len,
+    send:    match event { _: Pressed => Ding: { to: bell }, _ => None },
 };
 loud: EventHandler: {
     id,
-    receive: None | Pressed,
-    send:    match receive { _: Pressed => Rang, _ => None },
+    receive: Pressed,
+    send:    match event { _: Pressed => Rang, _ => None },
 };
 
 Bell: b: EventHandler: {
-    receive: None | Pressed | Ding,
-    send:    match receive { _: Pressed => Ding: { to: b }, _ => None },
+    receive: Pressed | Ding,
+    send:    match event { _: Pressed => Ding: { to: b }, _ => None },
 };
 front_bell: Bell: { id };
 back_bell:  Bell: { id };
@@ -89,7 +89,7 @@ whoever sent the request ([The outside world](the-outside-world.md)).
 
 ## Stepping over another list
 
-`received` narrowed to another list makes a handler step over that list: it takes a step for
+`events` narrowed to another list makes a handler step over that list: it takes a step for
 each event the list gains, and has no input of its own (an event sent to it is refused,
 `E-EVENTS`). A handler routes by matching, and forwarding is a copy with a new `to`:
 
@@ -99,16 +99,16 @@ Reading: { id, room: Entity, value: Int32 };
 pager:   Entity: { id };
 notices: [Event; _];
 Room: EventHandler: {
-    receive: None | Reading,
-    last:    match receive { r: Reading => r.value, None => 0 },
+    receive: Reading,
+    last:    match event { r: Reading => r.value, Init => 0 },
 };
 hall: Room: { id };
 
 incoming: [Event; _];
 route: EventHandler: {
-    received: incoming,
-    send: match receive {
-        None       => None,
+    events: incoming,
+    send: match event {
+        Init       => None,
         a: Alarm   => { ..a, to: pager },
         r: Reading => { ..r, to: r.room },
         e          => { ..e, to: notices },
@@ -116,19 +116,19 @@ route: EventHandler: {
 };
 ```
 
-`route` hears what goes into the topic `incoming`: an alarm goes on to the pager outside, a
+`route` takes what goes into the topic `incoming`: an alarm goes on to the pager outside, a
 reading into the room it names (`hall` takes `Reading`s), anything else into `notices`.
 
 ## Rates: `quiet`, `at_most`, `in_groups_of`
 
 Some events come faster than what answers them should go out: a key per letter typed, a
 move per pixel the pointer goes. A **rate**, written on the handler, says which of the events
-of `received` it takes a step on. Each is written only when wanted: a field not written does
+of `events` it takes a step on. Each is written only when wanted: a field not written does
 not apply, and there is no default.
 
-| Written | Takes a step | `receive` |
+| Written | Takes a step | `event` |
 | --- | --- | --- |
-| `quiet: 300` | once `received` has been quiet that many milliseconds | the newest event |
+| `quiet: 300` | once `events` has been quiet that many milliseconds | the newest event |
 | `at_most: 50` | at most once each that many milliseconds, by the events' own times | the event that passed |
 | `in_groups_of: 10` | once each that many events | the group, newest first |
 
@@ -148,19 +148,19 @@ samples: [Sample; _];
 totals:  [Total; _];
 
 search: EventHandler: {
-    received: typed,
-    quiet: 300,
-    send: match receive { t: Typed => Query: { to: finder, text: t.text }, _ => None },
+    events: typed,
+    quiet:  300,
+    send:   match event { t: Typed => Query: { to: finder, text: t.text }, _ => None },
 };
 follow: EventHandler: {
-    received: pointer,
+    events:  pointer,
     at_most: 50,
-    send: match receive { m: Moved => Point: { to: screen, x: m.x, y: m.y }, _ => None },
+    send:    match event { m: Moved => Point: { to: screen, x: m.x, y: m.y }, _ => None },
 };
 summed: EventHandler: {
-    received:     samples,
+    events:       samples,
     in_groups_of: 3,
-    send: match receive {
+    send: match event {
         [c, b, a] => Total: { to: totals, celsius: a.celsius + b.celsius + c.celsius },
         _         => None,
     },
@@ -179,7 +179,7 @@ summed: EventHandler: {
 - **`in_groups_of`** takes a step when a group is whole: the newest events that do not make
   a group yet wait for the next.
 
-One rate a handler. `steps` is what it steps over: `received`, or what its rate leaves of it.
+One rate a handler. `steps` is what it steps over: `events`, or what its rate leaves of it.
 Each rate is library code of its own, which any program can use on any list:
 `(Debounced: { list, ms }).settled`, `(Throttled: { list, ms }).passed`,
 `(Batched: { list, size }).groups`.

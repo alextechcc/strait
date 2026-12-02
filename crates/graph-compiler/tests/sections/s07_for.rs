@@ -184,18 +184,18 @@ fn a_member_kept_by_a_field_it_works_out_is_in_its_set_when_walked_again() {
     // `deleted` is worked out from what each row is given; the walk keeps the rows whose
     // `deleted` is `false`, and a member of what it kept, walked again, is one of those: its
     // fields are its own (not the first walk's member's), and the test it passed holds of it
-    let rows = "Row: { received: [Str; _], deleted: received is [.., \"x\", ..] };
+    let rows = "Row: { events: [Str; _], deleted: events is [.., \"x\", ..] };
 xs: [[Str; _]; _];";
     builds(&format!(
         "{rows}
-rows: [[i, Row: {{ received: x }}] for [i, x] in xs.enumerated];
+rows: [[i, Row: {{ events: x }}] for [i, x] in xs.enumerated];
 kept: [p for p: [_, {{ deleted: false }}] in rows];
 ks: [k for [k, _] in kept];
-rs: [r.received for [_, r] in kept];"
+rs: [r.events for [_, r] in kept];"
     ));
     builds(&format!(
         "{rows}
-rows: OrderedMap: {{ pairs: [[i, Row: {{ received: x }}] for [i, x] in xs.enumerated] }};
+rows: OrderedMap: {{ pairs: [[i, Row: {{ events: x }}] for [i, x] in xs.enumerated] }};
 kept: OrderedMap: {{ pairs: [pair for pair: [_, {{ deleted: false }}] in rows.pairs] }};
 ks: kept.keys;
 vs: kept.values;"
@@ -204,12 +204,12 @@ vs: kept.values;"
     builds(
         "Add: { id, value: Str };
 Delete: { id };
-Row: EventHandler: { title: Str, receive: None | Delete, deleted: received is [.., _: Delete, ..] };
+Row: EventHandler: { title: Str, receive: Delete, deleted: events is [.., _: Delete, ..] };
 Todos: EventHandler: {
-    receive: None | Add,
+    receive: Add,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], title: added.value }]
-        for added in received.reversed
+        for added in events.reversed
     ] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     titles: [r.title for r in kept.values],

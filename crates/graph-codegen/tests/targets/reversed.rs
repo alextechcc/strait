@@ -1,5 +1,5 @@
 //! Target for a list given by Rust, last to first (the library's `reversed`; TODO.md, the
-//! lint's TodoMVC check, where `received.reversed` puts the todos in the order they came):
+//! lint's TodoMVC check, where `events.reversed` puts the todos in the order they came):
 //!
 //! ```text
 //! Back: { xs: [Int32; _], back: xs.reversed, up: [x for x: > 0 in xs.reversed], n: back.len };

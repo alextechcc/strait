@@ -118,7 +118,7 @@ fn the_counter_example_kept_agrees_with_compiling_again() {
     agree(
         "crates/graph/examples/state/counter.graph",
         &["Inc: { to: apples }", "Inc: { to: pears }", "Inc: { to: apples }", "Reset: { to: apples }", "Inc: { to: apples }"],
-        &["apples.count", "pears.count", "apples.history[1].count", "page.view.html"],
+        &["apples.count", "pears.count", "apples.state.count", "page.view.html"],
     );
 }
 
@@ -130,14 +130,14 @@ fn the_page_cases_kept_agree_with_compiling_again() {
         r#"include "{}";
 OnClick: {{ id }};
 Increment: {{ id }};
-Counter: EventHandler: Component: {{ receive: None | OnClick | Increment, count: received.len, view: button: {{ onclick: OnClick, disabled: count >= 2, body: f"{{count}}" }} }};
+Counter: EventHandler: Component: {{ receive: OnClick | Increment, count: events.len, view: button: {{ onclick: OnClick, disabled: count >= 2, body: f"{{count}}" }} }};
 counter: Counter: {{ id }};
 Load: {{ id, path: Str }};
 Read: {{ id, path: Str }};
 Viewer: EventHandler: Component: {{
-    receive: None | Load,
-    send:    match receive {{ l: Load => Read: {{ to: files, path: l.path }}, _ => None }},
-    view:    pre: {{ body: match receive {{ l: Load => f"loading {{l.path}}", _ => "" }} }},
+    receive: Load,
+    send:    match event {{ l: Load => Read: {{ to: files, path: l.path }}, _ => None }},
+    view:    pre: {{ body: match event {{ l: Load => f"loading {{l.path}}", _ => "" }} }},
 }};
 viewer: Viewer: {{ id }};
 page: BrowserPage: {{ id, view: div: {{ body: [counter, viewer] }} }};
@@ -156,14 +156,14 @@ page: BrowserPage: {{ id, view: div: {{ body: [counter, viewer] }} }};
 Add: {{ id, title: Str }};
 Toggle: {{ id }};
 Row: EventHandler: Component: {{
-    receive: None | Toggle,
+    receive: Toggle,
     title: Str,
-    done:  received.len % 2 == 1,
+    done:  events.len % 2 == 1,
     view:  li: {{ body: [input: {{ type_: "checkbox", checked: done, onclick: Toggle }}, span: {{ body: title }}] }},
 }};
 Todos: EventHandler: Component: {{
-    receive: None | Add,
-    rows:  OrderedMap: {{ pairs: [[added.place, Row: {{ id: id[added.place], title: added.title }}] for added in received.reversed] }},
+    receive: Add,
+    rows:  OrderedMap: {{ pairs: [[added.place, Row: {{ id: id[added.place], title: added.title }}] for added in events.reversed] }},
     view:  ul: {{ body: keyed_rows: {{ rows }} }},
 }};
 todos: Todos: {{ id }};

@@ -1,14 +1,14 @@
 //! Target: a form with three independent fields (the events design of 2026-11-28).
 //! Hand-written first; the generator is to be changed to match.
 //!
-//! - **`match receive { t: Typed => t.text, None => "" }` keeps the value it gives**: one
-//!   `String` per field, the newest `Typed`'s text moved in, starting at the `None` arm's `""`.
+//! - **`match event { t: Typed => t.text, Init => "" }` keeps the value it gives**: one
+//!   `String` per field, the newest `Typed`'s text moved in, starting at the `Init` arm's `""`.
 //! - **Three statements are three things**, each its own `In` variant (`In::Name`,
 //!   `In::Email`, `In::Age`) and its own `String`; not a collection.
 
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"Typed: { id, text: Str };
-Field: EventHandler: { receive: None | Typed, text: match receive { t: Typed => t.text, None => "" } };
+Field: EventHandler: { receive: Typed, text: match event { t: Typed => t.text, Init => "" } };
 name:  Field: { id };
 email: Field: { id };
 age:   Field: { id };

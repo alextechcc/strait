@@ -7,7 +7,7 @@
 //!   `RunDone` are gone, so the first is 0). An `OrderedMap` keyed by places in the order they
 //!   came is a `BTreeMap`: a new key is the greatest, a walk is in the list's order, and a
 //!   row is found, put in and taken out by its key in `O(log n)`.
-//! - **What is kept per row**: its title, and `done`, `[t for t: Toggle in received].len % 2
+//! - **What is kept per row**: its title, and `done`, `[t for t: Toggle in events].len % 2
 //!   == 1`, a flipped `bool` (a count read only as whether it is odd); `deleted` is never
 //!   stored: it is read by nothing, so a deleted row can no longer change anything that is
 //!   read, and it is dropped; an event to it (or to a key that never was) is taken by nobody.
@@ -22,14 +22,14 @@ Toggle: { id };
 Delete: { id };
 
 Row: EventHandler: {
-    receive: None | Toggle | Delete,
+    receive: Toggle | Delete,
     title:   Str,
-    done:    [t for t: Toggle in received].len % 2 == 1,
-    deleted: received is [.., Delete, ..],
+    done:    [t for t: Toggle in events].len % 2 == 1,
+    deleted: events is [.., Delete, ..],
 };
 Todos: EventHandler: {
-    receive: None | Add,
-    rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in received.reversed] },
+    receive: Add,
+    rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in events.reversed] },
 };
 todos: Todos: { id };
 "#;
