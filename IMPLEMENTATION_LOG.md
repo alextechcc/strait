@@ -7732,3 +7732,75 @@ three `ignore` doctests fail when run, as they do everywhere). Not run: the full
 
 Left (TODO.md): TodoMVC's rows (its target is on the earlier design; the generator stops at its
 first statements); a kept list given anew; rows from a kept list on a page.
+
+## 2026-12-01 — Kept copies: a copy in a kept program takes the fields it does not change (branch `kept-copies`)
+
+OPEN_QUESTIONS 132, decided (b); ROADMAP §2 and §5, TODO ("The keep policy", the two
+counters). The choices are in DESIGN_TYPES §7, "Choices taken while building `kept-copies`".
+No definition's meaning changed and no library field is answered natively.
+
+**What was built.**
+
+- *A copy or a meet in the kept program takes the fields it does not change as they are*
+  (`Ev::settles_copies`; `settled_fields` was the plain way's only): a field written by a piece
+  in a place, kept, one value known, whose statements read no field the copy writes (nor,
+  through the fields they read, one it writes) is given, not worked out again in its scopes.
+  The program the runtime compiles again for each event keeps its copies as written: it is
+  what `kept_agrees` checks the kept one against. Each given field is put where the first
+  piece that wrote it was, and `events.rs`'s `field_order` lists a field given where a literal
+  writes it at that literal's place: the todos page's `Insertion` listed a row's fields in
+  another order otherwise (the one failure the first build had: `kept_agrees` on the todos
+  example, the same values).
+- *The event collector follows a finished struct's scopes only where a copy may read them*
+  (`vol.rs`, `Marks::scopes_read`): for a struct every field of which is worked out and kept,
+  with no rule and no condition left (`collect.rs`, `reads_no_scope`) and no field that
+  `twin_still` works out again in a later round (`log_fields`), a piece written in a place is
+  followed into its scope only when it writes a field whose statement reads another field of
+  the struct or the whole value, or whose value a copy would not take as it is. A walk worked
+  out whole is not followed into its scope (as in `collect.rs`). This is the cut `eval-cost-5`
+  tried, made sound by the copies above and kept so: what it lets go of is marked `forgotten`
+  (never taken as a twin: the cause of TodoMVC's commands differing from click 81 then), and
+  each of its fields whose work read the log keeps `E-LET-GO` in its memo rather than being
+  worked out again from a later round's names. Counted with a profile over TodoMVC (120 events)
+  and the counters (200), a collection after each: no field of an emptied struct was worked out
+  again and no `E-LET-GO` was read.
+- *Twins held weakly kept in use for 8 rounds* (`WEAK_ROUNDS_KEPT`): with the old rounds
+  freed, TodoMVC worked twice the fields a round (13,400 against 6,800 with a collection after
+  each event; 96 ms a click against 44): its clicked row goes back and forth, and the diff of
+  the rows found the nodes of two clicks ago as twins only because every round stayed alive.
+  Keeping the weakly held twins of the last 8 rounds in use brought it back to 6,780 fields a
+  round. (4 rounds: 8,440.)
+- *The runtime's things and its values' last steps are roots of the event collector*
+  (`ins.things`, `ins.pasts`).
+- *Twin keys of copies* (`twins.rs`): a copy's given fields are keyed by their values, as the
+  fields its copied pieces wrote were, and the pieces' skips hold the given names; the keys
+  found the same values: `kept_agrees` agrees, and the fields worked out a round are what they
+  were (6,780 against 6,790 on TodoMVC, above).
+
+**Measured** (release, each run in the capped scope; `ev_bench`, `textbench` with the prelude
+text of 9c4530e5 as in round 5; "before" is b691dbad, run in the same session; heap is the
+counted heap, MB of 1,048,576 bytes; "floor" the heap right after each collection):
+
+| | before | after |
+| --- | --- | --- |
+| two counters, 1,000 clicks | 9.4 s, mean 9.4 ms, RSS 557 MB, heap floor 40 → 344 MB (+0.34 MB an event) | 6.6–6.8 s, mean 6.6–6.8 ms, RSS 143 MB, heap floor 33 → 60 MB (+0.03 MB an event) |
+| TodoMVC, 1,000 clicks | 64.1 s, mean 64.1 ms, last click 125 ms, RSS 446 MB, heap floor 63 → 86–98 MB | 58.1–60.3 s, mean 58–60 ms, last click 98–100 ms, RSS 258 and 444 MB (two runs), heap floor 63 → 92–116 MB |
+| lex 60,000 chars | 27.24–27.38 G instructions, heap 70.0–73.2 MB, RSS 89 MB | 27.25–27.26 G instructions, heap 70.0–73.1 MB, RSS 89 MB |
+| parse 10,000 chars | 13.12–13.18 G instructions, heap 79.1–79.2 MB, RSS 95 MB | 13.09–13.10 G instructions, heap 79.1–79.3 MB, RSS 95 MB |
+
+(TodoMVC's RSS follows the highest heap between two collections, which is a click's work: the
+clicked row's whole `received` walked again; its heap floors were within each other's swings
+before and after. With a collection after every event, TodoMVC 300 clicks: RSS 141 → 87 MB.)
+(`ev_bench todomvc 1000` measured 551 MB RSS on page-eval; 446 MB here before the change.)
+
+Tests run: graph-compiler lib (64) and `sections` (806); graph `all` filtered to `event` and
+`book_examples` (149: `events_agree`, `event_examples`), and their ignored ones (two book
+examples ignored for OPEN_QUESTIONS 1 and 11 fail as before: `wrap` is not in the library);
+graph-html `all` with the slow cases (48, `kept_agrees` among them) and again `kept_agrees`
+with a collection after every event (`GRAPH_VOL_REPORT`); graph-web `todomvc` with the ignored
+`memory_per_event` (10; 40 clicks after 5 todos: 130 MB RSS). Not run: the full tiers.
+
+Left: TodoMVC's time a click still grows with the clicks (its rows walk their whole
+`received`); a meet with a struct whose field has the spelling of a name a finished struct's
+field reads, or a `:` of such a struct, would work that field out again in a scope the
+collector may have let go of (`E-LET-GO` there, never another value; none met).

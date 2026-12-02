@@ -672,9 +672,50 @@ is how the evaluator does the same work with less of it.
   read, and TodoMVC's kept program sent nothing where compiling it again sent a `Removal`.
   The two counters' page keeps growing (+0.3 MB an event) until a page node kept as data
   holds no scope, or such a copy takes the fields it does not change as they are
-  (OPEN_QUESTIONS 132).
+  (OPEN_QUESTIONS 132; built on `kept-copies`, below).
 - **Names are looked up as before** (tried: a 64-bit filter of each scope's names asked first;
   no fewer instructions).
+
+**Choices taken while building `kept-copies` (OPEN_QUESTIONS 132, decided (b); no further
+question needed; recorded here; IMPLEMENTATION_LOG, "Kept copies"):** no meaning changes; the
+kept program gives what compiling it again gives (`kept_agrees`, also with a collection after
+every event).
+
+- **A copy or a meet in a program kept for events takes the fields it does not change as they
+  are** (`Ev::settles_copies`, `settled_fields`): the rule of the plain way of working out
+  values, with its limits (only fields written by a piece in a place, kept for every way to
+  read, one value known; none when such a piece has conditions or a rule). Not in the program
+  the runtime compiles again for each event (what the kept one is checked against), nor inside
+  a choice made as the program runs, while only sets are asked, or lowered.
+- **Each field so given is put where the first piece that wrote it was** (`make_struct`), and
+  a field given its value where a literal writes it is listed where that literal writes it
+  (`events.rs`, `field_order`): a copy's fields come out in the order they were written, as
+  when they were worked out there (the todos page's `Insertion` listed its fields in another
+  order otherwise).
+- **The event collector follows a finished struct's pieces into their scopes only where a copy
+  or a meet may work a field out again** (`Marks::scopes_read`). Of a struct whose every field
+  is worked out and kept, with no rule and no condition left (`reads_no_scope`), and no field
+  that `twin_still` works out again in a later round (`log_fields`), the scope of a piece
+  written in a place is followed only when the piece writes a field whose statement reads
+  another field of the struct (or the whole value), or whose value is not one a copy takes as
+  it is; no copy reads the others again. A walk worked out whole is not followed into its
+  scope either (as in the plain collector). The two counters' page then holds no earlier
+  round's nodes (RSS 557 → 143 MB over 1,000 clicks).
+- **What the cut lets go of can never give another value**: a struct the event collector
+  emptied is not taken for a twin again (`forgotten`, as in the plain collector), and each of
+  its fields whose work read the log keeps an error in its place (`E-LET-GO`) instead of being
+  worked out again from a later round's names. (A meet with a struct one of whose fields has
+  the spelling of a name such a field reads, or a `:`, which keeps its pieces as written, would
+  work it out again there.) Neither TodoMVC nor the counters reach one, counted over 120 and
+  200 events with a collection after each.
+- **A twin held weakly is kept in use for the 8 rounds after the one it was made in**
+  (`WEAK_ROUNDS_KEPT`): before the cut every earlier round stayed alive through the scopes,
+  and a page whose rows go back and forth found the values of two clicks ago as twins (the
+  diff of TodoMVC's rows); with the cut they were freed and those diffs were worked out again
+  (twice the fields a round). Bounded, as the twins held strongly are (`ROUNDS_KEPT`).
+- **The things the runtime's last walk met, and the fields its values had at their last
+  steps, are roots of the event collector** (`ins.things`, `ins.pasts`): the runtime reads them
+  again at the next event.
 
 ## 8. Tooling as one graphlang program
 

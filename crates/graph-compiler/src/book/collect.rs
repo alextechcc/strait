@@ -247,7 +247,7 @@ impl Graph {
 /// or met with another (`{ ..s, x }`, `t: ParseToken` given a token), the struct made has its
 /// fields as given values but those a field written there changes (`settled_fields`): only
 /// those are worked out again in the scope, which then works out again what it forgot.
-fn reads_no_scope(sv: &StructV) -> bool {
+pub(crate) fn reads_no_scope(sv: &StructV) -> bool {
     let Ok(memo) = sv.memo.try_borrow() else {
         return false;
     };

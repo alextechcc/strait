@@ -7212,7 +7212,7 @@ evaluator leaves steps for it) better than a condition on the value; 52 stays op
 2026-12-01). Built: the book's "What a value already has" and "What is looked at is what is
 known" say so; question 52 notes the change.
 
-## 132. In a program kept for a run of events, what may a value made in an earlier event still read? (raised 2026-12-01 on branch `eval-cost-5`; decided the same day as recommended: (b))
+## 132. In a program kept for a run of events, what may a value made in an earlier event still read? (raised 2026-12-01 on branch `eval-cost-5`; decided the same day as recommended: (b); built on `kept-copies`)
 
 **What it is.** The event runtime keeps one evaluator for a whole run (`vol.rs`): each event
 is a new round, and a value made in an earlier round is that round's value, whole. A struct
@@ -7282,4 +7282,10 @@ keys. (c) costs memory where the others save it. (d) is today.
 the book wants nodes as data anyway.
 
 **Decided (b)** (coordinator, under the designer's "take every recommended path", 2026-12-01).
-Building it on branch `kept-copies`.
+**Built** on branch `kept-copies` (IMPLEMENTATION_LOG, "Kept copies"; DESIGN_TYPES §7, "Choices
+taken while building `kept-copies`"): a copy or a meet in the kept program takes the fields it
+does not change as they are; the event collector follows a finished struct's pieces into their
+scopes only where a copy may work a field out again; what it lets go of is never taken as a
+twin, and a field of it that read the log is an error (`E-LET-GO`) rather than another value.
+The two counters, 1,000 clicks: RSS 557 → 143 MB, heap after each collection +0.03 MB an event
+(was +0.34); `kept_agrees` passes, also with a collection after every event.

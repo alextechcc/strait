@@ -61,6 +61,10 @@ pub struct Walked {
 /// How deep `held_still` looks into the values a twin's fields hold.
 const HELD_DEPTH: u32 = 6;
 
+/// For how many rounds after the one it was made in a twin held weakly is kept in use by the
+/// collector (`vol_collect_now`).
+const WEAK_ROUNDS_KEPT: u64 = 8;
+
 /// How many walks of one `for` in one place are kept.
 const WALKS_KEPT: usize = 4;
 
@@ -766,19 +770,171 @@ fn structs_around(env: &Env) -> Vec<std::rc::Rc<StructV>> {
     out
 }
 
+/// The code of a field of a struct an earlier round worked out from the log, held only
+/// through a scope no copy or meet reads again (`Marks::scopes_read`), let go of by the
+/// collector, and asked again all the same (`forget_of_round`).
+pub const LET_GO: &str = "E-LET-GO";
+
+/// Empties the memos of `gone`, structs nothing the runtime holds reaches but, it may be,
+/// through the scopes of finished structs that no copy or meet of them reads again
+/// (`Marks::scopes_read`). A field such a struct worked out without reading the log is worked
+/// out again to the same value, if it is ever asked; one that read the log would read this
+/// round's names, not its own round's: it keeps an error in its place (`LET_GO`), never
+/// another value. Whether it has a value stays known (`state`), and it is not taken for the
+/// twin of a struct made later (`forgotten`: a twin found so would have its fields worked out
+/// again in its old scopes).
+fn forget_of_round(gone: Vec<std::rc::Rc<StructV>>) {
+    let mut taken = Vec::with_capacity(gone.len());
+    for sv in &gone {
+        sv.forgotten.set(true);
+        let log: Vec<String> = sv.rare(|r| {
+            let mut v: Vec<String> = r.read_log.iter().flatten().cloned().collect();
+            v.extend(r.root_fields.iter().flatten().cloned());
+            v
+        });
+        let mut memo = sv.memo.borrow_mut();
+        taken.push((std::mem::take(&mut *memo), sv.twin.borrow_mut().take()));
+        for f in log {
+            let e = super::Error::new(
+                LET_GO,
+                proc_macro2::Span::call_site(),
+                format!("`{f}` was worked out from the events of an earlier round and let go of: it cannot be worked out again in this one"),
+            );
+            memo.insert(memo_key_of(&f), Slot::Failed(Box::new(e)));
+        }
+        drop(memo);
+        if let Some(r) = sv.rare.borrow_mut().as_mut() {
+            r.read_log = None;
+            r.state_read_log = false;
+            r.root_fields = None;
+        }
+        // (a check under way is not kept: it is begun again)
+        if matches!(&*sv.state.borrow(), Some(Slot::Busy)) {
+            *sv.state.borrow_mut() = None;
+        }
+    }
+    drop(taken);
+    let mut gone = gone;
+    while let Some(sv) = gone.pop() {
+        drop(sv);
+    }
+}
+
 /// What the evaluator still uses, found from what it holds (`Ev::vol_collect`): every struct,
 /// list and scope reachable from its names, its caches and what the runtime holds.
-#[derive(Default)]
-struct Marks {
+struct Marks<'a> {
     structs: HashSet<usize>,
     /// The structs met that use another as their twin, with it.
     twinned: Vec<(std::rc::Rc<StructV>, std::rc::Rc<StructV>)>,
     others: HashSet<usize>,
     todo: Vec<V>,
     envs: Vec<Env>,
+    /// The names each statement reads (`Ev::stmt_free`), by its address.
+    free: &'a std::cell::RefCell<FastMap<usize, std::rc::Rc<BTreeSet<String>>>>,
+    /// Whether a struct's pieces are followed into their scopes only where a copy or a meet
+    /// may read them again (`scopes_read`); `GRAPH_VOL_ALL_SCOPES` follows every scope.
+    cut: bool,
 }
 
-impl Marks {
+impl<'a> Marks<'a> {
+    fn new(free: &'a std::cell::RefCell<FastMap<usize, std::rc::Rc<BTreeSet<String>>>>) -> Self {
+        Marks {
+            structs: HashSet::new(),
+            twinned: Vec::new(),
+            others: HashSet::new(),
+            todo: Vec::new(),
+            envs: Vec::new(),
+            free,
+            cut: std::env::var("GRAPH_VOL_ALL_SCOPES").is_err(),
+        }
+    }
+
+    fn stmt_free(&self, st: &std::rc::Rc<ast::Statement>) -> std::rc::Rc<BTreeSet<String>> {
+        let k = std::rc::Rc::as_ptr(st) as usize;
+        if let Some(f) = self.free.borrow().get(&k) {
+            return f.clone();
+        }
+        let mut free = BTreeSet::new();
+        super::strict::free_in_stmt(st, &BTreeSet::new(), &mut free);
+        let free = std::rc::Rc::new(free);
+        self.free.borrow_mut().insert(k, free.clone());
+        free
+    }
+
+    /// Which of `sv`'s pieces may have their statements worked out again in the scope they
+    /// are seen from (`None`: all of them). A copy or a meet of a struct takes the fields it
+    /// does not change as they are (`Ev::settled_fields`), so of a finished struct
+    /// (`collect.rs`, `reads_no_scope`: every field worked out and kept, no rule, no
+    /// condition left) none of whose fields is worked out again when it is found as a twin
+    /// in a later round (`log_fields`), only a field one of whose statements reads another
+    /// field of it (or the whole value), or whose value is not one to give as it is
+    /// (`settled_value`), may be worked out again in a copy: one that changes the field it
+    /// reads. A piece written in a place that writes none of those is never read in its scope
+    /// again, and what that scope holds is in use only if something else reaches it. (The
+    /// test is the copy's own, `settled_fields`: when it would give none of the fields, as
+    /// for a piece with conditions written in a place, every scope is followed.)
+    fn scopes_read(&self, sv: &StructV) -> Option<Vec<bool>> {
+        if !self.cut || !super::collect::reads_no_scope(sv) || !log_fields(sv).is_empty() {
+            return None;
+        }
+        let memo = sv.memo.try_borrow().ok()?;
+        let mut whole: Vec<String> = Vec::new();
+        for p in &sv.pieces {
+            if let Piece::Lit { group, .. } = p {
+                if let Some(n) = group.value_name.borrow().as_ref() {
+                    whole.push(n.clone());
+                }
+            }
+        }
+        // the fields a copy may work out again
+        let mut loose: HashSet<String> = HashSet::new();
+        for p in &sv.pieces {
+            let Piece::Lit { lit, skip, env, .. } = p else { continue };
+            let top = top_level(env);
+            if !top && !lit.conds.is_empty() {
+                return None;
+            }
+            for st in &lit.stmts {
+                let Some(n) = st.left.as_name() else {
+                    if top {
+                        continue;
+                    }
+                    return None;
+                };
+                let n = &n.name;
+                if skip.contains(n) || loose.contains(n) {
+                    continue;
+                }
+                let free = self.stmt_free(st);
+                if free.iter().any(|m| whole.contains(m) || (m != n && sv.has(m))) {
+                    loose.insert(n.clone());
+                    continue;
+                }
+                let val = match memo.get(n.as_str()) {
+                    Some(Slot::Done(v)) => Some(v),
+                    _ => match memo.get(format!("\u{6}{n}").as_str()) {
+                        Some(Slot::Done(v)) => Some(v),
+                        _ => None,
+                    },
+                };
+                if !val.is_some_and(super::eval::settled_value) {
+                    loose.insert(n.clone());
+                }
+            }
+        }
+        Some(
+            sv.pieces
+                .iter()
+                .map(|p| match p {
+                    Piece::Lit { lit, skip, env, .. } => {
+                        top_level(env)
+                            || lit.stmts.iter().any(|st| st.left.as_name().is_some_and(|n| !skip.contains(&n.name) && loose.contains(&n.name)))
+                    }
+                    _ => true,
+                })
+                .collect(),
+        )
+    }
     fn value(&mut self, v: &V) {
         self.todo.push(v.clone());
     }
@@ -819,8 +975,12 @@ impl Marks {
                 if !self.structs.insert(std::rc::Rc::as_ptr(sv) as usize) {
                     return;
                 }
-                for p in &sv.pieces {
+                // (the scopes a copy or a meet of it may still read: of a finished struct,
+                // those of the pieces that write a field it may work out again)
+                let read = self.scopes_read(sv);
+                for (i, p) in sv.pieces.iter().enumerate() {
                     match p {
+                        Piece::Lit { .. } if read.as_ref().is_some_and(|r| !r[i]) => {}
                         Piece::Lit { env, .. } => self.env(env),
                         Piece::Given { val, .. } => self.value(val),
                         Piece::Rule(r) => self.env(&r.env),
@@ -859,7 +1019,11 @@ impl Marks {
                 self.todo.extend(g.memo.borrow().iter().cloned());
                 match &g.kind {
                     GenKind::For { env, source, .. } => {
-                        self.env(env);
+                        // (a walk worked out whole reads its scope no more: its members are
+                        // its memo, as in the plain collector)
+                        if !(self.cut && g.ended.get() && !g.busy.get()) {
+                            self.env(env);
+                        }
                         self.value(source);
                     }
                     GenKind::Of { list } => self.todo.push(V::List(list.clone())),
@@ -921,17 +1085,46 @@ impl Ev {
 
     /// `vol_collect`, whatever was made since the last time.
     pub fn vol_collect_now(&mut self, roots: &[V]) {
-        let mut m = Marks::default();
+        let mut m = Marks::new(&self.stmt_free);
+        // what the runtime holds besides what it gave the inputs (`roots`): the things its
+        // last walk met, which it reads again for the next event, and the fields its values
+        // had at their last steps
+        if let Some(ins) = &self.ins {
+            for v in ins.things.values() {
+                m.value(v);
+            }
+            for (pasts, _) in ins.pasts.values() {
+                for (_, _, fields) in pasts.iter() {
+                    for (_, v) in fields.iter() {
+                        m.value(v);
+                    }
+                }
+            }
+        }
         for d in &self.defs {
             if let DefState::Done(v) = &*d.state.borrow() {
                 m.value(v);
             }
         }
+        // (a twin known by the addresses of the values it was given is held weakly: kept in
+        // use for the few rounds after the one it was made in, as a page whose rows go back
+        // and forth meets the values of two rounds ago again; before the collector followed
+        // only the scopes a copy reads, every earlier round's were kept through them)
+        let recent = self.vol.round.saturating_sub(WEAK_ROUNDS_KEPT);
         for h in self.twins.values() {
-            if let super::twins::Held::Kept(s, keep, _) = h {
-                m.value(&V::Struct(s.clone()));
-                for v in keep {
-                    m.value(v);
+            match h {
+                super::twins::Held::Kept(s, keep, _) => {
+                    m.value(&V::Struct(s.clone()));
+                    for v in keep {
+                        m.value(v);
+                    }
+                }
+                super::twins::Held::Weakly(w) => {
+                    if let Some(s) = w.upgrade() {
+                        if s.kept_round() > recent && !s.forgotten.get() {
+                            m.value(&V::Struct(s));
+                        }
+                    }
                 }
             }
         }
@@ -999,7 +1192,8 @@ impl Ev {
         self.rests.retain(|k, _| lists.contains(k));
         self.list_fits.retain(|(k, _, _), _| lists.contains(k));
         let gone = self.made.unmarked(&m.structs);
-        forget(gone);
+        drop(m);
+        forget_of_round(gone);
         self.vol.alive_after = self.made.alive();
     }
 }

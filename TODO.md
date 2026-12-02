@@ -46,20 +46,15 @@ Work that is decided and waiting to be built. Open design questions go in
       the time a click takes grows with the clicks: `walk_again` does not reuse a walk inside a
       struct that reads the input); a newest-first input is still copied whole each round
       (`program_at`) and the copy one step ago gets `steps[k..]` copied (`Ev::slice`); twins'
-      keys hold a list member by member. The two counters' page still grows, +0.3 MB an
-      event, RSS 85 → 557 MB over 1,000 clicks. Found (branch `eval-cost-5`, IMPLEMENTATION_LOG
-      "The evaluator's cost, round 5", point 4): about a hundred structs of every earlier
-      round stay, each reached by the same chain: a page node held as data (`plain_nodes`'
-      `plain`, a `Changed`'s `of` or `old`) → the scope its braces are seen from
-      (`plain_element`, `plain_node`, `plain_nodes` of the round it was made in) → that round's
-      watch → its `Changed` → `old`, the nodes of the round before → their scope → …. Not
-      following the scopes of a struct that reads them no more (as `collect.rs` does) cut it
-      (1,000 clicks in 141 MB, +0.04 MB an event) but is not sound in a program kept for
-      events: a copy or a meet of such a struct works every field out again in those scopes,
-      in a later round (TodoMVC's `kept_agrees` read a let-go row's `received` through one).
-      Ways that would be sound: a node kept as data that holds no scope (what `plain_node`
-      says it is for), or a copy in a program kept for events taking the fields it does not
-      change as they are (`settled_fields`, the plain way only now): OPEN_QUESTIONS 132.)
+      keys hold a list member by member. The two counters' page grew +0.3 MB an
+      event (RSS 85 → 557 MB over 1,000 clicks): each page node kept as data held the scope
+      it was made in, and so every earlier round (branch `eval-cost-5`). Built (branch
+      `kept-copies`, OPEN_QUESTIONS 132 (b), IMPLEMENTATION_LOG "Kept copies"): a copy or a
+      meet in the kept program takes the fields it does not change as they are, and the event
+      collector follows a finished struct's scopes only where a copy may work a field out
+      again; the counters run 1,000 clicks in 143 MB RSS, heap +0.03 MB an event. Left: a meet
+      or a `:` of such a struct that works a field out again in a scope let go of meets
+      `E-LET-GO` (none met); TodoMVC's time a click still grows with its rows' `received`.)
     - **Inputs keep every event** (branch `page-2`: built in part). Built: a field read through
       a copy only by its own statement and named nowhere else (the library's `sent`) is not kept
       in a thing's past (`Keep::unread`): a page's `sent`, every `Patch` it sent, was kept as data
