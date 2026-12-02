@@ -821,6 +821,43 @@ every event).
   takes a `quoted`, with highlights for both. The tree-sitter CLI was not at hand: the grammar
   is printed and checked as committed, not generated or run.
 
+### Choices taken while building `member-reads` (OPEN_QUESTIONS 139, phase 1; recorded here)
+
+- **Which `{ k: T for k in S }` is a rule.** A rule as before when `S` is a set of texts that
+  cannot be listed; now also when the `for` has one `in` part, its pattern is a bare name and
+  `S` is a set that is not walked: a struct that is not a list (`Money`; a struct is walked
+  only as `k: v in s`, so a bare name over one was refused before), a set of numbers that
+  has no end or is not whole (`Int`, `Nat`, `F64`, `Int: % 2 == 0`), a tag, a comparison or
+  a test (`> 0`), a union with any member that is not a name. Still walked: lists, ranges and
+  number sets that end, `in xs`, unions of names (`"a" | "b"`), sets of lists, and `_` (a
+  field nobody narrowed, read while only sets are asked, may be a list once given). No
+  program that built before changes meaning: each new case was refused before.
+- **`x[k]` by kind of key.** A text, and a whole number from 0, are read as before
+  (`read_by_name`, then the list's position): exactly `.name`, with the same errors. A name
+  nothing gives and no rule is about stays `E-NO-FIELD`, the "lint" 139 keeps. Any other key
+  of a struct that is not a list (a number below 0 or with a fraction, a struct, a tag, a
+  set) is the member its rules give (`rules.rs`, `member_of_named`): what each rule whose
+  keys hold the key writes, met; `None` where none is about it. A list keeps every read it
+  had (`xs[-1]`, `xs[i]` with `i` given by Rust): lists are untouched (Cons/Empty).
+- **A name read under a rule over numbers is its number**: `fib[30]` goes through
+  `read_by_name` as the field `"30"`, and a rule whose keys are not texts is asked about the
+  whole number the name spells (`rule_key_of_name`); `k` stands for the number.
+- **Members are kept in the struct's own memo** (`kept_member`), under a key no field's
+  name can be (`\u{2}`, the way it is read (`memo_prefix`), then the key's kind and value),
+  so the collector, `forget` and the busy checks treat them as they treat fields. A member
+  read again while it is worked out has no value (`E-NEVER`). Not kept: keys that are not a
+  number, a text or a tag with nothing in it (a struct key is worked out again on each
+  read), and anything in a run on events (`vol_on`, `ins`), whose rounds keep what each
+  read: there a member is worked out each time it is read.
+- **A set as the key.** A union of values gives the union of the members at each (each
+  read as `x[v]` is, names included: `p["x" | "y"]`). Any other set (or a key given by Rust)
+  is put for `k` as it is, narrowed to the rule's keys, with `None` beside it where only some
+  of it is (`Fit::Partly`) or where the program decides as it runs (`Fit::Test`). A rule
+  that reads its own members at such a key again inside itself (`fib[Nat]`) would need the
+  next without end: refused as not built (`rule_sets_open`), never worked on.
+- **Key given by Rust** (`double[n]`, `n` an input): worked out by the evaluator as a choice
+  of the member and `None`; it has no Rust form yet (phase 2: a `fn`, or a method).
+
 ## 8. Tooling as one graphlang program
 
 **Status (branch `tooling-1`, 2026-12-01).** Built: `tooling.graph`, in the library after

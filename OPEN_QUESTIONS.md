@@ -8380,6 +8380,38 @@ a struct field, a rule over positions an index, a rule over inputs a `fn` or met
 programs becomes `x[{ … }]` or `x.op[…]`; library results named otherwise (`parts`,
 `text_after`) become the member itself.
 
+**Built (branch `member-reads`, 2026-12-02), phase 1, the evaluator:** a rule over any set
+of keys that is not walked (numbers, a struct set such as `Money`, tags); `x[k]` at any key
+reads the member its rules give (`double[4]`, `a.plus[b]`, `joined[{ parts, by }]`); a key no
+rule is about gives `None`, and a literal name nothing gives keeps its error; two rules meet;
+a set of keys gives the set of members; each rule keeps its members per key, so `fib[90]`
+works out 91 members. Lists are untouched. A rule read at a key given by Rust lowers to Rust
+inline where it does not read itself (`twice: { n: Int32, d: double[n] }` is `self.inputs.n
+as i64 * 2`). Book page "Members at a key"; DESIGN_TYPES §7. Left: the library's
+`(x: { … }).value` reads and the operators as `a.add[b]` (TODO), and the point below.
+
+**Open, for phase 2: what Rust type a member that reads itself gives** (raised by the build,
+2026-12-02). *What it is:* `fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n -
+2] } for n in Nat }` read at `n` given by Rust (`nth: { n: UInt8, v: fib[n] }`) must become a
+Rust `fn fib(n: u8) -> ?`. The evaluator can make the `fn` the way it makes one for a struct
+that combines with itself (`self_call`: a template, its recursive reads `Term::Call`s), but
+it needs the set of the answer before the body is worked out, since the body reads its own
+answer. Worked out from the body, `fib`'s answers are `0 | 1 | (answer + answer)`: a set
+only induction says is `Nat`, and no Rust integer holds every `Nat`. *Other languages:*
+Rust, Haskell and OCaml ask for (or infer by unification) the type of a recursive
+function, and overflow is the program's own problem (`u64` wraps or panics); Lean and
+Agda ask for the type and prove termination. *Options:* (a) the rule says the set of its
+members, `{ n: UInt64: match n { … } for n in Nat }`, as a field that combines with itself
+says its set; a member outside it (`fib[94]`) has no value, as any narrowing; the read is
+refused until the set is said, with that help. (b) infer the set by iterating to a fixed
+point over sizes, widening to the next Rust integer: no program text, but the set changes
+silently with the body, and `Nat` has no Rust type to end in. (c) lower to `BigUint`:
+always right, slow, and pays for what most programs do not use. *Recommendation:* (a): it
+is what a field already does, no magic, and the Rust is the `fn` a Rust programmer would
+write (`fn fib(n: u8) -> u64`, with the overflow check the set implies). Memoizing that
+`fn` in Rust (a `HashMap` kept beside it) is then where the program says so
+(`build.memoize`), never by default.
+
 **Correction to 136 C (designer, 2026-12-02): `to` stays.** The designer never asked to remove
 `to`; the design pass inferred it from "no `id`". With identity by path, `to: counter` still
 works: it reads the value `counter`, and the runtime sends to the place where that value is
@@ -8425,3 +8457,34 @@ asked for and arrives as events: `sends: env.get[{ name: "HOME" }]` answers `Fou
 or `Missing`; `args.get` answers with the arguments. No snapshot rule, no free member read of
 the world; the language says exactly what the world does (the environment can change while the
 program runs, as `setenv` makes it).
+
+## 141. When is the program subscribed to a changing part of the world? (raised and decided by the designer, 2026-12-02)
+
+**What it is.** Under question 140 nothing from outside arrives unless asked for. A one-shot
+request (`env.get`, `files.read`) gives its answer and ends. Wanting the changes of something
+(an environment variable, a file, the clock) is a long-lived request, and the question is
+when it starts and stops: the designer asked whether a UI that no longer shows a changing value
+stops the events being delivered.
+
+**Decided** (designer: "Yes" to the recommendation): **a subscription is a value with an
+identity, live exactly while it is part of the running program**, as a held-open file is
+(question 140):
+
+```
+home: EnvWatch: { name: "HOME" };    // while this value exists, its changes arrive as events
+panel: match settings_open {
+    true  => SettingsPanel: { home: EnvWatch: { name: "HOME" }, … },
+    false => None,
+};
+```
+
+- The runtime subscribes when the value appears and unsubscribes when it stops being part of
+  the program (the panel's `match` gives `None`); appearing again makes a new subscription.
+- "Not shown" is not "gone": a value that exists keeps its subscription whether or not a page
+  shows it; to stop the events, the program makes the value conditional, so what is
+  subscribed is visible in the program's structure.
+- The optimizer may drop a subscription whose events nothing reads (no observable effect), as
+  the keep policy drops history nobody reads.
+- Elm recomputes `subscriptions : Model -> Sub Msg` and diffs them; React subscribes in an
+  effect and unsubscribes on unmount; reflex's `widgetHold` tears a replaced widget's
+  subscriptions down. This is the same, with the program's structure deciding.

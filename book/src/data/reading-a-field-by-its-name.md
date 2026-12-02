@@ -19,7 +19,9 @@ a position of a list, `rest` that many times and then `first`; a struct whose na
 both: `xs[0]` is `xs.first`, and `xs["len"]` is `xs.len`. Which one a number reads is what
 `for` already tells apart: a list is walked as its members in order, a struct as its fields by
 name ([Walking with for](../for/README.md)). Nothing here depends on how a name is spelt, and a
-name that cannot be written after `.`, such as `"+"`, is read the same way.
+name that cannot be written after `.`, such as `"+"`, is read the same way. A key that is
+no name (a struct, a number below 0 or with a fraction, a tag) reads the member a rule gives
+at it, or `None` ([Members at a key](members-at-a-key.md)).
 
 ## What it reads, for each kind of name
 

@@ -35,11 +35,16 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   the language before a statement's `:` is a name too (`for: "q"`); every codegen target
   byte-identical. Left: a quoted name with a `-` where Rust sees it (refused, "not built
   yet"); the tree-sitter grammar not run through the CLI.
-- [ ] **One read, the member at a key** (139): `x.name` / `x[k]`; members given by a rule over
+- [~] **One read, the member at a key** (139): `x.name` / `x[k]`; members given by a rule over
   any set of keys (`{ k: BODY for k in S }`); computations as members (`a.plus[b]`,
   `text.replace[{ … }]`); operators as reads (`a + b` is `a.add[b]`); no `.value`
   convention. Evaluator first (members keyed by any set, kept per key), then the library
-  and programs migrated. After 137.
+  and programs migrated. After 137. Branch `member-reads`: the evaluator built (rules over
+  any set of keys, `x[k]` at any key, `None` for a key no rule is about, sets of keys, each
+  rule's members kept per key; book page "Members at a key"; IMPLEMENTATION_LOG). Left: the
+  Rust `fn` for a rule that reads itself at keys from Rust (question 139's open point: the
+  set of its answer), the operators as reads, and the library's `(x: { … }).value` reads
+  (TODO, "Question 139: what is left").
 - [ ] **Defaults** (`Defaulted: { default }`, narrowed with `:`; a short operator later):
   components narrowed (`save: btn: { color: "primary" }`) instead of copied, no `is`
   conditions. To write up as its own question (138 on the f-string branch is taken).
@@ -57,7 +62,8 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
 - [ ] **The outside world** (140, decided 2026-12-02): every interaction is a request out and a
   stream of events back, ending in success or `Failed` (files: `Opened`/`Chunk`/`Ended`;
   env and args asked for too, as in Haskell); library folds (`whole_text`, `lines`); a file
-  held open is a value with an identity, closed when it stops being part of the program.
+  held open is a value with an identity, closed when it stops being part of the program;
+  a subscription likewise (141): live while part of the running program.
 - [ ] **Which events a value takes** (134, decided 2026-12-02: option 3): no list; the
   kinds a value's `match event` names are the events it takes, worked out by the compiler.
   `to` stays (`to: counter`, by path); an event with no `to` goes out to Rust (136 C (b)).

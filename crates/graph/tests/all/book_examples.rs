@@ -493,6 +493,35 @@ fn s4_structs_are_types_and_interfaces() {
     holds(&format!("{src}ok: m1 == 6f64;"), "ok");
 }
 
+/// Members at a key: a rule's member read with brackets (OPEN_QUESTIONS 139).
+#[test]
+fn s4_members_at_a_key() {
+    let double = "double: { n: n * 2 for n in Int };\n\na: double[4];   // 8\nb: double[-3];  // -6\n";
+    shows(double, "a", "8");
+    shows(double, "b", "-6");
+    let joined = "joined: {\n    key: (join: { parts: key.parts, by: key.by }).text\n    \
+                  for key in { parts: [Str; _], by: Str }\n};\n\n\
+                  dashed: joined[{ parts: [\"a\", \"b\", \"c\"], by: \"-\" }];  // \"a-b-c\"\n";
+    shows(joined, "dashed", "\"a-b-c\"");
+    let money = "Money: m: {\n    cents: Int,\n    \
+                 plus:  { other: Money: { cents: m.cents + other.cents } for other in Money },\n};\n\n\
+                 a:     Money: { cents: 300 };\nb:     Money: { cents: 450 };\n\
+                 total: a.plus[b];  // Money: { cents: 750 }\n";
+    shows(&format!("{money}c: total.cents;"), "c", "750");
+    holds(&format!("{money}ok: total is Money;"), "ok");
+    shows(&format!("{money}c: a.plus[b].plus[a].cents;"), "c", "1050");
+    let half = "half: { n: n / 2 for n in Int: % 2 == 0 };\n\n\
+                three: half[6];       // 3\nnone:  half[7];       // None\nsome:  half[7] ?? 0;  // 0\n";
+    shows(half, "three", "3");
+    shows(half, "none", "None");
+    shows(half, "some", "0");
+    does_not_build("half: { n: n / 2 for n in Int: % 2 == 0 };\nv: half.x;");
+    does_not_build("half: { n: n / 2 for n in Int: % 2 == 0 };\nv: half[\"x\"];");
+    let fib = "fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat };\n\n\
+               big: fib[90];  // 2880067194370816120\n";
+    shows(fib, "big", "2880067194370816120");
+}
+
 #[test]
 fn s4_brands() {
     let src = "metres: id;\nfeet:   id;\n\

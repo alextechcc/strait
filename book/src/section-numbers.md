@@ -23,7 +23,7 @@ the last `Language.md`, where 2.1 was Doc comments.
 | 3.7 Where a name is looked for | [Where a name is looked for](names/where-a-name-is-looked-for.md) |
 | 3.8 Conditions | [Conditions](set-operations/conditions.md) |
 | 4. Data structures | [Data structures](data/README.md) |
-| 4.1 Lists | [Lists](data/lists.md), [Reading a field by its name](data/reading-a-field-by-its-name.md) |
+| 4.1 Lists | [Lists](data/lists.md), [Reading a field by its name](data/reading-a-field-by-its-name.md), [Members at a key](data/members-at-a-key.md) |
 | 4.2 Again and again | [Again and again](data/again-and-again.md) |
 | 4.3 Ranges | [Ranges](data/ranges.md) |
 | 4.4 Structs | [Types and interfaces](structs/types-and-interfaces.md) |

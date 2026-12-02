@@ -1172,8 +1172,9 @@ WALKTHROUGH.md.
 
 ## f-strings are templates: what is left (branch `fstring-template`, OPEN_QUESTIONS 137–139)
 
-- **Question 139's reads** (`x[k]`, a member given by a rule) are a later branch; `format` and
-  the library's `(x: { … }).value` reads stay as they are until then.
+- **Question 139's reads** (`x[k]`, a member given by a rule) are built in the evaluator
+  (branch `member-reads`); `format` and the library's `(x: { … }).value` reads stay as they
+  are until the migration ("Question 139: what is left").
 - **"`Str` holds templates" is the evaluator's rule** (`templates.rs`, by `Template`'s provided
   `text` among a value's pieces), as lists are known by `Empty` and `Cons`: `Str` is a leaf the
   prelude cannot write.
@@ -1208,3 +1209,33 @@ WALKTHROUGH.md.
   over. A quoted `"aria-hidden"` is written as spelt and no rule is about it.
 - **A field named by a word of the language** is read through the value's name inside its own
   braces (`v: { for: Str, x: v.for }`), as an `id` field is; bare it is the word.
+
+- **graph-web finds a template by the name `Template`** (`definition.rs:173`, `values.rs:913`:
+  `n.name == "Template"`), a spelling read in the tooling. Find it by what made it, as the
+  evaluator does (found merging `fstring-template`, 2026-12-02).
+
+## Question 139: what is left (branch `member-reads`, phase 1 built)
+
+- **The Rust form of a rule read at a key from Rust that reads itself** (`fib[n]`, `n`
+  given by Rust): today `E-UNSUPPORTED` ("each read needs the next"). Waits on question 139's
+  open point (recommended: the rule says the set of its members, `{ n: UInt64: … for n in Nat
+  }`); then a `fn` made as `self_call` makes one (a template, `Term::Call`s), a target
+  hand-written first, memoized in Rust only where the program says so (`build.memoize`). A
+  rule that does not read itself already lowers inline (`self.inputs.n as i64 * 2`).
+- **Operators as reads** (`a + b` is `a.add[b]`, `a ?? b` is `a.or[b]`): the prelude's
+  `number_operators`, `text_operators`, `bool_operators`, `list_operators`, `id_operators`
+  and `float_operators` written as rules over the other side, `Operator` and the families
+  (`Addable` …) restated, the evaluator's operator dispatch (`opfields.rs`: "the other side
+  may answer") and the lowering moved to the member read, the units case study and the
+  book's `Money` (`add: { left, right, value }`) rewritten. Not mechanical: one branch.
+- **The library's `(x: { … }).value` reads**, to become `x[{ … }]` or `x.op[…]` (and results
+  named otherwise, `parts`, `text_after`, the member itself). Counted 2026-12-02 as
+  `).value` occurrences: `graphlang.graph` 239, `parse.graph` 399, `tooling.graph` 347,
+  `html.graph` 30, 15 other `.graph` files under `crates/` (91 together; 1,106 under
+  `crates/` in all), the book 71, `examples/` 39. Not migrated yet (the brief: list first).
+- **A struct key is not kept** (`joined[{ parts, by }]` is worked out again on each read):
+  a member is kept by key only for a number, a text, a tag or another value of one piece.
+  Keeping by a struct key needs the struct's sameness (`twins.rs`) as the key.
+- **A member is not kept in a run on events** (`vol_on`): each read works it out again. To
+  keep it per round, as fields are (`read_log`), when a program on events reads one often.
+

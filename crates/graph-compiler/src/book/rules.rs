@@ -1,16 +1,21 @@
-//! Rules: a `for` in braces over a set of names that cannot be listed (book section 7,
-//! "Rules").
+//! Rules: a `for` in braces over a set that is not walked (book, "Rules" and "Members at a
+//! key"; OPEN_QUESTIONS 139).
 //!
 //! `{ k: T for k in S }` with `S` a set of texts that cannot be listed (`Str`, a regex
-//! `r"…"`, either narrowed: `Str: != "x"`) writes no field. It says what any field with such a name is: wherever a struct
-//! that holds the rule has a field whose name is in `S`, that field is also a `T` (worked out
-//! with `k` the field's name). So
+//! `r"…"`, either narrowed: `Str: != "x"`) or any other set that is not walked (numbers,
+//! `Money`, `_`: `keys_of_a_rule`) writes no field. It says what the member at any key in `S`
+//! is: `T`, worked out with `k` standing for the key. So
 //!
 //! - `:` narrows the fields that are there (`Deep: { a: 6, b: { c: 7 } }`), and an empty
 //!   one is reported with the rule that emptied it;
 //! - `is` and `match` test the fields that are there (`sets.rs`, `fits_rules`);
-//! - a name nobody gave, read under a rule, is what the rule says such a field is: not known
-//!   yet; a rule that says `never` says there is no such field (the prelude's `Closed`).
+//! - a name nobody gave, read under a rule, is what the rule says such a field is, the
+//!   whole set; a rule that says `never` says there is no such field (the prelude's `Closed`);
+//! - `x[key]` with any key in `S` is `T` with `k` standing for `key` (`member_by_rules`):
+//!   `double[4]`, `a.plus[b]`, `fib[30]`. Two rules about a key meet; a key no rule is
+//!   about gives `None`; a set of keys gives the set of the members; each member at a key
+//!   that is one value is kept in the struct's memo, so a rule that reads its own members
+//!   works each out once.
 //!
 //! The rule is kept as a piece of the struct (`Piece::Rule`): nothing is walked.
 
@@ -22,8 +27,9 @@ use proc_macro2::Span;
 use std::rc::Rc;
 
 impl Ev {
-    /// `{ e for p in s, … }` where `s` is a set of names that cannot be listed: the rule it
-    /// says, as a struct with no field written. `None` when `s` is something a `for` walks.
+    /// `{ e for p in s, … }` where `s` is a set that is not walked (`keys_of_a_rule`): the
+    /// rule it says, as a struct with no field written. `None` when `s` is something a `for`
+    /// walks.
     pub(crate) fn struct_rule(&mut self, f: &ast::For, env: &Env, span: Span) -> R<Option<V>> {
         let ast::Clause { list, pattern, .. } = &f.clauses[0];
         let src = self.eval(list, env)?;
@@ -31,11 +37,11 @@ impl Ev {
             V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
             other => other,
         };
-        if !names_that_cannot_be_listed(&src) {
+        if !names_that_cannot_be_listed(&src) && !(f.clauses.len() == 1 && self.keys_of_a_rule(&src, &f.clauses[0])?) {
             return Ok(None);
         }
-        let say = "a `for` in braces over a set that cannot be listed writes no field: it says \
-                   what any field with such a name is, written `{ k: T for k in S }`";
+        let say = "a `for` in braces over a set that is not walked writes no field: it says \
+                   what the member at any key in the set is, written `{ k: T for k in S }`";
         if f.clauses.len() > 1 {
             return err("E-RULE", span, format!("{say}, with one `in` part"));
         }
@@ -79,6 +85,7 @@ impl Ev {
             span,
             owner,
             whole: None,
+            kept: Default::default(),
         });
         Ok(Some(V::Struct(StructV::new(
             vec![Piece::Rule(rule)],
@@ -87,9 +94,9 @@ impl Ev {
         ))))
     }
 
-    /// What the rule says a field named `f` is, when `f` is one of its names.
-    /// `this` is the struct the field is read from: the value the definition's name means
-    /// (`RuleV::whole`).
+    /// What the rule says a field named `f` is, when `f` is one of its keys
+    /// (`rule_key_of_name`). `this` is the struct the field is read from: the value the
+    /// definition's name means (`RuleV::whole`).
     pub(crate) fn rule_value(
         &mut self,
         r: &Rc<RuleV>,
@@ -97,20 +104,37 @@ impl Ev {
         this: Option<&Rc<StructV>>,
         span: Span,
     ) -> R<Option<V>> {
-        let name = super::forc::field_name_value(f);
-        // a field name is a text; one written as a number is a position
-        let as_text = V::Val(Value::Str(Rc::from(f)));
-        let fit = match self.fits(&as_text, &r.names, span)? {
-            Fit::Yes => Fit::Yes,
-            // a position is a number, which a set of texts says nothing of
-            _ if !matches!(name, V::Val(Value::Str(_))) => Fit::No,
-            _ => self.fits(&name, &r.names, span)?,
-        };
-        if fit != Fit::Yes {
-            return Ok(None);
+        match self.rule_key_of_name(r, f, span)? {
+            Some(key) => self.rule_at_kept(r, key, this, span).map(Some),
+            None => Ok(None),
         }
+    }
+
+    /// The key the name `f` is to the rule, when it is one of its keys: the text `f`, or,
+    /// for a rule whose keys are not texts, the whole number `f` spells (a field's name
+    /// written as a number is a position, `forc::field_name_value`).
+    pub(crate) fn rule_key_of_name(&mut self, r: &Rc<RuleV>, f: &str, span: Span) -> R<Option<V>> {
+        let as_text = V::Val(Value::Str(Rc::from(f)));
+        if self.fits(&as_text, &r.names, span)? == Fit::Yes {
+            return Ok(Some(as_text));
+        }
+        // a position is a number, which a set of texts says nothing of
+        let name = super::forc::field_name_value(f);
+        if matches!(name, V::Val(Value::Num(_)))
+            && !names_that_cannot_be_listed(&r.names)
+            && self.fits(&name, &r.names, span)? == Fit::Yes
+        {
+            return Ok(Some(name));
+        }
+        Ok(None)
+    }
+
+    /// What the rule says its member at `key` is: what it writes, worked out with its name
+    /// (`k` of `{ k: T for k in S }`) standing for `key`. The caller has seen that `key` is
+    /// in the rule's keys.
+    pub(crate) fn rule_at(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>) -> R<V> {
         let mut m = Locals::default();
-        m.insert(r.name.clone(), as_text);
+        m.insert(r.name.clone(), key);
         let env = match (&r.whole, this) {
             (Some(group), Some(this)) => push(
                 &r.env,
@@ -122,8 +146,7 @@ impl Ev {
             _ => r.env.clone(),
         };
         let env2 = push(&env, Frame::Local(m));
-        let v = self.eval(r.value.get(), &env2)?;
-        Ok(Some(v))
+        self.eval(r.value.get(), &env2)
     }
 
     /// What the rules of a struct say a field named `f` is, when one of them is about it; a
@@ -141,6 +164,235 @@ impl Ev {
             }
         }
         Ok(acc)
+    }
+
+    /// Whether a rule of `sv` is about the name `f` (`rule_key_of_name`).
+    pub(crate) fn rules_about(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<bool> {
+        for i in 0..sv.pieces.len() {
+            let Piece::Rule(r) = &sv.pieces[i] else { continue };
+            let r = r.clone();
+            if self.rule_key_of_name(&r, f, span)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// `b[key]` where `b` is a struct whose members are named (not a list) and `key` is no
+    /// name it may have: the member at `key` (`member_by_rules`). A set of keys each of which
+    /// is one value gives the set of the members at each. `None` (the Rust `Option`) where
+    /// `b` is not such a struct: a list, read by position as before.
+    pub(crate) fn member_of_named(&mut self, b: &V, key: &V, span: Span) -> R<Option<V>> {
+        match b {
+            V::Lazy(i) => match self.resolve_lazy(*i)? {
+                Some(v) => self.member_of_named(&v, key, span),
+                None => Ok(None),
+            },
+            V::Struct(sv) if !self.struct_is_list(sv)? => {
+                // a key that arrives, one of a few values: the member at each, chosen as the
+                // program runs by which it is (the last one where nothing else is left)
+                if let V::Res(_, set) = key {
+                    if let Some(vals) = few_values(set) {
+                        let mut it = vals.into_iter().rev();
+                        let last = it.next().expect("a set of values is not empty");
+                        let mut acc = self.index(b.clone(), last, span)?;
+                        for x in it {
+                            let v = self.index(b.clone(), x.clone(), span)?;
+                            let c = self.compare(ast::Compare::Eq, key.clone(), x, span)?;
+                            acc = match c.bool_val() {
+                                Some(true) => v,
+                                Some(false) => acc,
+                                None => match self.term_of(&c) {
+                                    Some(t) => self.choice(t, v, acc),
+                                    None => V::union(vec![v, acc]),
+                                },
+                            };
+                        }
+                        return Ok(Some(acc));
+                    }
+                }
+                if let V::Union(xs) = key {
+                    if xs.iter().all(|x| matches!(x, V::Val(_))) {
+                        let mut out = Vec::with_capacity(xs.len());
+                        for x in xs.iter() {
+                            out.push(self.index(b.clone(), x.clone(), span)?);
+                        }
+                        return Ok(Some(V::union(out)));
+                    }
+                }
+                Ok(Some(match self.need_struct(sv.clone(), span)? {
+                    V::Struct(sv) => self.member_by_rules(&sv, key.clone(), span)?,
+                    V::Guarded(c, x) => match &*x {
+                        V::Struct(sv) => {
+                            let v = self.member_by_rules(sv, key.clone(), span)?;
+                            super::eval::guard(c, v)
+                        }
+                        _ => V::Never,
+                    },
+                    _ => V::Never,
+                }))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// `x[key]` of a struct whose members are named (not a list), with `key` not a name it
+    /// may have (not a text, nor a whole number from 0: a number below 0 or with a fraction,
+    /// a struct, a tag, a set of keys): the member its rules say is at `key` (OPEN_QUESTIONS
+    /// 139). Two rules about the key meet, as a field written twice does; where no rule is
+    /// about it the member is `None`, as past the end of a list. Each rule keeps its member
+    /// at a key that is one value (`rule_at_kept`).
+    pub(crate) fn member_by_rules(&mut self, sv: &Rc<StructV>, key: V, span: Span) -> R<V> {
+        self.rules_at(sv, &key, span)
+    }
+
+    /// What the rules of `sv` say its member at `key` is (`member_by_rules`).
+    fn rules_at(&mut self, sv: &Rc<StructV>, key: &V, span: Span) -> R<V> {
+        let none = self.none_value();
+        let mut acc: Option<V> = None;
+        let mut some_not = false;
+        for i in 0..sv.pieces.len() {
+            let Piece::Rule(r) = &sv.pieces[i] else { continue };
+            let r = r.clone();
+            let t = match self.fits(key, &r.names, span)? {
+                Fit::Yes => self.rule_at_key(&r, key.clone(), sv, span)?,
+                Fit::No => continue,
+                // some keys of a set are the rule's: their members, and `None` for the others
+                Fit::Partly => {
+                    some_not = true;
+                    let at = self.meet(key.clone(), r.names.clone(), span)?;
+                    self.rule_at_key(&r, at, sv, span)?
+                }
+                // a key known as the program runs: its member where it is one of the rule's
+                Fit::Test(c) => {
+                    let at = self.meet(key.clone(), r.names.clone(), span)?;
+                    let t = self.rule_at_key(&r, at, sv, span)?;
+                    self.choice(c, t, none.clone())
+                }
+            };
+            acc = Some(match acc {
+                None => t,
+                Some(a) => self.meet(a, t, span)?,
+            });
+        }
+        Ok(match acc {
+            None => none,
+            Some(v) if some_not => V::union(vec![v, none]),
+            Some(v) => v,
+        })
+    }
+
+    /// `rule_at`, for a key that may be a set of many keys: such a member, read again while
+    /// it is worked out (`fib[n - 1]` with `n` any of `Nat`), would need the next without
+    /// end, and is not built.
+    fn rule_at_key(&mut self, r: &Rc<RuleV>, key: V, sv: &Rc<StructV>, span: Span) -> R<V> {
+        if matches!(key, V::Val(_)) {
+            return self.rule_at_kept(r, key, Some(sv), span);
+        }
+        let id = Rc::as_ptr(r) as usize;
+        if self.rule_sets_open.contains(&id) {
+            return super::eval::unsupported(
+                span,
+                "a member at a key that is a set of many keys (or known only as the program \
+                 runs), whose rule reads its own members at such keys again: each read needs \
+                 the next",
+            );
+        }
+        self.rule_sets_open.push(id);
+        let v = self.rule_at(r, key, Some(sv));
+        self.rule_sets_open.pop();
+        v
+    }
+
+    /// `rule_at`, kept by the rule per key (`RuleV::kept`) when the key is one value: asked
+    /// again, it is what was found, an error included. A member read again while it is
+    /// worked out needs itself, and has no value. Not kept: a rule that reads the value its
+    /// definition names (`RuleV::whole`, whose members depend on the struct read), and
+    /// anything in a run on events (`vol_on`, `ins`), whose rounds keep what each read.
+    pub(crate) fn rule_at_kept(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>, span: Span) -> R<V> {
+        let V::Val(k) = &key else { return self.rule_at(r, key, this) };
+        if r.whole.is_some() || self.vol_on() || self.ins.is_some() {
+            return self.rule_at(r, key, this);
+        }
+        let mk = (self.memo_prefix(), k.clone());
+        match r.kept.borrow().get(&mk) {
+            Some(Slot::Done(v)) => return Ok(v.clone()),
+            Some(Slot::Failed(e)) => return Err((**e).clone()),
+            Some(Slot::Busy) => {
+                return err(
+                    "E-NEVER",
+                    span,
+                    "this member needs itself: working it out reads it again, so it has no value",
+                )
+            }
+            None => {}
+        }
+        r.kept.borrow_mut().insert(mk.clone(), Slot::Busy);
+        let v = self.rule_at(r, key, this);
+        let slot = match &v {
+            Ok(v) => Slot::Done(v.clone()),
+            Err(e) => Slot::Failed(Box::new(e.clone())),
+        };
+        r.kept.borrow_mut().insert(mk, slot);
+        v
+    }
+
+    /// Whether `src`, walked by `{ k: T for k in src }`, is the keys of a rule rather than
+    /// something the `for` walks to write fields: a set whose members are not names that
+    /// can be listed. A struct that is not a list (`Money`, the set of every value it
+    /// says; a struct is walked only as its fields, `for k: v in s`), a set of numbers that
+    /// does not end or is not whole (`Nat`, `Int`, `F64`), tags. A list, a range and a
+    /// set that can be listed (`in xs`, `0..5`) are walked as before.
+    pub(crate) fn keys_of_a_rule(&mut self, src: &V, clause: &ast::Clause) -> R<bool> {
+        if clause.fields || !matches!(clause.pattern.kind, ast::PatternKind::Name(_)) {
+            return Ok(false);
+        }
+        self.rule_keys(src)
+    }
+
+    fn rule_keys(&mut self, src: &V) -> R<bool> {
+        use crate::value::Desc;
+        Ok(match src {
+            V::Struct(sv) => !self.struct_is_list(sv)?,
+            V::Ty(d) => match &**d {
+                // a range that ends is walked; a set of lists from Rust is lists
+                Desc::Range { lo: Some(_), hi: Some(_), whole: true } => false,
+                Desc::Never | Desc::VecT(..) | Desc::Array(..) | Desc::MapT(_) | Desc::Extern(_) => false,
+                _ => true,
+            },
+            V::Num(ns) => !(ns.is_whole() && ns.members(100_000).is_some()),
+            // (not `_`: a field nobody narrowed, read while only sets are asked, may be a
+            // list once it is given)
+            V::Cmp(..) | V::Sect(_) | V::Regex(_) => true,
+            V::Val(Value::Tag(..)) => true,
+            // a union of names that can be listed (`"a" | "b"`) is walked; one with any
+            // other member is keys
+            V::Union(xs) => {
+                let mut any = false;
+                for x in xs.iter() {
+                    let named = matches!(x, V::Val(Value::Str(_)))
+                        || matches!(x, V::Val(Value::Num(r)) if crate::value::is_whole(r));
+                    if !named {
+                        if super::lists::is_list_value(x) || !self.rule_keys(x)? && !matches!(x, V::Val(_)) {
+                            return Ok(false);
+                        }
+                        any = true;
+                    }
+                }
+                any
+            }
+            V::Inter(xs) => {
+                let mut any = false;
+                for x in xs.iter() {
+                    if super::lists::is_list_value(x) || matches!(x, V::Listed(_) | V::Gen(..) | V::Res(..)) {
+                        return Ok(false);
+                    }
+                    any |= self.rule_keys(x)?;
+                }
+                any
+            }
+            _ => false,
+        })
     }
 
     /// Notes that the rule `r` left the field `f` of `sv` empty, where it had `before`: the
@@ -208,6 +460,18 @@ pub(crate) struct RuleRefusal {
     pub was: Option<String>,
     /// What the rule says of the field is `never`: no member has that name.
     pub none: bool,
+}
+
+/// The members of a set of a few values, each one value (`2 | 3`, `"a" | Red`).
+fn few_values(set: &V) -> Option<Vec<V>> {
+    match set {
+        V::Val(_) => Some(vec![set.clone()]),
+        V::Union(xs) if xs.len() <= 64 && xs.iter().all(|x| matches!(x, V::Val(_))) => Some(xs.to_vec()),
+        V::Num(ns) => ns
+            .members(64)
+            .map(|ms| ms.into_iter().map(|n| V::Val(Value::Num(Rc::new(n)))).collect()),
+        _ => None,
+    }
 }
 
 /// The rule of a struct that is a rule and nothing else (no field written), when it is one.

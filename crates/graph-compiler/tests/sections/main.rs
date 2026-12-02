@@ -49,6 +49,7 @@ mod s13_left;
 // not a section: what an error says
 mod messages;
 mod s04_fields_by_name;
+mod s04_members_at_a_key;
 mod dependent_in;
 mod errors_and_left;
 mod events;
