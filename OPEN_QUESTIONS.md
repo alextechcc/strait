@@ -8749,3 +8749,46 @@ the key is a pattern, as in `match`; the value's set sits where every field's se
 option C's rules from several libraries are plain statements that meet. Keep (a)'s comprehension
 for building a struct from a list.
 
+
+## 144. Does `Recurrence` go, now that a rule can read itself? (raised by the designer, 2026-12-02; open)
+
+*What it is.* `Recurrence` (events.graph) is a struct over a list `steps`, newest first, whose
+fields read their own earlier steps through `history[1]`, `history[2]`: `history` is
+`[{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1]`, the same struct given shorter lists.
+That is a rule keyed by the list, reading itself at its tail. With rules that read themselves
+(139) it can be written without a library type:
+
+```
+// today
+Monitor: Recurrence: {
+    steps: [F64; _],
+    pressure: match steps { [] => 50f64, [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount },
+    smooth:   match steps { [] => 50f64, [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25 },
+    rate:     match steps { [] => 0f64, [_, ..] => pressure - history[1].pressure },
+};
+monitor: Monitor: { steps: means };
+
+// as a rule (143 (d)), the base case once
+monitor[steps: [F64; _]]: match steps {
+    []             => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
+    [mean, ..rest] => {
+        before:   monitor[rest],
+        pressure: (channel: { cal: calibration[0], count: mean }).pressure.amount,
+        smooth:   before.smooth + (pressure - before.smooth) * 0.25,
+        rate:     pressure - before.pressure,
+    },
+};
+now: monitor[means];
+```
+
+`history[k]` is `monitor[steps[k..]]`. *Other languages:* Haskell writes this as a fold
+(`foldr step base`) or plain recursion on the list; Elm's `update` is the same fold, given one
+message at a time; none has a separate "recurrence" type. *What it needs:* the folds pass
+(DESIGN_OPTIMIZER §11) to take a list's tail as "one key back" (so the rule becomes one running
+value, as `KeptValue` keeps `Recurrence` today) and members that are structs (built for numbers
+and Bools only). `before` is an ordinary field of the result, so a reader can follow it back, as
+`state` in a handler. *Options:* (a) `Recurrence` goes; every use (`Monitor`, `Board`, `Throttled`,
+the State chapter's `ExpFilter`) becomes a rule keyed by its list. (b) Keep `Recurrence` as a
+library name written as such a rule, for programs that like `history[1]`. (c) Keep it as is.
+`EventHandler`'s `state`/`states` (135) are the same construction over `steps`; they keep their
+names whatever is chosen here. *Recommendation:* (a), after 143 is settled.
