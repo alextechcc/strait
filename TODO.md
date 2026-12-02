@@ -1357,4 +1357,3 @@ WALKTHROUGH.md.
   reports for `PortParser`) already fail on `book-implementation-wip` (2026-12-02).
 - **A text's box in a cell's inline slot** stays one line tall (the hint it is in is one line
   of the editor): a text of several lines is written in the Inputs pane or the Application tab.
-||||||| b7f1db23
