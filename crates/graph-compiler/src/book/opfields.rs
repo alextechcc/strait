@@ -27,7 +27,7 @@ use std::rc::Rc;
 /// Whether a name is one of the library's tags (`None: id;` … in `prelude.graph`).
 pub fn is_library_tag(name: &str) -> bool {
     thread_local! {
-        static NAMES: Vec<String> = match graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE) {
+        static NAMES: Vec<String> = match super::library::library_program() {
             Ok(p) => p
                 .items
                 .iter()

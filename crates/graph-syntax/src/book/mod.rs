@@ -7,6 +7,7 @@
 pub mod ast;
 pub mod data;
 pub mod operators;
+pub mod packed;
 pub mod parse;
 pub mod silence;
 mod show;

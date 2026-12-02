@@ -246,8 +246,34 @@ fn mk(kind: ExprKind, span: Span) -> Expr {
     Expr { kind, span }
 }
 
+/// The symbol (`operators::SYMBOLS`) the tokens `toks` begin with: the longest one their
+/// punctuation spells, each character but the last written straight before the next.
+fn symbol_at(toks: &[TokenTree]) -> Option<&'static str> {
+    let Some(TokenTree::Punct(first)) = toks.first() else {
+        return None;
+    };
+    let first = first.as_char();
+    let punct_at = |k: usize, c: char| matches!(toks.get(k), Some(TokenTree::Punct(p)) if p.as_char() == c);
+    let joint_at = |k: usize| matches!(toks.get(k), Some(TokenTree::Punct(p)) if p.spacing() == Spacing::Joint);
+    let mut best: Option<&'static str> = None;
+    for s in operators::SYMBOLS {
+        if !s.starts_with(first) || best.is_some_and(|b| b.len() >= s.len()) {
+            continue;
+        }
+        let n = s.chars().count();
+        let spelt = s.chars().enumerate().all(|(k, c)| punct_at(k, c) && (k + 1 == n || joint_at(k)));
+        if spelt {
+            best = Some(s);
+        }
+    }
+    best
+}
+
 struct Parser {
     toks: Vec<TokenTree>,
+    /// The symbol each token begins (`operators::SYMBOLS`, `sym`), worked out once for each
+    /// token: the parser asks it at a token many times over.
+    syms: Vec<Option<&'static str>>,
     pos: usize,
     /// The `///` lines written just before the token at each position (doc comments are
     /// not tokens of the grammar).
@@ -274,6 +300,7 @@ impl Parser {
     fn new(ts: TokenStream, end: Span) -> Self {
         let mut p = Parser {
             toks: Vec::new(),
+            syms: Vec::new(),
             pos: 0,
             docs: Default::default(),
             file_docs: Default::default(),
@@ -290,7 +317,8 @@ impl Parser {
     /// as Rust's tokenizer writes `///` and `//!`) is noted instead, the `///` lines with the
     /// token that follows them. Lines with nothing after them in their group are dropped.
     fn take_tokens(&mut self, ts: TokenStream) {
-        let all: Vec<TokenTree> = ts.into_iter().collect();
+        let mut all: Vec<TokenTree> = ts.into_iter().collect();
+        self.toks.reserve(all.len());
         let mut pending: Vec<String> = Vec::new();
         let mut i = 0;
         while i < all.len() {
@@ -311,9 +339,13 @@ impl Parser {
             if !pending.is_empty() {
                 self.docs.insert(self.toks.len(), std::mem::take(&mut pending));
             }
-            self.toks.push(all[i].clone());
+            // (each token is looked at once more, as the doc comment before a later one: a
+            // `#` and what follows it, never a token already kept)
+            let t = std::mem::replace(&mut all[i], TokenTree::Punct(proc_macro2::Punct::new('#', Spacing::Alone)));
+            self.toks.push(t);
             i += 1;
         }
+        self.syms = (0..self.toks.len()).map(|k| symbol_at(&self.toks[k..])).collect();
     }
     /// The parser of a whole text: the end is at its last token.
     fn top(ts: TokenStream) -> Self {
@@ -326,6 +358,7 @@ impl Parser {
     fn sub(&self, ts: TokenStream, end: Span) -> Self {
         let mut p = Parser {
             toks: Vec::new(),
+            syms: Vec::new(),
             pos: 0,
             docs: Default::default(),
             file_docs: self.file_docs.clone(),
@@ -367,26 +400,7 @@ impl Parser {
     /// spells, each character but the last written straight before the next. `<=` is one
     /// symbol, `< =` two, and `->` is not `-`.
     fn sym(&self) -> Option<&'static str> {
-        // (asked very often, mostly where no punctuation is: the first char looked at first)
-        let Some(TokenTree::Punct(first)) = self.tok(0) else {
-            return None;
-        };
-        let first = first.as_char();
-        let mut best: Option<&'static str> = None;
-        for s in operators::SYMBOLS {
-            if !s.starts_with(first) || best.is_some_and(|b| b.len() >= s.len()) {
-                continue;
-            }
-            let n = s.chars().count();
-            let spelt = s
-                .chars()
-                .enumerate()
-                .all(|(k, c)| self.punct_at(k, c) && (k + 1 == n || self.joint_at(k)));
-            if spelt {
-                best = Some(s);
-            }
-        }
-        best
+        self.syms.get(self.pos).copied().flatten()
     }
     /// Whether the symbol at the cursor is `text`, one of `operators::SYMBOLS`.
     fn at(&self, text: &str) -> bool {
@@ -402,14 +416,9 @@ impl Parser {
             false
         }
     }
-    fn word(&self) -> Option<String> {
-        match self.tok(0) {
-            Some(TokenTree::Ident(i)) => Some(i.to_string()),
-            _ => None,
-        }
-    }
     fn is_word(&self, w: &str) -> bool {
-        self.word().as_deref() == Some(w)
+        // (compared with the identifier as written, `r#` and all, without making a text)
+        matches!(self.tok(0), Some(TokenTree::Ident(i)) if i == w)
     }
     fn eat_word(&mut self, w: &str) -> bool {
         if self.is_word(w) {
@@ -424,13 +433,17 @@ impl Parser {
     }
     /// Takes the group at the cursor: its tokens, its whole span, its closing span.
     fn take_group(&mut self) -> (TokenStream, Span, Span) {
-        match self.toks[self.pos].clone() {
-            TokenTree::Group(g) => {
-                self.pos += 1;
-                (g.stream(), g.span(), g.span_close())
-            }
-            _ => unreachable!("take_group without a group"),
-        }
+        // (the parser never goes back, so the group is moved out, a `#` with its place left
+        // where it was: its tokens are then the parser's own, not copied)
+        let TokenTree::Group(g) = &self.toks[self.pos] else { unreachable!("take_group without a group") };
+        let mut left = proc_macro2::Punct::new('#', Spacing::Alone);
+        left.set_span(g.span());
+        let TokenTree::Group(g) = std::mem::replace(&mut self.toks[self.pos], TokenTree::Punct(left)) else { unreachable!() };
+        self.pos += 1;
+        let (span, close) = (g.span(), g.span_close());
+        let ts = g.stream();
+        drop(g);
+        (ts, span, close)
     }
     fn eat_comma(&mut self) -> bool {
         self.eat(",")
@@ -514,10 +527,8 @@ impl Parser {
     /// straight before its `:` (`{ for: "email" }`): there it is a name, as any word after `.`
     /// is (`x.for`). (`id` is a name there already: `left_of`.)
     fn at_word_name(&self) -> bool {
-        matches!(self.tok(0), Some(TokenTree::Ident(i)) if {
-            let s = i.to_string();
-            s != "id" && RESERVED.contains(&s.as_str())
-        }) && self.punct_at(1, ':')
+        matches!(self.tok(0), Some(TokenTree::Ident(i)) if i != "id" && RESERVED.iter().any(|r| i == r))
+            && self.punct_at(1, ':')
             && !(self.joint_at(1) && self.punct_at(2, ':'))
     }
 
@@ -830,23 +841,25 @@ impl Parser {
         )
     }
 
-    /// The text at the cursor an operator could be written with: the symbol there, or the
-    /// word.
-    fn op_text(&self) -> Option<String> {
+    /// The operator of `table` at the cursor: its symbol, or the word written there.
+    fn op_here(&self, table: &'static [Fixity]) -> Option<&'static Fixity> {
         match self.sym() {
-            Some(s) => Some(s.to_string()),
-            None => self.word(),
+            Some(s) => operators::find(table, s),
+            None => match self.tok(0) {
+                Some(TokenTree::Ident(i)) => table.iter().find(|f| i == f.text),
+                _ => None,
+            },
         }
     }
 
     /// The binary operator at the cursor (`operators::BINARY`).
     fn binary_here(&self) -> Option<&'static Fixity> {
-        operators::find(operators::BINARY, &self.op_text()?)
+        self.op_here(operators::BINARY)
     }
 
     /// The prefix operator at the cursor (`operators::PREFIX`).
     fn prefix_here(&self) -> Option<&'static Fixity> {
-        operators::find(operators::PREFIX, &self.op_text()?)
+        self.op_here(operators::PREFIX)
     }
 
     /// Takes the operator `f` at the cursor.
