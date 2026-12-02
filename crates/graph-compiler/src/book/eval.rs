@@ -2009,12 +2009,22 @@ impl Ev {
     /// The place of `sv` when it is a value's own, named by a path from a statement of the
     /// program that is no definition (`room`, `room → warmer`, `todos → rows → 4`): not a
     /// statement another narrows (`Counter`), nor one of the library's (`Html`), whose values
-    /// read by other statements are new values of a definition.
+    /// read by other statements are new values of a definition, nor one that writes no `id`
+    /// (`Shown`, read as the set of a field, `to: Shown`): what makes things is what writes
+    /// ids (`vol.rs`, the program's things), and a value met with a statement that makes none
+    /// is that value still, at its own place.
     pub fn thing_place(&mut self, sv: &StructV) -> Option<Rc<Place>> {
         let p = sv.place.borrow().clone().filter(|p| p.named())?;
         let root = p.name.split(" → ").next().unwrap_or("");
         let &i = self.by_name.get(root)?;
         if i >= self.n_user || self.defs[i].lib {
+            return None;
+        }
+        let makes_id = self.defs[i].sources.iter().any(|s| {
+            let (Source::Stmt(st) | Source::Pat(st)) = s;
+            super::events::makes_id(st)
+        });
+        if !makes_id {
             return None;
         }
         if self.narrowed_names.is_none() {

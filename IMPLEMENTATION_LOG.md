@@ -7849,3 +7849,47 @@ Left: TodoMVC's time a click still grows with the clicks (its rows walk their wh
 `received`); a meet with a struct whose field has the spelling of a name a finished struct's
 field reads, or a `:` of such a struct, would work that field out again in a scope the
 collector may have let go of (`E-LET-GO` there, never another value; none met).
+
+
+## 2026-12-01 — A browser that connects is sent the page as it is now, when the page's view is a thing (branch `connect-stale`)
+
+Found on `todomvc-rust` (TODO.md): with `page: BrowserPage: { id, view: todomvc }`, a browser
+that connects after some events was sent a page of earlier rounds; with `view: todomvc.view` it
+was right. No meaning changed.
+
+**What the stale page was.** Reproduced with `crates/graph-html/examples/ev_commands.rs` (a
+script of `todomvc <- NewTodo…`, `todomvc → added → 0 <- Toggle`, `connected <- Connected…`):
+the page sent showed every todo added, the theme and the filter (what the list itself heard)
+but none of the rows' events (a ticked todo not done, the count not lowered). So it was not an
+old value kept through a twin: `(Diff: { from: [], to: todomvc }).to.added` held rows with ids
+`_ → added → 0`, whose inputs are empty, where `todomvc.added` holds `todomvc → added → 0`.
+
+**The cause.** `Diff` reads its `to` as `Shown` (`to: Shown`), so the list there is the meet of
+`todomvc` and `Shown`. A meet takes the place of a side at a value's own place (page-2,
+`sets.rs`, `Ev::thing_place`: "a value narrowed is that value still"), but only when the other
+side is at none or the same. `Shown` is a statement of an included file (`html.graph` is the
+program's, not the library's) that nothing narrows with a written `:`, so it counted as a
+value's place too ("Shown"): two places, and the meet took none. Its `added` was worked out
+again in its own braces, and each row's `id[k]` was anchored at a place of no name. A page whose
+view is `todomvc.view` meets a `div` that holds the rows already made, so it was right.
+
+**The fix** (`eval.rs`, `Ev::thing_place`): a statement that writes no `id` gives no place of
+its own to a meet: what makes things is what writes ids, the same rule by which the event
+runtime finds the program's things (`vol.rs`, `makes_id`; its comment already named `Shown` as
+no thing). The list met with `Shown` is the list, at its place, with its rows and what they
+heard.
+
+**Tests.**
+
+- `events_agree::todomvc::the_three_agree` and `events_agree::page::the_three_agree`: at each
+  `Connected`, the commands sent are the generated app's (TodoMVC compared only that one
+  `Insertion` was sent), and the page a browser builds from them is the evaluator's
+  `page.view` after the same events (`page::sent_is_the_page_now`). Without the fix TodoMVC's
+  fails; the page of rows (its view a `div`) passed before and after.
+- `sections` (`events.rs`): `a_page_whose_view_is_a_thing_is_sent_as_it_is_now_to_a_browser_that_connects`,
+  a list of rows that are things, read by the page through `of: Shown`, connected after three
+  events (two added, a row ticked): `"2 rows, 1 ticks"` (it was `"2 rows, 0 ticks"`).
+
+Tests run: graph-compiler lib (64) and `sections` (807); graph `all` filtered to `event` (86:
+`events_agree`, `event_examples`); graph-html lib and `all`, and its `--ignored slow::`
+(`kept_agrees`, 15); graph-web `todomvc` with its ignored ones (10, `memory_per_event` among them). Not run: the full tiers.

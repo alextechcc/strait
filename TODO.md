@@ -227,13 +227,18 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   - a node after a keyed list (its place depends on the rows); a page part whose text may be
     empty among other nodes (its later siblings' places move); the counter's text compared
     though its arm always changes it.
-- **The evaluator answers a browser that connects with a page of an earlier round when the
-  page's view is a thing** (`page: BrowserPage: { id, view: todomvc }`, TodoMVC): after a few
-  events, `connected <- Connected: { conn: page.id }` sends the page as it was several rounds
-  before (with `view: todomvc.view` it is right). Found on branch `todomvc-rust`
-  (`crates/graph-html/examples/ev_commands.rs` with a script of `todomvc <- NewTodo…` and
-  `connected <- …` lines); its three-way tests check only that one `Insertion` is sent there.
-  The evaluator's (`joined`'s `whole`); not looked into further.
+- **Built (`connect-stale`): the evaluator answered a browser that connects with a page of an
+  earlier round when the page's view is a thing** (`page: BrowserPage: { id, view: todomvc }`):
+  the page showed what the list itself heard but none of its rows' events. The cause: `Diff`
+  reads its `to` as `Shown` (`to: Shown`), and the meet of the list with `Shown` took no place,
+  since `Shown` (a statement of an included file that nothing narrows) counted as a value's
+  place of its own too, and two places meant none: the meet's rows were made again with ids of
+  no place (`_ → added → 0`), whose inputs are empty. Now a statement that writes no `id` gives
+  a meet no place (`Ev::thing_place`), so the list met with `Shown` is the list, at its place,
+  with its rows. `events_agree`'s TodoMVC and page-of-rows three-way tests compare the page a
+  browser that connects is sent with the evaluator's `page.view` after the same events (and the
+  whole commands with the generated app's); `sections` test
+  `a_page_whose_view_is_a_thing_is_sent_as_it_is_now_to_a_browser_that_connects`.
 - ~~**graph-html's `kept_agrees::todomvc_kept_agrees_with_compiling_again`**~~ Rewritten for the
   rows-as-things TodoMVC and on (slow tier, branch `lint-fixes`).
 
