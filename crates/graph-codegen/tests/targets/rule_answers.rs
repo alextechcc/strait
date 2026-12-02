@@ -27,7 +27,7 @@ fib: {
     n: UInt64: match n {
         0 => 0,
         1 => 1,
-        m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 },
+        _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
     }
     for n in Nat
 };
@@ -68,7 +68,7 @@ mod nth {
         let v = match n {
             0 => 0,
             1 => 1,
-            m => fib(m - 1, answers).checked_add(fib(m - 2, answers)).unwrap_or(0),
+            _ => fib(n - 1, answers).checked_add(fib(n - 2, answers)).unwrap_or(0),
         };
         answers.insert(n, v);
         v

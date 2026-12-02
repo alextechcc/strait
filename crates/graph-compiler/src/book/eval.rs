@@ -2001,7 +2001,7 @@ impl Ev {
             frames.push(e.clone());
             at = e.parent.clone();
         }
-        let is_local = |f: &Frame| matches!(f, Frame::Local(_) | Frame::Member { .. });
+        let is_local = |f: &Frame| matches!(f, Frame::Local(_) | Frame::Member { .. } | Frame::Narrowed(_));
         let start = match frames.iter().position(|e| is_local(&e.frame)) {
             Some(i) => frames[i..]
                 .iter()
@@ -2124,7 +2124,26 @@ impl Ev {
     fn lookup_held(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
         // (asked by the `:` this name is the left of, before anything else is worked out)
         let raw = std::mem::take(&mut self.raw_top);
-        match self.meaning(name, env, up) {
+        let mut narrowed = None;
+        let meaning = self.meaning_narrowed(name, env, up, &mut narrowed);
+        // inside a `match` arm, the name it matched is the part of its value the arm takes
+        // (section 5)
+        // (the read itself is made as anywhere else, for what notes the fields a field
+        // reads; its value is the one worked out already, met with what the arms say)
+        if let Some(v) = narrowed {
+            match &meaning {
+                Meaning::Field(this) => {
+                    self.note_read_of(this, &name.name);
+                    self.field(this, &name.name, name.span)?;
+                }
+                Meaning::Member(of, field) => {
+                    self.field(of, field, name.span)?;
+                }
+                _ => {}
+            }
+            return Ok(v);
+        }
+        match meaning {
             Meaning::Field(this) => {
                 self.note_read_of(&this, &name.name);
                 self.name_reads.push(name as *const ast::Name);
@@ -2335,7 +2354,8 @@ impl Ev {
                 Frame::Member { name, .. } => names.push(name.clone()),
                 Frame::Scope(k) => names.extend(self.scope_seen[*k].keys().cloned()),
                 Frame::File => names.extend(self.by_name.keys().cloned()),
-                Frame::Library => {}
+                // (a name narrowed is said further out too)
+                Frame::Library | Frame::Narrowed(_) => {}
             }
             cur = e.parent.clone();
         }
@@ -2355,6 +2375,12 @@ impl Ev {
     /// definition is shown, `definition.rs`): the scopes from the nearest out, each with at
     /// most one name of a spelling.
     pub fn meaning(&self, name: &ast::Name, env: &Env, up: u32) -> Meaning {
+        self.meaning_narrowed(name, env, up, &mut None)
+    }
+
+    /// `meaning`, and in `narrowed` the value a `match` arm around narrows the name to, when
+    /// the nearest name of that spelling is the one the `match` read (`Frame::Narrowed`).
+    pub fn meaning_narrowed(&self, name: &ast::Name, env: &Env, up: u32, narrowed: &mut Option<V>) -> Meaning {
         let mut skip = up;
         // (the scopes looked through without holding them: a name is read very often)
         let mut cur: Option<&Env> = Some(env);
@@ -2402,6 +2428,12 @@ impl Ev {
                             return Meaning::Local(v.clone());
                         }
                         skip -= 1;
+                    }
+                }
+                // (not a name of its own: the name further out is the one read, narrowed here)
+                Frame::Narrowed(n) => {
+                    if skip == 0 && narrowed.is_none() && n.of.is_none() && n.name == name.name {
+                        *narrowed = Some(n.value.clone());
                     }
                 }
                 Frame::Library => {
@@ -2934,6 +2966,15 @@ impl Ev {
                 if !in_library(env) {
                     self.note_read(&b, &name.name);
                 }
+                // inside a `match` arm on this field of this value, the part the arm takes
+                // (section 5)
+                if env.narrowed_fields {
+                    if let Some(v) = narrowed_field(env, &b, &name.name) {
+                        // (the read itself made as anywhere else, `lookup_held`)
+                        self.get_field(b, &name.name, name.span)?;
+                        return Ok(v);
+                    }
+                }
                 // in the tail of a field being worked out: the read is left to the field's
                 // work, which goes on with it in a loop (`tail_chain`), not one level deeper
                 if tail && self.uses.is_none() {
@@ -3140,7 +3181,10 @@ impl Ev {
                 }
                 let global = super::strict::free_names(e).iter().all(|n| {
                     let name = ast::Name { name: n.clone(), span: e.span };
-                    matches!(self.meaning(&name, env, 0), Meaning::Def { .. } | Meaning::Outside)
+                    // (a name a `match` arm narrows is less there than elsewhere)
+                    let mut narrowed = None;
+                    let m = self.meaning_narrowed(&name, env, 0, &mut narrowed);
+                    narrowed.is_none() && matches!(m, Meaning::Def { .. } | Meaning::Outside)
                 });
                 let v = self.eval_repeat(group, count, env, e.span)?;
                 if !self.keeps() {
@@ -3208,8 +3252,77 @@ impl Ev {
                 }
                 Err(err)
             }
+            // `None` reached an operator from a member read at a key no rule is about (or a
+            // position no member is at): say so, rather than that `None` has no `add`
+            Err(err) if err.code == "E-NO-FIELD" && err.message.contains("`None`") => {
+                Err(self.why_none(err, op, &sides, env))
+            }
             r => r,
         }
+    }
+
+    /// An operator refused `None` (`E-NO-FIELD`): where a side is a member read (`x[k]`) that
+    /// may be `None`, the error names that read, the keys it may be read at and those its
+    /// rules are about (book, "Members at a key").
+    #[cold]
+    fn why_none(&mut self, err: Error, op: &ast::BinOp, sides: &[(&Box<ast::Expr>, V); 2], env: &Env) -> Error {
+        let Some(V::Val(none)) = Some(self.none_value()) else {
+            return err;
+        };
+        fn holds(v: &V, none: &Value) -> bool {
+            match v {
+                V::Val(x) => x == none,
+                V::Union(xs) => xs.iter().any(|x| holds(x, none)),
+                V::Choice(_, a, b) => holds(a, none) || holds(b, none),
+                V::Guarded(_, x) => holds(x, none),
+                _ => false,
+            }
+        }
+        for (side, v) in sides {
+            let ast::ExprKind::Index { base, index } = &side.kind else { continue };
+            if !holds(v, &none) {
+                continue;
+            }
+            let (Ok(b), Ok(k)) = (self.eval(base, env), self.eval(index, env)) else { continue };
+            let key_set = match &k {
+                V::Res(_, s) => self.set_text(s, 0),
+                other => self.set_text(other, 0),
+            };
+            let (read, key) = (quoted(side), quoted(index));
+            let rules: Vec<V> = match &b {
+                V::Struct(sv) => sv
+                    .pieces
+                    .iter()
+                    .filter_map(|p| match p {
+                        Piece::Rule(r) => Some(r.names.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => vec![],
+            };
+            let mut e = Error::new(
+                "E-NO-FIELD",
+                err.at,
+                format!("{read} may be `None`, which `{}` cannot work on", op.text()),
+            );
+            if rules.is_empty() {
+                e = e
+                    .with_because(format!("{key} may be any of `{key_set}`, and a position no member is at gives `None` (section 4)"))
+                    .with_help(format!("narrow {key} to the positions there are, or give another value with `??`"));
+            } else {
+                let keys = self.set_text(&V::union(rules), 0);
+                e = e
+                    .with_because(format!(
+                        "{key} may be any of `{key_set}`, the rules of {} are about the keys in `{keys}`, and a key no rule is about gives `None` (Members at a key)",
+                        quoted(base)
+                    ))
+                    .with_help(format!(
+                        "narrow {key} to the rule's keys (in a `match` on a name, each arm sees that name without what the arms above it took), or give another value with `??`"
+                    ));
+            }
+            return e;
+        }
+        err
     }
 
     /// The known operands of the operation `t` that the program wrote as names of its own
@@ -6396,4 +6509,29 @@ fn plain_desc(d: &Desc) -> bool {
         Desc::Union(ds) => ds.iter().all(|d| plain_desc(d)),
         _ => false,
     }
+}
+
+/// The value a `match` arm around `env` narrows the field `f` of `b` to (`Frame::Narrowed`):
+/// the same field of the same value, a struct or a value given later (the same term).
+pub(crate) fn narrowed_field(env: &Env, b: &V, f: &str) -> Option<V> {
+    let same = |o: &V| match (o, b) {
+        (V::Struct(x), V::Struct(y)) => Rc::ptr_eq(x, y),
+        (V::Res(x, _), V::Res(y, _)) => x == y,
+        _ => false,
+    };
+    let mut cur = Some(env);
+    while let Some(e) = cur {
+        if !e.narrowed_fields {
+            return None;
+        }
+        if let Frame::Narrowed(n) = &e.frame {
+            if let (Some(o), true) = (&n.of, n.name == f) {
+                if same(o) {
+                    return Some(n.value.clone());
+                }
+            }
+        }
+        cur = e.parent.as_ref();
+    }
+    None
 }

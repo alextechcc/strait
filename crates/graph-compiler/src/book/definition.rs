@@ -695,7 +695,7 @@ fn key(n: &ast::Name) -> (usize, usize) {
 fn file_of(env: &Env, ev: &Ev) -> File {
     match env.root {
         Root::Library => File::Library,
-        Root::Scope(k) => File::Included(ev.scope_modules.get(k).cloned().flatten()),
+        Root::Scope(k) => File::Included(ev.scope_modules.get(k as usize).cloned().flatten()),
         Root::File | Root::Other => File::Program,
     }
 }

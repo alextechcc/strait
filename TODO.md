@@ -1219,12 +1219,10 @@ WALKTHROUGH.md.
   that recurses (`rule_answers.rs`), given the set its rule states (decided: `{ n: UInt64: …
   for n in Nat }`); with no set stated, `E-RULE`. Left: a read inside the `fn` at a key
   outside the set of the first read (`fib[n + 1]`) is `E-UNSUPPORTED`; a rule over several
-  inputs (a struct key) read from Rust is untried. `match n { 0 => …, 1 => …, _ => fib[n -
-  1] … }` does not lower or work over sets: `n` is not narrowed by the arms before `_`, so
-  `fib[n - 1]` may be `None` and `None + …` is refused with a message about `None`'s `add`;
-  written `m => fib[m - 1]` it works. Either narrow a matched name in later arms (facts `n !=
-  0`, `n != 1` with `n >= 0` give `n >= 2`) or say in the message why the member may be
-  `None`.
+  inputs (a struct key) read from Rust is untried. (`match n { 0 => …, 1 => …, _ => fib[n -
+  1] … }` works over sets and in Rust since `match-narrowing`: a later arm sees the name
+  matched without what the arms above took; `None` reaching an operator from a member read
+  now names the read and its keys.)
 - **Operators as reads** (`a + b` is `a.add[b]`, `a ?? b` is `a.or[b]`): the prelude's
   `number_operators`, `text_operators`, `bool_operators`, `list_operators`, `id_operators`
   and `float_operators` written as rules over the other side, `Operator` and the families

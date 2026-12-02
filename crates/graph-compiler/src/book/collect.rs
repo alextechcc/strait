@@ -159,6 +159,11 @@ impl Graph {
                             }
                         }
                         Frame::Member { of, .. } => self.edge(of, Node::Struct(Rc::as_ptr(of))),
+                        Frame::Narrowed(n) => {
+                            for v in n.of.iter().chain([&n.value]) {
+                                self.value(v);
+                            }
+                        }
                         Frame::File | Frame::Scope(_) | Frame::Library | Frame::Refined(_) => {}
                     }
                     if let Some(parent) = &e.parent {

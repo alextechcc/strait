@@ -74,9 +74,26 @@ As the program runs, a `match` is Rust's: the arms in the order written.
   result for some values, say so: narrow the input (`n: Int32: > 0`), or write
   `_ => never`. Then those values have no struct ([Given and computed fields](../structs/given-and-computed-fields.md)), and Rust's door refuses them
   ([Rust](../rust/README.md)).
-- **An arm does not narrow the value matched.** It names a new value: in
-  `match n { m: Int8 => m, … }`, `m` (a new name) is `n` as an `Int8`, and `n` is still
-  whatever it was.
+- **Inside an arm, the name matched is the arm's part of it.** Where the value matched is
+  written as a name or a field read (`n`, `x.y`), the arm's result reads it as the part of its
+  value the arm takes: in the arm's set and in none of the sets of the arms above it. With
+  `n` a `Nat`, in `match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] }` the last arm's
+  `n` is a whole number of at least 2, so `n - 1` is at least 1. It is the same name, known
+  there to be in less, as a TypeScript or Kotlin variable is after a test: `^n` still names
+  the `n` it hides. A name the arm's pattern makes is new (`m: Int8 => m` names `n` as an
+  `Int8`), and `n` is narrowed beside it. Nothing else is: a field worked out from `n` outside
+  the `match` is worked out from all of `n`. A value that is one value has no part to narrow
+  to: it goes whole to the arm it fits.
+
+```graph
+previous: {
+    n: UInt8,
+    value: match n {
+        0 => 0,
+        _ => n - 1,  // n is 1 to 255 here: never below 0
+    },
+};
+```
 
 An arm's pattern is the pattern of [Taking apart](../data/taking-apart.md). It can take the value
 apart and name the pieces:

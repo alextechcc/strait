@@ -403,10 +403,10 @@ impl Ev {
     }
 
     fn name_same_everywhere(&self, n: &ast::Name, env: &Env) -> bool {
-        matches!(
-            self.meaning(n, env, 0),
-            super::eval::Meaning::Def { .. } | super::eval::Meaning::Outside
-        )
+        // (a name a `match` arm narrows is less there than elsewhere)
+        let mut narrowed = None;
+        let m = self.meaning_narrowed(n, env, 0, &mut narrowed);
+        narrowed.is_none() && matches!(m, super::eval::Meaning::Def { .. } | super::eval::Meaning::Outside)
     }
 
     /// Where the name read is defined, said for a message: "the library's", "this file's",
@@ -435,7 +435,7 @@ impl Ev {
     fn scope_here(&self, env: &Env) -> Option<usize> {
         match env.root {
             Root::File => Some(0),
-            Root::Scope(k) => Some(k),
+            Root::Scope(k) => Some(k as usize),
             Root::Library | Root::Other => None,
         }
     }
@@ -948,7 +948,7 @@ impl Ev {
         // decided while compiling: the first arm that fits, with none above it to ask
         if tests.is_empty() {
             return match first_yes {
-                Some(y) => self.take_nth(&sv, arms, y, &is_default, &fits, env, tail),
+                Some(y) => self.take_nth(&sv, subject, arms, y, &is_default, &fits, env, tail),
                 // the arms must cover everything the value is known to be (section 5)
                 None => {
                     let what = match self.short_value(&sv) {
@@ -1038,7 +1038,7 @@ impl Ev {
                 let mut known = above.clone();
                 known.push((t, true));
                 self.arm_known = known;
-                let r = self.take_nth(&sv, arms, k, &is_default, &fits, env, false);
+                let r = self.take_nth(&sv, subject, arms, k, &is_default, &fits, env, false);
                 self.arm_known.clear();
                 let r = r?;
                 results.push((Some(t), r));
@@ -1046,7 +1046,7 @@ impl Ev {
             }
             if let Some(y) = first_yes {
                 self.arm_known = above.clone();
-                let r = self.take_nth(&sv, arms, y, &is_default, &fits, env, false);
+                let r = self.take_nth(&sv, subject, arms, y, &is_default, &fits, env, false);
                 self.arm_known.clear();
                 let r = r?;
                 results.push((None, r));
@@ -1104,7 +1104,8 @@ impl Ev {
                     break;
                 }
                 if is_default[i] {
-                    out.push(self.take_default(&left, arm, env, false)?);
+                    let around = self.arm_env(subject, arm, &left, env)?;
+                    out.push(self.take_default(&left, arm, &around, false)?);
                     left = V::Never;
                     break;
                 }
@@ -1115,7 +1116,8 @@ impl Ev {
                 let s = self.pat_set(&arm.pattern, env)?;
                 let part = if f == Fit::Yes { left.clone() } else { self.narrow(&left, &s, arm.span)? };
                 if !part.is_never() {
-                    out.push(self.take_arm(&part, arm, env, false)?);
+                    let around = self.arm_env(subject, arm, &part, env)?;
+                    out.push(self.take_arm(&part, arm, env, &around, false)?);
                 }
                 left = if f == Fit::Yes { V::Never } else { self.minus(left, &s)? };
                 taken.push(s);
@@ -1229,9 +1231,19 @@ impl Ev {
     }
 
     /// The arm `k` taken: inside it, the value is known to be in the arm's set and in none
-    /// of the sets of the arms above it (section 5).
+    /// of the sets of the arms above it (section 5), and so is the name or field matched.
     #[allow(clippy::too_many_arguments)]
-    fn take_nth(&mut self, sv: &V, arms: &[ast::Arm], k: usize, is_default: &[bool], fits: &[Fit], env: &Env, tail: bool) -> R<V> {
+    fn take_nth(
+        &mut self,
+        sv: &V,
+        subject: &ast::Expr,
+        arms: &[ast::Arm],
+        k: usize,
+        is_default: &[bool],
+        fits: &[Fit],
+        env: &Env,
+        tail: bool,
+    ) -> R<V> {
         let above: Vec<usize> = (0..k).filter(|&j| fits[j] != Fit::No && !is_default[j]).collect();
         let v = if above.is_empty() {
             sv.clone()
@@ -1241,11 +1253,70 @@ impl Ev {
                 ex => ex,
             }
         };
-        if is_default[k] {
-            self.take_default(&v, &arms[k], env, tail)
+        // the part of the value the arm takes: what the arms above left, in the arm's set
+        let narrowed = (!above.is_empty() || matches!(fits[k], Fit::Test(_))) && !one_value(sv);
+        let around = if narrowed && self.reads_subject(subject, &arms[k]) {
+            let part = if is_default[k] { v.clone() } else { self.own_part(&v, &arms[k], env)? };
+            self.arm_env(subject, &arms[k], &part, env)?
         } else {
-            self.take_arm(&v, &arms[k], env, tail)
+            env.clone()
+        };
+        if is_default[k] {
+            self.take_default(&v, &arms[k], &around, tail)
+        } else {
+            self.take_arm(&v, &arms[k], env, &around, tail)
         }
+    }
+
+    /// Whether the value matched is written as a name or a field read (`n`, `x.y`) that the
+    /// arm's result reads: there it is narrowed to the arm's part (`arm_env`).
+    fn reads_subject(&self, subject: &ast::Expr, arm: &ast::Arm) -> bool {
+        let mut root = subject;
+        while let ast::ExprKind::Field { base, .. } = &root.kind {
+            root = base;
+        }
+        match &root.kind {
+            ast::ExprKind::Name(n) => self.expr_free(&arm.result).contains(&n.name),
+            _ => false,
+        }
+    }
+
+    /// `v`, a value given later, narrowed to the set of the arm's pattern where that is a set
+    /// (`> 0`, `Int8`, `m: Int8`); `v` itself otherwise (a pattern that takes it apart names
+    /// its pieces).
+    fn own_part(&mut self, v: &V, arm: &ast::Arm, env: &Env) -> R<V> {
+        use ast::PatternKind as P;
+        if !matches!(v, V::Res(..)) || !matches!(arm.pattern.kind, P::Test(_) | P::Name(_) | P::Within { .. }) {
+            return Ok(v.clone());
+        }
+        let s = self.pat_set(&arm.pattern, env)?;
+        Ok(match self.narrow(v, &s, arm.span)? {
+            V::Never => v.clone(),
+            part => part,
+        })
+    }
+
+    /// The scope an arm's result is worked out in: `env`, where the value matched is written
+    /// as a name or a field read that the result reads, with that name or field narrowed to
+    /// `part`, the part of the value the arm takes (section 5). This is not a new name: the
+    /// same name, known there to be in less.
+    fn arm_env(&mut self, subject: &ast::Expr, arm: &ast::Arm, part: &V, env: &Env) -> R<Env> {
+        if one_value(part) || !self.reads_subject(subject, arm) {
+            return Ok(env.clone());
+        }
+        let frame = match &subject.kind {
+            ast::ExprKind::Name(n) => Frame::Narrowed(Rc::new(Narrowing { name: n.name.clone(), of: None, value: part.clone() })),
+            ast::ExprKind::Field { base, name } => {
+                // (the same field of the same value: a struct, or a value given later)
+                let b = self.eval(base, env)?;
+                if !matches!(b, V::Struct(_) | V::Res(..)) {
+                    return Ok(env.clone());
+                }
+                Frame::Narrowed(Rc::new(Narrowing { name: name.name.clone(), of: Some(b), value: part.clone() }))
+            }
+            _ => return Ok(env.clone()),
+        };
+        Ok(push(env, frame))
     }
 
     /// `f`, with each name the pattern made more than once asked to be one value.
@@ -1277,6 +1348,8 @@ impl Ev {
                 Frame::File => self.by_name.contains_key(name),
                 Frame::Scope(k) => self.scope_seen[*k].contains_key(name),
                 Frame::Library => self.lib_by_name.contains_key(name),
+                // (a name narrowed is said further out too)
+                Frame::Narrowed(_) => false,
             };
             if said {
                 return Ok(true);
@@ -1731,7 +1804,9 @@ impl Ev {
 
     /// The arm taken for `sv`. `tail`: the `match` is the tail of a field being worked out,
     /// and so is the arm's result (`Ev::tail_here`).
-    fn take_arm(&mut self, sv: &V, arm: &ast::Arm, env: &Env, tail: bool) -> R<V> {
+    /// The arm taken for `sv`: its pattern is asked in `env`, and its result worked out in
+    /// `around` (`arm_env`) with the names the pattern makes.
+    fn take_arm(&mut self, sv: &V, arm: &ast::Arm, env: &Env, around: &Env, tail: bool) -> R<V> {
         let known = std::mem::take(&mut self.arm_known);
         let mut binds = Vec::new();
         self.walk(sv, &arm.pattern, env, &mut binds, true)?;
@@ -1743,19 +1818,19 @@ impl Ev {
             };
             m.insert(n, v);
         }
-        let env2 = push(env, Frame::Local(m));
+        let env2 = push(around, Frame::Local(m));
         self.note_never_arm(arm);
         self.tail_here = tail && known.is_empty();
         self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
     }
 
-    fn take_default(&mut self, sv: &V, arm: &ast::Arm, env: &Env, tail: bool) -> R<V> {
+    fn take_default(&mut self, sv: &V, arm: &ast::Arm, around: &Env, tail: bool) -> R<V> {
         let known = std::mem::take(&mut self.arm_known);
         let mut m = Locals::default();
         if let ast::PatternKind::Name(n) = &arm.pattern.kind {
             m.insert(n.name.clone(), sv.clone());
         }
-        let env2 = push(env, Frame::Local(m));
+        let env2 = push(around, Frame::Local(m));
         self.note_never_arm(arm);
         self.tail_here = tail && known.is_empty();
         self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
@@ -1978,6 +2053,12 @@ impl Ev {
             _ => Ok(s),
         }
     }
+}
+
+/// Whether `v` is one value (a struct, a list, a scalar): a `match` gives it whole to the
+/// first arm it fits, and there is no part of it to narrow a name to (section 5).
+fn one_value(v: &V) -> bool {
+    matches!(v, V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) | V::Map(_) | V::Lazy(_) | V::Never)
 }
 
 /// Every way the parts of a list pattern can take `n` members in turn, from member `at`:

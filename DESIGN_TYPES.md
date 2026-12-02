@@ -857,6 +857,38 @@ every event).
 - **Key given by Rust** (`double[n]`, `n` an input): worked out by the evaluator as a choice
   of the member and `None`; it has no Rust form yet (phase 2: a `fn`, or a method).
 
+### Choices taken while building `match-narrowing` (no question needed; recorded here)
+
+The rule (book, Match): **inside an arm, the name matched is the arm's part of it.** Where the
+value matched is written as a name or a field read (`n`, `x.y`), the arm's result reads it as
+the part the arm takes, in the arm's set and in none of the sets of the arms above, the flow
+of question 123's (b) applied to the name itself (TypeScript and Kotlin narrow a variable
+after an `if`/`when` test the same way). `match n { 0 => 0, 1 => 1, _ => fib[n - 1] + … }`
+over `Nat` then reads `fib` at keys of at least 1: the same as naming the arm (`m =>`).
+
+- **Not a new name** (`Frame::Narrowed`, `val.rs`): the arm's scope says that the name, or
+  the field `f` of one value, reads this value there. The name is still resolved as before
+  (`meaning` is unchanged, so go-to-definition and the hover still find the field), `^n`
+  still names what the nearest `n` hides, and the read itself is still made (`field`), so
+  what notes the fields a field reads sees it. A name the pattern makes hides it as before.
+- **A field read is matched by its value**: `x.y` read in the arm is narrowed when its `x`
+  is the same struct (or the same value given later, the same term) as where the `match` read
+  it, so a nearer `x` that is another value is not. Looked for only in scopes that hold such
+  a narrowing (`EnvNode::narrowed_fields`; `Root::Scope` is a `u32` so that the flag costs
+  `EnvNode` nothing: 80 bytes as before).
+- **Only where there is a part**: a value that is one value (a scalar, a struct, a list)
+  goes whole to its arm, and nothing is pushed; nor where the arm's result does not read the
+  name (`expr_free`). The arm's own set is met in (`own_part`) only for a value given later
+  and a pattern that is a set (`> 0`, `Int8`, `m: Int8`); a pattern that takes a value apart
+  names its pieces instead.
+- **The same in Rust**: the narrowed value is the term matched in the narrower set (the
+  `Cast` an arm's new name already had), so the Rust read is the same read, now known to be
+  in range: `fib[n - 1]` is a call of the rule's `fn`, as with `m`.
+- **`None` at an operator, named** (`why_none`, `eval.rs`): where an operator refuses
+  `None` and a side is a member read (`h[n]`, `xs[i]`) that may be `None`, the error says
+  that read may be `None`, which keys the read may be at, and which its rules are about (or
+  that a position no member is at gives `None`), with `match` or `??` as the help.
+
 ## 8. Tooling as one graphlang program
 
 **Status (branch `tooling-1`, 2026-12-01).** Built: `tooling.graph`, in the library after
