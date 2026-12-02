@@ -52,6 +52,17 @@ pub(super) struct RowsOf<'a> {
     over: Cell<Option<usize>>,
     /// The key of the row being made from such a list.
     making_key: RefCell<Option<V<'a>>>,
+    /// The kinds of the input's events that make a row (`[k, n: NewTodo] in …`): the member's
+    /// pattern; others make none.
+    only: Option<&'a ast::Pattern>,
+    /// The second part of the `for`, which gives the member or nothing (`keep in match
+    /// n.value.trim { "" => [], _ => [n] }`): a row is made only where it gives the member.
+    keep: Option<&'a ast::Clause>,
+    /// The given fields read once the row is made (others are read only where it is made, as
+    /// the start of what it keeps, `words` starting as `added`: not stored).
+    given_read: RefCell<BTreeSet<String>>,
+    /// The given fields read as the start of what the row keeps.
+    given_start: RefCell<BTreeSet<String>>,
 }
 
 impl<'a> L<'a> {
@@ -59,27 +70,42 @@ impl<'a> L<'a> {
     /// input, oldest first, whose member is a pair of a key and a thing made with `id[…]`.
     pub(super) fn rows_in(&self, o: &Rc<Obj<'a>>, f: &str, e: &'a ast::Expr, env: &Env<'a>) -> Option<usize> {
         let ast::ExprKind::ListFor(lf) = &e.kind else { return None };
-        if lf.fields || lf.clauses.len() != 1 {
+        if lf.fields || !(1..=2).contains(&lf.clauses.len()) {
             return None;
         }
         let c = &lf.clauses[0];
+        // a second part that gives the member or nothing (`keep in match … { "" => [], _ => [n]
+        // }`): only where it gives the member is a row made
+        let keep = lf.clauses.get(1);
+        if keep.is_some_and(|k| k.fields || k.member.is_some() || !matches!(k.pattern.kind, ast::PatternKind::Name(_) | ast::PatternKind::Any)) {
+            return None;
+        }
         // `k in xs` over a list the program keeps (not an input's events): rows made from its
         // members, each its key
-        if let (ast::PatternKind::Name(var), None) = (&c.pattern.kind, &c.member) {
+        if let (ast::PatternKind::Name(var), None, None) = (&c.pattern.kind, &c.member, keep) {
             if !matches!(&c.list.kind, ast::ExprKind::Field { name, .. } if name.name == "reversed") {
                 return self.list_rows_in(o, f, e, env, var, &c.list);
             }
         }
-        // `a in xs.reversed`, or `[n, a] in xs.reversed.enumerated` (`n` its position)
-        let (var, index, list) = match &c.pattern.kind {
-            ast::PatternKind::Name(var) => (var, None, &c.list),
+        // `a in xs.reversed`, or `[n, a] in xs.reversed.enumerated` (`n` its position), the
+        // member perhaps narrowed to the kinds that make a row (`[n, a: Add]`)
+        let (var, index, list, only) = match &c.pattern.kind {
+            ast::PatternKind::Name(var) => (var, None, &c.list, None),
             ast::PatternKind::List { items, rest: None } if items.len() == 2 => {
-                let (ast::PatternKind::Name(n), ast::PatternKind::Name(var)) = (&items[0].kind, &items[1].kind) else { return None };
+                let ast::PatternKind::Name(n) = &items[0].kind else { return None };
+                let (var, only) = match &items[1].kind {
+                    ast::PatternKind::Name(var) => (var, None),
+                    ast::PatternKind::Within { pattern, .. } => match &pattern.kind {
+                        ast::PatternKind::Name(var) => (var, Some(&items[1])),
+                        _ => return None,
+                    },
+                    _ => return None,
+                };
                 let ast::ExprKind::Field { base, name } = &c.list.kind else { return None };
                 if name.name != "enumerated" {
                     return None;
                 }
-                (var, Some(n.name.clone()), &**base)
+                (var, Some(n.name.clone()), &**base, only)
             }
             _ => return None,
         };
@@ -116,7 +142,7 @@ impl<'a> L<'a> {
             *last = true;
         }
         let made = self.make_obj(row, &menv, path, named).ok()?;
-        let template = Rc::new(Obj { pieces: made.pieces.clone(), path: made.path.clone(), named: made.named.clone(), own_id: true, sets: made.sets, memo: RefCell::new(HashMap::new()) });
+        let template = Rc::new(Obj { pieces: made.pieces.clone(), path: made.path.clone(), named: made.named.clone(), own_id: true, sets: made.sets, memo: RefCell::new(HashMap::new()), selves: made.selves.clone() });
         // the fields the program gives the row where it is made (`title: a.title`), but its id
         let mut given = Vec::new();
         if let Some(p) = template.pieces.first() {
@@ -132,7 +158,7 @@ impl<'a> L<'a> {
         }
         let ty_name = template.pieces.iter().find_map(|p| self.def_name(p.lit)).unwrap_or_else(|| camel(&format!("{f}_row")));
         let name = o.name();
-        self.rows.borrow_mut().push(RowsOf { input, var: var.name.clone(), index, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: None, over: Cell::new(None), making_key: RefCell::new(None) });
+        self.rows.borrow_mut().push(RowsOf { input, var: var.name.clone(), index, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: None, over: Cell::new(None), making_key: RefCell::new(None), only, keep, given_read: RefCell::new(BTreeSet::new()), given_start: RefCell::new(BTreeSet::new()) });
         Some(r)
     }
 
@@ -160,7 +186,7 @@ impl<'a> L<'a> {
             *last = true;
         }
         let made = self.make_obj(row, &menv, o.path.clone(), named).ok()?;
-        let template = Rc::new(Obj { pieces: made.pieces.clone(), path: made.path.clone(), named: made.named.clone(), own_id: true, sets: made.sets, memo: RefCell::new(HashMap::new()) });
+        let template = Rc::new(Obj { pieces: made.pieces.clone(), path: made.path.clone(), named: made.named.clone(), own_id: true, sets: made.sets, memo: RefCell::new(HashMap::new()), selves: made.selves.clone() });
         let mut given = Vec::new();
         if let Some(p) = template.pieces.first() {
             for en in p.entries {
@@ -175,7 +201,7 @@ impl<'a> L<'a> {
         }
         let ty_name = template.pieces.iter().find_map(|p| self.def_name(p.lit)).unwrap_or_else(|| camel(&format!("{f}_row")));
         let name = o.name();
-        self.rows.borrow_mut().push(RowsOf { input: usize::MAX, var: var.name.clone(), index: None, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: Some(list), over: Cell::new(None), making_key: RefCell::new(None) });
+        self.rows.borrow_mut().push(RowsOf { input: usize::MAX, var: var.name.clone(), index: None, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: Some(list), over: Cell::new(None), making_key: RefCell::new(None), only: None, keep: None, given_read: RefCell::new(BTreeSet::new()), given_start: RefCell::new(BTreeSet::new()) });
         Some(r)
     }
 
@@ -309,6 +335,10 @@ impl<'a> L<'a> {
     /// How many rows there are (`rows.values.len`), or how many fit a test (`[one for one: {
     /// done: false } in rows.values].len`).
     pub(super) fn rows_count(&self, r: usize, test: Option<(&'a ast::Pattern, Env<'a>)>) -> R<V<'a>> {
+        // (no row is made before any event)
+        if matches!(self.moment(), Moment::Init) && self.rows.borrow()[r].list.is_none() {
+            return Ok(V::Int(0, None));
+        }
         let id = ident(&self.rows.borrow()[r].name);
         let all = if self.rows.borrow()[r].list.is_some() { quote!(self.#id.iter()) } else { quote!(self.#id.values()) };
         let n = match test {
@@ -319,6 +349,45 @@ impl<'a> L<'a> {
             }
         };
         Ok(V::rust(quote!((#n as i64)), Ty::I64))
+    }
+
+    /// The test a row fits by, its fields read from `row`, where the pattern is on the pair of
+    /// its key and the row (`[_, { done: false }]`) or on the row.
+    pub(super) fn row_pair_test(&self, r: usize, p: &'a ast::Pattern, env: &Env<'a>) -> R<TokenStream> {
+        match &p.kind {
+            ast::PatternKind::List { items, rest: None } if items.len() == 2 && matches!(items[0].kind, ast::PatternKind::Any) => self.row_test(r, &items[1], env),
+            // (written as a set: `[_, { done: false }]`)
+            ast::PatternKind::Test(ast::Expr { kind: ast::ExprKind::List { items, rest: None }, .. }) if items.len() == 2 && matches!(items[0].kind, ast::ExprKind::Any) => self.row_test_set(r, &items[1], env),
+            ast::PatternKind::Within { set, .. } if matches!(&set.kind, ast::ExprKind::List { items, rest: None } if items.len() == 2 && matches!(items[0].kind, ast::ExprKind::Any)) => {
+                let ast::ExprKind::List { items, .. } = &set.kind else { unreachable!() };
+                self.row_test_set(r, &items[1], env)
+            }
+            _ => self.row_test(r, p, env),
+        }
+    }
+
+    /// The test a row is in the set `set` writes by (`{ done: false }`), its fields read from
+    /// `row`.
+    fn row_test_set(&self, r: usize, set: &'a ast::Expr, env: &Env<'a>) -> R<TokenStream> {
+        let ast::ExprKind::Struct { entries } = &set.kind else { return not_built("a test of rows that is no struct") };
+        let template = self.rows.borrow()[r].template.clone();
+        let mut tests = Vec::new();
+        for en in entries {
+            let ast::Entry::Statement(st) = en else { return not_built("a test of rows with a copy in it") };
+            let Some(f) = st.left.as_name() else { return not_built("a test of rows with a condition in it") };
+            let x = self.field(&template, &f.name)?;
+            let want = self.eval(&st.right, env)?;
+            match self.fit_set(&x, &want)? {
+                SetFit::No => return Ok(quote!(false)),
+                SetFit::Yes => {}
+                SetFit::Rust(p, _) => {
+                    let s = self.scrut(&x)?;
+                    let p = strip_binding(&p);
+                    tests.push(bool_condition(&s, &p).unwrap_or_else(|| quote!(matches!(#s, #p))));
+                }
+            }
+        }
+        Ok(if tests.is_empty() { quote!(true) } else { quote!(#(#tests)&&*) })
     }
 
     /// The test a row fits pattern `p` by, its fields read from `row`.
@@ -369,7 +438,7 @@ impl<'a> L<'a> {
                     }
                 }
             }
-            _ => return not_built("a test of rows that is no struct pattern"),
+            _ => return not_built(format!("a test of rows that is no struct pattern: {:?}", p.kind).chars().take(400).collect::<String>()),
         }
         Ok(if tests.is_empty() { quote!(true) } else { quote!(#(#tests)&&*) })
     }
@@ -431,6 +500,23 @@ impl<'a> L<'a> {
         if !self.rows.borrow()[r].given.borrow().iter().any(|(n, _)| n == name) {
             return None;
         }
+        // the start of what the row keeps, worked out where it is made: the given value
+        let making = self.making_start.borrow().clone();
+        if let Some((x, arm)) = making.filter(|(x, _)| *x == r) {
+            self.rows.borrow()[x].given_start.borrow_mut().insert(name.to_string());
+            let prev = self.making_start.replace(None);
+            let v = self.at(arm, || self.field(o, name));
+            *self.making_start.borrow_mut() = prev;
+            return Some(v);
+        }
+        // (read as a row is before any of its events, the start of what it keeps: worked out
+        // where it is made, above)
+        if !matches!(self.moment(), Moment::Init) {
+            if std::env::var_os("GRAPH_APP_TRACE").is_some() {
+                eprintln!("GIVENREAD {name} {}", std::backtrace::Backtrace::force_capture());
+            }
+            self.rows.borrow()[r].given_read.borrow_mut().insert(name.to_string());
+        }
         if let Err(e) = self.given_types(r) {
             return Some(Err(e));
         }
@@ -440,7 +526,7 @@ impl<'a> L<'a> {
     }
 
     /// The types of the fields a row of `r` is given: each worked out where a row is made.
-    fn given_types(&self, r: usize) -> R<()> {
+    pub(super) fn given_types(&self, r: usize) -> R<()> {
         if self.rows.borrow()[r].typed.get() {
             return Ok(());
         }
@@ -454,16 +540,47 @@ impl<'a> L<'a> {
             return Ok(());
         }
         self.rows.borrow()[r].typed.set(true);
+        let r2 = self.given_types_of(r);
+        if r2.is_err() {
+            self.rows.borrow()[r].typed.set(false);
+        }
+        r2
+    }
+
+    /// The event a row of `r` is made from, as a value of the kind its `for` narrows it to
+    /// (`[k, n: NewTodo] in …`): the input's member, narrowed.
+    fn row_event(&self, r: usize) -> R<V<'a>> {
+        let (input, only, env, var) = {
+            let rb = self.rows.borrow();
+            (rb[r].input, rb[r].only, rb[r].env.clone(), rb[r].var.clone())
+        };
+        let ev = V::ev(quote!(e), self.member_ty(input)?);
+        let Some(p) = only else { return Ok(ev) };
+        Ok(match self.fit(&ev, p, &env)? {
+            Fit::Rust(_, binds) => binds.into_iter().find(|(n, _)| *n == var).map_or(ev, |(_, v)| v),
+            _ => ev,
+        })
+    }
+
+    fn given_types_of(&self, r: usize) -> R<()> {
         let (input, template) = {
             let rb = self.rows.borrow();
             (rb[r].input, rb[r].template.clone())
         };
-        let ev = V::ev(quote!(e), self.member_ty(input)?);
+        let ev = self.row_event(r)?;
         let names: Vec<String> = self.rows.borrow()[r].given.borrow().iter().map(|(n, _)| n.clone()).collect();
         let mut tys = Vec::new();
         for g in names {
             let v = self.at(Moment::Arm { input, ev: ev.clone() }, || self.field(&template, &g))?;
-            tys.push((g, self.ty_of(&v)?));
+            // (a text lent where the row is made, `n.value.trim`: the row's own)
+            let t = match self.ty_of(&v)? {
+                Ty::StrRef => Ty::Str,
+                t => t,
+            };
+            tys.push((g, t));
+        }
+        if std::env::var_os("GRAPH_APP_TRACE").is_some() {
+            eprintln!("GIVEN {r} {tys:?}");
         }
         *self.rows.borrow()[r].given.borrow_mut() = tys;
         Ok(())
@@ -494,9 +611,8 @@ impl<'a> L<'a> {
             let rb = self.rows.borrow();
             (rb[r].input, rb[r].key, rb[r].env.clone(), rb[r].index.clone())
         };
-        let ev_ty = self.member_ty(input)?;
         let var = self.rows.borrow()[r].var.clone();
-        let ev = V::ev(quote!(e), ev_ty);
+        let ev = self.row_event(r)?;
         let mut binds = Self::row_binds(r, &var, &index);
         binds[0].1 = ev.clone();
         let v = self.at(Moment::Arm { input, ev: ev.clone() }, || self.eval(key, &env.locals(binds)))?;
@@ -511,13 +627,32 @@ impl<'a> L<'a> {
             if self.statics_on() {
                 return not_built("a row made before any event");
             }
-            let (key, env, var, index, template) = {
+            let (key, env, var, index, template, only, keep) = {
                 let rb = self.rows.borrow();
-                (rb[r].key, rb[r].env.clone(), rb[r].var.clone(), rb[r].index.clone(), rb[r].template.clone())
+                (rb[r].key, rb[r].env.clone(), rb[r].var.clone(), rb[r].index.clone(), rb[r].template.clone(), rb[r].only, rb[r].keep)
             };
             let arm = Moment::Arm { input: i, ev: ev.clone() };
+            // only the kinds the member is narrowed to make a row
+            if let Some(p) = only {
+                match self.fit(ev, p, &env)? {
+                    Fit::No => continue,
+                    Fit::Yes(_) => {}
+                    Fit::Rust(..) => return not_built("rows made by some kinds of an input's events, in an arm of every kind"),
+                }
+            }
             let mut binds = Self::row_binds(r, &var, &index);
             binds[0].1 = ev.clone();
+            // where the second part of the `for` gives nothing, no row is made
+            let keep_cases = match keep {
+                None => None,
+                Some(c) => match self.at(arm.clone(), || self.eval(&c.list, &env.locals(binds.clone())))? {
+                    V::List(l) if l.is_empty() => continue,
+                    V::List(l) if l.len() == 1 => None,
+                    V::Cases(cs) if cs.arms.iter().all(|(_, v)| matches!(v, V::List(l) if l.len() <= 1)) => Some(cs),
+                    _ => return not_built("rows made where the second part of their `for` gives more than the member"),
+                },
+            };
+            let outer = std::mem::take(code);
             let k = self.at(arm.clone(), || self.eval(key, &env.locals(binds)))?;
             let kty = self.ty_of(&k)?;
             let mut kt = self.to_rust(&k, &kty)?;
@@ -533,17 +668,37 @@ impl<'a> L<'a> {
             let mut tys = Vec::new();
             for g in &given {
                 let v = self.at(arm.clone(), || self.field(&template, g))?;
-                let t = self.ty_of(&v)?;
+                let t = match self.ty_of(&v)? {
+                    Ty::StrRef => Ty::Str,
+                    t => t,
+                };
                 let x = self.to_rust(&v, &t)?;
                 let id = ident(g);
                 fields.push(if x.to_string() == id.to_string() { quote!(#id) } else { quote!(#id: #x) });
                 tys.push((g.clone(), t));
             }
             *self.rows.borrow()[r].given.borrow_mut() = tys;
+            // (a given field read only as the start of what the row keeps is not stored)
+            let read = self.rows.borrow()[r].given_read.borrow().clone();
+            let start = self.rows.borrow()[r].given_start.borrow().clone();
+            fields.retain(|f| {
+                let name = f.clone().into_iter().next().map(|t| t.to_string()).unwrap_or_default();
+                !given.contains(&name) || read.contains(&name) || !start.contains(&name)
+            });
             for k in self.row_kept(r) {
-                let (id, ty, init) = {
+                let (id, ty, init, form) = {
                     let kb = self.kept.borrow();
-                    (self.kept_ident(k), kb[k].ty.clone(), kb[k].init.clone())
+                    (self.kept_ident(k), kb[k].ty.clone(), kb[k].init.clone(), kb[k].form.clone())
+                };
+                // (a start that reads what the row is given: worked out where it is made)
+                let init = match form {
+                    Form::Newest(e, env) if !init.known() => {
+                        let prev = self.making_start.replace(Some((r, arm.clone())));
+                        let v = self.at(Moment::Init, || self.eval(e, &env));
+                        *self.making_start.borrow_mut() = prev;
+                        v?
+                    }
+                    _ => init,
                 };
                 let x = self.to_rust(&init, &ty)?;
                 fields.push(quote!(#id: #x));
@@ -551,6 +706,16 @@ impl<'a> L<'a> {
             let map = ident(&self.rows.borrow()[r].name);
             let st = format_ident!("{}", self.rows.borrow()[r].ty_name);
             code.push(quote!(self.#map.insert(#kt, #st { #(#fields),* });));
+            self.rows_written.borrow_mut().insert(self.rows.borrow()[r].name.clone());
+            let made = std::mem::replace(code, outer);
+            match keep_cases {
+                None => code.extend(made),
+                // made in the arms that give the member (`if !typed.is_empty() { … }`)
+                Some(cs) => {
+                    let arms = cs.arms.iter().map(|(p, v)| (strip_binding(p), if matches!(v, V::List(l) if l.is_empty()) { Vec::new() } else { made.clone() })).collect();
+                    code.push(match_code(&cs.scrut, arms));
+                }
+            }
         }
         Ok(())
     }
@@ -576,7 +741,13 @@ impl<'a> L<'a> {
             let (mut copy, mut eq) = (true, true);
             self.given_types(r)?;
             let given = self.rows.borrow()[r].given.borrow().clone();
+            let read = self.rows.borrow()[r].given_read.borrow().clone();
+            let start = self.rows.borrow()[r].given_start.borrow().clone();
             for (g, t) in &given {
+                // (read only as the start of what the row keeps, where it is made: not stored)
+                if start.contains(g) && !read.contains(g) {
+                    continue;
+                }
                 let id = ident(g);
                 let rt = self.rust_ty(t);
                 copy &= self.copy(t);

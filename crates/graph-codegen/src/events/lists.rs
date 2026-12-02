@@ -616,6 +616,9 @@ impl<'a> L<'a> {
                     prefix.extend(g.prefix.iter().cloned());
                     return Ok(V::Grown(Rc::new(Grown { prefix, input: g.input, f: g.f, env: g.env.clone() })));
                 }
+                // a part a `match` chooses at run time between lists (a page's body): kept as one
+                // member, the lists it chooses between (what a page's nodes read)
+                (true, c @ V::Cases(cs)) if cs.arms.iter().all(|(_, x)| matches!(x, V::List(_))) => known.push(c.clone()),
                 (true, other) => return not_built(format!("a list made of {}", other.describe())),
             }
         }
