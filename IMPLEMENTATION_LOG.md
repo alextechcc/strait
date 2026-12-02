@@ -8064,7 +8064,7 @@ graph-web `inspect` (`a_handler_and_its_history`: `front` narrows `Door`, `Door`
 `EventHandler`), `definition`, `tools`, `repl`. Browser: `hovercard.mjs` rewritten for the
 graph (debug server on 8841, capped): the order left to right, every merge line, every value
 field's line, the lines a field narrowed again has, no line through a struct, hover lighting
-a field's whole path, fold, library hidden and L, ↑↓, phone scroll and fit; all pass.
+a field's whole path, fold, library hidden and L, ↑↓, phone scroll and fit: 72 checks, all pass (after merging `book-implementation-wip`).
 Screenshots (desktop, hover, library folded and hidden, a door, a plain struct, one step,
 phone, phone fitted, dark) in the session's scratchpad `flow-graph/`. Not run: the full tiers.
 ||||||| d99cb74e
