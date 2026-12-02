@@ -7976,7 +7976,8 @@ view is `todomvc.view` meets a `div` that holds the rows already made, so it was
 its own to a meet: what makes things is what writes ids, the same rule by which the event
 runtime finds the program's things (`vol.rs`, `makes_id`; its comment already named `Shown` as
 no thing). The list met with `Shown` is the list, at its place, with its rows and what they
-heard.
+heard. (The designer's direction "identity is the path, no id", OPEN_QUESTIONS 133, would
+change what marks a thing; this rule and the runtime's then change together.)
 
 **Tests.**
 
