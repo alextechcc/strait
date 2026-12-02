@@ -108,6 +108,24 @@ pub struct Field {
     pub value: Node,
     /// The named sets its value is written with, each with its definition.
     pub sets: Vec<(String, String)>,
+    /// The steps of the value's flow (`Inspected::flow`) that say something of it, by their
+    /// position (the value asked for's own fields only).
+    pub said: Vec<usize>,
+}
+
+/// One step of a value's flow: a definition it is narrowed from (`EventHandler`, then
+/// `Thermostat`, then `hall`'s own braces), where it is written, and what it says of each
+/// field it writes (the field, its statement's right on one line, and the statement's line).
+#[derive(Clone, Debug)]
+pub struct FlowStep {
+    pub place: Place,
+    pub said: Vec<(String, String, usize)>,
+}
+
+/// Whether a struct made of the literals `keys` is of the kind of one of `selves` (each the
+/// literals of a struct it is inside): made of every literal of it.
+pub(crate) fn same_kind(selves: &[Vec<usize>], keys: &[usize]) -> bool {
+    !keys.is_empty() && selves.iter().any(|a| !a.is_empty() && a.iter().all(|k| keys.binary_search(k).is_ok()))
 }
 
 /// A value printed.
@@ -129,6 +147,12 @@ pub enum Node {
     Fold { fields: usize, members: Option<usize>, endless: bool, list: bool },
     /// A value printed already, at that path.
     SameAs(String),
+    /// A struct of the kind of one it is inside (at that path; empty: the value asked for),
+    /// not printed again: `history`'s members are the value itself one step ago. Opened on
+    /// demand (`Ask::open`).
+    SelfRef(String),
+    /// A value of the program, by its name (`to: score`): opened on demand.
+    Named(String),
 }
 
 impl Node {
@@ -156,6 +180,8 @@ impl Node {
             Node::Scalar { text, suffix } => Some(format!("{text}{}", suffix.as_deref().unwrap_or_default())),
             Node::Text(t) => Some(t.clone()),
             Node::Set { text, name, .. } => Some(name.clone().unwrap_or_else(|| text.clone())),
+            Node::SelfRef(_) => Some("Self".into()),
+            Node::Named(n) => Some(n.clone()),
             Node::Struct(fs) if fs.is_empty() => Some("{}".into()),
             Node::Struct(fs) => {
                 let parts: Option<Vec<String>> = ordered(fs).map(|f| Some(format!("{}: {}", f.name, f.value.line()?))).collect();
@@ -230,30 +256,12 @@ pub struct Inspected {
     pub waits_for: Vec<String>,
     /// The named sets its statement narrows (`hall: Thermostat: Receiver: …`).
     pub sets: Vec<String>,
-    pub counts: [usize; 4],
-    /// The fields a library writes for it, grouped by the library struct.
-    pub library: Vec<Group>,
-    /// The library's named sets the value is in, and the structures whose laws hold of it.
-    pub prelude_sets: Vec<String>,
-    pub laws: Vec<(String, Vec<String>, Place)>,
-    /// The notation fields it has (symbol, field, where written), and those it lacks, why.
-    pub works_with: Vec<(String, String, Option<Place>)>,
-    pub lacks: Vec<(String, String)>,
-    /// Level 4: its set, what is left, the rules that apply.
-    pub about: Vec<(String, String)>,
     /// For a set: its definition as written, and the names it narrows.
     pub definition: Option<String>,
     pub narrows: Vec<String>,
-}
-
-/// The library fields of one library struct.
-#[derive(Clone, Debug)]
-pub struct Group {
-    pub by: Place,
-    pub fields: Vec<Field>,
-    /// Fields with no value, each with why.
-    pub no_value: Vec<(String, String)>,
-    pub rows: Vec<Row>,
+    /// The definitions a struct is narrowed through, the most general first, each with
+    /// what it says of its fields (the card's flow view).
+    pub flow: Vec<FlowStep>,
 }
 
 /// A value's history, newest first; the fields that never changed, and those that changed
@@ -484,6 +492,10 @@ struct Build<'a> {
     syms: HashMap<crate::value::TermId, String>,
     /// Whether library fields are printed inside nested structs (level 3 on).
     library: bool,
+    /// The literals of each struct the value being built is inside (the value asked for
+    /// first): a struct of one of those kinds is `Node::SelfRef`, and a value of the
+    /// program inside it `Node::Named`. `None`: everything is printed (`{:#?}`, a copy).
+    stack: Option<Vec<(Vec<usize>, String)>>,
 }
 
 impl Ev {
@@ -566,25 +578,56 @@ impl Ev {
             Ok(k) => k,
             Err(e) => return Node::Never(e.one_line()),
         };
-        let depth = if b.ask.open.iter().any(|o| o == path) { depth.max(1) } else { depth };
+        let opened = b.ask.open.iter().any(|o| o == path);
+        let depth = if opened { depth.max(1) } else { depth };
+        // the card: a struct of the kind of one it is inside is not printed again, nor a value
+        // of the program inside another, unless it is opened
+        if let (Kind::Struct(sv), Some(stack), false) = (&k, &b.stack, opened || path.is_empty()) {
+            let keys = sv.lit_keys();
+            if let Some((_, at)) = stack.iter().find(|(a, _)| same_kind(std::slice::from_ref(a), &keys)) {
+                return Node::SelfRef(at.clone());
+            }
+            if let Some(n) = self.program_value_named(sv) {
+                return Node::Named(n);
+            }
+        }
+        // (a set the card writes: `Self` inside it as well)
+        let selves = b.stack.as_ref().map(|st| st.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>());
+        let set_text = |ev: &mut Ev, s: &V| -> String {
+            let before = std::mem::replace(&mut ev.text_selves, selves.clone());
+            let t = ev.set_text(s, 0);
+            ev.text_selves = before;
+            t
+        };
         match k {
             Kind::Scalar(text, suffix) => Node::Scalar { text, suffix },
             Kind::Text(t) => Node::Text(t),
             Kind::Set(s, unknown) => {
                 let name = self.set_name(&s);
-                let text = self.set_text(&s, 0);
+                let text = set_text(self, &s);
                 let term = self.term_of(&s);
                 Node::Set { text, name, waits: unknown.then(Vec::new), term }
             }
             Kind::Struct(sv) if !sv.fields().is_empty() && self.set_name(v).is_some() && !self.known_data(v) => {
                 let name = self.set_name(v);
                 let term = self.term_of(v);
-                Node::Set { text: self.set_text(v, 0), name, waits: None, term }
+                Node::Set { text: set_text(self, v), name, waits: None, term }
+            }
+            // (a list of values that hold the value itself, `history`: `Self` each, at any depth)
+            Kind::List(l) if (depth == 0 || b.nodes > MAX_NODES) && b.stack.is_some() && self.selves_list(b, &l, path, span).is_some() => {
+                self.selves_list(b, &l, path, span).unwrap_or(Node::Never(String::new()))
             }
             k @ (Kind::Struct(_) | Kind::List(_)) if depth == 0 || b.nodes > MAX_NODES => self.fold_of(&k, b.ask.level, span),
             Kind::Struct(sv) => {
                 let level = if b.library { b.ask.level } else { b.ask.level.min(2) };
-                Node::Struct(self.fields_of_node(b, &sv, path, depth, level, false, span))
+                if let Some(st) = b.stack.as_mut() {
+                    st.push((sv.lit_keys(), path.to_string()));
+                }
+                let fs = self.fields_of_node(b, &sv, path, depth, level, false, span);
+                if let Some(st) = b.stack.as_mut() {
+                    st.pop();
+                }
+                Node::Struct(fs)
             }
             Kind::List(l) => {
                 let mut items = Vec::new();
@@ -621,12 +664,35 @@ impl Ev {
         }
     }
 
+    /// A list (of at most 64 members) whose every member is a struct of the kind of one it is
+    /// inside, each `Self`, when it is one.
+    fn selves_list(&mut self, b: &Build, l: &V, path: &str, span: Span) -> Option<Node> {
+        let stack = b.stack.as_ref()?;
+        let mut items = Vec::new();
+        for k in 0..65 {
+            match self.list_at(l, k, span) {
+                Ok(Some(V::Struct(sv))) => {
+                    let keys = sv.lit_keys();
+                    let (_, at) = stack.iter().find(|(a, _)| same_kind(std::slice::from_ref(a), &keys))?;
+                    if b.ask.open.iter().any(|o| *o == format!("{path}[{k}]")) {
+                        return None;
+                    }
+                    items.push(Node::SelfRef(at.clone()));
+                }
+                Ok(None) if !items.is_empty() => return Some(Node::List { len: Some(items.len()), items, more: 0 }),
+                _ => return None,
+            }
+        }
+        None
+    }
+
     /// The fields of a struct printed: those of `level` (1 given, 2 and computed, 3 and those
     /// a library writes); `only_library` for the library's alone.
     #[allow(clippy::too_many_arguments)]
     fn fields_of_node(&mut self, b: &mut Build, sv: &Rc<StructV>, path: &str, depth: usize, level: u8, only_library: bool, span: Span) -> Vec<Field> {
         let mut out = Vec::new();
-        for f in data_fields(sv) {
+        let names = if b.stack.is_some() { self.card_fields(sv) } else { data_fields(sv) };
+        for f in names {
             let writer = self.writer_of(sv, &f);
             let library = match &writer {
                 Some((_, file)) => *file != InFile::Program,
@@ -670,7 +736,7 @@ impl Ev {
             };
             let mut sets = Vec::new();
             collect_sets(self, &value, &mut sets);
-            out.push(Field { name: f, role, formula, written, library, value, sets });
+            out.push(Field { name: f, role, formula, written, library, value, sets, said: vec![] });
         }
         out
     }
@@ -691,6 +757,27 @@ fn collect_sets(ev: &Ev, n: &Node, out: &mut Vec<(String, String)>) {
             }
         }
         _ => {}
+    }
+}
+
+impl Ev {
+    /// The fields the card shows of a struct: every field its pieces write, those that back
+    /// the language's notation included (`display` of an `Html`), but a definition's `build`.
+    fn card_fields(&self, sv: &StructV) -> Vec<String> {
+        sorted_fields(sv.fields())
+            .into_iter()
+            .filter(|f| !super::library::library_properties().contains(f))
+            .filter(|f| !super::library::NOTATION.contains(&f.as_str()) || self.writer_of(sv, f).is_some())
+            .collect()
+    }
+
+    /// The name of the program's value that is this struct (`score`, held in an event's
+    /// `to`), when one is.
+    pub(crate) fn program_value_named(&self, sv: &Rc<StructV>) -> Option<String> {
+        (0..self.n_user.min(self.defs.len())).find_map(|i| match &*self.defs[i].state.borrow() {
+            super::eval::DefState::Done(V::Struct(s)) if Rc::ptr_eq(s, sv) => Some(self.defs[i].name.clone()),
+            _ => None,
+        })
     }
 }
 
@@ -865,7 +952,7 @@ impl BookProgram {
         self.request(|ev| {
             let v = read_at(ev, path)?;
             let ask = Ask { level: 3, depth: Some(64), lines: usize::MAX, width, members, open: vec![] };
-            let mut b = Build { ask: &ask, nodes: 0, syms: HashMap::new(), library: true };
+            let mut b = Build { ask: &ask, nodes: 0, syms: HashMap::new(), library: true, stack: None };
             let mut n = ev.node_of(&mut b, &v, "", 64, Span::call_site());
             fn unmark(n: &mut Node) {
                 match n {
@@ -953,24 +1040,19 @@ impl BookProgram {
                 i.waits_for = w;
             }
         }
-        // what is left of it (`:left`), for a value not known
-        if ask.level >= 4 {
-            let left = if i.known {
-                "nothing: it is known while compiling".to_string()
-            } else {
-                self.what_is_left(path).unwrap_or_else(|e| e.one_line())
-            };
-            i.about.insert(1, ("what is left (:left)".into(), left));
+        // a step written in the program: the definition it is in, by the program's text
+        for st in &mut i.flow {
+            if st.place.file.is_empty() && st.place.owner.is_none() {
+                if let Some((a, _, n)) = tops_of(&self.source).iter().find(|(a, b, _)| *a <= st.place.line && st.place.line <= *b) {
+                    st.place.owner = Some(n.clone());
+                    st.place.line = *a;
+                }
+            }
         }
-        // a structure's laws hold of the value when the value is among those it `has`
-        let laws = std::mem::take(&mut i.laws);
-        for (n, families, place) in laws {
-            let holds = self
-                .eval_expr(&format!("({n}.has: {{ x: {path} }}).value"), &[])
-                .and_then(|h| self.literal(&h))
-                .is_ok_and(|t| t == "true");
-            if holds {
-                i.laws.push((n, families, place));
+        merge_flow(&mut i.flow);
+        if let Node::Struct(fs) = &mut i.value {
+            for f in fs.iter_mut() {
+                f.said = i.flow.iter().enumerate().filter(|(_, s)| s.said.iter().any(|(n, _, _)| *n == f.name)).map(|(k, _)| k).collect();
             }
         }
         Ok(i)
@@ -1245,7 +1327,7 @@ impl Ev {
         let sp = Span::call_site();
         let Some(h) = self.history_values(v)? else { return Ok(None) };
         let ask = Ask { level: 2, depth: Some(3), lines: 1000, ..Ask::default() };
-        let mut b = Build { ask: &ask, nodes: 0, syms: HashMap::new(), library: false };
+        let mut b = Build { ask: &ask, nodes: 0, syms: HashMap::new(), library: false, stack: None };
         // each step's own fields, written on one line
         let mut texts: Vec<Vec<(String, String)>> = Vec::new();
         for (_, s) in &h {
@@ -1308,7 +1390,7 @@ impl Ev {
         // every field the view writes is data: nothing is left out for being the library's,
         // and each is printed by its role among the others
         let ask = Ask { level: 3, depth: Some(64), lines: usize::MAX, width, members: usize::MAX, open: vec![] };
-        let mut b = Build { ask: &ask, nodes: 0, syms: HashMap::new(), library: true };
+        let mut b = Build { ask: &ask, nodes: 0, syms: HashMap::new(), library: true, stack: None };
         let mut n = self.node_of(&mut b, v, "", 64, span);
         fn unmark(n: &mut Node) {
             match n {
@@ -1358,17 +1440,21 @@ impl Ev {
         let v = read_at(self, path)?;
         let syms = self.input_terms();
         let top = path.split(['.', '[']).next().unwrap_or(path).to_string();
-        let mut b = Build { ask, nodes: 0, syms, library: ask.level >= 3 };
-        // the value's own fields: a list's members, a struct's given and computed fields
+        let mut b = Build { ask, nodes: 0, syms, library: ask.level >= 3, stack: Some(vec![]) };
+        // the value's own fields: a list's members, a struct's fields (at level 3, those a
+        // library writes among them)
         let build_at = |ev: &mut Ev, b: &mut Build, d: usize| -> Node {
             b.nodes = 0;
             let k = ev.kind_of(&v, sp);
             match k {
                 Ok(Kind::Struct(sv)) if d > 0 => {
-                    let lvl = ask.level.min(2);
-                    Node::Struct(ev.fields_of_node(b, &sv, "", d, lvl, false, sp))
+                    b.stack = Some(vec![(sv.lit_keys(), String::new())]);
+                    Node::Struct(ev.fields_of_node(b, &sv, "", d, ask.level.min(3), false, sp))
                 }
-                _ => ev.node_of(b, &v, "", d, sp),
+                _ => {
+                    b.stack = Some(vec![]);
+                    ev.node_of(b, &v, "", d, sp)
+                }
             }
         };
         let fits = |n: &Node| layout(n, ask.width, true).len();
@@ -1437,259 +1523,64 @@ impl Ev {
         let own: Vec<String> = waited.iter().filter(|w| inputs.contains(w)).cloned().collect();
         waits_for = if own.is_empty() { waited } else { own };
         let sets = if path == top { self.narrowed_names(&top) } else { vec![] };
-        // the counts of each level
-        let (kind, _) = self.value_shape(&v);
-        let mut counts = [0usize; 4];
-        let mut library = Vec::new();
-        let lib_struct = match self.kind_of(&v, sp) {
-            Ok(Kind::Struct(sv)) => Some(sv),
-            Ok(Kind::List(l)) => self.list_written_view(&l, sp).ok().flatten(),
-            _ => None,
+        // the steps it is narrowed through, and which of them say something of each field
+        let flow = match self.kind_of(&v, sp) {
+            Ok(Kind::Struct(sv)) => self.flow_of(&sv),
+            _ => vec![],
         };
-        match self.kind_of(&v, sp) {
-            Ok(Kind::Struct(sv)) => {
-                for f in data_fields(&sv) {
-                    let lib = self.writer_of(&sv, &f).map_or(Self::provided_field(&sv, &f), |(_, file)| file != InFile::Program);
-                    if lib {
-                        counts[2] += 1;
-                    } else if self.field_is_given(&sv, &f) {
-                        counts[0] += 1;
-                    } else {
-                        counts[1] += 1;
-                    }
-                }
-            }
-            Ok(Kind::List(_)) => {
-                counts[0] = match &node {
-                    Node::List { items, len, .. } => len.unwrap_or(items.len()),
-                    _ => 0,
-                };
-            }
-            _ => {}
-        }
-        if let (Some(sv), true) = (&lib_struct, matches!(self.kind_of(&v, sp), Ok(Kind::List(_)))) {
-            counts[2] = data_fields(sv).iter().filter(|f| self.writer_of(sv, f).is_some_and(|(_, file)| file != InFile::Program)).count();
-        }
-        // the library's fields, by the library struct that writes them (level 3)
-        if ask.level >= 3 {
-            if let Some(sv) = &lib_struct {
-                let mut lb = Build { ask, nodes: 0, syms: HashMap::new(), library: true };
-                let fs = self.fields_of_node(&mut lb, sv, "", depth.max(1), 3, true, sp);
-                for f in fs {
-                    let by = f.written.clone().unwrap_or(Place { file: "the compiler".into(), line: 0, owner: None });
-                    let at = match library.iter().position(|g: &Group| g.by.owner == by.owner && g.by.file == by.file) {
-                        Some(i) => i,
-                        None => {
-                            // the group's place is its struct's first line
-                            let line = tops_line(&by);
-                            library.push(Group { by: Place { line, ..by.clone() }, fields: vec![], no_value: vec![], rows: vec![] });
-                            library.len() - 1
-                        }
-                    };
-                    match &f.value {
-                        Node::Never(why) => library[at].no_value.push((f.name.clone(), why.clone())),
-                        _ => library[at].fields.push(f),
-                    }
-                }
-            }
-            // a number's, a text's, a Bool's fields: the operators' struct, and those no file
-            // of the library writes yet
-            if lib_struct.is_none() {
-                if let Some((_, fs)) = super::library::KIND_FIELDS.iter().find(|(k, _)| *k == kind) {
-                    let mut given = Group { by: Place { file: "the compiler".into(), line: 0, owner: None }, fields: vec![], no_value: vec![], rows: vec![] };
-                    let mut ops: Option<Group> = None;
-                    for f in fs.iter() {
-                        if let Some(home) = super::library::operator_home(kind, f) {
-                            let g = ops.get_or_insert_with(|| {
-                                let line = lib_line(home);
-                                Group { by: self.written_place(InFile::Library, line), fields: vec![], no_value: vec![], rows: vec![] }
-                            });
-                            g.no_value.push((f.to_string(), String::new()));
-                            continue;
-                        }
-                        if super::view::NOTATION.contains(f) {
-                            given.no_value.push((f.to_string(), "not written in the library yet: the compiler gives it".into()));
-                            continue;
-                        }
-                        match self.get_field(v.clone(), f, sp) {
-                            Ok(x) if !matches!(v, V::Ty(_) | V::Num(_) | V::Res(..)) => {
-                                let value = self.node_of(&mut b, &x, f, 1, sp);
-                                given.fields.push(Field { name: f.to_string(), role: Role::Computed, formula: None, written: None, library: true, value, sets: vec![] });
-                            }
-                            _ => given.no_value.push((f.to_string(), "not written in the library yet: the compiler gives it".into())),
-                        }
-                    }
-                    counts[2] = given.fields.len() + given.no_value.len() + ops.as_ref().map_or(0, |g| g.no_value.len());
-                    if let Some(g) = ops {
-                        library.push(g);
-                    }
-                    given.by.owner = Some("not written in the library yet".into());
-                    library.push(given);
-                }
-            }
-            for g in &mut library {
-                if g.fields.is_empty() {
-                    continue;
-                }
-                let n = Node::Struct(g.fields.clone());
-                let mut rows = layout(&n, ask.width, true);
-                // (the braces are the card's group, not a value)
-                if rows.len() >= 2 {
-                    rows.remove(0);
-                    rows.pop();
-                }
-                for r in &mut rows {
-                    r.indent = r.indent.saturating_sub(1);
-                    r.divider = None;
-                }
-                g.rows = rows;
-            }
-        } else if lib_struct.is_none() {
-            if let Some((_, fs)) = super::library::KIND_FIELDS.iter().find(|(k, _)| *k == kind) {
-                counts[2] = fs.len();
-            }
-        }
-        // the library's named sets the value is in, and the structures whose laws hold of it
-        let mut prelude_sets = Vec::new();
-        let mut laws = Vec::new();
-        if ask.level >= 3 {
-            self.prelude_sets(&v, &mut prelude_sets, &mut laws);
-        }
-        // works with: the notation fields it has, and those it lacks
-        let (works_with, lacks) = self.works_with(&v, kind);
-        // all: what the compiler knows about the value
-        let mut about = Vec::new();
-        if ask.level >= 4 {
-            about.push(("set (:type)".into(), self.set_text(&v, 0)));
-            let rules: Vec<String> = match &v {
-                V::Struct(sv) => sv
-                    .pieces
-                    .iter()
-                    .filter_map(|p| match p {
-                        Piece::Rule(r) => Some(format!("{} (line {})", r.owner.clone().unwrap_or_else(|| "a rule".into()), r.span.start().line)),
-                        _ => None,
-                    })
-                    .collect(),
-                _ => vec![],
-            };
-            about.push(("rules".into(), if rules.is_empty() { "none apply".into() } else { rules.join(", ") }));
-        }
-        counts[3] = 4;
         let definition = match (&v, path == top) {
             (_, true) if !known => self.definition_text(&top),
             _ => None,
         };
         let narrows = if path == top { self.narrowed_names(&top) } else { vec![] };
-        Ok(Inspected {
-            value: node,
-            rows,
-            depth,
-            max_depth,
-            deeper_lines: deeper,
-            known,
-            waits_for,
-            sets,
-            counts,
-            library,
-            prelude_sets,
-            laws,
-            works_with,
-            lacks,
-            about,
-            definition,
-            narrows,
-        })
+        Ok(Inspected { value: node, rows, depth, max_depth, deeper_lines: deeper, known, waits_for, sets, definition, narrows, flow })
     }
 
-    /// The library's named sets `v` is in, of those written as a choice of sets (`Addable:
-    /// Numeric | { add: Operator }`, `List: Empty | Cons`); and the library's structures (the
-    /// definitions that narrow `Equivalence` and that nothing narrows: `integers`), each with
-    /// the families it names, to ask whether the value is among those it `has`.
-    fn prelude_sets(&mut self, v: &V, out: &mut Vec<String>, laws: &mut Vec<(String, Vec<String>, Place)>) {
-        let sp = Span::call_site();
-        let mut names: Vec<(usize, String)> = self.lib_by_name.iter().map(|(n, &i)| (i, n.clone())).collect();
-        names.sort();
-        let g = graphlang_lines();
-        // what each of the library's definitions narrows, and what is narrowed by another
-        let mut narrows: HashMap<String, Vec<String>> = HashMap::new();
-        for (_, n) in &names {
-            narrows.insert(n.clone(), self.narrowed_names(n));
-        }
-        let narrowed: HashSet<&String> = narrows.values().flatten().collect();
-        let reaches = |from: &str, to: &str| -> bool {
-            let mut stack = vec![from.to_string()];
-            let mut seen = HashSet::new();
-            while let Some(n) = stack.pop() {
-                if n == to {
-                    return true;
-                }
-                if seen.insert(n.clone()) {
-                    stack.extend(narrows.get(&n).cloned().unwrap_or_default());
+    /// The definitions a struct is narrowed through, the most general first (as its pieces
+    /// are: `EventHandler`, `Html`, `Component`, `Thermostat`, then `hall`'s own braces), each
+    /// with what it says of the fields it writes: one for each piece (`merge_flow` makes the
+    /// pieces of one definition one step, once the definition each is in is known).
+    fn flow_of(&mut self, sv: &Rc<StructV>) -> Vec<FlowStep> {
+        let mut out: Vec<FlowStep> = Vec::new();
+        for p in sv.pieces.iter() {
+            let Piece::Lit { lit, skip, env, .. } = p else { continue };
+            let file = file_of(env);
+            let at = self.written_place(file, lit.line);
+            let mut said = Vec::new();
+            for st in &lit.stmts {
+                let ast::Left::Pattern(pt) = &st.left else { continue };
+                for n in pt.names() {
+                    if skip.contains(&n.name) || said.iter().any(|(m, _, _): &(String, String, usize)| *m == n.name) {
+                        continue;
+                    }
+                    said.push((n.name.clone(), one_line(&st.right), st.span.start().line));
                 }
             }
-            false
-        };
-        let mut structures = Vec::new();
-        let mut choices = Vec::new();
-        for (i, n) in &names {
-            let d = self.defs[*i].clone();
-            // the library's own file (`graphlang.graph`), not the event system's
-            if d.span.start().line > g {
-                continue;
-            }
-            let Some(super::eval::Source::Stmt(st)) = d.sources.first() else { continue };
-            if matches!(st.right.kind, ast::ExprKind::Binary { op: ast::BinOp::Either, .. }) {
-                choices.push(*i);
-            } else if n != "Equivalence" && !narrowed.contains(n) && reaches(n, "Equivalence") {
-                structures.push((*i, n.clone()));
-            }
+            out.push(FlowStep { place: Place { line: tops_line(&at), ..at }, said });
         }
-        for i in choices {
-            let Ok(s) = self.name_value(i) else { continue };
-            if matches!(self.fits(v, &s, sp), Ok(Fit::Yes)) {
-                out.push(self.defs[i].name.clone());
-            }
-        }
-        for (i, n) in structures {
-            let families = narrows.get(&n).cloned().unwrap_or_default();
-            let _ = i;
-            laws.push((n.clone(), families, self.written_place(InFile::Library, lib_line(&n))));
-        }
+        out
     }
+}
 
-    /// The notation fields a value has (symbol, field, where written: `None` for what the
-    /// compiler gives), and the symbols it lacks with why.
-    fn works_with(&mut self, v: &V, kind: &str) -> (Vec<(String, String, Option<Place>)>, Vec<(String, String)>) {
-        let sp = Span::call_site();
-        let mut has = Vec::new();
-        let mut lacks = Vec::new();
-        let names = self.known_field_names(v);
-        for (f, sym) in SYMBOLS {
-            let place = match v {
-                V::Struct(sv) => self.writer_of(sv, f).map(|(st, file)| self.written_place(file, st.span.start().line)),
-                _ => super::library::operator_home(kind, f).map(|home| self.written_place(InFile::Library, lib_line(home))),
-            };
-            // every value is written by `{:?}`: the view, when it gives no `repr`
-            let present = f == "repr" || names.iter().any(|n| n == f);
-            if present {
-                // a list compares member by member: only when its members have the field
-                if kind == "list" && matches!(f, "eq" | "cmp") {
-                    if let Ok(Some(first)) = self.list_at(v, 0, sp) {
-                        let mk = self.value_shape(&first).0;
-                        let member_has = mk != "struct" || self.known_field_names(&first).iter().any(|n| n == f);
-                        if !member_has {
-                            lacks.push((sym.to_string(), format!("{sym} compares member by member: these members have no {f}")));
-                            continue;
-                        }
+/// The steps of a flow with the pieces of one definition (`Room: { … }; Room: { … }`) one
+/// step, at the first; a piece that writes no field (only conditions) is no step.
+fn merge_flow(flow: &mut Vec<FlowStep>) {
+    let mut out: Vec<FlowStep> = Vec::new();
+    for st in flow.drain(..) {
+        let same = |s: &FlowStep| s.place.file == st.place.file && s.place.owner == st.place.owner && (st.place.owner.is_some() || s.place.line == st.place.line);
+        match out.iter_mut().find(|s| same(s)) {
+            Some(s) => {
+                for x in st.said {
+                    if !s.said.iter().any(|(m, _, _)| *m == x.0) {
+                        s.said.push(x);
                     }
                 }
-                has.push((sym.to_string(), f.to_string(), place));
-            } else if matches!(f, "add" | "eq") && kind == "struct" {
-                lacks.push((sym.to_string(), format!("it has no {f}")));
             }
+            None => out.push(st),
         }
-        (has, lacks)
     }
+    out.retain(|s| !s.said.is_empty());
+    *flow = out;
 }
 
 /// The first line of the top-level statement a place is in: its owner's.
@@ -1706,11 +1597,6 @@ fn tops_line(p: &Place) -> usize {
         .iter()
         .find(|(a, b, n)| Some(n) == p.owner.as_ref() && *a <= p.line + off && p.line + off <= *b)
         .map_or(p.line, |(a, _, _)| a - off)
-}
-
-/// The line of the library where a name is defined.
-fn lib_line(name: &str) -> usize {
-    tops_of(super::library::LIBRARY_SOURCE).iter().find(|(_, _, n)| n == name).map_or(0, |(a, _, _)| *a)
 }
 
 /// The inputs each value not known waits for, filled in on the tree printed: what its term
@@ -1813,8 +1699,29 @@ mod tests {
         assert_eq!(area.formula.as_deref(), Some("w * h"));
         assert_eq!(i.rows[3].divider, Some("computed"));
         assert!(i.known);
-        assert_eq!(i.counts[..3], [2, 1, 0]);
         assert_eq!(p.pretty("kitchen", 80).unwrap(), "{\n    h: 4,\n    w: 3,\n    area: 12,\n}");
+    }
+
+    /// A value that holds itself (an `EventHandler`'s `history`) is `Self`, not printed again;
+    /// the flow is the definitions it is narrowed through, the most general first.
+    #[test]
+    fn a_value_that_holds_itself_and_its_flow() {
+        let p = compile("Push: { id };\nDoor: EventHandler: { receive: None | Push, pushes: received.len };\nfront: Door: { id };\n");
+        let i = p.inspect("front", &Ask { level: 3, ..Ask::default() }).unwrap();
+        let Node::Struct(fs) = &i.value else { panic!("{:?}", i.value) };
+        let field = |n: &str| fs.iter().find(|f| f.name == n).unwrap_or_else(|| panic!("no {n}: {fs:#?}"));
+        let history = match &field("history").value {
+            Node::Set { text, .. } => text.clone(),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(history, "[Self; _]", "{fs:#?}");
+        let steps: Vec<(Option<String>, Vec<String>)> = i.flow.iter().map(|s| (s.place.owner.clone(), s.said.iter().map(|x| x.0.clone()).collect())).collect();
+        eprintln!("{steps:?}");
+        assert_eq!(steps.iter().map(|s| s.0.clone().unwrap_or_default()).collect::<Vec<_>>(), ["EventHandler", "Door", "front"]);
+        assert!(steps[0].1.contains(&"history".to_string()) && steps[1].1 == ["receive", "pushes"] && steps[2].1 == ["id"], "{steps:?}");
+        assert_eq!(field("pushes").said, vec![1]);
+        assert_eq!(field("receive").said, vec![0, 1]);
+        assert_eq!(i.flow[1].said[1].1, "received.len");
     }
 }
 
@@ -1826,20 +1733,15 @@ mod look {
         let p = crate::Source::text(src).evaluate().unwrap_or_else(|e| panic!("{e}"));
         match p.inspect(path, ask) {
             Ok(i) => {
-                eprintln!("== {path}: depth {} of {:?} (+{:?}) known {} waits {:?} sets {:?} counts {:?}", i.depth, i.max_depth, i.deeper_lines, i.known, i.waits_for, i.sets, i.counts);
+                eprintln!("== {path}: depth {} of {:?} (+{:?}) known {} waits {:?} sets {:?}", i.depth, i.max_depth, i.deeper_lines, i.known, i.waits_for, i.sets);
                 for r in &i.rows {
                     eprintln!("{}{}{}{}{}  {}", "  ".repeat(r.indent), r.pos.map(|p| format!("[{p}] ")).unwrap_or_default(), r.key.clone().map(|k| k + ": ").unwrap_or_default(), r.text, r.fold.as_ref().map(|f| format!("{f:?}")).unwrap_or_default(),
                         r.field.as_ref().map(|f| format!("<{} {:?} {:?} lib={} sets={:?} waits={:?}> {}", f.role.name(), f.formula, f.written, f.library, f.sets, f.waits, r.divider.unwrap_or(""))).unwrap_or_default());
                 }
-                for g in &i.library {
-                    eprintln!("-- library {:?}: no value {:?}", g.by, g.no_value);
-                    for r in &g.rows {
-                        eprintln!("   {}{}{}{}", "  ".repeat(r.indent), r.key.clone().map(|k| k + ": ").unwrap_or_default(), r.text, r.fold.as_ref().map(|f| format!("{f:?}")).unwrap_or_default());
-                    }
+                for f in &i.flow {
+                    eprintln!("-- step {:?}: {:?}", f.place, f.said);
                 }
-                eprintln!("prelude sets {:?} laws {:?}", i.prelude_sets, i.laws);
-                eprintln!("works with {:?} lacks {:?}", i.works_with.iter().map(|w| (&w.0, &w.2)).collect::<Vec<_>>(), i.lacks);
-                eprintln!("about {:?} def {:?} narrows {:?}", i.about, i.definition, i.narrows);
+                eprintln!("def {:?} narrows {:?}", i.definition, i.narrows);
                 if let Ok(Some(h)) = p.history(path) {
                     eprintln!("history {:#?}", h);
                 }

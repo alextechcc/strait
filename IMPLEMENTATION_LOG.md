@@ -7732,3 +7732,56 @@ three `ignore` doctests fail when run, as they do everywhere). Not run: the full
 
 Left (TODO.md): TodoMVC's rows (its target is on the earlier design; the generator stops at its
 first statements); a kept list given anew; rows from a kept list on a page.
+
+## 2026-12-01 — The hover card redone: Fields and Flow (branch `hover-card`; ROADMAP §6, DESIGN_TYPES §8)
+
+The designer: the card was "bad and unintuitive": `history` printed inside itself again and
+again, `?` for fields nobody narrowed, rules and "from the library" sections. Asked for a flat
+debugger view by default and a flow view whose columns read right to left. Every recommended
+path taken; the choices are DESIGN_TYPES §8, "The hover card".
+
+**One answer, two views** (`/api/inspect`): `value`, the value as a tree (each field with
+where it is written and the steps that say something of it), and `flow`, the steps it is
+narrowed through, the most general first, each with what it says of each field it writes.
+The levels, depths and sections are gone.
+
+- **Fields** (the default): one header line, the doc's first sentence, one row per field,
+  `name: value`, names in a column; nested values closed with their value on one line, opened
+  in place (what the server has not sent asked for with its path open); where a field is
+  written faint on the row's hover; what the last event changed with a dot and "was …".
+- **Flow**: the same rows with a column for each step (the value's own braces first,
+  `EventHandler` last), the statement each step writes for a field, shaded, the one that
+  narrows it last more; a step hides to a thin upright strip; the view and the hidden steps
+  kept in the browser (`localStorage`, in `try`). V switches, → ← open and close.
+
+**`Self`.** A struct made of every literal of a struct it is inside is not written again
+(`inspect.rs`, `same_kind`, `Node::SelfRef`; inside a set the card writes, `Ev::text_selves`):
+`history: [Self; _]` while compiling, `[Self; 3]` running, each member opening on demand; a
+value of the program inside another is its name (`to: score`, `Node::Named`). The card's only:
+`{:#?}`, copies and messages still write everything. **`?` is gone**: a field that cannot be
+worked out is `_` (its value is in it), `never` where it has none (`set_text`).
+
+**The flow in the language.** `ToolCard.steps` (`tool_steps`, `tool_flow_order`, `tool_step`):
+the names a top name is narrowed from through its `:` chains and copies, in the compiler's
+pieces' order, each once, a copy's replaced fields left out of what the copied name says, no
+steps for a member of a set written with no braces (`Int32`'s values). A library name's fields
+come from the outline, without text; the compiler's flow (`flow_of`, `merge_flow`: the value's
+pieces, one step per definition) fills the text. The agreement test now checks the steps and
+their fields on the four small programs and the seven `CARDS` programs. The language server's
+hover lists every field flat (`lsp_fields`): `w: 3  // k`.
+
+**Odd output found across the examples** (every top name of every example asked at level 3
+with a script): the repeated `history` in every `EventHandler` (26 names), `?` (Garage,
+Smoothed, Thermostat, SearchBox, page's `changes`), both gone; left (TODO, "The hover card"):
+lengths written `Int: >= 0: <= 9223372036854775807`, "a list worked out a member at a time".
+Also found: the card of a running page in the browser stops at `E-EVENTS` once the Inputs
+pane has given values (the base commit too; TODO).
+
+**Tests:** graph-compiler `inspect::tests` (`a_value_that_holds_itself_and_its_flow`),
+`sections` `tooling::` (the card's steps against the compiler's flow); graph-web
+`tests/all/inspect.rs` rewritten for the tree and the flow (`every_field_and_its_flow`,
+`a_handler_and_its_history`, …), `tools.rs` (the flow by `tooling.graph`); graph-lsp (the
+hover's flat fields). Browser (`tests/browser/hovercard.mjs`, rewritten; debug server,
+capped): 48 checks, all pass: Fields and Flow on `kitchen`, Events 7's `hall` and a door given
+what it heard, hiding and keeping steps, opening `history[1]` on demand, phone (a sheet, the
+flow scrolling inside it), dark. Not run: the full tiers.

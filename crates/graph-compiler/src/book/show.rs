@@ -431,16 +431,39 @@ impl Ev {
                 parts.join(": ")
             }
             V::Struct(sv) => {
+                // the hover card's set: a struct of the kind of one it is written inside is
+                // `Self` (a value that holds itself, an `EventHandler`'s `history`), and a
+                // value of the program inside it is the program's name for it
+                let keys = self.text_selves.as_ref().map(|_| sv.lit_keys());
+                if let (Some(selves), Some(keys)) = (&self.text_selves, &keys) {
+                    if super::inspect::same_kind(selves, keys) {
+                        return "Self".into();
+                    }
+                    if depth > 0 {
+                        if let Some(n) = self.program_value_named(sv) {
+                            return n;
+                        }
+                    }
+                }
+                if let (Some(selves), Some(keys)) = (self.text_selves.as_mut(), keys) {
+                    selves.push(keys);
+                }
                 let mut parts = Vec::new();
                 for f in sorted_fields(sv.fields()) {
                     self.lenient += 1;
                     let x = self.field(sv, &f, Span::call_site());
                     self.lenient -= 1;
+                    // (a field that cannot be worked out is in the set of every value; one with
+                    // no value, in none)
                     let t = match x {
                         Ok(x) => self.set_text(&x, depth + 1),
-                        Err(_) => "?".into(),
+                        Err(e) if e.code == "E-NEVER" => "never".into(),
+                        Err(_) => "_".into(),
                     };
                     parts.push(format!("{f}: {t}"));
+                }
+                if let Some(selves) = self.text_selves.as_mut() {
+                    selves.pop();
                 }
                 if parts.is_empty() {
                     "{}".into()

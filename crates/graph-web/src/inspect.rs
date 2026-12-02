@@ -10,7 +10,7 @@
 //! statement of the cells is told as its cell and the definition it is in.
 
 use super::*;
-use graph_compiler::book::inspect::{self as ins, Ask, Node, Place, Row};
+use graph_compiler::book::inspect::{self as ins, Ask, Node, Place};
 use graph_compiler::book::BookProgram;
 
 /// How long handing the events in again may take for a card.
@@ -60,15 +60,18 @@ fn place_json(p: &Place, b: &definition::Built, cells: &[notebook::Cell]) -> Val
     json!({ "file": p.file, "line": p.line, "struct": p.owner })
 }
 
-fn node_json(n: &Node, ev: &dyn Fn(&str) -> Option<String>) -> Value {
+/// A value of the card as the page draws it: a tree (a struct's fields, a list's members),
+/// each field with where it is written and which steps of the flow say something of it.
+fn node_json(n: &Node, ev: &dyn Fn(&str) -> Option<String>, place: &dyn Fn(&Place) -> Value) -> Value {
     match n {
         Node::Struct(fs) => json!({ "struct": fs.iter().map(|f| json!({
-            "name": f.name, "role": f.role.name(), "formula": f.formula, "library": f.library,
-            "value": node_json(&f.value, ev),
+            "name": f.name, "role": f.role.name(), "formula": f.formula,
+            "at": f.written.as_ref().map(place), "said": f.said,
+            "value": node_json(&f.value, ev, place),
             "sets": f.sets.iter().map(|(n, d)| json!({ "name": n, "definition": d })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>() }),
         Node::List { items, len, more } => json!({
-            "list": items.iter().map(|x| node_json(x, ev)).collect::<Vec<_>>(),
+            "list": items.iter().map(|x| node_json(x, ev, place)).collect::<Vec<_>>(),
             "len": len, "more": if len.is_none() { json!("no end") } else { json!(more) },
             "plain": items.iter().all(|x| matches!(x, Node::Scalar { .. } | Node::Text(_))),
         }),
@@ -78,46 +81,82 @@ fn node_json(n: &Node, ev: &dyn Fn(&str) -> Option<String>) -> Value {
         Node::Never(why) => json!({ "never": why }),
         Node::Fold { fields, members, endless, list } => json!({ "fold": { "fields": fields, "members": members, "endless": endless, "list": list } }),
         Node::SameAs(p) => json!({ "same_as": p }),
+        Node::SelfRef(of) => json!({ "self": of }),
+        Node::Named(n) => json!({ "named": n }),
     }
 }
 
-fn rows_json(rows: &[Row], place: &dyn Fn(&Place) -> Value) -> Value {
-    json!(rows
+/// The compiler's flow of the value (`inspect.rs`: its pieces, the most general first), each
+/// step with what it says of each field it writes.
+fn flow_json(compiler: &[ins::FlowStep], place: &dyn Fn(&Place) -> Value) -> Vec<Value> {
+    compiler
         .iter()
-        .map(|r| {
-            let mut o = json!({ "i": r.indent, "p": r.path, "t": r.text });
-            if let Some(k) = &r.key {
-                o["k"] = json!(k);
-            }
-            if let Some(p) = r.pos {
-                o["pos"] = json!(p);
-            }
-            if r.close {
-                o["close"] = json!(true);
-            }
-            if !r.members.is_empty() {
-                o["m"] = json!(r.members);
-            }
-            if let Some(d) = r.divider {
-                o["div"] = json!(d);
-            }
-            if let Some(f) = &r.field {
-                o["f"] = json!({
-                    "role": f.role.name(), "formula": f.formula, "lib": f.library,
-                    "at": f.written.as_ref().map(place),
-                    "sets": f.sets.iter().map(|(n, d)| json!({ "name": n, "definition": d })).collect::<Vec<_>>(),
-                    "waits": f.waits,
+        .map(|st| json!({
+            "name": st.place.owner.clone().unwrap_or_default(),
+            "place": place(&st.place),
+            "said": st.said.iter().map(|(n, t, _)| json!({ "name": n, "said": t })).collect::<Vec<_>>(),
+            "by": crate::tools::BY_COMPILER,
+        }))
+        .collect()
+}
+
+/// The steps of the card's flow, the most general first: the language's (`tool_hover`'s
+/// `steps`, each field's statement as written), with what the compiler's flow says where the
+/// language has no text (a name of the library, read from its outline) and the compiler's
+/// steps the language has none for (a piece the text does not show), after the step they
+/// follow.
+fn merge_flow(theirs: &[Value], mine: &[Value]) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    for st in mine {
+        let name = st["name"].as_str().unwrap_or("");
+        let other = theirs.iter().find(|t| t["name"] == name);
+        let said: Vec<Value> = st["said"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|x| {
+                let text = x["said"].as_str().map(str::to_string).or_else(|| {
+                    other.and_then(|o| o["said"].as_array()?.iter().find(|y| y["name"] == x["name"])?["said"].as_str().map(str::to_string))
                 });
-            }
-            if let Some(n) = &r.fold {
-                o["fold"] = node_json(n, &|_| None);
-            }
-            if let Some((n, endless)) = r.more {
-                o["more"] = json!(if endless { json!("no end") } else { json!(n) });
-            }
-            o
-        })
-        .collect::<Vec<_>>())
+                json!({ "name": x["name"], "said": text })
+            })
+            .collect();
+        let place = if st["place"].is_null() { other.map_or(Value::Null, |o| o["place"].clone()) } else { st["place"].clone() };
+        out.push(json!({ "name": name, "place": place, "said": said, "by": crate::tools::BY_TOOLS }));
+    }
+    for (k, t) in theirs.iter().enumerate() {
+        if out.iter().any(|o| o["name"] == t["name"]) {
+            continue;
+        }
+        let after = theirs[..k].iter().rev().find_map(|p| out.iter().position(|o| o["name"] == p["name"]));
+        out.insert(after.map_or(0, |i| i + 1), t.clone());
+    }
+    out
+}
+
+/// A value of the card (`node_json`) on one line, when it can be.
+fn node_line(v: &Value) -> Option<String> {
+    if let Some(t) = v["scalar"].as_str() {
+        return Some(format!("{t}{}", v["suffix"].as_str().unwrap_or("")));
+    }
+    if let Some(t) = v["text"].as_str().or(v["set"].as_str()).or(v["named"].as_str()) {
+        return Some(t.to_string());
+    }
+    if v.get("self").is_some() {
+        return Some("Self".into());
+    }
+    if let Some(fs) = v["struct"].as_array() {
+        let parts: Option<Vec<String>> = fs.iter().map(|f| Some(format!("{}: {}", f["name"].as_str()?, node_line(&f["value"])?))).collect();
+        return Some(if fs.is_empty() { "{}".into() } else { format!("{{ {} }}", parts?.join(", ")) });
+    }
+    if let Some(xs) = v["list"].as_array() {
+        if v["more"] != 0 {
+            return None;
+        }
+        let parts: Option<Vec<String>> = xs.iter().map(node_line).collect();
+        return Some(format!("[{}]", parts?.join(", ")));
+    }
+    None
 }
 
 /// The path of the value a word names: `kitchen.area` for `area` read after `kitchen.`, a
@@ -189,7 +228,7 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
         return Ok(json!({ "found": true, "def": def, "name": name, "value": null }));
     };
     let path = asked_path.clone().unwrap_or_else(|| root.clone());
-    let level = job["level"].as_u64().unwrap_or(2).clamp(1, 4) as u8;
+    let level = job["level"].as_u64().unwrap_or(3).clamp(1, 4) as u8;
     let depth = job["depth"].as_u64().map(|d| d.clamp(1, 12) as usize);
     let budget = &job["budget"];
     let ask = Ask {
@@ -225,27 +264,19 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
                 return json!({ "error": format!("{}: {}", e.code, e.one_line()), "state": { "kind": if never { "never" } else { "error" }, "why": e.one_line() } });
             }
         };
-        let mut v = json!({
-            "rows": rows_json(&at.rows, &place),
-            "value": node_json(&at.value, &defs),
+        let flow: Vec<Value> = flow_json(&at.flow, &place);
+        let v = json!({
+            "value": node_json(&at.value, &defs, &place),
+            "flow": flow,
+            "flow_compiler": flow,
             "depth": { "shown": at.depth, "max": at.max_depth, "deeper_lines": at.deeper_lines },
             "known": at.known,
             "waits_for": at.waits_for,
             "sets": at.sets,
-            "counts": { "given": at.counts[0], "computed": at.counts[1], "library": at.counts[2], "all": at.counts[3] },
-            "library": at.library.iter().map(|g| json!({
-                "by": place(&g.by),
-                "rows": rows_json(&g.rows, &place),
-                "no_value": g.no_value.iter().map(|(n, w)| json!({ "names": [n], "why": w })).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
-            "prelude_sets": at.prelude_sets,
-            "laws": at.laws.iter().map(|(s, fam, pl)| json!({ "structure": s, "families": fam, "place": place(pl) })).collect::<Vec<_>>(),
-            "works_with": at.works_with.iter().map(|(sym, f, pl)| json!({ "symbol": sym, "field": f, "from": pl.as_ref().map(&place), "yours": pl.as_ref().is_some_and(|p| p.file.is_empty()) })).collect::<Vec<_>>(),
-            "lacks": at.lacks.iter().map(|(s, w)| json!({ "symbol": s, "why": w })).collect::<Vec<_>>(),
-            "about": at.about.iter().map(|(k, t)| json!([k, t])).collect::<Vec<_>>(),
             "definition": at.definition,
             "narrows": at.narrows,
         });
+        let mut v = v;
         if want_history {
             if let Ok(Some(h)) = p.history(path) {
                 let n = h.steps.len();
@@ -271,12 +302,14 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
             // the values things start at: the program with no event handed in, or the
             // values its inputs' editors start at
             if live {
-                let starts = with_live(&b.src, &[], |p| p.inspect(&path, &Ask { depth: Some(1), level: 2, ..ask.clone() }).ok()).ok().flatten();
-                if let (Some(st), Some(rows)) = (starts, v["rows"].as_array_mut()) {
-                    for r in rows.iter_mut().filter(|r| r["i"] == 1) {
-                        if let Some(s) = st.rows.iter().find(|s| s.indent == 1 && s.key.as_deref() == r["k"].as_str()) {
-                            if !s.text.is_empty() && Some(s.text.as_str()) != r["t"].as_str() {
-                                r["start"] = json!(s.text);
+                let starts = with_live(&b.src, &[], |p| p.inspect(&path, &Ask { depth: Some(1), level: 3, ..ask.clone() }).ok()).ok().flatten();
+                if let (Some(st), Some(fields)) = (starts, v["value"]["struct"].as_array_mut()) {
+                    if let Node::Struct(fs) = &st.value {
+                        for f in fields.iter_mut() {
+                            let Some(s) = fs.iter().find(|s| f["name"] == s.name.as_str()) else { continue };
+                            let Some(t) = s.value.line() else { continue };
+                            if Some(t.as_str()) != node_line(&f["value"]).as_deref() {
+                                f["start"] = json!(t);
                             }
                         }
                     }
@@ -297,12 +330,12 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
                 // what the newest event changed, and what it was
                 if let Ok(Some(h)) = p.history(&at_path) {
                     v["steps"] = json!(h.steps.len().saturating_sub(1));
-                    if let (Some(first), Some(rows)) = (h.steps.first(), v["rows"].as_array_mut()) {
+                    if let (Some(first), Some(fields)) = (h.steps.first(), v["value"]["struct"].as_array_mut()) {
                         if h.steps.len() > 1 {
-                            for r in rows.iter_mut().filter(|r| r["i"] == 1) {
-                                if let Some((_, _, was)) = first.changed.iter().find(|(f, _, _)| Some(f.as_str()) == r["k"].as_str()) {
-                                    r["changed"] = json!(true);
-                                    r["was"] = json!(was);
+                            for f in fields.iter_mut() {
+                                if let Some((_, _, was)) = first.changed.iter().find(|(n, _, _)| f["name"] == n.as_str()) {
+                                    f["changed"] = json!(true);
+                                    f["was"] = json!(was);
                                 }
                             }
                         }
@@ -342,29 +375,9 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
         json!({ "kind": "waits", "waits_for": out["waits_for"] })
     };
     out["state"] = state;
-    // a struct type: the values of the program that narrow it; an operator field: where
-    // the program reads it
+    // (a definition: the values of the program that narrow it, by name)
     if !narrowed_by.is_empty() {
-        {
-            out["narrowed_by"] = json!(narrowed_by.into_iter().map(|n| json!({
-                "name": n.name, "value": n.value, "via": n.via,
-                "place": place(&Place { file: String::new(), line: n.line, owner: None }),
-            })).collect::<Vec<_>>());
-        }
-    }
-    // (the field is the path's last: the word hovered, or the one the card went into)
-    let field = path.rsplit_once('.').map(|(_, f)| f.to_string()).unwrap_or_default();
-    if graph_compiler::book::view::NOTATION.contains(&field.as_str()) {
-        if let (Ok(p), Some((owner, _))) = (&compiled, path.rsplit_once('.')) {
-            // a value's field is its set's: `p.add` is `Vec2`'s `add`
-            let owner = p.narrowed_names(owner).into_iter().next().unwrap_or_else(|| owner.to_string());
-            out["used_by"] = json!(p.used_by(&owner, &field).into_iter().map(|u| json!({
-                "name": u.name, "text": u.text, "left": u.left, "right": u.right, "value": u.value,
-                "place": place(&Place { file: String::new(), line: u.line, owner: None }),
-            })).collect::<Vec<_>>());
-            out["reads"] = json!(ins::SYMBOLS.iter().find(|(f, _)| *f == field).map(|(_, s)| *s));
-            out["field_of"] = json!(owner);
-        }
+        out["narrowed_by"] = json!(narrowed_by.iter().map(|n| n.name.clone()).collect::<Vec<_>>());
     }
     let crumbs: Vec<String> = {
         let mut c = vec![root.clone()];
@@ -414,6 +427,22 @@ pub(crate) fn job(job: &Value) -> Result<Value, String> {
         if let Some(sets) = card["sets"].as_array() {
             out["narrows"] = json!(sets);
         }
+        // the flow: the language's steps, the compiler's where it has none
+        if let Some(steps) = card["steps"].as_array().filter(|s| !s.is_empty()) {
+            let theirs: Vec<Value> = out["flow_compiler"].as_array().cloned().unwrap_or_default();
+            out["flow"] = json!(merge_flow(&theirs, steps));
+        }
+    }
+    // which steps say something of each of the value's fields
+    let flow = out["flow"].as_array().cloned().unwrap_or_default();
+    if let Some(fields) = out["value"]["struct"].as_array_mut() {
+        for f in fields.iter_mut() {
+            let said: Vec<usize> = flow.iter().enumerate().filter(|(_, st)| st["said"].as_array().is_some_and(|xs| xs.iter().any(|x| x["name"] == f["name"]))).map(|(k, _)| k).collect();
+            f["said"] = json!(said);
+        }
+    }
+    if let Some(o) = out.as_object_mut() {
+        o.remove("flow_compiler");
     }
     out["answered_by"] = def["answered_by"].clone();
     out["kind"] = def["kind"].clone();

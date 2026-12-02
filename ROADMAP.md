@@ -238,6 +238,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   diagnostics with fixes, a cell's names, completion. Faster than the compiler's path on every
   example (definition 77 → 15 ms on average). Left (TODO, "The web REPL on `tooling.graph`"):
   the cost of a new text's file (0.6 s for TodoMVC), the card's rows (values, the compiler's).
+- [x] The hover card redone (branch `hover-card`, DESIGN_TYPES §8, "The hover card"): Fields,
+  every field flat as a debugger's watch window shows it (a value that holds itself is
+  `Self`, a field nobody narrowed its set, never `?`), and Flow, a column for each step the
+  value is narrowed through, read right to left, from `tool_hover`'s `steps` (the compiler's
+  where the language has none), checked against the compiler's flow; the language server's
+  hover lists the fields flat.
 - [ ] The Rust generated from `parse.graph` replaces the evaluated parser.
 
 ## 7. The compiler, longer term (DESIGN_OPTIMIZER.md)
