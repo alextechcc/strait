@@ -323,6 +323,9 @@ pub struct Lit {
     /// The names its statements make.
     pub written: Rc<BTreeSet<String>>,
     pub line: usize,
+    /// Whether it writes an `id` in the braces of a field (`strict.rs`, `writes_place_id`):
+    /// 0 not asked yet, 1 no, 2 yes.
+    pub place_id: std::cell::Cell<u8>,
 }
 
 /// The names of one scope of braces: those written, copied in, and those of the other pieces

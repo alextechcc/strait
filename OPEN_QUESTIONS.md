@@ -7211,3 +7211,72 @@ evaluator leaves steps for it) better than a condition on the value; 52 stays op
 **Decided (a)** (branch `no-provided`, under the designer's "take every recommended path",
 2026-12-01). Built: the book's "What a value already has" and "What is looked at is what is
 known" say so; question 52 notes the change.
+
+## 132. In a program kept for a run of events, what may a value made in an earlier event still read? (raised 2026-12-01 on branch `eval-cost-5`)
+
+**What it is.** The event runtime keeps one evaluator for a whole run (`vol.rs`): each event
+is a new round, and a value made in an earlier round is that round's value, whole. A struct
+value is its pieces (the literals that define it, each with the scope its braces are seen
+from) and the fields worked out so far. A page that keeps its last nodes as data (the page's
+watches, `Changed`'s `old`; `html.graph`'s `plain_node`, which says it is "what the page's
+watches remember, so that no thing's own fields go with it") keeps each node's pieces too,
+and so the scope each node was made in: that round's `plain_element`, `plain_node` and
+`plain_nodes`, its watch, its `Changed`, whose `old` is the nodes of the round before, and
+so on back to the start. The two counters' page grows so by about a hundred structs a click
+(+0.3 MB an event, RSS 85 → 557 MB over 1,000 clicks; IMPLEMENTATION_LOG, "The evaluator's
+cost, round 5", point 4).
+
+The scopes are needed only where a field is worked out again. A node whose fields are all
+worked out never reads them; but a copy or a meet of it (`{ ..node, on_removed: … }`) is a
+new struct of the same pieces, and in a program kept for events it works every field out
+again, in those scopes (in the plain way of working out values, a copy takes the fields it
+does not change as they are, `settled_fields`). Done in a later round, such a field reads
+that round's events: a value of round 5 copied in round 9 would see round 9's log. So
+letting go of those scopes is sound only if that never happens. Built and taken out on the
+branch: the collector not following such scopes ran the counters in 141 MB, and TodoMVC's kept
+program then read a let-go row's `received` through a copy (`kept_agrees` failed).
+
+**Examples.**
+
+```
+// html.graph: a node kept as data (the page's watches remember these)
+plain_node: { of: _, node: match (shown_of: { of }).shown {
+    el: { element: Str, on_removed: _ } => { ..(plain_element: { el }).node, on_removed: … },
+    …
+} };
+// round 7 copies a node of round 3: are its other fields round 3's, or worked out again now?
+```
+
+**What other languages do.** Elm and React keep the old virtual DOM as plain data (no
+closures inside: a node is its attributes and children); a later render never re-derives an
+old node, it builds a new one. Persistent data in Clojure is immutable values with no
+environment; closures that capture an environment are opaque and are never "copied with one
+field changed". Incremental systems (Salsa, Adapton) keep a value with the inputs it read and
+re-derive it only against the inputs of its own revision.
+
+**Options.**
+
+- **(a) A value kept as data holds no scope.** A struct every field of which is worked out
+  and none of whose statements reads the others (a node: its fields are given, or worked out
+  from what was given) is kept as its fields; a copy of it changes the fields written and
+  keeps the rest. Holds the language's meaning where the fields do not depend on each other;
+  needs the rule for when a struct is "data", and a struct whose fields do depend on each
+  other keeps its scope as now.
+- **(b) A copy in a program kept for events takes the fields it does not change as they are**
+  (`settled_fields`, as the plain way does), and works out again only those that read a field
+  the copy writes. Then a finished struct's scopes are read only through those fields; the
+  collector could follow only what they read. Twin keys of copies (`vol.rs`) would have to be
+  checked to still find the same values.
+- **(c) A field worked out again in a later round reads the log as of its own round**: each
+  value keeps the round it was made in, and a read of a name worked out again each round
+  gives that round's value (kept while anything of that round lives). Sound and general, but
+  keeps every round's names that something of the round still needs: little memory saved.
+- **(d) Leave it**: the page holds all its rounds; a long-lived page grows without end.
+
+**Consequences.** (a) and (b) free the counters' chain (measured with the unsound cut: 141 MB
+for 1,000 clicks, +0.04 MB an event); (a) is a rule about values the book would state (what a
+copy of data keeps); (b) changes no meaning but is evaluator work in `vol.rs` and the twins'
+keys. (c) costs memory where the others save it. (d) is today.
+
+**Recommendation: (b)**, as it changes no meaning and the plain way already does it; (a) if
+the book wants nodes as data anyway.

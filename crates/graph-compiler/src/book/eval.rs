@@ -210,9 +210,6 @@ pub struct Ev {
     pub lits: HashMap<usize, Rc<Lit>>,
     /// The names each literal mentions freely, by its `key` (`strict.rs`, `lit_free`).
     pub lit_free: RefCell<HashMap<usize, Rc<BTreeSet<String>>>>,
-    /// Whether a literal writes an `id` in the braces of a field (`plus: button: { id, … }`),
-    /// which is the thing at that field of the struct's place (`id_at_place`), by literal.
-    pub lit_place_id: RefCell<HashMap<usize, bool>>,
     /// Whether a literal mentions a name of the scope it is seen from (`mentions_place`), by
     /// the literal and the scope, while the scope lives.
     pub mentions: RefCell<FastMap<(usize, usize, bool), (std::rc::Weak<EnvNode>, bool)>>,
@@ -533,6 +530,9 @@ pub struct Ev {
     pub set_field_said: super::val::FastMap<(usize, String, u8, u32, u64), (std::rc::Weak<StructV>, V)>,
     /// How many structs made (`Made::mark`) the next collection waits for (`collect.rs`).
     pub collect_at: u64,
+    /// How many values the last collection met (`collect.rs`): the next one's tables are made
+    /// that large at once.
+    pub collect_nodes: usize,
     /// A regex being made of a pattern the compiler wrote (`template_set`): not compiled
     /// until a text is asked about with it (`RegexV::re`).
     pub writing_pattern: bool,
@@ -818,6 +818,14 @@ thread_local! {
     pub static FIELD_PROFILE: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::default());
 }
 
+/// How deep the evaluator is before an `S: e` in the tail of a field is read in the loop of
+/// tail steps (`tail_chain`, `TailSet`) rather than one level deeper as written. Both give the
+/// same answer; the loop keeps a long chain at one depth (a count down of 100,000 written
+/// `value: Nat: match …`), and the read one level deeper makes fewer checks after a short
+/// one (parsing 10,000 chars of the prelude: 13.52 → 13.16 G instructions;
+/// IMPLEMENTATION_LOG, "eval-cost-5").
+const SET_TAIL_DEPTH: u32 = 256;
+
 pub(crate) fn field_profile_on() -> bool {
     thread_local!(static ON: bool = std::env::var("GRAPH_FIELD_PROFILE").is_ok());
     ON.with(|b| *b)
@@ -911,7 +919,6 @@ impl Ev {
             cond_scopes: vec![],
             lits: HashMap::default(),
             lit_free: RefCell::new(HashMap::default()),
-            lit_place_id: RefCell::new(HashMap::default()),
             mentions: RefCell::new(FastMap::default()),
             mentions_mark: Cell::new(0),
             stmt_free: RefCell::new(HashMap::default()),
@@ -1027,6 +1034,7 @@ impl Ev {
             twins: Default::default(),
             set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
+            collect_nodes: 0,
             writing_pattern: false,
             refining: 0,
             builtins: (None, None, None),
@@ -2423,8 +2431,10 @@ impl Ev {
                 let env_b = self.refined_env(&a, right, env)?;
                 // (`S: e` in the tail of a field: `e` is in the tail too, and when it leaves a
                 // read to the field's work (`tail_req`), `S` is met with the read's value
-                // once it is worked out, as here (`tail_chain`, `TailSet`))
-                self.tail_here = tail;
+                // once it is worked out, as here (`tail_chain`, `TailSet`). Near the top, the
+                // read is made one level deeper, as written: the same answer, with fewer
+                // checks made after the chain than the loop makes (`SET_TAIL_DEPTH`))
+                self.tail_here = tail && self.depth >= SET_TAIL_DEPTH;
                 let b = self.eval_def(right, &env_b, group)?;
                 if tail && self.tail_req.is_some() {
                     let (left_q, right_q) = (self.quoted_of(left), self.quoted_of(right));
@@ -2787,6 +2797,7 @@ impl Ev {
                     copies: vec![],
                     written: Rc::new(["right".to_string()].into_iter().collect()),
                     line: line_of(e.span),
+                    place_id: Default::default(),
                 });
                 self.lits.insert(key, l.clone());
                 l
@@ -3274,6 +3285,7 @@ impl Ev {
             copies: vec![],
             written: Rc::new(BTreeSet::new()),
             line: line_of(e.span),
+            place_id: Default::default(),
         };
         for en in entries {
             match en {
@@ -4497,8 +4509,17 @@ impl Ev {
         let (sv, f) = (&sv, &*fr);
         let (read_log, read_root) = self.vol_pop2();
         let me = Rc::as_ptr(sv);
-        if let Some(i) = self.fields_working.iter().rposition(|(p, g)| *p == me && **g == *f) {
-            self.fields_working.truncate(i);
+        // (most often the last one, pushed by `field_begin` with this very name: compared as
+        // pointers first)
+        match self.fields_working.last() {
+            Some((p, g)) if *p == me && Rc::ptr_eq(g, &fr) => {
+                self.fields_working.pop();
+            }
+            _ => {
+                if let Some(i) = self.fields_working.iter().rposition(|(p, g)| *p == me && **g == *f) {
+                    self.fields_working.truncate(i);
+                }
+            }
         }
         // the hits on this field while it was being worked out are over: it has its answer
         // now, which is what the fields around it read (only those worked out inside it read
@@ -4629,9 +4650,9 @@ impl Ev {
         // a struct read as a field of a placed struct is at that field (book, "Identity"); a
         // struct whose own id names its place (`place_by_id`) is placed by working it out
         if f != "id"
+            && matches!(&v, V::Struct(x) if x.place.borrow().is_none())
             && sv.place.borrow().is_none()
             && sv.has("id")
-            && matches!(&v, V::Struct(x) if x.place.borrow().is_none())
             && !self.fields_working.iter().any(|(p, g)| *p == me && &**g == "id")
         {
             let _ = self.field(sv, "id", span);

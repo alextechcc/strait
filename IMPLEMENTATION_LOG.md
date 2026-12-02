@@ -7549,3 +7549,129 @@ and 13.46):
 Tests run (after merging book-implementation-wip): the daisyUI test alone, graph-html `all`
 with `--ignored slow::` (15) and without (33), graph-compiler lib (64) and `sections` (806).
 Not run: the full tiers.
+
+## 2026-12-01 — The evaluator's cost, round 5: page-eval's cost undone, `S: e` tails near the top, the counters' growth found (branch `eval-cost-5`)
+
+ROADMAP §5, TODO ("Texts and the evaluator's speed", "A `S: e` tail costs parsing a little",
+"Found merging page-eval"), the designer's "please keep optimizing the parser/lexer and the
+language itself". No definition's meaning changed and no library field is answered natively;
+DESIGN_TYPES §7, "Choices taken while building `eval-cost-5`". Measured in release, each run in
+the capped scope, the prelude's text as at 9c4530e5 (`lex.graph`'s `tokens`; `statements:
+(parse: { text: input, path: "x" }).statements.len`), instructions and cycles with `perf stat`
+(user only), heap the most the bench's counting allocator saw, MB of 1,048,576 bytes. "Before"
+is 646ad759 (book-implementation-wip with `page-eval` and `eval-tail-fix`), alternated with
+"after" run for run:
+
+| | before | after |
+| --- | --- | --- |
+| the lexer's start (1 char) | 0.648 G instructions, heap 12.6 MB | 0.647 G instructions, heap 12.6 MB |
+| lex 10,000 chars | 4.02 G instructions, heap 20.2 MB | 3.94 G instructions, heap 20.2 MB |
+| lex 60,000 chars | 2.05 s, 27.98–28.06 G instructions, 10.6 G cycles, heap 71.0–71.3 MB, RSS 92 MB | 2.04 s, 27.22–27.26 G instructions, 10.6 G cycles, heap 68.0–71.3 MB, RSS 88 MB |
+| parse 10,000 chars (19 statements) | 1.03 s, 13.72–13.78 G instructions, 5.37 G cycles, heap 80.4 MB, RSS 99 MB | 1.00–1.02 s, 13.13–13.19 G instructions, 5.24–5.31 G cycles, heap 77.3 MB, RSS 93 MB |
+| parse 30,000 chars (81 statements) | 4.63 s, 56.3 G instructions, 24.6 G cycles, heap 341.1 MB, RSS 402 MB | 4.53 s, 54.0 G instructions, 24.1 G cycles, heap 340.7 MB, RSS 379 MB |
+| two counters, 1,000 clicks (`ev_bench counter`) | 9.3 s, RSS 557 MB, heap +0.30 MB an event | 9.1 s, RSS 558 MB, heap +0.30 MB an event (unchanged: below) |
+
+**1. What `page-eval` added, undone** (lexing 60,000 chars 28.0 → 27.45 G instructions, parsing
+10,000 13.75 → 13.51 G; before `page-eval` was merged they were 27.30 and 13.45). Measured
+first: `page-eval`'s merge was +0.7 G and +0.3 G. Three things on the hot path, each kept
+doing what it did:
+
+- `field_end` asked `sv.has("id")` of every struct with no place (a walk of its pieces and a
+  `BTreeSet` search of each, `memcmp` at every step) before asking whether the value is a
+  struct with no place: now the cheap questions first (the value a struct with no place, the
+  struct with none), the names last.
+- `field_end` looked for the field along `fields_working` comparing names; the last entry is
+  nearly always the one `field_begin` pushed, with the very `Rc<str>`: now compared as
+  pointers first, the look along the vector only otherwise.
+- `mentions_place` asked a table, by the literal's key, whether the literal writes a bare
+  `id` (`writes_place_id`), at every twin key: the answer is kept in the literal now
+  (`Lit::place_id`).
+- `given_input` (in `field_statements`), `place_by_id` and the `outer_stack` push and pop
+  cost nothing measurable: `given_input` is asked only while the runtime gives inputs, and
+  `place_by_id` only for `id[k]`.
+
+**2. An `S: e` in a field's tail is read one level deeper near the top** (`SET_TAIL_DEPTH`,
+256; TODO "A `S: e` tail costs parsing a little"). `eval-tail` made `e` of `value: S: e` a tail
+read, met with `S` after the chain (`TailSet`); parsing paid 1.5–2.6% more instructions for it.
+Measured: with the `S: e` tail turned off, parsing 10,000 chars took 13.15–13.19 G instructions
+against 13.52 G (the bare tails kept); with the loop taken only once the evaluator is 64 levels
+deep 13.26 G, 256 deep 13.16 G, 1,000 deep 13.14 G, never 13.15 G (lexing 60,000 chars: 27.27 G
+at 256, 27.40 G at 1,000, 27.50 G always). Both ways give the same answer (`eval-tail`'s
+tests: the count down of 100,000 with `Nat:` still takes steps in proportion to its length,
+the set that refuses a step refuses it with the same error, `up`'s `n: n + 1` is `E-NEVER` at
+once). So below 256 levels the read is made as written, one level deeper; a long chain goes
+on in the loop once it is that deep, which bounds the Rust stack as before. The cost was not
+the loop itself but the checks it makes after the chain that the deeper read skips inside
+the checks around it (775 more structs given a state at 10,000 chars, `eval-tail`'s log).
+
+**3. The plain collector's table made at the size it last had** (`collect.rs`,
+`Ev::collect_nodes`): the table of values met grew by doubling at each collection (a copy and
+the old table held at once at each step): no fewer instructions, the most held lower (parsing
+10,000 chars: heap 80.4 → 77.3 MB, RSS 99 → 93 MB; 30,000: RSS 402 → 379 MB; lexing 60,000:
+RSS 92 → 88 MB).
+
+**4. The two counters' page: what grows, found; a cut in the collector tried and taken out.**
+With a report of the structs the event collector (`vol_collect`) keeps, by how many rounds ago
+each was made and the path that first reached it (taken out again), after 120 clicks about 97
+and 118 structs of each earlier round stay, and every chain to them is the same:
+
+> a node of a page held as data (`plain_nodes`' `plain`, `Changed`'s `of` or `old`) → the
+> scope its braces are seen from (`plain_element`, `plain_node`, `plain_nodes` of the round it
+> was made in) → that round's watch (`html.graph` line 870, `alike`/`inside_watch`) → its
+> `Changed` → `old`, the page's nodes one round before → their scope → …
+
+So each round's nodes keep, through the scopes they were made in, the round before. Tried:
+the event collector not following the scopes of a struct that reads them no more (every field
+worked out and kept, as `collect.rs` already does in the plain way of working out values),
+and of a walk worked out whole, unless a later round works a field of it out again
+(`log_fields`). The page then held 3 to 5 structs a round (the events its inputs keep): the
+counters ran 1,000 clicks in 141 MB RSS (557 before), heap +0.04 MB an event; TodoMVC +0.07.
+**It is not sound, and is not kept.** A struct held only through such a scope keeps living,
+its memo emptied, and in a program kept for a run of events a copy or a meet of the struct
+that holds it works every field out again in that scope (copies keep their pieces as written
+there): it then works out again, in a later round, fields that read the log, and gets that
+round's values. Found twice: TodoMVC's commands differed from the 81st click (a struct
+emptied by the collector was still taken as a twin: the event collector did not mark what it
+emptied as `forgotten`, which the plain collector does); with that fixed and each emptied
+field that read the log kept as an error (`E-LET-GO`) rather than worked out again, graph-html
+`kept_agrees::slow::todomvc_kept_agrees_with_compiling_again` read one (`received` of a row,
+through a copy, at event 15). The evaluator also walks the scopes around a place for more than
+names (`safe_conditions` of every struct around, `reads_root_around` and `structs_around` for
+`walk_again`), so following only the names a literal mentions would not be enough either.
+What would be: a node kept as data that holds no scope (what `plain_node` says it is for: "so
+that no thing's own fields go with it"), or a copy in a program kept for events that takes the
+fields it does not change as they are (`settled_fields`, the plain way only now): OPEN_QUESTIONS
+132, TODO.md.
+
+**5. Lexer candidates, measured or weighed:**
+
+- **Names looked up through a filter** (tried): a 64-bit filter of each scope's names
+  (`Group::bloom`, kept as names are added, and each literal's), asked before the `BTreeSet`
+  in `meaning`: 27.42–27.48 G instructions lexing 60,000 chars against 27.42–27.46, parsing
+  13.52–13.55 against 13.50–13.51. No gain; taken out. With `lexer-speed`'s two tries (a set
+  compared without `memcmp`, names compared without it), the name lookups are not where the
+  time goes: a third of the cycles are the allocator and `memcmp`, but spread over every
+  part of a field's work.
+- **Interning field names**: not built. The lookups it would make pointer comparisons are the
+  ones the filter skipped, which gained nothing; the rest is `ast::Name`'s `String` in
+  `graph-syntax` and every `BTreeSet<String>` of the evaluator.
+- **One struct for `D: { … }`**: not built. The braces' struct is made and let go of once a
+  step of `longest_in` and of `join`; `StructV::new`, `make_struct` and its drop are under 2%
+  of lexing, against a meet whose pre-checks (`meet_scalars_with_own_set`, `meet_listed`,
+  `meet_list_sets`, `meet_own_sets`, `settled_fields_with`) would each have to be shown not to
+  apply.
+- **No twin key for a struct given a view made just now**: not built. In lexing every struct
+  `twin` keys is new (`TW-new` 19,498 of `longest_in` and 19,497 of `join` at 10,000 chars, no
+  hit), but a key of a view is by its address, and nothing tells a view made just now from one
+  kept (`list_views` keeps views).
+- Where a short token's time goes now (`perf` with call graphs, each sample given to the
+  nearest of the evaluator's own functions): `field_statements` 8%, `twin` 8%, `eval_inner`
+  8%, `field_begin` 8%, `lookup_held` 6.5%, `meet_inner` 6%, `spend` 4% (the collector),
+  `field_end` 3.6%, `provided_answer` 3.4%, `fits` 3.2%, the rest under 3% each. 249,000
+  fields at 10,000 chars, 16,000 instructions a field. Lexing 60,000 chars is 2.0 s against
+  the goal under 1 s.
+
+Tests run: graph-compiler lib (64) and `sections` (806), the slow `parse_graph_reads_itself`;
+graph `all` filtered to `book_examples`, `library`, `event` (175, `events_agree` with
+`page::the_three_agree`); graph-html `all` with `--ignored slow::` (15, `kept_agrees` among
+them). Not run: the full tiers.

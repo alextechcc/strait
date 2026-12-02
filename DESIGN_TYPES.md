@@ -652,6 +652,30 @@ means or what is proved; each is how the evaluator does the same work with less 
   it chose, and now finds the links below proved. Checked by proving each such term both ways
   over the graph-compiler lib and `sections` tests (`GRAPH_CHECK_APART`, taken out).
 
+**Choices taken while building `eval-cost-5` (no question needed; recorded here;
+IMPLEMENTATION_LOG, "The evaluator's cost, round 5"):** none changes what a program means; each
+is how the evaluator does the same work with less of it.
+
+- **An `S: e` in a field's tail is read one level deeper while the evaluator is less than 256
+  levels deep** (`SET_TAIL_DEPTH`), and in the loop of tail steps (`TailSet`) past that. The
+  two give the same answer (the same value, the same error at the same step); the loop bounds
+  the Rust stack of a long chain, the deeper read makes fewer checks after a short one
+  (parsing 10,000 chars 13.52 → 13.16 G instructions). A long chain reaches the loop after a
+  few steps and goes on there. A bare tail read is always the loop, as before.
+- **What a literal writes an `id` is kept in the literal** (`Lit::place_id`), not in a table by
+  its key; `field_end` asks a struct for its names last.
+- **The plain collector's table is made at the size it last had** (`Ev::collect_nodes`).
+- **The event collector follows every scope, as before** (tried and taken out: not following
+  the scopes of a struct that reads them no more). In a program kept for a run of events a
+  copy or a meet of such a struct works its fields out again in those scopes, in a later
+  round, so what they hold is in use while the struct is: the cut emptied structs a copy then
+  read, and TodoMVC's kept program sent nothing where compiling it again sent a `Removal`.
+  The two counters' page keeps growing (+0.3 MB an event) until a page node kept as data
+  holds no scope, or such a copy takes the fields it does not change as they are
+  (OPEN_QUESTIONS 132).
+- **Names are looked up as before** (tried: a 64-bit filter of each scope's names asked first;
+  no fewer instructions).
+
 ## 8. Tooling as one graphlang program
 
 **Status (branch `tooling-1`, 2026-12-01).** Built: `tooling.graph`, in the library after

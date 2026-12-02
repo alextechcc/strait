@@ -300,6 +300,7 @@ impl Ev {
         let t0 = std::time::Instant::now();
         let all = self.made.hold_alive();
         let mut g = Graph::default();
+        g.nodes.reserve(self.collect_nodes.max(all.len()));
         // every struct alive is a node, held once more by `all`
         for sv in &all {
             let k = Rc::as_ptr(sv) as usize;
@@ -330,6 +331,7 @@ impl Ev {
         let gone: Vec<Rc<StructV>> =
             all.iter().filter(|sv| !g.nodes.get(&(Rc::as_ptr(sv) as usize)).is_some_and(|i| i.used)).cloned().collect();
         let (nodes, n_gone) = (g.nodes.len(), gone.len());
+        self.collect_nodes = nodes;
         drop(g);
         drop(all);
         forget_some(gone);

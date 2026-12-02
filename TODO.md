@@ -47,11 +47,19 @@ Work that is decided and waiting to be built. Open design questions go in
       struct that reads the input); a newest-first input is still copied whole each round
       (`program_at`) and the copy one step ago gets `steps[k..]` copied (`Ev::slice`); twins'
       keys hold a list member by member. The two counters' page still grows, +0.3 MB an
-      event, RSS 85 → 546 MB over 1,000 clicks: about a hundred structs an event stay reachable
-      from the page through `html.graph`'s `plain_nodes`/`plain_node`, a twin of an earlier
-      round made in that round's scope (a node of round r holds round r−1's `plain_nodes`,
-      which holds r−2's, …); not following the scope of a struct whose fields are all worked
-      out and read nothing of the log did not change it.)
+      event, RSS 85 → 557 MB over 1,000 clicks. Found (branch `eval-cost-5`, IMPLEMENTATION_LOG
+      "The evaluator's cost, round 5", point 4): about a hundred structs of every earlier
+      round stay, each reached by the same chain: a page node held as data (`plain_nodes`'
+      `plain`, a `Changed`'s `of` or `old`) → the scope its braces are seen from
+      (`plain_element`, `plain_node`, `plain_nodes` of the round it was made in) → that round's
+      watch → its `Changed` → `old`, the nodes of the round before → their scope → …. Not
+      following the scopes of a struct that reads them no more (as `collect.rs` does) cut it
+      (1,000 clicks in 141 MB, +0.04 MB an event) but is not sound in a program kept for
+      events: a copy or a meet of such a struct works every field out again in those scopes,
+      in a later round (TodoMVC's `kept_agrees` read a let-go row's `received` through one).
+      Ways that would be sound: a node kept as data that holds no scope (what `plain_node`
+      says it is for), or a copy in a program kept for events taking the fields it does not
+      change as they are (`settled_fields`, the plain way only now): OPEN_QUESTIONS 132.)
     - **Inputs keep every event** (branch `page-2`: built in part). Built: a field read through
       a copy only by its own statement and named nowhere else (the library's `sent`) is not kept
       in a thing's past (`Keep::unread`): a page's `sent`, every `Patch` it sent, was kept as data
@@ -945,13 +953,22 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   once for its fields, every table on `FxHasher` (`eval-cost-3`); a field kept looked up
   first, keys compared as spelt and shared through small tables, the commonest meets and fits
   decided at once, small whole numbers and written texts made once, `Error` behind a box
-  (`lexer-speed`). Candidates left: the struct of the braces and the struct of the meet are
-  two (`D: { … }` could make one: every pre-check of `meet_inner` would have to be shown not
-  to apply); names compared and hashed as texts at every read (interning field names, so a
-  name is a pointer, touches every `BTreeSet<String>` of the evaluator; a set compared without
-  `memcmp` alone gained nothing); no twin key for a struct given a view made just now (a
-  short view keyed by its text held 33 MB more); a faster allocator for the binaries (not the
-  macro's, which runs in rustc).
+  (`lexer-speed`). Branch `eval-cost-5` (IMPLEMENTATION_LOG, "The evaluator's cost, round
+  5"): lexing 60,000 chars 28.0 → 27.2 G instructions, still 2.0 s. Weighed there: names looked
+  up through a filter of each scope's names first (tried, no gain: the name lookups are not
+  where the time goes, as `lexer-speed`'s two tries found); interning field names (not built:
+  what it would make pointer comparisons is what the filter skipped; it touches
+  `graph-syntax`'s `ast::Name` and every `BTreeSet<String>`); one struct for `D: { … }` (not
+  built: making and letting go of the braces' struct is under 2% of lexing, against every
+  pre-check of `meet_inner` to be shown not to apply); no twin key for a struct given a view
+  made just now (not built: in lexing every key is new, 39,000 at 10,000 chars, none met
+  again, but a view's key is its address and nothing tells a view made just now from one
+  `list_views` kept). A short token's time, each sample given to the nearest of the
+  evaluator's own functions: `field_statements`, `twin`, `eval_inner`, `field_begin` 8% each,
+  `lookup_held` 6.5%, `meet_inner` 6%, the collector 4%, the rest under 4% each; 16,000
+  instructions a field. Left: a faster allocator for the binaries (not the macro's, which runs
+  in rustc); fewer fields a step (each `longest_in` step is 11 fields over 5 structs: the
+  braces' 4 given fields, `join`'s 3 and the template's 3).
 - (Done, branch `eval-tail`: a field written `S: e` is a tail read, `S` met with each
   step's value (`TailSet`); a count down of 100,000 with `Nat:` takes as many steps as without;
   a step whose given field is empty (`n: n + 1`) is read as a deeper read reads it, at once;
@@ -959,7 +976,10 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   chains at the lexer's start: a proof under local facts it never reads is the one kept with
   none (`facts_apart_from`), 1.08 → 0.64 G instructions. IMPLEMENTATION_LOG, "`S: e` in a
   tail; the prover's chains".)
-- **A `S: e` tail costs parsing a little** (branch `eval-tail`; the same after `eval-tail-fix`): parsing 10,000 chars of the
+- (Done, branch `eval-cost-5`: an `S: e` tail is read one level deeper while the evaluator is
+  less than 256 levels deep, the loop past that, `SET_TAIL_DEPTH`; parsing 10,000 chars 13.52 →
+  13.16 G instructions, 30,000 chars 55.5 → 54.1 G, lexing 27.50 → 27.27 G. Was:)
+  **A `S: e` tail costs parsing a little** (branch `eval-tail`; the same after `eval-tail-fix`): parsing 10,000 chars of the
   prelude takes 13.25 → 13.46 G instructions (+1.6%; 30,000 chars +1.2%) and holds 0.5 MB more
   (80.3 of 79.9 MB; 1.6 MB at 30,000 chars), lexing none: the loop needs each struct of a chain after its field, where
   a deeper read needed it inside the check of the one around it, and some checks the deeper
@@ -1042,10 +1062,11 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 
 ## Found merging `page-eval` (2026-12-01)
 
-- graph-html's slow `html_graph::slow::components_write_daisyui_classes` fails on
-  book-implementation-wip at 3800a625 (`E-UNSUPPORTED`, line 1549: "not built yet: `format`
-  with a list that is a set of many lists", met at line 1833 of the library); it
-  passed before `eval-tail` was merged (page-eval's own run at 10ba372e, 48 of 48).
+- (Done, branch `eval-tail-fix`: graph-html's slow
+  `html_graph::slow::components_write_daisyui_classes` passes again. Branch `eval-cost-5`:
+  what `page-eval`'s merge added to lexing and parsing, +0.7 G and +0.3 G instructions,
+  taken back: `field_end` asks a struct's names last and finds its own entry in
+  `fields_working` by pointer, `writes_place_id` is kept in the literal.)
 
 ## Found merging `optimizer-passes` (coordinator, 2026-12-01)
 
