@@ -37,10 +37,9 @@ pub const PRETTY_WIDTH: usize = 80;
 /// A whole number with fewer members than this is edited as a choice of them.
 pub const SMALL_CHOICE: usize = 16;
 
-/// The fields that back the language's notation (operators, `{:?}`, `{}`): not data.
-pub const NOTATION: [&str; 10] = [
-    "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display",
-];
+/// The fields that back the language's notation (`{:?}`, `{}`): not data. (The operators
+/// are no fields: OPEN_QUESTIONS 139, option C.)
+pub const NOTATION: [&str; 2] = ["repr", "display"];
 
 /// How a view is written.
 #[derive(Clone, Copy)]

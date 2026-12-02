@@ -77,14 +77,14 @@ Money: m: {
     display: f"{(m.cents / 100).floor}.{m.cents % 100:02} EUR",
     is_debt: m.cents < 0,
     owed:    match m.is_debt { true => Money: { cents: 0 - m.cents }, false => m },
-    add: {
-        left:  _,
-        right: _,
-        value: match [left, right] {
-            [a: Money, b: Money] => Money: { cents: a.cents + b.cents },
-            _                    => never,
-        },
-    },
+};
+operators.add: {
+    pair: Money: { cents: pair.left.cents + pair.right.cents }
+    for pair in { left: Money, right: Money }
+};
+operators.eq: {
+    pair: pair.left.cents == pair.right.cents
+    for pair in { left: Money, right: Money }
 };
 
 price: Money: { cents: 1250 };
@@ -92,8 +92,9 @@ shown: f"{price}";           // "12.50 EUR"
 same:  price.owed == price;  // true: `owed` of a price is the price
 ```
 
-An operator is given both of its sides as `left` and `right` ([Operators](../operators/README.md)), so `add` needs
-no name for the value: either side may be the `Money` it is read from.
+What `+` and `==` mean for two `Money`s is a rule of the operator's table, keyed by the pair
+([Operators](../operators/README.md)), so it needs no name for the value: both sides are in the
+key, `left` and `right`.
 
 ## Why it cannot surprise
 

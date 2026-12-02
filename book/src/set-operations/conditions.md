@@ -66,8 +66,13 @@ any name the file sees: a struct, a set that is not one (`Count.build.visible: t
 name of an included file. Settings are written beside the definition, or later, as a
 profiler would ([What the compiler makes](../rust/what-the-compiler-makes.md)).
 
-The name is one the condition's own scope writes: a field of the braces, or a name of the
-file. A path from a name of an included file, or to a field every value of a kind
+The name is found as any name is ([Where a name is looked for](../names/where-a-name-is-looked-for.md)):
+a field of the braces, a name of the file, a name of a file it includes, or a name of the
+prelude. Wherever that name is written, the condition is one more piece of it, for the whole
+program, as two statements about one name in one file are. That is how a library gives an
+operator a meaning for its own sets: `operators.mul: { pair: … for pair in { left: Number,
+right: Quantity } };` is one more piece of the prelude's `operators`, and every `*` of the
+program reads it ([Operators](../operators/README.md)). A path to a field every value of a kind
 has (`len`), or through a list, a number or a value that arrives while the program runs, is
 checked as written, as is any other condition: it must hold for the values its names have,
 and the compiler does not work backwards from it (`b + 1: 10` does not make `b` 9:

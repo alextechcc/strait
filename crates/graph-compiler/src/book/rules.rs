@@ -306,7 +306,7 @@ impl Ev {
     /// `rule_at`, for a key that may be a set of many keys or a key that arrives while the
     /// program runs. A rule that reads its own members again at such keys (`fib[n - 1]` with
     /// `n` from Rust) is a `fn` that recurses (`rule_reads_itself`).
-    fn rule_at_key(&mut self, r: &Rc<RuleV>, key: V, sv: &Rc<StructV>, span: Span) -> R<V> {
+    pub(crate) fn rule_at_key(&mut self, r: &Rc<RuleV>, key: V, sv: &Rc<StructV>, span: Span) -> R<V> {
         if matches!(key, V::Val(_)) {
             return self.rule_at_kept(r, key, Some(sv), span);
         }

@@ -140,9 +140,9 @@ fn a_missing_field_is_hinted_once() {
 
 #[test]
 fn an_operator_a_kind_of_value_does_not_have() {
-    says("a: \"x\" + \"y\";", &["`+` cannot work on `\"x\"`, a text", "the field `add`", "f\"{a}{b}\""]);
+    says("a: \"x\" + \"y\";", &["`+` cannot work on `\"x\"`, a text", "no rule of `operators.add`", "f\"{a}{b}\""]);
     says("xs: [1]; a: xs + xs;", &["a list", "`[..xs, ..ys]`"]);
-    says("p: { x: 1 }; a: p == p;", &["`eq`", "`EqualByFields`"]);
+    says("p: { x: 1 }; a: p == p;", &["`operators.eq` has no rule for", "equal_by_fields[pair]"]);
 }
 
 // ---------------------------------------------------------------- why a value is empty
@@ -174,12 +174,12 @@ fn dividing_by_zero_is_said() {
 
 #[test]
 fn an_operator_with_no_answer_names_the_pair() {
-    says("a: 3 == \"x\";", &["neither side's `eq` has a value for [3, \"x\"]"]);
+    says("a: 3 == \"x\";", &["`operators.eq` has no rule for [3, \"x\"]"]);
     says(
-        "P: { x: Int32, add: { left: _, right: _, value: match [left, right] { [p: P, q: P] => P: { x: p.x + q.x }, _ => never } } };\na: (P: { x: 1 }) + 1.5f64;",
-        &["neither side's `add` has a value for"],
+        "P: { x: Int32 };\noperators.add: { pair: P: { x: pair.left.x + pair.right.x } for pair in { left: P, right: P } };\na: (P: { x: 1 }) + 1.5f64;",
+        &["`operators.add` has no rule for"],
     );
-    says("a: \"x\" < 3;", &["neither side's `cmp` has a value for"]);
+    says("a: \"x\" < 3;", &["`operators.cmp` has no rule for"]);
 }
 
 #[test]

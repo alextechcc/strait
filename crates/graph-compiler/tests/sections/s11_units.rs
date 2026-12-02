@@ -285,11 +285,11 @@ fn refused_with(src: &str) -> String {
 }
 
 #[test]
-fn a_pair_no_side_has_a_value_for_is_named_with_the_arm_each_side_reached() {
-    // section 9: `a * b` is `((a.mul | b.mul): { left: a, right: b }).value`
+fn a_pair_no_rule_is_about_is_named_with_the_table() {
+    // section 9: `a * b` is `operators.mul[{ left: a, right: b }]`
     let e = refused_with(&with("hot: DegreesC: { amount: 20 };\nr: hot * trip;"));
     assert!(
-        e.starts_with("E-NEVER: `r` has no value: neither side's `mul` has a value for [DegreesC, Kilometres]; because Quantity's `mul` reaches `_ => never` on line"),
+        e.starts_with("E-NEVER: `r` has no value: `operators.mul` has no rule for [DegreesC, Kilometres]"),
         "{e}"
     );
     // a struct with no value as the answer: said by what the program wrote, not by the
@@ -298,22 +298,18 @@ fn a_pair_no_side_has_a_value_for_is_named_with_the_arm_each_side_reached() {
     assert!(e.contains("[Kilometres, Hours]") && e.contains("its field `dims` is empty"), "{e}");
     assert!(!e.contains("field `value`"), "{e}");
     let e = refused_with(&with("r: trip + 1;"));
-    assert!(e.contains("a number's `add` knows only two numbers"), "{e}");
+    assert!(e.contains("`operators.add` has no rule for [Kilometres, 1]"), "{e}");
 }
 
 #[test]
-fn a_type_written_later_multiplies_a_quantity_from_its_own_side() {
-    let m = "Matrix: { a: Rational, mul: { left: _, right: _, value: match [left, right] {\n\
-                 [q: Quantity, m: Matrix] => 42,\n\
-                 _                          => never,\n\
-             } } };\nmx: Matrix: { a: 1 };\n";
+fn a_type_written_later_multiplies_a_quantity_by_a_rule_of_its_own() {
+    let m = "Matrix: { a: Rational };\n\
+             operators.mul: { pair: 42 for pair in { left: Quantity, right: Matrix } };\n\
+             mx: Matrix: { a: 1 };\n";
     shows(&with(&format!("{m}r: trip * mx;")), "r", "42");
-    // `Quantity` knows nothing of `Matrix`, and `Matrix` does not take `[Matrix, Quantity]`
+    // no rule is about `[Matrix, Quantity]`
     let e = refused_with(&with(&format!("{m}r: mx * trip;")));
-    assert!(
-        e.contains("neither side's `mul` has a value for [Matrix, Kilometres]; because Matrix's `mul` reaches `_ => never`"),
-        "{e}"
-    );
-    // a struct of another type is not taken for a quantity: `mx` fits no arm of `Quantity`'s
+    assert!(e.contains("`operators.mul` has no rule for [Matrix, Kilometres]"), "{e}");
+    // a struct of another type is not taken for a quantity: `mx` is in no rule of `Quantity`'s
     shows(&with(&format!("{m}r: (trip * 2).amount;")), "r", "25");
 }

@@ -145,13 +145,12 @@ pub fn rust_types() -> std::collections::BTreeMap<String, String> {
         .clone()
 }
 
-/// The names that back the language's notation: the operators and comparisons, the
-/// holes of `format`, and the `suffix` of a literal maker (book, "Literals"). The same list as the library's `notation` (`prelude.graph`; a test
-/// checks they agree). A field of one of these names is behaviour; every other field is data
-/// (section 10).
-pub const NOTATION: &[&str] = &[
-    "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display", "suffix",
-];
+/// The names that back the language's notation: the holes of `format` and the `suffix` of a
+/// literal maker (book, "Literals"). The same list as the library's `notation`
+/// (`prelude.graph`; a test checks they agree). A field of one of these names is behaviour;
+/// every other field is data (section 10). The operators are no fields (OPEN_QUESTIONS 139,
+/// option C): `a + b` reads the table `operators.add`, so a field named `add` is data.
+pub const NOTATION: &[&str] = &["repr", "display", "suffix"];
 
 /// The fields every value of a kind has (section 10), by kind: what completion offers after
 /// `x.`, and what a "did you mean" looks among.
@@ -160,14 +159,13 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
         "number",
         &[
             "abs", "floor", "ceil", "round", "binary", "decimal", "f64", "f32", "zero", "repr",
-            "display", "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp",
+            "display",
         ],
     ),
     (
         "float",
         &[
             "holds", "abs", "floor", "ceil", "round", "f64", "f32", "zero", "repr", "display",
-            "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp",
         ],
     ),
     (
@@ -185,34 +183,25 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
             "pairs",
             "is_unique",
             "repr",
-            "eq",
-            "cmp",
         ],
     ),
     (
         "text",
-        &[
-            "len", "trim", "upper", "lower", "chars", "int", "f64", "repr", "display", "eq",
-            "cmp",
-        ],
+        &["len", "trim", "upper", "lower", "chars", "int", "f64", "repr", "display"],
     ),
-    ("bool", &["repr", "display", "eq", "cmp"]),
-    ("id", &["repr", "eq"]),
+    ("bool", &["repr", "display"]),
+    ("id", &["repr"]),
     ("struct", &[]),
     ("set", &["members", "len"]),
     ("map", &["len"]),
 ];
 
-/// The library struct that holds the operator fields of every value of a kind (section 9,
-/// `prelude.graph`): a number's `mul` is `number_operators.mul`. By kind (a key of
-/// `KIND_FIELDS`), with the fields it holds.
-pub const OPERATOR_FIELDS: &[(&str, &str, &[&str])] = &[
-    ("number", "number_operators", &["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp"]),
-    ("text", "text_operators", &["eq", "cmp"]),
-    ("bool", "bool_operators", &["eq", "cmp"]),
-    ("list", "list_operators", &["eq", "cmp"]),
-    ("id", "id_operators", &["eq"]),
-];
+/// The library struct that held the operator fields of every value of a kind, by kind: none
+/// since OPEN_QUESTIONS 139, option C. A value has no operator fields: `a + b` reads the
+/// prelude's table `operators.add` at the pair, so no kind's struct holds an `add`. Kept, empty,
+/// for the tools that list a kind's operators (the outline, the web REPL's docs), which show
+/// none until they show the tables' rules (TODO).
+pub const OPERATOR_FIELDS: &[(&str, &str, &[&str])] = &[];
 
 /// The fields of a value of a kind written in the library, beyond its operators, each by the
 /// library struct whose `value` it is, given the value as `of`: a number's `binary` is

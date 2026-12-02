@@ -99,16 +99,16 @@ error[E-NEVER]: `k.w` has no value: `"wide"` (line 3) is not in `Int32` (line 1)
   = because: `Int32` is `Int: Within: { lo: -2147483648, hi: 2147483647 }` (prelude)
 ```
 
-An operator a value has no field for names the operator and the value, and says how the same
-operation is written here:
+An operator whose table has no rule for a text, a Bool, an id or a list names the operator and
+the value, and says how the same operation is written here:
 
 ```text
-error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since some value of its set has no field `add`
+error[E-NO-FIELD]: `+` cannot work on `"a"`, a text: no rule of `operators.add` is about it
  --> sum.graph:1:4
   |
-1 | v: 1 + "a";
-  |    ^^^^^^^
-  = because: `+` reads the field `add` of its sides, and both must be known to have it (section 9)
+1 | v: "a" + "b";
+  |    ^^^^^^^^^
+  = because: `+` reads the member of `operators.add` at its two sides, and a rule must be about every pair they may be (section 9)
   = help: texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
 ```
 

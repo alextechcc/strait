@@ -89,7 +89,7 @@ fn fields_lists_everything() {
 
 #[test]
 fn data_leaves_out_notation_fields() {
-    let q = "Q: { x: Int32, y: Int32, add: { left: _, right: _, value: 0 }, repr: \"q\" };\nq: Q: { x: 1, y: 2 };\n";
+    let q = "Q: { x: Int32, y: Int32, repr: \"q\" };\nq: Q: { x: 1, y: 2 };\n";
     shows(
         &format!("{q}v: (data: {{ of: q }}).value;"),
         "v",
@@ -101,13 +101,21 @@ fn data_leaves_out_notation_fields() {
         "v",
         "[\"items\", \"members\"]",
     );
-    // `same` and `OrderedByFields` compare the data
+    // a field named as an operator is data: the operators are tables, not fields
+    shows(
+        "q: { x: 1, add: 2 };\nv: (data: { of: q }).value;",
+        "v",
+        "[[\"add\", 2], [\"x\", 1]]",
+    );
+    // `same` and `ordered_by_fields` compare the data
     shows(
         &format!("{q}v: (same: {{ a: q, b: {{ x: 1, y: 2 }} }}).value;"),
         "v",
         "true",
     );
-    let p = "P: OrderedByFields: { x: Int32, y: Int32 };\n";
+    let p = "P: { x: Int32, y: Int32 };\n\
+             operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\n\
+             operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: P, right: P } };\n";
     shows(
         &format!("{p}v: (P: {{ x: 1, y: 2 }}) == (P: {{ x: 1, y: 2 }});"),
         "v",
@@ -149,7 +157,7 @@ fn spread_anywhere_in_brackets() {
 
 #[test]
 fn map_key_add_is_not_an_operator() {
-    // a name that comes as a pair is data: `+` reads only fields written in braces
+    // a name that comes as a pair is data, as every field is: `+` reads `operators.add`
     let m = "m: { a: b for [a, b] in [[\"add\", 1]] };\n";
     does_not_build(&format!("{m}r: m + m;"));
     shows(&format!("{m}r: m.add;"), "r", "1");

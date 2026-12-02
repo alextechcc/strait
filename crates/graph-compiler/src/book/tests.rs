@@ -360,11 +360,11 @@ fn the_set_of_every_id() {
         run("[e.id for e: { id: Id } in [Name: { name: \"a\" }, { name: \"c\" }, Other: { name: \"b\" }]]"),
         "[Name, Other]"
     );
-    // an id's `==`, and its `eq` read by name (`id_operators` in the prelude)
+    // an id's `==`, and the member of `operators.eq` at a pair of ids (the prelude's `IdPair`)
     assert_eq!(run("Name.id == Name.id"), "true");
     assert_eq!(run("Name.id == Other.id"), "false");
     assert_eq!(run("Name.id == 3"), "false");
-    assert_eq!(run("(None.eq: { left: None, right: None }).value"), "true");
+    assert_eq!(run("operators.eq[{ left: None, right: None }]"), "true");
     assert_eq!(run("None is Equatable"), "true");
 }
 
@@ -493,7 +493,7 @@ fn fields_whose_sets_mention_each_other() {
 fn values_of_kinds_that_do_not_compare() {
     // neither side has a value for the pair, so the result is empty (section 9)
     assert_eq!(build_error("x: 3 == \"a\";"), "E-NEVER");
-    // a struct has no `eq` until it gives one, so it cannot be a side of `==` (section 9)
+    // no rule of `operators.eq` is about a struct until a program writes one (section 9)
     assert_eq!(build_error("p: { x: 1 };\nq: p == p;"), "E-NO-FIELD");
     assert_eq!(build_error("x: _;\ny: x + 1;"), "E-NO-FIELD");
     // `%` is defined on every exact number: `7 % 2.5` is 2 (section 2)

@@ -17,9 +17,8 @@ field is to Rust follows from the struct itself:
   a: k * 2 }`) gives the input `bar_k`. Listing one (`{ n }`, short for `n: ^n`) says the
   same, and is never needed. A field of the struct's own and a name of the file of the same
   spelling, both read, are an error that names both: they would be two values given as one.
-  The `left` and `right` inside `pace`'s operator fields are never needed as values, so they
-  are not inputs. A field that holds a computation, a struct still waiting for a field that
-  may be anything (`add: { left: _, right: _, value: … }`), is neither an input nor an
+  A field that holds a computation, a struct still waiting for a field that
+  may be anything (`twice: { n: _, value: n * 2 }`), is neither an input nor an
   output: it is used where something gives it what it waits for. That is told by what the
   field holds, not by its name, so an input called `add` (`{ add: Int32, b: add + 1 }`) is an
   input like any other.

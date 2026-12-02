@@ -31,8 +31,8 @@
 /// ```
 None: id;
 /// `a ?? b`: `a`, or `b` where `a` is `None` (OPEN_QUESTIONS 54). It is short for narrowing
-/// this with `a` as `left` and `b` as `right`, and reading `value`, as `a + b` narrows
-/// `a.add`. A field of `None` is `None`, so `user.address.city ?? "unknown"` is the city, or
+/// this with `a` as `left` and `b` as `right`, and reading `value` (OPEN_QUESTIONS 139: `??`
+/// stays this until every value can be given a member). A field of `None` is `None`, so `user.address.city ?? "unknown"` is the city, or
 /// `"unknown"` as soon as one step is `None`.
 ///
 /// ```
@@ -389,8 +389,7 @@ BFloat16: Dyadic: .binary is { significand: > -bfloat16.most: < bfloat16.most,
 Bool: true | false;
 
 // The fields every number has that are written in the language: `x.binary` is
-// `(binary_of: { of: x }).value`, `x.f64` is `(number_f64: { of: x }).value`, as `x.mul` is
-// `number_operators.mul`. Each is a struct of its own, so that one with no value (`binary`
+// `(binary_of: { of: x }).value`, `x.f64` is `(number_f64: { of: x }).value`. Each is a struct of its own, so that one with no value (`binary`
 // of a third) leaves no other empty. (`abs`, `floor`, `ceil` and `round` are still the
 // compiler's, OPEN_QUESTIONS 68.)
 /// A number's `f64`: the `F64` nearest it.
@@ -630,24 +629,14 @@ MinusInfinity: id;
 /// (1f64 / 0f64).holds
 /// 0.1f64 == 0.1
 /// ```
-F64: { id,
-    holds: Float64 | MinusZero | Infinity | MinusInfinity | NotANumber,
-    add: float_operators.add, sub: float_operators.sub, mul: float_operators.mul,
-    div: float_operators.div, rem: float_operators.rem, neg: float_operators.neg,
-    eq:  float_operators.eq,  cmp: float_operators.cmp,
-};
+F64: { id, holds: Float64 | MinusZero | Infinity | MinusInfinity | NotANumber };
 /// A value of Rust's `f32`: `F64`'s twin over `Float32`.
 ///
 /// ```
 /// 0.1f32 + 0.2f32
 /// 0.1f32.f64
 /// ```
-F32: { id,
-    holds: Float32 | MinusZero | Infinity | MinusInfinity | NotANumber,
-    add: float_operators.add, sub: float_operators.sub, mul: float_operators.mul,
-    div: float_operators.div, rem: float_operators.rem, neg: float_operators.neg,
-    eq:  float_operators.eq,  cmp: float_operators.cmp,
-};
+F32: { id, holds: Float32 | MinusZero | Infinity | MinusInfinity | NotANumber };
 // The fields of a float beside what it holds and its operators: `x.abs` is
 // `(float_abs: { of: x }).value`, as a number's `f64` is `number_f64`. (Kept apart from the
 // struct, each in a struct of its own, so that a float does not work them all out to be a
@@ -720,22 +709,9 @@ f64: { ..Literal, suffix: "f64", value: number.f64 };
 /// `0.2f32`: the `F32` nearest the number written.
 f32: { ..Literal, suffix: "f32", value: number.f32 };
 
-// The operators of `F64` and `F32`, one struct for both, so that an `F32` beside an `F64`
-// has one answer (as two numbers do).
-float_operators: {
-    add: { left: _, right: _, value: (float_answer: { left, right, op: "add" }).value },
-    sub: { left: _, right: _, value: (float_answer: { left, right, op: "sub" }).value },
-    mul: { left: _, right: _, value: (float_answer: { left, right, op: "mul" }).value },
-    div: { left: _, right: _, value: (float_answer: { left, right, op: "div" }).value },
-    rem: { left: _, right: _, value: (float_answer: { left, right, op: "rem" }).value },
-    neg: { of: _, value: match of {
-        a: F64 => F64: { holds: (ieee_neg: { of: a.holds }).value },
-        a: F32 => F32: { holds: (ieee_neg: { of: a.holds }).value },
-        _      => never,
-    } },
-    eq:  { left: _, right: _, value: (float_compared: { left, right }).eq },
-    cmp: { left: _, right: _, value: (float_compared: { left, right }).cmp },
-};
+// The operators of `F64` and `F32` are rules of the operator tables over `FloatPair`
+// (`operators.add` …), one rule for both kinds, so that an `F32` beside an `F64` has one
+// answer (as two numbers do).
 
 /// The answer of a float's `op` (`"add"`, `"sub"`, `"mul"`, `"div"` or `"rem"`) for `left`
 /// and `right`: IEEE 754's (`ieee`), once an exact number has become the nearest value of the
@@ -1322,41 +1298,37 @@ run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
     states: [start, ..[(update: { was: states[at], message: messages[at] }).now for at in 0..messages.len]],
     now: states[messages.len] };
 
-// ------------------------------------------------------------------ operator fields (section 9)
+// ------------------------------------------------------------------ what the operators mean (section 9)
 
-// The operator fields of numbers, texts, Bools and ids: each knows two values of its kind and
-// has no value for any other pair (`_ => never`), so that the other side may answer
-// (section 9). What the answer is (adding two numbers, comparing two texts) is provided: it
-// cannot be written in terms of anything simpler, so `x + y` here is the arithmetic itself,
-// worked out by the compiler. `2.mul` is
-// `number_operators.mul`. (A list's `eq` and `cmp` are `list_operators`.)
-number_operators: {
-    add: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x + y, _ => never } },
-    sub: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x - y, _ => never } },
-    mul: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x * y, _ => never } },
-    div: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x / y, _ => never } },
-    rem: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x % y, _ => never } },
-    // `-x` reads `neg`, which is given the one value, `of`
-    neg: { of: _, value: match of { x: Number => -x, _ => never } },
-    eq:  { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => x == y, _ => never } },
-    cmp: { left: _, right: _, value: match [left, right] { [x: Number, y: Number] => (order: { a: x, b: y }).value, _ => never } },
-};
-text_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x: Str, y: Str] => x == y, _ => never } },
-    cmp: { left: _, right: _, value: match [left, right] { [x: Str, y: Str] => (order: { a: x, b: y }).value, _ => never } },
-};
-bool_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x: Bool, y: Bool] => x == y, _ => never } },
-    cmp: { left: _, right: _, value: match [left, right] { [x: Bool, y: Bool] => (order: { a: x, b: y }).value, _ => never } },
-};
-list_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x: List, y: List] => x == y, _ => never } },
-    cmp: { left: _, right: _, value: match [left, right] { [x: List, y: List] => (order: { a: x, b: y }).value, _ => never } },
-};
-// An id is equal only to itself, so its `eq` knows every pair it is in.
-id_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x: Id, y] => x == y, [x, y: Id] => x == y, _ => never } },
-};
+// `a * b` is a read: the member of the table `operators.mul` at the pair `{ left: a, right: b }`
+// (OPEN_QUESTIONS 139, option C). Each operator has one table, a struct of rules keyed by both
+// sides, so neither side is favoured; the tables are fields of `operators` (below, beside how
+// each operator is written). A file adds rules for the pairs of sets it knows with a statement
+// about the table, `operators.mul: { p: … for p in { left: Number, right: Quantity } };`: one
+// more piece of `operators`, as any statement about a field is (book, "Conditions"). Two rules
+// about one pair both answer, so they must agree; a pair no rule is about does not build.
+//
+// The rules for two numbers, two texts, two Bools, two lists, and an id beside anything, are
+// the language's own: what they write (adding two numbers, comparing two texts) cannot be
+// written in terms of anything simpler, so `p.left * p.right` there is the arithmetic itself,
+// worked out by the compiler. The floats' rules are IEEE 754's, written above
+// (`float_answer`, `float_compared`).
+/// Two numbers: the pairs the language's own arithmetic is about.
+///
+/// ```
+/// ({ left: 2, right: 3 }) is NumberPair
+/// operators.mul[{ left: 2, right: 3 }]
+/// ```
+NumberPair: { left: Number, right: Number };
+/// The pairs a float's operators are about: a float beside a float or a number, either way
+/// round. An exact number beside a float becomes the nearest float of its kind first.
+FloatPair: { left: F64 | F32, right: F64 | F32 | Number } | { left: Number, right: F64 | F32 };
+/// The pairs `==` and `<` compare as the language does: two numbers, two texts, two Bools, two
+/// lists.
+SameKindPair: NumberPair | { left: Str, right: Str } | { left: Bool, right: Bool }
+            | { left: List, right: List };
+/// An id beside anything: an id is equal only to itself, so `==` knows every pair it is in.
+IdPair: { left: Id, right: _ } | { left: _, right: Id };
 
 // The id `cmp` answers, from `<`, `>` and `==` (a float that is not a number is none of
 // them: `Unordered`).
@@ -1374,76 +1346,98 @@ order: { a: _, b: _, value: match a < b {
 // ------------------------------------------------------------------ operator families
 
 // The sets below say which operators a value has, and what holds of them. Nothing here is
-// provided, and nothing is read by the compiler: `a + b` finds `add` as it always has, in
-// the fields of the two values (section 9). These are names for what is already there.
+// provided, and nothing is read by the compiler: `a + b` reads the table `operators.add` at
+// the pair, as it always does (section 9). These are names for what is already there.
 //
 // Two kinds of name:
 //
 // - One operator each, named for what a value in it is (`Addable`, `Subtractable`,
 //   `Multipliable`, `Dividable`, `Modular`, `Negatable`, `Equatable`, `Comparable`;
-//   Rust's traits `Add` … `PartialOrd`): the set of every value that has the field.
-//   Whether a value is in one is seen from the value alone: `p is Addable`.
+//   Rust's traits `Add` … `PartialOrd`): the set of every value the operator's table has a
+//   member for with the value on both sides. Whether a value is in one is seen from the
+//   value alone: `p is Addable`.
 // - What holds of the operators of a whole set of values, under the name mathematics
 //   gives it (`AddMonoid`, `Ring`, `Field`, `TotalOrder`, …): a struct that says which
 //   values it is about (`has`), names the special ones (`zero`, `one`), lists some known
 //   ones to try (`samples`), and says which laws it promises (`laws`). `holds` tries
 //   every law on every three samples.
 
-/// The shape of an operator field: given the two sides, it has a `value` for the pairs it
-/// knows.
-///
-/// ```
-/// 2.mul is Operator
-/// (2.mul: { left: 2, right: 3 }).value
-/// ```
-Operator: { left: _, right: _, value: _ };
-
-// A number, a text, a Bool and a list are not structs, so they do not fit `{ add: _ }`
-// (section 10); they have the fields all the same (`number_operators` and the others
-// above). So each set names them beside the structs. If every value becomes a struct, the
-// part before the last `|` goes and nothing else changes. (An id has `eq` too.)
-/// Everything that has `add`, so may be a side of `+`: numbers, and a struct that gives
-/// the field. As Rust's `Add`.
+// Each is a set by its `has` (book, "Either and both"): a value is in it when the table has
+// a member at the value on both sides, which a read of a pair no rule is about does not
+// (`None`, as any member no rule gives). The values the prelude's own rules are about
+// (`NumberPair`, `FloatPair`, `SameKindPair`, `IdPair`) are named first: they are in it
+// whatever they are, so a `has` asked of a value not known yet does not work out a float's
+// answer for a set of floats; the table is asked of every other kind of value.
+/// Everything `+` has an answer for with the value on both sides: numbers, floats, and a
+/// value whose set a rule of `operators.add` is about. As Rust's `Add`.
 ///
 /// ```
 /// 3 is Addable
 /// "a" is Addable
-/// double: { x: Addable, value: x + x };
-/// (double: { x: 4 }).value
 /// ```
-Addable: Number | { add: Operator };
-/// Everything that has `sub`, so may be a side of `-`. As Rust's `Sub`.
-Subtractable: Number | { sub: Operator };
-/// Everything that has `mul`, so may be a side of `*`. As Rust's `Mul`.
-Multipliable: Number | { mul: Operator };
-/// Everything that has `div`, so may be a side of `/`. As Rust's `Div`.
-Dividable: Number | { div: Operator };
-/// Everything that has `rem`, so may be a side of `%`. As Rust's `Rem`.
-Modular: Number | { rem: Operator };
-/// Everything that has `neg`, so may stand after a minus sign: `-x`. As Rust's `Neg`. Its
-/// field is given one value, `of`, where the others are given `left` and `right`.
+Addable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.add[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything `-` has an answer for with the value on both sides. As Rust's `Sub`.
+Subtractable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.sub[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything `*` has an answer for with the value on both sides. As Rust's `Mul`.
+Multipliable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.mul[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything `/` has an answer for with the value on both sides. As Rust's `Div`.
+Dividable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.div[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything `%` has an answer for with the value on both sides. As Rust's `Rem`.
+Modular: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.rem[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything that may stand after a minus sign, `-x`: the values `x` where `operators.neg`
+/// has a member at `{ of: x }`. As Rust's `Neg`.
 ///
 /// ```
 /// 3 is Negatable
-/// (3.neg: { of: 3 }).value
+/// operators.neg[{ of: 3 }]
 /// ```
-Negatable: Number | { neg: { of: _, value: _ } };
-/// Everything that has `eq`, so may be a side of `==` and `!=`: numbers, texts, Bools,
-/// ids, lists, and a struct that has `eq`, however it is worked out. Narrow a struct by it
-/// to say the struct is compared; `EqualByFields` is one way to say how. As Rust's
-/// `PartialEq`: the name promises nothing about the answers (a float that is not a number
-/// is not equal to itself). What is promised is an `Equivalence`.
+Negatable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.neg[{ of: v }] is None),
+    _                      => false,
+} } };
+/// Everything `==` and `!=` have an answer for with the value on both sides: numbers, texts,
+/// Bools, ids, lists, floats, and a value whose set a rule of `operators.eq` is about, however
+/// it is worked out (`equal_by_fields` is one way to say how). As Rust's `PartialEq`: the name
+/// promises nothing about the answers (a float that is not a number is not equal to itself).
+/// What is promised is an `Equivalence`.
 ///
 /// ```
 /// "a" is Equatable
 /// ({ x: 1 }) is Equatable
-/// P: EqualByFields: { x: Int32 };
-/// (P: { x: 1 }) is Equatable
 /// ```
-Equatable: Number | Str | Bool | Id | List | { eq: Operator };
-/// Everything that has `cmp`, so may be a side of `<`, `<=`, `>` and `>=`. As Rust's
-/// `PartialOrd`: `cmp` may answer `Unordered`. Where it never does is a `TotalOrder`.
-Comparable: Number | Str | Bool | List | { cmp: Operator };
+Equatable: { has: { x: _, value: match x {
+    _: Number | Str | Bool | Id | List | F64 | F32 => true,
+    v: {}                                         => not (operators.eq[{ left: v, right: v }] is None),
+    _                                             => false,
+} } };
+/// Everything `<`, `<=`, `>` and `>=` have an answer for with the value on both sides. As
+/// Rust's `PartialOrd`: `cmp` may answer `Unordered`. Where it never does is a `TotalOrder`.
+Comparable: { has: { x: _, value: match x {
+    _: Number | Str | Bool | List | F64 | F32 => true,
+    v: Id | {}                                => not (operators.cmp[{ left: v, right: v }] is None),
+    _                                         => false,
+} } };
 
 // The laws, by name. `law` is given a law's name, the structure it is asked about
 // (`over`) and three of its values, and its `value` is whether the law holds of those
@@ -1871,16 +1865,18 @@ esc: { of: Str,
     html: (replace: { text: gt,   this: "\"", with: "&quot;" }).text_after,
 };
 
-// The names that back the language's notation (sections 9 and 10): the operators and
-// comparisons, and the holes of `format`. A field of one of these names is behaviour; every
-// other field is data.
-/// The names of fields that are behaviour, not data: the operators, `repr`, `display` and
-/// the `suffix` of a literal maker.
+// The names that back the language's notation (sections 9 and 10): the holes of `format`
+// and the suffix of a literal. A field of one of these names is behaviour; every other field
+// is data. (The operators are not fields of the values: `a + b` reads the table
+// `operators.add`, so a field named `add` is data like any other.)
+/// The names of fields that are behaviour, not data: `repr`, `display` and the `suffix` of a
+/// literal maker.
 ///
 /// ```
+/// "repr" is notation
 /// "add" is notation
 /// ```
-notation: in ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display", "suffix"];
+notation: in ["repr", "display", "suffix"];
 
 // The data of a struct: its members whose names are not `notation`, nor the fields said to
 // the compiler (`postlude.properties`: a definition's `build`).
@@ -1896,38 +1892,36 @@ data: { of: {},
     value: [[k, w] for (k: in names): w in of],
 };
 
-// `eq` that compares the data fields one by one, in the order a `for` walks them. A struct
-// narrowed by it is in `Equatable`'s last part. It does not narrow all of `Equatable`: a
-// list is a struct too (`Cons`, `Empty`), and `Equatable: { … }` would keep the lists that
-// have this `eq` beside the structs.
-/// `==` that compares a struct's data fields one by one, in the order a `for` walks them.
+// A struct is compared where a rule of `operators.eq` is about it (section 9). These two
+// say how, for a rule to read: their members at a pair of structs compare the structs' data
+// fields one by one, in the order a `for` walks them (OPEN_QUESTIONS 144).
+/// Whether two structs' data fields are equal, one by one, in the order a `for` walks them:
+/// the member at a pair, `{ left, right }`, for a rule of `operators.eq` to read.
 ///
 /// ```
-/// P: EqualByFields: { x: Int32, y: Int32 };
+/// P: { x: Int32, y: Int32 };
+/// operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };
 /// (P: { x: 1, y: 2 }) == (P: { x: 1, y: 2 })
 /// (P: { x: 1, y: 2 }) is Equatable
 /// ```
-EqualByFields: {
-    eq: { left: _, right: _, value: match [left, right] {
-        [a: {}, b: {}] => (data: { of: a }).value == (data: { of: b }).value,
-        _                => never,
-    } },
+equal_by_fields: {
+    pair: (data: { of: pair.left }).value == (data: { of: pair.right }).value
+    for pair in { left: {}, right: {} }
 };
 
-// And `cmp`, which compares the data fields the same way.
-/// `==` and `<` that compare a struct's data fields one by one, in the order a `for` walks
-/// them: the first field that differs decides.
+/// Which of two structs comes first, by their data fields one by one, in the order a `for`
+/// walks them: the first field that differs decides. The member at a pair, for a rule of
+/// `operators.cmp` to read.
 ///
 /// ```
-/// P: OrderedByFields: { x: Int32, y: Int32 };
+/// P: { x: Int32, y: Int32 };
+/// operators.eq:  { pair: equal_by_fields[pair] for pair in { left: P, right: P } };
+/// operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: P, right: P } };
 /// (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 })
 /// ```
-OrderedByFields: EqualByFields: {
-    cmp: { left: _, right: _, value: match [left, right] {
-        // inside `order`'s braces `a` is its own field, so the arm's `a` is `^a`
-        [a: {}, b: {}] => (order: { a: (data: { of: ^a }).value, b: (data: { of: ^b }).value }).value,
-        _                => never,
-    } },
+ordered_by_fields: {
+    pair: (order: { a: (data: { of: pair.left }).value, b: (data: { of: pair.right }).value }).value
+    for pair in { left: {}, right: {} }
 };
 
 // A struct says what is known about its fields, and nothing about any others (book,
@@ -2173,13 +2167,23 @@ RightAssociative: id;
 /// its operand one rank tighter, so a bound's operand is a range: `in 0..=9`.
 NonAssociative: id;
 
-/// The operators as the parser reads them. `binary`, `prefix` and `postfix` are keyed by the
-/// operator's text, each entry a `Fixity`: the field of the values it is given that it reads
-/// (`a + b` reads `add`, `-x` reads `neg`; `None` where it reads none: `and`, `or` and `not`
-/// combine Bools, `??` narrows `otherwise`), its `rank` (higher binds tighter) and its
-/// `associativity`. `surround` is the brackets, each with what closes it, and `symbols` every
-/// symbol the lexer reads as one token, the longest one where characters could be read as
-/// several (`<=` is not `<` then `=`).
+/// The operators: how each is written, and what each means. `binary`, `prefix` and `postfix`
+/// are keyed by the operator's text, each entry a `Fixity`: the field it reads (`a + b` reads
+/// the table `add`, `-x` reads `neg`; `:` and `|` read a set's `both` and `either`; `None`
+/// where it reads none: `and`, `or` and `not` combine Bools, `??` narrows `otherwise`), its
+/// `rank` (higher binds tighter) and its `associativity`. `surround` is the brackets, each with
+/// what closes it, and `symbols` every symbol the lexer reads as one token, the longest one
+/// where characters could be read as several (`<=` is not `<` then `=`).
+///
+/// `add`, `sub`, `mul`, `div`, `rem`, `neg`, `eq` and `cmp` are what the operators mean: a
+/// table of rules each, keyed by both sides (OPEN_QUESTIONS 139, option C). `a * b` is
+/// `operators.mul[{ left: a, right: b }]`, `-x` is `operators.neg[{ of: x }]`, `a == b` is
+/// `operators.eq[{ left: a, right: b }]` (`!=` its `not`), and `a < b` is whether
+/// `operators.cmp[{ left: a, right: b }]` is `Less` (`<=`: `Less` or `Same`, …). A file adds a
+/// rule for the pairs of sets it knows with a statement about the table, which is one more
+/// piece of it: `operators.mul: { pair: … for pair in { left: Number, right: Quantity } };`.
+/// Two rules about one pair both answer, so they must agree. A pair no rule is about has no
+/// member (`None`, read as `operators.mul[…]`), and an operator given it does not build.
 ///
 /// ```
 /// operators.binary["+"].field
@@ -2187,6 +2191,8 @@ NonAssociative: id;
 /// operators.binary[":"].rank < operators.binary["|"].rank
 /// operators.prefix["-"]
 /// operators.surround["["].close
+/// operators.add[{ left: 2, right: 3 }]
+/// operators.add[{ left: "a", right: "b" }]
 /// ```
 operators: {
     /// How one operator is written: the field it reads, how tightly it binds and which way
@@ -2305,6 +2311,41 @@ operators: {
         ">>",
         "::",
     ],
+
+    // What the operators mean, one table each: a rule for each set of pairs it knows. The
+    // rules over `NumberPair`, `SameKindPair` and `IdPair` are the language's own arithmetic
+    // and comparisons, which nothing simpler writes (so `pair.left + pair.right` there is
+    // the arithmetic itself); the rules over `FloatPair` are IEEE 754's (`float_answer`).
+    /// What `a + b` is: the member at `{ left: a, right: b }`.
+    add: { pair: pair.left + pair.right for pair in NumberPair },
+    add: { pair: (float_answer: { left: pair.left, right: pair.right, op: "add" }).value for pair in FloatPair },
+    /// What `a - b` is.
+    sub: { pair: pair.left - pair.right for pair in NumberPair },
+    sub: { pair: (float_answer: { left: pair.left, right: pair.right, op: "sub" }).value for pair in FloatPair },
+    /// What `a * b` is.
+    mul: { pair: pair.left * pair.right for pair in NumberPair },
+    mul: { pair: (float_answer: { left: pair.left, right: pair.right, op: "mul" }).value for pair in FloatPair },
+    /// What `a / b` is.
+    div: { pair: pair.left / pair.right for pair in NumberPair },
+    div: { pair: (float_answer: { left: pair.left, right: pair.right, op: "div" }).value for pair in FloatPair },
+    /// What `a % b` is.
+    rem: { pair: pair.left % pair.right for pair in NumberPair },
+    rem: { pair: (float_answer: { left: pair.left, right: pair.right, op: "rem" }).value for pair in FloatPair },
+    /// What `-x` is: the member at `{ of: x }` (a struct, so that a text is never read as the
+    /// name of a field; a minus sign written straight before a number is part of the number).
+    neg: { one: 0 - one.of for one in { of: Number } },
+    neg: { one: match one.of {
+        a: F64 => F64: { holds: (ieee_neg: { of: a.holds }).value },
+        a      => F32: { holds: (ieee_neg: { of: a.holds }).value },
+    } for one in { of: F64 | F32 } },
+    /// What `a == b` is (`a != b` is `not (a == b)`): `true` or `false`.
+    eq:  { pair: pair.left == pair.right for pair in SameKindPair | IdPair },
+    // (`float_compared` has a field `pair`, which its braces would see: so `sides` here)
+    eq:  { sides: (float_compared: { left: sides.left, right: sides.right }).eq for sides in FloatPair },
+    /// Which of `a` and `b` comes first, for `<`, `<=`, `>` and `>=`: `Less`, `Same`,
+    /// `Greater` or `Unordered`.
+    cmp: { pair: (order: { a: pair.left, b: pair.right }).value for pair in SameKindPair },
+    cmp: { sides: (float_compared: { left: sides.left, right: sides.right }).cmp for sides in FloatPair },
 };
 
 // ======================================================================== the program's text
