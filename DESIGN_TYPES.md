@@ -803,15 +803,14 @@ every event).
   is refused where Rust would see it, `E-UNSUPPORTED` "not built yet" (`generate`), instead of
   a panic; an HTML attribute so named is folded into the page's text and never meets Rust.
 - **HTML's pattern-named attributes are rules in `html.graph`** (`PatternAttributes`, given to
-  `Element` and `VoidElement` with `:`): `{ k: Str for k in r"data_.*" }`, and a rule for each
-  set ARIA gives its states and properties (WAI-ARIA 1.2), over a regex of their names:
+  `Element` and `VoidElement` with `:`): one rule over `r"(data|aria)_.*"` whose set is a
+  `match` on the name: ARIA's states and properties (WAI-ARIA 1.2) by regexes of their names,
   `AriaBool` (true/false), `AriaTristate` (`Bool | "mixed"`), `aria_current`,
-  `aria_invalid`, `aria_haspopup` and the token attributes, `AriaInt`, `AriaNumber`; the rest,
-  `AriaText` (`r"aria_.*"` narrowed by `!=` each typed name), `Str`. A rule's names must be a
-  set that cannot be listed, so each typed group is a regex, and the text rule leaves the
-  typed names out (a name two rules are about gets both, and `Bool` with `Str` is nothing).
-  Reading the set out of a table (`get` over a struct of sets) left the rule undecided, "or
-  nothing". An ARIA `Bool` is written as a text (`aria-hidden="true"`), in `attr_value` and
+  `aria_invalid`, `aria_haspopup` and the token attributes, `AriaInt`, `AriaNumber`; any other
+  name (`data_…`, the other `aria_…`) `Str`. (Built first as a rule per set, the text rule
+  leaving the typed names out with `!=` each; reading the set out of a table with `get` over a
+  struct of sets left the rule undecided, "or nothing". Branch `names-cost` made it the one
+  `match`.) An ARIA `Bool` is written as a text (`aria-hidden="true"`), in `attr_value` and
   its Rust mirrors (`commands.rs`, `events/page.rs`). The underscore spelling is the library's; a quoted
   `"data-row"` is written out as spelt and no rule is about it. The full table of HTML's
   attributes and `x_attrs` are the components work (ROADMAP §1a).

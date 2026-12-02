@@ -8158,7 +8158,7 @@ HTML's pattern-named attributes by rules over name patterns.
 - **`html.graph`**: `PatternAttributes` on `Element` and `VoidElement`: `{ k: Str for k in
   r"data_.*" }` and a rule per set ARIA gives (true/false, tristate, token, integer and number
   attributes, each a regex of names; the rest, `AriaText`, `Str`); an ARIA `Bool` is written
-  `"true"`/`"false"`.
+  `"true"`/`"false"`. (Branch `names-cost` made it one rule; below.)
 
 **Every codegen program and target byte-identical**: `pretty` over the 37 targets with a
 `PROGRAM` and the 87 `.graph` files of the repository, before (book-implementation-wip at
@@ -8266,3 +8266,30 @@ page's new example), `library`, `rust`, `event`, `optimizer` (new: the evaluator
 `Memoized` and `Recomputed` Rust agree, keys from Rust and known), `export_errors` (new: no
 set stated); the `rust` binary; graph-codegen `targets` (the new target's scenarios);
 cargo-graph `targets_compare` (new), `error_corpus`, `layout`.
+
+## 2026-12-02 — The cost of `html.graph`'s attribute rules (branch `names-cost`)
+
+After `names-cleanup`, `examples/events/06_rows.graph` went past the step budget (slow tier,
+`examples::slow::every_example_program_does_what_it_shows`). `cargo graph lint` on it
+(`GRAPH_BUDGET_REPORT`, a larger `GRAPH_MAX_STEPS`): 20.00 M steps with `PatternAttributes`;
+13.57 M with the rules taken off `Element`/`VoidElement`.
+
+- **Where the steps went**: a copy or meet of an element (`settled_fields_with`, `eval.rs`)
+  kept none of the fields the element had worked out when any piece was a rule, so every
+  element made from another worked all its fields out again: with that one check lifted,
+  13.56 M. A rule written at the top that does not read the value it is about (no `whole`,
+  the `b` of `b: { … }: { k: … b.limit … }`) says of each field in the copy what it said in
+  the original, whose kept value already meets it; such a rule no longer stops the settling.
+  A rule written in a scope, or reading the value, still does.
+- **A rule decides once per field name** whether the name is one of its keys
+  (`RuleV::keys_of_names`, `rule_key_of_name`): its keys do not change. (0.2 M of the 6.4 M.)
+- **`PatternAttributes` is one rule** over `r"(data|aria)_.*"`, its set a `match` on the name
+  (`AriaBool => Bool`, …, `_ => Str`), in place of thirteen rules and `AriaText`'s 32 `!=`:
+  the same sets, one regex asked per field. (The cost was the same: a rule's presence, not its
+  shape.)
+
+**Measured**: 06_rows 20.00 M → 13.56 M steps (13.57 M without the rules at all).
+
+**Tests**: cargo-graph `examples::slow::every_example_program_does_what_it_shows`; graph-html
+`--tests --include-ignored`; graph-compiler lib and `sections`.
+

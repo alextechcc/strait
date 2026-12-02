@@ -1202,10 +1202,9 @@ WALKTHROUGH.md.
 - **The tree-sitter grammar** (`_keyword_name`, a quoted name after `.`) is printed and
   committed but was not generated or run through the CLI (no CLI at hand): run
   `slow::tree_sitter_reads_what_the_parser_reads` with `TREE_SITTER` set.
-- **ARIA's rules** (`AriaBool`, …, `AriaText`) are written by hand from WAI-ARIA 1.2 for the
-  attributes that are not any text, and `AriaText` repeats each typed name (`!= "aria_…"`): a
-  rule's names cannot be a listed set, and `get` over a struct of sets left the rule
-  undecided. The generated table of HTML's attributes (the components work) should take it
+- **ARIA's rule** (`PatternAttributes`, a `match` on the name over `AriaBool`, …) is written by
+  hand from WAI-ARIA 1.2 for the attributes that are not any text (`get` over a struct of sets
+  left a rule undecided, so it is no table). The generated table of HTML's attributes (the components work) should take it
   over. A quoted `"aria-hidden"` is written as spelt and no rule is about it.
 - **A field named by a word of the language** is read through the value's name inside its own
   braces (`v: { for: Str, x: v.for }`), as an `id` field is; bare it is the word.

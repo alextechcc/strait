@@ -86,6 +86,7 @@ impl Ev {
             owner,
             whole: None,
             kept: Default::default(),
+            keys_of_names: Default::default(),
         });
         Ok(Some(V::Struct(StructV::new(
             vec![Piece::Rule(rule)],
@@ -114,6 +115,17 @@ impl Ev {
     /// for a rule whose keys are not texts, the whole number `f` spells (a field's name
     /// written as a number is a position, `forc::field_name_value`).
     pub(crate) fn rule_key_of_name(&mut self, r: &Rc<RuleV>, f: &str, span: Span) -> R<Option<V>> {
+        // (decided once per name: a rule's keys do not change, and every element of a page
+        // asks its rules about each of its fields, again and again)
+        if let Some(k) = r.keys_of_names.borrow().get(f) {
+            return Ok(k.clone());
+        }
+        let k = self.rule_key_of_name_once(r, f, span)?;
+        r.keys_of_names.borrow_mut().insert(Rc::from(f), k.clone());
+        Ok(k)
+    }
+
+    fn rule_key_of_name_once(&mut self, r: &Rc<RuleV>, f: &str, span: Span) -> R<Option<V>> {
         let as_text = V::Val(Value::Str(Rc::from(f)));
         if self.fits(&as_text, &r.names, span)? == Fit::Yes {
             return Ok(Some(as_text));

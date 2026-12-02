@@ -404,6 +404,9 @@ pub struct RuleV {
     /// (`fib[n - 1]`) reads each of them once. Kept by the rule, not the struct: the copies
     /// and meets of a struct that hold the rule share it.
     pub kept: RefCell<FastMap<(u8, Value), Slot>>,
+    /// Whether each field name asked about is one of its keys, and as which key
+    /// (`rules.rs`, `rule_key_of_name`): decided once per name, since its keys do not change.
+    pub keys_of_names: RefCell<FastMap<Rc<str>, Option<V>>>,
 }
 
 pub enum Slot {

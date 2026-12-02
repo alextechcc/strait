@@ -2518,6 +2518,7 @@ impl Ev {
                     owner: r.owner.clone(),
                     whole: Some(whole),
                     kept: Default::default(),
+                    keys_of_names: Default::default(),
                 });
                 Ok(V::Struct(StructV::new(vec![Piece::Rule(rule)], None, &self.made)))
             }
@@ -3587,7 +3588,8 @@ impl Ev {
     /// ids); they give what they gave in `sv` when every field of the struct they read is one
     /// of these too (none the copy writes). Only fields `sv` has worked out already and kept for
     /// every way to read (a value kept for every way but Rust's, read so, says so,
-    /// `rust_tests`), and none when a piece has conditions or a rule, or a statement reads the
+    /// `rust_tests`), and none when a piece has conditions or a rule that is not written at the
+    /// top or reads the value it is about, or a statement reads the
     /// name the definition gives the whole value. The copy does not work them out again, and
     /// does not keep the scopes of pieces whose every field is so (`collect.rs`).
     pub(crate) fn settled_fields(&mut self, sv: &Rc<StructV>, written: &BTreeSet<String>) -> Vec<(String, V)> {
@@ -3647,6 +3649,12 @@ impl Ev {
                         }
                     }
                 }
+                // a rule written at the top that does not read the value it is about (no `b`
+                // of `b: { … }: { k: … b.limit … for k in … }`) says of each field what it
+                // says in the copy too: what the field kept is already what it says. Another
+                // works out what it says in a scope that may be gone, or from fields the copy
+                // changes.
+                Piece::Rule(r) if r.whole.is_none() && top_level(&r.env) => {}
                 Piece::Rule(_) => return Vec::new(),
                 Piece::Given { .. } | Piece::Provided { .. } => {}
             }
