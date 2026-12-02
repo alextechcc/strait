@@ -8295,3 +8295,9 @@ a struct field, a rule over positions an index, a rule over inputs a `fn` or met
 (`text.replace(this, with)`). Migration: every `(x: { … }).value` in the library, book and
 programs becomes `x[{ … }]` or `x.op[…]`; library results named otherwise (`parts`,
 `text_after`) become the member itself.
+
+**Correction to 136 C (designer, 2026-12-02): `to` stays.** The designer never asked to remove
+`to`; the design pass inferred it from "no `id`". With identity by path, `to: counter` still
+works: it reads the value `counter`, and the runtime sends to the place where that value is
+made. 136 C is therefore not a question of replacing `to`, only of whether an event with no
+`to` goes anywhere by default.
