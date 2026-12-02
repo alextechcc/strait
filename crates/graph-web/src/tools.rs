@@ -273,6 +273,22 @@ fn place_json(built: &Built, cells: &[Cell], q: &Value) -> Option<Value> {
     Some(json!({ "where": "loaded", "file": name, "line": line, "text": shown }))
 }
 
+/// A place of a step of the card's flow as the card names a place: a cell, its line and the
+/// definition there; or a file and its line (`Null` where there is none).
+fn step_place(built: &Built, cells: &[Cell], q: &Value, owner: &str) -> Value {
+    if !q.is_object() {
+        return Value::Null;
+    }
+    let path = q["path"].as_str().unwrap_or("");
+    if path == PATH {
+        return match in_cell(built, cells, &q["place"]) {
+            Some(c) => json!({ "cell": cells[c.cell].id, "index": c.cell, "line": c.line, "struct": owner }),
+            None => Value::Null,
+        };
+    }
+    json!({ "file": crate::file_name(path), "line": q["place"]["lo"]["line"], "struct": owner })
+}
+
 /// What the word at `offset` of cell `cell` is, as `definition::definition` answers (with the
 /// tools' card, `card`): `Ok(None)` where the tools find no definition there.
 pub(crate) fn definition(job: &Value, base: &str, cells: &[Cell], cell: usize, offset: usize) -> Result<Option<Value>, AskError> {
@@ -311,7 +327,17 @@ pub(crate) fn definition(job: &Value, base: &str, cells: &[Cell], cell: usize, o
     } else {
         None
     };
-    let card = &v["card"];
+    // the card, its steps' places as the card names them (`inspect.rs`, `place_json`)
+    let mut card = v["card"].clone();
+    if let Some(steps) = card["steps"].as_array_mut() {
+        for st in steps.iter_mut() {
+            let name = st["name"].as_str().unwrap_or("").to_string();
+            st["place"] = step_place(&built, cells, &st["place"], &name);
+            for x in st["said"].as_array_mut().into_iter().flatten() {
+                x["place"] = step_place(&built, cells, &x["place"], &name);
+            }
+        }
+    }
     Ok(Some(json!({
         "found": true,
         "uses": uses.into_iter().map(|(_, _, u)| u).collect::<Vec<_>>(),

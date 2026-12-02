@@ -240,6 +240,11 @@ pub struct Ev {
     /// field empty, and the error comes where the field's value is needed (section 3: "A
     /// computed field may be empty for some inputs").
     pub lenient: u32,
+    /// While the hover card writes a set (`inspect.rs`): the definitions (their literals'
+    /// keys) of each struct the set is written inside, so that a struct of one of those kinds
+    /// is written `Self` rather than again (an `EventHandler`'s `history`), and the program's
+    /// values by their names. `None` elsewhere: a set is written in full.
+    pub text_selves: Option<Vec<Vec<usize>>>,
     /// Above zero inside the arm of a `match` decided as the program runs.
     pub residual: u32,
     /// Above zero inside the arms of a `match` over a set kept as a set, with no symbol of its
@@ -928,6 +933,7 @@ impl Ev {
             made_tags: std::collections::HashMap::new(),
             next_place: 0,
             lenient: 0,
+            text_selves: None,
             walk_in_braces: false,
             rule_refusals: HashMap::default(),
             residual: 0,

@@ -123,7 +123,7 @@ lsp_kind_words: { d: ToolDef, value: Str: match d.kind {
 } };
 
 /// The hover card as Markdown: the definition as written, what the name is (and the sets it
-/// narrows), then its doc comment.
+/// narrows), every field of its value as a flat list, then its doc comment.
 lsp_card_text: { c: ToolCard,
     head: Str: match c.definition { t: Str => f"```strait\n{c.name}: {t}\n```", _ => f"```strait\n{c.name}\n```" },
     kind: Str: (lsp_kind_words: { d: c.def }).value,
@@ -133,11 +133,33 @@ lsp_card_text: { c: ToolCard,
         [true, []]  => f"{kind}, an id or a set",
         _           => f"{kind}, narrowing {sets}",
     },
+    // every field of its value, flat, each with what the step that narrows it most says
+    // and that step's name (`lsp_fields`)
+    rows: List: [match r[1] { t: Str => f"{r[0]}: {t}  // {r[2]}", _ => f"{r[0]}  // {r[2]}" } for r in (lsp_fields: { c }).value],
+    listed: Str: (join: { parts: rows, by: "\n" }).text,
+    fields: Str: match rows {
+        [] => "",
+        _  => f"\n\n```strait\n{listed}\n```",
+    },
     value: Str: match c.doc {
-        t: Str => f"{head}\n\n*{what}*\n\n---\n\n{t}",
-        _      => f"{head}\n\n*{what}*",
+        t: Str => f"{head}\n\n*{what}*{fields}\n\n---\n\n{t}",
+        _      => f"{head}\n\n*{what}*{fields}",
     },
 };
+
+/// The fields of the card's value, each once, as `[name, said, step]`: from the step that
+/// narrows its value most (the steps are the most general first), in the order written.
+lsp_fields: { c: ToolCard,
+    all: List: [[x.name, x.said, st.name] for st in c.steps.reversed, x in st.said],
+    value: List: (lsp_each_once: { xs: all, seen: [] }).value,
+};
+lsp_each_once: { xs: List, seen: List, value: List: match xs {
+    [] => [],
+    [x, ..more] => match x[0] is in seen {
+        true  => (lsp_each_once: { xs: more, seen }).value,
+        false => [x, ..(lsp_each_once: { xs: more, seen: [..^seen, x[0]] }).value],
+    },
+} };
 
 /// `textDocument/hover`: the card of the name at `at`, `None` where no name is.
 lsp_hover: { file: ToolFile, text: Str, at: SyntaxPos, value: match (tool_hover: { file, text, at }).value {

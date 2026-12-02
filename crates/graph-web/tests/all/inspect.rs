@@ -1,6 +1,6 @@
-//! The hover card (`POST /api/inspect`): a value laid out by the compiler at each level and
-//! depth, who wrote each field, and the program now (its inputs given, its events handed in)
-//! or while compiling.
+//! The hover card (`POST /api/inspect`): a value as a tree (every field, a value that holds
+//! itself `Self`), the steps it is narrowed through (its flow) and who says what of each
+//! field, and the program now (its inputs given, its events handed in) or while compiling.
 
 use graph_web::{App, Limits, Request};
 use serde_json::{json, Value};
@@ -73,61 +73,119 @@ impl Book {
     }
 }
 
-/// The card's rows as text: `key: text` indented.
-fn lines(v: &Value) -> Vec<String> {
-    v["rows"]
-        .as_array()
-        .unwrap_or_else(|| panic!("{v:#}"))
-        .iter()
-        .map(|r| {
-            let k = r["k"].as_str().map(|k| format!("{k}: ")).unwrap_or_default();
-            let t = if let Some(f) = r.get("fold") { f.to_string() } else { r["t"].as_str().unwrap_or("").to_string() };
-            format!("{}{k}{t}", "  ".repeat(r["i"].as_u64().unwrap_or(0) as usize))
-        })
-        .collect()
+/// A value of the card (its tree) on one line.
+fn line(v: &Value) -> String {
+    if let Some(t) = v["scalar"].as_str() {
+        return format!("{t}{}", v["suffix"].as_str().unwrap_or(""));
+    }
+    if let Some(t) = v["text"].as_str().or(v["set"].as_str()).or(v["named"].as_str()) {
+        return t.to_string();
+    }
+    if v.get("self").is_some() {
+        return "Self".into();
+    }
+    if let Some(fs) = v["struct"].as_array() {
+        return format!("{{ {} }}", fs.iter().map(|f| format!("{}: {}", f["name"].as_str().unwrap(), line(&f["value"]))).collect::<Vec<_>>().join(", "));
+    }
+    if let Some(xs) = v["list"].as_array() {
+        return format!("[{}]", xs.iter().map(line).collect::<Vec<_>>().join(", "));
+    }
+    v.to_string()
 }
 
+/// The card's fields as `name: value`, in its order.
+fn lines(v: &Value) -> Vec<String> {
+    v["value"]["struct"].as_array().unwrap_or_else(|| panic!("{v:#}")).iter().map(|f| format!("{}: {}", f["name"].as_str().unwrap(), line(&f["value"]))).collect()
+}
+
+/// The field `key` of the card's value.
 fn row<'a>(v: &'a Value, key: &str) -> &'a Value {
-    v["rows"].as_array().unwrap().iter().find(|r| r["k"] == key).unwrap_or_else(|| panic!("no {key} in {:#?} {}", lines(v), v["history"]))
+    v["value"]["struct"].as_array().unwrap().iter().find(|f| f["name"] == key).unwrap_or_else(|| panic!("no {key} in {:#?} {}", lines(v), v["history"]))
+}
+
+/// The value of the field `key`, on one line.
+fn val(v: &Value, key: &str) -> String {
+    line(&row(v, key)["value"])
+}
+
+/// The flow's steps by name, the most general first.
+fn steps(v: &Value) -> Vec<String> {
+    v["flow"].as_array().unwrap_or_else(|| panic!("{v:#}")).iter().map(|s| s["name"].as_str().unwrap().to_string()).collect()
+}
+
+/// What the step `step` of the flow says of `field`.
+fn said(v: &Value, step: &str, field: &str) -> Option<String> {
+    let st = v["flow"].as_array()?.iter().find(|s| s["name"] == step)?;
+    st["said"].as_array()?.iter().find(|x| x["name"] == field).map(|x| x["said"].as_str().unwrap_or("").to_string())
 }
 
 const ROOM: &str = "/// A room: its width and height, and the area they make.\nRoom: { w: Int32, h: Int32, area: w * h }";
 
 #[test]
-fn a_struct_at_each_level() {
+fn every_field_and_its_flow() {
     let mut b = Book::new(&["px: 3", ROOM, "kitchen: Room: { w: 3, h: 4 }"]);
-    let one = b.card("kitchen", 0, &[("level", "1")]);
-    assert_eq!(lines(&one), ["{", "  h: 4", "  w: 3", "}"], "{one:#}");
-    assert_eq!(one["counts"], json!({ "given": 2, "computed": 1, "library": 0, "all": 4 }));
-    assert_eq!(one["state"]["kind"], "known");
-    assert_eq!(one["sets"], json!(["Room"]));
-    let two = b.card("kitchen", 0, &[("level", "2")]);
-    assert_eq!(lines(&two), ["{", "  h: 4", "  w: 3", "  area: 12", "}"]);
-    let area = row(&two, "area");
-    assert_eq!(area["div"], "computed");
-    assert_eq!(area["f"]["role"], "computed");
-    assert_eq!(area["f"]["formula"], "w * h");
+    let k = b.card("kitchen", 0, &[]);
+    // every field, flat, in the order a `for` walks them
+    assert_eq!(lines(&k), ["area: 12", "h: 4", "w: 3"], "{k:#}");
+    assert_eq!(k["state"]["kind"], "known");
+    assert_eq!(k["sets"], json!(["Room"]));
+    let area = row(&k, "area");
+    assert_eq!(area["role"], "computed");
+    assert_eq!(area["formula"], "w * h");
     // written in Room, in its cell (the compiler's statement, not a guess by name)
-    assert_eq!(area["f"]["at"]["struct"], "Room");
-    assert_eq!(area["f"]["at"]["index"], 1);
-    assert_eq!(row(&two, "w")["f"]["role"], "given");
-    // a field the library writes is grouped by the library struct that writes it, with its
-    // own file and line
+    assert_eq!(area["at"]["struct"], "Room");
+    assert_eq!(area["at"]["index"], 1);
+    // the flow: Room, then kitchen's own braces; what each says, and which say each field
+    assert_eq!(steps(&k), ["Room", "kitchen"], "{k:#}");
+    assert_eq!(k["answered_by"], "tooling.graph", "{k:#}");
+    assert_eq!(k["flow"][0]["by"], "tooling.graph");
+    assert_eq!(said(&k, "Room", "area").as_deref(), Some("w * h"));
+    assert_eq!(said(&k, "Room", "w").as_deref(), Some("Int32"));
+    assert_eq!(said(&k, "kitchen", "w").as_deref(), Some("3"));
+    assert_eq!(row(&k, "w")["said"], json!([0, 1]));
+    assert_eq!(row(&k, "area")["said"], json!([0]));
+    assert_eq!(k["flow"][1]["place"]["index"], 2, "{k:#}");
+    // a field the library writes is among the others, with its own file and line
     let mut t = Book::new(&["t: Template: { text: \"{}\", with: [1] }"]);
-    let lib = t.card("t", 0, &[("level", "3")]);
-    let g = lib["library"].as_array().unwrap().iter().find(|g| g["by"]["struct"] == "Template").unwrap_or_else(|| panic!("{lib:#}"));
-    assert_eq!(g["by"]["file"], "graphlang.graph");
-    assert!(g["by"]["line"].as_u64().unwrap() > 1 && g["rows"].as_array().unwrap().iter().any(|r| r["k"] == "value"), "{lib:#}");
-    let four = b.card("kitchen", 0, &[("level", "4")]);
-    let about: Vec<String> = four["about"].as_array().unwrap().iter().map(|a| a[0].as_str().unwrap().to_string()).collect();
-    assert_eq!(about, ["set (:type)", "what is left (:left)", "rules"]);
-    // the doc comment of where it is defined
+    let lib = t.card("t", 0, &[]);
+    let value = row(&lib, "value");
+    assert_eq!(value["at"]["file"], "graphlang.graph", "{lib:#}");
+    assert_eq!(value["at"]["struct"], "Template");
+    assert!(steps(&lib).contains(&"Template".to_string()), "{lib:#}");
+    // the doc comment of where it is defined; a definition's fields are their sets
     let room = b.card("Room", 0, &[]);
     assert!(room["doc"].as_str().unwrap().starts_with("A room"), "{room:#}");
     assert_eq!(room["state"]["kind"], "set");
-    assert_eq!(row(&room, "h")["f"]["role"], "input");
-    let narrowed: Vec<&str> = room["narrowed_by"].as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap()).collect();
-    assert_eq!(narrowed, ["kitchen"], "{room:#}");
+    assert_eq!(val(&room, "h"), "Int32");
+    assert_eq!(row(&room, "h")["role"], "input");
+    assert_eq!(room["narrowed_by"], json!(["kitchen"]), "{room:#}");
+}
+
+/// A value that holds itself (an `EventHandler`'s `history`) is `Self`, not written again; a
+/// field nobody narrowed is its set, never `?`; the flow runs from the library's
+/// `EventHandler` to the value's own braces.
+#[test]
+fn a_handler_and_its_history() {
+    let mut b = Book::new(&["Push: { id };\nDoor: EventHandler: { receive: None | Push, pushes: received.len };\nfront: Door: { id };"]);
+    let v = b.card("front", 0, &[]);
+    assert_eq!(val(&v, "history"), "[Self; _]", "{v:#}");
+    assert!(!v["value"].to_string().contains("?"), "{v:#}");
+    assert!(lines(&v).iter().any(|l| l.starts_with("received: [{ id: Push")), "{:?}", lines(&v));
+    assert_eq!(steps(&v), ["EventHandler", "Door", "front"]);
+    // the library's step: the compiler's text where the outline has none
+    assert!(said(&v, "EventHandler", "history").unwrap().starts_with("[{ ..h"), "{v:#}");
+    assert_eq!(said(&v, "Door", "pushes").as_deref(), Some("received.len"));
+    assert_eq!(row(&v, "receive")["said"], json!([0, 1]));
+    // given what it heard, `history` is the value one step ago, each `Self`, opened on demand
+    let mut g = Book::new(&["Push: { id };\nDoor: EventHandler: { receive: None | Push, pushes: received.len };\nfront: Door: { received: [Push, Push] };"]);
+    let v = g.card("front", 0, &[]);
+    assert_eq!(val(&v, "history"), "[Self, Self, Self]", "{v:#}");
+    assert_eq!(val(&v, "pushes"), "2");
+    let open = g.card("front", 0, &[("open", r#"["history", "history[1]"]"#)]);
+    let h1 = &row(&open, "history")["value"]["list"][1];
+    let pushes = h1["struct"].as_array().unwrap().iter().find(|f| f["name"] == "pushes").unwrap();
+    assert_eq!(line(&pushes["value"]), "1", "{open:#}");
+    assert_eq!(line(&h1["struct"].as_array().unwrap().iter().find(|f| f["name"] == "history").unwrap()["value"]), "[Self, Self]");
 }
 
 #[test]
@@ -140,88 +198,52 @@ fn a_value_that_waits() {
     assert_eq!(v["state"]["kind"], "waits", "{v:#}");
     assert_eq!(v["state"]["waits_for"], json!(["cal", "count"]));
     let cal = row(&v, "cal");
-    assert_eq!((cal["t"].as_str(), cal["f"]["role"].as_str()), (Some("Calibration"), Some("input")));
-    assert_eq!(cal["f"]["sets"][0]["definition"], "{ offset: Int, gain: Rational }");
-    assert_eq!(row(&v, "volts")["f"]["waits"], json!(["cal", "count"]));
+    assert_eq!((val(&v, "cal").as_str(), cal["role"].as_str()), ("Calibration", Some("input")));
+    assert_eq!(cal["sets"][0]["definition"], "{ offset: Int, gain: Rational }");
+    assert_eq!(row(&v, "volts")["value"]["waits_for"], json!(["cal", "count"]));
 }
 
 #[test]
 fn lists_long_and_endless() {
     let mut b = Book::new(&["squares: [n * n for n in 0..];\nfirst100: squares[..100];"]);
-    let v = b.card("first100", 0, &[("budget", r#"{"lines":40,"width":60,"members":1000}"#)]);
-    let rows = v["rows"].as_array().unwrap();
-    // packed into lines of plain values, each with the position of its first
-    assert!(rows.len() < 20 && rows[1]["pos"] == 0 && rows[2]["pos"].as_u64().unwrap() > 1, "{v:#}");
-    let all: Vec<String> = rows.iter().flat_map(|r| r["m"].as_array().cloned().unwrap_or_default()).map(|m| m.as_str().unwrap().trim().to_string()).collect();
+    let v = b.card("first100", 0, &[("budget", r#"{"lines":300,"width":60,"members":1000}"#)]);
+    let all = v["value"]["list"].as_array().unwrap_or_else(|| panic!("{v:#}"));
     assert_eq!(all.len(), 100);
-    assert_eq!(all[99], "9801");
-    assert_eq!(v["counts"]["given"], 100);
+    assert_eq!(line(&all[99]), "9801");
     let e = b.card("squares", 1, &[]);
-    let last = &e["rows"].as_array().unwrap()[e["rows"].as_array().unwrap().len() - 2];
-    assert_eq!(last["more"], "no end", "{e:#}");
-    let members: usize = e["rows"].as_array().unwrap().iter().map(|r| r["m"].as_array().map_or(0, Vec::len)).sum();
-    assert_eq!(members, 1000);
-    // the library's fields of a list, by the library struct that writes them
-    let l3 = b.card("first100", 0, &[("level", "3")]);
-    let by: Vec<String> = l3["library"].as_array().unwrap().iter().map(|g| format!("{} {}", g["by"]["struct"].as_str().unwrap_or(""), g["by"]["file"].as_str().unwrap_or(""))).collect();
-    assert!(by.contains(&"Cons graphlang.graph".to_string()), "{by:?}");
-    assert!(l3["prelude_sets"].as_array().unwrap().contains(&json!("List")), "{l3:#}");
+    assert_eq!(e["value"]["more"], "no end", "{e:#}");
+    assert_eq!(e["value"]["list"].as_array().unwrap().len(), 1000);
 }
 
 #[test]
-fn depth_and_folds() {
+fn nested_values_and_opening() {
     let mut b = Book::new(&["deep: { a: { b: { c: { d: 1, e: 2 } } }, xs: [1, 2] }"]);
     let one = b.card("deep", 0, &[("depth", "1")]);
-    let a = row(&one, "a");
-    assert_eq!(a["fold"]["fold"]["fields"], 1, "{one:#}");
+    assert_eq!(row(&one, "a")["value"]["fold"]["fields"], 1, "{one:#}");
     assert_eq!(one["depth"]["shown"], 1);
     let fit = b.card("deep", 0, &[]);
     assert_eq!(fit["depth"]["max"], 4, "{fit:#}");
-    assert!(lines(&fit).iter().any(|l| l.trim() == "a: { b: { c: { d: 1, e: 2 } } }"), "{:?}", lines(&fit));
+    assert_eq!(val(&fit, "a"), "{ b: { c: { d: 1, e: 2 } } }");
     // a fold opened alone
     let open = b.card("deep", 0, &[("depth", "1"), ("open", r#"["a"]"#)]);
-    assert!(row(&open, "b").get("fold").is_some(), "{open:#}");
+    assert!(row(&open, "a")["value"]["struct"][0]["value"].get("fold").is_some(), "{open:#}");
     // a path from the name: the value one level in is the card's subject
     let sub = b.card("deep", 0, &[("path", "deep.a.b")]);
     assert_eq!(sub["crumbs"], json!(["deep", "a", "b"]));
-    assert_eq!(lines(&sub), ["{", "  c: { d: 1, e: 2 }", "}"]);
+    assert_eq!(lines(&sub), ["c: { d: 1, e: 2 }"]);
     let copy = b.card("deep", 0, &[("copy", "true")]);
     assert_eq!(copy["copy"], "{\n    a: { b: { c: { d: 1, e: 2 } } },\n    xs: [1, 2],\n}", "{copy:#}");
 }
 
 #[test]
-fn a_number_set_and_its_library() {
+fn a_number_set() {
     let mut b = Book::new(&["n: Int32;\nm: n + 1;"]);
-    let v = b.card("Int32", 0, &[("level", "3")]);
+    let v = b.card("Int32", 0, &[]);
     assert_eq!(v["state"]["kind"], "set", "{v:#}");
-    let groups = v["library"].as_array().unwrap();
-    let not_yet = groups.iter().find(|g| g["by"]["struct"] == "not written in the library yet").unwrap_or_else(|| panic!("{v:#}"));
-    let names: Vec<&str> = not_yet["no_value"].as_array().unwrap().iter().map(|n| n["names"][0].as_str().unwrap()).collect();
-    assert!(names.contains(&"abs") && names.contains(&"floor"), "{names:?}");
-    assert!(groups.iter().any(|g| g["by"]["struct"] == "number_operators" && g["by"]["line"].as_u64().unwrap() > 1));
-    assert!(v["prelude_sets"].as_array().unwrap().contains(&json!("Addable")), "{v:#}");
-    let syms: Vec<&str> = v["works_with"].as_array().unwrap().iter().map(|w| w["symbol"].as_str().unwrap()).collect();
-    assert!(syms.contains(&"+") && syms.contains(&"=="), "{syms:?}");
-    let p = b.card("m", 0, &[("level", "3")]);
+    assert!(v["flow"].as_array().unwrap().is_empty(), "{v:#}");
+    let p = b.card("m", 0, &[]);
     assert_eq!(p["state"]["kind"], "waits", "{p:#}");
     assert_eq!(p["state"]["waits_for"], json!(["n"]));
-}
-
-#[test]
-fn an_operator_field_and_its_uses() {
-    let mut b = Book::new(&[
-        "/// A point, or a step, in the plane.\nVec2: { x: Rational, y: Rational, add: { left: Vec2, right: Vec2, value: Vec2: { x: left.x + right.x, y: left.y + right.y } } }",
-        "p: Vec2: { x: 1, y: 2 };\nq: Vec2: { x: 10, y: 20 };\nr: p + q",
-    ]);
-    let p = b.card("p", 0, &[]);
-    let plus = p["works_with"].as_array().unwrap().iter().find(|w| w["symbol"] == "+").unwrap_or_else(|| panic!("{p:#}"));
-    assert_eq!(plus["yours"], true);
-    let add = b.card("add", 0, &[]);
-    assert_eq!(add["reads"], "+", "{add:#}");
-    let uses = add["used_by"].as_array().unwrap();
-    assert_eq!(uses.len(), 1, "{add:#}");
-    assert_eq!(uses[0]["text"], "r: p + q");
-    assert_eq!(uses[0]["value"], "{ x: 11, y: 22 }");
 }
 
 fn thermostat() -> Book {
@@ -246,9 +268,14 @@ fn a_running_event_program_now() {
     let now = b.card("hall", 0, &[("history", "true")]);
     assert_eq!(now["state"]["kind"], "now", "{now:#}");
     assert_eq!(now["state"]["after_events"], 2);
-    assert_eq!(row(&now, "target")["t"], "22f64", "{now:#}");
-    assert_eq!(row(&now, "reading")["t"], "23f64");
-    assert_eq!(row(&now, "heating")["t"], "false");
+    assert_eq!(val(&now, "target"), "22f64", "{now:#}");
+    assert_eq!(val(&now, "reading"), "23f64");
+    assert_eq!(val(&now, "heating"), "false");
+    // its history: the value itself at each step, not written again (opened: it is deep)
+    let opened = b.card("hall", 0, &[("open", r#"["history"]"#)]);
+    assert_eq!(val(&opened, "history"), "[Self, Self, Self]", "{opened:#}");
+    assert_eq!(steps(&now).first().map(String::as_str), Some("EventHandler"), "{now:#}");
+    assert_eq!(steps(&now).last().map(String::as_str), Some("hall"));
     // what the newest event changed, and what it was
     assert_eq!((row(&now, "reading")["changed"].clone(), row(&now, "reading")["was"].clone()), (json!(true), json!("20f64")));
     assert_eq!(row(&now, "target").get("changed"), None);
@@ -266,12 +293,13 @@ fn a_running_event_program_now() {
     // starts at (its `None` arm)
     let t = b.card("hall", 0, &[("time", "compile")]);
     assert_eq!(t["state"]["kind"], "waits", "{t:#}");
-    assert_eq!(t["state"]["waits_for"], json!(["reading", "target"]));
-    assert_eq!(row(&t, "target")["t"], "F64 | 20f64", "{t:#}");
+    // (every field is the card's: what it waits for is its own input, the events it received)
+    assert_eq!(t["state"]["waits_for"], json!(["received"]));
+    assert_eq!(val(&t, "target"), "F64 | 20f64", "{t:#}");
     assert_eq!(row(&t, "target")["start"], "20f64");
     assert_eq!(t["time"]["asked"], "compile");
     // one step back
     let back = b.card("hall", 0, &[("time", r#"{"step":1}"#)]);
-    assert_eq!(row(&back, "reading")["t"], "20f64", "{back:#}");
+    assert_eq!(val(&back, "reading"), "20f64", "{back:#}");
     assert_eq!(back["state"]["step"], 1);
 }
