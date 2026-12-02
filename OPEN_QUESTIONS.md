@@ -8733,6 +8733,9 @@ others as any two statements about one field meet. TypeScript's index signatures
 (`{ [k: string]: number }`) and Julia's methods (`*(a::Number, b::Quantity) = …`) look like this.
 Two statements whose keys overlap must agree, so a base case and a general case need disjoint
 keys (`fib[n: Nat: >= 2]`) or one `match`.
+The set before the value is the language's ordinary chain (Narrowing: "the wider set comes
+first", as `level: Int32: >= 0;`), and since statements combine, the set may stand alone as a
+signature, Haskell's split: `fib[n: Nat]: UInt64;` and `fib[n: Nat]: match n { … };`.
 
 (e) Arms, as a `match` over the key: `fib: { 0 => 0, 1 => 1, n: Nat => fib[n - 1] + fib[n - 2] }`.
 Piecewise rules need no inner `match`; arms are tried in order as in `match`. Scala's
