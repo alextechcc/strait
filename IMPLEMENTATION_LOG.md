@@ -8067,4 +8067,3 @@ field's line, the lines a field narrowed again has, no line through a struct, ho
 a field's whole path, fold, library hidden and L, ↑↓, phone scroll and fit: 72 checks, all pass (after merging `book-implementation-wip`).
 Screenshots (desktop, hover, library folded and hidden, a door, a plain struct, one step,
 phone, phone fitted, dark) in the session's scratchpad `flow-graph/`. Not run: the full tiers.
-||||||| d99cb74e
