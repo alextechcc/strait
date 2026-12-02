@@ -1071,6 +1071,18 @@ mod page {
         out
     }
 
+    /// The page a browser that connects builds from the commands it was sent (`cmds`) is the
+    /// page the evaluator shows now (`page.view`), after the same events.
+    pub(super) fn sent_is_the_page_now(ev: &mut super::Evaluated, cmds: &[Command], what: &str) {
+        use graph_html::patch::{Dom, Node};
+        let mut sent = Dom::page::<Node>(&[]);
+        sent.apply(cmds);
+        let p = ev.program().unwrap();
+        let h = p.eval_expr("page.view", &[]).unwrap_or_else(|e| panic!("{what}: page.view: {e}"));
+        let now = Dom::page(&graph_html::commands::nodes(p, &h).unwrap_or_else(|e| panic!("{what}: {e}")));
+        assert_eq!(sent.settled(), now.settled(), "{what}: the page sent to a browser that connects is the page now");
+    }
+
     /// One step of the script: where the browser reports it, the event, and the input and text
     /// the evaluator is handed.
     type Script = Vec<(Vec<Step>, BrowserEvent, String, String)>;
@@ -1146,13 +1158,17 @@ mod page {
         g.start(&mut |_: &[Step], c| gs.push(c), &mut |_: self::Out| {});
         assert_eq!(gs, evaluated(&mut ev, &first), "the start");
         for (at, e, into, text) in script() {
-            let (gs, _) = sent!(g, &at, e);
+            let (gs, _) = sent!(g, &at, e.clone());
             if into.is_empty() {
                 assert!(gs.is_empty());
                 continue;
             }
             let b = ev.handle_into(&into, &text).unwrap_or_else(|err| panic!("{into} ← {text}: {err}"));
-            assert_eq!(gs, evaluated(&mut ev, &b), "{into} ← {text}");
+            let evs = evaluated(&mut ev, &b);
+            assert_eq!(gs, evs, "{into} ← {text}");
+            if matches!(e, BrowserEvent::Connected(_)) {
+                sent_is_the_page_now(&mut ev, &evs, &format!("{into} ← {text}"));
+            }
         }
     }
 }
@@ -1319,8 +1335,7 @@ mod todomvc {
     }
 
     /// The three: the evaluator sends the browser the same commands, at the start and for each
-    /// event. (A browser that connects is answered by the evaluator with a page of an earlier
-    /// round when the page's view is a thing, TODO.md: there only one `Insertion` is checked.)
+    /// event; a browser that connects is sent the page the evaluator shows now.
     #[test]
     fn the_three_agree() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../graph-web/examples");
@@ -1334,11 +1349,10 @@ mod todomvc {
             let gs: Vec<Command> = sent!(g, generated(e));
             let b = ev.handle_into(&input, &text).unwrap_or_else(|err| panic!("{input} ← {text}: {err}"));
             let evs = super::page::evaluated(&mut ev, &b);
-            if matches!(e, E::Connect) {
-                assert_eq!((gs.len(), evs.len()), (1, 1), "{input} ← {text}");
-                continue;
-            }
             same(&gs, &evs, &format!("{input} ← {text}"));
+            if matches!(e, E::Connect) {
+                super::page::sent_is_the_page_now(&mut ev, &evs, &format!("{input} ← {text}"));
+            }
         }
     }
 }

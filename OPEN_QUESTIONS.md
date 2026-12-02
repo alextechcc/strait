@@ -7723,6 +7723,13 @@ shouldn't use it - I guess unless you're doing like bold and italic and stuff."
 - **Attributes no library knows go in `x_attrs`**; a library such as `htmx.graph` adds its
   attributes to the well-known table so they sit at the top level (designer: "it could be
   x-attrs: {} and then we could have a htmx library which pulls it up to the top").
+- **Names (designer, same day):** a quoted name is always allowed where a name holds characters
+  a plain name cannot (`"data-row": "4"`), as in JSON and CUE; `-` stays an operator. The HTML
+  library uses underscores (`data_row`, `aria_label`, `hx_post`), written out with `-`. HTML's
+  pattern-named attributes are rules in `html.graph` over name patterns
+  (`k: Str for k in r"data_.*"`, `aria_.*` typed from ARIA's list), so they sit at the top level.
+  `type_`-style trailing underscores go (CLAUDE.md: never shape the language around a target's
+  reserved words): a program writes `type: "checkbox"`.
 - The designer: these are "not like 'never divert from this no matter what' decisions, but a
   direction". Design passes follow them as a direction, and propose a departure, with reasons,
   where a better shape turns up.

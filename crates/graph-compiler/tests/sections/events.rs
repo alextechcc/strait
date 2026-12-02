@@ -860,6 +860,49 @@ counter: Counter: { id };
     assert_eq!(show(&mut a, "[counter.count, counter.plus.body]"), "[2, \"2\"]");
 }
 
+/// A page whose view is a thing, read through a definition that writes no `id` (`of: Shown`,
+/// as `html.graph`'s `Diff` reads its `to`), sends a browser that connects the page as it is
+/// now: the list met with `Shown` is the list still, at its place, so its rows are its own,
+/// with what they heard. (Before, the meet took no place, its rows were made again with ids
+/// of no place, `_ → rows → 0`, and heard nothing: the tick below was left out.)
+#[test]
+fn a_page_whose_view_is_a_thing_is_sent_as_it_is_now_to_a_browser_that_connects() {
+    let src = r#"
+Add: { id };
+Tick: { id };
+Connected: { id, conn: Id };
+connected: [Connected; _];
+Whole: { id, text: Str };
+Shown: { text: Str };
+Row: EventHandler: { receive: None | Tick };
+List: EventHandler: {
+    receive: None | Add,
+    rows:    [Row: { id: id[k] } for [k, _] in received.enumerated],
+    ticks:   [tick for row in rows, tick in row.received].len,
+    text:    f"{rows.len} rows, {ticks} ticks",
+};
+list: List: { id };
+shown: { of: Shown, text: of.text };
+Page: EventHandler: {
+    view:    _,
+    receive: None | Add,
+    whole:   Whole: { text: (shown: { of: view }).text },
+    send:    match receive { None => whole, _ => None },
+    joined:  EventHandler: { received: connected, send: match receive { None => None, _ => whole } },
+};
+page: Page: { id, view: list };
+"#;
+    let (mut a, first) = app(src);
+    assert_eq!(first, vec!["Whole: { text: \"0 rows, 0 ticks\" }"]);
+    handle_into(&mut a, "list", "Add");
+    handle_into(&mut a, "list", "Add");
+    handle_into(&mut a, "list → rows → 0", "Tick");
+    assert_eq!(show(&mut a, "list.text"), "\"2 rows, 1 ticks\"");
+    assert_eq!(show(&mut a, "[r.id for r in (shown: { of: list }).of.rows]"), "[list → rows → 0, list → rows → 1]");
+    let sent = handle_into(&mut a, "connected", "Connected: { conn: page.id }");
+    assert_eq!(sent, vec!["Whole: { text: \"2 rows, 1 ticks\" }"]);
+}
+
 // ------------------------------------------------------------------ a round cancelled (DESIGN_TYPES §8, decided F)
 
 /// Each step is first handed in within flags that cut its work after more and more steps
