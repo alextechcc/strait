@@ -432,7 +432,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
 | `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
 | `events/rally.rs` | two things that answer each other: a cycle of events is a run-time queue (`next: Option<In>`), counted against `limit`; `handle` gives a `Cascade` past it (H10) |
-| `events/todomvc.rs` | TodoMVC (T1–T6, branch `todomvc-rust`): `Filter: in […]` an `enum`; the todos made by one kind of the list's events where a second part gives the event (`[k, n: NewTodo] in received.reversed.enumerated, keep in …`), keyed by the events the list heard (`todomvc_heard`); each todo's values named for its fields, `words` starting as the given `added` (not stored); the topic every todo answers one walk of the map (`values_mut`, a `retain` where a todo drops itself); the card's body a part whose nodes come and go, compared from what it is worked out from as it was (`BodyWas`, `body_changes`) in `Diff`'s order; `LISTEN` empty (its elements send by handler fields); generated (2.12) |
+| `events/todomvc.rs` | TodoMVC (T1–T6, branch `todomvc-rust`): `Filter: in […]` an `enum`; the todos made by one kind of the list's events where a second part gives the event (`[k, n: NewTodo] in received.reversed.enumerated, keep in …`), keyed by the events the list heard (`todomvc_heard`); each todo's values named for its fields, `words` starting as the given `added` (not stored); the topic every todo answers one walk of the map (`values_mut`, a `retain` where a todo drops itself); the card's body a part whose nodes come and go, compared from what it is worked out from as it was (`BodyWas`, `body_changes`) in `Diff`'s order; `LISTEN` empty (its elements send by handler fields); generated (2.12; 1.28 on branch `todomvc-tight`, T7–T9) |
 | `events/board.rs` | the htmx board (R7–R10): topics by name (`In::Moves(MovesEvent)`, one arm per kind), a row made while running by its key (`In::BoardItems(k, Toggle)`), the `Recurrence`'s struct kept as its fields, its list the rows in order (`Vec<Item>`) stepped in place (`push`, `retain`, a struct that names itself as `position` and `swap`), `said[k]` kept in the row it made; generated (branch `board-rows`) |
 | `events/watching.rs` | a page lowered (P1–P5): `impl BrowserApp`, `start` the page (`FIRST_PAGE`) and the first look, each part's command to the browser's sink at a `const` path, `page_html` for a browser that connects; two counts read only as their difference one `i64`; generated |
 | `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
@@ -665,6 +665,43 @@ T6. **One arm per kind where one arm cannot be written**, and for a row's events
     SaveEdit | (EditKey: { value: "Escape" }) in received`), is in each kind's arm known, or the
     test of the event's fields (`if e.value == "Escape" { row.editing = false; }`); a value it
     leaves as it was is not written, and a kept value an arm does not write is not compared.
+    The arms of one input's kinds that start with the same statements and end with the same
+    statements are one arm, what they share around a `match` on the kind (`In::TodomvcAdded(k,
+    e) => { let was = …; let Some(row) = … else { return }; match e { … } self.body_changes(…);
+    }`; a row an arm drops is taken out in its arm), where `handle` has no queue (H10).
+
+Branch `todomvc-tight` (2026-12-01): the generator writes the card as the target does (2.12 to
+1.27 of the target's lines: 1,009 lines to 604 against 475). Each rule holds for any program; no other events program's Rust
+changed.
+
+T7. **A `bool` an arm flips is not compared** where the page shows it (as P8 says of a row's):
+    read as it was it is `!self.x`, so its attribute (`checked`) and a choice of two texts by it
+    (`data-theme`: `if self.todomvc_theme { "dark" } else { "light" }`) are sent with no
+    comparison, and nothing is kept for it at the start of `handle` (a value kept so is kept
+    only where an arm reads it).
+T8. **A region's method is written as a person writes it.** A step to a node known by a key is
+    `key("foot")` (`fn key`, made once); in the walk of the rows, paths are from the row's element
+    (`let at = |steps: &[Step]| at(&[&[key("todo-list"), key(k)][..], steps].concat());`); which
+    arm each choice shows is worked out once at the start (`let was_empty = …; let empty = …;`),
+    shared by every choice of the same value and pattern ("toggle all" is shown when `!empty`);
+    a number a field of the program is worked out to, read more than once, is worked out once
+    at the start, named for its field (`let left = …; let was_left = …;`, `bind_named`, in
+    `page_html` and each node's function too); a choice of two known texts is compared by which
+    it chooses (`(left == 0) != (was_left == 0)`), a text that is one number among known texts
+    and choices by that number by the number (`left != was_left`), the one flag of an element
+    that changed set or unset in one command (`value: if row.done { Value::On } else {
+    Value::Off }`); statements that differ only in constants (texts, numbers, paths of `::`) are
+    one walk of those constants (`for (name, filter) in [("all", Filter::All), …] { … }`).
+T9. **Each node a region puts in is written by a `const` or a function of its own**, named for
+    its key: known, a `const` (`EMPTY`, `SPACER`, `DESTROY`); else a function of what it reads
+    (`self.foot_html()`, `self.toggle_all_html()`, `done_html(row)`), which `page_html`, a row's
+    function and the other nodes' functions write it with too (`finish_page`, once every node is
+    known). A choice in a row's HTML is one `format!`, the text of each arm an argument; a choice
+    of two texts by a test is an `if` (`if left == 1 { "item" } else { "items" }`; `xs.len() ==
+    0` is `xs.is_empty()`); a choice of more than two known texts an element of a row has is a
+    `const fn` of the row named for the element and the attribute (`todo_class(row)`); the test
+    that keeps the rows a keyed list shows (chosen at run time) is a `const fn` of the values of
+    the program it reads and the row, named for the list (`visible(self.todomvc_filter, row)`).
 
 Two rules of what is kept, found by working a field out at chosen counts (`find_sums`,
 `find_flips`): **counts read only as a sum** with fixed coefficients and a constant (`20 +

@@ -217,13 +217,16 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
     from a kept list on a page (P7's keyed list over a `Vec`), the first rows' words as
     `Cow<'static, str>` (decided against for now);
   - ~~TodoMVC's rows~~ Built (branch `todomvc-rust`, README T1–T6): `events/todomvc.rs`
-    rewritten by hand and generated (2.12), agreeing three ways (`events_agree::todomvc`). Left
+    rewritten by hand and generated (2.12, then 1.27), agreeing three ways (`events_agree::todomvc`). Left
     from it: a page app of TodoMVC from generated Rust (its elements send by handler fields,
     which `graph_html::serve` does not route: waits for every element being an `EventHandler`);
-    a row's own arm keeping only its row for the card's comparison (the map is cloned); the
-    theme's `data-theme` compared though it flips with each `SwitchTheme`; a choice of more than
-    two in a part whose nodes come and go; a text that may be empty among other nodes there;
-    `todo_html` written with a `match` and `push_str`s where one `format!` per arm would do;
+    a row's own arm keeping only its row for the card's comparison (the map is cloned: the
+    card's method reads the rows as they were by key on both sides, so keeping one row needs a
+    second form of `was`, the map with one row as it was; not done on branch `todomvc-tight`,
+    which kept the target's one form); a choice of more than two in a part whose nodes come and
+    go; a text that may be empty among other nodes there. ~~The theme's `data-theme` compared
+    though it flips~~ and ~~`todo_html` written with `push_str`s~~: done (branch `todomvc-tight`,
+    README T7–T9: the generated card as the target writes it, 1.27);
   - a node after a keyed list (its place depends on the rows); a page part whose text may be
     empty among other nodes (its later siblings' places move); the counter's text compared
     though its arm always changes it.

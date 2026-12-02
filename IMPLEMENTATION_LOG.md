@@ -7849,3 +7849,43 @@ Left: TodoMVC's time a click still grows with the clicks (its rows walk their wh
 `received`); a meet with a struct whose field has the spelling of a name a finished struct's
 field reads, or a `:` of such a struct, would work that field out again in a scope the
 collector may have let go of (`E-LET-GO` there, never another value; none met).
+
+
+## 2026-12-01 — TodoMVC's generated Rust as its target writes it (branch `todomvc-tight`)
+
+The generated TodoMVC app (`crates/graph-web/examples/todomvc.graph`) went from 1,009 lines to
+604 against the target's 475 (2.12 to 1.27; `targets_compare`'s ceiling 2.15 to 1.28). Rules in
+the targets README, T6 (its last paragraph) and T7–T9. The target was not changed: it already
+wrote what the generator now writes. Every other events program's Rust is the same, byte for
+byte (`pretty` at the branch start against the branch: the 36 target `PROGRAM`s and every
+`.graph` with an `EventHandler` or a `BrowserPage`, 75 programs).
+
+- **The differences found** (the generated card against the target's): each command at its
+  path in full (`Step::Key("todo-list".into()), Step::Key(k.to_string()), …`); the counts
+  (`left`, `completed`) worked out again at each read; the node put in written again where
+  `page_html` writes it (the foot and the list twice); choices of known texts compared as
+  texts made (`.to_string()`), the counter's text made twice to compare; a flag set and unset in
+  two commands; the three tabs written out three times; the rows' test written out four times;
+  the todo's class (three texts) written out three times; `todo_html` with `push_str`s; one arm
+  per kind of a todo's events, each finding the row and comparing the card; the theme's
+  `data-theme` compared though it flips, and the theme kept at the start of `handle` for it.
+- **The rules** (generic; `events/page.rs` and `events.rs`): a `bool` an arm flips read as it was
+  is `!self.x`, so what shows it is not compared (T7, as P8 says of a row's); a value kept at the
+  start of `handle` only where an arm reads it; in a region's method, `key(…)` steps, paths in a
+  row's changes from the row's element, the choices' flags once at the start and shared by
+  choices of the same value, numbers of fields read more than once named for their fields
+  (`bind_named`), choices of two texts compared by their test, a text of one number by the
+  number, one command for a flag, a run of statements that differ only in constants one walk of
+  them (`roll`) (T8); each node a region puts in written by a `const` or a function named for
+  its key, shared by `page_html`, the row's function and the other nodes' (`node_fn`,
+  `finish_page`), a choice in HTML one `format!` (an `if` for two arms), the row's choice of
+  three texts a `const fn` (`todo_class`), the rows' test a `const fn` named for the list
+  (`visible`) (T9); the arms of an input's kinds that share their start and end one arm around a
+  `match` on the kind (T6).
+- **TODO's left-overs**: `data-theme` no longer compared (T7). The map cloned for a todo's own
+  event is still cloned: the card's method reads the rows as they were by key, so keeping only
+  the todo needs a second form of `was` (the map with one row as it was); left in TODO.
+
+Tests run (each capped): cargo-graph `targets_compare`; graph `event` (`events_agree`,
+`event_examples`) and its slow cases; graph `rust`; graph-codegen `targets` and its slow cases.
+Not run: the full tiers.
