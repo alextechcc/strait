@@ -8831,6 +8831,24 @@ computation is handed to another (`sorted_by`, `min_by`, `map`). A struct whose 
 from the member (`{ p.name: p.age for p in people }`) is written through pairs
 (`OrderedMap: { pairs: [[p in people]: [p.name, p.age]] }`).
 
+*A key computed from the member, without pairs* (the designer: "is there a syntax that makes map
+to map or list to map comprehensions better"): the binding is a prefix of the entry it repeats.
+In braces the entry is a statement, `key: value`; `[b]: value` is short for it with the key the
+binding's name. In a list the entry is a member.
+
+```
+by_name: { [p in people] p.name: p.age };            // a list to a map, the key worked out
+lengths: { [w in words]: w.len };                    // the key is the member itself
+raised:  { [[k, v] in prices] k: v * 1.2 };          // a map to a map, same keys
+renamed: { [[k, v] in prices] f"{k}_eur": v };       // a map to a map, new keys
+index:   { [[i, w] in words.enumerated] w: i };      // each word to its position
+by_city: { [p in people] p.city: [[q: { city: == p.city } in people]: q] };   // grouping
+```
+
+Two members given one key must agree, as any two statements about one field (Python's and Rust's
+`collect` keep the last instead); `by_city` builds because every person of a city gives that
+city the same list.
+
 *Other languages:* Haskell's list comprehensions and Python's put the binding after
 (`[x * 2 | x <- xs]`, `[x * 2 for x in xs]`); math writes the binding as an index
 (`{ 2x : x ∈ xs }`, `a_n = …`); Mathematica's `Table[2 x, {x, xs}]`; TypeScript's index
