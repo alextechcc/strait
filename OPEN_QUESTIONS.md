@@ -8333,3 +8333,11 @@ is made and closes it when the value stops being part of the program (a row dele
 gone), as Haskell's `withFile`/`bracket` and Rust's `Drop` tie a handle to a scope. Writes go
 to it by path, `Write: { text, to: log }`; it answers `Opened`, `Written` and `Failed`; an
 explicit `Close: { to: log }` ends it early.
+
+**Decided as well (designer, 2026-12-02): nothing from outside is read freely**, environment
+variables and arguments included ("we should accurately express the world and be like
+haskell"; Haskell's `getArgs` and `lookupEnv` are `IO`). Every value the outside world gives is
+asked for and arrives as events: `sends: env.get[{ name: "HOME" }]` answers `Found: { value }`
+or `Missing`; `args.get` answers with the arguments. No snapshot rule, no free member read of
+the world; the language says exactly what the world does (the environment can change while the
+program runs, as `setenv` makes it).
