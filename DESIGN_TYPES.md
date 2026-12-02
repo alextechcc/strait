@@ -934,6 +934,121 @@ queries, over a host shared with the language server (`graph_tool_host`); the ch
   (`/api/outline`: the groups, the operators and the fields every value of a kind has) is a
   reading of values the compiler works out, and stays the compiler's.
 
+### The hover card (branch `hover-card`, 2026-12-01; no question needed; recorded here)
+
+The designer found the card "bad and unintuitive": a value printed inside its own field
+again and again (`history: [{ …, history: [{ …, history: […` ), `?` for fields nobody
+narrowed, horizontal rules and "from the library" sections. Asked for: a flat debugger view
+by default, and a flow view whose columns read right to left, each a step the value is
+narrowed through. The choices:
+
+- **One answer feeds both views** (`/api/inspect`): `value`, the value as a tree (a struct's
+  fields, a list's members; each field with where it is written, `at`, and the steps that
+  say something of it, `said`), and `flow`, the steps the value is narrowed through, the most
+  general first, each with its name, its place and what it says of each field it writes (the
+  field's statement's right as written, on one line). The levels (Given, + Computed, +
+  Library, All), the depth buttons and the sections (the library's groups, the prelude's
+  sets, laws, "works with", "narrowed in this program", "used by", "about the value") are
+  gone: every field is in the one list, and the flow says who wrote what.
+- **The flow is the language's where it answers.** `tool_hover`'s `ToolCard` has `steps`
+  (`ToolStep: { name, place, said: [ToolSaid; _] }`, `tool_steps`): the names a top name is
+  narrowed from, through its `:` chains and its copies, in the order the compiler's pieces
+  are (each name's own after those it narrows: `EventHandler`, `Html`, `Component`,
+  `Thermostat`, `hall`), each once; a name copied with `..` says nothing of the fields the
+  copying braces write (`w` of `bigger: { ..kitchen, w: 5 }`); a name that writes no field is
+  no step; a value narrowed from a name written as an id or a set (`Int` under `Int32`) has
+  no steps (it is a member, with no fields of its own). A name of the library has its fields
+  from the outline and no text: the compiler's text fills them (`inspect.rs`, `flow_of`: the
+  value's pieces, the pieces of one definition one step). A step only the compiler finds is
+  put after the step it follows. The agreement test (`tooling::the_card_says_what_the_compilers_card_says`)
+  now checks each top name's steps and the fields each writes against the compiler's flow.
+- **A value that holds itself is `Self`.** A struct made of every literal of a struct it is
+  inside (its pieces' keys a superset: the kind of the value, `same_kind`) is not written
+  again: `history: [Self; _]` while compiling, `[Self; 3]` (each member `Self`) as it runs;
+  a member opens on demand (its path in `Ask::open`). The rule is generic (a tree's
+  `children: [Tree; _]` are `Self` too) and is the card's only: `{:#?}`, a copy and the
+  messages still write values in full. Inside a set the card writes, the same holds
+  (`Ev::text_selves`), and a value of the program inside another is its name (`to: score`,
+  `Node::Named`, by the value's identity), opened on demand.
+- **A field that cannot be worked out is `_`, never `?`** (`set_text`, everywhere): the set of
+  every value, which the field's value is in; `never` where it has none. Most of the `?`s
+  were inside the repeated `history`, which `Self` takes away.
+- **Fields: a debugger's watch window.** One header line (the name, the sets it narrows,
+  where it stands, the Fields | Flow switch), the doc's first sentence, then one row per
+  field, `name: value`, names in a column as wide as the longest shown, values on one line
+  (cut, the whole in the row's title, wrapped when the row is selected). A field nobody
+  narrowed shows its set. A struct or list is closed, in its short form beside a caret left
+  of its name (`▸ view {..}`; "Short forms", below), and opens in place into indented rows;
+  what the server has not sent (a depth not printed, `Self`, a name) is asked for with its
+  path open. A list of
+  more than 100 opens by hundreds. Where a field is written (the step that narrows it last,
+  else its statement) shows faintly on the row's hover. What the last event changed has a dot
+  and "was …"; while compiling, "starts at …".
+- **Flow: a table read right to left.** Rows are the Fields view's rows; the first two
+  columns the field and the value (now, a step ago, or while compiling); then a column for
+  each step, the value's own braces first and the most general (`EventHandler`) last ("The
+  order of the steps", below), each header `← name place ×`. A cell is what that step says of the field, shaded; the step that
+  narrows it last more strongly. A step's column hides to a thin strip with its name upright
+  (click to show it again). The view and the hidden steps (by name) are kept in the browser
+  (`localStorage`, `graph.card.view`, `graph.card.hidden`, read and written in `try`). The
+  value's column cannot be hidden. On a phone the card is the sheet across the bottom and the
+  table scrolls sideways inside it.
+- **Short forms (branch `hover-card-2`; the designer: nested values made the columns wide
+  and stretched the card far to the right, "it should be like `{..}` … and then only show if
+  you expand out the thing like a debugger in the leftmost side with a caret").** Nothing
+  nested is written on a row, in either view or any column: a struct is `{..}` (`{}` with no
+  field), a list `[3 items]` where its length is known, else `[..]` (`[]` empty); a set is
+  its text with each group of more than one part closed (`None | {..} | {..}`; a group of
+  one part stays: `[F64; _]`, `{ id }`), and so is what a step says in the Flow view
+  (`div: {..}`, `match receive {..}`, `(format: {..}).text`; what is in quotes is left as it
+  is). A caret left of the name opens the value into indented rows below, as a debugger's
+  watch window does. Columns are capped (the value 26 characters, a step 24): a value longer
+  than its column is cut with an ellipsis, and the whole value, on one line, is the row's
+  title (shown on hover).
+- **A set of texts is the texts it is, never a regex.** A set the compiler keeps as a regex
+  it wrote (the texts a template writes: `display`, `html`) is written as the language writes
+  such a set (`textsets::readable`, on the regex's tree, for any set of texts, not by field):
+  the texts with each part that varies as its set, `f"<div><p>{Str}</p>…"`, a choice
+  `"on" | "off"`, or `{"heating" | "off"}` inside one. Where a part is none of those (a class
+  of characters, a repetition), it is `Str`, noted "some of the texts" (the row's title says
+  the set was too intricate to write out). A regex the program wrote (`r"[a-z]+"`,
+  `RegexV::written`) is written as written. Only the card does this (`set_text` with
+  `text_selves`); the messages still write the regex.
+- **Lengths** (and other whole numbers up to a sized type's far end) are written by that
+  type, narrowed at the other end (`range_text`): a length is `Int64: >= 0` (the evaluator's
+  bound below 2^63), not `Int: >= 0: <= 9223372036854775807`; `Nat` stays `Nat`. A list
+  `set_text` cannot list is `List` (it wrote "a list worked out a member at a time").
+- **The order of the steps (branch `hover-card-2`; the designer: `Thermostat`, the
+  program's own definition, sat right of `Component` and `Html`).** Read left to right, the
+  Flow view's columns are: the value; then the program's own definitions, nearest first;
+  then the library's (and an included file's), the most general at the far right. Nearer is
+  by the narrowing chain, not by file: a name the value's `:` chain or a copy in its braces
+  names (`hall: Thermostat: Component: { … }`: `Thermostat`, then `Component`, in the order
+  written) is one step out, a name those name one more, and so on (breadth first through the
+  program's names). The library's names are taken from the nearest name of the program that
+  reaches them, and from each along the library's chains, each name left of every name it
+  narrows. So `hall: Thermostat: Component: { … }`, with `Thermostat: EventHandler: { … }`
+  and the library's `Component: Html: { … }`, reads `hall`, `Thermostat`, `Component`,
+  `Html`, `EventHandler`: `Component` is reached from `hall` itself, `EventHandler` only from
+  `Thermostat`, a step further. `ToolCard.steps` keeps the most general first (the list read
+  back): `tool_steps` (`tool_flow_near`, then `tool_flow_order` over the library's names) in
+  the language, `order_flow` in the compiler's card, and the agreement test checks that they
+  give the same steps in the same order. (Before, each name's chain was walked in turn, each
+  name after those it narrows: `hall`, `Component`, `Html`, `Thermostat`, `EventHandler`.)
+- **A running page's card follows the page.** A page on events runs on the program as
+  typed (`notebook.rs`, `start_live`): the values the Inputs pane gives are not its. Its
+  card hands its events in again to that same program (`inspect.rs`, `with_live(&b.src, …)`),
+  not to the program with the values given: there the topic `alarms`, given `[]`, was a
+  list and no address, and Events 7's card stopped at `E-EVENTS: watch_hot's send has a to
+  that is no address`.
+- **Keys** (a pinned card): V the other view, ↑↓ a row, → opens, ← closes (or goes to the row
+  of the value it is in), Enter makes the row's value the subject (Backspace back), H the
+  history, T while compiling, `,` `.` a step back and forward, C copies, U, F12, D, R as
+  before. 1–4 and + − are gone with the levels and depths.
+- **The language server's hover** (`lsp.graph`, `lsp_card_text`) lists the fields flat, in a
+  code block after the kind line: each field once, `name: what the step that narrows it last
+  says  // step`, the most specific step first.
+
 ### Choices taken while building `tree-sitter` (no question needed; recorded here)
 
 - **The printer is a program of its own**, `editors/tree-sitter-graph/tree_sitter.graph`,

@@ -512,6 +512,9 @@ struct Card {
     sets: Vec<String>,
     definition: Option<String>,
     doc: Option<String>,
+    /// The steps its value is narrowed through, the most general first, each with the fields
+    /// it writes (in order of their names).
+    steps: Vec<(String, Vec<String>)>,
 }
 
 /// The names `text` writes at its top (each once, at its first statement), with where the
@@ -573,24 +576,35 @@ fn my_cards(text: &str, names: &[(String, (usize, usize))]) -> Result<(Vec<Card>
     for (k, (_, (line, col))) in names.iter().enumerate() {
         src.push_str(&format!(
             "card{k}_: (tool_hover: {{ file: file_, text: text_, at: {{ line: {line}, col: {col} }} }}).value;\n\
-             sets{k}_: card{k}_.sets;\ndefinition{k}_: card{k}_.definition;\ndoc{k}_: card{k}_.doc;\n"
+             sets{k}_: card{k}_.sets;\ndefinition{k}_: card{k}_.definition;\ndoc{k}_: card{k}_.doc;\n\
+             steps{k}_: [st.name for st in card{k}_.steps];\n\
+             said{k}_: [(join: {{ parts: [x.name for x in st.said], by: \" \" }}).text for st in card{k}_.steps];\n"
         ));
     }
     let p = graph_compiler::Source::text(&src).evaluate().map_err(|e| format!("tool_hover does not build: {e}"))?;
     let show = |n: &str| p.show(n).map_err(|e| format!("tool_hover, {n}: {e}"));
     let mut cards = Vec::new();
     for k in 0..names.len() {
+        let said = texts_of(&show(&format!("said{k}_"))?);
         cards.push(Card {
             sets: texts_of(&show(&format!("sets{k}_"))?),
             definition: text_or_none(&show(&format!("definition{k}_"))?),
             doc: text_or_none(&show(&format!("doc{k}_"))?),
+            steps: texts_of(&show(&format!("steps{k}_"))?).into_iter().zip(said).map(|(n, f)| (n, sorted_words(&f))).collect(),
         });
     }
     Ok((cards, texts_of(&show("values_")?)))
 }
 
-/// What the compiler's card (`inspect.rs`: `narrowed_names`, `definition_text`) and the
-/// Docs view (`docs::file_docs`) say of each name.
+/// The words of `t` in order.
+fn sorted_words(t: &str) -> Vec<String> {
+    let mut w: Vec<String> = t.split_whitespace().map(str::to_string).collect();
+    w.sort();
+    w
+}
+
+/// What the compiler's card (`inspect.rs`: `narrowed_names`, `definition_text`, the flow of
+/// the value) and the Docs view (`docs::file_docs`) say of each name.
 fn their_cards(text: &str, names: &[(String, (usize, usize))], values: &[String]) -> Result<Vec<Card>, String> {
     let p = graph_compiler::Source::text(text).files(Files::Refused).evaluate().map_err(|e| format!("does not build: {e}"))?;
     let docs = graph_compiler::book::docs::file_docs(text)?;
@@ -601,12 +615,17 @@ fn their_cards(text: &str, names: &[(String, (usize, usize))], values: &[String]
             sets: p.narrowed_names(n).into_iter().filter(|s| !values.contains(s)).collect(),
             definition: p.definition_text(n),
             doc: docs.entries.iter().find(|e| e.name == *n).and_then(|e| e.doc.clone()),
+            steps: p
+                .inspect(n, &graph_compiler::book::inspect::Ask { level: 3, ..Default::default() })
+                .map(|i| i.flow.iter().map(|s| (s.place.owner.clone().unwrap_or_default(), sorted_words(&s.said.iter().map(|x| x.0.clone()).collect::<Vec<_>>().join(" ")))).collect())
+                .unwrap_or_default(),
         })
         .collect())
 }
 
-/// How `tool_hover` and the compiler's card say what each name of `text` is: the number of
-/// names compared, or each difference.
+/// How `tool_hover` and the compiler's card say what each name of `text` is (its sets, its
+/// definition, its doc, and the steps its value is narrowed through with the fields each
+/// writes): the number of names compared, or each difference.
 ///
 /// The definitions may differ in one way: where the compiler writes its tree (the text's chars
 /// are not the tree's: `13..=19` is the tree `13..(19 + 1)`, a comment, a `,` before a closing
@@ -620,7 +639,7 @@ fn cards_agree(text: &str) -> Result<usize, String> {
     let as_written = |n: &str, m: &Card, t: &Card| -> bool {
         let Some(src) = written.iter().find(|(k, _)| k == n).map(|(_, w)| w) else { return false };
         let (Some(md), Some(td)) = (&m.definition, &t.definition) else { return false };
-        m.sets == t.sets && m.doc == t.doc && bare(td) != bare(src) && (src.contains("//") || bare(src).starts_with(&bare(md)))
+        m.sets == t.sets && m.doc == t.doc && m.steps == t.steps && bare(td) != bare(src) && (src.contains("//") || bare(src).starts_with(&bare(md)))
     };
     let differ: Vec<String> = names
         .iter()

@@ -37,6 +37,10 @@ pub struct RegexV {
     /// The text every member begins with, when the regex is every text that begins with it
     /// (`f"{p}{Str}"`, `template_set`): a known text is in it when it begins with that text.
     pub begins: std::cell::OnceCell<Rc<str>>,
+    /// Whether a program or the library wrote it as a regex (`r"[a-z]+"`), not only the
+    /// compiler (a template's texts): the hover card writes the one as written, the other as
+    /// the texts it is (`textsets::readable`).
+    pub written: std::cell::Cell<bool>,
 }
 
 impl RegexV {
@@ -367,7 +371,7 @@ impl Ev {
         }
         // (a pattern the compiler wrote, of texts written escaped: read as it is)
         if self.writing_pattern {
-            let v = V::Regex(Rc::new(RegexV { src: src.to_string(), re: std::cell::OnceCell::new(), wrapped: std::cell::OnceCell::new(), begins: std::cell::OnceCell::new() }));
+            let v = V::Regex(Rc::new(RegexV { src: src.to_string(), re: std::cell::OnceCell::new(), wrapped: std::cell::OnceCell::new(), begins: std::cell::OnceCell::new(), written: std::cell::Cell::new(false) }));
             self.regex_cache.insert(src.to_string(), v.clone());
             return Ok(v);
         }
@@ -391,6 +395,7 @@ impl Ev {
             re: std::cell::OnceCell::from(re),
             wrapped: std::cell::OnceCell::new(),
             begins: std::cell::OnceCell::new(),
+            written: std::cell::Cell::new(false),
         }));
         self.regex_cache.insert(src.to_string(), v.clone());
         Ok(v)

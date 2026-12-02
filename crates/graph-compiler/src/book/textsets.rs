@@ -45,6 +45,119 @@ fn kept(h: &Hir) -> Option<String> {
     (s.len() <= MAX_PATTERN).then_some(s)
 }
 
+// ------------------------------------------------------------------ as the language writes it
+
+/// A set of texts kept as a regex, as the language writes such a set: the texts written out
+/// with each part that varies as its set, `f"<p>{Str}</p>"` (the texts a template writes),
+/// `"on" | "off"`, `f"wanted {Str}: {"heating" | "off"}"`. `None` when a part is no text
+/// written, no `Str` (every text) and no choice of those: a class of characters, a repetition
+/// (`[a-z]+`), which only a regex writes.
+pub(crate) fn readable(pat: &str) -> Option<String> {
+    let h = parse(pat)?;
+    let t = texts_text(&h)?;
+    (t.len() <= MAX_PATTERN).then_some(t)
+}
+
+/// A part of a set of texts written out: text, or a part that varies, as its set.
+enum Bit {
+    Written(String),
+    Varies(String),
+}
+
+/// Whether a class is every character (`(?s:.)`).
+fn every_char(h: &Hir) -> bool {
+    match h.kind() {
+        HirKind::Class(Class::Unicode(c)) => c.ranges().iter().map(|r| r.end() as u32 - r.start() as u32 + 1).sum::<u32>() >= 0x10F800,
+        _ => false,
+    }
+}
+
+fn bits(h: &Hir, out: &mut Vec<Bit>) -> Option<()> {
+    match h.kind() {
+        HirKind::Empty => {}
+        HirKind::Literal(l) => out.push(Bit::Written(String::from_utf8(l.0.to_vec()).ok()?)),
+        HirKind::Capture(c) => bits(&c.sub, out)?,
+        HirKind::Concat(xs) => {
+            for x in xs {
+                bits(x, out)?;
+            }
+        }
+        HirKind::Repetition(r) if r.min == 0 && r.max.is_none() && every_char(&r.sub) => out.push(Bit::Varies("Str".into())),
+        // a few characters: the choice of each
+        HirKind::Class(Class::Unicode(c)) if c.ranges().iter().map(|r| r.end() as u32 - r.start() as u32 + 1).sum::<u32>() <= 8 => {
+            let chars: Vec<char> = c.ranges().iter().flat_map(|r| r.start()..=r.end()).collect();
+            out.push(match chars.as_slice() {
+                [ch] => Bit::Written(ch.to_string()),
+                _ => Bit::Varies(chars.iter().map(|ch| quoted(&ch.to_string(), false)).collect::<Vec<_>>().join(" | ")),
+            });
+        }
+        HirKind::Alternation(xs) => {
+            let each: Option<Vec<String>> = xs.iter().map(texts_text).collect();
+            out.push(Bit::Varies(each?.join(" | ")));
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+/// A text written in quotes (`in_format`: in `f"…"`, where a brace is written twice).
+fn quoted(t: &str, in_format: bool) -> String {
+    let mut s = String::from("\"");
+    for c in t.chars() {
+        match c {
+            '"' => s.push_str("\\\""),
+            '\\' => s.push_str("\\\\"),
+            '\n' => s.push_str("\\n"),
+            '\t' => s.push_str("\\t"),
+            '{' if in_format => s.push_str("{{"),
+            '}' if in_format => s.push_str("}}"),
+            c => s.push(c),
+        }
+    }
+    s.push('"');
+    s
+}
+
+/// One set of texts (a union's member is one): `"text"`, `Str`, or `f"…{…}…"`.
+fn texts_text(h: &Hir) -> Option<String> {
+    if let HirKind::Alternation(xs) = h.kind() {
+        let each: Option<Vec<String>> = xs.iter().map(texts_text).collect();
+        return Some(each?.join(" | "));
+    }
+    let mut bs = Vec::new();
+    bits(h, &mut bs)?;
+    // (written texts side by side are one text)
+    let mut merged: Vec<Bit> = Vec::new();
+    for b in bs {
+        match (merged.last_mut(), b) {
+            (Some(Bit::Written(a)), Bit::Written(b)) => a.push_str(&b),
+            (_, b) => merged.push(b),
+        }
+    }
+    Some(match merged.as_slice() {
+        [] => "\"\"".into(),
+        [Bit::Written(t)] => quoted(t, false),
+        [Bit::Varies(v)] => v.clone(),
+        _ => {
+            let mut s = String::from("f");
+            let mut text = String::new();
+            for b in &merged {
+                match b {
+                    Bit::Written(t) => {
+                        let q = quoted(t, true);
+                        text.push_str(&q[1..q.len() - 1]);
+                    }
+                    Bit::Varies(v) => text.push_str(&format!("{{{v}}}")),
+                }
+            }
+            s.push('"');
+            s.push_str(&text);
+            s.push('"');
+            s
+        }
+    })
+}
+
 // ------------------------------------------------------------------ len
 
 /// The fewest characters of a text the pattern matches, and the most (`None`: no most).
@@ -282,6 +395,17 @@ mod tests {
         assert_eq!(char_len_bounds(r"é[a-z]{2,3}"), Some((3, Some(4))));
         assert_eq!(char_len_bounds(r"(?:x)*"), Some((0, None)));
         assert_eq!(char_len_bounds(r"[a&&b]"), None);
+    }
+
+    /// A set of texts as the language writes it: a template's texts, a choice, never a regex.
+    #[test]
+    fn sets_of_texts_readable() {
+        let any = r"(?s:.*)";
+        assert_eq!(readable(&format!("<div><p>{any}</p>(?:heating|off)</div>")).as_deref(), Some(r#"f"<div><p>{Str}</p>{"heating" | "off"}</div>""#));
+        assert_eq!(readable(r"on|off").as_deref(), Some(r#""on" | "off""#));
+        assert_eq!(readable(any).as_deref(), Some("Str"));
+        assert_eq!(readable(&format!(r#"\{{"a": {any}\}}"#)).as_deref(), Some(r#"f"{{\"a\": {Str}}}""#));
+        assert_eq!(readable(r"[a-z]+"), None);
     }
 
     /// Every text a few samples of each set give agrees with the pattern the step makes.

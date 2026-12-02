@@ -141,6 +141,12 @@ fn a_session() {
     let card = hover["result"]["contents"]["value"].as_str().unwrap_or_else(|| panic!("{hover}"));
     assert!(card.contains("Room: { w: Int32, h: Int32, area: w * h }"), "{card}");
     assert!(card.contains("A room."), "{card}");
+    // every field of its value, flat, with what the step that narrows it last says
+    assert!(card.contains("w: Int32  // Room\nh: Int32  // Room\narea: w * h  // Room"), "{card}");
+    c.send(&[request(31, "textDocument/hover", at(URI, 2, 0))]);
+    let k = c.answer(31);
+    let k = k["result"]["contents"]["value"].as_str().unwrap_or_else(|| panic!("{k}"));
+    assert!(k.contains("w: 3  // k\nh: 4  // k\narea: w * h  // Room"), "{k}");
 
     // going to `k`, and its references
     c.send(&[request(4, "textDocument/definition", at(URI, 3, 7))]);

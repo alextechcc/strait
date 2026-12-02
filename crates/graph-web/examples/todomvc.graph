@@ -216,8 +216,10 @@ tm_style: [
 Todos: EventHandler: Component: {
     receive: None | NewTodo | ShowOnly | SwitchTheme,
     added: OrderedMap: { pairs: [
-        [k, Todo: { id: id[k], added: n.value.trim }]
-        for [k, n: NewTodo] in received.reversed.enumerated,
+        [k, Todo: { id: id[k], added: n.value.trim }] for [
+            k,
+            n: NewTodo,
+        ] in received.reversed.enumerated,
         keep in match n.value.trim { "" => [], _ => [n] },
     ] },
     todos: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in added.pairs] },

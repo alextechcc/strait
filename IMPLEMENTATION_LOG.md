@@ -7850,6 +7850,104 @@ Left: TodoMVC's time a click still grows with the clicks (its rows walk their wh
 field reads, or a `:` of such a struct, would work that field out again in a scope the
 collector may have let go of (`E-LET-GO` there, never another value; none met).
 
+## 2026-12-01 — The hover card redone: Fields and Flow (branch `hover-card`; ROADMAP §6, DESIGN_TYPES §8)
+
+The designer: the card was "bad and unintuitive": `history` printed inside itself again and
+again, `?` for fields nobody narrowed, rules and "from the library" sections. Asked for a flat
+debugger view by default and a flow view whose columns read right to left. Every recommended
+path taken; the choices are DESIGN_TYPES §8, "The hover card".
+
+**One answer, two views** (`/api/inspect`): `value`, the value as a tree (each field with
+where it is written and the steps that say something of it), and `flow`, the steps it is
+narrowed through, the most general first, each with what it says of each field it writes.
+The levels, depths and sections are gone.
+
+- **Fields** (the default): one header line, the doc's first sentence, one row per field,
+  `name: value`, names in a column; nested values closed with their value on one line, opened
+  in place (what the server has not sent asked for with its path open); where a field is
+  written faint on the row's hover; what the last event changed with a dot and "was …".
+- **Flow**: the same rows with a column for each step (the value's own braces first,
+  `EventHandler` last), the statement each step writes for a field, shaded, the one that
+  narrows it last more; a step hides to a thin upright strip; the view and the hidden steps
+  kept in the browser (`localStorage`, in `try`). V switches, → ← open and close.
+
+**`Self`.** A struct made of every literal of a struct it is inside is not written again
+(`inspect.rs`, `same_kind`, `Node::SelfRef`; inside a set the card writes, `Ev::text_selves`):
+`history: [Self; _]` while compiling, `[Self; 3]` running, each member opening on demand; a
+value of the program inside another is its name (`to: score`, `Node::Named`). The card's only:
+`{:#?}`, copies and messages still write everything. **`?` is gone**: a field that cannot be
+worked out is `_` (its value is in it), `never` where it has none (`set_text`).
+
+**The flow in the language.** `ToolCard.steps` (`tool_steps`, `tool_flow_order`, `tool_step`):
+the names a top name is narrowed from through its `:` chains and copies, in the compiler's
+pieces' order, each once, a copy's replaced fields left out of what the copied name says, no
+steps for a member of a set written with no braces (`Int32`'s values). A library name's fields
+come from the outline, without text; the compiler's flow (`flow_of`, `merge_flow`: the value's
+pieces, one step per definition) fills the text. The agreement test now checks the steps and
+their fields on the four small programs and the seven `CARDS` programs. The language server's
+hover lists every field flat (`lsp_fields`): `w: 3  // k`.
+
+**Odd output found across the examples** (every top name of every example asked at level 3
+with a script): the repeated `history` in every `EventHandler` (26 names), `?` (Garage,
+Smoothed, Thermostat, SearchBox, page's `changes`), both gone; left (TODO, "The hover card"):
+lengths written `Int: >= 0: <= 9223372036854775807`, "a list worked out a member at a time".
+Also found: the card of a running page in the browser stops at `E-EVENTS` once the Inputs
+pane has given values (the base commit too; TODO).
+
+**Tests** (after merging `book-implementation-wip`): graph-compiler `inspect::tests` (`a_value_that_holds_itself_and_its_flow`), the lib's `the_names_every_program_sees_are_frozen` (the new `tool_…` names),
+`sections` `tooling::` (the card's steps against the compiler's flow); graph-web
+`tests/all/inspect.rs` rewritten for the tree and the flow (`every_field_and_its_flow`,
+`a_handler_and_its_history`, …), `tools.rs` (the flow by `tooling.graph`); graph-lsp (the
+hover's flat fields). Browser (`tests/browser/hovercard.mjs`, rewritten; debug server,
+capped): 48 checks, all pass: Fields and Flow on `kitchen`, Events 7's `hall` and a door given
+what it heard, hiding and keeping steps, opening `history[1]` on demand, phone (a sheet, the
+flow scrolling inside it), dark. Not run: the full tiers.
+
+## 2026-12-01 — The hover card: short forms, readable text sets, the steps nearest first (branch `hover-card-2`; DESIGN_TYPES §8)
+
+The designer, on the `hover-card` screenshots: nested values made the columns wide and
+stretched the card far to the right; asked for `{..}` and a caret on the left that opens a
+value as a debugger does, and for the issues found then fixed. The choices are DESIGN_TYPES
+§8 ("Short forms", "A set of texts is the texts it is", "Lengths", "The order of the steps",
+"A running page's card follows the page").
+
+- **Short forms** (`page.html`: `cardShort`, `cardShortText`, `cardLine` for the title):
+  a struct `{..}`, a list `[3 items]` (`[..]` with no length known), a set with each group of
+  more than one part closed (`None | {..} | {..}`), and what a step says in the Flow view
+  the same (`div: {..}`, `match receive {..}`, `(format: {..}…`); the caret left of the name
+  opens rows below; columns capped (value 26 characters, step 24), cut with an ellipsis, the
+  whole on hover; the history's and "was …" values short too.
+- **A set of texts as the texts it is** (`textsets::readable`, on the regex's tree): the
+  card writes a regex only the compiler made (`RegexV::written` marks one a program wrote)
+  as `f"<div><p>{Str}</p>…<ul>{Str}</ul></div>"`, a choice `"on" | "off"`, else `Str` with a
+  note (`Node::Set::note`). `hall.html` and `display` read so; messages keep the regex.
+- **Lengths** `Int64: >= 0` (`range_text`: a range up to a sized type's far end is written
+  by that type), not `Int: >= 0: <= 9223372036854775807`; a list not at hand is `List`, not
+  "a list worked out a member at a time".
+- **The steps nearest first** (read back: `ToolCard.steps` stays most general first): the
+  value, the program's names breadth first through the `:` chains and copies, then the
+  library's, taken from the nearest program name that reaches them, each left of what it
+  narrows. `tool_steps` (`tool_flow_near`, `tool_flow_near_next`, new) and `order_flow` in
+  `inspect.rs` (the compiler's card) agree (the agreement test checks the order). Events 7:
+  `hall ← Thermostat ← Component ← Html ← EventHandler` (was `hall ← Component ← Html ←
+  Thermostat ← EventHandler`); `sq: Shape: Named` now `sq`, `Shape`, `Named`.
+- **The running page's card after the Inputs pane gave values** (the `E-EVENTS` of TODO):
+  the cause was the card's. The Inputs pane gives the topic `alarms` a value (`alarms: [];`
+  in `given_src`); the card handed the page's events in again to the program with that
+  statement, where `alarms` is a list and no address for `watch_hot`'s alarm. The page itself
+  runs on the program as typed (`notebook.rs`, `start_live`), so the card now replays on that
+  too (`inspect.rs`, `with_live(&b.src, …)`). The evaluator is not involved. Left (TODO): the
+  Inputs pane offering a page's topics as inputs.
+
+**Tests** (targeted): graph-web `inspect` (new `a_running_page_with_inputs_given`: the order,
+html as the texts it is, the card after `/api/tree` gave `alarms` and `limit`; `pushes` is
+`Int64: >= 0`), `definition`, `tools`, `repl`; graph-compiler lib `inspect::`,
+`textsets::sets_of_texts_readable` (new), `the_names_every_program_sees_are_frozen` (the two
+new names); `sections` `tooling::` and `s10_library_edge_cases` (lengths `Int64: >= 2`,
+`[Int32: >= 1; _]`); graph-lsp. Browser (`hovercard.mjs`, debug server on 8817, capped): 59
+checks, all pass, among them short forms in both views, the title with the whole value, no
+regex, no long bound, the new order, columns at most their cap, phone shots of `hall`, a door
+given what it heard and a plain struct in both views. Not run: the full tiers.
 
 ## 2026-12-01 — TodoMVC's generated Rust as its target writes it (branch `todomvc-tight`)
 
@@ -7889,3 +7987,4 @@ byte (`pretty` at the branch start against the branch: the 36 target `PROGRAM`s 
 Tests run (each capped): cargo-graph `targets_compare`; graph `event` (`events_agree`,
 `event_examples`) and its slow cases; graph `rust`; graph-codegen `targets` and its slow cases.
 Not run: the full tiers.
+||||||| 3912b1a2
