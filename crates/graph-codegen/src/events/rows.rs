@@ -438,7 +438,7 @@ impl<'a> L<'a> {
                     }
                 }
             }
-            _ => return not_built(format!("a test of rows that is no struct pattern: {:?}", p.kind).chars().take(400).collect::<String>()),
+            _ => return not_built("a test of rows that is no struct pattern"),
         }
         Ok(if tests.is_empty() { quote!(true) } else { quote!(#(#tests)&&*) })
     }
@@ -516,9 +516,6 @@ impl<'a> L<'a> {
         // (read as a row is before any of its events, the start of what it keeps: worked out
         // where it is made, above)
         if !matches!(self.moment(), Moment::Init) {
-            if std::env::var_os("GRAPH_APP_TRACE").is_some() {
-                eprintln!("GIVENREAD {name} {}", std::backtrace::Backtrace::force_capture());
-            }
             self.rows.borrow()[r].given_read.borrow_mut().insert(name.to_string());
         }
         if let Err(e) = self.given_types(r) {
@@ -582,9 +579,6 @@ impl<'a> L<'a> {
                 t => t,
             };
             tys.push((g, t));
-        }
-        if std::env::var_os("GRAPH_APP_TRACE").is_some() {
-            eprintln!("GIVEN {r} {tys:?}");
         }
         *self.rows.borrow()[r].given.borrow_mut() = tys;
         Ok(())

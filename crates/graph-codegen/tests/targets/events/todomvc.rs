@@ -27,9 +27,10 @@
 //!   sent it as it is now (`page_html`). The theme's two attributes are parts of their own,
 //!   sent with no comparison (they flip with each `SwitchTheme`).
 //! - **The card's body is one part** (T3), as the page watches it (`html.graph`'s
-//!   `inside_parts`: what is inside it is known by keys): what it shows that an event can
-//!   change is taken before the event (`Card`: the counts, the filter and the rows shown) and
-//!   compared with the program after it (`card_changes`), in `Diff`'s order: at each element,
+//!   `inside_parts`: what is inside it is known by keys): what it is worked out from (the todos
+//!   and the filter) is kept at the start of an event that can change it (`BodyWas`), and what
+//!   it showed is compared with what it shows after the event (`body_changes`), in `Diff`'s
+//!   order: at each element,
 //!   the nodes whose key is gone are taken out first, then each node wanted, in order, is
 //!   changed where it is or put in at its place. A part that is one of two (`match` on the
 //!   count, on `completed`, a todo's `editing`) is compared by which it is; the rows shown are
@@ -604,14 +605,15 @@ pub struct App {
     todomvc_added: BTreeMap<u64, Todo>,
 }
 
-/// What the card shows that an event can change, as it was before the event.
-struct Card {
-    /// How many todos there were, and how many of them were not done (`left`).
-    all: usize,
-    left: usize,
-    filter: Filter,
-    /// The todos shown (`visible`), in order.
-    rows: Vec<(u64, Todo)>,
+/// What the card's body is worked out from, as it was before an event that can change it.
+struct BodyWas {
+    todomvc_added: BTreeMap<u64, Todo>,
+    todomvc_filter: Filter,
+}
+
+/// `todomvc.left` of these todos: those not done.
+fn left_of(todos: &BTreeMap<u64, Todo>) -> usize {
+    todos.values().filter(|row| !row.done).count()
 }
 
 /// Whether the filter shows a todo (`visible`'s test).
@@ -727,20 +729,20 @@ impl App {
     pub fn handle(&mut self, e: In, browser: &mut impl FnMut(&[Step], ElementCommand), _out: &mut impl Outputs) {
         match e {
             In::Todomvc(TodosEvent::NewTodo(n)) => {
-                let card = self.card();
+                let was = self.body_was();
                 let k = self.todomvc_heard;
                 self.todomvc_heard += 1;
                 let words = n.value.trim();
                 if !words.is_empty() {
                     self.todomvc_added.insert(k, Todo { done: false, editing: false, words: words.to_string() });
                 }
-                self.card_changes(&card, browser);
+                self.body_changes(&was, browser);
             }
             In::Todomvc(TodosEvent::ShowOnly(show)) => {
-                let card = self.card();
+                let was = self.body_was();
                 self.todomvc_heard += 1;
                 self.todomvc_filter = show.filter;
-                self.card_changes(&card, browser);
+                self.body_changes(&was, browser);
             }
             In::Todomvc(TodosEvent::SwitchTheme) => {
                 self.todomvc_heard += 1;
@@ -752,7 +754,7 @@ impl App {
                 browser(&[], Command::AttributeChange { at, name: "checked".into(), value });
             }
             In::TodomvcAdded(k, e) => {
-                let card = self.card();
+                let was = self.body_was();
                 let Some(row) = self.todomvc_added.get_mut(&k) else { return };
                 match e {
                     TodoEvent::Toggle => row.done = !row.done,
@@ -777,11 +779,11 @@ impl App {
                         self.todomvc_added.remove(&k);
                     }
                 }
-                self.card_changes(&card, browser);
+                self.body_changes(&was, browser);
             }
             // every todo answers: a `Mark` to itself, or `Destroy` when it is done
             In::EveryTodo(e) => {
-                let card = self.card();
+                let was = self.body_was();
                 match e {
                     EveryTodoEvent::MarkAll(all) => {
                         for row in self.todomvc_added.values_mut() {
@@ -790,7 +792,7 @@ impl App {
                     }
                     EveryTodoEvent::ClearCompleted => self.todomvc_added.retain(|_, row| !row.done),
                 }
-                self.card_changes(&card, browser);
+                self.body_changes(&was, browser);
             }
             In::Connected(_) => browser(&[], Command::Insertion { at: PAGE.to_vec(), html: self.page_html() }),
         }
@@ -798,22 +800,22 @@ impl App {
 
     /// `todomvc.left`: the todos not done.
     fn left(&self) -> usize {
-        self.todomvc_added.values().filter(|row| !row.done).count()
+        left_of(&self.todomvc_added)
     }
 
-    /// What the card shows now that an event can change.
-    fn card(&self) -> Card {
-        let filter = self.todomvc_filter;
-        let rows = self.todomvc_added.iter().filter(|(_, row)| shown(filter, row)).map(|(&k, row)| (k, row.clone())).collect();
-        Card { all: self.todomvc_added.len(), left: self.left(), filter, rows }
+    /// What the card's body is worked out from, as it is now: kept at the start of an event
+    /// that can change it.
+    fn body_was(&self) -> BodyWas {
+        BodyWas { todomvc_added: self.todomvc_added.clone(), todomvc_filter: self.todomvc_filter }
     }
 
-    /// The commands that change the card's body from what it showed (`was`) to what it shows
-    /// now, in `Diff`'s order.
-    fn card_changes(&self, was: &Card, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+    /// The commands that change the card's body from what it showed (worked out from `was`) to
+    /// what it shows now, in `Diff`'s order.
+    fn body_changes(&self, was: &BodyWas, browser: &mut impl FnMut(&[Step], ElementCommand)) {
         let (all, left) = (self.todomvc_added.len(), self.left());
+        let (was_all, was_left) = (was.todomvc_added.len(), left_of(&was.todomvc_added));
         // the nodes whose key is gone: the list and the foot, or the words for no todo
-        match (was.all, all) {
+        match (was_all, all) {
             (1.., 0) => {
                 browser(&[], Command::Removal { at: in_card([key("todo-list")]) });
                 browser(&[], Command::Removal { at: in_card([key("foot")]) });
@@ -822,17 +824,17 @@ impl App {
             _ => {}
         }
         // the box a new todo is typed in: "toggle all" comes and goes with the todos
-        match (was.all, all) {
+        match (was_all, all) {
             (1.., 0) => browser(&[], Command::Removal { at: in_card([key("new"), key("toggle-all")]) }),
             (0, 1..) => browser(&[], Command::Insertion { at: in_card([key("new"), At::Place(0)]), html: toggle_all_html(left) }),
-            (1.., 1..) if (was.left == 0) != (left == 0) => {
+            (1.., 1..) if (was_left == 0) != (left == 0) => {
                 let value = Value::Text(toggle_all_class(left).into());
                 browser(&[], Command::AttributeChange { at: in_card([key("new"), key("toggle-all")]), name: "class".into(), value });
             }
             _ => {}
         }
         // then the list and the foot, or the words for no todo
-        match (was.all, all) {
+        match (was_all, all) {
             (0, 0) => {}
             (_, 0) => browser(&[], Command::Insertion { at: in_card([At::Place(1)]), html: EMPTY.to_string() }),
             (0, _) => {
@@ -841,25 +843,24 @@ impl App {
             }
             _ => {
                 self.rows_changes(was, browser);
-                self.foot_changes(was, left, browser);
+                self.foot_changes(was, (was_all, was_left), left, browser);
             }
         }
     }
 
     /// The rows shown: those gone are taken out, then each shown now is changed where it is or
     /// put in at its place.
-    fn rows_changes(&self, was: &Card, browser: &mut impl FnMut(&[Step], ElementCommand)) {
-        let filter = self.todomvc_filter;
-        let now: Vec<(u64, &Todo)> = self.todomvc_added.iter().filter(|(_, row)| shown(filter, row)).map(|(&k, row)| (k, row)).collect();
-        for (k, _) in &was.rows {
-            if now.binary_search_by_key(k, |(n, _)| *n).is_err() {
+    fn rows_changes(&self, was: &BodyWas, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+        let (filter, was_filter) = (self.todomvc_filter, was.todomvc_filter);
+        for (k, was_row) in &was.todomvc_added {
+            if shown(was_filter, was_row) && !self.todomvc_added.get(k).is_some_and(|row| shown(filter, row)) {
                 browser(&[], Command::Removal { at: in_card([key("todo-list"), key(k)]) });
             }
         }
-        for (place, &(k, row)) in now.iter().enumerate() {
-            match was.rows.binary_search_by_key(&k, |(n, _)| *n) {
-                Ok(i) => Self::todo_changes(k, &was.rows[i].1, row, browser),
-                Err(_) => browser(&[], Command::Insertion { at: in_card([key("todo-list"), At::Place(place as u32)]), html: todo_html(k, row) }),
+        for (place, (&k, row)) in self.todomvc_added.iter().filter(|(_, row)| shown(filter, row)).enumerate() {
+            match was.todomvc_added.get(&k).filter(|was_row| shown(was_filter, was_row)) {
+                Some(was_row) => Self::todo_changes(k, was_row, row, browser),
+                None => browser(&[], Command::Insertion { at: in_card([key("todo-list"), At::Place(place as u32)]), html: todo_html(k, row) }),
             }
         }
     }
@@ -911,20 +912,20 @@ impl App {
     }
 
     /// The foot: the counter, the filters' tabs, and "Clear completed" or the spacer.
-    fn foot_changes(&self, was: &Card, left: usize, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+    fn foot_changes(&self, was: &BodyWas, (was_all, was_left): (usize, usize), left: usize, browser: &mut impl FnMut(&[Step], ElementCommand)) {
         let completed = self.todomvc_added.len() - left;
-        let was_completed = was.all - was.left;
+        let was_completed = was_all - was_left;
         match (was_completed, completed) {
             (0, 1..) => browser(&[], Command::Removal { at: in_card([key("foot"), key("spacer")]) }),
             (1.., 0) => browser(&[], Command::Removal { at: in_card([key("foot"), key("clear")]) }),
             _ => {}
         }
-        if left != was.left {
+        if left != was_left {
             browser(&[], Command::TextChange { at: in_card([key("foot"), key("todo-count"), At::Place(0)]), text: count_text(left) });
         }
         for (tab, _, filter) in TABS {
             let open = self.todomvc_filter == filter;
-            if open != (was.filter == filter) {
+            if open != (was.todomvc_filter == filter) {
                 let value = Value::Text(tab_class(open).into());
                 browser(&[], Command::AttributeChange { at: in_card([key("foot"), key("filters"), key(tab)]), name: "class".into(), value });
             }

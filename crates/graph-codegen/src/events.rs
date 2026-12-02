@@ -1119,7 +1119,6 @@ enum V<'a> {
     /// A set (a field nothing gives).
     Set,
     /// The members of an input that fit a pattern (`[t for t: K in xs]`).
-    Filtered(usize, &'a ast::Pattern, Env<'a>),
     /// The members of an input that fit a pattern, each worked out by the `for`'s body, and
     /// where the `for` has a second part that gives the member or nothing (`keep in match … {
     /// "" => [], _ => [s] }`), only those it gives: `[s.value.trim for s: SaveEdit in xs]`.
@@ -1199,7 +1198,7 @@ impl<'a> V<'a> {
             V::InitOf(_) => "a value before any step",
             V::Window(..) => "the newest members of an input",
             V::Set => "a set",
-            V::Filtered(..) | V::Walked(..) => "some members of an input",
+            V::Walked(..) => "some members of an input",
             V::Routed(..) => "an event sent on",
             V::Row(_) => "the member a row is made from",
             V::RowIndex(_) => "the position of the member a row is made from",
@@ -2474,7 +2473,6 @@ impl<'a> L<'a> {
                 Ok(V::rust(quote!(#store.len()), Ty::I64))
             }
             V::RowValues(r, test) if name == "len" => self.rows_count(r, test),
-            V::Filtered(i, p, env) if name == "len" => self.read_count(i, Some((p, env))),
             V::Walked(i, f, env) if name == "len" => {
                 // (a count of the members that fit, and with a second part, of those it gives:
                 // the part is kept with it)
@@ -3309,7 +3307,6 @@ impl<'a> L<'a> {
             }
         }
         if out.is_empty() {
-            if std::env::var_os("GRAPH_APP_TRACE").is_some() { if let V::List(l) = &s { eprintln!("NOFIT list {} {:?}", l.len(), l.iter().map(|x| x.describe()).collect::<Vec<_>>()); } for a in arms { eprintln!("NOFIT arm {:?}", a.pattern.kind); } }
             return not_built(format!("a match no arm of which fits, on {}", s.describe()));
         }
         let scrut = self.scrut(&s)?;
@@ -3865,12 +3862,6 @@ impl<'a> L<'a> {
                 (ty, init)
             }
         };
-        if std::env::var_os("GRAPH_APP_TRACE").is_some() {
-            eprintln!("KEPT {} {:?} {} in {}", self.kept.borrow()[k].name, ty, init.describe(), TRACE_FIELDS.with(|t| t.borrow().join(" / ")));
-            if self.kept.borrow()[k].name.contains("answer") {
-                eprintln!("KEPTBT {}", std::backtrace::Backtrace::force_capture());
-            }
-        }
         {
             let mut kb = self.kept.borrow_mut();
             kb[k].ty = ty.clone();
@@ -6281,11 +6272,6 @@ impl<'a> L<'a> {
         }
         self.kept_asked.set(n);
         let choices = self.ask_kept(&readers)?;
-        if std::env::var_os("GRAPH_APP_TRACE").is_some() {
-            for ((k, f), c) in readers.iter().zip(&choices) {
-                eprintln!("POLICY {} {:?} {:?} row_flag={} inside={}", self.kept.borrow()[*k].name, c, f, self.row_flag(*k), self.read_inside.borrow().contains(k));
-            }
-        }
         let chosen = |k: usize| readers.iter().position(|r| r.0 == k).map(|j| choices[j].clone());
         // a sum folds its counts only when each is chosen to be in it
         for c in &sums {

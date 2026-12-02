@@ -378,7 +378,7 @@ impl<'a> L<'a> {
                     // (a text read in place is borrowed where it is written, cloned where it is sent)
                     Ty::Str if r.place => Ok(vec![Piece::Hole(r.ts.clone(), Ty::Str)]),
                     Ty::Str | Ty::I32 | Ty::I64 => Ok(vec![Piece::Hole(self.rust_value(r)?, r.ty.clone())]),
-                    t => not_built(format!("a value in a page that is no text or whole number: {t:?} {}", r.ts)),
+                    _ => not_built("a value in a page that is no text or whole number"),
                 }
             }
             // a choice of known texts, none empty and none to escape: the text it chooses, lent
@@ -442,12 +442,7 @@ impl<'a> L<'a> {
                     Ty::Bool => Attr::Flag(self.to_rust(&v, &Ty::Bool)?),
                     _ => Attr::Text(self.text_pieces(&v)?),
                 },
-                other => {
-                    if std::env::var_os("GRAPH_APP_TRACE").is_some() {
-                        eprintln!("ATTR SKIPPED {f}: {} {:?}", other.describe(), match &other { V::Obj(x) => x.path.join("."), _ => String::new() });
-                    }
-                    continue;
-                }
+                _ => continue,
             };
             attrs.push((attr_name(f), value));
         }
