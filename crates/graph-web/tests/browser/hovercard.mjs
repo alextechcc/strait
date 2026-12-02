@@ -26,8 +26,10 @@
 //   members `Self`, each opening on demand (the running program's card: `tests/all/inspect.rs`);
 // - Enter makes a value the subject with a path at the top, Backspace goes back; C copies;
 // - a click pins the card, Esc closes it; Alt+Enter pins it at the caret;
-// - on a phone a tap opens it pinned as a sheet, both views fit without the page scrolling
-//   sideways; dark mode is legible; nothing throws.
+// - on a phone a tap only places the caret (a tap on a value after ⟶ opens nothing), the ⓘ
+//   beside the name at the caret opens the card pinned as a sheet, both views fit without the
+//   page scrolling sideways (tests/browser/touch.mjs has the rest of a touch screen); dark
+//   mode is legible; nothing throws.
 // With a second argument, screenshots of each case are written there (`after-*.png`).
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -376,7 +378,15 @@ async function hoverHall(page) {
   await ctx.close();
 }
 
-// ---- a phone: a tap opens the card pinned, as a sheet across the bottom; and dark mode
+// ---- a phone: a tap places the caret, the ⓘ beside the name there opens the card pinned, as
+// a sheet across the bottom; and dark mode
+async function tapInfo(page, x, y) {
+  await page.touchscreen.tap(x, y); await page.waitForTimeout(1200);
+  const b = await page.evaluate(() => { const b = document.getElementById("capinfo"); if (!b || b.hidden) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const none = !(await card(page).isVisible());
+  if (b) await page.touchscreen.tap(b.x, b.y);
+  return { none, info: !!b };
+}
 for (const scheme of ["light", "dark"]) {
   const phone = scheme === "light";
   const { ctx, page, errors } = await open(phone ? { width: 390, height: 844 } : { width: 1300, height: 900 }, scheme);
@@ -386,11 +396,19 @@ for (const scheme of ["light", "dark"]) {
     await page.evaluate(() => { const c = [...document.querySelectorAll(".cell")].find(d => /hall: Thermostat/.test(d.textContent)); c?.scrollIntoView({ block: "center" }); });
     await page.waitForTimeout(800);
     const k = await page.evaluate(() => { let n = 0; for (const pre of document.querySelectorAll(".cell .ed .cm-content")) { const t = pre.textContent; const re = /(^|[^\w])hall(?![\w])/g; let m; while ((m = re.exec(t))) { if (t.slice(m.index + m[1].length).startsWith("hall: Thermostat")) return n; n++; } } return 0; });
+    // a value after ⟶ tapped: no card (a touch screen opens one by the ⓘ only)
+    await page.waitForSelector(".hint .hn", { state: "attached", timeout: 30000 }).catch(() => {});
+    const hn = await page.evaluate(async () => { const h = document.querySelector(".hint .hn"); if (!h) return null; h.scrollIntoView({ block: "center" }); await new Promise(r => setTimeout(r, 400)); const r = h.getBoundingClientRect(); return { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 }; });
+    if (hn) { await page.touchscreen.tap(hn.x, hn.y); await page.waitForTimeout(1500); }
+    check(!!hn && !(await card(page).isVisible()), `phone: a tap on a value after ⟶ opens no card (${JSON.stringify(hn)}, ${await card(page).isVisible()})`);
+    await page.evaluate(() => { const c = [...document.querySelectorAll(".cell")].find(d => /hall: Thermostat/.test(d.textContent)); c?.scrollIntoView({ block: "center" }); });
+    await page.waitForTimeout(800);
     const at = await wordAt(page, "hall", k);
-    await page.touchscreen.tap(at.x, at.y); await page.waitForTimeout(4000);
+    const t = await tapInfo(page, at.x, at.y); await page.waitForTimeout(4000);
+    check(t.none && t.info, "phone: a tap on hall opens no card, and an ⓘ is beside it");
     const c = card(page);
     const box = await c.boundingBox().catch(() => null);
-    check(await c.isVisible() && (await c.getAttribute("data-pinned")) === "1" && box && box.width >= 380 && Math.abs(box.y + box.height - 844) < 3, `phone: a tap opens the card pinned, as a sheet across the bottom (${JSON.stringify(box)})`);
+    check(await c.isVisible() && (await c.getAttribute("data-pinned")) === "1" && box && box.width >= 380 && Math.abs(box.y + box.height - 844) < 3, `phone: the ⓘ opens the card pinned, as a sheet across the bottom (${JSON.stringify(box)})`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "phone: nothing scrolls sideways");
     await shot(page, "phone-flat-hall");
     await card(page).locator('[data-view="flow"]').tap(); await laid(page);
@@ -410,7 +428,7 @@ for (const scheme of ["light", "dark"]) {
       await page.waitForTimeout(300);
       const p = await wordAt(page, w);
       if (!p) { check(false, `phone: found ${w}`); continue; }
-      await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(4000);
+      await tapInfo(page, p.x, p.y); await page.waitForTimeout(4000);
       check(await card(page).isVisible(), `phone: ${w}'s card is shown`);
       if (await card(page).locator('[data-view="flat"][aria-selected="false"]').count()) { await card(page).locator('[data-view="flat"]').tap(); await page.waitForTimeout(500); }
       check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `phone ${w}: nothing scrolls sideways`);

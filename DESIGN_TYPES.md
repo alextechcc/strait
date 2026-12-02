@@ -1107,6 +1107,32 @@ narrowed through. The choices:
 - **The language server's hover** (`lsp.graph`, `lsp_card_text`) lists the fields flat, in a
   code block after the kind line: each field once, `name: what the step that narrows it last
   says  // step`, the most specific step first.
+- **A touch screen: the ⓘ beside the name at the caret (branch `touch-cursor`, 2026-12-01).**
+  The designer, on a phone: "when you tap to move your cursor, it cancels that due to showing
+  the hover over", and "just scrolling and swiping around opens it up". The end of a touch
+  (a tap, and a scroll or a swipe alike) opened the card at the caret 400 ms later, pinned,
+  and the card took the focus: the keyboard closed and the caret was lost; the mouse events a
+  browser sends after a tap opened the hover card as well. Now a touch screen has no hover:
+  - Nothing opens a card from a touch: a tap, a scroll, a swipe, a drag or a finger passing
+    over a name. The hover card follows a mouse only (`pointermove` whose `pointerType` is
+    `mouse`, never the mouse events that follow a tap), and a tap on a value after ⟶ opens
+    nothing (a click still pins it). A tap places the caret and keeps the keyboard, as in any
+    editor on a phone.
+  - The one deliberate way in is a small **ⓘ just above the end of the name at the caret**,
+    shown after a tap (not after a scroll or a swipe), following the caret, gone while typing
+    (back at the next tap) and when the editor loses the focus. Tapping it opens that name's
+    card. Chosen over a long press, which is the phone's own (selecting text, and the name's
+    menu here), so the two fight; and over "a tap on a name while the editor is not focused",
+    which takes away the very tap that starts editing. The ⓘ steals no tap and says what it
+    does.
+  - On a touch screen with no hover (`(hover: none) and (pointer: coarse)`) or a narrow
+    window, the card is a **sheet across the bottom**: full width, at most 70% of the height,
+    a grip at its top; a swipe down closes it (from its head, or anywhere while what it holds
+    is scrolled to the top; a sideways swipe stays the Flow steps' scroll), as does a tap
+    outside it (that tap places the caret too). Fields and Flow both work in it, Flow
+    scrolling sideways inside it. Scrolling the page neither opens nor moves it.
+  - A desktop is unchanged: hovering opens the card, a click places the caret, Ctrl/Cmd+click
+    and Alt+Enter pin it. The checks are `tests/browser/touch.mjs`.
 
 ### Choices taken while building `tree-sitter` (no question needed; recorded here)
 

@@ -3,8 +3,8 @@
     cargo run -p graph-web -- 0.0.0.0:8790
 
 **Show definition.** Ctrl+click (⌘+click on a Mac) a word in a cell, or press Alt+Enter with
-the caret in it, or a cell's **def** button (the way on a phone; long-press stays the
-browser's selection): a peek shows where it is defined (a cell, with **go to** and **back**;
+the caret in it, or the **ⓘ** beside the name at the caret (the way on a phone; a long press
+stays the browser's selection): a peek shows where it is defined (a cell, with **go to** and **back**;
 the library's source and its Library entry; or a field the compiler provides, or a word of
 the language) and its value. Plain clicks place the caret as before. `POST /api/definition`
 answers with the compiler's own name resolution (`src/definition.rs`,
@@ -45,7 +45,10 @@ values given; a struct's fields open and close), and the first paragraphs of its
 with go to, uses, docs and Rust. Over a value after ⟶: the whole value. A card stays while
 the pointer rests on the word, the value or the card, and goes when the pointer has left them
 all for a moment, or on Esc or a click elsewhere; a click on a value pins its card. It never
-moves the caret. On a phone a tap opens it.
+moves the caret. A touch screen has no hover: a tap places the caret and keeps the keyboard,
+and no tap, scroll or swipe opens a card; the **ⓘ** just above the name at the caret opens
+its card as a sheet across the bottom (a swipe down or a tap outside closes it). Tests:
+`tests/browser/touch.mjs` (DESIGN_TYPES §8, "The hover card").
 
 Nothing that happens because values changed scrolls the notebook or the page: a redraw
 keeps the selection without scrolling to it, and the Rust pane, the peek and the tab bar
