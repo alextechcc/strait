@@ -349,3 +349,27 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   a filter collected before it is counted, a scan kept as its last member.
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.
+
+## Queued (coordinator, 2026-12-02): the prelude split into files, and its conveniences
+
+The designer: "the prelude should have the conveniences. I think the prelude should be split up
+into different categories of stuff now that it's gotten large". Starts after `operators-c` and
+`rules-d` merge (both rewrite most of `graphlang.graph`).
+
+- Split `graphlang.graph` (3,010 lines) by its own sections into files `graphlang.graph`
+  includes, so the program sees the same names: numbers (numbers and Bools, sets of numbers,
+  Rust's floats, literals), sets (checked types, unions, defaults), lists (lists, runs, values
+  by key in order, more than one value), text (split, join, format, numeral, templates),
+  operators (operator fields, families, the operators' syntax), structs, the program as data
+  (statements, expressions, patterns), and the postlude (build settings, mode and passes, the
+  keep policy, folds). The packed library (`build.rs`, `graph_syntax::book::packed`), the
+  library pages, go-to-definition and the book's prelude page follow the files.
+- Conveniences, written in the language as fields of their class, in the 143 (d) form:
+  `xs.product`, `xs.distinct` (first appearance kept, in order), `xs.take[n]` / `xs.drop[n]`
+  (fewer when short), `xs.count[x]`, `xs.counts` (each value once with how many times, in
+  order of first appearance), `text.lines` (as Rust's `lines`), `text.split[by]`,
+  `text.trimmed`, and a text to a number that gives `None` when it is no number. A key
+  computation passed in (`sorted_by`, `min_by`) waits on how a rule is handed to another as a
+  value: an OPEN_QUESTIONS entry.
+- Test: the day-1 program (TODO, "Found converting a Rust program by hand") written with them,
+  also as a codegen target once its Rust form builds.
