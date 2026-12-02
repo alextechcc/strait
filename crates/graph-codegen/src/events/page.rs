@@ -784,6 +784,10 @@ impl<'a> L<'a> {
 
     /// The type of a step of a command's path: the host crate's.
     fn page_step(&self) -> TokenStream {
+        // (inside a region's method, which `use`s it)
+        if self.short_names.get() {
+            return quote!(Step);
+        }
         let krate = self.page_crate();
         quote!(#krate::patch::Step)
     }
@@ -797,7 +801,14 @@ impl<'a> L<'a> {
 
     fn page_commands(&self) -> TokenStream {
         let h = self.page.borrow().as_ref().map(|p| p.host).unwrap_or(0);
-        syn::parse_str::<syn::Path>(&self.m.hosts[h].commands).map(|p| quote!(#p)).unwrap_or_else(|_| quote!(()))
+        let path = syn::parse_str::<syn::Path>(&self.m.hosts[h].commands).ok();
+        if self.short_names.get() {
+            if let Some(last) = path.as_ref().and_then(|p| p.segments.last()) {
+                let id = &last.ident;
+                return quote!(#id);
+            }
+        }
+        path.map(|p| quote!(#p)).unwrap_or_else(|| quote!(()))
     }
 
     /// The `const` of a path of places, one per path (named for what is there).
@@ -839,6 +850,10 @@ impl<'a> L<'a> {
         let h = self.page.borrow().as_ref().map(|p| p.host).unwrap_or(0);
         self.hosts_used.borrow_mut().insert(h);
         let sink = ident(self.m.hosts[h].name);
+        // (inside a region's method: its `send`, to the browser itself)
+        if self.short_names.get() {
+            return quote!(send(#command););
+        }
         quote!(#sink(&[], #command);)
     }
 
@@ -1490,7 +1505,18 @@ impl<'a> L<'a> {
             let copy = self.app_field(x)?.1;
             fields.push(if copy { quote!(#id: self.#id) } else { quote!(#id: self.#id.clone()) });
         }
-        *self.arm_was.borrow_mut() = Some(quote!(let was = #st { #(#fields),* };));
+        // (made by a method of its own, one line in each arm)
+        let m = format_ident!("{}_was", name);
+        if !self.page_methods.borrow().iter().any(|(n, _)| *n == m) {
+            let doc = format!("What `{}` shows is worked out from, as it is now: kept at the start of an event that can change it.", name.replace('_', "."));
+            self.page_methods.borrow_mut().push((m.clone(), quote! {
+                #[doc = #doc]
+                fn #m(&self) -> #st {
+                    #st { #(#fields),* }
+                }
+            }));
+        }
+        *self.arm_was.borrow_mut() = Some(quote!(let was = self.#m();));
         let h = self.page.borrow().as_ref().map(|p| p.host).unwrap_or(0);
         self.hosts_used.borrow_mut().insert(h);
         let sink = ident(self.m.hosts[h].name);
@@ -1540,14 +1566,25 @@ impl<'a> L<'a> {
             })
             .collect();
         let mut code = Vec::new();
-        self.region_children(now, &base, false, &mut code)?;
+        let outer = self.short_names.replace(true);
+        let r = self.region_children(now, &[quote!(__base)], false, &mut code);
+        self.short_names.set(outer);
+        r?;
         let h = self.page.borrow().as_ref().map(|p| p.host).unwrap_or(0);
         let sink = ident(self.m.hosts[h].name);
         let cmds = self.page_commands();
+        let krate = self.page_crate();
+        let short = self.page_commands_short();
+        let base: Vec<TokenStream> = base.iter().map(|b| shorten_step(b, &step)).collect();
         let doc = format!("The commands that change what is inside `{}` from what it was (`was`) to what it is now, as the page's `Diff` changes it.", name.replace('_', "."));
         self.page_methods.borrow_mut().push((f.clone(), quote! {
             #[doc = #doc]
             fn #f(&self, was: &#st, #sink: &mut impl FnMut(&[::graph_runtime::host::Step], #cmds)) {
+                use #krate::patch::Step;
+                use #cmds as #short;
+                // (where what is inside it is, and the steps from there)
+                let at = |steps: &[Step]| [&[#(#base),*][..], steps].concat();
+                let mut send = |c: #short| #sink(&[], c);
                 #(#code)*
             }
         }));
@@ -1565,7 +1602,15 @@ impl<'a> L<'a> {
 
     fn send_at(&self, at: &[TokenStream], command: impl FnOnce(TokenStream) -> TokenStream) -> TokenStream {
         let cmds = self.page_commands();
-        let c = command(quote!(vec![#(#at),*]));
+        // (inside the region: its path, then the steps from there)
+        let path = match at.first() {
+            Some(b) if b.to_string() == "__base" => {
+                let rest = &at[1..];
+                quote!(at(&[#(#rest),*]))
+            }
+            _ => quote!(vec![#(#at),*]),
+        };
+        let c = command(path);
         self.page_send(quote!(#cmds::#c))
     }
 
@@ -1580,9 +1625,12 @@ impl<'a> L<'a> {
             v.push(s);
             v
         };
-        let key_step = |k: &[Piece]| {
-            let k = key_rust(k);
-            quote!(#step::Key(#k))
+        let key_step = |k: &[Piece]| match known(k) {
+            Some(t) => quote!(#step::Key(#t.into())),
+            None => {
+                let k = key_rust(k);
+                quote!(#step::Key(#k))
+            }
         };
         let node_key = |n: &Node| -> Option<String> {
             match n {
@@ -1595,6 +1643,19 @@ impl<'a> L<'a> {
             match n {
                 Node::Choice { scrut, arms } => {
                     let [(p0, a0), (_, a1)] = arms.as_slice() else { return not_built("a choice of more than two in a page's part whose nodes come and go") };
+                    // (which it is, as it was and now, named for a node it shows)
+                    let (was_id, now_id, first) = choice_names(a0, a1);
+                    let w = was_of(scrut, in_row);
+                    // (a number or a text written: `==`)
+                    let literal = matches!(p0.clone().into_iter().collect::<Vec<_>>().as_slice(), [TokenTree::Literal(_)]);
+                    let test = |s: &TokenStream| match bool_condition(s, p0) {
+                        Some(c) => c,
+                        None if literal => quote!(#s == #p0),
+                        None => quote!(matches!(#s, #p0)),
+                    };
+                    let (c0, w0) = (test(scrut), test(&w));
+                    let (c0, w0) = if first { (c0, w0) } else { (negate(&c0), negate(&w0)) };
+                    code.push(quote!(let #was_id = #w0; let #now_id = #c0;));
                     let gone = |from: &[Node], to: &[Node]| -> Vec<TokenStream> {
                         let keys: Vec<Option<String>> = to.iter().map(node_key).collect();
                         from.iter()
@@ -1609,14 +1670,16 @@ impl<'a> L<'a> {
                     if g01.is_empty() && g10.is_empty() {
                         continue;
                     }
-                    let w = was_of(scrut, in_row);
-                    code.push(quote! {
-                        match (matches!(#w, #p0), matches!(#scrut, #p0)) {
-                            (true, false) => { #(#g01)* }
-                            (false, true) => { #(#g10)* }
-                            _ => {}
-                        }
-                    });
+                    // (the first arm is the one the name says when `first`)
+                    let (g_on, g_off) = if first { (g01, g10) } else { (g10, g01) };
+                    let mut arms = Vec::new();
+                    if !g_on.is_empty() {
+                        arms.push(quote!(if #was_id && !#now_id { #(#g_on)* }));
+                    }
+                    if !g_off.is_empty() {
+                        arms.push(quote!(if !#was_id && #now_id { #(#g_off)* }));
+                    }
+                    code.extend(arms);
                 }
                 Node::Rows { r, test, .. } => {
                     let map = ident(&self.rows.borrow()[*r].name);
@@ -1664,8 +1727,8 @@ impl<'a> L<'a> {
                 }
                 Node::Choice { scrut, arms } => {
                     let [(p0, a0), (_, a1)] = arms.as_slice() else { return not_built("a choice of more than two in a page's part whose nodes come and go") };
-                    let w = was_of(scrut, in_row);
-                    let mut alt = |a: &[Node], same: bool| -> R<Vec<TokenStream>> {
+                    let (was_id, now_id, first) = choice_names(a0, a1);
+                    let alt = |a: &[Node], same: bool| -> R<Vec<TokenStream>> {
                         let mut out = Vec::new();
                         for (j, x) in a.iter().enumerate() {
                             let p = place.at(j as u32);
@@ -1683,14 +1746,35 @@ impl<'a> L<'a> {
                         Ok(out)
                     };
                     let (c0, i0, c1, i1) = (alt(a0, true)?, alt(a0, false)?, alt(a1, true)?, alt(a1, false)?);
-                    code.push(quote! {
-                        match (matches!(#w, #p0), matches!(#scrut, #p0)) {
-                            (true, true) => { #(#c0)* }
-                            (false, true) => { #(#i0)* }
-                            (false, false) => { #(#c1)* }
-                            (true, false) => { #(#i1)* }
+                    // (the arm the name says, and the other)
+                    let (c_on, i_on, c_off, i_off) = if first { (c0, i0, c1, i1) } else { (c1, i1, c0, i0) };
+                    let block = |c: Vec<TokenStream>, i: Vec<TokenStream>, was_same: TokenStream| -> TokenStream {
+                        let i: TokenStream = i.into_iter().collect();
+                        match (c.is_empty(), i.is_empty()) {
+                            (true, true) => quote!(),
+                            (false, true) => quote!(if #was_same { #(#c)* }),
+                            (true, false) => {
+                                let n = negate(&was_same);
+                                quote!(if #n { #i })
+                            }
+                            (false, false) => {
+                                let e = else_of(&i);
+                                quote!(if #was_same { #(#c)* } #e)
+                            }
+                        }
+                    };
+                    let on = block(c_on, i_on, quote!(#was_id));
+                    let off = block(c_off, i_off, quote!(!#was_id));
+                    code.push(match (on.is_empty(), off.is_empty()) {
+                        (true, true) => quote!(),
+                        (false, true) => quote!(if #now_id { #on }),
+                        (true, false) => quote!(if !#now_id { #off }),
+                        (false, false) => {
+                            let e = else_of(&off);
+                            quote!(if #now_id { #on } #e)
                         }
                     });
+                    let _ = p0;
                     if a0.len() == a1.len() {
                         place.fixed += a0.len() as u32;
                     } else {
@@ -1747,9 +1831,7 @@ impl<'a> L<'a> {
                     if one_text(ps).is_some() || ps_ty(ps) == Ty::StrRef && ps.iter().filter(|p| !matches!(p, Piece::Lit(t) if t.is_empty())).count() == 1 {
                         let owned = text_rust(ps);
                         let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.to_string(), value: #krate::patch::Value::Text(#owned) }));
-                        let side = |ts: &TokenStream| if matches!(ts.clone().into_iter().next(), Some(TokenTree::Ident(i)) if i == "match") { quote!((#ts)) } else { ts.clone() };
-                        let (n, w) = (side(&now), side(&was));
-                        code.push(quote!(if #n != #w { #set }));
+                        code.push(quote!(if #now != #was { #set }));
                     } else {
                         let owned = text_rust(ps);
                         let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.to_string(), value: #krate::patch::Value::Text(text) }));
@@ -1806,6 +1888,12 @@ impl<'a> L<'a> {
         Ok(())
     }
 
+    /// The last name of the commands' type (`ElementCommand`), as a region's method `use`s it.
+    fn page_commands_short(&self) -> Ident {
+        let h = self.page.borrow().as_ref().map(|p| p.host).unwrap_or(0);
+        syn::parse_str::<syn::Path>(&self.m.hosts[h].commands).ok().and_then(|p| p.segments.last().map(|s| s.ident.clone())).unwrap_or_else(|| format_ident!("Command"))
+    }
+
     /// One node as the browser is sent it (what an `Insertion` puts in).
     fn node_html(&self, n: &Node) -> R<TokenStream> {
         let mut segs = Vec::new();
@@ -1823,6 +1911,55 @@ impl<'a> L<'a> {
         let body = segs_rust(&segs, &krate, &rows);
         Ok(if body.clone().into_iter().count() > 1 && matches!(body.clone().into_iter().next(), Some(TokenTree::Ident(i)) if i == "let") { quote!({ #body }) } else { body })
     }
+}
+
+/// `else` and `body`: `else if …` where the body is one `if`.
+fn else_of(body: &TokenStream) -> TokenStream {
+    let v: Vec<TokenTree> = body.clone().into_iter().collect();
+    // (one `if` with its `else`s: each `if` at the top but the first follows an `else`, and
+    // nothing ends a statement there)
+    let starts_if = matches!(v.first(), Some(TokenTree::Ident(i)) if i == "if");
+    let lone_ifs = v.iter().enumerate().filter(|(n, t)| matches!(t, TokenTree::Ident(i) if i == "if") && !(*n > 0 && matches!(&v[n - 1], TokenTree::Ident(e) if e == "else"))).count();
+    let ends = v.iter().any(|t| matches!(t, TokenTree::Punct(p) if p.as_char() == ';'));
+    if starts_if && lone_ifs == 1 && !ends && matches!(v.last(), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Brace) {
+        quote!(else #body)
+    } else {
+        quote!(else { #body })
+    }
+}
+
+/// `!c`, written as a Rust programmer writes it.
+fn negate(c: &TokenStream) -> TokenStream {
+    bool_condition(c, &quote!(false)).unwrap_or_else(|| quote!(!(#c)))
+}
+
+/// The names of which of a choice's two arms a region shows, as it was and now (`was_empty`,
+/// `empty`): named for the first node known by a key of the first arm (then `true` is that
+/// arm), else of the second (then `true` is the second).
+fn choice_names(a0: &[Node], a1: &[Node]) -> (Ident, Ident, bool) {
+    let key = |a: &[Node]| {
+        a.iter().find_map(|n| match n {
+            Node::El { key: Some(k), .. } => known(k).filter(|t| !t.is_empty()),
+            _ => None,
+        })
+    };
+    let (name, first) = match (key(a0), key(a1)) {
+        (Some(k), _) => (k, true),
+        (None, Some(k)) => (k, false),
+        (None, None) => ("shown".to_string(), true),
+    };
+    let base: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    let base = if base.starts_with(|c: char| c.is_ascii_digit()) { format!("n{base}") } else { base };
+    (format_ident!("was_{}", base), ident(&base), first)
+}
+
+/// A step of a path written with the step type's short name (`Step::Place(2)`), its key's text
+/// made with `into`.
+fn shorten_step(ts: &TokenStream, long: &TokenStream) -> TokenStream {
+    let text = ts.to_string();
+    let long = long.to_string();
+    let short = text.replacen(&long, "Step", 1).replace(". to_string ()", ". into ()");
+    short.parse().unwrap_or_else(|_| ts.clone())
 }
 
 /// Whether the nodes read the value named `n` where it is no field of `self` (a row's own,

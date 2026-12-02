@@ -1502,6 +1502,8 @@ struct L<'a> {
     region_paths: RefCell<BTreeSet<String>>,
     /// The names given the value being defined, per struct being made (`make_obj`).
     selves: RefCell<Vec<Vec<String>>>,
+    /// A region's method is being written, which names the page's types by their last names.
+    short_names: Cell<bool>,
     /// While the start of what a row keeps is worked out where it is made: the rows, and the
     /// moment it is made in (`row_given`).
     making_start: RefCell<Option<(usize, Moment<'a>)>>,
@@ -1687,6 +1689,7 @@ impl<'a> L<'a> {
             region_paths: RefCell::new(BTreeSet::new()),
             row_ons: RefCell::new(Vec::new()),
             making_start: RefCell::new(None),
+            short_names: Cell::new(false),
             arm_was: RefCell::new(None),
             arm_written: RefCell::new(BTreeSet::new()),
             postlude: RefCell::new(None),
@@ -7347,7 +7350,7 @@ fn bool_condition(scrut: &TokenStream, p: &TokenStream) -> Option<TokenStream> {
     let one = |s: TokenStream, b: bool| {
         if b {
             s
-        } else if s.clone().into_iter().count() == 1 {
+        } else if s.clone().into_iter().count() == 1 || is_path(&s) {
             quote!(!#s)
         } else if let Some(ne) = not_equal(&s) {
             ne
@@ -7375,6 +7378,16 @@ fn bool_condition(scrut: &TokenStream, p: &TokenStream) -> Option<TokenStream> {
         }
     }
     None
+}
+
+/// Whether `ts` is a path of fields (`row.done`, `self.x.y`): `!` applies to it whole.
+fn is_path(ts: &TokenStream) -> bool {
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    !v.is_empty() && v.iter().enumerate().all(|(n, t)| match t {
+        TokenTree::Ident(_) => n % 2 == 0,
+        TokenTree::Punct(p) => n % 2 == 1 && p.as_char() == '.',
+        _ => false,
+    })
 }
 
 /// `if c { … }` whose body is one `if` with no `else`: one `if` of both conditions, `if c &&

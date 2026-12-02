@@ -1317,30 +1317,37 @@ const EV_TODOS: f64 = 1.05;
 const EV_BOARD: f64 = 1.20;
 // (prettyplease lays the commands and their paths out over several lines, the target on one)
 const EV_PAGE: f64 = 2.0;
+// (the card's commands are written at their paths in full, where the target writes them
+// through `in_card`; each todo's parts in the walk of the rows)
+const EV_TODOMVC: f64 = 9.99;
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
-fn events_todomvc_against_its_target() {
-    check_app(
-        "events_todomvc",
-        EVENTS_TODOMVC,
+fn ev_todomvc_against_its_target() {
+    // TodoMVC (README T1–T6): a set of texts an `enum`, the todos made by one kind of the list's
+    // events and kept by a second part, each todo's values named for its fields, every todo's
+    // handler over a topic one walk of the map (a `retain` where it drops itself), the card's
+    // body a part whose nodes come and go, compared from what it reads as it was
+    let dir = format!("{}/../graph-web/examples/todomvc.graph", env!("CARGO_MANIFEST_DIR"));
+    let code = expand_file(&dir);
+    assert!(!code.contains("compile_error"), "todomvc: {code}");
+    check_code(
+        "events/todomvc",
+        &code,
+        EV_TODOMVC,
         &[
-            // a struct the program defines, a closed choice of texts, a value or one id
-            "pub struct Todo { pub number: i32, pub title: String, pub done: bool, }",
-            "pub enum Filter { All, Active, Completed, }",
-            "todomvc_edited: Option<i32>,",
-            // a parity read by a `match`: one `bool` flipped
-            "self.todomvc_theme = !self.todomvc_theme;",
-            // a member that fits by a test made as the program runs
-            "if value == \"Escape\" { self.todomvc_edited = None; }",
-            // the state moved into its step
-            "match ::core::mem::take(&mut self.todomvc).step(event)",
-            // each arm a change in place
-            "self.todos.retain(|one| !one.done)",
-            "for one in &mut self.todos { if one.number == which { one.done = !one.done; } }",
-            "pub fn step(mut self, event: TodoMvcEvent) -> Option<Self>",
-            "let left = self.todos.iter().filter(|x| !x.done).count();",
-        ],
+            APP,
+            &[
+                "pub enum Filter { All, Active, Completed, }",
+                "TodomvcAdded(u64, TodoEvent),",
+                "todomvc_added: ::std::collections::BTreeMap<u64, Todo>,",
+                "todomvc_heard: u64,",
+                "self.todomvc_theme = !self.todomvc_theme;",
+                "self.todomvc_added.retain(|_, row| !row.done);",
+                "for row in self.todomvc_added.values_mut() { row.done = e.done; }",
+                "if self.todomvc_added.remove(&k).is_some() {",
+            ],
+        ]
+        .concat(),
     );
 }
 
@@ -1350,7 +1357,6 @@ fn events_todomvc_against_its_target() {
 const EVENTS_MONITOR: f64 = 1.34;
 const EVENTS_ORDER: f64 = 1.03;
 const EVENTS_MIRROR: f64 = 1.27;
-const EVENTS_TODOMVC: f64 = 1.52;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it
