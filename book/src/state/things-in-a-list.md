@@ -1,9 +1,10 @@
-# Things in a list
+# Rows in a list
 
-Each row of a todo list is a thing of its own, a handler with its own input for its `Toggle`
-and `Delete`. A row made in a `for` is given its id by a key that stays with it, `id[k]`
-([Identity](../structs/identity.md)); an event's `place` is a good one. The rows are kept by
-key in an `OrderedMap` ([Values by key, in order](../library/values-by-key-in-order.md)):
+Each row of a todo list is a value with an identity of its own, a handler with its own input
+for its `Toggle` and `Delete`. A row made in a `for` is given its id by a key that stays with
+it, `id[k]` ([Identity](../structs/identity.md)); an event's `place` is a good one. The rows
+are kept by key in an `OrderedMap` ([Values by key, in
+order](../library/values-by-key-in-order.md)):
 
 ```graph
 Add:    { id, title: Str };  // to the list

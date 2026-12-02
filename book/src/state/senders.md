@@ -1,9 +1,9 @@
 # Sending: `send`
 
-Nobody writes a list of everything a thing emits. A handler writes **`send`**: what this
+Nobody writes a list of everything a handler emits. A handler writes **`send`**: what this
 step sends, worked out from the event the step is about (`receive`), as any field is. It is
-an event, `None` (nothing), or a list of events, sent in written order; a thing that sends
-nothing writes no `send` at all. The library keeps **`sent`**, every event the thing sent,
+an event, `None` (nothing), or a list of events, sent in written order; a handler that sends
+nothing writes no `send` at all. The library keeps **`sent`**, every event the handler sent,
 newest first (`[..send, ..history[1].sent]`): it is read-only and only grows at the front.
 
 ```graph
@@ -28,7 +28,7 @@ viewer: Viewer: { id };
 On each `Load` the viewer sends a `Read` to `files`; the host's answer comes back into the
 viewer's input, and the viewer shows it. Waiting is a state: the newest event is a `Load`.
 `send` has a value before any event too (`receive` is `None`, and the arm `_` sends nothing):
-what it is then is sent at the thing's first look ([A run](a-run.md)).
+what it is then is sent at the handler's first look ([A run](a-run.md)).
 
 ## Where an event goes
 
@@ -36,10 +36,10 @@ what it is then is sent at the thing's first look ([A run](a-run.md)).
 | --- | --- |
 | a handler (an `EventHandler` with an input of its own) | into its `received`, in the same run |
 | a topic (`notices`) | into the topic |
-| a thing outside (an `Entity` nobody handles: `files`, `clock`, `browser`, `pager`, a client) | outside: `app.handle(e)` returns it |
+| a value outside the program (an `Entity` nobody handles: `files`, `clock`, `browser`, `pager`, a client) | outside: `app.handle(e)` returns it |
 | nothing (no `to`) | outside, to the host |
 
-A thing that sends to another names it, as a button's handler names a counter:
+A handler that sends to another names it, as a button's handler names a counter:
 
 ```graph
 OnClick:   { id };
@@ -53,7 +53,7 @@ panel: EventHandler: {
 };
 ```
 
-**An event with no `to` goes outside.** To send to itself, a thing names itself. Inside a
+**An event with no `to` goes outside.** To send to itself, a handler names itself. Inside a
 definition with several instances, the value being defined is named
 ([Naming the value being defined](../names/naming-the-value.md)) and each instance sends to
 itself:
@@ -89,7 +89,7 @@ whoever sent the request ([The outside world](the-outside-world.md)).
 
 ## Stepping over another list
 
-`received` narrowed to another list makes a thing step over that list: it takes a step for
+`received` narrowed to another list makes a handler step over that list: it takes a step for
 each event the list gains, and has no input of its own (an event sent to it is refused,
 `E-EVENTS`). A handler routes by matching, and forwarding is a copy with a new `to`:
 

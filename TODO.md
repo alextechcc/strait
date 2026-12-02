@@ -1156,3 +1156,16 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 - **`(same: { a, b: [1] }).value` with `a` a struct** stops with `E-NAME` (`w`, inside
   `data`'s `value`: `[[k, w] for (k: in names): w in of]` with `of` a list). Found probing
   `list-by-maker`; the same before it.
+
+## "Thing" left in code (after branch `plain-words`, 2026-12-01)
+
+The book and design docs no longer use "thing" (CLAUDE.md: plain vocabulary). Left for a code
+rename, best done with the identity-by-path build (question 136), which removes most of them:
+compiler messages (`inputs.rs:328` "…and the thing hears…", quoted in the book's
+`state/receivers.md`; `events.rs:1810` "…neither a thing that handles events…"); the `Host`
+field `things` (`events.graph`, `html.graph`) and the runtime's `ins.things`; test names
+(`identity_kinds_and_things`, `identity_a_thing_inside_a_thing`, `KINDS_AND_THINGS`,
+`a_thing_that_leaves_none_out_is_refused`, `what_a_thing_sent_is_kept_newest_first`); the book
+page file `state/things-in-a-list.md`; comments in `events.graph`, `events.rs`, `inputs.rs`,
+`eval.rs`, `examples/events/*`, `htmx-demo/board.graph`, the targets README and `nested.rs`;
+WALKTHROUGH.md.

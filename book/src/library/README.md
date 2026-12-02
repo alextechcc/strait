@@ -1,6 +1,6 @@
 # The library
 
-The library adds no way of using things. It is fields and structs.
+The library adds no way of using values. It is fields and structs.
 
 The library is written in the language, as a file of its own that every program sees: the
 [prelude](prelude.md). Like

@@ -57,7 +57,7 @@ sets).
   set of the answers (was `never`); a `match` standing for `_` (`declare`) gives `_` through
   `and`/`or`/`not`.
 
-## 1. The core idea: a type and a value are one thing
+## 1. The core idea: a type and a value are both sets
 
 Everything boils down to sets. `{ x: Int32 }` is a type; narrowed to `{ x: 3 }` it is
 data. A field nobody narrows is its set (question 95), so a type is read exactly as a value
@@ -220,7 +220,7 @@ Box:     Checked: { w: Int32, h: Int32, wide: w > 0, tall: h > 0, valid_if: wide
 *Built (branch `types-1`).*
 
 `Sound: { k: true for k in r"type" }` made any field spelt `type` be `true`, a rule over a
-spelling found by the evaluator by its name (`module_rule`). `Checked` says the same thing
+spelling found by the evaluator by its name (`module_rule`). `Checked` says it
 explicitly, so `Sound` and `module_rule` go; each `type: c` becomes `Checked: { valid_if: c
 }` or `c: true`. There is no single module rule: a rule is a statement a struct makes about
 the structs it holds, at any depth, and `graphlang.graph` (prelude, `main.graph`, postlude)
@@ -229,8 +229,8 @@ every value the fields it should have (question 111).
 
 ## 6. The program's text as data
 
-What was written and where is the one thing separate from a type (`5 + 5` and `10` are one
-value, two texts).
+What was written and where is the one part of a value separate from its type (`5 + 5` and `10`
+are one value, two texts).
 
 **Status (branch `syntax-data`, 2026-11-28).** Built: the forms in the prelude (one per kind
 of node of the Rust parser's tree, `SyntaxFile` … `SyntaxDiagnostic`), places relative to the
@@ -399,7 +399,7 @@ what is left".
   struct pattern `{ text: "(" }`: in an arm a struct pattern names its fields (`text`), and two
   of them in one list pattern would ask for the same `text` twice.
 - **Recovery:** a statement that cannot be read is left out and its error (`E-SYNTAX`, the
-  Rust parser's message where it says the same thing, the place in the file) is in `errors`;
+  Rust parser's message where it says the same, the place in the file) is in `errors`;
   the next statement is read from its own first token.
 - **Texts with holes** are read in the language as the Rust parser reads them: the pieces of
   the text, `{{`/`}}` kept, each hole's code lexed and read where it is written, `{x:?}` a
@@ -713,9 +713,9 @@ every event).
   and a page whose rows go back and forth found the values of two clicks ago as twins (the
   diff of TodoMVC's rows); with the cut they were freed and those diffs were worked out again
   (twice the fields a round). Bounded, as the twins held strongly are (`ROUNDS_KEPT`).
-- **The things the runtime's last walk met, and the fields its values had at their last
-  steps, are roots of the event collector** (`ins.things`, `ins.pasts`): the runtime reads them
-  again at the next event.
+- **The values with an identity that the runtime's last walk met, and the fields its values had
+  at their last steps, are roots of the event collector** (`ins.things`, `ins.pasts`): the
+  runtime reads them again at the next event.
 
 ## 8. Tooling as one graphlang program
 
@@ -1231,7 +1231,7 @@ narrowed through. The choices:
     part of the compiler that catches an error may try another way and find something
     else from it, so once the request is cancelled nothing more is kept (`Ev::keeps`):
     no field memo (neither a value nor the error: an `E-CANCELLED` kept as a field's
-    answer was the first thing the tests caught), no name's value, no member of a list
+    answer was the first failure the tests caught), no name's value, no member of a list
     worked out a member at a time, no struct's strict state, no walk, no list fit, no
     pattern memo, no "this file checked clean". Emptying a memo is always safe (a memo
     only saves work), so these are the stores, not every cache.

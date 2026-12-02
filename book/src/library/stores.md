@@ -52,5 +52,5 @@ The library's stores:
 A store of your own is a Rust type that implements the library's `Store` trait, named
 with `Name.build.rust: "rust::Path";` in the same way ([Rust](../rust/README.md)).
 
-One thing is not settled: a pool shared by many values can run out even when each value
+One question is not settled: a pool shared by many values can run out even when each value
 fits its own set. How that shows in the language is still to be decided.

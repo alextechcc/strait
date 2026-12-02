@@ -1,6 +1,6 @@
 # Proving a field is there
 
-The example uses `HasArea` from [Types and interfaces](../structs/types-and-interfaces.md).
+Reading a field that only some values have. The example uses `HasArea` from [Types and interfaces](../structs/types-and-interfaces.md).
 
 A field can be read only when the value is known to have it. An arm that fits is that
 knowledge. This asks whether a value meets an interface, and the answer may be no:

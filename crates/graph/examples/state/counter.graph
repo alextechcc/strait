@@ -3,7 +3,7 @@
 //! Two counters, each a thing of its own with a "+1" and a "reset" button. A counter is an
 //! `EventHandler`: its count after an event follows from its count one step ago. The page is a
 //! `BrowserPage`: it sends the whole page at the start, then what changed, one command per
-//! part. (Book: State, "A thing that handles events" and "The page".)
+//! part. (Book: State, "A value that handles events" and "The page".)
 //!
 //! ## The HTML library
 //!

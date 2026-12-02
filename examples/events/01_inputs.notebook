@@ -3,7 +3,7 @@
 //! A program that runs on events never changes: what grows is what it has been told. Each
 //! click arrives as an **event**, and a thing that hears events is an **`EventHandler`**: it
 //! says the kinds it hears in `receive`, and the library keeps every event it heard in
-//! `received`, newest first. (Book: State, "A thing that handles events" and "Topics".)
+//! `received`, newest first. (Book: State, "A value that handles events" and "Topics".)
 //!
 //! `page` is shown in the Application tab: click its buttons. Each click is handed to the
 //! program as an event, and the page is sent only what changed.

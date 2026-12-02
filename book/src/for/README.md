@@ -1,11 +1,11 @@
 # Walking with for
 
-`for p in xs` walks a list: its `first`, then the `first` of its `rest`, and so on until
-the empty list. The program says which list: `for x in xs`, `for x in bag.items`, `for u in
-users.members`. Besides lists, `for` walks a set whose members have an order: a set of whole
-numbers, from its least member up. That is how a range is walked: `for i in 0..5` is 0, 1, 2,
-3, 4, and `for n in 0..` goes on with no end ([Ranges](../data/ranges.md)). What is around it
-says what it writes:
+`for` goes through the members of a list, one at a time. `for p in xs` walks a list: its
+`first`, then the `first` of its `rest`, and so on until the empty list. The program says which
+list: `for x in xs`, `for x in bag.items`, `for u in users.members`. Besides lists, `for` walks
+a set whose members have an order: a set of whole numbers, from its least member up. That is
+how a range is walked: `for i in 0..5` is 0, 1, 2, 3, 4, and `for n in 0..` goes on with no end
+([Ranges](../data/ranges.md)). What is around it says what it writes:
 
 | Written | Writes |
 | --- | --- |

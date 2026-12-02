@@ -1,6 +1,6 @@
 # Taking apart
 
-The examples use `pair` and `longer` from [Lists](lists.md) and `point` from [Structs say what is known](../structs/structs-say-what-is-known.md).
+Giving names to the parts of a value, on the left of a statement. The examples use `pair` and `longer` from [Lists](lists.md) and `point` from [Structs say what is known](../structs/structs-say-what-is-known.md).
 
 The left of a statement is a pattern too, shaped like the value it takes apart. Each name
 in it is a statement about that name, in the scope the pattern is written in. The plain
@@ -148,6 +148,6 @@ value with those fields (`r: Rect => r`) gives them as they are. In Rust each fi
 apart is worked out on its own from the `match`, as if it had been written with a `match` of
 its own.
 
-These are the only patterns that name things. They are used in four places and mean the
+These are the only patterns that give names. They are used in four places and mean the
 same in each: the left of a statement, the arm of a `match`, between `for` and `in`
 ([Walking with for](../for/README.md)), and after `is`.

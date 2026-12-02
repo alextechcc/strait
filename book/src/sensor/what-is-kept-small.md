@@ -15,7 +15,7 @@ A window holds at most eight readings, because its set says so, and its store is
 eight. A longer list is not a `Window`.
 
 What goes in and out are events ([State: events in, events out](../state/README.md)): a kind
-of event is a struct with an id of its own, and a thing outside the program is an
+of event is a struct with an id of its own, and a value outside the program is an
 `Entity`.
 
 ```graph

@@ -15,8 +15,43 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   test. Then check whether OPEN_QUESTIONS 120 is moot.
 - [x] `graph-embedded-gui` (the designer's checkout) on the EventHandler design, with the
   checkout's generator changes ported (branch `embedded-display`).
-- [ ] Merge, full tiers, deploy v92, push `ai-slop`. The designer's checkout is synced
-  (2026-11-28); 18 files deleted on the branch are still in it, waiting on the designer.
+- [x] Merge, full tiers, deploy, push `ai-slop`: done after every merge (latest 0263a0a8,
+  2026-12-01). 18 files deleted on the branch may still be in the designer's checkout.
+
+## 1a. Decided 2026-12-01: components, events, identity, reads (DESIGN_EVENTS §10)
+
+The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design page
+"Components and Events"). Build in this order; each waits on what it says.
+
+- [~] **f-strings are templates** (137): `f"…"` is `Template { template, values }`, a member
+  of `Str`; `t"…"` gone; `Html` its own set, not a `Str`; no field named `value`. Branch
+  `fstring-template` (running).
+- [ ] **Names cleanup** (133 notes, CLAUDE.md): no `type_`-style names (the generator writes
+  `r#type`); quoted names always allowed (`"data-row": …`); the HTML library uses
+  underscores; `data_*`/`aria_*` as name-pattern rules in `html.graph`. After 137.
+- [ ] **One read, the member at a key** (139): `x.name` / `x[k]`; members given by a rule over
+  any set of keys (`{ k: BODY for k in S }`); computations as members (`a.plus[b]`,
+  `text.replace[{ … }]`); operators as reads (`a + b` is `a.add[b]`); no `.value`
+  convention. Evaluator first (members keyed by any set, kept per key), then the library
+  and programs migrated. After 137.
+- [ ] **Defaults** (`Defaulted: { default }`, narrowed with `:`; a short operator later):
+  components narrowed (`save: btn: { color: "primary" }`) instead of copied, no `is`
+  conditions. To write up as its own question (138 on the f-string branch is taken).
+- [ ] **Handler names and `Init`** (135): `event`/`events`, `state`/`states`; `Init` the first
+  event; a bare kind in a pattern (`Init =>`). A mechanical rename across `events.graph`,
+  the evaluator, the generator and every program.
+- [ ] **Components are the element they narrow** (133): no `view`, no `Component` set;
+  `inner` for what is inside (not `body`/`children`); well-known HTML attributes at the top
+  level, typed by a table generated from the standard (MDN browser-compat-data, WHATWG,
+  webref); unknown ones in `x_attrs`; `htmx.graph` adds its own; bold and italic are
+  elements; the diff matches by HTML `id`. About 254 `view:` and 324 `body:` lines move.
+- [ ] **Identity is the path; no `id`** (136, A and B recommended, C open): kinds narrow
+  `Event`/`Kind`; a place used only to make others takes no events; rows at their place;
+  moved rows by HTML `id`. Waits on 136 C.
+- [ ] **Which events a value takes** (134, OPEN): one place, never duplicated; the designer's
+  options 1 (`onclick` typed), 2 (one `receives`), 3 (no list: the `match` names them;
+  recommended). Waits on the designer. Then: how an event leaves the program with no `to`
+  (136 C, open).
 
 ## 2. Events: what is left of the design (DESIGN_EVENTS.md)
 
@@ -80,7 +115,7 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   running (TODO.md). The book's `state/the-page.md` waits on a member kept by a field it works
   out (TODO.md).
 
-- [ ] Every element is an `EventHandler`, and the event fields renamed (decided 2026-11-30,
+- [ ] (Superseded by §1a, 2026-12-01: question 134 and the names of 135.) Every element is an `EventHandler`, and the event fields renamed (decided 2026-11-30,
   OPEN_QUESTIONS end): `receives` (kinds, written), `event` (`None | receives`, the library's),
   `received`, `sends` (written), `sent`, `history`; the "write the kinds it hears" lint; the
   handler fields (`onclick: Toggle`, …) and the `value: Str` fill-in rule go; every program,

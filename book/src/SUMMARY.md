@@ -77,7 +77,7 @@
 - [State: events in, events out](state/README.md)
     - [Handlers and topics](state/receivers.md)
     - [Sending: send](state/senders.md)
-    - [Things in a list](state/things-in-a-list.md)
+    - [Rows in a list](state/things-in-a-list.md)
     - [Step by step: history](state/machines.md)
     - [Watching: Changed](state/watching.md)
     - [A run](state/a-run.md)

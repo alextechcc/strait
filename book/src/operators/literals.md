@@ -1,8 +1,8 @@
 # Literals
 
-Operators, texts with holes and numbers written out are all one thing: a short way to
+Operators, texts with holes and numbers written out are all the same: a short way to
 narrow a definition with some data and read its `value`. Nothing in this page adds a way of
-using things. It says what each piece of notation is short for.
+using values. It says what each piece of notation is short for.
 
 | Written | Short for |
 | --- | --- |
@@ -109,7 +109,7 @@ program.
 - The digits are decimal digits with `_` between them, an optional `.` followed by more
   digits, and a minus sign written straight before.
 - The suffix is a word written straight after the digits, with no space: `5km`, not
-  `5 km`. A space makes two things, and `5 km` does not build.
+  `5 km`. A space splits it in two, and `5 km` does not build.
 - An exponent is not written: `1e5` and `2.5E-3` are refused, and so a suffix never starts
   with `e` followed by a digit (`5em` is the suffix `em`). Write `100_000`.
 - Hexadecimal, octal and binary numbers (`0x1F`, `0o17`, `0b101`) are refused.

@@ -80,6 +80,6 @@ smoothed pressure falls below the limit again, at step 7, the other line is sent
 "below" line, `limit_log`'s first look, is what `App::new()` gives, which the example does
 not print.)
 
-Two things are not yet as small as the machine would like: a log line's message is made
+Two parts are not yet as small as the machine would like: a log line's message is made
 with `format`, so it is a text the program builds as it runs, and what one event sends is a
 `Vec`; both take memory from the heap.

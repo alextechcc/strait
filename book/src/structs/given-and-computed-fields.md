@@ -41,7 +41,7 @@ milk:  Note: { body: "milk" };  // milk.out is "milk"
 A program Rust runs gives some of these fields their values: they are its inputs
 ([What arrives while the program runs](../compile-and-run-time/what-arrives-while-the-program-runs.md)).
 
-Two things follow for every struct with computed fields:
+Two rules follow for every struct with computed fields:
 
 - **A computed field is worked out from what it is given as it is.** In
   `{ w: Int32, h: Int32, area: w * h }`, once `w` is 3 and `h` is 4, `area` is 12. It is

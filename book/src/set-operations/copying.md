@@ -1,6 +1,6 @@
 # Copying
 
-The examples use `Room` and `kitchen` from [Combining](combining.md).
+Making a struct from another, with some fields changed. The examples use `Room` and `kitchen` from [Combining](combining.md).
 
 `..name` inside braces copies every field of that struct into them. A field written in
 the same braces replaces the copied one. Anything said about the field in another piece of

@@ -1,7 +1,8 @@
 # Sets, and names that mention themselves
 
-`in xs` ([Basic syntax](../getting-started/basic-syntax.md)) is the set of the members of a list, so a set can be written as a
-list:
+A set can be written by listing its members, and a name may mention itself in its own
+definition. `in xs` ([Basic syntax](../getting-started/basic-syntax.md)) is the set of the
+members of a list, so a set can be written as a list:
 
 ```graph
 Vowel:   in ["a", "e", "i", "o", "u"];

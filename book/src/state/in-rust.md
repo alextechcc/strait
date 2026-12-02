@@ -19,11 +19,11 @@ let sent = app.handle(In::FrontDoor(Event::Push)); // one event, and what it cau
   `In::Kitchen`), and per collection of handlers made while the program runs, with the key
   (`todos.rows.at[k]` is `In::TodosRows(k, …)`). A variant carries what its input takes: one
   kind's fields, or an `enum` of the kinds when it takes several (`receive: None | Push | Lock |
-  Unlock`). `None` is no variant: it is the thing before any event, which `App::new` is.
-- **`Out`** has one variant per kind that reaches a thing outside (`files`, `clock`,
-  `browser`, an `Entity` of the program nobody handles, or no `to` at all). Where it goes is
-  not in it when that is known when compiling; a reply to a client the request named carries
-  it.
+  Unlock`). `None` is no variant: it is the handler before any event, which `App::new` is.
+- **`Out`** has one variant per kind that reaches a value outside the program (`files`,
+  `clock`, `browser`, an `Entity` of the program nobody handles, or no `to` at all). Where it
+  goes is not in it when that is known when compiling; a reply to a client the request named
+  carries it.
 - **`handle`** returns `Vec<Out>`, and a `Result` only where something can fail as the program
   runs: a whole number past the `Int64` it is kept in, or a run that does not end past the
   host's limit (`graph_runtime::Cascade`).
@@ -41,14 +41,14 @@ Only what can still matter, updated in place: how a field reads its input says h
 | --- | --- |
 | `received.len` | a count, `+= 1` |
 | `[t for t: Toggle in received].len % 2 == 1` | a `bool`, flipped by each |
-| `received is [.., Delete, ..]` | a `bool`, set by the first, or nothing when the thing is dropped once it is true |
+| `received is [.., Delete, ..]` | a `bool`, set by the first, or nothing when the handler is dropped once it is true |
 | `match receive { t: Typed => t.text, None => "" }` | the newest event's field |
 | `notices[0..100]` | a window of the newest hundred (a `VecDeque`) |
 | a field that reads `history[1]` | its value, stepped |
 | a value watched with `Changed` | what it was at the last look, or nothing when that is the state before the run |
 
 A handler's step is a fold, and the compiler writes it as one: a type with a start and a
-step, shared by every thing made from one definition. For the doors of
+step, shared by every handler made from one definition. For the doors of
 [Step by step](machines.md):
 
 ```rust
@@ -112,12 +112,12 @@ pub fn handle(&mut self, event: In) -> Vec<Out> {
 }
 ```
 
-## Things made while the program runs
+## Handlers made while the program runs
 
 Rows keyed by their `Add`'s place are a `BTreeMap` by place: places only grow, so a new row
 is an `insert` at the end, and an event to a row comes with its key. A row whose `deleted`
 became true can change nothing any more, so a `Delete` removes it. For the todo list of
-[Things in a list](things-in-a-list.md):
+[Rows in a list](things-in-a-list.md):
 
 ```rust
 pub enum In { Todos(Add), TodosRows(Place, RowEvent) }
