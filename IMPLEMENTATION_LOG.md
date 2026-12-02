@@ -7894,7 +7894,7 @@ lengths written `Int: >= 0: <= 9223372036854775807`, "a list worked out a member
 Also found: the card of a running page in the browser stops at `E-EVENTS` once the Inputs
 pane has given values (the base commit too; TODO).
 
-**Tests:** graph-compiler `inspect::tests` (`a_value_that_holds_itself_and_its_flow`),
+**Tests** (after merging `book-implementation-wip`): graph-compiler `inspect::tests` (`a_value_that_holds_itself_and_its_flow`), the lib's `the_names_every_program_sees_are_frozen` (the new `tool_…` names),
 `sections` `tooling::` (the card's steps against the compiler's flow); graph-web
 `tests/all/inspect.rs` rewritten for the tree and the flow (`every_field_and_its_flow`,
 `a_handler_and_its_history`, …), `tools.rs` (the flow by `tooling.graph`); graph-lsp (the
