@@ -60,9 +60,12 @@ impl Response {
         let reason = match self.status {
             200 => "OK",
             400 => "Bad Request",
+            403 => "Forbidden",
             404 => "Not Found",
             408 => "Request Timeout",
+            409 => "Conflict",
             413 => "Payload Too Large",
+            500 => "Internal Server Error",
             503 => "Service Unavailable",
             _ => "Error",
         };

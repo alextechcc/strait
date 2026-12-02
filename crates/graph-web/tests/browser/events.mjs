@@ -138,7 +138,7 @@ check(!inside.includes("Add") && !inside.includes("Clicked"), `the kinds the app
 await page.locator("#evkinds .ev-kind", { hasText: /^Add$/ }).click();
 const to = page.locator('#evfields .vfield[data-f="to"] select').first();
 if (await to.count()) check(/todos/.test(await to.evaluate(s => s.options[s.selectedIndex]?.textContent || "")), "Add goes to the todos unless told otherwise");
-await page.locator('#evfields .vfield[data-f="value"] input').first().fill("bread");
+await page.locator('#evfields .vfield[data-f="value"] :is(input, textarea)').first().fill("bread");
 await page.click("#evsend");
 check(await until(async () => await frame().locator("#rows li").count() === 2 && /bread/.test(await frame().locator("#rows").innerText())), "an Add sent from the pane adds a row to the page");
 check(await until(async () => /Add/.test(await rows.first().locator(".ev-sent").innerText()) && /bread/.test(await rows.first().locator(".ev-sent").innerText())), "and is the newest row");

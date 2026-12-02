@@ -22,6 +22,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 async function open(width, height) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   const page = await ctx.newPage();
+  page.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());  // (leaving with unsaved changes: go)
   const errors = []; page.on("pageerror", e => errors.push(e.message));
   await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("graph.book")) localStorage.removeItem(k); });

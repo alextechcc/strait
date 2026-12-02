@@ -118,7 +118,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   const lrow = p => page.locator(`#cells .row.inp[data-p="${p}"]`);
   const members = p => lrow(p).locator(".vrow:not(.vnew)");
   const newRow = p => lrow(p).locator(".vrow.vnew");
-  const values = p => members(p).locator("input.v").evaluateAll(xs => xs.map(x => x.value));
+  const values = p => members(p).locator(":is(input, textarea).v").evaluateAll(xs => xs.map(x => x.value));
   // (the value the store took, as the browser keeps it)
   const taken = p => page.evaluate(p => JSON.stringify(JSON.parse(localStorage.getItem("graph.flow.inputs") || "{}")[p]?.value ?? null), p);
   const until = async (f, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await page.waitForTimeout(150); } return false; };

@@ -13,6 +13,9 @@
 //! requests are answered by `Assistant::handle`: a turn runs on its own thread, and its
 //! events stream on a connection of their own (`/api/assistant/events`).
 //!
+//! The notebooks the page opens and saves are in `--notebooks DIR`, else `GRAPH_NOTEBOOKS`,
+//! else `~/notebooks` (made when missing; `graph_web::files`).
+//!
 //! To see where a request's time goes: `GRAPH_WEB_JOB_TIMES=1` writes how long each job took
 //! on standard error (with `FLOW_TIMES=1`, the warm workers' own times too), and
 //! `GRAPH_WEB_JOB_DUMP=<dir>` writes each job to that directory, to be done again with
@@ -54,13 +57,28 @@ fn main() -> std::io::Result<()> {
     if let Err(e) = assistant.serve_sandbox() {
         eprintln!("graph-web: Codex: {e}");
     }
+    // the notebooks folder (`--notebooks DIR`, taken out too)
+    let notebooks = graph_web::files::Notebooks::dir_from(
+        &mut args,
+        std::env::var("GRAPH_NOTEBOOKS").ok(),
+        std::env::var_os("HOME").map(std::path::PathBuf::from),
+    );
     let addr = args
         .first()
         .cloned()
         .unwrap_or_else(|| "0.0.0.0:8790".to_string());
     let listener = TcpListener::bind(&addr)?;
     println!("graph-web: the REPL is at http://{addr}/");
-    let app = Arc::new(App::new(Limits::default()));
+    let mut app = App::new(Limits::default());
+    match notebooks.map(|d| (graph_web::files::Notebooks::open(&d), d)) {
+        Some((Ok(folder), _)) => {
+            println!("graph-web: notebooks are in {}", folder.dir().display());
+            app = app.with_notebooks(folder);
+        }
+        Some((Err(e), d)) => eprintln!("graph-web: no notebooks folder ({}: {e})", d.display()),
+        None => eprintln!("graph-web: no notebooks folder (no HOME; give --notebooks DIR)"),
+    }
+    let app = Arc::new(app);
     let open = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };

@@ -134,6 +134,12 @@ impl App {
                     None => Response::json(json!({ "error": "no such example" })),
                 };
             }
+            // the notebooks folder (`files.rs`): its notebooks, and one opened as cells
+            ("GET", "/api/files") => return self.list_files(),
+            ("GET", "/api/files/open") => return self.open_file(get(&form(&req.query), "name").unwrap_or("")),
+            // a save is the page's own: it names a session the server keeps (whose cookie a
+            // page of another site does not send), and needs no compile, so no session's lock
+            ("POST", "/api/files/save") => return self.save_file(req),
             _ => {}
         }
         // an event of a page on events takes only that page's lock (`live.rs`)
@@ -278,6 +284,112 @@ impl App {
             resp.set_session = id;
         }
         resp
+    }
+
+    /// The notebooks folder, or the answer that there is none.
+    fn folder(&self) -> Result<&crate::files::Notebooks, Response> {
+        self.notebooks.as_deref().ok_or_else(|| Response {
+            status: 404,
+            ..Response::json(json!({ "error": "this server has no notebooks folder", "code": "E-NO-FOLDER" }))
+        })
+    }
+
+    /// `/api/files`: the folder's notebooks, the newest first (`name`, `modified`: the
+    /// version a save names, `modified_ms`, `size`).
+    pub(crate) fn list_files(&self) -> Response {
+        let folder = match self.folder() {
+            Ok(f) => f,
+            Err(r) => return r,
+        };
+        match folder.list() {
+            Ok(list) => Response::json(json!({
+                "dir": folder.dir().to_string_lossy(),
+                "files": list.iter().map(|e| json!({ "name": e.name, "modified": e.modified, "modified_ms": e.modified_ms, "size": e.size })).collect::<Vec<_>>(),
+            })),
+            Err(e) => file_error(&e),
+        }
+    }
+
+    /// `/api/files/open?name=`: a notebook as `/api/example` gives an example (`cells` as
+    /// written, `notebook`, and the `tabs` of the libraries it includes), with its
+    /// `modified`, the version a save of it names.
+    pub(crate) fn open_file(&self, name: &str) -> Response {
+        let folder = match self.folder() {
+            Ok(f) => f,
+            Err(r) => return r,
+        };
+        match folder.read(name) {
+            Ok((text, modified)) => {
+                let cells = graph_syntax::notebook::cells(&text);
+                Response::json(json!({
+                    "name": name,
+                    "modified": modified,
+                    "cells": cells.iter().map(|c| examples::ExampleCell { code: c.text.clone(), markdown: c.markdown }.as_written()).collect::<Vec<_>>(),
+                    "notebook": cells.iter().map(|c| if c.markdown {
+                        json!({ "code": c.text, "type": "markdown" })
+                    } else {
+                        json!({ "code": c.text })
+                    }).collect::<Vec<_>>(),
+                    "tabs": examples::included_libraries(&text).into_iter()
+                        .map(|(name, cells)| json!({ "name": name, "cells": cells }))
+                        .collect::<Vec<_>>(),
+                }))
+            }
+            Err(e) => file_error(&e),
+        }
+    }
+
+    /// `/api/files/save`: the notebook's cells (`cells`: JSON `[{ code, type? }]`, else the
+    /// session's) written as `.notebook` text (`graph_syntax::notebook::text`) to `name`.
+    /// `modified`: the version the page opened (empty for a name it has not opened);
+    /// `overwrite=1`: write whatever is there. `tabs`: the names of the page's tabs, to say
+    /// which the file does not keep (a library's tab opens again from its `include`).
+    pub(crate) fn save_file(&self, req: &Request) -> Response {
+        let folder = match self.folder() {
+            Ok(f) => f,
+            Err(r) => return r,
+        };
+        let session = req.session.as_ref().and_then(|id| lock(&self.sessions).get(id).map(|k| k.session.clone()));
+        let Some(session) = session else {
+            return Response {
+                status: 403,
+                ..Response::json(json!({ "error": "no session: run the notebook, then save", "code": "E-NO-SESSION" }))
+            };
+        };
+        let f = form(&req.body);
+        let name = get(&f, "name").unwrap_or("");
+        let cells: Vec<graph_syntax::notebook::Cell> = match get(&f, "cells") {
+            Some(text) => match serde_json::from_str::<Value>(text) {
+                Ok(Value::Array(a)) => a
+                    .iter()
+                    .map(|c| graph_syntax::notebook::Cell {
+                        markdown: c["type"] == "markdown",
+                        text: c["code"].as_str().unwrap_or("").to_string(),
+                    })
+                    .collect(),
+                _ => return Response { status: 400, ..Response::json(json!({ "error": "cells is a JSON list of { code, type }" })) },
+            },
+            None => {
+                let s = lock(&session);
+                s.cells
+                    .iter()
+                    .map(|c| match s.markdown.get(&c.id) {
+                        Some(md) => graph_syntax::notebook::Cell { markdown: true, text: md.clone() },
+                        None => graph_syntax::notebook::Cell { markdown: false, text: c.code.clone() },
+                    })
+                    .collect()
+            }
+        };
+        let text = notebook_text(&cells);
+        let opened = get(&f, "modified").filter(|m| !m.is_empty());
+        match folder.write(name, &text, opened, get(&f, "overwrite") == Some("1")) {
+            Ok(modified) => {
+                let tabs: Vec<String> = get(&f, "tabs").and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+                let unsaved: Vec<&String> = tabs.iter().filter(|t| !examples::LIBRARIES.contains(&t.as_str())).collect();
+                Response::json(json!({ "ok": true, "name": name, "modified": modified, "size": text.len(), "unsaved_tabs": unsaved }))
+            }
+            Err(e) => file_error(&e),
+        }
     }
 
     /// Does a job with the session's tabs, the files its cells may include by name, and the
@@ -936,6 +1048,46 @@ pub(crate) fn tabs_of(text: &str) -> Result<Vec<notebook::Tab>, String> {
         out.push(notebook::Tab { name, cells: crate::worker::cells_of(&t["cells"]) });
     }
     Ok(out)
+}
+
+/// A notebook's cells as its file has them (`graph_syntax::notebook::text`, the writer the
+/// examples are read with): each cell without the empty lines at its ends, an empty cell
+/// left out.
+pub fn notebook_text(cells: &[graph_syntax::notebook::Cell]) -> String {
+    let kept: Vec<graph_syntax::notebook::Cell> = cells
+        .iter()
+        .map(|c| {
+            let lines: Vec<&str> = c.text.lines().map(str::trim_end).collect();
+            let first = lines.iter().position(|l| !l.is_empty()).unwrap_or(lines.len());
+            let last = lines.iter().rposition(|l| !l.is_empty()).map_or(first, |k| k + 1);
+            graph_syntax::notebook::Cell { markdown: c.markdown, text: lines[first..last].join("\n") }
+        })
+        .filter(|c| !c.text.trim().is_empty())
+        .collect();
+    if kept.is_empty() {
+        return String::new();
+    }
+    graph_syntax::notebook::text(&kept)
+}
+
+/// A file refused or not found, as the page reads it: `error`, a `code`, and for a conflict
+/// which (`changed` or `exists`) and the file's version now.
+fn file_error(e: &crate::files::FileError) -> Response {
+    use crate::files::FileError::*;
+    let mut v = json!({ "error": e.message() });
+    v["code"] = json!(match e {
+        Refused(_) => "E-FILE-REFUSED",
+        NotFound(_) => "E-FILE-NOT-FOUND",
+        TooLarge(_) => "E-FILE-TOO-LARGE",
+        Changed(_) => "E-FILE-CHANGED",
+        Exists(_) => "E-FILE-EXISTS",
+        Io(_) => "E-FILE-IO",
+    });
+    if let Changed(m) | Exists(m) = e {
+        v["conflict"] = json!(if matches!(e, Changed(_)) { "changed" } else { "exists" });
+        v["modified"] = json!(m);
+    }
+    Response { status: e.status(), ..Response::json(v) }
 }
 
 /// Whether a cell's id is one of the Application tab's questions (`app:Name.field`).

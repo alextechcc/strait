@@ -15,6 +15,9 @@
 //! - **Visualizer**: the steps left for a name (section 13); a step opens the value it
 //!   computes in its cell's preview.
 //! - **Rust**: what `graph!` would write for the session's program.
+//! - **Notebook files**: the notebooks folder (`files.rs`; `--notebooks DIR`,
+//!   `GRAPH_NOTEBOOKS`, else `~/notebooks`), listed, opened as the notebook's cells and
+//!   saved as `.notebook` text (`/api/files`, `/api/files/open`, `/api/files/save`).
 //! - **Show definition** (Ctrl/Cmd+click, Alt+Enter, or a cell's `def` button): where the
 //!   word at a place of a cell is defined, found by the compiler (`definition.rs`,
 //!   `/api/definition`).
@@ -44,6 +47,7 @@ pub mod book;
 pub mod definition;
 pub mod docs;
 pub mod examples;
+pub mod files;
 pub mod library;
 pub mod live;
 pub mod notebook;

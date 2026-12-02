@@ -121,11 +121,11 @@ for (const [label, options] of kinds) {
       await idle(240000, 3);
       const r = await control(name);
       // (a list is added to by typing in its empty row, the last)
-      if (what === "add") await press(r.locator(".vrow.vnew input.v").first());
+      if (what === "add") await press(r.locator(".vrow.vnew :is(input, textarea).v").first());
       else if (what === "tick") await press(r.locator("input[type=checkbox]").first());
       else if (what === "pick") await r.locator("select").nth(k).selectOption({ label: value });
       else {
-        const box = r.locator("input.v").nth(k);
+        const box = r.locator(":is(input, textarea).v").nth(k);
         await press(box);
         await box.fill("");
         await page.keyboard.type(value, { delay: 15 });
@@ -171,7 +171,7 @@ for (const [label, options] of kinds) {
     await page.waitForTimeout(700); await idle();
     s = await state();
     check(s.waits.length === 0 && s.refused.length === 0 && await hint("pair.twice") === "2", `${label}: typed as a composition, it is taken and nothing waits (${JSON.stringify(s.waits)} ${JSON.stringify(s.refused)} ${await hint("pair.twice")})`);
-    const box = row("low").locator("input.v").first();
+    const box = row("low").locator(":is(input, textarea).v").first();
     await press(box); await box.fill(""); await page.keyboard.type("7", { delay: 15 });
     await page.waitForTimeout(700); await idle();
     s = await state();
@@ -180,14 +180,14 @@ for (const [label, options] of kinds) {
     // typed into them, and nothing waits
     await page.reload(); await page.waitForSelector(".cell"); await page.waitForTimeout(800); await idle();
     s = await state();
-    const typedBack = await page.evaluate(() => [...document.querySelectorAll("#cells .row.inp")].map(r => r.dataset.p + "=" + r.querySelector("input.v").value).join());
+    const typedBack = await page.evaluate(() => [...document.querySelectorAll("#cells .row.inp")].map(r => r.dataset.p + "=" + r.querySelector(":is(input, textarea).v").value).join());
     check(typedBack === "low=7,code=ABC", `${label}: the page opened again has its inputs and what was typed (${typedBack})`);
     check(s.waits.length === 0 && s.refused.length === 0 && await hint("pair.twice") === "14", `${label}: and nothing waits (${JSON.stringify(s.waits)} ${JSON.stringify(s.refused)})`);
     // a new notebook starts without them
     await page.click("#reset"); await page.waitForTimeout(500); await idle();
     await page.locator(".cell .cm-content").first().fill("low: Int32: > 0;\npair: { low }");
     await page.waitForTimeout(900); await idle();
-    check(await row("low").locator("input.v").inputValue() === "1", `${label}: a new notebook's inputs start where their sets start`);
+    check(await row("low").locator(":is(input, textarea).v").inputValue() === "1", `${label}: a new notebook's inputs start where their sets start`);
     check(errors.length === 0, `${label}: nothing throws ${JSON.stringify(errors)}`);
   }
   await ctx.close();

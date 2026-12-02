@@ -8705,3 +8705,55 @@ graph-compiler lib and `sections` (new: `the_packed_library_is_the_library_read`
 library`, cargo-graph `examples layout error_corpus targets_compare` (and, before the merge,
 `examples::slow::every_example_program_does_what_it_shows`), graph-codegen `targets`, the slow
 `parse_graph_reads_itself`. Not run: the full tiers.
+
+## 2026-12-02 — The REPL opens and saves notebook files; a text's input box takes new lines (branch `repl-files`)
+
+The designer: "I want the repl to save my notebooks and open them as a file, ctrl+s saves",
+and "there's no way to do \n in the input pane, or multiline strings".
+
+**The notebooks folder** (`crates/graph-web/src/files.rs`): `--notebooks DIR`, else
+`GRAPH_NOTEBOOKS`, else `~/notebooks`, made when missing; `run-repl.sh on` passes
+`GRAPH_NOTEBOOKS` into the service when it is set. A file is a `.notebook` in the format of
+`graph_syntax::notebook` (the examples' format), written by `notebook::text` and read by
+`notebook::cells`. As the server listens on every address: a plain file name ending in
+`.notebook` in the folder itself (no separators, no `..`, not hidden, a short list of
+characters), no symbolic link read, written or followed (`O_NOFOLLOW`), at most 512 KiB,
+written to a hidden temporary file in the folder, flushed and renamed. A file's version is its
+modified time and size: a save names the version it opened and is refused (409, "changed on
+disk since it was opened") when the file is another now, or (a name not opened) when the name
+is taken, unless `overwrite=1`. A save must name a session the server keeps, so a page of
+another site (which sends no `SameSite=Strict` cookie) cannot write.
+
+**Routes** (`routes.rs`): `GET /api/files` (name, `modified`, `modified_ms`, size, the newest
+first), `GET /api/files/open?name=` (as `/api/example`: `cells`, `notebook`, and a tab for each
+library it includes, `examples::included_libraries`), `POST /api/files/save` (`name`, `cells`,
+`modified`, `overwrite`; empty cells and empty lines at a cell's ends left out:
+`routes::notebook_text`).
+
+**The page:** Open… (a list of the folder's notebooks, a search when there are more than six),
+Save, Save as… and New in the toolbar (a line of their own on a phone); Ctrl+S / ⌘S saves
+(the browser's save page prevented), Ctrl+Shift+S saves as; a name is asked in the page (a
+dialog of its own, not `prompt()`); a conflict offers Overwrite / Reload from disk (or
+Replace). The file's name is in the toolbar and the tab's title, with • while the notebook
+differs from what was opened or saved (a key of its cells and its own tabs); leaving then asks
+(`beforeunload`). The browser keeps the file (`graph.file`: name, version, the key saved): a
+reload keeps it, and a page whose session has no cells (the server restarted) opens it again.
+`?open=name.notebook` and `#open=name.notebook` open a notebook (and are taken out of the
+address).
+
+**A text's input box** (the Inputs pane, the Application tab, the Events pane's form, a list's
+rows): a textarea, so Enter is a new line of the text; one line tall at first, as tall as its
+lines up to 8, then it scrolls, and its corner makes it taller; lines not wrapped. In a list's
+row Enter is a new line (not the next row) and Backspace in an empty box still takes the row
+out; several lines pasted into a list of texts are still a member each. In the Events pane's
+form Ctrl+Enter sends (Send's title says so). What is typed is taken raw, as before.
+
+**Tests:** `tests/all/files.rs` (listed, opened with its library tabs, saved and read back to
+the same cells, refused names `../x.notebook` `a/b.notebook` `x.txt` and others, links in the
+folder, no session, changed on disk, a name taken, too large, no folder), `files.rs`'s own unit
+tests (names, the folder from the flag, the environment or home), `tests/all/inputs.rs`
+`a_text_given_with_new_lines_is_that_text` (`"a\nb"` given: `input.len` 3, two parts split at
+`"\n"`), and in a browser `tests/browser/files.mjs` (desktop and phone; run against a server on
+a folder of the test's own). The browser suites that select `input.v` or `input.vtext` now
+select `:is(input, textarea)`; those that reload without a dialog handler accept
+`beforeunload` (and dismiss the rest, as before).

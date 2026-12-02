@@ -20,6 +20,7 @@ const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });
 const page = await browser.newPage();
+page.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());  // (leaving with unsaved changes: go)
 await page.setContent(`<!doctype html><html><body><div id="app"></div></body></html>`);
 await page.addScriptTag({ url: `${base}/assets/graph-patch.js` });
 

@@ -11,6 +11,8 @@
 # so building again does not change the one running until `on` is given again.
 # The assistant pane reads NEWLANG_LLM_KEY_FILE (and the other NEWLANG_LLM_* settings) from the
 # environment `on` is given in, and `assistant.toml` from the REPL's folder, when there is one.
+# Notebooks are opened and saved in ~/notebooks, or in GRAPH_NOTEBOOKS when `on` is given with
+# it set (GRAPH_NOTEBOOKS=/path ./run-repl.sh on PORT).
 set -euo pipefail
 
 unit=newlang-repl
@@ -38,6 +40,12 @@ on)
     for v in $(compgen -e | grep '^NEWLANG_LLM_' || true); do
         env_lines+="Environment=$v=${!v}"$'\n'
     done
+    if [[ -n "${GRAPH_NOTEBOOKS:-}" ]]; then
+        nb="$(realpath -m "$GRAPH_NOTEBOOKS")"
+        # (systemd reads `%` as a specifier and `"` `\` as quoting: escaped)
+        nb="${nb//\\/\\\\}"; nb="${nb//\"/\\\"}"; nb="${nb//%/%%}"
+        env_lines+="Environment=\"GRAPH_NOTEBOOKS=$nb\""$'\n'
+    fi
     cat > "$file" <<EOF
 [Unit]
 Description=newlang web REPL on 0.0.0.0:$port (run-repl.sh)

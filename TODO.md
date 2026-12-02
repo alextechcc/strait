@@ -1315,3 +1315,20 @@ WALKTHROUGH.md.
 - **The other §7 folds**: a `Recurrence` already keeps one running value (`postlude.kept`'s
   `KeptValue` for its `NewestRead`); a scan (a list each of whose members reads the one before,
   `[… for …]` over its own earlier members) kept as its last member is not built.
+
+## The REPL's notebook files: what is left (branch `repl-files`, 2026-12-02)
+
+- **A tab of your own is not in the file.** A `.notebook` keeps the notebook's cells; a
+  library's tab opens again from its `include`, but a tab written in the page (`+ library`'s
+  own files, a `x.graph` tab) is lost on Save (the page says so). Keeping it wants a decision:
+  a file beside the notebook (`x.graph`, which `include "x.graph"` would then read from the
+  folder), or the tab inside the notebook's file.
+- **No rename, delete or folders** from the page: the folder is flat, and a notebook is
+  renamed or deleted on disk.
+- **Anyone who reaches the port reads and writes the folder.** A save must come from a page
+  with a session (a page of another site sends no cookie), but there is no sign-in: on a
+  network shared with others the REPL wants one, or to listen on a private address only.
+- **`tests/browser/files.mjs`** (and the textarea changes in the other suites) is not in a
+  tier: run by hand, as the other browser suites are.
+- **A text's box in a cell's inline slot** stays one line tall (the hint it is in is one line
+  of the editor): a text of several lines is written in the Inputs pane or the Application tab.
