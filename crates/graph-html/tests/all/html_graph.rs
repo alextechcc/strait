@@ -40,7 +40,7 @@ fn a_text_is_escaped_where_it_is_written_and_an_html_is_not() {
     );
     // an `Html` is finished text (book section 10)
     assert_eq!(
-        html("part: Html: t\"<b>{1 + 1}</b>\";", "p: { body: [\"a < b \", part] }"),
+        html("part: Html: f\"<b>{1 + 1}</b>\";", "p: { body: [\"a < b \", part] }"),
         "<p>a &lt; b <b>2</b></p>"
     );
 }

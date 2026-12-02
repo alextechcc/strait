@@ -30,9 +30,9 @@ The values a [statement](basic-syntax.md) can name, and the sets that come with 
 - **A text with holes** is `f"…"`: `f"{n} of {total}"` is the text with the values of `n`
   and `total` written in their places. A hole holds any value of the language, `{c.kind}`
   or `{xs.len + 1}`, and after a `:` how it is written, as in Rust's `format!`:
-  `f"{price:>8.2}"`. `{{` and `}}` are braces. It is the library's `Template`, which keeps
-  the text and the values apart for the structs that want them so (`Html: f"<p>{name}</p>"`
-  escapes `name`), and is its finished text wherever a text is wanted
+  `f"{price:>8.2}"`. `{{` and `}}` are braces. It is the library's `Template`: a `Str`, the
+  text it writes, that also keeps the text and the values apart for the structs that want
+  them so (`Html: f"<p>{name}</p>"` escapes `name`)
   ([Texts with holes](../library/texts-with-holes.md)).
 - `true` and `false` are the two Bools. `and`, `or` and `not` combine them, and the
   comparisons `== != < <= > >=` produce them.

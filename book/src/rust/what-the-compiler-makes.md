@@ -28,7 +28,8 @@ How a name Rust sees looks in Rust is the compiler's choice, unless you choose i
 | a struct whose names arrive with it, like `Prices: { k: Int32 for k in Str }`, that the program only looks names up in | `HashMap<String, i32>`, named as the program names the set (`pub type Prices = HashMap<String, i32>;`) |
 | a number worked out as the program runs | the narrowest of `i32`, `i64` and `i128` that holds every value it can have (`len` of `[T; <= 4]` is an `i32`, a sum of four `Int32`s an `i64`) |
 | `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each id |
-| a `Template`, such as an `Html` | its `value`, a `String` |
+| a `Template` (`f"…"`) | the text it is, a `String` |
+| an `Html` | its `html`, a `String` |
 | a choice of ids, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
 | a visible set of many values of one Rust type narrower than it, like `Count: in 0..=99` or `level: Int32: >= 0` | a type of its own, named for the set, that only its `new` makes (`pub struct Count(i32);`, `Count::new(v) -> Result<Count, Refusal>`); another name of the same set is an alias (`pub type Age = Count;`) |
 | a visible set that is all of its Rust type, like `Byte: in 0..=255` | the type, named: `pub type Byte = u8;`, and no test |
@@ -133,8 +134,8 @@ item of its own; it is used where it is named.
 A field known to be one value, like the `kind` that tells `Inc` from `Dbl`, and a
 computed field, like their `result`, are not stored, so the Rust struct does not hold
 them. A template is kept as the text it makes: its `template` is known, and its `values`
-are what the text is made from, so Rust reads only its `value` (a `String` made with
-`format!`); an `Html` keeps its parts until its `html` is written. `Int` and `Nat` values and
+are what the text is made from, so Rust has only the text it is (a `String` made
+with `format!`); an `Html` keeps its parts until its `html` is written. `Int` and `Nat` values and
 fields that hold sets have no default Rust form: what uses them must be known when the
 program is compiled, or given a store with `Name.build.rust: "rust::Path";`.
 

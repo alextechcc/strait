@@ -297,7 +297,8 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "split" => &[("parts", ProvidedOp::Split)],
         "join" => &[("text", ProvidedOp::Join)],
         "replace" => &[("text_after", ProvidedOp::Replace)],
-        "Template" => &[("value", ProvidedOp::Format)],
+        "format" => &[("value", ProvidedOp::Format)],
+        "Template" => &[("text", ProvidedOp::Format)],
         "same" => &[("value", ProvidedOp::Same)],
         "get" => &[("value", ProvidedOp::Get)],
         "starts_with" => &[("value", ProvidedOp::TextTest(At::Start))],
@@ -364,36 +365,33 @@ impl Ev {
         sv: &Rc<StructV>,
         span: Span,
     ) -> R<Option<V>> {
+        // (a template given where a text is read is the text it is, `templates.rs`)
         let get = |ev: &mut Ev, f: &str| -> R<V> {
             let v = ev.field(sv, f, span)?;
-            ev.need(v, span)
+            let v = ev.need(v, span)?;
+            ev.as_text(v, span)
         };
         Ok(Some(match op {
             ProvidedOp::Extern(i) => return self.extern_value(i, sv, span).map(Some),
             ProvidedOp::Program => return self.program_of(sv, span).map(Some),
             ProvidedOp::ProgramErrors => return self.program_errors(sv, span).map(Some),
             ProvidedOp::Format => {
-                let t = get(self, "template")?;
-                if t.is_never() {
-                    return Ok(Some(V::Never));
+                // `format`'s `value` from `text` and `with`; a template's `text` (the text it
+                // is) from `template` and `values`, met with a text it was narrowed to
+                // (`templates.rs`)
+                let template = sv.has("template") && sv.has("values");
+                let (tf, wf) = if template { ("template", "values") } else { ("text", "with") };
+                let r = self.provided_format(sv, tf, wf, span)?;
+                if template {
+                    let given = sv.pieces.iter().find_map(|p| match p {
+                        Piece::Given { name, val } if name == "text" => Some(val.clone()),
+                        _ => None,
+                    });
+                    if let (Some(g), Some(r)) = (given, &r) {
+                        return self.meet(r.clone(), g, span).map(Some);
+                    }
                 }
-                // (sets that hold no term, kept as they are where nothing is given later
-                // (`field_end`): needed, they would be made one member given later)
-                let w = self.field(sv, "values", span)?;
-                let w = if super::residual::sets_without_term(&w) { w } else { self.need(w, span)? };
-                if w.is_never() {
-                    return Ok(Some(V::Never));
-                }
-                let Some(t) = known_text(&t) else {
-                    return unsupported(span, "`format` with a text that is a set of many texts");
-                };
-                let Some(items) = self.list_items(&w, span)? else {
-                    return unsupported(span, "`format` with a list that is a set of many lists");
-                };
-                match self.format_text(&t, &items, span)? {
-                    Some(s) => text(s),
-                    None => self.res_format(&t, &items, span)?,
-                }
+                return Ok(r);
             }
             ProvidedOp::Split => {
                 let (t, b) = (get(self, "text")?, get(self, "by")?);
@@ -425,9 +423,14 @@ impl Ev {
                     if let (Some((c, off)), true) = (super::texts::as_chars(&p), by.is_empty()) {
                         return Ok(Some(super::texts::spelt(c, off)));
                     }
-                    if self.known(&p) {
+                    if self.known(&p) || self.list_items(&p, span)?.is_some_and(|xs| xs.iter().any(super::templates::text_template)) {
                         if let Some(items) = self.list_items(&p, span)? {
-                            let parts: Option<Vec<Rc<str>>> = items.iter().map(rc_text).collect();
+                            let mut texts = Vec::with_capacity(items.len());
+                            for x in items {
+                                let x = self.need(x, span)?;
+                                texts.push(self.as_text(x, span)?);
+                            }
+                            let parts: Option<Vec<Rc<str>>> = texts.iter().map(rc_text).collect();
                             if let Some(parts) = parts {
                                 let strs: Vec<&str> = parts.iter().map(|s| &**s).collect();
                                 return Ok(Some(text(strs.join(&*by))));
@@ -1354,6 +1357,34 @@ impl Ev {
     }
 
     // ------------------------------------------------------------------ format
+
+    /// Rust's `format!` of the text in the field `tf` with each `{}` filled from the list in
+    /// `wf`: `format`'s `value`, a template's `text`.
+    fn provided_format(&mut self, sv: &Rc<StructV>, tf: &str, wf: &str, span: Span) -> R<Option<V>> {
+        let t = self.field(sv, tf, span)?;
+        let t = self.need(t, span)?;
+        let t = self.as_text(t, span)?;
+        if t.is_never() {
+            return Ok(Some(V::Never));
+        }
+        // (sets that hold no term, kept as they are where nothing is given later
+        // (`field_end`): needed, they would be made one member given later)
+        let w = self.field(sv, wf, span)?;
+        let w = if super::residual::sets_without_term(&w) { w } else { self.need(w, span)? };
+        if w.is_never() {
+            return Ok(Some(V::Never));
+        }
+        let Some(t) = known_text(&t) else {
+            return unsupported(span, "`format` with a text that is a set of many texts");
+        };
+        let Some(items) = self.list_items(&w, span)? else {
+            return unsupported(span, "`format` with a list that is a set of many lists");
+        };
+        Ok(Some(match self.format_text(&t, &items, span)? {
+            Some(s) => text(s),
+            None => self.res_format(&t, &items, span)?,
+        }))
+    }
 
     /// Rust's `format!` (section 10): `{}` reads `display`, `{:?}` reads `repr`, with Rust's
     /// whole spec (`fmtspec`). `None` when a value is not known.

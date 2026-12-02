@@ -646,10 +646,10 @@ fn names_in_a_hole_are_those_where_the_text_is() {
         ex(r#"f"{template} {values} {^template} {[template for template in xs]} {({ template }).template}""#),
         r#"(Template: { template: "{} {} {} {} {}", values: [^template, ^values, ^^template, [template for template in xs], { template: ^^template }.template] })"#
     );
-    // `text` and `with` are names like any other there
+    // so is `text`, the template's own text; `with` is a name like any other there
     assert_eq!(
         ex(r#"f"{text} {with}""#),
-        r#"(Template: { template: "{} {}", values: [text, with] })"#
+        r#"(Template: { template: "{} {}", values: [^text, with] })"#
     );
 }
 
@@ -691,10 +691,7 @@ fn errors_in_a_hole_point_at_its_code() {
     let Item::Statement(s) = &p.items[1] else {
         panic!()
     };
-    let ExprKind::Field { base, .. } = &s.right.kind else {
-        panic!()
-    };
-    let ExprKind::Binary { right, .. } = &base.kind else {
+    let ExprKind::Binary { right, .. } = &s.right.kind else {
         panic!()
     };
     let ExprKind::Struct { entries } = &right.kind else {

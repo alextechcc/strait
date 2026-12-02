@@ -1020,12 +1020,12 @@ cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]
     shows(src, "same", "\"3 of 12\"");
     shows(src, "cell", "\"[    25%]\"");
     shows(
-        &format!("{src}r: t\"{{n}} of {{total}}\";"),
+        &format!("{src}r: f\"{{n}} of {{total}}\".template;"),
         "r",
-        "{ text: \"{} of {}\", with: [3, 12] }",
+        "\"{} of {}\"",
     );
     // the template example
-    let page = "page: { name: \"hello\", html: Html: t\"<p>{name}</p>\" };";
+    let page = "page: { name: \"hello\", html: Html: f\"<p>{name}</p>\" };";
     shows(
         &format!("{page}r: page.html.html;"),
         "r",
@@ -1033,7 +1033,7 @@ cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]
     );
     // an `Html` in a hole of another is put in as its `html`, its finished text
     let parts =
-        "name: \"hello\";\npart: Html: t\"<b>{name}</b>\";\nwhole: Html: t\"<p>{part}</p>\";";
+        "name: \"hello\";\npart: Html: f\"<b>{name}</b>\";\nwhole: Html: f\"<p>{part}</p>\";";
     shows(
         &format!("{parts}r: whole.html;"),
         "r",
@@ -1043,12 +1043,12 @@ cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]
     shows(&format!("{parts}r: whole is Html;"), "r", "true");
     // a text in a hole of an `Html` is escaped; in a `Template` it is written as it is
     shows(
-        "w: \"<i>\";\nr: (Html: t\"<p>{w}</p>\").html;",
+        "w: \"<i>\";\nr: (Html: f\"<p>{w}</p>\").html;",
         "r",
         "\"<p>&lt;i&gt;</p>\"",
     );
     shows(
-        "w: \"<i>\";\nr: (Template: t\"<p>{w}</p>\").value;",
+        "w: \"<i>\";\nr: f\"<p>{w}</p>\";",
         "r",
         "\"<p><i></p>\"",
     );

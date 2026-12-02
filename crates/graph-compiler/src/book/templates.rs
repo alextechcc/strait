@@ -1,69 +1,73 @@
-//! A text with holes, `f"…"`, is the library's `Template` (OPEN_QUESTIONS 137 and 138): a
-//! struct that keeps its parts, `template` and `values`, and works out its finished text,
-//! `value` (Rust's `format!`, the library's provided part). A template is a text: where a
-//! text is wanted it is its `value`, so an `f"…"` read only as a text is that text, and all the
-//! evaluator knows of it is kept (`f"{points} points"` is the texts ending in " points").
+//! A text with holes, `f"…"`, is the library's `Template` (OPEN_QUESTIONS 137, 138 and 139): a
+//! value that keeps its parts, `template` and `values`, and is a `Str`, the text those parts
+//! write. Nothing is converted: a template is a member of `Str`, so it compares, matches,
+//! hashes and is shown by its finished text, and narrowing it by a set of texts gives the
+//! template back, its text narrowed (or no value). The finished text is worked out by Rust's
+//! `format!` (the library's provided `text` of `Template`), and the evaluator keeps all it
+//! knows of it: `f"{points} points"` is the texts ending in " points".
 //!
-//! "Where a text is wanted" is everywhere a text is told apart from other values:
+//! The evaluator knows a template as it knows a list (`Empty` and `Cons`, `forc.rs`): by what
+//! made it, here `Template`'s provided `text`, which every value made with `Template` holds.
+//! Where a native step works on a text (`split`, `join`, `replace`, `contains`, a regex, a
+//! map's key, a comparison, a text's own fields, a hole), it reads a template's
+//! finished text: the template is that text.
 //!
-//! - a set it is asked to be in, or met with, that holds texts (`Str`, `"on"`, `r"[a-z]+"`, a
-//!   `match` arm's pattern, a field's set, the members of `[Str; _]`): it is there as its text
-//!   (`fits` and `meet`, `sets.rs`); a set of structs (`{ template: Str }`, `Html`) has it as
-//!   the struct it is;
-//! - `==` and the other comparisons (`opfields.rs`);
-//! - a field it does not have of its own: a text's (`len`, `upper`, `chars`, …, `eval.rs`);
-//! - a hole of another template, which writes it (`residual.rs`, `library.rs`);
-//! - what is shown of it, and what Rust is given of it (`view.rs`, `lower.rs`).
-//!
-//! The evaluator knows a template as it knows a list (`Empty` and `Cons`, `forc.rs`): by
-//! what made it, here the library's provided `value` of `Template`, which every value made
-//! with `Template` holds. A template that gives a `display` of its own (`Html: f"…"`, whose
-//! display is its `html`) is written as that display and is not a text: HTML is not a text.
+//! A struct set is not a set of texts, so a struct set met with a template (`Html: f"…"`)
+//! narrows by what the template holds, its members `template` and `values`: what is made is a
+//! struct of that set (an `Html`, which is markup, not a text), not a template.
 
 use super::eval::{Ev, R};
 use super::library::ProvidedOp;
 use super::val::*;
 use crate::value::{Desc, Value};
 use proc_macro2::Span;
+use std::rc::Rc;
 
-/// Whether `sv` was made with the library's `Template` (it holds `Template`'s provided
-/// `value`).
-pub(crate) fn is_template(sv: &StructV) -> bool {
+/// Where `Template`'s provided `text` is among the pieces of `sv`, when `sv` was made with
+/// `Template`.
+fn text_piece(sv: &StructV) -> Option<usize> {
     sv.pieces
         .iter()
-        .any(|p| matches!(p, Piece::Provided { op: ProvidedOp::Format, .. }))
+        .position(|p| matches!(p, Piece::Provided { name, op: ProvidedOp::Format } if name == "text"))
 }
 
-/// Whether `sv` is a template that is a text: one with no `display` of its own.
-pub(crate) fn is_text_template(sv: &StructV) -> bool {
-    is_template(sv) && !sv.has("display")
+/// Whether `sv` was made with the library's `Template`: a template, a member of `Str`.
+pub(crate) fn is_template(sv: &StructV) -> bool {
+    text_piece(sv).is_some()
 }
 
-/// Whether a value is a template that is a text.
+/// Whether a value is a template.
 pub(crate) fn text_template(v: &V) -> bool {
-    matches!(v, V::Struct(sv) if is_text_template(sv))
+    matches!(v, V::Struct(sv) if is_template(sv))
 }
 
-/// Whether every member of the set `s` is a text (as far as its form says): a template is met
-/// with it as the text it is.
+/// What a template holds of its own, without `Template`'s pieces: the givens it was written
+/// with (`{ template: "…", values: [ … ] }`) and anything that narrowed it after.
+pub(crate) fn template_parts(sv: &StructV) -> Option<Vec<Piece>> {
+    let at = text_piece(sv)?;
+    Some(sv.pieces[at + 1..].to_vec())
+}
+
+/// Whether every member of the set `s` is a text (as far as its form says).
 pub(crate) fn texts_only(s: &V) -> bool {
     match s {
         V::Val(Value::Str(_)) | V::Regex(_) => true,
         V::Ty(d) => matches!(**d, Desc::Str),
         V::Res(_, x) | V::Guarded(_, x) | V::Held(x) => texts_only(x),
+        V::Listed(l) => texts_only(&l.members),
         V::Choice(_, a, b) => texts_only(a) && texts_only(b),
         V::Union(xs) | V::Inter(xs) => !xs.is_empty() && xs.iter().all(texts_only),
         _ => false,
     }
 }
 
-/// Whether the set `s` may hold a struct (as far as its form says): a template is asked to be
-/// in it as the struct it is, too.
+/// Whether the set `s` may hold a struct (as far as its form says).
 pub(crate) fn may_hold_structs(s: &V) -> bool {
     match s {
         V::Val(_) | V::Regex(_) | V::Ty(_) | V::Num(_) | V::Never | V::List(_) | V::ListSet(_)
         | V::Seq(_) | V::Gen(..) | V::Sect(_) | V::Cmp(..) => false,
-        V::Res(_, x) | V::Guarded(_, x) => may_hold_structs(x),
+        V::Res(_, x) | V::Guarded(_, x) | V::Held(x) => may_hold_structs(x),
+        V::Listed(l) => may_hold_structs(&l.members),
         V::Choice(_, a, b) => may_hold_structs(a) || may_hold_structs(b),
         V::Union(xs) => xs.iter().any(may_hold_structs),
         V::Inter(xs) => xs.iter().all(may_hold_structs),
@@ -72,20 +76,22 @@ pub(crate) fn may_hold_structs(s: &V) -> bool {
 }
 
 impl Ev {
-    /// The text a template that is a text is: its `value`. `None` for any other value.
+    /// The finished text of a template: the text it is. `None` for any other value.
     pub(crate) fn template_text(&mut self, v: &V, span: Span) -> R<Option<V>> {
         match v {
-            V::Struct(sv) if is_text_template(sv) => {
-                let sv = sv.clone();
-                let t = self.field(&sv, "value", span)?;
-                Ok(Some(self.need(t, span)?))
+            V::Struct(sv) if is_template(sv) => {
+                // (read as any field of a value is, the value needed first: a template met
+                // before with the same parts is its twin, its text worked out once)
+                // (its text as it is: a set of texts stays the set, not made one member given
+                // later)
+                Ok(Some(self.read_struct_field(sv.clone(), "text", span)?))
             }
             _ => Ok(None),
         }
     }
 
-    /// The text a template that is a text is, where nothing can fail (what is shown or written
-    /// of it): `None` for any other value, or when its text cannot be worked out.
+    /// The same, where nothing can fail (what is shown or written of it): `None` for any
+    /// other value, or when its text cannot be worked out.
     pub(crate) fn template_text_quiet(&mut self, v: &V) -> Option<V> {
         if !text_template(v) {
             return None;
@@ -93,11 +99,89 @@ impl Ev {
         self.template_text(v, Span::call_site()).ok().flatten()
     }
 
-    /// `v`, or the text it is when it is a template that is a text.
+    /// The text a native step on texts reads of `v`: a template's finished text, else `v`.
     pub(crate) fn as_text(&mut self, v: V, span: Span) -> R<V> {
         Ok(match self.template_text(&v, span)? {
-            Some(t) => t,
+            // (needed, as what a native step reads is; a set of texts with no term stays the
+            // set, `residual.rs`)
+            Some(t) if super::residual::set_without_term(&t) => t,
+            Some(t) => self.need(t, span)?,
             None => v,
         })
+    }
+
+    /// A template narrowed to the texts `texts`: the template itself when its finished text is
+    /// in them, no value when none of it is, else the template whose text is known to be in
+    /// both (a `text` given beside `Template`'s provided one, which the provided answer meets).
+    pub(crate) fn narrow_template(&mut self, sv: &Rc<StructV>, texts: V, span: Span) -> R<V> {
+        let tpl = V::Struct(sv.clone());
+        let text = self.template_text(&tpl, span)?.unwrap_or(V::Never);
+        if text.is_never() {
+            return Ok(V::Never);
+        }
+        if self.fits(&text, &texts, span)? == Fit::Yes {
+            return Ok(tpl);
+        }
+        let m = self.meet(text, texts, span)?;
+        if m.is_never() {
+            return Ok(V::Never);
+        }
+        let Some(at) = text_piece(sv) else { return Ok(tpl) };
+        let mut pieces = sv.pieces.clone();
+        pieces.insert(at, Piece::Given { name: "text".into(), val: m });
+        Ok(V::Struct(StructV::new(pieces, None, &self.made)))
+    }
+
+    /// A struct set met with a template: the set narrowed by what the template holds of its
+    /// own (`template`, `values`), a struct of that set and no template.
+    pub(crate) fn struct_of_template_parts(&mut self, sv: &StructV) -> Option<V> {
+        let parts = template_parts(sv)?;
+        Some(V::Struct(StructV::new(parts, None, &self.made)))
+    }
+
+    /// A value as Rust holds it, where a template is the text it is (`lower.rs`): each
+    /// template in it, through run-time choices and lists, its finished text.
+    pub(crate) fn texts_for_rust(&mut self, v: V) -> V {
+        match v {
+            V::Struct(_) if text_template(&v) => self.template_text_quiet(&v).unwrap_or(v),
+            V::Choice(c, a, b) if holds_template(&a) || holds_template(&b) => {
+                let a = self.texts_for_rust((*a).clone());
+                let b = self.texts_for_rust((*b).clone());
+                V::Choice(c, Rc::new(a), Rc::new(b))
+            }
+            V::Guarded(c, x) if holds_template(&x) => {
+                let x = self.texts_for_rust((*x).clone());
+                V::Guarded(c, Rc::new(x))
+            }
+            V::List(l) if l.items.iter().any(holds_template) => {
+                let items = l.items.iter().map(|x| self.texts_for_rust(x.clone())).collect();
+                V::List(Rc::new(ListV { items, tail: l.tail.clone() }))
+            }
+            other => other,
+        }
+    }
+
+    /// A field of a struct as Rust holds it (`texts_for_rust`).
+    pub(crate) fn field_for_rust(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
+        let v = self.field(sv, f, span)?;
+        let was_template = text_template(&v);
+        let v = self.texts_for_rust(v);
+        // (the text's step is named for the field, as a value not known is where it is first
+        // read: `eval.rs`, `get_field`)
+        if let (true, V::Res(t, _)) = (was_template, &v) {
+            self.cx.name_term(*t, f, false);
+        }
+        Ok(v)
+    }
+}
+
+/// Whether a value holds a template, through run-time choices and lists.
+fn holds_template(v: &V) -> bool {
+    match v {
+        V::Struct(_) => text_template(v),
+        V::Choice(_, a, b) => holds_template(a) || holds_template(b),
+        V::Guarded(_, x) => holds_template(x),
+        V::List(l) => l.items.iter().any(holds_template),
+        _ => false,
     }
 }

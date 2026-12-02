@@ -588,28 +588,35 @@ impl Ev {
 
     fn meet_inner(&mut self, a: V, b: V, span: Span) -> R<V> {
         use V::*;
-        // a template that is a text, met with a set that holds texts: its text in that set
-        // (a set of structs meets it as the struct it is, `templates.rs`)
+        // a template (`f"…"`) is a `Str` (`templates.rs`): met with a set of texts it is the
+        // template still, its text narrowed; a struct set met with one narrows by what the
+        // template holds (`template`, `values`), and is no template (`Html: f"…"`)
         for (x, y) in [(&a, &b), (&b, &a)] {
-            if super::templates::text_template(x) && !matches!(y, Any | Struct(_) | Rec(_)) {
-                // (a name of the file that is a set, as the set it names)
-                let named = match y {
-                    Lazy(i) => self.resolve_lazy(*i).ok().flatten(),
-                    _ => None,
-                };
-                let y_set = named.as_ref().unwrap_or(y);
-                if matches!(y_set, Struct(_) | Rec(_)) {
-                    continue;
+            let Struct(tv) = x else { continue };
+            if !super::templates::is_template(tv) || matches!(y, Any) || super::templates::text_template(y) {
+                continue;
+            }
+            // (a name of the file that is a set, as the set it names)
+            let named = match y {
+                Lazy(i) => self.resolve_lazy(*i).ok().flatten(),
+                _ => None,
+            };
+            let y_set = named.as_ref().unwrap_or(y);
+            if matches!(y_set, Struct(_) | Rec(_)) {
+                if super::templates::template_parts(tv).is_some_and(|p| !p.is_empty()) {
+                    if let Some(parts) = self.struct_of_template_parts(tv) {
+                        return self.meet(y.clone(), parts, span);
+                    }
                 }
-                if super::templates::texts_only(y_set) || !super::templates::may_hold_structs(y_set) {
-                    let t = self.template_text(x, span)?.unwrap_or(Never);
-                    return self.meet(t, y.clone(), span);
-                }
-                let t = self.template_text(x, span)?.unwrap_or(Never);
-                let m = self.meet(t, y.clone(), span)?;
-                if !m.is_never() {
-                    return Ok(m);
-                }
+                continue;
+            }
+            let tv = tv.clone();
+            if super::templates::texts_only(y_set) || !super::templates::may_hold_structs(y_set) {
+                return self.narrow_template(&tv, y.clone(), span);
+            }
+            let m = self.narrow_template(&tv, y.clone(), span)?;
+            if !m.is_never() {
+                return Ok(m);
             }
         }
         // what is met most, decided at once: a number in a range of numbers it is in (`n: Nat`
@@ -1231,8 +1238,8 @@ impl Ev {
     }
 
     fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
-        // a template that is a text is in a set of texts as its text, and in a set of structs
-        // as the struct it is (`templates.rs`)
+        // a template is a `Str` (`templates.rs`): in a set of texts by its finished text, and
+        // in a set of structs by what it holds
         if super::templates::text_template(v) && !matches!(s, V::Any | V::Struct(_) | V::Rec(_)) {
             let t = self.template_text(v, span)?.unwrap_or(V::Never);
             let as_text = self.fits(&t, s, span)?;

@@ -717,39 +717,55 @@ every event).
   steps, are roots of the event collector** (`ins.things`, `ins.pasts`): the runtime reads them
   again at the next event.
 
-### Choices taken while building `fstring-template` (OPEN_QUESTIONS 137 and 138; recorded here)
+### Choices taken while building `fstring-template` (OPEN_QUESTIONS 137 to 139; recorded here)
 
 - **`f"…"` is `Template: { template: "…", values: [ … ] }`**, in the Rust parser
-  (`parse/holes.rs`) and in `parse.graph` (`parse_template_node`) alike: the struct given its
-  parts, narrowed by the library's `Template`. A hole's `template` or `values` is written with
-  one `^` more (it was `text` and `with`). `t"…"` is gone from both parsers, the formatter,
-  the highlighters (terminal, web, book, tree-sitter: `template_start` is `f"` only).
-- **`Template: { template: Str, values: List, value: Str }`, its `value` provided** (Rust's
-  `format!`, `ProvidedOp::Format`, which `format` held before). `format` is written over it,
-  `format: { text, with, value: (Template: { template: text, values: with }).value }`, so the
-  long form stays and nothing is provided twice. An `f"…"` read as a text is one struct and one
-  provided field, as `(format: …).value` was: the lexer and the parser measured no slower.
-- **A template is a text** (OPEN_QUESTIONS 138 (a), `templates.rs`). The evaluator knows a
-  value made with `Template` by the provided `value` it holds (`is_template`), as it knows a
-  list by `Empty` and `Cons`; one with no `display` of its own is a text. Where a text is told
-  apart it is its `value`: `fits` (a set of structs as the struct, any other as the text, and
-  `Yes` if either holds), `meet` (a set that holds texts meets the text; a struct or a struct
-  pattern meets the struct), `comparison`, a field it does not have (`get_field_of`, before
-  the library's fields of a value), a hole (`format_hole`, and a struct's `display` that is a
-  template), `show_value`, `view_shape`, the card (`node_of`), `set_text`, `to_desc`,
-  `term_of` and `materialize` (Rust is given its text). Its own fields (`template`, `values`,
-  `value`) are read as a struct's.
-- **`Html` is its own struct with a template's parts** (OPEN_QUESTIONS 138 (i)):
-  `{ content_type, template, values, html, display: html }`, not a narrowing of `Template`.
-  `Html: f"…"` is both, and its own `display` makes it no text (HTML is not a text: its text is
-  `html`). Elements, components, `document` and `keyed_rows` give `template` and `values` as
-  fields, as they gave `text` and `with`: an element made with `f"…"` would hold `Template`'s
-  `value`, which meets its `value` attribute. The attributes `attrs_of` writes are
-  `Html: f" {name}=\"{words}\""`.
-- **The events lowering (`graph-codegen/src/events.rs`) reads an `f"…"` where it is written
-  as its `value`** (the literal `Template: { … }` as an expression), and makes it a struct only
-  where it is narrowed further (`Html: f"…"`, `make_value`): the Rust it writes is the same
-  `format!`.
+  (`parse/holes.rs`) and in `parse.graph` (`parse_template_node`) alike. A hole's `template`,
+  `values` or `text` is written with one `^` more (it was `text` and `with`). `t"…"` is gone
+  from both parsers, the formatter, the `graph!` prefix spacing and the highlighters
+  (terminal, web, book, tree-sitter: `template_start` is `f"` only).
+- **`Template: { template: Str, values: List, text: Str }`**, its `text` provided (Rust's
+  `format!`, the same `ProvidedOp::Format` as `format`'s `value`, reading `template` and
+  `values`). No member is named `value` (question 139). `format` is unchanged.
+- **A template is a `Str`** (`templates.rs`), as a list is a struct made with `Empty` or
+  `Cons`: the evaluator knows one by `Template`'s provided `text` among its pieces. Nothing
+  is converted. `fits` asks a set of texts about its text (and a set of structs about the
+  template); `meet` with a set of texts gives the template itself when its text is in the
+  set, no value when none is, else the template with a `text` given beside the provided one
+  (the provided answer meets it: `narrow_template`). Native steps on texts look through it
+  to its text: the provided `split`/`join`/`replace`/`contains`/… (the library's `get`, and
+  each member of `join`'s `parts`), comparisons, a text's fields it does not have itself,
+  holes, map keys, regexes (through `fits`), showing,
+  the card, `set_text`, `to_desc`, `term_of`, `materialize` (Rust is given its text), and the
+  data handed out (`look`, events' `data_of`, syntax data, postlude texts), and what is left
+  for run time and given to Rust (`left.rs`, `lower.rs`'s `field_for_rust`, a run-time choice
+  of templates is a choice of texts). A twin's key goes by a template's parts, not its text:
+  the text follows from them, and working it out to key a twin read fields still being worked
+  out (the page's button `body: f"{count}"` came out with no text).
+- **A struct set met with a template narrows by what the template holds** (its pieces after
+  `Template`'s: the givens it was written with), and the result is no template:
+  `Html: f"…"` is an `Html`, markup, not a `Str`. So html.graph's `words: Str` arms never take
+  an `Html` and `joined_texts` never glues one, with no special case. `Html: { content_type,
+  template, values, html, display: html }`, its `html` from `format`.
+- **Elements are written with an f-string**: `Element: e: Html: f"<{e.element}{(attrs_of: { of:
+  e }).attrs}>{[inside for \"body\": inside in e]}</{e.element}>": { element: Str, … }`
+  (`VoidElement` alike). A hole reads `e.element`: the f-string's braces are not the element's.
+  With no `value` on `Template`, an element's `value` attribute is its own.
+- **A template's `text` is not checked where the template is needed** (`strict.rs`): it is
+  worked out where it is read, as a list's derived fields are, through the template needed
+  (`read_struct_field`, so a template met before with the same parts is its twin), and kept
+  as it is: a set of texts with no term (`f"{p}{Str}"`, every hole a set) stays that set,
+  never made one member given later (making one cost the lexer 1.3 G instructions and 55 MB
+  of terms over 60,000 chars). Such a template goes through a `match` or an `is` as that set
+  (`matching.rs`), as the set itself did; a native step reads its text needed (`as_text`).
+- **A set that may hold structs is asked about a template as a struct too** (`fits`), but a
+  set read through a name (`Lazy`) or made from a list (`Listed`) is looked through first: the
+  lexer's `Symbol: in operators.symbols` holds texts only.
+- **The events lowering** (`graph-codegen/src/events.rs`) writes an `f"…"` where it is written
+  as its text (`format!`, `lib_value` of `Template`), and makes it a struct only where it is
+  narrowed by a struct set; `format` stays as it was. The Rust it writes is the same.
+- **The notebook shows a template as the text it is**, with no preview of its own; an `Html`
+  previews as a page.
 
 ## 8. Tooling as one graphlang program
 

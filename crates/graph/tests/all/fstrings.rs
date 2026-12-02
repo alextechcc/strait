@@ -1,5 +1,5 @@
-//! `f"…"` (book sections 2 and 10, OPEN_QUESTIONS 137): a text with holes, the library's
-//! `Template`, a text wherever a text is wanted. Each `f"…"` gives exactly what the long form
+//! `f"…"` (book sections 2 and 10, OPEN_QUESTIONS 137 to 139): a text with holes, the
+//! library's `Template`, which is a `Str`. Each `f"…"` gives exactly what the long form
 //! of `format` gives: known values, values that arrive from Rust, and what is left for run
 //! time.
 
@@ -49,7 +49,7 @@ fn an_f_text_is_its_format() {
 fn an_f_text_is_a_template_that_keeps_its_parts() {
     same(
         VALUES,
-        "(Template: { template: \"{}-{}\", values: [a, b] }).value",
+        "Template: { template: \"{}-{}\", values: [a, b] }",
         "f\"{a}-{b}\"",
         "\"2-three\"",
     );
@@ -64,14 +64,14 @@ fn an_f_text_is_a_template_that_keeps_its_parts() {
         "[2, \"three\"]",
     );
     shows(
-        &format!("{VALUES}r: f\"<p>{{b}}</p>\".value;"),
+        &format!("{VALUES}r: f\"<p>{{b}}</p>\".text;"),
         "r",
         "\"<p>three</p>\"",
     );
 }
 
 #[test]
-fn a_template_is_a_text_where_a_text_is_wanted() {
+fn a_template_is_a_str() {
     let f = |e: &str| value(&format!("{VALUES}t: f\"{{a}} of {{b}}\";\nr: {e};"), "r");
     // shown as its text
     assert_eq!(f("t"), "\"2 of three\"");
@@ -84,7 +84,9 @@ fn a_template_is_a_text_where_a_text_is_wanted() {
     assert_eq!(f("t.len"), "10");
     assert_eq!(f("t.upper"), "\"2 OF THREE\"");
     assert_eq!(f("t.chars[0]"), "\"2\"");
-    // matched against texts and sets of texts
+    // matched against texts and sets of texts, and narrowed by them: still the template
+    assert_eq!(f("(Str: t).template"), "\"{} of {}\"");
+    assert_eq!(f("(r\"[0-9] of [a-z]+\": t).values.len"), "2");
     assert_eq!(f("match t { \"2 of three\" => 1, _ => 2 }"), "1");
     assert_eq!(f("match t { s: Str => s.len, _ => 0 }"), "10");
     assert_eq!(f("t is Str"), "true");
@@ -94,9 +96,13 @@ fn a_template_is_a_text_where_a_text_is_wanted() {
     assert_eq!(f("(join: { parts: [t, f\"{a}\"], by: \"; \" }).text"), "\"2 of three; 2\"");
     assert_eq!(f("f\"[{t}]\""), "\"[2 of three]\"");
     assert_eq!(f("f\"[{t:?}]\""), "\"[\\\"2 of three\\\"]\"");
-    // as the struct it is, too
+    // its own members
     assert_eq!(f("t is { template: Str }"), "true");
     assert_eq!(f("t.values.len"), "2");
+    // `Html` reads its parts, and is markup, no `Str`
+    assert_eq!(f("(Html: f\"<b>{b}&{a}</b>\").html"), "\"<b>three&2</b>\"");
+    assert_eq!(f("(Html: f\"<b>{\\\"<\\\"}</b>\").html"), "\"<b>&lt;</b>\"");
+    assert_eq!(f("(Html: f\"<b>{b}</b>\") is Str"), "false");
 }
 
 #[test]
@@ -162,7 +168,7 @@ fn templates_and_values_in_a_hole_are_those_around_it() {
         "r",
         "\"outer-w-[]-outer\"",
     );
-    // `text` and `with` are names like any other there
+    // and so is `text`; `with` is a name like any other there
     shows("text: \"t\"; with: \"w\"; r: f\"{text}-{with}\";", "r", "\"t-w\"");
 }
 
@@ -178,17 +184,18 @@ fn what_format_refuses() {
     }
 }
 
-/// The Rust made of an `f"…"` with values from Rust is the Rust made of its long form.
+/// The Rust made of an `f"…"` with values from Rust is the Rust made of its long form, the
+/// `Template` it is short for (and `format!`, as `format`'s: `an_f_text_runs_as_its_format`).
 #[test]
 fn values_from_rust_make_the_same_rust() {
     for (short, long) in [
         (
             "f\"{name}: {n:>4} ({x:.2})\"",
-            "(format: { text: \"{}: {:>4} ({:.2})\", with: [name, n, x] }).value",
+            "Template: { template: \"{}: {:>4} ({:.2})\", values: [name, n, x] }",
         ),
         (
             "f\"{n:+05} {n:x} {x:e} {name:?} {n * 2:>w$}\"",
-            "(format: { text: \"{:+05} {:x} {:e} {:?} {:>5$}\", with: [n, n, x, name, n * 2, w] }).value",
+            "Template: { template: \"{:+05} {:x} {:e} {:?} {:>5$}\", values: [n, n, x, name, n * 2, w] }",
         ),
     ] {
         let prog = |e: &str| {

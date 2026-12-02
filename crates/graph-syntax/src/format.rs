@@ -972,7 +972,7 @@ mod tests {
 
     #[test]
     fn texts_are_left_as_they_are() {
-        check("a: t\"<p>{x}, {y}</p>\";\nb: r#\"a\"b\"#;\nc: f\"{n:>4}\";\n", "a: t\"<p>{x}, {y}</p>\";\nb: r#\"a\"b\"#;\nc: f\"{n:>4}\";\n");
+        check("a: f\"<p>{x}, {y}</p>\";\nb: r#\"a\"b\"#;\nc: f\"{n:>4}\";\n", "a: f\"<p>{x}, {y}</p>\";\nb: r#\"a\"b\"#;\nc: f\"{n:>4}\";\n");
     }
 
     #[test]

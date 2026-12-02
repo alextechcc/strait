@@ -51,28 +51,23 @@ Interaction: { name: Str, value: Str };
 // - `on_removed` is not written out either: it is the command (or list of commands) the page
 //   is sent when the element leaves, `Removal` when it has none (below).
 //
-// An element is a text of HTML with holes (an `Html`): its tags, with holes for its name, its
-// attributes and what is inside it. `e` names the element being defined, with every field it is
-// given later (`e: { … }`, book/src/names/naming-the-value.md): the attributes are read by
-// walking it, and so is its `body`, which an element may not have. An element of `Void`, with
-// nothing inside and no closing tag, is a `VoidElement`: its text has no closing tag.
+// An element is a text of HTML with holes (an `Html`), written as one: `Html: f"…"`, its tags
+// with holes for its name, its attributes and what is inside it. `e` names the element being
+// defined, with every field it is given later (`e: { … }`, book/src/names/naming-the-value.md):
+// the attributes are read by walking it, and so is its `body`, which an element may not have.
+// An element of `Void`, with nothing inside and no closing tag, is a `VoidElement`: its text
+// has no closing tag. (An `f"…"` is a `Str`; `Html` narrowed by one takes its `template` and
+// `values`, and is markup, no `Str`.)
 
-Element: e: Html: { element: Str,
-    template: "<{}{}>{}</{}>",
-    values: [
-        element,
-        (attrs_of: { of: e }).attrs,
-        [inside for "body": inside in e],
-        element,
-    ],
+Element: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>{[inside for \"body\": inside in e]}</{e.element}>": {
+    element: Str,
     // an `on_removed` it is given is a command or a list of them
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
-VoidElement: e: Html: { element: Str,
-    template: "<{}{}>",
-    values: [element, (attrs_of: { of: e }).attrs],
+VoidElement: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>": {
+    element: Str,
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 
@@ -679,13 +674,13 @@ text_among: { texts: [Str; _], first: [Str; _], value: match [first, texts] {
 htmls: { of: [Str | Shown; _], texts: [(node_html: { of: one }).html for one in of] };
 
 /// The HTML a node as a browser holds it writes (`plain_node`): an element from its tags and
-/// attributes (its `with`) and the nodes inside it (its `body`, each written so), a text
+/// attributes (its `values`) and the nodes inside it (its `body`, each written so), a text
 /// escaped, finished HTML as it is. (Not the `html` the element was made with: an element
 /// holding a component that is not `Html`, shown as its view, has none.)
 node_html: { of: _, html: Str: match of {
-    el: { element: Str, template: Str, values: List, body: List } => (Template: {
-        template: el.template,
-        values: match el.values {
+    el: { element: Str, template: Str, values: List, body: List } => (format: {
+        text: el.template,
+        with: match el.values {
             [tag: Str, attrs: List, _, closing: Str] => [
                 tag,
                 (html_part: { of: attrs }).html,

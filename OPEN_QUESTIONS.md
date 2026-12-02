@@ -8260,14 +8260,14 @@ fills each hole as HTML does. An element's markup is written with it:
 `Html: f"<{element}{attrs}>{inner}</{element}>"`. In Rust, a template only its `value` is read
 of is `format!`; one `Html` reads keeps its parts (pay for what you use).
 
-## 138. Where a text is wanted, what is a template? And is HTML a text? (raised 2026-12-01 building question 137 on branch `fstring-template`; (a) built on the branch, then turned down by the designer the same day: no conversion; a template *is* a `Str`, see the end)
+**Built** (branch `fstring-template`, with questions 138 and 139): `f"…"` is `Template: {
+template, values }`, a `Str` (no member `value`: its finished text is the template itself,
+`text` within); `t"…"` is gone; `Html: { content_type, template, values, html }` reads a
+template's parts and is no `Str`; `Element` and `VoidElement` are written `Html: f"<{e.element}
+…>{…}</{e.element}>"`. In Rust a template read as a text is `format!`; an `Html` keeps its parts.
+DESIGN_TYPES §7, "Choices taken while building `fstring-template`".
 
-**Designer, on review (2026-12-01):** no implicit conversion. Narrowing gives a member of
-the set narrowed, so a value cannot quietly become its `.value` (that breaks `:`, `==`, `is`
-and `match`). Instead a template IS a `Str`: `Str`'s set holds templates, and a template
-compares, matches, hashes and prints by its finished text; `Html` reads `template` and
-`values` from a `Str` that is a template. The conversion built on `fstring-template` is to be
-replaced.
+## 138. Where a text is wanted, what is a template? And is HTML a text? (raised 2026-12-01 building question 137 on branch `fstring-template`; decided by the designer the same day with question 139: a template *is* a `Str`, `Html` is no `Str`; built, see the end)
 
 **What it is.** Question 137 made `f"…"` a struct, `Template: { template, values, value }`,
 which "where a `Str` is wanted gives its `value`", and `Html` "a `Template` whose `html` fills
@@ -8323,18 +8323,27 @@ decides by the type wanted (`ExpressibleByStringInterpolation`): the same litera
 - **(iii) `Html: Template: { value: never, … }`.** A struct with an empty field is empty, so
   every `Html` would have no value.
 
-**Recommendation, built: (a) and (i).** (a) is what 137 says ("where a `Str` is wanted it gives
-its `value`") in the one place the evaluator already tells kinds of values apart, and costs one
-test where a struct meets a set of texts. (i) keeps an element's fields its attributes; the
-element's markup is still a template's parts, `template` and `values`, which `Html` fills.
-If you prefer (ii), the rename is small: `Template`'s third field and the evaluator's reads of
-it.
+**Recommended at first: (a) and (i)**, and (a) was built: a template given where a text is
+wanted became its `value`. The designer turned that down on review (below).
 
-**What is built** (DESIGN_TYPES §7, "Choices taken while building `fstring-template`"): `f"…"` is
-`Template: { template, values }`; `Template`'s `value` is the provided `format!`; `format` is
-written over `Template`; `t"…"` is gone. The lexer and the parser measured no slower
-(IMPLEMENTATION_LOG, 2026-12-01, "f-strings are templates").
-||||||| 95770b68
+**Decided (designer, 2026-12-01, with question 139), and built.**
+
+- *1:* none of (a) to (d). **A template is a `Str`.** `Str`'s set holds templates, and a
+  template compares, matches, hashes and is shown by its finished text, so nothing is
+  converted: narrowing a template by a set of texts gives the template back with its text
+  narrowed (or no value), never a plain text. Native steps on texts read its finished text.
+- *2:* **`Html` is no `Str`**: `Html: { content_type, template, values, html }` is markup. A
+  struct set narrowed by a template takes the template's `template` and `values`, so
+  `Html: f"…"` is an `Html` and no template; `words: Str` arms never take it, with no special
+  case (the "own `display`" exception of (i) is gone).
+- *3:* **`Template` has no member `value`** (question 139: no result field by convention);
+  its finished text is the template itself, `text` within. So an element can be written
+  `Html: f"<{e.element}…>{…}</{e.element}>"`, and an element's `value` attribute is its own.
+
+Built on `fstring-template`: DESIGN_TYPES §7, "Choices taken while building
+`fstring-template`"; the lexer and the parser measured in IMPLEMENTATION_LOG, 2026-12-01,
+"f-strings are templates".
+
 ## 139. One read, the member at a key: `x.name` and `x[key]`, with computations as members given by a rule (raised and decided by the designer, 2026-12-01)
 
 **What it is.** Getting something out of a value had four forms: a field (`s.len`), an index

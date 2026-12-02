@@ -49,14 +49,14 @@ Html: {
     content_type: "text/html",
     template:     Str,
     values:       List,
-    html: (Template: {
-        template,
-        values: [
+    html: (format: {
+        text: template,
+        with: [
             match one {
                 number: Number | F64 | F32 => number,
                 _ => (html_part: { of: one }).html,
             }
-            for one in ^values
+            for one in values
         ],
     }).value,
     display: html,
@@ -81,19 +81,14 @@ html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
 A hole is filled as HTML fills it: a text escaped, a number written, an `Html` put in as its
 `html` (read by `html_text`, which a `Bool`, an id or a struct of another `content_type`
 does not fit, so such a value in a hole or a `body` does not build), a list each of its
-members side by side. An element is such a text with holes: its
-tags, with holes for its name, its attributes and what is inside it.
+members side by side. An element is such a text with holes, written as one: its
+tags, with holes for its name, its attributes and what is inside it. (An `f"…"` is a `Str`;
+`Html` narrowed by one takes its `template` and `values`, so an element is markup, not a
+`Str`, and its own fields, an `input`'s `value` among them, are its attributes.)
 
 ```graph
-Element: e: Html: {
-    element:  Str,
-    template: "<{}{}>{}</{}>",
-    values: [
-        element,
-        (attrs_of: { of: e }).attrs,
-        [inside for "body": inside in e],
-        element,
-    ],
+Element: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>{[inside for \"body\": inside in e]}</{e.element}>": {
+    element: Str,
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 

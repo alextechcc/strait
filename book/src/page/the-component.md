@@ -23,7 +23,7 @@ means in one line:
 
 ```graph
 Component: Html: {
-    view: { content_type: "text/html", html: Str },
+    view:     { content_type: "text/html", html: Str },
     template: "{}",
     values:   [view],
 };

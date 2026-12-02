@@ -99,7 +99,7 @@ fn markdown_and_svg_say_their_type() {
         "[\"image/svg+xml\", \"<svg viewBox=\\\"0 0 10 10\\\"><circle cx=\\\"5\\\" cy=\\\"5\\\" r=\\\"4\\\"></circle></svg>\"]"
     );
     // the library's `Html` says its type the same way
-    assert_eq!(show_in(NOTEBOOK, "page: Html: t\"<p>{1 + 1}</p>\";", "[page.content_type, page.html]"), "[\"text/html\", \"<p>2</p>\"]");
+    assert_eq!(show_in(NOTEBOOK, "page: Html: f\"<p>{1 + 1}</p>\";", "[page.content_type, page.html]"), "[\"text/html\", \"<p>2</p>\"]");
 }
 
 /// The book's component example (section 15) builds, and is a page.

@@ -108,8 +108,8 @@ pub const ENTRIES: &[Entry] = &[
     e("structs", "match", "a value, arms", "the arm's value", "The arm whose pattern the value is in; the arms cover everything it can be.", "match 5 { 0 => \"none\", n: > 3 => \"many\", _ => \"few\" }"),
     // templates
     e("templates", "format", "text, with", "value", "Rust's format!: `{}` reads display, `{:?}` reads repr.", "(format: { text: \"{} of {:?}\", with: [2, \"three\"] }).value"),
-    e("templates", "Template", "template, values", "value", "A text with holes: what `f\"…\"` is. Its parts kept, `template` and `values`; its finished text `value`, which it is wherever a text is wanted.", "f\"{1} + {2}\".template"),
-    e("templates", "Html", "template, values", "html, display", "HTML with holes (`Html: f\"…\"`): the notebook shows it as a page; each text in a hole is escaped, and an Html in a hole is put in as it is.", "(Html: f\"<b>{1 + 1}</b> world\").html"),
+    e("templates", "Template", "template, values", "text", "A text with holes: what `f\"…\"` is. A `Str`, the text its parts write (`text`), with its parts kept, `template` and `values`.", "f\"{1} + {2}\".template"),
+    e("templates", "Html", "template, values", "html, display", "HTML with holes (`Html: f\"…\"`), markup and no `Str`: the notebook shows it as a page; each text in a hole is escaped, and an Html in a hole is put in as it is.", "(Html: f\"<b>{1 + 1}</b> world\").html"),
     e("templates", "repr, display", "any value", "a text", "How `{:?}` and `{}` write a value; a struct may give its own.", "[1, \"x\"].repr"),
     // operators
     e("operators", "add, sub, mul, div, rem", "a struct gives them", "x + y …", "Give a struct `add` (with left, right and value) and `+` works on it.", ""),

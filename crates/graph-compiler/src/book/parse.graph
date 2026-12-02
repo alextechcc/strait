@@ -726,12 +726,12 @@ parse_hole_code: { code: Str, at: SyntaxPos, cx: ParseContext,
             },
         },
     } };
-/// A hole's value: a `template` or `values` written there finds what it finds where the text is
+/// A hole's value: a `template`, `values` or `text` written there finds what it finds where the text is
 /// written, not the field of the braces the hole is short for, so it is written with one `^`
 /// more (the name alone, as it stands as the hole's value; deeper ones are not read yet).
 parse_outward: { e: ParseNode, value: match e {
-    n: SyntaxName: { name: "template" | "values" } => SyntaxOuter: { name: n, up: 1, place: n.place },
-    o: SyntaxOuter: { name: { name: "template" | "values" } } => { ..o, up: o.up + 1 },
+    n: SyntaxName: { name: "template" | "values" | "text" } => SyntaxOuter: { name: n, up: 1, place: n.place },
+    o: SyntaxOuter: { name: { name: "template" | "values" | "text" } } => { ..o, up: o.up + 1 },
     x => x,
 } };
 /// What a text with holes is short for, every node added placed at `whole`.

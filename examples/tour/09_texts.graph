@@ -52,10 +52,10 @@ Word: Str: r"[a-z]+";
 //!
 //! ## Keeping the text and the values apart
 //!
-//! `f"…"` is a `Template`: it keeps the text and the values apart (its `template` and
-//! `values`), and where a text is wanted it is its finished text, its `value`. A struct that
-//! wants the parts reads them: the library's `Html` is one, and the notebook shows a value in
-//! `Html` as a page. Its `html` is the finished text, each text in a hole escaped.
+//! `f"…"` is a `Template`: a `Str`, the text it writes, that keeps the text and the values
+//! apart (its `template` and `values`). A struct that wants the parts reads them: the
+//! library's `Html` is one, and the notebook shows a value in `Html` as a page. Its `html` is
+//! the finished text, each text in a hole escaped.
 
 card: Html: f"<p>{n} of <b>{total}</b></p>";
 

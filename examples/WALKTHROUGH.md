@@ -761,9 +761,8 @@ true
 false
 ```
 
-`f"…"` is a `Template`: it keeps the text and the values apart (`template`, `values`), and
-where a text is wanted it is its finished text (`value`). A struct that wants the parts reads
-them: the library's `Html` is one. Its `html` is the finished text (each text in a hole
+`f"…"` is a `Template`: a `Str`, the text it writes, that keeps the text and the values
+apart (`template`, `values`). A struct that wants the parts reads them: the library's `Html` is one. Its `html` is the finished text (each text in a hole
 escaped), and the web REPL
 shows a value in `Html` as a page.
 

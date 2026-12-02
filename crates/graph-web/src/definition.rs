@@ -168,6 +168,10 @@ pub fn name_places(code: &str) -> Vec<NamePlace> {
                     fields(&st.right, &path, out, at, slice);
                 }
             }
+            // an `f"…"` (`Template: { template, values }`) is a text, not fields of its own
+            ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. }
+                if matches!(&left.kind, ast::ExprKind::Name(n) if n.name == "Template")
+                    && matches!(right.kind, ast::ExprKind::Struct { .. }) => {}
             ast::ExprKind::Binary { left, right, .. } => {
                 fields(left, prefix, out, at, slice);
                 fields(right, prefix, out, at, slice);

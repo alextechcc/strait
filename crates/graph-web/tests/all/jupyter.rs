@@ -38,7 +38,7 @@ fn markdown_cells_are_kept_and_answers_carry_a_bundle() {
     let cells = json!([
         { "id": "m", "code": "# Prices\nnot: a statement;", "type": "markdown" },
         { "id": "a", "code": "qty: 3;\nqty * 2" },
-        { "id": "h", "code": "(Html: t\"<b>{qty}</b>\")" },
+        { "id": "h", "code": "(Html: f\"<b>{qty}</b>\")" },
     ]);
     let r = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells.to_string())));
     let res = |id: &str| r["results"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap().clone();

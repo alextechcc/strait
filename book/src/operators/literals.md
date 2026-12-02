@@ -8,7 +8,7 @@ using things. It says what each piece of notation is short for.
 | --- | --- |
 | `a * b` | `((a.mul \| b.mul): { left: a, right: b }).value` |
 | `-x` | `(x.neg: { of: x }).value` |
-| `f"{n} of {total}"` | `Template: { template: "{} of {}", values: [n, total] }`, a text where a text is wanted (its `value`) |
+| `f"{n} of {total}"` | `Template: { template: "{} of {}", values: [n, total] }`, a `Str` |
 | `1.5` | `(numeral: { text: "1.5" }).value` |
 | `5km` | `(km: { text: "5" }).value`, `km` being the maker whose `suffix` is `"km"` |
 

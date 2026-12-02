@@ -1071,7 +1071,7 @@ impl Lower<'_> {
                                 {
                                     continue;
                                 }
-                                if let Ok(V::Val(v)) = self.ev.field(&sv, &f, span) {
+                                if let Ok(V::Val(v)) = self.ev.field_for_rust(&sv, &f, span) {
                                     let desc = self.ev.to_desc(&V::Val(v.clone()));
                                     let term = self.ev.cx.const_term(v);
                                     ge.outputs.push(Output { name: f, term, desc });
@@ -1084,7 +1084,7 @@ impl Lower<'_> {
                         // (`Circle: { kind: "circle", r: F64 }`): those, as constants
                         let mut outputs = Vec::new();
                         for f in sv.fields() {
-                            if let Ok(V::Val(v)) = self.ev.field(&sv, &f, span) {
+                            if let Ok(V::Val(v)) = self.ev.field_for_rust(&sv, &f, span) {
                                 let desc = self.ev.to_desc(&V::Val(v.clone()));
                                 let term = self.ev.cx.const_term(v);
                                 outputs.push(Output { name: f, term, desc });
@@ -1439,7 +1439,7 @@ impl Lower<'_> {
             // struct (`listed_conditions`); one seen that way anywhere else is refused below
             let was = std::mem::replace(&mut self.ev.listed_tested, true);
             let seen = self.ev.listed_seen.len();
-            let v = self.ev.field(&fresh, &f, span);
+            let v = self.ev.field_for_rust(&fresh, &f, span);
             self.ev.listed_tested = was;
             let v = v?;
             let listed_here: Vec<(TermId, Rc<ListedV>)> = self.ev.listed_seen.drain(seen..).collect();
@@ -1688,7 +1688,7 @@ impl Lower<'_> {
         // gives one for each of its fields, named by the path)
         for f in a.known.clone() {
             let fspan = field_span(&a.this, &f).unwrap_or(span);
-            let v = self.ev.field(&a.this, &f, fspan)?;
+            let v = self.ev.field_for_rust(&a.this, &f, fspan)?;
             if self.ev.is_computation(&v, fspan) {
                 continue;
             }
@@ -2787,7 +2787,7 @@ impl Lower<'_> {
             let mut at = field_span(&msv, f).unwrap_or(span);
             let reads = self.ev.export_reads.take();
             for g in msv.fields() {
-                let Ok(gset) = self.ev.field(&msv, &g, span) else { continue };
+                let Ok(gset) = self.ev.field_for_rust(&msv, &g, span) else { continue };
                 if self.ev.term_of(&gset).is_some() || matches!(&gset, V::Listed(l) if matches!(l.list, V::Res(..))) {
                     at = field_span(&msv, &g).unwrap_or(at);
                     break;
@@ -2966,7 +2966,7 @@ impl Lower<'_> {
                     // (the test is made here: what is seen through the members is let go)
                     let was = std::mem::replace(&mut self.ev.listed_tested, true);
                     let seen = self.ev.listed_seen.len();
-                    let fset = self.ev.field(&msv, &f.name, span);
+                    let fset = self.ev.field_for_rust(&msv, &f.name, span);
                     self.ev.listed_tested = was;
                     let listed: Vec<(TermId, Rc<ListedV>)> = self.ev.listed_seen.drain(seen..).collect();
                     let Ok(fset) = fset else {
@@ -3126,7 +3126,7 @@ impl Lower<'_> {
         let fnames: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
         let mut vals = Vec::new();
         for f in fnames {
-            let v = self.ev.field(sv, &f, span)?;
+            let v = self.ev.field_for_rust(sv, &f, span)?;
             match v {
                 V::Val(x) => vals.push(x),
                 _ => {
@@ -3259,7 +3259,7 @@ impl Lower<'_> {
         let r = (|| {
             let mut fields = Vec::new();
             for f in names {
-                let v = self.ev.field(sv, &f, span).map_err(|e| e.message.clone())?;
+                let v = self.ev.field_for_rust(sv, &f, span).map_err(|e| e.message.clone())?;
                 if self.ev.is_computation(&v, span) {
                     continue;
                 }
@@ -3633,14 +3633,14 @@ impl Lower<'_> {
     ) -> Result<(), Error> {
         let what = path.join(".");
         // HTML (the library's `Html`: a text of HTML, an element, a component) is given to
-        // Rust as its finished text, its `html`, and another template (`Template`) as its
-        // `value`: its `text` is known, and its `with` is what the text is made from
+        // Rust as its finished text, its `html`, and a template (`f"…"`, a `Str`) as the text
+        // it is: its `template` is known, and its `values` are what the text is made from
         // (section 12)
         if let V::Struct(sv) = &v {
             let field = if self.ev.is_html(&v, span) {
                 Some("html")
             } else if self.ev.is_template(&v, span) {
-                Some("value")
+                Some("text")
             } else {
                 None
             };
@@ -3652,7 +3652,7 @@ impl Lower<'_> {
                     if f == field {
                         continue;
                     }
-                    let fv = self.ev.field(&sv.clone(), &f, span)?;
+                    let fv = self.ev.field_for_rust(&sv.clone(), &f, span)?;
                     if self.ev.is_computation(&fv, span) {
                         continue;
                     }
@@ -3664,7 +3664,7 @@ impl Lower<'_> {
                         ));
                     }
                 }
-                let text = self.ev.field(&sv.clone(), field, span)?;
+                let text = self.ev.field_for_rust(&sv.clone(), field, span)?;
                 return self.flatten(path, text, outs, span, depth);
             }
         }
@@ -3801,7 +3801,7 @@ impl Lower<'_> {
                 self.walking.push(sv.lit_keys());
                 let r = (|| {
                     for f in sv.fields() {
-                        let fv = self.ev.field(&sv, &f, span)?;
+                        let fv = self.ev.field_for_rust(&sv, &f, span)?;
                         if self.ev.is_computation(&fv, span) {
                             continue;
                         }
@@ -3933,7 +3933,7 @@ impl Lower<'_> {
         depth: u32,
     ) -> Result<(), Error> {
         for f in sv.fields() {
-            let v = match self.ev.field(sv, &f, span) {
+            let v = match self.ev.field_for_rust(sv, &f, span) {
                 Ok(v) => v,
                 Err(_) => continue,
             };
@@ -5080,7 +5080,7 @@ impl Lower<'_> {
             if self.ev.field_is_computation(sv, &f, span) {
                 continue;
             }
-            match self.ev.field(sv, &f, span) {
+            match self.ev.field_for_rust(sv, &f, span) {
                 Ok(V::Val(_)) => {}
                 Ok(V::Struct(s2)) if self.known_struct_value(&s2, span, depth + 1) => {}
                 _ => {
@@ -5453,7 +5453,7 @@ impl Lower<'_> {
                 };
                 let mut es = Vec::new();
                 for f in fields {
-                    let x = self.ev.field(sv, &f.name, span)?;
+                    let x = self.ev.field_for_rust(sv, &f.name, span)?;
                     let list_elem = f.store.and_then(|st| match &self.stores[st].kind {
                         StoreKind::List { elem } => Some(elem.clone()),
                         _ => None,
@@ -5464,7 +5464,7 @@ impl Lower<'_> {
                             let fd = f.desc.clone();
                             self.list_term(&x, &fd, &list_elem.unwrap(), span)?
                         }
-                        V::Struct(_) | V::Choice(..) if f.store.is_some() => {
+                        V::Struct(_) | V::Choice(..) if f.store.is_some() && has_struct(&x) => {
                             self.store_value(&x, span)?
                         }
                         _ => self.ev.term_of(&x).ok_or_else(|| {
@@ -6132,7 +6132,7 @@ impl Lower<'_> {
         let r = (|| {
             let mut any = false;
             for g in sv.fields() {
-                let Ok(x) = self.ev.field(sv, &g, span) else {
+                let Ok(x) = self.ev.field_for_rust(sv, &g, span) else {
                     return None;
                 };
                 if self.ev.is_computation(&x, span) {
@@ -6215,6 +6215,8 @@ fn has_list(v: &V) -> bool {
 
 fn has_struct(v: &V) -> bool {
     match v {
+        // (a template is a `Str`, `templates.rs`)
+        V::Struct(_) if super::templates::text_template(v) => false,
         V::Struct(_) | V::List(_) => true,
         V::Choice(_, a, b) => has_struct(a) || has_struct(b),
         V::Guarded(_, x) => has_struct(x),

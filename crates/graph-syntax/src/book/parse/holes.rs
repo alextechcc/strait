@@ -1,13 +1,13 @@
 //! `f"…"`: a text with holes (section 2, OPEN_QUESTIONS 137). Pure notation, read here into
 //! what it is short for: `f"{a} of {b:?}"` is the library's `Template` given its parts,
-//! `Template: { template: "{} of {:?}", values: [a, b] }`. Its `value` is the finished text,
-//! and where a text is wanted the template is that text (the book, "Texts with holes").
+//! `Template: { template: "{} of {:?}", values: [a, b] }`, a `Str`: the text its parts write
+//! (the book, "Texts with holes").
 //!
 //! A hole is `{expr}` or `{expr:spec}`, the spec Rust's (`crate::fmtspec`); a width or
 //! precision `name$` becomes a position `N$` of a value put after the holes' values in
 //! `values`, as Rust's `format!` does with a named argument. The names in a hole are those of
-//! the place the text is written: a `template` or `values` there is not the field of the
-//! braces it is short for, so each such name is written with one `^` more.
+//! the place the text is written: a `template`, `values` or `text` there is not the field of
+//! the braces it is short for, so each such name is written with one `^` more.
 
 use super::{join, mk, Parser, R, RESERVED};
 use crate::book::ast::*;
@@ -376,9 +376,9 @@ fn respan(ts: TokenStream, span: Span) -> TokenStream {
         .collect()
 }
 
-// ---- the names `template` and `values` in a hole ----
+// ---- the names `template`, `values` and `text` in a hole ----
 
-/// Writes each `template` and `values` in `e` that would find the field of the braces a hole is
+/// Writes each `template`, `values` and `text` in `e` that would find the field of the braces a hole is
 /// in with one `^` more, so that it finds what it finds where the text is written. `bound`
 /// holds the names made by the scopes inside the hole around `e`.
 fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
@@ -506,7 +506,7 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
 }
 
 fn is_field(name: &str) -> bool {
-    name == "template" || name == "values"
+    name == "template" || name == "values" || name == "text"
 }
 
 fn outward_statement(s: &mut Statement, bound: &mut Vec<Vec<String>>) {

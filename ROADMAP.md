@@ -142,6 +142,11 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   form of a quotient is sized by the steps Rust runs, not by what is reasoned about while
   compiling; `is_unique`'s failure fixed on `eval-gaps`).
 
+- [~] f-strings are templates (questions 137–139): branch `fstring-template`. `f"…"` is
+  `Template: { template, values }`, a `Str` (compares, matches, hashes and shows by its text;
+  narrowing keeps the template); `t"…"` gone; `Html` reads a template's parts and is no `Str`;
+  elements written `Html: f"<{e.element}…>"`. Left: question 139's `[ ]` reads (a later branch).
+
 ## 5. Programs as data: the parser (DESIGN_TYPES §6–7)
 
 - [x] The prelude's operator tables (`binary`, `prefix`, `postfix`, `surround`, `rank`,

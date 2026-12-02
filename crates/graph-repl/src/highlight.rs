@@ -196,7 +196,7 @@ mod tests {
     fn colours_change_no_character() {
         for s in [
             "x: f\"{a} of {b:?}\"; // note",
-            "page: Html: t\"<p>{c.kind}</p>{{x}}\";",
+            "page: Html: f\"<p>{c.kind}</p>{{x}}\";",
             "f\"{(join: { parts: xs, by: \\\", \\\" }).text:>w$}\"",
             "f\"{a",
             "r\"[a-z]+\" 12.5 match",
@@ -215,7 +215,7 @@ mod tests {
             h.starts_with(&format!("{TEXT}f\"{END}{TEXT}n={END}{HOLE}{{{END}")),
             "{h:?}"
         );
-        let h = highlight("t\"<b>{x}</b>\"");
+        let h = highlight("f\"<b>{x}</b>\"");
         assert!(h.contains(&format!("{HOLE}{{{END}x{HOLE}}}{END}")), "{h:?}");
     }
 }
