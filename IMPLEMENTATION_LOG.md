@@ -8130,3 +8130,50 @@ cargo-graph `targets_compare`, `error_corpus`, `tree_sitter` (grammar regenerate
 graph tree-sitter`: no change beyond the hand edit), `layout`, `examples` (70); the slow
 `parse_graph_reads_itself`; graph-web `docs`, `inspect`, `notebook`, `waiting` (44). Not run:
 the full tiers.
+
+## 2026-12-02 — One read, the member at a key: the evaluator (branch `member-reads`; OPEN_QUESTIONS 139, DESIGN_TYPES §7)
+
+Question 139, phase 1. The designer's example builds as approved:
+`Money: m: { cents: Int, plus: { other: Money: { cents: m.cents + other.cents } for other in
+Money } }`, `a.plus[b]` is `Money: { cents: 750 }`.
+
+- **A rule over any set of keys** (`rules.rs`, `keys_of_a_rule`): `{ k: T for k in S }` with a
+  bare name and one `in` part is a rule when `S` is a set that is not walked: a struct that is
+  not a list, numbers with no end or not whole, tags, comparisons, unions with a member that
+  is not a name. Lists, ranges that end, `in xs`, unions of names and `_` are walked as
+  before; every new case was refused before, so no program changes meaning.
+- **`x[k]` at any key** (`index_held` → `member_of_named` → `rules_at`): a text, and a whole
+  number from 0, read as before (a number of a struct with rules that no field has and no
+  rule is about is `None`); any other key of a struct that is not a list is what its rules
+  write with `k` standing for the key, met where two are about it, `None` where none is. A
+  name written in the program that nothing gives keeps `E-NO-FIELD`. A union of values gives
+  the union of the members; a key from Rust of a few values a choice of them; any other set
+  is put for `k` narrowed to the rule's keys (`None` beside it where only some of it is). A
+  rule that reads itself at such a key again is refused (`rule_sets_open`).
+- **Members kept per key, by the rule** (`RuleV::kept`, `rule_at_kept`): keyed by the way the
+  read is made (`memo_prefix`) and the key value; a member read inside its own work has no
+  value (`E-NEVER`). Kept by the rule, not the struct: every read of `fib` inside its rule
+  found another struct value holding the same rule, so a memo on the struct missed every time
+  (`fib[30]` ran out of steps). Not kept in a run on events, nor for a rule that reads its
+  definition's name (`whole`), nor for a struct key.
+- **Rust**: a rule read at a key from Rust that does not read itself lowers inline
+  (`twice: { n: Int32, d: double[n] }` gives `self.inputs.n as i64 * 2`); one that reads itself
+  (`fib[n]`) is `E-UNSUPPORTED`, waiting on question 139's new open point (the set of its
+  answer). Phase 2 (that `fn`, operators as reads, the library's `.value` reads) not begun:
+  TODO, "Question 139: what is left".
+- **Book**: a page "Members at a key" (Data structures), the Rules page (keys are any set that
+  is not walked), "Reading a field by its name" (a key that is no name), Not built yet.
+
+**Measured** (release `textbench`, each run in the capped scope, the prelude's text as at
+9c4530e5, `perf stat` user instructions; "before" is book-implementation-wip at d6cdeb2b,
+alternated run for run, three rounds):
+
+| | before | after |
+| --- | --- | --- |
+| lex 60,000 chars | 2.09–2.14 s, 27.85–27.92 G instructions, heap 70.2–73.6 MB | 2.07–2.13 s, 27.79–27.83 G instructions, heap 70.2–73.1 MB |
+| parse 10,000 chars | 1.02–1.04 s, 13.18–13.24 G instructions, heap 79.3–79.4 MB | 1.01–1.04 s, 13.17–13.24 G instructions, heap 79.3–79.4 MB |
+
+**Tests** (targeted): graph-compiler lib (66) and `sections` (821, 13 of them new, in
+`s04_members_at_a_key`); graph `all` filtered `book_examples` (67, one new: the page's
+examples), `library`, `rust`, `event`, and the `rust` binary; cargo-graph `layout` (the page's blocks laid out).
+Not run: the full tiers, graph-codegen `targets` (codegen not touched).
