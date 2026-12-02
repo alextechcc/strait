@@ -274,6 +274,17 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   Rust writes them, `\` at a line's end, `r###"…"###` and `include [ … ]` read. Left: speed
   (lexing is seconds, the prelude 20 s since `lexer-speed`), then the compiler reading through
   `parse.graph` (TODO.md, "parse.graph: what is left").
+- [~] Compiling from zero (the designer, 2026-12-02: "even compiling from zero is lightning
+  quick"; caching earlier results does not count). Branch `cold-speed` (IMPLEMENTATION_LOG,
+  "Compiling from zero"): the library's tree read when the compiler is built (`build.rs` packs
+  it, each thread unpacks it at the places it was read), one tree a process (the generator
+  read the text again), the Rust parser's symbols worked out once a token, `// silence:`
+  looked up only where it can be, and a clean build that compiles graph-compiler and
+  graph-codegen once (`smallvec`'s features). `cargo graph lint` of `x: 1 + 2;`: 50.4 → 6.9 ms
+  release, 150 → 8.7 ms debug; with `include "html.graph"`: 157 → 113 ms, 293 → 152 ms; a
+  `tool_names` agreement program 405 → 267 ms. Left (TODO.md, "Compiling from zero"): the
+  lowering of names nothing exports (55 ms with `html.graph`), checking `html.graph` (37 ms),
+  the tooling test's outline checked in each program.
 
 ## 6. Programs as data: tooling (DESIGN_TYPES §8)
 
