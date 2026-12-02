@@ -1,6 +1,6 @@
 # Types and interfaces
 
-The examples use `Point` and `point` from [Structs say what is known](structs-say-what-is-known.md).
+What a named struct is: a type, and an interface. The examples use `Point` and `point` from [Structs say what is known](structs-say-what-is-known.md).
 
 Giving a struct its fields with `:` and copying one with `..` are worked out in [Operations on sets](../set-operations/README.md). What else a struct is:
 

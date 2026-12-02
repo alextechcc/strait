@@ -4,7 +4,7 @@
 //! Each field of a form is a thing that handles its own events, and so is each row of a
 //! to-do list: a click on a row's box goes to that row alone. A row made in a `for` is given
 //! its id from a key that stays with it, `id[k]`; an event's `place`, where it is in the
-//! whole run, never changes, so it is a good key. (Book: State, "Things in a list" and "The
+//! whole run, never changes, so it is a good key. (Book: State, "Rows in a list" and "The
 //! page".)
 
 include "../../crates/graph-html/html.graph";

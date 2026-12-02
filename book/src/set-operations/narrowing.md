@@ -2,7 +2,7 @@
 
 The first idea of the language, from [Getting started](../getting-started/README.md), worked out: what `:` does to a name.
 
-`:` narrows the thing on its left to the set on its right. A name starts as anything, and
+`:` narrows what is on its left to the set on its right. A name starts as anything, and
 its statement narrows it.
 
 A name may have more than one statement in the same scope. They all hold, so each narrows

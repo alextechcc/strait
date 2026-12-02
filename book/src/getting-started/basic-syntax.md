@@ -1,6 +1,6 @@
 # Basic syntax
 
-The first thing to write is a statement. This page shows what one is; the pages after it show the values and patterns that go on its right.
+A program is made of statements, so a statement is what to write first. This page shows what one is; the pages after it show the values and patterns that go on its right.
 
 A statement is `name: pattern;`. It says the name lies in the set the pattern writes.
 

@@ -32,7 +32,7 @@ none.
 **What a step sees**: the program as it was just after the event before its own, with its own
 event newest in its input. A step may read anything.
 
-**When things happen: three rules.**
+**When a step happens: three rules.**
 1. Only the runtime decides when: it hands events in.
 2. A handler takes one step for each event its `steps` gains.
 3. What should hold for a while is declared as a value, watched with `Changed`, and looked

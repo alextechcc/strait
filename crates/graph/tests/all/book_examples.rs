@@ -503,7 +503,7 @@ clicked:    OnClick: { x: 1 };
 again:      OnClick: { x: 2 };
 one_kind:   clicked.id == again.id;  // true: both are OnClicks
 Door:       { open: Bool };
-front_door: Door: { id, open: false };  // on a value: one thing
+front_door: Door: { id, open: false };  // on a value: one door
 back_door:  Door: { id, open: false };
 two_doors:  front_door.id == back_door.id;  // false
 ";
@@ -1720,7 +1720,7 @@ fn the_state_chapter_runs() {
     assert_eq!(handle(&mut a, "Pressed: { to: loud }"), vec!["Rang"]);
     handle(&mut a, "Pressed: { to: front_bell }");
     assert_eq!(a.show("[front_bell.received.len, back_bell.received.len]").unwrap(), "[2, 0]");
-    // things in a list: rows keyed by the place of their `Add` (places count from 0)
+    // rows in a list: rows keyed by the place of their `Add` (places count from 0)
     let (mut a, _) = start(&["state/things-in-a-list.md"]);
     handle(&mut a, "Add: { to: todos, title: \"milk\" }");
     handle(&mut a, "Add: { to: todos, title: \"eggs\" }");
@@ -1749,7 +1749,7 @@ fn the_state_chapter_runs() {
     // (`alarm` and `too_hot` each send one)
     assert_eq!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }"), vec!["TooHot: { to: pager }", "TooHot: { to: pager }"]);
     assert!(handle(&mut a, "Reading: { to: kitchen, value: 60f64 }").is_empty());
-    // a change inside a thing: the thermostat compares itself one step ago
+    // a change inside a handler: the thermostat compares itself one step ago
     assert_eq!(handle(&mut a, "Temperature: { to: hall, celsius: 35 }"), vec!["TooHot: { to: pager }"]);
     assert!(handle(&mut a, "SetTarget: { to: hall, celsius: 22 }").is_empty());
     assert_eq!(handle(&mut a, "Temperature: { to: hall, celsius: 20 }"), vec!["Cooled: { to: pager }"]);

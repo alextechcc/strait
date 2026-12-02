@@ -1,6 +1,6 @@
 # The page
 
-A page in a browser is a thing outside the program too. It is not sent again each time
+A page in a browser is a value outside the program too. It is not sent again each time
 something changes: it is sent **commands** that change it where it changed
 ([Changing the page in place](../page/changing-the-page-in-place.md)). `html.graph` gives
 `BrowserPage`, itself an `EventHandler`:
@@ -36,7 +36,7 @@ app.handle(Clicked → clicks) → [Patch: { to: browser, changes: [TextChange: 
 ```
 
 The first page is one `Insertion` of the whole page, what the page sends at its first look.
-A click changes one text, so the browser is sent one `TextChange`. A thing shown on the page
+A click changes one text, so the browser is sent one `TextChange`. A value shown on the page
 is a `Component`: it is shown as its `view`. `clicks` is both: a handler, with an input of
 its own, shown as its view.
 

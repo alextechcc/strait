@@ -1,8 +1,8 @@
 # Operators
 
-`+ - * / %` read a field of the values on either side: `add`, `sub`, `mul`, `div` and
-`rem`. The field holds a struct with two fields to give, `left` and `right`, and one to
-read, `value`. Both sides are given the pair:
+An operator is a short way of reading a field. `+ - * / %` read a field of the values on either
+side: `add`, `sub`, `mul`, `div` and `rem`. The field holds a struct with two fields to give,
+`left` and `right`, and one to read, `value`. Both sides are given the pair:
 
 ```graph
 a * b    is short for

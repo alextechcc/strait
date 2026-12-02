@@ -71,8 +71,8 @@ counted from 1, the column in chars. A statement's `at` is where it starts, and 
 it is counted from `at`: `line` is how many lines after it, and on the line of `at` (`line`
 0) `col` is how many chars after it; on a later line `col` is the column itself. So a statement
 moved down the file, or with another written before it, is the same value but for its `at`,
-and what was worked out from it is kept (two things with the same definition are the same
-thing). A statement in braces has its own `at`, counted from the `at` of the statement around
+and what was worked out from it is kept (two values with the same definition are the same
+value). A statement in braces has its own `at`, counted from the `at` of the statement around
 it.
 
 The place in the file is worked out by the library's `pos_from` and `place_from`, given the

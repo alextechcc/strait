@@ -13,7 +13,7 @@ What Rust does not see is left out of the Rust items.
   `Changed` is not done yet. Before that move, the generator wrote the `App` of the counter,
   the log, the doors, the filter, the form, the viewer, the HTTP endpoint, the timer, the
   alarm, the router and the tour's counter; not the page (a view needs `html.graph`'s
-  elements), things made while the program runs (the todo list's rows), and a list pattern
+  elements), handlers made while the program runs (the todo list's rows), and a list pattern
   on some members of an input (the sensor's `means`).
 - **The design's Rust interface, and hosts declared as data** ([In Rust](../state/in-rust.md)):
   `In` typed by the path of what it is sent to, what is sent outside handed to an `Outputs`
@@ -24,8 +24,8 @@ What Rust does not see is left out of the Rust items.
   an element narrowed by `EventHandler`, with the browser's kinds in its `receive`
   (`title_box: input: EventHandler: { id, receive: None | Change }`), and its `state`, are being
   built separately. Today a page hears the browser through its elements' handler fields
-  (`onclick: Inc`), which the host hands to the event's `to` or to the nearest thing around
-  the element.
+  (`onclick: Inc`), which the host hands to the event's `to` or to the nearest value with an
+  identity around the element.
 - **Rates on the evaluator: `quiet`** ([Sending: `send`](../state/senders.md)): a handler
   with `quiet` written sends no `TickRequest` to the clock on the evaluator's runtime yet,
   so it never takes its step; `at_most` and `in_groups_of` run.
@@ -52,7 +52,7 @@ What Rust does not see is left out of the Rust items.
 - **What is kept** ([Step by step](../state/machines.md)): the generated Rust keeps what the
   keep policy chooses (a count, the newest few, a flipped `bool`, a row dropped once it can no
   longer show); the runtime the REPL uses still keeps every event of an input.
-- **Refusing a run that can never end when building** ([A run](../state/a-run.md)): a thing
+- **Refusing a run that can never end when building** ([A run](../state/a-run.md)): a handler
   that answers itself for ever builds, and stops at the host's limit as the program runs.
 - **Choices of values in Rust, the rest**: a list the program writes out and gives to Rust as
   one of some sets of lists (`match n { 0 => [], _ => xs }` with `xs: [Int32; _] | [Str; _]`);
@@ -131,8 +131,8 @@ What Rust does not see is left out of the Rust items.
   (`E-UNSUPPORTED`). An id known when compiling leaves nothing behind, and one of a few ids
   the program names (`Inc | Reset`) is an `enum`. Ids that live in the running program (the
   rows of a list that grows by events) wait for the events runtime.
-- **The duplicate-key check for `id[k]`**: two members of one list given the same key are
-  one thing ([Identity](../structs/identity.md)), and a program where that can happen is to
+- **The duplicate-key check for `id[k]`**: two members of one list given the same key have
+  one identity ([Identity](../structs/identity.md)), and a program where that can happen is to
   be refused when the keys are known, or to give `NotUnique` when they arrive. Not built
   yet: today the two members simply share the id.
 - **Ids kept by copies, in a list inside a list.** An `id[k]` written in the member of a

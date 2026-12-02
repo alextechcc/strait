@@ -328,7 +328,7 @@ which to switch on, and a program that runs nothing at once depends on no thread
 
 ### How the program is compiled: `mode` and `passes`
 
-A setting is said of one definition. Two more things are said of the whole program, among its
+A setting is said of one definition. Two more settings are said of the whole program, among its
 own statements (or in its tuning file, below), and read by the postlude's passes:
 
 - **`mode`**: `mode: Debug;` keeps the generated Rust close to the program: every step a step

@@ -1,6 +1,6 @@
 # Combining
 
-The examples use `Point` from [Structs say what is known](../structs/structs-say-what-is-known.md).
+Narrowing one set by another: what is in both. The examples use `Point` from [Structs say what is known](../structs/structs-say-what-is-known.md).
 
 `A: B` is what is in both `A` and `B`, and it has a direction: `B` **refines** `A`. It may
 say more about `A`, and it may not contradict it. For structs, that is every struct that
@@ -11,7 +11,7 @@ origin_x: Point: { x: 0 };       // the Points whose x is 0
 named:    Point: { name: Str };  // the Points that also have a name
 ```
 
-Giving the fields of a struct with computed fields is the same thing:
+Giving the fields of a struct with computed fields is the same narrowing:
 
 ```graph
 Room:    { w: Int32, h: Int32, area: w * h };
@@ -29,7 +29,7 @@ hall: wide: { h: 2 };   // area 20
 
 ## The right side only narrows
 
-Three things follow from the direction.
+Three rules follow from the direction.
 
 **A field the left side says something about may only be narrowed.** What the braces write
 for it must leave something of what the left says, and must not be wider. Either mistake is

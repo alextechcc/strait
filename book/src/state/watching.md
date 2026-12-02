@@ -62,7 +62,7 @@ a `Changed` and one for `None`, cover its `receive`, and `c.old` is a `Closed | 
 None`. (A step's `Changed` is about the value as it was at that step, not as it is now: it is
 not the `Changed` written in `receive`, whose `of` is the value now.)
 
-**This is the one thing the runtime provides for watching: a step when a watched value
+**This is all the runtime provides for watching: a step when a watched value
 changed.** It finds what is watched by structure, a `Changed` with `of` narrowed in a
 `receive`, never by names. Everything else (which changes matter, what is sent) is written
 in the program. A watcher has an input, so it needs an `id` of its own, as any handler that
@@ -79,10 +79,10 @@ is sent events does.
   (the page watches each of its parts with an `at` saying where it is,
   [The page](the-page.md)).
 
-## A change inside a thing
+## A change inside a handler
 
-A handler that sends as its own value changes watches nothing: `send` compares the thing one
-step ago with the thing now.
+A handler that sends as its own value changes watches nothing: `send` compares the handler
+one step ago with the handler now.
 
 ```graph
 SetTarget:   { id, celsius: Int32 };
@@ -112,4 +112,4 @@ hall: Thermostat: { id };
 
 Each field keeps what it was (`history[1]`) unless the event is the one it is about. `send`
 sends `TooHot` as the hall goes over 30 degrees and `Cooled` as it comes back; before any
-event there is no thing one step ago, and nothing is sent.
+event there is no handler one step ago, and nothing is sent.

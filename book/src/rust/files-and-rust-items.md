@@ -1,6 +1,7 @@
 # Files and Rust items
 
-`include`, `extern` and what Rust sees, and where `graph!` may go.
+How a program is split into files and uses Rust's items, and what Rust sees of it: `include`,
+`extern`, and where `graph!` may go.
 
 - `include "file";` makes a file's names usable here. The file is a scope of its own
   ([Where a name is looked for](../names/where-a-name-is-looked-for.md)): its names are looked for in itself, in the files it includes and in the

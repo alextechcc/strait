@@ -65,9 +65,10 @@ count: users.len;                         // 2
 loud:  [u.upper for u in users.members];  // ["ANN", "BO"]
 ```
 
-It is the same kind of thing as the sets of [The idea](../getting-started/README.md), which say what a name could be: a
-set of names is a set, whether it is used as a type or held as data. The library keeps it
-in a `HashSet` (see [Stores](stores.md)), which answers `is` and `len` quickly.
+It is the same kind of value as the sets of [The idea](../getting-started/README.md), which say
+what a name could be: a set of names is a set, whether it is used as a type or held as data.
+The library keeps it in a `HashSet` (see [Stores](stores.md)), which answers `is` and `len`
+quickly.
 
 ## A set that depends on an input
 
