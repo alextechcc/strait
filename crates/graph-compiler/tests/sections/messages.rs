@@ -36,7 +36,7 @@ fn words_the_language_keeps_say_what_to_write() {
     says("x: if true then 1 else 2;", &["`if`", "`match"]);
     says("f: fn (x) => x + 1;", &["`fn`", "computed", "`:`"]);
     // a word with nothing to add keeps the plain message
-    let e = error("match: 3;");
+    let e = error("x: match;");
     assert!(e.ends_with("cannot be a name"), "{e}");
 }
 

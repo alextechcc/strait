@@ -89,10 +89,13 @@ hljs.registerLanguage("graph", function (hljs) {
   };
   var REGEX = { className: "string", begin: /\br"/, end: /"/, contains: [{ begin: /\\./ }] };
   var TEXT = { className: "string", begin: /"/, end: /"/, contains: [hljs.BACKSLASH_ESCAPE] };
+  // a name before its `:` (not `::`) is a name, even a word of the language or a quoted one:
+  // `{ for: "email", "data-row": 4 }`
+  var NAME = { begin: /(?:\b[A-Za-z_]\w*|"(?:[^"\\\n]|\\.)*")(?=:(?!:))/, relevance: 0 };
   return {
     name: "graph",
     aliases: ["newlang"],
     keywords: WORDS,
-    contains: [hljs.C_LINE_COMMENT_MODE, TEMPLATE, REGEX, TEXT, NUMBER],
+    contains: [hljs.C_LINE_COMMENT_MODE, TEMPLATE, REGEX, NAME, TEXT, NUMBER],
   };
 });

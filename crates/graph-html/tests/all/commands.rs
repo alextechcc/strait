@@ -15,8 +15,8 @@ const HTML: &str = include_str!("../../html.graph");
 const TODO: &str = r#"
 TodoRow: { words: Str, done: Bool,
     view: match done {
-        true  => li: { class: "done", on_removed: FadeOut: { ms: 200 }, body: [input: { type_: "checkbox", checked: done }, span: { body: words }] },
-        false => li: { class: "", body: [input: { type_: "checkbox", checked: done }, span: { body: words }] },
+        true  => li: { class: "done", on_removed: FadeOut: { ms: 200 }, body: [input: { type: "checkbox", checked: done }, span: { body: words }] },
+        false => li: { class: "", body: [input: { type: "checkbox", checked: done }, span: { body: words }] },
     },
 };
 TodoPage: { title: Str, rows: { pairs: [[_, _]; _] }, left: Nat,
@@ -114,7 +114,7 @@ fn a_line_added_is_put_in_and_a_count_changed_is_changed_in_place() {
 fn an_attribute_is_set_written_alone_or_taken_away() {
     let p = program("");
     assert_eq!(
-        commands_of(&p, r#"(Diff: { from: input: { type_: "checkbox", checked: false, title: "a" }, to: input: { type_: "checkbox", checked: true } }).changes"#),
+        commands_of(&p, r#"(Diff: { from: input: { type: "checkbox", checked: false, title: "a" }, to: input: { type: "checkbox", checked: true } }).changes"#),
         [
             Command::AttributeChange { at: vec![Place(0)], name: "checked".into(), value: Value::On },
             Command::AttributeChange { at: vec![Place(0)], name: "title".into(), value: Value::Off },

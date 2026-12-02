@@ -32,9 +32,8 @@ Svg:      { content_type: "image/svg+xml", value: Str };
 
 // ---- JSON ------------------------------------------------------------------------------
 // `(json: { of: v }).text` is `v` as JSON: a text, a number, a Bool, a list, or a struct
-// (its data fields, section 10, in the order of `fields`). An id is `null`. A `_` at the end
-// of a field's name is left out, for the names the language keeps for itself (`min_`, `max_`).
-// A number that is not whole is written as the float nearest to it.
+// (its data fields, section 10, in the order of `fields`, each under its name as it is
+// spelt). An id is `null`. A number that is not whole is written as the float nearest to it.
 
 json_text: { of: Str,
     back:    (replace: { text: of,      this: "\\", with: "\\\\" }).text_after,
@@ -46,17 +45,9 @@ json_text: { of: Str,
     text:    f"\"{safe}\"",
 };
 
-json_key: { of: Str,
-    name: match (ends_with: { text: of, this: "_" }).value {
-        true  => (join: { parts: of.chars[..of.len - 1], by: "" }).text,
-        false => of,
-    },
-    // a field's name has nothing in it to escape
-    text: f"\"{name}\"",
-};
-
 json_pair: { key: Str, held: _,
-    text: f"{(json_key: { of: key }).text}:{(json: { of: held }).text}",
+    // (a quoted name may hold what a text escapes: `"say \"hi\""`)
+    text: f"{(json_text: { of: key }).text}:{(json: { of: held }).text}",
 };
 json_list: { members: List,
     inside: (join: {

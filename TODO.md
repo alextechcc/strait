@@ -1185,3 +1185,26 @@ WALKTHROUGH.md.
 - **graph-web's syntax walks know `f"…"` by its form** (`Template: { … }`: `values.rs`'s roles,
   `definition.rs`'s field places), as the events lowering does (`is_fstring`): a text, whose
   holes are read.
+
+## Names cleanup: what is left (branch `names-cleanup`, OPEN_QUESTIONS 133 "Names")
+
+- **A quoted name Rust cannot spell** (`"data-row"` with its `-`) is refused where Rust would
+  see it (`generate`: `E-UNSUPPORTED`, "not built yet"). To build it, the generator would
+  map such a name to one it owns (`data_row`, a `_` more where that is taken) at the one place
+  names enter it; today names are made into identifiers in some 190 places. An HTML attribute
+  so named is folded into the page's text and never meets Rust.
+- **The raw keyword pass reads positions** (`post::raw_program_keywords`): after `.`, `::`,
+  `fn`, before a single `:`, alone in braces. A program's keyword name the generator writes
+  anywhere else (a local the tidying passes name after the program, a parameter) would not be
+  caught; none is known (term names keep the generator's own `for_`). Making identifiers
+  through one function of the generator would remove the need to read positions.
+- **The tree-sitter grammar** (`_keyword_name`, a quoted name after `.`) is printed and
+  committed but was not generated or run through the CLI (no CLI at hand): run
+  `slow::tree_sitter_reads_what_the_parser_reads` with `TREE_SITTER` set.
+- **ARIA's rules** (`AriaBool`, …, `AriaText`) are written by hand from WAI-ARIA 1.2 for the
+  attributes that are not any text, and `AriaText` repeats each typed name (`!= "aria_…"`): a
+  rule's names cannot be a listed set, and `get` over a struct of sets left the rule
+  undecided. The generated table of HTML's attributes (the components work) should take it
+  over. A quoted `"aria-hidden"` is written as spelt and no rule is about it.
+- **A field named by a word of the language** is read through the value's name inside its own
+  braces (`v: { for: Str, x: v.for }`), as an `id` field is; bare it is the word.

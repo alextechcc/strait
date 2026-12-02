@@ -94,15 +94,13 @@ fn snake(s: &str) -> String {
     out
 }
 
-const KEYWORDS: &[&str] = &[
-    "as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "async", "await", "dyn", "abstract", "become", "box", "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try", "gen",
-];
-
+/// A name of the program as Rust writes it: a keyword raw (`r#type`), and the four `r#`
+/// cannot take with a `_` after them (`self_`), as `post::raw_program_keywords` writes them.
 fn ident(name: &str) -> Ident {
-    if KEYWORDS.contains(&name) {
-        Ident::new_raw(name, sp())
-    } else {
-        Ident::new(name, sp())
+    match name {
+        "self" | "Self" | "super" | "crate" => Ident::new(&format!("{name}_"), sp()),
+        n if graph_compiler::rust_keyword(n) => Ident::new_raw(n, sp()),
+        n => Ident::new(n, sp()),
     }
 }
 

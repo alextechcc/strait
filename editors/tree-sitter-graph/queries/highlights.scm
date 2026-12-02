@@ -18,9 +18,13 @@
 (identity) @variable.builtin
 (rust_path) @string.special
 (statement left: (name) @variable)
+(statement left: (quoted) @variable)
 (entry left: (name) @property)
+(entry left: (quoted) @property)
 (field name: (name) @property)
+(field name: (quoted) @property)
 (field_name name: (name) @property)
+(field_name name: (quoted) @property)
 (shorthand (name) @property)
 ["match" "for" "include" "extern" "as" "fn"] @keyword
 ["and" "is" "or" "in" "not"] @keyword.operator

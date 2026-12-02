@@ -33,7 +33,7 @@ fn text(src: &str, expr: &str) -> String {
 #[test]
 fn json_writes_data() {
     assert_eq!(
-        text("", "(json: { of: { name: \"Ann\", ages: [3, 4.5, 1 / 4], ok: true, inner: { type_: \"t\" } } }).text"),
+        text("", "(json: { of: { name: \"Ann\", ages: [3, 4.5, 1 / 4], ok: true, inner: { type: \"t\" } } }).text"),
         r#"{"ages":[3,4.5,0.25],"inner":{"type":"t"},"name":"Ann","ok":true}"#
     );
     // a text is escaped as JSON asks, and `<` so that it can stand in a `<script>`

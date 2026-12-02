@@ -207,6 +207,8 @@ fn element(program: &BookProgram, h: &Handle, fields: &[String], given_key: Opti
         }
         let value = field(program, h, f)?;
         match look(program, &value)? {
+            // (ARIA's `true` and `false` are texts: `aria-hidden="true"`, `html.graph`'s `attr_value`)
+            Look::Bool(b) if f.starts_with("aria_") => attrs.push(Attr::new(attr_name(f), b.to_string())),
             Look::Bool(true) => attrs.push(Attr::alone(attr_name(f))),
             Look::Text(t) | Look::Number(t) => attrs.push(Attr::new(attr_name(f), t)),
             // a handler: written alone, so the browser knows the element listens
@@ -245,11 +247,7 @@ pub fn address(id: &str) -> String {
     id.split(" → ").collect::<Vec<_>>().join(".")
 }
 
-/// `html.graph`'s `attr_name`: `_` is `-`, and a `_` at the end is left out.
+/// `html.graph`'s `attr_name`: `_` is `-`.
 pub(crate) fn attr_name(field: &str) -> String {
-    let dashed = field.replace('_', "-");
-    match field.ends_with('_') {
-        true => dashed[..dashed.len() - 1].to_string(),
-        false => dashed,
-    }
+    field.replace('_', "-")
 }

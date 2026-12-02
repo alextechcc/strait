@@ -11,7 +11,7 @@ ten: EventHandler: { id, receive: None | (Changed: { of: counter.count >= 10 }),
 title_box: input: EventHandler: { id, receive: None | (KeyDown: { key: "Enter" }) };
 Row: {
     title:    Str,
-    done_box: input: EventHandler: { id, type_: "checkbox", checked: done, receive: None | Change },
+    done_box: input: EventHandler: { id, type: "checkbox", checked: done, receive: None | Change },
     remove:   button: EventHandler: { id, receive: None | Click, body: "×" },
     done:     done_box.received.len % 2 == 1,
     deleted:  remove.received.len > 0,

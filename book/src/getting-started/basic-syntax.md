@@ -29,3 +29,24 @@ about the name `Room`. In a pattern it narrows the part the pattern looks at:
 `n: Int: > 5 => n + 1` ([Taking apart](../data/taking-apart.md)). `:` is looser than every
 other operator, `|` included: write `(Int: >= 0) | Str` for "a whole number from 0 up, or a
 text".
+
+## Names
+
+A name is letters, digits and `_`, not starting with a digit: `answer`, `Point`,
+`hotel_cost`. A name that holds other characters is written in double quotes, as in JSON:
+`"data-row"`. A quoted name is the plain name with the same text, so `"title"` is `title`.
+It is read with `.` like any other (`row."data-row"`). Outside quotes `-` is always
+subtraction: `data-row` is `data` minus `row`.
+
+```graph
+row:   { "data-row": "4", "title": "Home" };
+key:   row."data-row";  // "4"
+title: row.title;       // "Home": "title" is title
+label: { for: "email", text: "Your email" };
+which: label.for;  // "email"
+```
+
+The words of the language ([Patterns](patterns.md)) are not names, except straight before the
+`:` of a statement: there the word is the name being given, as `label`'s `for` is above, and
+it is read with `.` (`label.for`). A name is never chosen to suit a target language: the Rust
+`graph!` writes for `{ type: "checkbox" }` names the field `r#type`.

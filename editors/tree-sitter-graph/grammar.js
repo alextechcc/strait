@@ -11,7 +11,7 @@ module.exports = grammar({
   },
   rules: {
     source_file: $ => repeat(choice($.statement, $.inclusion, $.extern)),
-    statement: $ => seq(field('left', $._rank_2), ':', field('right', $._rank_1), ';'),
+    statement: $ => seq(field('left', choice($._rank_2, $._keyword_name)), ':', field('right', $._rank_1), ';'),
     inclusion: $ => seq('include', choice(field('file', $.quoted), seq('[', sep1(field('file', $.quoted)), ']')), optional(seq('as', field('name', $.name))), ';'),
     extern: $ => seq('extern', field('name', $.name), optional(seq(':', 'fn', '(', sep(field('input', $._rank_1)), ')', '=>', field('output', $._rank_1))), optional(seq('=', field('path', $.rust_path))), ';'),
     rust_path: $ => /[^;]+/,
@@ -76,7 +76,7 @@ module.exports = grammar({
     _prefixed_11: $ => choice(
       seq(field('operator', '-'), field('operand', $._rank_11))),
     _rank_12: $ => choice($._primary, alias($._field_12, $.field), alias($._index_12, $.index)),
-    _field_12: $ => seq(field('base', $._rank_12), '.', field('name', reserved('any_word', $.name))),
+    _field_12: $ => seq(field('base', $._rank_12), '.', field('name', choice(reserved('any_word', $.name), $.quoted))),
     _index_12: $ => seq(field('base', $._rank_12), '[', field('index', $._index), ']'),
 
     _index: $ => choice($._rank_1, $.slice_to),
@@ -104,7 +104,7 @@ module.exports = grammar({
     nothing: $ => 'never',
     identity: $ => 'id',
     outer: $ => seq(repeat1('^'), field('name', $.name)),
-    field_name: $ => seq('.', field('name', reserved('any_word', $.name))),
+    field_name: $ => seq('.', field('name', choice(reserved('any_word', $.name), $.quoted))),
     parenthesized: $ => seq('(', $._rank_1, ')'),
     list: $ => seq('[', optional(sep1(choice($._rank_1, $.spread))), ']'),
     spread: $ => seq('..', optional(field('of', $._rank_1))),
@@ -114,7 +114,8 @@ module.exports = grammar({
       seq('{', field('body', $.entry), 'for', sep1($.clause), '}')),
     clause: $ => seq(field('pattern', $._rank_1), 'in', field('list', $._rank_1)),
     braces: $ => seq('{', optional(sep1(choice($.entry, $.shorthand, $.copy))), '}'),
-    entry: $ => seq(field('left', $._rank_2), ':', field('right', $._rank_1)),
+    entry: $ => seq(field('left', choice($._rank_2, $._keyword_name)), ':', field('right', $._rank_1)),
+    _keyword_name: $ => choice(alias('match', $.name), alias('for', $.name), alias('in', $.name), alias('is', $.name), alias('and', $.name), alias('or', $.name), alias('not', $.name), alias('include', $.name), alias('extern', $.name), alias('as', $.name), alias('fn', $.name)),
     shorthand: $ => choice($.name, $.identity),
     copy: $ => seq('..', field('from', $._rank_1)),
     match: $ => seq('match', field('subject', $._rank_1), '{', sep1($.arm), '}'),

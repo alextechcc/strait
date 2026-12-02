@@ -234,6 +234,17 @@ parse_expr: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: (parse_c
 /// What a statement, a field or a `for` narrows: what stands before its first `:`.
 parse_head: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: (parse_climb: { ts, least: parse_rank_of_both + 1, cx }).value };
 
+/// What a statement narrows: a word of the language straight before its `:` is a name there
+/// (`{ for: "email" }`), as it is after `.` (`id` is a name there already, `parse_left_of`);
+/// else what stands before its first `:`.
+parse_statement_head: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+    [t: ParseToken: { text: LexemeWord }, c: ParseToken: { text: ":" }, ..more] => match t.text != "id" and t.text is in parse_reserved {
+        true  => Parsed: { node: SyntaxName: { name: t.text, place: (parse_whole: { t }).value }, rest: [c, ..more] },
+        false => (parse_head: { ts, cx }).value,
+    },
+    _ => (parse_head: { ts, cx }).value,
+} };
+
 /// An expression whose operators bind at least as tightly as `least` (precedence climbing over
 /// `operators.binary`).
 parse_climb: { ts: List, least: Nat, cx: ParseContext, value: Parsed | ParseFailure: match (parse_operand: { ts, least, cx }).value {
@@ -305,6 +316,11 @@ parse_climb_rest: { e: ParseNode, ts: List, least: Nat, most: Nat, cx: ParseCont
         true  => match more {
             [n: ParseToken: { text: LexemeWord }, ..after] => (parse_climb_rest: {
                 e: SyntaxField: { base: ^e, name: SyntaxName: { name: n.text, place: (parse_whole: { t: n }).value },
+                                  place: { lo: ^e.place.lo, hi: n.hi } },
+                ts: after, least, most, cx }).value,
+            // a quoted name, `x."data-row"`
+            [n: ParseToken: { text: LexemeQuoted }, ..after] => (parse_climb_rest: {
+                e: SyntaxField: { base: ^e, name: SyntaxName: { name: (parse_unquoted: { text: n.text }).value, place: (parse_whole: { t: n }).value },
                                   place: { lo: ^e.place.lo, hi: n.hi } },
                 ts: after, least, most, cx }).value,
             _ => (parse_failed_at: { ts: more, message: f"expected a field name after `.`, found {(parse_describe: { ts: more }).value}" }).value,
@@ -488,6 +504,9 @@ parse_primary: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match
     [d: { text: "." }, ..more] => match more {
         [n: ParseToken: { text: LexemeWord }, ..after] => Parsed: {
             node: SyntaxFieldName: { name: SyntaxName: { name: n.text, place: (parse_whole: { t: n }).value }, place: { lo: d.lo, hi: n.hi } },
+            rest: after },
+        [n: ParseToken: { text: LexemeQuoted }, ..after] => Parsed: {
+            node: SyntaxFieldName: { name: SyntaxName: { name: (parse_unquoted: { text: n.text }).value, place: (parse_whole: { t: n }).value }, place: { lo: d.lo, hi: n.hi } },
             rest: after },
         _ => (parse_failed_at: { ts: more, message: f"expected a field name after `.`, found {(parse_describe: { ts: more }).value}" }).value,
     },
@@ -912,7 +931,7 @@ parse_struct_body: { o: ParseToken, ts: List, entries: List, cx: ParseContext, v
         x: ParseFailure => x,
         p: Parsed => (parse_struct_next: { o, ts: p.rest, cx, entries: [..^entries, SyntaxCopy: { from: p.node, place: { lo: d.lo, hi: p.node.place.hi } }] }).value,
     },
-    [first, ..] => match (parse_head: { ts, cx }).value {
+    [first, ..] => match (parse_statement_head: { ts, cx }).value {
         x: ParseFailure => x,
         h: Parsed => match [entries, h.rest] {
             [[], [ParseToken: { text: "for" }, ..]] => ParseFailure: {
@@ -968,6 +987,8 @@ parse_statement_after: { first: ParseNode, ts: List, cx: ParseContext,
 
 /// An item of the file: `include …;` or a statement, with its `;`.
 parse_item: { ts: List, cx: ParseContext: { shown: None, field: None, depth: 0, no_brace: false }, value: Parsed | ParseFailure: match ts {
+    // `include`, `extern` and `export` before `:` are names (`parse_statement_head`)
+    [first: ParseToken: { text: "include" | "extern" | "export" }, ParseToken: { text: ":" }, ..] => (parse_item_statement: { ts, first, cx }).value,
     [i: { text: "include" }, f: ParseToken: { text: LexemeQuoted }, ..more] => (parse_inclusion: { i, files: [(parse_include_file: { f }).value], ts: more }).value,
     [i: { text: "include" }, ParseToken: { text: "[" }, ..more] => (parse_include_files: { i, ts: more, done: [] }).value,
     [e: { text: "extern" }, ..more] => match (parse_name: { ts: more, what: "the name after `extern`" }).value {
@@ -980,20 +1001,22 @@ parse_item: { ts: List, cx: ParseContext: { shown: None, field: None, depth: 0, 
         },
     },
     [ParseToken: { text: "export" }, ..] => (parse_failed_at: { ts, message: "`export` is not part of the language: Rust sees a name whose `build` says so" }).value,
-    [first, ..] => match (parse_head: { ts, cx }).value {
-        x: ParseFailure => x,
-        e: Parsed => match e.rest {
-            [ParseToken: { text: ":" }, ..more] => match (parse_statement_after: { first: e.node, ts: more, cx }).value {
-                x: ParseFailure => x,
-                s: Parsed => match s.rest {
-                    [ParseToken: { text: ";" }] => Parsed: { node: { ..s.node, doc: first.doc }, rest: [] },
-                    _ => (parse_failed_at: { ts: s.rest, message: f"expected `;` at the end of the statement, found {(parse_describe: { ts: s.rest }).value}{(parse_habit: { ts: s.rest }).value}" }).value,
-                },
-            },
-            _ => (parse_failed_at: { ts: e.rest, message: f"expected `:` in the statement, found {(parse_describe: { ts: e.rest }).value}{(parse_habit: { ts: e.rest }).value}" }).value,
-        },
-    },
+    [first, ..] => (parse_item_statement: { ts, first, cx }).value,
     _ => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
+} };
+/// A statement of the file (its first token `first`), with its `;`.
+parse_item_statement: { ts: List, first: ParseToken, cx: ParseContext, value: Parsed | ParseFailure: match (parse_statement_head: { ts, cx }).value {
+    x: ParseFailure => x,
+    e: Parsed => match e.rest {
+        [ParseToken: { text: ":" }, ..more] => match (parse_statement_after: { first: e.node, ts: more, cx }).value {
+            x: ParseFailure => x,
+            s: Parsed => match s.rest {
+                [ParseToken: { text: ";" }] => Parsed: { node: { ..s.node, doc: first.doc }, rest: [] },
+                _ => (parse_failed_at: { ts: s.rest, message: f"expected `;` at the end of the statement, found {(parse_describe: { ts: s.rest }).value}{(parse_habit: { ts: s.rest }).value}" }).value,
+            },
+        },
+        _ => (parse_failed_at: { ts: e.rest, message: f"expected `:` in the statement, found {(parse_describe: { ts: e.rest }).value}{(parse_habit: { ts: e.rest }).value}" }).value,
+    },
 } };
 /// A file an `include` names: its text, where it is written.
 parse_include_file: { f: ParseToken, value: SyntaxQuoted: { text: (parse_unquoted: { text: f.text }).value, place: (parse_whole: { t: f }).value } };
@@ -1127,6 +1150,8 @@ parse_field_pattern: { s: { left: ParseNode: { name: Str }, right: ParseNode, pl
 /// word `id` there is the field `id`.
 parse_left_of: { e: ParseNode, value: ParseNode: match e {
     i: SyntaxIdentity => SyntaxName: { name: "id", place: i.place },
+    // a quoted name, `"data-row": "4"`: the name with that text (`"title"` is `title`)
+    q: SyntaxQuoted => SyntaxName: { name: q.text, place: q.place },
     x => (parse_pattern_of: { e: x }).value,
 } };
 

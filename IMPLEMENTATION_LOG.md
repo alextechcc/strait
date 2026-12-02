@@ -8130,3 +8130,37 @@ cargo-graph `targets_compare`, `error_corpus`, `tree_sitter` (grammar regenerate
 graph tree-sitter`: no change beyond the hand edit), `layout`, `examples` (70); the slow
 `parse_graph_reads_itself`; graph-web `docs`, `inspect`, `notebook`, `waiting` (44). Not run:
 the full tiers.
+
+## 2026-12-02 — Names cleanup (branch `names-cleanup`; OPEN_QUESTIONS 133 "Names", ROADMAP §1a, DESIGN_TYPES §7)
+
+The designer's direction: never shape the language around a target's reserved words; a quoted
+name is always allowed; the HTML library uses underscores, written out with `-`, and types
+HTML's pattern-named attributes by rules over name patterns.
+
+- **Quoted names** (`"data-row": "4"`, `row."data-row"`): the plain name with the same text,
+  in the Rust parser (`left_of`, `field_name`) and `parse.graph` (`parse_left_of`, the `.`
+  steps) alike; the formatter puts a quoted name in the column; values show a name that is
+  no word quoted (`name_text`); highlighters (terminal, web notebook, book, tree-sitter) draw
+  it as a name. The program's `main` struct is made as a tree, so a file's statement named
+  `"x-y"` or `for` is one of its fields.
+- **A word of the language straight before a statement's `:` is a name** (`label: { for:
+  "q" }`, read `label.for`): what `id` already did, one rule for all. The error corpus's
+  "word the language keeps" is `x: for + 1;` now.
+- **No `type_`-style names**: `type_`, `for_`, `min_`, `max_` and the port parser's `input_`,
+  `port_`, `outside_` are gone from programs, notebooks, targets, tests, the book and
+  DESIGN_EVENTS; `attr_name` (and its Rust mirrors) is `_` for `-` only; `notebook.graph`
+  writes a JSON key as spelt, escaped.
+- **The generator** reads one keyword list (`graph_compiler::rust_keyword`) and writes a
+  program's keyword name raw (`pub r#type: String`, `g.r#for()`), or `self_`/`Self_`/
+  `super_`/`crate_` where `r#` cannot be (`post::raw_program_keywords`, its last pass, by
+  position); locals named for an input take its own `_` (`for_`). A name Rust cannot spell
+  (`"data-row"`) is refused where Rust sees it, `E-UNSUPPORTED`, not a panic.
+- **`html.graph`**: `PatternAttributes` on `Element` and `VoidElement`: `{ k: Str for k in
+  r"data_.*" }` and a rule per set ARIA gives (true/false, tristate, token, integer and number
+  attributes, each a regex of names; the rest, `AriaText`, `Str`); an ARIA `Bool` is written
+  `"true"`/`"false"`.
+
+**Every codegen program and target byte-identical**: `pretty` over the 37 targets with a
+`PROGRAM` and the 87 `.graph` files of the repository, before (book-implementation-wip at
+d6cdeb2b) and after: no output and no exit status changed.
+

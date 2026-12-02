@@ -42,6 +42,9 @@ fn code(cs: &[char], inner: bool, out: &mut String) {
         }
     };
     let q = if inner { 2 } else { 1 };
+    // a `:` alone at `k` (not `::`): what stands before it is a name (`for: "x"`,
+    // `"data-row": 4`), not a word of the language or a text
+    let colon = |k: usize| cs.get(k) == Some(&':') && cs.get(k + 1) != Some(&':');
     let mut i = 0;
     while i < cs.len() {
         let c = cs[i];
@@ -58,7 +61,11 @@ fn code(cs: &[char], inner: bool, out: &mut String) {
                 j += if cs[j] == '\\' && !inner { 2 } else { 1 };
             }
             let j = (j + q).min(cs.len());
-            paint(out, TEXT, &cs[i..j]);
+            if c == '"' && colon(j) {
+                out.extend(&cs[i..j]);
+            } else {
+                paint(out, TEXT, &cs[i..j]);
+            }
             i = j;
         } else if c.is_ascii_digit() && starts_word {
             let mut j = i;
@@ -77,7 +84,7 @@ fn code(cs: &[char], inner: bool, out: &mut String) {
                 j += 1;
             }
             let w: String = cs[i..j].iter().collect();
-            if WORDS.contains(&w.as_str()) {
+            if WORDS.contains(&w.as_str()) && !colon(j) {
                 paint(out, WORD, &cs[i..j]);
             } else {
                 out.push_str(&w);
@@ -217,5 +224,15 @@ mod tests {
         );
         let h = highlight("f\"<b>{x}</b>\"");
         assert!(h.contains(&format!("{HOLE}{{{END}x{HOLE}}}{END}")), "{h:?}");
+    }
+
+    #[test]
+    fn a_name_before_its_colon_is_plain() {
+        // a word of the language or a quoted name, as a field's name
+        let h = highlight("label: { for: \"q\", \"data-row\": 4, x: a in b }");
+        assert!(h.contains(" for: "), "{h:?}");
+        assert!(h.contains(" \"data-row\": "), "{h:?}");
+        assert!(h.contains(&format!("{TEXT}\"q\"{END}")), "{h:?}");
+        assert!(h.contains(&format!("{WORD}in{END}")), "{h:?}");
     }
 }

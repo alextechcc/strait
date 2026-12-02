@@ -91,7 +91,9 @@ fn is_binds_as_the_comparisons_do() {
 
 #[test]
 fn is_is_reserved() {
-    rejected("is: 3;");
+    // (straight before a statement's `:` it is a name: book, "Basic syntax", "Names")
+    rejected("x: is;");
+    rejected("n: 3;\nx: is + n;");
 }
 
 #[test]

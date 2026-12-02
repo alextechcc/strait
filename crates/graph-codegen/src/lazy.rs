@@ -138,7 +138,15 @@ impl<'c> Gen<'c> {
             self.port_alias.insert(i, id);
         }
         let any_check = !ge.checks.is_empty();
-        self.port_fields = ge.ports.iter().map(|p| Ident::new(&p.name, p.span)).collect();
+        // (a local named for an input that is a keyword of Rust takes the generator's `_`)
+        self.port_fields = ge
+            .ports
+            .iter()
+            .map(|p| match is_keyword(&p.name) {
+                true => Ident::new(&format!("{}_", p.name), p.span),
+                false => Ident::new(&p.name, p.span),
+            })
+            .collect();
         let (checks, _, check_memo) = self.door_conditions(ge)?;
         if check_memo {
             return Ok(None);

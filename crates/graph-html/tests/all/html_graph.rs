@@ -68,15 +68,17 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn a_field_is_an_attribute_named_with_dashes() {
-        // `_` is `-`; a `_` at the end is left out (for `type`, `for`, `min`, `max`)
+        // `_` is `-`; a name is the attribute's, a word of the language too (`for`)
         assert_eq!(
-            html("", "input: { type_: \"number\", min_: 0, max_: 10, data_user_id: \"u1\", hx_post: \"/save\" }"),
+            html("", "input: { type: \"number\", min: 0, max: 10, data_user_id: \"u1\", hx_post: \"/save\" }"),
             "<input data-user-id=\"u1\" hx-post=\"/save\" max=\"10\" min=\"0\" type=\"number\">"
         );
-        assert_eq!(html("", "label: { for_: \"q\", body: \"Find\" }"), "<label for=\"q\">Find</label>");
+        assert_eq!(html("", "label: { for: \"q\", body: \"Find\" }"), "<label for=\"q\">Find</label>");
+        // a quoted name is written as it is
+        assert_eq!(html("", "div: { \"data-row\": \"4\", \"x_y\": \"z\" }"), "<div data-row=\"4\" x-y=\"z\"></div>");
         // `true` is written alone, `false` is left out
         assert_eq!(
-            html("", "input: { type_: \"checkbox\", checked: true, disabled: false }"),
+            html("", "input: { type: \"checkbox\", checked: true, disabled: false }"),
             "<input checked type=\"checkbox\">"
         );
         assert_eq!(show("", "(attr_name: { of: \"aria_label\" }).name"), "\"aria-label\"");
@@ -93,6 +95,24 @@ mod slow {
         assert!(wrong.is_err(), "`hx_swap: \"morf\"` builds");
         let wrong = program("asked: (form: { method: \"push\" }).html;");
         assert!(wrong.is_err(), "`method: \"push\"` builds");
+    }
+
+    /// HTML's attributes named by a pattern are typed by `html.graph`'s rules over names
+    /// (`PatternAttributes`): `data_…` a text, `aria_…` the set ARIA gives it, else a text.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn attributes_named_by_a_pattern_are_typed_by_rules() {
+        assert_eq!(
+            html("", "div: { aria_hidden: true, aria_expanded: false, aria_label: \"Menu\", data_row: \"4\" }"),
+            "<div aria-expanded=\"false\" aria-hidden=\"true\" aria-label=\"Menu\" data-row=\"4\"></div>"
+        );
+        assert_eq!(
+            html("", "input: { aria_live: \"polite\", aria_level: 2, aria_checked: \"mixed\" }"),
+            "<input aria-checked=\"mixed\" aria-level=\"2\" aria-live=\"polite\">"
+        );
+        for wrong in ["div: { aria_live: \"loud\" }", "div: { aria_hidden: \"yes\" }", "div: { aria_level: \"two\" }", "div: { data_row: 4 }", "div: { aria_label: true }"] {
+            assert!(program(&format!("asked: ({wrong}).html;")).is_err(), "`{wrong}` builds");
+        }
     }
 
     #[test]
@@ -240,7 +260,7 @@ mod slow {
         // a Bool attribute that arrives (`checked: on`), and a `body` that is a `match` between
         // two lists of elements on a value that arrives: each is worked out when compiling for
         // a value not known, and written out for each value
-        let src = "tick: { on: Bool, view: input: { type_: \"checkbox\", checked: on } };\n\
+        let src = "tick: { on: Bool, view: input: { type: \"checkbox\", checked: on } };\n\
                row: { editing: Bool, view: li: { body: match editing {\n\
                    true  => [p: { body: \"a\" }],\n\
                    false => [span: { body: \"b\" }, b: { body: \"c\" }],\n\

@@ -42,8 +42,10 @@ Interaction: { name: Str, value: Str };
 //   or a text of HTML), or a list of these. A text is escaped when it is written out; an
 //   `Html` is written as its `html`. Anything else in a `body` does not build.
 // - Every other field is an attribute. A field name is written as the attribute's name with
-//   `_` for `-` (`hx_post` is `hx-post`, `data_id` is `data-id`), and a `_` at the end is
-//   left out, for the names the language keeps for itself (`for_`, `min_`, `max_`).
+//   `_` for `-` (`hx_post` is `hx-post`, `data_id` is `data-id`); a name is the attribute's
+//   even where it is a word of the language (`label: { for: "q" }`, `input: { type: "text" }`).
+//   HTML's attributes named by a pattern are typed by rules (`PatternAttributes`, below):
+//   `data_…` is a text, and `aria_…` what ARIA says it is (`aria_hidden: Bool`).
 // - An attribute that is `true` is written alone (`disabled`), one that is `false` is left
 //   out, and a number is written as it is.
 // - `key` is not written out: it is what the element is known by among its neighbours when
@@ -63,13 +65,13 @@ Element: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>{[inside for \"bod
     element: Str,
     // an `on_removed` it is given is a command or a list of them
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
-};
+}: PatternAttributes;
 
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
 VoidElement: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>": {
     element: Str,
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
-};
+}: PatternAttributes;
 
 // the document
 html: Element: { element: "html" };
@@ -203,20 +205,53 @@ Method: in ["get", "post", "dialog"];
 
 // ---- attributes ------------------------------------------------------------------------
 
-/// A field's name as an attribute's: `_` is `-`, and a `_` at the end is left out.
-attr_name: { of: Str,
-    dashed: (replace: { text: of, this: "_", with: "-" }).text_after,
-    name: match (ends_with: { text: of, this: "_" }).value {
-        true  => (join: { parts: dashed.chars[..dashed.len - 1], by: "" }).text,
-        false => dashed,
-    },
-};
+/// A field's name as an attribute's: `_` is `-` (`data_row` is `data-row`).
+attr_name: { of: Str, name: (replace: { text: of, this: "_", with: "-" }).text_after };
 
-/// An attribute whose values are a set is tested here, so one outside it does not build.
+/// The names of ARIA's states and properties (`aria_label` is `aria-label`).
+AriaName: r"aria_.*";
+
+/// ARIA's states and properties (WAI-ARIA 1.2) whose values are not any text, by the sets
+/// they are in; every other `aria_…` (`AriaText`) is a text. A `Bool` is written as a text,
+/// `aria-hidden="true"`, not as an attribute alone (`attr_value`).
+AriaBool:     r"aria_(atomic|busy|disabled|expanded|hidden|modal|multiline|multiselectable|readonly|required|selected)";
+AriaTristate: r"aria_(checked|pressed)";
+AriaInt:      r"aria_(level|posinset|setsize|colcount|colindex|colspan|rowcount|rowindex|rowspan)";
+AriaNumber:   r"aria_value(min|max|now)";
+AriaText: r"aria_.*": != "aria_atomic": != "aria_busy": != "aria_disabled"
+   : != "aria_expanded": != "aria_hidden": != "aria_modal": != "aria_multiline"
+   : != "aria_multiselectable": != "aria_readonly": != "aria_required"
+   : != "aria_selected": != "aria_level": != "aria_posinset": != "aria_setsize"
+   : != "aria_colcount": != "aria_colindex": != "aria_colspan": != "aria_rowcount"
+   : != "aria_rowindex": != "aria_rowspan": != "aria_checked": != "aria_pressed"
+   : != "aria_current": != "aria_invalid": != "aria_haspopup": != "aria_live"
+   : != "aria_autocomplete": != "aria_orientation": != "aria_sort": != "aria_valuemin"
+   : != "aria_valuemax": != "aria_valuenow";
+
+/// HTML's attributes named by a pattern, as rules over their names, so that they stand at the
+/// top level of an element and are typed: every `data_…` is a text, and every `aria_…` is in
+/// the set ARIA gives it, else a text.
+PatternAttributes: { k: Str for k in r"data_.*" }
+    : { k: Bool for k in AriaBool }
+    : { k: Bool | "mixed" for k in AriaTristate }
+    : { k: Bool | "page" | "step" | "location" | "date" | "time" for k in r"aria_current" }
+    : { k: Bool | "grammar" | "spelling" for k in r"aria_invalid" }
+    : { k: Bool | "menu" | "listbox" | "tree" | "grid" | "dialog" for k in r"aria_haspopup" }
+    : { k: "off" | "polite" | "assertive" for k in r"aria_live" }
+    : { k: "inline" | "list" | "both" | "none" for k in r"aria_autocomplete" }
+    : { k: "horizontal" | "vertical" for k in r"aria_orientation" }
+    : { k: "ascending" | "descending" | "none" | "other" for k in r"aria_sort" }
+    : { k: Int for k in AriaInt }
+    : { k: Number for k in AriaNumber }
+    : { k: Str for k in AriaText };
+
+/// An attribute whose values are a set is tested here, so one outside it does not build; an
+/// ARIA `Bool` is written as a text.
 attr_value: { field: Str, of: _,
     value: match field {
         "hx_swap" => match of is HxSwap { true => of, false => never },
         "method"  => match of is Method { true => of, false => never },
+        AriaName  => match of { yes: Bool => f"{yes}", _ => of },
         _         => of,
     },
 };
@@ -1496,7 +1531,7 @@ progress_bar: Component: {
     color is Color: true,
     view: progress: attrs: {
         value,
-        max_: out_of,
+        max: out_of,
         class: (classes: { base: "progress", more: [
             (variant: { name: "progress", of: color }).class,
             ^class,

@@ -423,48 +423,10 @@ fn module_name(path: &Path) -> Option<String> {
     Some(m)
 }
 
+/// Whether a module's name would be taken for a keyword of Rust's, or a crate every module
+/// sees (`std`, `core`).
 fn syn_keyword(s: &str) -> bool {
-    matches!(
-        s,
-        "as" | "break"
-            | "const"
-            | "continue"
-            | "crate"
-            | "else"
-            | "enum"
-            | "extern"
-            | "false"
-            | "fn"
-            | "for"
-            | "if"
-            | "impl"
-            | "in"
-            | "let"
-            | "loop"
-            | "match"
-            | "mod"
-            | "move"
-            | "mut"
-            | "pub"
-            | "ref"
-            | "return"
-            | "self"
-            | "static"
-            | "struct"
-            | "super"
-            | "trait"
-            | "true"
-            | "type"
-            | "unsafe"
-            | "use"
-            | "where"
-            | "while"
-            | "async"
-            | "await"
-            | "dyn"
-            | "std"
-            | "core"
-    )
+    crate::rust_keyword(s) || matches!(s, "std" | "core")
 }
 
 /// The text of a regular file of at most `MAX_INCLUDE` bytes.

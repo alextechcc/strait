@@ -2735,11 +2735,13 @@ fn params_named_as_given(items: &mut [syn::Item]) {
             Expr::MethodCall(m) if m.args.is_empty() && ["as_slice", "clone", "as_str"].contains(&m.method.to_string().as_str()) => {
                 given_name(&m.receiver)
             }
+            // (a name as spelt: a keyword's raw `r#` is not part of it, and a parameter is not
+            // named for one)
             Expr::Field(f) => match &f.member {
-                syn::Member::Named(n) => Some(n.to_string()),
+                syn::Member::Named(n) => Some(n.to_string().trim_start_matches("r#").to_string()),
                 _ => None,
             },
-            Expr::Path(p) => p.path.get_ident().map(|i| i.to_string()).filter(|n| n != "self"),
+            Expr::Path(p) => p.path.get_ident().map(|i| i.to_string().trim_start_matches("r#").to_string()).filter(|n| n != "self"),
             _ => None,
         }
     }
@@ -3992,8 +3994,9 @@ fn inline_names(args: &mut Punctuated<Expr, Token![,]>, at: usize) {
     let name_of = |e: &Expr| -> Option<String> {
         match e {
             Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some() => {
+                // (a raw name, `r#for`, cannot stand in a format text)
                 let n = p.path.get_ident().unwrap().to_string();
-                (n != "self").then_some(n)
+                (n != "self" && !n.starts_with("r#")).then_some(n)
             }
             _ => None,
         }
