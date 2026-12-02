@@ -7687,6 +7687,12 @@ shouldn't use it - I guess unless you're doing like bold and italic and stuff."
   an `EventHandler`. The design pass must show how a click inside a component reaches the
   value that cares about it (the designer's earlier worry that the simple cases then make an
   event only to receive it again).
+- The designer, later the same day: "all those decisions are mostly final, I'm not 100% sure
+  about onclick yet, but I don't like how we have two ways to have generated events". So the
+  component decisions stand; `receive` over `on…` is the leaning, not final. What is final is
+  the goal: **one way for events to be made**, not both `on…` fields and `receive`. The design
+  pass compares the two single ways (everything through `receive`; everything through `on…`)
+  and recommends one.
 
 Before building: a design pass writes the exact shape (the tag, `children` vs `body`,
 `attrs`/`class` on plain elements too, `BrowserPage`, keys, events and identity under the
