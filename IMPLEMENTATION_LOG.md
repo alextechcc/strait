@@ -7597,10 +7597,12 @@ rows and the `push` out over several lines). **Same Rust elsewhere**: every prog
 `crates/graph/tests/programs/events/` and every events target's `PROGRAM` through `pretty`,
 before and after: byte for byte the same (but the board, which did not build).
 
-Tests: graph-codegen `targets` (`ev_board`, its slow evaluator test included), cargo-graph
-`targets_compare` (`ev_board_against_its_target`, new), graph `events_agree::board` (new: the
-generated app, the target and the evaluator, 18 events: rows, `made`, `order`, `left`, `all`,
-`viewers.now`).
+Tests (after merging book-implementation-wip at 646ad759): graph-codegen `targets` (fast, and
+`--ignored slow::`, `ev_board`'s evaluator test among them), cargo-graph `targets_compare`
+(`ev_board_against_its_target`, new), graph `event` and `rust` (`events_agree::board`, new:
+the generated app, the target and the evaluator, 18 events: rows, `made`, `order`, `left`,
+`all`, `viewers.now`), graph-html (lib and `all`, the slow cases included: all pass; its
+three `ignore` doctests fail when run, as they do everywhere). Not run: the full tiers.
 
 Left (TODO.md): TodoMVC's rows (its target is on the earlier design; the generator stops at its
 first statements); a kept list given anew; rows from a kept list on a page.
