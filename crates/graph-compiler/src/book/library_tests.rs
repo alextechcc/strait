@@ -342,6 +342,8 @@ fn the_names_every_program_sees_are_frozen() {
         "WindowRead", "NewestRead", "WholeRead", "ListRead", "ListReader", "KeptCount", "KeptSum",
         "KeptParity", "KeptFlag", "KeptDropped", "KeptNewest", "KeptValue", "KeptNothing", "KeptWhole",
         "PastField", "PassWarning",
+        // (branch `folds-pass`: how a rule reads itself, and a recurrence folded into a loop)
+        "RuleReads", "Folded",
         // the operators' syntax, which the parser's tables agree with
         "LeftAssociative", "NonAssociative", "RightAssociative", "operators",
         // the program's text as data (DESIGN_TYPES §6)

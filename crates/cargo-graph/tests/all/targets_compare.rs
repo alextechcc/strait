@@ -877,6 +877,35 @@ fn rule_answers_against_its_target() {
 }
 
 #[test]
+fn rule_folds_against_its_target() {
+    // a rule that reads its own members only a few keys back, read at a key from Rust: one
+    // loop from the least key up over a window of locals, no table, no recursion
+    // (`postlude.folds`, DESIGN_OPTIMIZER §7)
+    let program = event_program("rule_folds");
+    let code = expand_text(&program);
+    // (the target's `match n` is an `as i32` comparison, and its `checked_add(…).unwrap_or(0)`
+    // a `match` on it, as in every template's work)
+    check_with(
+        "rule_folds",
+        &code,
+        1.3,
+        &[
+            "fn fib(at: u16) -> u64 {",
+            "let (mut back1, mut back2) = (0u64, 0u64);",
+            "for n in 0..=at {",
+            "(back1, back2) = (v, back1);",
+            "fn steps(at: u16) -> u64 {",
+            "let (mut back1, mut back2, mut back3) = (0u64, 0u64, 0u64);",
+            "(back1, back2, back3) = (v, back1, back2);",
+            "pub fn number(&self) -> u64 { fib(self.inputs.n) }",
+            "pub fn stepped(&self) -> u64 { steps(self.inputs.n) }",
+            "pub const fn new(inputs: NthInputs) -> Self",
+        ],
+    );
+    assert!(!code.contains("HashMap") && !code.contains("RefCell"), "{code}");
+}
+
+#[test]
 fn answers_itself_against_its_target() {
     // a definition whose asks are not seen to end marks the givens it works on, and an ask of
     // givens marked is `Err`: a `Result` out, no stack overflow, no settled `TemplateMemo`

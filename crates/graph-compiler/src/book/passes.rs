@@ -76,6 +76,17 @@ impl Ev {
         r
     }
 
+    /// A fact handed to a pass, written as a value of the language (`{ back: [1, 2], other:
+    /// false, from: 0 }`), worked out in the library's own scope.
+    pub(crate) fn fact_value(&mut self, text: &str, span: Span) -> R<V> {
+        let e = ast::parse_expr_str(text).map_err(|e| Error::new(e.code, span, format!("a fact given to a pass does not read: {}", e.message)))?;
+        // (the evaluator knows a literal by where its tree is: kept as long as the evaluator)
+        let e = std::rc::Rc::new(e);
+        self.pass_givens.push(e.clone());
+        let env = self.lib_env.clone();
+        self.eval(&e, &env)
+    }
+
     /// The `value` and `warnings` of a pass narrowed with what it is asked about.
     fn answer_of(&mut self, part: &str, m: V, span: Span) -> R<(V, Vec<PassWarning>)> {
         let v = self.get_field(m.clone(), "value", span)?;

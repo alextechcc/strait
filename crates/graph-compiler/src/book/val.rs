@@ -407,6 +407,11 @@ pub struct RuleV {
     /// Whether each field name asked about is one of its keys, and as which key
     /// (`rules.rs`, `rule_key_of_name`): decided once per name, since its keys do not change.
     pub keys_of_names: RefCell<FastMap<Rc<str>, Option<V>>>,
+    /// Whether it is a recurrence with a fixed window (`postlude.folds`): its least key and
+    /// how many members back it reads, asked once (`rules.rs`, `rule_fold`). Members read at
+    /// a key are then worked out from the least key up, and only the window of those worked
+    /// out on the way is kept.
+    pub fold: RefCell<Option<Option<(crate::value::Rat, usize)>>>,
 }
 
 pub enum Slot {

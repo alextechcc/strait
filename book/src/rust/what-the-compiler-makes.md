@@ -283,6 +283,13 @@ fn hops(at: u8, asking: &mut HashSet<u8>) -> Result<u8, Trap> {
 Which answers are kept never changes what a value is; a test checks the three agree with the
 evaluator.
 
+A rule that reads its own members only a few keys back (`fib: { n: … fib[n - 1] + fib[n - 2]
+… for n in Nat }`, read at a key from Rust) is a recurrence, and left alone it is no `fn` that
+recurses but one loop from its least key up, keeping only the members its reads reach back to
+in locals: the postlude's `folds` pass chooses so from how the rule reads itself, as [Members at
+a key](../data/members-at-a-key.md#a-recurrence-in-a-loop) shows. A rule whose `memoize` says
+`Memoized`, `LRU` or `Recomputed` is the `fn` above, as it says.
+
 **`parallel`.** The language has no order: the members of a walk whose work does not read each
 other may be worked out at once. A struct Rust runs that says `parallel: Parallel` has each
 such walk whose work for each member is more than a few operations (it walks a list, makes a
@@ -343,8 +350,10 @@ own statements (or in its tuning file, below), and read by the postlude's passes
   may name are `kept` (what is stored of a list that grows, [Step by
   step](../state/machines.md#what-is-kept)), `parallel` (`false`: nothing runs at once,
   whatever a struct says, for a target with no threads; `at_least`: the fewest members a
-  thread is given) and `inlining` (`false`: every step named). A pass switched on by name is
-  on in `Debug` too; another name does not build (`E-SETTING`).
+  thread is given), `inlining` (`false`: every step named) and `folds` (`false`: a rule that
+  reads its own members a few keys back is a `fn` that recurses, not a loop over its window,
+  [Members at a key](../data/members-at-a-key.md#a-recurrence-in-a-loop)). A pass switched on
+  by name is on in `Debug` too; another name does not build (`E-SETTING`).
 
 ```graph
 Steps: {

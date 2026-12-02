@@ -1261,3 +1261,26 @@ WALKTHROUGH.md.
 - **A member is not kept in a run on events** (`vol_on`): each read works it out again. To
   keep it per round, as fields are (`read_log`), when a program on events reads one often.
 
+
+## Folds: what is left (branch `folds-pass`, DESIGN_OPTIMIZER §7 and §11)
+
+- **A recurrence of members Rust does not keep in locals** (a struct, a text, a list as each
+  member) is still a `fn` that recurses with `answers`' table: `postlude.members` is given
+  `by_value: false`. A window of such members would be `Clone`d locals, or a ring of
+  `Option`s; not built.
+- **A recurrence over more than one key** (`grid[{ x, y }]` reading `grid[{ x: x - 1, y }]`)
+  and one whose reads go forward (`f[n + 1]`, keys with a greatest) are not folds: the fact
+  is per whole-number key. A table (`build.memoize`) or recursion as before.
+- **The evaluator's fold rests on what is written** (`rules::rule_reads_written`): a read of
+  `fib[n - 1]` through another name (`f: fib; f[n - 1]`) is `other`, so no fold, only the cost
+  of before. Once the program's steps are data (§8 (5)) both sides read one fact.
+- **A run on events keeps no member of a rule** (`rule_at_kept`, `vol_on`), so a recurrence
+  read there still recurses and works members out again; folding it there waits on the
+  runtime work (`events-cleanup`).
+- **A count of a filter** (`[x for x: > 3 in xs].len`) collects a `Vector` and takes its
+  length (found checking list folds): `.filter(…).count()` is what a Rust programmer writes,
+  in constant memory. A sum of a map (`[x * 2 for x in xs].sum`) is already
+  `iter().map(…).sum()`.
+- **The other §7 folds**: a `Recurrence` already keeps one running value (`postlude.kept`'s
+  `KeptValue` for its `NewestRead`); a scan (a list each of whose members reads the one before,
+  `[… for …]` over its own earlier members) kept as its last member is not built.

@@ -438,7 +438,7 @@ each field out when it is read, so running two at once needs a reader that asks 
 | constants | what is known is worked out while compiling | the evaluator (it is partial evaluation itself); a pass only chooses `const` versus a getter |
 | inlining (**built** per kind of step, section 10) | a step one reader reads is worked out in it (`lazy.rs`: hosted, placed) | the language: `postlude.inlining`, per kind of step (`once`, `fused`), obeyed by `plan()`; per step once steps have paths |
 | representation | int widths, `Ratio` sizes, `Cow`, enums | facts in Rust (ranges, Rust types); a pass may choose between forms the facts allow |
-| folds | a `Recurrence` kept as one running value; a scan keeps its last member | the language, by pattern on the program as data (TODO, "an optimizer pass for plain comprehensions") |
+| folds (**built** for rules, section 11) | a rule that reads its own members a few keys back is one loop over that window (`fib`: two locals); a `Recurrence` kept as one running value; a scan keeps its last member | the language: `postlude.folds` (the evaluator's choice) and `postlude.members` (the Rust's), given how the rule reads itself (`RuleReads`, a fact the evaluator and the lowering find); the `Recurrence` already keeps its newest (`postlude.kept`'s `KeptValue`) |
 | execution strategy (section 6) | independent fields as tasks, parallel walks, SIMD | the language, from the dependency graph and cost facts |
 
 ## 8. The road
@@ -593,3 +593,74 @@ the new target `events/log_all.rs` agrees three ways (`events_agree`); `Debug` a
 builds of a struct agree with the evaluator (`optimizer.rs`); the pass's choices are tested on
 facts (`optimizer.rs`: left alone, `Release`, `Debug`, switched off, switched on in `Debug`, a
 program's own `mode`).
+
+## 11. Folds: a recurrence in a loop (branch `folds-pass`, 2026-12-02)
+
+**Built.** A rule that reads its own members only a few keys back (`fib: { n: UInt64: match n
+{ 0 => 0, 1 => 1, _ => … fib[n - 1] + fib[n - 2] … } for n in Nat }`) is a recurrence with a
+fixed window: its member at `n` needs only the `window` members before it. Read at a key that
+arrives from Rust, it is one loop from the least key up, the window in locals (target
+`rule_folds.rs`, written first):
+
+```rust
+fn fib(at: u16) -> u64 {
+    let (mut back1, mut back2) = (0u64, 0u64);
+    for n in 0..=at {
+        let v = match n { 0 => 0, 1 => 1, _ => back1.checked_add(back2).unwrap_or(0) };
+        (back1, back2) = (v, back1);
+    }
+    back1
+}
+```
+
+Read at a key known when compiling, the evaluator works the members out from the least key up
+too, keeping only the window of those it passes and the ones the program reads: constant memory
+and no deep recursion.
+
+- **The fact** (`RuleReads: { back: [Int; _], other: Bool, from: Int | None }`): for each read
+  the rule makes of its own members at its key less a whole number, that number; whether it
+  reads them any other way; the least key when its keys are every whole number from it on. The
+  lowering finds it in the rule's template (`Cx::asks_back`: each `Term::Call` of the template
+  at its given less a constant; `Cx::whole_from` of its key's set); the evaluator in what the
+  rule writes (`rules::rule_reads_written`: `fib[n - c]`, with a name an arm of a `match` on
+  the key gives standing for the key).
+- **The passes.** `postlude.folds: { build, reads }` gives `Folded: { from, window }`, the
+  window the greatest read back, when nothing reads another way, the keys have a least, and
+  the rule's `memoize` says nothing; else `None`. `postlude.members: { build, calls, reads,
+  by_value }` is the Rust's choice: `folds`' when the pass is on (`passes: { folds: false }`
+  and `mode: Debug` switch it off, as for every pass that folds) and the members are numbers
+  or Bools (`by_value`); else `answers`' (a table or none, as before). The evaluator asks
+  `folds` only, once per rule: its cost is the meaning's, so `mode` and `passes` do not change
+  it (as `postlude.past`).
+- **The checker.** A `Folded` whose `from` is not the fact's, or whose window is less than a
+  read back, or for a rule that reads itself another way, is `E-POSTLUDE`, in the lowering and
+  in the evaluator; the generator finds each ask in the loop at `back{c}` and refuses (a bug)
+  one its window does not keep.
+
+**Choices taken while building it.**
+
+- *The base keys are not peeled.* The loop works every key out from the same `match`, the
+  first arms included: the keys below `from + window` are those the rule answers without
+  reading itself (the evaluator already refuses a read below the least key, so the arms that
+  read are narrowed past it). Peeling them (`(a, b) = (0, 1)`, then only the last arm) would
+  need the base arms' keys proved to be the first `window` keys and the recurrence written
+  backwards; LLVM peels a loop's first iterations itself.
+- *Locals start at the members' zero* (`0u64`, `0.0`, `false`), which no arm reads: the
+  `match` reads `back{c}` only at keys the loop has passed. A recurrence of members with no such
+  zero (a struct, a text) is `by_value: false`, so `answers` chooses for it (TODO).
+- *An explicit `Recomputed` is obeyed* (each member worked out again by recursion), as
+  `Memoized` and `LRU` are: the program said how its members are kept. A `Folded` setting
+  (`build.memoize: Folded`) is not added: left alone the pass folds where it can, and a fold
+  where the facts do not allow it would only be an error.
+- *The window has no bound.* A loop over `w` locals costs `w` moves a step; no window found in
+  a program is large, and a table costs more for any.
+- *The evaluator's fold is a warm-up of the rule's own `kept`*: before working out the member
+  at `K`, the members from just past the greatest key whose window is kept up to `K - 1` are
+  worked out in order (each reads only members kept), and those worked out there are let go of
+  once the window has passed them; a member the program read itself stays. A member with no
+  value stops the warm-up, and the read goes on as it would have. What a member is never
+  changes: a fact read wrongly from what is written costs work, never an answer.
+- *A rule no longer keeps each number it is read at as a name* (`RuleV::keys_of_names`,
+  decided once per name for a page's attributes): a position spelt as a name (`fib.5000`'s
+  read path for a whole-number key) is decided each time, or memory grew with every key a fold
+  passed.

@@ -937,7 +937,7 @@ impl<'c> Gen<'c> {
         // to the template's `fn` by a method of the struct, only while that method runs
         let mut tables = false;
         for (tpl, keep) in self.tpls.answered.clone() {
-            if keep == graph_compiler::Answers::Recomputed || !self.tpls.tpl_done.contains(&tpl) {
+            if matches!(keep, graph_compiler::Answers::Recomputed | graph_compiler::Answers::Folded { .. }) || !self.tpls.tpl_done.contains(&tpl) {
                 continue;
             }
             let f = self.tpl_ident(tpl);

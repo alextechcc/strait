@@ -95,6 +95,43 @@ big: fib[90];  // 2880067194370816120
 `fib[90]` works out the 91 members from `fib[0]` to `fib[90]`, each once. A member that
 reads itself, as `{ n: loop[n] + 1 for n in Int }` would, has no value.
 
+## A recurrence in a loop
+
+`fib` reads its own members only a few keys back: at `n - 1` and `n - 2`, never further, and
+its keys are every whole number from 0 on. Such a rule is a **recurrence**: its member at a
+key needs only the few members before it. A member of it is worked out from the least key up,
+in one loop, and only those few are kept on the way:
+
+```graph
+steps: {
+    n: match n {
+        0 => 1,
+        1 => 1,
+        2 => 2,
+        _ => (2 * steps[n - 1] + steps[n - 3]) % 1000007,
+    }
+    for n in Nat
+};
+
+ten: steps[10];     // 1255
+far: steps[10000];  // 764688
+```
+
+`steps` reads back three keys at most, so `steps[10000]` works out `steps[0]`, `steps[1]`,
+and so on up to `steps[9999]`, each from the three before it, keeping only the last three: the
+work grows with the key, what is held does not, and no read waits on a chain of others. The
+first arms, the keys 0, 1 and 2, are the members that read no other; each later key reads
+keys the loop has passed. What a member is does not change: it is the member the rule gives
+at that key, however it is worked out. A member the program reads itself (`ten`) is kept, as
+before.
+
+The compiler sees this in what the rule writes: every read of its own members at its key less
+a number written there, the greatest of those numbers its **window**. The choice is the
+postlude's `folds` pass ([What the compiler makes](../rust/what-the-compiler-makes.md)): a rule
+that reads itself any other way (`fib[n / 2]`), or whose keys have no least or leave some out,
+keeps each member as above, and so does one whose `build.memoize` says how its members are
+kept.
+
 ## Lists
 
 A list's members are at its positions, `rest` that many times and then `first`
@@ -140,15 +177,41 @@ refuses it with that read named: written `{ n: Int8, r: h[n] + 1 }` with `h` a r
 even numbers, `h[n]` may be `None` (the odd keys), and the program does not build until the
 key is narrowed (a `match` on `n`) or `??` gives another value.
 
-The `fn` keeps no answers unless the program says so, with the setting of the definition
-that holds the rule ([What the compiler makes](../rust/what-the-compiler-makes.md)):
+`fib` is a recurrence ([A recurrence in a loop](#a-recurrence-in-a-loop)), so its `fn` is one
+loop from the least key up, its window of two members in locals, as a Rust programmer writes
+one:
+
+```rust
+fn fib(at: u8) -> u64 {
+    let (mut back1, mut back2) = (0u64, 0u64);
+    for n in 0..=at {
+        let v = match n {
+            0 => 0,
+            1 => 1,
+            _ => back1.checked_add(back2).unwrap_or(0),
+        };
+        (back1, back2) = (v, back1);
+    }
+    back1
+}
+```
+
+No table, no recursion: read at a key of 65 535 (an `n` that is a `UInt16`), `fib` is that
+many steps of a loop, and two numbers held. The members it keeps are numbers or Bools, which locals hold; a
+recurrence of other members, and a rule that is no recurrence, is a `fn` that recurses.
+
+How such a `fn` keeps its answers is the setting of the definition that holds the rule
+([What the compiler makes](../rust/what-the-compiler-makes.md)):
 
 ```graph
 fib.build.memoize: Memoized;
 ```
 
-Then the `fn` is given a table of its answers by key, kept by the struct that reads it, and
-each member is worked out once, as in the evaluator.
+Then the `fn` recurses, given a table of its answers by key, kept by the struct that reads it,
+and each member is worked out once, as in the evaluator (`LRU: { capacity }` keeps the most
+recently used, `Recomputed` none). Left alone, a rule that is no recurrence keeps the 65 536
+most recently used when its work reads itself more than once, and none when it reads itself
+once. `passes: { folds: false }`, or `mode: Debug`, makes a recurrence such a `fn` too.
 
 A member of a value, a method in Rust (`a.plus(b)`), is not built yet: see
 [Not built yet](../limits/not-built-yet.md).

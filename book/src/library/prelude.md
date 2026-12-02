@@ -39,8 +39,9 @@ definition's settings, its `build`; the facts the generator found, such as how a
 a list that grows) and reads of the program only its names, its `mode` and its `passes`:
 what Rust sees (`visible`), the Rust type that keeps a set's values (`rust`), how a struct
 Rust runs keeps its steps (`keeping`, from `memoize`), how it runs its walks (`parallel`),
-which of its steps are named (`inlining`), and what is stored of each list that grows as the
-program runs (`kept`, the keep policy) ([What the compiler
+which of its steps are named (`inlining`), whether a rule that reads its own members a few
+keys back is worked out in a loop over that window (`folds`, `members`), and what is stored
+of each list that grows as the program runs (`kept`, the keep policy) ([What the compiler
 makes](../rust/what-the-compiler-makes.md#how-a-definition-is-made-build)). A pass may warn
 (`W-KEEPS-ALL`, `W-FLOAT-ORDER`): the warning is told at the line of what it is about. The
 three parts are one library: none comes before another, and the postlude is worked out only

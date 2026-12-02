@@ -493,6 +493,38 @@ fn lru_capacity(ev: &mut Ev, sv: &Rc<StructV>, span: Span) -> Result<Option<V>, 
     ev.need(c, span).map(Some)
 }
 
+/// `RuleReads` (`graphlang.graph`) as a value of the language: how a rule reads its own
+/// members (the facts `postlude.folds` and `postlude.members` are given).
+pub(crate) fn rule_reads_text(back: &[i128], other: bool, from: Option<i128>) -> String {
+    let back: Vec<String> = back.iter().map(|c| c.to_string()).collect();
+    let from = from.map_or_else(|| "None".to_string(), |f| f.to_string());
+    format!("{{ back: [{}], other: {other}, from: {from} }}", back.join(", "))
+}
+
+/// The `from` and `window` of a value made with the postlude's `Folded` (asked by its
+/// literal, as `LRU` is); `None` when `Folded` did not make it. A window that is no whole
+/// number above 0, or a `from` that is not whole, is `E-POSTLUDE`.
+pub(crate) fn folded_of(ev: &mut Ev, v: &V, span: Span) -> Result<Option<(i128, usize)>, Error> {
+    use num_traits::ToPrimitive;
+    let V::Struct(sv) = v else { return Ok(None) };
+    let Some(&i) = ev.lib_by_name.get("Folded") else { return Ok(None) };
+    let V::Struct(folded) = ev.name_value(i)? else { return Ok(None) };
+    if !super::forc::made_by(sv, &folded.lit_keys()) {
+        return Ok(None);
+    }
+    let mut whole = |f: &str| -> Result<Option<i128>, Error> {
+        let x = ev.field(sv, f, span)?;
+        Ok(match ev.need(x, span)? {
+            V::Val(Value::Num(n)) if n.is_integer() => n.to_integer().to_i128(),
+            _ => None,
+        })
+    };
+    match (whole("from")?, whole("window")?) {
+        (Some(from), Some(w)) if w > 0 && w <= usize::MAX as i128 => Ok(Some((from, w as usize))),
+        _ => Err(Error::new("E-POSTLUDE", span, "a `Folded` with no whole `from`, or a `window` that is no whole number above 0")),
+    }
+}
+
 /// The implementation properties the postlude names (`postlude.properties`).
 pub(crate) fn postlude_properties(ev: &mut Ev) -> Result<Vec<String>, Error> {
     postlude_texts(ev, "postlude.properties")
@@ -568,7 +600,44 @@ fn postlude_answers(ev: &mut Ev) -> Result<(), Error> {
             (None, Ok(_)) => ev.cx.templates[tpl].name.clone(),
         };
         let calls = asks_of_itself(&ev.cx, tpl);
-        let v = ev.postlude_choice_with("answers", def, vec![("calls".to_string(), V::Val(Value::int(calls)))], span)?;
+        let mut given_facts = vec![("calls".to_string(), V::Val(Value::int(calls)))];
+        // a rule that reads its own members: how it reads them, for `postlude.members`, which
+        // may fold it into a loop over a window (`Folded`)
+        let mut facts: Option<(Vec<i128>, bool, Option<i128>, bool)> = None;
+        let part = match &keys {
+            Err(_) => {
+                let (back, other) = ev.cx.asks_back(tpl);
+                let from = match ev.cx.templates[tpl].params.as_slice() {
+                    [d] => crate::Cx::whole_from(d),
+                    _ => None,
+                };
+                let rd = ev.cx.templates[tpl].result.clone();
+                let by_value = matches!(ev.cx.repr_of(&rd, span), Ok(crate::graph::Repr::Int(_) | crate::graph::Repr::F64 | crate::graph::Repr::F32 | crate::graph::Repr::Bool));
+                let reads = rule_reads_text(&back, other, from);
+                given_facts.push(("reads".to_string(), ev.fact_value(&reads, span)?));
+                given_facts.push(("by_value".to_string(), ev.fact_value(if by_value { "true" } else { "false" }, span)?));
+                facts = Some((back, other, from, by_value));
+                "members"
+            }
+            Ok(_) => "answers",
+        };
+        let v = ev.postlude_choice_with(part, def, given_facts, span)?;
+        if let Some((from, window)) = folded_of(ev, &v, span)? {
+            // (the checker of DESIGN_OPTIMIZER §3: a fold the facts do not allow is an error,
+            // never other Rust)
+            let fits = facts.as_ref().is_some_and(|(back, other, f, by_value)| {
+                !other && *by_value && *f == Some(from) && back.iter().all(|c| *c as u128 <= window as u128)
+            });
+            if !fits {
+                return Err(Error::new(
+                    "E-POSTLUDE",
+                    span,
+                    format!("`postlude.members` of `{name}` folds it from {from} with a window of {window}, which how it reads its own members does not allow"),
+                ));
+            }
+            ev.cx.answers.insert(tpl, (name, given, crate::Answers::Folded { from, window }));
+            continue;
+        }
         let lru = match &v {
             V::Struct(sv) => lru_capacity(ev, sv, span)?,
             _ => None,

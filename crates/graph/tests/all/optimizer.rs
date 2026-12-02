@@ -715,3 +715,179 @@ fn the_debug_and_release_builds_agree_with_the_evaluator() {
         assert_eq!(shown, format!("[{}, {}, [{}]]", b.total(), b.big(), tripled.join(", ")), "{n} {m} {xs:?}");
     }
 }
+
+// ---------------------------------------------------------------- folds: a recurrence in a loop (DESIGN_OPTIMIZER §7)
+
+/// `fib` and a recurrence of window 3 with a step of its own, as rules read at a key from Rust
+/// (`targets/rule_folds.rs`).
+const FOLDS: &str = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n\
+steps: { n: UInt64: match n { 0 => 1, 1 => 1, 2 => 2, _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+
+mod folded {
+    graph::graph! {
+        fib: { n: UInt64: match n {
+            0 => 0,
+            1 => 1,
+            _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
+        } for n in Nat };
+        steps: { n: UInt64: match n {
+            0 => 1,
+            1 => 1,
+            2 => 2,
+            _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 },
+        } for n in Nat };
+        nth: { n: UInt16, number: fib[n], stepped: steps[n] };
+        nth.build.visible: true;
+    }
+}
+
+mod folded_kept {
+    graph::graph! {
+        fib: { n: UInt64: match n {
+            0 => 0,
+            1 => 1,
+            _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
+        } for n in Nat };
+        steps: { n: UInt64: match n {
+            0 => 1,
+            1 => 1,
+            2 => 2,
+            _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 },
+        } for n in Nat };
+        fib.build.memoize: Memoized;
+        steps.build.memoize: LRU: { capacity: 64 };
+        nth: { n: UInt16, number: fib[n], stepped: steps[n] };
+        nth.build.visible: true;
+    }
+}
+
+mod folded_off {
+    graph::graph! {
+        fib: { n: UInt64: match n {
+            0 => 0,
+            1 => 1,
+            _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
+        } for n in Nat };
+        steps: { n: UInt64: match n {
+            0 => 1,
+            1 => 1,
+            2 => 2,
+            _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 },
+        } for n in Nat };
+        nth: { n: UInt16, number: fib[n], stepped: steps[n] };
+        nth.build.visible: true;
+        passes: { folds: false };
+    }
+}
+
+/// `fib` and `steps` as the program says them, every member to `u16::MAX`: past `u64` a sum
+/// is 0, and later sums add that 0.
+fn folds_by_table() -> (Vec<u64>, Vec<u64>) {
+    let (mut f, mut s) = (vec![0u64, 1], vec![1u64, 1, 2]);
+    for k in 2..=u16::MAX as usize {
+        f.push(f[k - 1].checked_add(f[k - 2]).unwrap_or(0));
+    }
+    for k in 3..=u16::MAX as usize {
+        s.push(2u64.checked_mul(s[k - 1]).and_then(|d| d.checked_add(s[k - 3])).unwrap_or(0));
+    }
+    (f, s)
+}
+
+#[test]
+fn left_alone_a_recurrence_is_a_loop_over_its_window() {
+    let code = expand(&format!("{FOLDS}nth: {{ n: UInt16, number: fib[n], stepped: steps[n] }};\nnth.build.visible: true;\n"));
+    // no table, no recursion: a loop from the least key up, the window in locals
+    assert!(code.contains("fn fib (at : u16) -> u64"), "{code}");
+    assert!(code.contains("for n in 0 ..= at"), "{code}");
+    assert!(code.contains("(back1 , back2) = (v , back1)"), "{code}");
+    assert!(code.contains("(back1 , back2 , back3) = (v , back1 , back2)"), "{code}");
+    assert!(!code.contains("HashMap") && !code.contains("Lru") && !code.contains("RefCell"), "{code}");
+    // switched off, or in `Debug`, the `fn` recurses with the table `answers` chooses
+    for off in ["passes: { folds: false };\n", "mode: Debug;\n"] {
+        let code = expand(&format!("{FOLDS}nth: {{ n: UInt16, number: fib[n] }};\nnth.build.visible: true;\n{off}"));
+        assert!(code.contains("graph_std :: Lru") && !code.contains("back1"), "{off}: {code}");
+    }
+    // a program that says how the answers are kept is made as it says
+    let code = expand(&format!("{FOLDS}fib.build.memoize: Memoized;\nnth: {{ n: UInt16, number: fib[n] }};\nnth.build.visible: true;\n"));
+    assert!(code.contains("HashMap") && !code.contains("back1"), "{code}");
+}
+
+#[test]
+fn a_recurrence_in_a_loop_agrees_with_its_table_and_the_evaluator() {
+    let (fibs, steps) = folds_by_table();
+    let mut folded = folded::Nth::new(folded::NthInputs { n: 0 });
+    let mut kept = folded_kept::Nth::new(folded_kept::NthInputs { n: 0 });
+    let mut off = folded_off::Nth::new(folded_off::NthInputs { n: 0 });
+    // (the loop to the last key a `u16` holds; the `fn`s that recurse to where a test
+    // thread's stack still holds them)
+    for n in [0u16, 1, 2, 3, 4, 10, 50, 93, 94, 95, 96, 200, 1000, 65535, 7, 93] {
+        folded.set_n(n);
+        assert_eq!(folded.number(), fibs[n as usize], "{n}");
+        assert_eq!(folded.stepped(), steps[n as usize], "{n}");
+        if n <= 1000 {
+            kept.set_n(n);
+            off.set_n(n);
+            assert_eq!(kept.to_outputs(), folded.to_outputs().into_kept(), "{n}");
+            assert_eq!(off.number(), fibs[n as usize], "{n}");
+            assert_eq!(off.stepped(), steps[n as usize], "{n}");
+        }
+    }
+    // the evaluator, at keys known when compiling and at a key given to a narrowed struct
+    for n in [0u16, 1, 2, 3, 10, 93, 94, 95, 1000, 20000] {
+        let src = format!("{FOLDS}x: fib[{n}];\nz: steps[{n}];\nnth: {{ n: UInt16, number: fib[n], stepped: steps[n] }};\ny: (nth: {{ n: {n} }}).stepped;\n");
+        let p = graph_compiler::Source::text(&src).evaluate().unwrap();
+        assert_eq!(p.show("x").unwrap(), fibs[n as usize].to_string(), "{n}");
+        assert_eq!(p.show("z").unwrap(), steps[n as usize].to_string(), "{n}");
+        assert_eq!(p.show("y").unwrap(), steps[n as usize].to_string(), "{n}");
+    }
+}
+
+impl folded::NthOutputs {
+    /// The same outputs, as the build that keeps a table writes them.
+    fn into_kept(self) -> folded_kept::NthOutputs {
+        folded_kept::NthOutputs { number: self.number, stepped: self.stepped }
+    }
+}
+
+/// `postlude.<part>`'s choice for the facts `given`, in the program `src`.
+fn pass_choice(src: &str, part: &'static str, given: &str) -> String {
+    let (src, given) = (src.to_string(), given.to_string());
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let program = graph_syntax::book::parse_program_str(&src).unwrap();
+            let p = graph_compiler::book::passes::Postlude::new(&program).expect("the postlude");
+            p.ask(part, &given).expect("its choice").0.to_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn the_folds_pass_finds_the_window_from_how_a_rule_reads_itself() {
+    let folds = |build: &str, back: &str, other: bool, from: &str| {
+        pass_choice("a: 1;\n", "folds", &format!("{{ build: {build}, reads: {{ back: {back}, other: {other}, from: {from} }} }}"))
+    };
+    assert_eq!(folds("{}", "[1, 2]", false, "0"), "{ from: 0, window: 2 }");
+    assert_eq!(folds("{}", "[1, 3]", false, "0"), "{ from: 0, window: 3 }");
+    assert_eq!(folds("{}", "[2]", false, "5"), "{ from: 5, window: 2 }");
+    // a read another way (`fib[n / 2]`), keys with no least or with gaps, or a setting said:
+    // not a fold
+    assert_eq!(folds("{}", "[1, 2]", true, "0"), "None");
+    assert_eq!(folds("{}", "[1, 2]", false, "None"), "None");
+    assert_eq!(folds("{}", "[]", false, "0"), "None");
+    for said in ["Memoized", "Recomputed", "LRU: { capacity: 8 }"] {
+        assert_eq!(folds(&format!("{{ memoize: {said} }}"), "[1, 2]", false, "0"), "None", "{said}");
+    }
+    // the generator's choice: the fold when the members are kept by value and the pass is
+    // on; else `answers`' choice
+    let members = |src: &str, by_value: bool| {
+        pass_choice(src, "members", &format!("{{ build: {{}}, calls: 2, reads: {{ back: [1, 2], other: false, from: 0 }}, by_value: {by_value} }}"))
+    };
+    assert_eq!(members("a: 1;\n", true), "{ from: 0, window: 2 }");
+    assert_eq!(members("a: 1;\n", false), "{ capacity: 65536 }");
+    assert_eq!(members("a: 1;\nmode: Debug;\n", true), "{ capacity: 65536 }");
+    assert_eq!(members("a: 1;\npasses: { folds: false };\n", true), "{ capacity: 65536 }");
+    assert_eq!(members("a: 1;\nmode: Debug;\npasses: { folds: true };\n", true), "{ from: 0, window: 2 }");
+}

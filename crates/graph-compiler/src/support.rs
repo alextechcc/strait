@@ -217,6 +217,90 @@ impl Cx {
         }
     }
 
+    /// How many keys back an ask a template makes of its own answers is (a rule that reads its
+    /// own members, `fib[n - 2]`: 2): `at`, the key asked, is the template's one given less a
+    /// whole number above 0. `None` for an ask at any other key.
+    pub fn asked_back(&self, tpl: usize, at: TermId) -> Option<i128> {
+        use num_traits::ToPrimitive;
+        let strip = |mut t: TermId| {
+            while let Term::Cast(x) = self.terms[t as usize] {
+                t = x;
+            }
+            t
+        };
+        let given = |t: TermId| matches!(self.terms[strip(t) as usize], Term::Param(y, 0) if y == tpl);
+        let whole = |t: TermId| match &self.terms[strip(t) as usize] {
+            Term::Const(Value::Num(r)) if r.is_integer() => r.to_integer().to_i128(),
+            _ => None,
+        };
+        let back = match &self.terms[strip(at) as usize] {
+            Term::Prim(Op::Sub, a) if a.len() == 2 && given(a[0]) => whole(a[1]),
+            Term::Prim(Op::Add, a) if a.len() == 2 && given(a[0]) => whole(a[1]).map(|c| -c),
+            Term::Prim(Op::Add, a) if a.len() == 2 && given(a[1]) => whole(a[0]).map(|c| -c),
+            _ => None,
+        };
+        back.filter(|c| *c > 0)
+    }
+
+    /// How the work of a template that asks for its own answers asks for them: how many keys
+    /// back each ask a few keys back is (`asked_back`), and whether it asks any other way (at
+    /// another key, with more givens, or from a walk).
+    pub fn asks_back(&self, tpl: usize) -> (Vec<i128>, bool) {
+        let (mut back, mut other) = (Vec::new(), false);
+        let mut seen = std::collections::HashSet::new();
+        let mut stack: Vec<TermId> = self.templates[tpl].body.into_iter().collect();
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            match &self.terms[t as usize] {
+                Term::Call(y, args) if *y == tpl => match (args.len(), args.first().and_then(|a| self.asked_back(tpl, *a))) {
+                    (1, Some(c)) => back.push(c),
+                    _ => other = true,
+                },
+                Term::Each(_, y, _) if *y == tpl => other = true,
+                Term::Each(_, y, _) => {
+                    // (a walk whose work asks for this template's answers)
+                    let mut inner = vec![*y];
+                    let mut seen_t = std::collections::HashSet::new();
+                    while let Some(u) = inner.pop() {
+                        if !seen_t.insert(u) {
+                            continue;
+                        }
+                        let mut st: Vec<TermId> = self.templates[u].body.into_iter().collect();
+                        let mut seen_u = std::collections::HashSet::new();
+                        while let Some(x) = st.pop() {
+                            if !seen_u.insert(x) {
+                                continue;
+                            }
+                            match &self.terms[x as usize] {
+                                Term::Call(z, _) if *z == tpl => other = true,
+                                Term::Each(_, z, _) | Term::Call(z, _) => inner.push(*z),
+                                _ => {}
+                            }
+                            st.extend(self.terms[x as usize].children());
+                        }
+                    }
+                }
+                _ => {}
+            }
+            stack.extend(self.terms[t as usize].children());
+        }
+        back.sort_unstable();
+        back.dedup();
+        (back, other)
+    }
+
+    /// The least of a set of whole numbers that holds every whole number from it on, up to its
+    /// greatest if it has one (`Nat`: 0; `UInt8`: 0); `None` for any other set.
+    pub fn whole_from(d: &Desc) -> Option<i128> {
+        use num_traits::ToPrimitive;
+        match d {
+            Desc::Range { lo: Some(l), whole: true, .. } if l.is_integer() => l.to_integer().to_i128(),
+            _ => None,
+        }
+    }
+
     /// Which of `Int8` … `UInt64` a set is (its bits and whether it is signed).
     pub fn sized_of(&self, d: &Rc<Desc>) -> Option<(u32, bool)> {
         let name = &self.sized.iter().find(|s| &s.1 == d)?.0;

@@ -2699,6 +2699,24 @@ KeptWhole: id;
 /// `reads_copies`, its own statement reads a copy.
 PastField: { name: Str, copies: Bool, written: Bool, read: Bool, alone: Bool, reads_copies: Bool };
 
+// ---- folds (DESIGN_OPTIMIZER §7). A rule that reads its own members only a few keys back
+// (`fib[n - 1]`, `fib[n - 2]`) is a recurrence: its member at a key can be worked out from
+// its least key up, keeping only those few members. The compiler finds how a rule reads
+// itself (a fact), and `postlude.folds` chooses.
+
+/// How a rule reads its own members, as the compiler finds it in what the rule writes
+/// (`fib: { n: … fib[n - 1] + fib[n - 2] … for n in Nat }`): `back`, for each read at its key
+/// less a whole number written there, that number (`[1, 2]`); `other`, whether it reads its
+/// own members in any other way too (`fib[n / 2]`, `fib[n + 1]`, `fib` as a whole); `from`,
+/// the least of its keys when they are every whole number from it on (`0` for `Nat`), else
+/// `None`.
+RuleReads: { back: [Int; _], other: Bool, from: Int | None };
+
+/// A rule's member at a key worked out in one loop, from the rule's least key (`from`) up to
+/// that key, keeping only the `window` members before the one being worked out:
+/// `postlude.folds`' choice.
+Folded: { from: Int, window: Int: > 0 };
+
 /// A warning a pass gives: its `code` (`W-…`), `at` the path of what it is about (a field,
 /// `["log", "lines"]`, or a setting, `["Report", "build", "parallel"]`), its `message`, and
 /// what to do (`help`). The compiler tells it at that line, and `// silence: W-…` there
@@ -2782,6 +2800,53 @@ postlude: {
             false => chosen,
         },
     },
+    /// Whether a rule that reads its own members (`fib: { n: … fib[n - 1] + fib[n - 2] … for
+    /// n in Nat }`) is a recurrence with a fixed window, given its settings and how it reads
+    /// itself (`reads`): every read is a few keys back (`window`, the most), its keys are the
+    /// whole numbers from `from` on, and its own `memoize` says nothing. Then its member at a
+    /// key is worked out from `from` up, in one loop that keeps only the `window` members
+    /// before the one being worked out (`Folded`): no table, and no read that waits on
+    /// another. The keys below `from + window` are those the rule answers without reading
+    /// itself (its first arms), as it must: a read below `from` is no member. Else `None`. A
+    /// rule whose `memoize` says `Memoized`, `LRU` or `Recomputed` is made as it says.
+    ///
+    /// The evaluator asks it of each rule it reads at a key, and then keeps of the members it
+    /// works out on the way only the last `window`, and those the program reads; `mode` and
+    /// `passes` do not change what the evaluator does (it is the program's meaning).
+    folds: {
+        build: {},
+        reads: RuleReads,
+        said: match "memoize" is in [k for k: _ in build] {
+            true  => match build.memoize { _: Memoized => true, _: Recomputed => true, _: LRU => true, _ => false },
+            false => false,
+        },
+        /// The reads furthest back: each member of `back` that no member is above.
+        furthest: [c for [c, []] in [[c, [d for d: > c in reads.back]] for c in reads.back]],
+        value: match [said, reads.other, reads.from, [c for c: <= 0 in reads.back], furthest] {
+            [false, false, f: Int, [], [w, ..]] => Folded: { from: f, window: w },
+            _                                   => None,
+        },
+    },
+    /// How a rule that reads its own members works out its member at a key that arrives as
+    /// the program runs, in Rust, given its settings, `calls` (how many times its work reads
+    /// its own members), how it reads them (`reads`) and `by_value`, whether its members are
+    /// numbers or Bools, which a loop keeps as plain locals. `folds`' choice when it is one
+    /// and the members are kept by value: a loop over a window of locals, as a Rust
+    /// programmer writes a recurrence (constant memory, no recursion); else `answers`'
+    /// choice (a table, or each worked out again). With `passes: { folds: false }`, or in
+    /// `Debug` unless the program switches it on, always `answers`' choice.
+    members: {
+        build: {},
+        calls: Int: >= 0,
+        reads: RuleReads,
+        by_value: Bool,
+        on: (switch: { name: "folds" }).on,
+        folded: (folds: { build: ^build, reads: ^reads }).value,
+        value: match [on, by_value, folded] {
+            [true, true, f: Folded] => f,
+            _                       => (answers: { build: ^build, calls: ^calls }).value,
+        },
+    },
     /// How the walks of a struct Rust runs are run, given its settings, for each kind of walk
     /// the Rust generator tells apart: `few`, a walk whose work for each member is a few
     /// operations (a task costs more than it saves); `short`, one of a list whose set holds
@@ -2844,7 +2909,7 @@ postlude: {
     compiling: ["mode", "passes"],
     /// The passes a program may switch or tune in its `passes` (`passes: { kept: false,
     /// parallel: { at_least: 10000 } }`), each a part of the postlude that reads its switch.
-    passes: ["kept", "parallel", "inlining"],
+    passes: ["kept", "parallel", "inlining", "folds"],
     /// The names the program's `passes` says that are no pass: a program that says one does
     /// not build (`E-SETTING`).
     unknown_passes: match "passes" is in [k for k: _ in main] {

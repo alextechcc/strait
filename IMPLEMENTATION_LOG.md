@@ -8484,3 +8484,55 @@ cargo-graph `targets_compare`, `error_corpus` (two new entries, `E-EVENT-KIND`),
 `examples`, `run` (72); graph-web `todomvc`, `notebook`, `inspect`, `flow`, `runner` (49);
 graph-repl (40). The browser test `hovercard.mjs` (its `receive` row is now `view`) was not
 run.
+
+## 2026-12-02 — Folds: a recurrence in a loop (branch `folds-pass`; DESIGN_OPTIMIZER §7 and §11)
+
+A rule that reads its own members only a few keys back (`fib[n - 1]`, `fib[n - 2]`) is a
+recurrence with a fixed window. It ran in linear memory on both sides: the evaluator kept every
+member in the rule's table and recursed once per key (`fib[100_000]` was `E-DEPTH`), and the
+Rust was a `fn` that recursed with a `graph_std::Lru` of 65 536 answers (left alone) or a
+`HashMap`. Now it is one loop from the least key up, keeping only the window.
+
+- **The fact and the passes** (`graphlang.graph`): `RuleReads: { back, other, from }` (how a
+  rule reads itself), `Folded: { from, window }`; `postlude.folds` (the window the greatest
+  read back, when nothing reads another way, the keys have a least, and `memoize` says
+  nothing) and `postlude.members` (the Rust's choice: `folds`' when on and the members are
+  numbers or Bools, else `answers`'); `folds` among `postlude.passes`, off with `passes: {
+  folds: false }` or in `Debug`.
+- **The lowering** (`lower.rs`, `postlude_answers`): a rule's template is asked about through
+  `members`, with the fact found in its terms (`Cx::asks_back`, `Cx::asked_back`,
+  `Cx::whole_from`); a `Folded` the facts do not allow is `E-POSTLUDE`. `Answers::Folded {
+  from, window }`.
+- **The generator** (`lib.rs`, `answered_template`): a `Folded` template is `fn fib(at: u16)
+  -> u64` with `let (mut back1, mut back2) = (0u64, 0u64); for n in 0..=at { let v = …;
+  (back1, back2) = (v, back1); } back1`, each ask inside it the local `back{c}`; outside, the
+  `fn` asked as it is (no table, no `RefCell`, the struct's `new` a `const fn`). Target first:
+  `rule_folds.rs` (`fib`, and `steps` of window 3 with the step `2 * steps[n - 1] + steps[n -
+  3]`), generated within 1.3 (`targets_compare`, `rule_folds_against_its_target`).
+- **The evaluator** (`rules.rs`): `rule_fold` asks `postlude.folds` once per rule, given the
+  fact found in what the rule writes (`rule_reads_written`); `rule_at_kept` then works the
+  members before the key out from the least key up (`fold_up_to`), letting go of each the
+  window has passed, so no read recurses. A rule no longer keeps every position it is read at
+  as a name (`keys_of_names`), which grew memory with every key a fold passed.
+
+**Measured** (debug `cargo-graph graph repl`, each run in the capped scope, peak RSS;
+`fib: { n: UInt64: … match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } … }`, `a:
+fib[N]`; "before" is the same binary with `fib.build.memoize: Memoized`, which keeps the
+table as the evaluator did before):
+
+| N | before | after |
+| --- | --- | --- |
+| 1 000 | 0.10 s, 44 MB | 0.09 s, 26 MB |
+| 10 000 | 0.29 s, 229 MB | 0.20 s, 28 MB |
+| 100 000 | `E-DEPTH` at 850 MB | 1.21 s, 33 MB |
+| 300 000 | — | 3.45 s, 33 MB |
+| 1 000 000 (`GRAPH_MAX_STEPS` 10⁸) | — | 11.4 s, 33 MB |
+
+(About 22 steps a key: the default budget of 2·10⁷ steps reaches about 900 000 keys.) In Rust
+the loop holds two `u64`s; the scenarios read `fib[65_535]`, which the recursing `fn` could not
+on a test thread's stack.
+
+**Found, left** (TODO, "Folds: what is left"): `[x for x: > 3 in xs].len` collects a `Vector`
+to count it (`.sum` of a map is already `iter().map().sum()`); a recurrence of members that
+are not numbers or Bools, or over a struct key, is no fold; a run on events keeps no member of
+a rule, so a recurrence there still recurses.

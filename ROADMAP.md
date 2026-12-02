@@ -330,5 +330,11 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   `build-leftovers`); a program's own threshold and switch (`passes: { parallel: { at_least
   } }`, `parallel: false`, branch `optimizer-passes`); left: independent fields as
   `rayon::join`.
+- [x] Folds (DESIGN_OPTIMIZER §7, §11; branch `folds-pass`): a rule that reads its own members
+  a few keys back is one loop over that window, in Rust (`fib`: two `u64` locals, target
+  `rule_folds.rs`) and in the evaluator (constant memory, no recursion: `fib[1_000_000]` in
+  33 MB); `postlude.folds` and `postlude.members` choose from `RuleReads`, `build.memoize`
+  said keeps a table. Left (TODO): non-number members, struct keys, runs on events, a count of
+  a filter collected before it is counted, a scan kept as its last member.
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.

@@ -2563,6 +2563,7 @@ impl Ev {
                     whole: Some(whole),
                     kept: Default::default(),
                     keys_of_names: Default::default(),
+                    fold: Default::default(),
                 });
                 Ok(V::Struct(StructV::new(vec![Piece::Rule(rule)], None, &self.made)))
             }

@@ -111,6 +111,11 @@ pub enum Answers {
     Memoized,
     /// `LRU: { capacity }`: the `capacity` most recently used kept, by their givens.
     Lru(usize),
+    /// `Folded: { from, window }` (`postlude.folds`): a rule that reads its own members only
+    /// a few keys back, worked out in one loop from its least key `from` up to the key asked,
+    /// keeping only the `window` members before the one being worked out. Its one given is
+    /// a whole number; none is kept between asks.
+    Folded { from: i128, window: usize },
 }
 
 /// How a walk of a struct Rust runs is run (a struct's `build.parallel`, `graphlang.graph`):

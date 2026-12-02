@@ -87,6 +87,7 @@ impl Ev {
             whole: None,
             kept: Default::default(),
             keys_of_names: Default::default(),
+            fold: Default::default(),
         });
         Ok(Some(V::Struct(StructV::new(
             vec![Piece::Rule(rule)],
@@ -117,11 +118,19 @@ impl Ev {
     pub(crate) fn rule_key_of_name(&mut self, r: &Rc<RuleV>, f: &str, span: Span) -> R<Option<V>> {
         // (decided once per name: a rule's keys do not change, and every element of a page
         // asks its rules about each of its fields, again and again)
-        if let Some(k) = r.keys_of_names.borrow().get(f) {
-            return Ok(k.clone());
+        // (not a position, a number spelt as a name: a rule over numbers is read at as many
+        // of them as the program asks for, and keeping each would hold memory for every key a
+        // recurrence passes, `fold_up_to`)
+        let position = f.starts_with(|c: char| c.is_ascii_digit() || c == '-');
+        if !position {
+            if let Some(k) = r.keys_of_names.borrow().get(f) {
+                return Ok(k.clone());
+            }
         }
         let k = self.rule_key_of_name_once(r, f, span)?;
-        r.keys_of_names.borrow_mut().insert(Rc::from(f), k.clone());
+        if !position {
+            r.keys_of_names.borrow_mut().insert(Rc::from(f), k.clone());
+        }
         Ok(k)
     }
 
@@ -513,6 +522,18 @@ impl Ev {
             }
             None => {}
         }
+        // a recurrence (`postlude.folds`): the members before this key worked out first, from
+        // the least key up, so that no read waits on a chain of others; of those only the
+        // window the next ones read is kept
+        if let Value::Num(n) = k {
+            if n.is_integer() && self.declare == 0 {
+                if let Some((from, window)) = self.rule_fold(r, span)? {
+                    if **n > from {
+                        self.fold_up_to(r, n, &from, window, this, span)?;
+                    }
+                }
+            }
+        }
         r.kept.borrow_mut().insert(mk.clone(), Slot::Busy);
         let v = self.rule_at(r, key, this);
         let slot = match &v {
@@ -521,6 +542,122 @@ impl Ev {
         };
         r.kept.borrow_mut().insert(mk, slot);
         v
+    }
+
+    /// Whether the rule is a recurrence with a fixed window (`postlude.folds`, given its
+    /// definition's settings and how it reads its own members, `rule_reads_written`): its
+    /// least key and the window, or `None`. Asked once per rule, and only of a rule that reads
+    /// its own members a few keys back.
+    pub(crate) fn rule_fold(&mut self, r: &Rc<RuleV>, span: Span) -> R<Option<(crate::value::Rat, usize)>> {
+        if let Some(f) = r.fold.borrow().as_ref() {
+            return Ok(f.clone());
+        }
+        // (a mark while it is asked: the pass's own work may read rules)
+        *r.fold.borrow_mut() = Some(None);
+        let found = self.rule_fold_asked(r, span);
+        let f = match found {
+            Ok(f) => f,
+            Err(e) => {
+                *r.fold.borrow_mut() = None;
+                return Err(e);
+            }
+        };
+        *r.fold.borrow_mut() = Some(f.clone());
+        Ok(f)
+    }
+
+    fn rule_fold_asked(&mut self, r: &Rc<RuleV>, span: Span) -> R<Option<(crate::value::Rat, usize)>> {
+        use num_traits::ToPrimitive;
+        let Some(owner) = r.owner.clone() else { return Ok(None) };
+        let (back, other) = rule_reads_written(r.value.get(), &r.name, &owner);
+        if back.is_empty() {
+            return Ok(None);
+        }
+        let from = whole_from(&r.names);
+        let from_i = from.as_ref().and_then(|f| f.to_integer().to_i128());
+        let reads = super::lower::rule_reads_text(&back, other, from_i);
+        let reads = self.fact_value(&reads, span)?;
+        let def = self.by_name.get(&owner).copied();
+        let v = self.postlude_choice_with("folds", def, vec![("reads".to_string(), reads)], span)?;
+        let Some((f, window)) = super::lower::folded_of(self, &v, span)? else { return Ok(None) };
+        // (the checker: a fold how it reads itself does not allow is an error)
+        if from_i != Some(f) || back.iter().any(|c| *c as u128 > window as u128) || other {
+            return err(
+                "E-POSTLUDE",
+                span,
+                format!("`postlude.folds` of `{owner}` folds it from {f} with a window of {window}, which how it reads its own members does not allow"),
+            );
+        }
+        Ok(from.map(|from| (from, window)))
+    }
+
+    /// Works out the members of `r` before the key `n` from the least key `from` up, each
+    /// kept until the `window` after it are, so that each reads only members kept already and
+    /// no read waits on a chain of others. Starts past the members whose window is kept
+    /// already (a key read before). A member worked out here that the program does not read
+    /// is let go of once the window has passed it; one already kept stays. Errors are kept
+    /// as values are, for the read that needs them.
+    fn fold_up_to(&mut self, r: &Rc<RuleV>, n: &crate::value::Rat, from: &crate::value::Rat, window: usize, this: Option<&Rc<StructV>>, span: Span) -> R<()> {
+        use crate::value::Rat;
+        let prefix = self.memo_prefix();
+        let one = Rat::from_integer(1.into());
+        let kept_at = |r: &Rc<RuleV>, k: &Rat| -> bool {
+            *k < *from || r.kept.borrow().contains_key(&(prefix, Value::Num(Rc::new(k.clone()))))
+        };
+        // the window before `n` kept already: nothing to do
+        let window_before = |r: &Rc<RuleV>, k: &Rat| -> bool {
+            let mut j = k - &one;
+            for _ in 0..window {
+                if !kept_at(r, &j) {
+                    return false;
+                }
+                j -= &one;
+            }
+            true
+        };
+        if window_before(r, n) {
+            return Ok(());
+        }
+        // where to start: past the greatest key below `n` whose window is kept, with it
+        let mut below: Vec<Rat> = r
+            .kept
+            .borrow()
+            .keys()
+            .filter(|(p, _)| *p == prefix)
+            .filter_map(|(_, v)| match v {
+                Value::Num(x) if x.is_integer() && **x < *n && **x >= *from => Some((**x).clone()),
+                _ => None,
+            })
+            .collect();
+        below.sort();
+        let mut k = from.clone();
+        for j in below.into_iter().rev() {
+            if window_before(r, &(&j + &one)) {
+                k = j + &one;
+                break;
+            }
+        }
+        let mut fresh: std::collections::VecDeque<Rat> = std::collections::VecDeque::new();
+        while k < *n {
+            if !kept_at(r, &k) {
+                let key = V::Val(Value::Num(Rc::new(k.clone())));
+                // (a member that has no value is kept so, for a read that needs it; the read
+                // asked for then works out what it needs as it would have, from there)
+                let worked = self.rule_at_kept(r, key, this, span);
+                fresh.push_back(k.clone());
+                if worked.is_err() {
+                    break;
+                }
+            }
+            // the members the window has passed, worked out here, let go of
+            let oldest = &k - Rat::from_integer((window as i64 - 1).into());
+            while fresh.front().is_some_and(|f| *f < oldest) {
+                let f = fresh.pop_front().expect("just seen");
+                r.kept.borrow_mut().remove(&(prefix, Value::Num(Rc::new(f))));
+            }
+            k += &one;
+        }
+        Ok(())
     }
 
     /// Whether `src`, walked by `{ k: T for k in src }`, is the keys of a rule rather than
@@ -658,6 +795,82 @@ fn few_values(set: &V) -> Option<Vec<V>> {
             .map(|ms| ms.into_iter().map(|n| V::Val(Value::Num(Rc::new(n)))).collect()),
         _ => None,
     }
+}
+
+/// The least key of a rule whose keys are every whole number from it on (`Nat`: 0), up to its
+/// greatest if it has one; `None` for any other set of keys.
+fn whole_from(keys: &V) -> Option<crate::value::Rat> {
+    use std::ops::Bound::Included;
+    match keys {
+        V::Ty(d) => crate::Cx::whole_from(d).map(|f| crate::value::Rat::from_integer(f.into())),
+        V::Num(ns) => match ns.one_interval() {
+            Some((Included(lo), _, true)) if lo.is_integer() => Some(lo.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// How a rule reads its own members, as written (`RuleReads` in the library): for each read at
+/// its key less a whole number written there (`fib[n - 2]`: 2), that number, and whether it
+/// reads them any other way (`fib` named anywhere else). `name` is the rule's key (`n`);
+/// a name an arm of a `match` on it gives the whole of what it matched (`m => fib[m - 1]`)
+/// stands for the key too. `owner` is the definition that holds the rule.
+///
+/// Only the evaluator's cost rests on it (it works members out from the least key up when
+/// `postlude.folds` says so, which changes no member), so a name that hides the key and
+/// is read as one is at worst a fold that costs more; the Rust reads the same fact from the
+/// steps the rule lowers to (`Cx::asks_back`).
+pub(crate) fn rule_reads_written(body: &ast::Expr, name: &str, owner: &str) -> (Vec<i128>, bool) {
+    // the names that stand for the key
+    let mut keys: Vec<String> = vec![name.to_string()];
+    loop {
+        let before = keys.len();
+        body.each(&mut |e| {
+            let ast::ExprKind::Match { subject, arms } = &e.kind else { return };
+            let ast::ExprKind::Name(s) = &subject.kind else { return };
+            if !keys.contains(&s.name) {
+                return;
+            }
+            for a in arms {
+                let whole = match &a.pattern.kind {
+                    ast::PatternKind::Name(m) => Some(m),
+                    ast::PatternKind::Within { pattern, .. } => match &pattern.kind {
+                        ast::PatternKind::Name(m) => Some(m),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(m) = whole {
+                    if !keys.contains(&m.name) {
+                        keys.push(m.name.clone());
+                    }
+                }
+            }
+        });
+        if keys.len() == before {
+            break;
+        }
+    }
+    let (mut back, mut named, mut read) = (Vec::new(), 0usize, 0usize);
+    body.each(&mut |e| match &e.kind {
+        ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } if n.name == owner => named += 1,
+        ast::ExprKind::Index { base, index } if matches!(&base.kind, ast::ExprKind::Name(b) if b.name == owner) => {
+            let ast::ExprKind::Binary { op: ast::BinOp::Sub, left, right, .. } = &index.kind else { return };
+            let (ast::ExprKind::Name(k), ast::ExprKind::Number(c)) = (&left.kind, &right.kind) else { return };
+            if !keys.contains(&k.name) || c.suffix.is_some() {
+                return;
+            }
+            if let Some(c) = c.text.replace('_', "").parse::<i128>().ok().filter(|c| *c > 0) {
+                back.push(c);
+                read += 1;
+            }
+        }
+        _ => {}
+    });
+    back.sort_unstable();
+    back.dedup();
+    (back, named > read)
 }
 
 /// The rule of a struct that is a rule and nothing else (no field written), when it is one.

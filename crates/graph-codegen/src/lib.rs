@@ -2150,6 +2150,25 @@ impl<'c> Gen<'c> {
                 // itself, where an answer that needs itself is passed on with `?`; asked
                 // afresh elsewhere, its `Result` the output's)
                 let asking = self.tpls.asking.contains(&tpl);
+                // (a fold: inside its own loop, an ask a few keys back is the local that keeps
+                // that member; elsewhere the `fn` is asked as it is, keeping nothing)
+                if let graph_compiler::Answers::Folded { window, .. } = keep {
+                    if asking {
+                        return bug("a fold whose asks are not seen to end");
+                    }
+                    if cx.tpl == Some(tpl) {
+                        let back = args.first().and_then(|a| self.cx.asked_back(tpl, *a)).filter(|c| *c as u128 <= window as u128);
+                        let Some(c) = back else {
+                            return bug("a fold asks for its own answer at a key its window does not keep");
+                        };
+                        let b = format_ident!("back{}", c as usize);
+                        return self.coerce(quote!(#b), &rr, &r);
+                    }
+                    if cx.tpl.is_some() {
+                        return bug("a fold asked for from another template");
+                    }
+                    return self.coerce(quote!(#f(#(#parts),*)), &rr, &r);
+                }
                 let call = match (keep, cx.tpl, asking) {
                     (graph_compiler::Answers::Recomputed, Some(at), true) if at == tpl => quote!(#f(#(#parts,)* asking)?),
                     (graph_compiler::Answers::Recomputed, None, true) => quote!(#f(#(#parts,)* &mut ::std::collections::HashSet::new())),
@@ -3515,7 +3534,64 @@ impl<'c> Gen<'c> {
                 || !v.iter().any(|t| matches!(t, proc_macro2::TokenTree::Punct(p) if p.as_char() == ';'))
         };
         let work = if one { body.clone() } else { quote!({ #body }) };
-        let f = if asking {
+        let f = if let graph_compiler::Answers::Folded { from, window } = keep {
+            // a recurrence: one loop from the least key up to the key asked, each member
+            // worked out from the `window` before it, kept in locals (`back1` the member one
+            // key back, …), as a Rust programmer writes one
+            let rr = diag(self.cx.repr_of(&self.cx.templates[tpl].result.clone(), self.span))?;
+            let zero = match &rr {
+                Repr::Int(t) => int_lit(&Rat::from_integer(0.into()), *t),
+                Repr::F64 => quote!(0.0f64),
+                Repr::F32 => quote!(0.0f32),
+                Repr::Bool => quote!(false),
+                _ => return bug("a fold whose members are not numbers or Bools"),
+            };
+            if n != 1 || asking {
+                return bug("a fold of more than one given, or whose asks are not seen to end");
+            }
+            let kd = self.cx.templates[tpl].params[0].clone();
+            let kr = diag(self.cx.repr_of(&kd, self.span))?;
+            let kt = self.ty(&kr);
+            let at = if post::ident_count(body.clone(), "at") == 0 { format_ident!("at") } else { format_ident!("at_") };
+            let p0 = format_ident!("p0");
+            let start = Literal::i128_unsuffixed(from);
+            let backs: Vec<Ident> = (1..=window).map(|i| format_ident!("back{}", i)).collect();
+            let g = given.first().cloned().unwrap_or_else(|| "p0".into());
+            let kept = backs
+                .iter()
+                .enumerate()
+                .map(|(i, b)| format!("`{b}` is `{of}[{g} - {}]`", i + 1))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let doc = format!(" {asked} at `{at}`: worked out for each `{g}` from {from} up to `{at}`, each from the {} before it, which are all that is kept ({kept}).", match window { 1 => "member".to_string(), w => format!("{w} members") });
+            let back1 = &backs[0];
+            if window == 1 {
+                quote! {
+                    #[doc = #doc]
+                    fn #name(#at: #kt) -> #rty {
+                        let mut #back1 = #zero;
+                        for #p0 in #start..=#at {
+                            #back1 = #work;
+                        }
+                        #back1
+                    }
+                }
+            } else {
+                let zeros = backs.iter().map(|_| zero.clone());
+                let shifted = &backs[..window - 1];
+                quote! {
+                    #[doc = #doc]
+                    fn #name(#at: #kt) -> #rty {
+                        let (#(mut #backs),*) = (#(#zeros),*);
+                        for #p0 in #start..=#at {
+                            let v = #work;
+                            (#(#backs),*) = (v, #(#shifted),*);
+                        }
+                        #back1
+                    }
+                }
+            }
+        } else if asking {
             // an ask of givens being worked out (`asking`) is `Err`: that answer needs itself
             let rt = rt();
             let mut keys = Vec::new();
