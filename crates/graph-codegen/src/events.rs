@@ -1871,7 +1871,8 @@ impl<'a> L<'a> {
                         _ => false,
                     })
             }
-            ast::ExprKind::Name(n) => self.m.narrowed.contains(&n.name) && self.m.defs(&n.name, lib).is_some_and(|(sts, l)| sts.iter().any(|st| self.makes_obj(&st.right, l))),
+            // (a kind of event is no struct: `onclick: Destroy` is the event)
+            ast::ExprKind::Name(n) => self.m.narrowed.contains(&n.name) && !self.m.kind_of.contains_key(n.name.as_str()) && self.m.defs(&n.name, lib).is_some_and(|(sts, l)| sts.iter().any(|st| self.makes_obj(&st.right, l))),
             _ => false,
         }
     }
@@ -2935,8 +2936,22 @@ impl<'a> L<'a> {
                 ts
             }
         };
-        let x = side(self.operand(&a, &ty, 0, false)?);
-        let y = side(self.operand(&b, &ty, 0, true)?);
+        // (a text written, beside a text: compared as it is written, `value == "Escape"`)
+        let lit = |v: &V<'a>| match (v, &ty) {
+            (V::Text(t), Ty::Str | Ty::StrRef) => {
+                let l = Literal::string(t);
+                Some(quote!(#l))
+            }
+            _ => None,
+        };
+        let x = match lit(&a) {
+            Some(l) => l,
+            None => side(self.operand(&a, &ty, 0, false)?),
+        };
+        let y = match lit(&b) {
+            Some(l) => l,
+            None => side(self.operand(&b, &ty, 0, true)?),
+        };
         let o = compare_op(c);
         Ok(V::rust(quote!(#x #o #y), Ty::Bool))
     }
@@ -3774,6 +3789,12 @@ impl<'a> L<'a> {
         };
         if name.is_empty() {
             name = self.inputs.borrow()[i].name.clone();
+        }
+        // what a row keeps is a field of the row: named for the field that reads it (`done`)
+        if self.inputs.borrow()[i].rows.is_some() {
+            if let Some((_, f)) = self.field_stack.borrow().last() {
+                name = f.clone();
+            }
         }
         let ev_ty = self.member_ty(i)?;
         let k = self.kept.borrow().len();
@@ -6444,9 +6465,13 @@ impl<'a> L<'a> {
             kb[k].flip = true;
             kb[k].ty = Ty::Bool;
             kb[k].init = V::Bool(start);
-            // named for the field it is
+            // named for the field it is (of the value it is a field of, where it is one of two
+            // other values: `todomvc.theme`)
             if self.kept_row_of(&kb[k]).is_some() || kb[k].name.ends_with(f) {
-                kb[k].name = f.to_string();
+                kb[k].name = match (&choose, o.name()) {
+                    (Some(_), n) if !n.is_empty() => format!("{n}_{f}"),
+                    _ => f.to_string(),
+                };
             }
         }
         self.sums.borrow_mut().push(SumOf { obj: o.clone(), field: f.to_string(), kept: k, start: V::Bool(start), choose });

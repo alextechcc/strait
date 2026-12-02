@@ -381,6 +381,17 @@ impl<'a> L<'a> {
                     t => not_built(format!("a value in a page that is no text or whole number: {t:?} {}", r.ts)),
                 }
             }
+            // a choice of known texts, none empty and none to escape: the text it chooses, lent
+            V::Cases(c) if c.arms.iter().all(|(_, x)| matches!(x, V::Text(t) if !t.is_empty() && escaped(t) == t.as_ref())) => {
+                let scrut = &c.scrut;
+                let arms = c.arms.iter().map(|(p, x)| {
+                    let p = strip_binding(p);
+                    let V::Text(t) = x else { unreachable!() };
+                    let l = Literal::string(t);
+                    quote!(#p => #l,)
+                });
+                Ok(vec![Piece::Hole(quote!(match #scrut { #(#arms)* }), Ty::StrRef)])
+            }
             V::Cases(_) => {
                 let ts = self.to_rust(v, &Ty::Str)?;
                 Ok(vec![Piece::Hole(ts, Ty::Str)])
@@ -431,7 +442,12 @@ impl<'a> L<'a> {
                     Ty::Bool => Attr::Flag(self.to_rust(&v, &Ty::Bool)?),
                     _ => Attr::Text(self.text_pieces(&v)?),
                 },
-                _ => continue,
+                other => {
+                    if std::env::var_os("GRAPH_APP_TRACE").is_some() {
+                        eprintln!("ATTR SKIPPED {f}: {} {:?}", other.describe(), match &other { V::Obj(x) => x.path.join("."), _ => String::new() });
+                    }
+                    continue;
+                }
             };
             attrs.push((attr_name(f), value));
         }
@@ -1234,6 +1250,7 @@ fn text_rust(ps: &[Piece]) -> TokenStream {
     match ps.as_slice() {
         [] => quote!(String::new()),
         [Piece::Hole(ts, Ty::Str)] => quote!(#ts.clone()),
+        [Piece::Hole(ts, Ty::StrRef)] => quote!(#ts.to_string()),
         _ => {
             let mut text = String::new();
             let mut args = Vec::new();
@@ -1269,9 +1286,19 @@ fn one_text(ps: &[Piece]) -> Option<TokenStream> {
 fn text_ref(ps: &[Piece]) -> TokenStream {
     let ps2: Vec<&Piece> = ps.iter().filter(|p| !matches!(p, Piece::Lit(t) if t.is_empty())).collect();
     match ps2.as_slice() {
-        [Piece::Hole(ts, Ty::Str)] => ts.clone(),
+        [Piece::Hole(ts, Ty::Str | Ty::StrRef)] => ts.clone(),
         [] => quote!(""),
         _ => text_rust(ps),
+    }
+}
+
+/// The type of a text's one value (a text lent, `&str`, or a `String`), else `String`.
+fn ps_ty(ps: &[Piece]) -> Ty {
+    let ps: Vec<&Piece> = ps.iter().filter(|p| !matches!(p, Piece::Lit(t) if t.is_empty())).collect();
+    match ps.as_slice() {
+        [Piece::Hole(_, Ty::StrRef)] => Ty::StrRef,
+        [Piece::Hole(_, Ty::Str)] => Ty::Str,
+        _ => Ty::Str,
     }
 }
 
@@ -1710,13 +1737,24 @@ impl<'a> L<'a> {
             match a {
                 Attr::On => {}
                 Attr::Text(ps) => {
-                    let now = text_rust(ps);
+                    let now = text_ref(ps);
                     let was = was_of(&now, in_row);
                     if now.to_string() == was.to_string() {
                         continue;
                     }
-                    let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.to_string(), value: #krate::patch::Value::Text(text) }));
-                    code.push(quote!({ let text = #now; if text != #was { #set } }));
+                    // (one value: compared where it is, made the text sent only then; else the
+                    // text made once)
+                    if one_text(ps).is_some() || ps_ty(ps) == Ty::StrRef && ps.iter().filter(|p| !matches!(p, Piece::Lit(t) if t.is_empty())).count() == 1 {
+                        let owned = text_rust(ps);
+                        let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.to_string(), value: #krate::patch::Value::Text(#owned) }));
+                        let side = |ts: &TokenStream| if matches!(ts.clone().into_iter().next(), Some(TokenTree::Ident(i)) if i == "match") { quote!((#ts)) } else { ts.clone() };
+                        let (n, w) = (side(&now), side(&was));
+                        code.push(quote!(if #n != #w { #set }));
+                    } else {
+                        let owned = text_rust(ps);
+                        let set = self.send_at(at, |a| quote!(AttributeChange { at: #a, name: #name.to_string(), value: #krate::patch::Value::Text(text) }));
+                        code.push(quote!({ let text = #owned; if text != #was { #set } }));
+                    }
                 }
                 Attr::Flag(c) => {
                     let w = was_of(c, in_row);

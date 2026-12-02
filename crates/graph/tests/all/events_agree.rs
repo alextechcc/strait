@@ -79,6 +79,9 @@ mod page_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/board.rs"]
 mod board_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/todomvc.rs"]
+mod todomvc_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -993,7 +996,7 @@ mod watching {
     use graph_html::{BrowserApp, BrowserEvent, Click, Connected, Step};
 
     /// What the evaluator sent, as the commands each `Patch` holds, in order.
-    fn evaluated(ev: &mut super::Evaluated, sent: &[super::Sent]) -> Vec<Command> {
+    pub(super) fn evaluated(ev: &mut super::Evaluated, sent: &[super::Sent]) -> Vec<Command> {
         let mut out = Vec::new();
         for s in sent {
             assert_eq!((s.kind().as_str(), s.to().as_str()), ("Patch", "browser"), "{s}");
@@ -1053,7 +1056,7 @@ mod page {
     use graph_html::{BrowserApp, BrowserEvent, Change, Click, Connected, KeyDown, Step, Target};
 
     /// What the evaluator sent, as the commands each `Patch` holds, in order.
-    fn evaluated(ev: &mut super::Evaluated, sent: &[super::Sent]) -> Vec<Command> {
+    pub(super) fn evaluated(ev: &mut super::Evaluated, sent: &[super::Sent]) -> Vec<Command> {
         let mut out = Vec::new();
         for s in sent {
             if s.kind() != "Patch" {
@@ -1150,6 +1153,192 @@ mod page {
             }
             let b = ev.handle_into(&into, &text).unwrap_or_else(|err| panic!("{into} ← {text}: {err}"));
             assert_eq!(gs, evaluated(&mut ev, &b), "{into} ← {text}");
+        }
+    }
+}
+
+// ------------------------------------------------------------------ TodoMVC
+
+/// TodoMVC (`crates/graph-web/examples/todomvc.graph`): its list and its page. The elements
+/// send by their handler fields, which the browser's host does not route: events are handed in
+/// as Rust writes them (`In`), and the evaluator is handed the same into the same inputs.
+mod todomvc {
+    graph::graph! { include "../graph-web/examples/todomvc.graph"; }
+    use super::todomvc_target as target;
+    use graph_html::patch::Command;
+    use graph_html::{BrowserApp, Connected, Step};
+
+    /// One event of the script, as each of the three is handed it.
+    #[derive(Clone, Copy)]
+    enum E {
+        New(&'static str),
+        Show(&'static str),
+        Theme,
+        Row(u64, R),
+        MarkAll(bool),
+        Clear,
+        Connect,
+    }
+
+    #[derive(Clone, Copy)]
+    enum R {
+        Toggle,
+        Mark(bool),
+        StartEdit,
+        SaveEdit(&'static str),
+        EditKey(&'static str),
+        Destroy,
+    }
+
+    fn generated(e: E) -> self::In {
+        use self::{EveryTodoEvent as V, TodoEvent as T, TodosEvent as L};
+        let filter = |f: &str| match f {
+            "all" => self::Filter::All,
+            "active" => self::Filter::Active,
+            _ => self::Filter::Completed,
+        };
+        match e {
+            E::New(w) => self::In::Todomvc(L::NewTodo(self::NewTodo { value: w.into() })),
+            E::Show(f) => self::In::Todomvc(L::ShowOnly(self::ShowOnly { filter: filter(f) })),
+            E::Theme => self::In::Todomvc(L::SwitchTheme),
+            E::Row(k, r) => self::In::TodomvcAdded(k, match r {
+                R::Toggle => T::Toggle,
+                R::Mark(d) => T::Mark(self::Mark { done: d }),
+                R::StartEdit => T::StartEdit,
+                R::SaveEdit(w) => T::SaveEdit(self::SaveEdit { value: w.into() }),
+                R::EditKey(w) => T::EditKey(self::EditKey { value: w.into() }),
+                R::Destroy => T::Destroy,
+            }),
+            E::MarkAll(d) => self::In::EveryTodo(V::MarkAll(self::MarkAll { done: d })),
+            E::Clear => self::In::EveryTodo(V::ClearCompleted),
+            E::Connect => self::In::Connected(Connected {}),
+        }
+    }
+
+    fn written(e: E) -> target::In {
+        use target::{EveryTodoEvent as V, TodoEvent as T, TodosEvent as L};
+        let filter = |f: &str| match f {
+            "all" => target::Filter::All,
+            "active" => target::Filter::Active,
+            _ => target::Filter::Completed,
+        };
+        match e {
+            E::New(w) => target::In::Todomvc(L::NewTodo(target::NewTodo { value: w.into() })),
+            E::Show(f) => target::In::Todomvc(L::ShowOnly(target::ShowOnly { filter: filter(f) })),
+            E::Theme => target::In::Todomvc(L::SwitchTheme),
+            E::Row(k, r) => target::In::TodomvcAdded(k, match r {
+                R::Toggle => T::Toggle,
+                R::Mark(d) => T::Mark(target::Mark { done: d }),
+                R::StartEdit => T::StartEdit,
+                R::SaveEdit(w) => T::SaveEdit(target::SaveEdit { value: w.into() }),
+                R::EditKey(w) => T::EditKey(target::EditKey { value: w.into() }),
+                R::Destroy => T::Destroy,
+            }),
+            E::MarkAll(d) => target::In::EveryTodo(V::MarkAll(target::MarkAll { done: d })),
+            E::Clear => target::In::EveryTodo(V::ClearCompleted),
+            E::Connect => target::In::Connected(Connected {}),
+        }
+    }
+
+    /// The input the evaluator is handed the event into, and the event as it writes it.
+    fn text(e: E) -> (String, String) {
+        let q = |s: &str| format!("{s:?}");
+        match e {
+            E::New(w) => ("todomvc".into(), format!("NewTodo: {{ value: {} }}", q(w))),
+            E::Show(f) => ("todomvc".into(), format!("ShowOnly: {{ filter: {} }}", q(f))),
+            E::Theme => ("todomvc".into(), "SwitchTheme".into()),
+            E::Row(k, r) => (format!("todomvc → added → {k}"), match r {
+                R::Toggle => "Toggle".into(),
+                R::Mark(d) => format!("Mark: {{ done: {d} }}"),
+                R::StartEdit => "StartEdit".into(),
+                R::SaveEdit(w) => format!("SaveEdit: {{ value: {} }}", q(w)),
+                R::EditKey(w) => format!("EditKey: {{ value: {} }}", q(w)),
+                R::Destroy => "Destroy".into(),
+            }),
+            E::MarkAll(d) => ("every_todo".into(), format!("MarkAll: {{ done: {d} }}")),
+            E::Clear => ("every_todo".into(), "ClearCompleted".into()),
+            E::Connect => ("connected".into(), "Connected: { conn: page.id }".into()),
+        }
+    }
+
+    /// Todos added (one with no words), ticked, edited (kept, forgotten with Escape, saved
+    /// with words to escape, saved empty), shown by each filter, all marked done and not,
+    /// cleared, deleted, the theme switched, and browsers that connect.
+    fn script() -> Vec<E> {
+        use E::*;
+        use R::*;
+        vec![
+            New("  Buy milk "), New("Walk the dog"), New("   "),
+            Row(0, Toggle), Row(0, Toggle), Row(1, StartEdit), Row(1, EditKey("a")), Row(1, EditKey("Escape")),
+            Row(1, StartEdit), Row(1, SaveEdit(" Walk the <cat> ")), Row(1, SaveEdit("Walk \"the\" cat")),
+            Row(0, Toggle), Connect, Show("active"), Show("completed"), Row(0, Toggle), New("Read"), Show("all"),
+            MarkAll(true), Show("active"), MarkAll(false), Theme, Row(0, Mark(true)), Row(5, Toggle), Connect,
+            Clear, New("Write"), Row(9, StartEdit), Row(9, SaveEdit("  ")), Row(1, Destroy), Row(1, Toggle),
+            Show("completed"), New("Last"), Theme, Connect,
+        ]
+    }
+
+    /// Two lists of commands the same, the first that differs said where they do not.
+    fn same(a: &[Command], b: &[Command], what: &str) {
+        for (n, (x, y)) in a.iter().zip(b).enumerate() {
+            assert_eq!(x, y, "{what}: command {n}");
+        }
+        assert_eq!(a.len(), b.len(), "{what}: {a:?} against {b:?}");
+    }
+
+    /// What one event sends the browser.
+    macro_rules! sent {
+        ($app:expr, $e:expr) => {{
+            let mut cs = Vec::new();
+            $app.handle($e, &mut |to: &[Step], c| {
+                assert!(to.is_empty());
+                cs.push(c);
+            }, &mut ());
+            cs
+        }};
+    }
+
+    /// The generated app and the target: no `LISTEN`, the same page at the start, and for each
+    /// event the same commands and the same todos kept.
+    #[test]
+    fn the_generated_app_and_the_target_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../../../graph-web/examples/todomvc.graph"));
+        assert_eq!(format!("{:?}", <self::App as BrowserApp<fn(self::Out)>>::LISTEN), format!("{:?}", <target::App as BrowserApp<fn(target::Out)>>::LISTEN));
+        let (mut g, mut t) = (self::App::new(), target::App::new());
+        let (mut gs, mut ts) = (Vec::new(), Vec::new());
+        g.start(&mut |_: &[Step], c| gs.push(c), &mut ());
+        t.start(&mut |_: &[Step], c| ts.push(c), &mut ());
+        assert_eq!(gs, ts, "the start");
+        for e in script() {
+            let (input, text) = text(e);
+            let gs: Vec<Command> = sent!(g, generated(e));
+            let ts: Vec<Command> = sent!(t, written(e));
+            same(&gs, &ts, &format!("{input} ← {text}"));
+            assert_eq!(format!("{g:?}"), format!("{t:?}"), "{input} ← {text}");
+        }
+    }
+
+    /// The three: the evaluator sends the browser the same commands, at the start and for each
+    /// event. (A browser that connects is answered by the evaluator with a page of an earlier
+    /// round when the page's view is a thing, TODO.md: there only one `Insertion` is checked.)
+    #[test]
+    fn the_three_agree() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../graph-web/examples");
+        let (mut ev, first) = super::Evaluated::with_files(target::PROGRAM, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
+        let mut g = self::App::new();
+        let mut gs = Vec::new();
+        g.start(&mut |_: &[Step], c| gs.push(c), &mut ());
+        assert_eq!(gs, super::page::evaluated(&mut ev, &first), "the start");
+        for e in script() {
+            let (input, text) = text(e);
+            let gs: Vec<Command> = sent!(g, generated(e));
+            let b = ev.handle_into(&input, &text).unwrap_or_else(|err| panic!("{input} ← {text}: {err}"));
+            let evs = super::page::evaluated(&mut ev, &b);
+            if matches!(e, E::Connect) {
+                assert_eq!((gs.len(), evs.len()), (1, 1), "{input} ← {text}");
+                continue;
+            }
+            same(&gs, &evs, &format!("{input} ← {text}"));
         }
     }
 }
@@ -1408,8 +1597,8 @@ mod todos_debug {
                 let rows: Vec<String> = a
                     .todos_rows
                     .iter()
-                    .filter(|(_, r)| !r.todos_rows_deleted)
-                    .map(|(k, r)| format!("[{k}, {}, {}]", quoted(&r.title), r.todos_rows_done % 2 == 1))
+                    .filter(|(_, r)| !r.deleted)
+                    .map(|(k, r)| format!("[{k}, {}, {}]", quoted(&r.title), r.done % 2 == 1))
                     .collect();
                 vec![("[[k, r.title, r.done] for [k, r] in todos.rows.pairs, keep in match r.deleted { true => [], false => [k] }]", format!("[{}]", rows.join(", ")))]
             },

@@ -585,23 +585,23 @@ impl Outputs for () {}
 /// A todo that is not deleted: what is kept of its events.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Todo {
-    /// The newest words saved, trimmed (the words it was added with, at first).
-    pub words: String,
     pub done: bool,
     pub editing: bool,
+    /// The newest words saved, trimmed (the words it was added with, at first).
+    pub words: String,
 }
 
 /// The program running.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct App {
-    /// `todomvc.added`, less the todos deleted.
-    todomvc_added: BTreeMap<u64, Todo>,
-    /// How many events `todomvc` has heard: the key of the next todo.
-    todomvc_heard: u64,
-    /// `todomvc.filter`.
-    todomvc_filter: Filter,
     /// `todomvc.theme` is `"dark"`: an odd number of `SwitchTheme`s.
     todomvc_theme: bool,
+    /// `todomvc.filter`.
+    todomvc_filter: Filter,
+    /// How many events `todomvc` has heard: the key of the next todo.
+    todomvc_heard: u64,
+    /// `todomvc.added`, less the todos deleted.
+    todomvc_added: BTreeMap<u64, Todo>,
 }
 
 /// What the card shows that an event can change, as it was before the event.
@@ -714,7 +714,7 @@ impl App {
     /// The program before any event.
     #[must_use]
     pub const fn new() -> Self {
-        Self { todomvc_added: BTreeMap::new(), todomvc_heard: 0, todomvc_filter: Filter::All, todomvc_theme: false }
+        Self { todomvc_theme: false, todomvc_filter: Filter::All, todomvc_heard: 0, todomvc_added: BTreeMap::new() }
     }
 
     /// Sends what the program sends before any event: the page whole.
@@ -732,7 +732,7 @@ impl App {
                 self.todomvc_heard += 1;
                 let words = n.value.trim();
                 if !words.is_empty() {
-                    self.todomvc_added.insert(k, Todo { words: words.to_string(), done: false, editing: false });
+                    self.todomvc_added.insert(k, Todo { done: false, editing: false, words: words.to_string() });
                 }
                 self.card_changes(&card, browser);
             }

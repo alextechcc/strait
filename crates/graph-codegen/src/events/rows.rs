@@ -466,9 +466,13 @@ impl<'a> L<'a> {
         let fresh = !self.kept_of.borrow().contains_key(&(input, usize::MAX - input));
         let k = self.keep(input, input, Form::Count(None))?;
         if fresh {
+            // (the key the next row takes: how many rows were made, or, where some events of
+            // the input make none, how many events it heard)
+            let heard = self.rows.borrow()[r].only.is_some() || self.rows.borrow()[r].keep.is_some();
+            let input_name = self.inputs.borrow()[input].name.replace(" → ", "_");
             let mut kb = self.kept.borrow_mut();
             kb[k].ty = Ty::Index;
-            kb[k].name = format!("{name}_made");
+            kb[k].name = if heard { format!("{input_name}_heard") } else { format!("{name}_made") };
         }
         self.read_kept(k)
     }
