@@ -8817,11 +8817,11 @@ binding names. In a list, it gives one member per binding, in the order walked.
 fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };   // a rule over a set
 mul[{ left: a: Number, right: b: Quantity }]: Quantity: { … };                      // a pattern key
 counts:  { [x in numbers]: numbers.count[x] };    // a struct from a list (was { x: … for x in … })
-doubled: [[x in xs]: x * 2];                      // a list (was [x * 2 for x in xs])
-big:     [[x: > 3 in xs]: x];                     // a filter, by pattern
-flat:    [[part in parts, m in part]: m];         // nested walks flatten
-around:  [0, [x in xs]: x * 2, 99];               // with members before and after
-pairs:   [[[k, v] in counts]: [k, v]];            // walking a struct, as `for [k, v] in s` did
+doubled: [[x in xs] x * 2];                      // a list (was [x * 2 for x in xs])
+big:     [[x: > 3 in xs] x];                     // a filter, by pattern
+flat:    [[part in parts, m in part] m];         // nested walks flatten
+around:  [0, [x in xs] x * 2, 99];               // with members before and after
+pairs:   [[[k, v] in counts] [k, v]];            // walking a struct, as `for [k, v] in s` did
 double:  { [x: Int]: x * 2 };                     // a rule as a value, with no name
 sorted:  people.sorted_by[{ [p: Person]: p.age }];  // so a key computation is handed in as a value
 ```
@@ -8829,7 +8829,7 @@ sorted:  people.sorted_by[{ [p: Person]: p.age }];  // so a key computation is h
 `for` goes. A rule written with no name is a value like any struct, which settles how a
 computation is handed to another (`sorted_by`, `min_by`, `map`). A struct whose key is computed
 from the member (`{ p.name: p.age for p in people }`) is written through pairs
-(`OrderedMap: { pairs: [[p in people]: [p.name, p.age]] }`).
+(`OrderedMap: { pairs: [[p in people] [p.name, p.age]] }`).
 
 *A key computed from the member, without pairs* (the designer: "is there a syntax that makes map
 to map or list to map comprehensions better"): the binding is a prefix of the entry it repeats.
@@ -8842,8 +8842,14 @@ lengths: { [w in words]: w.len };                    // the key is the member it
 raised:  { [[k, v] in prices] k: v * 1.2 };          // a map to a map, same keys
 renamed: { [[k, v] in prices] f"{k}_eur": v };       // a map to a map, new keys
 index:   { [[i, w] in words.enumerated] w: i };      // each word to its position
-by_city: { [p in people] p.city: [[q: { city: == p.city } in people]: q] };   // grouping
+by_city: { [p in people] p.city: [[q: { city: == p.city } in people] q] };   // grouping
 ```
+
+*Where `:` goes* (asked by the designer): `:` only ever separates a key from its value. A
+binding written where the key goes (`fib[n: Nat]: …`, `{ [w in words]: w.len }`) is the key,
+so `:` follows it; a binding before a statement (`[p in people] p.name: p.age`) is followed by
+the statement, whose own `:` follows its key; a list member has no key, so a binding before it
+has no `:` (`[[x in xs] x * 2]`).
 
 Two members given one key must agree, as any two statements about one field (Python's and Rust's
 `collect` keep the last instead); `by_city` builds because every person of a city gives that
@@ -8860,4 +8866,4 @@ rest (two forms); (c) rules only, lists built by prelude fields that take rules
 
 *Recommendation:* (a). One form with one reading ("for each binding, this"), matching (d); the
 list case keeps order and duplicates; rules become values for free. Cost: the doubled bracket
-of a list (`[[x in xs]: …]`), and every comprehension in the repository is rewritten.
+of a list (`[[x in xs] …]`), and every comprehension in the repository is rewritten.
