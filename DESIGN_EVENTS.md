@@ -818,7 +818,7 @@ own framing"), and nothing below depends on it.
   component's own fields are in no table and are never written out.
 - Bold and italic are elements (`i: { inner: "care" }`). A markup template may come later.
   Direct HTML is an escape hatch for trusted markup.
-- An f-string is a `Template { template, values, value }` that keeps its holes; `t"…"` goes;
+- An f-string is a `Template { template, values, value }` that keeps its holes; `f"…"` goes;
   an element's markup is `Html: f"<{element}…>{inner}</{element}>"` (question 137).
 - There is no single model: state stays with each handler.
 - One place where a value's events are said, never duplicated (which place is open: 10.2).
@@ -1352,7 +1352,7 @@ wait on an open question say so.
 | `body:` to `inner:` | about 324 | 52 | about 300 (some are not HTML) | — |
 | `attrs` to `x_attrs`, or to the top level (HTML's table, or `htmx.graph`'s for `hx_…`) | most of the htmx examples | — | — | — |
 | component fields renamed where they meet the table (`card`'s `title`, `size` on input-based components) | about 10 | a few | — | — |
-| `t"` to `f"` (question 137) | 31 | 16 | 108 | — |
+| `f"` to `f"` (question 137) | 31 | 16 | 108 | — |
 | `received` to `events` | 169 | 52 | 201 | — |
 | `history[1]` to `state` | 57 | 24 | 52 | — |
 | `history` to `states` (all uses, the row above among them) | 77 | 34 | about 166 | — |
@@ -1370,7 +1370,7 @@ Order (each step leaves the tiers green):
    `events.rs`), the generator and the host; every program by a mechanical rename (`received`,
    `history`, `history[1]`, `None =>` start arms, `_: Kind =>` patterns to bare kinds).
 2. **f-strings as templates** (question 137): `Template`'s fields `template`, `values`, `value`;
-   `Html` a `Template`; `t"…"` renamed `f"…"`.
+   `Html` a `Template`; `f"…"` renamed `f"…"`.
 3. **`html.graph`**: the generated table of attributes and the command that makes it; `Element`
    with `inner`, the known attributes and `x_attrs`; `Component`, `view`, `NotAttr`,
    `handler_fields`, `shown_of`, the keyed-row helpers and the `view` arms go; the diff by HTML
@@ -1402,7 +1402,7 @@ Order (each step leaves the tiers green):
    attributes to the table; a component's own fields are in no table and never written out.
 4. Bold and italic are elements; a markup template may come later; direct HTML is an escape
    hatch for trusted markup.
-5. An f-string is a `Template { template, values, value }`; `t"…"` goes; an element's markup is
+5. An f-string is a `Template { template, values, value }`; `f"…"` goes; an element's markup is
    `Html: f"<{element}…>{inner}</{element}>"`.
 6. No single model: state stays with each handler.
 7. One place where a value's events are said, never duplicated.

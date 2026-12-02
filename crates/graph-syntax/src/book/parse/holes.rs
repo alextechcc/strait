@@ -1,28 +1,27 @@
-//! `f"…"` and `t"…"`: texts with holes (section 2). Pure notation, read here into what it is
-//! short for:
-//!
-//! - `t"{a} of {b:?}"` is `{ text: "{} of {:?}", with: [a, b] }`;
-//! - `f"{a} of {b:?}"` is `(format: t"{a} of {b:?}").value`.
+//! `f"…"`: a text with holes (section 2, OPEN_QUESTIONS 137). Pure notation, read here into
+//! what it is short for: `f"{a} of {b:?}"` is the library's `Template` given its parts,
+//! `Template: { template: "{} of {:?}", values: [a, b] }`, a `Str`: the text its parts write
+//! (the book, "Texts with holes").
 //!
 //! A hole is `{expr}` or `{expr:spec}`, the spec Rust's (`crate::fmtspec`); a width or
-//! precision `name$` becomes a position `N$` of a value put after the holes' values in `with`,
-//! as Rust's `format!` does with a named argument. The names in a hole are those of the place
-//! the text is written: a `text` or `with` there is not the field of the braces it is short
-//! for, so each such name is written with one `^` more.
+//! precision `name$` becomes a position `N$` of a value put after the holes' values in
+//! `values`, as Rust's `format!` does with a named argument. The names in a hole are those of
+//! the place the text is written: a `template`, `values` or `text` there is not the field of
+//! the braces it is short for, so each such name is written with one `^` more.
 
 use super::{join, mk, Parser, R, RESERVED};
 use crate::book::ast::*;
 use crate::fmtspec::{self, Count};
 use proc_macro2::{Group, Literal, Span, TokenStream, TokenTree};
 
-/// Reads the text of `f"…"` (`format` true) or `t"…"`; `prefix` is the span of the `f` or `t`.
-pub(super) fn template(format: bool, prefix: Span, lit: &Literal) -> R<Expr> {
+/// Reads the text of `f"…"`; `prefix` is the span of the `f`.
+pub(super) fn template(prefix: Span, lit: &Literal) -> R<Expr> {
     let whole = join(prefix, lit.span());
     let src = lit.to_string();
     let raw = &src[1..src.len() - 1];
     let chars = crate::unescape_chars(raw, lit.span())?;
     let at = Places::new(&src, lit);
-    let which = if format { "f\"…\"" } else { "t\"…\"" };
+    let which = "f\"…\"";
 
     struct Hole {
         expr: Expr,
@@ -108,7 +107,7 @@ pub(super) fn template(format: bool, prefix: Span, lit: &Literal) -> R<Expr> {
             return super::err(
                 hole_span,
                 format!(
-                    "`{{{}}}` is a position of `with`; in {which} a hole holds the value itself: write it, as `{{name}}`",
+                    "`{{{}}}` is a position of `values`; in {which} a hole holds the value itself: write it, as `{{name}}`",
                     code.trim()
                 ),
             );
@@ -142,7 +141,7 @@ pub(super) fn template(format: bool, prefix: Span, lit: &Literal) -> R<Expr> {
                 Count::Index(k) => {
                     return super::err(
                         spec_span,
-                        format!("in {which} a width or precision is a value's name, as `w$`, not a position of `with` (`{k}$`)"),
+                        format!("in {which} a width or precision is a value's name, as `w$`, not a position of `values` (`{k}$`)"),
                     )
                 }
                 Count::Star => {
@@ -212,9 +211,9 @@ pub(super) fn template(format: bool, prefix: Span, lit: &Literal) -> R<Expr> {
     let fields = mk(
         ExprKind::Struct {
             entries: vec![
-                field("text", mk(ExprKind::Text(text), whole)),
+                field("template", mk(ExprKind::Text(text), whole)),
                 field(
-                    "with",
+                    "values",
                     mk(
                         ExprKind::List {
                             items: with,
@@ -227,31 +226,18 @@ pub(super) fn template(format: bool, prefix: Span, lit: &Literal) -> R<Expr> {
         },
         whole,
     );
-    if !format {
-        return Ok(fields);
-    }
-    let both = mk(
+    Ok(mk(
         ExprKind::Binary {
             op: BinOp::Both,
             op_span: whole,
             left: Box::new(mk(
                 ExprKind::Name(Name {
-                    name: "format".into(),
+                    name: "Template".into(),
                     span: whole,
                 }),
                 whole,
             )),
             right: Box::new(fields),
-        },
-        whole,
-    );
-    Ok(mk(
-        ExprKind::Field {
-            base: Box::new(both),
-            name: Name {
-                name: "value".into(),
-                span: whole,
-            },
         },
         whole,
     ))
@@ -390,9 +376,9 @@ fn respan(ts: TokenStream, span: Span) -> TokenStream {
         .collect()
 }
 
-// ---- the names `text` and `with` in a hole ----
+// ---- the names `template`, `values` and `text` in a hole ----
 
-/// Writes each `text` and `with` in `e` that would find the field of the braces a hole is
+/// Writes each `template`, `values` and `text` in `e` that would find the field of the braces a hole is
 /// in with one `^` more, so that it finds what it finds where the text is written. `bound`
 /// holds the names made by the scopes inside the hole around `e`.
 fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
@@ -520,7 +506,7 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
 }
 
 fn is_field(name: &str) -> bool {
-    name == "text" || name == "with"
+    name == "template" || name == "values" || name == "text"
 }
 
 fn outward_statement(s: &mut Statement, bound: &mut Vec<Vec<String>>) {

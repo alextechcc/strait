@@ -40,7 +40,7 @@ fn a_text_is_escaped_where_it_is_written_and_an_html_is_not() {
     );
     // an `Html` is finished text (book section 10)
     assert_eq!(
-        html("part: Html: t\"<b>{1 + 1}</b>\";", "p: { body: [\"a < b \", part] }"),
+        html("part: Html: f\"<b>{1 + 1}</b>\";", "p: { body: [\"a < b \", part] }"),
         "<p>a &lt; b <b>2</b></p>"
     );
 }
@@ -108,14 +108,14 @@ mod slow {
     fn a_text_is_escaped_in_a_body_and_in_a_hole_and_html_is_not_escaped_twice() {
         let src = r#"evil: "<script>alert(1)</script>";"#;
         assert_eq!(html(src, "p: { body: evil }"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
-        assert_eq!(html(src, r#"Html: t"<b>{evil}</b>""#), "<b>&lt;script&gt;alert(1)&lt;/script&gt;</b>");
+        assert_eq!(html(src, r#"Html: f"<b>{evil}</b>""#), "<b>&lt;script&gt;alert(1)&lt;/script&gt;</b>");
         // an `Html` in a hole, or in a body, is put in as it is
-        let src = r#"amp: "&"; bold: Html: t"<b>{amp}</b>"; item: li: { body: "<i>" };"#;
-        assert_eq!(html(src, r#"Html: t"<p>{bold}</p>""#), "<p><b>&amp;</b></p>");
-        assert_eq!(html(src, r#"Html: t"<ul>{item}</ul>""#), "<ul><li>&lt;i&gt;</li></ul>");
+        let src = r#"amp: "&"; bold: Html: f"<b>{amp}</b>"; item: li: { body: "<i>" };"#;
+        assert_eq!(html(src, r#"Html: f"<p>{bold}</p>""#), "<p><b>&amp;</b></p>");
+        assert_eq!(html(src, r#"Html: f"<ul>{item}</ul>""#), "<ul><li>&lt;i&gt;</li></ul>");
         assert_eq!(html(src, "p: { body: bold }"), "<p><b>&amp;</b></p>");
         // a number in a hole keeps its format
-        assert_eq!(html("x: 2.25;", r#"Html: t"<i>{x:.1}</i>""#), "<i>2.2</i>");
+        assert_eq!(html("x: 2.25;", r#"Html: f"<i>{x:.1}</i>""#), "<i>2.2</i>");
     }
 
     #[test]
@@ -270,7 +270,7 @@ mod slow {
 fn an_element_is_html_and_its_html_is_made_from_what_is_inside_it() {
     // every element is in `Html`, and so is a text of HTML; a struct with a field `html` is not
     let src = r#"list: ul: { id: "list", body: [li: { key: "k7", body: "x" }, li: { body: "y" }] };"#;
-    assert_eq!(show(src, r#"[list is Html, (Html: t"<br>") is Html, { html: "<br>" } is Html]"#), "[true, true, false]");
+    assert_eq!(show(src, r#"[list is Html, (Html: f"<br>") is Html, { html: "<br>" } is Html]"#), "[true, true, false]");
     // the top element's `html` is the whole tree, each child written as its own `html`;
     // `key` is not written out
     assert_eq!(html(src, "list"), r#"<ul id="list"><li>x</li><li>y</li></ul>"#);

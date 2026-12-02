@@ -146,12 +146,12 @@ fn every_field_and_its_flow() {
     assert_eq!(row(&k, "area")["said"], json!([0]));
     assert_eq!(k["flow"][1]["place"]["index"], 2, "{k:#}");
     // a field the library writes is among the others, with its own file and line
-    let mut t = Book::new(&["t: Template: { text: \"{}\", with: [1] }"]);
+    let mut t = Book::new(&["t: Html: { template: \"{}\", values: [1] }"]);
     let lib = t.card("t", 0, &[]);
-    let value = row(&lib, "value");
-    assert_eq!(value["at"]["file"], "graphlang.graph", "{lib:#}");
-    assert_eq!(value["at"]["struct"], "Template");
-    assert!(steps(&lib).contains(&"Template".to_string()), "{lib:#}");
+    let html = row(&lib, "html");
+    assert_eq!(html["at"]["file"], "graphlang.graph", "{lib:#}");
+    assert_eq!(html["at"]["struct"], "Html");
+    assert!(steps(&lib).contains(&"Html".to_string()), "{lib:#}");
     // the doc comment of where it is defined; a definition's fields are their sets
     let room = b.card("Room", 0, &[]);
     assert!(room["doc"].as_str().unwrap().starts_with("A room"), "{room:#}");

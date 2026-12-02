@@ -360,12 +360,12 @@ fn only_template_values_get_notebook_previews() {
     let app = app();
     let mut sid = None;
     let r = run(&app, &mut sid, &[
-        ("1", "card: { who: Str, html: Html: { text: \"<p id=\\\"w\\\">{}</p>\", with: [who] } }; sam: card: { who: \"Sam\" };"),
+        ("1", "card: { who: Str, html: Html: { template: \"<p id=\\\"w\\\">{}</p>\", values: [who] } }; sam: card: { who: \"Sam\" };"),
         ("2", "sam"),
         ("3", "sam.html"),
         ("4", "plain: { html: \"<p>ordinary text</p>\" }; plain"),
         ("5", "plain.html"),
-        ("6", "message: Template: { text: \"Hello, {}!\", with: [\"Sam\"] }; message"),
+        ("6", "message: Template: { template: \"Hello, {}!\", values: [\"Sam\"] }; message"),
         ("7", "another_name: sam.html; another_name"),
         ("8", "sam.html is Template"),
     ]);
@@ -376,7 +376,9 @@ fn only_template_values_get_notebook_previews() {
     assert!(res[3]["html"].is_null());
     assert!(res[4]["html"].is_null(), "a string is not Html");
     assert!(res[5]["html"].is_null());
-    assert_eq!(res[5]["template"], "Hello, Sam!");
+    // a template is a text (OPEN_QUESTIONS 138): shown as the text it is, with no preview
+    assert!(res[5]["template"].is_null(), "{r}");
+    assert_eq!(res[5]["output"], "\"Hello, Sam!\"", "{r}");
     assert_eq!(
         res[6]["html"], res[2]["html"],
         "recognition follows the type, not the name"
@@ -394,14 +396,14 @@ fn only_template_values_get_notebook_previews() {
 }
 
 #[test]
-fn a_t_text_previews_as_html() {
+fn an_html_text_previews_as_html() {
     let app = app();
     let mut sid = None;
     let r = run(&app, &mut sid, &[
-        ("1", "card: { who: Str, html: Html: t\"<p id=\\\"w\\\">{who}</p>\" }; sam: card: { who: \"S{a}m\" };"),
+        ("1", "card: { who: Str, html: Html: f\"<p id=\\\"w\\\">{who}</p>\" }; sam: card: { who: \"S{a}m\" };"),
         ("2", "sam.html"),
         ("3", "f\"<b>{sam.who}</b>\""),
-        ("4", "(Template: t\"Hello, {sam.who:>6}!\")"),
+        ("4", "f\"Hello, {sam.who:>6}!\""),
     ]);
     assert!(r["error"].is_null(), "{r}");
     let res = &r["results"];
@@ -409,7 +411,8 @@ fn a_t_text_previews_as_html() {
     assert_eq!(res[1]["html"], "<p id=\"w\">S{a}m</p>", "{r}");
     assert!(res[2]["html"].is_null(), "an f text is a text: {r}");
     assert_eq!(res[2]["output"], "\"<b>S{a}m</b>\"", "{r}");
-    assert_eq!(res[3]["template"], "Hello,  S{a}m!", "{r}");
+    // a template is a `Str` (OPEN_QUESTIONS 138): shown as the text it is
+    assert_eq!(res[3]["output"], "\"Hello,  S{a}m!\"", "{r}");
 }
 
 #[test]
@@ -678,7 +681,7 @@ fn a_map_given_a_name_twice_is_not_taken() {
 fn html_values_show_their_page_in_the_runtime_tree() {
     let app = app();
     let mut sid = None;
-    let src = "w: \"a < b\";\nview: Html: t\"<p id=\\\"x\\\">{w}</p>\";";
+    let src = "w: \"a < b\";\nview: Html: f\"<p id=\\\"x\\\">{w}</p>\";";
     let r = run(&app, &mut sid, &[("1", src)]);
     assert_eq!(r["results"][0]["error"], false, "{r}");
     let t = tree(&app, &mut sid, json!([]));

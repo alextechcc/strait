@@ -358,6 +358,10 @@ impl Ev {
 
     /// The descriptor of the residual layer for a set (what a term of it is recorded as).
     pub fn to_desc(&mut self, v: &V) -> Rc<Desc> {
+        // a template that is a text is the texts it is (`templates.rs`)
+        if let Some(t) = self.template_text_quiet(v) {
+            return self.to_desc(&t);
+        }
         match v {
             V::Never => Rc::new(Desc::Never),
             V::Val(Value::Num(r)) => range(Some(num_rational::BigRational::clone(&r.clone())), Some(num_rational::BigRational::clone(&r.clone())), is_whole(r)),
@@ -468,6 +472,10 @@ impl Ev {
 
     /// A term for a value (a constant for one known).
     pub fn term_of(&mut self, v: &V) -> Option<TermId> {
+        // a template that is a text has its text's term (`templates.rs`)
+        if let Some(t) = self.template_text_quiet(v) {
+            return self.term_of(&t);
+        }
         match v {
             V::Val(x) => Some(self.cx.const_term(x.clone())),
             V::Res(t, _) => Some(*t),
@@ -580,6 +588,37 @@ impl Ev {
 
     fn meet_inner(&mut self, a: V, b: V, span: Span) -> R<V> {
         use V::*;
+        // a template (`f"…"`) is a `Str` (`templates.rs`): met with a set of texts it is the
+        // template still, its text narrowed; a struct set met with one narrows by what the
+        // template holds (`template`, `values`), and is no template (`Html: f"…"`)
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            let Struct(tv) = x else { continue };
+            if !super::templates::is_template(tv) || matches!(y, Any) || super::templates::text_template(y) {
+                continue;
+            }
+            // (a name of the file that is a set, as the set it names)
+            let named = match y {
+                Lazy(i) => self.resolve_lazy(*i).ok().flatten(),
+                _ => None,
+            };
+            let y_set = named.as_ref().unwrap_or(y);
+            if matches!(y_set, Struct(_) | Rec(_)) {
+                if super::templates::template_parts(tv).is_some_and(|p| !p.is_empty()) {
+                    if let Some(parts) = self.struct_of_template_parts(tv) {
+                        return self.meet(y.clone(), parts, span);
+                    }
+                }
+                continue;
+            }
+            let tv = tv.clone();
+            if super::templates::texts_only(y_set) || !super::templates::may_hold_structs(y_set) {
+                return self.narrow_template(&tv, y.clone(), span);
+            }
+            let m = self.narrow_template(&tv, y.clone(), span)?;
+            if !m.is_never() {
+                return Ok(m);
+            }
+        }
         // what is met most, decided at once: a number in a range of numbers it is in (`n: Nat`
         // given 5), and the chars of a text in a set of lists of texts (`cs: [Str; _]`); what
         // is not in it goes the long way, which says why
@@ -1199,6 +1238,29 @@ impl Ev {
     }
 
     fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
+        // a template is a `Str` (`templates.rs`): in a set of texts by its finished text, and
+        // in a set of structs by what it holds
+        if super::templates::text_template(v) && !matches!(s, V::Any | V::Struct(_) | V::Rec(_)) {
+            let t = self.template_text(v, span)?.unwrap_or(V::Never);
+            let as_text = self.fits(&t, s, span)?;
+            if as_text == Fit::Yes {
+                return Ok(as_text);
+            }
+            // (a name of the file that is a set, as the set it names)
+            let named = match s {
+                V::Lazy(i) => self.resolve_lazy(*i).ok().flatten(),
+                _ => None,
+            };
+            if !super::templates::may_hold_structs(named.as_ref().unwrap_or(s)) {
+                return Ok(as_text);
+            }
+            let as_struct = self.fits_of(v, s, span)?;
+            return Ok(self.fit_or(as_text, as_struct));
+        }
+        self.fits_of(v, s, span)
+    }
+
+    fn fits_of(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
         use V::*;
         // a value asked whether it is in a struct set is read at each field the set says
         // something about (`unused.rs`)

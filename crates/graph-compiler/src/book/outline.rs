@@ -30,7 +30,7 @@
 //! - **Operation**: a struct you narrow with `:` to work something out: it has fields to
 //!   give and fields worked out from them (`join`'s `text` from `parts` and `by`; `format`'s
 //!   `value`, which the compiler works out), nothing uses it as a set, and it does not say
-//!   how its values are written (a struct with a `display` or a `repr`, such as `Template`,
+//!   how its values are written (a struct with a `display` or a `repr`, such as `Html`,
 //!   is a type of values to show).
 //! - **Value**: everything else: a definition that is one value (`x: 3`, `kitchen: Room:
 //!   { w: 3, h: 4 }`, the library's `rationals`).
@@ -994,9 +994,9 @@ mod tests {
         assert_eq!(names(&o, &nat.narrows), ["Int"]);
         assert_eq!(names(&o, &item(&o, "List").unites), ["Empty", "Cons"]);
         let fmt = o.items.iter().position(|it| it.name == "format").unwrap();
-        // `format` is used in `Template`'s `value` and is behind it
-        let template = o.items.iter().position(|it| it.name == "Template").unwrap();
-        assert!(o.items[template].mentions.contains(&fmt));
+        // `format` is used in `Html`'s `html` and is behind it
+        let html = o.items.iter().position(|it| it.name == "Html").unwrap();
+        assert!(o.items[html].mentions.contains(&fmt));
         let insert = item(&o, "insert");
         assert!(insert.behind.iter().any(|(t, f)| o.items[*t].name == "Cons" && f == "sorted"), "{:?}", insert.behind);
         let order = item(&o, "order");

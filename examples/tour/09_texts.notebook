@@ -2,8 +2,8 @@
 //!
 //! `f"…"` is a text with holes: each `{…}` is replaced by the value written in it. After a
 //! `:` in a hole comes how to write the value, as in Rust's `format!`. This step also shows
-//! a text's own fields, regexes, which are sets of texts, and `t"…"`, which keeps the text
-//! and its values apart. (Book: sections 2 and 10.)
+//! a text's own fields, regexes, which are sets of texts, and how `f"…"` keeps the text and
+//! its values apart for what wants them so. (Book: sections 2 and 10.)
 //!
 //! ## Holes
 
@@ -51,11 +51,12 @@ Word: Str: r"[a-z]+"
 //!
 //! ## Keeping the text and the values apart
 //!
-//! `t"…"` has the same holes, but keeps the text and the values apart, for a struct that
-//! wants them so. The library's `Html` is one: the notebook shows a value in `Html` as a
-//! page. Its `html` is the finished text, each text in a hole escaped.
+//! `f"…"` is a `Template`: a `Str`, the text it writes, that keeps the text and the values
+//! apart (its `template` and `values`). A struct that wants the parts reads them: the
+//! library's `Html` is one, and the notebook shows a value in `Html` as a page. Its `html` is
+//! the finished text, each text in a hole escaped.
 
-card: Html: t"<p>{n} of <b>{total}</b></p>"
+card: Html: f"<p>{n} of <b>{total}</b></p>"
 
 //! ```
 //! card.html

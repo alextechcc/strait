@@ -182,6 +182,7 @@ struct Model<'a> {
     lit_recurrence: usize,
     lit_entity: usize,
     lit_format: usize,
+    lit_template: usize,
     lit_same: usize,
     /// `BrowserPage`: a page shown in a browser, lowered by `page`.
     lit_page: usize,
@@ -542,6 +543,7 @@ impl<'a> Model<'a> {
             lit_recurrence: lit_of("Recurrence"),
             lit_entity: lit_of("Entity"),
             lit_format: lit_of("format"),
+            lit_template: lit_of("Template"),
             lit_same: lit_of("same"),
             lit_page: lit_of("BrowserPage"),
             order,
@@ -1944,6 +1946,10 @@ impl<'a> L<'a> {
 
     /// Whether an expression makes a struct that is no event (`Counter: { id }`, `{ … }`).
     fn makes_obj(&self, e: &ast::Expr, lib: bool) -> bool {
+        // (an `f"…"` is a `Str`, written where it is: `eval_inner`)
+        if is_fstring(e) {
+            return false;
+        }
         match &e.kind {
             ast::ExprKind::Struct { entries } => !entries.iter().any(|en| matches!(en, ast::Entry::Copy { .. })),
             ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
@@ -1979,6 +1985,11 @@ impl<'a> L<'a> {
         }
         match &e.kind {
             ast::ExprKind::Struct { entries } => out.push(Piece { entries, env: env.clone(), lit: key(e), lib }),
+            // an `f"…"` narrowed by a struct set (`Html: f"…"`): that set takes the template's
+            // parts, its `template` and `values` (the evaluator's `templates.rs`)
+            ast::ExprKind::Binary { op: ast::BinOp::Both, right, .. } if depth > 0 && is_fstring(e) => {
+                self.pieces(right, env, lib, out, depth + 1)?;
+            }
             ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
                 // `s: { … }`: a name that names nothing names the value being defined; one that
                 // names a field around (`button: attrs: { … }`, a component's `attrs`) is that
@@ -2123,8 +2134,8 @@ impl<'a> L<'a> {
     /// `field_inner` once the expression is found: `e`, written in a piece of the library or
     /// not (`lib`), read in `env`.
     fn field_value(&self, o: &Rc<Obj<'a>>, name: &str, e: &'a ast::Expr, lib: bool, env: Env<'a>) -> R<V<'a>> {
-        // (a format's own fields, `text` and `with`, are no part of a name)
-        let named = !lib && !o.lits().any(|l| l == self.m.lit_format);
+        // (a format's or a template's own fields are no part of a name)
+        let named = !lib && !o.lits().any(|l| l == self.m.lit_format || l == self.m.lit_template);
         if self.makes_obj(e, lib) {
             let mut path = o.path.clone();
             path.push(name.to_string());
@@ -2353,6 +2364,14 @@ impl<'a> L<'a> {
 
     fn eval_inner(&self, e: &'a ast::Expr, env: &Env<'a>) -> R<V<'a>> {
         use ast::ExprKind as K;
+        // `f"…"`, `Template: { template, values }` (OPEN_QUESTIONS 137 to 139): a `Str`, the
+        // text its parts write (`format!`), written where it is; narrowed by a struct set
+        // (`Html: f"…"`) it is that set's struct, made where it is narrowed (`make_value`)
+        if is_fstring(e) {
+            if let V::Obj(o) = self.make_value(e, env)? {
+                return self.lib_value(self.m.lit_template, &o);
+            }
+        }
         match &e.kind {
             K::Number(n) => {
                 // `0.2f64`: the `F64` nearest the number written (Rust's own reading of it)
@@ -2532,6 +2551,9 @@ impl<'a> L<'a> {
     fn get_field(&self, b: V<'a>, name: &str) -> R<V<'a>> {
         match b {
             V::Obj(o) => {
+                if name == "text" && o.lits().any(|l| l == self.m.lit_template) {
+                    return self.lib_value(self.m.lit_template, &o);
+                }
                 if name == "value" {
                     for lit in o.lits() {
                         if lit == self.m.lit_format || lit == self.m.lit_same {
@@ -2716,16 +2738,17 @@ impl<'a> L<'a> {
         }
     }
 
-    /// `(format: { … }).value` and `(same: { … }).value`: Rust's `format!` and `==`, which do
-    /// exactly what the library's definitions say.
+    /// `(format: { … }).value`, a template's text and `(same: { … }).value`: Rust's `format!`
+    /// and `==`, which do exactly what the library's definitions say.
     fn lib_value(&self, lit: usize, o: &Rc<Obj<'a>>) -> R<V<'a>> {
         if lit == self.m.lit_same {
             let a = self.field(o, "a")?;
             let b = self.field(o, "b")?;
             return self.compare(ast::Compare::Eq, a, b);
         }
-        let V::Text(text) = self.field(o, "text")? else { return not_built("a format whose text is worked out at run time") };
-        let V::List(with) = self.field(o, "with")? else { return not_built("a format whose values are worked out at run time") };
+        let (tf, wf) = if lit == self.m.lit_template { ("template", "values") } else { ("text", "with") };
+        let V::Text(text) = self.field(o, tf)? else { return not_built("a format whose text is worked out at run time") };
+        let V::List(with) = self.field(o, wf)? else { return not_built("a format whose values are worked out at run time") };
         if with.iter().all(V::known) {
             let mut out = String::new();
             let mut it = with.iter();
@@ -7857,4 +7880,11 @@ mod tests {
             assert!(!sets.contains(n), "{n}");
         }
     }
+}
+
+/// Whether `e` is an `f"…"` as the parser writes it: `Template: { template, values }`.
+fn is_fstring(e: &ast::Expr) -> bool {
+    matches!(&e.kind, ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. }
+        if matches!(&left.kind, ast::ExprKind::Name(n) if n.name == "Template")
+            && matches!(right.kind, ast::ExprKind::Struct { .. }))
 }

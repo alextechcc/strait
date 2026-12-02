@@ -8084,3 +8084,50 @@ the field lines `display:none` unless lit; the note under the graph says so).
 hovering Thermostat's head draws only lines into and out of it; all pass. No Rust changed.
 Screenshots (rest, hovered fields, a step, phone at rest and with a field tapped) in the
 session's scratchpad `flow-graph-2/`.
+## 2026-12-01 — f-strings are templates (branch `fstring-template`; OPEN_QUESTIONS 137–139, DESIGN_TYPES §7)
+
+The designer decided 137 (an f-string keeps its holes; `t"…"` merges into it), then on review
+of a first build that converted a template to its `value` where a text was wanted, 138 and
+139: a template *is* a `Str`, `Html` is its own set, and no member is named `value`. Built so;
+the conversion is gone.
+
+- **`f"…"` is `Template: { template, values }`** (Rust parser and `parse.graph` alike; a hole's
+  `template`, `values` or `text` one `^` further out). `Template: { template: Str, values:
+  List, text: Str }`, `text` provided (`format!`). `format` is unchanged. `t"…"` is gone from
+  the parsers, the formatter, `graph!`'s prefix spacing, the highlighters, the tree-sitter
+  grammar (`template_start` is `f"`), the programs, notebooks, book and tests.
+- **A template is a `Str`** (`templates.rs`): known by `Template`'s provided `text`; it fits,
+  compares, matches and shows by its text; narrowing it by a set of texts gives the template
+  back (`narrow_template`). Native steps on texts read its text (`split`/`join`/… inputs, map
+  keys, holes, comparisons, a text's fields, data handed out, what is left, the Rust
+  boundary: `field_for_rust`). A template whose text is a set with no term goes through a
+  `match`/`is` as that set.
+- **`Html: { content_type, template, values, html, display: html }`** is no `Str`: a struct set
+  met with a template takes its parts. `Element` and `VoidElement` are written `Html:
+  f"<{e.element}{…}>{…}</{e.element}>": { element: Str, … }`; an `input`'s `value` attribute
+  is its own.
+- **Elsewhere:** the events lowering writes an `f"…"` as `format!` where it stands and narrows
+  struct sets by its parts (`is_fstring`); graph-web's roles and field places read an `f"…"`
+  as a text; the notebook shows a template as its text (no plain-text preview).
+
+**Measured** (release `textbench`, each run in the capped scope, the prelude's text as at
+9c4530e5 as input, `perf stat` user instructions; "before" is book-implementation-wip at
+be8b8f9d, run in the same session, alternating):
+
+| | before | after |
+| --- | --- | --- |
+| lex 60,000 chars (14,551 tokens) | 27.76–27.84 G instructions, 2.11–2.35 s, heap 70.1–75.3 MB | 27.85–27.87 G instructions, 2.07–2.34 s, heap 70.0–70.3 MB |
+| parse 10,000 chars (19 statements) | 13.10–13.17 G instructions, 1.00–1.13 s, heap 79.2–79.4 MB | 13.19–13.24 G instructions, 1.02–1.12 s, heap 79.3 MB |
+
+(On the way: a template's text made one member given later where it was read cost the lexer
++1.3 G instructions and +55 MB of terms; asking a listed set of texts about the template as a
+struct cost another 0.6 G. Both are gone: DESIGN_TYPES §7.)
+
+**Tests** (targeted, each in full): graph-compiler lib (66) and `sections` (808); graph-syntax;
+graph `book_examples`, `library`, `rust`, `event`, `fstrings` (205); graph-html (54) and its
+`--ignored slow::` (15); graph-codegen `targets` (130, every target byte-identical);
+cargo-graph `targets_compare`, `error_corpus`, `tree_sitter` (grammar regenerated with `cargo
+graph tree-sitter`: no change beyond the hand edit), `layout`, `examples` (70); the slow
+`parse_graph_reads_itself`; graph-web `docs`, `inspect`, `notebook`, `waiting` (44). Not run:
+the full tiers.
+||||||| be8b8f9d

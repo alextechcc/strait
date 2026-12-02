@@ -142,11 +142,11 @@ fn docs_and_comments() {
 
 #[test]
 fn texts_with_holes_and_externs() {
-    agrees("a: f\"{x} of {y.z:?}\";\nb: t\"{{{n}}} and {m:>4}\";\nc: f\"plain\";\nd: f\"{text}\";\n");
+    agrees("a: f\"{x} of {y.z:?}\";\nb: f\"{{{n}}} and {m:>4}\";\nc: f\"plain\";\nd: f\"{text}\";\ne: f\"{template} {values:?}\";\n");
     // (an escape in a hole's code, as written inside the text: `\"` is a `"` there)
     agrees("a: f\"{c.old ?? \\\"nothing\\\"} to {c.new}\";\nb: f\"{left} {match left { 1 => \\\"item\\\", _ => \\\"items\\\" }} left\";\n");
     agrees("c: f\"{(join: { parts: xs, by: \\\", \\\" }).text} and {y}\";\n");
-    // (a width or precision written with a name: its value after the holes' in `with`)
+    // (a width or precision written with a name: its value after the holes' in `values`)
     agrees("d: f\"[{n * 100 / total:>w$}%]\";\ne: f\"{a:w$.p$} {b:>w$} {text:p$}\";\n");
     // (a spec as Rust writes it: a fill that is a space is not written, an empty spec is `{}`)
     agrees("f: f\"{x: >5}|{y:}|{z: <w$}\";\n");

@@ -369,7 +369,7 @@ fn completes_and_answers_in_the_holes_of_a_text() {
     // in a hole, as anywhere: names and fields
     for line in [
         "x: f\"{p.wi",
-        "x: t\"<b>{p.wi",
+        "x: f\"<b>{p.wi",
         "x: f\"{(p: { height: 2 }).wi",
     ] {
         assert_eq!(r.complete(line, line.len()).1, ["width"], "{line}");
@@ -384,8 +384,8 @@ fn completes_and_answers_in_the_holes_of_a_text() {
     // a question written with `f"…"` is answered as its `format`
     assert_eq!(r.line("f\"{p.width}x{p.height:>3}\""), "\"1x  2\"");
     assert_eq!(
-        r.line("(Template: t\"<p>{p.width}</p>\").value"),
-        "\"<p>1</p>\""
+        r.line("f\"<p>{p.width}</p>\".template"),
+        "\"<p>{}</p>\""
     );
 }
 

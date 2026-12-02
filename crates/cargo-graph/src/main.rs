@@ -194,7 +194,7 @@ impl rustyline::hint::Hinter for Completion {
 }
 
 impl rustyline::highlight::Highlighter for Completion {
-    /// Texts, numbers, words of the language and comments; the holes of `f"…"` and `t"…"`
+    /// Texts, numbers, words of the language and comments; the holes of `f"…"`
     /// as code.
     fn highlight<'l>(&self, line: &'l str, _pos: usize) -> std::borrow::Cow<'l, str> {
         std::borrow::Cow::Owned(graph_repl::highlight::highlight(line))

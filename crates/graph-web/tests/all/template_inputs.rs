@@ -1,4 +1,4 @@
-//! A struct that reads names of the file inside `t"…"` templates, rather than through
+//! A struct that reads names of the file inside `f"…"` templates, rather than through
 //! fields of its own of those names, builds in the notebook cell by cell as it does whole
 //! (the plain page example, with its `page` not listing `name` and `count`).
 

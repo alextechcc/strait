@@ -83,6 +83,8 @@ impl Ev {
     /// arrives while the program runs).
     fn syntax_data(&mut self, v: V, holds: Holds, kinds: &HashMap<usize, &'static str>, span: Span) -> R<Option<Data>> {
         let v = self.need(v, span)?;
+        // a template that is a text is the text it is (`templates.rs`)
+        let v = self.as_text(v, span)?;
         let num = |ev: &mut Ev, v: V| -> R<Option<u32>> {
             let v = ev.need(v, span)?;
             Ok(match v {

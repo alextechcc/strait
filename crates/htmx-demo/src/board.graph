@@ -211,7 +211,7 @@ page: BrowserPage: {
                     body:  "Open this page twice: what one does, the other sees.",
                 },
                 script: {
-                    body: Html: t"GraphPatch.listen('/changes'); GraphPatch.events('/event');",
+                    body: Html: f"GraphPatch.listen('/changes'); GraphPatch.events('/event');",
                 },
             ],
         },

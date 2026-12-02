@@ -41,22 +41,22 @@ br:   VoidElement: { element: "br" };
 ## Every element is `Html`
 
 The library's `Html` ([Templates](../library/templates.md)) is the set of HTML values. A text of HTML with holes is
-one (`Html: t"<b>{name}</b>"`), and so is every element: `Element` narrows `Html`, so
+one (`Html: f"<b>{name}</b>"`), and so is every element: `Element` narrows `Html`, so
 `greeting is Html` holds, and nothing says so again. Each has its text in the field `html`:
 
 ```graph
 Html: {
     content_type: "text/html",
-    text:         Str,
-    with:         List,
+    template:     Str,
+    values:       List,
     html: (format: {
-        text,
+        text: template,
         with: [
             match one {
                 number: Number | F64 | F32 => number,
                 _ => (html_part: { of: one }).html,
             }
-            for one in ^with
+            for one in values
         ],
     }).value,
     display: html,
@@ -81,19 +81,14 @@ html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
 A hole is filled as HTML fills it: a text escaped, a number written, an `Html` put in as its
 `html` (read by `html_text`, which a `Bool`, an id or a struct of another `content_type`
 does not fit, so such a value in a hole or a `body` does not build), a list each of its
-members side by side. An element is such a text with holes: its
-tags, with holes for its name, its attributes and what is inside it.
+members side by side. An element is such a text with holes, written as one: its
+tags, with holes for its name, its attributes and what is inside it. (An `f"…"` is a `Str`;
+`Html` narrowed by one takes its `template` and `values`, so an element is markup, not a
+`Str`, and its own fields, an `input`'s `value` among them, are its attributes.)
 
 ```graph
-Element: e: Html: {
+Element: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>{[inside for \"body\": inside in e]}</{e.element}>": {
     element: Str,
-    text:    "<{}{}>{}</{}>",
-    with: [
-        element,
-        (attrs_of: { of: e }).attrs,
-        [inside for "body": inside in e],
-        element,
-    ],
     (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
 };
 
@@ -119,7 +114,7 @@ attributes.) So an element's `html` is made from what is inside it, each child w
 attributes are whatever fields a program gave the element, so its definition cannot name
 them. It names the element instead: `e` is the element being written out, with every field
 it was given later ([Naming the value being defined](../names/naming-the-value.md)), and `attrs_of` walks it. A walk reads
-the names, and a value only where it is used, so the element's own `with` and `html`, which
+the names, and a value only where it is used, so the element's own `values` and `html`, which
 are being worked out, are passed over by name and never read. Which names are not attributes
 is not a list kept by hand: `NotAttr` is the fields `Element` itself is written with (its
 own and `Html`'s), the fields of an `EventHandler` (an element that hears events is one, and

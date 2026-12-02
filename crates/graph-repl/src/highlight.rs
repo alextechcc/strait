@@ -1,5 +1,5 @@
 //! Colours for the terminal REPL (ANSI): texts, numbers, words of the language and comments.
-//! The holes of `f"…"` and `t"…"` (book section 2) are code, coloured as code; their braces
+//! The holes of `f"…"` (book section 2) are code, coloured as code; their braces
 //! and specs stand apart from the text around them.
 
 const TEXT: &str = "\x1b[32m";
@@ -50,7 +50,7 @@ fn code(cs: &[char], inner: bool, out: &mut String) {
             let j = (i..cs.len()).find(|k| cs[*k] == '\n').unwrap_or(cs.len());
             paint(out, COMMENT, &cs[i..j]);
             i = j;
-        } else if (c == 'f' || c == 't') && starts_word && quote(i + 1) {
+        } else if c == 'f' && starts_word && quote(i + 1) {
             i = template(cs, i, inner, out);
         } else if quote(i) || (c == 'r' && starts_word && quote(i + 1)) {
             let mut j = i + if c == 'r' { 1 } else { 0 } + q;
@@ -90,7 +90,7 @@ fn code(cs: &[char], inner: bool, out: &mut String) {
     }
 }
 
-/// `f"…"` or `t"…"` at `i`: its text, and each hole's code coloured as code. Gives where it
+/// `f"…"` at `i`: its text, and each hole's code coloured as code. Gives where it
 /// ends.
 fn template(cs: &[char], i: usize, inner: bool, out: &mut String) -> usize {
     let quote = |k: usize| {
@@ -196,7 +196,7 @@ mod tests {
     fn colours_change_no_character() {
         for s in [
             "x: f\"{a} of {b:?}\"; // note",
-            "page: Html: t\"<p>{c.kind}</p>{{x}}\";",
+            "page: Html: f\"<p>{c.kind}</p>{{x}}\";",
             "f\"{(join: { parts: xs, by: \\\", \\\" }).text:>w$}\"",
             "f\"{a",
             "r\"[a-z]+\" 12.5 match",
@@ -215,7 +215,7 @@ mod tests {
             h.starts_with(&format!("{TEXT}f\"{END}{TEXT}n={END}{HOLE}{{{END}")),
             "{h:?}"
         );
-        let h = highlight("t\"<b>{x}</b>\"");
+        let h = highlight("f\"<b>{x}</b>\"");
         assert!(h.contains(&format!("{HOLE}{{{END}x{HOLE}}}{END}")), "{h:?}");
     }
 }

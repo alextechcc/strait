@@ -907,6 +907,11 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                     }
                 }
             }
+            // an `f"…"` (`Template: { template, values }`) is a text: its holes are read, as
+            // the values a computation is given are (OPEN_QUESTIONS 137)
+            ExprKind::Binary { op: BinOp::Both, left, right, .. }
+                if matches!(&left.kind, ExprKind::Name(n) if n.name == "Template")
+                    && matches!(right.kind, ExprKind::Struct { .. }) => {}
             ExprKind::Binary { op: BinOp::Both | BinOp::Either, left, right, .. } => {
                 own_structs(left, out);
                 own_structs(right, out);
@@ -1028,8 +1033,8 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                                     ExprKind::Name(_) if own.contains(&(e as *const _)) => Use::Given,
                                     ExprKind::Name(_) => Use::Field,
                                     // a field of a struct a computation is given is a value
-                                    // given it (the holes of `f"…"`, `with: [code, …]` of
-                                    // `(format: { text, with }).value`, are read)
+                                    // given it (the holes of `f"…"`, `values: [code, …]` of
+                                    // `Template: { template, values }`, are read)
                                     _ if !own.contains(&(e as *const _)) => Use::Value,
                                     _ => Use::Set,
                                 };

@@ -761,13 +761,13 @@ true
 false
 ```
 
-`t"…"` has the same holes, but keeps the text and the values apart, for a struct that wants
-them so. The library's `Html` is one. Its `html` is the finished text (each text in a hole
+`f"…"` is a `Template`: a `Str`, the text it writes, that keeps the text and the values
+apart (`template`, `values`). A struct that wants the parts reads them: the library's `Html` is one. Its `html` is the finished text (each text in a hole
 escaped), and the web REPL
 shows a value in `Html` as a page.
 
 ```
-card: Html: t"<p>{n} of <b>{total}</b></p>";
+card: Html: f"<p>{n} of <b>{total}</b></p>";
 ```
 
 ```
@@ -1180,9 +1180,9 @@ page: {
     count: Int32: >= 0,
     …
     twice:   count * 2,
-    heading: Html: t"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
+    heading: Html: f"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
     …
-    html: Html: t"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
+    html: Html: f"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
 };
 ```
 

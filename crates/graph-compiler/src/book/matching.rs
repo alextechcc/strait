@@ -784,6 +784,15 @@ impl Ev {
     ) -> R<V> {
         let (is_default, fits, partly) = (&mut bufs.0, &mut bufs.1, &mut bufs.2);
         let sv = self.eval(subject, env)?;
+        // a template (`templates.rs`) whose text is such a set (`f"{p}{Str}"`) is that set of
+        // texts: no one member to narrow, so it goes through the arms as the set (below)
+        let sv = match super::templates::text_template(&sv) && !self.for_rust {
+            true => match self.template_text(&sv, subject.span)? {
+                Some(t) if super::residual::set_without_term(&t) => t,
+                _ => sv,
+            },
+            false => sv,
+        };
         // a set of texts held as a set, with no term (a text with holes each a set,
         // `f"{p}{Str}"`, DESIGN_TYPES §7): it flows through the arms as the set it is
         // (`split_set`), each arm's part decided with automata; needing it would make it one

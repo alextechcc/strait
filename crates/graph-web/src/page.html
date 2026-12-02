@@ -956,7 +956,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? 
 // texts and regexes, `//` comments, `^name`, punctuation. Which word is what is read from
 // where it stands: before `:` it is being defined (at the start of a statement) or a field.
 const KW = new Set("match for in is and or not export extern include id never true false".split(" "));
-// `f"…"` and `t"…"` are texts whose holes are code: each hole's code is highlighted as code
+// `f"…"` is a text whose holes are code: each hole's code is highlighted as code
 // (`inner`, where a quote is written `\"`), its braces and spec as punctuation.
 // In a pattern (an arm's left, between `for` and `in`) a name is read when something says
 // something about it and new otherwise (book: Taking apart). The highlighter knows the
@@ -1000,7 +1000,7 @@ function hl(src, inner) {
     // `///` and `//!` (not `////`) are doc comments: Markdown about the next statement or
     // field, or about the file
     if (!inner && c === "/" && src[i + 1] === "/") { let j = src.indexOf("\n", i); if (j < 0) j = n; const t = src.slice(i, j); out += span(/^\/\/(!|\/(?!\/))/.test(t) ? "doc" : "cmt", t); i = j; continue; }
-    if ((c === "f" || c === "t") && !/[A-Za-z0-9_]/.test(src[i - 1] || "") && isQ(i + 1)) {
+    if (c === "f" && !/[A-Za-z0-9_]/.test(src[i - 1] || "") && isQ(i + 1)) {
       let j = i + 1 + q, run = i;
       while (j < n && !isQ(j)) {
         const x = src[j];

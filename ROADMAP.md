@@ -25,7 +25,9 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
 
 - [~] **f-strings are templates** (137): `f"…"` is `Template { template, values }`, a member
   of `Str`; `t"…"` gone; `Html` its own set, not a `Str`; no field named `value`. Branch
-  `fstring-template` (running).
+  `fstring-template`: built (elements written `Html: f"<{e.element}…>"`, the lexer and parser
+  at parity; IMPLEMENTATION_LOG, "f-strings are templates"). Left: question 139's `[ ]`
+  reads (a later branch).
 - [ ] **Names cleanup** (133 notes, CLAUDE.md): no `type_`-style names (the generator writes
   `r#type`); quoted names always allowed (`"data-row": …`); the HTML library uses
   underscores; `data_*`/`aria_*` as name-pattern rules in `html.graph`. After 137.

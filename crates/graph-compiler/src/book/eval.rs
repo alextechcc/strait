@@ -5345,6 +5345,12 @@ impl Ev {
         if let (Ok(V::Res(t, _)), false) = (&r, library) {
             self.cx.name_term(*t, name, false);
         }
+        // (and so does it the text of a template, a `Str`, given to Rust: `templates.rs`)
+        if let (Ok(x @ V::Struct(_)), false, true) = (&r, library, self.for_rust) {
+            if let Some(V::Res(t, _)) = self.template_text_quiet(x) {
+                self.cx.name_term(t, name, false);
+            }
+        }
         match r {
             // said once, by the read of the field the message names: a read that reached it
             // through other fields (the library's `sorted` reading `len`) adds nothing
@@ -5451,6 +5457,13 @@ impl Ev {
             let alts = alts.clone();
             if let Some(x) = self.union_own_field(&alts, name, span)? {
                 return Ok(x);
+            }
+        }
+        // a template is a `Str`: it has a text's fields besides its own (`templates.rs`)
+        if let V::Struct(sv) = &v {
+            if !sv.has(name) && super::templates::is_template(sv) {
+                let t = self.template_text(&v, span)?.unwrap_or(V::Never);
+                return self.get_field(t, name, span);
             }
         }
         if let Some(x) = self.library_value_field(&v, name, span)? {
@@ -5637,6 +5650,8 @@ impl Ev {
 
     fn index_held(&mut self, b: V, i: V, span: Span) -> R<V> {
         let i = self.need(i, span)?;
+        // a field's name written as a template is the text it is (`templates.rs`)
+        let i = self.as_text(i, span)?;
         if let Some(v) = self.read_by_name(&b, &i, span)? {
             return Ok(v);
         }

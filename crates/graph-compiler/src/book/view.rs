@@ -207,18 +207,8 @@ pub struct TemplatePreview {
 
 impl Ev {
     /// Whether a value is known to be in the library's `Template`.
-    pub fn is_template(&mut self, v: &V, span: Span) -> bool {
-        let V::Struct(sv) = v else { return false };
-        if !sv.has("text") || !sv.has("with") || !sv.has("value") {
-            return false;
-        }
-        let Some(&i) = self.lib_by_name.get("Template") else {
-            return false;
-        };
-        let Ok(template) = self.name_value(i) else {
-            return false;
-        };
-        matches!(self.fits(v, &template, span), Ok(Fit::Yes))
+    pub fn is_template(&mut self, v: &V, _span: Span) -> bool {
+        super::templates::text_template(v)
     }
 
     /// Whether a value is known to be in the library's `Html` (a text of HTML with holes,
@@ -237,13 +227,12 @@ impl Ev {
         matches!(self.fits(v, &html, span), Ok(Fit::Yes))
     }
 
-    /// An `Html` as its page (its `html`), or a `Template` as its text (its `value`).
+    /// An `Html` as its page (its `html`). (A `Template` that is a text is shown as the text
+    /// it is, as any text is: `templates.rs`.)
     pub fn template_preview(&mut self, v: &V, span: Span) -> Option<TemplatePreview> {
         let V::Struct(sv) = v else { return None };
         let (content_type, field) = if self.is_html(v, span) {
             ("text/html", "html")
-        } else if self.is_template(v, span) {
-            ("text/plain", "value")
         } else {
             return None;
         };
@@ -763,6 +752,11 @@ impl Ev {
     }
 
     fn view_shape(&mut self, v: &V, b: Bounds, span: Span) -> R<Shape> {
+        // a template that is a text is shown as its text (`templates.rs`)
+        if super::templates::text_template(v) {
+            let t = self.template_text(v, span)?.unwrap_or(V::Never);
+            return self.view_shape(&t, b, span);
+        }
         let leaf = |text: String| Shape::Leaf {
             text,
             unknown: None,

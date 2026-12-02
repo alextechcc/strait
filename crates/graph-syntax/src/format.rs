@@ -112,7 +112,7 @@ fn lex(src: &str) -> Option<Vec<Tok>> {
     let mut out = Vec::new();
     let (mut i, mut space, mut lines) = (0, false, 0);
     // the end of a text that starts at `i` (its `"`), with escapes unless raw
-    // (a text with holes, `f"…"` or `t"…"`: a text inside a hole, `{(join: { by: ", " })}`, is
+    // (a text with holes, `f"…"`: a text inside a hole, `{(join: { by: ", " })}`, is
     // part of it)
     fn text_end(cs: &[char], i: usize, raw: bool, hashes: usize) -> Option<usize> {
         text_end_holes(cs, i, raw, hashes, false)
@@ -193,7 +193,7 @@ fn lex(src: &str) -> Option<Vec<Tok>> {
                     i += 1;
                 }
             }
-            // a prefixed text: `t"…"`, `f"…"`, `r"…"`, `r#"…"#`
+            // a prefixed text: `f"…"`, `r"…"`, `r#"…"#`
             let raw = cs[i - 1] == 'r';
             let mut hashes = 0;
             if raw {
@@ -202,7 +202,7 @@ fn lex(src: &str) -> Option<Vec<Tok>> {
                 }
             }
             if cs.get(i + hashes) == Some(&'"') && (hashes == 0 || raw) {
-                let holes = !raw && matches!(cs[start..i].iter().collect::<String>().as_str(), "f" | "t");
+                let holes = !raw && cs[start..i].iter().collect::<String>() == "f";
                 let end = text_end_holes(&cs, i + hashes, raw, hashes, holes)?;
                 i = end;
             }
@@ -972,7 +972,7 @@ mod tests {
 
     #[test]
     fn texts_are_left_as_they_are() {
-        check("a: t\"<p>{x}, {y}</p>\";\nb: r#\"a\"b\"#;\nc: f\"{n:>4}\";\n", "a: t\"<p>{x}, {y}</p>\";\nb: r#\"a\"b\"#;\nc: f\"{n:>4}\";\n");
+        check("a: f\"<p>{x}, {y}</p>\";\nb: r#\"a\"b\"#;\nc: f\"{n:>4}\";\n", "a: f\"<p>{x}, {y}</p>\";\nb: r#\"a\"b\"#;\nc: f\"{n:>4}\";\n");
     }
 
     #[test]

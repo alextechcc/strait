@@ -1169,3 +1169,20 @@ field `things` (`events.graph`, `html.graph`) and the runtime's `ins.things`; te
 page file `state/things-in-a-list.md`; comments in `events.graph`, `events.rs`, `inputs.rs`,
 `eval.rs`, `examples/events/*`, `htmx-demo/board.graph`, the targets README and `nested.rs`;
 WALKTHROUGH.md.
+
+## f-strings are templates: what is left (branch `fstring-template`, OPEN_QUESTIONS 137–139)
+
+- **Question 139's reads** (`x[k]`, a member given by a rule) are a later branch; `format` and
+  the library's `(x: { … }).value` reads stay as they are until then.
+- **"`Str` holds templates" is the evaluator's rule** (`templates.rs`, by `Template`'s provided
+  `text` among a value's pieces), as lists are known by `Empty` and `Cons`: `Str` is a leaf the
+  prelude cannot write.
+- **A twin's key goes by a template's parts, not its text** (working the text out to key a
+  twin read fields still being worked out). Two templates of one text and other parts are two
+  keys: no sharing lost that was had before.
+- **`f"…" is { template: Str }` holds**: a template is asked about a set of structs as the
+  struct it is too (`fits`); `f"…" is Html` likewise asks the struct. Nothing relies on it.
+- **graph-web's syntax walks know `f"…"` by its form** (`Template: { … }`: `values.rs`'s roles,
+  `definition.rs`'s field places), as the events lowering does (`is_fstring`): a text, whose
+  holes are read.
+||||||| be8b8f9d

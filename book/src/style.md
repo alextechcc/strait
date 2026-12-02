@@ -21,7 +21,7 @@ participle (`Checked`, `Stateful`, `Keyed`, `Shown`), never with a verb (`Check`
 - A line of code is at most 90 characters, its comment included.
 - One statement to a line: never two statements side by side, even short ones.
 - Indentation is four spaces for each level of brackets that stays open at the end of a line.
-- A text is never broken to fit: a long `t"…"` or `f"…"` stays on its line.
+- A text is never broken to fit: a long `f"…"` stays on its line.
 - Comments and the empty lines between statements (one at most) stay where they are
   written. A comment at the end of a line that would take it past 90 characters goes on a
   line of its own above it.

@@ -208,6 +208,10 @@ impl Writer<'_> {
     }
 
     fn is_known(&mut self, v: &V, depth: u32) -> bool {
+        // a template is a `Str`, written as the text it is (`templates.rs`)
+        if let Some(t) = self.ev.template_text_quiet(v) {
+            return self.is_known(&t, depth);
+        }
         match v {
             V::Val(_) => true,
             V::Struct(sv) if depth < 6 => {
@@ -303,6 +307,9 @@ impl Writer<'_> {
 
     /// A known value, written as itself.
     fn known(&mut self, v: &V, depth: u32) -> R<String> {
+        if let Some(t) = self.ev.template_text_quiet(v) {
+            return self.known(&t, depth);
+        }
         match v {
             V::Val(x) => Ok(fmt_value(x)),
             V::List(l) => {
@@ -374,6 +381,9 @@ impl Writer<'_> {
     /// What is left of a value that may still wait. `at` names a constant made for a known
     /// struct inside it.
     fn left(&mut self, v: &V, depth: u32, at: Option<&str>) -> R<String> {
+        if let Some(t) = self.ev.template_text_quiet(v) {
+            return self.left(&t, depth, at);
+        }
         if self.is_known(v, 0) {
             if let (V::Struct(_), Some(at)) = (v, at) {
                 if let Some(n) = self.named_value(v) {

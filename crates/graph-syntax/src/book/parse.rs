@@ -1221,13 +1221,13 @@ impl Parser {
             }
             TokenTree::Ident(i) => {
                 let s = i.to_string();
-                // `f"…"` and `t"…"`: a text with holes (section 2)
-                if s == "f" || s == "t" {
+                // `f"…"`: a text with holes (section 2)
+                if s == "f" {
                     if let Some(TokenTree::Literal(l)) = self.tok(1) {
                         if l.to_string().starts_with('"') {
                             let l = l.clone();
                             self.pos += 2;
-                            return holes::template(s == "f", span, &l);
+                            return holes::template(span, &l);
                         }
                     }
                 }

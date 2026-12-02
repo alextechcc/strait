@@ -1947,7 +1947,8 @@ pub(crate) fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
         return Err(events_error("an event holds a value too deep to keep".into()));
     }
     let v = match v {
-        V::Struct(_) => v,
+        // a template that is a text is the text it is (`templates.rs`)
+        V::Struct(_) => ev.as_text(v, sp())?,
         other => ev.need(other, sp())?,
     };
     Ok(match &v {

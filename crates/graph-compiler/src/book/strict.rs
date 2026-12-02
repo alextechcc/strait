@@ -450,9 +450,12 @@ impl Ev {
         // of a list (`sum`, `sorted`, …) are written from those; whether they have a value is
         // asked where they are read (a list of texts has no `sum`, and is still a list).
         let derived = self.list_derived_fields(sv)?;
+        // A template (`templates.rs`) is checked by its parts: its `text` is worked out from
+        // them where it is read.
+        let template = super::templates::is_template(sv);
         let names = self.struct_fields(sv);
         for f in names.iter() {
-            if derived.contains(f) {
+            if derived.contains(f) || (template && f == "text") {
                 continue;
             }
             // A field the compiler cannot work out yet ("not built", or a struct that combines
