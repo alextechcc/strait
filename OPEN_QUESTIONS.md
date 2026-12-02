@@ -8493,6 +8493,18 @@ Not begun: the rewrite (the prelude's operator structs, `Operator` and the famil
 `EqualByFields`, units, `Money`, `Vec2`, about 40 test programs and 8 book pages) waits on
 these.
 
+**Decided by the designer (2026-12-02): (1) is option C of the three directions shown to the
+designer: one table per operator, keyed by both sides** ("yes C is what I wanted"). `a * b`
+is `mul[{ left: a, right: b }]`; `mul` is one member of the prelude, and any library adds rules
+to it for the pairs of sets it knows (`Quantity` adds `{ left: Number, right: Quantity }`, so
+`2 * trip` and `1 / trip` work). Neither side is favoured; two rules covering the same pair meet
+(today's option G, "both answer, so they must agree"). A pair no rule covers is today's error.
+The directions not taken: A, the left side only (`a.mul[b]`; `1 / trip` cannot be written), and
+B, Python's reflected `rmul`. In Rust each rule is one `impl Mul<Rhs> for Lhs`. The same
+mechanism, a library adding rules to a table another library owns, is what `htmx.graph` needs
+for `html.graph`'s attributes. (2) and (3) take their recommendations. How a rule is written is
+question 143.
+
 **Correction to 136 C (designer, 2026-12-02): `to` stays.** The designer never asked to remove
 `to`; the design pass inferred it from "no `id`". With identity by path, `to: counter` still
 works: it reads the value `counter`, and the runtime sends to the place where that value is
@@ -8686,3 +8698,51 @@ does not cover, `of` of the step and `of` of the arm being two choices of terms;
 watched value without the clean way of reading `heard_kinds` uses (`Ev::save`) made them one
 term there, and broke `the_tree_of_a_handler_writes_its_earlier_steps_self` (`hall.reading`
 read inside a copy one step ago).
+
+## 143. How a rule is written: where its key, the key's set and its value's set go (raised by the designer, 2026-12-02; open)
+
+*What it is.* A rule says what a struct's member is at every key of a set (question 139). Today it
+is written as a comprehension, `{ KEY: VALUE for KEY in SET }`, and a value's set goes before the
+value: `fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat }`.
+The key is written twice (`n:` and `for n`), and whether `{ k: e for k in S }` is a rule or a
+struct of fields depends on whether `S` can be listed. The designer asked to explore other forms,
+starting from `{ value: n * q.value, unit: q.unit } for n: Quantity in Number`.
+
+The same three examples in each form: `double`, `fib` (its value's set stated, as 139 requires
+of a rule that reads itself), and one of question 139's operator rules (option C).
+
+(a) Today: `double: { n: n * 2 for n in Int }`;
+`mul: { p: Quantity: { value: p.left * p.right.value, unit: p.right.unit } for p in { left: Number, right: Quantity } }`.
+One form for comprehensions and rules (Python's dict comprehension). The key repeats.
+
+(b) The designer's sketch, the value's set on the binder: `fib: { match n { … } for n: UInt64 in Nat }`.
+No repeated key. But everywhere else `x: T` says `x` is a `T`; here `n: UInt64` would say the
+member at `n` is a `UInt64`, while `n` itself is a `Nat`.
+
+(c) The key's set on the binder with `:`, the value's set before the value:
+`fib: { UInt64: match n { … } for n: Nat }`. `n: Nat` reads as everywhere else. `for x in xs`
+stays the walk of a list, `for n: S` is a rule over a set, so the two are told apart by what is
+written, not by whether `S` can be listed.
+
+(d) The key as a pattern in brackets, the way it is read: `fib: { [n: Nat]: UInt64: match n { … } }`,
+or as one statement, `fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };`.
+The definition looks like the read (`fib[n]`); the key is a pattern as in a `match` arm, so a pair
+key names its parts: `mul[{ left: a: Number, right: b: Quantity }]: Quantity: { value: a * b.value, unit: b.unit };`.
+A library adding a rule to `mul` (option C) is one more statement about `mul[…]`, meeting the
+others as any two statements about one field meet. TypeScript's index signatures
+(`{ [k: string]: number }`) and Julia's methods (`*(a::Number, b::Quantity) = …`) look like this.
+Two statements whose keys overlap must agree, so a base case and a general case need disjoint
+keys (`fib[n: Nat: >= 2]`) or one `match`.
+
+(e) Arms, as a `match` over the key: `fib: { 0 => 0, 1 => 1, n: Nat => fib[n - 1] + fib[n - 2] }`.
+Piecewise rules need no inner `match`; arms are tried in order as in `match`. Scala's
+`{ case 0 => 0; case n => … }` and Haskell's equations look like this. Where the value's set goes
+needs a place (`fib: UInt64 { … }`?), and arms in different libraries are not ordered.
+
+*Consequences for Rust:* none; every form lowers to the same `fn` or `impl`.
+
+*Recommendation:* (d). The definition mirrors the read the designer liked (`a.mul[b]`, `fib[n]`);
+the key is a pattern, as in `match`; the value's set sits where every field's set sits; and
+option C's rules from several libraries are plain statements that meet. Keep (a)'s comprehension
+for building a struct from a list.
+
