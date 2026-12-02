@@ -202,6 +202,9 @@ struct Model<'a> {
     /// The library's names of sets of values, not values (`Str`, `Int32`, `Event`, `F64`):
     /// the language's own sets, and each library statement whose value writes a set (`sets`).
     sets: HashSet<&'a str>,
+    /// The program's own sets of texts (`Filter: in ["all", "active", "completed"]`), each its
+    /// texts in the order written: a value of one is a generated `enum`.
+    text_sets: Vec<(&'a str, Vec<String>)>,
 }
 
 fn statements<'a>(items: &'a [ast::Item], out: &mut Vec<&'a ast::Statement>) {
@@ -248,6 +251,20 @@ fn list_set(e: &ast::Expr) -> Option<&ast::Expr> {
         },
         _ => None,
     }
+}
+
+/// The texts of a set written `in ["a", "b"]`: a closed choice of texts.
+fn text_set(e: &ast::Expr) -> Option<Vec<String>> {
+    let ast::ExprKind::In(list) = &e.kind else { return None };
+    let ast::ExprKind::List { items, rest: None } = &list.kind else { return None };
+    let texts: Vec<String> = items
+        .iter()
+        .filter_map(|x| match &x.kind {
+            ast::ExprKind::Text(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect();
+    (!texts.is_empty() && texts.len() == items.len()).then_some(texts)
 }
 
 fn lib_stmts<'a>(lib: &HashMap<&'a str, Vec<&'a ast::Statement>>) -> Vec<&'a ast::Statement> {
@@ -395,11 +412,22 @@ impl<'a> Model<'a> {
             host_sets: HashMap::new(),
             rates: Vec::new(),
             sets: HashSet::new(),
+            text_sets: Vec::new(),
         };
         for st in m.order.clone() {
             narrowed_in(&st.right, &mut m.narrowed);
         }
         m.sets = library_sets(&lib_order);
+        // the program's own sets of texts, written with `in` (a set, not a value)
+        for st in m.order.clone() {
+            let Some(n) = st.left.as_name() else { continue };
+            if let Some(texts) = text_set(&st.right) {
+                if !m.text_sets.iter().any(|(x, _)| *x == n.name) {
+                    m.sets.insert(n.name.as_str());
+                    m.text_sets.push((n.name.as_str(), texts));
+                }
+            }
+        }
         for (stmts, is_lib) in [(m.order.clone(), false), (lib_order, true)] {
             for st in stmts {
                 let Some(n) = st.left.as_name() else { continue };
@@ -892,6 +920,9 @@ enum Ty {
     Str,
     /// One of some ids (`Closed | Open | Locked`): a generated `enum`.
     Tags(Rc<BTreeSet<usize>>),
+    /// One of a set of texts the program writes (`Filter: in ["all", …]`, by its index in
+    /// `Model::text_sets`): a generated `enum`, a variant per text.
+    Texts(usize),
     Opt(Box<Ty>),
     /// An event of one kind: its struct (nothing, for a kind with no fields).
     Kind(usize),
@@ -1260,6 +1291,8 @@ struct L<'a> {
     kept_of: RefCell<HashMap<(usize, usize), usize>>,
     ons: RefCell<Vec<MapP<'a>>>,
     tag_enums: RefCell<Vec<(Rc<BTreeSet<usize>>, String)>>,
+    /// The sets of texts whose `enum` the code names.
+    texts_used: RefCell<BTreeSet<usize>>,
     kind_enums: RefCell<Vec<KindEnum>>,
     structs: RefCell<BTreeSet<usize>>,
     outs: RefCell<Vec<OutV>>,
@@ -1438,7 +1471,7 @@ impl<'a> L<'a> {
         for st in &m.order {
             let Some(n) = st.left.as_name() else { continue };
             let name = n.name.as_str();
-            if m.narrowed.contains(name) || m.tag_of.contains_key(name) || m.kind_of.contains_key(name) || m.outside_of.contains_key(name) || m.topic_of.contains_key(name) || !seen.insert(name) {
+            if m.narrowed.contains(name) || m.text_sets.iter().any(|(n, _)| *n == name) || m.tag_of.contains_key(name) || m.kind_of.contains_key(name) || m.outside_of.contains_key(name) || m.topic_of.contains_key(name) || !seen.insert(name) {
                 continue;
             }
             // a name said more than once is a check, proved when compiling
@@ -1456,6 +1489,7 @@ impl<'a> L<'a> {
             kept_of: RefCell::new(HashMap::new()),
             ons: RefCell::new(Vec::new()),
             tag_enums: RefCell::new(Vec::new()),
+            texts_used: RefCell::new(BTreeSet::new()),
             kind_enums: RefCell::new(Vec::new()),
             structs: RefCell::new(BTreeSet::new()),
             outs: RefCell::new(Vec::new()),
@@ -2543,6 +2577,9 @@ impl<'a> L<'a> {
             (Ty::Opt(x), y) | (y, Ty::Opt(x)) if **x == *y || matches!((&**x, y), (Ty::Tags(_), Ty::Tags(_))) => ta.clone().max_opt(&tb),
             (Ty::Tags(x), Ty::Tags(y)) => Ty::Tags(Rc::new(x.union(y).copied().collect())),
             _ if ta == tb => ta.clone(),
+            // a text compared with one of a set of texts: its variant
+            (Ty::Texts(_), Ty::Str) if matches!(b, V::Text(_)) => ta.clone(),
+            (Ty::Str, Ty::Texts(_)) if matches!(a, V::Text(_)) => tb.clone(),
             (Ty::I32 | Ty::I64, Ty::I32 | Ty::I64) => Ty::I64,
             _ => return not_built(format!("comparing {} with {}", a.describe(), b.describe())),
         };
@@ -2814,6 +2851,10 @@ impl<'a> L<'a> {
                 let l = Literal::string(t);
                 SetFit::Rust(quote!(#l), None)
             }
+            (Ty::Texts(i), V::Text(t)) => match self.text_path(*i, t) {
+                Some(p) => SetFit::Rust(p, None),
+                None => SetFit::No,
+            },
             _ => return not_built(format!("a pattern of {} on a value worked out at run time", s.describe())),
         })
     }
@@ -3478,6 +3519,9 @@ impl<'a> L<'a> {
         if let Some(t) = library(e) {
             return Ok(t);
         }
+        if let Some(t) = self.texts_ty(e) {
+            return Ok(t);
+        }
         let mut parts = Vec::new();
         flatten_either(e, &mut parts);
         let mut tags = BTreeSet::new();
@@ -3516,6 +3560,23 @@ impl<'a> L<'a> {
             return not_built(format!("the set of `{field}`"));
         };
         Ok(if none { Ty::Opt(Box::new(t)) } else { t })
+    }
+
+    /// A set of texts the program writes, named (`Filter`): its type.
+    fn texts_ty(&self, e: &ast::Expr) -> Option<Ty> {
+        let ast::ExprKind::Name(n) = &e.kind else { return None };
+        self.m.text_sets.iter().position(|(x, _)| *x == n.name).map(Ty::Texts)
+    }
+
+    /// The variant of a set of texts' `enum` that is the text `t`.
+    fn text_path(&self, i: usize, t: &str) -> Option<TokenStream> {
+        let (name, texts) = &self.m.text_sets[i];
+        texts.iter().any(|x| x == t).then(|| {
+            self.texts_used.borrow_mut().insert(i);
+            let n = format_ident!("{}", name);
+            let v = format_ident!("{}", camel(t));
+            quote!(#n::#v)
+        })
     }
 
     fn tag_enum_named(&self, set: &Rc<BTreeSet<usize>>, name: &str) -> String {
@@ -3599,6 +3660,9 @@ impl<'a> L<'a> {
             (Ty::I32, Ty::I64) | (Ty::I64, Ty::I32) => Ty::I64,
             (Ty::Vec(x), Ty::Vec(y)) => Ty::Vec(Box::new(self.join(x, y))),
             (Ty::Str, Ty::StrRef) | (Ty::StrRef, Ty::Str) => Ty::Str,
+            // (a text written beside one of a set of texts: of the set, where it is one of them,
+            // which `to_rust` checks)
+            (Ty::Str, Ty::Texts(i)) | (Ty::Texts(i), Ty::Str) => Ty::Texts(*i),
             (Ty::Deque(x), Ty::Deque(y)) if **x == Ty::Bool => Ty::Deque(y.clone()),
             _ => a.clone(),
         }
@@ -3649,6 +3713,11 @@ impl<'a> L<'a> {
             Ty::Index => quote!(u64),
             Ty::Tags(s) => {
                 let n = format_ident!("{}", self.tag_enum(s));
+                quote!(#n)
+            }
+            Ty::Texts(i) => {
+                self.texts_used.borrow_mut().insert(*i);
+                let n = format_ident!("{}", self.m.text_sets[*i].0);
                 quote!(#n)
             }
             Ty::Opt(x) => {
@@ -3708,6 +3777,10 @@ impl<'a> L<'a> {
             V::Ratio(n, d) => {
                 let l = Literal::f64_unsuffixed(*n as f64 / *d as f64);
                 Ok(quote!(#l))
+            }
+            V::Text(t) if matches!(ty, Ty::Texts(_)) => {
+                let Ty::Texts(i) = ty else { unreachable!() };
+                self.text_path(*i, t).ok_or(()).or_else(|_| not_built(format!("the text {t:?} as one of a set it is not in")))
             }
             V::Text(t) => Ok(if t.is_empty() {
                 quote!(String::new())
@@ -5731,6 +5804,8 @@ impl<'a> L<'a> {
             let text = format!("`{}`.", set.iter().map(|t| self.m.tags[*t]).collect::<Vec<_>>().join(" | "));
             items.push(quote!(#[doc = #text] #d pub enum #n { #(#vs,)* }));
         }
+        // (the sets of texts' `enum`s go here, once every type is named)
+        let texts_at = items.len();
         // the kinds' structs
         let structs: Vec<usize> = self.structs.borrow().iter().copied().collect();
         for k in structs {
@@ -5986,6 +6061,17 @@ impl<'a> L<'a> {
             }
         });
         items.extend(host_impls);
+        // the sets of texts' `enum`s: a variant per text
+        let mut texts: Vec<TokenStream> = Vec::new();
+        for &i in self.texts_used.borrow().iter() {
+            let (name, members) = &self.m.text_sets[i];
+            let n = format_ident!("{}", name);
+            let vs = members.iter().map(|t| format_ident!("{}", camel(t)));
+            let d = self.derives(true, true, false);
+            let doc = format!("`{name}: in [{}]`.", members.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>().join(", "));
+            texts.push(quote!(#[doc = #doc] #d pub enum #n { #(#vs,)* }));
+        }
+        items.splice(texts_at..texts_at, texts);
         Ok(quote!(#(#items)*))
     }
 
