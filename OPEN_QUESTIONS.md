@@ -8836,7 +8836,7 @@ names whatever is chosen here. *Recommendation:* (a), after 143 is settled.
 **Decided by the designer (2026-12-02): (a), `Recurrence` goes** ("recurrance goes"). Built after
 143 (d), with the folds pass taking a list's tail as one key back and struct-valued members.
 
-## 145. One form for rules and comprehensions (raised by the designer, 2026-12-02; open)
+## 145. One form for rules and comprehensions (raised by the designer, 2026-12-02; decided the same day, see the end)
 
 *What it is.* After 143 (d) the language has two forms that say "for each of these, this":
 rules (`fib[n: Nat]: …`) and comprehensions (`[x * 2 for x in xs]`, `{ x: c[x] for x in xs }`).
@@ -8942,3 +8942,29 @@ table, and the prelude only provides the member such a rule reads, as Rust's der
 }]: equal_by_fields[{ left: a, right: b }];`), it gets shorter with every other rule.
 Taken and built (branch `operators-c`): `EqualByFields` and `OrderedByFields` are gone; the
 book's pages, the prelude's examples and the tests write the rule.
+
+**Decided by the designer (2026-12-02): the design on the page "Scopes and Rules"**
+(https://claude.ai/artifact/AozXwzUHtdAPvAjLX7xVy8; "ok yeah I accept this design"). It replaces the
+forms above:
+
+- **Scopes.** Each `match` arm, `[ ]`, `{ }` and new struct opens a scope. Names new there are made
+  and constrained; names from the scope above exist and are constrained further, for that scope
+  only (the book's pattern rule, Taking apart). A struct's own fields are new names of its braces
+  and hide outer ones; `^name` reaches the outer (choice 1 (b)). A bare name in a pattern that
+  exists meets the outer value (`Init =>`, `limit =>`; choice 2 (a)). A struct pattern names its
+  fields when new (`mul[{ left: Number, right: Quantity }]: … left * right.value`).
+- **`:` only constrains.** The left of a statement is a pattern; the left makes every name, the
+  right only uses them: nothing crosses `:` from right to left.
+- **Rules:** `name[pattern]: value` (143 (d)): `fib[n: Nat]: UInt64: match n { … };`, several
+  inputs as a struct key (`area[{ w: Number, h: Number }]: w * h`).
+- **Walks inside brackets only:** `e for P in xs`. Alone, a list of members in walk order
+  (`[x * 2 for x in xs]`); after a name on a statement's left, keys (`by_name[p.name for p in
+  people]: p.age;`, `doubled[k for [k, v] in prices]: v * 2;`). Nested walks repeat `for`
+  (`[m for part in parts for m in part]`; choice 7 (a)); the comma only separates members.
+- **A struct is walked as `[key, value]` pairs**; `for k: v in s` goes (choice 4 (a)).
+- **A computation handed in is named first** (`age[p: Person]: p.age; people.sorted_by[age]`;
+  choice 3 (a)): a bracket alone on a statement's left takes a list apart.
+- **Two statements about one key must agree** (choice 5 (a)); a walk with a worked-out key over an
+  endless list does not build (choice 6 (a)).
+- Next, by the designer: "adapt the event handler system to take advantage of this".
+
