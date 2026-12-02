@@ -486,12 +486,14 @@ fn a_field_nobody_narrows_is_its_set_and_given_one_value_is_that_value() {
 }
 
 #[test]
-fn two_operator_answers_from_two_types_are_either() {
-    // section 9: "If both sides have a value and they differ, the result is either of them."
-    let src = "A: { kind: \"a\", x: F64, add: { left: _, right: _, value: match [left, right] { [p: A, q: B] => { v: p.x + q.x }, _ => never } } };
-B: { kind: \"b\", x: F64, add: { left: _, right: _, value: match [left, right] { [p: A, q: B] => { v: p.x * q.x }, _ => never } } };
+fn two_rules_about_one_pair_meet() {
+    // section 9: two rules about one pair both answer, so the answer is in both
+    // (OPEN_QUESTIONS 139, option C; option G's "either of them" is gone)
+    let src = "A: { kind: \"a\", x: F64 };\nB: { kind: \"b\", x: F64 };
+operators.add: { pair: { v: pair.left.x + pair.right.x } for pair in { left: A, right: B } };
+operators.add: { pair: { w: pair.left.x * pair.right.x } for pair in { left: A, right: B } };
 a: A: { x: 2f64 };\nb: B: { x: 3f64 };\nr: a + b;";
-    assert_eq!(prog(src).type_of("r").unwrap(), "{ v: 5f64 } | { v: 6f64 }");
+    assert_eq!(show(src, "r"), "{ v: 5f64, w: 6f64 }");
 }
 
 #[test]
@@ -549,30 +551,15 @@ fn arms_that_cover_every_case_are_enough() {
 }
 
 #[test]
-fn a_lists_eq_and_cmp_read_by_name() {
-    assert_eq!(
-        show(
-            "a: ([1, 2].eq: { left: [1, 2], right: [1, 2] }).value;",
-            "a"
-        ),
-        "true"
-    );
-    assert_eq!(
-        show(
-            "b: ([1, 2].cmp: { left: [1, 2], right: [1, 3] }).value;",
-            "b"
-        ),
-        "Less"
-    );
-    assert_eq!(
-        code("c: ([1].eq: { left: [1], right: 3 }).value;"),
-        "E-NEVER"
-    );
-    // a provided field is not caught by a top-level name of the program
-    assert_eq!(
-        show("x: 7;\nd: (2.mul: { left: 2, right: 3 }).value;", "d"),
-        "6"
-    );
+fn a_lists_eq_and_cmp_are_members_of_the_tables() {
+    assert_eq!(show("a: operators.eq[{ left: [1, 2], right: [1, 2] }];", "a"), "true");
+    assert_eq!(show("b: operators.cmp[{ left: [1, 2], right: [1, 3] }];", "b"), "Less");
+    // a pair no rule is about has no member
+    assert_eq!(show("c: operators.eq[{ left: [1], right: 3 }];", "c"), "None");
+    // a list has no operator fields
+    assert_eq!(code("d: [1, 2].eq;"), "E-NO-FIELD");
+    // the prelude's table is not caught by a top-level name of the program
+    assert_eq!(show("x: 7;\nd: operators.mul[{ left: 2, right: 3 }];", "d"), "6");
 }
 
 // ---------------------------------------------------------------- review 2: regression tests
@@ -619,23 +606,14 @@ fn a_bound_asks_only_about_values_with_cmp_at_compile_time_and_run_time_alike() 
 }
 
 #[test]
-fn the_library_tags_and_operator_fields_are_written_in_the_library() {
-    // `None: id;` … and `number_operators` in prelude.graph
+fn the_library_tags_and_operator_tables_are_written_in_the_library() {
+    // `None: id;` … and `operators.mul` … in prelude.graph
     assert_eq!(show("x: Missing;", "x"), "Missing");
-    assert_eq!(show("x: (2.mul: { left: 2, right: 3 }).value;", "x"), "6");
-    assert_eq!(
-        show("x: (2.cmp: { left: 2, right: 3 }).value;", "x"),
-        "Less"
-    );
-    assert_eq!(
-        code("x: (\"a\".eq: { left: \"a\", right: 3 }).value;"),
-        "E-NEVER"
-    );
+    assert_eq!(show("x: operators.mul[{ left: 2, right: 3 }];", "x"), "6");
+    assert_eq!(show("x: operators.cmp[{ left: 2, right: 3 }];", "x"), "Less");
+    assert_eq!(show("x: operators.eq[{ left: \"a\", right: 3 }];", "x"), "None");
     // the program's own names do not reach the library's: a top-level `x` is not a test there
-    assert_eq!(
-        show("x: 7;\ny: (2.add: { left: 2, right: 3 }).value;", "y"),
-        "5"
-    );
+    assert_eq!(show("x: 7;\ny: operators.add[{ left: 2, right: 3 }];", "y"), "5");
 }
 
 // ---------------------------------------------------------------- OPEN_QUESTIONS #2, full checking

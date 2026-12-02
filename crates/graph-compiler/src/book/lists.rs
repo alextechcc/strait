@@ -338,9 +338,6 @@ impl Ev {
                 None => err("E-NO-FIELD", span, "the empty list has no `rest`"),
             },
             "len" => self.list_len(&V::Gen(g.clone(), off), span),
-            // a list's `eq` and `cmp`, read by name (`opfields.rs`), as for a list kept as
-            // members
-            "eq" | "cmp" => self.provided_op_field(&V::Gen(g.clone(), off), name, span),
             _ => match self.library_list_field(&V::Gen(g.clone(), off), name, span)? {
                 Some(v) => Ok(v),
                 None => err(

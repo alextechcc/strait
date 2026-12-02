@@ -6,12 +6,12 @@ Something computed from one value alone is a field of that value:
 
 | On | Fields |
 | --- | --- |
-| a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32` `zero`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
-| an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32` `zero`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` (all written in the prelude) |
+| a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32` `zero`, and `repr` `display` |
+| an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32` `zero`, and `repr` `display` (all written in the prelude) |
 | a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
 | a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display` |
 | a Bool | `repr` `display` |
-| an id | `eq` `repr` |
+| an id | `repr` |
 | a struct | nothing: `for k: v in s` walks its fields ([Walking with for](../for/structs.md)) |
 | a set made from a list | `members` `len` |
 
@@ -28,8 +28,10 @@ that is not a number, a text or a list is not given `min` or `abs` by anything, 
 top-level name `sum` (the program is a struct too). A list written as a struct meets the
 library's: `Cons: { first: 1, rest: Empty, sum: 5 }` says two different sums, and has no value.
 No name is kept back: the compiler gives no value a field every value has, so a field a
-struct writes only ever meets other statements. The operator fields `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp`, and `repr` and `display`, are
-how a struct says what an operator does ([Operators](../operators/README.md)).
+struct writes only ever meets other statements. `repr` and `display` are how a struct says
+how it is written out. What an operator does is no field: `a + b` reads the prelude's table
+`operators.add` at the pair ([Operators](../operators/README.md)), so a field named `add` is
+data like any other.
 `first`, `rest` and `len` are what make a struct a list.
 
 `type` is not among them: it is a field name like any other, of any value. A struct type
@@ -55,7 +57,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
 - **Every value can be written out.** `format`'s `{:?}` writes a struct's own `repr` when it
   gives one. Otherwise it writes the value's view: numbers, texts and Bools as written in the
   language, an id by where it is written (`OnClick`, `shopping → rows → 0`), a list as its members in brackets, and a struct as its data
-  fields in braces (below: its operators and its `repr` and `display` are left out). The view
+  fields in braces (below: its `repr` and `display` are left out). The view
   is shallow, so that one line stays one line: the top level is written whole, then each
   level below it, one depth at a time, as long as the whole text stays within about 160
   characters. A depth that would go over is not written: each struct there is `{…}`, and
@@ -68,13 +70,24 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `display: f"{amount} {unit.short_name}"`.
 - **No field lists a struct's fields.** `for k: v in s` walks them, a name and a value
   for every field the struct is known to have: given or computed, copied or from
-  another piece, operators included. Names that are numbers come first, in order, then the others in alphabetical order.
+  another piece. Names that are numbers come first, in order, then the others in alphabetical order.
   The names alone are `[k for k: _ in s]`.
-- **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr`
-  `display` `suffix` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), the
-  holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. The library's
+- **Data and notation.** The fields named `repr` `display` `suffix` back the language's
+  notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. The library's
   `data` gives the pairs a `for` walks that are data:
-  `(data: { of: s }).value`. `same`, `EqualByFields` and `OrderedByFields` compare data, and the view writes it.
+  `(data: { of: s }).value`. `same`, `equal_by_fields` and `ordered_by_fields` compare data, and the view writes it.
+- **Comparing a struct of yours.** `==` and `<` read the prelude's tables `operators.eq` and
+  `operators.cmp` at the pair, and no rule of them is about a struct of yours until you add
+  one. `equal_by_fields` and `ordered_by_fields` are the members such a rule reads to compare
+  the data fields one by one, in the order a `for` walks them:
+
+  ```graph
+  P: { x: Int32, y: Int32 };
+  operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };
+  operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: P, right: P } };
+  same_point: (P: { x: 1, y: 2 }) == (P: { x: 1, y: 2 });  // true
+  before:     (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 });   // true: `y` decides
+  ```
 - `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`. `sum`
   does not: a sum starts from the `zero` of what is added, `0` for exact numbers, `-(0f64)`
   for `F64`s and `-(0f32)` for `F32`s (IEEE's `-0 + x` is `x` for every float, `-0` included;
@@ -84,11 +97,11 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `-(0f64)` when `xs` is empty, as Rust's `iter().sum::<f64>()` is. The empty list written alone,
   `[]`, is a list of no set's members, and its `sum` is `0` (`Empty` says so), as is an empty
   list of members with no `zero` (a struct that gives none).
-- `sorted` puts the members in the order their `cmp` gives ([Operators](../operators/README.md)). No two members
+- `sorted` puts the members in the order `<` gives ([Operators](../operators/README.md)). No two members
   may be `Unordered`, so a list of floats, which may hold a value that is not a number,
   is matched first. Lists compare member by member. To sort by a key, sort pairs of key
   and value, and keep the values: `[p for [_, p] in [[p.y, p] for p in ps].sorted]`.
-  Where two keys are the same, the values are compared too, so they need a `cmp`.
+  Where two keys are the same, the values are compared too, so they must compare.
 - `int` and `f64` of a text are the number it spells (the `F64` nearest it), or `NotANumber`.
 - `chars` of a text is the list of its characters, each a text of one character, in order. A
   character is a Unicode scalar value, as Rust's `char`: `"日本".chars` is `["日", "本"]`, and
@@ -118,8 +131,8 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   rises:  [b - a for [a, b] in readings.pairs];
   ```
 - `is_unique` is `true` when no two members are equal: each member is compared with `==` to
-  the members after it, so the members need an `eq` (a struct of yours compares field by
-  field once it is narrowed by `EqualByFields`). It is how a list is said to hold no repeat, as a
+  the members after it, so the members must compare (a struct of yours compares field by
+  field with a rule of `operators.eq` that reads `equal_by_fields`). It is how a list is said to hold no repeat, as a
   condition of the struct that holds it ([Conditions](../set-operations/conditions.md)):
 
   ```graph

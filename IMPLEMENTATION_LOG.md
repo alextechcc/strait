@@ -8594,6 +8594,74 @@ on a test thread's stack.
 to count it (`.sum` of a map is already `iter().map().sum()`); a recurrence of members that
 are not numbers or Bools, or over a struct key, is no fold; a run on events keeps no member of
 a rule, so a recurrence there still recurses.
+
+## 2026-12-02 — Operators as tables keyed by both sides (branch `operators-c`; OPEN_QUESTIONS 139 option C, 146)
+
+The designer's option C: `a * b` is `operators.mul[{ left: a, right: b }]`, the member of one
+table per operator at the pair; any file adds rules for the pairs of sets it knows; two rules
+about one pair meet; a pair no rule is about is the error it was.
+
+- **The mechanism: a path narrows the name it starts at, wherever it is written**
+  (`eval.rs`, `compute_def`). Statements in different files did not meet: a path at the top
+  of a file narrowed only a name of its own file, one from an included name was only checked.
+  Now the name a path starts at is found as any name is (`def_seen` from the condition's
+  file), and the condition is a piece of it for the whole program; what it says is read in
+  its own file. A library name is given the piece lazily (met where its field is read):
+  working the field out at once read the operator tables while `operators` was being worked
+  out. The book's Conditions, Where a name is looked for and Files and Rust items say it;
+  `top_conditions.rs` tests an including file narrowing an included name.
+- **The tables** are fields of the prelude's `operators`, beside the syntax tables (a path
+  needs a name to start at; the root has none): `add`, `sub`, `mul`, `div`, `rem` keyed by
+  `{ left, right }`, `neg` by `{ of }` (a struct, so a text key is never a field's name),
+  `eq`, `cmp`. Their rules are over `NumberPair`, `FloatPair` (IEEE's, as before),
+  `SameKindPair` and `IdPair`; a field written twice in braces is two rules of one table.
+  `number_operators` … `id_operators`, `float_operators` and `Operator` are gone; `F64` and
+  `F32` hold `id` and `holds`; `notation` is `repr`, `display`, `suffix`; `OPERATOR_FIELDS`
+  is empty (the outline and the web REPL's docs list no operators of a kind, TODO).
+- **The evaluator** (`opfields.rs`): `pair_answer` / `table_answer` read the table, meet the
+  members of the rules about the pair, guard a rule decided as the program runs, and say why a
+  pair has no member ("`operators.mul` has no rule for [DegreesC, Kilometres]", or which rule
+  gave a value with none). The language's own pairs (two numbers; two values of one kind
+  compared; an id beside anything; floats that arrive) are answered as before, met with any rule
+  a file adds about such a pair (`provided_and_added`, asked only when a statement adds to
+  that table). A text, Bool, id or list no rule is about is refused where the operator is
+  written (`E-NO-FIELD`, with what to write instead), a struct compared with no rule too (a
+  pattern `== a` included); a struct pair with no rule is `never`, named at the name.
+- **Rewritten:** units (rules over `{ left: Quantity, right: Quantity }`, a number either side,
+  and new, `1 / trip`), `Money` and `Vec2` in the book and tests, the families (`Addable` …
+  `Comparable` are sets by their `has`: the table has a member at the value on both sides; the
+  prelude's own kinds named first, as a `has` asked of a value not known yet must not work out
+  a float's answer over a set of floats), `EqualByFields`/`OrderedByFields` (question 146:
+  a program writes `operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } }`),
+  tour 8 and 11, the walkthrough, 17 book pages, the section tests, the error corpus
+  (wording, checked).
+- **Rust:** unchanged. A struct's operators were already worked out when compiling and inlined;
+  every codegen target is byte-identical (`targets`, `targets_compare`). One `impl Mul<Rhs> for
+  Lhs` for a pair Rust gives whole is not built (TODO).
+- **Found:** `x: Addable` with `x + x` before `x` is given no longer builds (the family is a
+  `has` set; the old union said "a number or a struct with `add`"): book and tests say so,
+  TODO. `true is (Equatable: Equatable)` was `false` while `Equatable` named ids but not
+  `Bool` (two `has` sets met, a Bool in `Id`'s part): `Bool` named beside `Id`; not looked
+  into further.
+
+
+**Measured** (debug build, each run in the capped scope, three runs of `cargo graph lint`, two of
+the `book_examples` tests on one thread; "before" is this branch's base, 438ff2a1, built from a
+stash in the same target):
+
+| | before | after |
+| --- | --- | --- |
+| lint `units_book/pace.graph` | 0.33 s | 0.23 s |
+| lint `examples/tour/11_units.graph` | 0.38–0.40 s | 0.23 s |
+| lint `graph-web/examples/todomvc.graph` | 1.42–1.45 s | 1.47–1.48 s |
+| `book_examples` (68 tests) | 8.42–8.55 s | 7.78–7.79 s |
+
+**Tests** (targeted): graph-compiler lib (66), `sections` (834; the families' two slow tests
+too), `top_conditions`; graph `all` filtered `book_examples`, `library`, `rust`, `optimizer`,
+`units`, `sensor` (138); graph-codegen `targets` (132, every target byte-identical);
+cargo-graph `targets_compare`, `error_corpus` (rewritten with `UPDATE_ERRORS=1`, wording only,
+checked), `examples` (and its slow `every_example_program_does_what_it_shows`), `layout`;
+graph-html (all); graph-web `docs`, `definition`. Not run: the full tiers.
 ## 2026-12-02 — Compiling from zero: the library read when the compiler is built (branch `cold-speed`)
 
 The designer: "the goal here is making it so even compiling from zero is lightning quick";

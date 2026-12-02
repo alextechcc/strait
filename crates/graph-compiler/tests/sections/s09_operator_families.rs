@@ -6,36 +6,17 @@
 
 use crate::support::*;
 
-/// A vector with `+`, `-`, a minus sign, a number times it, and `==` from `EqualByFields`.
+/// A vector with `+`, `-`, a minus sign, a number times it, and `==` by its fields: rules
+/// of the prelude's operator tables.
 const VEC2: &str = "\
-Vec2: EqualByFields: { x: Rational, y: Rational };
-Vec2: {
-    add: { left: _, right: _,
-        value: match [left, right] {
-            [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },
-            _                    => never,
-        },
-    },
-    sub: { left: _, right: _,
-        value: match [left, right] {
-            [a: Vec2, b: Vec2] => Vec2: { x: a.x - b.x, y: a.y - b.y },
-            _                    => never,
-        },
-    },
-    neg: { of: _,
-        value: match of {
-            v: Vec2 => Vec2: { x: -v.x, y: -v.y },
-            _        => never,
-        },
-    },
-    mul: { left: _, right: _,
-        value: match [left, right] {
-            [k: Rational, v: Vec2] => Vec2: { x: k * v.x, y: k * v.y },
-            [v: Vec2, k: Rational] => Vec2: { x: k * v.x, y: k * v.y },
-            _                        => never,
-        },
-    },
-};
+Vec2: { x: Rational, y: Rational };
+Vec2Pair: { left: Vec2, right: Vec2 };
+operators.eq:  { pair: equal_by_fields[pair] for pair in Vec2Pair };
+operators.add: { pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y } for pair in Vec2Pair };
+operators.sub: { pair: Vec2: { x: pair.left.x - pair.right.x, y: pair.left.y - pair.right.y } for pair in Vec2Pair };
+operators.neg: { one: Vec2: { x: -one.of.x, y: -one.of.y } for one in { of: Vec2 } };
+operators.mul: { pair: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y } for pair in { left: Rational, right: Vec2 } };
+operators.mul: { pair: Vec2: { x: pair.right * pair.left.x, y: pair.right * pair.left.y } for pair in { left: Vec2, right: Rational } };
 p: Vec2: { x: 1, y: 2 };
 ";
 
@@ -75,15 +56,16 @@ fn a_text_a_bool_and_a_list_compare_and_do_not_add() {
 }
 
 #[test]
-fn a_struct_is_in_the_sets_of_the_operators_it_gives() {
-    holds(&format!("{VEC2}ok: p is (Addable: Subtractable: Multipliable: Negatable: Equatable);"), "ok");
-    // `EqualByFields` gives `eq` and no `cmp`
+fn a_struct_is_in_the_sets_of_the_operators_whose_rules_are_about_it() {
+    holds(&format!("{VEC2}ok: p is (Addable: Subtractable: Negatable: Equatable);"), "ok");
+    // `*` is about a number and a vector, not two vectors; no rule of `cmp` is about it
+    shows(&format!("{VEC2}ok: p is Multipliable;"), "ok", "false");
     shows(&format!("{VEC2}ok: p is Comparable;"), "ok", "false");
     shows(&format!("{VEC2}ok: p is Dividable;"), "ok", "false");
     shows(&format!("{VEC2}ok: p is Modular;"), "ok", "false");
     // the set of all such vectors is in them too
     holds(&format!("{VEC2}ok: Vec2 is Addable;"), "ok");
-    // a struct has no `eq` and no `cmp` until it gives them; a tag has `eq` and no `cmp`
+    // no rule is about a struct until a program writes one; an id has `==` and no order
     shows("ok: ({ x: 1 }) is Equatable;", "ok", "false");
     shows("ok: ({ x: 1 }) is Comparable;", "ok", "false");
     shows("ok: None is Equatable;", "ok", "true");
@@ -91,43 +73,34 @@ fn a_struct_is_in_the_sets_of_the_operators_it_gives() {
 }
 
 #[test]
-fn the_operator_structs_of_the_prelude_are_in_the_sets_of_their_fields() {
-    holds(
-        "ok: number_operators is (Addable: Subtractable: Multipliable: Dividable: Modular: Negatable: Equatable: Comparable);",
-        "ok",
-    );
-    for ops in ["text_operators", "bool_operators", "list_operators"] {
-        holds(&format!("ok: {ops} is (Equatable: Comparable);"), "ok");
-        shows(&format!("ok: {ops} is Addable;"), "ok", "false");
-    }
-    holds("ok: 2.mul is Operator;", "ok");
-    shows("r: (2.mul: { left: 2, right: 3 }).value;", "r", "6");
+fn the_tables_answer_the_prelude_values_as_the_language_does() {
+    shows("r: operators.mul[{ left: 2, right: 3 }];", "r", "6");
+    shows("r: operators.eq[{ left: \"a\", right: \"a\" }];", "r", "true");
+    shows("r: operators.cmp[{ left: 1, right: 2 }];", "r", "Less");
+    shows("r: operators.add[{ left: 0.5f64, right: 1 }];", "r", "1.5f64");
+    shows("r: operators.add[{ left: \"a\", right: \"b\" }];", "r", "None");
 }
 
 #[test]
-fn an_operator_set_lets_a_struct_use_the_operator_on_any_value_of_the_set() {
-    let src = format!("{VEC2}double: {{ x: Addable, value: x + x }};\n");
-    shows(&format!("{src}r: (double: {{ x: 4 }}).value;"), "r", "8");
-    shows(&format!("{src}r: (double: {{ x: p }}).value.y;"), "r", "4");
-    // without it, some value of both sides' sets has no such field
+fn an_operator_on_any_value_of_a_family_is_not_built_yet() {
+    // not built yet: an operator on any value of a family (the compiler does not see which
+    // rules are about every value of it, TODO "Question 139: what is left")
+    does_not_build("double: { x: Addable, value: x + x };");
+    // nor on any value at all: some pair no rule is about
     does_not_build("double: { x: _, value: x + x };");
-    // some value of what the operator gives may have no such field (OPEN_QUESTIONS 73, point 5)
-    does_not_build("triple: { x: Addable, value: (x + x) + x };");
 }
 
 #[test]
 fn a_minus_sign_reads_neg() {
     shows(&format!("{VEC2}r: (-p).x;"), "r", "-1");
-    shows(&format!("{VEC2}r: (p.neg: {{ of: p }}).value.y;"), "r", "-2");
-    // a number's `neg` is provided, as its other operators are
+    shows(&format!("{VEC2}r: operators.neg[{{ of: p }}].y;"), "r", "-2");
+    // the prelude's rule for a number is the language's own
     shows("x: 5;\nr: -x;", "r", "-5");
-    shows("r: (3.neg: { of: 3 }).value;", "r", "-3");
+    shows("r: operators.neg[{ of: 3 }];", "r", "-3");
     shows("r: -(2.5f64);", "r", "-2.5f64");
-    // a struct has none until it gives one, whatever its `mul` says
-    let scaled = "S: { n: Rational, mul: { left: _, right: _, value: match [left, right] {
-    [a: S, k: Rational] => S: { n: a.n * k },
-    _                     => never,
-} } };
+    // no rule of `neg` is about a struct until one is written, whatever `mul` says
+    let scaled = "S: { n: Rational };
+operators.mul: { pair: S: { n: pair.left.n * pair.right } for pair in { left: S, right: Rational } };
 s: S: { n: 2 };
 ";
     shows(&format!("{scaled}r: (s * -1).n;"), "r", "-2");
@@ -259,12 +232,12 @@ mod slow {
         let src = format!(
             "{}{EXACT}lengths: VectorSpace: {{
     has:     {{ x: _, value: x is Length }},
-    zero:    Metres: exact: {{ amount: 0 }},
+    zero:    Metres: {{ amount: 0 }},
     scalars: rationals,
     samples: [
-        Metres: exact: {{ amount: 3 }},
-        Kilometres: exact: {{ amount: 1.5 }},
-        Metres: exact: {{ amount: -20 }},
+        Metres: {{ amount: 3 }},
+        Kilometres: {{ amount: 1.5 }},
+        Metres: {{ amount: -20 }},
     ],
 }};
 ",
@@ -277,7 +250,7 @@ mod slow {
 #[test]
 fn a_broken_law_is_found_and_may_stop_the_program() {
     // `sub` forgot its minus sign on `y`
-    let src = vectors("AbelianGroup").replace("y: a.y - b.y", "y: a.y + b.y");
+    let src = vectors("AbelianGroup").replace("y: pair.left.y - pair.right.y", "y: pair.left.y + pair.right.y");
     shows(
         &format!("{src}r: (holds: {{ of: vectors }}).broken;"),
         "r",
@@ -288,22 +261,17 @@ fn a_broken_law_is_found_and_may_stop_the_program() {
 
 // ---------------------------------------------------------------- quantities
 
-/// An exact `eq` for quantities, which have none of their own (book: units, The operators).
+/// An exact `==` for quantities, which have none of their own (book: units, The operators).
 const EXACT: &str = "\
-exact: {
-    eq: { left: _, right: _,
-        value: match [left, right] {
-            [a: Quantity, b: Quantity] => (a - b).amount == 0,
-            _                            => never,
-        },
-    },
-};
+operators.eq: { pair: (pair.left - pair.right).amount == 0 for pair in { left: Quantity, right: Quantity } };
 ";
 
 #[test]
 fn a_quantity_is_in_the_sets_of_its_operators() {
     let u = units();
     holds(&format!("{u}ok: (Metres: {{ amount: 3 }}) is (Addable: Subtractable: Multipliable: Dividable: Negatable: Comparable);"), "ok");
+    // a unit with an offset multiplies by nothing but a number
+    shows(&format!("{u}ok: (DegreesC: {{ amount: 3 }}) is Multipliable;"), "ok", "false");
     shows(&format!("{u}ok: (Metres: {{ amount: 3 }}) is Equatable;"), "ok", "false");
     shows(&format!("{u}ok: (Metres: {{ amount: 3 }}) is Modular;"), "ok", "false");
 }
@@ -314,8 +282,8 @@ fn temperatures_in_units_with_an_offset_are_not_a_group() {
     let src = format!(
         "{}{EXACT}temperatures: AbelianGroup: {{
     has:     {{ x: _, value: x is Temperature }},
-    zero:    DegreesC: exact: {{ amount: 0 }},
-    samples: [DegreesC: exact: {{ amount: 20 }}, Quantity: exact: {{ unit: kelvin, amount: 5 }}],
+    zero:    DegreesC: {{ amount: 0 }},
+    samples: [DegreesC: {{ amount: 20 }}, Quantity: {{ unit: kelvin, amount: 5 }}],
 }};
 ",
         units()

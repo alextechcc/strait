@@ -1,78 +1,94 @@
 # Operators
 
-An operator is a short way of reading a field. `+ - * / %` read a field of the values on either
-side: `add`, `sub`, `mul`, `div` and `rem`. The field holds a struct with two fields to give,
-`left` and `right`, and one to read, `value`. Both sides are given the pair:
+An operator is a short way of reading a member. Each of `+ - * / %` has a table in the
+prelude, `operators.add`, `operators.sub`, `operators.mul`, `operators.div` and
+`operators.rem`, and `a * b` is the member of its table at the pair of the two sides:
 
 ```graph
 a * b    is short for
 
-((a.mul | b.mul): { left: a, right: b }).value
+operators.mul[{ left: a, right: b }]
 ```
 
-`a.mul | b.mul` is the two sides' operators together. When both sides have the same one, as
-two numbers do, it is that one ([The idea](../getting-started/README.md)). A side whose operator has no value for the pair is
-an empty struct for it ([Given and computed fields](../structs/given-and-computed-fields.md)), and an empty part of `|` leaves nothing ([Narrowing](../set-operations/narrowing.md)), so the
-result is the answer of the side that has one.
+A table is a struct of rules ([Members at a key](../data/members-at-a-key.md)), each about a
+set of pairs: the prelude's `mul` has one about two numbers and one about a float beside a
+float or a number. Neither side is asked on its own: the pair is the key, so a rule may be
+about any two sets, either way round.
 
 `a` and `b` here are the two values, worked out where the operator is written. They are
 not names looked up again inside the braces.
 
-Numbers have these fields already ([The library](../library/README.md)), so on numbers the operators do what
-[Basic syntax](../getting-started/basic-syntax.md) says. They are provided by the compiler: a number's `mul` is multiplying, and
-cannot be written in terms of anything simpler. 
+On two numbers the operators do what [Basic syntax](../getting-started/basic-syntax.md)
+says. The prelude's rule for them is provided by the compiler: multiplying two numbers
+cannot be written in terms of anything simpler.
 
-A minus sign before a value reads a field too, `neg`, which is given the one value as `of`:
+A minus sign before a value reads a table too, `operators.neg`, at `{ of: x }`, the one value
+(a struct, so that a text is never read as the name of a field, as `x["name"]` is):
 
 ```graph
-minus_x: (x.neg: { of: x }).value;  // what -x is short for
+x:       5;
+minus_x: operators.neg[{ of: x }];  // what -x is short for: -5
 ```
 
-A number's `neg` is the number times -1. A struct has no `neg` until it gives one, whatever
-its `mul` says: `neg: { of: _, value: match of { v: Vec2 => …, _ => never } }`. (A minus
-sign written straight before a number is part of the number.)
+The prelude's `neg` is the number times -1 for a number. (A minus sign written straight
+before a number is part of the number.)
 
-- **Both sides must be known to have the field.** A struct with no `mul` cannot be
-  multiplied.
-- **An operator gives `never` for the pairs it does not know.** That is usually a `match` on
-  `[left, right]` whose last arm is `_ => never` ([Match](../match/README.md)). The other side may still answer
-  them: a number's `mul` knows two numbers, so in `trip * 2` only the quantity's `mul` has a
-  value, and that is the result. A type written later answers for a pair from its own side.
-- **If neither side has a value, the result is `never`,** the empty set. So wherever its value
-  is needed, it does not build ([Narrowing](../set-operations/narrowing.md)).
-- **If both sides have a value and they differ, the result is either of them.** That can only
-  happen when two different types both answer for one pair. Give each pair to one of them:
-  a value that is not one value is an error wherever it is used
-  ([Compile time and run time](../compile-and-run-time/README.md)), and the error names
-  both answers: "this is not one value: both sides' `add` have a value for [C, D]: C's
-  gives { v: 1 }, and D's gives { v: 2 }".
+## A rule of your own
 
-A struct gets an operator as one more piece of its definition:
+A file gives an operator a meaning for its own sets with a statement about the table: a rule
+over the pairs it knows. It is one more piece of `operators`, as any statement about a field is
+([Conditions](../set-operations/conditions.md)), so every `+` of the program reads it, the
+library's `sum` included:
 
 ```graph
 Vec2: { x: Rational, y: Rational };
-Vec2: { add: {
-    left:  _,
-    right: _,
-    value: match [left, right] {
-        [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },
-        _                  => never,
-    },
-} };
+operators.add: {
+    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }
+    for pair in { left: Vec2, right: Vec2 }
+};
 
 p: Vec2: { x: 1, y: 2 };
 q: p + p;  // { x: 2, y: 4 }
 ```
 
-`left` repeats the value whose field this is. That is on purpose: a struct has no name
-for itself, and with both sides in the pattern one `match` covers either order.
+`pair` is the key, `{ left, right }`. A rule is about the sets it names on each side, so a
+number on the left of a vector is one more rule, and nothing is written in the numbers:
+
+```graph
+Vec2: { x: Rational, y: Rational };
+operators.mul: {
+    pair: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y }
+    for pair in { left: Rational, right: Vec2 }
+};
+operators.mul: {
+    pair: Vec2: { x: pair.left.x * pair.right, y: pair.left.y * pair.right }
+    for pair in { left: Vec2, right: Rational }
+};
+
+v: Vec2: { x: 1, y: 2 };
+w: 3 * v;  // { x: 3, y: 6 }
+```
+
+`-x` reads `operators.neg` at `{ of: x }`: `operators.neg: { one: Vec2: { x: -one.of.x, y:
+-one.of.y } for one in { of: Vec2 } };`.
+
+- **A pair no rule is about has no answer.** `p + 1` does not build: no rule of
+  `operators.add` is about a `Vec2` and a number. Read as a member, `operators.add[{ left: p,
+  right: 1 }]` is `None`, as any member no rule gives; an operator refuses it, naming the
+  pair.
+- **Two rules about one pair both answer,** as two statements about one field do: the
+  answer is in both, so they must agree, and where they do not the program does not build.
+  Give each pair to one rule.
+- **A rule may leave a pair with no value**, as any member may: `trip + time` is the rule
+  for two quantities, and a length and a time have no `dims` in common, so the answer is
+  `never` and the error says why ([Case study: units](../units/operators.md)).
 
 ## How tightly each operator binds
 
 Which text is an operator, how tightly it binds and which way a chain of it groups is data
-in the prelude, under `operators`: the tables `binary` (between two values), `prefix`
-(before one) and `postfix` (after one), keyed by the operator's text. Each entry says the
-field the operator reads, its `rank` (a `UInt8`; higher binds tighter) and its
+in the prelude, under `operators` beside the tables of what they mean: `binary` (between two
+values), `prefix` (before one) and `postfix` (after one), keyed by the operator's text. Each
+entry says the table the operator reads, its `rank` (a `UInt8`; higher binds tighter) and its
 `associativity`:
 
 ```graph
@@ -109,8 +125,8 @@ characters could be read as several: `<=` is one symbol, not `<` then `=`.
 The parser is written in Rust for now, with its own copy of these tables; a test checks that
 the two agree, entry for entry.
 
-The prelude names the set of everything that has each of these fields (`Addable` is
-everything with `add`), and what holds of the operators of a set of values (the whole
+The prelude names the set of everything each table has an answer for (`Addable` is
+everything `+` adds to itself), and what holds of the operators of a set of values (the whole
 numbers are a `Ring`): [Operators and their families](families.md).
 
 A number written out is short for narrowing a definition with data in the same way, and a

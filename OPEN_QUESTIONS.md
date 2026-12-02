@@ -8505,6 +8505,43 @@ mechanism, a library adding rules to a table another library owns, is what `htmx
 for `html.graph`'s attributes. (2) and (3) take their recommendations. How a rule is written is
 question 143.
 
+**Built (branch `operators-c`, 2026-12-02): option C.** `a * b` is the member of the
+prelude's table at the pair, `operators.mul[{ left: a, right: b }]`; `-x` is `operators.neg[{ of: x }]` (a struct key, so that a text is never read as a field's name);
+`==` reads `operators.eq`, `<` and the others `operators.cmp`. What the build decided where C
+did not say:
+
+- **Where the tables are.** A library adds a rule with a statement about the table, and a
+  statement about a name another file writes is a path (`a.b: X`): a plain `mul: …` in a file
+  makes a new name that hides the prelude's (book, "Where a name is looked for"). A path needs
+  a name to start at, and the root (`graphlang.graph`) has none, so the tables are fields of
+  the prelude's `operators`, beside how each operator is written: `operators.mul: { pair: …
+  for pair in { left: Number, right: Quantity } };`. `Fixity.field` names the table.
+- **How statements in different files meet.** They did not: a path at the top of a file
+  narrowed only a name of its own file, and one from an included name was only checked. Now a
+  path narrows the name it starts at, found as any name is (the file's, an included file's, or
+  the prelude's), for the whole program: one rule for every name, not one for operators
+  (`eval.rs`, `compute_def`; book, "Conditions"). A library name is given the piece lazily, met
+  where its field is read. `htmx.graph` adding attributes to `html.graph` is the same
+  statement: `Element.hx_post: Str;` adds a typed attribute to every element; for a rule over
+  names (`PatternAttributes`), `html.graph` would keep its rules in a struct with a field to
+  write a path to, as `operators` holds the tables.
+- **The prelude's rules** are over `NumberPair`, `FloatPair` (floats, IEEE's, written as
+  before), `SameKindPair` and `IdPair`. Those over numbers, texts, Bools, lists and ids are the
+  language's own, answered by the evaluator as before; a rule a file adds about such a pair is
+  met with that answer (`+ - * / %` and `==`). No value has operator fields any more:
+  `number_operators`, `text_operators`, `bool_operators`, `list_operators`, `id_operators`,
+  `float_operators` and `Operator` are gone, `F64` and `F32` hold only `id` and `holds`, a
+  field named `add` is data (`notation` is `repr`, `display`, `suffix`), and `2.mul` no longer
+  reads.
+- **The families** (`Addable` … `Comparable`) are sets by their `has`: a value is in one when
+  the table has a member at the value on both sides (question 47's "sets that have an arm in
+  `add`"). `EqualByFields` and `OrderedByFields` are question 146: a program writes the rule,
+  reading the prelude's `equal_by_fields` and `ordered_by_fields`.
+- **Not changed:** `:` and `|` still read a set's own `both` and `either` (`Within`,
+  `Congruent`; DESIGN_TYPES §2); `??` is still `otherwise`. **Rust:** a struct's operators were
+  already worked out when compiling and inlined, so the generated Rust is byte-identical; a
+  rule read at a pair given whole by Rust as one `impl Mul<Rhs> for Lhs` is not built (TODO).
+
 **Correction to 136 C (designer, 2026-12-02): `to` stays.** The designer never asked to remove
 `to`; the design pass inferred it from "no `id`". With identity by path, `to: counter` still
 works: it reads the value `counter`, and the runtime sends to the place where that value is
@@ -8753,7 +8790,6 @@ for building a struct from a list.
 pattern in brackets, `fib[n: Nat]: UInt64: match n { … };` or `{ [n: Nat]: … }` inside braces;
 (a)'s comprehension stays for building a struct from a list.
 
-
 ## 144. Does `Recurrence` go, now that a rule can read itself? (raised by the designer, 2026-12-02; decided (a))
 
 *What it is.* `Recurrence` (events.graph) is a struct over a list `steps`, newest first, whose
@@ -8867,3 +8903,42 @@ rest (two forms); (c) rules only, lists built by prelude fields that take rules
 *Recommendation:* (a). One form with one reading ("for each binding, this"), matching (d); the
 list case keeps order and duplicates; rules become values for free. Cost: the doubled bracket
 of a list (`[[x in xs] …]`), and every comprehension in the repository is rewritten.
+
+## 146. How a struct says it is compared by its fields, now that operators are tables (raised 2026-12-02 on branch `operators-c`; recommendation (b) taken, as the brief says)
+
+**What it is.** Before question 139's option C, `P: EqualByFields: { x: Int32 }` gave every `P`
+a field `eq`, and `a == b` read the sides' `eq` fields. Under C a value has no operator fields:
+`a == b` is the read `operators.eq[{ left: a, right: b }]`, the member of the prelude's table
+at the pair, and a file adds a rule to the table for the pairs of sets it knows. A struct can
+no longer get `==` by being narrowed by a set, because narrowing gives it fields, and `==` no
+longer reads fields. What replaces `EqualByFields` and `OrderedByFields`?
+
+**Other languages.** Rust: `#[derive(PartialEq, PartialOrd)]` on the type writes the `impl`
+for it. Haskell: `deriving (Eq, Ord)`. Swift: declaring `: Equatable` with all stored
+properties `Equatable` makes the compiler write `==`. Kotlin: a `data class` gets `equals`.
+Each is said once, beside the type, and writes the comparison of the fields.
+
+**Options.**
+
+- **(a) A marker the prelude's rule is about.** `EqualByFields: { compared: ByFields }`, a
+  field named in `notation` (behaviour, not data), and the prelude's `operators.eq` has a rule
+  over `{ left: EqualByFields, right: EqualByFields }`. Programs keep writing `P:
+  EqualByFields: { … }`. Cost: a field every such struct carries for no reason but to be found,
+  which must be kept out of `data`, the view and Rust's struct by a list of names; and a user's
+  own field of that name would silently stop being data.
+- **(b) The program states the rule, and the prelude gives the member it reads.**
+  `equal_by_fields` and `ordered_by_fields` are rules over pairs of structs whose member is the
+  comparison of their data fields; a program writes `operators.eq: { pair:
+  equal_by_fields[pair] for pair in { left: P, right: P } };`. No marker, nothing kept out of
+  the data, and it is the same statement any other rule is (a rule may compare by an id, or by
+  one field). Cost: one line longer than `P: EqualByFields: { … }`, and two `P`s.
+- **(c) A struct that makes the rule:** `operators.eq: (EqualByFields: { of: P }).rule;`. Reads
+  close to (a), but it is a narrowed struct read for one field, which `CLAUDE.md` keeps for work
+  with no natural owner.
+
+**Recommendation: (b).** It is option C as decided: what `==` means for a set is a rule of the
+table, and the prelude only provides the member such a rule reads, as Rust's derive writes an
+`impl`. Once question 143's decided form (d) is built (`operators.eq[{ left: a: P, right: b: P
+}]: equal_by_fields[{ left: a, right: b }];`), it gets shorter with every other rule.
+Taken and built (branch `operators-c`): `EqualByFields` and `OrderedByFields` are gone; the
+book's pages, the prelude's examples and the tests write the rule.

@@ -766,9 +766,6 @@ impl Ev {
                 return self.float_field(&x.clone(), name, span);
             }
         }
-        if super::opfields::OP_FIELDS.contains(&name) && matches!(v, V::Val(_) | V::Res(..)) {
-            return self.provided_op_field(&v, name, span);
-        }
         match v {
             V::Never => Ok(V::Never),
             V::Choice(c, a, b) => {
@@ -818,8 +815,7 @@ impl Ev {
 
     fn no_scalar_field(&mut self, name: &str, span: Span) -> R<V> {
         match name {
-            "show" | "trim" | "upper" | "lower" | "chars" | "int" | "add"
-            | "sub" | "mul" | "div" | "rem" | "neg" | "eq" | "cmp" => unsupported(
+            "show" | "trim" | "upper" | "lower" | "chars" | "int" => unsupported(
                 span,
                 &format!("the field `.{name}` of this value (sections 6, 9 and 10)"),
             ),

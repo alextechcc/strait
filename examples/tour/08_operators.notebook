@@ -1,9 +1,10 @@
 //! # Tour 8 of 11: operators
 //!
-//! `+` is not built into your structs, and it is not magic either: `a + b` reads a field
-//! named `add` from the two values. (`-` reads `sub`, `*` reads `mul`, `/` reads `div`, `%`
-//! reads `rem`.) Numbers have these fields already. A struct of yours gets `+` by having an
-//! `add` field. (Book: section 9.)
+//! `+` is not built into your structs, and it is not magic either: each operator has a table
+//! in the prelude, and `a + b` reads the member of `operators.add` at the pair `{ left: a,
+//! right: b }`. (`-` reads `operators.sub`, `*` `operators.mul`, `/` `operators.div`, `%`
+//! `operators.rem`.) The tables have rules for numbers already. A struct of yours gets `+` by a
+//! rule of `operators.add` about it. (Book: section 9.)
 //!
 //! ## A struct of your own
 
@@ -12,18 +13,14 @@ Vec2: { x: Rational, y: Rational };
 
 //! ## Giving it `+`
 //!
-//! `add` is a struct like `Room` in step 3: `left` and `right` are given, and `value` is
-//! computed. `p + q` gives it `p` as `left` and `q` as `right`, and reads `value`. Writing
-//! `Vec2` a second time adds to the first statement: all statements about a name hold
-//! (step 2).
+//! A rule says what a member is at every key of a set: here the keys are the pairs of two
+//! `Vec2`s, and `pair` is the pair, `{ left, right }`. Writing `operators.add` adds the rule to
+//! the prelude's table: all statements about a name hold (step 2), wherever they are written.
 
-Vec2: {
-    /// Two `Vec2`s added: `x` to `x` and `y` to `y`.
-    add: {
-        left:  Vec2,
-        right: Vec2,
-        value: Vec2: { x: left.x + right.x, y: left.y + right.y },
-    },
+/// Two `Vec2`s added: `x` to `x` and `y` to `y`.
+operators.add: {
+    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }
+    for pair in { left: Vec2, right: Vec2 }
 };
 
 //! ## Using it
@@ -39,12 +36,13 @@ r: p + q
 //!
 //! ## What it does not add
 //!
-//! `left` and `right` must both be `Vec2`s, so this `add` has no value for a `Vec2` and a
-//! number:
+//! The rule is about two `Vec2`s, so no rule of `operators.add` is about a `Vec2` and a
+//! number, and this does not build:
 //!
 //! ```
 //! p + 1
 //! ```
 //!
-//! An operator that takes several kinds of pair says what it gives for each with a `match`
-//! on `[left, right]`, as the units library does (step 11).
+//! An operator that takes several kinds of pair has a rule for each, as the units library
+//! does (step 11): `operators.mul` has one for a number times a quantity, and one for a
+//! quantity times a number.

@@ -151,7 +151,8 @@ The two are kept apart: a program compares values, and only the library compares
 (`a.id == b.id`), to say which handler an event is for. An id is identity and nothing more: a
 value with one takes no events unless it is an `EventHandler`
 ([Handlers and topics](../state/receivers.md)). An id has `==` (each is equal only to
-itself) and no `cmp`: ids are not in any order.
+itself: the prelude's rule of `operators.eq` over `IdPair`) and no `<`: ids are not in any
+order.
 
 ## In Rust
 
