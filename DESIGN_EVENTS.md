@@ -6,9 +6,9 @@ list in and a plain list out). This file is the design as built on branch `he-co
 and the book or the build differ, this file is the newer decision.
 
 Decided on 2026-11-28 (designer): `EventHandler` (first `HandleEvents`) is the one type that
-handles events; a thing writes `receive` and `send`, the library keeps `received`, `sent`,
+handles events; a handler writes `receive` and `send`, the library keeps `received`, `sent`,
 `steps` and `history`; rates sit on the handler and apply to `received`; a value is watched
-with the library's kind `Changed` in a `receive`; an `id` is identity only, and only a thing
+with the library's kind `Changed` in a `receive`; an `id` is identity only, and only a value
 narrowed by `EventHandler` takes events; an event with no `to` goes outside. Removed:
 `EventMapping`, `EventOnChange`, `Start`/`start`, `runs`/`RunDone`, and the `Watcher` that
 was never built.
@@ -31,7 +31,7 @@ back, a timer's tick.
 | --- | --- |
 | hearing | an `EventHandler` writes `receive`, the kinds it hears; `received` is its **input**, every event it heard, newest first |
 | a channel | a **topic**: a list of events made at a statement, nobody narrows it, read by whoever reads it |
-| state | `history[1]`, the thing one event ago; `Recurrence`, a value step by step over any list |
+| state | `history[1]`, the handler one event ago; `Recurrence`, a value step by step over any list |
 | sending | `send`: what this step sends (an event, `None`, a list); `sent`, every event sent, newest first |
 | watching | `Changed: { of: value }` in `receive`: a step each time the value changed |
 | the page | `BrowserPage`: an `EventHandler` that watches each part of its view and sends what changed |
@@ -62,10 +62,11 @@ hall: Thermostat: { id };
 /// in its `to`; with no `to`, it goes outside the program, to the host. Arriving, it is
 /// given its `place` in the whole run, which never changes.
 Event: { id: Id };
-/// Where an event goes: a thing (into its `received`), or a list of events itself (a topic).
+/// Where an event goes: a value with an identity (into its `received`), or a list of events
+/// itself (a topic).
 Address: Entity | [Event; _];
 
-// ---- a thing that handles events
+// ---- a value that handles events
 EventHandler: h: {
     received: [Event; _],                       // the input: nobody narrows it
     rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
@@ -92,7 +93,7 @@ EventHandler: h: {
 };
 
 // ---- watching a value
-/// The kind a thing hears to watch a value, by narrowing `of` in its `receive`.
+/// The kind a handler hears to watch a value, by narrowing `of` in its `receive`.
 Changed: { id, of: _, old: _, new: _ };
 
 // ---- rates: which members of a list pass, as lists of their own
@@ -108,7 +109,7 @@ Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..
 ```
 
 ```graph
-// ---- the outside world: things that live outside the program
+// ---- the outside world: values that live outside the program
 files:   Entity: { id };    // Read, Write
 clock:   Entity: { id };    // StartTimer, StopTimer, After; Ticks go back to whoever asked
 Tick:    { id };
@@ -123,15 +124,15 @@ kind `Connected: { id, conn: Id }`, and the commands.
 
 | Name | Why |
 | --- | --- |
-| `Event` | What everyone calls a thing that happened. Sent, it carries its `to`. |
+| `Event` | What everyone calls something that happened. Sent, it carries its `to`. |
 | `id`, `Id` | One concept for "unique": `id` is unique to where it is written, `Id` is every id. An id is identity only. |
-| `Entity` | One particular thing. It adds identity and nothing else; one nobody handles is outside the program. |
-| `EventHandler` | What it is: a thing that handles events. One type for all of them (first `HandleEvents`, renamed by the designer, 2026-11-28). |
-| `receive`, `send` | What the thing writes: what it hears, what this step sends. Verbs, as the thing says them. |
+| `Entity` | One particular value, with an identity of its own. It adds identity and nothing else; one nobody handles is outside the program. |
+| `EventHandler` | What it is: a value that handles events. One type for all of them (first `HandleEvents`, renamed by the designer, 2026-11-28). |
+| `receive`, `send` | What the handler writes: what it hears, what this step sends. Verbs, as the handler says them. |
 | `received`, `sent` | What the library keeps: every event heard and sent, newest first. Past tense of the same words: what was received, what was sent. |
-| input | `received` when nobody narrows it: the runtime narrows such a list to the events sent to the thing. |
+| input | `received` when nobody narrows it: the runtime narrows such a list to the events sent to the handler. |
 | topic | A list of events made at a statement, nobody narrows it: `notices: [Notice; _]`. |
-| `steps`, `history` | What a thing steps over (`received`, or what its rate leaves), and the thing after each step, newest first. |
+| `steps`, `history` | What a handler steps over (`received`, or what its rate leaves), and the handler after each step, newest first. |
 | `Changed` | What it says: a value changed, with `of`, `old` and `new`. An ordinary kind of the library. |
 | `Recurrence` | A value defined step by step from its earlier steps, over any list. |
 | `place` | Where an event is in the whole run: given as it arrives, never changes. |
@@ -140,16 +141,16 @@ Gone, and why:
 
 - **`EventMapping`** (`each`, `event`, `send`): an `EventHandler` whose `received` is
   narrowed to that list; its rates are the same fields on `EventHandler`.
-- **`EventOnChange`** (`value`, `was`, `becomes`, `send`): inside a thing, `match
+- **`EventOnChange`** (`value`, `was`, `becomes`, `send`): inside a handler, `match
   [history[1].x, x]` in its `send`; watching a value, `Changed: { of: value }` in a handler's
   `receive`, with "which changes matter" as patterns in `send`.
 - **`Start`, `start`**: the `None` arm of `receive`; each handler looks once before any event.
 - **`runs`, `RunDone`**: the runtime looks at watched values once everything is handled, with
   no topic of its own; there is no global clock of runs.
-- **A thing's input as any list nobody narrows** (`{ id, steps: [X; _] }`): an id alone is
+- **A handler's input as any list nobody narrows** (`{ id, steps: [X; _] }`): an id alone is
   identity, not listening; only an `EventHandler` takes events.
-- **"An event with no `to` goes into the nearest thing"**: it goes outside; a thing that sends
-  to itself names itself.
+- **"An event with no `to` goes into the nearest handler"**: it goes outside; a handler that
+  sends to itself names itself.
 - Earlier still: the global `events` map, `Receiver`, `listens_to`, `Sender`, `events_out`,
   `emitted`, `Machine`, `Init`, `before`, `on`, `states`.
 
@@ -160,34 +161,35 @@ program, and `{ id }` is short for `{ id: id }`.
 
 ```graph
 OnClick: { id, x: Int32 };      // on a definition: one id, shared by every OnClick: a kind
-front_door: Door: { id };       // on an instance: its own id: one thing
+front_door: Door: { id };       // on an instance: its own id: one door
 rows: [Row: { id: id[a.place], title: a.title } for a in adds];   // in a for: one per key you give
 ```
 
-- **Kinds and things are the same idea**, written in different places. A kind with no other
-  fields is still a struct (`Increment: { id }`), so it can be sent.
+- **Kinds and particular values are the same idea**, written in different places. A kind with
+  no other fields is still a struct (`Increment: { id }`), so it can be sent.
 - **In a `for`, you give the key.** A bare `id` inside a `for` would be one id for every member,
   so it does not build. Write `id[k]` with a key that stays with the member; an event's `place`
   is a good one.
 - **An id is a path** from a statement through fields and keys: `front_door`, `todos → rows → 7`.
   For a handler it is also the address of its input. You never write a path out.
-- **An id is identity only** (decided 2026-11-28). Only a thing narrowed by `EventHandler`
+- **An id is identity only** (decided 2026-11-28). Only a value narrowed by `EventHandler`
   takes events; a plain `{ id, … }` takes nothing, and an event sent to it is the error
   `E-EVENTS-NOT-HANDLER`. An element too hears events only when narrowed by `EventHandler`.
 - **A copy keeps its ids**: `front_door.history[1]` is the front door, one step ago.
-- **Address a thing by writing it**: `to: counter`, `Toggle: { to: todos.rows.at[7] }`. A thing
-  that sends to itself names itself (`to: bell`; in a definition with several instances, the
-  value being defined: `Bell: b: EventHandler: { …, send: Ding: { to: b } }`). An event with
-  no `to` goes outside, and a reply goes back to whoever sent the request.
+- **Address a handler by writing it**: `to: counter`, `Toggle: { to: todos.rows.at[7] }`. A
+  handler that sends to itself names itself (`to: bell`; in a definition with several
+  instances, the value being defined: `Bell: b: EventHandler: { …, send: Ding: { to: b } }`).
+  An event with no `to` goes outside, and a reply goes back to whoever sent the request.
 - **Identity is not value equality.** The front door before and after a `Push` are not `==`, but
-  they are the same thing. Only the library compares ids.
-- **Identity is where a thing is made.** A row built in another list has another path, so another
-  id and an empty input. Make each thing in one place and choose what to show by filtering.
+  they have the same identity. Only the library compares ids.
+- **Identity is where a value is made.** A row built in another list has another path, so
+  another id and an empty input. Make each value with an identity in one place and choose what
+  to show by filtering.
 
 ## 5. State: `history`, and `Recurrence`
 
-A value that follows from its own earlier value is a fold over the steps the thing takes. A
-handler reads the thing one step ago as `history[1]`, with a `None =>` arm for the start:
+A value that follows from its own earlier value is a fold over the steps the handler takes. A
+handler reads itself one step ago as `history[1]`, with a `None =>` arm for the start:
 
 ```graph
 Door: EventHandler: {
@@ -210,7 +212,7 @@ check: Locked;
 ```
 
 ```graph
-front_door.state         // now: the thing itself is the current value
+front_door.state         // now: the door itself is the current value
 front_door.history[1]    // the door one step ago
 front_door.history[-1]   // before any step
 ```
@@ -222,12 +224,12 @@ It reads as Haskell's `door (e : older) = step (door older) e`, with `receive` f
   each field starts as. There is no start event and no `Init`. `None` is written in the set,
   `receive: None | Push`, as `send` is an event or `None` (designer, 2026-11-28): narrowing
   only makes a set smaller, so a `receive: Push` leaves the start out, and a program holding
-  such a thing does not start (`E-NEVER`: "write `receive: None | Push`"). In Rust, `None` is
+  such a handler does not start (`E-NEVER`: "write `receive: None | Push`"). In Rust, `None` is
   `App::new`, not a variant of `In`.
 - **Patterns on `steps` work too**, with a base case for each history too short to go on:
   `count: match steps { [] => 0, [c, ..] => history[1].count + c.n }`.
 - **`steps`, `received`, `sent` and `history` all count back from now.** Lists shown in the
-  order things came use `.reversed`.
+  order the events came use `.reversed`.
 - **`Recurrence`** is the general step-by-step value over any list (`Recurrence: { steps: …,
   … }`): a filter over a topic, a fold over payments read from a file. It takes no events
   itself.
@@ -272,8 +274,8 @@ program go into the input of the handler they are sent to. Nothing subscribes an
 delivers.
 
 **Topics.** A list of events made at a statement, which nobody narrows, is a topic: events sent
-to it go in, the host adds to it by name, and any number of things read it. Inputs no thing
-owns (a sensor's readings, HTTP requests, browsers connecting) are topics.
+to it go in, the host adds to it by name, and it may be read from any number of places. Inputs
+no handler owns (a sensor's readings, HTTP requests, browsers connecting) are topics.
 
 ```graph
 notices: [Notice; _];                              // a topic
@@ -291,7 +293,7 @@ that list, with no input of its own (an event sent to it is refused):
 | `to` names | What happens | Reaches Rust? |
 | --- | --- | --- |
 | a handler with its own input, or a topic | added to its list in the same run | no |
-| an outside thing (an `Entity` nobody handles: `pager`, `clock`, `files`, `browser`, a client carried as data) | returned by `handle` | yes |
+| a value outside the program (an `Entity` nobody handles: `pager`, `clock`, `files`, `browser`, a client carried as data) | returned by `handle` | yes |
 | nothing (no `to`) | outside, to the host | yes |
 
 **Rates** (designer, 2026-11-28: on the handler, applying to `received`), each written only
@@ -313,7 +315,7 @@ alarm: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }), s
 Once an event and everything it caused are handled, the runtime looks at each value watched,
 and when it differs from what it was at the last look it adds `Changed: { of, old, new }`
 (plus any other fields the subscription narrowed, such as a page's `at`) to that handler's
-`received`; `old` is `None` at the first look. **This is the one thing the runtime provides
+`received`; `old` is `None` at the first look. **This is all the runtime provides
 for watching: a step when a watched value changed, found by structure** (a `Changed` with `of`
 narrowed in a `receive`), never by names. Which changes matter are patterns in `send`. A
 watcher has an input, so it needs an `id`. `A | B: { … }` reads as `(A | B): { … }`, so a
@@ -342,7 +344,7 @@ sends what `send` is then; each watched value is looked at for the first time. T
 **What a step sees** (decided): the program as it was just after the event before its own. A step
 may read anything. Nothing extra is stored: the generated Rust updates each value in place.
 
-**When things happen: three rules.**
+**When a step happens: three rules.**
 1. Only the runtime decides when: it hands events in.
 2. A handler takes one step for each event its `steps` gains.
 3. What should hold for a while is declared as a value, watched with `Changed`, and looked at
@@ -374,7 +376,7 @@ gone, so a quick re-add of the same key does not collide with it.
 receive: None | Change | (KeyDown: { key: "Enter" | "Escape" }) }`); the browser listens for exactly
 those kinds, and only the fields read cross. Being built separately; until then an element's
 handler field (`onclick: Inc`) holds the event, and the host hands it to its `to`, else to the
-nearest thing around the element, which must be a handler.
+nearest value with an identity around the element, which must be a handler.
 
 ## 7. The twelve cases
 
@@ -515,7 +517,7 @@ App::new()                 → [Patch: { to: browser, changes: [Insertion: { at:
 app.handle(OnClick → counter) → [Patch: { to: browser, changes: [TextChange: { at: …, text: "1" }] }]
 app.handle(Load → viewer)  → [Read: { to: files, path: "a.txt" }, Patch: { to: browser, … }]
 ```
-A thing shown on the page is a component: `Counter: EventHandler: Component: { …, view: … }`.
+A value shown on the page is a component: `Counter: EventHandler: Component: { …, view: … }`.
 
 **12. An alarm when the room gets too hot.**
 ```graph
@@ -572,8 +574,8 @@ newest first, both growing only at the front; you write `receive` and `send`.
 `emitted`, `Machine`, `Init`, `before`, `listens_to`, `EventMapping`, `EventOnChange`, `Start`,
 `RunDone`) are gone.
 
-**3. Nothing unwanted.** A thing has only what it writes and what `EventHandler` gives it. An id
-alone gives nothing: identity is not listening. `send` is present only when written.
+**3. Nothing unwanted.** A handler has only what it writes and what `EventHandler` gives it. An
+id alone gives nothing: identity is not listening. `send` is present only when written.
 
 **4. A plain struct is the fold.** A handler's field is written as a list's `len` is: the value
 after this step, from the value one step back, with a `None` arm for the start.
@@ -583,21 +585,21 @@ after this step, from the value one step back, with a `None` arm for the start.
 ### Weakness: equal values are one value
 
 Two handlers equal in every field are the same value. Writing `{ id }` on each makes them two
-things (and a handler that is sent events needs one anyway).
+values, each with an identity (and a handler that is sent events needs one anyway).
 
 ### Open
 
 - **Order and loss.** The host must carry out the events it is handed in order and drop none.
 - **Events nobody takes.** An event sent to a row that left is dropped. Proposal: send it out
   as `Unhandled: { event }` for the host to log.
-- **Printing a handler.** A walk of a thing's fields meets `history`, `received` and `sent`;
+- **Printing a handler.** A walk of a handler's fields meets `history`, `received` and `sent`;
   printing should show them only when asked.
 - **Questions 118, 120, 122, 125** (the evaluator's floats, a field's inferred set, the event
   before any event, `receive`'s tie to `steps` written in the language): the designer's call.
 
 ### Decided along the way
 
-- **A thing with two lists of events**: gone with the rule that only an `EventHandler` takes
+- **A value with two lists of events**: gone with the rule that only an `EventHandler` takes
   events; a handler has one input, `received` (OPEN_QUESTIONS 102.1 is moot).
 - **Silencing by comment** (built): `// silence: W-…` applies to the line it ends.
 - **Rates' choices** (built 2026-11-28 on `EventMapping`, moved to the handler): an event's
@@ -634,27 +636,27 @@ things (and a handler that is sent events needs one anyway).
   (the `Debounced` nested in its `rate` takes no first step), so it never steps; `at_most`
   and `in_groups_of` run.
 - **A handler that hears nothing** (`receive: None`): refused by the runtime today (`E-EVENTS`).
-- **`sent` read back over several steps**: on the runtime, a thing's `sent` does not always
+- **`sent` read back over several steps**: on the runtime, a handler's `sent` does not always
   hold what it sent at earlier steps (the thermostat's `sent` after a `TooHot` and then a
   `Cooled` shows only the `Cooled`; a `send` that reads `received.len` gives every earlier
   member the newest count, since a copy one step ago cuts `steps`, not `received`); to look
   into.
 - **The keep policy** (what each reader keeps, dropping what can no longer matter) written like
   the optimizer passes, used by the runtime and the generator alike; `W-KEEPS-ALL`. Built in
-  the evaluator for a thing's past (branch `keep-policy`): the runtime keeps of each step only
-  the fields read of a copy in `history` (`history[1].done`, a walk of a history) and those
-  that read one themselves (`sent`), found from the program's text; a copy one step ago works
-  its other fields out from its steps where they are read (a value that reads the world sees
-  it as it is now there, as a host's `history[1]` read already did). Not built: inputs kept by
-  what is read of them (every event is kept), the policy as a pass, `W-KEEPS-ALL`. (Since
-  built: the policy as a pass, `postlude.kept`/`postlude.past`, and `W-KEEPS-ALL`, branch
-  `optimizer-passes`; inputs kept by what is read of them in the evaluator, branch
+  the evaluator for a handler's past (branch `keep-policy`): the runtime keeps of each step
+  only the fields read of a copy in `history` (`history[1].done`, a walk of a history) and
+  those that read one themselves (`sent`), found from the program's text; a copy one step ago
+  works its other fields out from its steps where they are read (a value that reads the world
+  sees it as it is now there, as a host's `history[1]` read already did). Not built: inputs
+  kept by what is read of them (every event is kept), the policy as a pass, `W-KEEPS-ALL`.
+  (Since built: the policy as a pass, `postlude.kept`/`postlude.past`, and `W-KEEPS-ALL`,
+  branch `optimizer-passes`; inputs kept by what is read of them in the evaluator, branch
   `page-eval`, below.)
 
 ### Choices taken on branch `page-eval` (2026-12-01; every recommended path)
 
 - **A field that cannot be decided where it is checked stops at once.** Reading a field
-  through a thing first checks that every field of the thing has a value; a field of an
+  through a struct first checks that every field of the struct has a value; a field of an
   element that reads its holder's field, which reads the element's events (`Row: { done_box:
   input: EventHandler: { checked: done, … }, done: done_box.received.len % 2 == 1 }`), meets
   `done` while `done` is being worked out. It was already "not decided there" (`outer_field`),
@@ -662,11 +664,11 @@ things (and a handler that is sent events needs one anyway).
   without end (`E-TOO-BIG`). Now it stops as soon as it meets such a field (a field of another
   struct, begun before the check: evaluator-internal `E-OUTER-BUSY`, never kept, never told).
   Nothing about the meaning changed: the field was thrown away before too.
-- **A struct whose own `id` is `id[k]` is at the place that id names** (`todos → rows → 3`),
-  so the things inside it are at its fields (`todos → rows → 3 → done_box`), as a statement's
-  are at its own (book, "Identity": an id is a path). An event into a thing inside a row made
-  while running reaches that thing, not the row.
-- **A thing inside a definition is a thing of each value of it.** A literal that writes a bare
+- **A struct whose own `id` is `id[k]` is at the place that id names** (`todos → rows → 3`), so
+  the values with an identity inside it are at its fields (`todos → rows → 3 → done_box`), as a
+  statement's are at its own (book, "Identity": an id is a path). An event into a handler
+  inside a row made while running reaches that handler, not the row.
+- **An identity inside a definition is one per value of it.** A literal that writes a bare
   `id` in a field's braces mentions its place: two values of `Row` made at two places are not
   one value (they were twins: both rows' `remove` had the first row's id). `id[k]` is keyed by
   its key and does not count.
@@ -674,18 +676,18 @@ things (and a handler that is sent events needs one anyway).
   element's fields so): `<input checked data-at="…" type="checkbox">`. The page target
   (`events/page.rs`) wrote `data-at type checked`; target first, then the generator sorts the
   names (the address goes where `receive` is).
-- **Inputs are kept by what is read of them** (DESIGN §5 "What is kept", in the evaluator).
-  The runtime gives a thing's input; when nothing reads more of it than its newest few members
+- **Inputs are kept by what is read of them** (DESIGN §5 "What is kept", in the evaluator). The
+  runtime gives a handler's input; when nothing reads more of it than its newest few members
   and its length, each older member is let go of: kept as an event of its kind (`id`) at its
   `place`, every other field the set it is in (`_`). What reads an input, found once from the
   text (`events.rs`, `Reads`): its field and the handler's fields worked out from it (found
   from the library's literal: `steps`, `history`, `sent`, …); a read is bounded when it is
   `.len`, `[n]` with `n` written (`history[1].done`) or a `match` whose arms are list patterns
   with no name for the rest. Any other read in a literal's braces keeps every event for the
-  things made with it (TodoMVC's rows, which walk their `received`); an unbounded field read
-  in the program's own text (`row.received`) keeps every event for every thing; a thing with a
-  rate keeps every event. The newest `2 × depth + 4` are kept (`depth` the deepest bounded
-  read: a step, its copies one and two steps ago, the events of one round). Chosen over
+  handlers made with it (TodoMVC's rows, which walk their `received`); an unbounded field read
+  in the program's own text (`row.received`) keeps every event for every handler; a handler
+  with a rate keeps every event. The newest `2 × depth + 4` are kept (`depth` the deepest
+  bounded read: a step, its copies one and two steps ago, the events of one round). Chosen over
   keeping the members as the input's set: a list holding a set is a set of lists, and every
   field worked out from it became a value not known (each round made views of it).
 - **One step ago, a field nothing reads is the set it is in, once its steps were let go of.**
@@ -697,11 +699,12 @@ things (and a handler that is sent events needs one anyway).
   nothing, `Pressed: { id }`), `sent` is worked out as before, so a host reading `bonus.sent`
   sees every event sent (`event_examples`, `what_a_thing_sent_is_kept_newest_first`); a page's
   `sent` (every `Patch`) is not kept once its `Changed`s are let go of.
-- **An input already given is what the runtime gives** before what its thing hears is worked
+- **An input already given is what the runtime gives** before what its handler hears is worked
   out again (`given_input`): the page's `received` asked `None | in parts` each round, which
   worked the parts out as sets not known (1,800 terms a round on TodoMVC).
-- **The runtime's walk for things passes over the lists of an input** (`received`, `steps`,
-  `history`, `sent`: events and copies, which hold no thing the program makes).
+- **The runtime's walk for values with an identity passes over the lists of an input**
+  (`received`, `steps`, `history`, `sent`: events and copies, which hold no value with an
+  identity that the program makes).
 
 ### Choices taken on branch `board-rows` (2026-12-01; every recommended path)
 

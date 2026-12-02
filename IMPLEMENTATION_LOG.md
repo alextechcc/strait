@@ -8068,6 +8068,22 @@ a field's whole path, fold, library hidden and L, ↑↓, phone scroll and fit: 
 Screenshots (desktop, hover, library folded and hidden, a door, a plain struct, one step,
 phone, phone fitted, dark) in the session's scratchpad `flow-graph/`. Not run: the full tiers.
 
+## 2026-12-01 — The Flow view draws a field's lines only on demand (branch `flow-graph-2`; DESIGN_TYPES §8)
+
+The designer, on `flow-graph`: "it should only show arrows for the main struct names, then
+when you hover over a particular field, it should show that flow." At rest the Flow view now
+draws only the merge lines between the steps' heads; a field's lines (its trunks and taps,
+its whole path) are drawn while it is hovered, tapped or selected (↑↓), and nothing else.
+Hovering or tapping a step's head draws its merge lines strongly and the lines of every field
+it says, coming in and going out (chosen: a step is read as what it takes and what it gives).
+Every field line is still routed in the layout, so showing one moves no struct (`page.html`:
+the field lines `display:none` unless lit; the note under the graph says so).
+
+**Tests**: `hovercard.mjs` (debug server on 8842, capped): no field line drawn at rest
+(kitchen, `hall`), hovering `w` and `receive` draws only their lines, the boxes do not move,
+hovering Thermostat's head draws only lines into and out of it; all pass. No Rust changed.
+Screenshots (rest, hovered fields, a step, phone at rest and with a field tapped) in the
+session's scratchpad `flow-graph-2/`.
 ## 2026-12-01 — f-strings are templates (branch `fstring-template`; OPEN_QUESTIONS 137–139, DESIGN_TYPES §7)
 
 The designer decided 137 (an f-string keeps its holes; `t"…"` merges into it), then on review
@@ -8114,3 +8130,4 @@ cargo-graph `targets_compare`, `error_corpus`, `tree_sitter` (grammar regenerate
 graph tree-sitter`: no change beyond the hand edit), `layout`, `examples` (70); the slow
 `parse_graph_reads_itself`; graph-web `docs`, `inspect`, `notebook`, `waiting` (44). Not run:
 the full tiers.
+||||||| be8b8f9d

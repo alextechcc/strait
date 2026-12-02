@@ -2,12 +2,12 @@
 
 The library's `OrderedMap`: values read by key, kept in the order they were added.
 
-A struct already holds values by name, but it keeps no order: `for` walks its fields by
-name, numbers first and then the rest alphabetically ([Structs](../for/structs.md)), and two
-structs with the same fields are one value, whatever order they were written in. When the
-order things were added in matters (the rows of a table, the lines of a bill, the headers of
-a request), the library's `OrderedMap` keeps it. It is written in the
-[prelude](prelude.md) as a list of pairs and three fields worked out from it:
+A struct already holds values by name, but it keeps no order: `for` walks its fields by name,
+numbers first and then the rest alphabetically ([Structs](../for/structs.md)), and two structs
+with the same fields are one value, whatever order they were written in. When the order the
+entries were added in matters (the rows of a table, the lines of a bill, the headers of a
+request), the library's `OrderedMap` keeps it. It is written in the [prelude](prelude.md) as a
+list of pairs and three fields worked out from it:
 
 ```graph
 OrderedMap: {

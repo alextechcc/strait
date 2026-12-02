@@ -1157,6 +1157,19 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   `data`'s `value`: `[[k, w] for (k: in names): w in of]` with `of` a list). Found probing
   `list-by-maker`; the same before it.
 
+## "Thing" left in code (after branch `plain-words`, 2026-12-01)
+
+The book and design docs no longer use "thing" (CLAUDE.md: plain vocabulary). Left for a code
+rename, best done with the identity-by-path build (question 136), which removes most of them:
+compiler messages (`inputs.rs:328` "…and the thing hears…", quoted in the book's
+`state/receivers.md`; `events.rs:1810` "…neither a thing that handles events…"); the `Host`
+field `things` (`events.graph`, `html.graph`) and the runtime's `ins.things`; test names
+(`identity_kinds_and_things`, `identity_a_thing_inside_a_thing`, `KINDS_AND_THINGS`,
+`a_thing_that_leaves_none_out_is_refused`, `what_a_thing_sent_is_kept_newest_first`); the book
+page file `state/things-in-a-list.md`; comments in `events.graph`, `events.rs`, `inputs.rs`,
+`eval.rs`, `examples/events/*`, `htmx-demo/board.graph`, the targets README and `nested.rs`;
+WALKTHROUGH.md.
+
 ## f-strings are templates: what is left (branch `fstring-template`, OPEN_QUESTIONS 137–139)
 
 - **Question 139's reads** (`x[k]`, a member given by a rule) are a later branch; `format` and
@@ -1172,3 +1185,4 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
 - **graph-web's syntax walks know `f"…"` by its form** (`Template: { … }`: `values.rs`'s roles,
   `definition.rs`'s field places), as the events lowering does (`is_fstring`): a text, whose
   holes are read.
+||||||| be8b8f9d

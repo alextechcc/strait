@@ -21,7 +21,7 @@ down to one node, each step naming the node among its neighbours.
 
 The page itself is the first step, so `[{ place: 0 }, { place: 1 }]` is the second node
 inside a page that has no `key`. Two elements are **the same element** when they are of the
-same kind and known by the same thing, and an element with neither a `key` nor an `id` is
+same kind and known by the same key or id, and an element with neither a `key` nor an `id` is
 known by its place: the third child is the third child. So a list whose rows have keys can
 be put in another order, and each row in the browser is moved, not written again: what was
 typed into it, its focus and its scrolling go with it. A row with no key that changes places
@@ -112,7 +112,7 @@ whose elements are not taken apart.
 
 ## Each part asks for its own command
 
-Comparing the whole page after every event is slow, and a comparison cannot say things like
+Comparing the whole page after every event is slow, and a comparison cannot say
 "fade this row out". So, as Svelte and Solid do, each part of a view that can change asks
 for exactly the command it needs, given its value before (`old`) and now (`new`) and where
 it is (`at`):
@@ -162,15 +162,15 @@ rows_changed: (keyed_changes: {
 //  Insertion: { at: [{ place: 0 }, { place: 2 }], html: li: { key: 4, body: "jam" } }]
 ```
 
-A keyed list's rows are shown with their keys: `ul: { body: keyed_rows: { rows } }` gives
-each row the key it has in the map, so the page and the commands name each row the same way.
-In a `body` a `keyed_rows` is its rows, side by side; on a page that runs on events
-(`BrowserPage`, [The page](../state/the-page.md)) it is one part, watched whole, which asks
-`keyed_changes`. `before` is how many other nodes come before the rows in their element. A
-row that stays and changed inside asks for its own commands, as any other part does. The
-first time a part is asked, `old` is `None` and it asks for nothing: the page's first
-`Insertion` put it in. A row that is a thing (a `Component` with an id of its own) stays the
-thing, shown as its view known by the key, so a click on it goes to it.
+A keyed list's rows are shown with their keys: `ul: { body: keyed_rows: { rows } }` gives each
+row the key it has in the map, so the page and the commands name each row the same way. In a
+`body` a `keyed_rows` is its rows, side by side; on a page that runs on events (`BrowserPage`,
+[The page](../state/the-page.md)) it is one part, watched whole, which asks `keyed_changes`.
+`before` is how many other nodes come before the rows in their element. A row that stays and
+changed inside asks for its own commands, as any other part does. The first time a part is
+asked, `old` is `None` and it asks for nothing: the page's first `Insertion` put it in. A row
+that is a value with an identity (a `Component` with an id of its own) stays the same row,
+shown as its view known by the key, so a click on it goes to it.
 
 On a page, what is inside an element that holds elements each known by a key (or one text,
 or nothing) is watched as one part as well, and asks `inside_changes`, which is `Diff` over
@@ -244,11 +244,11 @@ out. `graph_html::patch::diff` is `Diff` written again in Rust for a page held a
 (for Rust that `graph!` generates, whose `html` is read back as its tree); a test checks
 that the two give the same commands for many pairs of pages. It does not read `on_removed`.
 
-**Clicks.** An element's handler (`onclick: Toggle`) is written alone in the HTML
-(`<button onclick>`), so the browser knows the element listens; the event itself stays in
-the program. `graph-patch.js` reports a click by the element's path from the place the page
-is shown in, the same steps a command's `at` has, with the event's name and the element's
-value. The host (`graph_html::run`) finds the element in the page as it is now, reads its
-handler and hands the event in: to its `to`, else to the nearest thing around the element
-(which must be an `EventHandler`), given what the element sends as `value` when the event
-has a `value` nothing gave ([The page](../state/the-page.md)).
+**Clicks.** An element's handler (`onclick: Toggle`) is written alone in the HTML (`<button
+onclick>`), so the browser knows the element listens; the event itself stays in the program.
+`graph-patch.js` reports a click by the element's path from the place the page is shown in, the
+same steps a command's `at` has, with the event's name and the element's value. The host
+(`graph_html::run`) finds the element in the page as it is now, reads its handler and hands the
+event in: to its `to`, else to the nearest value with an identity around the element (which
+must be an `EventHandler`), given what the element sends as `value` when the event has a
+`value` nothing gave ([The page](../state/the-page.md)).

@@ -1,5 +1,8 @@
 # Handlers and topics
 
+How a program hears what happens: events, the handlers that take them, and topics, lists of
+events that anyone may read.
+
 ## Events and where they go
 
 An **event** is a value carrying the id of its kind:
@@ -13,15 +16,16 @@ carries the text typed. Sent, an event also says where it goes, in its `to`:
 `Increment: { to: counter }`. Arriving, it is given its `place` in the whole run, which never
 changes.
 
-Where an event goes is an **address**: a thing (into its input), or a list of events itself.
+Where an event goes is an **address**: a value with an identity (into its input), or a list of
+events itself.
 
 ```graph
 Address: Entity | [Event; _];
 ```
 
-## A thing that handles events
+## A value that handles events
 
-One type handles events: `EventHandler`, written in the library. A thing writes `receive`,
+One type handles events: `EventHandler`, written in the library. A handler writes `receive`,
 what it hears, as a set: `None`, which it is before any event, and the kinds of event
 (`receive: None | SetTarget | Reading`). The library keeps the rest:
 
@@ -47,13 +51,13 @@ EventHandler: h: {
 };
 ```
 
-- **`received`** is every event the thing heard, newest first, each with its `place`. Nobody
-  narrows it, so it is the thing's **input**: Rust hands events into it, and an event sent
-  inside the program to the thing goes into it. Nothing subscribes and nothing delivers.
+- **`received`** is every event the handler heard, newest first, each with its `place`. Nobody
+  narrows it, so it is the handler's **input**: Rust hands events into it, and an event sent
+  inside the program to the handler goes into it. Nothing subscribes and nothing delivers.
 - **`receive`** is what it hears. Nobody narrows it to one value, so it is its set, what the
-  thing writes. While the program runs, the runtime narrows it at each step to the event the
+  handler writes. While the program runs, the runtime narrows it at each step to the event the
   step is about, and before any event to `None`, so start values go in a `None =>` arm.
-- **`sent`** is every event it sent ([Sending](senders.md)), and **`history[1]`** the thing
+- **`sent`** is every event it sent ([Sending](senders.md)), and **`history[1]`** the handler
   one event ago ([Step by step](machines.md)).
 
 ```graph
@@ -81,17 +85,17 @@ error[E-NEVER]: `name.receive` has no value: before its first event `receive` is
 ```
 
 It is the same with `send`, which is an event or `None`: the set says what the field may be,
-`None` among the rest. A thing that writes no `receive` hears anything, `None` with it.
+`None` among the rest. A handler that writes no `receive` hears anything, `None` with it.
 
 By hand (a test, a `check:`), a handler is given what it received, newest first:
 `(Field: { received: [Typed: { text: "Anna" }, Typed: { text: "Ann" }] }).text` is `"Anna"`.
 
-An event that is not in what a thing hears (an `Increment` sent to a counter whose `receive`
+An event that is not in what a handler hears (an `Increment` sent to a counter whose `receive`
 is `None | OnClick`) is refused, with the error `E-EVENTS-REFUSED`.
 
 ## Only a handler takes events
 
-**An `id` is identity only.** A thing takes events only when it is narrowed by
+**An `id` is identity only.** A value takes events only when it is narrowed by
 `EventHandler`; a plain struct with an id and a list of events in it takes nothing, and an
 event sent to it is the error `E-EVENTS-NOT-HANDLER`:
 
@@ -109,7 +113,7 @@ library's `files`, `clock` and `browser`) goes outside, to the host
 ## Topics
 
 A list of events made at a statement, which nobody narrows, is a **topic**: events sent to it
-go in, and any number of things read it.
+go in, and it may be read from any number of places.
 
 ```graph
 Notice:  { id, text: Str };

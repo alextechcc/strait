@@ -1,6 +1,6 @@
 # Choosing the Rust form
 
-`Name.build.rust: "rust::Path";`, the way to choose the Rust form.
+You may choose the Rust type that keeps a set's values, with `Name.build.rust: "rust::Path";`.
 
 A set's `build.rust` is a setting ([What the compiler makes](what-the-compiler-makes.md#how-a-definition-is-made-build)):
 the Rust type that keeps its values, as Rust writes it. The compiler must use it, and Rust code

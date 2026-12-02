@@ -14,9 +14,10 @@
 //   regex; a length is `Int64: >= 0`;
 // - Flow: each step drawn as its own struct, as written, laid out (ELK) as the merged tree
 //   the steps are, right to left: the value leftmost with every field, the most general
-//   rightmost; a line from each step to each step it narrows; for each field a line from
-//   each statement of it to the nearer one or to the value's row, port to port; no line
-//   crosses a struct; hovering a field lights its lines; a step folded to one line and the
+//   rightmost; a line from each step to each step it narrows, the only lines at rest; for
+//   each field a line from each statement of it to the nearer one or to the value's row, port
+//   to port, drawn only while the field (or a step that says it) is hovered, moving nothing;
+//   no line crosses a struct; a step folded to one line and the
 //   library's steps hidden, kept in the browser with the view;
 // - a list of 100, an endless one stopping at 1 000 members and ↓ showing more;
 // - a value that waits says for what;
@@ -25,8 +26,10 @@
 //   members `Self`, each opening on demand (the running program's card: `tests/all/inspect.rs`);
 // - Enter makes a value the subject with a path at the top, Backspace goes back; C copies;
 // - a click pins the card, Esc closes it; Alt+Enter pins it at the caret;
-// - on a phone a tap opens it pinned as a sheet, both views fit without the page scrolling
-//   sideways; dark mode is legible; nothing throws.
+// - on a phone a tap only places the caret (a tap on a value after ⟶ opens nothing), the ⓘ
+//   beside the name at the caret opens the card pinned as a sheet, both views fit without the
+//   page scrolling sideways (tests/browser/touch.mjs has the rest of a touch screen); dark
+//   mode is legible; nothing throws.
 // With a second argument, screenshots of each case are written there (`after-*.png`).
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -135,20 +138,25 @@ async function graph(page) {
     const nodes = [...g.querySelectorAll(".hc-gn")].map(n => ({ id: n.dataset.n, name: n.dataset.step || "", box: rect(n.querySelector(".hc-gb")), folded: n.classList.contains("folded") }));
     const name = id => nodes.find(n => n.id === id)?.name ?? "?";
     const svg = g.querySelector(".hc-gsvg"), m = svg.getScreenCTM();
-    const lines = [], crossing = [];
+    const lines = [], crossing = [], drawn = [];
     for (const e of g.querySelectorAll(".hc-ge")) {
+      // (a field's lines are drawn only while it is lit: each is measured shown)
+      const shown = getComputedStyle(e).display !== "none";
+      e.style.display = "inline";
       const p = e.querySelector("path"), len = p.getTotalLength();
       let crosses = "";
       for (let d = 0; d <= len && !crosses; d += 3) {
         const q = p.getPointAtLength(d).matrixTransform(m);
         for (const n of nodes) if (n.id !== e.dataset.a && n.id !== e.dataset.b && q.x > n.box.l + 1 && q.x < n.box.r - 1 && q.y > n.box.t + 1 && q.y < n.box.b - 1) crosses = n.name || "the value";
       }
+      e.style.display = "";
       const from = name(e.dataset.a), to = name(e.dataset.b), hot = e.classList.contains("hot");
+      if (shown && !e.classList.contains("hc-gm")) drawn.push({ from, to, f: e.dataset.f || e.dataset.fs || "", tap: e.classList.contains("hc-gtap") });
       if (crosses) crossing.push(`${from}>${to || "value"} ${e.dataset.fs || e.dataset.f || ""} through ${crosses}`);
       if (e.classList.contains("hc-gm")) lines.push({ kind: "m", from, to, f: "", hot });
       else if (e.dataset.fs) for (const f of e.dataset.fs.split(" ")) lines.push({ kind: "f", from, to, f, hot });
     }
-    return { nodes, lines, crossing };
+    return { nodes, lines, crossing, drawn };
   });
 }
 const rowText = async (page, step, f) => ((await card(page).locator(`.hc-gn[data-step="${step}"] .hc-gr[data-f="${f}"]`).textContent().catch(() => "")) || "").replace(/\s+/g, " ").trim();
@@ -180,8 +188,12 @@ const rowText = async (page, step, f) => ((await card(page).locator(`.hc-gn[data
   check(lines("f") === "Room>.area Room>kitchen.h Room>kitchen.w kitchen>.h kitchen>.w", `kitchen flow: a line for each statement of a field, to the nearer one or the value (${lines("f")})`);
   check((await rowText(page, "kitchen", "w")) === "w: 3," && (await rowText(page, "Room", "area")) === "area: w * h,", `kitchen flow: each step as written (${await rowText(page, "kitchen", "w")} / ${await rowText(page, "Room", "area")})`);
   check(g.crossing.length === 0, `kitchen flow: no line crosses a struct (${g.crossing})`);
+  check(g.drawn.length === 0, `kitchen flow: at rest only the lines between the steps are drawn (${JSON.stringify(g.drawn)})`);
+  const boxes = JSON.stringify(g.nodes.map(n => n.box));
   await card(page).locator(".hc-gv .hc-row[data-f='w']").hover(); await page.waitForTimeout(150);
   g = await graph(page);
+  check(g.drawn.length > 0 && g.drawn.every(l => l.f.split(" ").includes("w")) && g.drawn.filter(l => l.tap).length === 2, `kitchen flow: hovering w draws w's lines and nothing else (${JSON.stringify(g.drawn)})`);
+  check(JSON.stringify(g.nodes.map(n => n.box)) === boxes, "kitchen flow: drawing them moves no struct");
   check(g.lines.filter(l => l.hot && l.f === "w").map(l => l.from + ">" + l.to).sort().join(" ") === "Room>kitchen kitchen>" && await card(page).locator(".hc-gtap.hot").count() === 2, `kitchen flow: hovering w lights its path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to)})`);
   await shot(page, "flow-kitchen");
   await card(page).locator('.hc-gtools [data-fold="Room"]').click(); await laid(page);
@@ -310,6 +322,7 @@ async function hoverHall(page) {
     const again = g.lines.filter(l => l.kind === "f" && l.to).map(l => `${l.from}>${l.to}.${l.f}`).sort().join(" ");
     check(/EventHandler>Thermostat\.receive/.test(again) && /Component>hall\.view/.test(again), `hall flow: a field narrowed again has a line from the farther statement to the nearer (${again})`);
     check(g.crossing.length === 0, `hall flow: no line crosses a struct (${g.crossing})`);
+    check(g.drawn.length === 0, `hall flow: at rest no field line is drawn, only the five between the steps (${g.drawn.length})`);
     check(!(await card(page).locator(".hc-gr").allTextContents()).some(x => /\{ [a-z_]+: .*\{/.test(x)), "hall flow: nothing nested written out in a step");
     check(/target: match receive \{\.\.\}/.test(await rowText(page, "Thermostat", "target")), `hall flow: target is Thermostat's, short (${await rowText(page, "Thermostat", "target")})`);
     const hi = await card(page).locator('.hc-gn[data-step="EventHandler"] .hc-gr[data-f="history"]').evaluate(x => [x.textContent, x.title]).catch(() => ["", ""]);
@@ -319,6 +332,11 @@ async function hoverHall(page) {
     g = await graph(page);
     check(g.lines.filter(l => l.hot && l.f === "receive").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ") === "EventHandler>Thermostat Thermostat>value" && await card(page).locator(".hc-gtap.hot").count() === 2, `hall flow: hovering receive lights its whole path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to + "." + l.f)})`);
     check(await card(page).locator(".hc-gr.hot").count() === 2, "hall flow: and its two statements");
+    check(g.drawn.length > 0 && g.drawn.every(l => l.f.split(" ").includes("receive")), `hall flow: only receive's lines are drawn (${JSON.stringify(g.drawn)})`);
+    await card(page).locator('.hc-gn[data-step="Thermostat"] .hc-gh').hover(); await page.waitForTimeout(150);
+    g = await graph(page);
+    check(g.drawn.length > 0 && g.drawn.every(l => l.from === "Thermostat" || l.to === "Thermostat") && g.drawn.some(l => l.from === "EventHandler") && g.drawn.some(l => l.to === ""), `hall flow: hovering a step draws the lines of the fields it says, in and out (${[...new Set(g.drawn.map(l => l.from + ">" + l.to))]})`);
+    await card(page).locator(".hc-gv .hc-row[data-f='receive']").hover(); await page.waitForTimeout(150);
     await shot(page, "flow-hall");
     await card(page).locator("[data-lib]").click(); await laid(page);
     g = await graph(page);
@@ -360,7 +378,15 @@ async function hoverHall(page) {
   await ctx.close();
 }
 
-// ---- a phone: a tap opens the card pinned, as a sheet across the bottom; and dark mode
+// ---- a phone: a tap places the caret, the ⓘ beside the name there opens the card pinned, as
+// a sheet across the bottom; and dark mode
+async function tapInfo(page, x, y) {
+  await page.touchscreen.tap(x, y); await page.waitForTimeout(1200);
+  const b = await page.evaluate(() => { const b = document.getElementById("capinfo"); if (!b || b.hidden) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const none = !(await card(page).isVisible());
+  if (b) await page.touchscreen.tap(b.x, b.y);
+  return { none, info: !!b };
+}
 for (const scheme of ["light", "dark"]) {
   const phone = scheme === "light";
   const { ctx, page, errors } = await open(phone ? { width: 390, height: 844 } : { width: 1300, height: 900 }, scheme);
@@ -370,11 +396,19 @@ for (const scheme of ["light", "dark"]) {
     await page.evaluate(() => { const c = [...document.querySelectorAll(".cell")].find(d => /hall: Thermostat/.test(d.textContent)); c?.scrollIntoView({ block: "center" }); });
     await page.waitForTimeout(800);
     const k = await page.evaluate(() => { let n = 0; for (const pre of document.querySelectorAll(".cell .ed .cm-content")) { const t = pre.textContent; const re = /(^|[^\w])hall(?![\w])/g; let m; while ((m = re.exec(t))) { if (t.slice(m.index + m[1].length).startsWith("hall: Thermostat")) return n; n++; } } return 0; });
+    // a value after ⟶ tapped: no card (a touch screen opens one by the ⓘ only)
+    await page.waitForSelector(".hint .hn", { state: "attached", timeout: 30000 }).catch(() => {});
+    const hn = await page.evaluate(async () => { const h = document.querySelector(".hint .hn"); if (!h) return null; h.scrollIntoView({ block: "center" }); await new Promise(r => setTimeout(r, 400)); const r = h.getBoundingClientRect(); return { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 }; });
+    if (hn) { await page.touchscreen.tap(hn.x, hn.y); await page.waitForTimeout(1500); }
+    check(!!hn && !(await card(page).isVisible()), `phone: a tap on a value after ⟶ opens no card (${JSON.stringify(hn)}, ${await card(page).isVisible()})`);
+    await page.evaluate(() => { const c = [...document.querySelectorAll(".cell")].find(d => /hall: Thermostat/.test(d.textContent)); c?.scrollIntoView({ block: "center" }); });
+    await page.waitForTimeout(800);
     const at = await wordAt(page, "hall", k);
-    await page.touchscreen.tap(at.x, at.y); await page.waitForTimeout(4000);
+    const t = await tapInfo(page, at.x, at.y); await page.waitForTimeout(4000);
+    check(t.none && t.info, "phone: a tap on hall opens no card, and an ⓘ is beside it");
     const c = card(page);
     const box = await c.boundingBox().catch(() => null);
-    check(await c.isVisible() && (await c.getAttribute("data-pinned")) === "1" && box && box.width >= 380 && Math.abs(box.y + box.height - 844) < 3, `phone: a tap opens the card pinned, as a sheet across the bottom (${JSON.stringify(box)})`);
+    check(await c.isVisible() && (await c.getAttribute("data-pinned")) === "1" && box && box.width >= 380 && Math.abs(box.y + box.height - 844) < 3, `phone: the ⓘ opens the card pinned, as a sheet across the bottom (${JSON.stringify(box)})`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "phone: nothing scrolls sideways");
     await shot(page, "phone-flat-hall");
     await card(page).locator('[data-view="flow"]').tap(); await laid(page);
@@ -394,7 +428,7 @@ for (const scheme of ["light", "dark"]) {
       await page.waitForTimeout(300);
       const p = await wordAt(page, w);
       if (!p) { check(false, `phone: found ${w}`); continue; }
-      await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(4000);
+      await tapInfo(page, p.x, p.y); await page.waitForTimeout(4000);
       check(await card(page).isVisible(), `phone: ${w}'s card is shown`);
       if (await card(page).locator('[data-view="flat"][aria-selected="false"]').count()) { await card(page).locator('[data-view="flat"]').tap(); await page.waitForTimeout(500); }
       check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `phone ${w}: nothing scrolls sideways`);

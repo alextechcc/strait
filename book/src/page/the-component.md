@@ -13,7 +13,7 @@ UserProfile: Component: {
 };
 ```
 
-`UserProfile` waits for two things: a database `db`, a map from ids to names, and a
+`UserProfile` waits for two values: a database `db`, a map from ids to names, and a
 `user_id`. Its `view` is the user's name in a `span`. A name that is not in the database is
 `Missing` ([The library](../library/README.md)), and then the id is shown instead, marked so. `{ class }` gives the
 `span` the `class` worked out beside it ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).

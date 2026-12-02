@@ -57,7 +57,7 @@ sets).
   set of the answers (was `never`); a `match` standing for `_` (`declare`) gives `_` through
   `and`/`or`/`not`.
 
-## 1. The core idea: a type and a value are one thing
+## 1. The core idea: a type and a value are both sets
 
 Everything boils down to sets. `{ x: Int32 }` is a type; narrowed to `{ x: 3 }` it is
 data. A field nobody narrows is its set (question 95), so a type is read exactly as a value
@@ -220,7 +220,7 @@ Box:     Checked: { w: Int32, h: Int32, wide: w > 0, tall: h > 0, valid_if: wide
 *Built (branch `types-1`).*
 
 `Sound: { k: true for k in r"type" }` made any field spelt `type` be `true`, a rule over a
-spelling found by the evaluator by its name (`module_rule`). `Checked` says the same thing
+spelling found by the evaluator by its name (`module_rule`). `Checked` says it
 explicitly, so `Sound` and `module_rule` go; each `type: c` becomes `Checked: { valid_if: c
 }` or `c: true`. There is no single module rule: a rule is a statement a struct makes about
 the structs it holds, at any depth, and `graphlang.graph` (prelude, `main.graph`, postlude)
@@ -229,8 +229,8 @@ every value the fields it should have (question 111).
 
 ## 6. The program's text as data
 
-What was written and where is the one thing separate from a type (`5 + 5` and `10` are one
-value, two texts).
+What was written and where is the one part of a value separate from its type (`5 + 5` and `10`
+are one value, two texts).
 
 **Status (branch `syntax-data`, 2026-11-28).** Built: the forms in the prelude (one per kind
 of node of the Rust parser's tree, `SyntaxFile` … `SyntaxDiagnostic`), places relative to the
@@ -399,7 +399,7 @@ what is left".
   struct pattern `{ text: "(" }`: in an arm a struct pattern names its fields (`text`), and two
   of them in one list pattern would ask for the same `text` twice.
 - **Recovery:** a statement that cannot be read is left out and its error (`E-SYNTAX`, the
-  Rust parser's message where it says the same thing, the place in the file) is in `errors`;
+  Rust parser's message where it says the same, the place in the file) is in `errors`;
   the next statement is read from its own first token.
 - **Texts with holes** are read in the language as the Rust parser reads them: the pieces of
   the text, `{{`/`}}` kept, each hole's code lexed and read where it is written, `{x:?}` a
@@ -713,9 +713,9 @@ every event).
   and a page whose rows go back and forth found the values of two clicks ago as twins (the
   diff of TodoMVC's rows); with the cut they were freed and those diffs were worked out again
   (twice the fields a round). Bounded, as the twins held strongly are (`ROUNDS_KEPT`).
-- **The things the runtime's last walk met, and the fields its values had at their last
-  steps, are roots of the event collector** (`ins.things`, `ins.pasts`): the runtime reads them
-  again at the next event.
+- **The values with an identity that the runtime's last walk met, and the fields its values had
+  at their last steps, are roots of the event collector** (`ins.things`, `ins.pasts`): the
+  runtime reads them again at the next event.
 
 ### Choices taken while building `fstring-template` (OPEN_QUESTIONS 137 to 139; recorded here)
 
@@ -1127,10 +1127,14 @@ narrowed through. The choices:
     struct are one ELK edge (a trunk between two ports beside the boxes), with a lane beside
     each box and a tap from the lane to each field's row, port to port, so 21 field lines are
     8 trunks and the layout stays a tree with a few long edges, not a tangle. Each struct is an
-    ELK node as wide as its box and its lanes (a lane 5 px). Field lines are faint by default;
-    hovering or tapping a field (in the value or in a step), or selecting a value's row with
-    ↑↓, lights its trunks, its taps and its statements; hovering or tapping a step's head
-    lights its lines.
+    ELK node as wide as its box and its lanes (a lane 5 px). **Only the merge lines are
+    drawn at rest (branch `flow-graph-2`; the designer: "it should only show arrows for the
+    main struct names, then when you hover over a particular field, it should show that
+    flow").** Hovering or tapping a field (in the value or in a step), or selecting a value's
+    row with ↑↓, draws that field's lines alone (its trunks and its taps, its whole path) and
+    marks its statements; hovering or tapping a step's head draws its merge lines strongly and
+    the lines of every field it says, coming in and going out (what it takes and what it
+    gives). Every field line is still laid out with the rest, so showing one moves nothing.
   - **Controls**: a chip for each step (nearest first) folds it to one line
     (`▸ EventHandler: h: {..} 7 fields`; its lines then leave from its head), as does the ▾
     at its head; "library" (and the key L) hides the steps not written in the cells; "fit"
@@ -1153,6 +1157,32 @@ narrowed through. The choices:
 - **The language server's hover** (`lsp.graph`, `lsp_card_text`) lists the fields flat, in a
   code block after the kind line: each field once, `name: what the step that narrows it last
   says  // step`, the most specific step first.
+- **A touch screen: the ⓘ beside the name at the caret (branch `touch-cursor`, 2026-12-01).**
+  The designer, on a phone: "when you tap to move your cursor, it cancels that due to showing
+  the hover over", and "just scrolling and swiping around opens it up". The end of a touch
+  (a tap, and a scroll or a swipe alike) opened the card at the caret 400 ms later, pinned,
+  and the card took the focus: the keyboard closed and the caret was lost; the mouse events a
+  browser sends after a tap opened the hover card as well. Now a touch screen has no hover:
+  - Nothing opens a card from a touch: a tap, a scroll, a swipe, a drag or a finger passing
+    over a name. The hover card follows a mouse only (`pointermove` whose `pointerType` is
+    `mouse`, never the mouse events that follow a tap), and a tap on a value after ⟶ opens
+    nothing (a click still pins it). A tap places the caret and keeps the keyboard, as in any
+    editor on a phone.
+  - The one deliberate way in is a small **ⓘ just above the end of the name at the caret**,
+    shown after a tap (not after a scroll or a swipe), following the caret, gone while typing
+    (back at the next tap) and when the editor loses the focus. Tapping it opens that name's
+    card. Chosen over a long press, which is the phone's own (selecting text, and the name's
+    menu here), so the two fight; and over "a tap on a name while the editor is not focused",
+    which takes away the very tap that starts editing. The ⓘ steals no tap and says what it
+    does.
+  - On a touch screen with no hover (`(hover: none) and (pointer: coarse)`) or a narrow
+    window, the card is a **sheet across the bottom**: full width, at most 70% of the height,
+    a grip at its top; a swipe down closes it (from its head, or anywhere while what it holds
+    is scrolled to the top; a sideways swipe stays the Flow steps' scroll), as does a tap
+    outside it (that tap places the caret too). Fields and Flow both work in it, Flow
+    scrolling sideways inside it. Scrolling the page neither opens nor moves it.
+  - A desktop is unchanged: hovering opens the card, a click places the caret, Ctrl/Cmd+click
+    and Alt+Enter pin it. The checks are `tests/browser/touch.mjs`.
 
 ### Choices taken while building `tree-sitter` (no question needed; recorded here)
 
@@ -1251,7 +1281,7 @@ narrowed through. The choices:
     part of the compiler that catches an error may try another way and find something
     else from it, so once the request is cancelled nothing more is kept (`Ev::keeps`):
     no field memo (neither a value nor the error: an `E-CANCELLED` kept as a field's
-    answer was the first thing the tests caught), no name's value, no member of a list
+    answer was the first failure the tests caught), no name's value, no member of a list
     worked out a member at a time, no struct's strict state, no walk, no list fit, no
     pattern memo, no "this file checked clean". Emptying a memo is always safe (a memo
     only saves work), so these are the stores, not every cache.

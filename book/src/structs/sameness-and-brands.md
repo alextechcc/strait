@@ -63,7 +63,7 @@ kinds: { events: [{ id: Id }; _], value: [e.id for e in events] };
 seen: (kinds: { events: [clicked, OnKey: { target: "a", key: "x" }] }).value;
 ```
 
-Written on a value rather than a definition, `{ id }` makes one particular thing
+Written on a value rather than a definition, `{ id }` makes one particular value
 (`front_door: Door: { id }`), and inside a `for`, `id[k]` makes one per key: [Identity](identity.md).
 
 In Rust ([What the compiler makes](../rust/what-the-compiler-makes.md)) a kind's id is a

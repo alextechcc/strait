@@ -607,7 +607,14 @@
     background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgb(0 0 0 / .18); padding:8px 10px 6px; font-size:13px; outline:none; }
   #hovercard.wide { width:min(1040px, calc(100vw - 16px)); }
   #hovercard[data-pinned] { box-shadow:0 10px 34px rgb(0 0 0 / .26); border-color:color-mix(in srgb, var(--accent) 45%, var(--line)); }
-  #hovercard.sheet { left:0 !important; right:0; top:auto !important; bottom:0; width:100vw; max-height:70vh; border-radius:12px 12px 0 0; }
+  #hovercard.sheet { left:0 !important; right:0; top:auto !important; bottom:0; width:100vw !important; max-height:70vh; border-radius:12px 12px 0 0; padding-top:18px; transition:transform .18s ease-out; }
+  #hovercard.sheet.dragged { transition:none; }
+  /* the sheet's grip: a swipe down closes it */
+  #hovercard.sheet::before { content:""; position:absolute; left:50%; top:6px; width:38px; height:4px; margin-left:-19px; border-radius:2px; background:var(--line); }
+  /* a touch screen: the ⓘ beside the name at the caret opens its card (a tap only places the caret) */
+  #capinfo { position:absolute; z-index:6; width:28px; height:28px; min-height:0; padding:0; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font:600 16px/1 system-ui, sans-serif; color:var(--accent); background:var(--card); border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow:0 2px 7px rgb(0 0 0 / .2); touch-action:manipulation; -webkit-user-select:none; user-select:none; }
+  #capinfo[hidden] { display:none; }
   #hovercard .hc-head { display:flex; gap:4px 8px; align-items:baseline; flex-wrap:wrap; }
   #hovercard[data-pinned] .hc-head { cursor:move; }
   #hovercard .hc-name { font-weight:700; }
@@ -689,13 +696,14 @@
   #hovercard .hc-ge .hc-gah { fill:var(--c, var(--muted)); stroke:none; }
   #hovercard .hc-gm path { stroke:var(--muted); stroke-width:1.6; }
   #hovercard .hc-gm .hc-gah { fill:var(--muted); }
-  #hovercard .hc-gf { opacity:.42; }
-  @media (prefers-color-scheme: dark) { #hovercard .hc-gf { opacity:.55; } }
-  #hovercard .hc-gf path { stroke-width:1; }
-  #hovercard .hc-graph.lit .hc-gf { opacity:.12; }
-  #hovercard .hc-graph.lit .hc-gm { opacity:.45; }
-  #hovercard .hc-graph .hc-ge.hot { opacity:1; }
-  #hovercard .hc-ge.hot path { stroke-width:2; }
+  /* (the field lines are laid out with the rest, so that showing them moves nothing, and
+     drawn only for the field or step lit) */
+  #hovercard .hc-gf { display:none; }
+  #hovercard .hc-gf.hot { display:inline; }
+  #hovercard .hc-gf path { stroke-width:1.8; }
+  #hovercard .hc-graph.lit .hc-gm { opacity:.55; }
+  #hovercard .hc-graph .hc-gm.hot { opacity:1; }
+  #hovercard .hc-gm.hot path { stroke-width:2.2; }
   #hovercard .hc-gnote { color:var(--muted); font:11.5px system-ui, sans-serif; margin-top:3px; }
   #hovercard .hc-foot { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; margin-top:6px; color:var(--muted); font:11.5px system-ui, sans-serif; }
   #hovercard .hc-foot button { border:0; background:none; padding:0 3px; color:var(--accent); font:inherit; }
@@ -1976,11 +1984,19 @@ function queueCompletion(ta) {
 }
 
 // ---- show definition: Ctrl+click (Cmd+click on a Mac) or Alt+Enter on a word, or a cell's
-// "def" button for the word at the caret (a phone: long-press stays the browser's selection).
+// ⓘ beside the name at the caret on a touch screen (a long press stays the phone's selection).
 // A plain click or tap places the caret as always. The server finds the definition with the
 // compiler (`/api/definition`); the hover card opens pinned at the word, over the cells.
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const modHeld = e => MAC ? e.metaKey : e.ctrlKey;
+// A touch screen has no hover: nothing opens a card from a touch (a tap, a scroll, a swipe,
+// a finger passing over a name), nor from the mouse events a browser sends after a tap. The
+// card there is opened by the ⓘ beside the name at the caret (`capInfo`, DESIGN_TYPES §8).
+let touchAt = 0;
+for (const ev of ["touchstart", "touchend"]) document.addEventListener(ev, () => { touchAt = Date.now(); }, { capture:true, passive:true });
+const fromTouch = e => e?.pointerType === "touch" || e?.pointerType === "pen" || !!e?.sourceCapabilities?.firesTouchEvents || Date.now() - touchAt < 1000;
+// a pointer that hovers: a mouse's move (never a finger's, nor the mouse events after a tap)
+const hovering = e => e.pointerType === "mouse" && !fromTouch(e);
 document.querySelectorAll(".modkey").forEach(k => k.textContent = MAC ? "⌘" : "Ctrl");
 const isWord = ch => /[A-Za-z0-9_]/.test(ch || "");
 const chars = (s, n) => Array.from(s.slice(0, n)).length;        // a UTF-16 index in characters
@@ -2863,9 +2879,10 @@ function drawPreviews(focusPath) {
   if (focusPath) reveal(focusPath, false);   // a redraw never moves the page
 }
 // A value's card: the whole value (a struct's fields open and close). Hovering a value opens
-// it as hovering a word does; a click pins it (it stays until a click elsewhere or Esc).
+// it as hovering a word does; a click pins it (it stays until a click elsewhere or Esc). A
+// tap does neither: a touch screen opens a card by the ⓘ at the caret.
 $("cells").addEventListener("click", e => {
-  const hn = e.target.closest?.(".hint .hn"); if (!hn || e.target.closest(".inslot")) return;
+  const hn = e.target.closest?.(".hint .hn"); if (!hn || e.target.closest(".inslot") || fromTouch(e)) return;
   valueCard(hn, true);
 });
 function isOpen(p, dflt) { return p in treeOpen ? treeOpen[p] : dflt; }
@@ -5496,9 +5513,12 @@ function queueSelect(ta) {
   selTimer = setTimeout(() => { if (ta.contains(document.activeElement) && ta.selectionStart === ta.selectionEnd) selectAt(ta.closest(".cell"), ta.selectionStart); }, 250);
 }
 $("cells").addEventListener("mouseup", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta && e.button === 0 && !modHeld(e)) queueSelect(ta); });
-$("cells").addEventListener("touchend", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta) { queueSelect(ta); setTimeout(() => cardAtCaret(ta), 400); } });
+let touchMoved = false;
+$("cells").addEventListener("touchstart", () => { touchMoved = false; }, { passive:true });
+$("cells").addEventListener("touchmove", () => { touchMoved = true; }, { passive:true });
+$("cells").addEventListener("touchend", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta && !touchMoved) { queueSelect(ta); infoTyping = false; setTimeout(() => capInfo(ta), 300); } });
 $("cells").addEventListener("keyup", e => { const ta = e.target.closest?.(".cell .cm-editor"); if (ta && /^(Arrow|Home|End|Page)/.test(e.key)) queueSelect(ta); });
-$("cells").addEventListener("input", () => { clearOcc(); clearDiagMarks(); diagnostics = []; toolAsked++; selAsked++; hideCard(); });
+$("cells").addEventListener("input", () => { clearOcc(); clearDiagMarks(); diagnostics = []; toolAsked++; selAsked++; hideCard(); infoTyping = true; hideInfo(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { hideCard(); hideMenu(); if (selection) clearSelection(); }
 });
@@ -5767,7 +5787,8 @@ document.addEventListener("pointerdown", e => {
   if (!cardPinned() || e.target.closest?.(".hint .hn")) return;
   hideCard();
 });
-const isPhone = () => matchMedia("(max-width: 600px)").matches || matchMedia("(pointer: coarse)").matches && innerWidth < 760;
+// a phone or a touch screen with no hover: the card is a sheet across the bottom
+const isPhone = () => matchMedia("(max-width: 600px)").matches || matchMedia("(hover: none) and (pointer: coarse)").matches || matchMedia("(pointer: coarse)").matches && innerWidth < 760;
 // A card next to `rect`: below it or above it, whichever has more room, never over the line
 // itself nor past the window's edges; a value taller than that room scrolls inside the card.
 function placeCard(c, rect) {
@@ -5802,6 +5823,29 @@ function cardEl() {
       addEventListener("pointermove", move); addEventListener("pointerup", up);
       e.preventDefault();
     });
+    // the sheet (a phone): a swipe down closes it, from its grip and head, or from anywhere
+    // while what it holds is scrolled to the top; a sideways swipe stays the steps' scroll
+    let sx = null, sy = null, sdy = 0, sdrag = false;
+    c.addEventListener("touchstart", e => {
+      sx = sy = null; sdrag = false; sdy = 0;
+      if (!c.classList.contains("sheet") || e.touches.length !== 1) return;
+      if (c.scrollTop > 0 && !e.target.closest(".hc-head")) return;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+    }, { passive:true });
+    c.addEventListener("touchmove", e => {
+      if (sy == null) return;
+      const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+      if (!sdrag) { if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) || dy < -8) { sy = null; return; } if (dy > 8) sdrag = true; else return; }
+      sdy = Math.max(0, dy); c.classList.add("dragged"); c.style.transform = `translateY(${sdy}px)`;
+      if (e.cancelable) e.preventDefault();
+    }, { passive:false });
+    const swipeEnd = () => {
+      if (sy == null || !sdrag) { sy = null; return; }
+      sy = null; sdrag = false; c.classList.remove("dragged");
+      if (sdy > Math.min(90, c.offsetHeight / 4)) { const was = card; c.style.transform = "translateY(100%)"; setTimeout(() => { if (card === was) hideCard(); }, 180); }
+      else c.style.transform = "";
+    };
+    c.addEventListener("touchend", swipeEnd); c.addEventListener("touchcancel", swipeEnd);
   }
   return c;
 }
@@ -6067,9 +6111,9 @@ function cardTreeHtml(r, rows) {
 // left. The steps are a merged tree (each says the steps it narrows, `narrows`): ELK's layered
 // layout places them right to left, the most general on the right, with orthogonal lines that
 // never cross a struct. A line from each step to each step it narrows, and to the value from
-// the nearest; for each field, a faint line from each statement of it to the nearer statement
-// that narrows it again, or to the value's row: hovering or tapping a field (or a step) draws
-// its lines strongly. A step folds to one line; the library's steps hide. Laid out only when
+// the nearest, always drawn; for each field, a line from each statement of it to the nearer
+// statement that narrows it again, or to the value's row, laid out with the rest but drawn
+// only while that field (or a step that says it) is hovered, tapped or selected. A step folds to one line; the library's steps hide. Laid out only when
 // the Flow view is drawn, in ELK's Web Worker; a layout is kept for the same shapes.
 function cardFlowModel(r, rows) {
   const steps = (r.flow || []).map((s, i) => ({ ...s, i, id:"s" + i }));
@@ -6155,7 +6199,7 @@ function cardFlowHtml(r, rows) {
     html += `</div></div>`;
   }
   html += `<svg class="hc-gsvg" aria-hidden="true"></svg></div></div></div>`;
-  html += `<div class="hc-gnote"><span class="hc-gmore" hidden>Scroll sideways for the steps, or fit them. </span>Hover or tap a field or a step: its lines light up. ▾ folds a step to one line.</div>`;
+  html += `<div class="hc-gnote"><span class="hc-gmore" hidden></span></div>`;
   return html;
 }
 // The ELK graph of the card's flow as drawn. The field lines from one step to one struct
@@ -6269,7 +6313,7 @@ function cardFlowApply(g, laid, made) {
     const fy = t.from.map(y => A.y + y), ty = t.to.map(y => B.y + y);
     const lane = (x, ys) => `M${x},${Math.min(...ys)} L${x},${Math.max(...ys)}`;
     const attrs = `data-a="${t.a}" data-b="${t.b}" style="--c:${t.c}"`;
-    // (the lanes faint with the trunk; a field lit lights its trunk and its own taps, each
+    // (the lanes shown with a step lit; a field lit shows its trunk and its own taps, each
     // with the part of the lane between its row and the trunk)
     back += `<g class="hc-ge hc-gf" ${attrs}><path d="${lane(xa, [ya, ...fy])} ${lane(xb, [yb, ...ty])}"/></g>`;
     back += `<g class="hc-ge hc-gf" ${attrs} data-fs="${esc(t.fields.join(" "))}"><path d="${trunk}"/></g>`;
@@ -6548,8 +6592,8 @@ function wordRect(d, a, b) { return rangeRects(d.querySelector(".cm-editor"), a,
 // or the card, and goes when the pointer has left them all for a moment (or on Esc, or a
 // click elsewhere).
 const CARD_REST = 350, CARD_GRACE = 300;
-$("cells").addEventListener("mousemove", e => {
-  if (modHeld(e) || e.buttons || cardPinned()) return;
+$("cells").addEventListener("pointermove", e => {
+  if (!hovering(e) || modHeld(e) || e.buttons || cardPinned()) return;
   const hn = e.target.closest?.(".hint .hn");
   if (hn) {
     if (e.target.closest(".inslot")) return;
@@ -6572,19 +6616,57 @@ $("cells").addEventListener("mousemove", e => {
     openCard(d, i, false);
   }, CARD_REST);
 });
-$("cells").addEventListener("mouseleave", () => { clearTimeout(cardTimer); cardHide = setTimeout(hideHoverCard, CARD_GRACE); });
+$("cells").addEventListener("pointerleave", e => { if (!hovering(e)) return; clearTimeout(cardTimer); cardHide = setTimeout(hideHoverCard, CARD_GRACE); });
 // a card drawn again smaller may no longer be under the pointer, and then no `mouseleave`
 // tells that the pointer has gone: a move anywhere outside the card and the cells does
-document.addEventListener("mousemove", e => {
-  const c = $("hovercard"); if (!c || c.hidden || cardPinned() || e.target.closest?.("#hovercard, #cells")) return;
+document.addEventListener("pointermove", e => {
+  const c = $("hovercard"); if (!c || c.hidden || cardPinned() || !hovering(e) || e.target.closest?.("#hovercard, #cells")) return;
   clearTimeout(cardHide); cardHide = setTimeout(hideHoverCard, CARD_GRACE);
 });
-// a tap on a phone opens the card, pinned, as a sheet across the bottom
-function cardAtCaret(ta, clicked) {
-  if (!clicked && matchMedia("(pointer: fine)").matches) return;
-  const d = ta.closest(".cell"), i = ta.selectionStart; if (!wordAround(ta.value, i)) return;
-  openCard(d, i, true);
+// A touch screen: a tap places the caret and keeps the keyboard, as in any editor on a phone.
+// The name at the caret gets a small ⓘ just above its end; a tap on it opens the name's card,
+// pinned, as a sheet across the bottom (a swipe down or a tap outside closes it). It goes
+// while typing (it comes back with the next tap) and when the editor loses the focus. A long
+// press stays the phone's own (selecting text) and the name's menu.
+let infoBtn = null, infoTyping = false;
+function infoEl() {
+  if (infoBtn) return infoBtn;
+  const b = document.createElement("button");
+  b.type = "button"; b.id = "capinfo"; b.textContent = "ⓘ"; b.tabIndex = -1; b.hidden = true;
+  b.setAttribute("aria-label", "the value of the name at the caret");
+  // (the editor keeps the focus and its caret until the card opens)
+  b.addEventListener("pointerdown", e => e.preventDefault());
+  b.addEventListener("mousedown", e => e.preventDefault());
+  b.addEventListener("click", e => {
+    e.stopPropagation();
+    const d = b.closest(".cell"), ta = d?.querySelector(".cm-editor"); hideInfo();
+    if (ta && wordAround(ta.value, ta.selectionStart)) openCard(d, ta.selectionStart, true);
+  });
+  return infoBtn = b;
 }
+function hideInfo() { if (infoBtn) infoBtn.hidden = true; }
+function capInfo(ta) {
+  const d = ta?.closest(".cell");
+  if (!d || d.classList.contains("mdcell") || !ta.isEditing?.() || infoTyping || ta.selectionStart !== ta.selectionEnd) { hideInfo(); return; }
+  const wd = wordAround(ta.value, ta.selectionStart), q = wd && rangeRects(ta, wd[0], wd[1])[0];
+  if (!q) { hideInfo(); return; }
+  const ed = d.querySelector(".ed"), b = infoEl();
+  if (b.parentElement !== ed) ed.append(b);
+  b.hidden = false;
+  const base = ed.getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight;
+  b.style.left = Math.max(0, Math.min(q.right - base.left - 4, ed.clientWidth - w)) + "px";
+  b.style.top = (q.top - base.top - h + 4) + "px";
+}
+// the caret moved some other way (a key, a fix): the ⓘ follows it, on a touch screen only
+document.addEventListener("selectionchange", () => {
+  if (!infoBtn || infoBtn.hidden) return;
+  const ta = document.activeElement?.closest?.(".cell .cm-editor");
+  if (!ta) { hideInfo(); return; }
+  requestAnimationFrame(() => capInfo(ta));
+});
+document.addEventListener("focusout", () => setTimeout(() => { if (!document.activeElement?.closest?.(".cell .cm-editor")) hideInfo(); }, 0));
+addEventListener("resize", () => { const ta = infoBtn?.closest(".cell")?.querySelector(".cm-editor"); if (ta && !infoBtn.hidden) capInfo(ta); });
+document.addEventListener("mousedown", e => { if (!fromTouch(e) && !e.target.closest?.("#capinfo")) hideInfo(); }, true);
 // a value after ⟶: its card, the path from the name it is a value of
 function valueCard(hn, pin) {
   const p = hn.dataset.p; if (!p) return;

@@ -193,7 +193,7 @@ below: (holds: { of: Ring: { ..naturals } }).broken;
 // ["neg_closed", "sub_closed"]: -2 is below 0
 ```
 
-Three things this says plainly:
+This says three points plainly:
 
 - **An `F64` is in no family.** Its `+` rounds, so it does not group freely, and the `F64`
   that holds `NotANumber` is not equal to itself. `F64` and `F32` have the eight operators,

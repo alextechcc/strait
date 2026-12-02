@@ -17,12 +17,12 @@ has:     kitchen.names;  // ["area", "floor", "h", "names", "w"]
 
 `r: { … }` is the pattern that names a value, `x: Set` ([Taking apart](../data/taking-apart.md)), written on the
 right of a statement: `Room` is every value `r` that is in the braces, and the braces may
-say things about `r`. So `r` is not `Room`, the set. It is **the one value being looked
+make statements about `r`. So `r` is not `Room`, the set. It is **the one value being looked
 at**, whichever it is: for `kitchen` it is `kitchen`, with its `floor`, although `Room` was
 written before anybody thought of a floor.
 
 - **`r.w` is the field `w` of the value.** Where the braces write `w`, `r.w` and `w` are the
-  same thing. A field read by name is one the definition says the value has, as anywhere
+  same value. A field read by name is one the definition says the value has, as anywhere
   else: `Room` itself is a value that is checked, so `r.floor` does not build unless the
   braces say what `floor` is. What nobody can name ahead is reached by walking.
 - **`for k: v in r` walks every field the value has** ([Walking with for](../for/structs.md)), the computed ones and
@@ -39,7 +39,7 @@ written before anybody thought of a floor.
 
 ## Where the name is written, and what makes it one
 
-The name is the first thing in a chain of `:`s: `r: { … }`, `e: Html: { … }`. It is a new
+The name comes first in a chain of `:`s: `r: { … }`, `e: Html: { … }`. It is a new
 name when nothing of that spelling is in scope and something after it reads it. Otherwise
 the statement means what it always did:
 
@@ -51,7 +51,7 @@ Tall: Rom: { h: 10 };   // error: nothing called `Rom` is here: did you mean `Ro
 `Rom` is not taken for a new name, because nothing reads it. The name is in scope in the
 braces of that chain and in every struct written inside them, where it still means
 the outer value; a struct inside may give itself a name of its own. A name that is also
-written as a field of the same braces is refused: one name means one thing in a scope.
+written as a field of the same braces is refused: one name has one meaning in a scope.
 
 The name follows the definition wherever it goes. In a copy (`{ ..Room, floor: "oak" }`,
 [Copying](../set-operations/copying.md)) it is the copy. In a rule ([Rules](../for/rules.md)) it is the value whose field the rule is
@@ -68,7 +68,7 @@ over: Budget: { limit: 100, hotel_cost: 120 };
 
 ## A value with one stored field
 
-A type of yours often keeps one thing and works the rest out from it. With a name for the
+A type of yours often keeps one value and works the rest out from it. With a name for the
 value, every such field is written in the type, and a field may be the value itself:
 
 ```graph

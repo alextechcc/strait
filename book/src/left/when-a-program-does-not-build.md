@@ -100,7 +100,7 @@ error[E-NEVER]: `k.w` has no value: `"wide"` (line 3) is not in `Int32` (line 1)
 ```
 
 An operator a value has no field for names the operator and the value, and says how the same
-thing is written here:
+operation is written here:
 
 ```text
 error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since some value of its set has no field `add`
@@ -113,7 +113,7 @@ error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since some value of its set
 ```
 
 A name or a field nothing defines is answered with the one it is a slip of (``help: did you
-mean `width`?``), or with what the same thing is called here when the word is another
+mean `width`?``), or with what the same idea is called here when the word is another
 language's: `xs.length` is `xs.len`, `null` is a set with the id `None` in it, `if` is a
 `match`, and `a = 3` is `a: 3`.
 

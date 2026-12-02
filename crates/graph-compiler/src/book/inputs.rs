@@ -255,7 +255,7 @@ impl Ev {
     /// The `receive` of a value made with the library's `EventHandler`: what it hears is a
     /// set nobody narrows to one value (the kinds it writes, `hearing`), an input narrowed at
     /// each step to the event the step is about, the newest of its `steps` (`steps[0]`), and
-    /// before any event to `None` (book, "A thing that handles events"). `None` is one of
+    /// before any event to `None` (book, "A value that handles events"). `None` is one of
     /// the values it may be given only when the thing writes it in what it hears (`receive:
     /// None | Push`, as `send` is an event or `None`): a thing that does not has no value
     /// before its first event. While the program runs the runtime narrows it so, as it gives

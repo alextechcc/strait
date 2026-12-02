@@ -1,9 +1,9 @@
 # One of several
 
-What is stored for a value that is one of several things. `area_of` is from [Proving a field is there](../match/proving-a-field-is-there.md).
+What is stored for a value that is one of several alternatives. `area_of` is from [Proving a field is there](../match/proving-a-field-is-there.md).
 
-When a value is one of several known things, what is stored is which one. To make a
-choice that can never be two things at once, give each alternative a field that differs:
+When a value is one of several known alternatives, what is stored is which one. To make a
+choice that can never be two of them at once, give each alternative a field that differs:
 
 ```graph
 Inc:  { kind: "inc", x: Int32, result: x + 1 };

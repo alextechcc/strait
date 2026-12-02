@@ -1,7 +1,7 @@
 # Step by step: `history`
 
 A value that follows from its own earlier value is a fold over the steps it reads. A handler
-reads the thing one event ago as `history[1]`, and says what each step makes of it, with a
+reads itself one event ago as `history[1]`, and says what each step makes of it, with a
 `None =>` arm for the start, before any event (`None` is in what it hears, written as the
 kinds are):
 
@@ -37,14 +37,14 @@ The kind holds the logic, and each door steps on its own input. `[s, _] => s` is
 a `Push` while locked changes nothing. By hand, a door is given what it received, newest
 first: two pushes and a lock leave it locked.
 
-`history` is the thing after each step, newest first: `history[0]` is the thing now,
-`history[1]` the thing given its steps but the newest, `history[-1]` the thing before any
-step. A copy keeps its ids, so `front_door.history[1]` is the front door, one step ago. It
+`history` is the handler after each step, newest first: `history[0]` is the handler now,
+`history[1]` the handler given its steps but the newest, `history[-1]` the handler before
+any step. A copy keeps its ids, so `front_door.history[1]` is the front door, one step ago. It
 reads as Haskell's `door (e : older) = step (door older) e`, with `receive` for `e` and
 `history[1]` for the result over the older steps. There is no start event: `None` is the
 start.
 
-A field may also take apart `steps`, what the thing steps over (its `received`, or what its
+A field may also take apart `steps`, what the handler steps over (its `received`, or what its
 rate leaves of it), with a base case for each history too short to go on:
 `count: match steps { [] => 0, [c, ..] => history[1].count + c.n }`.
 
@@ -91,7 +91,7 @@ make `0.9600000000000001f64`, not `0.96`. A filter for exact readings and float 
 writes `Reading: { id, value: Number | F64 }` and `initial: Number | F64`: an exact reading
 keeps the value exact until the first float reading, after which it is an `F64`.
 
-**One step ago is as it was then.** A thing the runtime runs is, one step ago, the value it
+**One step ago is as it was then.** A handler the runtime runs is, one step ago, the value it
 was at its previous step: for a door, which is worked out from its steps alone, that is the
 value given the older steps; for a value that reads the rest of the program, it is what it
 read then (`OPEN_QUESTIONS.md` 102).
