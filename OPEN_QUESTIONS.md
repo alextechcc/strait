@@ -7958,6 +7958,20 @@ and `startWith(x)`, the start put into the stream itself.
 
 ---
 
+**Direction from the designer (2026-12-01):** "ok do event(s) and state(s) for now as a
+direction". The names are a pair, singular for this step and plural for every step so far:
+
+| | this step | every step so far |
+| --- | --- | --- |
+| the event | `event` (`Init` at the start) | `events` (`Init` not counted) |
+| the value before it | `state` | `states` (today's `history`) |
+
+`count: match event { Init => 0, Click => state.count + 1 }`. A bare kind in a pattern is
+matched as that set (`Init =>`, not `_: Init =>`); a name in a pattern only where the event's
+fields are read (`k: KeyDown => k.value`). This replaces the design pass's `on`, `latest`,
+`previous` and `history`. Which events a value takes is still question 134; the designer's
+options are written there.
+
 ## 136. Identity with no `id`: which definitions are kinds, which places take events, and how an event leaves with no `to` (raised 2026-12-01 by the designer's direction in question 133; DESIGN_EVENTS.md section 10.5)
 
 **What it is.** Today one word gives identity: `id`, a value unique to where it is written.
