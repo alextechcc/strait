@@ -7679,6 +7679,14 @@ shouldn't use it - I guess unless you're doing like bold and italic and stuff."
 - **Direct HTML stays but is for small inline markup** (bold, italic, a line break), not for
   building pages; the book says so.
 - Not a single model: state stays with each handler (the Elm design doc, same day).
+- **No `onclick` and such.** The designer: "and in that sense - you wouldn't use onclick and
+  such, you'd use receive and specify the events you listen do". An element or component
+  receives the browser's events it lists in its `receive`, like any handler. This answers
+  decision 4 of the identity and events page against its recommendation (elements sending
+  through `on…` fields), and goes back towards the 2026-11-30 decision that every element is
+  an `EventHandler`. The design pass must show how a click inside a component reaches the
+  value that cares about it (the designer's earlier worry that the simple cases then make an
+  event only to receive it again).
 
 Before building: a design pass writes the exact shape (the tag, `children` vs `body`,
 `attrs`/`class` on plain elements too, `BrowserPage`, keys, events and identity under the
