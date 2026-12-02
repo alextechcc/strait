@@ -601,6 +601,9 @@ pub struct FieldWork {
 }
 
 /// A read of a field of a struct left by the tail of a field's work (`Ev::tail_req`).
+/// The literals a check of a struct is known by (`strict.rs`, `checking`).
+pub type CheckKeys = smallvec::SmallVec<[usize; 4]>;
+
 pub struct TailRead {
     sv: Rc<StructV>,
     f: String,
@@ -4126,6 +4129,10 @@ impl Ev {
         // (most chains are a step or two: kept on the stack)
         let mut works: smallvec::SmallVec<[FieldWork; 2]> = smallvec::smallvec![first];
         let mut reads: smallvec::SmallVec<[(TailRead, Vec<TailSet>); 2]> = smallvec::SmallVec::new();
+        // the checks a read one level deeper would begin of the structs read (`chain_check`),
+        // each inside those begun around it: its keys, the struct, and which read it is (at most
+        // `MAX_NEST` of them)
+        let mut begun: Vec<(CheckKeys, Rc<StructV>, usize)> = Vec::new();
         let mut r = r;
         // the value of the last read, when it was there without work (kept, or given)
         let mut last: Option<R<V>> = None;
@@ -4144,17 +4151,37 @@ impl Ev {
                 }
             };
             let t = TailRead { sv, ..t };
-            // the fields the struct is given where it is made (`{ n: ^n - 1 }`), which its
-            // read would work out first when it needs the struct, worked out first here too
-            // (most are read by the step anyway): when one fails or is empty, the struct is
+            // a read one level deeper needs the struct first, and so begins its check inside
+            // the checks begun around it (`struct_state`), where a struct of a definition being
+            // checked is taken as having a value
+            let check = self.chain_check(&t.sv, &begun);
+            // that check works out the fields the struct is given where it is made (`{ n: ^n -
+            // 1 }`): worked out so here too, before the read goes on; when one is empty or
+            // fails, or the check is decided already as one that may be empty, the struct is
             // read as a read one level deeper reads it, and is empty or fails there as it
             // would (`n: n + 1`, which needs itself, no longer goes on without end until the
             // budget is spent)
-            if self.given_field_fails(&t.sv, &t.f, span) {
-                let v = self.read_struct_field(t.sv.clone(), &t.f, span);
-                reads.push((t, sets));
-                last = Some(v);
-                break;
+            let (keys, decided) = match check {
+                super::strict::ChainCheck::Begins(k) => (Some(k), false),
+                super::strict::ChainCheck::MayBeEmpty => (None, true),
+                super::strict::ChainCheck::Not => (None, false),
+            };
+            if keys.is_some() || decided {
+                let n = self.push_chain_checks(&begun, usize::MAX);
+                let fails = match &keys {
+                    Some(k) => self.given_fields_fail(&t.sv, k, &t.f, span),
+                    None => true,
+                };
+                let v = fails.then(|| self.read_struct_field(t.sv.clone(), &t.f, span));
+                self.pop_chain_checks(n);
+                if let Some(k) = keys {
+                    begun.push((k, t.sv.clone(), reads.len()));
+                }
+                if let Some(v) = v {
+                    reads.push((t, sets));
+                    last = Some(v);
+                    break;
+                }
             }
             match self.field_begin(&t.sv, &t.f, span) {
                 Err(e) => {
@@ -4188,22 +4215,14 @@ impl Ev {
         // (`struct_state`, which works that struct's fields out), and a struct of a definition
         // being checked there is taken as having a value. So each struct read is finished
         // with the checks the reads around it would have begun in progress (`checking`).
-        let mut begun: smallvec::SmallVec<[bool; 8]> = smallvec::SmallVec::new();
-        for (t, _) in reads.iter().take(reads.len().saturating_sub(1)) {
-            match self.struct_check_keys(&t.sv) {
-                Some(keys) => {
-                    self.checking.push(keys);
-                    self.checking_structs.push(t.sv.clone());
-                    begun.push(true);
-                }
-                None => begun.push(false),
-            }
-        }
+        // (the checks of the reads before the last, pushed; each let go of once the read after
+        // it is finished)
+        let mut pushed = self.push_chain_checks(&begun, reads.len().saturating_sub(1));
         while let Some((t, sets)) = reads.pop() {
             val = self.finish_tail_read(t, val, span);
-            if begun.pop() == Some(true) {
-                self.checking.pop();
-                self.checking_structs.pop();
+            if pushed > 0 && begun[pushed - 1].2 + 1 == reads.len() {
+                self.pop_chain_checks(1);
+                pushed -= 1;
             }
             for s in sets {
                 val = val.and_then(|v| self.refine_named(s.a, v, s.span, |_| (s.left_q, s.right_q, false)));
@@ -4214,21 +4233,26 @@ impl Ev {
         val
     }
 
-    /// Whether a field the pieces of `sv` that do not write `f` give fails or is empty when
-    /// worked out (`tail_chain`).
-    fn given_field_fails(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> bool {
-        for p in sv.pieces.iter() {
-            let Piece::Lit { lit, skip, .. } = p else { continue };
-            if lit.written.contains(f) {
-                continue;
+    /// Pushes the checks the reads of the chain before read `upto` have begun (`checking`):
+    /// how many.
+    fn push_chain_checks(&mut self, begun: &[(CheckKeys, Rc<StructV>, usize)], upto: usize) -> usize {
+        let mut n = 0;
+        for (k, sv, i) in begun {
+            if *i >= upto {
+                break;
             }
-            for n in lit.written.iter() {
-                if !skip.contains(n) && !matches!(self.field(sv, n, span), Ok(v) if !v.is_never()) {
-                    return true;
-                }
-            }
+            self.checking.push(k.clone());
+            self.checking_structs.push(sv.clone());
+            n += 1;
         }
-        false
+        n
+    }
+
+    fn pop_chain_checks(&mut self, n: usize) {
+        for _ in 0..n {
+            self.checking.pop();
+            self.checking_structs.pop();
+        }
     }
 
     /// A read left by a field's tail, finished once the field read is worked out: the struct
