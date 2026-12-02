@@ -8259,3 +8259,39 @@ but the holes are gone, so `Html` could not escape them and `t"…"` would stay 
 fills each hole as HTML does. An element's markup is written with it:
 `Html: f"<{element}{attrs}>{inner}</{element}>"`. In Rust, a template only its `value` is read
 of is `format!`; one `Html` reads keeps its parts (pay for what you use).
+
+## 139. One read, the member at a key: `x.name` and `x[key]`, with computations as members given by a rule (raised and decided by the designer, 2026-12-01)
+
+**What it is.** Getting something out of a value had four forms: a field (`s.len`), an index
+(`xs[0]`), narrowing a struct with givens and reading a result field by convention
+(`(replace: { text, this: "_", with: "-" }).value`), and operators that stand for the third
+(`a + b` narrows `a.add` and reads `.value`). The third uses `:`, which should only narrow, to
+pass inputs, and names its result `value` by habit; it clashed with an element's own `value`
+and pushed f-strings towards an implicit conversion.
+
+**Decided** (designer: "The [] syntax is approved and i think its very cool how it reads. It
+makes so much sense."):
+
+- **One read: the member of a value at a key.** `x.name` is that read with the key written as
+  a name; `x[k]` is the same read with the key worked out (any value). `x["title"]` is
+  `x.title`.
+- **A value's members are given one by one (`title: "milk"`) or by a rule over a set of keys**,
+  the form name-pattern fields already have, with any set as the keys:
+  `{ k: BODY for k in S }`. Reading `[x]` of it, with `x` in `S`, is `BODY` with `k` standing
+  for `x`.
+- **A computation with inputs is such a member**: `double: { n: n * 2 for n in Int }`,
+  `double[4]`; a type-class field with an input is one on the value:
+  `Money: m: { plus: { other: Money: { cents: m.cents + other.cents } for other in Money } }`,
+  `a.plus[b]`. Several inputs: the key is a struct, `text.replace[{ this: "_", with: "-" }]`.
+- **Every operator stands for one such read**, as the operator table says which field:
+  `a + b` is `a.add[b]`, `a ?? b` is `a.or[b]`.
+- **`:` only narrows.** No result field named `value` by convention; no implicit unwrapping.
+
+**Recommended, for the build:** a key no rule covers gives `None` (so `??` reads lists, maps and
+structs alike; a literal name nothing defines keeps a lint); two rules covering one key meet,
+as a field written twice does; a set as the key gives the set of members (lifting); a rule's
+members are kept per key (a memo table, `build.memoize`); in Rust a member at a literal name is
+a struct field, a rule over positions an index, a rule over inputs a `fn` or method
+(`text.replace(this, with)`). Migration: every `(x: { … }).value` in the library, book and
+programs becomes `x[{ … }]` or `x.op[…]`; library results named otherwise (`parts`,
+`text_after`) become the member itself.
