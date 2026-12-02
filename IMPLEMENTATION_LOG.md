@@ -7902,4 +7902,3 @@ hover's flat fields). Browser (`tests/browser/hovercard.mjs`, rewritten; debug s
 capped): 48 checks, all pass: Fields and Flow on `kitchen`, Events 7's `hall` and a door given
 what it heard, hiding and keeping steps, opening `history[1]` on demand, phone (a sheet, the
 flow scrolling inside it), dark. Not run: the full tiers.
-||||||| b691dbad
