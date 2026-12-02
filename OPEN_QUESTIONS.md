@@ -8799,3 +8799,47 @@ names whatever is chosen here. *Recommendation:* (a), after 143 is settled.
 
 **Decided by the designer (2026-12-02): (a), `Recurrence` goes** ("recurrance goes"). Built after
 143 (d), with the folds pass taking a list's tail as one key back and struct-valued members.
+
+## 145. One form for rules and comprehensions (raised by the designer, 2026-12-02; open)
+
+*What it is.* After 143 (d) the language has two forms that say "for each of these, this":
+rules (`fib[n: Nat]: …`) and comprehensions (`[x * 2 for x in xs]`, `{ x: c[x] for x in xs }`).
+The designer: "I kinda want one unified syntax for this." (d) alone covers struct comprehensions
+whose keys are the members walked, but not lists: a filtered or flattened list's positions
+depend on what came before, so it is no rule over positions.
+
+*The one form proposed:* `[binding]: value`, where a binding is `p: S` (every value of the set
+`S`) or `p in xs` (each member of the list `xs`, in order, duplicates kept), and several bindings
+nest left to right. In braces, or as a statement `name[…]: …`, it gives the member at the key the
+binding names. In a list, it gives one member per binding, in the order walked.
+
+```
+fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };   // a rule over a set
+mul[{ left: a: Number, right: b: Quantity }]: Quantity: { … };                      // a pattern key
+counts:  { [x in numbers]: numbers.count[x] };    // a struct from a list (was { x: … for x in … })
+doubled: [[x in xs]: x * 2];                      // a list (was [x * 2 for x in xs])
+big:     [[x: > 3 in xs]: x];                     // a filter, by pattern
+flat:    [[part in parts, m in part]: m];         // nested walks flatten
+around:  [0, [x in xs]: x * 2, 99];               // with members before and after
+pairs:   [[[k, v] in counts]: [k, v]];            // walking a struct, as `for [k, v] in s` did
+double:  { [x: Int]: x * 2 };                     // a rule as a value, with no name
+sorted:  people.sorted_by[{ [p: Person]: p.age }];  // so a key computation is handed in as a value
+```
+
+`for` goes. A rule written with no name is a value like any struct, which settles how a
+computation is handed to another (`sorted_by`, `min_by`, `map`). A struct whose key is computed
+from the member (`{ p.name: p.age for p in people }`) is written through pairs
+(`OrderedMap: { pairs: [[p in people]: [p.name, p.age]] }`).
+
+*Other languages:* Haskell's list comprehensions and Python's put the binding after
+(`[x * 2 | x <- xs]`, `[x * 2 for x in xs]`); math writes the binding as an index
+(`{ 2x : x ∈ xs }`, `a_n = …`); Mathematica's `Table[2 x, {x, xs}]`; TypeScript's index
+signatures (`{ [k: string]: T }`) are this form for types only.
+
+*Options:* (a) the one form above; (b) keep `[e for p in xs]` for lists only and (d) for the
+rest (two forms); (c) rules only, lists built by prelude fields that take rules
+(`xs.map[{ [x]: x * 2 }]`, `xs.only[> 3]`, `parts.flat`), with one walk left in the prelude.
+
+*Recommendation:* (a). One form with one reading ("for each binding, this"), matching (d); the
+list case keeps order and duplicates; rules become values for free. Cost: the doubled bracket
+of a list (`[[x in xs]: …]`), and every comprehension in the repository is rewritten.
