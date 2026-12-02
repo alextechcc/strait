@@ -7869,6 +7869,26 @@ writes.
 
 ---
 
+**The designer's own framing (2026-12-01), which replaces the design pass's options above:**
+"I never said anything along the lines of what 'on' is. I said no 'onclick' or such, that
+there's one place where we list the events we're sensitive to, instead of duplicating it."
+The designer's options:
+
+1. `onclick: Click`, narrowed to emit the program's own event; HTML elements take a default
+   set (`Init | Click | … | Event`) so custom events still reach them.
+2. One `receives:` listing every event the value matches against.
+3. No list: the value matches on `event`, and the compiler works out the events it takes
+   from the kinds its patterns name (`Init | Click | Reset`); that set is what the browser
+   forwards and what can be sent to it. A value that reads events without matching names
+   them by the field's set (`events: [Click; _]`).
+4. Something else.
+
+Coordinator's recommendation: **3**, the only one where the events are named in exactly one
+place, and the same idea as implied dependencies (what you match is what you take). Under 3,
+a bare name in an event `match` that names no kind is an error, not a new name. Open: the
+designer has not chosen yet. The `on`, `in` and door machinery of the design pass is not the
+designer's and is withdrawn.
+
 ## 135. The names of a handler's fields, and `Init` as its first step (raised 2026-12-01 by the designer; DESIGN_EVENTS.md section 10.3)
 
 **What it is.** The designer: "I feel like the first event should always be Init. I feel like
