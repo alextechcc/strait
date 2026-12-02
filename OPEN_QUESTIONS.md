@@ -8190,3 +8190,31 @@ the book's Identity, Sameness and brands, and Handlers and topics pages are rewr
 common to every option: renaming or moving where a value is made changes its path (Rust that
 uses the old `In` stops compiling; saved state needs a map from old paths to new), as today's
 `id` paths already do.
+
+## 137. What is an f-string: a finished text, or a template that keeps its holes? (raised and decided by the designer, 2026-12-01)
+
+**What it is.** Today `f"<b>{name}</b>"` fills its holes at once and is a `Str` (a set of texts
+when a hole is not known while compiling). A second literal, `t"<b>{name}</b>"`, keeps the
+holes apart as `Template`/`Html: { text: "<b>{}</b>", with: [name] }`, so that `Html` can
+escape a text hole and put an `Html` hole in as it is. Two literals for one idea, and the
+template's fields (`text`, `with`) read like an element's own text next to `inner`.
+
+**The designer's words:** "An f string shouldn't fill its holes immediately, it should turn
+into a Template: {value: Str, template: Str, values: []} or something. You know, it should
+follow the language. Or, it should be a leaf type - like int32 or something. A compile time
+template should be the same as a runtime template. A template known at compile time turns
+into a Str that you actually have a value to. A runtime one is a Str which you don't know the
+value yet." Then, on the recommendation below: "yes do that template thing".
+
+**Options.** (a) An f-string is a struct `Template: { template: Str, values: List, value: Str }`:
+`value` is its finished text, a set like any value (one text when every hole is known, the
+texts it can be otherwise); where a `Str` is wanted it gives its `value` (its `display`, as
+`Template` already says); `Html` reads `template` and `values` to escape each hole by its kind,
+so `t"…"` goes and `Html: f"…"` is safe. (b) A leaf, a `Str` like `Int32` is a number: simpler,
+but the holes are gone, so `Html` could not escape them and `t"…"` would stay as a second kind.
+
+**Decided: (a).** One template literal. `t"…"` is removed (a rename to `f"…"` everywhere).
+`Template`'s fields are `template`, `values` and `value`; `Html` is a `Template` whose `html`
+fills each hole as HTML does. An element's markup is written with it:
+`Html: f"<{element}{attrs}>{inner}</{element}>"`. In Rust, a template only its `value` is read
+of is `format!`; one `Html` reads keeps its parts (pay for what you use).
