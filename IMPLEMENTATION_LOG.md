@@ -8162,7 +8162,20 @@ HTML's pattern-named attributes by rules over name patterns.
 
 **Every codegen program and target byte-identical**: `pretty` over the 37 targets with a
 `PROGRAM` and the 87 `.graph` files of the repository, before (book-implementation-wip at
-d6cdeb2b) and after: no output and no exit status changed.
+d6cdeb2b) and after: no output and no exit status changed. (On the way: the tidying pass named
+a template's parameters after the program's keyword names and then inlined them into a format
+text, `{r#for}`, which Rust refuses; `given_name` reads a name as spelt and `inline_names`
+leaves a raw name as an argument. The raw pass also takes a keyword a `fn`'s parameters or a
+`let` bind for a name through that `fn`.)
+
+**Tests** (targeted, after merging book-implementation-wip at f62d3fc8): graph-syntax (all),
+graph-repl (31); graph-compiler lib (66) and `sections` (824), the slow
+`parse_graph_reads_itself` (and, before the merge, `parse_graph_coverage`); graph `all` for
+`book_examples rust event components target_rules` (204) and the `rust` binary (179, with the
+keyword export); graph-html with its ignored (`--tests --include-ignored`, 70; the crate's
+`ignore` doctests are examples that do not compile alone, as before); graph-codegen `targets`
+(130) and lib (35); cargo-graph `targets_compare`, `error_corpus`, `tree_sitter`, `layout`,
+`examples` (70). Not run: the full tiers; the tree-sitter CLI check (no CLI at hand).
 
 ## 2026-12-02 — One read, the member at a key: the evaluator (branch `member-reads`; OPEN_QUESTIONS 139, DESIGN_TYPES §7)
 
