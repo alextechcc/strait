@@ -8484,3 +8484,61 @@ cargo-graph `targets_compare`, `error_corpus` (two new entries, `E-EVENT-KIND`),
 `examples`, `run` (72); graph-web `todomvc`, `notebook`, `inspect`, `flow`, `runner` (49);
 graph-repl (40). The browser test `hovercard.mjs` (its `receive` row is now `view`) was not
 run.
+
+## 2026-12-02 — `event` written honestly, the Runner panel on declared `events`, and what tells watches apart (branch `events-cleanup`; OPEN_QUESTIONS 142; DESIGN_EVENTS 10.2)
+
+Three things left by `events-by-match`.
+
+- **`event: Init | in steps[0..1]`; `taken` is gone** (`events.graph`). `event` was `Init | taken`,
+  `taken: _` a field nobody writes, because `Init | _` and `Init | Event` made TodoMVC's check
+  2.4 s. The cause, in the evaluator: a field whose statements read no name of its value is a
+  field the value is *given* (`Ev::field_is_given`), and every place that asks whether a value's
+  given fields are known (`kind_of_given`, which decides whether a field asked again inside a
+  choice made as the program runs is worked out whole, `given_known`, the twins) read `event`,
+  each time through `inputs.rs`'s `event_field` and `hearing`. `Init | _` reads nothing of the
+  handler, so `event` was such a field; `Init | taken` read `taken`, which took that part. The
+  statement now says what `event` is drawn from: `Init`, or the newest of its `steps`, whose
+  members are the kinds it takes (those its arms name, or its `events` says). It reads `steps`,
+  so it is no given field, and nothing is answered differently: `event_field` (the runtime's
+  narrowing to the newest step, `Init` before any) answers `event` as before. The keep policy
+  (`Reads`) counts `event` among the names worked out from the input now; written `Init | in
+  steps`, every `match event` of a thing was a read of any of its steps and the thing kept every
+  event (the counter of `cargo graph run`: 17 literals kept whole against 14), so `Reads` reads
+  the newest members written out (`steps[0..1]`, a slice from the front with its end written)
+  as a read that deep, and a field that is one member of a list worked out from the input as
+  one that deep, as it did for one copy (`state: states[0]`): `event` is one deep. What is kept
+  is the same as with `taken` for TodoMVC, Events 4, 6, 7, 8 and the counter. `taken` left the generator's and `graph-html`'s lists of a handler's own
+  fields. Book: "A value that handles events" (`state/receivers.md`).
+- **The Runner panel on a value that says its `events`** (`/api/flow`, "nothing says `steps` (a
+  value) has a field `len`"). Not about events: the flow job lowers the program's exported part
+  first, and the included `html.graph`, checked there, is not checked again in the same thread
+  (`mod.rs`, `CHECKED`); so the program was asked in another order, and a row's `states` was
+  first worked out while only the sets fields say were asked (`declare`, a `match` standing for
+  `_`): `steps` (a `match`) was a value of no set said, and `0..steps.len` read a field of it,
+  which was refused. A field of such a value, there, is `_`, as `not` and the operators already
+  read it (`eval.rs`, `get_field_of`). The flow test `a_page_of_things_offers_the_kinds_its_things_hear`
+  is back to `Todos: { events: [Add; _], rows: … for added in events.reversed }`. TodoMVC's
+  `Todos` says its `events` the same way and its panel tests pass.
+- **A watch's `of` in an arm** (OPEN_QUESTIONS 142, new): still no test. Tested like any field,
+  a copy one step ago compares an old change's `of` with the value now, and when compiling the
+  two reads of the watched value are two unknowns (tried: what a watcher takes made from the
+  watch's braces, so its `of` is the watch's statement; the evaluator's reads of that statement
+  in two ways of reading came out as two choices of terms, and `a_watcher_takes_its_changes_and_init_when_compiled`
+  did not cover). By value, two watches of equal values cannot be told apart at all. The
+  recommendation taken is a kind per watch, named by the program (`HotChanged: Changed: { of: hot
+  }`, arms `HotChanged: { new: true }`), as Elm's subscriptions name their message; not built
+  here: it changes generated Rust (a variant per watch kind), rewrites every watch, and wants
+  question 136 A (TODO, "What a value takes").
+
+**Measured** (`cargo graph lint`, release, the base commit and this branch built one after the
+other, best of six): TodoMVC 1.14 → 1.05 s, Events 6 1.27 → 1.26 s, Events 7 0.93 → 0.93 s; best
+of three, Events 8 0.39 → 0.39 s, Events 2 0.58 → 0.59 s, `page.graph` 0.29 → 0.30 s. **Generated Rust** of every program on events is
+byte-identical, compared by dumping `pretty`'s output before and after for 71 files (the
+programs, `examples/events`, `graph-web`'s examples, the state, sensor, board and embedded GUI
+programs, the codegen targets on events): 50 give Rust, the other 21 the same `compile_error!`
+before and after (parts of programs, or not built for Rust yet).
+
+**Tests** (targeted): graph-compiler lib (66) and `sections` (834); graph `all` filtered
+`book_examples`, `event`, `events_agree`, `rust`, `optimizer` (189) and the `rust` binary (180);
+graph-html (33, slow 16); graph-web `todomvc`, `notebook`, `inspect`, `flow`, `runner` (49);
+graph-codegen `targets` (131); cargo-graph `targets_compare`, `error_corpus`, `examples` (65).

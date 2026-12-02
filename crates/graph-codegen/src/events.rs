@@ -4877,7 +4877,7 @@ impl<'a> L<'a> {
             if given.iter().any(|g| g == f) {
                 continue;
             }
-            if handler && (matches!(f, "taken" | "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send") || self.m.rates.iter().any(|r| r.field == f)) {
+            if handler && (matches!(f, "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send") || self.m.rates.iter().any(|r| r.field == f)) {
                 continue;
             }
             for (n, b) in o.path.iter().zip(&o.named) {
@@ -4929,7 +4929,7 @@ impl<'a> L<'a> {
             matches!(o.entry(f), Some((_, p, false)) if !p.lib)
                 // (what a handler hears and sends is no struct of the rows, and is worked out
                 // where it steps)
-                && !(handler && matches!(f, "taken" | "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send" | "states" | "state"))
+                && !(handler && matches!(f, "event" | "events" | "steps" | "rates" | "rate" | "sent" | "send" | "states" | "state"))
                 && match self.field(o, f) {
                     Ok(V::Rows(..) | V::RowsShown(..) | V::RowValues(..)) => true,
                     Ok(V::Obj(x)) if depth > 0 => self.given_rows(&x, depth - 1),

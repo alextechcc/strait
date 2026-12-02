@@ -479,11 +479,8 @@ Row: EventHandler: Component: {
         button: { class: "del", onclick: Delete, body: "x" },
     ] },
 };
-// (`Todos` names `Add` in an arm: with `events: [Add; _]` in its place, the panel's flow does
-// not build, the rows made from its `events` working `steps` out as no list: TODO, "What a
-// value takes")
 Todos: EventHandler: Component: {
-    newest: match event { Init => "", added: Add => added.value },
+    events: [Add; _],
     rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     view: div: { body: [

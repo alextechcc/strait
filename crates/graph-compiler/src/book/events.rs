@@ -2351,13 +2351,6 @@ impl Reads {
             }
             first_ago.insert(n.clone(), from + past);
         }
-        let mut one_deep: HashMap<String, usize> = HashMap::new();
-        for (n, right) in &stmts {
-            let Some((b, k)) = member_read(right) else { continue };
-            if let Some(from) = first_ago.get(&b) {
-                one_deep.insert(n.clone(), from + k + 1);
-            }
-        }
         loop {
             let before = names.len();
             for (n, right) in &stmts {
@@ -2375,6 +2368,18 @@ impl Reads {
             }
             if names.len() == before {
                 break;
+            }
+        }
+        // the handler's fields that are one member of a list worked out from the input, with
+        // how deep that member reads: one of its copies (`state: states[0]`: 2), or of its
+        // steps (`event: Init | in steps[0..1]`: 1)
+        let mut one_deep: HashMap<String, usize> = HashMap::new();
+        for (n, right) in &stmts {
+            let Some((b, k)) = member_read(right) else { continue };
+            if let Some(from) = first_ago.get(&b) {
+                one_deep.insert(n.clone(), from + k + 1);
+            } else if names.contains(&b) {
+                one_deep.insert(n.clone(), k + 1);
             }
         }
         let occurrence = |e: &ast::Expr| match &e.kind {
@@ -2401,6 +2406,16 @@ impl Reads {
                                 };
                                 bounded.insert(&**base as *const ast::Expr as usize, from + k + 1);
                             }
+                        }
+                    }
+                    // the newest members, written out (`steps[0..1]`): as deep as the last
+                    ast::ExprKind::Slice { base, from, to: Some(to) } if occurrence(base) && from.as_ref().is_none_or(|f| number(f).is_some()) => {
+                        if let Some(k) = number(to) {
+                            let from = match &base.kind {
+                                ast::ExprKind::Name(b) | ast::ExprKind::Outer { name: b, .. } | ast::ExprKind::Field { name: b, .. } => first_ago.get(&b.name).copied().unwrap_or(0),
+                                _ => 0,
+                            };
+                            bounded.insert(&**base as *const ast::Expr as usize, from + k);
                         }
                     }
                     // a field that is one copy (`state`): as deep as that copy reads
@@ -2498,14 +2513,30 @@ impl Reads {
 /// is one.
 fn member_read(e: &ast::Expr) -> Option<(String, usize)> {
     let mut found: Vec<(String, usize)> = Vec::new();
-    e.each(&mut |x| {
-        if let ast::ExprKind::Index { base, index } = &x.kind {
+    e.each(&mut |x| match &x.kind {
+        ast::ExprKind::Index { base, index } => {
             if let (ast::ExprKind::Name(b), ast::ExprKind::Number(k)) = (&base.kind, &index.kind) {
                 if let Ok(k) = k.text.parse::<usize>() {
                     found.push((b.name.clone(), k));
                 }
             }
         }
+        // (a member of the first ones, `in steps[0..1]`: the last of them)
+        ast::ExprKind::Slice { base, from, to: Some(to) } => {
+            let from_zero = match from.as_deref().map(|f| &f.kind) {
+                None => true,
+                Some(ast::ExprKind::Number(n)) => n.text == "0",
+                _ => false,
+            };
+            if let (ast::ExprKind::Name(b), ast::ExprKind::Number(k), true) = (&base.kind, &to.kind, from_zero) {
+                if let Ok(k) = k.text.parse::<usize>() {
+                    if k > 0 {
+                        found.push((b.name.clone(), k - 1));
+                    }
+                }
+            }
+        }
+        _ => {}
     });
     match found.as_slice() {
         [one] => Some(one.clone()),
