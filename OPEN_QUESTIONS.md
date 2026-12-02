@@ -7701,3 +7701,223 @@ Before building: a design pass writes the exact shape (the tag, `children` vs `b
 `attrs`/`class` on plain elements too, `BrowserPage`, keys, events and identity under the
 identity/events page) into DESIGN_EVENTS and the book, with the four examples, then the
 migration of the ~254 `view:` lines.
+
+## 134. One way to make events: elements take the browser's events through `on`, or make the program's own through `on…`? (raised 2026-12-01 by the design pass of question 133; DESIGN_EVENTS.md section 10)
+
+**What it is.** Today a program's events are made two ways. A handler makes them with `send`
+(`send: TooHot: { to: pager }`), and a page element makes them with a field named after the
+browser's event (`button: { onclick: Bump }`): a click on the button sends a `Bump` to the
+nearest handler around it. The designer: "I don't like how we have two ways to have generated
+events", and leans towards elements that "use receive and specify the events you listen to"
+instead of `onclick`, but is "not 100% sure about onclick yet". The goal is final: one way. This
+question is which.
+
+(Field names below are question 135's recommendation: `on` is what was `receive`, `latest` the
+newest event or `Init`, `events` what was `received`, `previous` the value one step ago.)
+
+**The two designs, on the same programs.**
+
+*(A) Everything through `on`.* The browser is outside the program, like Rust. An element lists
+the browser events it takes in `on`, like any handler, and they go into its `events`. A value
+that cares reads them (dependencies are implied by what fields read), or lists them in its own
+`on` to step on them in order. The program makes events only with `sends`.
+
+```graph
+// a counter: no event of the program's own; the count reads the button's clicks
+Counter: div: {
+    plus:  button: { id, on: Click, children: ["+1"] },
+    count: plus.events.len,
+    children: [span: { children: [f"{count}"] }, plus],
+};
+
+// a text box that saves on Enter: the key press is the event, and holds the text
+Notes: div: {
+    box:   input: { id, on: KeyDown: { key: "Enter" } },
+    saved: match box.latest { _: Init => "", k: KeyDown => k.value },
+    children: [box, p: { children: [saved] }],
+};
+
+// a canvas: the click holds its point
+Board: div: {
+    pad:  canvas: { id, on: Click, attrs: { width: 400, height: 300 } },
+    dots: [[c.x, c.y] for c in pad.events.reversed],      // silence: W-KEEPS-ALL
+    children: [pad],
+};
+
+// a todo done by its box or by "mark all": the row lists its box's changes in its own `on`
+Row: li: {
+    box:  input: { id, on: Change, attrs: { type_: "checkbox", checked: done } },
+    on:   Mark | (Change: { target: box }),
+    done: match latest { _: Init => false, _: Change => not previous.done, m: Mark => m.done },
+    children: [box, …],
+};
+```
+
+*(B) Everything through `on…`.* An element never takes events itself; its `onclick` (and the
+others) is the program's own event it makes from the browser's report, which is named `event`
+inside its braces. The event goes where its `to` says, else to the nearest value around it that
+takes it (the identity page's decision 3). Handlers keep `sends` for events they make from
+their own steps (the thermostat telling the pager), since no element is involved there. The
+set a handler writes is named `after` here: `on` beside `onclick` would read as one family.
+
+```graph
+Bump: { id };
+Counter: div: {
+    after: Bump,
+    count: events.len,
+    children: [span: { children: [f"{count}"] }, button: { onclick: Bump, children: ["+1"] }],
+};
+
+Saved: { id, text: Str };
+Notes: div: {
+    after: Saved,
+    saved: match latest { _: Init => "", s: Saved => s.text },
+    children: [
+        input: { onkeydown: Saved: { event: { key: "Enter" }, text: event.value } },
+        p: { children: [saved] },
+    ],
+};
+
+Dot: { id, at: [Int32, Int32] };
+Board: div: {
+    after: Dot,
+    dots:  [d.at for d in events.reversed],
+    children: [canvas: { attrs: { width: 400, height: 300 }, onclick: Dot: { at: [event.x, event.y] } }],
+};
+
+Toggle: { id };
+Row: li: {
+    after: Toggle | Mark,
+    done:  match latest { _: Init => false, _: Toggle => not previous.done, m: Mark => m.done },
+    children: [input: { attrs: { type_: "checkbox", checked: done }, onchange: Toggle }, …],
+};
+```
+
+**What other languages do.**
+
+- *The DOM and web components.* Elements receive events (`addEventListener`); an event bubbles
+  from the element it happened on through its ancestors, and a parent listens on itself and
+  asks `event.target` which child it was. A custom element that wants its parent to know
+  something dispatches a `CustomEvent` of its own (`bubbles: true`): the browser's event in, the
+  component's own event out. That is A inside a component and B at its edge.
+- *Elm.* `onClick Bump` makes a message of the program's own; `update` is given it. Every event
+  is the program's own kind: B, with one `update` per program.
+- *React, Vue, Svelte.* `onClick={() => setCount(c + 1)}`: a handler written on the element,
+  running code; state lives in the component. B in form, with code where the event would be.
+- *Reactive streams (RxJS, Cycle.js).* `fromEvent(button, "click")` is a stream the program
+  reads; a count is `clicks.scan(n => n + 1, 0)`. Nothing makes a message: A.
+- *Spreadsheets.* A cell reads other cells; nothing sends. A's "reading" is this.
+
+**Options and their consequences.**
+
+| | (A) through `on` | (B) through `on…` |
+| --- | --- | --- |
+| Ways to make an event | one: `sends`; the browser's events come in as Rust's do | two: `on…` on elements, `sends` on handlers |
+| The simple case | no event made: `plus.events.len` | a kind made (`Bump`), sent, then counted |
+| Dependencies | by what fields read (`plus.events`), as everything else in the language | by where an element sits (the nearest value that takes the kind) |
+| Elements | every element a handler (2026-11-30) | elements make, handlers take; that decision reversed |
+| The browser's report | is the event: `k.value`, `c.x` | is `event` inside the `on…` braces; in a handler, `event` beside it is the handler's own (a lint) |
+| Filters | a narrowing in `on`: `KeyDown: { key: "Enter" }` | a narrowing of `event`: `Saved: { event: { key: "Enter" } }` |
+| Several sources, in order | the value lists them: `on: Mark \| (Change: { target: box })` | natural: every source is a kind in `after` |
+| Names a test or the server can send | the browser's kinds at an element (`Click: { to: counter.plus }`), or a kind of the program's own listed beside them | the program's own kinds (`Bump`) |
+| Rust's input | by the element: `In::CounterPlus(Click)` (what `events/page.rs` already targets) | by the handler and kind: `In::Counter(Bump)` |
+| Elements that must be named | each one a value reads (`plus: button: { id, … }`) | none |
+
+**Recommendation: (A).** It is the only one of the two with one way to make events: B keeps
+`sends` beside `on…`, since a thermostat has no element to put an `on…` on. It makes no event
+in the simple cases, which answers the designer's worry that "the simple cases require
+generating an event then consuming it". It fits implied dependencies: a count reads a button's
+clicks as a total reads a list. It keeps the 2026-11-30 decision (every element is a handler)
+and the Rust the page target already has. Its costs: an element a value reads is named and
+given an `id`; a value that steps on several sources in order lists them; and the program's
+own kinds (`Bump`) appear only where a value must cross to another handler. If the program's
+own vocabulary in every case matters more than one way, (B), with `after` for the set a handler
+writes.
+
+---
+
+## 135. The names of a handler's fields, and `Init` as its first step (raised 2026-12-01 by the designer; DESIGN_EVENTS.md section 10.3)
+
+**What it is.** The designer: "I feel like the first event should always be Init. I feel like
+matching against 'event' and 'received' is a bit of a misnomer when you read the type. It's like
+the object is receiving that event always. What's actually happening is you're defining the
+object based on the last event that happened. The event names are still awkward."
+
+Today (decided 2026-11-30, not built) a handler writes `receives` (the kinds) and `sends`, and
+reads `event` (this step's event, `None` before any), `received` (every event, newest first),
+`sent` and `history` (`history[1]` the value one step ago; the Elm design doc calls it
+`previous`). Two things are asked: a first step of its own, `Init`, in place of `None`; and names
+that read as "this value is defined by the latest event that happened", not "it receives".
+
+**`Init`.** `Init: { id }` is a kind in `events.graph`. The library says `latest: match steps {
+[] => Init, [newest, ..] => newest }`, so the start value and the updates are one `match`:
+
+```graph
+count: match latest { _: Init => 0, _: Click => previous.count + 1 },
+```
+
+"The count, by the latest event: at the start, 0; after a click, one more than before." Nobody
+writes `None |` in a set any more, and `None` keeps one meaning ("sends nothing"). The tie
+question 126 could not write is now in the language: nobody narrows `latest`, programs write
+`on`. `Init` is not put among `events`: `events.len` should count clicks, and `Init` is the
+value's start, not something that happened to it. `previous` has no value at `Init`. In Rust,
+`Init` is `App::new`, as `None` was.
+
+**The names, read in real lines.** Each should complete a sentence a newcomer reads right.
+
+| Holds | Was | Candidates | Read in a line |
+| --- | --- | --- | --- |
+| the kinds that define it (written) | `receive`, `receives` | **`on`**, `after`, `events` | `Clicks: button: { on: Click, … }`: "a Clicks is a button; it changes on a click". `after: Click` reads as time, but "after" is no noun to read back (`row.after`). `events` is wanted for the list. |
+| the newest event, `Init` at the start | `receive`, `event` | **`latest`**, `last`, `event`, `now` | `match latest { _: Init => 0, _: Click => … }`: "by the latest event". `last` reads as "final" or as the step before (`last.count`?), the very confusion `previous` must avoid. `event` reads as "the event it receives". |
+| every event so far, newest first | `received` | **`events`**, `so_far`, `happened` | `count: plus.events.len`: "the count is how many events the plus button has had". `so_far.len`: so far what? `happened.len` is a verb. |
+| the value one step ago | `history[1]` | **`previous`**, `before`, `was` | `not previous.done`: "not what it was previously". `before` was removed once as plumbing and reads as a preposition. `history` stays for older steps. |
+| what this step makes | `send`, `sends` | **`sends`**, `emits`, `tells`, `out` | `sends: match latest { … => TooHot: { to: pager } }`: "it sends TooHot to the pager". `emits` was removed as plumbing; `tells` is warm but odd for a `Patch`. |
+| what it made, newest first | `sent` | **`sent`** | `bell.sent.len`: "how many it sent". |
+
+The three lines the designer asked for, in the recommended names:
+
+```graph
+// the counter: "its count is how many events the plus button has had"
+count: plus.events.len,
+
+// the todo row: "done: at the start, no; after a change of its box, the opposite of before;
+// after a Mark, what the mark says"
+on:   Mark | (Change: { target: box }),
+done: match latest { _: Init => false, _: Change => not previous.done, m: Mark => m.done },
+
+// the text box: "saved, by the box's latest event: at the start nothing; after Enter, the text"
+saved: match box.latest { _: Init => "", k: KeyDown => k.value },
+```
+
+**Collisions.** Every element is a handler (2026-11-30), so these names are fields of every
+element, and question 129 makes a field a value writes meet the library's:
+
+- `on`: a switch component's own `on: Bool` must take another name (`lit`). Under question
+  134's (B), `on` beside `onclick` reads as one family; there the set is better named `after`.
+  `on_removed` is a hook, not an event field, and keeps its name.
+- `events`: a calendar's own `events` meets the library's (a list of events that happened to
+  it); the calendar names its own `meetings`. `events.graph` is a file, not a field: no clash.
+- `latest`: a news component's own `latest` story meets it; name it `newest_story`.
+- `previous`: a pager's link to the page before; name it `back`.
+- All of them are names inside every element's braces (bare names from the left), so
+  `span: { children: [f"{events.len}"] }` reads the span's own; the identity page's lint on a
+  bare name that hides an outer one catches it.
+
+**What other languages do.** Elm: `init` and `update msg model`, the message an argument and
+`model` the value before. Redux: `(state, action) => state`, `@@INIT` dispatched first, an
+action of its own kind, which is this `Init`. Erlang: `receive` and a loop with the state.
+React's `useReducer(reducer, initial)`: the start is apart from the steps. Rx: `scan(f, seed)`
+and `startWith(x)`, the start put into the stream itself.
+
+**Options.**
+
+- **(a) As recommended**: `on`, `latest`, `events`, `previous`, `sends`, `sent`; `Init` first,
+  not among `events`.
+- **(b) `Init` among `events` too**: one list holds every step, the start included; a count
+  is `[c for c: Click in events].len` and `events.len` is never what a reader expects.
+- **(c) Keep the 2026-11-30 names** (`receives`, `event`, `received`) with `Init`: the reading
+  the designer called a misnomer stays.
+- **(d) `after` for the set** in place of `on`: no clash with a switch's `on`; reads less well
+  on its own.
+
+**Recommendation: (a)**, with (d) if question 134 goes to (B).

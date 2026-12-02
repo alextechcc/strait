@@ -785,3 +785,466 @@ the shape of what is written, never by a name.
   field around (`view: button: attrs: { … }`, a component's `attrs`) is that struct, narrowed.
 - **A pattern written in the prelude reads only the prelude's names**: `join`'s `[p, q, ..more]`
   made a name `p`, not a test of `html.graph`'s paragraph.
+
+## 10. Components are elements, and one way to make events (design pass, 2026-12-01)
+
+Not built. This section turns the designer's decisions of 2026-12-01 (OPEN_QUESTIONS 133, its
+decision notes) into one shape. The designer gave them as a direction, not as fixed rules, so
+where this pass found a better shape it says so (10.9). Three choices are the designer's and
+stay open: **one way to make events** (question 134), **the names of a handler's fields, and
+`Init`** (question 135), and the identity page's pending decisions 1–3 (10.5). The page
+`web-components.html` is the same design, written for reading cold.
+
+The examples use the names question 135 recommends: a handler writes `on` (the kinds of event
+that define it; was `receive`/`receives`) and `sends`; the library gives `latest` (the newest
+event, `Init` before any; was `receive`/`event`), `events` (every event so far, newest first;
+was `received`), `previous` (the value one step ago, `history[1]`) and `sent`. They also use
+design A of question 134 (elements take the browser's events through `on`; nothing has `on…`
+fields). Question 134 shows design B on the same examples.
+
+### 10.1 What a component is
+
+**A component is the HTML element it narrows.** `Row: li: { … }` is an `li`: what the program
+holds is what the page shows, one element per component, and the element's own tag is its tag.
+There is no `view`, no second value and no `Component` set: a component is any element narrowed
+with fields of its own.
+
+```graph
+Clicks: button: {
+    on:       Click,
+    count:    events.len,
+    class:    ["btn"],
+    children: [f"{count} clicks"],
+};
+clicks: Clicks: { id };
+// <button class="btn" data-at="clicks">0 clicks</button>
+```
+
+- **An element's fields.** Every element, plain or a component, has the same few fields the
+  page reads: `element` (its tag), `class` (a list of class names), `attrs` (a struct of HTML
+  attributes, named as today: `hx_post` is `hx-post`, a `_` at the end dropped), `children`
+  (what is inside), and, when written, `key` and `on_removed`. Every other field is the
+  component's own and is never written out. So `color`, `size`, `title` or `done` cannot leak,
+  and no table of HTML's attributes is needed. `NotAttr`, `handler_fields` and the special
+  `receive` → `hears` arm of `attributes_of` go.
+- **`children` on every element**, components and plain elements alike (`p: { children: ["Hi"]
+  }`): one name for one thing. Its set is today's `body`'s: a node or a list of nodes, a list
+  inside a list flattened, so `children: "Save"` and `children: ["Save"]` are one page. The
+  rename also frees `body`, which today is both a field and the `<body>` element (`frame` wrote
+  `^body` to reach the element).
+- **`attrs` and `class` on plain elements too**: `a: { attrs: { href: "/" }, children: ["Home"]
+  }`. A component is an element, so the rule cannot differ between them. It costs one level of
+  braces on every attribute, and pays for it: a misplaced field is never written into the HTML.
+- **`class` is a list of texts**, written in order, the empty ones left out, no attribute when
+  none is left: `class: ["btn", (variant: { name: "btn", of: color }).class]`.
+- **The tag** is the narrowed element's `element`; nothing derives it from the component's name
+  (that would be a rule over spelling). A program that wants a custom element writes its tag as
+  any element is written: `TodoRow: Element: { element: "todo-row" }`. Nothing else is needed.
+- **Direct HTML** (`Html: t"…"`) stays, for small inline markup inside a text: `p: { children:
+  ["Made with ", Html: t"<i>care</i>"] }`. The book says to build pages from elements; `i: {
+  children: ["care"] }` says the same.
+
+```graph
+// html.graph (sketch): one kind of HTML value
+Element: e: EventHandler: Html: {
+    element:  Str,
+    class:    [Str; _],          // read when written, as `body` is today
+    attrs:    {},
+    children: _,                 // a node, or a list of them
+    text:     "<{}{}{}>{}</{}>",
+    with:     [element, (class_attr: { of: e }).text, (attrs_of: { of: e }).attrs,
+               [inside for "children": inside in e], element],
+};
+li: Element: { element: "li" };
+```
+
+**Styled components.** A daisyUI component is the element it styles; its own fields work out
+its `class`. Classes a user adds go in `more_classes`, since a copy that writes `class` replaces
+the field whole, as every copy does:
+
+```graph
+btn: button: {
+    color: "default", size: "md", look: "default", more_classes: [],
+    color is Color: true, size is Size: true, look is Look: true,
+    class: ["btn",
+        (variant: { name: "btn", of: color }).class,
+        (variant: { name: "btn", of: size }).class,
+        (variant: { name: "btn", of: look }).class,
+        ..more_classes],
+};
+save: { ..btn, color: "primary", more_classes: ["w-full"], attrs: { hx_post: "/save" }, children: ["Save"] };
+// <button class="btn btn-primary w-full" hx-post="/save">Save</button>
+```
+
+A component with parts of its own (a card's heading, what goes inside it, its buttons) names
+them as fields, as a web component names its slots, and works its `children` out from them:
+
+```graph
+card: div: {
+    title: "", content: [], actions: [], more_classes: [],
+    class: ["card", "bg-base-100", "shadow-sm", ..more_classes],
+    children: [div: { class: ["card-body"], children: [
+        ..match title { "" => [], _ => [h2: { class: ["card-title"], children: [title] }] },
+        ..content,
+        ..match actions { [] => [], _ => [div: { class: ["card-actions", "justify-end"], children: actions }] },
+    ] }],
+};
+```
+
+`title` is the card's own field, so it is not written as HTML's `title` attribute (a tooltip),
+the collision question 133's (c-i) had to rename around.
+
+### 10.2 How events are made, and how a click reaches the value that cares
+
+**One way to make an event: `sends`.** The browser's events are not made by the program: they
+come in from outside, as Rust's do. An element lists the ones it takes in `on`, like any handler,
+and they go into its `events`. Nothing has `on…` fields.
+
+**A click goes to the element it happened on**: the innermost element around the clicked node
+whose `on` takes `Click` (a click on the `<b>` inside a button is a click on the button). That is
+the DOM's own bubbling, used only to find which element was clicked; it goes no further, and it
+never routes through the program.
+
+**The value that cares reads it.** Dependencies are implied by what fields read, so a count
+reads its button's events and no event is made at all:
+
+```graph
+Counter: div: {
+    minus: button: { id, on: Click, children: ["−"] },
+    plus:  button: { id, on: Click, children: ["+"] },
+    count: plus.events.len - minus.events.len,
+    children: [minus, span: { children: [f"{count}"] }, plus],
+};
+```
+
+This answers the designer's worry that "the simple cases require generating an event then
+consuming it": in the simple cases there is no event of the program's own, only the browser's
+click, read where it is.
+
+**A value that steps on its elements' events in order lists them in its own `on`**, as a
+handler lists a watched value (`Changed: { of: x }`): `Click: { target: plus }` is a click on
+`plus`. One click, two readers; nothing is sent.
+
+```graph
+Counter: div: {
+    plus:  button: { id, on: Click, children: ["+1"] },
+    reset: button: { id, on: Click, children: ["reset"] },
+    on:    (Click: { target: plus }) | (Click: { target: reset }),
+    count: match latest {
+        _: Init                  => 0,
+        Click: { target: plus }  => previous.count + 1,
+        Click: { target: reset } => 0,
+    },
+    children: [span: { children: [f"{count}"] }, plus, reset],
+};
+```
+
+`target` holds an identity; `target: plus` reads `plus`'s, as the identity page's `to: counter`
+reads the counter's.
+
+**The program's own kinds stay for what crosses between handlers**: a row tells its list it was
+deleted, the server sends a `Reset`. A handler may list both (`on: Reset | (Click: { target:
+reset })`).
+
+Weighed and not taken:
+
+- *Bubbling through the program to the nearest value that takes the kind.* A `div` with `on:
+  Click` would catch every click inside it, and must then test which element was clicked
+  (`c.target`) anyway; which value gets a click depends on where it sits, not on what it says.
+- *Only reading, no listing.* A count is a read, but a value set by the newest of two buttons
+  (count, then reset) would have to compare the `place`s of two lists by hand.
+
+**Filters** are narrowings in `on`: `box: input: { id, on: KeyDown: { key: "Enter" | "Escape" }
+}`. Other keys never leave the browser (`LISTEN`'s `only`).
+
+**What a browser event holds**: its fields flat, no `target.value`; `target` is the identity of
+the element that took it; `x` and `y` are from the element's corner (a canvas's point).
+
+```graph
+Init:     { id };                                                   // events.graph
+Click:    { id, target: Id, x: Int32, y: Int32, time_ms: Int64 };
+DblClick: { id, target: Id, x: Int32, y: Int32, time_ms: Int64 };
+Input:    { id, target: Id, value: Str, time_ms: Int64 };
+Change:   { id, target: Id, value: Str, checked: Bool, time_ms: Int64 };
+KeyDown:  { id, target: Id, key: Str, value: Str, time_ms: Int64 };
+Submit:   { id, target: Id, value: Str, time_ms: Int64 };          // the form's first box, as built
+FocusOut: { id, target: Id, value: Str, time_ms: Int64 };
+```
+
+Only the fields a program reads cross from the browser.
+
+### 10.3 `Init`, and the handler's fields
+
+```graph
+EventHandler: h: {
+    on:       Event,                                  // written: the kinds that define it
+    events:   [Event; _],                             // the input: every event so far, newest first
+    steps:    …,                                      // `events`, or what its rate leaves, as today
+    latest:   match steps { [] => Init, [newest, ..] => newest },
+    previous: history[1],
+    sent:     …,                                      // as today, from `sends` when written
+    history:  [{ ..h, steps: ^steps[k..] } for k in 0..steps.len + 1],
+};
+```
+
+- **`Init` is the first step of every handler**: `latest` is `Init` before any event, so the
+  start value and the updates are one `match`: `match latest { _: Init => 0, _: Click =>
+  previous.count + 1 }`. Nobody writes `None |` any more, and `None` keeps one meaning: "sends
+  nothing".
+- **`Init` is not among `events`**: `events.len` counts clicks, not clicks and the start. `Init`
+  is the step before any event, not something that happened to the value.
+- **The tie question 126 could not write is now written**: `latest` is worked out from `steps`
+  in the library, since nobody narrows `latest` (programs write `on`).
+- `previous` has no value at `Init` (no step before the start); an `Init` arm that reads it does
+  not build.
+- In Rust, `Init` is `App::new` (and a row's constructor), as `None` was.
+
+### 10.4 BrowserPage, keys, the page's diff
+
+```graph
+BrowserPage: EventHandler: {
+    children: _,
+    parts:    (parts_of: { at: [], nodes: (nodes_of: { of: children }).nodes }).parts,
+    on:       in parts,
+    whole:    Patch: { to: browser, changes: (Diff: { from: [], to: children }).changes },
+    sends:    match latest {
+        _: Init    => whole,
+        c: Changed => (patch_of: { changes: (part_changes: { change: c }).changes }).patch,
+    },
+    joined:   EventHandler: { events: connected, sends: match latest { _: Connected => whole, _ => None } },
+};
+page: BrowserPage: { id, children: [h1: { children: ["Shopping"] }, todos] };
+```
+
+- The page is no element: it is the place the host shows its `children` in, and every path
+  starts there (`[{ place: 0 }]` is its first child, as today when the view was one element).
+- `frame` and `document` take what they show in `content` (`{ ..document, title: "Hi",
+  content: [greeting] }`); their `title` is their own field.
+- **Keys**: a row is its element, so its `key` is its own field; `keyed_row` is `{ ..row, key
+  }`; "a row whose view is no one element" cannot happen.
+- **The diff**: `shown_of`, the `view` arms of `nodes_of` and `plain_node`, and `NotAttr` go;
+  `plain_element` keeps `element`, `class`, `attrs`, `children`, `key`, `on_removed`. An element
+  whose `on` takes a browser event is written with its address, `data-at` (its identity's path),
+  as an element that hears is today. The commands do not change.
+- The host's two walks (`graph-html/src/run.rs`, `commands.rs`) and the page lowering
+  (`graph-codegen/src/events/page.rs`) lose their `view` arms; the host's lookup of `on…` fields
+  (`run.rs`, `codegen/src/events.rs`) goes.
+
+### 10.5 Identity, and the identity page's decisions 1–3
+
+Each element that takes events is a value with an identity: the path where it is made
+(`counter → plus`, `todos → rows → 4 → box`), which is also how the browser's report finds it
+(`data-at`). Where it is shown on the page is its place there; the two are kept apart, as
+today, so a value made in one place can be shown in another.
+
+- **Decision 1 (one `id`)**: as recommended, an element whose events are read writes `id`, as
+  any value with an identity does: `plus: button: { id, on: Click }`. This replaces the
+  2026-11-30 note "no `id` to write" for elements: that would be an identity given without
+  `id`, an exception to the one rule. Under design 2 (paths are identities) nothing is written;
+  under design 3 (spelling) the small-letter field name is enough. The rest of this design does
+  not change with it.
+- **Decision 2 (bare names from the left)**: every element is a handler, so `latest`, `events`,
+  `previous`, `on`, `class`, `attrs` and `children` are names inside every element's braces.
+  `span: { children: [f"{events.len}"] }` reads the span's own (empty) `events`, not its
+  holder's. The lint the identity page proposes (a bare name from the left that hides one
+  from outside) catches it; under `self`, nothing changes here.
+- **Decision 3 (an event with no `to` goes to the nearest value that takes it)** now concerns
+  only `sends`: the browser's events land on their element and are never routed. Either
+  answer fits.
+- **Decision 4** is replaced by question 134.
+
+### 10.6 The generated Rust
+
+What changes is only where events come from; the shape is the one `events/page.rs` already
+targets:
+
+- **`In` by the identity of the element that took the event**, carrying `graph_html`'s type of
+  the kind: `In::CounterPlus(Click)`, `In::TodosRowsBox(u64, Change)` for `todos → rows → k →
+  box`. A value that lists `Click: { target: plus }` is stepped in that arm too.
+- **`LISTEN`**: one entry per element and kind, with the tests of its narrowing (`only: &[("key",
+  &["Enter"])]`) and the fields read; nothing else leaves the browser.
+- **`browser`** is a `match (at, event)` from those paths to `In`, then `handle`.
+- **`Init` is `App::new`**; the start arm of each `match latest` is what `new` writes.
+- New generator rule needed by the counter: **counts read only as their difference are kept as
+  one number** (`plus.events.len - minus.events.len` is one `i64`, as a Rust programmer writes
+  it), found by the keep policy, not by names.
+
+The counter of 10.2 (minus and plus), as it should compile:
+
+```rust
+pub enum In { CounterMinus(Click), CounterPlus(Click), Connected(Connected) }
+pub struct App { counter_count: i64 }         // plus.events.len - minus.events.len
+const COUNTER_TEXT: [At; 3] = [At::Place(0), At::Place(1), At::Place(0)];   // the span's text
+
+impl App {
+    pub const fn new() -> Self { Self { counter_count: 0 } }     // Init
+    pub fn handle(&mut self, e: In, browser: &mut impl FnMut(&[Step], ElementCommand), _out: &mut impl Outputs) {
+        match e {
+            In::CounterMinus(_) => self.counter_count -= 1,
+            In::CounterPlus(_) => self.counter_count += 1,
+            In::Connected(_) => return browser(&[], Command::Insertion { at: PAGE.to_vec(), html: self.page_html() }),
+        }
+        browser(&[], Command::TextChange { at: COUNTER_TEXT.to_vec(), text: self.counter_count.to_string() });
+    }
+}
+
+impl<O: Outputs> BrowserApp<O> for App {
+    const LISTEN: &'static [Listen] = &[
+        Listen { at: &[Some(COUNTER), Some(MINUS)], kind: "Click", only: &[], fields: &[] },
+        Listen { at: &[Some(COUNTER), Some(PLUS)], kind: "Click", only: &[], fields: &[] },
+    ];
+    fn browser(&mut self, at: &[Step], event: BrowserEvent, commands: &mut impl FnMut(&[Step], ElementCommand), out: &mut O) {
+        let e = match (at, event) {
+            ([CONNECTED], BrowserEvent::Connected(c)) => In::Connected(c),
+            ([COUNTER, MINUS], BrowserEvent::Click(c)) => In::CounterMinus(c),
+            ([COUNTER, PLUS], BrowserEvent::Click(c)) => In::CounterPlus(c),
+            _ => return,
+        };
+        self.handle(e, commands, out);
+    }
+}
+```
+
+The todo list of 10.7 compiles as `events/page.rs` does today (`In::TodosEntry(KeyDown)`,
+`In::TodosRowsBox(u64, Change)`, `In::TodosRowsRemove(u64, Click)`; a `BTreeMap<u64, Row>` of
+`{ words: String, done: bool }` and the next key; a deleted row dropped, and taken out by
+`FadeOut` at its key). The page shows that Rust in full.
+
+### 10.7 The seven programs
+
+```graph
+// 1. A button that counts its own clicks
+Clicks: button: {
+    on: Click, count: events.len,
+    class: ["btn"], attrs: { type_: "button" },
+    children: [f"{count} clicks"],
+};
+clicks: Clicks: { id };
+
+// 2. A counter: the counter of 10.2 (minus and plus)
+
+// 3. A text box that saves on Enter
+Notes: div: {
+    box:   input: { id, on: KeyDown: { key: "Enter" }, attrs: { placeholder: "Write, then Enter" } },
+    saved: match box.latest { _: Init => "", k: KeyDown => k.value },
+    children: [box, p: { children: [saved] }],
+};
+notes: Notes: { id };
+
+// 4. A todo list with rows
+Row: li: {
+    words:   Str,
+    box:     input: { id, on: Change, attrs: { type_: "checkbox", checked: done } },
+    remove:  button: { id, on: Click, class: ["btn", "btn-ghost", "btn-sm"], children: ["×"] },
+    done:    box.events.len % 2 == 1,
+    deleted: remove.events.len > 0,
+    on_removed: FadeOut: { ms: 200 },
+    children: [box, span: { children: [words] }, remove],
+};
+Todos: div: {
+    entry: input: { id, on: KeyDown: { key: "Enter" }, attrs: { placeholder: "What needs doing?" } },
+    rows:  OrderedMap: { pairs: [[n, Row: { id: id[n], words: k.value }] for [n, k] in entry.events.reversed.enumerated] },
+    kept:  OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
+    children: [entry, ul: { children: keyed_rows: { rows: kept } }],
+};
+todos: Todos: { id };
+
+// 5. A component used twice
+left:  Counter: { id };
+right: Counter: { id };          // left → plus and right → plus: two buttons, two counts
+
+// 6. A daisyUI card
+milk: { ..card, title: "Milk",
+    content: [p: { children: ["2 litres, ", b: { children: ["whole"] }] }],
+    actions: [{ ..btn, color: "primary", children: ["Buy"] }] };
+
+// 7. A page
+page: BrowserPage: { id, children: [
+    h1: { class: ["text-3xl"], children: ["Shopping"] },
+    milk, todos,
+    p: { children: ["Made with ", Html: t"<i>care</i>"] },
+] };
+```
+
+### 10.8 Migration: size and order
+
+Counted on `book-implementation-wip`, 2026-12-01, outside `target/` and vendored files.
+
+| What changes | Programs (`.graph`, `.notebook`) | Book | Rust (tests' programs, targets, walks) | Notes (history, stay) |
+| --- | --- | --- | --- | --- |
+| `view:` lines | 141 (98 + 43, in 34 files) | 14 | 108 (41 files) | 51 |
+| `on…` fields | 90 (52 in 14 `.graph` files + 38) | 9 | 34 (31 in programs, 3 Rust lookups) | 17 |
+| `Component:` narrowings | 97 | 10 | 42 | 24 |
+| `BrowserPage:` | 26 | 2 | 15 | 11 |
+| `body:` to `children:` | about 324 | 52 | about 300 (some are not HTML) | — |
+| attribute fields into `attrs` | about 150 | — | — | — |
+| `class:` texts into lists | 130 | — | — | — |
+| `receive:` to `on:` | 103 | 33 | 130 | — |
+| `received` to `events` | 169 | 52 | 201 | — |
+| `history[1]` to `previous` | 57 | 24 | 52 | — |
+
+The `on…` fields by name: 124 `onclick`, 17 `onsubmit`, 6 `oninput`, 3 `onkeydown`, 3
+`onfocusout`, 3 `ondblclick` (156 in all, notes included). Each becomes an element with an `id`
+and an `on`, and the value that cared reads it or lists it; where the program's own kind is
+still wanted (a row telling its list), a `sends`.
+
+Order (each step leaves the tiers green):
+
+1. **The names and `Init`** (question 135), alone: `events.graph`, the evaluator's protocol
+   (`inputs.rs`, `events.rs`), the generator and the host; every program by a mechanical
+   rename; the `None =>` start arms become `_: Init =>`. Builds with question 128's marks.
+2. **`html.graph`**: `Element` with `class`, `attrs`, `children`; the browser kinds flattened;
+   `Component`, `view`, `NotAttr`, `handler_fields`, `shown_of` and the view arms go; the
+   daisyUI components rewritten as elements; `BrowserPage` and `frame`/`document`.
+3. **The Rust walks**: the host's two walks and the page lowering lose `view`; the `on…`
+   lookups go.
+4. **The codegen targets first** (`events/page.rs`, `todomvc.rs`, `events_page.rs`), then the
+   generator to match.
+5. **The programs**: the event notebooks (11, then regenerate their `.graph`), TodoMVC, the
+   board, `crates/graph/examples/state`, the demo, the tests' inline programs.
+6. **The book**: the page chapter (`the-component.md` becomes "A component is an element"),
+   `html-as-values`, `components-and-styles`, `passing-it-down`, `giving-the-database-once`,
+   `state/the-page.md`, `style.md`; the State chapter's names.
+
+### 10.9 Decisions
+
+Settled here by recommendation (each can be revisited; none is the designer's alone):
+
+1. **A component is the element it narrows**, not a custom element around it. *This departs
+   from "literal custom elements"*: a `<todo-row>` around an `<li>` adds a node per component,
+   breaks HTML's content rules (`ul` holds only `li`; inside `table`, `tbody` and `tr` the HTML
+   parser moves an unknown element out of the table when the page is put in as text, as every
+   `Insertion` is), breaks daisyUI's styles that select children (`.menu > li`), shows inline
+   by default, and a `<save-button>` with no `<button>` in it is not focusable or pressed with
+   the keyboard. It would solve one thing the narrowed element does not (the user's `class` and
+   the component's would sit on two nodes); `more_classes` does that at the cost of a name. A
+   custom element is written when wanted: `element: "todo-row"`.
+2. **No `Component` set and no `EventHandler:` in a component's head**: every element is an
+   `EventHandler` (2026-11-30), and a component is an element with fields of its own, so both
+   would add nothing.
+3. **`children` on every element**, a node or a list.
+4. **`attrs` and `class` on every element**; `class` a list of texts; `key` and `on_removed`
+   stay fields.
+5. **Classes a user adds to a styled component go in `more_classes`.** *A departure if "you'd
+   put them in class" meant the user's classes*: a copy that writes `class` replaces the
+   component's own. The alternative is to write the classes outright, as daisyUI's own pages
+   do: `button: { class: ["btn", "btn-primary", "w-full"] }`.
+6. **A component's parts are fields** (`card`'s `title`, `content`, `actions`), its `children`
+   worked out from them.
+7. **A browser event goes to the innermost element around its node that takes its kind, and no
+   further.**
+8. **A value steps on an element's events by listing them**: `Click: { target: plus }` in its
+   `on`. *An extension of "an element lists the events it receives"*: the holder lists them too.
+9. **Browser events are flat** (`target`, `x`, `y`, `value`, `checked`, `key`).
+10. **`Init` is not among `events`.** *A small departure from "the first event is always
+    `Init`"*: it is `latest` at the first step, but `events` holds what happened, so
+    `events.len` counts clicks.
+11. **An element whose events are read writes `id`** if the identity page's decision 1 goes as
+    recommended (10.5).
+
+The designer's (OPEN_QUESTIONS):
+
+- **Question 134: one way to make events.** Recommended: A, everything through `on` and
+  `sends`.
+- **Question 135: the names of a handler's fields, and `Init`.** Recommended: `on`, `latest`,
+  `events`, `previous`, `sends`, `sent`; `Init: { id }` in `events.graph`.
