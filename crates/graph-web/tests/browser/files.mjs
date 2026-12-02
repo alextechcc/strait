@@ -9,7 +9,7 @@
 // It checks, at desktop and phone width, that
 // - a new notebook is untitled; an edit marks it (• in the toolbar and the tab's title);
 // - Ctrl+S on a notebook with no file asks for a name in the page, saves it to the folder,
-//   names the file in the toolbar and the title, and clears the mark; Ctrl+S again saves
+//   names the file in the toolbar (without `.notebook`) and the title, and clears the mark; Ctrl+S again saves
 //   with no question;
 // - a file changed on disk since it was opened is not overwritten: the page asks, and
 //   Overwrite writes it;
@@ -57,7 +57,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await page.locator("#fdname").fill(name); await page.locator("#fdname").press("Enter"); await settle(page);
   check(!(await page.locator("#filedlg").isVisible()), `${label}: Enter saves and closes it`);
   check(fs.existsSync(file) && fs.readFileSync(file, "utf8") === "legs: [3, 4];\nlegs.sum\n", `${label}: the file is in the folder, as the notebook writes it`);
-  check((await fname()) === name + ".notebook" && !(await dirty()), `${label}: the toolbar names the file, with no mark (${await fname()})`);
+  check((await fname()) === name && !(await dirty()), `${label}: the toolbar names the file, with no mark (${await fname()})`);
   check((await page.title()).startsWith(name + " "), `${label}: so does the title (${await page.title()})`);
 
   // Ctrl+S again, from inside a cell: no question
@@ -86,14 +86,15 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await page.click("#fopen"); await settle(page, 400);
   const listed = await page.locator("#fdlist button .fdn").allTextContents();
   check(listed.includes(name + ".notebook"), `${label}: Open… lists the folder (${listed})`);
+  check(!(await page.locator("#fdname").isVisible()), `${label}: with a few, no box to type in`);
   await page.locator("#fdlist button", { hasText: name }).click(); await settle(page); await settle(page);
   const texts = await page.locator(".cell .cm-content").evaluateAll(ts => ts.map(t => t.value));
   check(texts.length === 1 && texts[0] === "legs: [1];\nlegs.sum", `${label}: it opens as the cells (${JSON.stringify(texts)})`);
-  check((await fname()) === name + ".notebook" && !(await dirty()), `${label}: named, unmarked`);
+  check((await fname()) === name && !(await dirty()), `${label}: named, unmarked`);
 
   // a reload keeps the name; leaving with changes asks first
   await page.reload(); await page.waitForSelector(".cell .cm-content"); await settle(page);
-  check((await fname()) === name + ".notebook" && !(await dirty()), `${label}: a reload keeps the file (${await fname()})`);
+  check((await fname()) === name && !(await dirty()), `${label}: a reload keeps the file (${await fname()})`);
   await page.locator(".cell .cm-content").first().fill("legs: [2];\nlegs.sum"); await settle(page);
   dialogs.length = 0;
   await page.reload(); await page.waitForSelector(".cell .cm-content"); await settle(page);
@@ -106,12 +107,12 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   p2.on("dialog", d => d.accept());
   await p2.goto(base + "/?open=linked.notebook"); await p2.waitForSelector(".cell .cm-content"); await settle(p2); await settle(p2);
   const t2 = await p2.locator(".cell .cm-content").evaluateAll(ts => ts.map(t => t.value));
-  check(t2.includes("answer: 42") && (await p2.locator("#fname").textContent()) === "linked.notebook", `${label}: ?open= opens it (${JSON.stringify(t2)})`);
+  check(t2.includes("answer: 42") && (await p2.locator("#fname").textContent()) === "linked", `${label}: ?open= opens it (${JSON.stringify(t2)})`);
   check(!new URL(p2.url()).search.includes("open="), `${label}: and is taken out of the address`);
   await p2.click("#reset"); await settle(p2);
   await p2.evaluate(() => { location.hash = "#open=linked.notebook"; });
   await settle(p2); await settle(p2);
-  check((await p2.locator("#fname").textContent()) === "linked.notebook", `${label}: so does #open=`);
+  check((await p2.locator("#fname").textContent()) === "linked", `${label}: so does #open=`);
   await p2.close();
 
   // the controls fit

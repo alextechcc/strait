@@ -29,7 +29,7 @@
   #fname.untitled { color:var(--muted); font-weight:normal; font-style:italic; }
   #fdirty { color:var(--accent); font-weight:700; margin-left:-3px; }
   #filedlg { position:fixed; inset:0; z-index:60; background:rgb(0 0 0 / .32); display:flex; align-items:flex-start; justify-content:center; padding:10vh 16px 16px; }
-  #filedlg[hidden] { display:none; }
+  #filedlg[hidden], #filedlg .fdname[hidden], #filedlg #fdlist[hidden] { display:none; }
   .fdbox { width:min(460px, 100%); max-height:min(76vh, 620px); display:flex; flex-direction:column; gap:8px; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 32px rgb(0 0 0 / .25); padding:12px 14px; }
   .fdbox > header { display:flex; align-items:center; gap:8px; }
   .fdbox h3 { margin:0; font-size:16px; flex:1; }
@@ -2003,7 +2003,8 @@ const isDirty = () => savedKey !== null && notebookKey() !== savedKey;
 function fileMark() {
   if (savedKey === null) return;
   const dirty = isDirty(), n = $("fname");
-  n.textContent = file ? file.name : "untitled";
+  // (the name without `.notebook`, as the title has it: room on a phone)
+  n.textContent = file ? file.name.replace(/\.notebook$/, "") : "untitled";
   n.classList.toggle("untitled", !file);
   n.title = file ? `${file.name}, in the notebooks folder` : "this notebook has no file yet: Save gives it one";
   $("fdirty").hidden = !dirty;

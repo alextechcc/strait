@@ -193,7 +193,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => (await authors()).join() === '"ann","bo"'), `${label}: a comment's author is a pick of the users given now (${await authors()})`);
   // (a pick in the empty row makes the member, as typing does)
   await cellRow("comments").locator(".vrow.vnew .vfield[data-f=author] select").selectOption({ label: '"bo"' });
-  await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f=words] input').fill("hi");
+  await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f=words] :is(input, textarea)').fill("hi");
   check(await until(async () => /^1$/.test(await out())), `${label}: the comment is taken (${await out()})`);
   await cellRow("users").locator(".vrow").nth(1).locator('button[aria-label^="remove"]').click();
   check(await until(async () => await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad').count() === 1), `${label}: a comment whose author is no user any more is refused at comments[0].author`);
@@ -205,9 +205,9 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await cellRow("people").count() === 1 && await cellRow("selected").count() === 1), `${label}: people and selected have their controls`);
   const addUser = async (id, name) => {
     const row = cellRow("people").locator(".vrow.vnew");
-    await row.locator("input").first().fill(id);
+    await row.locator(":is(input, textarea)").first().fill(id);
     const k = await cellRow("people").locator(".vrow[data-k]").count();
-    await cellRow("people").locator(`.vrow[data-k="${k - 1}"] input`).nth(1).fill(name);
+    await cellRow("people").locator(`.vrow[data-k="${k - 1}"] :is(input, textarea)`).nth(1).fill(name);
   };
   await addUser("u1", "Ann"); await addUser("u2", "Bo");
   const ids = () => cellRow("selected").locator("select option").allInnerTexts();
@@ -226,7 +226,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await cellRow("author").count() === 1 && await cellRow("comments").count() === 1), `${label}: "every comment by the same user": author and comments`);
   await cellRow("author").locator("input.vnum").fill("7"); await cellRow("author").locator("input.vnum").press("Enter");
   await page.waitForTimeout(1000);
-  check(await until(async () => /7/.test(await cellRow("comments").locator(".vdecided").first().innerText()) && await cellRow("comments").locator(".vfield[data-f=user] input").count() === 0), `${label}: each comment's user is shown, decided by author, not edited`);
+  check(await until(async () => /7/.test(await cellRow("comments").locator(".vdecided").first().innerText()) && await cellRow("comments").locator(".vfield[data-f=user] :is(input, textarea)").count() === 0), `${label}: each comment's user is shown, decided by author, not edited`);
 
   // ---- an export's inputs: those it lists, and the inputs of the program its fields read
   await program("n: Int32;\nm: Int32;\nOut: { n, total: n + m };\nOut.build.visible: true;\n");

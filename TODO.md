@@ -1343,8 +1343,10 @@ WALKTHROUGH.md.
 - **Anyone who reaches the port reads and writes the folder.** A save must come from a page
   with a session (a page of another site sends no cookie), but there is no sign-in: on a
   network shared with others the REPL wants one, or to listen on a private address only.
-- **`tests/browser/files.mjs`** (and the textarea changes in the other suites) is not in a
-  tier: run by hand, as the other browser suites are.
+- **`tests/browser/files.mjs` and `text_inputs.mjs`** (and the textarea changes in the other
+  suites) are not in a tier: run by hand, as the other browser suites are. `application.mjs`
+  (line 257, the Events pane's `Samples` kind) and `incremental.mjs` (the steps the runner
+  reports for `PortParser`) already fail on `book-implementation-wip` (2026-12-02).
 - **A text's box in a cell's inline slot** stays one line tall (the hint it is in is one line
   of the editor): a text of several lines is written in the Inputs pane or the Application tab.
 ||||||| b7f1db23

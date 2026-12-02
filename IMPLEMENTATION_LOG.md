@@ -8757,3 +8757,12 @@ tests (names, the folder from the flag, the environment or home), `tests/all/inp
 a folder of the test's own). The browser suites that select `input.v` or `input.vtext` now
 select `:is(input, textarea)`; those that reload without a dialog handler accept
 `beforeunload` (and dismiss the rest, as before).
+
+Run (after merging `book-implementation-wip`): graph-web lib `files::`, and `--test all`
+`files:: notebook:: inputs:: web:: todomvc::` (57 passed). In a browser, on a server of this
+branch with a notebooks folder of the test's own: `files.mjs` and `text_inputs.mjs` (new; a
+text's box at desktop and phone width, a list of texts' rows) all pass, as do `pages.mjs` and
+`events.mjs`. `application.mjs` (at line 257, the Events pane's `Samples` kind) and
+`incremental.mjs` (the steps the runner reports, `["result"]` for `["is-empty", "int",
+"result"]`) fail at the same places on a build of `book-implementation-wip` alone: not this
+branch's. The other browser suites and the full tiers were not run.
