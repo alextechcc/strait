@@ -76,6 +76,9 @@ mod todos_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/page.rs"]
 mod page_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/board.rs"]
+mod board_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -913,6 +916,71 @@ mod todos {
         let toggle = |k: u64| Step { gen: self::In::TodosRows(k, self::RowEvent::Toggle), target: target::In::TodosRows(k, target::RowEvent::Toggle), input: Box::leak(format!("todos → rows → {k}").into_boxed_str()), text: "Toggle".into() };
         let delete = |k: u64| Step { gen: self::In::TodosRows(k, self::RowEvent::Delete), target: target::In::TodosRows(k, target::RowEvent::Delete), input: Box::leak(format!("todos → rows → {k}").into_boxed_str()), text: "Delete".into() };
         three.run(vec![add("milk"), add("eggs"), toggle(1), add("tea"), delete(0), toggle(1), toggle(3), add("jam"), toggle(7)]);
+    }
+}
+
+// ------------------------------------------------------------------ rows made from a kept list
+
+mod board {
+    use super::*;
+    graph::graph! { include "tests/programs/events/board.graph"; }
+    use super::board_target as target;
+
+    fn rows(a: &App) -> String {
+        let rows: Vec<String> = a.board_items.iter().map(|r| format!("[{}, {}, {}]", r.n, quoted(&r.words), r.done)).collect();
+        format!("[{}]", rows.join(", "))
+    }
+
+    /// The board, three ways: the `Recurrence`'s order is the rows in order, stepped in place by
+    /// each move (an `Add` with words a new row last, `Up` a swap, `Delete` a row taken out);
+    /// each row hears its own `Toggle` by its key (`board → items → k`); `made`, the rows' words
+    /// (`said[k]`, kept in the row), whether each is done, and the viewers are the same.
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/board.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
+            said: |o| match *o {},
+            shown: |a| {
+                let left = a.board_items.iter().filter(|r| !r.done).count();
+                vec![
+                    ("[[r.n, r.words, r.done] for r in board.items.values]", rows(a)),
+                    ("board.order", format!("[{}]", a.board_items.iter().map(|r| r.n.to_string()).collect::<Vec<_>>().join(", "))),
+                    ("board.made", a.board_made.to_string()),
+                    ("board.left", left.to_string()),
+                    ("board.all", a.board_items.len().to_string()),
+                    ("viewers.now", a.viewers_now.to_string()),
+                ]
+            },
+            same_fields: true,
+        };
+        let add = |t: &str| Step { gen: self::In::Moves(self::MovesEvent::Add(self::Add { value: t.into() })), target: target::In::Moves(target::MovesEvent::Add(target::Add { value: t.into() })), input: "moves", text: format!("Add: {{ value: {t:?} }}") };
+        let up = |w: i32| Step { gen: self::In::Moves(self::MovesEvent::Up(self::Up { which: w })), target: target::In::Moves(target::MovesEvent::Up(target::Up { which: w })), input: "moves", text: format!("Up: {{ which: {w} }}") };
+        let delete = |w: i32| Step { gen: self::In::Moves(self::MovesEvent::Delete(self::Delete { which: w })), target: target::In::Moves(target::MovesEvent::Delete(target::Delete { which: w })), input: "moves", text: format!("Delete: {{ which: {w} }}") };
+        let toggle = |k: i32| Step { gen: self::In::BoardItems(k, self::Toggle), target: target::In::BoardItems(k, target::Toggle), input: Box::leak(format!("board → items → {k}").into_boxed_str()), text: "Toggle".into() };
+        let watching = |n: i32| Step { gen: self::In::Watching(self::Watching { now: n }), target: target::In::Watching(target::Watching { now: n }), input: "watching", text: format!("Watching: {{ now: {n} }}") };
+        three.run(vec![
+            add("  Buy milk "),
+            toggle(1),
+            up(3),
+            up(3),
+            up(3),
+            up(3),
+            delete(0),
+            add("  "),
+            add("Sweep"),
+            toggle(4),
+            toggle(4),
+            toggle(3),
+            up(2),
+            up(7),
+            delete(7),
+            watching(2),
+            watching(5),
+            watching(1),
+        ]);
     }
 }
 

@@ -21,6 +21,7 @@
 //!   test that keeps some of them (`[pair for pair: [_, { deleted: false }] in rows.pairs]`)
 //!   and the page's keyed list of them (`page`).
 
+use super::lists::replace_run as lists_replace;
 use super::*;
 
 /// A list of things made while running.
@@ -44,6 +45,13 @@ pub(super) struct RowsOf<'a> {
     /// The struct of a row: `Row`.
     pub(super) ty_name: String,
     env: Env<'a>,
+    /// Rows made from the members of a list (`[[k, Item: { id: id[k], n: k }] for k in
+    /// order]`), not from an input's events: the list, and the kept list it is (`lists`),
+    /// stored as the rows in its order (R1's note, `events/board.rs`).
+    list: Option<&'a ast::Expr>,
+    over: Cell<Option<usize>>,
+    /// The key of the row being made from such a list.
+    making_key: RefCell<Option<V<'a>>>,
 }
 
 impl<'a> L<'a> {
@@ -55,6 +63,13 @@ impl<'a> L<'a> {
             return None;
         }
         let c = &lf.clauses[0];
+        // `k in xs` over a list the program keeps (not an input's events): rows made from its
+        // members, each its key
+        if let (ast::PatternKind::Name(var), None) = (&c.pattern.kind, &c.member) {
+            if !matches!(&c.list.kind, ast::ExprKind::Field { name, .. } if name.name == "reversed") {
+                return self.list_rows_in(o, f, e, env, var, &c.list);
+            }
+        }
         // `a in xs.reversed`, or `[n, a] in xs.reversed.enumerated` (`n` its position)
         let (var, index, list) = match &c.pattern.kind {
             ast::PatternKind::Name(var) => (var, None, &c.list),
@@ -117,8 +132,246 @@ impl<'a> L<'a> {
         }
         let ty_name = template.pieces.iter().find_map(|p| self.def_name(p.lit)).unwrap_or_else(|| camel(&format!("{f}_row")));
         let name = o.name();
-        self.rows.borrow_mut().push(RowsOf { input, var: var.name.clone(), index, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env });
+        self.rows.borrow_mut().push(RowsOf { input, var: var.name.clone(), index, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: None, over: Cell::new(None), making_key: RefCell::new(None) });
         Some(r)
+    }
+
+    /// Rows made from the members of a list (`[[k, Item: { id: id[k], n: k }] for k in
+    /// order]`), each its key: registered once. Which kept list it is is found once what is
+    /// kept is (`resolve_list_rows`).
+    fn list_rows_in(&self, o: &Rc<Obj<'a>>, f: &str, e: &'a ast::Expr, env: &Env<'a>, var: &ast::Name, list: &'a ast::Expr) -> Option<usize> {
+        let ast::ExprKind::ListFor(lf) = &e.kind else { return None };
+        let ast::ExprKind::List { items, rest: None } = &lf.body.kind else { return None };
+        let [key, row] = items.as_slice() else { return None };
+        if !matches!(&key.kind, ast::ExprKind::Name(n) if n.name == var.name) {
+            return None;
+        }
+        let env = env.push(FrameKind::Obj(o.clone()));
+        if !self.makes_obj(row, env.is_lib()) {
+            return None;
+        }
+        if let Some(r) = self.rows.borrow().iter().position(|r| std::ptr::eq(r.key, key)) {
+            return Some(r);
+        }
+        let r = self.rows.borrow().len();
+        let menv = env.locals(Self::row_binds(r, &var.name, &None));
+        let mut named = o.named.clone();
+        if let Some(last) = named.last_mut() {
+            *last = true;
+        }
+        let made = self.make_obj(row, &menv, o.path.clone(), named).ok()?;
+        let template = Rc::new(Obj { pieces: made.pieces.clone(), path: made.path.clone(), named: made.named.clone(), own_id: true, sets: made.sets, memo: RefCell::new(HashMap::new()) });
+        let mut given = Vec::new();
+        if let Some(p) = template.pieces.first() {
+            for en in p.entries {
+                if let ast::Entry::Statement(st) = en {
+                    if let Some(n) = st.left.as_name() {
+                        if n.name != "id" {
+                            given.push((n.name.clone(), Ty::Bool));
+                        }
+                    }
+                }
+            }
+        }
+        let ty_name = template.pieces.iter().find_map(|p| self.def_name(p.lit)).unwrap_or_else(|| camel(&format!("{f}_row")));
+        let name = o.name();
+        self.rows.borrow_mut().push(RowsOf { input: usize::MAX, var: var.name.clone(), index: None, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: Some(list), over: Cell::new(None), making_key: RefCell::new(None) });
+        Some(r)
+    }
+
+    /// Rows made from the members of a list: the kept list each is, stored as the rows (in its
+    /// order, each row holding its key).
+    pub(super) fn resolve_list_rows(&self) -> R<()> {
+        let n = self.rows.borrow().len();
+        for r in 0..n {
+            let (list, env, done) = {
+                let rb = self.rows.borrow();
+                (rb[r].list, rb[r].env.clone(), rb[r].over.get().is_some())
+            };
+            let Some(list) = list else { continue };
+            if done {
+                continue;
+            }
+            let V::KList(c) = self.at(Moment::Now, || self.eval(list, &env))? else {
+                return not_built("rows made from the members of a list the program does not keep");
+            };
+            self.row_key_field(r)?;
+            let name = self.rows.borrow()[r].name.clone();
+            self.rows.borrow()[r].over.set(Some(c));
+            let mut kb = self.kept.borrow_mut();
+            kb[c].fused = Some(r);
+            kb[c].name = name;
+        }
+        Ok(())
+    }
+
+    /// The kept list rows of `r` are made from, if they are.
+    pub(super) fn rows_over(&self, r: usize) -> Option<usize> {
+        self.rows.borrow()[r].over.get()
+    }
+
+    /// The field a row made from a list's member holds its key in (`n: k`).
+    pub(super) fn row_key_field(&self, r: usize) -> R<String> {
+        let rb = self.rows.borrow();
+        let var = rb[r].var.clone();
+        let found = rb[r].template.pieces.first().and_then(|p| {
+            p.entries.iter().find_map(|en| match en {
+                ast::Entry::Statement(st) if matches!(&st.right.kind, ast::ExprKind::Name(n) if n.name == var) => st.left.as_name().map(|n| n.name.clone()),
+                _ => None,
+            })
+        });
+        match found {
+            Some(f) => Ok(f),
+            None => not_built("a row made from a list's member that holds no field of its key"),
+        }
+    }
+
+    /// The row of key `k` (a value of the list's member's type), as Rust: its given fields
+    /// worked out at the moment, and what is kept of it as it starts.
+    pub(super) fn list_row(&self, r: usize, k: &V<'a>, rename: Option<(&[TokenTree], &TokenStream)>) -> R<TokenStream> {
+        let template = self.rows.borrow()[r].template.clone();
+        let given: Vec<String> = self.rows.borrow()[r].given.borrow().iter().map(|(n, _)| n.clone()).collect();
+        let prev = self.rows.borrow()[r].making_key.replace(Some(k.clone()));
+        let r2 = (|| -> R<(Vec<TokenStream>, Vec<(String, Ty)>)> {
+            let mut fields = Vec::new();
+            let mut tys = Vec::new();
+            for g in &given {
+                let v = self.field(&template, g)?;
+                let t = self.given_ty(r, g, &v)?;
+                let mut x = self.to_rust(&v, &t)?;
+                if let Some((from, to)) = rename {
+                    x = lists_replace(x, from, to);
+                }
+                let id = ident(g);
+                fields.push(if x.to_string() == id.to_string() { quote!(#id) } else { quote!(#id: #x) });
+                tys.push((g.clone(), t));
+            }
+            Ok((fields, tys))
+        })();
+        *self.rows.borrow()[r].making_key.borrow_mut() = prev;
+        let (mut fields, tys) = r2?;
+        *self.rows.borrow()[r].given.borrow_mut() = tys;
+        self.rows.borrow()[r].typed.set(true);
+        for k in self.row_kept(r) {
+            let (id, ty, init) = {
+                let kb = self.kept.borrow();
+                (self.kept_ident(k), kb[k].ty.clone(), kb[k].init.clone())
+            };
+            let x = self.to_rust(&init, &ty)?;
+            fields.push(quote!(#id: #x));
+        }
+        let st = format_ident!("{}", self.rows.borrow()[r].ty_name);
+        Ok(quote!(#st { #(#fields),* }))
+    }
+
+    /// The type of the given field `g` of a row made from a list's member, worked out as `v`:
+    /// the member's own type where it is the key.
+    fn given_ty(&self, r: usize, g: &str, v: &V<'a>) -> R<Ty> {
+        if self.row_key_field(r)? == g {
+            return self.row_key_ty(r);
+        }
+        let t = self.ty_of(v)?;
+        let old = self.rows.borrow()[r].given.borrow().iter().find(|(n, _)| n == g).map(|(_, t)| t.clone());
+        Ok(match (old, self.rows.borrow()[r].typed.get()) {
+            (Some(o), true) => self.join(&o, &t),
+            _ => match t {
+                Ty::StrRef => Ty::Str,
+                t => t,
+            },
+        })
+    }
+
+    /// A row made from the member `x` put last in its list, in the arm: `let n = …;` where the
+    /// key is read from what is kept, then the row put last.
+    pub(super) fn push_row(&self, r: usize, x: &V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
+        let kty = self.row_key_ty(r)?;
+        let kt = self.to_rust(x, &kty)?;
+        let kf = ident(&self.row_key_field(r)?);
+        let row = if mentions(&kt, "self") {
+            code.push(quote!(let #kf = #kt;));
+            let from: Vec<TokenTree> = kt.into_iter().collect();
+            self.list_row(r, x, Some((&from, &quote!(#kf))))?
+        } else {
+            self.list_row(r, x, None)?
+        };
+        let id = ident(&self.rows.borrow()[r].name);
+        code.push(quote!(self.#id.push(#row);));
+        Ok(())
+    }
+
+    /// The rows before any event, made from the list's members at the start.
+    pub(super) fn list_rows_init(&self, r: usize, init: &V<'a>) -> R<TokenStream> {
+        let V::List(l) = init else { return not_built("rows made from a list that starts as a value worked out at run time") };
+        let rows = self.at(Moment::Init, || l.iter().map(|k| self.list_row(r, k, None)).collect::<R<Vec<_>>>())?;
+        Ok(if rows.is_empty() { quote!(Vec::new()) } else { quote!(vec![#(#rows),*]) })
+    }
+
+    /// How many rows there are (`rows.values.len`), or how many fit a test (`[one for one: {
+    /// done: false } in rows.values].len`).
+    pub(super) fn rows_count(&self, r: usize, test: Option<(&'a ast::Pattern, Env<'a>)>) -> R<V<'a>> {
+        let id = ident(&self.rows.borrow()[r].name);
+        let all = if self.rows.borrow()[r].list.is_some() { quote!(self.#id.iter()) } else { quote!(self.#id.values()) };
+        let n = match test {
+            None => quote!(self.#id.len()),
+            Some((p, env)) => {
+                let t = self.row_test(r, p, &env)?;
+                quote!(#all.filter(|row| #t).count())
+            }
+        };
+        Ok(V::rust(quote!((#n as i64)), Ty::I64))
+    }
+
+    /// The test a row fits pattern `p` by, its fields read from `row`.
+    fn row_test(&self, r: usize, p: &'a ast::Pattern, env: &Env<'a>) -> R<TokenStream> {
+        let template = self.rows.borrow()[r].template.clone();
+        let mut tests = Vec::new();
+        let mut one = |x: V<'a>, fit: Fit<'a>| -> R<bool> {
+            match fit {
+                Fit::Yes(_) => Ok(true),
+                Fit::No => Ok(false),
+                Fit::Rust(pt, _) => {
+                    let s = self.scrut(&x)?;
+                    let pt = strip_binding(&pt);
+                    tests.push(bool_condition(&s, &pt).unwrap_or_else(|| quote!(matches!(#s, #pt))));
+                    Ok(true)
+                }
+            }
+        };
+        // `{ done: false }` written as a pattern, or as a set of structs (`one: { done: false }`)
+        let set = match &p.kind {
+            ast::PatternKind::Test(e) => Some(e),
+            ast::PatternKind::Within { pattern, set } if matches!(pattern.kind, ast::PatternKind::Any | ast::PatternKind::Name(_)) => Some(&**set),
+            _ => None,
+        };
+        match (&p.kind, set) {
+            (ast::PatternKind::Struct { fields }, _) => {
+                for fp in fields {
+                    let x = self.field(&template, &fp.field.name)?;
+                    let fit = self.fit(&x, &fp.pattern, env)?;
+                    if !one(x, fit)? {
+                        return Ok(quote!(false));
+                    }
+                }
+            }
+            (_, Some(ast::Expr { kind: ast::ExprKind::Struct { entries }, .. })) => {
+                for en in entries {
+                    let ast::Entry::Statement(st) = en else { return not_built("a test of rows with a copy in it") };
+                    let Some(f) = st.left.as_name() else { return not_built("a test of rows with a condition in it") };
+                    let x = self.field(&template, &f.name)?;
+                    let want = self.eval(&st.right, env)?;
+                    let fit = match self.fit_set(&x, &want)? {
+                        SetFit::No => Fit::No,
+                        SetFit::Yes => Fit::Yes(Vec::new()),
+                        SetFit::Rust(p, _) => Fit::Rust(p, Vec::new()),
+                    };
+                    if !one(x, fit)? {
+                        return Ok(quote!(false));
+                    }
+                }
+            }
+            _ => return not_built("a test of rows that is no struct pattern"),
+        }
+        Ok(if tests.is_empty() { quote!(true) } else { quote!(#(#tests)&&*) })
     }
 
     /// What the rows' `for` names, where a row is made: the member (`a`), and its position.
@@ -163,6 +416,9 @@ impl<'a> L<'a> {
 
     /// Whether the moment is the one a row of `r` is made in: its input's event.
     pub(super) fn making(&self, r: usize) -> bool {
+        if self.rows.borrow()[r].list.is_some() {
+            return self.rows.borrow()[r].making_key.borrow().is_some();
+        }
         matches!(self.moment(), Moment::Arm { input, .. } if input == self.rows.borrow()[r].input)
     }
 
@@ -188,6 +444,15 @@ impl<'a> L<'a> {
         if self.rows.borrow()[r].typed.get() {
             return Ok(());
         }
+        // rows made from a list's members: typed where the first is made, at the start
+        if self.rows.borrow()[r].list.is_some() {
+            let c = self.rows_over(r).ok_or(()).or_else(|_| not_built("rows made from a list not yet found"))?;
+            let init = self.kept.borrow()[c].init.clone();
+            let V::List(l) = init else { return not_built("rows made from a list that starts as a value worked out at run time") };
+            let Some(k) = l.first() else { return not_built("the types of rows made from a list that starts empty") };
+            self.at(Moment::Init, || self.list_row(r, k, None))?;
+            return Ok(());
+        }
         self.rows.borrow()[r].typed.set(true);
         let (input, template) = {
             let rb = self.rows.borrow();
@@ -206,6 +471,10 @@ impl<'a> L<'a> {
 
     /// The member of the rows' `for` (`a`), where the row is made: the event.
     pub(super) fn row_member(&self, r: usize) -> R<V<'a>> {
+        if self.rows.borrow()[r].list.is_some() {
+            let k = self.rows.borrow()[r].making_key.borrow().clone();
+            return k.ok_or(()).or_else(|_| not_built("the member a row is made from, read where no row is made"));
+        }
         match self.moment() {
             Moment::Arm { input, ev } if input == self.rows.borrow()[r].input => Ok(ev),
             _ => not_built("the member a row is made from, read where no row is made"),
@@ -214,6 +483,13 @@ impl<'a> L<'a> {
 
     /// The type of the rows' keys.
     pub(super) fn row_key_ty(&self, r: usize) -> R<Ty> {
+        if self.rows.borrow()[r].list.is_some() {
+            let c = self.rows_over(r).ok_or(()).or_else(|_| not_built("rows made from a list not yet found"))?;
+            return match self.kept.borrow()[c].ty.clone() {
+                Ty::Vec(t) => Ok(*t),
+                _ => not_built("rows made from a kept value that is no list"),
+            };
+        }
         let (input, key, env, index) = {
             let rb = self.rows.borrow();
             (rb[r].input, rb[r].key, rb[r].env.clone(), rb[r].index.clone())
@@ -316,7 +592,11 @@ impl<'a> L<'a> {
                 fs.push(quote!(pub #id: #rt,));
             }
             let d = self.derives(copy, eq, false);
-            let doc = format!("A row of `{}` that can still change what is read.", self.rows.borrow()[r].name.replace('_', "."));
+            let doc = if self.rows.borrow()[r].list.is_some() {
+                format!("A row of `{}`: its key, what it is given, and what it keeps of its events.", self.rows.borrow()[r].name.replace('_', "."))
+            } else {
+                format!("A row of `{}` that can still change what is read.", self.rows.borrow()[r].name.replace('_', "."))
+            };
             items.push(quote!(#[doc = #doc] #d pub struct #st { #(#fs)* }));
         }
         Ok(items)

@@ -1261,6 +1261,31 @@ fn ev_page_against_its_target() {
     );
 }
 
+#[test]
+fn ev_board_against_its_target() {
+    // rows made from a kept list's members (R7–R10): the `Recurrence`'s struct kept as its
+    // fields, its list the rows in order, stepped in place (`push`, `retain`, a walk that names
+    // itself as `position` and `swap`), `said[k]` kept in the row it made (proved to be the
+    // `Add`'s words), one arm per kind of the topic
+    check_events(
+        "board",
+        EV_BOARD,
+        &[
+            "BoardItems(i32, Toggle),",
+            "board_items: Vec<Item>,",
+            "board_made: i32,",
+            "if let Some(row) = self.board_items.iter_mut().find(|row| row.n == k) {",
+            "In::Moves(MovesEvent::Add(adding)) => {",
+            "let typed = adding.value.trim();",
+            "let n = self.board_made;",
+            "self.board_made += 1;",
+            ".skip(1)",
+            "self.board_items.swap(i, i + 1);",
+            "self.board_items.retain(|row| row.n != gone.which)",
+        ],
+    );
+}
+
 // The ceilings of the new design's programs: where the generator is, each ratio rounded up.
 const EV_COUNTER: f64 = 1.00;
 const EV_PANEL: f64 = 1.04;
@@ -1288,6 +1313,8 @@ const EV_RALLY: f64 = 1.17;
 // where the target writes them once, in a method both arms call)
 const EV_WATCHING: f64 = 2.40;
 const EV_TODOS: f64 = 1.05;
+// (prettyplease lays the first rows and the push out over several lines, the target on one)
+const EV_BOARD: f64 = 1.20;
 // (prettyplease lays the commands and their paths out over several lines, the target on one)
 const EV_PAGE: f64 = 2.0;
 

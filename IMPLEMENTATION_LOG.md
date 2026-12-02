@@ -7675,3 +7675,62 @@ Tests run: graph-compiler lib (64) and `sections` (806), the slow `parse_graph_r
 graph `all` filtered to `book_examples`, `library`, `event` (175, `events_agree` with
 `page::the_three_agree`); graph-html `all` with `--ignored slow::` (15, `kept_agrees` among
 them). Not run: the full tiers.
+||||||| 646ad759
+
+## 2026-12-01 — The board's rows in Rust (branch `board-rows`)
+
+ROADMAP §2, "Rows made while running": the four generic rules `page-2-rows` found the board
+needs (its log, "(b) The board's rows: what is left"), built in the generator
+(`graph-codegen/src/events/lists.rs`, new; `events/rows.rs`; `events.rs`), README R7–R10. The
+choices are in DESIGN_EVENTS, "Choices taken on branch `board-rows`".
+
+- **The target, reviewed first** (`events/board.rs`): the rules as it wrote them hold; changed
+  where a simpler form is as good and is what the generator writes: words a `String` (not
+  `Cow<'static, str>`: one kind of text), the first rows a `vec![Item { … }, …]` (not a `zip`
+  over a `FIRST_WORDS` const read only there), a row found as `row` (as todos' rows are), the
+  arms of `moves` binding what the program names (`adding`, `moving`, `gone`), no `Default`
+  impl and no `board_order`/`left`/`all` methods (no other target has them; its tests work
+  them out from the rows).
+- **R7, a kept struct as its fields**: `keep` meets a `match` on an input's newest member whose
+  start is a struct the program writes and keeps one value per field (`Kept::parts`,
+  `Form::Part`), typed by its start and the arms; the arm works the step out once
+  (`assign_struct`) and writes each field inside the `match`es the step chooses by (`in_arms`),
+  nothing where a field is given back, `+=` where it grows by a constant. Also: a whole number
+  written beside an `Int32` is an `Int32` (`made + 1`; no other target's Rust changed).
+- **R8, kept lists in place** (`Ty::Vec`, `V::KList`, `V::ListOp`): `[..xs, x]` (`concat`) a
+  `push`, a two-part walk that gives each member or nothing (`for_over`) a `retain`.
+- **R9, a struct that names itself** (`self_walk`): found by the shape written (a window of the
+  list's first members either put in a new order or kept with the definition again on the rest,
+  every other field as it is; the short list as it is), lowered as `position` (`skip(w - 1)`
+  when the test reads the window's last member) and the swaps of the window's new order.
+- **R10, rows from a kept list's members** (`list_rows_in`, `resolve_list_rows`): one `Vec` of
+  rows in the list's order, each holding its key (`n`), the list's steps done on the rows
+  (`push_row`), its first members the first rows; a row's input found by a walk.
+  **`said[k]`**: a list made of known members and one member list per event (`V::Grown`) read
+  at a key that a kept number gives is the member the event adds (`added`), once that number
+  is proved its length before every event (`proved_len`: equal at the start, and in every arm
+  of the step it grows as the list does; worked out with what each arm knows, `Fact`).
+- **What is known inside an arm** (`Fact`, `fact_says`): used where code is written inside a
+  `match`: a `match` on the same value takes the arm taken, a kind's pattern binds the same
+  event; a worked-out value matched and read again is named once (`let typed = …`).
+- **One arm per kind** (`split_kind_match`): an arm that is one `match` on the event's kind is
+  written as one `In` arm per kind; `if !typed.is_empty()` for "not the empty text"; an arm
+  that only steps a `Vec` in place is one line.
+- **The rows' values** (`V::RowValues`, `rows_count`): `items.values.len` and a test of the rows
+  (`[one for one: { done: false } in items.values].len`), as `left` and `all` read them.
+
+Generated board against target: 98 lines to 82 (1.20, the ceiling: prettyplease lays the first
+rows and the `push` out over several lines). **Same Rust elsewhere**: every program of
+`crates/graph/tests/programs/events/` and every events target's `PROGRAM` through `pretty`,
+before and after: byte for byte the same (but the board, which did not build).
+
+Tests (after merging book-implementation-wip at 646ad759): graph-codegen `targets` (fast, and
+`--ignored slow::`, `ev_board`'s evaluator test among them), cargo-graph `targets_compare`
+(`ev_board_against_its_target`, new), graph `event` and `rust` (`events_agree::board`, new:
+the generated app, the target and the evaluator, 18 events: rows, `made`, `order`, `left`,
+`all`, `viewers.now`), graph-html (lib and `all`, the slow cases included: all pass; its
+three `ignore` doctests fail when run, as they do everywhere). Not run: the full tiers.
+
+Left (TODO.md): TodoMVC's rows (its target is on the earlier design; the generator stops at its
+first statements); a kept list given anew; rows from a kept list on a page.
+||||||| eca56595

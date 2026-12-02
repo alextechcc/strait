@@ -1,0 +1,80 @@
+Add:      { id, value: Str };
+Up:       { id, which: Int32 };
+Delete:   { id, which: Int32 };
+Toggle:   { id };
+Watching: { id, now: Int32 };
+moves:    [Add | Up | Delete; _];
+watching: [Watching; _];
+
+moved: {
+    order: [Int32; _],
+    which: Int32,
+    list: [Int32; _]: match order {
+        [first, second, ..later] => match second == which {
+            true  => [second, first, ..later],
+            false => [first, ..(moved: { order: [second, ..later], which }).list],
+        },
+        short => short,
+    },
+};
+
+Item: EventHandler: {
+    receive: None | Toggle,
+    n:       Int32,
+    words:   Str,
+    done:    received.len % 2 == 1,
+};
+
+first_words: ["Write the page as structs", "Run it on events", "Open it in two windows"];
+
+order_step: {
+    before: { order: [Int32; _], made: Int32 },
+    move:   Add | Up | Delete,
+    after: match move {
+        adding: Add => match adding.value.trim {
+            ""    => before,
+            typed => { order: [..before.order, before.made], made: before.made + 1 },
+        },
+        moving: Up => {
+            order: (moved: { order: before.order, which: moving.which }).list,
+            made:  before.made,
+        },
+        gone: Delete => {
+            order: [
+                k for k in before.order,
+                keep in match k == gone.which { true => [], false => [k] },
+            ],
+            made: before.made,
+        },
+    },
+};
+
+Board: Recurrence: {
+    steps: [Add | Up | Delete; _],
+    state: match steps {
+        []      => { order: [0, 1, 2], made: 3 },
+        [m, ..] => (order_step: { before: history[1].state, move: m }).after,
+    },
+    order: state.order,
+    made:  state.made,
+};
+
+board: Board: {
+    id,
+    steps: moves,
+    said: [
+        ..first_words,
+        ..[
+            w.value.trim for w: Add in steps.reversed,
+            keep in match w.value.trim { "" => [], _ => [w] },
+        ],
+    ],
+    items: OrderedMap: { pairs: [
+        [k, Item: { id: id[k], n: k, words: said[k] }]
+        for k in order
+    ] },
+    left: [one for one: { done: false } in items.values].len,
+    all:  items.values.len,
+};
+
+viewers: { now: match watching { [w, ..] => w.now, [] => 0 } };

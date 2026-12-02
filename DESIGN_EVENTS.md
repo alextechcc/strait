@@ -702,3 +702,48 @@ things (and a handler that is sent events needs one anyway).
   worked the parts out as sets not known (1,800 terms a round on TodoMVC).
 - **The runtime's walk for things passes over the lists of an input** (`received`, `steps`,
   `history`, `sent`: events and copies, which hold no thing the program makes).
+
+### Choices taken on branch `board-rows` (2026-12-01; every recommended path)
+
+The board's rows in Rust (`events/board.rs`, README R7–R10). Each is a rule of the generator,
+found by the shape of what is written, never by a name.
+
+- **A kept struct is kept as its fields.** A `Recurrence`'s `state` that is a struct the
+  program writes (`{ order, made }`) is one kept value per field, not one value of a generated
+  struct: a field the rows hold (`order`) is then the rows themselves, and a field read alone
+  (`made`) is a plain `i32`. Chosen over a generated `BoardState` struct, which would keep
+  `order` twice (once in the state, once as the rows' order).
+- **The step is worked out once and written field by field**, inside the `match`es it chooses
+  by; a field the step gives back as it was is not written; what one arm writes the others do
+  not see. A field read after another is written in the same step is refused (not built)
+  rather than read new.
+- **A kept list is stepped in place**: `[..xs, x]` a `push`, a walk that gives each member or
+  nothing a `retain`, a struct that names itself on the list's rest a `position` and `swap`s.
+  A list given anew (no step of the one before) is not built yet: none of the programs needs it.
+- **Rows made from a kept list's members are that list** (one `Vec` of rows in its order, each
+  holding its key), not a map beside a list: nothing reads a row by key often enough to pay for
+  an index, and a key is no place (rows move and go). A row made so is never dropped by its own
+  events (the list holds it).
+- **`said[k]` is proved, not assumed.** A list made of known members and then one member list
+  per event, read at a key a kept number gives, is the member the event adds only where that
+  number is proved the list's length before every event: equal at the start, and in every arm
+  of the step grown by as many as the event adds. The proof works each arm out with what is
+  known in it (`Fact`: the arm of a `match` on the same value is taken, a kind's pattern binds
+  the same event) and compares the number's step (`made`, `made + 1`) with the members added;
+  anything it cannot compare is no proof, and the read is not built. Chosen over keeping `said`
+  as a `Vec<String>` that only grows (what the target rules out) and over trusting the
+  program. Nothing else reads `said`, so it is not kept.
+- **What is known inside an arm is used where the code is written**: a `match` on a value an
+  enclosing arm already matched takes that arm (the walk that makes `said` on the `Add` the arm
+  matched), and a worked-out value matched and read again is named once (`let typed =
+  adding.value.trim();`, named as the program's arm names it).
+- **An arm that is one `match` on the event's kind is one arm per kind** (`In::Moves(
+  MovesEvent::Add(adding))`), each binding what the program names it, as a Rust programmer
+  writes it; where the `match` lends the event, only when no arm reads a binding as a reference.
+- **A whole number written beside an `Int32` is an `Int32`** (`made + 1`), as Rust reads it.
+- **`str::trim` for a text's `trim`**: generated Rust may use the Rust that does exactly what the
+  library's definition does (CLAUDE.md); the three-way test hands it `"  Buy milk "` and `"  "`.
+- **Texts stay `String`s**: the first three rows' words could be borrowed (`Cow<'static, str>`,
+  as the target first wrote them); one kind of text is simpler, and the target was changed.
+- **`board.order`, `left` and `all` are worked out where read** (from the rows); nothing in the
+  board reads them, so the target has no methods for them (its tests work them out).
