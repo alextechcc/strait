@@ -8705,3 +8705,37 @@ graph-compiler lib and `sections` (new: `the_packed_library_is_the_library_read`
 library`, cargo-graph `examples layout error_corpus targets_compare` (and, before the merge,
 `examples::slow::every_example_program_does_what_it_shows`), graph-codegen `targets`, the slow
 `parse_graph_reads_itself`. Not run: the full tiers.
+
+## 2026-12-02 — A long list checked from its end up (branch `folds-fix`)
+
+After `folds-pass` merged, the slow tier's `parse_graph::slow::parse_graph_coverage` failed
+on `graphlang.graph` (`E-TOO-BIG`, past 2500 MB). The cause was not the fold. 42c0bccc's
+evaluator reading the new prelude text failed the same way. The text had grown by 4 KB:
+`folds` and `members` in the `postlude` statement.
+
+- **A cliff, not growth.** `parse.graph` read the `postlude` statement (13 KB) in 12.4 M
+  steps. With either new part, or with ten trivial fields, it took 34.6 M. Thirty more
+  numbers in a list (63 tokens) did not do it. The steps went to `fits`. A list's check
+  against `Cons` (the lexer's `toks: List`) went through the list's view, one member a few
+  steps deeper than the one before. Past about 800 members, a check made where a struct's
+  fields are decided went deeper than `STRICT_DEPTH` (4000). It was given up undecided, kept
+  nothing in `list_fits`, and was made again at every token. With `STRICT_DEPTH` at 40 000 the
+  same text took 14.2 M steps.
+- **The fix** (`lists.rs`, `fits_rests_first`): when a list of 64 or more members is checked
+  against a struct set and its answer is not kept yet, its rests are checked first, from the
+  end up. These are the values its view's `rest` reads: `list_rest`, `Gen(g, off + 1)`. Each
+  check then finds its rest's answer kept, so the walk goes no deeper for a longer list. Only
+  the order of the checks changes, never an answer. A check that fails stops the walk
+  (`Ev::checking_rests` keeps those checks from starting walks of their own).
+
+**Measured** (debug, capped scope, `parse.graph` on `graphlang.graph` alone): before
+`folds-pass`, 154.1 M steps, 53 s. With `folds-pass`, `E-TOO-BIG` at 66 s. With this fix,
+158.0 M steps, 52 s, passing.
+
+The run still peaks near 2.8–3.0 GB, as it did before `folds-pass` (2.89 GB peak resident on
+42c0bccc): `parse.graph`'s memory on a 140 KB text sits at the edge of the 3 GB scope. That
+is its per-text cost (`cold-speed`'s work), not this.
+
+**Tests**: graph-compiler `sections` slow `parse_graph_coverage`, `parse_graph_reads_itself`,
+`tooling::slow::names_coverage` (3 passed, 469 s); `sections` (834); graph `optimizer` (23);
+graph-codegen `targets` (132).
