@@ -24,6 +24,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
   const ctx = await browser.newContext({ viewport });
   const page = await ctx.newPage();
+  page.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());  // (leaving with unsaved changes: go)
   // ASSISTANT_JS=<file>: serve that assistant.js (to try a change without a new build)
   if (process.env.ASSISTANT_JS) await page.route("**/assistant.js", r => r.fulfill({ contentType: "text/javascript", body: require("node:fs").readFileSync(process.env.ASSISTANT_JS, "utf8") }));
   page.on("pageerror", e => console.log(`${label}: page error: ${e.message}`));

@@ -52,7 +52,7 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
       const sections = [...document.querySelectorAll("#apexports .ap-x, #aprunner")].map(x => [...x.querySelectorAll(".row.inp")].map(r => r.dataset.p));
       const cells = [...document.querySelectorAll("#cells .row.inp")].map(r => r.dataset.p);
       const d = document.getElementById("rprust");
-      return { sections, cells, rust: !d.querySelector(".row.inp, .inslot, .inbox, input.v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state") };
+      return { sections, cells, rust: !d.querySelector(".row.inp, .inslot, .inbox, :is(input, textarea).v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state") };
     });
     const all = [...new Set([...seen.sections.flat(), ...seen.cells])];
     const twice = seen.sections.filter(ps => new Set(ps).size !== ps.length);

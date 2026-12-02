@@ -4,7 +4,7 @@
 //! `include` makes another file's names usable here. The file included is a units library
 //! written in the language (`crates/graph/examples/units/units.graph`, in a tab of its own),
 //! with nothing but what steps 1 to 9 showed. A quantity is a struct with an `amount` and a
-//! `unit`, and it has the operator fields of step 8, so quantities are added, divided and
+//! `unit`, and it adds rules to the operator tables of step 8, so quantities are added, divided and
 //! compared, and the compiler works out the unit of the result. (Book: sections 11 and
 //! 12.)
 //!

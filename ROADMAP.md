@@ -37,18 +37,21 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   yet"); the tree-sitter grammar not run through the CLI.
 - [~] **One read, the member at a key** (139): `x.name` / `x[k]`; members given by a rule over
   any set of keys (`{ k: BODY for k in S }`); computations as members (`a.plus[b]`,
-  `text.replace[{ … }]`); operators as reads (`a + b` is `a.add[b]`); no `.value`
+  `text.replace[{ … }]`); operators as reads (option C: `a * b` is `operators.mul[{ left: a, right: b }]`); no `.value`
   convention. Evaluator first (members keyed by any set, kept per key), then the library
   and programs migrated. After 137. Branch `member-reads`: the evaluator built (rules over
   any set of keys, `x[k]` at any key, `None` for a key no rule is about, sets of keys, each
   rule's members kept per key; book page "Members at a key"; IMPLEMENTATION_LOG). Branch
   `member-reads-2`: a rule that reads itself at keys from Rust is a `fn` that recurses, given
-  the set the rule states (`rule_answers.rs`). Left: the operators as reads (waits on the
-  designer: question 139's three points for step 2), and the library's `(x: { … }).value`
-  reads (TODO, "Question 139: what is left").
+  the set the rule states (`rule_answers.rs`). Branch `operators-c`: the operators as reads,
+  one table per operator keyed by both sides, a library adding rules with a path statement
+  (`operators.mul: { … }`), which now narrows the name it starts at wherever it is written;
+  units, `Money`, `Vec2`, the families and `equal_by_fields` (146) rewritten. Left: the
+  library's `(x: { … }).value` reads, and the operators' `impl` for a pair Rust gives whole
+  (TODO, "Question 139: what is left").
 - [~] **How a rule is written** (143) and **`Recurrence` goes** (144): (d) built whole and
   held on branch `rules-d-syntax` (the designer is reconsidering it); branch `rules-d`, in
-  today's form: rules keyed by lists and structs (145), statements about one rule's keys meet
+  today's form: rules keyed by lists and structs (147), statements about one rule's keys meet
   for its stated set, and a rule over lists folded over its key's tails in the evaluator. Left:
   the Rust of a rule over lists, a rule stepped per new member of a topic, then the rewrite of
   `Monitor`, `Board`, `Throttled`, `ExpFilter` and `Recurrence` removed (TODO, "Question 144:
@@ -356,3 +359,27 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   a filter collected before it is counted, a scan kept as its last member.
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.
+
+## Queued (coordinator, 2026-12-02): the prelude split into files, and its conveniences
+
+The designer: "the prelude should have the conveniences. I think the prelude should be split up
+into different categories of stuff now that it's gotten large". Starts after `operators-c` and
+`rules-d` merge (both rewrite most of `graphlang.graph`).
+
+- Split `graphlang.graph` (3,010 lines) by its own sections into files `graphlang.graph`
+  includes, so the program sees the same names: numbers (numbers and Bools, sets of numbers,
+  Rust's floats, literals), sets (checked types, unions, defaults), lists (lists, runs, values
+  by key in order, more than one value), text (split, join, format, numeral, templates),
+  operators (operator fields, families, the operators' syntax), structs, the program as data
+  (statements, expressions, patterns), and the postlude (build settings, mode and passes, the
+  keep policy, folds). The packed library (`build.rs`, `graph_syntax::book::packed`), the
+  library pages, go-to-definition and the book's prelude page follow the files.
+- Conveniences, written in the language as fields of their class, in the 143 (d) form:
+  `xs.product`, `xs.distinct` (first appearance kept, in order), `xs.take[n]` / `xs.drop[n]`
+  (fewer when short), `xs.count[x]`, `xs.counts` (each value once with how many times, in
+  order of first appearance), `text.lines` (as Rust's `lines`), `text.split[by]`,
+  `text.trimmed`, and a text to a number that gives `None` when it is no number. A key
+  computation passed in (`sorted_by`, `min_by`) waits on how a rule is handed to another as a
+  value: an OPEN_QUESTIONS entry.
+- Test: the day-1 program (TODO, "Found converting a Rust program by hand") written with them,
+  also as a codegen target once its Rust form builds.

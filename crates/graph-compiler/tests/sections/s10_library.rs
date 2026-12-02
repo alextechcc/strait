@@ -93,14 +93,16 @@ fn number_floor_ceil_round() {
 }
 
 #[test]
-fn number_has_operator_fields() {
-    shows("x: (3.add: { left: 3, right: 4 }).value;", "x", "7");
-    shows("x: (3.sub: { left: 3, right: 4 }).value;", "x", "-1");
-    shows("x: (3.mul: { left: 3, right: 4 }).value;", "x", "12");
-    holds("ok: (3.div: { left: 3, right: 4 }).value == 3 / 4;", "ok");
-    shows("x: (3.rem: { left: 3, right: 2 }).value;", "x", "1");
-    shows("x: (3.eq: { left: 3, right: 3 }).value;", "x", "true");
-    holds("ok: (3.cmp: { left: 3, right: 4 }).value == Less;", "ok");
+fn the_operator_tables_answer_numbers() {
+    shows("x: operators.add[{ left: 3, right: 4 }];", "x", "7");
+    shows("x: operators.sub[{ left: 3, right: 4 }];", "x", "-1");
+    shows("x: operators.mul[{ left: 3, right: 4 }];", "x", "12");
+    holds("ok: operators.div[{ left: 3, right: 4 }] == 3 / 4;", "ok");
+    shows("x: operators.rem[{ left: 3, right: 2 }];", "x", "1");
+    shows("x: operators.eq[{ left: 3, right: 3 }];", "x", "true");
+    // a number has no operator fields: the operators are tables (OPEN_QUESTIONS 139, C)
+    does_not_build("x: 3.add;");
+    holds("ok: operators.cmp[{ left: 3, right: 4 }] == Less;", "ok");
 }
 
 #[test]
@@ -262,7 +264,8 @@ fn library_field_names_are_not_reserved() {
 }
 
 #[test]
-fn any_struct_may_give_an_operator_field() {
+fn any_struct_may_have_a_field_named_as_an_operator() {
+    // it is data like any other field
     builds("s: { add: { left: _, right: _, value: left } };");
 }
 
@@ -433,8 +436,10 @@ fn same_compares_field_by_field() {
 }
 
 #[test]
-fn ordered_by_fields_gives_eq_and_cmp() {
-    let p = "Point: OrderedByFields: { x: Int32, y: Int32 };\n";
+fn equal_by_fields_and_ordered_by_fields_give_eq_and_cmp() {
+    let p = "Point: { x: Int32, y: Int32 };\n\
+             operators.eq: { pair: equal_by_fields[pair] for pair in { left: Point, right: Point } };\n\
+             operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: Point, right: Point } };\n";
     shows(
         &format!("{p}x: (Point: {{ x: 1, y: 2 }}) == (Point: {{ x: 1, y: 2 }});"),
         "x",

@@ -34,7 +34,7 @@ async function open() {
 // the runner's Rust section (in Rust: Impls): no control of an input, no value of an output
 const rustHoldsNoValues = page => page.evaluate(() => {
   const d = document.getElementById("rprust");
-  return !!d && !d.querySelector(".row.inp, .inslot, .inbox, input.v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state");
+  return !!d && !d.querySelector(".row.inp, .inslot, .inbox, :is(input, textarea).v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state");
 });
 
 // ---- the plain page
@@ -54,8 +54,8 @@ const rustHoldsNoValues = page => page.evaluate(() => {
   // typed into the page in the cell
   const name = cellFrame().locator("input[name=name]");
   await name.fill("Zed");
-  check(await until(async () => await cellRow("name").locator("input.vtext").inputValue() === "Zed"), "plain page: a name typed into the cell's page gives the input name (its control at its cell)");
-  check(await until(async () => await tabRow("name").locator("input.vtext").inputValue() === "Zed"), "plain page: and its row in the Application tab");
+  check(await until(async () => await cellRow("name").locator(":is(input, textarea).vtext").inputValue() === "Zed"), "plain page: a name typed into the cell's page gives the input name (its control at its cell)");
+  check(await until(async () => await tabRow("name").locator(":is(input, textarea).vtext").inputValue() === "Zed"), "plain page: and its row in the Application tab");
   check(await until(async () => /Hello, Zed!/.test(await cellFrame().locator("h1").innerText())), "plain page: the cell's page follows");
   check(await until(async () => /Hello, Zed!/.test(await tabFrame().locator("h1").innerText())), "plain page: the tab's page follows");
   check(await until(async () => /Hello, Zed!/.test(await title())), `plain page: the export's title follows (${await title()})`);

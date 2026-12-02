@@ -25,7 +25,7 @@ try {
     await page.waitForFunction(() => document.getElementById("rnstate").textContent.includes("built in"));
     await idle();
     await page.evaluate(() => document.getElementById("rnopen").click());
-    const input = page.locator('#apexports .ap-in[data-p="port_text"] input');
+    const input = page.locator('#apexports .ap-in[data-p="port_text"] :is(input, textarea)');
     const output = page.locator('#apexports .ap-out[data-x="PortParser"][data-o="result"] .viewsrc');
     const built = runs.at(-1).cell;
     for (const [value, expected] of [["8080", "8080"], ["hello", "NotInteger"], ["70000", "70000"], ["", "EmptyInput"], ["-1", "-1"], ["443", "443"]]) {

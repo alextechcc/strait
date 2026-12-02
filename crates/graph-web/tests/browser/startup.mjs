@@ -14,6 +14,7 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   for (const front of PANES) {
     const ctx = await browser.newContext({ viewport });
     const page = await ctx.newPage();
+    page.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());  // (leaving with unsaved changes: go)
     const errors = []; page.on("pageerror", e => errors.push(e.message));
     // first visit: the default layout; then the pane `front` put in front, and the page loaded again
     await page.goto(base + "/"); await page.waitForSelector("#work .dv-tab");

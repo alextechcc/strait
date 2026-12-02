@@ -8,6 +8,7 @@ mod codex;
 mod definition;
 mod docs;
 mod examples;
+mod files;
 mod flow;
 mod flow_speed;
 mod inline;

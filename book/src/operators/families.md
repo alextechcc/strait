@@ -2,79 +2,79 @@
 
 Names for which operators a value has, and for what holds of them.
 
-`a + b` reads the field `add` of the two values ([Operators](README.md)). That rule is all
-there is to an operator, and this page adds nothing to it. It gives names to what is
-already there, all written in the [prelude](../library/prelude.md):
+`a + b` reads the table `operators.add` at the pair of its sides ([Operators](README.md)).
+That rule is all there is to an operator, and this page adds nothing to it. It gives names to
+what is already there, all written in the [prelude](../library/prelude.md):
 
-- **One operator each**, named for what a value in it is: `Addable` is everything that has
-  `add`. Whether a value is in one is seen from the value alone.
+- **One operator each**, named for what a value in it is: `Addable` is everything `+` has an
+  answer for with the value on both sides. Whether a value is in one is seen from the value
+  alone.
 - **What holds of the operators of a whole set of values**, under the name mathematics gives
   it: the whole numbers are a `Ring`, the exact numbers a `Field`. A set is in one because
   its laws hold, and a law is something that can be tried on values that are known.
 
-A set of the first kind says only "this operator is there", which is what a Rust trait
-says, and is named as any set is, for what its values are (`x is Addable`; Rust's traits are
-named for the operation, `Add`). The names of mathematics are used where the name promises a
-law, which a Rust trait cannot say and mathematics has had words for since long before.
+A set of the first kind says only "this operator has an answer here", which is what a Rust
+trait says, and is named as any set is, for what its values are (`x is Addable`; Rust's
+traits are named for the operation, `Add`). The names of mathematics are used where the name
+promises a law, which a Rust trait cannot say and mathematics has had words for since long
+before.
 
 ## One operator each
 
-| Set | Has the field | So may be a side of | Rust's trait |
+| Set | Its table has a member at `{ left: x, right: x }` | So may be a side of | Rust's trait |
 | --- | --- | --- | --- |
-| `Addable` | `add` | `+` | `Add` |
-| `Subtractable` | `sub` | `-` | `Sub` |
-| `Multipliable` | `mul` | `*` | `Mul` |
-| `Dividable` | `div` | `/` | `Div` |
-| `Modular` | `rem` | `%` | `Rem` |
-| `Negatable` | `neg` | `-x` | `Neg` |
-| `Equatable` | `eq` | `==` `!=` | `PartialEq` |
-| `Comparable` | `cmp` | `<` `<=` `>` `>=` | `PartialOrd` |
+| `Addable` | `operators.add` | `+` | `Add` |
+| `Subtractable` | `operators.sub` | `-` | `Sub` |
+| `Multipliable` | `operators.mul` | `*` | `Mul` |
+| `Dividable` | `operators.div` | `/` | `Div` |
+| `Modular` | `operators.rem` | `%` | `Rem` |
+| `Negatable` | `operators.neg`, at `{ of: x }` | `-x` | `Neg` |
+| `Equatable` | `operators.eq` | `==` `!=` | `PartialEq` |
+| `Comparable` | `operators.cmp` | `<` `<=` `>` `>=` | `PartialOrd` |
 
-Each is one line of the prelude. `Operator` is the shape every operator field has:
+Each is a set by its `has` ([Either and both](../set-operations/either-and-both.md)): a value
+is in it when the table has a member at the value on both sides. A pair no rule is about has
+none: read as a member, it is `None`. The values the prelude's own rules are about are named
+first, so that asking about a value not known yet does not work out a float's sum for every
+float:
 
 ```graph
-Operator: { left: _, right: _, value: _ };
-Addable:  Number | { add: Operator };
+Addable: { has: {
+    x: _,
+    value: match x {
+        _: Number | F64 | F32   => true,
+        v: Str | Id | List | {} => not (operators.add[{ left: v, right: v }] is None),
+        _                       => false,
+    },
+} };
 ```
-
-`{ add: Operator }` is every struct with an `add`, an `F64` among them. Numbers are named
-beside it because a number is not a struct ([What a value already has](../library/what-a-value-already-has.md)),
-and has the field all the same. `Equatable` and `Comparable` name numbers, texts, Bools and
-lists that way.
 
 ```graph
 a: 3 is Addable;             // true
-b: "a" is Addable;           // false: a text has no `add`
+b: "a" is Addable;           // false: no rule of `operators.add` is about two texts
 c: "a" is Comparable;        // true
-d: ({ x: 1 }) is Equatable;  // false: a struct has no `eq` until it gives one
+d: ({ x: 1 }) is Equatable;  // false: no rule of `operators.eq` is about it
 ```
 
-A struct that works on values of a set it is given says which operator they must have.
-Without it the struct does not build: every value of both sides' sets must have the
-operator's field.
-
-```graph
-double: { x: Addable, value: x + x };
-
-eight: (double: { x: 4 }).value;                     // 8
-twice: (double: { x: Vec2: { x: 1, y: 2 } }).value;  // { x: 2, y: 4 }
-```
+A field of one of these sets (`x: Addable`) says which operator its values have; an operator
+on any value of it, as `x + x` in a struct whose `x` is not given yet, does not build yet
+([Built, with limits](../limits/built-with-limits.md)).
 
 **Mixed sides.** In Rust, `impl Add<Rhs> for T` says which right sides a `T` adds, and
-`Output` what comes of it. Here that is the arms of the operator's `match`: each arm is one
-pair of sides and its answer. Both sides are asked, so the arm for a number on the left of a
-vector is written in the vector, and nothing is written in the numbers:
+`Output` what comes of it. Here that is a rule of the operator's table: its keys are one set
+of pairs, and its member at each is the answer. The pair is the key, so a number on the left
+of a vector is a rule written beside the vector, and nothing is written in the numbers:
 
 ```graph
-Vec2: { mul: {
-    left:  _,
-    right: _,
-    value: match [left, right] {
-        [k: Rational, v: Vec2] => Vec2: { x: k * v.x, y: k * v.y },
-        [v: Vec2, k: Rational] => Vec2: { x: k * v.x, y: k * v.y },
-        _                      => never,
-    },
-} };
+Vec2: { x: Rational, y: Rational };
+operators.mul: {
+    pair: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y }
+    for pair in { left: Rational, right: Vec2 }
+};
+operators.mul: {
+    pair: Vec2: { x: pair.left.x * pair.right, y: pair.left.y * pair.right }
+    for pair in { left: Vec2, right: Rational }
+};
 ```
 
 ## The families
@@ -126,7 +126,7 @@ Ring:         Semiring: AbelianGroup;
 ```
 
 The names for `+` say `Add` and the names for `*` say `Mul`, because the two are different
-fields and a set may keep the laws of one and not the other. `AbelianGroup` has no prefix:
+tables and a set may keep the laws of one and not the other. `AbelianGroup` has no prefix:
 in mathematics an abelian group is written with `+`.
 
 ## Laws are tried, not assumed
@@ -196,8 +196,9 @@ below: (holds: { of: Ring: { ..naturals } }).broken;
 This says three points plainly:
 
 - **An `F64` is in no family.** Its `+` rounds, so it does not group freely, and the `F64`
-  that holds `NotANumber` is not equal to itself. `F64` and `F32` have the eight operators,
-  and no laws: they are in `Addable` … `Comparable`, and there is no `floats`. (`Float64`,
+  that holds `NotANumber` is not equal to itself. The tables have rules for `F64` and `F32`
+  for all eight operators, and no laws: floats are in `Addable` … `Comparable`, and there is
+  no `floats`. (`Float64`,
   the set of numbers an `f64` holds, is exact, and breaks only `add_closed` and its kin: the
   sum of two of its members may need more digits.)
 
@@ -216,37 +217,33 @@ This says three points plainly:
   ([Numbers, text and Bools](../getting-started/numbers-text-and-bools.md)), so the sum of
   two `Int32`s may be outside `Int32`: `add_closed` breaks. Rust's `i32` with wrapping is a
   ring; this language has no wrapping `+`.
-- **A text has no `add`,** so `texts` is an order and no more. Texts put one after another
+- **No rule of `operators.add` is about texts,** so `texts` is an order and no more. Texts put one after another
   do keep the laws of a monoid, and so do lists; neither is written with `+`
   ([What is not built](../limits/waiting-on-an-open-question.md)).
 
-A list has `eq` and `cmp` when its members do.
+Two lists compare (`==`, `<`) when their members do.
 
 ## Quantities
 
 A quantity of the [units case study](../units/operators.md) is in `Addable`, `Subtractable`,
-`Multipliable`, `Dividable`, `Negatable` and `Comparable`. It has no `eq`, and the laws are
-written with `==`, so it is given an exact one before they are tried (`:` gives a struct the
-fields of both sides):
+`Negatable` and `Comparable`, and one whose unit has no offset in `Multipliable` and
+`Dividable` too. No rule of `operators.eq` is about quantities, and the laws are written with
+`==`, so lengths are given an exact one before they are tried:
 
 ```graph
-exact: { eq: {
-    left:  _,
-    right: _,
-    value: match [left, right] {
-        [a: Quantity, b: Quantity] => (a - b).amount == 0,
-        _ => never,
-    },
-} };
+operators.eq: {
+    pair: (pair.left - pair.right).amount == 0
+    for pair in { left: Length, right: Length }
+};
 
 lengths: VectorSpace: {
     has:     { x: _, value: x is Length },
-    zero:    Metres: exact: { amount: 0 },
+    zero:    Metres: { amount: 0 },
     scalars: rationals,
     samples: [
-        Metres:     exact: { amount: 3 },
-        Kilometres: exact: { amount: 1.5 },
-        Metres:     exact: { amount: -20 },
+        Metres:     { amount: 3 },
+        Kilometres: { amount: 1.5 },
+        Metres:     { amount: -20 },
     ],
 };
 
@@ -262,37 +259,29 @@ an offset is a point, and only differences of temperatures add.
 
 ## A type of your own
 
-`Vec2` with `+`, `-`, a minus sign and a number times a vector, and `==` from `EqualByFields`:
+`Vec2` with `+`, `-`, a minus sign, a number times a vector, and `==` by its fields
+(`equal_by_fields`, [What a value already has](../library/what-a-value-already-has.md)):
 
 ```graph
-Vec2: EqualByFields: { x: Rational, y: Rational };
-Vec2: {
-    add: {
-        left:  _,
-        right: _,
-        value: match [left, right] {
-            [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },
-            _                  => never,
-        },
-    },
-    sub: {
-        left:  _,
-        right: _,
-        value: match [left, right] {
-            [a: Vec2, b: Vec2] => Vec2: { x: a.x - b.x, y: a.y - b.y },
-            _                  => never,
-        },
-    },
-    neg: { of: _, value: match of { v: Vec2 => Vec2: { x: -v.x, y: -v.y }, _ => never } },
-    mul: {
-        left:  _,
-        right: _,
-        value: match [left, right] {
-            [k: Rational, v: Vec2] => Vec2: { x: k * v.x, y: k * v.y },
-            [v: Vec2, k: Rational] => Vec2: { x: k * v.x, y: k * v.y },
-            _                      => never,
-        },
-    },
+Vec2:     { x: Rational, y: Rational };
+Vec2Pair: { left: Vec2, right: Vec2 };
+operators.eq: { pair: equal_by_fields[pair] for pair in Vec2Pair };
+operators.add: {
+    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }
+    for pair in Vec2Pair
+};
+operators.sub: {
+    pair: Vec2: { x: pair.left.x - pair.right.x, y: pair.left.y - pair.right.y }
+    for pair in Vec2Pair
+};
+operators.neg: { one: Vec2: { x: -one.of.x, y: -one.of.y } for one in { of: Vec2 } };
+operators.mul: {
+    pair: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y }
+    for pair in { left: Rational, right: Vec2 }
+};
+operators.mul: {
+    pair: Vec2: { x: pair.left.x * pair.right, y: pair.left.y * pair.right }
+    for pair in { left: Vec2, right: Rational }
 };
 
 vectors: VectorSpace: {
@@ -309,8 +298,8 @@ The last line makes the laws part of the program today: `true: false` is `never`
 whose `sub` forgot a minus sign does not build.
 
 `Vec2` joined nothing by being written. `(Vec2: { x: 1, y: 2 }) is Addable` is `true`
-because it has the field. `vectors` is in `VectorSpace` because it says so, and `holds` is
-what checks it.
+because a rule of `operators.add` is about two of them. `vectors` is in `VectorSpace`
+because it says so, and `holds` is what checks it.
 
 ## What it costs
 
@@ -323,10 +312,10 @@ before.
 
 - **`and`, `or` and `not` are for Bools.** They read no field, so `bools` is the only
   `Lattice` there can be.
-- **What an operator gives.** `x: Addable` says `x + x` builds and nothing about its answer,
-  so `(x + x) + x` does not build. Rust says it with `Output`.
-- **`Equatable` and `Comparable` as the set of a field** that is compared before its value
-  is known do not build yet ([Built, with limits](../limits/built-with-limits.md)).
+- **What an operator gives.** `x: Addable` says nothing about the answer of `x + x`. Rust
+  says it with `Output`.
+- **A family as the set of a field** that an operator works on before its value is known does
+  not build yet ([Built, with limits](../limits/built-with-limits.md)).
   `is Comparable` does.
 
 These are open questions for the designer (`OPEN_QUESTIONS.md`, question 73).

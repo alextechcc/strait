@@ -8505,6 +8505,43 @@ mechanism, a library adding rules to a table another library owns, is what `htmx
 for `html.graph`'s attributes. (2) and (3) take their recommendations. How a rule is written is
 question 143.
 
+**Built (branch `operators-c`, 2026-12-02): option C.** `a * b` is the member of the
+prelude's table at the pair, `operators.mul[{ left: a, right: b }]`; `-x` is `operators.neg[{ of: x }]` (a struct key, so that a text is never read as a field's name);
+`==` reads `operators.eq`, `<` and the others `operators.cmp`. What the build decided where C
+did not say:
+
+- **Where the tables are.** A library adds a rule with a statement about the table, and a
+  statement about a name another file writes is a path (`a.b: X`): a plain `mul: …` in a file
+  makes a new name that hides the prelude's (book, "Where a name is looked for"). A path needs
+  a name to start at, and the root (`graphlang.graph`) has none, so the tables are fields of
+  the prelude's `operators`, beside how each operator is written: `operators.mul: { pair: …
+  for pair in { left: Number, right: Quantity } };`. `Fixity.field` names the table.
+- **How statements in different files meet.** They did not: a path at the top of a file
+  narrowed only a name of its own file, and one from an included name was only checked. Now a
+  path narrows the name it starts at, found as any name is (the file's, an included file's, or
+  the prelude's), for the whole program: one rule for every name, not one for operators
+  (`eval.rs`, `compute_def`; book, "Conditions"). A library name is given the piece lazily, met
+  where its field is read. `htmx.graph` adding attributes to `html.graph` is the same
+  statement: `Element.hx_post: Str;` adds a typed attribute to every element; for a rule over
+  names (`PatternAttributes`), `html.graph` would keep its rules in a struct with a field to
+  write a path to, as `operators` holds the tables.
+- **The prelude's rules** are over `NumberPair`, `FloatPair` (floats, IEEE's, written as
+  before), `SameKindPair` and `IdPair`. Those over numbers, texts, Bools, lists and ids are the
+  language's own, answered by the evaluator as before; a rule a file adds about such a pair is
+  met with that answer (`+ - * / %` and `==`). No value has operator fields any more:
+  `number_operators`, `text_operators`, `bool_operators`, `list_operators`, `id_operators`,
+  `float_operators` and `Operator` are gone, `F64` and `F32` hold only `id` and `holds`, a
+  field named `add` is data (`notation` is `repr`, `display`, `suffix`), and `2.mul` no longer
+  reads.
+- **The families** (`Addable` … `Comparable`) are sets by their `has`: a value is in one when
+  the table has a member at the value on both sides (question 47's "sets that have an arm in
+  `add`"). `EqualByFields` and `OrderedByFields` are question 146: a program writes the rule,
+  reading the prelude's `equal_by_fields` and `ordered_by_fields`.
+- **Not changed:** `:` and `|` still read a set's own `both` and `either` (`Within`,
+  `Congruent`; DESIGN_TYPES §2); `??` is still `otherwise`. **Rust:** a struct's operators were
+  already worked out when compiling and inlined, so the generated Rust is byte-identical; a
+  rule read at a pair given whole by Rust as one `impl Mul<Rhs> for Lhs` is not built (TODO).
+
 **Correction to 136 C (designer, 2026-12-02): `to` stays.** The designer never asked to remove
 `to`; the design pass inferred it from "no `id`". With identity by path, `to: counter` still
 works: it reads the value `counter`, and the runtime sends to the place where that value is
@@ -8761,7 +8798,7 @@ converted, the old form refused with the new one in its help, and question 145 o
 (`[x]: xs` on the left is a rule's key). The designer is reconsidering it in favour of the
 opposite unification, everything in today's trailing-`for` form (`{ n: UInt64: match n { … }
 for n in Nat }`), so the conversion is held on that branch, not merged; branch `rules-d` keeps
-today's form, with rules keyed by lists and structs (145 below).
+today's form, with rules keyed by lists and structs (147 below).
 
 
 ## 144. Does `Recurrence` go, now that a rule can read itself? (raised by the designer, 2026-12-02; decided (a))
@@ -8811,7 +8848,7 @@ names whatever is chosen here. *Recommendation:* (a), after 143 is settled.
 143 (d), with the folds pass taking a list's tail as one key back and struct-valued members.
 
 **Partly built (branch `rules-d`, 2026-12-02), in today's form.** A rule keyed by lists
-(`{ xs: … for xs in [F64; _] }`, question 145) reading itself at its key's rest is a fold in
+(`{ xs: … for xs in [F64; _] }`, question 147) reading itself at its key's rest is a fold in
 the evaluator (`RuleReads` counts `rest` of `[x, ..rest]` and `xs[c..]` as keys back, the keys
 counted by their lengths from `[]`), with struct members worked out as they are made: 20 000
 members in 0.2 s, holding a window. **Not built:** its Rust (the generator has no rules over
@@ -8821,7 +8858,114 @@ the event runtime's way to step such a rule once per new member of a topic, whic
 not rewritten and `Recurrence` stays, since rewriting them would make their Rust worse (TODO,
 "Question 144: what is left").
 
-## 145. `{ xs: … for xs in S }` with `S` a set of lists: a rule over lists, or a walk of each list? (raised building 144 on branch `rules-d`, 2026-12-02; recommendation (a) taken)
+## 145. One form for rules and comprehensions (raised by the designer, 2026-12-02; open)
+
+*What it is.* After 143 (d) the language has two forms that say "for each of these, this":
+rules (`fib[n: Nat]: …`) and comprehensions (`[x * 2 for x in xs]`, `{ x: c[x] for x in xs }`).
+The designer: "I kinda want one unified syntax for this." (d) alone covers struct comprehensions
+whose keys are the members walked, but not lists: a filtered or flattened list's positions
+depend on what came before, so it is no rule over positions.
+
+*The one form proposed:* `[binding]: value`, where a binding is `p: S` (every value of the set
+`S`) or `p in xs` (each member of the list `xs`, in order, duplicates kept), and several bindings
+nest left to right. In braces, or as a statement `name[…]: …`, it gives the member at the key the
+binding names. In a list, it gives one member per binding, in the order walked.
+
+```
+fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };   // a rule over a set
+mul[{ left: a: Number, right: b: Quantity }]: Quantity: { … };                      // a pattern key
+counts:  { [x in numbers]: numbers.count[x] };    // a struct from a list (was { x: … for x in … })
+doubled: [[x in xs] x * 2];                      // a list (was [x * 2 for x in xs])
+big:     [[x: > 3 in xs] x];                     // a filter, by pattern
+flat:    [[part in parts, m in part] m];         // nested walks flatten
+around:  [0, [x in xs] x * 2, 99];               // with members before and after
+pairs:   [[[k, v] in counts] [k, v]];            // walking a struct, as `for [k, v] in s` did
+double:  { [x: Int]: x * 2 };                     // a rule as a value, with no name
+sorted:  people.sorted_by[{ [p: Person]: p.age }];  // so a key computation is handed in as a value
+```
+
+`for` goes. A rule written with no name is a value like any struct, which settles how a
+computation is handed to another (`sorted_by`, `min_by`, `map`). A struct whose key is computed
+from the member (`{ p.name: p.age for p in people }`) is written through pairs
+(`OrderedMap: { pairs: [[p in people] [p.name, p.age]] }`).
+
+*A key computed from the member, without pairs* (the designer: "is there a syntax that makes map
+to map or list to map comprehensions better"): the binding is a prefix of the entry it repeats.
+In braces the entry is a statement, `key: value`; `[b]: value` is short for it with the key the
+binding's name. In a list the entry is a member.
+
+```
+by_name: { [p in people] p.name: p.age };            // a list to a map, the key worked out
+lengths: { [w in words]: w.len };                    // the key is the member itself
+raised:  { [[k, v] in prices] k: v * 1.2 };          // a map to a map, same keys
+renamed: { [[k, v] in prices] f"{k}_eur": v };       // a map to a map, new keys
+index:   { [[i, w] in words.enumerated] w: i };      // each word to its position
+by_city: { [p in people] p.city: [[q: { city: == p.city } in people] q] };   // grouping
+```
+
+*Where `:` goes* (asked by the designer): `:` only ever separates a key from its value. A
+binding written where the key goes (`fib[n: Nat]: …`, `{ [w in words]: w.len }`) is the key,
+so `:` follows it; a binding before a statement (`[p in people] p.name: p.age`) is followed by
+the statement, whose own `:` follows its key; a list member has no key, so a binding before it
+has no `:` (`[[x in xs] x * 2]`).
+
+Two members given one key must agree, as any two statements about one field (Python's and Rust's
+`collect` keep the last instead); `by_city` builds because every person of a city gives that
+city the same list.
+
+*Other languages:* Haskell's list comprehensions and Python's put the binding after
+(`[x * 2 | x <- xs]`, `[x * 2 for x in xs]`); math writes the binding as an index
+(`{ 2x : x ∈ xs }`, `a_n = …`); Mathematica's `Table[2 x, {x, xs}]`; TypeScript's index
+signatures (`{ [k: string]: T }`) are this form for types only.
+
+*Options:* (a) the one form above; (b) keep `[e for p in xs]` for lists only and (d) for the
+rest (two forms); (c) rules only, lists built by prelude fields that take rules
+(`xs.map[{ [x]: x * 2 }]`, `xs.only[> 3]`, `parts.flat`), with one walk left in the prelude.
+
+*Recommendation:* (a). One form with one reading ("for each binding, this"), matching (d); the
+list case keeps order and duplicates; rules become values for free. Cost: the doubled bracket
+of a list (`[[x in xs] …]`), and every comprehension in the repository is rewritten.
+
+## 146. How a struct says it is compared by its fields, now that operators are tables (raised 2026-12-02 on branch `operators-c`; recommendation (b) taken, as the brief says)
+
+**What it is.** Before question 139's option C, `P: EqualByFields: { x: Int32 }` gave every `P`
+a field `eq`, and `a == b` read the sides' `eq` fields. Under C a value has no operator fields:
+`a == b` is the read `operators.eq[{ left: a, right: b }]`, the member of the prelude's table
+at the pair, and a file adds a rule to the table for the pairs of sets it knows. A struct can
+no longer get `==` by being narrowed by a set, because narrowing gives it fields, and `==` no
+longer reads fields. What replaces `EqualByFields` and `OrderedByFields`?
+
+**Other languages.** Rust: `#[derive(PartialEq, PartialOrd)]` on the type writes the `impl`
+for it. Haskell: `deriving (Eq, Ord)`. Swift: declaring `: Equatable` with all stored
+properties `Equatable` makes the compiler write `==`. Kotlin: a `data class` gets `equals`.
+Each is said once, beside the type, and writes the comparison of the fields.
+
+**Options.**
+
+- **(a) A marker the prelude's rule is about.** `EqualByFields: { compared: ByFields }`, a
+  field named in `notation` (behaviour, not data), and the prelude's `operators.eq` has a rule
+  over `{ left: EqualByFields, right: EqualByFields }`. Programs keep writing `P:
+  EqualByFields: { … }`. Cost: a field every such struct carries for no reason but to be found,
+  which must be kept out of `data`, the view and Rust's struct by a list of names; and a user's
+  own field of that name would silently stop being data.
+- **(b) The program states the rule, and the prelude gives the member it reads.**
+  `equal_by_fields` and `ordered_by_fields` are rules over pairs of structs whose member is the
+  comparison of their data fields; a program writes `operators.eq: { pair:
+  equal_by_fields[pair] for pair in { left: P, right: P } };`. No marker, nothing kept out of
+  the data, and it is the same statement any other rule is (a rule may compare by an id, or by
+  one field). Cost: one line longer than `P: EqualByFields: { … }`, and two `P`s.
+- **(c) A struct that makes the rule:** `operators.eq: (EqualByFields: { of: P }).rule;`. Reads
+  close to (a), but it is a narrowed struct read for one field, which `CLAUDE.md` keeps for work
+  with no natural owner.
+
+**Recommendation: (b).** It is option C as decided: what `==` means for a set is a rule of the
+table, and the prelude only provides the member such a rule reads, as Rust's derive writes an
+`impl`. Once question 143's decided form (d) is built (`operators.eq[{ left: a: P, right: b: P
+}]: equal_by_fields[{ left: a, right: b }];`), it gets shorter with every other rule.
+Taken and built (branch `operators-c`): `EqualByFields` and `OrderedByFields` are gone; the
+book's pages, the prelude's examples and the tests write the rule.
+
+## 147. `{ xs: … for xs in S }` with `S` a set of lists: a rule over lists, or a walk of each list? (raised building 144 on branch `rules-d`, 2026-12-02; recommendation (a) taken)
 
 *What it is.* A `for` in braces over a set that is not walked is a rule (139): `{ n: n * 2 for n
 in Int }`. 144 needs rules keyed by lists, `{ xs: match xs { [] => …, [x, ..rest] => … } for xs

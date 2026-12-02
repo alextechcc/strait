@@ -8594,6 +8594,74 @@ on a test thread's stack.
 to count it (`.sum` of a map is already `iter().map().sum()`); a recurrence of members that
 are not numbers or Bools, or over a struct key, is no fold; a run on events keeps no member of
 a rule, so a recurrence there still recurses.
+
+## 2026-12-02 — Operators as tables keyed by both sides (branch `operators-c`; OPEN_QUESTIONS 139 option C, 146)
+
+The designer's option C: `a * b` is `operators.mul[{ left: a, right: b }]`, the member of one
+table per operator at the pair; any file adds rules for the pairs of sets it knows; two rules
+about one pair meet; a pair no rule is about is the error it was.
+
+- **The mechanism: a path narrows the name it starts at, wherever it is written**
+  (`eval.rs`, `compute_def`). Statements in different files did not meet: a path at the top
+  of a file narrowed only a name of its own file, one from an included name was only checked.
+  Now the name a path starts at is found as any name is (`def_seen` from the condition's
+  file), and the condition is a piece of it for the whole program; what it says is read in
+  its own file. A library name is given the piece lazily (met where its field is read):
+  working the field out at once read the operator tables while `operators` was being worked
+  out. The book's Conditions, Where a name is looked for and Files and Rust items say it;
+  `top_conditions.rs` tests an including file narrowing an included name.
+- **The tables** are fields of the prelude's `operators`, beside the syntax tables (a path
+  needs a name to start at; the root has none): `add`, `sub`, `mul`, `div`, `rem` keyed by
+  `{ left, right }`, `neg` by `{ of }` (a struct, so a text key is never a field's name),
+  `eq`, `cmp`. Their rules are over `NumberPair`, `FloatPair` (IEEE's, as before),
+  `SameKindPair` and `IdPair`; a field written twice in braces is two rules of one table.
+  `number_operators` … `id_operators`, `float_operators` and `Operator` are gone; `F64` and
+  `F32` hold `id` and `holds`; `notation` is `repr`, `display`, `suffix`; `OPERATOR_FIELDS`
+  is empty (the outline and the web REPL's docs list no operators of a kind, TODO).
+- **The evaluator** (`opfields.rs`): `pair_answer` / `table_answer` read the table, meet the
+  members of the rules about the pair, guard a rule decided as the program runs, and say why a
+  pair has no member ("`operators.mul` has no rule for [DegreesC, Kilometres]", or which rule
+  gave a value with none). The language's own pairs (two numbers; two values of one kind
+  compared; an id beside anything; floats that arrive) are answered as before, met with any rule
+  a file adds about such a pair (`provided_and_added`, asked only when a statement adds to
+  that table). A text, Bool, id or list no rule is about is refused where the operator is
+  written (`E-NO-FIELD`, with what to write instead), a struct compared with no rule too (a
+  pattern `== a` included); a struct pair with no rule is `never`, named at the name.
+- **Rewritten:** units (rules over `{ left: Quantity, right: Quantity }`, a number either side,
+  and new, `1 / trip`), `Money` and `Vec2` in the book and tests, the families (`Addable` …
+  `Comparable` are sets by their `has`: the table has a member at the value on both sides; the
+  prelude's own kinds named first, as a `has` asked of a value not known yet must not work out
+  a float's answer over a set of floats), `EqualByFields`/`OrderedByFields` (question 146:
+  a program writes `operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } }`),
+  tour 8 and 11, the walkthrough, 17 book pages, the section tests, the error corpus
+  (wording, checked).
+- **Rust:** unchanged. A struct's operators were already worked out when compiling and inlined;
+  every codegen target is byte-identical (`targets`, `targets_compare`). One `impl Mul<Rhs> for
+  Lhs` for a pair Rust gives whole is not built (TODO).
+- **Found:** `x: Addable` with `x + x` before `x` is given no longer builds (the family is a
+  `has` set; the old union said "a number or a struct with `add`"): book and tests say so,
+  TODO. `true is (Equatable: Equatable)` was `false` while `Equatable` named ids but not
+  `Bool` (two `has` sets met, a Bool in `Id`'s part): `Bool` named beside `Id`; not looked
+  into further.
+
+
+**Measured** (debug build, each run in the capped scope, three runs of `cargo graph lint`, two of
+the `book_examples` tests on one thread; "before" is this branch's base, 438ff2a1, built from a
+stash in the same target):
+
+| | before | after |
+| --- | --- | --- |
+| lint `units_book/pace.graph` | 0.33 s | 0.23 s |
+| lint `examples/tour/11_units.graph` | 0.38–0.40 s | 0.23 s |
+| lint `graph-web/examples/todomvc.graph` | 1.42–1.45 s | 1.47–1.48 s |
+| `book_examples` (68 tests) | 8.42–8.55 s | 7.78–7.79 s |
+
+**Tests** (targeted): graph-compiler lib (66), `sections` (834; the families' two slow tests
+too), `top_conditions`; graph `all` filtered `book_examples`, `library`, `rust`, `optimizer`,
+`units`, `sensor` (138); graph-codegen `targets` (132, every target byte-identical);
+cargo-graph `targets_compare`, `error_corpus` (rewritten with `UPDATE_ERRORS=1`, wording only,
+checked), `examples` (and its slow `every_example_program_does_what_it_shows`), `layout`;
+graph-html (all); graph-web `docs`, `definition`. Not run: the full tiers.
 ## 2026-12-02 — Compiling from zero: the library read when the compiler is built (branch `cold-speed`)
 
 The designer: "the goal here is making it so even compiling from zero is lightning quick";
@@ -8706,7 +8774,7 @@ library`, cargo-graph `examples layout error_corpus targets_compare` (and, befor
 `examples::slow::every_example_program_does_what_it_shows`), graph-codegen `targets`, the slow
 `parse_graph_reads_itself`. Not run: the full tiers.
 
-## 2026-12-02 — Rules keyed by lists and structs, folded over a list's tails; 143 (d) built and held (branch `rules-d`; OPEN_QUESTIONS 143–145, DESIGN_OPTIMIZER §11)
+## 2026-12-02 — Rules keyed by lists and structs, folded over a list's tails; 143 (d) built and held (branch `rules-d`; OPEN_QUESTIONS 143, 144 and 147, DESIGN_OPTIMIZER §11)
 
 **143 (d), built and held.** The whole of (d) was built first (branch `rules-d-syntax`, one
 commit): the Rust parser reads `name[key]: value` as the statement `name: { [key]: value }`
@@ -8721,7 +8789,7 @@ was reset to keep today's form and the parts that do not depend on the syntax we
 
 **Built on `rules-d`, in today's form:**
 
-- **Rules keyed by lists** (`rules.rs`, `struct_rule`; OPEN_QUESTIONS 145 (a)): `{ xs: … for xs
+- **Rules keyed by lists** (`rules.rs`, `struct_rule`; OPEN_QUESTIONS 147 (a)): `{ xs: … for xs
   in Numbers }` with `Numbers: [Int; _]`, or a set of lists written there, is a rule (was
   `E-NOT-PAIR`, the members of each list walked as names); a field of the struct around, a
   member walked or a name an arm made is a list given later and walked as before
@@ -8755,3 +8823,97 @@ before.count + 1 } } for xs in [Int; _] }`, `running[[k for k in 0..N]].total`):
 topic stepped once per new member (what `Recurrence` + `KeptValue` gives the generator today), so
 `Monitor`, `Board`, `Throttled` and `ExpFilter` are not rewritten and `Recurrence` stays:
 rewritten now, their Rust would recurse over the whole topic.
+## 2026-12-02 — A long list checked from its end up (branch `folds-fix`)
+
+After `folds-pass` merged, the slow tier's `parse_graph::slow::parse_graph_coverage` failed
+on `graphlang.graph` (`E-TOO-BIG`, past 2500 MB). The cause was not the fold. 42c0bccc's
+evaluator reading the new prelude text failed the same way. The text had grown by 4 KB:
+`folds` and `members` in the `postlude` statement.
+
+- **A cliff, not growth.** `parse.graph` read the `postlude` statement (13 KB) in 12.4 M
+  steps. With either new part, or with ten trivial fields, it took 34.6 M. Thirty more
+  numbers in a list (63 tokens) did not do it. The steps went to `fits`. A list's check
+  against `Cons` (the lexer's `toks: List`) went through the list's view, one member a few
+  steps deeper than the one before. Past about 800 members, a check made where a struct's
+  fields are decided went deeper than `STRICT_DEPTH` (4000). It was given up undecided, kept
+  nothing in `list_fits`, and was made again at every token. With `STRICT_DEPTH` at 40 000 the
+  same text took 14.2 M steps.
+- **The fix** (`lists.rs`, `fits_rests_first`): when a list of 64 or more members is checked
+  against a struct set and its answer is not kept yet, its rests are checked first, from the
+  end up. These are the values its view's `rest` reads: `list_rest`, `Gen(g, off + 1)`. Each
+  check then finds its rest's answer kept, so the walk goes no deeper for a longer list. Only
+  the order of the checks changes, never an answer. A check that fails stops the walk
+  (`Ev::checking_rests` keeps those checks from starting walks of their own).
+
+**Measured** (debug, capped scope, `parse.graph` on `graphlang.graph` alone): before
+`folds-pass`, 154.1 M steps, 53 s. With `folds-pass`, `E-TOO-BIG` at 66 s. With this fix,
+158.0 M steps, 52 s, passing.
+
+The run still peaks near 2.8–3.0 GB, as it did before `folds-pass` (2.89 GB peak resident on
+42c0bccc): `parse.graph`'s memory on a 140 KB text sits at the edge of the 3 GB scope. That
+is its per-text cost (`cold-speed`'s work), not this.
+
+**Tests**: graph-compiler `sections` slow `parse_graph_coverage`, `parse_graph_reads_itself`,
+`tooling::slow::names_coverage` (3 passed, 469 s); `sections` (834); graph `optimizer` (23);
+graph-codegen `targets` (132).
+
+## 2026-12-02 — The REPL opens and saves notebook files; a text's input box takes new lines (branch `repl-files`)
+
+The designer: "I want the repl to save my notebooks and open them as a file, ctrl+s saves",
+and "there's no way to do \n in the input pane, or multiline strings".
+
+**The notebooks folder** (`crates/graph-web/src/files.rs`): `--notebooks DIR`, else
+`GRAPH_NOTEBOOKS`, else `~/notebooks`, made when missing; `run-repl.sh on` passes
+`GRAPH_NOTEBOOKS` into the service when it is set. A file is a `.notebook` in the format of
+`graph_syntax::notebook` (the examples' format), written by `notebook::text` and read by
+`notebook::cells`. As the server listens on every address: a plain file name ending in
+`.notebook` in the folder itself (no separators, no `..`, not hidden, a short list of
+characters), no symbolic link read, written or followed (`O_NOFOLLOW`), at most 512 KiB,
+written to a hidden temporary file in the folder, flushed and renamed. A file's version is its
+modified time and size: a save names the version it opened and is refused (409, "changed on
+disk since it was opened") when the file is another now, or (a name not opened) when the name
+is taken, unless `overwrite=1`. A save must name a session the server keeps, so a page of
+another site (which sends no `SameSite=Strict` cookie) cannot write.
+
+**Routes** (`routes.rs`): `GET /api/files` (name, `modified`, `modified_ms`, size, the newest
+first), `GET /api/files/open?name=` (as `/api/example`: `cells`, `notebook`, and a tab for each
+library it includes, `examples::included_libraries`), `POST /api/files/save` (`name`, `cells`,
+`modified`, `overwrite`; empty cells and empty lines at a cell's ends left out:
+`routes::notebook_text`).
+
+**The page:** Open… (a list of the folder's notebooks, a search when there are more than six),
+Save, Save as… and New in the toolbar (a line of their own on a phone); Ctrl+S / ⌘S saves
+(the browser's save page prevented), Ctrl+Shift+S saves as; a name is asked in the page (a
+dialog of its own, not `prompt()`); a conflict offers Overwrite / Reload from disk (or
+Replace). The file's name is in the toolbar and the tab's title, with • while the notebook
+differs from what was opened or saved (a key of its cells and its own tabs); leaving then asks
+(`beforeunload`). The browser keeps the file (`graph.file`: name, version, the key saved): a
+reload keeps it, and a page whose session has no cells (the server restarted) opens it again.
+`?open=name.notebook` and `#open=name.notebook` open a notebook (and are taken out of the
+address).
+
+**A text's input box** (the Inputs pane, the Application tab, the Events pane's form, a list's
+rows): a textarea, so Enter is a new line of the text; one line tall at first, as tall as its
+lines up to 8, then it scrolls, and its corner makes it taller; lines not wrapped. In a list's
+row Enter is a new line (not the next row) and Backspace in an empty box still takes the row
+out; several lines pasted into a list of texts are still a member each. In the Events pane's
+form Ctrl+Enter sends (Send's title says so). What is typed is taken raw, as before.
+
+**Tests:** `tests/all/files.rs` (listed, opened with its library tabs, saved and read back to
+the same cells, refused names `../x.notebook` `a/b.notebook` `x.txt` and others, links in the
+folder, no session, changed on disk, a name taken, too large, no folder), `files.rs`'s own unit
+tests (names, the folder from the flag, the environment or home), `tests/all/inputs.rs`
+`a_text_given_with_new_lines_is_that_text` (`"a\nb"` given: `input.len` 3, two parts split at
+`"\n"`), and in a browser `tests/browser/files.mjs` (desktop and phone; run against a server on
+a folder of the test's own). The browser suites that select `input.v` or `input.vtext` now
+select `:is(input, textarea)`; those that reload without a dialog handler accept
+`beforeunload` (and dismiss the rest, as before).
+
+Run (after merging `book-implementation-wip`): graph-web lib `files::`, and `--test all`
+`files:: notebook:: inputs:: web:: todomvc::` (57 passed). In a browser, on a server of this
+branch with a notebooks folder of the test's own: `files.mjs` and `text_inputs.mjs` (new; a
+text's box at desktop and phone width, a list of texts' rows) all pass, as do `pages.mjs` and
+`events.mjs`. `application.mjs` (at line 257, the Events pane's `Samples` kind) and
+`incremental.mjs` (the steps the runner reports, `["result"]` for `["is-empty", "int",
+"result"]`) fail at the same places on a build of `book-implementation-wip` alone: not this
+branch's. The other browser suites and the full tiers were not run.

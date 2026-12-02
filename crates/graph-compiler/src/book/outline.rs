@@ -966,10 +966,10 @@ mod tests {
     fn the_librarys_groups() {
         let o = outline("", Files::Refused).unwrap();
         let g = |n: &str| item(&o, n).group;
-        for t in ["Int", "Nat", "Int32", "Rational", "Bool", "List", "Cons", "Empty", "Str", "Operator"] {
+        for t in ["Int", "Nat", "Int32", "Rational", "Bool", "List", "Cons", "Empty", "Str", "NumberPair"] {
             assert_eq!(g(t), Group::Type, "{t}");
         }
-        for t in ["text_operators", "number_operators", "Equatable", "EqualByFields", "OrderedByFields", "Addable", "Equivalence", "Ring", "OrderedField"] {
+        for t in ["Equivalence", "Ring", "OrderedField"] {
             assert_eq!(g(t), Group::Interface, "{t}");
         }
         for t in ["join", "split", "format", "same", "get", "order", "insert", "run", "replace"] {
@@ -983,8 +983,6 @@ mod tests {
         assert_eq!(item(&o, "Int8").kind, Some("number"));
         assert_eq!(item(&o, "List").kind, Some("list"));
         assert_eq!(item(&o, "Bool").kind, Some("bool"));
-        assert_eq!(item(&o, "text_operators").operators_of, vec!["text"]);
-        assert_eq!(item(&o, "Addable").family_of.as_deref(), Some("add"));
     }
 
     #[test]
@@ -999,8 +997,6 @@ mod tests {
         assert!(o.items[html].mentions.contains(&fmt));
         let insert = item(&o, "insert");
         assert!(insert.behind.iter().any(|(t, f)| o.items[*t].name == "Cons" && f == "sorted"), "{:?}", insert.behind);
-        let order = item(&o, "order");
-        assert!(order.behind.iter().any(|(t, f)| o.items[*t].name == "text_operators" && f == "cmp.value"), "{:?}", order.behind);
     }
 
     // a list is what the library's `Empty` or `Cons` made, whatever the fields are called
@@ -1016,10 +1012,10 @@ mod tests {
 
     #[test]
     fn a_programs_names_among_the_librarys() {
-        let src = "P: EqualByFields: { x: Int32, y: Int32 };\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nBox: { ..Room, d: Int32 };\nT: text_operators: { };\nlen_of: { of: Str, n: of.len };\n";
+        let src = "P: Checked: { x: Int32, y: Int32, valid_if: x < y };\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nBox: { ..Room, d: Int32 };\nT: Span: { };\nlen_of: { of: Str, n: of.len };\n";
         let o = outline(src, Files::Refused).unwrap();
         let p = o.find("P", &File::Program).unwrap();
-        let by = o.find("EqualByFields", &File::Library).unwrap();
+        let by = o.find("Checked", &File::Library).unwrap();
         assert_eq!(o.items[p].narrows, vec![by]);
         assert_eq!(o.items[p].group, Group::Type);
         let room = o.find("Room", &File::Program).unwrap();
@@ -1033,7 +1029,7 @@ mod tests {
         let room = item(&o, "Room");
         assert!(room.fields.iter().any(|f| f.name == "area" && f.role == Role::WorkedOut));
         let t = o.find("T", &File::Program).unwrap();
-        let to = o.find("text_operators", &File::Library).unwrap();
+        let to = o.find("Span", &File::Library).unwrap();
         assert_eq!(o.items[t].narrows, vec![to]);
         // a name the program defines again is the program's
         let o = outline("join: 3;\nx: join + 1;", Files::Refused).unwrap();

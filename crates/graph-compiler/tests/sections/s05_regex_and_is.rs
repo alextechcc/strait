@@ -136,7 +136,6 @@ fn a_bool_or_never_is_in_bool() {
     shows(&format!("{a}r: a is {{ left: _, right: _, value: Bool }};"), "r", "true");
     let b = "b: { left: _, value: match left { x: Number => x == 1, _ => never } };\n";
     shows(&format!("{b}r: b is {{ left: _, value: Bool }};"), "r", "true");
-    shows("r: number_operators is { eq: { left: _, right: _, value: Bool } };", "r", "true");
 }
 
 // A value given while running tested against a struct or list set: each field and member is

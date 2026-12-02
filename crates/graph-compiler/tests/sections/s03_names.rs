@@ -211,6 +211,13 @@ fn library_has_no_helper_fields() {
     let lib = graph_compiler::book::library::LIBRARY_SOURCE;
     // the prelude's part: the event system's `old` and `new` are what a watch saw and sees
     let lib = &lib[..lib.find("events (events.graph)").unwrap_or(lib.len())];
+    // (the statements, not the comments: a doc says what `a * b` is short for,
+    // `operators.mul[{ left: a, right: b }]`)
+    let lib: String = lib
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
     for helper in [
         "sep: by",
         "tail:",

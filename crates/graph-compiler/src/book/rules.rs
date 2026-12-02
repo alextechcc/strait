@@ -39,7 +39,7 @@ impl Ev {
         };
         // a set of lists the program names or writes (`for xs in Numbers`, `for xs in [Int;
         // _]`) is the keys of a rule over lists; a field of the struct around holding one is a
-        // list given later, walked as one (OPEN_QUESTIONS 145)
+        // list given later, walked as one (OPEN_QUESTIONS 147)
         let lists = matches!(src, V::ListSet(_))
             && f.clauses.len() == 1
             && !f.clauses[0].fields
@@ -331,7 +331,7 @@ impl Ev {
     /// `rule_at`, for a key that may be a set of many keys or a key that arrives while the
     /// program runs. A rule that reads its own members again at such keys (`fib[n - 1]` with
     /// `n` from Rust) is a `fn` that recurses (`rule_reads_itself`).
-    fn rule_at_key(&mut self, r: &Rc<RuleV>, key: V, sv: &Rc<StructV>, span: Span) -> R<V> {
+    pub(crate) fn rule_at_key(&mut self, r: &Rc<RuleV>, key: V, sv: &Rc<StructV>, span: Span) -> R<V> {
         // (one value: a list is one when it is made of values)
         if matches!(key, V::Val(_)) || list_key(&key) {
             return self.rule_at_kept(r, key, Some(sv), span);

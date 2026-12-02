@@ -203,9 +203,10 @@ fn an_input_is_a_name_that_is_a_set_and_that_the_program_takes() {
         ("7", "age + 1"),
         ("8", "Teen"),
     ]);
-    // not `p.*` (fields), not `kitchen` (a struct), not `size` (computed), not `unused`
-    // (nothing takes it), not the definitions
-    assert_eq!(names, ["age", "label", "qty"]);
+    // not `p.*` (fields), not `kitchen` (a struct), not `size` (computed), not the
+    // definitions; `unused`, which nothing uses yet, is an input (designer, 2026-12-02: "for
+    // a repl/ipython notebook, unbound values should be inputs")
+    assert_eq!(names, ["age", "label", "qty", "unused"]);
 }
 
 #[test]
@@ -259,6 +260,25 @@ fn a_text_typed_into_a_str_input_is_that_text() {
     let t = tree(&app, &mut sid, json!([["scale", "2.5", "F64"]]));
     assert!(t["refused"].is_null(), "{t}");
     assert_eq!(value_of(&t, "scale"), "2.5f64");
+}
+
+/// A text with new lines in it (the Inputs pane's text box takes Enter as a new line) is given
+/// as typed: `"a\nb"` is three characters, two lines.
+#[test]
+fn a_text_given_with_new_lines_is_that_text() {
+    let app = app();
+    let mut sid = None;
+    let program = r#"input: Str;
+n: input.len;
+lines: (split: { text: input, by: "\n" }).parts.len;"#;
+    let cells = json!([{ "id": "a", "code": program }]).to_string();
+    let r = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    let t = tree(&app, &mut sid, json!([["input", "a\nb", "Str"]]));
+    assert!(t["refused"].is_null(), "{}", t["refused"]);
+    assert_eq!(t["inputs"]["input"]["given"], "\"a\\nb\"");
+    assert_eq!(value_of(&t, "n"), "3");
+    assert_eq!(value_of(&t, "lines"), "2");
 }
 
 #[test]
@@ -600,4 +620,23 @@ fn structs_choices_maps_and_lists_of_structs_from_their_editors() {
     // a name twice in a map is refused before the program is asked
     let t = tree(&app, &mut sid, json!([["prices", [["pen", 3], ["pen", 4]], "ui"]]));
     assert!(t["refused"].as_str().unwrap().contains("there twice"), "{}", t["refused"]);
+}
+
+/// In a notebook a name written as a set that nothing uses yet is an input: `input: Str;`
+/// gets its editor before anything reads it. A name used only as a set (`Shape`, a pattern
+/// of `s`) stays a definition.
+#[test]
+fn a_name_nothing_uses_yet_is_an_input() {
+    let app = app();
+    let mut sid = None;
+    let code = "dist: UInt32;\npos: dist % 6;\ninput: Str;\nShape: \"a\" | \"b\";\ns: Shape;\nt: f\"{s}\";";
+    let cells = json!([{ "id": "a", "code": code }]).to_string();
+    let r = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    let t = tree(&app, &mut sid, json!([]));
+    let ins = t["inputs"].as_object().unwrap();
+    assert!(ins.contains_key("dist") && ins.contains_key("input") && ins.contains_key("s"), "{t:#}");
+    assert!(!ins.contains_key("Shape") && !ins.contains_key("pos"), "{t:#}");
+    let given = tree(&app, &mut sid, json!([["input", "\"hello\"", "value"]]));
+    assert_eq!(value_of(&given, "input"), "\"hello\"", "{given:#}");
 }

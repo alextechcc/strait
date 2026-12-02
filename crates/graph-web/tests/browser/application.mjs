@@ -91,7 +91,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   const tap = async l => { if (phone) await l.tap(); else await l.click(); };
   // the runner's section (in Rust: Impls): no control of an input, no value of an output
   // (those are the export's); and the Application tab: no Rust code
-  const rustHoldsNoValues = () => page.evaluate(() => !document.getElementById("rprust").querySelector(".row.inp, .inslot, .inbox, input.v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state")
+  const rustHoldsNoValues = () => page.evaluate(() => !document.getElementById("rprust").querySelector(".row.inp, .inslot, .inbox, :is(input, textarea).v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state")
     && !!document.querySelector('.rustpane[data-id="rustimpls"] #rprust') && !document.getElementById("apbody").querySelector("#rned, #rnta, .cm-editor, #rnedit, #rndefault, #rpdiff"));
 
   // ---- open at first; closed, opened again from the Panels menu and from the strip
@@ -173,9 +173,9 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await low.press("Enter");
   check(await until(async () => await low.inputValue() === "1"), `${label}: left, it is brought within the bound (${await low.inputValue()})`);
   await low.fill("7"); await low.press("Enter");
-  await cellRow("code").locator("input.vtext").fill("ab"); await page.waitForTimeout(600);
+  await cellRow("code").locator(":is(input, textarea).vtext").fill("ab"); await page.waitForTimeout(600);
   check(/does not match/.test(await cellRow("code").locator(".inmeta").innerText()), `${label}: a text its pattern refuses is not used, with why`);
-  await cellRow("code").locator("input.vtext").fill("ABC");
+  await cellRow("code").locator(":is(input, textarea).vtext").fill("ABC");
   await cellRow("even").locator("input.vnum").fill("4"); await cellRow("even").locator("input.vnum").press("Enter");
   check(await until(async () => /14$/.test(await out())), `${label}: the values in the set are taken (${await out()})`);
   await until(async () => await cellRow("even").locator(".inbox.checking").count() === 0);
@@ -186,14 +186,14 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   // ---- a choice said with another input
   await program("users: [Str; _];\ncomments: [{ author: in users, words: Str }; _];\nFeed: { users, comments, count: comments.len };\nFeed.build.visible: true;\nFeed.count");
   check(await until(async () => await cellRow("users").count() === 1 && await cellRow("comments").count() === 1), `${label}: users and comments have their controls`);
-  await cellRow("users").locator(".vrow.vnew input.vtext").fill("ann");
-  await cellRow("users").locator(".vrow.vnew input.vtext").fill("bo");
+  await cellRow("users").locator(".vrow.vnew :is(input, textarea).vtext").fill("ann");
+  await cellRow("users").locator(".vrow.vnew :is(input, textarea).vtext").fill("bo");
   await page.waitForTimeout(1500);
   const authors = () => cellRow("comments").locator(".vrow.vnew .vfield[data-f=author] select option").allInnerTexts();
   check(await until(async () => (await authors()).join() === '"ann","bo"'), `${label}: a comment's author is a pick of the users given now (${await authors()})`);
   // (a pick in the empty row makes the member, as typing does)
   await cellRow("comments").locator(".vrow.vnew .vfield[data-f=author] select").selectOption({ label: '"bo"' });
-  await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f=words] input').fill("hi");
+  await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f=words] :is(input, textarea)').fill("hi");
   check(await until(async () => /^1$/.test(await out())), `${label}: the comment is taken (${await out()})`);
   await cellRow("users").locator(".vrow").nth(1).locator('button[aria-label^="remove"]').click();
   check(await until(async () => await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad').count() === 1), `${label}: a comment whose author is no user any more is refused at comments[0].author`);
@@ -205,9 +205,9 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await cellRow("people").count() === 1 && await cellRow("selected").count() === 1), `${label}: people and selected have their controls`);
   const addUser = async (id, name) => {
     const row = cellRow("people").locator(".vrow.vnew");
-    await row.locator("input").first().fill(id);
+    await row.locator(":is(input, textarea)").first().fill(id);
     const k = await cellRow("people").locator(".vrow[data-k]").count();
-    await cellRow("people").locator(`.vrow[data-k="${k - 1}"] input`).nth(1).fill(name);
+    await cellRow("people").locator(`.vrow[data-k="${k - 1}"] :is(input, textarea)`).nth(1).fill(name);
   };
   await addUser("u1", "Ann"); await addUser("u2", "Bo");
   const ids = () => cellRow("selected").locator("select option").allInnerTexts();
@@ -226,7 +226,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await cellRow("author").count() === 1 && await cellRow("comments").count() === 1), `${label}: "every comment by the same user": author and comments`);
   await cellRow("author").locator("input.vnum").fill("7"); await cellRow("author").locator("input.vnum").press("Enter");
   await page.waitForTimeout(1000);
-  check(await until(async () => /7/.test(await cellRow("comments").locator(".vdecided").first().innerText()) && await cellRow("comments").locator(".vfield[data-f=user] input").count() === 0), `${label}: each comment's user is shown, decided by author, not edited`);
+  check(await until(async () => /7/.test(await cellRow("comments").locator(".vdecided").first().innerText()) && await cellRow("comments").locator(".vfield[data-f=user] :is(input, textarea)").count() === 0), `${label}: each comment's user is shown, decided by author, not edited`);
 
   // ---- an export's inputs: those it lists, and the inputs of the program its fields read
   await program("n: Int32;\nm: Int32;\nOut: { n, total: n + m };\nOut.build.visible: true;\n");
@@ -310,8 +310,9 @@ note: EventOnChange: { value: sensor.high, send: match new { true => Log: { to: 
   const f = page.locator("#evfields");
   const to = f.locator('.vfield[data-f="to"] select').first();
   if (await to.count()) await to.selectOption({ label: "todomvc" });
-  const value = f.locator('.vfield[data-f="value"] input').first();
-  await value.fill("Milk"); await value.press("Enter");
+  // (a text's box takes Enter as a new line: Ctrl+Enter sends)
+  const value = f.locator('.vfield[data-f="value"] :is(input, textarea)').first();
+  await value.fill("Milk"); await value.press("Control+Enter");
   check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: an event sent from the tab changes the page");
   const row = page.locator("#evlog .ev-row").first();
   check(await until(async () => /NewTodo/.test(await row.locator(".ev-sent").innerText()) && /Milk/.test(await row.locator(".ev-sent").innerText()) && /page: .*Insertion/.test(await row.locator(".ev-out").innerText()), 5000), `todomvc: the row shows the event sent and the page's commands (${await row.innerText().catch(() => "")})`);

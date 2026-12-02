@@ -10,6 +10,35 @@ the language) and its value. Plain clicks place the caret as before. `POST /api/
 answers with the compiler's own name resolution (`src/definition.rs`,
 `graph_compiler::book::definition`), in the sandboxed worker; tests in `tests/definition.rs`.
 
+## Notebook files
+
+The REPL opens and saves notebooks as `.notebook` files (the format of
+`graph_syntax::notebook`, as the examples are stored: `//!` prose, code cells as typed) in
+its **notebooks folder**: `--notebooks DIR`, else `GRAPH_NOTEBOOKS`, else `~/notebooks`,
+made when missing (`./run-repl.sh on PORT` passes `GRAPH_NOTEBOOKS` through when it is set).
+
+- **Open…** lists the folder's notebooks, the newest first, and opens one as the cells (with
+  a tab for each library it includes, as an example opens). **New** starts an untitled one.
+- **Save** (Ctrl+S, ⌘S on a Mac) writes the notebook to its file; with no file yet it asks
+  for a name in the page. **Save as…** (Ctrl+Shift+S) writes it under another name.
+- The file's name is in the toolbar and the tab's title, with **•** while there are unsaved
+  changes; leaving the page then asks first. The browser remembers the file (`graph.file`), so
+  a reload keeps it, and opens it again when the server has no cells for the page (after a
+  restart).
+- A link opens a notebook: `/?open=trip.notebook` or `/#open=trip.notebook`.
+- A file changed on disk since it was opened is not overwritten: the page asks to
+  **Overwrite** or **Reload from disk**. A name already taken asks to **Replace**.
+- Only the notebook's cells are kept in the file: a tab of a library opens again from its
+  `include`; a tab of your own is not saved (the page says so).
+
+The server is strict, as it listens on every address (`src/files.rs`): only plain file names
+ending in `.notebook` in the folder itself (no separators, no `..`, no hidden files), no
+symbolic links read, written or followed, at most 512 KiB, written to a temporary file and
+renamed (never half a file), and a save must come from a page with a session (a page of
+another site sends no cookie). Routes: `GET /api/files`, `GET /api/files/open?name=`,
+`POST /api/files/save` (`name`, `cells`, `modified`: the version opened, `overwrite=1`).
+Tests: `tests/all/files.rs`, and in a browser `tests/browser/files.mjs` (desktop and phone).
+
 ## The selection, hover cards, the menu
 
 One selection drives the editor, the Rust and the graph. A click, a tap or a move of the
@@ -444,8 +473,12 @@ the older `shape`). Each kind is drawn the same wherever it is, at the top or in
 list, a struct or a choice:
 
 - `str` (`Str`, a regex, `String`): a box between double quotes, always; what is typed is
-  the text itself, so quotes and backslashes typed are part of it; `char`: between single
-  quotes;
+  the text itself, so quotes and backslashes typed are part of it, and new lines too: the box
+  is a textarea, where Enter is a new line of the text (in a list's row too; in the Events
+  pane's form, Ctrl+Enter sends). It starts one line tall, grows with its lines up to 8, then
+  scrolls, and its corner makes it taller; lines are not wrapped, so a line seen is a line of
+  the text (`tests/all/inputs.rs`, `a_text_given_with_new_lines_is_that_text`). In a cell's
+  inline slot it stays one line tall. `char`: between single quotes;
 - `int`: a number box with its set or type after it, within its bounds; fewer than 16
   members (`in 0..=9`) is a list to pick from; `float`: a box that takes a number, `NaN`,
   `inf` (the language does not write those, so the program refuses them); `bool`: a checkbox;

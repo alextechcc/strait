@@ -138,13 +138,13 @@ fn a_list_of_files_is_read_as_one_file() {
 fn a_build_is_not_data() {
     // a `build` in braces is a field (walks meet it), but not the struct's data: `data`, and
     // so `==` by fields, and `{:?}` leave it out
-    let src = "P: EqualByFields: { x: Int32, build: { memoize: Recomputed } };\n\
+    let src = "P: { x: Int32, build: { memoize: Recomputed } };\n\
                a: P: { x: 1 };\nb: { x: 1, build: { memoize: Memoized } };\n\
                d: (data: { of: a }).value;\nnames: [k for k: _ in a];\nshown: f\"{a:?}\";\n\
                same: (data: { of: a }).value == (data: { of: b }).value;\n";
     let p = Source::text(src).evaluate().unwrap();
     assert_eq!(show(&p, "d"), "[[\"x\", 1]]");
-    assert_eq!(show(&p, "names"), "[\"build\", \"eq\", \"x\"]");
+    assert_eq!(show(&p, "names"), "[\"build\", \"x\"]");
     assert!(!show(&p, "shown").contains("build"), "{}", show(&p, "shown"));
     assert_eq!(show(&p, "same"), "true");
 }

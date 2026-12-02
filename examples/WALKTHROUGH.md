@@ -672,28 +672,28 @@ $ cargo graph repl examples/tour/07_self.notebook
 Prefer the list where what you repeat is a walk along a list; use the struct for a tree or a
 search.
 
-### 8. Operators are fields
+### 8. Operators are tables
 
 [`tour/08_operators.notebook`](tour/08_operators.notebook)
 
-`a + b` reads a field named `add` from the two values. Numbers have that field already. A
-struct of yours gets `+` by having an `add` field, and nothing more is needed. (`-` reads
-`sub`, `*` reads `mul`, `/` reads `div`, `%` reads `rem`.)
+Each operator has a table in the prelude, and `a + b` reads the member of `operators.add` at
+the pair `{ left: a, right: b }`. The tables have rules for numbers already. A struct of yours
+gets `+` by a rule of `operators.add` about it, and nothing more is needed. (`-` reads
+`operators.sub`, `*` `operators.mul`, `/` `operators.div`, `%` `operators.rem`.)
 
 ```
 Vec2: { x: Rational, y: Rational };
 
-Vec2: {
-    add: { left: Vec2, right: Vec2,
-        value: Vec2: { x: left.x + right.x, y: left.y + right.y },
-    },
+operators.add: {
+    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }
+    for pair in { left: Vec2, right: Vec2 }
 };
 ```
 
-`add` is a struct like `Room`: `left` and `right` are given, `value` is computed. `p + q`
-gives it `p` as `left` and `q` as `right`, and reads `value`. `Vec2` is written twice to
-keep the two parts apart; all statements about a name hold (step 2), so together they are
-one definition.
+The rule says what the member is at every pair of two `Vec2`s: `pair` is the pair, and the
+member is the sum. `p + q` is the member at `{ left: p, right: q }`. Writing `operators.add`
+adds the rule to the prelude's table, for the whole program; all statements about a name
+hold (step 2), wherever they are written.
 
 ```
 p: Vec2: { x: 1, y: 2 };
@@ -710,13 +710,12 @@ $ cargo graph repl examples/tour/08_operators.notebook
 never
 ```
 
-`p + 1` leaves nothing: this `add` wants two `Vec2`s, and a number's `add` wants two
-numbers. Nobody has a value for the pair, so the answer is the empty set, and a statement
-`wrong: p + 1;` would not build.
+`p + 1` leaves nothing: the rule is about two `Vec2`s, and the prelude's about two numbers.
+No rule is about the pair, so the answer is the empty set, and a statement `wrong: p + 1;`
+would not build.
 
 An operator that takes several kinds of pair (a quantity times a quantity, a quantity times
-a plain number) says what it gives for each with a `match` on `[left, right]`. The units
-library does that; see [Units](#units).
+a plain number) has a rule for each. The units library does that; see [Units](#units).
 
 ### 9. Texts
 
@@ -991,31 +990,30 @@ Kilometres: Length: { unit: kilometre };
 So `Kilometres: { amount: 12.5 }` is a quantity whose unit is known and whose amount is
 12.5.
 
-**The operators** are fields of `Quantity` (step 8). Here is `add`, with a `match` on the
-pair because the library's operators take more than one kind of pair:
+**The operators** are rules of the prelude's tables (step 8). Here is `+` of two quantities:
 
 ```
-add: { left: _, right: _, value: match [left, right] {
-    [a: Quantity, b: Quantity] => Quantity: {
+operators.add: {
+    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
         ..a,
         dims:   a.dims: b.dims,       // a length and a time leave nothing
         amount: a.amount + (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                             / a.unit.scale,
-    },
-    _ => never,
-} },
+    } }
+    for pair in { left: Quantity, right: Quantity }
+};
 ```
 
-Read the first arm slowly, and every piece is from the tour:
+Read it slowly, and every piece is from the tour:
 
-- `[a: Quantity, b: Quantity]` fits a pair of quantities and names them `a` and `b`
-  (step 6).
+- `for pair in { left: Quantity, right: Quantity }`: the rule is about every pair of
+  quantities, and `[a, b]` names the two (step 6).
 - `..a` copies the left side, so the result is in the left side's unit (step 3).
 - `dims: a.dims: b.dims` is the whole check that the two measure the same thing. `:` is
   "in both" (step 2). If `a` is a length and `b` a time, nothing is in both, the field is
   empty, and there is no result. That is why `trip + time` answered `never`.
 - `amount` brings `b` into `a`'s unit and adds.
-- `_ => never` says: for any other pair, this operator has no value.
+- Any other pair is in no rule of the library, so `trip + 1` has no value either.
 
 `div` works the same way, and builds the new unit as it goes: it subtracts the powers
 (`m: 1` minus `s: 1` gives `m: 1, s: -1`), divides the scales, and writes the name with a
@@ -1339,7 +1337,7 @@ For a program that builds, `lint` prints nothing.
 | `match` asks which set | arms in no order, covering everything | 6 |
 | Failing is a value | an id such as `Odd`, matched by whoever uses it | 6 |
 | Repeating is a name that mentions itself | `Ints: [] \| [Int32, ..Ints];` | 7 |
-| Operators are fields | `a + b` reads `add` | 8 |
+| Operators are tables | `a + b` reads `operators.add` at the pair | 8 |
 | Known now or known later, one language | the compiler works out what is known; Rust gives the rest | 10 |
 | A thing that hears events is an `EventHandler` | it takes what its `match event` names, and writes `send`; it reads `event`, `events`, `state`, `states` and `sent` | 10, events |
 

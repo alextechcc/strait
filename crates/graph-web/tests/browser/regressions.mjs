@@ -133,7 +133,7 @@ const shows = (list, last, re) => list.some(([l, o]) => l.startsWith(last) && re
 await fresh();
 await first().fill("nums: [Int32; _];\nall: { nums, s: nums.sum };"); await settle(page, 1200);
 await settle(page, 2500);
-await page.locator('#cells .row.inp[data-p="nums"] .vrow.vnew input.v').click(); await settle(page, 300);
+await page.locator('#cells .row.inp[data-p="nums"] .vrow.vnew :is(input, textarea).v').click(); await settle(page, 300);
 await page.keyboard.type("12", { delay: 40 }); await settle(page, 900);
 await page.keyboard.press("Enter"); await settle(page, 300);
 await page.keyboard.type("-5", { delay: 40 }); await settle(page, 1200);

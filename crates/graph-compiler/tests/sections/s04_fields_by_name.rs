@@ -31,8 +31,8 @@ fn a_known_text_that_names_no_field_is_the_error_of_dot() {
 
 #[test]
 fn any_value_with_fields_is_read_by_name() {
-    // a number's operator field, a list's own field
-    shows("v: (3[\"add\"]: { left: 3, right: 4 }).value;", "v", "7");
+    // a table of the prelude's `operators`, a list's own field
+    shows("v: operators[\"add\"][{ left: 3, right: 4 }];", "v", "7");
     shows("xs: [5, 6, 7];\nv: xs[\"len\"];", "v", "3");
     // positions are unchanged
     shows("xs: [5, 6, 7];\nv: xs[1];", "v", "6");
@@ -147,9 +147,9 @@ fn a_name_in_str_of_a_map_from_rust_is_read_with_get() {
 
 #[test]
 fn a_syntax_table_reads_each_operator_by_the_name_its_row_gives() {
-    let src = "Binary:     { left: Number | F64, right: Number | F64 };\n\
+    let src = "Binary:     { left: Number, right: Number };\n\
                binary_ops: { k: v for [k, v] in [[\"+\", \"add\"], [\"*\", \"mul\"]] };\n\
-               binary:     { op: { ..Binary, value: ((left[f] | right[f]): { left, right }).value }\n\
+               binary:     { op: { ..Binary, value: operators[f][{ left, right }] }\n\
                \x20             for op: f in binary_ops };\n\
                three:      (binary[\"+\"]: { left: 1, right: 2 }).value;\n\
                six:        (binary[\"*\"]: { left: 2, right: 3 }).value;\n";

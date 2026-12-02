@@ -588,12 +588,12 @@ error[E-NEVER]: `limit` has no value: the pattern `[limit, x]` (line 2) gives it
 
 v: 1 + "a";
 
-error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since some value of its set has no field `add`
+error[E-NO-FIELD]: `+` cannot work on `"a"`, a text: no rule of `operators.add` is about it
  --> program.graph:1:4
   |
 1 | v: 1 + "a";
   |    ^^^^^^^
-  = because: `+` reads the field `add` of its sides, and both must be known to have it (section 9)
+  = because: `+` reads the member of `operators.add` at its two sides, and a rule must be about every pair they may be (section 9)
   = help: texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
 
 
@@ -601,12 +601,12 @@ error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since some value of its set
 
 a: "x" + "y";
 
-error[E-NO-FIELD]: `+` cannot work on `"x"`, a text, since some value of its set has no field `add`
+error[E-NO-FIELD]: `+` cannot work on `"x"`, a text: no rule of `operators.add` is about it
  --> program.graph:1:4
   |
 1 | a: "x" + "y";
   |    ^^^^^^^^^
-  = because: `+` reads the field `add` of its sides, and both must be known to have it (section 9)
+  = because: `+` reads the member of `operators.add` at its two sides, and a rule must be about every pair they may be (section 9)
   = help: texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
 
 
@@ -614,7 +614,7 @@ error[E-NO-FIELD]: `+` cannot work on `"x"`, a text, since some value of its set
 
 a: 3 == "x";
 
-error[E-NEVER]: `a` has no value: `3 == "x"` has none: neither side's `eq` has a value for [3, "x"]
+error[E-NEVER]: `a` has no value: `3 == "x"` has none: `operators.eq` has no rule for [3, "x"]
  --> program.graph:1:1
   |
 1 | a: 3 == "x";
@@ -625,7 +625,7 @@ error[E-NEVER]: `a` has no value: `3 == "x"` has none: neither side's `eq` has a
 
 a: "x" < 3;
 
-error[E-NEVER]: `a` has no value: neither side's `cmp` has a value for ["x", 3]
+error[E-NEVER]: `a` has no value: `operators.cmp` has no rule for ["x", 3]
  --> program.graph:1:1
   |
 1 | a: "x" < 3;
@@ -637,13 +637,13 @@ error[E-NEVER]: `a` has no value: neither side's `cmp` has a value for ["x", 3]
 p: { x: 1 };
 a: p == p;
 
-error[E-NO-FIELD]: `==` cannot work on `{ x: 1 }`, a struct, since some value of its set has no field `eq`
+error[E-NO-FIELD]: `==` cannot compare `{ x: 1 }`: `operators.eq` has no rule for [a struct, a struct]
  --> program.graph:2:4
   |
 2 | a: p == p;
   |    ^^^^^^
-  = because: `==` reads the field `eq` of its sides, and both must be known to have it (section 9)
-  = help: a struct has no `eq` until it gives one: narrow it with the library's `EqualByFields`, or ask `(same: { a, b }).value` (sections 9 and 10)
+  = because: `==` reads the member of `operators.eq` at its two sides, and no rule is about a struct until a program writes one (section 9)
+  = help: a struct is compared where a rule of `operators.eq` is about it: `operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };`, or ask `(same: { a, b }).value` (sections 9 and 10)
 
 
 ## match with no arm for a value

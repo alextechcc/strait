@@ -279,7 +279,7 @@ fn a_field_that_holds_a_map_takes_a_given_map() {
 
 // A map whose names are the members of a list given later (operators agent's finding): the
 // names are texts, so it builds; every pair gives `None`, so it is always a map. A set of lists
-// written in the `for` is the keys of a rule over lists (OPEN_QUESTIONS 145)
+// written in the `for` is the keys of a rule over lists (OPEN_QUESTIONS 147)
 #[test]
 fn a_map_from_the_members_of_a_set_of_texts() {
     let src = "Seen: { m: None for m in [Str; _] };\nv: Seen[[\"a\"]];\n";
@@ -387,9 +387,9 @@ fn a_part_of_a_list_in_a_set_of_lists() {
 #[test]
 fn a_set_first_met_inside_a_walk_leaves_the_walk_known() {
     let list = "[P: { a: 1, b: 2 }, P: { a: 2, b: 1 }, P: { a: 1, b: 2 }]";
-    shows(&format!("P: EqualByFields: {{ a: Int32, b: Int32 }};\nr: {list}.is_unique;"), "r", "false");
-    shows(&format!("P: EqualByFields: {{ a: Int: Within: {{ lo: -5, hi: 5 }}, b: Int8 }};\nr: {list}.is_unique;"), "r", "false");
-    shows("P: EqualByFields: { a: UInt8 };\nr: [m.a for m: == (P: { a: 1 }) in [P: { a: 1 }, P: { a: 2 }]];", "r", "[1]");
+    shows(&format!("P: {{ a: Int32, b: Int32 }};\noperators.eq: {{ pair: equal_by_fields[pair] for pair in {{ left: P, right: P }} }};\nr: {list}.is_unique;"), "r", "false");
+    shows(&format!("P: {{ a: Int: Within: {{ lo: -5, hi: 5 }}, b: Int8 }};\noperators.eq: {{ pair: equal_by_fields[pair] for pair in {{ left: P, right: P }} }};\nr: {list}.is_unique;"), "r", "false");
+    shows("P: { a: UInt8 };\noperators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\nr: [m.a for m: == (P: { a: 1 }) in [P: { a: 1 }, P: { a: 2 }]];", "r", "[1]");
 }
 
 // `postlude.past` keeps the fields its facts name: inside `value`'s braces `fields` is

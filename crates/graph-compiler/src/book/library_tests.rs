@@ -303,18 +303,21 @@ fn the_names_every_program_sees_are_frozen() {
     const NAMES: &[&str] = &[
         "AbelianGroup", "Addable", "AddGroup", "AddMonoid", "AddSemigroup", "Bool",
         "BooleanAlgebra", "Checked", "CommutativeRing", "Cons", "Dividable", "Empty", "Equivalence",
-        "Entity", "EqualByFields", "Equatable", "EuclideanDomain", "Field", "Float32", "Float64", "Greater", "Html", "Int", "Int16",
+        "Entity", "Equatable", "EuclideanDomain", "Field", "Float32", "Float64", "Greater", "Html", "Int", "Int16",
         "Int32", "Int64", "Int8", "IntegralDomain", "Lattice", "Less", "List", "ListChanges", "Literal",
         "Missing", "Module", "Multipliable", "MulMonoid", "MulSemigroup", "Nat", "Negatable", "None",
-        "NotANumber", "NotUnique", "Closed", "Operator", "OrderedField",
-        "OrderedByFields", "OrderedMap", "OrderedRing", "Comparable", "PartialOrder", "Rational", "Modular", "Ring",
+        "NotANumber", "NotUnique", "Closed", "OrderedField",
+        "OrderedMap", "OrderedRing", "Comparable", "PartialOrder", "Rational", "Modular", "Ring",
         "Same", "Semiring", "Str", "Subtractable", "Id", "Template", "TotalOrder", "UInt16",
-        "UInt32", "UInt64", "UInt8", "Union", "Unordered", "VectorSpace", "bool_operators", "bools",
+        "UInt32", "UInt64", "UInt8", "Union", "Unordered", "VectorSpace", "bools",
         "contains", "data", "ends_with", "esc", "format", "get", "holds",
-        "html_part", "html_text", "insert", "integers", "join", "law", "list_moves", "list_operators",
-        "naturals", "notation", "number_operators", "numeral", "numeral_digit",
+        "html_part", "html_text", "insert", "integers", "join", "law", "list_moves",
+        "naturals", "notation", "numeral", "numeral_digit",
         "numeral_fraction", "numeral_whole", "order", "otherwise", "rationals", "replace", "run", "same",
-        "split", "split_from", "starts_with", "id_operators", "text_operators", "texts", "zip",
+        "split", "split_from", "starts_with", "texts", "zip",
+        // what the operators mean: the pairs the prelude's rules are about, and the members a
+        // rule of `operators.eq` and `operators.cmp` reads (OPEN_QUESTIONS 139, 146)
+        "NumberPair", "FloatPair", "SameKindPair", "IdPair", "equal_by_fields", "ordered_by_fields",
         // sets that stand for a set (`has`), with their own `both` and `either`
         "Congruent", "Excluded", "JoinSemilattice", "MeetSemilattice", "SetAlgebra", "Span", "Within",
         "class_holds", "classes", "congruent_both", "either_all", "end_further", "end_place",
@@ -329,7 +332,7 @@ fn the_names_every_program_sees_are_frozen() {
         "Float16", "Infinity", "MinusInfinity", "MinusZero", "Places", "TiesToEven", "bfloat16",
         "binary16", "binary32", "binary64", "binary_fraction", "binary_near", "binary_of", "binary_scaled", "binary_whole", "binary_whole_at",
         "decimal_of", "decimal_place", "decimal_text", "denominator", "denominator_from", "f32",
-        "f64", "float_answer", "float_compared", "float_display", "float_display_text", "float_operators", "float_repr", "float_repr_text",
+        "f64", "float_answer", "float_compared", "float_display", "float_display_text", "float_repr", "float_repr_text",
         "floor_log", "floor_log_down", "floor_log_from", "floor_log_up", "ieee", "ieee_abs",
         "ieee_add", "ieee_cmp", "ieee_compared", "ieee_div", "ieee_eq", "ieee_mul", "ieee_narrow",
         "ieee_neg", "ieee_negative", "ieee_rem", "ieee_signed", "ieee_whole", "nearest",
@@ -455,10 +458,10 @@ fn the_names_every_program_sees_are_frozen() {
 
 /// `is_unique` as written in `List` (`Cons`: no member of the rest is `==` to the first, and
 /// the rest is unique): `==` is the language's, so numbers compare by value, lists member by
-/// member, and structs by their `eq` (`EqualByFields`: field by field).
+/// member, and structs by the rules of `operators.eq` (`equal_by_fields`: field by field).
 #[test]
 fn is_unique_compares_with_eq() {
-    let p = "P: EqualByFields: { a: Int32, b: Int32 };\n";
+    let p = "P: { a: Int32, b: Int32 };\noperators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\n";
     for (list, unique) in [
         ("[]", true),
         ("[7]", true),
@@ -656,7 +659,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn is_unique_of_a_few_hundred_members() {
-        let p = "P: EqualByFields: { a: Int32, b: Int32 };\n";
+        let p = "P: { a: Int32, b: Int32 };\noperators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\n";
         // each member made from `i`; the second list ends with the member of `i` 0 again
         for (n, member) in [(300, "i"), (300, "f\"u{i}\""), (300, "[i, 1]"), (200, "P: { a: i, b: 1 }")] {
             let again = member.replace("{i}", "0").replace('i', "0");

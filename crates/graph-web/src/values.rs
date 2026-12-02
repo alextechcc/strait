@@ -149,7 +149,7 @@ pub(crate) fn forget_loaded() {
 /// The notebook in runtime: every name of the program as a tree of values, with the values
 /// given so far (`given`: `[[path, text, kind]]`). An input is a name of the program written
 /// as a set and nothing more, that the program takes as a value (`roles`): `name: Str;`
-/// read by `greeting: f"hi {name}"`. It starts at the `Default` of its store (or the least
+/// read by `greeting: f"hi {name}"`, or that nothing uses yet (`input: Str;` alone). It starts at the `Default` of its store (or the least
 /// member of its set that can be named) and can be edited; the program is compiled again
 /// with every input given (section 13: running is giving more). A field of a struct is not
 /// an input: one nothing decides is not known, as in `:left`.
@@ -1144,6 +1144,11 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
             .cloned()
             .collect();
         if next == defs {
+            // a name the program defines and nothing uses, as a value or as a set, is taken
+            // too: in a notebook an unbound name is an input, given before what reads it is
+            // written (`input: Str;` alone gets an editor)
+            let mut taken = taken;
+            taken.extend(defined.iter().filter(|n| !all.iter().any(|(m, _, _)| m == *n)).cloned());
             let mut uses: HashMap<String, HashSet<String>> = HashMap::new();
             for (n, _, owner) in &all {
                 if let Some(o) = owner {

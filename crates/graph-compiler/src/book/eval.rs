@@ -470,6 +470,15 @@ pub struct Ev {
     /// The pairs a type's own `both` or `either` is being asked of (`setkinds.rs`): asked
     /// again of the same pair while it works it out, it has no answer there.
     pub asking_own: Vec<(usize, usize, bool)>,
+    /// Whether a rule a file added to an operator's table may be about a pair of values the
+    /// language answers itself, by the rule and the kinds of the two sides (`opfields.rs`,
+    /// `provided_and_added`).
+    pub rules_on_provided: HashMap<(usize, u8, u8), bool>,
+    /// The prelude's operator tables a statement at the top of a file adds a rule to
+    /// (`opfields.rs`, `table_has_added_rules`), found once.
+    pub added_tables: Option<std::collections::BTreeSet<String>>,
+    /// The last operator's table had no rule about its pair (`opfields.rs`, `table_answer`).
+    pub no_rule_hit: bool,
     /// Names of sets that mention themselves being unfolded into a member (`make_member`).
     pub expanding: Vec<usize>,
     /// How deep `show` is writing values inside values.
@@ -578,6 +587,9 @@ pub struct Ev {
     /// How large each of the caches kept by address was after it was last let go of what
     /// is gone (`prune_dead`): `list_fits`, `list_views`, `rests`, `twins`.
     pub cache_marks: [usize; 6],
+    /// Whether a long list's rests are being checked from its end up (`lists.rs`,
+    /// `fits_rests_first`): the checks made then do not start another such walk.
+    pub checking_rests: bool,
     /// How many times a host has let go of its work (`BookProgram::let_go_since`): a value
     /// kept for its twins records the last time it was met (`twins.rs`).
     pub round: u64,
@@ -1038,6 +1050,9 @@ impl Ev {
             record_defs: HashMap::default(),
             asking_names: Vec::new(),
             asking_own: Vec::new(),
+            rules_on_provided: HashMap::default(),
+            added_tables: None,
+            no_rule_hit: false,
             expanding: Vec::new(),
             show_depth: 0,
             of_gens: FastMap::default(),
@@ -1083,6 +1098,7 @@ impl Ev {
             builtins: (None, None, None),
             refined_names: FastMap::default(),
             cache_marks: [0; 6],
+            checking_rests: false,
             round: 0,
             listed_tested: false,
             listed_seen: Vec::new(),
@@ -1693,22 +1709,44 @@ impl Ev {
                 }
             }
         }
-        // a condition of the same file that reads a path from this name narrows it, as one
-        // in braces narrows a field (book, "Conditions"); one that cannot is still checked
-        // where it is written (`check_names`). One through a field the postlude names
-        // (`App.build.memoize: Memoized;`) says how the name is made, not what its values
-        // are: it is read as the name's setting (`settings.rs`), and narrows nothing.
-        if !def.lib {
+        // a condition at the top of a file that reads a path from this name narrows it, as
+        // one in braces narrows a field (book, "Conditions"), wherever the name is written:
+        // the name the path starts at is found as any name is, from the file the condition
+        // is written in, so `operators.mul: { … }` in a library is one more piece of the
+        // prelude's `operators` (OPEN_QUESTIONS 139, option C). What the condition says is
+        // read in its own file. One that cannot narrow is still checked where it is written
+        // (`check_names`). One through a field the postlude names (`App.build.memoize:
+        // Memoized;`) says how the name is made, not what its values are: it is read as the
+        // name's setting (`settings.rs`), and narrows nothing.
+        if !self.conds.is_empty() {
+            let me = self.defs.iter().position(|d| std::ptr::eq(&**d, def));
             for ci in 0..self.conds.len() {
-                if self.cond_scopes[ci] != def.scope || self.setting_said(ci).is_some() {
-                    continue;
-                }
                 let c = self.conds[ci].clone();
                 let Some((root, fields)) = c.condition_path() else { continue };
                 if root.name != def.name {
                     continue;
                 }
-                let x = self.eval(&c.right, &file)?;
+                let scope = self.cond_scopes[ci];
+                if me.is_none() || self.def_seen(&root.name, scope) != me || self.setting_said(ci).is_some() {
+                    continue;
+                }
+                let at = self.scope_envs[scope].clone();
+                let x = self.eval(&c.right, &at)?;
+                // a name of the library is narrowed by one more piece, met where its field
+                // is read: working its fields out here would read the library's own names
+                // (the operator tables) while this one is being worked out
+                if def.lib {
+                    let mut given = x;
+                    for g in fields.iter().rev() {
+                        given = V::Struct(StructV::new(
+                            vec![Piece::Given { name: g.name.clone(), val: given }],
+                            None,
+                            &self.made,
+                        ));
+                    }
+                    acc = self.meet(acc, given, c.span)?;
+                    continue;
+                }
                 if let Some(n) = self.narrow_by_path(acc.clone(), &c, &fields, x)? {
                     acc = n;
                 }
@@ -5696,10 +5734,6 @@ impl Ev {
             V::Struct(sv) => self.read_struct_field(sv, name, span),
             // a list with an empty member or rest is empty (`strict.rs`)
             V::List(l) => match self.need_list(V::List(l), span)? {
-                // a list's `eq` and `cmp`, read by name (`opfields.rs`)
-                V::List(l) if matches!(name, "eq" | "cmp") => {
-                    self.provided_op_field(&V::List(l), name, span)
-                }
                 V::List(l) => self.list_field(&l, name, span),
                 V::Guarded(c, x) => match &*x {
                     V::List(l) => {
