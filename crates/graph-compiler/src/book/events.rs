@@ -2027,17 +2027,32 @@ fn address_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
     data_of(ev, v, depth + 1)
 }
 
-/// A struct's fields in the order its pieces write them.
+/// A struct's fields in the order its pieces write them. A field given its value where a
+/// literal writes it (a copy or a meet taking a field as it was, `settled_fields`; a value one
+/// step ago, `as_it_was`) is where that literal writes it, as when it is worked out there.
 fn field_order(sv: &StructV) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let all = sv.fields();
+    let written_here = |n: &str| {
+        sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, skip, .. } if lit.written.contains(n) && !skip.contains(n)))
+    };
+    // (the fields given a value that a literal writes, and no literal works out)
+    let given_at_lit: Vec<&String> = sv
+        .pieces
+        .iter()
+        .filter_map(|p| match p {
+            Piece::Given { name, .. } | Piece::Provided { name, .. } => Some(name),
+            _ => None,
+        })
+        .filter(|n| !written_here(n) && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.written.contains(*n))))
+        .collect();
     for p in &sv.pieces {
         match p {
             Piece::Lit { lit, skip, .. } => {
                 for st in &lit.stmts {
                     if let ast::Left::Pattern(pat) = &st.left {
                         for n in pat.names() {
-                            if !skip.contains(&n.name) && all.contains(&n.name) && !out.contains(&n.name) {
+                            if (!skip.contains(&n.name) || given_at_lit.contains(&&n.name)) && all.contains(&n.name) && !out.contains(&n.name) {
                                 out.push(n.name.clone());
                             }
                         }
@@ -2045,7 +2060,7 @@ fn field_order(sv: &StructV) -> Vec<String> {
                 }
             }
             Piece::Given { name, .. } | Piece::Provided { name, .. } => {
-                if all.contains(name) && !out.contains(name) {
+                if all.contains(name) && !out.contains(name) && !given_at_lit.contains(&name) {
                     out.push(name.clone());
                 }
             }

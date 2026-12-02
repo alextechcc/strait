@@ -288,8 +288,6 @@ mod port_parser;
 #[path = "targets/trip.rs"]
 mod trip;
 
-#[path = "targets/events_todomvc.rs"]
-mod events_todomvc;
 
 // ---- the event targets of the design as rewritten on 2026-11-27 (inputs, topics, `EventMapping`,
 // `Recurrence`, `EventOnChange`, the keep policy): `targets/events/`, README "Targets for the new
@@ -360,3 +358,6 @@ mod ev_nested;
 
 #[path = "targets/events/watching.rs"]
 mod ev_watching;
+
+#[path = "targets/events/todomvc.rs"]
+mod ev_todomvc;

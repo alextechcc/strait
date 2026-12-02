@@ -52,8 +52,8 @@ Destroy:   { id };
 //! `EventHandler`, each step reading the value one step ago (`history[1]`). When every todo
 //! is asked something (`every_todo`), it answers itself (`answer`, which steps over that
 //! topic): a `Mark`, or `Destroy` when it is done and the completed ones are cleared. Its words are the newest ones saved, and it is
-//! being edited after a double-click until the words are saved or Escape is pressed. Empty
-//! words delete it.
+//! being edited after a double-click until the words are saved or Escape is pressed. Words
+//! saved empty delete it, for good, as `Destroy` does.
 //!
 //! Double-click the words to edit them: the row is then a form with one box, which keeps the
 //! words on Enter (the form is sent) or when it loses the focus, and forgets them on Escape.
@@ -86,7 +86,10 @@ Todo: todo: EventHandler: Component: {
         e
         for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in received
     ] { [_: StartEdit, ..] => true, _ => false },
-    deleted: words == "" or received is [.., _: Destroy, ..],
+    deleted: received is [.., _: Destroy, ..] or [
+        saved for saved: SaveEdit in received,
+        keep in match saved.value.trim { "" => [saved], _ => [] },
+    ].len > 0,
     view: li: {
         class: match editing {
             true => "list-row tm-row tm-editing",
@@ -202,8 +205,8 @@ tm_style: [
 
 //! ## The list
 //!
-//! The list hears the todos typed: each `NewTodo` with words makes a todo, keyed by the
-//! event's `place` (where it is in the whole run, which never changes), in the order they
+//! The list hears the todos typed: each `NewTodo` with words makes a todo, keyed by where
+//! its event is among the events the list heard (`k`, which never changes), in the order they
 //! were added; words are trimmed, and empty words add nothing. A deleted todo is left out.
 //! Which todos are shown is the newest `ShowOnly`'s; the theme is dark after an odd number of
 //! switches. A part of the view that comes and goes has a `key` (`"empty"`, `"foot"`,
@@ -213,10 +216,8 @@ tm_style: [
 Todos: EventHandler: Component: {
     receive: None | NewTodo | ShowOnly | SwitchTheme,
     added: OrderedMap: { pairs: [
-        [
-            n.place,
-            Todo: { id: id[n.place], added: n.value.trim },
-        ] for n: NewTodo in received.reversed,
+        [k, Todo: { id: id[k], added: n.value.trim }]
+        for [k, n: NewTodo] in received.reversed.enumerated,
         keep in match n.value.trim { "" => [], _ => [n] },
     ] },
     todos: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in added.pairs] },
@@ -289,12 +290,12 @@ Todos: EventHandler: Component: {
         role:  "tablist",
         class: "tabs tabs-box tabs-sm",
         body: [
-            filter_tab: { words: "All", filter: "all", open: filter == "all" },
-            filter_tab: { words: "Active", filter: "active", open: filter == "active" },
+            filter_tab: { words: "All", filter: "all", open: ^filter == "all" },
+            filter_tab: { words: "Active", filter: "active", open: ^filter == "active" },
             filter_tab: {
                 words:  "Completed",
                 filter: "completed",
-                open:   filter == "completed",
+                open:   ^filter == "completed",
             },
         ],
     },

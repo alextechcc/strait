@@ -53,7 +53,8 @@ fn model(app: &mut Running) -> String {
     .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The key of the `n`-th row shown (from 1): the `place` of the event that added its todo.
+/// The key of the `n`-th row shown (from 1): where the event that added its todo is among the
+/// events the list heard.
 fn row(app: &mut Running, n: usize) -> String {
     key_of_row(&html(app), n)
 }

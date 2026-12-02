@@ -851,7 +851,7 @@ pub(crate) fn profile_struct(what: &str, sv: &StructV) {
 
 /// Whether a value a field kept may be given as it is to a copy of the struct
 /// (`settled_fields`): one value, known, holding no term of the program as it runs.
-fn settled_value(v: &V) -> bool {
+pub(crate) fn settled_value(v: &V) -> bool {
     match v {
         V::Val(_) | V::Held(_) | V::Gen(..) => true,
         V::Struct(sv) => sv.inst.get().is_none(),
@@ -3420,9 +3420,9 @@ impl Ev {
             // the fields whose statements the copy would work out to what they are in `sv`
             // already: kept as given values, not worked out again in their scopes
             let settled = self.settled_fields(&sv, &lit.written);
-            for (name, val) in &settled {
-                pieces.push(Piece::Given { name: name.clone(), val: val.clone() });
-            }
+            // (each given where the first piece that writes it was, in the order it writes
+            // them: the copy's fields are in the order they were, `events.rs`, `field_order`)
+            let mut placed = vec![false; settled.len()];
             for p in &sv.pieces {
                 match p {
                     Piece::Lit {
@@ -3432,6 +3432,20 @@ impl Ev {
                         group: g2,
                         ..
                     } => {
+                        if placed.iter().any(|p| !p) {
+                            for st in &l2.stmts {
+                                let Some(n) = st.left.as_name() else { continue };
+                                if skip.contains(&n.name) {
+                                    continue;
+                                }
+                                if let Some(i) = settled.iter().position(|(s, _)| *s == n.name) {
+                                    if !placed[i] {
+                                        placed[i] = true;
+                                        pieces.push(Piece::Given { name: n.name.clone(), val: settled[i].1.clone() });
+                                    }
+                                }
+                            }
+                        }
                         // `..` copies every statement, conditions included (OPEN_QUESTIONS 5): a
                         // copied piece keeps the scope it was written in, so the copied
                         // struct's field names mean the new struct's fields and every other
@@ -3476,6 +3490,11 @@ impl Ev {
                         }
                     }
                     Piece::Rule(r) => pieces.push(Piece::Rule(r.clone())),
+                }
+            }
+            for (i, (name, val)) in settled.iter().enumerate() {
+                if !placed[i] {
+                    pieces.push(Piece::Given { name: name.clone(), val: val.clone() });
                 }
             }
             // the copied fields are names of the braces, except one of the spelling of the
@@ -3531,9 +3550,10 @@ impl Ev {
         other: &dyn Fn(&str) -> bool,
         replaced: &BTreeSet<String>,
     ) -> Vec<(String, V)> {
-        // (in the plain way of working out values only: a program kept for a run of events
-        // keeps its copies as they are written, `vol.rs`)
-        if !self.tail_mode() {
+        // (in the plain way of working out values, and in a program kept for a run of events,
+        // whose values of an earlier round are that round's: a field worked out again in a
+        // later round would read that round's names, OPEN_QUESTIONS 132, `vol.rs`)
+        if !self.settles_copies() {
             return Vec::new();
         }
         let src = sv.twin.borrow().clone().unwrap_or_else(|| sv.clone());
@@ -4133,6 +4153,23 @@ impl Ev {
             && self.ins.is_none()
             && self.export_reads.is_none()
             && !self.vol_on()
+    }
+
+    /// Whether a copy or a meet takes the fields it does not change as they are
+    /// (`settled_fields`): in the plain way of working out known values, and in a program kept
+    /// for a run of events (OPEN_QUESTIONS 132: a value of an earlier round is that round's, and
+    /// its fields worked out again in a later round would read that round's names). Not inside
+    /// a choice made as the program runs, while only sets are asked, lowered for Rust or for
+    /// tooling, nor in the program the event runtime compiles again for each event (what a
+    /// kept program is checked against, `kept_agrees`).
+    pub(crate) fn settles_copies(&self) -> bool {
+        self.residual == 0
+            && self.over_set == 0
+            && self.declare == 0
+            && !self.for_rust
+            && self.uses.is_none()
+            && self.export_reads.is_none()
+            && (self.vol_on() || self.ins.is_none())
     }
 
     /// A chain of fields each of which is a read of the next in its tail (`lex` → `lex` → …,

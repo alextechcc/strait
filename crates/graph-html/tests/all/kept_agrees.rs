@@ -50,7 +50,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn todomvc_kept_agrees_with_compiling_again() {
-        // (each todo is a thing of its own, at its place in `added`, which only grows: a
+        // (each todo is a thing of its own, at its key in `added`, which only grows: a
         // row's events are sent to it there; `MarkAll` and `ClearCompleted` go to every todo
         // through the topic `every_todo`, and each todo answers itself)
         let first = "todomvc.added.values[0]";

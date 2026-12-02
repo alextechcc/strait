@@ -418,6 +418,7 @@ dependencies = [
  "prettyplease",
  "proc-macro2",
  "quote",
+ "stacker",
  "syn 2.0.119",
 ]
 

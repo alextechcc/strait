@@ -109,7 +109,7 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   // empty words delete
   await box.fill("Temporary"); await box.press("Enter");
   await until(() => document.querySelectorAll("#todo-list li").length === 3, null, "a third todo");
-  // (a todo is known by the place of the event that added it, so the third is found by where it is)
+  // (a todo is known by where its event is among the events the list heard, so the third is found by where it is)
   const third = "#todo-list li:nth-of-type(3)";
   await frame.locator(`${third} .tm-title`).dblclick();
   await until(s => !!document.querySelector(`${s} input.tm-edit-box`), third, "editing the third");
