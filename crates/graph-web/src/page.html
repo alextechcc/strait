@@ -689,13 +689,14 @@
   #hovercard .hc-ge .hc-gah { fill:var(--c, var(--muted)); stroke:none; }
   #hovercard .hc-gm path { stroke:var(--muted); stroke-width:1.6; }
   #hovercard .hc-gm .hc-gah { fill:var(--muted); }
-  #hovercard .hc-gf { opacity:.42; }
-  @media (prefers-color-scheme: dark) { #hovercard .hc-gf { opacity:.55; } }
-  #hovercard .hc-gf path { stroke-width:1; }
-  #hovercard .hc-graph.lit .hc-gf { opacity:.12; }
-  #hovercard .hc-graph.lit .hc-gm { opacity:.45; }
-  #hovercard .hc-graph .hc-ge.hot { opacity:1; }
-  #hovercard .hc-ge.hot path { stroke-width:2; }
+  /* (the field lines are laid out with the rest, so that showing them moves nothing, and
+     drawn only for the field or step lit) */
+  #hovercard .hc-gf { display:none; }
+  #hovercard .hc-gf.hot { display:inline; }
+  #hovercard .hc-gf path { stroke-width:1.8; }
+  #hovercard .hc-graph.lit .hc-gm { opacity:.55; }
+  #hovercard .hc-graph .hc-gm.hot { opacity:1; }
+  #hovercard .hc-gm.hot path { stroke-width:2.2; }
   #hovercard .hc-gnote { color:var(--muted); font:11.5px system-ui, sans-serif; margin-top:3px; }
   #hovercard .hc-foot { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; margin-top:6px; color:var(--muted); font:11.5px system-ui, sans-serif; }
   #hovercard .hc-foot button { border:0; background:none; padding:0 3px; color:var(--accent); font:inherit; }
@@ -6067,9 +6068,9 @@ function cardTreeHtml(r, rows) {
 // left. The steps are a merged tree (each says the steps it narrows, `narrows`): ELK's layered
 // layout places them right to left, the most general on the right, with orthogonal lines that
 // never cross a struct. A line from each step to each step it narrows, and to the value from
-// the nearest; for each field, a faint line from each statement of it to the nearer statement
-// that narrows it again, or to the value's row: hovering or tapping a field (or a step) draws
-// its lines strongly. A step folds to one line; the library's steps hide. Laid out only when
+// the nearest, always drawn; for each field, a line from each statement of it to the nearer
+// statement that narrows it again, or to the value's row, laid out with the rest but drawn
+// only while that field (or a step that says it) is hovered, tapped or selected. A step folds to one line; the library's steps hide. Laid out only when
 // the Flow view is drawn, in ELK's Web Worker; a layout is kept for the same shapes.
 function cardFlowModel(r, rows) {
   const steps = (r.flow || []).map((s, i) => ({ ...s, i, id:"s" + i }));
@@ -6155,7 +6156,7 @@ function cardFlowHtml(r, rows) {
     html += `</div></div>`;
   }
   html += `<svg class="hc-gsvg" aria-hidden="true"></svg></div></div></div>`;
-  html += `<div class="hc-gnote"><span class="hc-gmore" hidden>Scroll sideways for the steps, or fit them. </span>Hover or tap a field or a step: its lines light up. ▾ folds a step to one line.</div>`;
+  html += `<div class="hc-gnote"><span class="hc-gmore" hidden>Scroll sideways for the steps, or fit them. </span>Hover or tap a field to see where it is narrowed, or a step for what it says. ▾ folds a step to one line.</div>`;
   return html;
 }
 // The ELK graph of the card's flow as drawn. The field lines from one step to one struct
@@ -6269,7 +6270,7 @@ function cardFlowApply(g, laid, made) {
     const fy = t.from.map(y => A.y + y), ty = t.to.map(y => B.y + y);
     const lane = (x, ys) => `M${x},${Math.min(...ys)} L${x},${Math.max(...ys)}`;
     const attrs = `data-a="${t.a}" data-b="${t.b}" style="--c:${t.c}"`;
-    // (the lanes faint with the trunk; a field lit lights its trunk and its own taps, each
+    // (the lanes shown with a step lit; a field lit shows its trunk and its own taps, each
     // with the part of the lane between its row and the trunk)
     back += `<g class="hc-ge hc-gf" ${attrs}><path d="${lane(xa, [ya, ...fy])} ${lane(xb, [yb, ...ty])}"/></g>`;
     back += `<g class="hc-ge hc-gf" ${attrs} data-fs="${esc(t.fields.join(" "))}"><path d="${trunk}"/></g>`;

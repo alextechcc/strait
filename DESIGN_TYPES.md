@@ -1077,10 +1077,14 @@ narrowed through. The choices:
     struct are one ELK edge (a trunk between two ports beside the boxes), with a lane beside
     each box and a tap from the lane to each field's row, port to port, so 21 field lines are
     8 trunks and the layout stays a tree with a few long edges, not a tangle. Each struct is an
-    ELK node as wide as its box and its lanes (a lane 5 px). Field lines are faint by default;
-    hovering or tapping a field (in the value or in a step), or selecting a value's row with
-    ↑↓, lights its trunks, its taps and its statements; hovering or tapping a step's head
-    lights its lines.
+    ELK node as wide as its box and its lanes (a lane 5 px). **Only the merge lines are
+    drawn at rest (branch `flow-graph-2`; the designer: "it should only show arrows for the
+    main struct names, then when you hover over a particular field, it should show that
+    flow").** Hovering or tapping a field (in the value or in a step), or selecting a value's
+    row with ↑↓, draws that field's lines alone (its trunks and its taps, its whole path) and
+    marks its statements; hovering or tapping a step's head draws its merge lines strongly and
+    the lines of every field it says, coming in and going out (what it takes and what it
+    gives). Every field line is still laid out with the rest, so showing one moves nothing.
   - **Controls**: a chip for each step (nearest first) folds it to one line
     (`▸ EventHandler: h: {..} 7 fields`; its lines then leave from its head), as does the ▾
     at its head; "library" (and the key L) hides the steps not written in the cells; "fit"
