@@ -24,10 +24,17 @@ regex-automata = { version = "0.4", default-features = false, features = ["std",
 # is built for the `graph!` macro (on the host) and for the tests; with the same features on
 # both sides it, and everything under it, is built once rather than twice.
 memchr = "2"
-# short vectors kept beside the evaluator's work, not on the heap
-smallvec = "1"
+# short vectors kept beside the evaluator's work, not on the heap. (The features are those
+# the rest of the workspace turns on, `hyper`'s: with fewer here, the `graph!` macro's copy of
+# the compiler and the generator differed from the tests' by this one crate, and a clean
+# build compiled both twice, about 95 s of 270.)
+smallvec = { version = "1", features = ["const_generics", "const_new"] }
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", features = ["extra_traits"] }
+
+# the library's tree read when the compiler is built (`build.rs`, `graph_syntax::book::packed`)
+[build-dependencies]
+graph-syntax.workspace = true
 
 [dev-dependencies]
 # the library's own tests compare its text operations with the run-time ones
