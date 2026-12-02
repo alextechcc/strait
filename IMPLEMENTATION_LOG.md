@@ -7732,4 +7732,3 @@ three `ignore` doctests fail when run, as they do everywhere). Not run: the full
 
 Left (TODO.md): TodoMVC's rows (its target is on the earlier design; the generator stops at its
 first statements); a kept list given anew; rows from a kept list on a page.
-||||||| eca56595
