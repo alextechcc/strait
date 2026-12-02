@@ -1316,6 +1316,21 @@ WALKTHROUGH.md.
   `KeptValue` for its `NewestRead`); a scan (a list each of whose members reads the one before,
   `[… for …]` over its own earlier members) kept as its last member is not built.
 
+## Found converting a Rust program by hand (2026-12-02, coordinator)
+
+- Rules keyed by lists or structs are not built: `{ xs: … for xs in Numbers }` with
+  `Numbers: [Int; _]` is `E-NOT-PAIR` ("the names of a map are texts or whole numbers from 0").
+  139 and 144 need them (sent to branch `rules-d`).
+- `for xs in [Nat; _]` in a rule walks `Nat`; `for xs in List` makes the key `_`.
+- In today's rule form `{ xs: Nat: match xs … for xs in … }`, the `xs` of the `match` is the
+  member, not the key (E-MATCH). Form (d) of 143 removes it.
+- `enumerated`, `pairs` and `xs[0..i]` on a list whose length depends on an input fail while
+  compiling: `E-UNSUPPORTED: a position that is a set of many positions, in a list whose length
+  is a set of many lengths`.
+- A recursion through a narrowed struct (`(Product: { xs: rest }).value`) needs its `value`'s
+  set stated (`value: Int: match …`) before `x * …` builds (`E-NO-FIELD … mul`).
+- No `product`, `distinct`/`dedup`, `take`, `sort_by` in the prelude.
+
 ## The REPL's notebook files: what is left (branch `repl-files`, 2026-12-02)
 
 - **A tab of your own is not in the file.** A `.notebook` keeps the notebook's cells; a
@@ -1332,3 +1347,4 @@ WALKTHROUGH.md.
   tier: run by hand, as the other browser suites are.
 - **A text's box in a cell's inline slot** stays one line tall (the hint it is in is one line
   of the editor): a text of several lines is written in the Inputs pane or the Application tab.
+||||||| b7f1db23
