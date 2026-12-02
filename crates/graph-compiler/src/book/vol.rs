@@ -42,6 +42,14 @@
 //! otherwise). The collector follows no twin: a struct whose twin nothing else reaches
 //! forgets it, and the caches of lists (a list's view, its rest, whether it fits a set) let
 //! go of a list nothing reaches.
+//!
+//! **A value of an earlier round is that round's** (OPEN_QUESTIONS 132): a copy or a meet of it
+//! takes the fields it does not change as they are (`Ev::settled_fields`), so its fields are
+//! not worked out again from a later round's names. Then a finished struct's pieces are read in
+//! their scopes again only where a copy may work a field out again, and the collector follows
+//! only those (`Marks::scopes_read`): a page that keeps its last nodes as data no longer holds,
+//! through the scopes they were made in, every round before. What it lets go of is never taken
+//! as a twin, and a field of it that read the log is an error, not another value (`LET_GO`).
 
 use super::eval::{DefState, Ev};
 use super::val::*;
