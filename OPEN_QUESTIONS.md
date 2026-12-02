@@ -7897,7 +7897,8 @@ designer has not chosen yet. The `on`, `in` and door machinery of the design pas
 designer's and is withdrawn.
 
 **Built** (branch `events-by-match`, 2026-12-02; DESIGN_EVENTS 10.2, "Built"). `receive` is
-gone from `events.graph` (`event: Init | taken`, which the runtime narrows; `taken` is a value nobody narrows) and from every program, notebook, test and the
+gone from `events.graph` (`event: Init | in steps[0..1]`, which the runtime narrows; written `Init |
+taken` on that branch, `taken` a value nobody narrows, until branch `events-cleanup`) and from every program, notebook, test and the
 book's State chapter. What a value takes is worked out from its text
 (`graph_compiler::book::takes`), the same for the evaluator and the generator:
 
@@ -7915,7 +7916,8 @@ book's State chapter. What a value takes is worked out from its text
 - a watch is named in its arm, `c: Changed: { of: too_hot }`; there its `of` says which value
   is watched and is no test (the change is about the value as it was at its step), the other
   fields it narrows are tested (`new: true`); two watches in one value are told apart by a
-  field each narrows, else `E-EVENT-KIND`;
+  field each narrows, else `E-EVENT-KIND` (a rule for one field: question 142 recommends a kind
+  per watch instead, not built yet);
 - `receive: in parts` (the page) is its arm `c: in parts => …`: a set made of a list is its
   members, each a watch whose change the arm takes;
 - generated Rust is byte-identical for every program on events (the enum of a handler's kinds
@@ -8567,3 +8569,120 @@ panel: match settings_open {
 - Elm recomputes `subscriptions : Model -> Sub Msg` and diffs them; React subscribes in an
   effect and unsubscribes on unmount; reflex's `widgetHold` tears a replaced widget's
   subscriptions down. This is the same, with the program's structure deciding.
+
+## 142. What tells two watches apart: can an arm test a change's `of`? (raised 2026-12-02 on branch `events-cleanup`; recommendation (a) taken by the coordinator's brief; not built yet, see the end)
+
+**What it is.** A handler watches a value by naming a `Changed` in an arm of its `match event`
+(question 134):
+
+```graph
+hot:  hall.reading > limit;
+cold: hall.reading < 10f64;
+watch: EventHandler: { id, send: match event {
+    Changed: { of: hot, new: true }  => Alarm: { to: alarms, text: "too hot" },
+    Changed: { of: cold, new: true } => Alarm: { to: alarms, text: "too cold" },
+    _ => None,
+} };
+```
+
+The runtime looks at `hot` and `cold` after each event, and when one is not what it was it adds
+`Changed: { of, old, new }` to `watch`'s `events`. The arm must take the changes of *its* value
+only. Today (branch `events-by-match`) an arm tests every field the watch writes **but `of`**:
+`of` says which value is watched and is no test. That is a rule for one field, which the
+language does not otherwise have. Testing `of` like any field was tried and fails twice:
+
+- **A step seen again later.** A change's `of` is the value as it was at its step (`true`). A
+  copy of the handler one step ago (`state`, `states[k]`) works its fields out again with that
+  old change, and `of: hot` is then compared with `hot` *now*: once `hot` has moved on, no arm
+  fits the old step ("stale step" errors).
+- **When compiling.** With no event given (`cargo graph lint`, the generator), the compiler must
+  see that the arm covers every change the handler takes. Both sides are "the value of `hot`",
+  but values do not carry where they came from: `hot` read for the change and `hot` read in the
+  arm are two unknowns of one set (`Closed | Open` and `Closed | Open`), and nothing says they
+  are equal. Even made equal by construction (the change made from the watch's own braces, so
+  that its `of` is the watch's statement), the evaluator works one field out once per way of
+  reading (plain, for Rust, sets only), and the two reads came out as two different choices of
+  terms, so the test stayed one decided while running and the `match` did not cover.
+
+And by value alone two watches cannot be told apart at all: when `hot` and `cold` are both
+`false`, a change of `cold` *is* a `Changed` whose `of` equals `hot`. That is why two watches
+today must each narrow a field of their own (`which: "a"`) or the program does not build
+(`E-EVENT-KIND`). The question is what the identity of a watch is, so that an arm can test it
+like any other field, soundly, both while running and while compiling.
+
+**What other languages do.**
+
+- **Elm**: a subscription names the message it produces: `Time.every 1000 Tick`,
+  `onResize Resized`. Two subscriptions produce two constructors, and `update` matches the
+  constructor: which subscription a message came from is its kind, chosen by the program.
+- **Vue / MobX**: `watch(source, callback)`, `reaction(() => expr, effect)`: each watch is
+  registered with its own callback, so there is nothing to tell apart; the callback is the
+  identity.
+- **React**: `useEffect(effect, [deps])`: each effect is its own registration, by position in
+  the component.
+- **reflex (FRP)**: `updated dyn` is an event stream of its own; two dynamics give two streams,
+  merged with tags the program picks (`leftmost [A <$ e1, B <$ e2]`).
+
+In each, which watch a change came from is decided when the program is written (a constructor,
+a callback, a stream), never by comparing the watched values.
+
+**Options.**
+
+- **(a) Each watch is a kind of its own, named by the program.** The program writes the kind of
+  change it watches for, and arms name it as they name any kind:
+
+  ```graph
+  HotChanged:  Changed: { of: hall.reading > limit };
+  ColdChanged: Changed: { of: hall.reading < 10f64 };
+  watch: EventHandler: { id, send: match event {
+      HotChanged: { new: true }  => Alarm: { to: alarms, text: "too hot" },
+      ColdChanged: { new: true } => Alarm: { to: alarms, text: "too cold" },
+      _ => None,
+  } };
+  ```
+
+  The runtime makes each change as a value of its kind (`HotChanged: { old, new }`), so its `of`
+  is the kind's own statement, a statement the change shares with the set, which holds for it
+  as for any value made from a definition: nothing is compared by value. Two watches are two
+  kinds, told apart as `Click` and `Input` are, while running and while compiling alike; the
+  generator already gives each watch its own path (`L::watching`). Costs: kinds must be told
+  apart by something other than their fields (question 136 A: by path; or, before that,
+  `Changed: { id: Id, … }` with each watch kind writing its own `id`); every watch is rewritten
+  (some 130 places in 38 files: the State chapter, the events notebooks, the programs on
+  events, `html.graph`'s page, whose parts are one kind, `PartChanged`, told apart by their `at`
+  as now); generated Rust changes (a variant per watch kind).
+- **(b) `of` holds the watched place: read, it is the value there now.** A change is a value of
+  its watch (`{ ..watch, old, new }`): its `of` is the watch's statement, read where the watch
+  is written, so it is always the watched value now, and `old`/`new` carry the step. Testing
+  `of: hot` is then testing `hot == hot`, true at every step, old ones too. Keeps the syntax
+  decided in question 134, and is what the generator does (its change has no `of`; the arm's is
+  decided by which watch delivered it). Costs: two watches whose values can be equal are still
+  told apart by nothing (the `which` field and `E-EVENT-KIND` stay); when compiling, the
+  evaluator must know the two reads are one value, which it does not (above), so either every
+  watch arm needs a `_` arm beside it, or the evaluator learns that a field read through the
+  same statement of the same value is one value in every way of reading (a deep change to its
+  memo, which keeps a field per way of reading).
+- **(c) Keep today's rule**: `of` names the value watched and is no test. Cheap; a special case
+  for one field, which `CLAUDE.md` forbids.
+- **(d) A field of its own for every watch** (`Changed: { of: hot, which: "hot" }`), required
+  always, and `of` left out of the change. The name tells the watches apart; `of` stays a field
+  the arm writes and does not test, so (c)'s special case stays.
+
+**Recommendation: (a).** It is the only option where which watch a change belongs to is decided
+when the program is written, by the one rule every kind of event already follows, and the
+evaluator and the generator agree on it without comparing values; it is what Elm does. (b)
+keeps the syntax but cannot tell two equal watched values apart and needs the evaluator to see
+one value through two ways of reading. Taken (the coordinator's brief: take the recommendation
+and continue).
+
+**Not built yet** (branch `events-cleanup`): (a) changes generated Rust (a variant per watch
+kind), which that branch had to keep byte-identical, rewrites every watch, and wants question
+136 A first (kinds told apart by path), so it is a branch of its own (TODO, "What a value
+takes"). Until then today's rule (c) stays, written where it is used (`matching.rs`,
+`within_set` and `pat_set`; `events::watch_in_pattern`). Tried on that branch and taken back:
+the compiling half of (b) in the evaluator (what a watcher takes made from the watch's braces,
+`events::heard_kinds`, and `of` tested like any field): `a_watcher_takes_its_changes_and_init_when_compiled`
+does not cover, `of` of the step and `of` of the arm being two choices of terms; reading the
+watched value without the clean way of reading `heard_kinds` uses (`Ev::save`) made them one
+term there, and broke `the_tree_of_a_handler_writes_its_earlier_steps_self` (`hall.reading`
+read inside a copy one step ago).

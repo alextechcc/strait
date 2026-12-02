@@ -1032,15 +1032,24 @@ from every program; the rules, as built:
   parts; _]`), the parts were worked out wherever `events` was, the thermostat's page read
   `hall` before its steps could be told apart, and Events 7 did not build. A value may still
   write `events: [in xs; _]`: its members are what it takes.
-- **The library** writes `event: Init | taken`, `taken: _` a value nobody narrows, and the
-  runtime narrows `event` at each step as before. Where `event` is read while it is being
-  worked out (a field that needs itself takes what its statements say), it must be one value
-  given later, as an input is: `Init | _` or `Init | Event` are sets with no symbol, split arm
-  by arm through every `match event` (TodoMVC's check took 2.4 s against 0.86 s), and the
-  exact `steps[0] ?? Init` makes `event` a name worked out from the input, which the keep
-  policy then reads differently (a step's `sent` came out wrong). `taken` plays the part
-  `receive: _` played; it is no list of kinds and nothing writes it (TODO: a field being
-  worked out given a symbol of its own, and `taken` gone).
+- **The library** writes `event: Init | in steps[0..1]`: `Init`, or the newest of its steps,
+  whose members are the kinds it takes; the runtime narrows `event` at each step as before (to
+  the newest step, `Init` before any). (Built on branch `events-by-match` as `Init | taken`, `taken: _` a
+  value nobody narrows, because `Init | _` and `Init | Event` made TodoMVC's check 2.4 s against
+  0.86 s. The cause, found on branch `events-cleanup`: a field whose statements read no name of
+  the value is one the value is *given* (`field_is_given`), and the evaluator reads every given
+  field wherever it asks whether a value's given fields are known (`kind_of_given`,
+  `given_known`, the twins), so `event` written as a plain set was worked out, through
+  `hearing`, at each of those. `Init | in steps[0..1]` says what it is drawn from, is no given
+  field, and is as fast as `taken` was: TodoMVC's lint 1.14 → 1.05 s. Written `Init | in
+  steps`, the keep policy (`Reads`) read every `match event` as a read of any step, and the
+  things that match their events kept every event; the newest step written out is a read one
+  deep, as `state` is two.)
+- **Watches and `of`** (OPEN_QUESTIONS 142): an arm's `of` is still no test (the rule above).
+  Testing it soundly needs a watch's identity decided when the program is written; the
+  recommendation taken is a kind per watch, named by the program (`HotChanged: Changed: { of:
+  hot }`, arms naming `HotChanged: { new: true }`), not built yet: it changes generated Rust and
+  wants question 136 A.
 - **`to` stays** (136 C, corrected): `TooHot: { to: pager }` goes to the pager; an event with
   no `to` goes out to Rust.
 - **Elements**: `onclick: Bump`-style fields work as before (not this branch): the host hands

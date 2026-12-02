@@ -5613,6 +5613,11 @@ impl Ev {
         if matches!(v, V::Any) {
             return Ok(V::Any);
         }
+        // (and while only the sets fields say are asked, `declare`, of a value of no set said,
+        // what a `match` stands for there: as `not` and the operators read it, `ops.rs`)
+        if self.declare > 0 && matches!(&v, V::Res(_, s) if matches!(**s, V::Any)) {
+            return Ok(V::Any);
+        }
         // a field of `None` is `None` (OPEN_QUESTIONS 54): `a.b.c` is `None` as soon as one
         // step is. The fields the library gives every value (`repr`, the operators) are its
         // own still

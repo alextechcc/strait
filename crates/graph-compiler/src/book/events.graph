@@ -97,12 +97,10 @@ EventHandler: h: {
         [[], [_], []] => rate.passed,
         [[], [], [_]] => rate.groups,
     },
-    // (the runtime narrows `event` at each step: to the newest of its steps, one of the kinds
-    // it takes, those its arms name or its `events` says, and to `Init` before any. Written
-    // here it is `Init` or `taken`, a value nobody narrows, so that where `event` is read
-    // while it is being worked out it is one value given later, as an input is)
-    taken:    _,
-    event:    Init | taken,
+    // this step's event: `Init`, or the newest of its steps, whose members are the kinds it
+    // takes (those its arms name, or its `events` says); the runtime narrows it at each step
+    // to that step, and to `Init` before any
+    event:    Init | in steps[0..1],
     // (`send` is present only when written: a thing that sends nothing has none)
     sent:     match [x for "send": x in h] {
         []           => [],
