@@ -507,6 +507,12 @@ fn s4_members_at_a_key() {
     let fib = "fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat };\n\n\
                big: fib[90];  // 2880067194370816120\n";
     shows(fib, "big", "2880067194370816120");
+    // "In Rust": a rule that reads itself says the set of its members, and is a `fn` there
+    let said = "fib: {\n    n: UInt64: match n {\n        0 => 0,\n        1 => 1,\n        \
+                m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 },\n    }\n    for n in Nat\n};\n\n\
+                nth: { n: UInt8, number: fib[n] };\n";
+    shows(&format!("{said}v: (nth: {{ n: 94 }}).number;"), "v", "0");
+    shows(&format!("{said}v: (nth: {{ n: 90 }}).number;"), "v", "2880067194370816120");
 }
 
 #[test]

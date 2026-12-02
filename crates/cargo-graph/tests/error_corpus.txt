@@ -952,7 +952,7 @@ error[E-SYNTAX]: a `for` keeps the members its pattern fits, and takes no condit
 
 R: { k: Int for k: != "a" in Str };
 
-error[E-RULE]: a `for` in braces over a set that cannot be listed writes no field: it says what any field with such a name is, written `{ k: T for k in S }`: `k` is a name
+error[E-RULE]: a `for` in braces over a set that is not walked writes no field: it says what the member at any key in the set is, written `{ k: T for k in S }`: `k` is a name
  --> program.graph:1:17
   |
 1 | R: { k: Int for k: != "a" in Str };

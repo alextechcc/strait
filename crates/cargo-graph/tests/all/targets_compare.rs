@@ -856,6 +856,27 @@ fn answers_against_its_target() {
 }
 
 #[test]
+fn rule_answers_against_its_target() {
+    // a rule that reads its own members, read at a key from Rust: a `fn` that recurses,
+    // given its table, and the struct's output is that `fn` at its input (OPEN_QUESTIONS 139)
+    let program = event_program("rule_answers");
+    let code = expand_text(&program);
+    // (the target's `match n` is an `as i32` comparison, as in every template's work)
+    check_with(
+        "rule_answers",
+        &code,
+        1.3,
+        &[
+            "fn fib(n: u8, answers: &mut HashMap<u8, u64>) -> u64 {",
+            "if let Some(v) = answers.get(&n) { return *v; }",
+            "answers.insert(n, v);",
+            "fib(n, &mut self.fib.borrow_mut())",
+            "pub fn number(&self) -> u64 { self.fib(self.inputs.n) }",
+        ],
+    );
+}
+
+#[test]
 fn answers_itself_against_its_target() {
     // a definition whose asks are not seen to end marks the givens it works on, and an ask of
     // givens marked is `Err`: a `Result` out, no stack overflow, no settled `TemplateMemo`

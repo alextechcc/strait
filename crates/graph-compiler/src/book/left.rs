@@ -604,6 +604,11 @@ impl Writer<'_> {
     /// its fields, and the field read (section 8).
     fn call(&mut self, tpl: usize, args: &[TermId]) -> String {
         let field = self.ev.cx.templates[tpl].name.clone();
+        // a rule that reads its own members: the read at the key (`fib[n - 1]`)
+        if let Some((owner, _)) = self.ev.rule_calls.get(&tpl).cloned() {
+            let at = args.first().map(|a| self.term(*a, 0)).unwrap_or_default();
+            return format!("{owner}[{at}]");
+        }
         let (name, given) = match self.ev.call_texts.get(&tpl).cloned() {
             Some((keys, given)) => (self.struct_name(&keys), given),
             None => (None, vec![]),

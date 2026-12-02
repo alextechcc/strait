@@ -37,10 +37,11 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   convention. Evaluator first (members keyed by any set, kept per key), then the library
   and programs migrated. After 137. Branch `member-reads`: the evaluator built (rules over
   any set of keys, `x[k]` at any key, `None` for a key no rule is about, sets of keys, each
-  rule's members kept per key; book page "Members at a key"; IMPLEMENTATION_LOG). Left: the
-  Rust `fn` for a rule that reads itself at keys from Rust (question 139's open point: the
-  set of its answer), the operators as reads, and the library's `(x: { … }).value` reads
-  (TODO, "Question 139: what is left").
+  rule's members kept per key; book page "Members at a key"; IMPLEMENTATION_LOG). Branch
+  `member-reads-2`: a rule that reads itself at keys from Rust is a `fn` that recurses, given
+  the set the rule states (`rule_answers.rs`). Left: the operators as reads (waits on the
+  designer: question 139's three points for step 2), and the library's `(x: { … }).value`
+  reads (TODO, "Question 139: what is left").
 - [ ] **Defaults** (`Defaulted: { default }`, narrowed with `:`; a short operator later):
   components narrowed (`save: btn: { color: "primary" }`) instead of copied, no `is`
   conditions. To write up as its own question (138 on the f-string branch is taken).

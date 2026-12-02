@@ -282,26 +282,200 @@ impl Ev {
         })
     }
 
-    /// `rule_at`, for a key that may be a set of many keys: such a member, read again while
-    /// it is worked out (`fib[n - 1]` with `n` any of `Nat`), would need the next without
-    /// end, and is not built.
+    /// `rule_at`, for a key that may be a set of many keys or a key that arrives while the
+    /// program runs. A rule that reads its own members again at such keys (`fib[n - 1]` with
+    /// `n` from Rust) is a `fn` that recurses (`rule_reads_itself`).
     fn rule_at_key(&mut self, r: &Rc<RuleV>, key: V, sv: &Rc<StructV>, span: Span) -> R<V> {
         if matches!(key, V::Val(_)) {
             return self.rule_at_kept(r, key, Some(sv), span);
         }
+        if let Some(i) = self.rule_sets_open.iter().rposition(|(o, _)| Rc::ptr_eq(o, r)) {
+            let first = self.rule_sets_open[i].1.clone();
+            return self.rule_reads_itself(r, key, &first, sv, span);
+        }
+        let set = match &key {
+            V::Res(_, s) => (**s).clone(),
+            other => other.clone(),
+        };
+        self.rule_sets_open.push((r.clone(), set.clone()));
+        let v = self.rule_at(r, key.clone(), Some(sv));
+        self.rule_sets_open.pop();
+        let v = v?;
+        // a rule that read itself while this member was worked out is a `fn` that recurses:
+        // this read is a step of it too, so the member at this key is kept with the others
+        // (`fib[n]` is `fib(n)`, not the first step of `fib` written out)
+        let kd = self.to_desc(&set);
+        let n = self.cx.templates.len();
+        let made = self.rule_tpls.iter().find(|(o, d, t)| Rc::ptr_eq(o, r) && **d == *kd && *t < n).map(|x| x.2);
+        if let (Some(tpl), Some(at)) = (made, self.term_of(&key)) {
+            let declared = self.rule_declared(r, sv, span)?;
+            let d = self.to_desc(&declared);
+            let mut args = vec![at];
+            if !self.cx.building.contains(&tpl) {
+                args.extend(self.cx.templates[tpl].captured.clone());
+            }
+            let t = self.cx.term(crate::cx::Term::Call(tpl, args), d);
+            return self.view(t, declared);
+        }
+        Ok(v)
+    }
+
+    /// A rule read again at a key that is not one value while its member at such a key is
+    /// worked out (`first`, the set of the key it was first read at). Its members are in the
+    /// set the rule says (`rule_declared`), as a field that combines with itself says its set
+    /// (OPEN_QUESTIONS 139): at a set of keys that set, and at a key that arrives a step of
+    /// the `fn` the rule is in Rust (`rule_template`), given the key.
+    fn rule_reads_itself(&mut self, r: &Rc<RuleV>, key: V, first: &V, sv: &Rc<StructV>, span: Span) -> R<V> {
         let id = Rc::as_ptr(r) as usize;
-        if self.rule_sets_open.contains(&id) {
+        // (the set being worked out reads the rule again: what is said there is the whole set)
+        if self.rule_saying.contains(&id) {
+            return Ok(V::Any);
+        }
+        let declared = self.rule_declared(r, sv, span)?;
+        let at = match &key {
+            V::Res(..) | V::Choice(..) | V::Guarded(..) => self.term_of(&key),
+            _ => None,
+        };
+        let d = self.to_desc(&declared);
+        // (at a set of keys: a member of the set said, any of it, as for a field that
+        // combines with itself asked again over sets)
+        let Some(at) = at else {
+            let t = self.fresh_sym(d);
+            return self.view(t, declared);
+        };
+        if self.cx.repr_of(&d, span).is_err() {
+            let set = self.set_text(&declared, 0);
+            return err(
+                "E-RULE",
+                span,
+                format!(
+                    "this rule reads its own members at keys that arrive as the program runs, and \
+                     says they are in `{set}`, which has no Rust type to hold them"
+                ),
+            )
+            .map_err(|e: super::Error| {
+                e.with_help("say a set with a Rust type before the member, as `{ n: UInt64: … for n in Nat }`")
+            });
+        }
+        if self.fits(&key, first, span)? != Fit::Yes {
+            let (k, f) = (self.set_text(&key, 0), self.set_text(first, 0));
             return super::eval::unsupported(
                 span,
-                "a member at a key that is a set of many keys (or known only as the program \
-                 runs), whose rule reads its own members at such keys again: each read needs \
-                 the next",
+                &format!(
+                    "a rule that reads its own members at a key (`{k}`) outside the keys it was first read at (`{f}`)"
+                ),
             );
         }
-        self.rule_sets_open.push(id);
-        let v = self.rule_at(r, key, Some(sv));
-        self.rule_sets_open.pop();
-        v
+        let tpl = self.rule_template(r, sv, first, &declared, &d, span)?;
+        let mut args = vec![at];
+        if !self.cx.building.contains(&tpl) {
+            args.extend(self.cx.templates[tpl].captured.clone());
+        }
+        let t = self.cx.term(crate::cx::Term::Call(tpl, args), d);
+        self.view(t, declared)
+    }
+
+    /// The set a rule says its members are in: what it writes worked out with `match` giving
+    /// `_` (`declare`), its name standing for every key, as for a field that combines with
+    /// itself (`self_call`). A rule that says none (`{ n: match n { … } for n in Nat }`) is
+    /// refused here, where it reads its own members at keys not known when compiling: the
+    /// set of its answer would be needed before the answer is worked out.
+    pub(crate) fn rule_declared(&mut self, r: &Rc<RuleV>, sv: &Rc<StructV>, span: Span) -> R<V> {
+        let id = Rc::as_ptr(r) as usize;
+        if let Some(v) = self.rule_sets_said.get(&id) {
+            return Ok(v.clone());
+        }
+        self.rule_saying.push(id);
+        self.declare += 1;
+        let v = self.rule_at(r, r.names.clone(), Some(sv));
+        self.declare -= 1;
+        self.rule_saying.pop();
+        let v = v?;
+        let v = match v {
+            V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
+            other => other,
+        };
+        // (a `match` standing for `_` there is a value of that set: the set is what is said)
+        let v = match v {
+            V::Res(_, s) => (*s).clone(),
+            other => other,
+        };
+        if matches!(v, V::Any) {
+            let name = r.owner.clone().unwrap_or_else(|| "this rule".into());
+            return err(
+                "E-RULE",
+                span,
+                format!(
+                    "`{name}` reads its own members at keys not known when compiling, and does not \
+                     say the set they are in: each member's set would be needed before it is worked out"
+                ),
+            )
+            .map_err(|e: super::Error| {
+                e.with_because("a member that reads itself says its set, as a field that combines with itself does (OPEN_QUESTIONS 139)")
+                    .with_help(format!(
+                        "say the set before what the rule writes: `{{ {}: UInt64: … for {} in … }}`",
+                        r.name, r.name
+                    ))
+            });
+        }
+        self.rule_sets_said.insert(id, v.clone());
+        Ok(v)
+    }
+
+    /// The template a rule that reads its own members is as the program runs: its key a
+    /// parameter in `keys` (the set of the key it was first read at), its answer in
+    /// `declared`, its reads of itself `Term::Call`s of it. Made once for each rule and set of
+    /// keys; in Rust a `fn` that recurses, whose answers are kept as the definition's
+    /// `build.memoize` says (`lower.rs`, `postlude_answers`).
+    fn rule_template(
+        &mut self,
+        r: &Rc<RuleV>,
+        sv: &Rc<StructV>,
+        keys: &V,
+        declared: &V,
+        rd: &Rc<crate::value::Desc>,
+        span: Span,
+    ) -> R<usize> {
+        let kd = self.to_desc(keys);
+        let n = self.cx.templates.len();
+        if let Some((_, _, t)) = self.rule_tpls.iter().find(|(o, d, t)| Rc::ptr_eq(o, r) && **d == *kd && *t < n) {
+            return Ok(*t);
+        }
+        let name = r.owner.clone().unwrap_or_else(|| "member".into());
+        let tpl_index = self.cx.templates.len();
+        self.rule_tpls.push((r.clone(), kd.clone(), tpl_index));
+        let (r2, sv2, keys2) = (r.clone(), sv.clone(), keys.clone());
+        // (a template with no field's name: the member of a rule, `fib`'s member at `n`)
+        let built = self.build_template(
+            "",
+            vec![kd.clone()],
+            Some(rd.clone()),
+            move |ev, _tpl, ps| {
+                let k = ev.view(ps[0], keys2)?;
+                let saved = ev.save();
+                let v = ev.rule_at(&r2, k, Some(&sv2));
+                ev.restore(saved);
+                v
+            },
+            span,
+        );
+        let t = match built {
+            Ok((t, _)) => t,
+            Err(e) => {
+                self.rule_tpls.retain(|(o, d, t)| !(Rc::ptr_eq(o, r) && **d == *kd && *t == tpl_index));
+                return Err(e);
+            }
+        };
+        if t != tpl_index {
+            for x in self.rule_tpls.iter_mut() {
+                if x.2 == tpl_index {
+                    x.2 = t;
+                }
+            }
+        }
+        let _ = declared;
+        self.rule_calls.insert(t, (name, r.name.clone()));
+        Ok(t)
     }
 
     /// `rule_at`, kept by the rule per key (`RuleV::kept`) when the key is one value: asked

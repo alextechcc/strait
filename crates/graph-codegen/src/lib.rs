@@ -3502,7 +3502,7 @@ impl<'c> Gen<'c> {
         rty: &TokenStream,
     ) -> G<()> {
         let (of, given, _) = self.cx.answers[&tpl].clone();
-        let field = self.cx.templates[tpl].name.clone();
+        let asked = asked_of(&of, &self.cx.templates[tpl].name);
         let n = self.cx.templates[tpl].params.len();
         let by = given.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", ");
         let ps: Vec<Ident> = (0..n).map(|i| format_ident!("p{}", i)).collect();
@@ -3524,14 +3524,14 @@ impl<'c> Gen<'c> {
                 keys.push(self.ty(&r));
             }
             let kt = if keys.len() == 1 { quote!(#(#keys)*) } else { quote!((#(#keys),*)) };
-            let failure = format!("`{of}`'s `{field}` asks for itself with the same {by}: it has no value");
+            let failure = format!("{asked} asks for itself with the same {by}: it has no value");
             let mark = quote! {
                 if !asking.insert(#key) {
                     return Err(#rt::Trap { failure: ::std::string::String::from(#failure) });
                 }
             };
             if keep == graph_compiler::Answers::Recomputed {
-                let doc = format!(" `{of}`'s `{field}` at {by}, worked out again at each ask; `Err` when it asks for an answer it is working out (`asking`, the {by} being worked on): that answer needs itself.");
+                let doc = format!(" {asked} at {by}, worked out again at each ask; `Err` when it asks for an answer it is working out (`asking`, the {by} being worked on): that answer needs itself.");
                 quote! {
                     #[doc = #doc]
                     fn #name(#(#sig,)* asking: &mut ::std::collections::HashSet<#kt>) -> ::core::result::Result<#rty, #rt::Trap> {
@@ -3543,7 +3543,7 @@ impl<'c> Gen<'c> {
                 }
             } else {
                 let (table, _, _) = self.answers_table(tpl, keep)?;
-                let doc = format!(" `{of}`'s `{field}` at {by}: kept in `answers`, by {by}; `Err` when it asks for an answer it is working out (`asking`): that answer needs itself.");
+                let doc = format!(" {asked} at {by}: kept in `answers`, by {by}; `Err` when it asks for an answer it is working out (`asking`): that answer needs itself.");
                 quote! {
                     #[doc = #doc]
                     fn #name(#(#sig,)* answers: &mut #table, asking: &mut ::std::collections::HashSet<#kt>) -> ::core::result::Result<#rty, #rt::Trap> {
@@ -3559,7 +3559,7 @@ impl<'c> Gen<'c> {
                 }
             }
         } else if keep == graph_compiler::Answers::Recomputed {
-            let doc = format!(" `{of}`'s `{field}` at {by}, worked out again at each ask.");
+            let doc = format!(" {asked} at {by}, worked out again at each ask.");
             let constness = if Self::const_body(&body) { quote!(const) } else { quote!() };
             quote! {
                 #[doc = #doc]
@@ -3569,7 +3569,7 @@ impl<'c> Gen<'c> {
             }
         } else {
             let (table, _, _) = self.answers_table(tpl, keep)?;
-            let doc = format!(" `{of}`'s `{field}` at {by}: kept in `answers`, by {by}.");
+            let doc = format!(" {asked} at {by}: kept in `answers`, by {by}.");
             quote! {
                 #[doc = #doc]
                 fn #name(#(#sig,)* answers: &mut #table) -> #rty {
@@ -11992,4 +11992,15 @@ fn dfa_any(d: &graph_compiler::cx::Dfa) -> Option<(Vec<u32>, bool)> {
         }
     }
     None
+}
+
+/// What a template that asks for its own answers works out, in words: a field of a struct
+/// that combines with itself (`` `fib`'s `value` ``), or the member of a rule that reads its
+/// own members, whose template has no field's name (`` `fib`'s member ``).
+pub(crate) fn asked_of(of: &str, field: &str) -> String {
+    if field.is_empty() {
+        format!("`{of}`'s member")
+    } else {
+        format!("`{of}`'s `{field}`")
+    }
 }

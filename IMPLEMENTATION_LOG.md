@@ -8177,3 +8177,46 @@ alternated run for run, three rounds):
 `s04_members_at_a_key`); graph `all` filtered `book_examples` (67, one new: the page's
 examples), `library`, `rust`, `event`, and the `rust` binary; cargo-graph `layout` (the page's blocks laid out).
 Not run: the full tiers, graph-codegen `targets` (codegen not touched).
+
+## 2026-12-02 — A rule that reads its own members, in Rust (branch `member-reads-2`; OPEN_QUESTIONS 139, phase 2 step 1)
+
+Question 139's open point decided by the coordinator (the designer's "take every recommended
+path"): a rule that reads its own members states the set of its members, as a field does,
+`fib: { n: UInt64: match n { … } for n in Nat }`; its Rust is a `fn`, memoized only where the
+program says so.
+
+- **Target first** (`graph-codegen/tests/targets/rule_answers.rs`): `fib` as a rule over
+  `Nat`, read by `nth: { n: UInt8, number: fib[n] }`, is `fn fib(n: u8, answers: &mut
+  HashMap<u8, u64>) -> u64`, `nth`'s `number` is `self.fib(self.inputs.n)` with no cell of
+  its own, the table lent by a method of the struct as in `answers.rs`. Generated within
+  1.3 of it (`targets_compare`, `rule_answers_against_its_target`); the one difference is
+  the `as i32` comparisons every template's work has.
+- **The evaluator** (`rules.rs`): a rule read again at a key that is not one value while its
+  member at such a key is worked out (`rule_sets_open`, now the rule and the set of the key it
+  was first read at) is `rule_reads_itself`: the set the rule states (`rule_declared`, its
+  body worked out with `declare` on, as `self_call`'s fields are; kept per rule) and, at a key
+  that holds a term, a `Term::Call` of the rule's template (`rule_template`: its parameter the
+  first key's set, its result the stated set, built once per rule and set of keys); at a set
+  of keys a member of the stated set. The first read, once the template exists, is a call of
+  it too. A rule that states no set: `E-RULE`, with the form to write (was `E-UNSUPPORTED`).
+  A read inside the `fn` at a key outside the first set: `E-UNSUPPORTED`.
+- **Kept answers** (`lower.rs`, `postlude_answers`): a rule's templates are asked about by the
+  definition that holds the rule (`rule_calls`), so `fib.build.memoize` chooses the table
+  as for a struct that combines with itself. `left.rs` writes such a step as `fib[m - 1]`.
+- **The generator**: a template with no field's name is "`fib`'s member" in its docs
+  (`asked_of`); an output that already is an answered template asked at the struct's inputs
+  is read as `roots_as_answers` reads one (no cell of its own).
+- **Found**: `match n { 0 => 0, 1 => 1, _ => fib[n - 1] + … }` does not lower: `n` is not
+  narrowed by the arms before `_`, so `n - 1` may be `-1` for all the compiler knows, that
+  member is `None`, and `None + …` is refused. The last arm names what it matched (`m =>
+  fib[m - 1]`), as the book now writes it (TODO).
+- **Step 2 (operators as member reads) not begun**: it waits on the designer (OPEN_QUESTIONS
+  139, "Open, for phase 2 step 2": which side answers, what a key no rule covers gives an
+  operator, `??`).
+
+**Tests** (targeted): graph-compiler lib (66) and `sections` (821; `s04_members_at_a_key`'s
+set-of-keys test now asks for the stated set); graph `all` filtered `book_examples` (the
+page's new example), `library`, `rust`, `event`, `optimizer` (new: the evaluator and the
+`Memoized` and `Recomputed` Rust agree, keys from Rust and known), `export_errors` (new: no
+set stated); the `rust` binary; graph-codegen `targets` (the new target's scenarios);
+cargo-graph `targets_compare` (new), `error_corpus`, `layout`.

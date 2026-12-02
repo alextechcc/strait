@@ -935,7 +935,7 @@ impl<'c> Gen<'c> {
             let f = self.tpl_ident(tpl);
             let (table, make, kept) = self.answers_table(tpl, keep)?;
             let (of, given, _) = self.cx.answers[&tpl].clone();
-            let field = self.cx.templates[tpl].name.clone();
+            let asked = crate::asked_of(&of, &self.cx.templates[tpl].name);
             let mut params = Vec::new();
             let mut args = Vec::new();
             for (j, d) in self.cx.templates[tpl].params.clone().iter().enumerate() {
@@ -949,7 +949,7 @@ impl<'c> Gen<'c> {
             let rty = self.ty(&rr);
             let by = given.iter().map(|g| format!("`{g}`")).collect::<Vec<_>>().join(", ");
             let fdoc = format!(" `{of}`'s answers, by {by}: {kept}.");
-            let mdoc = format!(" `{of}`'s `{field}` at {by}, from the answers it keeps.");
+            let mdoc = format!(" {asked} at {by}, from the answers it keeps.");
             fields.push(quote!(#[doc = #fdoc] #f: ::core::cell::RefCell<#table>));
             inits.push(quote!(#f: ::core::cell::RefCell::new(#make)));
             methods.push(if self.tpls.asking.contains(&tpl) {
@@ -1274,6 +1274,16 @@ impl<'c> Gen<'c> {
                     Term::Cast(x) => x,
                     _ => root,
                 };
+                // (already the template asked at what the struct is given, as a rule read at
+                // a key from Rust is, `fib[n]`: read as the others are)
+                if x == root {
+                    if let Term::Call(tpl, args) = &self.cx.terms[x as usize] {
+                        if tpls.contains(tpl) && args.iter().all(|a| matches!(self.cx.terms[*a as usize], Term::Port(_))) {
+                            let d = self.cx.term_desc[root as usize].clone();
+                            return self.cx.term(Term::Cast(root), d);
+                        }
+                    }
+                }
                 for &tpl in &tpls {
                     let Some(body) = self.cx.templates[tpl].body else { continue };
                     let n = self.cx.templates[tpl].params.len();

@@ -123,9 +123,14 @@ fn a_key_given_in_a_narrowed_struct() {
 }
 
 #[test]
-fn a_rule_reading_itself_at_a_set_of_keys_is_not_built() {
-    // each read at a set of keys would need the next: refused, never worked on
+fn a_rule_reading_itself_at_a_set_of_keys_says_its_set() {
+    // at a set of keys a rule that reads its own members is the set it says they are in, as
+    // a field that combines with itself is; saying none is refused, with what to write
     let fib = "fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat };\n";
-    let e = source(&format!("{fib}v: fib[Nat];")).evaluate().and_then(|p| p.show("v")).err().expect("not built");
-    assert_eq!(e.code, "E-UNSUPPORTED", "{e}");
+    let e = source(&format!("{fib}v: fib[Nat];")).evaluate().and_then(|p| p.show("v")).err().expect("no set said");
+    assert_eq!(e.code, "E-RULE", "{e}");
+    assert!(e.to_string().contains("UInt64: …"), "{e}");
+    let said = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+    holds(&format!("{said}v: fib[Nat] is UInt64;"), "v");
+    shows(&format!("{said}v: fib[90];"), "v", "2880067194370816120");
 }

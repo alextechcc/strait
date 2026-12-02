@@ -258,8 +258,20 @@ pub struct Ev {
     /// The fields a rule left empty, by rule and field, with what to say (`rules.rs`).
     pub rule_refusals: HashMap<(usize, String), super::rules::RuleRefusal>,
     /// The rules whose member at a key that is not one value (a set of keys, or a key known
-    /// only as the program runs) is being worked out (`rules.rs`, `rule_at_set`).
-    pub rule_sets_open: Vec<usize>,
+    /// only as the program runs) is being worked out (`rules.rs`, `rule_at_key`): the rule,
+    /// and the set of the key it was first read at.
+    pub rule_sets_open: Vec<(Rc<RuleV>, V)>,
+    /// The set each rule that reads its own members says they are in (`rules.rs`,
+    /// `rule_declared`), by the rule; and the rules whose set is being worked out.
+    pub rule_sets_said: HashMap<usize, V>,
+    pub rule_saying: Vec<usize>,
+    /// The `fn` each rule that reads its own members at keys from Rust is (`rules.rs`,
+    /// `rule_template`): the rule, the set of its key, and the template.
+    pub rule_tpls: Vec<(Rc<RuleV>, Rc<crate::value::Desc>, usize)>,
+    /// For each template of such a rule: the name of the definition that holds it and the
+    /// name of its key, so that what is left writes the step as a read (`fib[n - 1]`,
+    /// `left.rs`) and the postlude keeps its answers as its settings say (`lower.rs`).
+    pub rule_calls: HashMap<usize, (String, String)>,
     /// Above zero while working out only the set a field says it is in (a struct that combines
     /// with itself, section 8): `match` gives `_`.
     pub declare: u32,
@@ -940,6 +952,10 @@ impl Ev {
             walk_in_braces: false,
             rule_refusals: HashMap::default(),
             rule_sets_open: Vec::new(),
+            rule_sets_said: HashMap::default(),
+            rule_saying: Vec::new(),
+            rule_tpls: Vec::new(),
+            rule_calls: HashMap::default(),
             residual: 0,
             over_set: 0,
             declare: 0,

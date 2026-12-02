@@ -1999,3 +1999,12 @@ outside (`TickRequest`, the kind it sends; `Tick`, the kind of `Debounced`'s `re
 `at_most` as one that holds a `Recurrence` (by the field its fold reads, `time_ms`),
 `in_groups_of` as neither (its `const` named for the field). A unit test of `events.rs` spells
 all of these otherwise in a copy of `events.graph` and gets the same `App`, spelt otherwise.
+
+## A rule that reads its own members (branch `member-reads-2`, 2026-12-02; OPEN_QUESTIONS 139)
+
+| target | program | what it shows |
+| --- | --- | --- |
+| `rule_answers.rs` | `fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => … fib[n - 1] + fib[n - 2] … } for n in Nat }`, `fib.build.memoize: Memoized`, `nth: { n: UInt8, number: fib[n] }` | a rule read at a key from Rust that reads its own members is a free `fn` that recurses, `fn fib(n: u8, answers: &mut HashMap<u8, u64>) -> u64`: its parameter the set of the key it is first read at (`UInt8`), its answer the set the rule says (`UInt64`); kept as the definition that holds the rule says (`build.memoize`), with the table lent by a method of the struct, as for a struct that combines with itself (`answers.rs`); the read itself, `fib[n]`, is the `fn` at `n`, kept with the others |
+
+A rule that reads itself and says no set for its members is refused where it is read at a key
+not known when compiling: the set of its answer is needed before the answer is worked out.

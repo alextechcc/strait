@@ -8390,8 +8390,8 @@ inline where it does not read itself (`twice: { n: Int32, d: double[n] }` is `se
 as i64 * 2`). Book page "Members at a key"; DESIGN_TYPES §7. Left: the library's
 `(x: { … }).value` reads and the operators as `a.add[b]` (TODO), and the point below.
 
-**Open, for phase 2: what Rust type a member that reads itself gives** (raised by the build,
-2026-12-02). *What it is:* `fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n -
+**What Rust type a member that reads itself gives** (raised by the build, 2026-12-02; decided
+the same day, below). *What it is:* `fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n -
 2] } for n in Nat }` read at `n` given by Rust (`nth: { n: UInt8, v: fib[n] }`) must become a
 Rust `fn fib(n: u8) -> ?`. The evaluator can make the `fn` the way it makes one for a struct
 that combines with itself (`self_call`: a template, its recursive reads `Term::Call`s), but
@@ -8411,6 +8411,53 @@ is what a field already does, no magic, and the Rust is the `fn` a Rust programm
 write (`fn fib(n: u8) -> u64`, with the overflow check the set implies). Memoizing that
 `fn` in Rust (a `HashMap` kept beside it) is then where the program says so
 (`build.memoize`), never by default.
+
+**Decided (coordinator, 2026-12-02, under the designer's "take every recommended path"): (a).**
+A rule that reads its own members states the set of its members, as a field already does:
+`fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat }`.
+Its Rust is a `fn`, memoized only where the program says so (`build.memoize`), as a struct
+that combines with itself is.
+
+**Built (branch `member-reads-2`, 2026-12-02), phase 2 step 1.** `fib[n]` with `n` from Rust
+(`nth: { n: UInt8, number: fib[n] }`) is `fn fib(n: u8, answers: &mut HashMap<u8, u64>) ->
+u64`, and `nth`'s `number` is `self.fib(self.inputs.n)` (target `rule_answers.rs`, written by
+hand first; an agreement test runs it against the evaluator with `Memoized` and
+`Recomputed`). The set the rule states is worked out as a field's is (`declare`: `match` is
+`_`); the `fn`'s key is the set of the key it is first read at, narrowed to the rule's keys.
+At a set of keys (`fib[Nat]`) the member is the set stated. A rule that reads itself and
+states no set is refused there (`E-RULE`, with the form to write); before, that was
+`E-UNSUPPORTED`. A read inside the `fn` at a key outside that first set (`fib[n + 1]`) is
+still `E-UNSUPPORTED`.
+
+**Open, for phase 2 step 2: what operators as member reads mean where 139 does not say**
+(raised by the build, 2026-12-02; the designer's call, since (1) reverses option G).
+*What it is:* "`a + b` is `a.add[b]`" reads only the left value's member. Three things follow
+that today's operators do differently.
+
+1. *The right side.* Today either side may answer (question 47, option G):
+   `2 * trip` works because `Quantity`'s `mul` has an arm `[n: Number, a: Quantity]`, and an
+   `F64`'s operators answer for a number on its left. A member of the right value cannot tell
+   that it is on the right. *Other languages:* Rust writes `impl Mul<Quantity> for f64` in
+   the right type's crate (an impl for the left type); Python asks `a.__mul__(b)`, then
+   `b.__rmul__(a)`; Swift writes `static func * (lhs: Double, rhs: Vec2)` in either type's
+   extension (both sides given, as today); Haskell's `Num` has one type on both sides.
+   *Options:* (a) the left side only; the prelude says numbers' `mul` at a key that is no
+   number is the key's own `mul` at the number (scaling commutes), and numbers' members over
+   `F64 | F32` keys for floats; option G's "two answers, either of them" goes. (b) A
+   reflected member named by the operator table (`rmul`), as Python. (c) Keep both sides
+   given (`{ left, right }` as the key, Swift's form), which is not `a.add[b]`.
+   *Recommendation:* (a).
+2. *A key the operator's rules are not about.* A read there gives `None`, so `trip + 2`
+   would be `None` where today it does not build ("neither side's `add` has a value").
+   *Options:* (a) an operator whose left value has no member at the right value has no
+   value, with today's error; (b) `None`, as any read. *Recommendation:* (a).
+3. *`??` as `a.or[b]`.* Every value, structs included, would need a member `or`, and the
+   prelude has no way yet to give every struct a member. *Recommendation:* keep `??` as the
+   prelude's `otherwise` until that is settled.
+
+Not begun: the rewrite (the prelude's operator structs, `Operator` and the families,
+`EqualByFields`, units, `Money`, `Vec2`, about 40 test programs and 8 book pages) waits on
+these.
 
 **Correction to 136 C (designer, 2026-12-02): `to` stays.** The designer never asked to remove
 `to`; the design pass inferred it from "no `id`". With identity by path, `to: counter` still

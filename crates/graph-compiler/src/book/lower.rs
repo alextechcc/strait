@@ -545,20 +545,27 @@ fn postlude_keeping(ev: &mut Ev, name: &str, span: Span) -> Result<crate::Keepin
 /// template, in `cx.answers`, which the generator obeys.
 fn postlude_answers(ev: &mut Ev) -> Result<(), Error> {
     let span = Span::call_site();
-    let mut tpls: Vec<(usize, Vec<usize>, Vec<String>)> =
-        ev.call_texts.iter().map(|(t, (k, g))| (*t, k.clone(), g.clone())).collect();
+    // (a struct that combines with itself, by the literals of its definition; a rule that
+    // reads its own members, by the name of the definition that holds it)
+    let mut tpls: Vec<(usize, Result<Vec<usize>, String>, Vec<String>)> =
+        ev.call_texts.iter().map(|(t, (k, g))| (*t, Ok(k.clone()), g.clone())).collect();
+    tpls.extend(ev.rule_calls.iter().map(|(t, (owner, key))| (*t, Err(owner.clone()), vec![key.clone()])));
     tpls.sort();
     for (tpl, keys, given) in tpls {
         if ev.cx.templates.get(tpl).is_none_or(|t| t.body.is_none()) {
             continue;
         }
-        // the definition made of these literals
-        let def = ev.defs.iter().position(|d| {
-            matches!(&*d.state.borrow(), super::eval::DefState::Done(V::Struct(sv)) if sv.lit_keys() == keys)
-        });
-        let name = match def {
-            Some(i) => ev.defs[i].name.clone(),
-            None => ev.cx.templates[tpl].name.clone(),
+        // the definition made of these literals, or that holds the rule
+        let def = match &keys {
+            Ok(keys) => ev.defs.iter().position(|d| {
+                matches!(&*d.state.borrow(), super::eval::DefState::Done(V::Struct(sv)) if sv.lit_keys() == *keys)
+            }),
+            Err(owner) => ev.by_name.get(owner).copied(),
+        };
+        let name = match (def, &keys) {
+            (Some(i), _) => ev.defs[i].name.clone(),
+            (None, Err(owner)) => owner.clone(),
+            (None, Ok(_)) => ev.cx.templates[tpl].name.clone(),
         };
         let calls = asks_of_itself(&ev.cx, tpl);
         let v = ev.postlude_choice_with("answers", def, vec![("calls".to_string(), V::Val(Value::int(calls)))], span)?;

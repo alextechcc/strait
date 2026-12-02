@@ -62,6 +62,9 @@ mod parallel;
 mod answers;
 #[path = "targets/answers_itself.rs"]
 mod answers_itself;
+
+#[path = "targets/rule_answers.rs"]
+mod rule_answers;
 #[path = "targets/members.rs"]
 mod members;
 

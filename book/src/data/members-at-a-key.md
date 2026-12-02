@@ -106,6 +106,44 @@ set that is not walked.
 ## In Rust
 
 A member read at a key known when compiling leaves nothing: `fib[90]` is a constant. A rule
-read at a key that arrives while the program runs is not built yet: it will be a Rust `fn`,
-or a method of the value (`a.plus(b)`), and is listed under
+read at a key that arrives while the program runs is worked out where it is read, as any
+other step: `twice: { n: Int32, d: double[n] }` is `n * 2`.
+
+A rule that reads its own members at such a key is a Rust `fn` that recurses. Its answer's
+set is needed before the answer is worked out, so such a rule says the set of its members
+first, as a field of a struct that combines with itself does
+([A name that mentions itself](../sets-and-self/a-name-that-mentions-itself.md)):
+
+```graph
+fib: {
+    n: UInt64: match n {
+        0 => 0,
+        1 => 1,
+        m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 },
+    }
+    for n in Nat
+};
+
+nth: { n: UInt8, number: fib[n] };
+```
+
+`fib[n]`, with `n` given by Rust, is `fn fib(n: u8) -> u64`: its key is in the set of the
+first key it is read at (`UInt8`), its answer in the set the rule says (`UInt64`). The last
+arm names what it matched, `m`, which the arms before it have left at least 2: the key `m - 1`
+is then one of the rule's keys, where `n - 1` could be `-1` for all the compiler knows of `n`,
+and that member is `None`. A member
+past that set has no value, as any narrowing; here the rule says 0 instead. A rule that reads
+itself and says no set is refused where it is read at such a key, with what to write.
+
+The `fn` keeps no answers unless the program says so, with the setting of the definition
+that holds the rule ([What the compiler makes](../rust/what-the-compiler-makes.md)):
+
+```graph
+fib.build.memoize: Memoized;
+```
+
+Then the `fn` is given a table of its answers by key, kept by the struct that reads it, and
+each member is worked out once, as in the evaluator.
+
+A member of a value, a method in Rust (`a.plus(b)`), is not built yet: see
 [Not built yet](../limits/not-built-yet.md).

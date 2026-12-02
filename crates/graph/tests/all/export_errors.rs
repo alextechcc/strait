@@ -301,3 +301,20 @@ fn a_value_of_id() {
     assert_eq!(code, "E-UNSUPPORTED", "{message}");
     assert!(message.contains("`Id`"), "{message}");
 }
+
+#[test]
+fn a_rule_that_reads_itself_and_says_no_set_is_refused_with_help() {
+    // read at a key from Rust, a rule that reads its own members is a `fn` that recurses,
+    // whose answer's set is needed before the answer is worked out (OPEN_QUESTIONS 139)
+    let src = "fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat };\n\
+               nth: { n: UInt8, number: fib[n] };\nnth.build.visible: true;";
+    // (refused where the program is lowered, before any Rust is written)
+    let e = graph_compiler::Source::tokens(src.parse().unwrap()).relative_to(None).lower().err().expect("refused");
+    assert_eq!(e.code, "E-RULE", "{e}");
+    assert!(e.message.contains("`fib` reads its own members at keys not known when compiling"), "{e}");
+    assert!(e.to_string().contains("UInt64: …"), "{e}");
+    // with the set said, it builds
+    let said = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n\
+                nth: { n: UInt8, number: fib[n] };\nnth.build.visible: true;";
+    assert_eq!(refusal(said), None);
+}

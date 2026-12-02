@@ -153,12 +153,10 @@ What Rust does not see is left out of the Rust items.
   `{ k: Int32: >= 0 for k in Str }` or names in a regex would check each entry at the door,
   and a rule that mentions itself (`Deep`) has no map form. A rule `{ k: T for k in Str }`
   with `T` a Rust type is built (a `Map<String, T>`).
-- **A rule's member read at a key that arrives while the program runs**
-  ([Members at a key](../data/members-at-a-key.md)): `double[n]` with `n` given by Rust is
-  worked out by the evaluator, but has no Rust form yet (a `fn`, or a method of the value,
-  `a.plus(b)`, kept per key where the program says so). A rule that reads its own members
-  at such keys (`fib[n - 1]` with `n` any of `Nat`) is not worked out at all: each read
-  would need the next.
+- **A member of a value with an input, as a Rust method**
+  ([Members at a key](../data/members-at-a-key.md)): `a.plus[b]` is not made a method
+  `a.plus(b)` of the value's Rust type. A rule read at a key from Rust is built (worked out where it is read, or a `fn` that
+  recurses where it reads its own members).
 - **Lists with no end** ([Lists](../data/lists.md#lists-with-no-end)): `zip` of one with a list
   that ends (the library's `zip` reads `len`; written on `first` and `rest` it would stop at
   the shorter); a struct that combines with itself describing one; one Rust sees, as a Rust

@@ -1190,20 +1190,26 @@ WALKTHROUGH.md.
   `n.name == "Template"`), a spelling read in the tooling. Find it by what made it, as the
   evaluator does (found merging `fstring-template`, 2026-12-02).
 
-## Question 139: what is left (branch `member-reads`, phase 1 built)
+## Question 139: what is left (branch `member-reads`, phase 1 built; phase 2 step 1 on `member-reads-2`)
 
-- **The Rust form of a rule read at a key from Rust that reads itself** (`fib[n]`, `n`
-  given by Rust): today `E-UNSUPPORTED` ("each read needs the next"). Waits on question 139's
-  open point (recommended: the rule says the set of its members, `{ n: UInt64: … for n in Nat
-  }`); then a `fn` made as `self_call` makes one (a template, `Term::Call`s), a target
-  hand-written first, memoized in Rust only where the program says so (`build.memoize`). A
-  rule that does not read itself already lowers inline (`self.inputs.n as i64 * 2`).
+- **Built (`member-reads-2`): a rule read at a key from Rust that reads itself** is a `fn`
+  that recurses (`rule_answers.rs`), given the set its rule states (decided: `{ n: UInt64: …
+  for n in Nat }`); with no set stated, `E-RULE`. Left: a read inside the `fn` at a key
+  outside the set of the first read (`fib[n + 1]`) is `E-UNSUPPORTED`; a rule over several
+  inputs (a struct key) read from Rust is untried. `match n { 0 => …, 1 => …, _ => fib[n -
+  1] … }` does not lower or work over sets: `n` is not narrowed by the arms before `_`, so
+  `fib[n - 1]` may be `None` and `None + …` is refused with a message about `None`'s `add`;
+  written `m => fib[m - 1]` it works. Either narrow a matched name in later arms (facts `n !=
+  0`, `n != 1` with `n >= 0` give `n >= 2`) or say in the message why the member may be
+  `None`.
 - **Operators as reads** (`a + b` is `a.add[b]`, `a ?? b` is `a.or[b]`): the prelude's
   `number_operators`, `text_operators`, `bool_operators`, `list_operators`, `id_operators`
   and `float_operators` written as rules over the other side, `Operator` and the families
   (`Addable` …) restated, the evaluator's operator dispatch (`opfields.rs`: "the other side
   may answer") and the lowering moved to the member read, the units case study and the
   book's `Money` (`add: { left, right, value }`) rewritten. Not mechanical: one branch.
+  **Waits on the designer** (OPEN_QUESTIONS 139, "Open, for phase 2 step 2"): which side
+  answers (option G reversed?), what a key no rule covers gives an operator, and `??`.
 - **The library's `(x: { … }).value` reads**, to become `x[{ … }]` or `x.op[…]` (and results
   named otherwise, `parts`, `text_after`, the member itself). Counted 2026-12-02 as
   `).value` occurrences: `graphlang.graph` 239, `parse.graph` 399, `tooling.graph` 347,
