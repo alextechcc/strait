@@ -7948,3 +7948,39 @@ new names); `sections` `tooling::` and `s10_library_edge_cases` (lengths `Int64:
 checks, all pass, among them short forms in both views, the title with the whole value, no
 regex, no long bound, the new order, columns at most their cap, phone shots of `hall`, a door
 given what it heard and a plain struct in both views. Not run: the full tiers.
+
+## 2026-12-01 — The hover card's Flow view: a struct per step, as the merged tree the steps are (branch `flow-graph`; DESIGN_TYPES §8)
+
+The designer chose mockup (a) of five ("it keeps each definition looking like itself, nice
+and compact, a defined bit of functionality"), asked for a graph library so it reads better
+and for the arrows it lacked, and said "the types are fundamentally a merged tree". The
+choices are DESIGN_TYPES §8, "Flow: a struct per step".
+
+- **The steps say the tree, in the language and in the compiler alike.** `ToolStep` gains
+  `from` (the names its statements narrow, as written) and `narrows` (the flow's steps among
+  them, through names that are no step: `tool_step_narrows`, `tool_step_narrows_next`, new
+  library names, frozen list updated); `tool_steps` builds the steps, then their `narrows`.
+  `FlowStep` gains the same two (`Ev::link_flow`, after `order_flow`); `/api/inspect`'s
+  `flow` carries them from either (`flow_json`, `merge_flow` in graph-web's `inspect.rs`).
+  The agreement test compares them for every top name; `tooling::the_steps_are_a_merged_tree`
+  (new) checks `sq: Alias: Named` (narrows `Named`, `Shape` through `Alias`) and a copy.
+- **The view** (`page.html`: `cardFlowModel`, `cardFlowHtml`, `cardFlowGraph`,
+  `cardFlowApply`, `cardFlowFit`, `cardFlowLayout`, `cardLight`): the value leftmost with every
+  field, each step as its own compact struct as written; ELK `layered` (vendored, in its
+  worker), direction LEFT, orthogonal, network-simplex placement, laid out only when the Flow
+  view is drawn and kept by shape. Merge lines head to head; field lines bundled per (step,
+  struct): a trunk ELK routes, a lane beside each box, a tap to each row, port to port; faint,
+  lit by hovering or tapping a field or a step, or by ↑↓. Chips fold a step to one line,
+  "library" (L) hides the library's steps, "fit" scales to the width; kept in the browser.
+  The card is as wide as its steps up to the window. The old table's CSS and
+  `graph.card.hidden` are gone.
+
+**Tests** (targeted): graph-compiler `sections` `tooling::` (the agreement test with `from`
+and `narrows`, the new merged-tree test) and lib `the_names_every_program_sees_are_frozen`;
+graph-web `inspect` (`a_handler_and_its_history`: `front` narrows `Door`, `Door` narrows
+`EventHandler`), `definition`, `tools`, `repl`. Browser: `hovercard.mjs` rewritten for the
+graph (debug server on 8841, capped): the order left to right, every merge line, every value
+field's line, the lines a field narrowed again has, no line through a struct, hover lighting
+a field's whole path, fold, library hidden and L, ↑↓, phone scroll and fit; all pass.
+Screenshots (desktop, hover, library folded and hidden, a door, a plain struct, one step,
+phone, phone fitted, dark) in the session's scratchpad `flow-graph/`. Not run: the full tiers.

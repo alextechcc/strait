@@ -87,7 +87,8 @@ fn node_json(n: &Node, ev: &dyn Fn(&str) -> Option<String>, place: &dyn Fn(&Plac
 }
 
 /// The compiler's flow of the value (`inspect.rs`: its pieces, the most general first), each
-/// step with what it says of each field it writes.
+/// step with what it says of each field it writes, the names it narrows as written (`from`)
+/// and the steps it narrows (`narrows`: the merged tree the Flow view draws).
 fn flow_json(compiler: &[ins::FlowStep], place: &dyn Fn(&Place) -> Value) -> Vec<Value> {
     compiler
         .iter()
@@ -95,13 +96,16 @@ fn flow_json(compiler: &[ins::FlowStep], place: &dyn Fn(&Place) -> Value) -> Vec
             "name": st.place.owner.clone().unwrap_or_default(),
             "place": place(&st.place),
             "said": st.said.iter().map(|(n, t, _)| json!({ "name": n, "said": t })).collect::<Vec<_>>(),
+            "from": st.from,
+            "narrows": st.narrows,
             "by": crate::tools::BY_COMPILER,
         }))
         .collect()
 }
 
 /// The steps of the card's flow, the most general first: the language's (`tool_hover`'s
-/// `steps`, each field's statement as written), with what the compiler's flow says where the
+/// `steps`, each field's statement as written, each with the names it narrows as written and
+/// the steps it narrows), with what the compiler's flow says where the
 /// language has no text (a name of the library, read from its outline) and the compiler's
 /// steps the language has none for (a piece the text does not show), after the step they
 /// follow.
@@ -122,7 +126,7 @@ fn merge_flow(theirs: &[Value], mine: &[Value]) -> Vec<Value> {
             })
             .collect();
         let place = if st["place"].is_null() { other.map_or(Value::Null, |o| o["place"].clone()) } else { st["place"].clone() };
-        out.push(json!({ "name": name, "place": place, "said": said, "by": crate::tools::BY_TOOLS }));
+        out.push(json!({ "name": name, "place": place, "said": said, "from": st["from"], "narrows": st["narrows"], "by": crate::tools::BY_TOOLS }));
     }
     for (k, t) in theirs.iter().enumerate() {
         if out.iter().any(|o| o["name"] == t["name"]) {

@@ -855,13 +855,21 @@ coverage and speed in IMPLEMENTATION_LOG, "tooling.graph"). Left:
   `List` for a list not at hand, the steps nearest first (`hall`, `Thermostat`, `Component`,
   `Html`, `EventHandler`), and a running page's card on the program the page runs (the
   `E-EVENTS` after the Inputs pane gave values: the topic `alarms`, given `[]`, was a list
-  and no address). Left: (1) a nested struct's fields have no `said` (only the value's own
-  fields have a flow), so a nested row's step cells are empty. (2) A set of structs not
+  and no address). The Flow view is now a struct per step laid out as the merged tree the
+  steps are, with every line (branch `flow-graph`, DESIGN_TYPES §8, "Flow: a struct per
+  step"). Left: (1) a nested struct's fields have no `said` (only the value's own fields have
+  a flow), so a nested row of the value has no lines. (2) A set of structs not
   named by one definition reads `None | {..} | {..}` (`hall.receive`, whose statement says
   `None | SetTarget | Reading`): naming a struct set by the definition it narrows, with the
   fields a library adds, would read better. (3) The Inputs pane offers a page on events'
   topics (`alarms`) as inputs, and the values it gives them are not the page's (the page runs
   on the program as typed): what `given` may hold of a page on events is the question.
+  (4) The Flow view's head of a step writes `from` after its name, so a name its braces copy
+  shows on the head (`big: sq: {` for `big: { ..sq, … }`), not as a `..sq,` row: the step
+  would need its copies apart from its chain (an outline's `ToolEntry.from` mixes them).
+  (5) Events 7's steps are about 1300 px wide: on a 1040 px screen, or a phone, they scroll
+  sideways (or fit, small); capping a step's rows nearer 34 characters, or letting a long
+  row wrap, would narrow it.
 - **Completion** offers no names of the scopes inside braces or patterns (the walk keeps no
   scope at a position), and after a `.` only the fields of a name of a file (`k.`), not of a
   field or a longer path (`k.room.`).

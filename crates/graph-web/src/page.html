@@ -624,7 +624,7 @@
   #hovercard .hc-views button[aria-selected="true"] { background:var(--sel); color:var(--accent); font-weight:600; }
   #hovercard .hc-views button:disabled { opacity:.4; cursor:default; }
   #hovercard .hc-doc { color:var(--muted); margin-top:1px; font-size:12.5px; }
-  #hovercard .hc-tree, #hovercard .hc-flow { margin-top:5px; font-size:12.5px; line-height:1.55; }
+  #hovercard .hc-tree { margin-top:5px; font-size:12.5px; line-height:1.55; }
   #hovercard .hc-tree .hc-row { position:relative; display:grid; grid-template-columns:var(--namew) minmax(0, 1fr); align-items:baseline; column-gap:6px; border-radius:4px; padding:0 3px; }
   #hovercard .hc-row:hover { background:color-mix(in srgb, var(--sel) 55%, transparent); }
   #hovercard .hc-row.sel { background:var(--sel); }
@@ -652,29 +652,51 @@
   #hovercard .hc-more button { border:0; background:none; padding:0; color:var(--accent); font:inherit; }
   #hovercard .hc-nv { color:var(--muted); font:12px system-ui, sans-serif; margin-top:4px; }
   #hovercard .hc-nv code { color:var(--fg); }
-  /* the flow: a column for each step, the most general rightmost */
-  #hovercard .hc-flowwrap { overflow-x:auto; overscroll-behavior-x:contain; }
-  #hovercard .hc-flow { display:grid; grid-template-columns:var(--cols); width:max-content; min-width:100%; }
-  #hovercard .hc-flow > .hc-row, #hovercard .hc-flow > .hc-fh { display:contents; }
-  #hovercard .hc-flow > .hc-row > *, #hovercard .hc-flow > .hc-fh > * { padding:0 8px 0 3px; min-width:0; }
-  #hovercard .hc-flow > .hc-row:hover > * { background:color-mix(in srgb, var(--sel) 55%, transparent); }
-  #hovercard .hc-flow > .hc-row.sel > * { background:var(--sel); }
-  #hovercard .hc-flow .hc-v { max-width:26ch; }
-  #hovercard .hc-fh > * { position:sticky; top:0; background:var(--card); font:600 11px/1.9 system-ui, sans-serif; color:var(--muted); white-space:nowrap; border-bottom:1px solid var(--line); }
-  #hovercard .hc-fs { display:flex; align-items:baseline; gap:4px; }
-  #hovercard .hc-fs b { color:var(--fg); font-weight:600; }
-  #hovercard .hc-fs .hc-place { font-weight:400; opacity:.8; overflow:hidden; text-overflow:ellipsis; }
-  #hovercard .hc-arrow { color:var(--accent); opacity:.7; }
-  #hovercard .hc-fs button, #hovercard .hc-fs.hidden button { border:0; background:none; padding:0 2px; color:var(--muted); font:inherit; cursor:pointer; }
-  #hovercard .hc-fs .hc-hide { margin-left:auto; opacity:.6; }
-  #hovercard .hc-fs .hc-hide:hover, #hovercard .hc-fs.hidden button:hover { color:var(--accent); opacity:1; }
-  #hovercard .hc-fs.hidden { padding:0; justify-content:center; }
-  #hovercard .hc-fs.hidden button { writing-mode:vertical-rl; transform:rotate(180deg); max-height:5.5em; overflow:hidden; text-overflow:ellipsis; line-height:1.4; padding:3px 0; }
-  #hovercard .hc-fc { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:24ch; border-left:1px solid color-mix(in srgb, var(--line) 60%, transparent); }
-  #hovercard .hc-fc.said { background:color-mix(in srgb, var(--chg) 45%, transparent); }
-  #hovercard .hc-fc.said.wins { background:var(--chg); box-shadow:inset 2px 0 0 var(--accent); }
-  #hovercard .hc-fc.hidden { padding:0; text-align:center; }
-  #hovercard .hc-tick { color:var(--accent); }
+  /* the flow: each step its own struct, as written, laid out as the merged tree the steps are
+     (ELK's layered layout, right to left: the most general on the right, the value on the left) */
+  #hovercard { --hs0:#3b5bdb; --hs1:#9c36b5; --hs2:#0c8599; --hs3:#c2560c; --hs4:#2b8a3e; --hs5:#c92a2a; --hs6:#5f3dc4; --hs7:#966b00; }
+  @media (prefers-color-scheme: dark) { #hovercard { --hs0:#7c94ff; --hs1:#e599f7; --hs2:#66d9e8; --hs3:#ffa94d; --hs4:#8ce99a; --hs5:#ff8787; --hs6:#b197fc; --hs7:#ffd43b; } }
+  #hovercard .hc-gtools { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; margin-top:6px; font:12px system-ui, sans-serif; color:var(--muted); }
+  #hovercard .hc-gtools button { border:1px solid var(--line); border-radius:10px; background:none; padding:0 8px; font:inherit; line-height:1.7; color:var(--fg); display:inline-flex; gap:5px; align-items:center; }
+  #hovercard .hc-gtools button[aria-pressed="false"] { color:var(--muted); }
+  #hovercard .hc-gtools button[aria-pressed="false"] b { text-decoration:line-through; font-weight:400; }
+  #hovercard .hc-gtools b { font-weight:500; }
+  #hovercard .hc-gtools .hc-gfit { margin-left:auto; }
+  #hovercard .hc-sd { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--c); flex:none; }
+  #hovercard .hc-gwrap { overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; margin-top:4px; }
+  #hovercard .hc-gsize { position:relative; }
+  #hovercard .hc-graph { position:absolute; left:0; top:0; transform-origin:0 0; }
+  #hovercard .hc-graph:not(.laid) { visibility:hidden; }
+  #hovercard .hc-gsvg { position:absolute; left:0; top:0; overflow:visible; pointer-events:none; }
+  #hovercard .hc-gn { position:absolute; left:0; top:0; width:max-content; font-size:12px; line-height:1.55; }
+  #hovercard .hc-gcap { font:11px/1.6 system-ui, sans-serif; color:var(--muted); text-align:right; white-space:nowrap; padding:0 2px; }
+  #hovercard .hc-glib { border:1px solid var(--line); border-radius:8px; padding:0 5px; margin-right:4px; font-size:10.5px; }
+  #hovercard .hc-gb { background:var(--card); border:1px solid var(--line); border-top:3px solid var(--c, var(--fg)); border-radius:7px; padding:2px 8px 3px 4px; }
+  #hovercard .hc-gn.folded .hc-gb { border-top-width:1px; border-left:3px solid var(--c); }
+  #hovercard .hc-gh { white-space:nowrap; border-radius:3px; padding-right:2px; }
+  #hovercard .hc-gh.hot { background:var(--sel); }
+  #hovercard .hc-gfold { border:0; background:none; padding:0 3px 0 0; color:var(--muted); font:inherit; cursor:pointer; width:1.6ch; }
+  #hovercard .hc-gfold:hover, #hovercard .hc-gfold:focus-visible { color:var(--accent); }
+  #hovercard .hc-gr { padding-left:3.2ch; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:42ch; border-radius:3px; cursor:pointer; }
+  #hovercard .hc-gr.hot, #hovercard .hc-gv .hc-row.hot { background:var(--chg); }
+  #hovercard .hc-gend { padding-left:1.6ch; }
+  #hovercard .hc-gcount { color:var(--muted); font:11px system-ui, sans-serif; margin-left:6px; }
+  #hovercard .hc-gv .hc-gb { padding:2px 4px 3px; }
+  #hovercard .hc-gv .hc-row { display:grid; grid-template-columns:var(--namew) minmax(0, 26ch) 10px; align-items:baseline; column-gap:6px; border-radius:3px; padding:0 2px; }
+  #hovercard .hc-gv .hc-gd { width:7px; height:7px; border-radius:50%; background:var(--c, transparent); align-self:center; }
+  #hovercard .hc-gv .hc-gd.ring { background:none; box-shadow:inset 0 0 0 1.5px var(--c); }
+  #hovercard .hc-ge path { fill:none; stroke:var(--c, var(--muted)); }
+  #hovercard .hc-ge .hc-gah { fill:var(--c, var(--muted)); stroke:none; }
+  #hovercard .hc-gm path { stroke:var(--muted); stroke-width:1.6; }
+  #hovercard .hc-gm .hc-gah { fill:var(--muted); }
+  #hovercard .hc-gf { opacity:.42; }
+  @media (prefers-color-scheme: dark) { #hovercard .hc-gf { opacity:.55; } }
+  #hovercard .hc-gf path { stroke-width:1; }
+  #hovercard .hc-graph.lit .hc-gf { opacity:.12; }
+  #hovercard .hc-graph.lit .hc-gm { opacity:.45; }
+  #hovercard .hc-graph .hc-ge.hot { opacity:1; }
+  #hovercard .hc-ge.hot path { stroke-width:2; }
+  #hovercard .hc-gnote { color:var(--muted); font:11.5px system-ui, sans-serif; margin-top:3px; }
   #hovercard .hc-foot { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; margin-top:6px; color:var(--muted); font:11.5px system-ui, sans-serif; }
   #hovercard .hc-foot button { border:0; background:none; padding:0 3px; color:var(--accent); font:inherit; }
   #hovercard .hc-foot button:disabled { color:var(--muted); opacity:.5; cursor:default; }
@@ -5734,7 +5756,7 @@ let cardTimer = null, cardFor = "", cardHide = null, card = null, cardAsked = 0;
 function hideCard() {
   clearTimeout(cardTimer); cardFor = ""; cardAsked++;
   const c = $("hovercard");
-  if (c) { c.hidden = true; delete c.dataset.pinned; c.classList.remove("sheet"); c.style.transform = ""; }
+  if (c) { c.hidden = true; delete c.dataset.pinned; c.classList.remove("sheet"); c.style.transform = ""; c.style.width = ""; }
   card = null;
 }
 const cardPinned = () => !!$("hovercard")?.dataset.pinned;
@@ -5768,6 +5790,9 @@ function cardEl() {
     c.addEventListener("mouseleave", () => { cardHide = setTimeout(hideHoverCard, 300); });
     c.addEventListener("keydown", cardKeys);
     c.addEventListener("click", cardClick);
+    // the Flow view: the field or step under the pointer lights its lines
+    c.addEventListener("mouseover", e => { if (card?.flow) { const at = cardLightAt(e.target); if (at || !e.target.closest(".hc-graph")) cardLight(at); } });
+    c.addEventListener("mouseleave", () => { if (card?.flow) cardLight(); });
     // a pinned card is dragged by its header
     c.addEventListener("pointerdown", e => {
       if (!cardPinned() || c.classList.contains("sheet") || !e.target.closest(".hc-head") || e.target.closest("button")) return;
@@ -5865,13 +5890,17 @@ const valHtml = t => hl(String(t ?? "")).replace(/(?<=\d)f(64|32)\b/g, m => `<sp
 // list's members) and the steps it is narrowed through (`flow`, the most general first, each
 // with what it says of each field it writes; each field's `said` names those steps). Fields:
 // every field, flat, `name: value` like a debugger's watch window, nested values opening in
-// place. Flow: the same rows, and a column for each step, read right to left: the most
-// general on the right, each one to its left narrowing it, the value itself leftmost.
-const CARD_VIEW_KEY = "graph.card.view", CARD_HIDDEN_KEY = "graph.card.hidden";
+// place. Flow: the value with the same rows at the left, and each step drawn as its own
+// struct, as written, laid out as the merged tree the steps are, the most general on the right
+// (`cardFlowHtml`).
+const CARD_VIEW_KEY = "graph.card.view", CARD_FOLDED_KEY = "graph.card.folded", CARD_LIB_KEY = "graph.card.library", CARD_FIT_KEY = "graph.card.fit";
 function cardPref(k, dflt) { try { const v = localStorage.getItem(k); return v == null ? dflt : JSON.parse(v); } catch (e) { return dflt; } }
 function cardKeep(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* (kept for this page only) */ } }
 let cardView = cardPref(CARD_VIEW_KEY, "flat") === "flow" ? "flow" : "flat";
-let cardHidden = new Set(Array.isArray(cardPref(CARD_HIDDEN_KEY, [])) ? cardPref(CARD_HIDDEN_KEY, []) : []);
+// the Flow view's steps folded to one line (by name), whether the library's are hidden, and
+// whether the steps are fitted to the card's width
+let cardFolded = new Set(Array.isArray(cardPref(CARD_FOLDED_KEY, [])) ? cardPref(CARD_FOLDED_KEY, []) : []);
+let cardLibHidden = cardPref(CARD_LIB_KEY, false) === true, cardFit = cardPref(CARD_FIT_KEY, false) === true;
 // a value the server has not sent the inside of (a depth not printed, `Self`, a value of the
 // program by its name): opening it asks again with its path open
 const cardNeedsServer = n => !!n && (n.fold != null || n.self != null || n.named != null);
@@ -6033,35 +6062,287 @@ function cardTreeHtml(r, rows) {
   });
   return html + `</div>`;
 }
-// the flow: a column for each step, the most general rightmost
-function cardFlowHtml(r, rows) {
-  const steps = (r.flow || []).map((s, i) => ({ ...s, i })).reverse();
-  const cols = steps.map(s => cardHidden.has(s.name) ? "1.7em" : "minmax(9ch, max-content)");
-  const subject = (r.path || r.name || "").split(/[.[]/).pop();
-  const now = r.state?.kind === "now" ? (r.state.step ? `${r.state.step} step${r.state.step === 1 ? "" : "s"} ago` : "now") : r.time?.asked === "compile" && r.time?.ran ? "while compiling" : "the value";
-  let html = `<div class="hc-flowwrap"><div class="hc-flow mono" role="grid" style="--namew:${cardNameWidth(rows)}ch;--cols:var(--namew) minmax(10ch, max-content) ${cols.join(" ")}">`;
-  html += `<div class="hc-fh" role="row"><span class="hc-n">field</span><span class="hc-fv" title="the value itself, with every field">${esc(now)}</span>`;
-  for (const s of steps) {
-    const place = !s.place ? "" : s.place.cell != null ? `cell ${s.place.index + 1}` : `${s.place.file} ${s.place.line}`;
-    if (cardHidden.has(s.name)) html += `<span class="hc-fs hidden"><button type="button" data-show="${esc(s.name)}" title="show ${esc(s.name)}${place ? " (" + esc(place) + ")" : ""}">${esc(s.name)}</button></span>`;
-    else html += `<span class="hc-fs" title="${esc(s.name)}${place ? " · " + esc(place) : ""}${s.by ? " · by " + esc(s.by) : ""}"><span class="hc-arrow" aria-hidden="true">←</span><b>${s.name === subject ? esc(s.name) : esc(s.name)}</b> <span class="hc-place">${esc(place)}</span><button type="button" class="hc-hide" data-hide="${esc(s.name)}" title="hide this step">×</button></span>`;
+// The flow: each step drawn as its own struct, as it is written (its name, the names it
+// narrows, what it says of each field, each short), and the value, with every field, at the
+// left. The steps are a merged tree (each says the steps it narrows, `narrows`): ELK's layered
+// layout places them right to left, the most general on the right, with orthogonal lines that
+// never cross a struct. A line from each step to each step it narrows, and to the value from
+// the nearest; for each field, a faint line from each statement of it to the nearer statement
+// that narrows it again, or to the value's row: hovering or tapping a field (or a step) draws
+// its lines strongly. A step folds to one line; the library's steps hide. Laid out only when
+// the Flow view is drawn, in ELK's Web Worker; a layout is kept for the same shapes.
+function cardFlowModel(r, rows) {
+  const steps = (r.flow || []).map((s, i) => ({ ...s, i, id:"s" + i }));
+  const lib = s => !!(s.place && s.place.cell == null);
+  const shown = steps.filter(s => !(cardLibHidden && lib(s)));
+  const byName = new Map();
+  for (const s of shown) if (s.name && !byName.has(s.name)) byName.set(s.name, s);
+  // (an answer with no `narrows`: each step narrows the one before it)
+  for (const s of shown) s.up = Array.isArray(s.narrows) ? [...new Set(s.narrows)].map(n => byName.get(n)).filter(t => t && t !== s) : shown.filter(t => t.i === s.i - 1);
+  for (const s of shown) s.down = shown.filter(t => t.up.includes(s));
+  const says = (s, f) => (s.said || []).some(x => x.name === f);
+  const fields = new Set(rows.filter(x => x.field).map(x => x.name));
+  const edges = [];
+  for (const s of shown) {
+    for (const t of s.up) edges.push({ kind:"m", from:t, to:s });
+    if (!s.down.length) edges.push({ kind:"m", from:s, to:null });
   }
-  html += `</div>`;
+  // a field's line from a statement goes to the nearer statements of it, on each line of
+  // steps towards the value, else to the value's row
+  for (const s of shown) for (const x of s.said || []) {
+    const f = x.name, seen = new Set(), to = new Set();
+    const go = n => {
+      if (seen.has(n)) return; seen.add(n);
+      if (!n.down.length) { if (fields.has(f)) to.add(null); return; }
+      for (const k of n.down) { if (says(k, f)) to.add(k); else go(k); }
+    };
+    go(s);
+    for (const t of to) edges.push({ kind:"f", f, from:s, to:t });
+  }
+  return { steps:shown, all:steps, edges, lib };
+}
+const cardStepColor = s => `var(--hs${s.i % 8})`;
+function cardStepPlace(s) {
+  const p = s.place; if (!p) return "";
+  if (p.cell != null) return `cell ${p.index + 1}`;
+  return `${p.file}${p.line ? " " + p.line : ""}`;
+}
+// a step's head as written: `Thermostat: EventHandler: {`
+function cardStepHead(s, folded) {
+  const from = [...new Set(s.from || [])];
+  const fold = `<button type="button" class="hc-gfold" data-fold="${esc(s.name)}" aria-expanded="${!folded}" title="${folded ? "open" : "fold"} ${esc(s.name)} (one line)">${folded ? "▸" : "▾"}</button>`;
+  const n = (s.said || []).length;
+  return `<div class="hc-gh" data-gh="${s.id}">${fold}<span class="k-def">${esc(s.name || "{ }")}</span>${from.map(x => `<span class="k-op">:</span> <span class="k-set">${esc(x)}</span>`).join("")}<span class="k-op">:</span> ${folded ? `<span class="hc-short">{..}</span><span class="hc-gcount">${n} field${n === 1 ? "" : "s"}</span>` : "{"}</div>`;
+}
+function cardFlowHtml(r, rows) {
+  const m = cardFlowModel(r, rows);
+  card.flow = m;
+  const subject = (r.path || r.name || "").split(/[.[]/).pop();
+  const now = r.state?.kind === "now" ? (r.state.step ? `${r.state.step} step${r.state.step === 1 ? "" : "s"} ago` : "what it is now") : r.time?.asked === "compile" && r.time?.ran ? "while compiling" : "the value";
+  // the controls: a chip for each step (folds it), the library's, fit to the width
+  let html = `<div class="hc-gtools"><span>steps</span>`;
+  for (const s of [...m.all].reverse()) {
+    if (!m.steps.includes(s)) continue;
+    const folded = cardFolded.has(s.name);
+    html += `<button type="button" data-fold="${esc(s.name)}" aria-pressed="${!folded}" title="${folded ? "open" : "fold"} ${esc(s.name)}" style="--c:${cardStepColor(s)}"><span class="hc-sd"></span><b>${esc(s.name)}</b></button>`;
+  }
+  if (m.all.some(m.lib)) html += `<button type="button" data-lib="1" aria-pressed="${!cardLibHidden}" title="${cardLibHidden ? "show" : "hide"} the library's steps (L)"><b>library</b></button>`;
+  html += `<button type="button" class="hc-gfit" data-fit="1" aria-pressed="${cardFit}" title="fit the steps to the card's width">fit</button></div>`;
+  html += `<div class="hc-gwrap"><div class="hc-gsize"><div class="hc-graph mono">`;
+  // the value: every field
+  html += `<div class="hc-gn hc-gv" data-n="v"><div class="hc-gcap">${esc(now)}</div><div class="hc-gb" role="tree" style="--namew:${cardNameWidth(rows)}ch">`;
+  html += `<div class="hc-gh" data-gh="v"><span class="k-def">${esc(subject)}</span> <span class="hc-short">the value</span></div>`;
   rows.forEach((row, k) => {
     const c = cardRowCells(r, row, k);
-    const said = row.field?.said || [];
-    const last = said.length ? said[said.length - 1] : -1;
-    html += `<div class="hc-row${card.sel === k ? " sel" : ""}" role="row" data-r="${k}" data-p="${esc(row.path)}"${c.branch ? ` aria-expanded="${card.expanded.has(row.path)}"` : ""}>${c.name}${c.value}`;
-    for (const s of steps) {
-      const x = row.field ? (s.said || []).find(y => y.name === row.field.name) : null;
-      if (cardHidden.has(s.name)) { html += `<span class="hc-fc hidden">${x ? `<span class="hc-tick" title="${esc(s.name)} says ${esc(x.said || "")}">•</span>` : ""}</span>`; continue; }
-      if (!x) { html += `<span class="hc-fc"></span>`; continue; }
-      const text = x.said ?? "";
-      html += `<span class="hc-fc said${s.i === last ? " wins" : ""}" title="${esc(s.name)}: ${esc(row.field.name)}: ${esc(text)}">${valHtml(cardShortText(text))}</span>`;
-    }
-    html += `</div>`;
+    // (the dot: the step that narrows it last; a ring when that step is hidden)
+    const said = row.field?.said || [], st = said.length ? m.all[said[said.length - 1]] : null, gone = st && !m.steps.includes(st);
+    html += `<div class="hc-row${card.sel === k ? " sel" : ""}" role="treeitem" data-r="${k}" data-p="${esc(row.path)}"${row.field ? ` data-f="${esc(row.field.name)}"` : ""}${c.branch ? ` aria-expanded="${card.expanded.has(row.path)}"` : ""}>${c.name}${c.value}<span class="hc-gd${gone ? " ring" : ""}"${st ? ` style="--c:${cardStepColor(st)}" title="${esc(st.name)} narrows it last${gone ? " (hidden)" : ""}"` : ""}></span></div>`;
   });
-  return html + `</div></div>`;
+  html += `</div></div>`;
+  // each step, as written
+  for (const s of m.steps) {
+    const folded = cardFolded.has(s.name);
+    const place = cardStepPlace(s);
+    html += `<div class="hc-gn${folded ? " folded" : ""}" data-n="${s.id}" data-step="${esc(s.name)}" style="--c:${cardStepColor(s)}" title="${esc(s.name)}${place ? " · " + esc(place) : ""}${s.by ? " · by " + esc(s.by) : ""}">`;
+    html += `<div class="hc-gcap">${m.lib(s) ? `<span class="hc-glib">library</span>` : ""}${esc(place)}</div><div class="hc-gb">${cardStepHead(s, folded)}`;
+    if (!folded) {
+      for (const x of s.said || []) {
+        const text = x.said == null || x.said === x.name ? "" : x.said;
+        html += `<div class="hc-gr" data-f="${esc(x.name)}" title="${esc(x.name)}${text ? ": " + esc(text) : ""}"><span class="k-fld">${esc(x.name)}</span>${text ? `<span class="k-op">:</span> ${valHtml(cardShortText(text))}` : ""}<span class="k-op">,</span></div>`;
+      }
+      html += `<div class="hc-gend">}</div>`;
+    }
+    html += `</div></div>`;
+  }
+  html += `<svg class="hc-gsvg" aria-hidden="true"></svg></div></div></div>`;
+  html += `<div class="hc-gnote"><span class="hc-gmore" hidden>Scroll sideways for the steps, or fit them. </span>Hover or tap a field or a step: its lines light up. ▾ folds a step to one line.</div>`;
+  return html;
+}
+// The ELK graph of the card's flow as drawn. The field lines from one step to one struct
+// (the nearer step or the value) are one bundle: a trunk ELK routes between the two, a lane
+// beside each struct, and a tap from the lane to each field's row (port to port, row to
+// row). Each struct is an ELK node as wide as its box and its lanes on either side; a step's
+// lines to the steps it narrows leave and enter at its head.
+let cardElk = null;
+const cardLayouts = new Map();
+const LANE = 5, EDGE = 8;
+function cardFlowGraph(g) {
+  const m = card.flow; if (!m) return null;
+  const byId = new Map(m.steps.map(s => [s.id, s]));
+  const folded = id => id !== "v" && cardFolded.has(byId.get(id)?.name);
+  const yIn = (el, n) => { let y = 0, e = el; while (e && e !== n) { y += e.offsetTop; e = e.offsetParent; } return Math.round(y + el.offsetHeight / 2); };
+  const N = {};
+  for (const n of g.querySelectorAll(".hc-gn")) {
+    const id = n.dataset.n, rows = {};
+    for (const row of n.querySelectorAll("[data-f]")) if (!(row.dataset.f in rows)) rows[row.dataset.f] = yIn(row, n);
+    N[id] = { id, w:Math.ceil(n.offsetWidth), h:Math.ceil(n.offsetHeight), head:yIn(n.querySelector(".hc-gh"), n), rows, west:[], east:[] };
+  }
+  const merges = [], trunks = new Map();
+  for (const e of m.edges) {
+    const a = e.from.id, b = e.to ? e.to.id : "v";
+    if (!N[a] || !N[b]) continue;
+    if (e.kind === "m") { merges.push({ id:`m:${a}:${b}`, a, b }); continue; }
+    const ya = folded(a) ? N[a].head : N[a].rows[e.f], yb = folded(b) ? N[b].head : N[b].rows[e.f];
+    if (ya == null || yb == null) continue;
+    const key = `f:${a}:${b}`;
+    let t = trunks.get(key);
+    if (!t) { trunks.set(key, t = { id:key, a, b, fields:[], from:[], to:[], c:cardStepColor(e.from) }); N[a].west.push(t); N[b].east.push(t); }
+    t.fields.push(e.f); t.from.push(ya); t.to.push(yb);
+  }
+  // each side's lanes, the nearest the box first, and the trunks' ports, apart from each
+  // other and from the head's
+  const mean = ys => Math.round(ys.reduce((x, y) => x + y, 0) / ys.length);
+  for (const n of Object.values(N)) for (const side of ["west", "east"]) {
+    const ts = n[side], ys = side === "west" ? "from" : "to";
+    ts.sort((p, q) => mean(p[ys]) - mean(q[ys]));
+    const taken = [n.head];
+    ts.forEach((t, k) => {
+      let y = mean(t[ys]);
+      while (taken.some(z => Math.abs(z - y) < 5)) y += 5;
+      taken.push(y);
+      t[side === "west" ? "lw" : "le"] = k; t[side === "west" ? "pa" : "pb"] = y;
+    });
+    n[side === "west" ? "ml" : "mr"] = EDGE + LANE * ts.length;
+  }
+  const W = n => n.ml + n.w + n.mr;
+  const port = (id, x, y, side) => ({ id, width:0, height:0, x, y, layoutOptions:{ "elk.port.side":side } });
+  const children = Object.values(N).map(n => ({
+    id:n.id, width:W(n), height:n.h, layoutOptions:{ "elk.portConstraints":"FIXED_POS" },
+    ports:[port(`${n.id}.h.w`, 0, n.head, "WEST"), port(`${n.id}.h.e`, W(n), n.head, "EAST"),
+      ...n.west.map(t => port(`${t.id}.s`, 0, t.pa, "WEST")), ...n.east.map(t => port(`${t.id}.t`, W(n), t.pb, "EAST"))],
+  }));
+  const edges = [...merges.map(e => ({ id:e.id, sources:[`${e.a}.h.w`], targets:[`${e.b}.h.e`] })),
+    ...[...trunks.values()].map(t => ({ id:t.id, sources:[`${t.id}.s`], targets:[`${t.id}.t`] }))];
+  const graph = {
+    id:"flow",
+    layoutOptions:{
+      "elk.algorithm":"layered", "elk.direction":"LEFT", "elk.edgeRouting":"ORTHOGONAL",
+      "elk.layered.spacing.nodeNodeBetweenLayers":"26", "elk.spacing.nodeNode":"16",
+      "elk.spacing.edgeEdge":"5", "elk.spacing.edgeNode":"8",
+      "elk.layered.spacing.edgeEdgeBetweenLayers":"5", "elk.layered.spacing.edgeNodeBetweenLayers":"8",
+      "elk.layered.considerModelOrder.strategy":"NODES_AND_EDGES", "elk.layered.nodePlacement.strategy":"NETWORK_SIMPLEX",
+      "elk.padding":"[top=4,left=2,bottom=4,right=2]",
+    },
+    children, edges,
+  };
+  return { graph, sig:JSON.stringify(graph), N, merges, trunks:[...trunks.values()] };
+}
+// rounded corners for an orthogonal line
+function cardPathD(pts) {
+  pts = pts.filter((p, i) => i === 0 || p.x !== pts[i - 1].x || p.y !== pts[i - 1].y);
+  let d = `M${pts[0].x},${pts[0].y}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i - 1], q = pts[i], n = pts[i + 1];
+    const r = Math.min(5, Math.hypot(q.x - p.x, q.y - p.y) / 2, Math.hypot(n.x - q.x, n.y - q.y) / 2);
+    const ux = Math.sign(q.x - p.x), uy = Math.sign(q.y - p.y), vx = Math.sign(n.x - q.x), vy = Math.sign(n.y - q.y);
+    d += ` L${q.x - ux * r},${q.y - uy * r} Q${q.x},${q.y} ${q.x + vx * r},${q.y + vy * r}`;
+  }
+  const z = pts[pts.length - 1];
+  return d + ` L${z.x},${z.y}`;
+}
+// an arrowhead at `q`, pointing left (every line ends going right to left)
+const cardHead = (q, s) => `<path class="hc-gah" d="M${q.x},${q.y} L${q.x + s},${q.y - s * 0.6} L${q.x + s},${q.y + s * 0.6} z"/>`;
+function cardFlowApply(g, laid, made) {
+  const at = {};
+  for (const ch of laid.children || []) {
+    const n = made.N[ch.id]; if (!n) continue;
+    at[ch.id] = { x:ch.x, y:ch.y, l:ch.x + n.ml, r:ch.x + n.ml + n.w };
+    const el = g.querySelector(`.hc-gn[data-n="${ch.id}"]`);
+    el.style.left = at[ch.id].l + "px"; el.style.top = ch.y + "px";
+  }
+  const Wd = Math.ceil(laid.width || 0), Hd = Math.ceil(laid.height || 0);
+  g.style.width = Wd + "px"; g.style.height = Hd + "px";
+  const svg = g.querySelector(".hc-gsvg");
+  svg.setAttribute("width", Wd); svg.setAttribute("height", Hd); svg.setAttribute("viewBox", `0 0 ${Wd} ${Hd}`);
+  const route = id => {
+    const le = (laid.edges || []).find(e => e.id === id), pts = [];
+    for (const sec of le?.sections || []) pts.push(sec.startPoint, ...(sec.bendPoints || []), sec.endPoint);
+    return pts;
+  };
+  let back = "", front = "";
+  for (const t of made.trunks) {
+    const A = at[t.a], B = at[t.b]; if (!A || !B) continue;
+    const xa = A.l - 4 - LANE * t.lw, xb = B.r + 4 + LANE * t.le;
+    const ya = A.y + t.pa, yb = B.y + t.pb;
+    const pts = route(t.id);
+    const trunk = cardPathD([{ x:xa, y:ya }, ...(pts.length ? pts : [{ x:A.x, y:ya }, { x:B.x + made.N[t.b].ml + made.N[t.b].w + made.N[t.b].mr, y:yb }]), { x:xb, y:yb }]);
+    const fy = t.from.map(y => A.y + y), ty = t.to.map(y => B.y + y);
+    const lane = (x, ys) => `M${x},${Math.min(...ys)} L${x},${Math.max(...ys)}`;
+    const attrs = `data-a="${t.a}" data-b="${t.b}" style="--c:${t.c}"`;
+    // (the lanes faint with the trunk; a field lit lights its trunk and its own taps, each
+    // with the part of the lane between its row and the trunk)
+    back += `<g class="hc-ge hc-gf" ${attrs}><path d="${lane(xa, [ya, ...fy])} ${lane(xb, [yb, ...ty])}"/></g>`;
+    back += `<g class="hc-ge hc-gf" ${attrs} data-fs="${esc(t.fields.join(" "))}"><path d="${trunk}"/></g>`;
+    t.fields.forEach((f, k) => {
+      back += `<g class="hc-ge hc-gf hc-gtap" ${attrs} data-f="${esc(f)}"><path d="M${A.l},${fy[k]} L${xa},${fy[k]} L${xa},${ya} M${xb},${yb} L${xb},${ty[k]} L${B.r + 5},${ty[k]}"/>${cardHead({ x:B.r, y:ty[k] }, 5)}</g>`;
+    });
+  }
+  for (const e of made.merges) {
+    const A = at[e.a], B = at[e.b]; if (!A || !B) continue;
+    const pts = route(e.id); if (!pts.length) continue;
+    const ya = A.y + made.N[e.a].head, yb = B.y + made.N[e.b].head;
+    front += `<g class="hc-ge hc-gm" data-a="${e.a}" data-b="${e.b}"><path d="${cardPathD([{ x:A.l, y:ya }, ...pts, { x:B.r + 6, y:yb }])}"/>${cardHead({ x:B.r, y:yb }, 6)}</g>`;
+  }
+  svg.innerHTML = back + front;
+  g.classList.add("laid");
+  cardFlowFit(g);
+  cardLight();
+}
+// fit to the card's width (when asked): the steps scaled down, never up
+function cardFlowFit(g) {
+  const wrap = g.closest(".hc-gwrap"), size = g.parentElement;
+  const W = parseFloat(g.style.width) || g.offsetWidth, H = parseFloat(g.style.height) || g.offsetHeight;
+  // the card as wide as the steps (fitted: as wide as a wide card), never past the window
+  const c = $("hovercard");
+  if (c && !c.classList.contains("sheet")) c.style.width = Math.round(Math.max(Math.min(520, innerWidth - 16), Math.min(innerWidth - 16, cardFit ? 1040 : W + 26))) + "px";
+  const s = cardFit && wrap.clientWidth && W > wrap.clientWidth ? wrap.clientWidth / W : 1;
+  g.style.transform = s === 1 ? "" : `scale(${s})`;
+  size.style.width = Math.ceil(W * s) + "px"; size.style.height = Math.ceil(H * s) + "px";
+  const more = c?.querySelector(".hc-gmore"); if (more) more.hidden = wrap.scrollWidth <= wrap.clientWidth + 1;
+}
+function cardFlowLayout(c) {
+  const g = c.querySelector(".hc-graph"); if (!g || !card?.flow) return;
+  const made = cardFlowGraph(g); if (!made) return;
+  const kept = cardLayouts.get(made.sig);
+  if (kept) { cardFlowApply(g, kept, made); return; }
+  if (typeof ELK === "undefined") { g.classList.add("laid"); return; }
+  cardElk ||= new ELK({ workerUrl:"/vendor/elkjs/elk-worker.min.js?v=0.12.0" });
+  window.__cardBusy = true;
+  const asked = cardAsked;
+  cardElk.layout(made.graph).then(laid => {
+    cardLayouts.set(made.sig, laid);
+    if (cardLayouts.size > 24) cardLayouts.delete(cardLayouts.keys().next().value);
+    if (!g.isConnected || asked !== cardAsked) return;
+    cardFlowApply(g, laid, made);
+    const cc = $("hovercard");
+    if (cc && !cc.classList.contains("sheet") && !card.moved) placeCard(cc, cardRect());
+  }).catch(err => { console.warn("the flow's layout:", err); g.classList.add("laid"); }).finally(() => { window.__cardBusy = false; });
+}
+// What is lit: the field (or step) under the pointer, else the one tapped or selected.
+function cardLight(hover) {
+  const g = $("hovercard")?.querySelector(".hc-graph"); if (!g || !card) return;
+  const at = hover || card.hot || null;
+  g.querySelectorAll(".hot").forEach(x => x.classList.remove("hot"));
+  g.classList.toggle("lit", !!at);
+  if (!at) return;
+  if (at.f != null) {
+    const f = CSS.escape(at.f);
+    g.querySelectorAll(`[data-f="${f}"], .hc-ge[data-fs~="${f}"]`).forEach(x => x.classList.add("hot"));
+    // a folded step's lines for it start at its head
+    for (const e of g.querySelectorAll(`.hc-gtap[data-f="${f}"]`)) for (const id of [e.dataset.a, e.dataset.b]) {
+      const n = g.querySelector(`.hc-gn.folded[data-n="${id}"] .hc-gh`); if (n) n.classList.add("hot");
+    }
+  } else if (at.step) {
+    g.querySelectorAll(`.hc-ge[data-a="${at.step}"], .hc-ge[data-b="${at.step}"]`).forEach(x => x.classList.add("hot"));
+    g.querySelector(`[data-gh="${at.step}"]`)?.classList.add("hot");
+  }
+}
+// the lit field of a row, a step's head, or nothing
+function cardLightAt(t) {
+  if (!t?.closest?.(".hc-graph")) return null;
+  const f = t.closest("[data-f]"); if (f) return { f:f.dataset.f };
+  const h = t.closest(".hc-gh"); if (h && h.dataset.gh !== "v") return { step:h.dataset.gh };
+  return null;
 }
 function cardViewsHtml(r) {
   const has = (r.flow || []).length > 0;
@@ -6115,10 +6396,11 @@ function drawCard() {
     html += flow ? cardFlowHtml(r, rows) : cardTreeHtml(r, rows);
   }
   html += footHtml(r);
-  const top = c.scrollTop, left = c.querySelector(".hc-flowwrap")?.scrollLeft || 0;
+  const top = c.scrollTop, left = c.querySelector(".hc-gwrap")?.scrollLeft || 0;
   c.innerHTML = html;
   c.scrollTop = top;
-  const fw = c.querySelector(".hc-flowwrap"); if (fw) fw.scrollLeft = left;
+  const fw = c.querySelector(".hc-gwrap"); if (fw) fw.scrollLeft = left;
+  if (flow) cardFlowLayout(c); else { card.flow = null; c.style.width = ""; }
   // a pinned card keeps the keyboard when what had it (a fold, a button) is drawn again
   if (card.pinned && !c.contains(document.activeElement)) c.focus({ preventScroll:true });
   if (!c.classList.contains("sheet") && !card.moved) placeCard(c, cardRect());
@@ -6157,16 +6439,18 @@ function cardToggle(path, want) {
 function cardSetView(v) {
   cardView = v === "flow" ? "flow" : "flat"; cardKeep(CARD_VIEW_KEY, cardView); card.sel = -1; drawCard();
 }
-function cardHideStep(name, hide) {
-  if (hide) cardHidden.add(name); else cardHidden.delete(name);
-  cardKeep(CARD_HIDDEN_KEY, [...cardHidden]); drawCard();
+function cardFoldStep(name) {
+  if (cardFolded.has(name)) cardFolded.delete(name); else cardFolded.add(name);
+  cardKeep(CARD_FOLDED_KEY, [...cardFolded]); drawCard();
 }
+function cardLibrary() { cardLibHidden = !cardLibHidden; cardKeep(CARD_LIB_KEY, cardLibHidden); drawCard(); }
 // what a key or a click on the card does
 async function cardAct(k, e) {
   if (!card) return;
   const r = card.data || {}, def = r.def || {};
   const reload = () => { card.sel = -1; loadCard(); };
   if (k === "V" || k === "v") { cardSetView(cardView === "flow" ? "flat" : "flow"); return; }
+  if (k === "L" || k === "l") { if (card.flow) cardLibrary(); return; }
   if (k === "H" || k === "h") { if (!r.time?.ran) return; card.history = !card.history; reload(); return; }
   if (k === "T" || k === "t") { if (!r.time?.ran) return; card.time = card.time === "compile" ? "now" : "compile"; card.history = false; reload(); return; }
   if (k === "," || k === ".") {
@@ -6198,7 +6482,9 @@ async function cardAct(k, e) {
     const n = Math.max(0, Math.min(rows.length - 1, at + (k === "ArrowDown" ? 1 : -1)));
     rows.forEach(x => x.classList.remove("sel")); rows[n].classList.add("sel");
     card.sel = +(rows[n].dataset.r ?? rows[n].dataset.step);
-    rows[n].scrollIntoView({ block:"nearest" });
+    rows[n].scrollIntoView({ block:"nearest", inline:"nearest" });
+    // (in the Flow view, the selected field's lines are lit)
+    if (card.flow) { card.hot = rows[n].dataset.f ? { f:rows[n].dataset.f } : null; cardLight(); }
     return;
   }
   const sel = rows.find(x => x.classList.contains("sel"));
@@ -6230,7 +6516,7 @@ function cardKeys(e) {
   if (!card || !cardPinned()) return;
   if (e.target.closest?.("input, textarea")) return;
   const k = e.key === "F12" ? "F12" : e.key;
-  const ours = ["V", "v", "H", "h", "T", "t", ",", ".", "Escape", "F12", "U", "u", "D", "d", "R", "r", "C", "c", "Backspace", "ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"];
+  const ours = ["V", "v", "L", "l", "H", "h", "T", "t", ",", ".", "Escape", "F12", "U", "u", "D", "d", "R", "r", "C", "c", "Backspace", "ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"];
   if (!ours.includes(k) || e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault(); e.stopPropagation();
   cardAct(k, e);
@@ -6239,14 +6525,19 @@ function cardClick(e) {
   if (!card) return;
   const t = e.target;
   const vw = t.closest("[data-view]"); if (vw) { cardSetView(vw.dataset.view); return; }
-  const hd = t.closest("[data-hide]"); if (hd) { cardHideStep(hd.dataset.hide, true); return; }
-  const sh = t.closest("[data-show]"); if (sh) { cardHideStep(sh.dataset.show, false); return; }
+  const fd = t.closest("[data-fold]"); if (fd) { cardFoldStep(fd.dataset.fold); return; }
+  if (t.closest("[data-lib]")) { cardLibrary(); return; }
+  if (t.closest("[data-fit]")) { cardFit = !cardFit; cardKeep(CARD_FIT_KEY, cardFit); const b = t.closest("[data-fit]"); b.setAttribute("aria-pressed", String(cardFit)); const g = $("hovercard").querySelector(".hc-graph.laid"); if (g) { cardFlowFit(g); if (!card.moved && !$("hovercard").classList.contains("sheet")) placeCard($("hovercard"), cardRect()); } return; }
+  // a tap on a field or a step of the flow lights its lines (again: no longer)
+  const lit = cardLightAt(t);
+  if (lit && !t.closest(".hc-gv .hc-row")) { card.hot = card.hot && (card.hot.f ?? card.hot.step) === (lit.f ?? lit.step) ? null : lit; cardLight(); return; }
   const kk = t.closest(".hc-foot [data-k]"); if (kk) { cardAct(kk.dataset.k); return; }
   const more = t.closest("[data-more]"); if (more) { card.members += 1000; loadCard(); return; }
   const cr = t.closest("[data-crumb]"); if (cr) { const n = +cr.dataset.crumb; const to = card.crumbs[n]; card.crumbs = card.crumbs.slice(0, n); card.path = to; card.open = new Set(); card.expanded = new Set(); loadCard(); return; }
   const st = t.closest(".hc-step"); if (st) { const rows = [...$("hovercard").querySelectorAll(".hc-step")]; rows.forEach(x => x.classList.remove("sel")); st.classList.add("sel"); card.sel = +st.dataset.step; return; }
   const row = t.closest(".hc-row[data-r]"); if (!row) return;
   $("hovercard").querySelectorAll(".hc-row.sel").forEach(x => x.classList.remove("sel")); row.classList.add("sel"); card.sel = +row.dataset.r;
+  if (row.dataset.f) { card.hot = { f:row.dataset.f }; cardLight(); }
   // the arrow, or a name of a value that opens: open or close it
   if (t.closest(".hc-tw") || (t.closest(".hc-n") && row.hasAttribute("aria-expanded"))) cardToggle(row.dataset.p);
   else if (row.hasAttribute("aria-expanded") && t.closest(".hc-v")) cardToggle(row.dataset.p);
