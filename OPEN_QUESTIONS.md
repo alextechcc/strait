@@ -7693,6 +7693,9 @@ shouldn't use it - I guess unless you're doing like bold and italic and stuff."
   the goal: **one way for events to be made**, not both `on…` fields and `receive`. The design
   pass compares the two single ways (everything through `receive`; everything through `on…`)
   and recommends one.
+- The designer: these are "not like 'never divert from this no matter what' decisions, but a
+  direction". Design passes follow them as a direction, and propose a departure, with reasons,
+  where a better shape turns up.
 
 Before building: a design pass writes the exact shape (the tag, `children` vs `body`,
 `attrs`/`class` on plain elements too, `BrowserPage`, keys, events and identity under the
