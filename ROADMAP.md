@@ -58,9 +58,12 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   read by nothing is not kept, the log lets go of its events. Branch `page-eval`: inputs kept by
   what is read of them, a copy's unread `sent` its set, an input given before what its thing
   hears is worked out again; TodoMVC 1,000 clicks in 551 MB RSS (heap 61 → 88 MB from 100
-  clicks to 1,000) where 430 clicks stopped past 2.5 GB. Left (TODO.md): the two counters' page still
-  holds about a hundred structs an event (`plain_nodes` twins holding the round they were made
-  in); a click's time grows where the program walks a whole input. `history` stays the
+  clicks to 1,000) where 430 clicks stopped past 2.5 GB. Branch `kept-copies` (OPEN_QUESTIONS 132 (b)):
+  a copy or a meet in the kept program takes the fields it does not change as they are, and the
+  event collector follows a finished struct's scopes only where a copy may read them; the two
+  counters' page, which held every earlier round through its nodes' scopes, runs 1,000 clicks
+  in 143 MB RSS (557 before), +0.03 MB an event. Left (TODO.md): a click's time grows where the
+  program walks a whole input. `history` stays the
   walk (measured: not the cost). Was: history memory (TodoMVC ~8 MB a click); `history` in the recursive
   form.
 - [x] Evaluator: list slices at positions chosen while running (rates, example 08); `first`
@@ -173,9 +176,17 @@ States: `[ ]` to do · `[~]` in progress (branch) · `[x]` done.
   down of 100,000 so written runs in as many steps as one without it (4,000 went past the
   budget); a chain whose step is empty (`n: n + 1`) says so at once instead of running until
   the budget; a proof under local facts it never reads is found kept, so the lexer's start
-  takes 0.64 G instructions, not 1.08 G (59 → 38 ms). Left: lexing under a second, the memory
-  a scope holds of structs the collector emptied (TODO.md, "Texts and the evaluator's
-  speed").
+  takes 0.64 G instructions, not 1.08 G (59 → 38 ms). Branch `eval-cost-5`
+  (IMPLEMENTATION_LOG, "The evaluator's cost, round 5"): what `page-eval` added taken back, an
+  `S: e` tail read one level deeper near the top (`SET_TAIL_DEPTH`), the plain collector's
+  table made at its last size; lexing 60,000 chars 28.0 → 27.2 G instructions (2.0 s),
+  parsing 10,000 chars 13.75 → 13.15 G, heap 80.4 → 77.3 MB, 30,000 chars 56.3 → 54.0 G, RSS
+  402 → 379 MB; interning, one struct for `D: { … }` and twin keys of fresh views weighed, a
+  filter of scope names tried, none kept. Left: lexing under a second, the memory a scope
+  holds of structs the collector emptied (TODO.md, "Texts and the evaluator's speed"). Branch
+  `kept-copies` (IMPLEMENTATION_LOG, "Kept copies"): the event collector's cut made sound by
+  copies that take the fields they do not change (OPEN_QUESTIONS 132); lexing and parsing
+  unchanged (27.25 and 13.09 G instructions).
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,

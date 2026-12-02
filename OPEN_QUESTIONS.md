@@ -7211,3 +7211,453 @@ evaluator leaves steps for it) better than a condition on the value; 52 stays op
 **Decided (a)** (branch `no-provided`, under the designer's "take every recommended path",
 2026-12-01). Built: the book's "What a value already has" and "What is looked at is what is
 known" say so; question 52 notes the change.
+
+## 132. In a program kept for a run of events, what may a value made in an earlier event still read? (raised 2026-12-01 on branch `eval-cost-5`; decided the same day as recommended: (b); built on `kept-copies`)
+
+**What it is.** The event runtime keeps one evaluator for a whole run (`vol.rs`): each event
+is a new round, and a value made in an earlier round is that round's value, whole. A struct
+value is its pieces (the literals that define it, each with the scope its braces are seen
+from) and the fields worked out so far. A page that keeps its last nodes as data (the page's
+watches, `Changed`'s `old`; `html.graph`'s `plain_node`, which says it is "what the page's
+watches remember, so that no thing's own fields go with it") keeps each node's pieces too,
+and so the scope each node was made in: that round's `plain_element`, `plain_node` and
+`plain_nodes`, its watch, its `Changed`, whose `old` is the nodes of the round before, and
+so on back to the start. The two counters' page grows so by about a hundred structs a click
+(+0.3 MB an event, RSS 85 → 557 MB over 1,000 clicks; IMPLEMENTATION_LOG, "The evaluator's
+cost, round 5", point 4).
+
+The scopes are needed only where a field is worked out again. A node whose fields are all
+worked out never reads them; but a copy or a meet of it (`{ ..node, on_removed: … }`) is a
+new struct of the same pieces, and in a program kept for events it works every field out
+again, in those scopes (in the plain way of working out values, a copy takes the fields it
+does not change as they are, `settled_fields`). Done in a later round, such a field reads
+that round's events: a value of round 5 copied in round 9 would see round 9's log. So
+letting go of those scopes is sound only if that never happens. Built and taken out on the
+branch: the collector not following such scopes ran the counters in 141 MB, and TodoMVC's kept
+program then read a let-go row's `received` through a copy (`kept_agrees` failed).
+
+**Examples.**
+
+```
+// html.graph: a node kept as data (the page's watches remember these)
+plain_node: { of: _, node: match (shown_of: { of }).shown {
+    el: { element: Str, on_removed: _ } => { ..(plain_element: { el }).node, on_removed: … },
+    …
+} };
+// round 7 copies a node of round 3: are its other fields round 3's, or worked out again now?
+```
+
+**What other languages do.** Elm and React keep the old virtual DOM as plain data (no
+closures inside: a node is its attributes and children); a later render never re-derives an
+old node, it builds a new one. Persistent data in Clojure is immutable values with no
+environment; closures that capture an environment are opaque and are never "copied with one
+field changed". Incremental systems (Salsa, Adapton) keep a value with the inputs it read and
+re-derive it only against the inputs of its own revision.
+
+**Options.**
+
+- **(a) A value kept as data holds no scope.** A struct every field of which is worked out
+  and none of whose statements reads the others (a node: its fields are given, or worked out
+  from what was given) is kept as its fields; a copy of it changes the fields written and
+  keeps the rest. Holds the language's meaning where the fields do not depend on each other;
+  needs the rule for when a struct is "data", and a struct whose fields do depend on each
+  other keeps its scope as now.
+- **(b) A copy in a program kept for events takes the fields it does not change as they are**
+  (`settled_fields`, as the plain way does), and works out again only those that read a field
+  the copy writes. Then a finished struct's scopes are read only through those fields; the
+  collector could follow only what they read. Twin keys of copies (`vol.rs`) would have to be
+  checked to still find the same values.
+- **(c) A field worked out again in a later round reads the log as of its own round**: each
+  value keeps the round it was made in, and a read of a name worked out again each round
+  gives that round's value (kept while anything of that round lives). Sound and general, but
+  keeps every round's names that something of the round still needs: little memory saved.
+- **(d) Leave it**: the page holds all its rounds; a long-lived page grows without end.
+
+**Consequences.** (a) and (b) free the counters' chain (measured with the unsound cut: 141 MB
+for 1,000 clicks, +0.04 MB an event); (a) is a rule about values the book would state (what a
+copy of data keeps); (b) changes no meaning but is evaluator work in `vol.rs` and the twins'
+keys. (c) costs memory where the others save it. (d) is today.
+
+**Recommendation: (b)**, as it changes no meaning and the plain way already does it; (a) if
+the book wants nodes as data anyway.
+
+**Decided (b)** (coordinator, under the designer's "take every recommended path", 2026-12-01).
+**Built** on branch `kept-copies` (IMPLEMENTATION_LOG, "Kept copies"; DESIGN_TYPES §7, "Choices
+taken while building `kept-copies`"): a copy or a meet in the kept program takes the fields it
+does not change as they are; the event collector follows a finished struct's pieces into their
+scopes only where a copy may work a field out again; what it lets go of is never taken as a
+twin, and a field of it that read the log is an error (`E-LET-GO`) rather than another value.
+The two counters, 1,000 clicks: RSS 557 → 143 MB, heap after each collection +0.03 MB an event
+(was +0.34); `kept_agrees` passes, also with a collection after every event.
+
+---
+
+## 133. A component: one `view`, or an element whose `body` is its children? (raised 2026-12-01 by the designer; open, for the designer)
+
+**The designer's words.** "I don't like the way the html library works with view. Shouldn't it
+be like a list of children, and the children are normal Component. Is view like, one, or
+multiple children?"
+
+**The direct answer: one.** A component's `view` is one value, and in every component written
+so far one root element: `btn`'s view is one `button`, `card`'s one `div`, a todo row's one
+`li`. Its set, `Shown` (`{ content_type: "text/html", html: Str }`, what a `body` reads of an
+`Html`), is one HTML value, not a list; it does not insist on one *element* (a text of HTML,
+`Html: t"<b>a</b><i>b</i>"`, or a `keyed_rows` is one value that is several nodes side by side),
+but the generated Rust does for a keyed row ("a row whose view is no one element").
+
+And the children already are normal values. What a component is given to show inside is its
+`body`, a list of elements and components like an element's: `{ ..card, body: [p: { … },
+{ ..btn, … }] }`. So `view` is not the children: it is what the component is drawn as, the one
+element its own fields are turned into. The question is whether that second value should
+exist at all.
+
+**What it is.** Today `html.graph` has two kinds of HTML value:
+
+- **An element** (`Element`, `VoidElement`): its fields are its attributes, its `body` is its
+  children. `p: { class: "lead", body: [b: { body: "Hi" }, " there"] }`. `attrs_of` writes every
+  field but those `NotAttr` lists (`element`, `body`, `key`, `on_removed`, `Html`'s and
+  `EventHandler`'s own) as an attribute.
+- **A component** (`Component: Html: { view: Shown, text: "{}", with: [view] }`): a struct with
+  a field `view` worked out from its other fields. It is an `Html`, written out as its view,
+  so it goes in a `body` wherever an element goes. Every reader of a page recognises it by
+  the field's name, `Component` or not: `shown_of`, `nodes_of` and `plain_node` in `html.graph`
+  (`part: { view: Shown } => … part.view`), the host's walks in `graph-html` (`run.rs`,
+  `commands.rs`: `fields.iter().any(|f| f == "view")`) and the page lowering in
+  `graph-codegen/src/events/page.rs` (`o.has("view")`). The codegen target `events/page.rs`
+  shows plain structs (`Row`, `todos`) shown this way with no `Component` written.
+
+`view` does three jobs:
+
+1. **It keeps the component's own fields out of the HTML.** `attrs_of` walks an element's
+   fields, so if `btn` were the button, `color: "primary"` would be written
+   `<button color="primary">`, and a row's `done`, `editing` and `words` likewise.
+2. **It keeps the component's field names apart from the element's.** `btn`'s `class` is
+   "more classes", added after `btn btn-primary`; `card`'s `body` is what goes inside its
+   inner `div.card-body`, and its `title` the heading, not HTML's `title` attribute (a
+   tooltip). On the view these are separate fields.
+3. **Its root can be worked out**: `view: match kind { "link" => a: { … }, _ => button: { … } }`.
+
+Pages and handlers use it too: `BrowserPage: { id, view: … }`; a handler that is shown is
+`Counter: EventHandler: Component: { …, view: button: { … } }`; a keyed row given a key is
+shown as its view with that key copied on (`shown_of`: `{ ..part.view, key: part.key }`); the
+host's paths go through it (`page.view.…`).
+
+The question: should a component instead *be* an element, with its children in `body`, or
+should its `view` hold several children, or stay as it is?
+
+**Examples.** The same four pieces each way: a button component, a counter with a button
+inside, a list of rows, a page. (The event fields are spelt as on the identity and events
+page awaiting decision, `receives` and `onclick: Bump`; today's spelling reads the same for
+this question.)
+
+*(a) Today: one `view`.*
+
+```graph
+btn: Component: {
+    color: "default", size: "md", class: "", attrs: {}, body: "",
+    color is Color: true, size is Size: true,
+    view: button: attrs: {
+        body,
+        class: (classes: { base: "btn", more: [
+            (variant: { name: "btn", of: color }).class,
+            (variant: { name: "btn", of: size }).class,
+            ^class,
+        ] }).text,
+    },
+};
+save: { ..btn, color: "primary", class: "w-full", attrs: { hx_post: "/save" }, body: "Save" };
+
+Bump: { id };
+Counter: EventHandler: Component: {
+    receives: Bump,
+    count:    received.len,
+    view: div: { class: "counter", body: [
+        span: { body: f"{count}" },
+        { ..btn, body: "+1", attrs: { onclick: Bump } },
+    ] },
+};
+counter: Counter: { id };
+
+Add: { id, title: Str };
+Toggle: { id };
+Row: EventHandler: Component: {
+    receives: Toggle,
+    title:    Str,
+    done:     [t for t: Toggle in received].len % 2 == 1,
+    view: li: { body: [
+        input: { type_: "checkbox", checked: done, onclick: Toggle },
+        span:  { body: title },
+    ] },
+};
+Todos: EventHandler: Component: {
+    receives: Add,
+    rows: OrderedMap: { pairs: [
+        [added.place, Row: { id: id[added.place], title: added.title }]
+        for added in received.reversed
+    ] },
+    view: ul: { body: keyed_rows: { rows } },    // each row shown as its view, keyed
+};
+todos: Todos: { id };
+
+page: BrowserPage: { id, view: div: { body: [h1: { body: "Clicks" }, counter, todos] } };
+```
+
+*(b) `view` is a list of children (a fragment).* Only what differs:
+
+```graph
+Counter: EventHandler: Component: {
+    receives: Bump,
+    count:    received.len,
+    view: [span: { body: f"{count}" }, { ..btn, body: "+1", attrs: { onclick: Bump } }],
+};                                                   // two nodes, no `div` around them
+Row: EventHandler: Component: { …, view: [li: { … }] };   // a keyed row: still one element
+page: BrowserPage: { id, view: [h1: { body: "Clicks" }, counter, todos] };
+```
+
+*(c) A component is an element.* Its head says which element it is; its `body` is its
+children; its own fields are not written out (by a rule below).
+
+```graph
+btn: Component: button: {
+    color: "default", size: "md", more_classes: "",
+    color is Color: true, size is Size: true,
+    class: (classes: { base: "btn", more: [
+        (variant: { name: "btn", of: color }).class,
+        (variant: { name: "btn", of: size }).class,
+        more_classes,
+    ] }).text,
+};
+save: { ..btn, color: "primary", more_classes: "w-full", hx_post: "/save", body: "Save" };
+// <button class="btn btn-primary w-full" hx-post="/save">Save</button>
+
+Counter: EventHandler: Component: div: {             // the counter is the div
+    receives: Bump,
+    count:    received.len,
+    class:    "counter",
+    body: [span: { body: f"{count}" }, { ..btn, body: "+1", onclick: Bump }],
+};
+
+Row: EventHandler: Component: li: {                  // a row is its li, keyed as itself
+    receives: Toggle,
+    words:    Str,                                   // not `title`: see "collisions" below
+    done:     [t for t: Toggle in received].len % 2 == 1,
+    body: [
+        input: { type_: "checkbox", checked: done, onclick: Toggle },
+        span:  { body: words },
+    ],
+};
+Todos: EventHandler: Component: ul: {
+    receives: Add,
+    rows: OrderedMap: { pairs: [
+        [added.place, Row: { id: id[added.place], words: added.title }]
+        for added in received.reversed
+    ] },
+    body: keyed_rows: { rows },
+};
+
+page: BrowserPage: { id, body: [h1: { body: "Clicks" }, counter, todos] };
+```
+
+`save` loses `attrs` and the "more classes" `class`; `Counter`, `Row` and `Todos` lose one
+level of braces each; the page's `view` becomes its `body`, a list of children as the
+designer asked.
+
+**What other languages do.**
+
+- **React.** A component is a function from its props to one element, or to a fragment
+  (`<>…</>`) of several. What it is given to show inside arrives as the prop `children`, put
+  where the component writes `{children}`. Props never become DOM attributes unless the
+  component spreads them (`<button {...rest}>`). Host elements (`<button>`) and components
+  (`<Btn>`) are two kinds, told apart by the tag's capital letter. A key goes on the element
+  returned in a list, or on `<Fragment key=…>`.
+- **Vue.** A component declares its own fields (`defineProps`); everything else it is given
+  (`class`, `style`, `id`, listeners) *falls through* onto its root element (`$attrs`), with
+  `class` and `style` merged into the root's. Vue 2 required one root; Vue 3 allows several,
+  and then the fallthrough must be placed by hand (`v-bind="$attrs"`), with a warning
+  otherwise. Children come by slots (`<slot/>`, named slots `<slot name="footer"/>`).
+- **Svelte.** Props declared (`$props()`), any number of roots, children by `<slot>` (Svelte
+  5: a `children` snippet, `{@render children()}`), no fallthrough: extra attributes are spread
+  by hand (`<button {...rest}>`).
+- **Elm.** `view : Model -> Html Msg`: one `Html` value; several are put in a `div`. There are
+  no components with state of their own; a nested view is a plain value worked out from the
+  model, and a parent maps its messages (`Html.map`).
+- **SwiftUI.** A `View`'s `var body: some View` is one value, but `@ViewBuilder` lets it list
+  several, which become one `TupleView` that the parent lays out (a fragment). Children are
+  passed as a `@ViewBuilder content` closure. A view's stored properties are never
+  attributes: views have none, modifiers (`.padding()`) wrap them.
+- **Jetpack Compose.** A `@Composable` emits zero or more nodes into its caller's layout (no
+  one-root rule). Children are a `content: @Composable () -> Unit` lambda, the "slot API", with
+  named slots for several (`Scaffold(topBar = …, content = …)`).
+- **Custom elements (web components).** The component *is* an element in the page, a host
+  element (`<user-card>`): its HTML attributes are its inputs (texts only), and only those it
+  lists in `static observedAttributes` are watched. Its children stay its children in the page
+  and are placed by `<slot>` (named: `slot="title"`) in its shadow tree. So the component is an
+  element, at the cost of one more node and a list of its own attributes.
+
+Every framework that has components as values keeps a component's own fields apart from what
+it shows, and has it show one root or a fragment. Only custom elements make the component an
+element, and they need a list of their own attributes and a node of their own. Vue sits
+between: the declared props are the component's, the rest falls onto its one root.
+
+**Options.**
+
+- **(a) Keep `view`, one root.** Optionally say so in the set: `view: Element | VoidElement |
+  Component` rather than `Shown`, so "one root" is stated, not a habit.
+  - *Pages, `BrowserPage`*: unchanged.
+  - *Handlers*: the component is the handler; its view's elements send. This is how the
+    identity and events page writes all its examples, and its "an element keeps nothing; only
+    handlers receive" fits: the handler and its element are two values.
+  - *Diffing, keys*: a key given to a component is copied onto its view (`shown_of`); a keyed
+    row must have one element as its view.
+  - *Generated Rust*: unchanged.
+  - *Cost*: what the designer dislikes: two kinds of HTML value, which every reader of a page
+    walks separately and recognises by the field's name (`shown_of` and `nodes_of` in the
+    library, three walks in Rust); `attrs` and the
+    "more classes" `class` on every daisyUI component; reads such as `todos.view`.
+
+- **(b) `view` becomes a list of children, like a fragment.**
+  - *What it buys*: a component of several nodes side by side with no wrapper (a label and its
+    box; table rows in a `tbody` written elsewhere). But a list in a `body` is already
+    flattened (`nodes_of`), so any value that holds no events of its own can already be a list
+    of nodes; (b) adds this only for components that are handlers.
+  - *Diffing, keys*: a command addresses one node by its path, each step naming one node by
+    its key or place. A keyed row of two nodes has no one node to key, move or fade out: each
+    `Move`, `FadeOut`, `Removal` and `on_removed` would act on a run of nodes (`{ key, part: n
+    }`), as React does node by node for a keyed fragment. And the places of the nodes after a
+    component depend on how many nodes it has, as after a `keyed_rows` today (`members_parts`,
+    `start + rows_shown.shown.len`): a component whose view's length changes moves every later
+    neighbour's path.
+  - *Pages, `BrowserPage`*: `view: [ … ]`, otherwise unchanged. *Handlers*: unchanged (the host
+    walks views as now).
+  - *Generated Rust*: keyed rows of several nodes (today refused), and offsets worked out
+    while running wherever a component's node count varies.
+  - *Identity and events*: no interaction.
+  - It keeps `view`, so it does not answer the designer's "the children are normal
+    components": it changes only `view`'s set.
+
+- **(c) A component is an element.** `btn: Component: button: { … }`: a btn is a button.
+  `Component` is a name for "an element with fields of its own" (or goes: any element
+  narrowed with more fields is one). Its `body` is its children, normal values. `view`, the
+  `view` arms of `shown_of`, `nodes_of` and `plain_node`, `keyed_row`'s copy of the key onto
+  the view, and the Rust walkers' `view` arms go: one kind of HTML value.
+
+  It needs a rule, written in `html.graph`, for which fields are attributes. Two ways:
+
+  - **(c-i) HTML's table.** `html.graph` lists, as data, the attributes HTML has: about 30
+    global ones (`class`, `id`, `style`, `title`, `hidden`, `lang`, `role`, `tabindex`, …), each
+    element's own (`a`: `href`, `target`, `rel`; `input`: `type_`, `name`, `value`, `checked`;
+    `form`: `action`, `method`; …), and the families HTML leaves open, by a name pattern the
+    library writes (`data_…`, `aria_…`, `hx_…`, `on…`). An attribute is a field the table names
+    for its element; every other field is the component's own and is not written. `NotAttr`
+    goes. The table can hold each attribute's set, which replaces `attr_value`'s match on the
+    names `"hx_swap"` and `"method"`, and a misspelt `hreff` is found (a lint: "not an
+    attribute of `a`; `href`?") instead of written. It is data, not fields of each element's
+    set, so its names do not become names inside every element's braces (the risk the
+    identity page names for bare names from the left).
+  - **(c-ii) The component names its own fields**: `btn: Component: button: { own: ["color",
+    "size", "more_classes"], … }`, as a custom element lists its `observedAttributes` and Vue
+    its props. Everything else is an attribute, as today. The list repeats names written
+    beside it, and a field left out of it is written into the HTML.
+
+  *Collisions.* The component and its element now share one set of field names:
+  - `body` is the root's children. For `btn` that is exactly what the user passes, so nothing
+    changes. `card` puts the user's children inside its inner `div.card-body`, not under its
+    root, so that field needs its own name (`content`), a named slot as in Vue or Compose.
+  - `class` is the element's. A copy `{ ..btn, class: "w-full" }` replaces `btn btn-primary`
+    whole, so extra classes need their own field (`more_classes`). (Vue merges a fallen-through
+    `class` with the root's; here that would be a special rule.)
+  - Under (c-i), a component's field named like an attribute of its element is written out:
+    `card`'s `title` (a tooltip on the card's `div`), the todo row's `title` (`<li
+    title="milk">`, hence `words` above), the daisyUI `size` of `select_input`, `toggle` and
+    `checkbox` (`<select size="md">`, `<input size="md">`: HTML's `size` is a number of rows or
+    characters). Each is renamed, and a lint can say "`title` of `card` is written as the
+    `div`'s attribute". (`text_input`'s `name` and `value` are not: its root is a `label`,
+    which has no such attributes, and they go on the `input` inside.)
+  - `id`: a handler is one value with one `id`, its identity. Its root then has no HTML `id`
+    (`attrs_of` already writes no `id` that is an identity): TodoMVC's `Todos` shows a
+    `div: { id: "todoapp", … }` (the styles' hook) and would move that to an element inside, or
+    use a class.
+  - `attrs` goes: extra attributes are written on the copy itself (`hx_post: "/save"`).
+
+  *A root that is worked out*: an element is its `element: Str`, so `Component: Element:
+  { element: match kind { "link" => "a", _ => "button" }, … }` covers two non-void elements;
+  between a void and a non-void element the component wraps its choice in an element.
+
+  - *Pages, `BrowserPage`*: `BrowserPage: { id, body: [ … ] }`, a page's children as an
+    element's. The page itself is no element (it is the place the host shows it in), so a page
+    with several top nodes addresses them by place from there (today every path starts with
+    the page's one root, `{ place: 0 }`). `frame` and `document` are not components; their
+    `view` becomes another name (`root`), or `frame` becomes the `html` element with its
+    `title` and `body` renamed (`page_title`, `content`: `title` is a global attribute and
+    `body` would be `html`'s own children).
+  - *Handlers*: `Counter: EventHandler: Component: div: { … }`: the handler and its root
+    element are one value, and its identity, `receives`, `received` and `history` are that
+    element's fields (kept out of the HTML by the table, or by `NotAttr` as now). With the
+    identity page's routing (no `to`: the nearest value around it in the program's text that
+    receives it) the button's `onclick: Bump` in the counter's `body` goes to the counter, as
+    in (a). The page's tree and the program's nesting then agree: every handler between the
+    page and a clicked element has a node on the page (today a component sits between nodes
+    with none of its own, and the host's walk steps through `view`).
+  - *The identity page's decisions*: its "elements send through `on…`; an element keeps
+    nothing and has no identity" stays true of plain elements, and a component element that is
+    an `EventHandler` is the one element that receives. Under the 2026-11-30 decision instead
+    ("every element is an `EventHandler`") nothing more is needed: a component is an element and
+    so a handler. One catch grows: the root's `on…` fields sit in the same braces as the
+    handler's own fields, so `event` inside `onclick: Dot: { … }` is the browser's report and
+    `event` beside it is the handler's own (the identity page's lint, met more often).
+  - *Diffing, keys*: a row is its element, so its key is its own `key`; `keyed_row`'s shown
+    row is the row with its key, nothing copied onto a view, and "a row whose view is no one
+    element" cannot happen: the set says a component is one element.
+  - *Generated Rust*: the emitted code does not change. The root element is lowered as any
+    element; the component's own fields are state or constants, not attributes, so they are
+    not in the HTML's template; which fields are attributes is the table, known when
+    compiling. The codegen walk and the host's two walks lose their `view` arm. A plain
+    element given a field the table does not name stops writing it (`div: { colour: "red" }`
+    writes `colour="red"` today).
+
+- **(d) Others, weighed and not recommended.**
+  - **(d-i) A node of its own per component**, as custom elements: each component is shown
+    inside its own element (`<x-btn>`), its view inside that. Its fields stay apart by the
+    extra node; it costs a node per component in every path, and breaks daisyUI's styles,
+    which select children directly (`.join > .btn`, `.menu > li`).
+  - **(d-ii) Both**: (c) for simple components, `view` kept for those with a root that is
+    worked out. Two ways to write one value, and every walker keeps both arms: against "no
+    special-case rules".
+
+**Consequences, in short.** (a) changes nothing and keeps the indirection. (b) changes the set
+of `view` and makes keys, moves and paths work on runs of nodes, for a gain a list in a `body`
+already gives. (c) removes a kind of HTML value and the field lookups by the name `view`,
+makes a component read as what it is (`a btn is a button`), takes `attrs` away and gives
+attributes their sets and a typo check; it costs renames where a component's field meets an
+attribute or the root's own `body`/`class`/`id`, and a table of HTML's attributes to write.
+
+**Recommendation: (c) with (c-i)**: a component is the element it narrows, its `body` its
+children, and its attributes the fields HTML's table names for that element. It is what the
+designer describes, removes one kind of value and every rule that finds it by a field's name,
+and the generated Rust does not change. (c-ii) repeats names and leaks a field forgotten in
+its list. If the renames it forces (`card`'s `title` and `body`, the "more classes" `class`,
+`id` on a handler's root) are not wanted, (a) with `view`'s set narrowed to one element. Not
+(b): fragments cost the page's addressing more than they give.
+
+**How big the change is.** `view:` appears on about 254 lines of the repository (not counting
+vendored JavaScript or Rust identifiers named `view`):
+
+- 95 lines in 21 `.graph` files: 27 in `html.graph` (its 18 daisyUI components, `BrowserPage`,
+  `frame`, `document`, comments), the rest in the examples and test programs; about 30 of them
+  are in `examples/events/*.graph`, made from their 11 notebooks (43 lines);
+- 14 lines on 6 book pages (`page/the-component.md`, `components-and-styles.md`,
+  `passing-it-down.md`, `giving-the-database-once.md`, `state/the-page.md`, `style.md`);
+- about 60 lines of programs inside Rust tests and codegen targets, in 22 files
+  (`graph-html/tests/all/page_events.rs`, `run.rs`, `kept_agrees.rs`, `graph-codegen/tests/targets/
+  events/*.rs`, …);
+- about 44 lines in design notes and logs, which are history and stay.
+
+Beside those: 16 reads `x.view` in programs and the book, 40 `BrowserPage: { … }` lines, 141
+lines that narrow `Component` (with the notebooks' copies), and 9 Rust lookups of the field
+`view` (`graph-html/src/run.rs`, `commands.rs`, `graph-codegen/src/events/page.rs`). Under (c)
+each component's head gains its element and loses `view:`, the fields that collide are
+renamed, and each `BrowserPage`'s `view` becomes `body`; the table of attributes is new (about
+30 global names and each element's own); `shown_of`, `nodes_of` and the three Rust walks lose
+an arm. Under (b) the change is
+mostly `view: x` to `view: [x]` plus the keyed-row and offset work in the page lowering. Under
+(a), none.

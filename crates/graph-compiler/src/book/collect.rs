@@ -247,7 +247,7 @@ impl Graph {
 /// or met with another (`{ ..s, x }`, `t: ParseToken` given a token), the struct made has its
 /// fields as given values but those a field written there changes (`settled_fields`): only
 /// those are worked out again in the scope, which then works out again what it forgot.
-fn reads_no_scope(sv: &StructV) -> bool {
+pub(crate) fn reads_no_scope(sv: &StructV) -> bool {
     let Ok(memo) = sv.memo.try_borrow() else {
         return false;
     };
@@ -300,6 +300,7 @@ impl Ev {
         let t0 = std::time::Instant::now();
         let all = self.made.hold_alive();
         let mut g = Graph::default();
+        g.nodes.reserve(self.collect_nodes.max(all.len()));
         // every struct alive is a node, held once more by `all`
         for sv in &all {
             let k = Rc::as_ptr(sv) as usize;
@@ -330,6 +331,7 @@ impl Ev {
         let gone: Vec<Rc<StructV>> =
             all.iter().filter(|sv| !g.nodes.get(&(Rc::as_ptr(sv) as usize)).is_some_and(|i| i.used)).cloned().collect();
         let (nodes, n_gone) = (g.nodes.len(), gone.len());
+        self.collect_nodes = nodes;
         drop(g);
         drop(all);
         forget_some(gone);

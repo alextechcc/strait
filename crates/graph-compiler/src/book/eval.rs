@@ -210,9 +210,6 @@ pub struct Ev {
     pub lits: HashMap<usize, Rc<Lit>>,
     /// The names each literal mentions freely, by its `key` (`strict.rs`, `lit_free`).
     pub lit_free: RefCell<HashMap<usize, Rc<BTreeSet<String>>>>,
-    /// Whether a literal writes an `id` in the braces of a field (`plus: button: { id, … }`),
-    /// which is the thing at that field of the struct's place (`id_at_place`), by literal.
-    pub lit_place_id: RefCell<HashMap<usize, bool>>,
     /// Whether a literal mentions a name of the scope it is seen from (`mentions_place`), by
     /// the literal and the scope, while the scope lives.
     pub mentions: RefCell<FastMap<(usize, usize, bool), (std::rc::Weak<EnvNode>, bool)>>,
@@ -533,6 +530,9 @@ pub struct Ev {
     pub set_field_said: super::val::FastMap<(usize, String, u8, u32, u64), (std::rc::Weak<StructV>, V)>,
     /// How many structs made (`Made::mark`) the next collection waits for (`collect.rs`).
     pub collect_at: u64,
+    /// How many values the last collection met (`collect.rs`): the next one's tables are made
+    /// that large at once.
+    pub collect_nodes: usize,
     /// A regex being made of a pattern the compiler wrote (`template_set`): not compiled
     /// until a text is asked about with it (`RegexV::re`).
     pub writing_pattern: bool,
@@ -818,6 +818,14 @@ thread_local! {
     pub static FIELD_PROFILE: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::default());
 }
 
+/// How deep the evaluator is before an `S: e` in the tail of a field is read in the loop of
+/// tail steps (`tail_chain`, `TailSet`) rather than one level deeper as written. Both give the
+/// same answer; the loop keeps a long chain at one depth (a count down of 100,000 written
+/// `value: Nat: match …`), and the read one level deeper makes fewer checks after a short
+/// one (parsing 10,000 chars of the prelude: 13.52 → 13.16 G instructions;
+/// IMPLEMENTATION_LOG, "eval-cost-5").
+const SET_TAIL_DEPTH: u32 = 256;
+
 pub(crate) fn field_profile_on() -> bool {
     thread_local!(static ON: bool = std::env::var("GRAPH_FIELD_PROFILE").is_ok());
     ON.with(|b| *b)
@@ -838,7 +846,7 @@ pub(crate) fn profile_struct(what: &str, sv: &StructV) {
 
 /// Whether a value a field kept may be given as it is to a copy of the struct
 /// (`settled_fields`): one value, known, holding no term of the program as it runs.
-fn settled_value(v: &V) -> bool {
+pub(crate) fn settled_value(v: &V) -> bool {
     match v {
         V::Val(_) | V::Held(_) | V::Gen(..) => true,
         V::Struct(sv) => sv.inst.get().is_none(),
@@ -911,7 +919,6 @@ impl Ev {
             cond_scopes: vec![],
             lits: HashMap::default(),
             lit_free: RefCell::new(HashMap::default()),
-            lit_place_id: RefCell::new(HashMap::default()),
             mentions: RefCell::new(FastMap::default()),
             mentions_mark: Cell::new(0),
             stmt_free: RefCell::new(HashMap::default()),
@@ -1027,6 +1034,7 @@ impl Ev {
             twins: Default::default(),
             set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
+            collect_nodes: 0,
             writing_pattern: false,
             refining: 0,
             builtins: (None, None, None),
@@ -2423,8 +2431,10 @@ impl Ev {
                 let env_b = self.refined_env(&a, right, env)?;
                 // (`S: e` in the tail of a field: `e` is in the tail too, and when it leaves a
                 // read to the field's work (`tail_req`), `S` is met with the read's value
-                // once it is worked out, as here (`tail_chain`, `TailSet`))
-                self.tail_here = tail;
+                // once it is worked out, as here (`tail_chain`, `TailSet`). Near the top, the
+                // read is made one level deeper, as written: the same answer, with fewer
+                // checks made after the chain than the loop makes (`SET_TAIL_DEPTH`))
+                self.tail_here = tail && self.depth >= SET_TAIL_DEPTH;
                 let b = self.eval_def(right, &env_b, group)?;
                 if tail && self.tail_req.is_some() {
                     let (left_q, right_q) = (self.quoted_of(left), self.quoted_of(right));
@@ -2787,6 +2797,7 @@ impl Ev {
                     copies: vec![],
                     written: Rc::new(["right".to_string()].into_iter().collect()),
                     line: line_of(e.span),
+                    place_id: Default::default(),
                 });
                 self.lits.insert(key, l.clone());
                 l
@@ -3274,6 +3285,7 @@ impl Ev {
             copies: vec![],
             written: Rc::new(BTreeSet::new()),
             line: line_of(e.span),
+            place_id: Default::default(),
         };
         for en in entries {
             match en {
@@ -3402,9 +3414,9 @@ impl Ev {
             // the fields whose statements the copy would work out to what they are in `sv`
             // already: kept as given values, not worked out again in their scopes
             let settled = self.settled_fields(&sv, &lit.written);
-            for (name, val) in &settled {
-                pieces.push(Piece::Given { name: name.clone(), val: val.clone() });
-            }
+            // (each given where the first piece that writes it was, in the order it writes
+            // them: the copy's fields are in the order they were, `events.rs`, `field_order`)
+            let mut placed = vec![false; settled.len()];
             for p in &sv.pieces {
                 match p {
                     Piece::Lit {
@@ -3414,6 +3426,20 @@ impl Ev {
                         group: g2,
                         ..
                     } => {
+                        if placed.iter().any(|p| !p) {
+                            for st in &l2.stmts {
+                                let Some(n) = st.left.as_name() else { continue };
+                                if skip.contains(&n.name) {
+                                    continue;
+                                }
+                                if let Some(i) = settled.iter().position(|(s, _)| *s == n.name) {
+                                    if !placed[i] {
+                                        placed[i] = true;
+                                        pieces.push(Piece::Given { name: n.name.clone(), val: settled[i].1.clone() });
+                                    }
+                                }
+                            }
+                        }
                         // `..` copies every statement, conditions included (OPEN_QUESTIONS 5): a
                         // copied piece keeps the scope it was written in, so the copied
                         // struct's field names mean the new struct's fields and every other
@@ -3458,6 +3484,11 @@ impl Ev {
                         }
                     }
                     Piece::Rule(r) => pieces.push(Piece::Rule(r.clone())),
+                }
+            }
+            for (i, (name, val)) in settled.iter().enumerate() {
+                if !placed[i] {
+                    pieces.push(Piece::Given { name: name.clone(), val: val.clone() });
                 }
             }
             // the copied fields are names of the braces, except one of the spelling of the
@@ -3513,9 +3544,10 @@ impl Ev {
         other: &dyn Fn(&str) -> bool,
         replaced: &BTreeSet<String>,
     ) -> Vec<(String, V)> {
-        // (in the plain way of working out values only: a program kept for a run of events
-        // keeps its copies as they are written, `vol.rs`)
-        if !self.tail_mode() {
+        // (in the plain way of working out values, and in a program kept for a run of events,
+        // whose values of an earlier round are that round's: a field worked out again in a
+        // later round would read that round's names, OPEN_QUESTIONS 132, `vol.rs`)
+        if !self.settles_copies() {
             return Vec::new();
         }
         let src = sv.twin.borrow().clone().unwrap_or_else(|| sv.clone());
@@ -4117,6 +4149,23 @@ impl Ev {
             && !self.vol_on()
     }
 
+    /// Whether a copy or a meet takes the fields it does not change as they are
+    /// (`settled_fields`): in the plain way of working out known values, and in a program kept
+    /// for a run of events (OPEN_QUESTIONS 132: a value of an earlier round is that round's, and
+    /// its fields worked out again in a later round would read that round's names). Not inside
+    /// a choice made as the program runs, while only sets are asked, lowered for Rust or for
+    /// tooling, nor in the program the event runtime compiles again for each event (what a
+    /// kept program is checked against, `kept_agrees`).
+    pub(crate) fn settles_copies(&self) -> bool {
+        self.residual == 0
+            && self.over_set == 0
+            && self.declare == 0
+            && !self.for_rust
+            && self.uses.is_none()
+            && self.export_reads.is_none()
+            && (self.vol_on() || self.ins.is_none())
+    }
+
     /// A chain of fields each of which is a read of the next in its tail (`lex` → `lex` → …,
     /// a struct whose field narrows the same definition again in tail position): worked out
     /// in a loop, one field after another at the same depth, instead of each one a level
@@ -4497,8 +4546,17 @@ impl Ev {
         let (sv, f) = (&sv, &*fr);
         let (read_log, read_root) = self.vol_pop2();
         let me = Rc::as_ptr(sv);
-        if let Some(i) = self.fields_working.iter().rposition(|(p, g)| *p == me && **g == *f) {
-            self.fields_working.truncate(i);
+        // (most often the last one, pushed by `field_begin` with this very name: compared as
+        // pointers first)
+        match self.fields_working.last() {
+            Some((p, g)) if *p == me && Rc::ptr_eq(g, &fr) => {
+                self.fields_working.pop();
+            }
+            _ => {
+                if let Some(i) = self.fields_working.iter().rposition(|(p, g)| *p == me && **g == *f) {
+                    self.fields_working.truncate(i);
+                }
+            }
         }
         // the hits on this field while it was being worked out are over: it has its answer
         // now, which is what the fields around it read (only those worked out inside it read
@@ -4629,9 +4687,9 @@ impl Ev {
         // a struct read as a field of a placed struct is at that field (book, "Identity"); a
         // struct whose own id names its place (`place_by_id`) is placed by working it out
         if f != "id"
+            && matches!(&v, V::Struct(x) if x.place.borrow().is_none())
             && sv.place.borrow().is_none()
             && sv.has("id")
-            && matches!(&v, V::Struct(x) if x.place.borrow().is_none())
             && !self.fields_working.iter().any(|(p, g)| *p == me && &**g == "id")
         {
             let _ = self.field(sv, "id", span);

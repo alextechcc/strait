@@ -1574,6 +1574,8 @@ impl Lower<'_> {
                 copies: lit.copies.clone(),
                 written: Rc::new(written),
                 line: lit.line,
+                // (the statements added, `n: ^n`, write no `id`)
+                place_id: std::cell::Cell::new(lit.place_id.get()),
             });
             let new_group = Rc::new(Group { names: RefCell::new(Rc::new(names)), value_name: RefCell::new(group.value_name.borrow().clone()), copied: RefCell::new(group.copied.borrow().clone()) });
             let pieces: Vec<Piece> = sv

@@ -985,10 +985,12 @@ impl Ev {
     }
 
     /// Whether the literal writes an `id` in the braces of a field of its statement (`Counter:
-    /// { plus: button: { id, … } }`): kept for each literal.
+    /// { plus: button: { id, … } }`): kept in the literal.
     fn writes_place_id(&self, lit: &Lit) -> bool {
-        if let Some(&b) = self.lit_place_id.borrow().get(&lit.key) {
-            return b;
+        match lit.place_id.get() {
+            1 => return false,
+            2 => return true,
+            _ => {}
         }
         // (a bare `id`: `id[k]` is keyed by its key and the place of the struct it is made
         // in, not by the place of a field, `keyed_id`)
@@ -1004,7 +1006,7 @@ impl Ev {
             });
         }
         let found = ids.iter().any(|e| !keyed.contains(e));
-        self.lit_place_id.borrow_mut().insert(lit.key, found);
+        lit.place_id.set(if found { 2 } else { 1 });
         found
     }
 
