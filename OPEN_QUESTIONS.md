@@ -8425,3 +8425,34 @@ asked for and arrives as events: `sends: env.get[{ name: "HOME" }]` answers `Fou
 or `Missing`; `args.get` answers with the arguments. No snapshot rule, no free member read of
 the world; the language says exactly what the world does (the environment can change while the
 program runs, as `setenv` makes it).
+
+## 141. When is the program subscribed to a changing part of the world? (raised and decided by the designer, 2026-12-02)
+
+**What it is.** Under question 140 nothing from outside arrives unless asked for. A one-shot
+request (`env.get`, `files.read`) gives its answer and ends. Wanting the changes of something
+(an environment variable, a file, the clock) is a long-lived request, and the question is
+when it starts and stops: the designer asked whether a UI that no longer shows a changing value
+stops the events being delivered.
+
+**Decided** (designer: "Yes" to the recommendation): **a subscription is a value with an
+identity, live exactly while it is part of the running program**, as a held-open file is
+(question 140):
+
+```
+home: EnvWatch: { name: "HOME" };    // while this value exists, its changes arrive as events
+panel: match settings_open {
+    true  => SettingsPanel: { home: EnvWatch: { name: "HOME" }, … },
+    false => None,
+};
+```
+
+- The runtime subscribes when the value appears and unsubscribes when it stops being part of
+  the program (the panel's `match` gives `None`); appearing again makes a new subscription.
+- "Not shown" is not "gone": a value that exists keeps its subscription whether or not a page
+  shows it; to stop the events, the program makes the value conditional, so what is
+  subscribed is visible in the program's structure.
+- The optimizer may drop a subscription whose events nothing reads (no observable effect), as
+  the keep policy drops history nobody reads.
+- Elm recomputes `subscriptions : Model -> Sub Msg` and diffs them; React subscribes in an
+  effect and unsubscribes on unmount; reflex's `widgetHold` tears a replaced widget's
+  subscriptions down. This is the same, with the program's structure deciding.
