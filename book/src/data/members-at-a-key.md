@@ -153,10 +153,17 @@ back, and `running[xs[2..]]` two. Read at a list of twenty thousand members, its
 list's tails are worked out from `[]` up, each from the one before:
 
 ```graph
-running: { xs: match xs {
-    []          => { total: 0, count: 0 },
-    [x, ..rest] => { before: running[rest], total: before.total + x, count: before.count + 1 },
-} for xs in [Int; _] };
+running: {
+    xs: match xs {
+        [] => { total: 0, count: 0 },
+        [x, ..rest] => {
+            before: running[rest],
+            total:  before.total + x,
+            count:  before.count + 1,
+        },
+    }
+    for xs in [Int; _]
+};
 
 r: running[[3, 4, 5]];  // total 12, count 3, and `before`, the member at [4, 5]
 ```
