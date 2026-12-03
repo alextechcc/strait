@@ -1000,6 +1000,23 @@ pub struct UseFrame {
     span: Span,
 }
 
+impl Drop for UseFrame {
+    /// (a chain of uses each read in the braces of the one before, a count down of 100,000,
+    /// is let go of in a loop, as a chain of structs is: `val.rs`, `let_go_of`)
+    fn drop(&mut self) {
+        let none = NO_NAME.with(|n| *n);
+        let braces = std::mem::replace(&mut self.braces, Piece::Given { name: none, val: V::Never });
+        let values: Vec<V> = std::mem::take(self.slots.get_mut())
+            .into_iter()
+            .filter_map(|s| match s {
+                FSlot::Done(v) => Some(v),
+                _ => None,
+            })
+            .collect();
+        super::val::let_go_of(vec![braces], values);
+    }
+}
+
 impl UseFrame {
     /// The use as a struct, when it was made one.
     pub fn made(&self) -> Option<Rc<StructV>> {
@@ -1060,6 +1077,8 @@ thread_local! {
         place: std::cell::RefCell::new(None),
         rare: std::cell::RefCell::new(None),
     });
+    /// The name of nothing, for a frame being let go of.
+    static NO_NAME: Sym = Sym::new("");
     /// No field left to a copy (every frame's braces).
     static NO_SKIP: Rc<std::collections::BTreeSet<String>> = Rc::new(Default::default());
 }
@@ -1465,6 +1484,8 @@ struct Level {
     n0: usize,
     penv: Env,
     req: TailReq,
+    /// `S` of a statement `name: S: e` whose `e` left the read: met with its value after.
+    set: Option<(V, super::val::AstRef<ast::Expr>)>,
 }
 
 /// What `read_pre` found: the field to work out next, or the read's value.
@@ -1609,14 +1630,32 @@ impl Ev {
             };
             self.working.push((unit_ident(&u) as usize, Rc::as_ptr(&st) as usize));
             let n0 = self.cx.terms.len();
+            // (`S: e`: `S` first, as `fast_def` works it out, then `e` in the tail)
+            let (expr, set_at) = match &st.right.kind {
+                ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => (&**right, Some(&**left)),
+                _ => (&st.right, None),
+            };
+            let mut set: Option<V> = None;
+            if let Some(left) = set_at {
+                let mut fg: Option<Rc<Group>> = None;
+                match self.fast_def(left, &scope, &st, &mut fg) {
+                    Ok(a) => set = Some(a),
+                    Err(e) => {
+                        let v = self.statement_post(&st, n0, &penv, Err(e));
+                        r = self.unit_end(&u, b, v, span);
+                        break;
+                    }
+                }
+            }
             self.itail = true;
-            let v = self.ieval(&st.right, &scope);
+            let v = self.ieval(expr, &scope);
             self.itail = false;
             let req = self.itail_req.take();
             match (v, req) {
                 (Ok(_), Some(req)) => {
                     let pre = self.read_pre(&req.fr, req.name.get(), req.lib);
-                    levels.push(Level { u, b, st, n0, penv, req });
+                    let set = set.map(|a| (a, super::val::AstRef(&st.right as *const ast::Expr)));
+                    levels.push(Level { u, b, st, n0, penv, req, set });
                     match pre {
                         Pre::Go(u2, f2) => {
                             u = u2;
@@ -1630,6 +1669,10 @@ impl Ev {
                     }
                 }
                 (v, _) => {
+                    let v = match set {
+                        Some(a) => v.and_then(|x| self.refine_tail(&st.right, a, x)),
+                        None => v,
+                    };
                     let v = self.statement_post(&st, n0, &penv, v);
                     r = self.unit_end(&u, b, v, span);
                     break;
@@ -1644,11 +1687,20 @@ impl Ev {
                 r = self.read_post(&l.req.fr, l.req.name.get(), r);
             }
             r = self.tail_post(&l.req, r);
+            if let Some((a, whole)) = l.set {
+                r = r.and_then(|x| self.refine_tail(whole.get(), a, x));
+            }
             r = self.statement_post(&l.st, l.n0, &l.penv, r);
             r = self.unit_end(&l.u, l.b, r, span);
             r = self.known_in_arm_r(r);
         }
         r
+    }
+
+    /// `S: e` (`whole`) given `S` and the value of `e`, as `fast_def` meets them (`refine`).
+    fn refine_tail(&mut self, whole: &ast::Expr, a: V, b: V) -> R<V> {
+        let ast::ExprKind::Binary { left, right, .. } = &whole.kind else { unreachable!("`S: e`") };
+        self.refine(left, right, a, b, whole.span)
     }
 
     /// A field worked out apart from the arm it is read in is, inside the arm, what the arm's
@@ -1673,8 +1725,13 @@ impl Ev {
     /// and its value is an expression the interpreter works out (not `S: e`, braces or a set
     /// kept where it is written): with the scope it is read in and the scope of its piece.
     fn tail_statement(&mut self, u: &Unit, b: &Begun) -> Option<(Rc<ast::Statement>, Env, Env)> {
-        let tailable = |e: &ast::Expr| {
+        // (an expression the interpreter works out, or `S: e` with `e` one: `fast_def`)
+        let plain = |e: &ast::Expr| {
             !matches!(&e.kind, ast::ExprKind::Binary { op: ast::BinOp::Both, .. } | ast::ExprKind::Struct { .. }) && !super::eval::set_form(e)
+        };
+        let tailable = |e: &ast::Expr| match &e.kind {
+            ast::ExprKind::Binary { op: ast::BinOp::Both, right, .. } => plain(right),
+            _ => plain(e),
         };
         match u {
             Unit::F(fr) => {

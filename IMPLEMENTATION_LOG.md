@@ -9747,3 +9747,47 @@ diff of four entries); graph-codegen `targets` (132, the Rust byte-identical); g
 book_examples book_rust` (98); graph-web `runner notebook web flow rust_for page_speed` (63).
 The browser suites (`application.mjs` and others, whose expected texts changed) were not run.
 Not run: the full tiers.
+
+## 2026-12-03 — The value interpreter: frames of slots, tail chains as a loop (branch `eval-frames`; DESIGN_OPTIMIZER §12.8, §12.10)
+
+What §12.9 left: a use of a definition as a frame of slots rather than the evaluator's
+`StructV`, a chain of reads in the tail of a field as a loop, declared sets tested once. Each
+change measured alone (release, capped, instructions exact) and kept only as a win. No
+definition's meaning changed and no library field is answered natively; every answer is the
+same (agreement runs below).
+
+- **A use as a frame** (`UseFrame`, `Layout`, `Frame::Slots`, `Meaning::Slot`): `(D: { … }).f`
+  read in the interpreter is `D`'s pieces, the braces' piece and one slot a field; its
+  statements read in a scope whose names are its slots, by the interpreter or by the evaluator
+  (`frame_field_general`). Made a `StructV` only where one is needed (`frame_struct`: keyed
+  for twins, given back, a field it has not, a value kept for one way to read, an `id`'s
+  place); the collector follows frames (`Node::Frame`) and lets go of what an unreachable one
+  holds. The evaluator's scope walks handle the new scope (`meaning_narrowed`, `pattern_reads`,
+  `place_has_any`, the places of ids, `vol.rs`). `GRAPH_FRAMES=0` makes each use a struct, to
+  compare. A count down: 23,400 → 17,900 instructions a use, structs 100 K → 6 K; lexing
+  20,000 chars −7%; the parse's first 20,000 chars −5%.
+- **Tail chains as a loop** (`work_field`, `TailReq`, `read_pre`/`read_post`/`tail_post`,
+  `unit_begin`/`unit_end`, which split the old `fast_field_in`): the read a field's one
+  statement ends in, through `match` arms, is begun at the same depth; each is finished after,
+  innermost first. A count down of 100,000: peak 405 → 126 MB, 287 → 119 ms (instructions
+  +4% a use: kept, as asked, for the flat stack).
+- **`fast_given` only for a use's braces**: the interpreter worked out every field of any
+  struct keyed for twins, also of a definition read by its name; `operators.Fixity`, read by
+  `parse.graph` at each operator, worked out the prelude's operator tables again (49,644 steps
+  of their braces at 20,000 chars, found with a count of steps by where they are spent). This
+  was §12.9's +7% on the parse: the parse's first 20,000 chars 11.12 → 8.79 G, now 14% under
+  the evaluator alone.
+- **A `match` on a list that is a set of many** (a template's hole, `[Str, ..[Str; _]]`) goes to
+  the evaluator at once (`match_value`), where it tried every arm first.
+- Small: the lints' notes of a use's braces made once a layout (`note_refine_pieces`,
+  `own_keys`, the definition's names around the braces), an arm noted taken once
+  (`arm_noted`): a use −4%, lexing −1%.
+- **Declared sets once per (set, value)**: not built further (DESIGN_OPTIMIZER §12.10 says
+  why: a scalar's test is decided at once already, `i: _` for `i: Nat` saves 230 of 12,700
+  instructions; a struct's meet is a new value by design).
+
+**Measured** (release, the same binary off and on; DESIGN_OPTIMIZER §12.10 has the table): the
+prelude's parse 75.6 → 64.5 G instructions (−15%), 7.66 → 6.45 s; lexing 60,000 chars 17.2 →
+14.0 G (−19%), 1.38 → 1.11 s; a use of the count down 30,500 → 17,200; `html.graph` −0.8%;
+TodoMVC −0.6%; `x: 1 + 2;` +0.01%. Targets: the parse under 1 s, TodoMVC under 100 ms, a use a
+few hundred to 2,000 instructions: not reached.
