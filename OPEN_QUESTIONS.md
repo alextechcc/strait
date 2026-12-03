@@ -9302,3 +9302,8 @@ each computation, not a rename.
 
 *Recommendation:* (a), for the designer to confirm or change any one name (each is one
 name to change wherever it is written).
+
+**151 (B) reversed by the designer (2026-12-03): `or` skips its right side.** "of course or should
+skip its right side, the whole language should be lazy". `x or d` works out `d` only where `x`
+is a `Failure`, as `??` did. And the direction for the whole language: nothing is worked out
+unless it is read.
