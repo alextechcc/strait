@@ -47,7 +47,7 @@ use graph_syntax::book as ast;
 use proc_macro2::{Delimiter, Group, Ident, Literal, Span, TokenStream, TokenTree};
 use quote::{format_ident, quote};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 mod lists;
@@ -5838,11 +5838,43 @@ impl<'a> L<'a> {
         match to {
             None => {
                 let Some(n) = near else { return not_built("an event with no `to` and no thing around it") };
-                let i = self.only_input(n)?;
+                // the nearest thing around the one that sent it that takes it (OPEN_QUESTIONS
+                // 133: as the browser's events go to the nearest around the element)
+                let i = match self.taker_around(n, e.kind)? {
+                    Some(i) => i,
+                    None => self.only_input(n)?,
+                };
                 self.deliver(i, V::Event(Rc::new(plain)), code)
             }
             Some(to) => self.route(V::Event(Rc::new(plain)), Some(e), to, near, code),
         }
+    }
+
+    /// The input of the nearest thing around `thing` (a thing whose path is the start of its
+    /// path, the longest first) that takes events of the kind `k`.
+    fn taker_around(&self, thing: &Rc<Obj<'a>>, k: usize) -> R<Option<usize>> {
+        for len in (1..thing.path.len()).rev() {
+            let around = &thing.path[..len];
+            let ins: Vec<usize> = self
+                .inputs
+                .borrow()
+                .iter()
+                .enumerate()
+                .filter(|(_, x)| x.owner.as_ref().is_some_and(|o| o.path == around))
+                .map(|(n, _)| n)
+                .collect();
+            for i in ins {
+                let takes = match self.member_ty(i)? {
+                    Ty::Kind(x) => x == k,
+                    Ty::Kinds(x) => self.kind_enums.borrow()[x].kinds.contains(&k),
+                    _ => false,
+                };
+                if takes {
+                    return Ok(Some(i));
+                }
+            }
+        }
+        Ok(None)
     }
 
     fn only_input(&self, thing: &Rc<Obj<'a>>) -> R<usize> {

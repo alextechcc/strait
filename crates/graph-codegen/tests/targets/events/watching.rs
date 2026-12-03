@@ -38,17 +38,17 @@ use graph_html::{BrowserApp, BrowserEvent, Click, Connected, ElementCommand, Lis
 /// The program this is the target of (`crates/graph/tests/programs/events/watching.graph`).
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-warmer: button: EventHandler: { id, events: [Click; _], body: "warmer" };
-cooler: button: EventHandler: { id, events: [Click; _], body: "cooler" };
-room: Component: {
+warmer: button: EventHandler: { id, events: [Click; _], inner: "warmer" };
+cooler: button: EventHandler: { id, events: [Click; _], inner: "cooler" };
+room: p: {
     temperature: 20 + warmer.events.len - cooler.events.len,
-    view:        p: { body: [f"{temperature}° ", warmer, cooler] },
+    inner:       [f"{temperature}° ", warmer, cooler],
 };
 TooHot: { id };
-alerts: EventHandler: Component: {
+alerts: EventHandler: p: {
     id,
-    events:  [TooHot; _],
-    view:    p: { body: f"too hot {events.len} times" },
+    events: [TooHot; _],
+    inner:  f"too hot {events.len} times",
 };
 too_hot: EventHandler: {
     id,
@@ -57,14 +57,14 @@ too_hot: EventHandler: {
         _ => None,
     },
 };
-changes: EventHandler: Component: {
+changes: EventHandler: p: {
     id,
-    view: p: { body: match event {
+    inner: match event {
         c: Changed: { watched: room.temperature } => f"was {c.old or \"nothing\"}, now {c.new}",
         Init       => "",
-    } },
+    },
 };
-page: BrowserPage: { id, view: div: { body: [room, alerts, changes] } };
+page: BrowserPage: { id, inner: div: { inner: [room, alerts, changes] } };
 "#;
 
 /// Where the page goes in the place it is shown in.

@@ -17,28 +17,30 @@ include "../../crates/graph-html/html.graph";
 //! handles events. It takes the browser's `Click`s on itself and `Increment`, a kind of event
 //! of the program's own with nothing in it but its id, and its count is how many events it has
 //! taken: `events.len`. It matches none of them, so the set of its `events` says which they
-//! are: `[Click | Increment; _]`. Its own `name` and `count` are no attributes HTML knows, so
-//! they are never written into the page: only its `inner` is.
+//! are: `[Click | Increment; _]`. Its own `words` and `count` are no attributes HTML knows,
+//! so they are never written into the page: only its `inner` is. (A field of its own named
+//! like an attribute a button has, `name`, would be written: a component's own fields take
+//! other names.)
 
 Increment: { id };
 
 Counter: EventHandler: button: {
-    name:   Str,
+    words:  Str,
     events: [Click | Increment; _],
     count:  events.len,
-    inner:  f"{name}: {count}",
+    inner:  f"{words}: {count}",
 };
 
 //! A counter on its own, given by hand the events it took (nothing yet), as it is shown before
 //! any click:
 
-one_counter: Counter: { name: "one", events: [] }
+one_counter: Counter: { words: "one", events: [] }
 
 //! `{ id }` makes each counter a thing of its own: the runtime adds each event sent to it to
 //! its own `events`.
 
-apples: Counter: { id, name: "apples" };
-pears:  Counter: { id, name: "pears" };
+apples: Counter: { id, words: "apples" };
+pears:  Counter: { id, words: "pears" };
 
 //! ## A button for another thing
 //!

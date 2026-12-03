@@ -83,14 +83,14 @@ Element: Html: {
     self: f"<{element}{(attrs_of: { el: ^self, element }).attrs}>{[inside for [\"inner\", inside] in self]}</{element}>",
     // an `on_removed` it is given is a command or a list of them
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
-}: PatternAttributes;
+}: PatternAttributes: GlobalAttributes;
 
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
 VoidElement: Html: {
     element: Str,
     self: f"<{element}{(attrs_of: { el: ^self, element }).attrs}>",
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
-}: PatternAttributes;
+}: PatternAttributes: GlobalAttributes;
 
 // the document
 html: Element: { element: "html" };
@@ -220,161 +220,591 @@ Tokens: Str | [Str; _];
 // https://www.w3.org/TR/uievents/#events-focus-types
 
 /// The attributes HTML knows, by their field names (`_` for `-`: `accept_charset` is
-/// `accept-charset`): the elements each is on (`on`; none for every element) and the set of
-/// values it takes (`set`). An element's field named here, for an element it is on, is that
-/// attribute (`html.graph`, "attributes"); a library adds its own with a statement about a
-/// field of it (`html_attributes.hx_post: { set: Str };`, `htmx.graph`). Event handler
-/// content attributes (`onclick`) are none of them: an element takes the browser's events
-/// its `match event` names.
+/// `accept-charset`), each with the elements it is on (`on`; none for every element). An
+/// element's field named here, for an element it is on, is that attribute (`is_attribute`);
+/// its value is typed by the rules below. A library adds its own with a statement about a
+/// field of it, with the set its values are in (`html_attributes.hx_swap: { set: HxSwap };`,
+/// `htmx.graph`). Event handler content attributes (`onclick`) are none of them: an element
+/// takes the browser's events its `match event` names.
 html_attributes: {
-    abbr:            { on: ["th"], set: Number | Str },
-    accept:          { on: ["input"], set: Str },
-    accept_charset:  { on: ["form"], set: Str },
-    accesskey:       { set: Tokens },
-    action:          { on: ["form"], set: Str },
-    allow:           { on: ["iframe"], set: Str },
-    allowfullscreen: { on: ["iframe"], set: Bool },
-    alpha:           { on: ["input"], set: Bool },
-    alt:             { on: ["area", "img", "input"], set: Number | Str },
-    as:              { on: ["link"], set: Str },
-    async:           { on: ["script"], set: Bool },
-    autocapitalize:  { set: "on" | "off" | "none" | "sentences" | "words" | "characters" },
-    autocomplete:    { on: ["form", "input", "select", "textarea"], set: Str },
-    autocorrect:     { set: Bool | "on" | "off" },
-    autofocus:       { set: Bool },
-    autoplay:        { on: ["audio", "video"], set: Bool },
-    blocking:        { on: ["link", "script", "style"], set: Tokens },
-    charset:         { on: ["meta"], set: "utf-8" },
-    checked:         { on: ["input"], set: Bool },
-    cite:            { on: ["blockquote", "del", "ins", "q"], set: Str },
-    class:           { set: Tokens },
-    closedby:        { on: ["dialog"], set: "any" | "closerequest" | "none" },
-    color:           { on: ["link"], set: Str },
-    colorspace:      { on: ["input"], set: "limited-srgb" | "display-p3" },
-    cols:            { on: ["textarea"], set: Nat },
-    colspan:         { on: ["td", "th"], set: Nat },
-    command:         { on: ["button"], set: Str },
-    commandfor:      { on: ["button"], set: Str },
-    content:         { on: ["meta"], set: Number | Str },
-    contenteditable: { set: Bool | "true" | "false" | "plaintext-only" },
-    controls:        { on: ["audio", "img", "video"], set: Bool },
-    coords:          { on: ["area"], set: Str },
-    crossorigin:     { on: ["audio", "img", "link", "script", "video"], set: Bool | "anonymous" | "use-credentials" },
-    customelementregistry: { set: Bool },
-    data:            { on: ["object"], set: Str },
-    datetime:        { on: ["del", "ins", "time"], set: Str },
-    decoding:        { on: ["img"], set: "sync" | "async" | "auto" },
-    default:         { on: ["track"], set: Bool },
-    defer:           { on: ["script"], set: Bool },
-    dir:             { set: "ltr" | "rtl" | "auto" },
-    dirname:         { on: ["input", "textarea"], set: Number | Str },
-    disabled:        { on: ["button", "fieldset", "input", "link", "optgroup", "option", "select", "textarea"], set: Bool },
-    download:        { on: ["a", "area"], set: Number | Str },
-    draggable:       { set: "true" | "false" },
-    enctype:         { on: ["form"], set: "application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain" },
-    enterkeyhint:    { set: "enter" | "done" | "go" | "next" | "previous" | "search" | "send" },
-    fetchpriority:   { on: ["img", "link", "script"], set: "auto" | "high" | "low" },
-    for:             { on: ["label", "output", "template"], set: Number | Tokens },
-    form:            { on: ["button", "fieldset", "input", "object", "output", "select", "textarea"], set: Str },
-    formaction:      { on: ["button", "input"], set: Str },
-    formenctype:     { on: ["button", "input"], set: "application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain" },
-    formmethod:      { on: ["button", "input"], set: "get" | "post" | "dialog" },
-    formnovalidate:  { on: ["button", "input"], set: Bool },
-    formtarget:      { on: ["button", "input"], set: Str },
-    headers:         { on: ["td", "th"], set: Tokens },
-    headingoffset:   { set: Nat },
-    headingreset:    { set: Bool },
-    height:          { on: ["canvas", "embed", "iframe", "img", "input", "object", "source", "video"], set: Nat },
-    hidden:          { set: Bool | "until-found" | "hidden" },
-    high:            { on: ["meter"], set: Number },
-    href:            { on: ["a", "area", "base", "link"], set: Str },
-    hreflang:        { on: ["a", "link"], set: Str },
-    http_equiv:      { on: ["meta"], set: "content-type" | "default-style" | "refresh" | "x-ua-compatible" | "content-security-policy" },
-    id:              { set: Number | Str },
-    imagesizes:      { on: ["link"], set: Str },
-    imagesrcset:     { on: ["link"], set: Str },
-    inert:           { set: Bool },
-    inputmode:       { set: "none" | "text" | "tel" | "email" | "url" | "numeric" | "decimal" | "search" },
-    integrity:       { on: ["link", "script"], set: Number | Str },
-    is:              { set: Str },
-    ismap:           { on: ["img"], set: Bool },
-    itemid:          { set: Str },
-    itemprop:        { set: Tokens },
-    itemref:         { set: Tokens },
-    itemscope:       { set: Bool },
-    itemtype:        { set: Tokens },
-    kind:            { on: ["track"], set: "subtitles" | "captions" | "descriptions" | "chapters" | "metadata" },
-    label:           { on: ["optgroup", "option", "track"], set: Number | Str },
-    lang:            { set: Str },
-    list:            { on: ["input"], set: Str },
-    loading:         { on: ["audio", "iframe", "img", "video"], set: "lazy" | "eager" },
-    loop:            { on: ["audio", "video"], set: Bool },
-    low:             { on: ["meter"], set: Number },
-    max:             { on: ["input", "meter", "progress"], set: Number | Str },
-    maxlength:       { on: ["input", "textarea"], set: Nat },
-    media:           { on: ["link", "meta", "source", "style"], set: Str },
-    method:          { on: ["form"], set: "get" | "post" | "dialog" },
-    min:             { on: ["input", "meter"], set: Number | Str },
-    minlength:       { on: ["input", "textarea"], set: Nat },
-    multiple:        { on: ["input", "select"], set: Bool },
-    muted:           { on: ["audio", "video"], set: Bool },
-    name:            { on: ["button", "details", "fieldset", "form", "iframe", "input", "map", "meta", "object", "output", "select", "slot", "textarea"], set: Number | Str },
-    nomodule:        { on: ["script"], set: Bool },
-    nonce:           { set: Number | Str },
-    novalidate:      { on: ["form"], set: Bool },
-    open:            { on: ["details", "dialog"], set: Bool },
-    optimum:         { on: ["meter"], set: Number },
-    pattern:         { on: ["input"], set: Str },
-    ping:            { on: ["a", "area"], set: Tokens },
-    placeholder:     { on: ["input", "textarea"], set: Number | Str },
-    playsinline:     { on: ["video"], set: Bool },
-    popover:         { set: Bool | "auto" | "manual" | "hint" },
-    popovertarget:   { on: ["button", "input"], set: Str },
-    popovertargetaction: { on: ["button", "input"], set: "toggle" | "show" | "hide" },
-    poster:          { on: ["video"], set: Str },
-    preload:         { on: ["audio", "video"], set: Bool | "none" | "metadata" | "auto" },
-    readonly:        { on: ["input", "textarea"], set: Bool },
-    referrerpolicy:  { on: ["a", "area", "iframe", "img", "link", "script"], set: Str },
-    rel:             { on: ["a", "area", "link"], set: Tokens },
-    required:        { on: ["input", "select", "textarea"], set: Bool },
-    reversed:        { on: ["ol"], set: Bool },
-    role:            { set: Tokens },
-    rows:            { on: ["textarea"], set: Nat },
-    rowspan:         { on: ["td", "th"], set: Nat },
-    sandbox:         { on: ["iframe"], set: Tokens },
-    scope:           { on: ["th"], set: "row" | "col" | "rowgroup" | "colgroup" },
-    selected:        { on: ["option"], set: Bool },
-    shadowrootclonable: { on: ["template"], set: Bool },
-    shadowrootcustomelementregistry: { on: ["template"], set: Bool },
-    shadowrootdelegatesfocus: { on: ["template"], set: Bool },
-    shadowrootmode:  { on: ["template"], set: "open" | "closed" },
-    shadowrootserializable: { on: ["template"], set: Bool },
-    shadowrootslotassignment: { on: ["template"], set: "named" | "manual" },
-    shape:           { on: ["area"], set: "circle" | "default" | "poly" | "rect" },
-    size:            { on: ["input", "select"], set: Nat },
-    sizes:           { on: ["img", "link", "source"], set: Tokens },
-    slot:            { set: Number | Str },
-    span:            { on: ["col", "colgroup"], set: Nat },
-    spellcheck:      { set: Bool | "true" | "false" },
-    src:             { on: ["audio", "embed", "iframe", "img", "input", "script", "source", "track", "video"], set: Str },
-    srcdoc:          { on: ["iframe"], set: Str },
-    srclang:         { on: ["track"], set: Str },
-    srcset:          { on: ["img", "source"], set: Str },
-    start:           { on: ["ol"], set: Int },
-    step:            { on: ["input"], set: Number | "any" },
-    style:           { set: Str },
-    switch:          { on: ["input"], set: Bool },
-    tabindex:        { set: Int },
-    target:          { on: ["a", "area", "base", "form"], set: Str },
-    title:           { set: Number | Str },
-    translate:       { set: Bool | "yes" | "no" },
-    type:            { on: ["a", "button", "embed", "input", "link", "object", "ol", "script", "source"], set: Str },
-    usemap:          { on: ["img"], set: Str },
-    value:           { on: ["button", "data", "input", "li", "meter", "option", "progress"], set: Number | Str },
-    width:           { on: ["canvas", "embed", "iframe", "img", "input", "object", "source", "video"], set: Nat },
-    wrap:            { on: ["textarea"], set: "soft" | "hard" },
-    writingsuggestions: { set: Bool | "true" | "false" },
+    abbr:            { on: ["th"] },
+    accept:          { on: ["input"] },
+    accept_charset:  { on: ["form"] },
+    accesskey:       {},
+    action:          { on: ["form"] },
+    allow:           { on: ["iframe"] },
+    allowfullscreen: { on: ["iframe"] },
+    alpha:           { on: ["input"] },
+    alt:             { on: ["area", "img", "input"] },
+    as:              { on: ["link"] },
+    async:           { on: ["script"] },
+    autocapitalize:  {},
+    autocomplete:    { on: ["form", "input", "select", "textarea"] },
+    autocorrect:     {},
+    autofocus:       {},
+    autoplay:        { on: ["audio", "video"] },
+    blocking:        { on: ["link", "script", "style"] },
+    charset:         { on: ["meta"] },
+    checked:         { on: ["input"] },
+    cite:            { on: ["blockquote", "del", "ins", "q"] },
+    class:           {},
+    closedby:        { on: ["dialog"] },
+    color:           { on: ["link"] },
+    colorspace:      { on: ["input"] },
+    cols:            { on: ["textarea"] },
+    colspan:         { on: ["td", "th"] },
+    command:         { on: ["button"] },
+    commandfor:      { on: ["button"] },
+    content:         { on: ["meta"] },
+    contenteditable: {},
+    controls:        { on: ["audio", "img", "video"] },
+    coords:          { on: ["area"] },
+    crossorigin:     { on: ["audio", "img", "link", "script", "video"] },
+    customelementregistry: {},
+    data:            { on: ["object"] },
+    datetime:        { on: ["del", "ins", "time"] },
+    decoding:        { on: ["img"] },
+    default:         { on: ["track"] },
+    defer:           { on: ["script"] },
+    dir:             {},
+    dirname:         { on: ["input", "textarea"] },
+    disabled:        { on: ["button", "fieldset", "input", "link", "optgroup", "option", "select", "textarea"] },
+    download:        { on: ["a", "area"] },
+    draggable:       {},
+    enctype:         { on: ["form"] },
+    enterkeyhint:    {},
+    fetchpriority:   { on: ["img", "link", "script"] },
+    for:             { on: ["label", "output", "template"] },
+    form:            { on: ["button", "fieldset", "input", "object", "output", "select", "textarea"] },
+    formaction:      { on: ["button", "input"] },
+    formenctype:     { on: ["button", "input"] },
+    formmethod:      { on: ["button", "input"] },
+    formnovalidate:  { on: ["button", "input"] },
+    formtarget:      { on: ["button", "input"] },
+    headers:         { on: ["td", "th"] },
+    headingoffset:   {},
+    headingreset:    {},
+    height:          { on: ["canvas", "embed", "iframe", "img", "input", "object", "source", "video"] },
+    hidden:          {},
+    high:            { on: ["meter"] },
+    href:            { on: ["a", "area", "base", "link"] },
+    hreflang:        { on: ["a", "link"] },
+    http_equiv:      { on: ["meta"] },
+    id:              {},
+    imagesizes:      { on: ["link"] },
+    imagesrcset:     { on: ["link"] },
+    inert:           {},
+    inputmode:       {},
+    integrity:       { on: ["link", "script"] },
+    is:              {},
+    ismap:           { on: ["img"] },
+    itemid:          {},
+    itemprop:        {},
+    itemref:         {},
+    itemscope:       {},
+    itemtype:        {},
+    kind:            { on: ["track"] },
+    label:           { on: ["optgroup", "option", "track"] },
+    lang:            {},
+    list:            { on: ["input"] },
+    loading:         { on: ["audio", "iframe", "img", "video"] },
+    loop:            { on: ["audio", "video"] },
+    low:             { on: ["meter"] },
+    max:             { on: ["input", "meter", "progress"] },
+    maxlength:       { on: ["input", "textarea"] },
+    media:           { on: ["link", "meta", "source", "style"] },
+    method:          { on: ["form"] },
+    min:             { on: ["input", "meter"] },
+    minlength:       { on: ["input", "textarea"] },
+    multiple:        { on: ["input", "select"] },
+    muted:           { on: ["audio", "video"] },
+    name:            { on: ["button", "details", "fieldset", "form", "iframe", "input", "map", "meta", "object", "output", "select", "slot", "textarea"] },
+    nomodule:        { on: ["script"] },
+    nonce:           {},
+    novalidate:      { on: ["form"] },
+    open:            { on: ["details", "dialog"] },
+    optimum:         { on: ["meter"] },
+    pattern:         { on: ["input"] },
+    ping:            { on: ["a", "area"] },
+    placeholder:     { on: ["input", "textarea"] },
+    playsinline:     { on: ["video"] },
+    popover:         {},
+    popovertarget:   { on: ["button", "input"] },
+    popovertargetaction: { on: ["button", "input"] },
+    poster:          { on: ["video"] },
+    preload:         { on: ["audio", "video"] },
+    readonly:        { on: ["input", "textarea"] },
+    referrerpolicy:  { on: ["a", "area", "iframe", "img", "link", "script"] },
+    rel:             { on: ["a", "area", "link"] },
+    required:        { on: ["input", "select", "textarea"] },
+    reversed:        { on: ["ol"] },
+    role:            {},
+    rows:            { on: ["textarea"] },
+    rowspan:         { on: ["td", "th"] },
+    sandbox:         { on: ["iframe"] },
+    scope:           { on: ["th"] },
+    selected:        { on: ["option"] },
+    shadowrootclonable: { on: ["template"] },
+    shadowrootcustomelementregistry: { on: ["template"] },
+    shadowrootdelegatesfocus: { on: ["template"] },
+    shadowrootmode:  { on: ["template"] },
+    shadowrootserializable: { on: ["template"] },
+    shadowrootslotassignment: { on: ["template"] },
+    shape:           { on: ["area"] },
+    size:            { on: ["input", "select"] },
+    sizes:           { on: ["img", "link", "source"] },
+    slot:            {},
+    span:            { on: ["col", "colgroup"] },
+    spellcheck:      {},
+    src:             { on: ["audio", "embed", "iframe", "img", "input", "script", "source", "track", "video"] },
+    srcdoc:          { on: ["iframe"] },
+    srclang:         { on: ["track"] },
+    srcset:          { on: ["img", "source"] },
+    start:           { on: ["ol"] },
+    step:            { on: ["input"] },
+    style:           {},
+    switch:          { on: ["input"] },
+    tabindex:        {},
+    target:          { on: ["a", "area", "base", "form"] },
+    title:           {},
+    translate:       {},
+    type:            { on: ["a", "button", "embed", "input", "link", "object", "ol", "script", "source"] },
+    usemap:          { on: ["img"] },
+    value:           { on: ["button", "data", "input", "li", "meter", "option", "progress"] },
+    width:           { on: ["canvas", "embed", "iframe", "img", "input", "object", "source", "video"] },
+    wrap:            { on: ["textarea"] },
+    writingsuggestions: {},
 };
+
+/// The sets of the attributes every element has, a rule over their names that `Element` is
+/// narrowed by: one outside its set does not build.
+GlobalAttributes[k: "accesskey" | "autocapitalize" | "autocorrect" | "autofocus" | "class" | "contenteditable" | "customelementregistry" | "dir" | "draggable" | "enterkeyhint" | "headingoffset" | "headingreset" | "hidden" | "id" | "inert" | "inputmode" | "is" | "itemid" | "itemprop" | "itemref" | "itemscope" | "itemtype" | "lang" | "nonce" | "popover" | "role" | "slot" | "spellcheck" | "style" | "tabindex" | "title" | "translate" | "writingsuggestions"]: match k {
+    "accesskey"             => Tokens,
+    "autocapitalize"        => "on" | "off" | "none" | "sentences" | "words" | "characters",
+    "autocorrect"           => Bool | "on" | "off",
+    "autofocus"             => Bool,
+    "class"                 => Tokens,
+    "contenteditable"       => Bool | "true" | "false" | "plaintext-only",
+    "customelementregistry" => Bool,
+    "dir"                   => "ltr" | "rtl" | "auto",
+    "draggable"             => "true" | "false",
+    "enterkeyhint"          => "enter" | "done" | "go" | "next" | "previous" | "search" | "send",
+    "headingoffset"         => Nat,
+    "headingreset"          => Bool,
+    "hidden"                => Bool | "until-found" | "hidden",
+    "id"                    => Number | Id | Str,
+    "inert"                 => Bool,
+    "inputmode"             => "none" | "text" | "tel" | "email" | "url" | "numeric" | "decimal" | "search",
+    "is"                    => Str,
+    "itemid"                => Str,
+    "itemprop"              => Tokens,
+    "itemref"               => Tokens,
+    "itemscope"             => Bool,
+    "itemtype"              => Tokens,
+    "lang"                  => Str,
+    "nonce"                 => Number | Str,
+    "popover"               => Bool | "auto" | "manual" | "hint",
+    "role"                  => Tokens,
+    "slot"                  => Number | Str,
+    "spellcheck"            => Bool | "true" | "false",
+    "style"                 => Str,
+    "tabindex"              => Int,
+    "title"                 => Number | Str,
+    "translate"             => Bool | "yes" | "no",
+    "writingsuggestions"    => Bool | "true" | "false",
+};
+
+/// The sets of `a`'s own attributes.
+AAttributes[k: "download" | "href" | "hreflang" | "ping" | "referrerpolicy" | "rel" | "target" | "type"]: match k {
+    "download"       => Number | Str,
+    "href"           => Str,
+    "hreflang"       => Str,
+    "ping"           => Tokens,
+    "referrerpolicy" => Str,
+    "rel"            => Tokens,
+    "target"         => Str,
+    "type"           => Str,
+};
+a: AAttributes;
+
+/// The sets of `abbr`'s own attributes.
+AbbrAttributes[k: "title"]: match k {
+    "title" => Number | Str,
+};
+abbr: AbbrAttributes;
+
+/// The sets of `audio`'s own attributes.
+AudioAttributes[k: "autoplay" | "controls" | "crossorigin" | "loading" | "loop" | "muted" | "preload" | "src"]: match k {
+    "autoplay"    => Bool,
+    "controls"    => Bool,
+    "crossorigin" => Bool | "anonymous" | "use-credentials",
+    "loading"     => "lazy" | "eager",
+    "loop"        => Bool,
+    "muted"       => Bool,
+    "preload"     => Bool | "none" | "metadata" | "auto",
+    "src"         => Str,
+};
+audio: AudioAttributes;
+
+/// The sets of `blockquote`'s own attributes.
+BlockquoteAttributes[k: "cite"]: match k {
+    "cite" => Str,
+};
+blockquote: BlockquoteAttributes;
+
+/// The sets of `button`'s own attributes.
+ButtonAttributes[k: "command" | "commandfor" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "name" | "popovertarget" | "popovertargetaction" | "type" | "value"]: match k {
+    "command"             => Str,
+    "commandfor"          => Str,
+    "disabled"            => Bool,
+    "form"                => Str,
+    "formaction"          => Str,
+    "formenctype"         => "application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain",
+    "formmethod"          => "get" | "post" | "dialog",
+    "formnovalidate"      => Bool,
+    "formtarget"          => Str,
+    "name"                => Number | Str,
+    "popovertarget"       => Str,
+    "popovertargetaction" => "toggle" | "show" | "hide",
+    "type"                => "submit" | "reset" | "button",
+    "value"               => Number | Str,
+};
+button: ButtonAttributes;
+
+/// The sets of `canvas`'s own attributes.
+CanvasAttributes[k: "height" | "width"]: match k {
+    "height" => Nat,
+    "width"  => Nat,
+};
+canvas: CanvasAttributes;
+
+/// The sets of `details`'s own attributes.
+DetailsAttributes[k: "name" | "open"]: match k {
+    "name" => Number | Str,
+    "open" => Bool,
+};
+details: DetailsAttributes;
+
+/// The sets of `dialog`'s own attributes.
+DialogAttributes[k: "closedby" | "open"]: match k {
+    "closedby" => "any" | "closerequest" | "none",
+    "open"     => Bool,
+};
+dialog: DialogAttributes;
+
+/// The sets of `fieldset`'s own attributes.
+FieldsetAttributes[k: "disabled" | "form" | "name"]: match k {
+    "disabled" => Bool,
+    "form"     => Str,
+    "name"     => Number | Str,
+};
+fieldset: FieldsetAttributes;
+
+/// The sets of `form`'s own attributes.
+FormAttributes[k: "accept_charset" | "action" | "autocomplete" | "enctype" | "method" | "name" | "novalidate" | "target"]: match k {
+    "accept_charset" => Str,
+    "action"         => Str,
+    "autocomplete"   => "on" | "off",
+    "enctype"        => "application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain",
+    "method"         => "get" | "post" | "dialog",
+    "name"           => Number | Str,
+    "novalidate"     => Bool,
+    "target"         => Str,
+};
+form: FormAttributes;
+
+/// The sets of `iframe`'s own attributes.
+IframeAttributes[k: "allow" | "allowfullscreen" | "height" | "loading" | "name" | "referrerpolicy" | "sandbox" | "src" | "srcdoc" | "width"]: match k {
+    "allow"           => Str,
+    "allowfullscreen" => Bool,
+    "height"          => Nat,
+    "loading"         => "lazy" | "eager",
+    "name"            => Str,
+    "referrerpolicy"  => Str,
+    "sandbox"         => Tokens,
+    "src"             => Str,
+    "srcdoc"          => Str,
+    "width"           => Nat,
+};
+iframe: IframeAttributes;
+
+/// The sets of `img`'s own attributes.
+ImgAttributes[k: "alt" | "controls" | "crossorigin" | "decoding" | "fetchpriority" | "height" | "ismap" | "loading" | "referrerpolicy" | "sizes" | "src" | "srcset" | "usemap" | "width"]: match k {
+    "alt"            => Number | Str,
+    "controls"       => Bool,
+    "crossorigin"    => Bool | "anonymous" | "use-credentials",
+    "decoding"       => "sync" | "async" | "auto",
+    "fetchpriority"  => "auto" | "high" | "low",
+    "height"         => Nat,
+    "ismap"          => Bool,
+    "loading"        => "lazy" | "eager",
+    "referrerpolicy" => Str,
+    "sizes"          => Str,
+    "src"            => Str,
+    "srcset"         => Str,
+    "usemap"         => Str,
+    "width"          => Nat,
+};
+img: ImgAttributes;
+
+/// The sets of `input`'s own attributes.
+InputAttributes[k: "accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"]: match k {
+    "accept"              => Str,
+    "alpha"               => Bool,
+    "alt"                 => Number | Str,
+    "autocomplete"        => Str,
+    "checked"             => Bool,
+    "colorspace"          => "limited-srgb" | "display-p3",
+    "dirname"             => Number | Str,
+    "disabled"            => Bool,
+    "form"                => Str,
+    "formaction"          => Str,
+    "formenctype"         => "application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain",
+    "formmethod"          => "get" | "post" | "dialog",
+    "formnovalidate"      => Bool,
+    "formtarget"          => Str,
+    "height"              => Nat,
+    "list"                => Str,
+    "max"                 => Number | Str,
+    "maxlength"           => Nat,
+    "min"                 => Number | Str,
+    "minlength"           => Nat,
+    "multiple"            => Bool,
+    "name"                => Number | Str,
+    "pattern"             => Str,
+    "placeholder"         => Number | Str,
+    "popovertarget"       => Str,
+    "popovertargetaction" => "toggle" | "show" | "hide",
+    "readonly"            => Bool,
+    "required"            => Bool,
+    "size"                => Nat,
+    "src"                 => Str,
+    "step"                => Number | "any",
+    "switch"              => Bool,
+    "title"               => Number | Str,
+    "type"                => Str,
+    "value"               => Number | Str,
+    "width"               => Nat,
+};
+input: InputAttributes;
+
+/// The sets of `label`'s own attributes.
+LabelAttributes[k: "for"]: match k {
+    "for" => Str,
+};
+label: LabelAttributes;
+
+/// The sets of `li`'s own attributes.
+LiAttributes[k: "value"]: match k {
+    "value" => Int,
+};
+li: LiAttributes;
+
+/// The sets of `link`'s own attributes.
+LinkAttributes[k: "as" | "blocking" | "color" | "crossorigin" | "disabled" | "fetchpriority" | "href" | "hreflang" | "imagesizes" | "imagesrcset" | "integrity" | "media" | "referrerpolicy" | "rel" | "sizes" | "title" | "type"]: match k {
+    "as"             => Str,
+    "blocking"       => Tokens,
+    "color"          => Str,
+    "crossorigin"    => Bool | "anonymous" | "use-credentials",
+    "disabled"       => Bool,
+    "fetchpriority"  => "auto" | "high" | "low",
+    "href"           => Str,
+    "hreflang"       => Str,
+    "imagesizes"     => Str,
+    "imagesrcset"    => Str,
+    "integrity"      => Number | Str,
+    "media"          => Str,
+    "referrerpolicy" => Str,
+    "rel"            => Tokens,
+    "sizes"          => Tokens,
+    "title"          => Number | Str,
+    "type"           => Str,
+};
+link: LinkAttributes;
+
+/// The sets of `meta`'s own attributes.
+MetaAttributes[k: "charset" | "content" | "http_equiv" | "media" | "name"]: match k {
+    "charset"    => "utf-8",
+    "content"    => Number | Str,
+    "http_equiv" => "content-type" | "default-style" | "refresh" | "x-ua-compatible" | "content-security-policy",
+    "media"      => Str,
+    "name"       => Number | Str,
+};
+meta: MetaAttributes;
+
+/// The sets of `meter`'s own attributes.
+MeterAttributes[k: "high" | "low" | "max" | "min" | "optimum" | "value"]: match k {
+    "high"    => Number,
+    "low"     => Number,
+    "max"     => Number,
+    "min"     => Number,
+    "optimum" => Number,
+    "value"   => Number,
+};
+meter: MeterAttributes;
+
+/// The sets of `ol`'s own attributes.
+OlAttributes[k: "reversed" | "start" | "type"]: match k {
+    "reversed" => Bool,
+    "start"    => Int,
+    "type"     => "1" | "a" | "A" | "i" | "I",
+};
+ol: OlAttributes;
+
+/// The sets of `optgroup`'s own attributes.
+OptgroupAttributes[k: "disabled" | "label"]: match k {
+    "disabled" => Bool,
+    "label"    => Number | Str,
+};
+optgroup: OptgroupAttributes;
+
+/// The sets of `option`'s own attributes.
+OptionAttributes[k: "disabled" | "label" | "selected" | "value"]: match k {
+    "disabled" => Bool,
+    "label"    => Number | Str,
+    "selected" => Bool,
+    "value"    => Number | Str,
+};
+option: OptionAttributes;
+
+/// The sets of `output`'s own attributes.
+OutputAttributes[k: "for" | "form" | "name"]: match k {
+    "for"  => Tokens,
+    "form" => Str,
+    "name" => Number | Str,
+};
+output: OutputAttributes;
+
+/// The sets of `progress`'s own attributes.
+ProgressAttributes[k: "max" | "value"]: match k {
+    "max"   => Number,
+    "value" => Number,
+};
+progress: ProgressAttributes;
+
+/// The sets of `q`'s own attributes.
+QAttributes[k: "cite"]: match k {
+    "cite" => Str,
+};
+q: QAttributes;
+
+/// The sets of `script`'s own attributes.
+ScriptAttributes[k: "async" | "blocking" | "crossorigin" | "defer" | "fetchpriority" | "integrity" | "nomodule" | "referrerpolicy" | "src" | "type"]: match k {
+    "async"          => Bool,
+    "blocking"       => Tokens,
+    "crossorigin"    => Bool | "anonymous" | "use-credentials",
+    "defer"          => Bool,
+    "fetchpriority"  => "auto" | "high" | "low",
+    "integrity"      => Number | Str,
+    "nomodule"       => Bool,
+    "referrerpolicy" => Str,
+    "src"            => Str,
+    "type"           => Str,
+};
+script: ScriptAttributes;
+
+/// The sets of `select`'s own attributes.
+SelectAttributes[k: "autocomplete" | "disabled" | "form" | "multiple" | "name" | "required" | "size"]: match k {
+    "autocomplete" => Str,
+    "disabled"     => Bool,
+    "form"         => Str,
+    "multiple"     => Bool,
+    "name"         => Number | Str,
+    "required"     => Bool,
+    "size"         => Nat,
+};
+select: SelectAttributes;
+
+/// The sets of `source`'s own attributes.
+SourceAttributes[k: "height" | "media" | "sizes" | "src" | "srcset" | "type" | "width"]: match k {
+    "height" => Nat,
+    "media"  => Str,
+    "sizes"  => Str,
+    "src"    => Str,
+    "srcset" => Str,
+    "type"   => Str,
+    "width"  => Nat,
+};
+source: SourceAttributes;
+
+/// The sets of `style`'s own attributes.
+StyleAttributes[k: "blocking" | "media" | "title"]: match k {
+    "blocking" => Tokens,
+    "media"    => Str,
+    "title"    => Number | Str,
+};
+style: StyleAttributes;
+
+/// The sets of `td`'s own attributes.
+TdAttributes[k: "colspan" | "headers" | "rowspan"]: match k {
+    "colspan" => Nat,
+    "headers" => Tokens,
+    "rowspan" => Nat,
+};
+td: TdAttributes;
+
+/// The sets of `template`'s own attributes.
+TemplateAttributes[k: "for" | "shadowrootclonable" | "shadowrootcustomelementregistry" | "shadowrootdelegatesfocus" | "shadowrootmode" | "shadowrootserializable" | "shadowrootslotassignment"]: match k {
+    "for"                             => Number | Str,
+    "shadowrootclonable"              => Bool,
+    "shadowrootcustomelementregistry" => Bool,
+    "shadowrootdelegatesfocus"        => Bool,
+    "shadowrootmode"                  => "open" | "closed",
+    "shadowrootserializable"          => Bool,
+    "shadowrootslotassignment"        => "named" | "manual",
+};
+template: TemplateAttributes;
+
+/// The sets of `textarea`'s own attributes.
+TextareaAttributes[k: "autocomplete" | "cols" | "dirname" | "disabled" | "form" | "maxlength" | "minlength" | "name" | "placeholder" | "readonly" | "required" | "rows" | "wrap"]: match k {
+    "autocomplete" => Str,
+    "cols"         => Nat,
+    "dirname"      => Number | Str,
+    "disabled"     => Bool,
+    "form"         => Str,
+    "maxlength"    => Nat,
+    "minlength"    => Nat,
+    "name"         => Number | Str,
+    "placeholder"  => Number | Str,
+    "readonly"     => Bool,
+    "required"     => Bool,
+    "rows"         => Nat,
+    "wrap"         => "soft" | "hard",
+};
+textarea: TextareaAttributes;
+
+/// The sets of `th`'s own attributes.
+ThAttributes[k: "abbr" | "colspan" | "headers" | "rowspan" | "scope"]: match k {
+    "abbr"    => Number | Str,
+    "colspan" => Nat,
+    "headers" => Tokens,
+    "rowspan" => Nat,
+    "scope"   => "row" | "col" | "rowgroup" | "colgroup",
+};
+th: ThAttributes;
+
+/// The sets of `time`'s own attributes.
+TimeAttributes[k: "datetime"]: match k {
+    "datetime" => Str,
+};
+time: TimeAttributes;
+
+/// The sets of `video`'s own attributes.
+VideoAttributes[k: "autoplay" | "controls" | "crossorigin" | "height" | "loading" | "loop" | "muted" | "playsinline" | "poster" | "preload" | "src" | "width"]: match k {
+    "autoplay"    => Bool,
+    "controls"    => Bool,
+    "crossorigin" => Bool | "anonymous" | "use-credentials",
+    "height"      => Nat,
+    "loading"     => "lazy" | "eager",
+    "loop"        => Bool,
+    "muted"       => Bool,
+    "playsinline" => Bool,
+    "poster"      => Str,
+    "preload"     => Bool | "none" | "metadata" | "auto",
+    "src"         => Str,
+    "width"       => Nat,
+};
+video: VideoAttributes;
 
 /// The browser's events every HTML element can take (the standard's event handler content
 /// attributes on "HTML elements", without `on`, and UI Events' focus events that pass up
@@ -396,8 +826,9 @@ html_events: [
 
 // ---- attributes ------------------------------------------------------------------------
 
-/// The names of the attributes the table knows (a library's among them).
-attribute_names: (data: { struct: html_attributes }).names;
+/// The names of the attributes the table knows (a library's among them): its members but what
+/// every struct has (its `self`).
+attribute_names: [k for [k, _] in html_attributes for keep in match k is in every_struct { true => [], false => [k] }];
 
 /// A field's name as an attribute's: `_` is `-` (`data_row` is `data-row`); a quoted name
 /// (`"data-row"`) as it is.
@@ -453,13 +884,18 @@ is_attribute: { element: Str, field: Str, value: match field {
     _                          => false,
 } };
 
-/// `given`, the value of the attribute `field`, when it is in the set the table (or ARIA's rule,
-/// `PatternAttributes`) gives it: one outside it does not build. An ARIA `Bool` is a text
-/// (`aria-hidden="true"`).
+/// `given`, the value of the attribute `field`, as it is written: an ARIA `Bool` is a text
+/// (`aria-hidden="true"`), and an attribute a library adds with the set its values are in
+/// (`htmx.graph`'s `hx_swap: { set: HxSwap }`) refuses one outside it. (HTML's own are typed by
+/// rules on the elements, `GlobalAttributes` and each element's, as ARIA's by
+/// `PatternAttributes`: a value outside its set does not build where it is given.)
 attribute_checked: { field: Str, given: _, value: match field {
     AriaName                  => match given { yes: Bool => f"{yes}", _ => given },
     PatternName               => given,
-    known: in attribute_names => match given is html_attributes[known].set { true => given, false => never },
+    known: in attribute_names => match html_attributes[known] {
+        { set: values } => match given is values { true => given, false => never },
+        _               => given,
+    },
     _                         => given,
 } };
 
@@ -546,24 +982,25 @@ attributes_of: { el: {}, element: Str,
 /// The attributes of an element (`el`) as texts of HTML: ` name="value"` (the value escaped
 /// where it is put in), or ` name` alone for `true`: `attributes_of`, written out.
 attrs_of: { el: {}, element: Str,
-    attrs: [
-        ..[
-            attr
-            for [field, given] in el
-            for attr in match [field == "events", (is_attribute: { element, field }).value] {
-                [true, _] => [Html: f" hears"],
-                [_, true] => (attribute_pair: { field, given }).html,
-                _         => [],
-            }
-        ],
-        ..[
-            attr
-            for more in [x for ["x_attrs", x] in el]
-            for [field, given] in more
-            for keep in match field is in every_struct { true => [], false => [field] }
-            for attr in (written_pair: { name: (attr_name: { field }).name, given }).html
-        ],
+    // (two lists side by side, not one: each is worked out a member at a time, and a list
+    // made of two whose lengths are not known yet would be a set of many lists)
+    own: [
+        attr
+        for [field, given] in el
+        for attr in match [field == "events", (is_attribute: { element, field }).value] {
+            [true, _] => [Html: f" hears"],
+            [_, true] => (attribute_pair: { field, given }).html,
+            _         => [],
+        }
     ],
+    more: [
+        attr
+        for x in [x for ["x_attrs", x] in el]
+        for [field, given] in x
+        for keep in match field is in every_struct { true => [], false => [field] }
+        for attr in (written_pair: { name: (attr_name: { field }).name, given }).html
+    ],
+    attrs: [own, more],
 };
 
 // ---- changing the page in place --------------------------------------------------------
@@ -693,10 +1130,15 @@ unplaced: { commands: _, hook: match commands {
 /// (`shown_field`), its `events` as none when it is a handler (so that it is written `hears`,
 /// which the host writes with its address), and what is inside it as plain nodes.
 plain_element: { el: { element: Str },
-    fields[name
+    // (an `id` that is an identity, the language's, is no attribute: a plain node keeps it as
+    // its `address`, what the browser knows it by, so that it is data a watch remembers whole,
+    // not a thing read at its place)
+    shown: [
+        [match [name, given] { ["id", _: Id] => "address", _ => name }, given]
         for [name, given] in el
         for keep in match (shown_field: { element: el.element, name }).value { true => [name], false => [] }
-    ]: match name { "events" => [], _ => given },
+    ],
+    fields[name for [name, held] in shown]: match name { "events" => [], _ => held },
     node: {
         ..fields,
         inner:  [(plain_node: { content: one }).node for one in (inside_of: { el }).nodes],
@@ -725,7 +1167,7 @@ shown_field: { element: Str, name: Str, value: match name {
     _                                    => (is_attribute: { element, field: name }).value,
 } };
 /// The fields `Element` is written with: its own and `Html`'s.
-element_fields: (data: { struct: Element }).names;
+element_fields: [k for [k, _] in Element for keep in match k is in every_struct { true => [], false => [k] }];
 /// Plain nodes (`plain_node`) of the list `nodes`, as `plain` (a name apart from `nodes`,
 /// the list given).
 plain_nodes: { nodes: List,
@@ -734,11 +1176,13 @@ plain_nodes: { nodes: List,
 /// What is inside an element, as nodes.
 inside_of: { el: {}, nodes: (nodes_of: { content: [inside for ["inner", inside] in el] }).nodes };
 
-/// What an element is known by among its neighbours: its `key`, else its `id`, else `None`.
+/// What an element is known by among its neighbours: its `key`, else its `id` (or, as a plain
+/// node keeps an identity, its `address`), else `None`.
 known_by: { node: _, value: match node {
-    { key: by_key } => by_key,
-    { id: by_id }   => by_id,
-    _               => None,
+    { key: by_key }          => by_key,
+    { id: by_id }            => by_id,
+    { address: by_address }  => by_address,
+    _                        => None,
 } };
 
 /// The step that names `node` at `place` among its neighbours: by what it is known by,

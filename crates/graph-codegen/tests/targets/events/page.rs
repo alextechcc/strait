@@ -55,7 +55,7 @@ use std::collections::BTreeMap;
 /// The program this is the target of (`crates/graph/tests/programs/events/page.graph`).
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-Counter: { plus: button: EventHandler: { id, events: [Click; _], body: f"{count}" }, count: plus.events.len };
+Counter: { plus: button: EventHandler: { id, events: [Click; _], inner: f"{count}" }, count: plus.events.len };
 counter: Counter: { id };
 
 Milestone: { id, count: Int };
@@ -64,21 +64,21 @@ ten: EventHandler: { id,
     send: match event { Changed: { watched: counter.count >= 10, new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
 title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
-Row: {
-    title:    Str,
+Row: li: {
+    words:    Str,
     done_box: input: EventHandler: { id, type: "checkbox", checked: done, events: [Change; _] },
-    remove:   button: EventHandler: { id, events: [Click; _], body: "×" },
+    remove:   button: EventHandler: { id, events: [Click; _], inner: "×" },
     done:     done_box.events.len % 2 == 1,
     deleted:  remove.events.len > 0,
-    view:     li: { body: [done_box, title, remove] },
+    inner:    [done_box, words, remove],
 };
-todos: {
-    rows:  OrderedMap: { pairs: [[n, Row: { id: id[n], title: k.target.value }] for [n, k] in title_box.events.reversed.enumerated] },
+todos: ul: {
+    rows:  OrderedMap: { pairs: [[n, Row: { id: id[n], words: k.target.value }] for [n, k] in title_box.events.reversed.enumerated] },
     kept:  OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
-    view:  ul: { body: keyed_rows: { rows: kept } },
+    inner: keyed_rows: { rows: kept },
 };
 
-page: BrowserPage: { id, view: div: { body: [counter.plus, title_box, todos.view] } };
+page: BrowserPage: { id, inner: div: { inner: [counter.plus, title_box, todos] } };
 "#;
 
 /// `connected` (`html.graph`'s list of the browsers that open the page), along a path.

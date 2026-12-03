@@ -78,8 +78,8 @@ fn the_evaluator_and_rust_agree() {
 mod badge {
     graph::graph! {
         include "../graph-html/html.graph";
-        Badge: (Closed: { fields: Component: { label: Str, view: span: { class: "badge", body: label } } }).value;
-        card: { label: Str, page: (div: { body: [Badge: { label }] }).html };
+        Badge: (Closed: { fields: span: { label: Str, class: "badge", inner: label } }).value;
+        card: { label: Str, page: (div: { inner: [Badge: { label }] }).html };
         card.build.visible: true;
     }
 }
@@ -89,8 +89,8 @@ fn a_component_narrowed_by_closed_writes_what_the_evaluator_writes() {
     let html = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph-html/html.graph");
     let src = format!(
         "include {html:?};\n\
-         Badge: (Closed: {{ fields: Component: {{ label: Str, view: span: {{ class: \"badge\", body: label }} }} }}).value;\n\
-         card: {{ label: Str, page: (div: {{ body: [Badge: {{ label }}] }}).html }};\n\
+         Badge: (Closed: {{ fields: span: {{ label: Str, class: \"badge\", inner: label }} }}).value;\n\
+         card: {{ label: Str, page: (div: {{ inner: [Badge: {{ label }}] }}).html }};\n\
          v: (card: {{ label: \"a<b\" }}).page;"
     );
     let want = value(&src, "v");

@@ -1,7 +1,9 @@
 //! `html.graph`, the HTML library in the book's notation: elements as structs, each `Html`
-//! with its text in `html`, and the daisyUI components.
+//! with its text in `html`, the attributes HTML knows at the top level (a table generated from
+//! the standard), and the daisyUI components, each the element it styles.
 
 const HTML: &str = include_str!("../../html.graph");
+const HTMX: &str = include_str!("../../htmx.graph");
 
 fn program(src: &str) -> Result<graph_compiler::book::BookProgram, String> {
     graph_compiler::Source::text(&format!("{HTML}\n{src}"))
@@ -18,15 +20,20 @@ fn show(src: &str, expr: &str) -> String {
 /// The HTML of the element `expr`.
 fn html(src: &str, expr: &str) -> String {
     let text = show(src, &format!("({expr}).html"));
-    // the view writes a text as the language does: take the quotes and the escapes off
+    // the value is written as the language writes a text: take the quotes and the escapes off
     let inner = &text[1..text.len() - 1];
     inner.replace("\\\"", "\"").replace("\\\\", "\\")
+}
+
+/// `htmx.graph`'s statements, for a program that is `html.graph` and it in one text.
+fn htmx() -> String {
+    HTMX.replace("include \"html.graph\";", "")
 }
 
 #[test]
 fn an_element_is_a_struct_shaped_like_its_html() {
     assert_eq!(
-        html("name: \"Ann\";", "p: { class: \"lead\", body: h1: { body: f\"Hello {name}\" } }"),
+        html("name: \"Ann\";", "p: { class: \"lead\", inner: h1: { inner: f\"Hello {name}\" } }"),
         "<p class=\"lead\"><h1>Hello Ann</h1></p>"
     );
 }
@@ -35,14 +42,29 @@ fn an_element_is_a_struct_shaped_like_its_html() {
 fn a_text_is_escaped_where_it_is_written_and_an_html_is_not() {
     // nobody who writes the page escapes anything
     assert_eq!(
-        html("typed: \"<b>Tom & \\\"Jerry\\\"</b>\";", "p: { title: typed, body: typed }"),
+        html("typed: \"<b>Tom & \\\"Jerry\\\"</b>\";", "p: { title: typed, inner: typed }"),
         "<p title=\"&lt;b&gt;Tom &amp; &quot;Jerry&quot;&lt;/b&gt;\">&lt;b&gt;Tom &amp; &quot;Jerry&quot;&lt;/b&gt;</p>"
     );
     // an `Html` is finished text (book section 10)
     assert_eq!(
-        html("part: Html: f\"<b>{1 + 1}</b>\";", "p: { body: [\"a < b \", part] }"),
+        html("part: Html: f\"<b>{1 + 1}</b>\";", "p: { inner: [\"a < b \", part] }"),
         "<p>a &lt; b <b>2</b></p>"
     );
+}
+
+/// A field is an attribute when the table of the standard's attributes in `html.graph` names it
+/// for every element or for that one (the table is what `cargo graph html-attributes` writes
+/// from `standard/`: `cargo-graph`'s test of the command checks it); every other field is the
+/// element's own and never written, so a component's fields cannot leak into the page.
+#[test]
+fn only_the_attributes_html_knows_for_an_element_are_written() {
+    assert_eq!(
+        html("", "div: { placeholder: \"no\", colour: \"red\", done: true, title: \"tip\", inner: \"x\" }"),
+        "<div title=\"tip\">x</div>"
+    );
+    assert_eq!(html("", "input: { placeholder: \"name\", required: true, done: true }"), "<input placeholder=\"name\" required>");
+    assert_eq!(show("", "(is_attribute: { element: \"input\", field: \"placeholder\" }).value"), "true");
+    assert_eq!(show("", "(is_attribute: { element: \"div\", field: \"placeholder\" }).value"), "false");
 }
 
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
@@ -53,11 +75,11 @@ mod slow {
     #[ignore = "slow: the full tier"]
     fn what_is_inside_is_a_text_a_number_an_element_or_a_list_of_them() {
         assert_eq!(
-            html("", "ul: { body: [li: { body: w } for w in [\"a\", \"b\"]] }"),
+            html("", "ul: { inner: [li: { inner: w } for w in [\"a\", \"b\"]] }"),
             "<ul><li>a</li><li>b</li></ul>"
         );
         assert_eq!(
-            html("", "p: { body: [\"n = \", 42, br, [\"nested \", b: { body: \"list\" }]] }"),
+            html("", "p: { inner: [\"n = \", 42, br, [\"nested \", b: { inner: \"list\" }]] }"),
             "<p>n = 42<br>nested <b>list</b></p>"
         );
         // nothing inside, and the elements that never have anything inside
@@ -68,14 +90,15 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn a_field_is_an_attribute_named_with_dashes() {
-        // `_` is `-`; a name is the attribute's, a word of the language too (`for`)
+        // `_` is `-`; a name is the attribute's, a word of the language too (`for`, `type`)
         assert_eq!(
-            html("", "input: { type: \"number\", min: 0, max: 10, data_user_id: \"u1\", hx_post: \"/save\" }"),
-            "<input data-user-id=\"u1\" hx-post=\"/save\" max=\"10\" min=\"0\" type=\"number\">"
+            html("", "input: { type: \"number\", min: 0, max: 10, data_user_id: \"u1\" }"),
+            "<input data-user-id=\"u1\" max=\"10\" min=\"0\" type=\"number\">"
         );
-        assert_eq!(html("", "label: { for: \"q\", body: \"Find\" }"), "<label for=\"q\">Find</label>");
-        // a quoted name is written as it is
-        assert_eq!(html("", "div: { \"data-row\": \"4\", \"x_y\": \"z\" }"), "<div data-row=\"4\" x-y=\"z\"></div>");
+        assert_eq!(html("", "label: { for: \"q\", inner: \"Find\" }"), "<label for=\"q\">Find</label>");
+        assert_eq!(html("", "form: { accept_charset: \"UTF-8\" }"), "<form accept-charset=\"UTF-8\"></form>");
+        // a quoted name is written as it is; one no library knows goes in `x_attrs`
+        assert_eq!(html("", "div: { \"data-row\": \"4\", x_attrs: { \"x_y\": \"z\" } }"), "<div data-row=\"4\" x-y=\"z\"></div>");
         // `true` is written alone, `false` is left out
         assert_eq!(
             html("", "input: { type: \"checkbox\", checked: true, disabled: false }"),
@@ -86,19 +109,55 @@ mod slow {
 
     #[test]
     #[ignore = "slow: the full tier"]
-    fn an_attribute_with_a_set_refuses_what_is_outside_it() {
+    fn classes_and_attributes_no_library_knows() {
+        // a list of class names, with a space between each two and the empty ones left out
+        assert_eq!(html("", "p: { class: [\"a\", \"\", \"b\"] }"), "<p class=\"a b\"></p>");
+        assert_eq!(html("", "p: { class: [] }"), "<p></p>");
+        // what no library knows, written after the rest, as given
         assert_eq!(
-            html("", "button: { hx_post: \"/x\", hx_swap: \"morph\", body: \"Go\" }"),
-            "<button hx-post=\"/x\" hx-swap=\"morph\">Go</button>"
+            html("", "button: { type: \"button\", x_attrs: { \"my-flag\": true, data_x: 3 }, inner: \"Go\" }"),
+            "<button type=\"button\" data-x=\"3\" my-flag>Go</button>"
         );
-        let wrong = program("asked: (button: { hx_swap: \"morf\", body: \"Go\" }).html;");
-        assert!(wrong.is_err(), "`hx_swap: \"morf\"` builds");
-        let wrong = program("asked: (form: { method: \"push\" }).html;");
-        assert!(wrong.is_err(), "`method: \"push\"` builds");
+        // event handler attributes are none of the table's: no `onclick`
+        assert_eq!(html("", "button: { onclick: \"alert(1)\", inner: \"Go\" }"), "<button>Go</button>");
+    }
+
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn an_attribute_with_a_set_refuses_what_is_outside_it() {
+        for wrong in [
+            "form: { method: \"push\" }",
+            "img: { loading: \"soon\" }",
+            "input: { checked: \"yes\" }",
+            "td: { colspan: \"two\" }",
+            "div: { dir: \"up\" }",
+        ] {
+            assert!(program(&format!("asked: ({wrong}).html;")).is_err(), "`{wrong}` builds");
+        }
+        assert_eq!(html("", "img: { loading: \"lazy\", src: \"/a.png\" }"), "<img loading=\"lazy\" src=\"/a.png\">");
+        assert_eq!(html("", "td: { colspan: 2 }"), "<td colspan=\"2\"></td>");
+        // a keyword set with the empty string takes `true`: the attribute written alone
+        assert_eq!(html("", "div: { hidden: true }"), "<div hidden></div>");
+        assert_eq!(html("", "div: { hidden: \"until-found\" }"), "<div hidden=\"until-found\"></div>");
+    }
+
+    /// `htmx.graph` adds htmx's attributes to the table, so that a program that includes it
+    /// writes them at the top level, checked as HTML's are.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn htmx_graph_adds_its_attributes_to_the_table() {
+        let src = format!("{}\nasked: (button: {{ hx_post: \"/x\", hx_swap: \"morph\", inner: \"Go\" }}).html;", htmx());
+        let p = program(&src).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(p.show("asked").unwrap(), "\"<button hx-post=\\\"/x\\\" hx-swap=\\\"morph\\\">Go</button>\"");
+        let wrong = format!("{}\nasked: (button: {{ hx_swap: \"morf\" }}).html;", htmx());
+        assert!(program(&wrong).is_err(), "`hx_swap: \"morf\"` builds");
+        // without it, `hx_post` is no attribute HTML knows: it goes in `x_attrs`
+        assert_eq!(html("", "button: { hx_post: \"/x\" }"), "<button></button>");
+        assert_eq!(html("", "button: { x_attrs: { hx_post: \"/x\" } }"), "<button hx-post=\"/x\"></button>");
     }
 
     /// HTML's attributes named by a pattern are typed by `html.graph`'s rules over names
-    /// (`PatternAttributes`): `data_…` a text, `aria_…` the set ARIA gives it, else a text.
+    /// (`PatternAttributes`): `data_…` a text or a number, `aria_…` the set ARIA gives it.
     #[test]
     #[ignore = "slow: the full tier"]
     fn attributes_named_by_a_pattern_are_typed_by_rules() {
@@ -110,40 +169,41 @@ mod slow {
             html("", "input: { aria_live: \"polite\", aria_level: 2, aria_checked: \"mixed\" }"),
             "<input aria-checked=\"mixed\" aria-level=\"2\" aria-live=\"polite\">"
         );
-        for wrong in ["div: { aria_live: \"loud\" }", "div: { aria_hidden: \"yes\" }", "div: { aria_level: \"two\" }", "div: { data_row: 4 }", "div: { aria_label: true }"] {
+        for wrong in ["div: { aria_live: \"loud\" }", "div: { aria_hidden: \"yes\" }", "div: { aria_level: \"two\" }", "div: { aria_label: true }"] {
             assert!(program(&format!("asked: ({wrong}).html;")).is_err(), "`{wrong}` builds");
         }
     }
 
     #[test]
     #[ignore = "slow: the full tier"]
-    fn a_body_holding_what_is_not_html_does_not_build() {
-        for wrong in ["p: { body: true }", r#"p: { body: ["a", Missing] }"#, "div: { body: None }"] {
+    fn an_inner_holding_what_is_not_html_does_not_build() {
+        for wrong in ["p: { inner: true }", r#"p: { inner: ["a", Missing] }"#, "div: { inner: None }"] {
             assert!(program(&format!("asked: ({wrong}).html;")).is_err(), "`{wrong}` builds");
         }
     }
 
     #[test]
     #[ignore = "slow: the full tier"]
-    fn a_text_is_escaped_in_a_body_and_in_a_hole_and_html_is_not_escaped_twice() {
+    fn a_text_is_escaped_in_an_inner_and_in_a_hole_and_html_is_not_escaped_twice() {
         let src = r#"evil: "<script>alert(1)</script>";"#;
-        assert_eq!(html(src, "p: { body: evil }"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
+        assert_eq!(html(src, "p: { inner: evil }"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
         assert_eq!(html(src, r#"Html: f"<b>{evil}</b>""#), "<b>&lt;script&gt;alert(1)&lt;/script&gt;</b>");
-        // an `Html` in a hole, or in a body, is put in as it is
-        let src = r#"amp: "&"; bold: Html: f"<b>{amp}</b>"; item: li: { body: "<i>" };"#;
+        // an `Html` in a hole, or in an `inner`, is put in as it is
+        let src = r#"amp: "&"; bold: Html: f"<b>{amp}</b>"; item: li: { inner: "<i>" };"#;
         assert_eq!(html(src, r#"Html: f"<p>{bold}</p>""#), "<p><b>&amp;</b></p>");
         assert_eq!(html(src, r#"Html: f"<ul>{item}</ul>""#), "<ul><li>&lt;i&gt;</li></ul>");
-        assert_eq!(html(src, "p: { body: bold }"), "<p><b>&amp;</b></p>");
+        assert_eq!(html(src, "p: { inner: bold }"), "<p><b>&amp;</b></p>");
         // a number in a hole keeps its format
         assert_eq!(html("x: 2.25;", r#"Html: f"<i>{x:.1}</i>""#), "<i>2.2</i>");
     }
 
     #[test]
     #[ignore = "slow: the full tier"]
-    fn anything_with_a_view_goes_where_an_element_goes() {
-        let src = "Shout: Component: { words: Str, view: strong: { body: words.upper } };";
-        assert_eq!(html(src, r#"p: { body: ["He said ", Shout: { words: "hi" }] }"#), "<p>He said <strong>HI</strong></p>");
-        assert_eq!(html(src, r#"Shout: { words: "hi" }"#), "<strong>HI</strong>");
+    fn a_component_is_the_element_it_narrows() {
+        // its own fields are in no table, so they are never written: only what it shows is
+        let src = "Shout: strong: { words: Str, inner: words.upper };";
+        assert_eq!(html(src, r#"p: { inner: ["He said ", Shout: { words: "hi" }] }"#), "<p>He said <strong>HI</strong></p>");
+        assert_eq!(html(src, r#"Shout: { words: "hi", title: "loud" }"#), "<strong title=\"loud\">HI</strong>");
     }
 
     #[test]
@@ -151,26 +211,27 @@ mod slow {
     fn components_write_daisyui_classes() {
         assert_eq!(html("", "btn"), "<button class=\"btn\"></button>");
         assert_eq!(
-            html("", "{ ..btn, color: \"primary\", size: \"lg\", look: \"outline\", class: \"w-full\", body: \"Save\" }"),
+            html("", "{ ..btn, color: \"primary\", scale: \"lg\", look: \"outline\", more_classes: [\"w-full\"], inner: \"Save\" }"),
             "<button class=\"btn btn-primary btn-lg btn-outline w-full\">Save</button>"
         );
+        // the attributes HTML knows are written on the copy as on any element
         assert_eq!(
-            html("", "{ ..btn, body: \"Save\", attrs: { id: \"save\", hx_post: \"/save\", hx_swap: \"none\" } }"),
-            "<button class=\"btn\" hx-post=\"/save\" hx-swap=\"none\" id=\"save\">Save</button>"
+            html("", "{ ..btn, inner: \"Save\", id: \"save\", type: \"submit\", x_attrs: { hx_post: \"/save\" } }"),
+            "<button class=\"btn\" id=\"save\" type=\"submit\" hx-post=\"/save\">Save</button>"
         );
-        assert_eq!(html("", "{ ..badge, color: \"accent\", body: 3 }"), "<span class=\"badge badge-accent\">3</span>");
+        assert_eq!(html("", "{ ..badge, color: \"accent\", inner: 3 }"), "<span class=\"badge badge-accent\">3</span>");
         assert_eq!(
-            html("", "{ ..alert, color: \"warning\", look: \"soft\", body: \"Careful\" }"),
+            html("", "{ ..alert, color: \"warning\", look: \"soft\", inner: \"Careful\" }"),
             "<div class=\"alert alert-warning alert-soft\" role=\"alert\">Careful</div>"
         );
         assert_eq!(
-            html("", "{ ..card, title: \"Hi\", body: p: { body: \"there\" }, actions: [{ ..btn, body: \"OK\" }] }"),
+            html("", "{ ..card, heading: \"Hi\", content: p: { inner: \"there\" }, actions: [{ ..btn, inner: \"OK\" }] }"),
             "<div class=\"card bg-base-100 shadow-sm\"><div class=\"card-body\"><h2 class=\"card-title\">Hi</h2><p>there</p>\
          <div class=\"card-actions justify-end\"><button class=\"btn\">OK</button></div></div></div>"
         );
         // a part left empty is not written
         assert_eq!(
-            html("", "{ ..card, body: \"x\" }"),
+            html("", "{ ..card, content: \"x\" }"),
             "<div class=\"card bg-base-100 shadow-sm\"><div class=\"card-body\">x</div></div>"
         );
         assert_eq!(
@@ -182,12 +243,12 @@ mod slow {
             "<div class=\"tabs tabs-lift\" role=\"tablist\"><a class=\"tab tab-active\" href=\"/a\" role=\"tab\">A</a><a class=\"tab\" href=\"/b\" role=\"tab\">B</a></div>"
         );
         assert_eq!(
-            html("", "{ ..data_table, head: [\"n\", \"word\"], rows: [[1, \"one\"], [2, \"two\"]], zebra: true, size: \"sm\" }"),
+            html("", "{ ..data_table, head: [\"n\", \"word\"], rows: [[1, \"one\"], [2, \"two\"]], zebra: true, scale: \"sm\" }"),
             "<div class=\"overflow-x-auto\"><table class=\"table table-zebra table-sm\"><thead><tr><th>n</th><th>word</th></tr></thead>\
          <tbody><tr><td>1</td><td>one</td></tr><tr><td>2</td><td>two</td></tr></tbody></table></div>"
         );
         assert_eq!(
-            html("", "{ ..text_input, name: \"q\", label: \"Find\", color: \"primary\" }"),
+            html("", "{ ..text_input, name: \"q\", words: \"Find\", color: \"primary\" }"),
             "<label class=\"input input-primary\"><span class=\"label\">Find</span><input name=\"q\" placeholder=\"\" type=\"text\" value=\"\"></label>"
         );
         assert_eq!(
@@ -198,24 +259,29 @@ mod slow {
             html("", "{ ..toggle, name: \"on\", checked: true, color: \"success\" }"),
             "<input checked class=\"toggle toggle-success\" name=\"on\" type=\"checkbox\">"
         );
-        assert_eq!(html("", "{ ..checkbox, name: \"ok\", size: \"xs\" }"), "<input class=\"checkbox checkbox-xs\" name=\"ok\" type=\"checkbox\">");
+        assert_eq!(html("", "{ ..checkbox, name: \"ok\", scale: \"xs\" }"), "<input class=\"checkbox checkbox-xs\" name=\"ok\" type=\"checkbox\">");
         assert_eq!(
-            html("", "{ ..modal, id: \"ask\", title: \"Sure?\", body: \"It cannot be undone.\" }"),
+            html("", "{ ..modal, id: \"ask\", heading: \"Sure?\", content: \"It cannot be undone.\" }"),
             "<dialog class=\"modal\" id=\"ask\"><div class=\"modal-box\"><h3 class=\"text-lg font-bold\">Sure?</h3>It cannot be undone.\
          <div class=\"modal-action\"><form method=\"dialog\"><button class=\"btn\">Close</button></form></div></div></dialog>"
         );
+        // a modal is opened by HTML's invoker commands, no script
         assert_eq!(
-            html("", "{ ..stats, body: [{ ..stat, title: \"Users\", value: 3, desc: \"today\" }] }"),
+            html("", "button: { command: \"show-modal\", commandfor: \"ask\", inner: \"Open\" }"),
+            "<button command=\"show-modal\" commandfor=\"ask\">Open</button>"
+        );
+        assert_eq!(
+            html("", "{ ..stats, inner: [{ ..stat, heading: \"Users\", amount: 3, note: \"today\" }] }"),
             "<div class=\"stats shadow\"><div class=\"stat\"><div class=\"stat-title\">Users</div><div class=\"stat-value\">3</div><div class=\"stat-desc\">today</div></div></div>"
         );
         assert_eq!(
             html("", "{ ..progress_bar, value: 30, color: \"accent\" }"),
             "<progress class=\"progress progress-accent\" max=\"100\" value=\"30\"></progress>"
         );
-        assert_eq!(html("", "{ ..loading, look: \"dots\", size: \"lg\" }"), "<span class=\"loading loading-dots loading-lg\"></span>");
-        assert_eq!(html("", "{ ..divider, body: \"or\" }"), "<div class=\"divider\">or</div>");
+        assert_eq!(html("", "{ ..loading, look: \"dots\", scale: \"lg\" }"), "<span class=\"loading loading-dots loading-lg\"></span>");
+        assert_eq!(html("", "{ ..divider, inner: \"or\" }"), "<div class=\"divider\">or</div>");
         assert_eq!(
-            html("", "{ ..navbar, start: a: { href: \"/\", body: \"Home\" } }"),
+            html("", "{ ..navbar, start: a: { href: \"/\", inner: \"Home\" } }"),
             "<div class=\"navbar bg-base-100 shadow-sm\"><div class=\"navbar-start\"><a href=\"/\">Home</a></div>\
          <div class=\"navbar-center\"></div><div class=\"navbar-end\"></div></div>"
         );
@@ -226,7 +292,7 @@ mod slow {
     fn a_wrong_variant_does_not_build() {
         for wrong in [
             "{ ..btn, color: \"prinary\" }",
-            "{ ..btn, size: \"huge\" }",
+            "{ ..btn, scale: \"huge\" }",
             "{ ..badge, look: \"link\" }",
             "{ ..alert, color: \"primary\" }",
             "{ ..tabs, look: \"outline\" }",
@@ -236,7 +302,7 @@ mod slow {
             assert!(program(&format!("asked: {wrong};")).is_err(), "`{wrong}` builds");
         }
         // the right ones do
-        program("asked: [{ ..btn, color: \"primary\" }, { ..btn, size: \"xl\" }, { ..alert, color: \"error\" }];").unwrap_or_else(|e| panic!("{e}"));
+        program("asked: [{ ..btn, color: \"primary\" }, { ..btn, scale: \"xl\" }, { ..alert, color: \"error\" }];").unwrap_or_else(|e| panic!("{e}"));
     }
 
     /// The escaping of `html.graph` (`esc`), written once in the language, agrees with the Rust
@@ -256,16 +322,16 @@ mod slow {
 
     #[test]
     #[ignore = "slow: the full tier"]
-    fn an_attribute_or_a_body_chosen_as_the_page_runs_builds() {
-        // a Bool attribute that arrives (`checked: on`), and a `body` that is a `match` between
+    fn an_attribute_or_an_inner_chosen_as_the_page_runs_builds() {
+        // a Bool attribute that arrives (`checked: on`), and an `inner` that is a `match` between
         // two lists of elements on a value that arrives: each is worked out when compiling for
         // a value not known, and written out for each value
-        let src = "tick: { on: Bool, view: input: { type: \"checkbox\", checked: on } };\n\
-               row: { editing: Bool, view: li: { body: match editing {\n\
-                   true  => [p: { body: \"a\" }],\n\
-                   false => [span: { body: \"b\" }, b: { body: \"c\" }],\n\
-               } } };\n\
-               both: { on: Bool, view: div: { body: [..match on { true => [], _ => [hr] }, br] } };";
+        let src = "tick: input: { on: Bool, type: \"checkbox\", checked: on };\n\
+               row: li: { editing: Bool, inner: match editing {\n\
+                   true  => [p: { inner: \"a\" }],\n\
+                   false => [span: { inner: \"b\" }, b: { inner: \"c\" }],\n\
+               } };\n\
+               both: div: { on: Bool, inner: [..match on { true => [], _ => [hr] }, br] };";
         // (the set of each once its inputs are given, as the REPL's `:type` asks it: read in
         // the program, a field nobody narrows is its whole set, OPEN_QUESTIONS 95; a text with
         // holes is in the texts its written pieces say, here its tags)
@@ -273,33 +339,33 @@ mod slow {
             .over_inputs()
             .evaluate()
             .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(p.type_of("tick.view.html").unwrap(), "r\"<input(?s:.*)>\"");
-        for (path, tag) in [("row.view.html", "li"), ("both.view.html", "div")] {
+        assert_eq!(p.type_of("tick.html").unwrap(), "r\"<input(?s:.*)>\"");
+        for (path, tag) in [("row.html", "li"), ("both.html", "div")] {
             let t = p.type_of(path).unwrap();
             assert!(t.starts_with(&format!("r\"<{tag}>")) && t.ends_with(&format!("</{tag}>\"")), "{path}: {t}");
         }
-        assert_eq!(html(src, "(tick: { on: true }).view"), "<input checked type=\"checkbox\">");
-        assert_eq!(html(src, "(tick: { on: false }).view"), "<input type=\"checkbox\">");
-        assert_eq!(html(src, "(row: { editing: true }).view"), "<li><p>a</p></li>");
-        assert_eq!(html(src, "(row: { editing: false }).view"), "<li><span>b</span><b>c</b></li>");
-        assert_eq!(html(src, "(both: { on: false }).view"), "<div><hr><br></div>");
+        assert_eq!(html(src, "(tick: { on: true })"), "<input checked type=\"checkbox\">");
+        assert_eq!(html(src, "(tick: { on: false })"), "<input type=\"checkbox\">");
+        assert_eq!(html(src, "(row: { editing: true })"), "<li><p>a</p></li>");
+        assert_eq!(html(src, "(row: { editing: false })"), "<li><span>b</span><b>c</b></li>");
+        assert_eq!(html(src, "(both: { on: false })"), "<div><hr><br></div>");
     }
 }
 
 #[test]
 fn an_element_is_html_and_its_html_is_made_from_what_is_inside_it() {
     // every element is in `Html`, and so is a text of HTML; a struct with a field `html` is not
-    let src = r#"list: ul: { id: "list", body: [li: { key: "k7", body: "x" }, li: { body: "y" }] };"#;
+    let src = r#"list: ul: { id: "list", inner: [li: { key: "k7", inner: "x" }, li: { inner: "y" }] };"#;
     assert_eq!(show(src, r#"[list is Html, (Html: f"<br>") is Html, { html: "<br>" } is Html]"#), "[true, true, false]");
     // the top element's `html` is the whole tree, each child written as its own `html`;
     // `key` is not written out
     assert_eq!(html(src, "list"), r#"<ul id="list"><li>x</li><li>y</li></ul>"#);
-    assert_eq!(show(src, "list.body[0].html"), r#""<li>x</li>""#);
+    assert_eq!(show(src, "list.inner[0].html"), r#""<li>x</li>""#);
 }
 
 #[test]
 fn a_document_loads_the_vendored_styles_and_nothing_from_elsewhere() {
-    let page = html_of_document("{ ..document, title: \"Tom & Jerry\", body: h1: { body: \"Hi\" } }");
+    let page = html_of_document("{ ..document, title: \"Tom & Jerry\", content: h1: { inner: \"Hi\" } }");
     assert!(page.starts_with("<!doctype html><html data-theme=\"light\" lang=\"en\"><head><meta charset=\"utf-8\">"), "{page}");
     assert!(page.contains("<title>Tom &amp; Jerry</title>"), "{page}");
     assert!(page.contains("<link href=\"/assets/daisyui.css\" rel=\"stylesheet\">"), "{page}");

@@ -85,7 +85,7 @@ fn joined(alts: &[String]) -> String {
             "Nat" => !has("Int") && !has("Number"),
             "Int" => !has("Number"),
             "Str" => !has("Tokens"),
-            "Bool" | "Number" | "Tokens" => true,
+            "Bool" | "Number" | "Tokens" | "Id" => true,
             _ => !has("Str") && !has("Tokens"),
         })
         .collect();
@@ -133,11 +133,53 @@ pub const BEGIN: &str = "// ---- the attributes and events HTML knows (generated
 /// The line it ends before.
 pub const END: &str = "// ---- end of the generated table ----------------------------------------------------";
 
-/// The table, from the snapshot in `folder/standard`.
-pub fn generate(folder: &Path) -> Result<String, String> {
+/// The elements `html.graph` defines, by their tags: the names written `name: Element: {
+/// element: "tag" };` (or `VoidElement`), each tag with its names.
+fn element_names(library: &str) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in library.lines() {
+        let Some((name, rest)) = line.split_once(": ") else { continue };
+        let Some(tag) = rest.strip_prefix("Element: { element: \"").or_else(|| rest.strip_prefix("VoidElement: { element: \"")) else { continue };
+        let Some(tag) = tag.strip_suffix("\" };") else { continue };
+        if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            out.entry(tag.to_string()).or_default().push(name.to_string());
+        }
+    }
+    out
+}
+
+/// The name of the rule that types the attributes of the element `tag`: `InputAttributes`.
+fn rule_name(tag: &str) -> String {
+    let mut cs = tag.chars();
+    match cs.next() {
+        Some(c) => format!("{}{}Attributes", c.to_ascii_uppercase(), cs.as_str()),
+        None => "Attributes".into(),
+    }
+}
+
+/// A rule over attribute names, each typed by its set (`GlobalAttributes[k: "class" | …]:
+/// match k { "class" => Tokens, … };`).
+fn rule(name: &str, sets: &BTreeMap<String, Vec<String>>) -> String {
+    let keys: Vec<String> = sets.keys().map(|k| format!("{k:?}")).collect();
+    let mut out = format!("{name}[k: {}]: match k {{\n", keys.join(" | "));
+    let width = sets.keys().map(|k| k.len() + 2).max().unwrap_or(0);
+    for (k, alts) in sets {
+        let key = format!("{k:?}");
+        out.push_str(&format!("    {key:width$} => {},\n", joined(alts), width = width));
+    }
+    out.push_str("};\n");
+    out
+}
+
+/// The table, from the snapshot in `folder/standard`, for the library `library` (the text of
+/// `html.graph`, whose elements are typed).
+pub fn generate(folder: &Path, library: &str) -> Result<String, String> {
     let standard = folder.join("standard");
-    // name → (elements, or None for every element; alternatives of its set)
-    let mut table: BTreeMap<String, (Option<Vec<String>>, Vec<String>)> = BTreeMap::new();
+    // name → the elements it is on (None for every element)
+    let mut table: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
+    // the sets of the attributes of every element, and of each element's own
+    let mut global: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut own: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
     let mut all = rows(&standard.join("attributes.tsv"))?;
     all.extend(rows(&standard.join("aria.tsv"))?);
     for row in all {
@@ -145,13 +187,26 @@ pub fn generate(folder: &Path) -> Result<String, String> {
             return Err(format!("attributes.tsv: a row of {} cells", row.len()));
         };
         let field = name.replace('-', "_");
-        let entry = table.entry(field).or_insert_with(|| (Some(Vec::new()), Vec::new()));
-        match (elements(on), &mut entry.0) {
-            (None, all) => *all = None,
-            (Some(tags), Some(had)) => had.extend(tags),
-            (Some(_), None) => {}
+        let entry = table.entry(field.clone()).or_insert_with(|| Some(Vec::new()));
+        match (elements(on), entry) {
+            (None, all) => {
+                *all = None;
+                global.entry(field).or_default().extend(value_set(value));
+            }
+            (Some(tags), had) => {
+                for t in &tags {
+                    own.entry(t.clone()).or_default().entry(field.clone()).or_default().extend(value_set(value));
+                }
+                if let Some(had) = had {
+                    had.extend(tags);
+                }
+            }
         }
-        entry.1.extend(value_set(value));
+    }
+    // (until question 136 the language's identity of a value that takes events is its `id` too:
+    // an `Id` there is that, and no attribute, `html.graph`'s `attribute_pair`)
+    if let Some(id) = global.get_mut("id") {
+        id.push("Id".into());
     }
     let mut events: Vec<String> = Vec::new();
     for file in ["events.tsv", "ui-events.tsv"] {
@@ -174,30 +229,44 @@ pub fn generate(folder: &Path) -> Result<String, String> {
     }
     out.push('\n');
     out.push_str("/// The attributes HTML knows, by their field names (`_` for `-`: `accept_charset` is\n");
-    out.push_str("/// `accept-charset`): the elements each is on (`on`; none for every element) and the set of\n");
-    out.push_str("/// values it takes (`set`). An element's field named here, for an element it is on, is that\n");
-    out.push_str("/// attribute (`html.graph`, \"attributes\"); a library adds its own with a statement about a\n");
-    out.push_str("/// field of it (`html_attributes.hx_post: { set: Str };`, `htmx.graph`). Event handler\n");
-    out.push_str("/// content attributes (`onclick`) are none of them: an element takes the browser's events\n");
-    out.push_str("/// its `match event` names.\n");
+    out.push_str("/// `accept-charset`), each with the elements it is on (`on`; none for every element). An\n");
+    out.push_str("/// element's field named here, for an element it is on, is that attribute (`is_attribute`);\n");
+    out.push_str("/// its value is typed by the rules below. A library adds its own with a statement about a\n");
+    out.push_str("/// field of it, with the set its values are in (`html_attributes.hx_swap: { set: HxSwap };`,\n");
+    out.push_str("/// `htmx.graph`). Event handler content attributes (`onclick`) are none of them: an element\n");
+    out.push_str("/// takes the browser's events its `match event` names.\n");
     out.push_str("html_attributes: {\n");
     // (names up to this long are lined up; a longer one is followed by one space)
     let width = 16;
-    for (name, (on, alts)) in &table {
-        let set = joined(alts);
+    for (name, on) in &table {
         let label = format!("{name}:");
         match on {
-            None => out.push_str(&format!("    {label:width$} {{ set: {set} }},\n", width = width)),
+            None => out.push_str(&format!("    {label:width$} {{}},\n", width = width)),
             Some(tags) => {
                 let mut tags = tags.clone();
                 tags.sort();
                 tags.dedup();
                 let tags: Vec<String> = tags.iter().map(|t| format!("{t:?}")).collect();
-                out.push_str(&format!("    {label:width$} {{ on: [{}], set: {set} }},\n", tags.join(", "), width = width));
+                out.push_str(&format!("    {label:width$} {{ on: [{}] }},\n", tags.join(", "), width = width));
             }
         }
     }
     out.push_str("};\n\n");
+    out.push_str("/// The sets of the attributes every element has, a rule over their names that `Element` is\n");
+    out.push_str("/// narrowed by: one outside its set does not build.\n");
+    out.push_str(&rule("GlobalAttributes", &global));
+    out.push('\n');
+    let names = element_names(library);
+    for (tag, sets) in &own {
+        let Some(defined) = names.get(tag) else { continue };
+        let r = rule_name(tag);
+        out.push_str(&format!("/// The sets of `{tag}`'s own attributes.\n"));
+        out.push_str(&rule(&r, sets));
+        for n in defined {
+            out.push_str(&format!("{n}: {r};\n"));
+        }
+        out.push('\n');
+    }
     out.push_str("/// The browser's events every HTML element can take (the standard's event handler content\n");
     out.push_str("/// attributes on \"HTML elements\", without `on`, and UI Events' focus events that pass up\n");
     out.push_str("/// to the elements around).\n");
@@ -228,18 +297,18 @@ pub fn html_attributes(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let text = match generate(&folder) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("{e}");
-            return 1;
-        }
-    };
     let path = folder.join("html.graph");
     let library = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("{}: {e}", path.display());
+            return 1;
+        }
+    };
+    let text = match generate(&folder, &library) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("{e}");
             return 1;
         }
     };

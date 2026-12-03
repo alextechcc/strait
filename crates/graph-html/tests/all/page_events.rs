@@ -1,7 +1,8 @@
-//! The page on events (DESIGN_EVENTS.md, case 11): `BrowserPage` watches each part of its `view`
-//! (a thing on each that hears `Changed`), and once an event and all it caused are handled,
-//! each part that changed sends the browser a `Patch` of the commands that turn the page it showed into the one it shows now. Each `Patch` is carried out on a page
-//! (`graph_html::patch::Dom`), and the page after it is the program's `view`.
+//! The page on events (DESIGN_EVENTS.md, case 11): `BrowserPage` watches each part of its
+//! `inner` (a thing on each that hears `Changed`), and once an event and all it caused are
+//! handled, each part that changed sends the browser a `Patch` of the commands that turn the
+//! page it showed into the one it shows now. Each `Patch` is carried out on a page
+//! (`graph_html::patch::Dom`), and the page after it is the program's `inner`.
 
 use graph_compiler::book::events::{App, Sent};
 use graph_html::commands;
@@ -9,33 +10,33 @@ use graph_html::patch::{Dom, Node};
 
 const HTML: &str = include_str!("../../html.graph");
 
-// cases 1, 2 and 7 on one page (case 11); the panel's button says where its event goes
+// cases 1, 2 and 7 on one page (case 11): the counter is a button that takes its own clicks;
+// the panel is a button that sends the counter an `Increment` at each of its clicks
 const PAGE: &str = r#"
-OnClick: { id };
 Increment: { id };
-Counter: EventHandler: Component: { events: [OnClick | Increment; _], count: events.len, view: button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
+Counter: EventHandler: button: { events: [Click | Increment; _], count: events.len, disabled: count >= 3, inner: f"{count}" };
 counter: Counter: { id };
-panel: Component: { view: button: { onclick: Increment: { to: counter }, body: "+1" } };
+panel: EventHandler: button: { id, send: match event { Click => Increment: { to: counter }, Init => None }, inner: "+1" };
 Load: { id, path: Str };
 Read: { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
-Viewer: EventHandler: Component: {
+Viewer: EventHandler: pre: {
     events:  [Load | ReadCompleted; _],
     send:    match event { l: Load => Read: { to: files, path: l.path }, _ => None },
-    view:    pre: { body: match event {
+    inner:   match event {
         l: Load          => f"loading {l.path}",
         r: ReadCompleted => r.contents,
         Init             => "",
-    } },
+    },
 };
 viewer: Viewer: { id };
-page: BrowserPage: { id, view: div: { body: [counter, panel, viewer] } };
+page: BrowserPage: { id, inner: div: { inner: [counter, panel, viewer] } };
 "#;
 
 /// The page as the program shows it now.
 fn shown(app: &mut App) -> Vec<Node> {
     let p = app.program().unwrap_or_else(|e| panic!("{e}"));
-    let h = p.eval_expr("page.view", &[]).unwrap_or_else(|e| panic!("{e}"));
+    let h = p.eval_expr("page.inner", &[]).unwrap_or_else(|e| panic!("{e}"));
     commands::nodes(p, &h).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -66,9 +67,9 @@ fn case_11_the_page_sends_what_changed() {
     carry_out(&mut app, &mut page, &first);
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 
-    // a click on the panel: its handler's event, to the counter: the counter's text changes,
-    // one `TextChange`, and nothing else
-    let out = app.handle("Increment: { to: counter }").unwrap();
+    // a click on the panel: the `Increment` it sends, to the counter: the counter's text
+    // changes, one `TextChange`, and nothing else
+    let out = app.handle("Click: { to: panel, target: { value: \"\", checked: false }, time_ms: 0 }").unwrap();
     assert_eq!(out.len(), 1, "{out:?}");
     assert!(out[0].to_string().contains("TextChange"), "{out:?}");
     assert!(carry_out(&mut app, &mut page, &out).is_empty());
@@ -88,7 +89,7 @@ fn case_11_the_page_sends_what_changed() {
 
     // the third click: the button is now `disabled`, one `AttributeChange`, and its text
     app.handle("Increment: { to: counter }").unwrap();
-    let out = app.handle("OnClick: { to: counter }").unwrap();
+    let out = app.handle("Click: { to: counter, target: { value: \"\", checked: false }, time_ms: 0 }").unwrap();
     let texts: Vec<String> = out.iter().map(|s| s.to_string()).collect();
     assert_eq!(out.len(), 2, "{texts:?}");
     assert!(texts[0].contains("AttributeChange") && texts[0].contains("disabled"), "{texts:?}");
@@ -102,28 +103,28 @@ fn case_11_the_page_sends_what_changed() {
     assert!(read.is_empty(), "{read:?}");
 }
 
-// two counters side by side: the page's `div` holds two buttons of one kind known by no key,
-// each holding a text, watched as one part (`inside_parts`' lines)
+// two counters side by side: the page's `div` holds two buttons that take events, each known
+// by its address (`data-at`), watched as one part (`inside_parts`, by keys)
 const COUNTERS_PAGE: &str = r#"
 Inc: { id };
-Counter: EventHandler: Component: { events: [Inc; _], count: events.len, view: button: { onclick: Inc, body: f"{count}" } };
+Counter: EventHandler: button: { events: [Inc; _], count: events.len, inner: f"{count}" };
 apples: Counter: { id };
 pears:  Counter: { id };
-page: BrowserPage: { id, view: div: { body: [apples, pears] } };
+page: BrowserPage: { id, inner: div: { inner: [apples, pears] } };
 "#;
 
 /// A click on a counter is one `TextChange` of its text, the first click too, when both
-/// counters showed `0` (the first look's buttons write the same HTML: neither is put in again).
+/// counters showed `0`: each is known by its address, so neither is put in again.
 #[test]
 fn each_click_on_a_counter_is_one_text_change_the_first_one_too() {
     use graph_html::patch::{Command, Step};
     let (mut app, first) = App::new(&format!("{HTML}\n{COUNTERS_PAGE}")).unwrap_or_else(|e| panic!("{e}"));
     let mut page = Dom::page::<Node>(&[]);
     carry_out(&mut app, &mut page, &first);
-    for (to, place, now) in [("apples", 0, "1"), ("apples", 0, "2"), ("pears", 1, "1"), ("pears", 1, "2"), ("apples", 0, "3")] {
+    for (to, now) in [("apples", "1"), ("apples", "2"), ("pears", "1"), ("pears", "2"), ("apples", "3")] {
         let out = app.handle(&format!("Inc: {{ to: {to} }}")).unwrap_or_else(|e| panic!("{e}"));
         let cmds = commands_sent(&mut app, &out);
-        let at = vec![Step::Place(0), Step::Place(place), Step::Place(0)];
+        let at = vec![Step::Place(0), Step::Key(to.into()), Step::Place(0)];
         assert_eq!(cmds, [Command::TextChange { at, text: now.into() }], "a click on {to}");
         carry_out(&mut app, &mut page, &out);
         assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled(), "after a click on {to}");
@@ -134,32 +135,33 @@ fn each_click_on_a_counter_is_one_text_change_the_first_one_too() {
 /// page watches as one part, so adding a row is one `Insertion` by key, and a row leaves by its
 /// `on_removed`; a row that stays asks for its own commands.
 const TODO_PAGE: &str = r#"
-Add: { id, title: Str };
+Add: { id, words: Str };
 Toggle: { id };
 Delete: { id };
-Row: EventHandler: Component: {
+Row: EventHandler: li: {
     events:  [Toggle | Delete; _],
-    title:   Str,
+    words:   Str,
     done:    [t for t: Toggle in events].len % 2 == 1,
     deleted: events is [.., Delete, ..],
-    view:    li: { on_removed: FadeOut: { ms: 200 }, body: [
-        input: { type: "checkbox", checked: done, onclick: Toggle },
-        span: { body: title },
-        button: { onclick: Delete, body: "x" },
-    ] },
+    on_removed: FadeOut: { ms: 200 },
+    inner: [
+        input: { type: "checkbox", checked: done },
+        span: { inner: words },
+        button: { inner: "x" },
+    ],
 };
-Todos: EventHandler: Component: {
+Todos: EventHandler: div: {
     events:  [Add; _],
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.title }] for added in events.reversed] },
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], words: added.words }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,
-    view: div: { body: [
-        h1: { body: f"{left} left" },
-        ul: { body: [li: { class: "head", body: "To do" }, keyed_rows: { rows: kept }] },
-    ] },
+    inner: [
+        h1: { inner: f"{left} left" },
+        ul: { inner: [li: { class: "head", inner: "To do" }, keyed_rows: { rows: kept }] },
+    ],
 };
 todos: Todos: { id };
-page: BrowserPage: { id, view: div: { body: [todos] } };
+page: BrowserPage: { id, inner: div: { inner: [todos] } };
 "#;
 
 /// The commands of each `Patch` sent, all together.
@@ -181,9 +183,9 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
     let mut page = Dom::page::<Node>(&[]);
     carry_out(&mut app, &mut page, &first);
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
-    // the rows sit in the page's div, then the todo list's div, its second node, `ul`, after
-    // the `ul`'s head
-    let ul = vec![Step::Place(0), Step::Place(0), Step::Place(1)];
+    // the rows sit in the page's div, then the todo list's div (known by its address), its
+    // second node, `ul`, after the `ul`'s head
+    let ul = vec![Step::Place(0), Step::Key("todos".into()), Step::Place(1)];
     let row = |k: &str| {
         let mut at = ul.clone();
         at.push(Step::Key(k.into()));
@@ -194,7 +196,7 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
     let key = |app: &mut App, i: usize| app.show(&format!("todos.rows.keys[{i}]")).unwrap();
     // each add is one `Insertion`, by place after the head, of the row with its key
     for (n, title) in ["milk", "eggs", "tea"].iter().enumerate() {
-        let out = app.handle(&format!("Add: {{ to: todos, title: \"{title}\" }}")).unwrap();
+        let out = app.handle(&format!("Add: {{ to: todos, words: \"{title}\" }}")).unwrap();
         let cmds = commands_sent(&mut app, &out);
         let inserts: Vec<&Command> = cmds.iter().filter(|c| matches!(c, Command::Insertion { .. })).collect();
         assert_eq!(inserts.len(), 1, "{cmds:?}");
@@ -232,7 +234,7 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
     // a second `Delete` to the same row changes nothing shown; a row added after a delete
     // goes after the rows kept
     assert!(app.handle(&format!("Delete: {{ to: todos.rows.at[{k0}] }}")).unwrap().is_empty());
-    let out = app.handle("Add: { to: todos, title: \"jam\" }").unwrap();
+    let out = app.handle("Add: { to: todos, words: \"jam\" }").unwrap();
     let cmds = commands_sent(&mut app, &out);
     let mut want = ul.clone();
     want.push(Step::Place(3));
@@ -248,17 +250,17 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
 
 // a component holding things (its two buttons) inside the page's `div`
 const ROOM_PAGE: &str = r#"
-room: Component: {
-    warmer:      button: EventHandler: { id, events: [Click; _], body: "warmer" },
-    cooler:      button: EventHandler: { id, events: [Click; _], body: "cooler" },
+room: p: {
+    warmer:      button: EventHandler: { id, events: [Click; _], inner: "warmer" },
+    cooler:      button: EventHandler: { id, events: [Click; _], inner: "cooler" },
     temperature: 20 + warmer.events.len - cooler.events.len,
-    view:        p: { body: [f"{temperature}° ", warmer, cooler] },
+    inner:       [f"{temperature}° ", warmer, cooler],
 };
-page: BrowserPage: { id, view: div: { body: [room] } };
+page: BrowserPage: { id, inner: div: { inner: [room] } };
 "#;
 
 /// A browser that connects is sent the page as it is now, also when a component in the page's
-/// body holds things of its own (TODO.md, "Nested things on a page": a value narrowed, here
+/// `inner` holds things of its own (TODO.md, "Nested things on a page": a value narrowed, here
 /// by `html_text`'s `of` and `plain_element`'s `el`, is that value at its place, so the
 /// buttons inside it are the room's, not new ones with no events).
 #[test]
@@ -274,8 +276,8 @@ fn a_browser_that_connects_gets_the_page_as_it_is_now_with_things_inside_a_compo
         assert_eq!(commands_sent(&mut app, &out).len(), 1, "a click is one TextChange");
         carry_out(&mut app, &mut page, &out);
         assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled(), "after a click on {into}");
-        let html = app.show("page.view.html").unwrap();
-        assert!(html.contains(now), "page.view.html after a click on {into}: {html}");
+        let html = app.show("page.inner.html").unwrap();
+        assert!(html.contains(now), "page.inner.html after a click on {into}: {html}");
         let out = app.handle_into("connected", "Connected: { conn: page.id }").unwrap_or_else(|e| panic!("{e}"));
         let cmds = commands_sent(&mut app, &out);
         assert!(

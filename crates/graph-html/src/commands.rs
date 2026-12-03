@@ -178,7 +178,7 @@ fn element(program: &BookProgram, h: &Handle, given_key: Option<String>) -> R<No
         Some(k) => k,
         None => match text_of("key")? {
             Some(k) => k,
-            None => text_of("id")?.unwrap_or_default(),
+            None => text_of("id")?.or(text_of("address")?).unwrap_or_default(),
         },
     };
     let mut attrs = Vec::new();
@@ -197,8 +197,9 @@ fn element(program: &BookProgram, h: &Handle, given_key: Option<String>) -> R<No
             return Err("an attribute's name is a text".into());
         };
         match (name.as_str(), look(program, value)?) {
+            // (a plain node keeps an identity as its `address`)
             ("hears", _) => {
-                if let Some(at) = text_of("id")? {
+                if let Some(at) = text_of("id")?.or(text_of("address")?) {
                     attrs.push(Attr::new("data-at", at));
                 }
             }

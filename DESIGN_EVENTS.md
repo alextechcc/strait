@@ -795,7 +795,28 @@ the shape of what is written, never by a name.
 Design pass, 2026-12-01; rewritten the same day to say only what the designer has decided, with
 the open choices shown as open.
 
-Not built. This section collects the designer's decisions of 2026-12-01 (OPEN_QUESTIONS 133 and
+**Built (branch `components`, 2026-12-03): components as the elements they narrow (10.1, 10.4).**
+The open parts were settled while building (OPEN_QUESTIONS 133, "Settled while building"):
+
+- **One way an event finds its taker.** An event goes to its `to`; with none, to the nearest
+  value around the place it was made whose `match event` takes it; with none, out to Rust. The
+  browser makes its events at the element it reports (the element itself first, then the
+  values around it on the page); a value makes its own only with `send`, and they go, likewise,
+  to the nearest value around it in the program. No `on…` field; simple cases make no event (an
+  element takes its own clicks, or a value around takes them as they pass up, and others read
+  its fields).
+- **A component is the element it narrows**; a custom element only when its tag is written.
+- **The table of attributes** is generated from the WHATWG index into `html.graph`
+  (`cargo graph html-attributes`, checked by a test), with `role` (ARIA in HTML) and
+  `focusin`/`focusout` (UI Events) beside it; `htmx.graph` adds htmx's.
+- **Row keys** are the element's `key` (written `data-key`), page data made from a handle; not
+  HTML's `id`, while `id` is still the language's identity (a departure, with reasons).
+- **Identity in lists**: a component made in a list is at its place; until 136, `id[k]`.
+
+What follows is the design as it was written before building; where the build differs, the
+list above and 10.1–10.5's notes say so.
+
+Not built (as first written). This section collects the designer's decisions of 2026-12-01 (OPEN_QUESTIONS 133 and
 its notes, 135's direction, 137, and the newest note of 134), given as a direction, not as fixed
 rules. What is still open is marked **open**, with the designer's own options; a recommendation
 is marked *recommended* and is not a decision. The page `web-components.html` ("Components and
@@ -1053,8 +1074,10 @@ from every program; the rules, as built:
   wants question 136 A.
 - **`to` stays** (136 C, corrected): `TooHot: { to: pager }` goes to the pager; an event with
   no `to` goes out to Rust.
-- **Elements**: `onclick: Bump`-style fields work as before (not this branch): the host hands
-  the element's event to the nearest `EventHandler` around it that takes it. An element that
+- **Elements** (built on branch `components`): no `on…` field; an element takes the browser's
+  events its `match event` names, and the host hands what the browser reports to the nearest
+  `EventHandler` around the element (itself first) that takes it. (Before: `onclick: Bump`-style
+  fields, handed to the nearest `EventHandler` around the element.) An element that
   is itself an `EventHandler` is written `hears` where its `events` field is (it was where
   `receive` was; the order of attributes changes only for one between `events` and
   `receive` in the alphabet). When elements become handlers (`on…` and components), an
@@ -1161,7 +1184,9 @@ page: BrowserPage: { inner: [h1: { inner: "Shopping" }, todos] };
 - *Recommended:* `frame` and `document` take what they show in `content`; their `title` is their
   own field.
 - **The diff** walks `element`, the known attributes, `x_attrs`, `inner`, `on_removed`, and matches
-  elements by their HTML `id` (10.5). `shown_of`, the `view` arms of `nodes_of` and `plain_node`,
+  elements by their `key` (built: page data the program makes, written `data-key`; not HTML's
+  `id`, OPEN_QUESTIONS 133 "Settled while building" 4), or the address of one that takes
+  events (`data-at`). `shown_of`, the `view` arms of `nodes_of` and `plain_node`,
   `keyed_row`, `keyed_rows` and `NotAttr` go; "a row whose view is no one element" can no longer
   happen. The host's two walks (`graph-html/src/run.rs`, `commands.rs`) and the page lowering
   (`graph-codegen/src/events/page.rs`) lose their `view` arms.
