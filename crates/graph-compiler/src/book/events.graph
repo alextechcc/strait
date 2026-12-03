@@ -102,11 +102,13 @@ EventHandler: {
     // to that step, and to `Init` before any
     event:    Init | in steps[0..1],
     // (`send` is present only when written: a thing that sends nothing has none)
+    // (what it sent before: that of the step before, of which there is none at `Init`; read
+    // from `states[0..1]`, the step before or none, so nothing reads into a `None`)
     sent:     match [x for "send": x in self] {
         []           => [],
-        [many: List] => [..many, ..(match state { None => [], s => s.sent })],
-        [None]       => match state { None => [], s => s.sent },
-        [one]        => [one, ..(match state { None => [], s => s.sent })],
+        [many: List] => [..many, ..[x for s in states[0..1], x in s.sent]],
+        [None]       => [x for s in states[0..1], x in s.sent],
+        [one]        => [one, ..[x for s in states[0..1], x in s.sent]],
     },
     // a value step by step over `steps`, as a `Recurrence` is: `states[k]` is the thing `k + 1`
     // steps ago (written here rather than narrowing `Recurrence`: walked for its rate above,

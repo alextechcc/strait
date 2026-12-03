@@ -37,9 +37,9 @@ EventHandler: {
     event:  Init | in steps[0..1],
     sent: match [x for "send": x in self] {
         []           => [],
-        [many: List] => [..many, ..(match state { None => [], s => s.sent })],
-        [None]       => match state { None => [], s => s.sent },
-        [one]        => [one, ..(match state { None => [], s => s.sent })],
+        [many: List] => [..many, ..[x for s in states[0..1], x in s.sent]],
+        [None]       => [x for s in states[0..1], x in s.sent],
+        [one]        => [one, ..[x for s in states[0..1], x in s.sent]],
     },
     states: [
         {
@@ -71,7 +71,8 @@ EventHandler: {
   its events ([Step by step](machines.md)). At `Init` there is none, `state` is `None`: an
   `Init =>` arm does not read `state`, and another arm reads `state.count` because the arm
   shows that `event` is not `Init`. Anything that reads it where it may be `None` matches it
-  first, as `sent` does ([Values that may be missing](../library/values-that-may-be-missing.md));
+  first, or reads `states[0..1]`, the step before or none, as `sent` does ([Values that may be
+  missing](../library/values-that-may-be-missing.md));
   `states[k]` with `k` above 0 may be `None` in any arm, and is matched before it is read.
 - **`sent`** is every event it sent ([Sending](senders.md)).
 

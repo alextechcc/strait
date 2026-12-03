@@ -9169,3 +9169,15 @@ Tests: cargo-graph `tree_sitter`; graph-compiler `top_conditions`; graph `featur
 `UPDATE_ERRORS=1`: four new cases, checked), `examples` and its slow test (one thread),
 `layout`, `tree_sitter`; graph-web `notebook todomvc flow inspect definition page_example` (71).
 Not run: the full tiers.
+
+## 2026-12-03 — After merging `no-silent-none`: `sent` reads `states[0..1]` (branch `no-silent-none-fix`)
+
+`EventHandler`'s `sent` was rewritten as `match state { None => [], s => s.sent }`. Matching
+`state` puts the whole copy one step ago to a test, not only its `sent`. For the `ev-on`
+example's page (`BrowserPage` over four components) that made the page's view `_`, and
+html.graph:448 walked it (`E-NOT-LIST`). `sent` now reads what was sent before from
+`states[0..1]`, the step before or none (`[x for s in states[0..1], x in s.sent]`). Nothing
+reads into a `None`, and only `sent` is read, as `state.sent ?? []` did. The book's handler page
+is updated to match. Tests: graph-web's two slow tests (`flow_speed`, `notebook`, one thread),
+`notebook flow todomvc`; graph-html; graph `all` filtered `event`; cargo-graph `layout examples
+targets_compare`; graph-codegen `targets` (byte-identical).
