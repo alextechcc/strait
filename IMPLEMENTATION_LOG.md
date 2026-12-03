@@ -9490,3 +9490,11 @@ steps a file (the largest, `prelude/operators.graph`, 10.31 → 7.59 M steps).
 expression and its line, and of `meet`/`fits` by the kinds met; `GRAPH_STEP_PROFILE=1` with
 `GRAPH_BUDGET_REPORT=1`) was taken out again; the patch is kept beside the branch's bench
 scripts (`ec3-tools/step-profile.patch`) for the next round.
+
+**Tests** (targeted, debug, each capped): graph-compiler lib (68) and `sections` (853); the slow
+`parse_graph_reads_the_prelude_within_its_cost` (8.9 s, under the new 9 M a file),
+`parse_graph_reads_itself` (35 s), `parse_graph_coverage` (209 s), `tooling::slow::names_coverage`
+(103 s) and `speed::slow::` (3), each with one thread; graph `all` filtered `book_examples event
+events_agree rust optimizer` (194); graph-html (21 + 33) with its slow ones (16); graph-codegen
+`targets` (132, every target byte-identical); cargo-graph `targets_compare examples` (64);
+graph-web `todomvc notebook inspect flow web` (66). Not run: the full tiers.
