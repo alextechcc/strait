@@ -285,6 +285,38 @@ mod slow {
         }
     }
 
+    /// What `parse.graph` costs reading the whole prelude (DESIGN_OPTIMIZER §12): within a
+    /// ceiling of steps (the evaluator's own count, the same on every machine and build) and
+    /// of time (generous: the machine may be busy). A change to the evaluator or to
+    /// `parse.graph` that makes it cost more than the ceiling fails here; one that makes it
+    /// cost less lowers the ceiling (IMPLEMENTATION_LOG, "The evaluator's cost: by design").
+    /// Measured on branch `eval-speed`: 71.3 million steps (100.1 million before it); the time
+    /// ceiling is about four times the debug test's 14.5 s.
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn parse_graph_reads_the_prelude_within_its_cost() {
+        if !crate::support::in_own_process("parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost") {
+            return;
+        }
+        const MAX_STEPS: &str = "80000000";
+        const MAX_SECONDS: u64 = 60;
+        std::env::set_var("GRAPH_MAX_STEPS", MAX_STEPS);
+        for (k, v) in [("GRAPH_MAX_TERMS", "40000000"), ("GRAPH_MAX_STRUCTS", "40000000")] {
+            std::env::set_var(k, v);
+        }
+        let text = std::fs::read_to_string(root().join("crates/graph-compiler/src/book/graphlang.graph")).unwrap();
+        let src = format!("n_: (parse: {{ text: {}, path: \"graphlang.graph\" }}).statements.len;\n", literal(&text));
+        let t0 = std::time::Instant::now();
+        let p = graph_compiler::Source::text(&src)
+            .evaluate()
+            .unwrap_or_else(|e| panic!("parse.graph on the prelude went past {MAX_STEPS} steps or failed: {e}"));
+        let n = p.show("n_").unwrap();
+        let took = t0.elapsed();
+        println!("parse.graph read the prelude ({n} statements) in {:.1} s", took.as_secs_f64());
+        assert!(n.parse::<usize>().is_ok_and(|n| n > 200), "the prelude read as {n} statements");
+        assert!(took.as_secs() <= MAX_SECONDS, "parse.graph on the prelude took {:.1} s, past {MAX_SECONDS} s", took.as_secs_f64());
+    }
+
     /// Every program the converter's test reads, through `parse.graph`: how many it reads as
     /// the Rust parser does (printed), and every one of `AGREE` among them.
     #[test]

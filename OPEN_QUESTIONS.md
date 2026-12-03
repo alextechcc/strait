@@ -1749,7 +1749,7 @@ maybe: (Optional: { of: Int32 }).value;      // Int32 | None
 ```
 
 - **One absent value, `None`.** `get`, maps, the book and the compiler's lookups by name all answer `None`; there is no second tag for "not there".
-- **Reading a field of `None` gives `None`** (optional chaining, with no syntax): `None` is the struct whose every field is `None`. `a.b.c` is `None` as soon as one step is.
+- **Reversed by the designer 2026-12-02 (question 147): a field of `None` does not build; the value is matched or given a default first.** Was: **Reading a field of `None` gives `None`** (optional chaining, with no syntax): `None` is the struct whose every field is `None`. `a.b.c` is `None` as soon as one step is.
 - **`a ?? b`** is `a`, or `b` where `a` is `None`. It is an entry of the prelude's table of binary operators, written in the language; `b` is worked out only when it is needed, as everything is.
 - **Rust:** `T | None` is `Option<T>`, `??` is `unwrap_or` (or `unwrap_or_else` when `b` costs something), and a field read through a value that may be `None` is `.and_then(…)` or `?`. `None | None` is `None`, so an `Optional` of an `Optional` is one `Option<T>`, not `Option<Option<T>>` as in Rust: the nesting case above is told apart with a wrapper.
 
@@ -8852,7 +8852,7 @@ names whatever is chosen here. *Recommendation:* (a), after 143 is settled.
 143 (d), with the folds pass taking a list's tail as one key back and struct-valued members.
 
 **Partly built (branch `rules-d`, 2026-12-02), in today's form.** A rule keyed by lists
-(`{ xs: … for xs in [F64; _] }`, question 147) reading itself at its key's rest is a fold in
+(`{ xs: … for xs in [F64; _] }`, question 148) reading itself at its key's rest is a fold in
 the evaluator (`RuleReads` counts `rest` of `[x, ..rest]` and `xs[c..]` as keys back, the keys
 counted by their lengths from `[]`), with struct members worked out as they are made: 20 000
 members in 0.2 s, holding a window. **Not built:** its Rust (the generator has no rules over
@@ -8994,7 +8994,32 @@ forms above:
   endless list does not build (choice 6 (a)).
 - Next, by the designer: "adapt the event handler system to take advantage of this".
 
-## 147. `{ xs: … for xs in S }` with `S` a set of lists: a rule over lists, or a walk of each list? (raised building 144 on branch `rules-d`, 2026-12-02; recommendation (a) taken)
+## 147. A field of `None`, and what replaces `??` (raised by the designer, 2026-12-02)
+
+*What it is.* Today a field of `None` is `None` (the prelude, `otherwise`'s doc), so
+`user.address.city` gives `None` when `address` is `None`, and `?? "unknown"` fills it in, as
+JavaScript's `?.` and `??` do.
+
+**Decided by the designer (2026-12-02):** "user.address.city shouldn't give None instead of an
+error, you should be forced to match against what's possible". A field read of a value that may
+be `None` does not build; the program matches (`match user.address { None => …, a => a.city }`)
+or gives a default. Rust's `Option` and Elm's `Maybe` work this way. A key a read may miss (139:
+"a key no rule covers gives `None`") is the same: its value is `T | None`, matched before use.
+
+*Open: what replaces `??`* (the designer: "?? should go away and we should use a .or[Init] or
+some syntax like that"). (a) A member `or` on every value (`events.last.or[Init]`): `None`'s
+`or[d]` is `d`, every other value's is itself; needs every value given a member, which the
+prelude cannot yet say. (b) The operator `or`, given rules for `None` beside its Bool rule
+(`operators.or[{ left: None, right: d }]: d;`, `operators.or[{ left: v: != None: not Bool,
+right: _ }]: v;`): `events.last or Init`, Python's `x or default` but only `None` falls
+through. *Recommendation:* (b): no new syntax, no member every value must have, and `??` goes
+from about 50 places.
+
+**Decided (designer, 2026-12-02): (b), "for now, but I may reopen that later".** `??` goes; a
+default is `x or d`, by the two `operators.or` rules beside the Bool one. Only `None` falls
+through. A direction, open to (a) later.
+
+## 148. `{ xs: … for xs in S }` with `S` a set of lists: a rule over lists, or a walk of each list? (raised building 144 on branch `rules-d`, 2026-12-02; recommendation (a) taken)
 
 *What it is.* A `for` in braces over a set that is not walked is a rule (139): `{ n: n * 2 for n
 in Int }`. 144 needs rules keyed by lists, `{ xs: match xs { [] => …, [x, ..rest] => … } for xs
@@ -9032,4 +9057,3 @@ given later is `seen[m for m in names]: None`. Until the conversion is done, tod
 bracket alone on the left still takes a list apart. The rules are moved; struct comprehensions,
 `for k: v` and comma-joined walks still read and are not moved yet (TODO, "Question 145: what
 is left", which also lists what the decision leaves unclear).
-

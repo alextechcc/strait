@@ -39,7 +39,7 @@ impl Ev {
         };
         // a set of lists the program names or writes (`for xs in Numbers`, `for xs in [Int;
         // _]`) is the keys of a rule over lists; a field of the struct around holding one is a
-        // list given later, walked as one (OPEN_QUESTIONS 147)
+        // list given later, walked as one (OPEN_QUESTIONS 148)
         let lists = matches!(src, V::ListSet(_))
             && f.clauses.len() == 1
             && !f.clauses[0].fields

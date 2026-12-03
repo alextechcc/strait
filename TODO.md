@@ -1028,6 +1028,28 @@ one-line program: 50 → 7 ms release, 150 → 9 ms debug. Left:
 - **The rest of a cold compile** (tiny, release, 6.9 ms): unpacking the library 2–3 ms (half
   of it allocating the tree), the process and the evaluator's tables the rest.
 
+## The evaluator's cost: the rewrite of the core step (branch `eval-speed`, 2026-12-02)
+
+Measured and designed in DESIGN_OPTIMIZER §12: a step costs about 2,700 instructions and a use
+of a definition about 21–25 steps; the targets (the prelude's parse under 1 s and 100 MB,
+`include "html.graph"` under 20 ms, TodoMVC's lint under 100 ms) need both cut, which no local
+fix does. Built on `eval-speed`: spreads of known lists, meets with `_`, scalar sets, `List`
+and `[Str; _]` decided at once, prefix sets against one text (the prelude's parse 100.1 → 71.3
+M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
+
+1. Shapes and slots: names resolved once where written (A), structs with slot vectors (B),
+   interned field names (J).
+2. Expressions compiled to closures once a literal is used (G), falling back to `eval` where a
+   value is a set of many.
+3. One struct a use of a definition (C), facts by construction for declared sets (D), struct
+   checks and twin keys only where they decide something (E), the plain way's bookkeeping
+   decided once a request (F).
+4. An arena per request and known structs that let go of their scopes (I), numbers in `i64`
+   outside an `Rc` (H).
+
+Each stage lowers the ceiling of `parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`
+(80 M steps now).
+
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 
 Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's `str`
@@ -1324,7 +1346,7 @@ WALKTHROUGH.md.
   `KeptValue` for its `NewestRead`); a scan (a list each of whose members reads the one before,
   `[… for …]` over its own earlier members) kept as its last member is not built.
 
-## Question 144: what is left (branch `rules-d`, OPEN_QUESTIONS 144 and 147)
+## Question 144: what is left (branch `rules-d`, OPEN_QUESTIONS 144 and 148)
 
 - **The Rust of a rule over lists.** The evaluator folds a rule keyed by lists over its key's
   tails (`rules::rule_at_list`); the generator has no rule keyed by lists at all, and
@@ -1394,3 +1416,13 @@ WALKTHROUGH.md.
   `x[[… for …]]`. Refuse it there?
 - **The tree-sitter grammar and the formatter** read the new forms as they read any index and
   any `for`, untested beyond the layout test.
+
+## No silent `None` (OPEN_QUESTIONS 147, CLAUDE.md; designer 2026-12-02)
+
+A field read of a value that may be `None` does not build: the program matches it or gives a
+default. To change: the evaluator's `get_field_of` answer for `None` (54's optional chaining),
+the prelude's `None: { k: None for k in Str }` and `otherwise`'s doc, the book page *Values that
+may be missing* and *Lists* ("read with `??`"), every program that reads through a maybe-`None`,
+and the error corpus (a new error naming the read and the `None` it may meet, with the `match`
+to write). `??` goes for `or` (147 (b), decided: `operators.or[{ left: None, right: d }]: d;` and
+`operators.or[{ left: v: != None: not Bool, right: _ }]: v;`), in the same branch.

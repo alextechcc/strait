@@ -51,7 +51,7 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   (TODO, "Question 139: what is left").
 - [~] **How a rule is written** (143) and **`Recurrence` goes** (144): (d) built whole and
   held on branch `rules-d-syntax` (the designer is reconsidering it); branch `rules-d`, in
-  today's form: rules keyed by lists and structs (147), statements about one rule's keys meet
+  today's form: rules keyed by lists and structs (148), statements about one rule's keys meet
   for its stated set, and a rule over lists folded over its key's tails in the evaluator. Left:
   the Rust of a rule over lists, a rule stepped per new member of a topic, then the rewrite of
   `Monitor`, `Board`, `Throttled`, `ExpFilter` and `Recurrence` removed (TODO, "Question 144:
@@ -255,6 +255,14 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   `kept-copies` (IMPLEMENTATION_LOG, "Kept copies"): the event collector's cut made sound by
   copies that take the fields they do not change (OPEN_QUESTIONS 132); lexing and parsing
   unchanged (27.25 and 13.09 G instructions).
+- [~] **The evaluator's cost, by design** (branch `eval-speed`, DESIGN_OPTIMIZER §12,
+  IMPLEMENTATION_LOG "The evaluator's cost: by design"): measured why it is slow (a step is
+  about 2,700 instructions, a use of a definition 21–25 steps, no cliff, memory ∝ work) and
+  planned the rewrite of the core step (§12.4: names resolved once, slots, compiled
+  expressions, one struct a use, facts by construction, an arena). Built: spreads of known
+  lists, the commonest meets and a prefix set's fit decided at once; the prelude's parse 100.1
+  → 71.3 M steps, 28.1 → 25.1 s release; a ceiling test in the slow tier. Left: the rewrite
+  (TODO.md, "The evaluator's cost: the rewrite of the core step").
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,

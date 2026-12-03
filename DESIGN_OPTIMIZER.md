@@ -683,3 +683,186 @@ are structs (`by_value: false`, so `answers` still chooses); a recurrence over a
 with events (a topic Rust appends to) as one kept value stepped per new member, which is what
 removing `Recurrence` (144) needs; the evaluator keeps no member of a rule in a run on events
 (`vol_on`), so there it recurses over the whole list each step.
+
+## 12. The evaluator's cost: by design (branch `eval-speed`, 2026-12-02)
+
+The designer: "the efficiency is still way way off what it needs to be". Twelve rounds of local
+fixes (IMPLEMENTATION_LOG, `ev2-speed` to `folds-fix`) each found one cliff, and none closed the
+gap: `parse.graph` reading the 140 KB prelude takes 52 s (debug) and peaks near 3 GB, where a
+hand-written Rust parser takes about a millisecond and an ordinary tree-walking interpreter
+running `parse.graph` would take well under a second. This section measures why, says what the
+evaluator should be instead, and plans the way there. **Built** marks what this branch built.
+
+### 12.1 What was measured
+
+Release `textbench` with frame pointers, `perf`, and counters of each kind of work (added for
+the measurement, taken out again); the prelude's text as at c2831329, `(parse: { text: input,
+path: "x" }).statements.len`. A *step* is what the budget counts (`Ev::spend`): each expression
+worked out (`eval`) and each piece of set work one level deeper (`deep`: a meet, a fit, an
+inclusion).
+
+| parsing 10,000 chars (19 statements, about 1,560 tokens) | count | per token |
+| --- | --- | --- |
+| steps (expressions worked out + deeper work) | 2.84 M + 1.95 M = 4.79 M | 3,070 |
+| field reads / of them found kept / worked out | 1.68 M / 1.08 M / 0.61 M | 1,080 / 690 / 390 |
+| structs made | 455 K | 290 |
+| — braces written (`{ … }`, `make_struct`) | 187 K | 120 |
+| — meets of two structs (`D: { … }`, `pos: SyntaxPos` given a place) | 160 K | 100 |
+| — a definition's fresh copy, read as a set (`top_ref`) | 104 K | 67 |
+| structs needed (`need_struct`) / checked field by field (`struct_state`) | 168 K / 121 K | 108 / 78 |
+| twin keys made / found (`twins.rs`) | 147 K / 4.7 K (3%) | 94 / 3 |
+| meets / going the long way (`meet_inner`) | 1.30 M / 1.02 M | 830 / 650 |
+| fits / going the long way (`fits_inner`) | 1.31 M / 0.54 M | 840 / 350 |
+| names looked up by their spelling / scopes pushed | 1.22 M / 0.75 M | 780 / 480 |
+| instructions | 13.2 G | 8.5 M |
+
+At 30,000 chars (81 statements) the counts are 4.4 times these (21.2 M steps, 2.09 M structs,
+56.8 G instructions, 4.5 s, 339 MB the most held, 293 MB held at the end, 202 K structs alive).
+The lexer alone (`lex.graph`, 10,000 chars, 1,559 tokens): 970 steps, 67 structs and 126 fields
+worked out a token; 60,000 chars take 29.7 G instructions, 2.1 s.
+
+**What one step costs.** 56.8 G instructions over 21.2 M steps: about **2,700 instructions a
+step**, 210 ns. An ordinary tree-walking interpreter spends 20 to 50 instructions on a node.
+
+**How many steps a token takes.** The lexer's algorithm, as `parse.graph` writes it, is about 45
+uses of a definition a token (`(parse_longest_in: { … }).value` for each kind and each prefix
+length, `join`'s recursion over the prefix's chars, `parse_past`, the token's struct). The
+evaluator makes 67 structs and takes 970 steps a token for them, about 21 steps a use; an
+interpreter takes about 6 (a frame, its givens bound, the body's few nodes). Parsing (the
+descent and precedence climbing over 12 ranks) is about 120 uses a token at 25 steps each.
+
+So the gap is the product of two factors, neither a cliff: **4 to 5 times the steps** an
+interpreter would take for the same written algorithm, and **50 to 100 times the cost of each
+step**. (A third factor, the algorithm itself against a hand-written lexer, is the program's:
+`longest_in` joins every prefix again; that is `parse.graph`'s to change, not the evaluator's.)
+
+**Where the time goes** (`perf`, self time): no function above 6%; `field_statements` 5.5%,
+`meet_inner` 3.2%, `eval_inner` 2.8%, `meaning_narrowed` (a name by its spelling) 2.7%,
+`twin` 2.1%, `field_end` 1.9%, `lookup_held` 1.8%, `field_begin` 1.8%, `Memo::insert` 1.6%,
+`V::clone` 1.4%, a struct let go of 1.2%, `mentions_place` 1.1%, `read_noted` (the lints' reads)
+1.0%, … ; the C library a quarter of all cycles (the allocator about 10%, `memcmp` of names
+about 8%). Every part of a field's work costs a little; together they are the 2,700
+instructions.
+
+**Where the memory goes.** Not terms (772 at 30,000 chars) nor memo tables as such: **structs
+kept alive**, about 1.4 KB each with their memos, pieces and scopes, 202 K at the end of 30,000
+chars. A struct holds the scope its braces were written in, and each step of the lexer and the
+descent is written inside the step before, so a token holds the chain of steps that made it;
+the collector (`collect.rs`) empties the memos cycles hold but cannot cut a scope (a struct's
+pieces never change). Memory grows with the work done, not with the data kept: the whole
+prelude holds 1.45 GB (release), 2.9 GB resident in the debug test.
+
+**What runs for values that are already one known value.** For a token (a struct of known
+texts and numbers), each use of a definition still:
+
+- meets every given field with the set its definition declares, through the general `meet`
+  and `fits`: of 1.02 M long meets, 243 K are a number or a text met with `Nat`, `Int` or
+  `Str`, 350 K are something met with `_` (each field's statements begin from `_`), 100 K are
+  a view of chars met with `[Str; _]`, 57 K a list met with `List`; each long meet passes
+  twelve checks for templates, exports, sets that write `has`, listed sets, maps, floats and
+  automata before its last `match`;
+- makes up to three structs (the braces, the meet with the definition, a fresh copy of each
+  definition read as a set) where one would do;
+- makes a twin key (every given field worked out and hashed: 3% are ever found again);
+- checks the struct field by field (`struct_state`) where it is needed;
+- brackets every field's work with the bookkeeping of what is off: the ways to read (memo keys
+  with prefixes), fields asked again inside a choice (`active`), the event runtime's log
+  (`vol_push`), places, lints' reads, `busy_hits`, `fields_working`;
+- looks every name up by its spelling through the chain of scopes, comparing texts.
+
+Terms and fact tracking cost nearly nothing here (none are made); the cost is the general set
+operations and the bookkeeping around each field.
+
+### 12.2 The suspicion, tested
+
+*"The evaluator pays its set machinery even where every value is known; a known list built
+member by member is checked against `Cons`/`List` by walking it."* Half right.
+
+- **Lists**: since `folds-fix` a list's check against `List` is kept by list and found again
+  (at 10,000 chars, 3 K checks made, 25.6 K found kept); not where the time goes. What was a
+  walk is the spread: `[..^toks, t]` is short for the walk `[m for part in [toks, [t]], m in
+  part]`, and the evaluator stepped it member by member (a scope, a pattern, the body) at every
+  token, so a statement of `n` tokens cost `n²/2` member steps: 5% of all instructions.
+  **Built**: below.
+- **The set machinery on scalars and structs** is the larger part: the meets above are 21% of
+  all steps, and each is the general operation.
+- **The rest is not "set machinery" at all** but the field's own bookkeeping and the cost of
+  a name and a struct, which every value pays, known or not.
+
+### 12.3 The design: known values as an interpreter knows them
+
+The meaning stays where it is: the same statements, the same sets, the same answers, every
+library field worked out from what the library writes. What changes is how a value that is
+known is held and how a step that touches only such values is done. Every candidate below is
+representation, not meaning; each is checked against the general evaluator.
+
+| | what | expected gain (from §12.1) | risk to meaning |
+| --- | --- | --- | --- |
+| A | **Names resolved once** where they are written: a name of the braces is a slot number, of braces around it a (depth, slot), of a file or the library a definition's number, of an arm or a `for` a local's number. Kept by the literal, resolved the first time it is read. Only a scope whose names depend on a value (`..x` copies, the `Refined` frame of `A: B`) keeps the lookup by spelling. | `meaning_narrowed`, `lookup_held`, `key_of`, `has`, `written_field` and most of `memcmp`: 15–20% | none (lexical scope is already static there; a narrowed name, `Frame::Narrowed`, is a second slot) |
+| B | **Structs with slots**: a struct made of literals of known shapes holds its fields as a vector indexed by slot, not a memo keyed by text; the ways to read other than the plain one keep a second, rarely used table. | `Memo::insert`, `get_first_spelt`, the key tables: 5–8% | none |
+| C | **One struct a use** of a definition: `(D: { a: x }).f` made as `D`'s pieces and the given values directly, no braces struct, no meet struct, no fresh copy; a definition read as a set is met as it is (its pieces), copied only where the meet is that definition itself. | 2 of the 3 structs a use, their meets and drops: 10–15% | low: the meet's results are the same pieces; places and `:` checks must be carried as `refine` does |
+| D | **Facts by construction**: a value carries the declared sets it has been met with (a token's `lo` met with `SyntaxPos` once, a list met with `List` once); meeting it again with the same set is the value. A known scalar in a set of scalars, a list in `List`, anything in `_`: decided before any of the long meet's checks. | most of the 1 M long meets: 10–20% | none where the fact is a meet already made (the answer kept, as `list_fits` does for lists) |
+| E | **Checks and twins where they decide something**: a struct whose givens are known values and whose definition's other fields were found to have values for every value of those givens' sets needs no check of its own (`strict_memo` already decides some definitions once); a twin key only for a definition whose keys are found again (a count kept by the definition, sampled, so a definition met again later is keyed again). | `twin`'s 2% plus the keys' hashing, part of `struct_state`: 5–10% | low (twins and checks only save work or say "empty"; sampling must never lose an "empty") |
+| F | **The plain way as its own loop**: in the plain way of working out known values (`tail_mode`), a field's work skips the bookkeeping of what is off (events, ways to read, lowering for Rust), decided once a request rather than at each field. Where a nested part leaves the plain way (a choice made as the program runs), it pushes what that part needs. | `field_begin`/`field_end`, the stacks: 5–10% | medium: today a field begun in the plain way is seen by a nested part that is not (`active`, `kind_of_given`); that must be kept |
+| G | **Expressions compiled to closures once** a literal is first used: the `match` on the expression's kind, the arms' patterns and the names resolved (A) are made once; each step runs a closure over slots. | `eval_inner`, `eval_match`, `stacker` checks: 10–15% | none (the same rules, in the same order) |
+| H | **Scalars as Rust's**: `Int` arithmetic in `i64`/`i128` (already, `ops.rs`), texts as `Rc<str>` views (already), Bools as tags (already); numbers not behind an `Rc<BigRational>` when they fit `i64`. | allocation for numbers: 2–4% | none (CLAUDE.md's exception, with agreement tests) |
+| I | **An arena per request** for the structs a request makes and lets go of, and **a known struct that reads nothing more holds no scope**: once every field of a struct is a known value and nothing it holds can be worked out again in its scope (no copy or meet of it is pending), its pieces are its values. | allocator 10% of cycles; memory from ∝ work to ∝ data kept (the prelude's 1.45 GB to tens of MB) | medium: a copy `{ ..x, f }` works `x`'s fields that read `f` again in `x`'s scopes, so a struct may let go of its scope only for fields that read no other field (`settled_fields` already decides this for copies) |
+| J | Interning field names (`Sym(u32)` in the syntax tree) | the remaining `memcmp` | none; touches `graph-syntax` and every `BTreeSet<String>` |
+
+A to G multiply: together they take a step from about 2,700 instructions toward the 50 to 100
+an interpreter with sets as a fallback should cost, and C to E take the steps a use from about
+21 to under 10. That is the 50 to 100 times §12.1 asks for; none alone is.
+
+**What is not a candidate**: answering a library field natively (`join`'s `text`, `List`'s
+`len`, a regex set's membership written in the library), however much faster. Where a
+library definition is slow by its own algorithm (`longest_in` joining each prefix again), the
+library's text changes, as a program's would, and its meaning is re-checked.
+
+### 12.4 The plan
+
+The right fix is **a rewrite of the evaluator's core step**, not more local fixes. The core
+today is one `eval` over `V` that is both the interpreter and the set reasoner. The plan keeps
+the set reasoner as it is and puts a known-value interpreter in front of it:
+
+1. **Shapes and slots (A, B, J).** Each literal gets a shape when first used: its field names
+   in slot order, each field's statements, each name in them resolved. `StructV` keeps its
+   pieces (the set reasoner reads them) and gains a slot vector the plain way reads and writes.
+   Checked by running every test with both the slot vector and the memo, comparing.
+2. **Compiled expressions (G)** over shapes: a closure per expression node, made once per
+   literal; the plain way runs them; any closure meeting a set of many values (a `Ty`, a
+   `Union`, a term) returns to the general `eval` with the same expression and scope, so
+   nothing the set reasoner does is lost.
+3. **One struct a use, facts by construction, checks and twins where they decide (C, D, E)**:
+   in the compiled form, a use of a definition is one frame; its givens' declared sets are met
+   once per (set, value) and remembered on the value.
+4. **Memory (I, H)**: an arena per request; known structs let go of their scopes.
+
+Each stage is measured on the prelude's parse, the lexer, `html.graph`'s check and TodoMVC's
+lint, keeps every generated Rust target byte for byte, and passes the agreement tests. The
+budget's steps stay the unit (`parse_graph_reads_the_prelude_within_its_cost` lowers its
+ceiling as each stage lands).
+
+**Built on this branch** (the parts that pay without the rewrite; IMPLEMENTATION_LOG, "The
+evaluator's cost: by design"):
+
+- *A spread of known lists is its members in turn* (`listsets.rs`, `members_in_turn`): in the
+  plain way, where every part of `[a, ..xs, b]` is one value or a list kept as its members
+  (or a view of one) and every member one value (a scalar, a struct, a list of such), the walk
+  the spread is short for gives each member as it is, so its value is those members side by
+  side, made without stepping the walk. Otherwise the walk is worked out as before.
+- *Anything met with `_` is itself, a known scalar met with a set of scalars, a list kept as
+  its members met with `List` and the chars of a text met with `[Str; _]` are decided at once*
+  (`Ev::meet`): every check of the long way passes `_` by and its last arm gives the other
+  side; a number or text with `Nat`, `Int`, `Str` is the long way's `fits` first check; the
+  last two are facts by construction (D) for the two sets every step of `parse.graph` meets.
+- *The texts that begin with a text asked whether they are one text* (`Ev::fits`): never all of
+  them, some exactly when that text begins with the prefix (the lexer's `f"{p}{Str}" is
+  LexemeSymbol`, asked of each symbol).
+- *A ceiling on the prelude's parse* (`slow::parse_graph_reads_the_prelude_within_its_cost`):
+  80 million steps and 60 s (the debug test: 14.5 s).
+
+Together (after merging `operators-c`): the whole prelude's parse 28.1 → 25.1 s release, 350 →
+302 G instructions, 100.1 → 71.3 M steps, heap 1.83 → 1.60 GB; lexing 60,000 chars 29.0 → 27.7
+G; TodoMVC's lint and `html.graph`'s check about 1% (their cost is the check of each
+definition and the lowering, §12.1's per-step cost, not these meets). As expected from §12.1:
+local fixes take the steps down and leave the cost of a step; the targets need §12.4.

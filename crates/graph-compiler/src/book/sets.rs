@@ -564,23 +564,46 @@ impl Ev {
 
     /// `a: b`: what is in both (section 3).
     pub fn meet(&mut self, a: V, b: V, span: Span) -> R<V> {
-        // what is met most, decided at once, as the long way decides it: anything with one
-        // value or a set the language comes with (each field's statements begin from
-        // anything), and two values (a value that is a map is a list's, and goes the long way;
-        // so does everything while an export is read, whose values may be read from it)
+        // what is met most, decided at once, as the long way decides it (everything goes the
+        // long way while an export is read, whose values may be read from it; so does a value
+        // that is a map, which is a list's)
         if self.export_reads.is_none() {
-            let plain = |x: &V| match x {
-                V::Val(v) => !matches!(v, Value::Map(_)),
-                V::Ty(_) | V::Never => true,
-                _ => false,
-            };
+            let map = |x: &V| matches!(x, V::Val(Value::Map(_)));
             match (&a, &b) {
-                (V::Any, x) if plain(x) => return Ok(b),
-                (x, V::Any) if plain(x) => return Ok(a),
-                (V::Val(x), V::Val(y)) if plain(&a) && plain(&b) => {
+                // anything met with `_` is itself: every check of the long way passes `_` by,
+                // and its last arm gives the other side as it is (each field's statements
+                // begin from `_`)
+                (V::Any, x) if !map(x) => return Ok(b),
+                (x, V::Any) if !map(x) => return Ok(a),
+                (V::Val(x), V::Val(y)) if !map(&a) && !map(&b) => {
                     return Ok(if same_value(x, y) { a } else { V::Never });
                 }
+                // a value with a set of scalars the language comes with (`n: Nat` given 5, `t:
+                // Str` given a text): the value when it is in the set, as the long way's last
+                // arm asks `fits`, whose first check this is
+                (V::Val(x), V::Ty(d)) | (V::Ty(d), V::Val(x))
+                    if !matches!(x, Value::Map(_))
+                        && matches!(&**d, Desc::Str | Desc::Rational | Desc::Range { .. } | Desc::Keyword) =>
+                {
+                    return Ok(if value_in_desc(x, d) { V::Val(x.clone()) } else { V::Never });
+                }
                 _ => {}
+            }
+            // a list kept as its members is in `List` by how it was made (`toks: List`), as the
+            // long way finds once every check before it has passed a list by
+            for (x, y) in [(&a, &b), (&b, &a)] {
+                if matches!(x, V::List(l) if l.tail.is_none()) && matches!(y, V::Union(_)) && self.is_every_list(y)? {
+                    return Ok(x.clone());
+                }
+            }
+            // the chars of a text with a set of lists of any texts (`cs: [Str; _]`): the chars,
+            // as the long way's first check of a set of lists finds
+            for (x, y) in [(&a, &b), (&b, &a)] {
+                if let (Some(_), V::ListSet(_)) = (super::texts::as_chars(x), y) {
+                    if self.chars_in_any_texts(x, y)? {
+                        return Ok(x.clone());
+                    }
+                }
             }
         }
         self.deep(span, |ev| ev.meet_inner(a, b, span))
@@ -1229,6 +1252,15 @@ impl Ev {
                         && matches!(&**d, Desc::Str | Desc::Rational | Desc::Range { .. } | Desc::Keyword) =>
                 {
                     return Ok(if value_in_desc(x, d) { Fit::Yes } else { Fit::No });
+                }
+                // the texts that begin with a text (`f"{p}{Str}"`, a set of many) asked whether
+                // they are one text (each member of a set that can be listed, `in
+                // operators.symbols`): never all of them, some exactly when that text begins
+                // with `p`, as the long way's last arm finds by inclusion and disjointness
+                (V::Regex(r), V::Val(Value::Str(t))) => {
+                    if let Some(p) = r.begins.get() {
+                        return Ok(if t.starts_with(&**p) { Fit::Partly } else { Fit::No });
+                    }
                 }
                 _ => {}
             }
