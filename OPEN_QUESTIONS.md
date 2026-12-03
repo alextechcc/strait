@@ -9099,6 +9099,11 @@ Rule" (https://claude.ai/artifact/8AbaaXtiZn3zx7EU8b21pH; copy in the job folder
   found) and gives every value of a set a member (`(f: Failure).or[d: _]: d;`), which reopens
   147 (a) as possible.
 
+**Event handlers stay as they are (designer, 2026-12-03: "lets keep events how they are with the
+new nice self rule for now").** The designs "Events as Rules" and "Events as a Fold" are not
+taken. `EventHandler` keeps `event`, `events`, `state`, `states` and `Init` (135); its `h:` and
+`..h` become `self` and `..self` under 149, and its `??` becomes `or` under 147. Open to reopening.
+
 **Built (branch `self-rule`, 2026-12-03).** The Rust parser and `parse.graph` read a pattern at
 the start of a statement's path, a rule after it too (`(f: Failure).or[d: _]: d`); the
 evaluator gives the member to every value the pattern fits (`owners.rs`): read from outside,
