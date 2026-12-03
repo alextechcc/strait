@@ -1247,6 +1247,15 @@ impl Ev {
         if self.export_reads.is_none() {
             match (v, s) {
                 (V::Val(x), V::Any) if !matches!(x, Value::Map(_)) => return Ok(Fit::Yes),
+                // anything is in `_`: the long way's first look at the set (`fits_of`) says so of
+                // every value, a list that can be listed by its members (each in `_`) too
+                (_, V::Any) => return Ok(Fit::Yes),
+                // a known text in a regex: the long way's last arm asks the regex (`fits_regex`)
+                // once no check before it has taken a text
+                (V::Val(Value::Str(_)), V::Regex(r)) => {
+                    let r = r.clone();
+                    return self.fits_regex(v, &r, span);
+                }
                 (V::Val(x), V::Val(y)) if !matches!(x, Value::Map(_)) && !matches!(y, Value::Map(_)) => {
                     return Ok(if same_value(x, y) { Fit::Yes } else { Fit::No });
                 }
