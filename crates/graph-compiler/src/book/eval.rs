@@ -227,9 +227,8 @@ pub struct Ev {
     /// name of the place it is written).
     pub same_sets: HashMap<usize, Option<V>>,
     /// Sets written with names of the library and of the language, by where they are written
-    /// (`kept_set`); `None` for one that is not such a set.
-    /// (each with the statement it is part of, held so that the expression stays where it
-    /// is: a key is an address)
+    /// (`kept_set`); `None` for one that is not such a set. (Each with the statement it is
+    /// part of, held so that the expression stays where it is: a key is an address.)
     pub kept_sets: FastMap<usize, (Rc<ast::Statement>, Option<V>)>,
     /// The literals of the library's `Cons` and `Empty`, what makes a struct a list, found once
     /// (`list_makers`).
@@ -680,8 +679,6 @@ struct TailSet {
     span: Span,
 }
 
-/// A set made only of sets written out (no value not known, no choice, nothing worked out a
-/// member at a time): the same wherever it is made.
 /// Whether an expression is a set written only with names, literals, `_`, `never`, `|` and
 /// `[S; _]` (`Ev::kept_set`).
 pub(crate) fn set_form(e: &ast::Expr) -> bool {
@@ -696,7 +693,7 @@ pub(crate) fn set_form(e: &ast::Expr) -> bool {
 }
 
 /// Whether a set may be kept and given again (`Ev::kept_set`): no term, nothing worked out a
-/// member at a time; a struct only where `refreshed` makes it new.
+/// member at a time, no struct.
 fn keepable_set(v: &V) -> bool {
     match v {
         V::Never | V::Any | V::Ty(_) | V::Num(_) | V::Regex(_) => true,
@@ -707,6 +704,8 @@ fn keepable_set(v: &V) -> bool {
     }
 }
 
+/// A set made only of sets written out (no value not known, no choice, nothing worked out a
+/// member at a time): the same wherever it is made.
 fn pure_set(v: &V) -> bool {
     match v {
         V::Never | V::Any | V::Val(_) | V::Ty(_) | V::Num(_) | V::Regex(_) | V::Struct(_) | V::Rec(_) => true,
@@ -2732,7 +2731,6 @@ impl Ev {
         }
         Ok(v)
     }
-
 
     /// `A: B` (section 3, "Combining"): `B` refines `A`. The value is what is in both; when
     /// both are structs, the value keeps which of its pieces came from which side, so that a
@@ -5364,8 +5362,11 @@ impl Ev {
                     skip,
                     env,
                     group,
-                    ..
+                    copied,
                 } => {
+                    // (a set written in a statement is kept by where it is, `kept_set`, where
+                    // the braces' names are the literal's own: no copy brings others in)
+                    let keeps_sets = !*copied && lit.copies.is_empty();
                     // (the statements about the field, from the literal's shape)
                     let about = lit.shape.about(fs);
                     if about.is_empty() || (!skip.is_empty() && skip.contains(f)) {
@@ -5401,7 +5402,7 @@ impl Ev {
                                     self.no_group.clone()
                                 };
                                 self.tail_here = tail;
-                                let v = self.eval_def_in(&st.right, &env2, &g, Some(st));
+                                let v = self.eval_def_in(&st.right, &env2, &g, keeps_sets.then_some(st));
                                 self.tail_here = false;
                                 v
                             }

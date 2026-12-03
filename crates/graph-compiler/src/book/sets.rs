@@ -1915,8 +1915,11 @@ impl Ev {
                         skip,
                         env,
                         group,
-                        ..
+                        copied,
                     } => {
+                        // (a set written in a statement kept by where it is, `kept_set`, where
+                        // the braces' names are the literal's own)
+                        let keeps_sets = !copied && lit.copies.is_empty();
                         // (the statements about `f`, from the literal's shape, in order)
                         let about = lit.shape.about(Sym::of(f));
                         if about.is_empty() || (!skip.is_empty() && skip.contains(f)) {
@@ -1931,7 +1934,7 @@ impl Ev {
                                 ..
                             }) = &st.left
                             {
-                                let v = self.eval_def_in(&st.right, &env2, &fg, Some(st))?;
+                                let v = self.eval_def_in(&st.right, &env2, &fg, keeps_sets.then_some(st))?;
                                 acc.push(v);
                             } else if let ast::Left::Pattern(_) = &st.left {
                                 let v = self.pattern_piece(st, f, &env2, false)?;
