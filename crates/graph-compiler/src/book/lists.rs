@@ -41,12 +41,12 @@ pub fn endless_field<T>(name: &str, span: Span) -> R<T> {
 pub fn empty_list() -> V {
     V::List(Rc::new(ListV {
         items: vec![],
-        tail: None,
+        tail: None, known: Default::default(),
     }))
 }
 
 pub fn list_of(items: Vec<V>) -> V {
-    V::List(Rc::new(ListV { items, tail: None }))
+    V::List(Rc::new(ListV { items, tail: None, known: Default::default() }))
 }
 
 /// Whether this is a list value (one list, not a set of lists).
@@ -451,7 +451,7 @@ impl Ev {
         }
         let r = Rc::new(ListV {
             items: l.items[1..].to_vec(),
-            tail: l.tail.clone(),
+            tail: l.tail.clone(), known: Default::default(),
         });
         self.rests.insert(k, (Weakly::List(Rc::downgrade(l)), r.clone()));
         let mut mark = self.cache_marks[2];
@@ -718,7 +718,7 @@ impl Ev {
             _ if a == 0 => Some(b.clone()),
             V::List(l) if l.tail.is_none() && a <= l.items.len() => Some(V::List(Rc::new(ListV {
                 items: l.items[a..].to_vec(),
-                tail: None,
+                tail: None, known: Default::default(),
             }))),
             V::Gen(g, off) if self.gen_member(g, off + a - 1, span)?.is_some() => {
                 Some(V::Gen(g.clone(), off + a))
@@ -1121,7 +1121,7 @@ impl Ev {
             None => None,
             Some(t) => Some(self.meet(t.clone(), V::ListSet(ls.clone()), span)?),
         };
-        Ok(Some(V::List(Rc::new(ListV { items, tail }))))
+        Ok(Some(V::List(Rc::new(ListV { items, tail, known: Default::default() }))))
     }
 
     /// Checks each rest of a long list in the struct set `s` (`Cons`, a list's `rest: List`)

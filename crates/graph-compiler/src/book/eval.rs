@@ -176,6 +176,10 @@ pub struct Ev {
     pub scope_names: Vec<HashMap<String, usize>>,
     pub scope_uses: Vec<Vec<usize>>,
     pub scope_seen: Vec<FastMap<String, usize>>,
+    /// What `meaning_narrowed` found of a name in `by_name` (0), `lib_by_name` (1) or a
+    /// scope's `scope_seen` (its number + 2), by the name kept once: let go of whenever one of
+    /// those changes.
+    pub name_index: RefCell<FastMap<(usize, Sym), Option<usize>>>,
     /// Each scope's Rust module (the included file's name), if it has one.
     pub scope_modules: Vec<Option<String>>,
     /// Each scope's file text, when known (the program's own is `BookProgram::source`).
@@ -961,6 +965,7 @@ impl Ev {
             scope_names: vec![HashMap::default()],
             scope_uses: vec![vec![]],
             scope_seen: vec![FastMap::default()],
+            name_index: Default::default(),
             scope_modules: vec![None],
             scope_texts: vec![None],
             scope_places: HashMap::default(),
@@ -1222,7 +1227,7 @@ impl Ev {
                         let n = self.scope_names.len();
                         self.scope_names.push(HashMap::default());
                         self.scope_uses.push(vec![]);
-                        self.scope_seen.push(FastMap::default());
+                        self.scope_seen.push(FastMap::default()); self.name_index.borrow_mut().clear();
                         self.scope_envs.push(EnvNode::new_root(Frame::Scope(n)));
                     }
                     if !self.scope_uses[scope].contains(&k) {
@@ -1300,7 +1305,7 @@ impl Ev {
                 &mut out,
                 &mut vec![],
             );
-            self.scope_seen[k] = out;
+            self.scope_seen[k] = out; self.name_index.borrow_mut().clear();
         }
         let mut main = HashMap::default();
         for u in self.scope_uses[0].clone() {
@@ -1313,7 +1318,7 @@ impl Ev {
             );
         }
         for (n, i) in main {
-            self.by_name.entry(n).or_insert(i);
+            self.by_name.entry(n).or_insert(i); self.name_index.borrow_mut().clear();
         }
     }
 
@@ -1365,9 +1370,9 @@ impl Ev {
                                 span: Span::call_site(),
                                 scope: 0,
                             }));
-                            self.lib_by_name.insert(n.name.to_string(), i);
+                            self.lib_by_name.insert(n.name.to_string(), i); self.name_index.borrow_mut().clear();
                             // the program sees it unless it defines the name itself
-                            self.by_name.entry(n.name.to_string()).or_insert(i);
+                            self.by_name.entry(n.name.to_string()).or_insert(i); self.name_index.borrow_mut().clear();
                             i
                         }
                     };
@@ -1430,8 +1435,8 @@ impl Ev {
             span: Span::call_site(),
             scope: 0,
         }));
-        self.lib_by_name.insert(name.to_string(), i);
-        self.by_name.entry(name.to_string()).or_insert(i);
+        self.lib_by_name.insert(name.to_string(), i); self.name_index.borrow_mut().clear();
+        self.by_name.entry(name.to_string()).or_insert(i); self.name_index.borrow_mut().clear();
         Ok(())
     }
 
@@ -1456,7 +1461,7 @@ impl Ev {
                     scope,
                 }));
                 if scope == 0 {
-                    self.by_name.insert(name.to_string(), i);
+                    self.by_name.insert(name.to_string(), i); self.name_index.borrow_mut().clear();
                 } else {
                     self.scope_names[scope].insert(name.to_string(), i);
                 }
@@ -1842,7 +1847,7 @@ impl Ev {
             V::List(l) => {
                 let items = l.items.iter().map(|x| self.top_ref(x.clone())).collect();
                 let tail = l.tail.clone().map(|t| self.top_ref(t));
-                V::List(Rc::new(ListV { items, tail }))
+                V::List(Rc::new(ListV { items, tail, known: Default::default() }))
             }
             other => other,
         }
@@ -1867,7 +1872,7 @@ impl Ev {
             V::List(l) => {
                 let items = l.items.iter().map(|x| self.walk_member_set(x.clone())).collect();
                 let tail = l.tail.clone().map(|t| self.walk_member_set(t));
-                V::List(Rc::new(ListV { items, tail }))
+                V::List(Rc::new(ListV { items, tail, known: Default::default() }))
             }
             V::Struct(sv) => {
                 // the fields worked out in the step, each the set its value was in
@@ -2443,6 +2448,21 @@ impl Ev {
     /// What a name written in `env` means, `up` names out (`lookup_up`, and where a
     /// definition is shown, `definition.rs`): the scopes from the nearest out, each with at
     /// most one name of a spelling.
+    /// The definition `name` is in `by_name` (`which` 0), `lib_by_name` (1) or the names a
+    /// scope sees (its number + 2), through `name_index`.
+    fn index_of(&self, which: usize, name: Sym) -> Option<usize> {
+        if let Some(&i) = self.name_index.borrow().get(&(which, name)) {
+            return i;
+        }
+        let i = match which {
+            0 => self.by_name.get(name.as_str()).copied(),
+            1 => self.lib_by_name.get(name.as_str()).copied(),
+            k => self.scope_seen[k - 2].get(name.as_str()).copied(),
+        };
+        self.name_index.borrow_mut().insert((which, name), i);
+        i
+    }
+
     pub fn meaning(&self, name: &ast::Name, env: &Env, up: u32) -> Meaning {
         self.meaning_narrowed(name, env, up, &mut None)
     }
@@ -2455,7 +2475,7 @@ impl Ev {
         let mut cur: Option<&Env> = Some(env);
         // the library's definition of the name, as the scope after a file's own (looked up
         // only where a scope of a file is reached: most names are found nearer)
-        let lib = || self.lib_by_name.get(name.name.as_str()).copied();
+        let lib = || self.index_of(1, name.name);
         // the braces just inside a `Refined` frame: the value `A`'s fields are read from
         let mut inner: Option<(&Rc<Group>, &Rc<StructV>)> = None;
         while let Some(e) = cur {
@@ -2515,8 +2535,8 @@ impl Ev {
                 }
                 Frame::File | Frame::Scope(_) => {
                     let found = match &e.frame {
-                        Frame::Scope(k) => self.scope_seen[*k].get(name.name.as_str()).copied(),
-                        _ => self.by_name.get(name.name.as_str()).copied(),
+                        Frame::Scope(k) => self.index_of(*k + 2, name.name),
+                        _ => self.index_of(0, name.name),
                     };
                     // its own (or an included file's), then the library's
                     let second = match lib() {
@@ -3413,7 +3433,7 @@ impl Ev {
             }
             other => other,
         };
-        let list = Rc::new(ListV { items, tail });
+        let list = Rc::new(ListV { items, tail, known: Default::default() });
         if let Some(r) = rest_is {
             self.rests
                 .insert(Rc::as_ptr(&list) as usize, (Weakly::List(Rc::downgrade(&list)), r));
@@ -4144,7 +4164,7 @@ impl Ev {
                     }
                     None => None,
                 };
-                let nl = Rc::new(ListV { items, tail });
+                let nl = Rc::new(ListV { items, tail, known: Default::default() });
                 if self.arrays.contains_key(&(Rc::as_ptr(&l) as usize)) {
                     self.arrays.insert(Rc::as_ptr(&nl) as usize, nl.clone());
                 }
@@ -4783,16 +4803,14 @@ impl Ev {
         // A struct that combines with itself (section 8): when the same field of the same
         // definition is asked for again inside a choice made as the program runs, what is
         // known is the set its statements say it is in.
-        let keys: smallvec::SmallVec<[usize; 4]> = sv
-            .pieces
-            .iter()
-            .filter_map(|p| match p {
-                Piece::Lit { lit, skip, .. } if lit.shape.slot(fs).is_some() && (skip.is_empty() || !skip.contains(f)) => {
-                    Some(lit.key)
+        let mut keys: smallvec::SmallVec<[usize; 4]> = smallvec::SmallVec::new();
+        for p in &sv.pieces {
+            if let Piece::Lit { lit, skip, .. } = p {
+                if lit.shape.slot(fs).is_some() && (skip.is_empty() || !skip.contains(f)) {
+                    keys.push(lit.key);
                 }
-                _ => None,
-            })
-            .collect();
+            }
+        }
         let again = (self.residual > 0 || self.over_set > 0)
             && keys
                 .iter()

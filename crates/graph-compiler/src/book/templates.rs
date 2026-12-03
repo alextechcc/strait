@@ -155,7 +155,7 @@ impl Ev {
             }
             V::List(l) if l.items.iter().any(holds_template) => {
                 let items = l.items.iter().map(|x| self.texts_for_rust(x.clone())).collect();
-                V::List(Rc::new(ListV { items, tail: l.tail.clone() }))
+                V::List(Rc::new(ListV { items, tail: l.tail.clone(), known: Default::default() }))
             }
             other => other,
         }

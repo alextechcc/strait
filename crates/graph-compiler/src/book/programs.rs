@@ -197,6 +197,7 @@ impl Ev {
         self.scope_names.push(Default::default());
         self.scope_uses.push(vec![]);
         self.scope_seen.push(Default::default());
+        self.name_index.borrow_mut().clear();
         while self.scope_modules.len() <= k {
             self.scope_modules.push(None);
         }

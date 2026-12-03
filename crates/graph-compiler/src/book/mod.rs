@@ -1070,7 +1070,7 @@ impl BookProgram {
                     }
                     V::List(list) => Ok(V::List(Rc::new(val::ListV {
                         items: list.items.iter().map(|x| bounds(ev, x)).collect::<Result<_, _>>()?,
-                        tail: list.tail.as_ref().map(|x| bounds(ev, x)).transpose()?,
+                        tail: list.tail.as_ref().map(|x| bounds(ev, x)).transpose()?, known: Default::default(),
                     }))),
                     other => Ok(other.clone()),
                 })

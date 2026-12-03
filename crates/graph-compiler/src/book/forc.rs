@@ -1197,7 +1197,7 @@ pub(crate) fn set_of_member(v: &V) -> V {
         V::Res(_, s) => (**s).clone(),
         V::List(l) => V::List(Rc::new(ListV {
             items: l.items.iter().map(set_of_member).collect(),
-            tail: l.tail.as_ref().map(set_of_member),
+            tail: l.tail.as_ref().map(set_of_member), known: Default::default(),
         })),
         other => other.clone(),
     }

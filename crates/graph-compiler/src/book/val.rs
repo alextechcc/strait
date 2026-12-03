@@ -206,9 +206,15 @@ impl V {
         match self {
             V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Never => true,
             V::Struct(_) | V::Gen(..) | V::Map(_) | V::Held(_) => true,
-            V::List(l) => {
-                l.items.iter().all(|i| i.is_value()) && l.tail.as_ref().is_none_or(|t| t.is_value())
-            }
+            V::List(l) => match l.known.get() {
+                1 => true,
+                2 => false,
+                _ => {
+                    let x = l.items.iter().all(|i| i.is_value()) && l.tail.as_ref().is_none_or(|t| t.is_value());
+                    l.known.set(if x { 1 } else { 2 });
+                    x
+                }
+            },
             _ => false,
         }
     }
@@ -222,6 +228,9 @@ pub struct ListV {
     pub items: Vec<V>,
     /// The list after `items`: another list value, or a set of lists (`..Ints`).
     pub tail: Option<V>,
+    /// Whether it is one value (`V::is_value`), once asked: 0 not asked, 1 yes, 2 no. A list
+    /// never changes, and a long one is asked often (each field that holds it).
+    pub known: std::cell::Cell<u8>,
 }
 
 /// A list worked out a member at a time. The members worked out so far are kept, so each is

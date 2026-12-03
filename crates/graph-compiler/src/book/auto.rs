@@ -457,7 +457,7 @@ impl Ev {
         let shape = if fs.iter().any(|(f, _)| f == "first" || f == "rest") {
             V::List(Rc::new(ListV {
                 items: vec![first],
-                tail: Some(rest.unwrap_or(V::Any)),
+                tail: Some(rest.unwrap_or(V::Any)), known: Default::default(),
             }))
         } else {
             V::Any
@@ -706,7 +706,7 @@ impl Ev {
             };
             V::List(Rc::new(ListV {
                 items: vec![first.unwrap_or(V::Any)],
-                tail: Some(rest),
+                tail: Some(rest), known: Default::default(),
             }))
         } else {
             V::Any

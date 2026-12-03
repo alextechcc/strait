@@ -150,7 +150,7 @@ impl Inputs {
 
 /// A list of `items` as the runtime gives it: one list whose address is its own.
 pub fn given_list(items: Vec<V>) -> V {
-    V::List(Rc::new(ListV { items, tail: None }))
+    V::List(Rc::new(ListV { items, tail: None, known: Default::default() }))
 }
 
 /// The struct a value is kept as (its twin, when it has one).

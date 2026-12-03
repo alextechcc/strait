@@ -1041,7 +1041,7 @@ impl Ev {
                 },
             }
         }
-        Ok(Some(V::List(Rc::new(ListV { items, tail: None }))))
+        Ok(Some(V::List(Rc::new(ListV { items, tail: None, known: Default::default() }))))
     }
 
     fn comparison_sides(&mut self, op: ast::Compare, a: V, b: V, span: Span) -> R<V> {

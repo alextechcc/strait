@@ -475,7 +475,7 @@ impl Ev {
                 let (Some(x), Some(y)) = (self.list_items(&a, span)?, self.list_items(&b, span)?) else {
                     return unsupported(span, "comparing lists that do not end");
                 };
-                let (x, y) = (Rc::new(ListV { items: x, tail: None }), Rc::new(ListV { items: y, tail: None }));
+                let (x, y) = (Rc::new(ListV { items: x, tail: None, known: Default::default() }), Rc::new(ListV { items: y, tail: None, known: Default::default() }));
                 self.compare_lists(op, &x, &y, span)
             }
             (V::List(x), V::List(y)) => self.compare_lists(op, &x, &y, span),

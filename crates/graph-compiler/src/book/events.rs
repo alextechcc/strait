@@ -1802,7 +1802,7 @@ fn value_of_data(ev: &mut Ev, d: &Data) -> V {
         Data::Id(v) => V::Val(v.clone()),
         Data::List(xs) => {
             let items = xs.iter().map(|x| value_of_data(ev, x)).collect();
-            V::List(Rc::new(super::val::ListV { items, tail: None }))
+            V::List(Rc::new(super::val::ListV { items, tail: None, known: Default::default() }))
         }
         Data::Struct(fs) => {
             // (equal parts are one value: a `Changed`'s `watched` and `new`)
@@ -2838,7 +2838,7 @@ impl Walker<'_> {
                     if let V::Res(..) = &x {
                         if let Ok(V::Seq(seq)) = ev.field_statements(sv, &f, sp(), false) {
                             match seq_items(ev, &seq) {
-                                Some(items) => x = V::List(Rc::new(super::val::ListV { items, tail: None })),
+                                Some(items) => x = V::List(Rc::new(super::val::ListV { items, tail: None, known: Default::default() })),
                                 None => continue,
                             }
                         }

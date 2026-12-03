@@ -29,7 +29,7 @@ fn is_plain_set(v: &V) -> bool {
 fn any_list(n: usize, open: bool) -> V {
     V::List(Rc::new(ListV {
         items: vec![V::Any; n],
-        tail: if open { Some(V::Any) } else { None },
+        tail: if open { Some(V::Any) } else { None }, known: Default::default(),
     }))
 }
 
@@ -552,13 +552,13 @@ impl Ev {
                     Some(t) if sh.items.len() > l.items.len() => {
                         let left = V::List(Rc::new(ListV {
                             items: sh.items[l.items.len()..].to_vec(),
-                            tail: sh.tail.clone(),
+                            tail: sh.tail.clone(), known: Default::default(),
                         }));
                         let t = self.narrow(t, &left, span)?;
                         if t.is_never() {
                             return Ok(V::Never);
                         }
-                        Ok(V::List(Rc::new(ListV { items: l.items.clone(), tail: Some(t) })))
+                        Ok(V::List(Rc::new(ListV { items: l.items.clone(), tail: Some(t), known: Default::default() })))
                     }
                     _ => Ok(v.clone()),
                 }
@@ -611,7 +611,7 @@ impl Ev {
                     Some(r) => Some(self.pat_set(r, env)?),
                     None => None,
                 };
-                V::List(Rc::new(ListV { items: its, tail }))
+                V::List(Rc::new(ListV { items: its, tail, known: Default::default() }))
             }
             P::Struct { fields } => {
                 let mut fs = Vec::new();

@@ -705,7 +705,7 @@ impl Ev {
                         if tail.is_never() {
                             return Ok(Never);
                         }
-                        return Ok(List(Rc::new(ListV { items: l.items.clone(), tail: Some(tail) })));
+                        return Ok(List(Rc::new(ListV { items: l.items.clone(), tail: Some(tail), known: Default::default() })));
                     }
                 }
             }
@@ -993,11 +993,11 @@ impl Ev {
         }
         let ra = V::List(Rc::new(ListV {
             items: a.items[n..].to_vec(),
-            tail: a.tail.clone(),
+            tail: a.tail.clone(), known: Default::default(),
         }));
         let rb = V::List(Rc::new(ListV {
             items: b.items[n..].to_vec(),
-            tail: b.tail.clone(),
+            tail: b.tail.clone(), known: Default::default(),
         }));
         // The rests are narrowed as the members are. Where they have nothing in common (a
         // list that ends where the other goes on), the `rest` is empty, and so is the list:
@@ -1006,7 +1006,7 @@ impl Ev {
         let empty = || {
             V::List(Rc::new(ListV {
                 items: vec![],
-                tail: None,
+                tail: None, known: Default::default(),
             }))
         };
         let tail = match (
@@ -2145,11 +2145,11 @@ impl Ev {
         }
         let ra = V::List(Rc::new(ListV {
             items: a.items[n..].to_vec(),
-            tail: a.tail.clone(),
+            tail: a.tail.clone(), known: Default::default(),
         }));
         let rb = V::List(Rc::new(ListV {
             items: b.items[n..].to_vec(),
-            tail: b.tail.clone(),
+            tail: b.tail.clone(), known: Default::default(),
         }));
         let a_done = a.items.len() == n && a.tail.is_none();
         let b_done = b.items.len() == n && b.tail.is_none();
@@ -2161,7 +2161,7 @@ impl Ev {
                 } else {
                     let e = V::List(Rc::new(ListV {
                         items: vec![],
-                        tail: None,
+                        tail: None, known: Default::default(),
                     }));
                     self.fits(&e, b.tail.as_ref().unwrap(), span)?
                 }
@@ -2173,7 +2173,7 @@ impl Ev {
                     let tl = a.tail.clone().unwrap();
                     let e = V::List(Rc::new(ListV {
                         items: vec![],
-                        tail: None,
+                        tail: None, known: Default::default(),
                     }));
                     self.fits(&tl, &e, span)?
                 }
