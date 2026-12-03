@@ -228,7 +228,9 @@ pub struct Ev {
     pub same_sets: HashMap<usize, Option<V>>,
     /// Sets written with names of the library and of the language, by where they are written
     /// (`kept_set`); `None` for one that is not such a set.
-    pub kept_sets: FastMap<usize, Option<V>>,
+    /// (each with the statement it is part of, held so that the expression stays where it
+    /// is: a key is an address)
+    pub kept_sets: FastMap<usize, (Rc<ast::Statement>, Option<V>)>,
     /// The literals of the library's `Cons` and `Empty`, what makes a struct a list, found once
     /// (`list_makers`).
     pub list_shape_keys: Option<Rc<Vec<usize>>>,
@@ -928,6 +930,16 @@ pub(crate) fn step_prof(what: &str) {
     let l = std::panic::Location::caller();
     let k = format!("{what} {}:{}", l.file().rsplit('/').next().unwrap_or(""), l.line());
     STEP_PROF.with(|m| *m.borrow_mut().entry(k).or_insert(0) += 1);
+}
+#[track_caller]
+pub(crate) fn step_prof_kind(what: &str, a: &V, b: &V) {
+    if !step_prof_on() { return; }
+    fn k(v: &V) -> &'static str {
+        match v { V::Never => "never", V::Any => "any", V::Val(_) => "val", V::Ty(_) => "ty", V::Num(_) => "num", V::Cmp(..) => "cmp", V::Sect(_) => "sect", V::Res(..) => "res", V::Struct(_) => "struct", V::List(_) => "list", V::Rec(_) => "rec", V::Union(_) => "union", V::Inter(_) => "inter", V::Choice(..) => "choice", V::Guarded(..) => "guarded", V::Lazy(_) => "lazy", V::Gen(..) => "gen", V::ListSet(_) => "listset", V::Regex(_) => "regex", V::Listed(_) => "listed", V::Map(_) => "map", V::Seq(_) => "seq", V::Held(_) => "held" }
+    }
+    let l = std::panic::Location::caller();
+    let key = format!("{what}({},{}) {}:{}", k(a), k(b), l.file().rsplit('/').next().unwrap_or(""), l.line());
+    STEP_SRC.with(|m| *m.borrow_mut().entry(key).or_insert(0) += 1);
 }
 pub(crate) fn step_prof_report() {
     if !step_prof_on() { return; }
@@ -2667,6 +2679,12 @@ impl Ev {
     /// The right of a statement: struct literals that are operands of `:` at its top are
     /// pieces of the one definition, and share its scope (section 3, "Saying it in pieces").
     pub fn eval_def(&mut self, e: &ast::Expr, env: &Env, group: &Rc<Group>) -> R<V> {
+        self.eval_def_in(e, env, group, None)
+    }
+
+    /// `eval_def` of `e`, a part of the statement `pin` when given: kept alive by the literal
+    /// that holds it, so that a set written there is kept by where it is (`kept_set`).
+    pub fn eval_def_in(&mut self, e: &ast::Expr, env: &Env, group: &Rc<Group>, pin: Option<&Rc<ast::Statement>>) -> R<V> {
         // (the tail of a field is only the expression itself, not a piece of it)
         let tail = std::mem::take(&mut self.tail_here);
         match &e.kind {
@@ -2676,7 +2694,7 @@ impl Ev {
                 right,
                 ..
             } => {
-                let a = self.eval_def(left, env, group)?;
+                let a = self.eval_def_in(left, env, group, pin)?;
                 let env_b = self.refined_env(&a, right, env)?;
                 // (`S: e` in the tail of a field: `e` is in the tail too, and when it leaves a
                 // read to the field's work (`tail_req`), `S` is met with the read's value
@@ -2684,7 +2702,7 @@ impl Ev {
                 // read is made one level deeper, as written: the same answer, with fewer
                 // checks made after the chain than the loop makes (`SET_TAIL_DEPTH`))
                 self.tail_here = tail && self.depth >= SET_TAIL_DEPTH;
-                let b = self.eval_def(right, &env_b, group)?;
+                let b = self.eval_def_in(right, &env_b, group, pin)?;
                 if tail && self.tail_req.is_some() {
                     let (left_q, right_q) = (self.quoted_of(left), self.quoted_of(right));
                     self.tail_sets.push(TailSet { a, left_q, right_q, span: e.span });
@@ -2695,7 +2713,7 @@ impl Ev {
             ast::ExprKind::Struct { entries } => {
                 self.make_struct(e, entries, env, Some(group.clone()))
             }
-            _ if set_form(e) => self.kept_set(e, env),
+            _ if pin.is_some() && set_form(e) => self.kept_set(e, env, pin.unwrap()),
             _ => {
                 self.tail_here = tail;
                 self.eval(e, env)
@@ -2709,7 +2727,7 @@ impl Ev {
     /// value (a struct in it as a new value of the same definition, as reading the name gives
     /// one, `top_ref`). Not kept while only sets are asked (`declare`), nor for tooling's
     /// notes of what each name is (`uses`).
-    pub(crate) fn kept_set(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+    pub(crate) fn kept_set(&mut self, e: &ast::Expr, env: &Env, pin: &Rc<ast::Statement>) -> R<V> {
         if self.declare != 0 || self.uses.is_some() || self.export_reads.is_some() || self.ins.is_some() {
             return self.eval(e, env);
         }
@@ -2721,7 +2739,7 @@ impl Ev {
             return self.eval(e, env);
         }
         match self.kept_sets.get(&key) {
-            Some(Some(v)) => {
+            Some((_, Some(v))) => {
                 let v = v.clone();
                 // (a name's value as reading the name gives it, `top_ref`)
                 return Ok(match e.kind {
@@ -2729,7 +2747,7 @@ impl Ev {
                     _ => v,
                 });
             }
-            Some(None) => return self.eval(e, env),
+            Some((_, None)) => return self.eval(e, env),
             None => {}
         }
         let global = super::strict::free_names(e).iter().all(|n| {
@@ -2754,7 +2772,7 @@ impl Ev {
                 _ => keepable_set(&v),
             })
             .then(|| v.clone());
-            self.kept_sets.insert(key, kept);
+            self.kept_sets.insert(key, (pin.clone(), kept));
         }
         Ok(v)
     }
@@ -2903,6 +2921,22 @@ impl Ev {
             self.tell_in_own_text(err, e.span);
         }
         r
+    }
+
+    /// The value of a literal written without a suffix (`true`, `"/"`, `0`), as `eval` gives it,
+    /// with no step: a literal is its value wherever it is written. `None` for anything else.
+    pub(crate) fn literal_now(&mut self, e: &ast::Expr, env: &Env) -> R<Option<V>> {
+        if self.uses.is_some() {
+            return Ok(None);
+        }
+        use ast::ExprKind as K;
+        Ok(match &e.kind {
+            K::Bool(b) => Some(V::Val(self.cx.bool_val(*b))),
+            K::Text(_) => Some(self.eval_inner(e, env, false)?),
+            // (one that has no value is told as `eval` tells it)
+            K::Number(n) if n.suffix.is_none() => self.literal_value(n, e.span, env).ok(),
+            _ => None,
+        })
     }
 
     /// `eval` of braces `right` written right of `d: ` (`make_struct_on`).
@@ -5421,7 +5455,7 @@ impl Ev {
                                     self.no_group.clone()
                                 };
                                 self.tail_here = tail;
-                                let v = self.eval_def(&st.right, &env2, &g);
+                                let v = self.eval_def_in(&st.right, &env2, &g, Some(st));
                                 self.tail_here = false;
                                 v
                             }
