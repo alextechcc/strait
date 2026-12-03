@@ -293,35 +293,46 @@ mod slow {
         }
     }
 
-    /// What `parse.graph` costs reading the whole prelude (DESIGN_OPTIMIZER §12): within a
-    /// ceiling of steps (the evaluator's own count, the same on every machine and build) and
-    /// of time (generous: the machine may be busy). A change to the evaluator or to
-    /// `parse.graph` that makes it cost more than the ceiling fails here; one that makes it
-    /// cost less lowers the ceiling (IMPLEMENTATION_LOG, "The evaluator's cost: by design").
-    /// Measured on branch `eval-speed`: 71.3 million steps (100.1 million before it); the time
-    /// ceiling is about four times the debug test's 14.5 s.
+    /// What `parse.graph` costs reading the prelude (DESIGN_OPTIMIZER §12), one file at a time
+    /// (`graphlang.graph`, each file of `prelude/` and the postlude): each within a ceiling of
+    /// steps (the evaluator's own count, the same on every machine and build), and all of them
+    /// within a ceiling of time (generous: the machine may be busy). A change to the evaluator
+    /// or to `parse.graph` that makes a file cost more than the ceiling fails here; one that
+    /// makes it cost less lowers the ceiling (IMPLEMENTATION_LOG, "The evaluator's cost: by
+    /// design"). Measured on branch `eval-speed`, the prelude as one file: 71.3 million steps
+    /// (100.1 million before it); the time ceiling is about four times the debug test's 14.5 s.
+    /// Read a file at a time since branch `prelude-split`: the largest file is a quarter of the
+    /// prelude, and the memory a read needs follows the file's length.
     #[test]
     #[ignore = "slow: the full tier"]
     fn parse_graph_reads_the_prelude_within_its_cost() {
         if !crate::support::in_own_process("parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost") {
             return;
         }
-        const MAX_STEPS: &str = "80000000";
+        const MAX_STEPS: &str = "40000000";
         const MAX_SECONDS: u64 = 60;
         std::env::set_var("GRAPH_MAX_STEPS", MAX_STEPS);
         for (k, v) in [("GRAPH_MAX_TERMS", "40000000"), ("GRAPH_MAX_STRUCTS", "40000000")] {
             std::env::set_var(k, v);
         }
-        let text = std::fs::read_to_string(root().join("crates/graph-compiler/src/book/graphlang.graph")).unwrap();
-        let src = format!("n_: (parse: {{ text: {}, path: \"graphlang.graph\" }}).statements.len;\n", literal(&text));
         let t0 = std::time::Instant::now();
-        let p = graph_compiler::Source::text(&src)
-            .evaluate()
-            .unwrap_or_else(|e| panic!("parse.graph on the prelude went past {MAX_STEPS} steps or failed: {e}"));
-        let n = p.show("n_").unwrap();
+        let mut all = 0;
+        for (path, text) in graph_compiler::book::library::LIBRARY_FILES {
+            if matches!(path, "events.graph" | "parse.graph" | "tooling.graph") {
+                continue;
+            }
+            let src = format!("n_: (parse: {{ text: {}, path: {path:?} }}).statements.len;\n", literal(text));
+            let t = std::time::Instant::now();
+            let p = graph_compiler::Source::text(&src)
+                .evaluate()
+                .unwrap_or_else(|e| panic!("parse.graph on {path} went past {MAX_STEPS} steps or failed: {e}"));
+            let n = p.show("n_").unwrap();
+            println!("parse.graph read {path} ({n} statements) in {:.1} s", t.elapsed().as_secs_f64());
+            all += n.parse::<usize>().unwrap_or_else(|_| panic!("{path} read as {n} statements"));
+        }
         let took = t0.elapsed();
-        println!("parse.graph read the prelude ({n} statements) in {:.1} s", took.as_secs_f64());
-        assert!(n.parse::<usize>().is_ok_and(|n| n > 200), "the prelude read as {n} statements");
+        println!("parse.graph read the prelude ({all} statements) in {:.1} s", took.as_secs_f64());
+        assert!(all > 200, "the prelude read as {all} statements");
         assert!(took.as_secs() <= MAX_SECONDS, "parse.graph on the prelude took {:.1} s, past {MAX_SECONDS} s", took.as_secs_f64());
     }
 

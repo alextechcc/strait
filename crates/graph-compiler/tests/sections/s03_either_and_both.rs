@@ -183,7 +183,7 @@ fn a_field_holding_a_union_reads_as_that_union() {
 // narrowed to `Excluded` inside a part narrowed to the type is that struct (TODO.md, types-2)
 #[test]
 fn a_users_own_within_with_ends_of_several_kinds_builds() {
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/book/graphlang.graph")).unwrap();
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/book/prelude/numbers.graph")).unwrap();
     let a = src.find("Within: Span: Checked: {").unwrap();
     let b = src.find("/// The numbers that leave `r` when divided by `m`").unwrap();
     let mut mine = src[a..b].to_string();

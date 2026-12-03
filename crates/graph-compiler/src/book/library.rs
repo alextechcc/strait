@@ -50,24 +50,39 @@ use proc_macro2::Span;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-/// The library's statements, in the book's notation: `graphlang.graph`, then the event
-/// system, `events.graph`, then the parser written in the language, `parse.graph`, then the
-/// tools over a program's text, `tooling.graph` (one library, read as one text).
-pub const LIBRARY_SOURCE: &str = concat!(
-    include_str!("graphlang.graph"),
-    include_str!("events.graph"),
-    include_str!("parse.graph"),
-    include_str!("tooling.graph")
-);
+// `LIBRARY_FILES` and `LIBRARY_SOURCE`: `graphlang.graph` and the files its `include [ … ];`
+// names (the prelude's files, `prelude/…`, the postlude, the event system `events.graph`, the
+// parser written in the language `parse.graph`, the tools over a program's text
+// `tooling.graph`), listed by `build.rs` from that `include`.
+include!(concat!(env!("OUT_DIR"), "/library_files.rs"));
 
-/// The library's files, each with its name, in the order `LIBRARY_SOURCE` joins them: what a
-/// tool shows a place of the library in (`tooling`).
-pub const LIBRARY_FILES: [(&str, &str); 4] = [
-    ("graphlang.graph", include_str!("graphlang.graph")),
-    ("events.graph", include_str!("events.graph")),
-    ("parse.graph", include_str!("parse.graph")),
-    ("tooling.graph", include_str!("tooling.graph")),
-];
+/// The library file a line of `LIBRARY_SOURCE` (counted from 1) is in, and the line in that
+/// file (counted from 1).
+pub fn library_file_at(line: usize) -> (&'static str, usize) {
+    let mut before = 0;
+    for (name, text) in LIBRARY_FILES {
+        let n = text.matches('\n').count();
+        if line <= before + n {
+            return (name, line - before);
+        }
+        before += n;
+    }
+    let (name, _) = LIBRARY_FILES[LIBRARY_FILES.len() - 1];
+    (name, line - before)
+}
+
+/// How many lines of `LIBRARY_SOURCE` come before the library file `name`: its line `k` is
+/// line `k` plus this of the whole. `None` for a name that is no file of the library.
+pub fn library_file_start(name: &str) -> Option<usize> {
+    let mut before = 0;
+    for (n, text) in LIBRARY_FILES {
+        if n == name {
+            return Some(before);
+        }
+        before += text.matches('\n').count();
+    }
+    None
+}
 
 /// `LIBRARY_SOURCE`'s tree, read when the compiler was built (`build.rs`): the bytes
 /// `graph_syntax::book::packed` writes (empty when the packer could not write it).

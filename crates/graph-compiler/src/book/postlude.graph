@@ -1,0 +1,443 @@
+// ------------------------------------------------------------------ the postlude (postlude.graph)
+
+// What the program is made with: the settings a definition may say about how it is made,
+// the compiler's mode and its passes, the keep policy and folds, all as fields of one
+// struct, `postlude`, which reads the program through `main` (DESIGN_OPTIMIZER.md).
+
+// ---- the program: what the postlude reads
+
+/// The program being compiled, as one struct: a field for each of its names, holding the
+/// program's own value of it (as `include "file" as name;` makes one). The postlude reads
+/// the program through it. The program is two files read as one: `main.graph`, the program a
+/// host compiles, and `tuning.graph`, its tuning file, which says how the program is made
+/// (each struct's `build`) apart from what it means. A host given none reads none; `cargo
+/// graph --tuning <file>` names it, and a notebook's tab of that name is it.
+include ["main.graph", "tuning.graph"] as main;
+
+// ---- build settings: what a definition may say about how it is made, never what it means,
+// each a field of its `build` (`App: { …, build: { memoize: Recomputed } }`), written beside
+// the definition or later, as a profiler would, in the program's tuning file
+// (`App.build.memoize: Memoized;`). Left alone, a setting is its whole set, and the
+// postlude's pass for it chooses. A set that is not a struct says its settings the same way
+// (`Count.build.visible: true;`): about the name, not its values.
+//
+// - `visible`: whether Rust sees the definition, a Rust item of its name (`true`); nothing is
+//   visible unless it says so.
+// - `rust`: the Rust type that keeps the set's values, as Rust writes it (`"i32"`,
+//   `"graph_std::PoolVec<u16, 8>"`, `"crate::Reading"`); left alone, the compiler chooses.
+// - `memoize`: how what it works out is kept (`Memoization`).
+// - `parallel`: whether its independent work runs at once (`Parallelism`).
+
+/// What a definition works out, each kept once worked out, until a given it reads changes.
+Memoized: id;
+/// What a definition works out, each worked out again at each read.
+Recomputed: id;
+/// The answers of a definition worked out for many givens (`fib: { n, value: … }` asked for
+/// many `n`), kept in a table by those givens: the `capacity` most recently used.
+LRU: { capacity: Int: > 0 };
+/// How a definition keeps what it works out: its `build.memoize`.
+Memoization: Memoized | Recomputed | LRU;
+/// Independent work (the members of a walk that do not read each other) run at once, on
+/// several threads, where it is big enough to pay for them.
+Parallel: id;
+/// Work run one piece after another, on one thread.
+Sequential: id;
+/// How a definition runs its independent work: its `build.parallel`.
+Parallelism: Parallel | Sequential;
+
+// ---- how the program is compiled: its mode, and the passes it switches (DESIGN_OPTIMIZER
+// §3, §6). A program says `mode: Release;` or `mode: Debug;` among its own statements, and
+// `passes: { kept: false, parallel: { at_least: 10000 } }` to switch a pass off (`false`) or
+// give it settings of its own (a struct). Left alone, each pass chooses, which is what
+// `Release` asks for.
+
+/// The generated Rust kept close to the program: no pass folds, drops or inlines a step,
+/// nothing runs at once unless a definition says so itself, every step is named.
+Debug: id;
+/// Every pass taken.
+Release: id;
+/// How the program is compiled: `mode` in the program, read by each pass that cares.
+CompilerMode: Debug | Release;
+/// A step of a struct Rust runs worked out in the one step that reads it, with no name of
+/// its own (`postlude.inlining`'s choice).
+InlinedStep: id;
+/// A step of a struct Rust runs written as a step of its own, named: a getter, or a cell
+/// (`postlude.inlining`'s choice).
+NamedStep: id;
+/// The program's mode: the program says it with its own `mode`; left alone, it is this set,
+/// and each pass chooses.
+mode: CompilerMode;
+
+// ---- the keep policy (DESIGN_EVENTS, "What is kept"). A list that grows as the program runs
+// (an input, a topic) means every member so far; what is stored of it is only what its
+// readers can still use. The generator finds how each reader reads the list (a fact), and
+// `postlude.kept` chooses what is stored for it.
+
+/// `xs.len`, or how many members fit a pattern (`[t for t: Toggle in xs].len`).
+CountRead: id;
+/// `xs is [.., P, ..]`: whether some member fits.
+SearchRead: id;
+/// `xs[0..n]`: the `newest` members, newest first.
+WindowRead: { newest: Int: > 0 };
+/// A `match` on the list that looks only at its newest member (`[e, ..]`, `[]`, `_`); a
+/// `Recurrence`' step is one, its `history[1]` the value before.
+NewestRead: id;
+/// A walk of the whole list (`[n.text for n in notices]`).
+WholeRead: id;
+/// How a reader reads a growing list.
+ListRead: CountRead | SearchRead | WindowRead | NewestRead | WholeRead;
+
+/// A reader of a growing list, as the generator finds it: `at`, the path of the field that
+/// reads it (`["log", "lines"]`); `reads`, how; and what the generator found of the value
+/// the reader gives, by working it out at chosen counts: `summed`, the count is read only in
+/// one whole number that is a sum of counts and a constant (`20 + warmer.events.len -
+/// cooler.events.len`); `parity`, only as whether it is odd (or even); `started`, only as
+/// whether it is above 0; `row_flag`, the reader is a flag of a row made while running that
+/// nothing reads but the walk of the row's own fields and the tests that keep the rows it is
+/// not set on; `derived`, a `match` on the newest member whose value after any event is a few
+/// operations on values kept already.
+ListReader: { at: [Str; _], reads: ListRead, summed: Bool, parity: Bool, started: Bool,
+              row_flag: Bool, derived: Bool };
+
+// What is stored for a reader of a growing list: `postlude.kept`'s choice, one of these.
+
+/// A whole number, one more for each member that arrives (that fits).
+KeptCount: id;
+/// One whole number for all the counts a sum reads, stepped by each count's coefficient.
+KeptSum: id;
+/// A Bool, flipped by each member that arrives (that fits).
+KeptParity: id;
+/// A Bool, set by the first member that fits, never unset.
+KeptFlag: id;
+/// Nothing: a row's flag that nothing else reads; the row is let go of once it is set.
+KeptDropped: id;
+/// The `count` newest members (of what the reader reads of each), newest first.
+KeptNewest: { count: Int: > 0 };
+/// The value the reader gives, worked out again as each member arrives.
+KeptValue: id;
+/// Nothing: the reader's value is worked out where it is read, from what is kept.
+KeptNothing: id;
+/// Every member (`W-KEEPS-ALL`).
+KeptWhole: id;
+
+/// A field of a value the runtime runs (an `EventHandler`, a `Recurrence`), as the evaluator
+/// finds it in what is written, for what it keeps of the value one step ago: `copies`, it is
+/// a copy of the value one step ago (`state`) or its members are, and earlier (`states`, a
+/// `Recurrence`'s `history`); `written`, a copy writes it itself (its steps); `read`, it is
+/// read through a copy (`state.done`, a walk of a history with what it reads of each member); `alone`, read through a copy only
+/// by its own statement and named nowhere else (`sent: [one, ..state.sent]`);
+/// `reads_copies`, its own statement reads a copy.
+PastField: { name: Str, copies: Bool, written: Bool, read: Bool, alone: Bool, reads_copies: Bool };
+
+// ---- folds (DESIGN_OPTIMIZER §7). A rule that reads its own members only a few keys back
+// (`fib[n - 1]`, `fib[n - 2]`) is a recurrence: its member at a key can be worked out from
+// its least key up, keeping only those few members. The compiler finds how a rule reads
+// itself (a fact), and `postlude.folds` chooses.
+
+/// How a rule reads its own members, as the compiler finds it in what the rule writes
+/// (`fib: { n: … fib[n - 1] + fib[n - 2] … for n in Nat }`): `back`, for each read at its key
+/// less a whole number written there, that number (`[1, 2]`), and for a rule keyed by a list,
+/// for each read at the list less some of its first members (`monitor[rest]` with `[x, ..rest]`
+/// the key taken apart by a `match`: 1; `monitor[steps[2..]]`: 2), that many; `other`, whether
+/// it reads its own members in any other way too (`fib[n / 2]`, `fib[n + 1]`, `fib` as a
+/// whole); `from`, the least of its keys when they are every whole number from it on (`0` for
+/// `Nat`; `0` for lists, counted by their lengths from `[]`), else `None`.
+RuleReads: { back: [Int; _], other: Bool, from: Int | None };
+
+/// A rule's member at a key worked out in one loop, from the rule's least key (`from`) up to
+/// that key, keeping only the `window` members before the one being worked out:
+/// `postlude.folds`' choice.
+Folded: { from: Int, window: Int: > 0 };
+
+/// A warning a pass gives: its `code` (`W-…`), `at` the path of what it is about (a field,
+/// `["log", "lines"]`, or a setting, `["Report", "build", "parallel"]`), its `message`, and
+/// what to do (`help`). The compiler tells it at that line, and `// silence: W-…` there
+/// silences it.
+PassWarning: { code: Str, at: [Str; _], message: Str, help: Str };
+
+/// What the code generator reads: the passes' choices for the program (`main`). Each pass is
+/// a struct the generator narrows with what it asks about and reads `value` of: a
+/// definition's settings, its `build` (`{}` when it says none), and never the program's
+/// values.
+postlude: {
+    /// The fields said to the compiler, not to Rust: a definition's `build`, which holds its
+    /// settings, is not one of its outputs, nor its data (`data`, `{:?}`).
+    properties: ["build"],
+    /// The settings a definition's `build` may say, each in its set. A `build` that is not a
+    /// struct of these does not build (`E-SETTING`), naming the setting.
+    settings: { visible: Bool, rust: Str, memoize: Memoization, parallel: Parallelism },
+    /// Whether `given` is a value of the setting `name`: in its set (`settings`).
+    fits: { name: Str, given: _, value: match name {
+        "visible"  => given is Bool,
+        "rust"     => given is Str,
+        "memoize"  => given is Memoization,
+        "parallel" => given is Parallelism,
+        _          => false,
+    } },
+    /// Whether Rust sees the definition: its `visible`, when it says it; nothing is visible
+    /// unless it says so.
+    visible: {
+        build: {},
+        value: match "visible" is in [k for k: _ in build] {
+            true  => build.visible,
+            false => false,
+        },
+    },
+    /// The Rust type that keeps the set's values, as Rust writes it: its `rust`, when it says
+    /// one; else `None`, and the compiler chooses.
+    rust: {
+        build: {},
+        value: match "rust" is in [k for k: _ in build] {
+            true  => match build.rust { t: Str => t, _ => None },
+            false => None,
+        },
+    },
+    /// How the steps of a struct Rust runs are kept, given its settings, for each kind of
+    /// step the Rust generator tells apart: `few`, a few operations on a value Rust passes by
+    /// value (a number, a Bool, an id); `more`, more work on such a value (a walk of a list, a
+    /// text made); `lent`, a value Rust lends (a text, a list, a struct), which must be kept
+    /// to be lent. The struct's own `memoize`, when it says `Memoized` or `Recomputed`, is the
+    /// choice; else this pass chooses: a cell costs about as much as a few operations, so
+    /// those are worked out again. (`LRU` keeps answers across many givens: a struct Rust runs
+    /// is one value, so for it the pass chooses.)
+    keeping: {
+        build: {},
+        asked: match "memoize" is in [k for k: _ in build] {
+            true  => match build.memoize { k: Memoized => k, k: Recomputed => k, _ => None },
+            false => None,
+        },
+        value: {
+            few:  asked or Recomputed,
+            more: asked or Memoized,
+            lent: Memoized,
+        },
+    },
+    /// How the answers of a definition worked out for many givens as the program runs are
+    /// kept (`fib: { n, value: … }` asking for its own `value` at `n - 1` and `n - 2`), given
+    /// its settings and `calls`, how many times its work asks for its own answers. Its own
+    /// `memoize`, when it says one, is the choice: `Memoized`, every answer, by its givens;
+    /// `LRU`, the `capacity` most recently used; `Recomputed`, none. Else this pass chooses: a
+    /// work that asks once is a chain that never asks for the same givens twice, so nothing
+    /// is kept; one that asks more may ask for the same givens many times, so the 65 536 most
+    /// recently used are kept.
+    answers: {
+        build: {},
+        calls: Int: >= 0,
+        chosen: match calls {
+            <= 1 => Recomputed,
+            _    => LRU: { capacity: 65536 },
+        },
+        value: match "memoize" is in [k for k: _ in build] {
+            true  => match build.memoize { k: Memoization => k, _ => chosen },
+            false => chosen,
+        },
+    },
+    /// Whether a rule that reads its own members (`fib: { n: … fib[n - 1] + fib[n - 2] … for
+    /// n in Nat }`) is a recurrence with a fixed window, given its settings and how it reads
+    /// itself (`reads`): every read is a few keys back (`window`, the most), its keys are the
+    /// whole numbers from `from` on, and its own `memoize` says nothing. Then its member at a
+    /// key is worked out from `from` up, in one loop that keeps only the `window` members
+    /// before the one being worked out (`Folded`): no table, and no read that waits on
+    /// another. The keys below `from + window` are those the rule answers without reading
+    /// itself (its first arms), as it must: a read below `from` is no member. Else `None`. A
+    /// rule whose `memoize` says `Memoized`, `LRU` or `Recomputed` is made as it says.
+    ///
+    /// The evaluator asks it of each rule it reads at a key, and then keeps of the members it
+    /// works out on the way only the last `window`, and those the program reads; `mode` and
+    /// `passes` do not change what the evaluator does (it is the program's meaning).
+    folds: {
+        build: {},
+        reads: RuleReads,
+        said: match "memoize" is in [k for k: _ in build] {
+            true  => match build.memoize { _: Memoized => true, _: Recomputed => true, _: LRU => true, _ => false },
+            false => false,
+        },
+        /// The reads furthest back: each member of `back` that no member is above.
+        furthest: [c for [c, []] in [[c, [d for d: > c in reads.back]] for c in reads.back]],
+        value: match [said, reads.other, reads.from, [c for c: <= 0 in reads.back], furthest] {
+            [false, false, f: Int, [], [w, ..]] => Folded: { from: f, window: w },
+            _                                   => None,
+        },
+    },
+    /// How a rule that reads its own members works out its member at a key that arrives as
+    /// the program runs, in Rust, given its settings, `calls` (how many times its work reads
+    /// its own members), how it reads them (`reads`) and `by_value`, whether its members are
+    /// numbers or Bools, which a loop keeps as plain locals. `folds`' choice when it is one
+    /// and the members are kept by value: a loop over a window of locals, as a Rust
+    /// programmer writes a recurrence (constant memory, no recursion); else `answers`'
+    /// choice (a table, or each worked out again). With `passes: { folds: false }`, or in
+    /// `Debug` unless the program switches it on, always `answers`' choice.
+    members: {
+        build: {},
+        calls: Int: >= 0,
+        reads: RuleReads,
+        by_value: Bool,
+        on: (switch: { name: "folds" }).on,
+        folded: (folds: { build: ^build, reads: ^reads }).value,
+        value: match [on, by_value, folded] {
+            [true, true, f: Folded] => f,
+            _                       => (answers: { build: ^build, calls: ^calls }).value,
+        },
+    },
+    /// How the walks of a struct Rust runs are run, given its settings, for each kind of walk
+    /// the Rust generator tells apart: `few`, a walk whose work for each member is a few
+    /// operations (a task costs more than it saves); `short`, one of a list whose set holds
+    /// fewer than `at_least` members; `more`, one whose work for each member walks, makes or
+    /// recurses (a map, a filter, a test of every member, a sum of whole numbers); `floats`,
+    /// a sum of floats, whose answer depends on the order of its additions. The struct's own
+    /// `parallel`, when it says one, is the choice for `more` and `floats`; else this pass
+    /// chooses `Sequential`: it is not told how long a list that arrives is, and a program
+    /// that runs nothing at once needs no threads. A sum of floats is never put in another
+    /// order unless the struct says so (`W-FLOAT-ORDER` says what that changes). A walk at
+    /// once gives each thread `at_least` members or more: a list that arrives shorter is
+    /// walked on one thread.
+    ///
+    /// The program's `passes.parallel` tunes it: `false` runs nothing at once, whatever a
+    /// struct says (a program built for a target with no threads); `{ at_least: n }` is the
+    /// threshold. In `Debug` it chooses as left alone (nothing at once unless a struct says
+    /// so). Given `name`, the struct's, and `sums_floats`, whether it sums the floats a walk
+    /// makes, it warns (`W-FLOAT-ORDER`) where a struct that says `Parallel` does.
+    parallel: {
+        build: {},
+        name: Str,
+        sums_floats: Bool,
+        said: (switch: { name: "parallel" }).said,
+        on: match said { false => false, _ => true },
+        asked: match "parallel" is in [k for k: _ in build] {
+            true  => match build.parallel { p: Parallelism => p, _ => None },
+            false => None,
+        },
+        at_least: match said {
+            s: { at_least: Int: > 0 } => s.at_least,
+            _                         => 64,
+        },
+        floats: match [on, asked] { [true, p: Parallel] => p, _ => Sequential },
+        value: {
+            few:      Sequential,
+            short:    Sequential,
+            more:     match on { true => asked or Sequential, false => Sequential },
+            floats:   ^floats,
+            at_least: ^at_least,
+        },
+        warnings: match [floats, sums_floats] {
+            [Parallel, true] => [PassWarning: {
+                code:    "W-FLOAT-ORDER",
+                at:      [name, "build", "parallel"],
+                message: f"`{name}` says `build.parallel: Parallel`, so its sum of floats may be worked out at once: it may then differ from the sum one after another in its last bits, as the additions come in another order",
+                help:    "to keep the order, say `build.parallel: Sequential`; to say it is meant, end the line with `// silence: W-FLOAT-ORDER`",
+            }],
+            _ => [],
+        },
+    },
+    /// The program's mode (`mode: Release;` among its statements, a `CompilerMode`), or
+    /// `None` when it says none (or its own `mode` is something else): then each pass
+    /// chooses, as in `Release`.
+    mode: match "mode" is in [k for k: _ in main] {
+        true  => match main.mode { m: CompilerMode => m, _ => None },
+        false => None,
+    },
+    /// The program's own names said to the compiler, not to the program: how it is compiled
+    /// (`mode`) and its passes switched or tuned (`passes`). A tuning file may say them.
+    compiling: ["mode", "passes"],
+    /// The passes a program may switch or tune in its `passes` (`passes: { kept: false,
+    /// parallel: { at_least: 10000 } }`), each a part of the postlude that reads its switch.
+    passes: ["kept", "parallel", "inlining", "folds"],
+    /// The names the program's `passes` says that are no pass: a program that says one does
+    /// not build (`E-SETTING`).
+    unknown_passes: match "passes" is in [k for k: _ in main] {
+        // (a walk lists what every struct has too, `self`: no pass)
+        true  => [k for [k, false] in [[k, k is in passes or k is in every_struct] for k: _ in main.passes]],
+        false => [],
+    },
+    /// What the program says of the pass `name`: `said`, its field of the program's `passes`
+    /// (`false`, off; `true`, or a struct of the pass's own settings, on), `Missing` when it
+    /// says none; `on`, whether the pass takes what it may: what is said, else not in `Debug`.
+    switch: {
+        name: Str,
+        said: match "passes" is in [k for k: _ in main] {
+            true  => (get: { from: main.passes, at: name }).value,
+            false => Missing,
+        },
+        on: match [said, postlude.mode] {
+            [Missing, Debug] => false,
+            [Missing, _]     => true,
+            [false, _]       => false,
+            _                => true,
+        },
+    },
+    /// Which steps of a struct Rust runs are written as steps of their own, for each kind of
+    /// step the generator tells apart: `once`, a step one other step reads (a walk too, when
+    /// it is needed in one place only); `fused`, a list a loop makes that one walk over it
+    /// reads, and nothing else (walked with it, the list is never made: `[v for [_, v: > 2]
+    /// in pairs]` is one `iter().filter(…).map(…)`). A step two others read, or a walk
+    /// needed everywhere, is always named. Left alone (`Release`), both are worked out where
+    /// they are read; in `Debug`, or with `passes: { inlining: false }`, each is named, as
+    /// the program writes it. The same for every struct of the program.
+    inlining: {
+        on: (switch: { name: "inlining" }).on,
+        value: match on {
+            true  => { once: InlinedStep, fused: InlinedStep },
+            false => { once: NamedStep, fused: NamedStep },
+        },
+    },
+    /// Each reader of a growing list keeps only what can still matter (the keep policy,
+    /// DESIGN_EVENTS "What is kept"): a count is a whole number; a search, a flag; a window,
+    /// its newest members; a `match` on the newest member, its value; a walk of the whole
+    /// list, every member, with a warning (`W-KEEPS-ALL`). When the pass is on (left alone,
+    /// or `Release`), it keeps less where what the reader gives allows it: a count read only
+    /// in a sum is folded into one number with the others, one read only as odd or even is a
+    /// flipped Bool, one read only as above 0 a flag set once; a row's flag read by nothing
+    /// else drops the row once set; a `match` whose value is a few operations on values kept
+    /// already is not stored. Off (`passes: { kept: false }`, or `Debug`), each reader keeps
+    /// what it reads as written. `value` is one choice for each of `readers`, in order.
+    kept: {
+        readers: [ListReader; _],
+        on: (switch: { name: "kept" }).on,
+        value: [match [r.reads, on, r.summed, r.parity, r.started, r.row_flag, r.derived] {
+            [CountRead, true, true, _, _, _, _]    => KeptSum,
+            [CountRead, true, _, true, _, _, _]    => KeptParity,
+            [CountRead, true, _, _, true, true, _] => KeptDropped,
+            [CountRead, true, _, _, true, _, _]    => KeptFlag,
+            [CountRead, _, _, _, _, _, _]          => KeptCount,
+            [SearchRead, true, _, _, _, true, _]   => KeptDropped,
+            [SearchRead, _, _, _, _, _, _]         => KeptFlag,
+            [w: WindowRead, _, _, _, _, _, _]      => KeptNewest: { count: w.newest },
+            [NewestRead, true, _, _, _, _, true]   => KeptNothing,
+            [NewestRead, _, _, _, _, _, _]         => KeptValue,
+            _                                      => KeptWhole,
+        } for r in readers],
+        warnings: [(keeps_all: { at: r.at }).warning for r: { reads: WholeRead } in readers],
+    },
+    /// The warning for a reader at `at` that walks the whole of a growing list.
+    keeps_all: {
+        at: [Str; _],
+        shown: (join: { parts: at, by: "." }).text,
+        warning: PassWarning: {
+            code:    "W-KEEPS-ALL",
+            at:      ^at,
+            message: f"`{shown}` walks the whole of a list that grows as the program runs, so every member of it is kept",
+            help:    "read a part of it (`xs[0..100]`) if that is not what you want; if it is, end the line with `// silence: W-KEEPS-ALL`",
+        },
+    },
+    /// What the runtime keeps of a value it runs, one step ago, for reading it there (a
+    /// field of a copy in its `states`; DESIGN_EVENTS "What is kept"): each field read
+    /// through a copy, and each whose own statement reads a copy (worked out on a copy, it
+    /// would read the copy before, and so on back to the start), as data, at each of its
+    /// last two steps: `state` is the value as it was then. A copy's own `states` and
+    /// steps are never kept (the runtime gives them), nor a field read through a copy only by
+    /// its own statement (read by nothing). Any other field of a copy, and any field of a
+    /// copy further back, is worked out on it, from its steps, where it is read: a value that
+    /// reads the rest of the program sees it as it is now there (OPEN_QUESTIONS 102.2), so
+    /// keeping more steps would change what it is. The evaluator's runtime is the program's
+    /// meaning, so `mode` and `passes` do not change it.
+    past: {
+        fields: [PastField; _],
+        value: {
+            fields: [
+                ..[f.name for f: { copies: false, written: false, alone: false, read: true } in ^fields],
+                ..[f.name for f: { copies: false, written: false, alone: false, read: false, reads_copies: true } in ^fields],
+            ],
+            steps: 2,
+        },
+    },
+};

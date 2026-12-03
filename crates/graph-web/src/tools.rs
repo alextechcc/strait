@@ -265,7 +265,7 @@ fn place_json(built: &Built, cells: &[Cell], q: &Value) -> Option<Value> {
     if let Some(at) = library_line(path, line) {
         let (source, from) = dfn::library_source(at);
         let of = dfn::library_statement(at).and_then(|(n, _, _)| n);
-        return Some(json!({ "where": "library", "of": of, "line": at, "source": source, "source_line": from }));
+        return Some(json!({ "where": "library", "of": of, "line": at, "source": source, "source_line": from, "file": path }));
     }
     let name = crate::file_name(path);
     let text = crate::file_text(path).or_else(|| crate::file_text(name)).unwrap_or("");

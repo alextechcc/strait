@@ -72,7 +72,12 @@ pub fn outline_in(dir: &Path) -> Result<String, String> {
     let t = library_outline().map_err(|e| format!("the library's outline: {e}"))?;
     let _ = std::fs::create_dir_all(dir);
     for (name, text) in LIBRARY_FILES {
-        let _ = std::fs::write(dir.join(name), text);
+        // (a file of the prelude is in its folder, `prelude/lists.graph`)
+        let at = dir.join(name);
+        if let Some(up) = at.parent() {
+            let _ = std::fs::create_dir_all(up);
+        }
+        let _ = std::fs::write(at, text);
     }
     let part = dir.join(format!("outline.graph.{}", std::process::id()));
     if std::fs::write(&part, &t).is_ok() {

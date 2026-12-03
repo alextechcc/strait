@@ -73,8 +73,8 @@ fields but its own ([Saying a struct has no other fields](../structs/saying-a-st
 
 A rule is a statement a struct makes about the structs it holds, at any depth: `Deep` says
 it of every member it has and of theirs. No rule is given to every struct. The file every
-program is compiled in, `graphlang.graph` (the prelude, the program, the postlude:
-[The prelude](../library/prelude.md)), is a struct like any other, and what it says of the
+program is compiled in, `graphlang.graph` (the prelude, the program, the postlude, with the
+files it includes: [The prelude](../library/prelude.md)), is a struct like any other, and what it says of the
 structs it holds it says in its own statements.
 
 A type that checks its values does not need a rule: it says so itself, by narrowing the

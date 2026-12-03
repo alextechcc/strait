@@ -745,7 +745,7 @@ fn cards_of_fields_and_of_the_library() {
     assert_eq!(p.show("wkind_").unwrap(), "ToolFieldName");
     assert_eq!(p.show("jname_").unwrap(), "\"join\"");
     assert!(p.show("jdoc_").unwrap().starts_with("\"The texts `parts`"), "{}", p.show("jdoc_").unwrap());
-    assert_eq!(p.show("jplace_").unwrap(), "\"graphlang.graph\"");
+    assert_eq!(p.show("jplace_").unwrap(), "\"prelude/text.graph\"");
     assert_eq!(p.show("ikind_").unwrap(), "ToolTopName");
 }
 

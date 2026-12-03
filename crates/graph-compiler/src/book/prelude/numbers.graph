@@ -1,0 +1,610 @@
+// ------------------------------------------------------------------ numbers (prelude/numbers.graph)
+
+// The sets of numbers, all patterns over `Number`, and Bools; the exact arithmetic the
+// library writes (`power`, `floor_log`, binary and decimal digits, rounding); and how a
+// number written out is read (`numeral`, `Literal`). Rust's floats are in `floats.graph`.
+
+// ------------------------------------------------------------------ numbers and Bools (section 2)
+
+// Every set of numbers is a pattern over one leaf, `Number`, which the language provides
+// (`+ - * / %` with exact answers, `==`, the order, `floor`), and **no set of numbers ever
+// rounds**: arithmetic on numbers is exact, and a sum may leave the set its sides are in
+// (`Int32`, `Float64`). Rounding belongs to a value with arithmetic of its own: `F64` and
+// `F32` (below), Rust's `f64` and `f32`. `% 1 == 0` is a test with its subject left out
+// ("Patterns"): the numbers that leave nothing when divided by 1. The compiler keeps each of
+// these in one canonical form, so `Int: >= 0: <= 255` is `UInt8`.
+/// The exact numbers, p / q. In this edition every number is one, so `Rational` is
+/// `Number`.
+///
+/// ```
+/// 1 / 3 is Rational
+/// 0.1 + 0.2 == 0.3
+/// ```
+Rational: Number;
+/// The whole numbers.
+///
+/// ```
+/// 3 is Int
+/// 3.5 is Int
+/// ```
+Int: Rational: % 1 == 0;
+/// The whole numbers from 0 up.
+///
+/// ```
+/// 0 is Nat
+/// -1 is Nat
+/// ```
+Nat: Int: >= 0;
+
+// ------------------------------------------------------------------ sets of numbers
+
+// A struct that writes `has` stands for the set of the values its `has` lets in (the book's
+// Set operations, "Either and both"): `n: Within: { lo: 0, hi: 9 }` is a number from 0 to 9.
+// Such a type may say how two of its sets meet and join, with `both` (`:`) and `either`
+// (`|`), whose arms say which pairs they know; `never` leaves the pair to the other side's,
+// then to the core (field by field for `:`, a `Union` for `|`). `Within` is the numbers
+// between two ends and `Congruent` a class of remainders; the sized sets below (`Int32`) are
+// written with them. The compiler keeps every set of numbers in one canonical form
+// (`numset.rs`), its fast form of these: a `Within` or a `Congruent` whose fields are known,
+// met with a set of numbers, is kept so, and tests check that the form and what is written
+// here agree.
+/// Two ends, `lo` and `hi`, of anything: plain data. `Within` narrows it to a set of numbers.
+///
+/// ```
+/// (Span: { lo: "a", hi: "m" }).hi
+/// ```
+Span: { lo: _, hi: _ };
+/// An end of a `Within` that is itself not in it, as Rust's `Bound::Excluded`:
+/// `Within: { lo: Excluded: { at: 0 }, hi: None }` is the numbers above 0.
+Excluded: { id, at: Rational };
+/// The numbers from `lo` to `hi`. An end is a number, which is in the set, an `Excluded`
+/// number, which is not, or `None`: no end on that side. A `Within` holds at least one number.
+/// Two meet in the numbers both hold (`:`), and two that overlap or touch join into one
+/// (`|`); two with a gap between them are a `Union` of the two.
+///
+/// ```
+/// digits: Within: { lo: 0, hi: 9 };
+/// above_0: Within: { lo: Excluded: { at: 0 }, hi: None };
+/// [5 is digits, 0 is above_0]
+/// a: Within: { lo: 0, hi: 10 };
+/// b: Within: { lo: 5, hi: 20 };
+/// [(a: b).lo, (a | b).hi]
+/// ```
+Within: Span: Checked: {
+    lo:       Rational | Excluded | None,
+    hi:       Rational | Excluded | None,
+    has:      { x: Rational, value: match lo {
+                    None         => true,
+                    e_: Excluded => e_.at < x,
+                    n            => n <= x,
+                } and match hi {
+                    None         => true,
+                    e_: Excluded => x < e_.at,
+                    n            => x <= n,
+                } },
+    valid_if: not (ends_apart: { below: hi, above: lo, two_spans: false }).value,
+    both:     { left: _, right: _, value: match [left, right] {
+        [a: Within, b: Within] => { ..a,
+            lo: (end_further: { one: a.lo, other: b.lo, up: true, tighter: true }).value,
+            hi: (end_further: { one: a.hi, other: b.hi, up: false, tighter: true }).value },
+        _ => never,
+    } },
+    either:   { left: _, right: _, value: match [left, right] {
+        // overlapping or touching: one span; with a gap between them, a `Union` of the two
+        [a: Within, b: Within] => match (ends_apart: { below: a.hi, above: b.lo, two_spans: true }).value
+                                     or (ends_apart: { below: b.hi, above: a.lo, two_spans: true }).value {
+            true  => Union: { any_of: [a, b] },
+            false => { ..a,
+                lo: (end_further: { one: a.lo, other: b.lo, up: false, tighter: false }).value,
+                hi: (end_further: { one: a.hi, other: b.hi, up: true, tighter: false }).value },
+        },
+        _ => never,
+    } },
+};
+// Where an end of a `Within` is.
+end_place: { end: Rational | Excluded, value: match end { e_: Excluded => e_.at, n => n } };
+// Of two lower ends (`up: true` for the one further up, as `both` needs) or two upper ends
+// (`up: false` for the one further down), the end further that way. `tighter`: of two ends at
+// one place, the `Excluded` one (for `both`), else the one that is in the set (for `either`).
+// `None` is furthest out on its side.
+end_further: { one: Rational | Excluded | None, other: Rational | Excluded | None, up: Bool,
+               tighter: Bool, value: match one {
+    None => match tighter { true => other, false => one },
+    p    => match other {
+        None => match tighter { true => p, false => other },
+        q    => match (end_place: { end: p }).value == (end_place: { end: q }).value {
+            true  => match (p is Excluded) == tighter { true => p, false => q },
+            false => match ((end_place: { end: p }).value < (end_place: { end: q }).value) == up {
+                true  => q,
+                false => p,
+            },
+        },
+    },
+} };
+// Whether an upper end `below` and a lower end `above` have no number between them. At one
+// place, the ends of one span (`two_spans: false`) leave nothing when either is `Excluded`;
+// the ends of two spans leave a gap only when both are.
+ends_apart: { below: Rational | Excluded | None, above: Rational | Excluded | None,
+              two_spans: Bool, value: match below {
+    None => false,
+    h    => match above {
+        None => false,
+        l    => (end_place: { end: h }).value < (end_place: { end: l }).value
+            or ((end_place: { end: h }).value == (end_place: { end: l }).value
+                and match two_spans {
+                    true  => h is Excluded and l is Excluded,
+                    false => h is Excluded or l is Excluded,
+                }),
+    },
+} };
+/// The numbers that leave `r` when divided by `m`, counted from below: `x - m * (x / m).floor`
+/// is `r`. `Congruent: { m: 2, r: 0 }` is the even numbers, `{ m: 1, r: 0 }` the whole ones.
+/// Two classes meet in one class by the Chinese remainder theorem, or in nothing; two join
+/// into one when one holds the other, else into a `Union` of the two.
+///
+/// ```
+/// c: Congruent: { m: 4, r: 1 };
+/// d: Congruent: { m: 6, r: 3 };
+/// -3 is c
+/// (c: d).r
+/// ```
+Congruent: Checked: {
+    m:        Nat,
+    r:        Nat,
+    valid_if: r < m,
+    has:      { x: Rational, value: x - m * (x / m).floor == r },
+    both:     { left: _, right: _, value: match [left, right] {
+        [a: Congruent, b: Congruent] => (congruent_both: { one: a, other: b }).value,
+        _                            => never,
+    } },
+    either:   { left: _, right: _, value: match [left, right] {
+        [a: Congruent, b: Congruent] => match [(class_holds: { big: a, small: b }).value,
+                                               (class_holds: { big: b, small: a }).value] {
+            [true, _] => a,
+            [_, true] => b,
+            _         => Union: { any_of: [a, b] },
+        },
+        _ => never,
+    } },
+};
+// Two classes (the Chinese remainder theorem): `x = one.r + one.m * k` is in `other` for the
+// `k` that Bézout's `s` gives, when the gap between the remainders is whole times the greatest
+// common divisor `g`; else no number is in both.
+congruent_both: { one: _, other: _,
+    g:     (euclid: { a: one.m, b: other.m, s: 1, s_next: 0 }).value,
+    s:     (euclid_s: { a: one.m, b: other.m, s: 1, s_next: 0 }).value,
+    gap:   other.r - one.r,
+    whole: one.m / g * other.m,
+    first: one.r + one.m * s * (gap / g),
+    value: match gap - g * (gap / g).floor {
+        0 => { ..one, m: whole, r: first - whole * (first / whole).floor },
+        _ => never,
+    },
+};
+// Whether the class `big` holds every number of the class `small`.
+class_holds: { big: _, small: _,
+    value: small.m - big.m * (small.m / big.m).floor == 0
+       and small.r - big.m * (small.r / big.m).floor == big.r };
+// Euclid's steps on `a` and `b`, carrying Bézout's `s` along: `value` is the greatest
+// common divisor of the two, and `s` at the last step a number with `a * s - g` whole times `b`.
+euclid: { a: Int, b: Int, s: Int, s_next: Int, value: Int: match b {
+    0 => a,
+    n => (euclid: { a: n, b: ^a - n * (^a / n).floor, s: ^s_next,
+                    s_next: ^s - (^a / n).floor * ^s_next }).value,
+} };
+euclid_s: { a: Int, b: Int, s: Int, s_next: Int, value: Int: match b {
+    0 => s,
+    n => (euclid_s: { a: n, b: ^a - n * (^a / n).floor, s: ^s_next,
+                      s_next: ^s - (^a / n).floor * ^s_next }).value,
+} };
+/// The whole numbers that fit 8 bits with a sign: -128 to 127.
+///
+/// ```
+/// 127 is Int8
+/// 128 is Int8
+/// ```
+Int8: Int: Within: { lo: -128, hi: 127 };
+/// The whole numbers that fit 16 bits with a sign.
+Int16: Int: Within: { lo: -32768, hi: 32767 };
+/// The whole numbers that fit 32 bits with a sign.
+Int32: Int: Within: { lo: -2147483648, hi: 2147483647 };
+/// The whole numbers that fit 64 bits with a sign.
+Int64: Int: Within: { lo: -9223372036854775808, hi: 9223372036854775807 };
+/// The whole numbers from 0 that fit 8 bits: 0 to 255.
+///
+/// ```
+/// 255 is UInt8
+/// -1 is UInt8
+/// ```
+UInt8: Int: Within: { lo: 0, hi: 255 };
+/// The whole numbers from 0 that fit 16 bits.
+UInt16: Int: Within: { lo: 0, hi: 65535 };
+/// The whole numbers from 0 that fit 32 bits.
+UInt32: Int: Within: { lo: 0, hi: 4294967295 };
+/// The whole numbers from 0 that fit 64 bits.
+UInt64: Int: Within: { lo: 0, hi: 18446744073709551615 };
+/// The numbers p / 2^a: those with a finite binary expansion (`.binary` has a value).
+///
+/// ```
+/// 0.375 is Dyadic
+/// 0.1 is Dyadic
+/// ```
+Dyadic: Rational: .binary is { significand: Int, exponent: Int };
+/// The numbers p / (2^a · 5^b): those with a finite decimal expansion.
+///
+/// ```
+/// 0.1 is Decimal
+/// 1 / 3 is Decimal
+/// ```
+Decimal: Rational: .decimal is { digits: Int, places: Nat };
+/// The numbers with at most two decimal places: money in cents. Sums of them are still
+/// cents; a product may not be, and `round` puts it back where the program means it to.
+///
+/// ```
+/// 19.99 is Cents
+/// 0.125 is Cents
+/// ```
+Cents: Rational: * 100 % 1 == 0;
+/// A number with at most `places` decimal places, kept for `round` (`to: Places: { places: 2 }`).
+Places: { places: Nat, scale: (power: { base: 10, n: places }).value };
+
+/// A binary float format: the numbers m · 2^e with m whole, |m| below 2^`digits`, and e from
+/// `lowest` to `highest`. `top` is the first power of two above all of them, `most` the first
+/// significand too large. The sets `Float64` and `Float32` are written from these; `nearest`,
+/// `F64` and `F32` round to them.
+///
+/// ```
+/// binary64.top == (power: { base: 2, n: 1024 }).value
+/// ```
+BinaryFloats: { digits: Nat, lowest: Int, highest: Int,
+    top:  (power: { base: 2, n: digits + highest }).value,
+    most: (power: { base: 2, n: digits }).value,
+    // the most significant digits `display` ever needs to tell two members apart
+    shown: ((digits * 30103) / 100000).ceil + 1,
+};
+/// IEEE 754's binary64, Rust's `f64`: 53 binary digits.
+binary64: BinaryFloats: { digits: 53, lowest: -1074, highest: 971 };
+/// IEEE 754's binary32, Rust's `f32`: 24 binary digits.
+binary32: BinaryFloats: { digits: 24, lowest: -149, highest: 104 };
+/// IEEE 754's binary16 (half precision): 11 binary digits, the largest 65504.
+binary16: BinaryFloats: { digits: 11, lowest: -24, highest: 5 };
+/// bfloat16: 8 binary digits, with binary32's range.
+bfloat16: BinaryFloats: { digits: 8, lowest: -133, highest: 120 };
+
+/// The numbers an `f64` holds: a set of exact numbers, inside `Dyadic`. It has no NaN, no
+/// infinities and no -0 (those are values of `F64`), and arithmetic on its members is exact.
+///
+/// ```
+/// 1.5 is Float64
+/// 0.1 is Float64
+/// ```
+Float64: Dyadic: .binary is { significand: > -binary64.most: < binary64.most,
+                              exponent: >= binary64.lowest }
+                 : > -binary64.top: < binary64.top;
+/// The numbers an `f32` holds, inside `Float64`.
+///
+/// ```
+/// 0.5 is Float32
+/// (power: { base: 2, n: -149 }).value is Float32
+/// ```
+Float32: Dyadic: .binary is { significand: > -binary32.most: < binary32.most,
+                              exponent: >= binary32.lowest }
+                 : > -binary32.top: < binary32.top;
+/// The numbers an IEEE binary16 holds.
+Float16: Dyadic: .binary is { significand: > -binary16.most: < binary16.most,
+                              exponent: >= binary16.lowest }
+                 : > -binary16.top: < binary16.top;
+/// The numbers a bfloat16 holds.
+BFloat16: Dyadic: .binary is { significand: > -bfloat16.most: < bfloat16.most,
+                               exponent: >= bfloat16.lowest }
+                  : > -bfloat16.top: < bfloat16.top;
+/// `true` and `false`.
+///
+/// ```
+/// true is Bool
+/// 1 is Bool
+/// ```
+Bool: true | false;
+
+// The fields every number has that are written in the language: `x.binary` is
+// `(binary_of: { number: x }).value`, `x.f64` is `(number_f64: { number: x }).value`. Each is a struct of its own, so that one with no value (`binary`
+// of a third) leaves no other empty. (`abs`, `floor`, `ceil` and `round` are still the
+// compiler's, OPEN_QUESTIONS 68.)
+/// A number's `f64`: the `F64` nearest it.
+///
+/// ```
+/// 0.1.f64
+/// ```
+number_f64: { number: Number,
+    value: F64: { holds: (nearest: { number, to: binary64 }).value } };
+/// A number's `zero`: what a sum of numbers starts from, the `0` adding changes nothing of.
+///
+/// ```
+/// 7.zero
+/// ```
+number_zero: { number: Number, value: 0 };
+/// A number's `f32`: the `F32` nearest it.
+number_f32: { number: Number,
+    value: F32: { holds: (nearest: { number, to: binary32 }).value } };
+
+/// `base` multiplied by itself `n` times (`n` whole; below 0, one over that).
+///
+/// ```
+/// (power: { base: 2, n: 10 }).value
+/// (power: { base: 10, n: -2 }).value
+/// ```
+power: { base: Number, n: Int, value: match n < 0 {
+    true  => 1 / (power: { base, n: 0 - ^n }).value,
+    false => match n {
+        0 => 1,
+        _ => match n % 2 {
+            0 => (power: { base: ^base * ^base, n: ^n / 2 }).value,
+            _ => base * (power: { base: ^base * ^base, n: (^n - 1) / 2 }).value,
+        },
+    },
+} };
+
+/// The greatest whole `value` with `base` to that power at most `number` (`number` above 0, `base` a
+/// whole number above 1): `floor(log number)`.
+///
+/// ```
+/// (floor_log: { number: 1000, base: 10 }).value
+/// (floor_log: { number: 0.3, base: 2 }).value
+/// ```
+floor_log: { number: Number, base: Nat, value: match number >= 1 {
+    true  => (floor_log_up: { x: number, base }).value,
+    false => (floor_log_down: { x: number, base, f: (floor_log_up: { x: 1 / number, base }).value }).value,
+} };
+// `x` at least 1
+floor_log_up: { x: Number, base: Nat, value: match x < base {
+    true  => 0,
+    false => (floor_log_from: { x, base, e: 1, p: base }).value,
+} };
+// `p`, `base` to the `e`, is at most `x`: squared while its square is too
+floor_log_from: { x: Number, base: Nat, e: Nat, p: Number, value: match p * p <= x {
+    true  => (floor_log_from: { x, base, e: ^e + ^e, p: ^p * ^p }).value,
+    false => e + (floor_log_up: { x: ^x / p, base }).value,
+} };
+// `x` below 1, with `base` to the `f` at most `1 / x` and the next power above it
+floor_log_down: { x: Number, base: Nat, f: Nat,
+    value: match x * (power: { base, n: f }).value == 1 {
+        true  => 0 - f,
+        false => 0 - f - 1,
+    },
+};
+
+/// How many times `by` divides the whole number `number` (not 0).
+///
+/// ```
+/// (valuation: { number: 40, by: 2 }).value
+/// ```
+valuation: { number: Int, by: Nat, value: match number % by {
+    0 => (valuation_from: { number, by, k: 1, p: by }).value,
+    _ => 0,
+} };
+// `p`, `by` to the `k`, divides `number`: squared while its square does
+valuation_from: { number: Int, by: Nat, k: Nat, p: Int, value: match number % (p * p) {
+    0 => (valuation_from: { number, by, k: ^k + ^k, p: ^p * ^p }).value,
+    _ => k + (valuation: { number: ^number / p, by }).value,
+} };
+
+/// The denominator of `number` in lowest terms, from its continued fraction: each step
+/// takes the whole part away and turns what is left over.
+///
+/// ```
+/// (denominator: { number: 0.375 }).value
+/// ```
+denominator: { number: Number,
+    value: (denominator_from: { rest: number.abs % 1, k: 1, k_before: 0 }).value };
+// `rest` is what is left, from 0 to below 1; `k` the denominator of the fraction so far
+denominator_from: { rest: Number, k: Nat, k_before: Nat, value: match rest {
+    0 => k,
+    _ => (denominator_from: {
+        rest: 1 / ^rest % 1,
+        k: (1 / ^rest - 1 / ^rest % 1) * ^k + ^k_before,
+        k_before: ^k,
+    }).value,
+} };
+
+// A number's `binary`: for p / 2^a, the odd whole `significand` and the `exponent` with
+// number = significand · 2^exponent; 0 is `{ significand: 0, exponent: 0 }`. Any other number has
+// no value.
+binary_of: { number: Number, value: match number % 1 {
+    0 => match number {
+        0 => { significand: 0, exponent: 0 },
+        _ => (binary_whole: { number, twos: (valuation: { number, by: 2 }).value }).value,
+    },
+    // a fraction a binary float holds is a whole number of 2^-1074: its significand is
+    // found from its first 53 binary digits, or from that whole number, without its
+    // continued fraction
+    _ => match number * (power: { base: 2, n: 1074 }).value % 1 {
+        0 => (binary_near: { number, e: (floor_log: { number: ^number.abs, base: 2 }).value }).value,
+        _ => (binary_fraction: { number, d: (denominator: { number }).value }).value,
+    },
+} };
+// `number`, a whole number of 2^-1074 and not whole, with 2^e <= |number| < 2^(e+1): its
+// first 53 binary digits, when they are all of it
+binary_near: { number: Number, e: Int,
+    digits: number * (power: { base: 2, n: 52 - e }).value,
+    value: match digits % 1 {
+        0 => (binary_whole_at: { whole: digits, at: e - 52 }).value,
+        _ => (binary_scaled: { number, scaled: number * (power: { base: 2, n: 1074 }).value }).value,
+    },
+};
+// `whole` · 2^`at`: the odd significand and its exponent
+binary_whole_at: { whole: Int, at: Int, twos: (valuation: { number: whole, by: 2 }).value,
+    value: { significand: whole / (power: { base: 2, n: twos }).value, exponent: at + twos } };
+// `number` is `scaled` / 2^1074, `scaled` whole: the odd significand and the exponent
+// from it
+binary_scaled: { number: Number, scaled: Int, twos: (valuation: { number: scaled, by: 2 }).value,
+    value: { significand: scaled / (power: { base: 2, n: twos }).value, exponent: twos - 1074 } };
+binary_whole: { number: Int, twos: Nat,
+    value: { significand: number / (power: { base: 2, n: twos }).value, exponent: twos } };
+binary_fraction: { number: Number, d: Nat, twos: (valuation: { number: d, by: 2 }).value,
+    value: match d == (power: { base: 2, n: twos }).value {
+        true  => { significand: number * d, exponent: 0 - twos },
+        false => never,
+    },
+};
+
+// A number's `decimal`: for p / (2^a · 5^b), the whole `digits` and the fewest `places`
+// with number = digits / 10^places. Any other number has no value.
+decimal_of: { number: Number, d: (denominator: { number }).value,
+    twos:   (valuation: { number: d, by: 2 }).value,
+    fives:  (valuation: { number: d, by: 5 }).value,
+    places: match twos < fives { true => fives, false => twos },
+    value:  match d == (power: { base: 2, n: twos }).value * (power: { base: 5, n: fives }).value {
+        true  => { digits: number * (power: { base: 10, n: places }).value, places },
+        false => never,
+    },
+};
+
+/// The member of the binary format `to` nearest the exact number `number`, ties to the one whose
+/// significand is even (IEEE 754's rounding); past the largest member, `Infinity` or
+/// `MinusInfinity`; a number below 0 that rounds to 0 is `MinusZero`.
+///
+/// ```
+/// (nearest: { number: 0.1, to: binary64 }).value
+/// (nearest: { number: 1 / 3, to: binary32 }).value
+/// ```
+nearest: { number: Number, to: BinaryFloats,
+    value: (ieee_signed: { negative: number < 0, size: (nearest_size: { number: ^number.abs, to }).value }).value,
+};
+// `number` at least 0
+nearest_size: { number: Number, to: BinaryFloats, value: match number {
+    0 => 0,
+    _ => (nearest_above: { number, to }).value,
+} };
+// `number` above 0, with 2^e <= number < 2^(e+1): put to a whole number of its last place
+nearest_above: { number: Number, to: BinaryFloats,
+    e: (floor_log: { number: ^number, base: 2 }).value,
+    value: (nearest_at: { number, to, at: match e - to.digits + 1 < to.lowest {
+        true  => to.lowest,
+        false => e - to.digits + 1,
+    } }).value,
+};
+// `number` (above 0) put to a whole number of 2^`at`, ties to an even number of them; at
+// or past the format's `top`, `Infinity`
+nearest_at: { number: Number, to: BinaryFloats, at: Int,
+    unit:   (power: { base: 2, n: at }).value,
+    places: number / unit,
+    whole:  places.floor,
+    rest:   places - whole,
+    size:   match rest > 1 / 2 or (rest == 1 / 2 and whole % 2 == 1) {
+        true  => (whole + 1) * unit,
+        false => whole * unit,
+    },
+    value:  match size >= to.top { true => Infinity, false => size },
+};
+
+/// What `round` gives for a number exactly halfway: the one with an even last digit.
+TiesToEven: id;
+/// What `round` gives for a number exactly halfway: the one further from 0.
+TiesAwayFromZero: id;
+/// `number` rounded to the nearest number of `to` (a `Places`), halves as `ties` says. The one
+/// place a program rounds an exact number.
+///
+/// ```
+/// (round: { number: 2.675, to: Places: { places: 2 }, ties: TiesToEven }).value
+/// (round: { number: 0.125, to: Places: { places: 2 }, ties: TiesAwayFromZero }).value
+/// ```
+round: { number: Number, to: Places, ties: TiesToEven | TiesAwayFromZero,
+    scaled: number.abs * to.scale,
+    whole:  scaled.floor,
+    rest:   scaled - whole,
+    up:     match [rest > 1 / 2, rest == 1 / 2, ties] {
+        [true, _, _]          => true,
+        [_, true, TiesToEven]     => whole % 2 == 1,
+        [_, true, TiesAwayFromZero] => true,
+        _                     => false,
+    },
+    size:   match up { true => (whole + 1) / to.scale, false => whole / to.scale },
+    value:  match number < 0 { true => 0 - size, false => size },
+};
+
+// ------------------------------------------------------------------ literals (book, "Literals")
+
+// A number written out is short for `numeral` given the text written: `1.5` is
+// `(numeral: { text: "1.5" }).value`, and `-2` is `(numeral: { text: "-2" }).value`. Every
+// number written out is, the library's own included, so no number is written out below:
+// each would be made by `numeral` itself. The numbers needed are lengths of texts: a digit's
+// value is how many digits come before it, and ten is how many digits there are.
+/// The exact number a text of decimal digits spells: digits with `_` between them, an
+/// optional `.` and more digits, and a minus sign before. A number written out is short for
+/// it: `1_609.344` is `(numeral: { text: "1_609.344" }).value`.
+///
+/// ```
+/// (numeral: { text: "1_609.344" }).value
+/// (numeral: { text: "-12" }).value
+/// ```
+numeral: { text: Str, value: Rational: match text.chars {
+    ["-", ..digits]       => -(numeral_whole: { digits, so_far: "".len }).value,
+    [d: r"[0-9]", ..rest] => (numeral_whole: { digits: rest,
+        so_far: (numeral_digit: { d }).value }).value,
+    _                     => never,
+} };
+
+// The number `digits` spell, after digits that spell `so_far`; a `.` starts the fraction.
+numeral_whole: { digits: [Str; _], so_far: Rational, value: Rational: match digits {
+    []                    => so_far,
+    ["_", ..rest]         => (numeral_whole: { digits: rest, so_far }).value,
+    [".", ..rest]         => so_far + (numeral_fraction: { digits: rest }).value,
+    [d: r"[0-9]", ..rest] => (numeral_whole: { digits: rest,
+        so_far: ^so_far * "0123456789".len + (numeral_digit: { d }).value }).value,
+    _                     => never,
+} };
+
+// The fraction the digits after a `.` spell: `"25"` is 0.25.
+numeral_fraction: { digits: [Str; _], value: Rational: match digits {
+    []                    => "".len,
+    ["_", ..rest]         => (numeral_fraction: { digits: rest }).value,
+    [d: r"[0-9]", ..rest] => ((numeral_digit: { d }).value
+                              + (numeral_fraction: { digits: rest }).value)
+                             / "0123456789".len,
+    _                     => never,
+} };
+
+// The value of one digit: how many digits come before it.
+numeral_digit: { d: Str, value: Rational: match d {
+    "0" => "".len,
+    "1" => "0".len,
+    "2" => "01".len,
+    "3" => "012".len,
+    "4" => "0123".len,
+    "5" => "01234".len,
+    "6" => "012345".len,
+    "7" => "0123456".len,
+    "8" => "01234567".len,
+    "9" => "012345678".len,
+    _   => never,
+} };
+
+// A number written with a suffix, `5km`, is short for the maker whose `suffix` is `"km"`
+// given the digits: `(km: { text: "5" }).value`. A maker is any definition at the top of a
+// file whose braces write `suffix: "…"`; `Literal` is the shape to copy, and reads the digits
+// `number` for it.
+/// What a literal maker is: a `suffix`, and a `value` worked out from `text`, the digits
+/// written before the suffix (`number` is the exact number they spell). With
+/// `km: { ..Literal, suffix: "km", value: Kilometres: { amount: number } };`, `5km` is
+/// `(km: { text: "5" }).value`.
+///
+/// ```
+/// percent: { ..Literal, suffix: "pct", value: number / 100 };
+/// 12pct
+/// ```
+Literal: { suffix: Str, text: Str, number: (numeral: { text }).value, value: _ };
+
+// The Rust form of each sized set: what a value of it is kept as when it crosses to Rust
+// (section 12, "Choosing the Rust form"), a setting of the set (its `build.rust`), which
+// says how its values are kept, never what they are.
+Int8.build.rust: "i8";
+Int16.build.rust: "i16";
+Int32.build.rust: "i32";
+Int64.build.rust: "i64";
+UInt8.build.rust: "u8";
+UInt16.build.rust: "u16";
+UInt32.build.rust: "u32";
+UInt64.build.rust: "u64";
+Bool.build.rust: "bool";
+
+// `wrap` and `saturate` wait for OPEN_QUESTIONS 1 (what `into: Int32` holds).

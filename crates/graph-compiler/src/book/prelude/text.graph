@@ -1,0 +1,174 @@
+// ------------------------------------------------------------------ texts (prelude/text.graph)
+
+// Texts: one after another (`join`), cut (`split`), changed (`replace`), looked in
+// (`starts_with`, `contains`), written from values (`format`); texts with holes
+// (`Template`) and HTML.
+
+// `join` writes texts one after another with `format`.
+/// The texts `parts` one after another, with `by` between each two.
+///
+/// ```
+/// (join: { parts: ["a", "b", "c"], by: ", " }).text
+/// (join: { parts: [], by: ", " }).text
+/// ```
+join: { parts: [Str; _], by: Str, text: match parts {
+    []             => "",
+    [only]         => only,
+    [p, q, ..more] => f"{p}{by}{(join: { parts: [q, ..more], by }).text}",
+} };
+
+// `split` looks for `by` among the characters of `text`, from the left, as Rust's `split`.
+/// `text` cut at each `by`, from the left, as Rust's `split`. `by` may not be empty.
+///
+/// ```
+/// (split: { text: "a b c", by: " " }).parts
+/// (split: { text: "abc", by: "-" }).parts
+/// ```
+split: { text: Str, by: Str, parts: match by {
+    "" => never,
+    _  => (split_from: { cs: text.chars, bs: by.chars, at: 0, start: 0 }).parts,
+} };
+
+// The parts of the characters `cs` cut at each `bs`, looking from position `at`, the part
+// being looked at starting at `start`. (Each part is joined in the arm that finds its end:
+// a field of its own would be worked out at every step, as every field of a struct is
+// where the struct is needed, section 3.)
+split_from: { cs: _, bs: _, at: Nat, start: Nat,
+    parts: match at + bs.len > cs.len {
+        true  => [(join: { parts: cs[start..], by: "" }).text],
+        false => match cs[at..at + bs.len] == bs {
+            true  => [(join: { parts: cs[start..at], by: "" }).text,
+                      ..(split_from: { cs, bs, at: ^at + bs.len, start: ^at + bs.len }).parts],
+            false => (split_from: { cs, bs, at: ^at + 1, start }).parts,
+        },
+    },
+};
+
+// `replace` is `split` and `join`.
+/// `text` with every `this` written as `with` (in `text_after`).
+///
+/// ```
+/// (replace: { text: "a-b-c", this: "-", with: "+" }).text_after
+/// ```
+replace: { text: Str, this: Str, with: Str,
+    text_after: (join: { parts: (split: { text: ^^self.text, by: this }).parts, by: with }).text };
+
+// Whether `text` begins with `this`, ends with it, or has it anywhere in it, as Rust's
+// `starts_with`, `ends_with` and `contains`. The empty text is at the start, at the end and
+// inside of every text. `contains` is `split`: a text cut at `this` is in more than one part
+// exactly when `this` is in it.
+/// Whether `text` begins with `this`.
+///
+/// ```
+/// (starts_with: { text: "graph", this: "gr" }).value
+/// ```
+starts_with: { text: Str, this: Str, value: match this.len <= text.len {
+    true  => text.chars[..this.len] == this.chars,
+    false => false,
+} };
+/// Whether `text` ends with `this`.
+///
+/// ```
+/// (ends_with: { text: "graph", this: "ph" }).value
+/// ```
+ends_with: { text: Str, this: Str, value: match this.len <= text.len {
+    true  => text.chars[text.len - this.len..] == this.chars,
+    false => false,
+} };
+/// Whether `this` is anywhere in `text` (the empty text is in every text).
+///
+/// ```
+/// (contains: { text: "graph", this: "ra" }).value
+/// (contains: { text: "graph", this: "x" }).value
+/// ```
+contains: { text: Str, this: Str, value: match this {
+    "" => true,
+    _  => (split: { text, by: this }).parts.len > 1,
+} };
+
+// `format` is provided: it is Rust's `format!`, and writing text from numbers is not
+// something the language can state.
+/// `text` with each `{}` filled from `with`, in turn, as Rust's `format!`: `{}` writes a
+/// value's `display`, `{:?}` its `repr`.
+///
+/// ```
+/// (format: { text: "{} of {:?}", with: [2, "three"] }).value
+/// ```
+format: { text: Str, with: List, value: Str };
+
+// ------------------------------------------------------------------ texts with holes, and HTML
+
+// A text with holes, `f"…"`, is a `Template` (OPEN_QUESTIONS 137 to 139): its parts kept, and
+// itself a `Str`, the text they write.
+/// A text with holes: `f"{n} of {total}"` is `Template: { template: "{} of {}", values: [n,
+/// total] }`. `template` is the text with a `{}` for each hole, and `values` what fills the
+/// holes in turn. A template is a `Str`: the text its parts write, filled as Rust's `format!`
+/// fills it (`{}` writes a value's `display`, `{:?}` its `repr`), one text when every hole is
+/// known and the set of texts it can be otherwise. It compares, matches and is shown as that
+/// text, and narrowing it by a set of texts gives the template back. `text` is that text
+/// (provided: Rust's `format!`, as `format`'s `value` is).
+///
+/// ```
+/// f"{2 * 3} + {1 + 1}" == "6 + 2"
+/// f"{2 * 3} + {1 + 1}".template
+/// ```
+Template: { template: Str, values: List, text: Str };
+
+// HTML is one set, `Html`, told apart by its `content_type`. A text of HTML with holes is
+// one (`Html: f"<b>{name}</b>"`), and so is every element and component of the HTML
+// library (`crates/graph-html/html.graph`): an element is a text of HTML with holes too, its
+// tags with holes for its attributes and for what is inside it. Merely having a field named
+// `html` does not make a struct HTML.
+/// HTML: the notebook shows it as a page. It is markup, not a text (no `Str`): it has a
+/// template's parts, `template` and `values`, and its finished text is `html`: `template`
+/// with each hole filled as HTML fills it (`html_part`): a text is escaped, a number written,
+/// an `Html` put in as it is (so nothing is escaped twice), a list each of its members side
+/// by side. In a hole with a format (`{:.1}`) a number is formatted as `format` formats it.
+/// `Html: f"…"` narrows `Html` by the template's parts.
+///
+/// ```
+/// name: "Tom & Jerry";
+/// part: Html: f"<b>{name}</b>";
+/// part.html
+/// x: 2.25;
+/// (Html: f"<p>{part} {x:.1}</p>").html
+/// ```
+Html: { content_type: "text/html", template: Str, values: List,
+    html: (format: { text: template, with: [
+        match one { number: Number | F64 | F32 => number, _ => (html_part: { part: one }).html }
+        for one in values
+    ] }).value,
+    display: html };
+
+/// What a part of HTML writes: a text escaped (`esc`), a number as `f"{…}"` writes it, an
+/// `Html` its `html`, a list each of its members side by side. Nothing else is HTML: a hole
+/// or a `body` holding a `Bool`, an id or a struct that is not `Html` does not build.
+///
+/// ```
+/// (html_part: { part: ["a<b", 3, Html: f"<br>"] }).html  // => "a&lt;b3<br>"
+/// ```
+html_part: { part: _, html: Str: match part {
+    words: Str      => (esc: { text: words }).html,
+    number: Number | F64 | F32 => f"{number}",
+    many: List      => (join: { parts: [(html_part: { part: one }).html for one in many], by: "" }).text,
+    other            => (html_text: { markup: other }).html,
+} };
+
+/// What a hole or a `body` reads of an `Html`: that it is one (its `content_type`) and its
+/// text. (Not `Html` itself, whose `html` is worked out from `template` and `values`: a value is
+/// not asked to work it out again to be read.) Given anything else, it has no value.
+html_text: { markup: { content_type: "text/html", html: Str }, html: markup.html };
+
+/// A text as HTML writes it: `&`, `<`, `>` and `"` escaped. The one definition of escaping:
+/// `html_part` escapes every text that is put into HTML, so no program escapes a text
+/// itself. (Rust writes the four in one pass over the text, `graph_std::text::CharMap`.)
+///
+/// ```
+/// (esc: { text: "<script>" }).html  // => "&lt;script&gt;"
+/// ```
+esc: { text: Str,
+    amp:  (replace: { text,       this: "&", with: "&amp;" }).text_after,
+    lt:   (replace: { text: amp,  this: "<", with: "&lt;" }).text_after,
+    gt:   (replace: { text: lt,   this: ">", with: "&gt;" }).text_after,
+    html: (replace: { text: gt,   this: "\"", with: "&quot;" }).text_after,
+};
