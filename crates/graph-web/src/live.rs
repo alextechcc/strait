@@ -89,12 +89,17 @@ pub struct Answer {
     /// what the log gained for it, in order (`counter → Notice: { … }`): the settle.
     pub shown: String,
     pub caused: Vec<String>,
+    /// Nothing around the element takes the event the browser reported (a focus leaving a
+    /// button): it is dropped, as the browser drops an event no listener takes, and nothing is
+    /// handed in.
+    pub dropped: bool,
 }
 
 impl Answer {
     pub fn json(&self) -> Value {
         json!({
             "event": self.handed,
+            "dropped": self.dropped,
             "shown": self.shown,
             "caused": self.caused,
             "changes": serde_json::from_str::<Value>(&CommandsJson(&self.changes).to_string()).unwrap_or(Value::Null),
@@ -195,7 +200,16 @@ impl PageRun {
     /// tries each around, outermost last, and the element's handler field)
     pub fn event(&mut self, e: &BrowserEvent) -> Result<Answer, String> {
         let before = self.run.app().log_len();
-        let (text, out) = self.run.interact(&self.root, e)?;
+        let (text, out) = match self.run.interact(&self.root, e) {
+            Ok(x) => x,
+            // (an event nothing around the element takes, a focus that leaves a button, passes
+            // up and is dropped, as the browser drops an event no listener takes: nothing is
+            // handed in, and nothing is wrong)
+            Err(why) if why.contains("E-EVENTS-REFUSED") => {
+                return Ok(Answer { handed: format!("(nothing takes the {})", e.name), dropped: true, ..Answer::default() })
+            }
+            Err(why) => return Err(why),
+        };
         Ok(self.handed_in(before, None, text, out))
     }
 
@@ -626,6 +640,7 @@ impl App {
             "sent": answer["sent"],
             "timers": answer["timers"],
             "event": answer["event"],
+            "dropped": answer["dropped"],
             "shown": answer["shown"],
             "caused": answer["caused"],
         }))

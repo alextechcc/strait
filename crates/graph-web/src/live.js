@@ -49,6 +49,8 @@
   function answered(frame, id, answer) {
     if (answer.error) { console.warn("page:", answer.error); told(frame, answer.error); return; }
     told(frame, "");
+    // (an event nothing on the page takes, a focus leaving a button, was dropped: no change)
+    if (answer.dropped) return;
     var doc = frame.contentDocument;
     if (doc && doc.body && answer.changes && answer.changes.length) {
       var before = window.GraphPatch.autofocused(doc);

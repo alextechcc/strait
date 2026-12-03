@@ -305,7 +305,7 @@ async function hoverHall(page) {
     check(/events/.test(b) && /inner/.test(b) && /heating/.test(b) && /content_type/.test(b), "hall: every field, the library's among them");
     check(!/r"\(\?/.test(b) && /html:?\s*(f"<|Str)/.test(b), `hall: html is the texts it is, no regex (${(await row(page, "html")) || ""})`);
     check(!/9223372036854775807|worked out a member at a time/.test(b), "hall: no long bound, no phrase for a list");
-    check(/inner:?\s*\[\.\.\]/.test(b) && !/inner:?\s*\[\{ /.test(b), `hall: inner is [..] (${await row(page, "▸ inner")})`);
+    check(/inner:?\s*\[(\.\.|\d+ items)\]/.test(b) && !/inner:?\s*\[\{ /.test(b), `hall: inner is short, [6 items] (${await row(page, "▸ inner")})`);
     await shot(page, "flat-hall");
     await pin(page);
     // the flow: two lines of steps meeting in hall
@@ -343,7 +343,8 @@ async function hoverHall(page) {
     check(g.nodes.map(n => n.name).sort().join(",") === ",Thermostat,hall", `hall flow: the library's steps hidden (${g.nodes.map(n => n.name)})`);
     await shot(page, "flow-hall-no-library");
     await page.keyboard.press("l"); await laid(page);
-    check((await graph(page)).nodes.length === 6, "hall flow: L shows them again");
+    // (the value, hall, Thermostat and div, EventHandler and Element, Html)
+    check((await graph(page)).nodes.length === 7, "hall flow: L shows them again");
     // the keyboard: ↓ selects a row and lights its field's lines
     await card(page).focus(); await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.waitForTimeout(150);
     check((await graph(page)).lines.some(l => l.hot) && await card(page).locator(".hc-gv .hc-row.sel.hot").count() === 1, "hall flow: ↓ lights the selected field's lines");
