@@ -1534,8 +1534,8 @@ Built: the list members `product`, `distinct`, `take[n]`, `drop[n]`, `count[x]`,
     a side `Later`.
 - Audit what else is worked out without being read (the struct emptiness check of every field,
   copies, walks) and list it against the book's rule "where one is empty, the program does not
-  build, at that place, whether or not anything reads it" (Narrowing), which the designer's
-  direction may reverse: open, see the question raised with the designer.
+  build, at that place, whether or not anything reads it" (Narrowing), which stands: the
+  designer chose (a), lazy work and strict checks (2026-12-03).
 
 ## `{ self[k for …]: v }` keeps one value when two members give one key (found 2026-12-03, `old-forms-fix`)
 

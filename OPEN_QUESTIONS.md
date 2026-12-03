@@ -9375,3 +9375,8 @@ anywhere but a statement's left (`E-SYNTAX`, its help `x[[k for p in xs]]`), che
 whole tree once a file is read; `parse.graph` refuses one not followed by the statement's `:`
 (so a chain `a: x[k for p in xs]: Int`, which the Rust parser refuses, it reads; no program
 writes one). Error corpus: "walk in a key read as a value".
+
+**Laziness decided (designer, 2026-12-03): (a), lazy work, strict checks.** Nothing is worked out
+unless it is read (`or`'s right side, unread fields, endless lists), but a field that can never
+have a value is still a build error whether or not anything reads it, as a type error is in
+unused code (the book's Narrowing rule stands). A placeholder is written `_`.
