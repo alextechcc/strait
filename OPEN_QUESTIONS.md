@@ -9380,3 +9380,18 @@ writes one). Error corpus: "walk in a key read as a value".
 unless it is read (`or`'s right side, unread fields, endless lists), but a field that can never
 have a value is still a build error whether or not anything reads it, as a type error is in
 unused code (the book's Narrowing rule stands). A placeholder is written `_`.
+
+## 154. Two conventions from the designer (2026-12-03): capitalized HTML elements, and `event:` to say what a value takes
+
+- **HTML elements are capitalized** (designer: "I think the html lib elements should be
+  capitalized since they act as types you instantiate - this is just convention but we should
+  follow it"): `Div`, `Button`, `Li`, `Input`, … in `html.graph` and every program
+  (`Row: Li: { … }`). A convention only: no rule depends on a name's spelling, and the tag
+  written is the element's `element` field, never its name.
+- **A value says the events it takes by narrowing `event`** (designer: "shouldn't a user specify
+  event: Init | Toggle | Mark instead of the events list, it's less ergonomic to define the list
+  type"): `event: Init | Toggle | Mark` in place of `events: [Toggle | Mark; _]`. What a value
+  takes is `event`'s set without `Init`, together with the kinds its `match event` arms name
+  (134). `events: [K; _]` as a declaration goes.
+
+Both to build after `components` (133) merges, since it rewrites `html.graph` and every page.
