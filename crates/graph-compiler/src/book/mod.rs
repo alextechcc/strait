@@ -33,6 +33,7 @@ pub(crate) mod externs;
 pub(crate) mod forc;
 pub mod include;
 pub(crate) mod inputs;
+pub(crate) mod interp;
 pub(crate) mod left;
 pub(crate) mod lints;
 pub mod library;

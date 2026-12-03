@@ -291,6 +291,21 @@ pub struct Ev {
     /// value is given known in kind?" is being answered (`given_known_in_kind`).
     pub in_kind: Vec<(usize, String)>,
     pub depth: u32,
+    /// The value interpreter (`interp.rs`, DESIGN_OPTIMIZER §12.8): off, on, or run beside
+    /// the evaluator and checked against it (`GRAPH_INTERP`).
+    pub interp: super::interp::Interp,
+    /// How many reads of the value interpreter are being worked out (agreement is checked
+    /// at the outermost only), and how deep its uses are nested.
+    pub interp_depth: u32,
+    pub interp_level: u32,
+    /// Whether each literal is one the value interpreter works out (`plain_lit`), by its key.
+    pub interp_lits: FastMap<usize, bool>,
+    /// Whether the braces of each use the interpreter makes join its definition at once
+    /// (`joins_braces`), by the braces' literal: the definition it was asked of, and the answer.
+    pub interp_joins: FastMap<usize, (Rc<StructV>, bool)>,
+    /// What it did: uses read, reads given back to the evaluator, values compared, found to
+    /// differ (`GRAPH_BUDGET_REPORT`).
+    pub interp_stats: [u64; 4],
     /// The deepest `depth` allowed now (`strict.rs` lowers it while deciding emptiness).
     pub depth_limit: u32,
     pub pat_memo: HashMap<usize, (Vec<(Sym, V)>, Fit)>,
@@ -822,6 +837,10 @@ impl Drop for Ev {
     fn drop(&mut self) {
         if std::env::var("GRAPH_BUDGET_REPORT").is_ok() {
             eprintln!("BUDGET steps={} terms={} structs={}", self.budget.steps, self.cx.terms.len(), self.made.recorded());
+            if self.interp != super::interp::Interp::Off {
+                let [uses, back, compared, differ] = self.interp_stats;
+                eprintln!("INTERP uses={uses} given-back={back} compared={compared} differ={differ}");
+            }
             // (the terms made, by their kind and, for a step, its operation)
             let mut by: BTreeMap<String, usize> = BTreeMap::new();
             for t in self.cx.terms.iter() {
@@ -1035,6 +1054,12 @@ impl Ev {
             active: vec![],
             in_kind: vec![],
             depth: 0,
+            interp: super::interp::Interp::from_env(),
+            interp_depth: 0,
+            interp_level: 0,
+            interp_lits: FastMap::default(),
+            interp_joins: FastMap::default(),
+            interp_stats: [0; 4],
             depth_limit: MAX_DEPTH,
             match_bufs: Vec::new(),
             said_bufs: Vec::new(),
@@ -2263,6 +2288,11 @@ impl Ev {
         let raw = std::mem::take(&mut self.raw_top);
         let mut narrowed = None;
         let meaning = self.meaning_narrowed(name, env, up, &mut narrowed);
+        self.lookup_meaning(name, env, up, raw, meaning, narrowed)
+    }
+
+    /// `lookup_held` of a name whose meaning was found (`meaning_narrowed`).
+    pub(crate) fn lookup_meaning(&mut self, name: &ast::Name, env: &Env, up: u32, raw: bool, meaning: Meaning, narrowed: Option<V>) -> R<V> {
         // inside a `match` arm, the name it matched is the part of its value the arm takes
         // (section 5)
         // (the read itself is made as anywhere else, for what notes the fields a field
@@ -2899,7 +2929,7 @@ impl Ev {
     /// A warning when a name read beside `..x` is a field the copy brought in, and a name of
     /// the same spelling is outside the braces: the reader may take it for that one. (The
     /// name after `..` itself keeps its outer meaning, OPEN_QUESTIONS 101.)
-    fn lint_copied_name(&mut self, n: &ast::Name, env: &Env) {
+    pub(crate) fn lint_copied_name(&mut self, n: &ast::Name, env: &Env) {
         // (the scopes looked through without holding them: a name is read very often)
         let mut cur: Option<&Env> = Some(env);
         while let Some(e) = cur {
@@ -3026,7 +3056,7 @@ impl Ev {
         }
     }
 
-    fn eval_inner(&mut self, e: &ast::Expr, env: &Env, tail: bool) -> R<V> {
+    pub(crate) fn eval_inner(&mut self, e: &ast::Expr, env: &Env, tail: bool) -> R<V> {
         use ast::ExprKind as K;
         match &e.kind {
             K::Number(n) => self.literal_value(n, e.span, env),
@@ -3081,59 +3111,14 @@ impl Ev {
             // a field name as a value: its text (OPEN_QUESTIONS 8)
             K::FieldName(n) => Ok(super::forc::field_name_value(&n.name)),
             K::Field { base, name } => {
-                let b = self.eval(base, env)?;
-                if !in_library(env) {
-                    self.note_read(&b, &name.name);
-                }
-                // inside a `match` arm on this field of this value, the part the arm takes
-                // (section 5)
-                if env.narrowed_fields {
-                    if let Some(v) = narrowed_field(env, &b, &name.name) {
-                        // (the read itself made as anywhere else, `lookup_held`)
-                        self.get_field(b, &name.name, name.span)?;
-                        return Ok(v);
+                // a read of a use of a definition, `(D: { … }).f`, worked out by the value
+                // interpreter where it is on (`interp.rs`, DESIGN_OPTIMIZER §12.8)
+                if self.interp != super::interp::Interp::Off && super::interp::is_use(base) {
+                    if let Some(r) = self.interp_read(e, base, name, env, tail) {
+                        return r;
                     }
                 }
-                // in the tail of a field being worked out: the read is left to the field's
-                // work, which goes on with it in a loop (`tail_chain`), not one level deeper
-                if tail && self.uses.is_none() {
-                    if let V::Struct(sv) = &b {
-                        if sv.has(&name.name) && !matches!(name.name.as_str(), "repr" | "display") {
-                            self.tail_req = Some(TailRead { sv: sv.clone(), f: name.name, lib: in_library(env) });
-                            return Ok(V::Any);
-                        }
-                    }
-                }
-                let kept = self.uses.is_some().then(|| b.clone());
-                // (a value that is a failure, not one that may be: said so)
-                let is_failure = matches!(&b, V::Val(Value::Tag(..)));
-                let r = self.get_field(b, &name.name, name.span);
-                // a field the program reads names the value as the program writes it, a
-                // field of one of the library's definitions too (`menu.at` is `at`)
-                // (and each value of a choice it is, `match menu.at { NotUnique => …, m => … }`)
-                if let (Ok(v), false) = (&r, in_library(env)) {
-                    self.name_terms_of(v, &name.name, true);
-                }
-                if let Some(b) = kept {
-                    self.note_field(name, env, b, &r);
-                }
-                // the value is named as the program writes it: "nothing says `point` (a
-                // struct) has a field `z`"
-                r.map_err(|mut e| {
-                    if e.code == "E-MAY-FAIL" && e.at.start() == name.span.start() {
-                        return may_fail_read(e, base, &name.name, is_failure);
-                    }
-                    let lead = "nothing says this ";
-                    let tail = format!(" has a field `{}`", name.name);
-                    if e.code == "E-NO-FIELD" && e.message.starts_with(lead) && e.message.ends_with(&tail) && e.at.start() == name.span.start() {
-                        let kind = &e.message[lead.len()..e.message.len() - tail.len()];
-                        let q = quoted(base);
-                        if !q.ends_with("…`") {
-                            e.message = format!("nothing says {q} ({}) has a field `{}`", article(kind), name.name);
-                        }
-                    }
-                    e
-                })
+                self.field_read(base, name, env, tail)
             }
             K::Index { base, index } if matches!(base.kind, K::Id { .. }) => {
                 let K::Id { shown, field } = &base.kind else { unreachable!() };
@@ -3347,12 +3332,55 @@ impl Ev {
         }
     }
 
+    /// `base.name`, a field read as `eval` works it out (`K::Field`).
+    pub(crate) fn field_read(&mut self, base: &ast::Expr, name: &ast::Name, env: &Env, tail: bool) -> R<V> {
+        let b = self.eval(base, env)?;
+        if !in_library(env) {
+            self.note_read(&b, &name.name);
+        }
+        // inside a `match` arm on this field of this value, the part the arm takes
+        // (section 5)
+        if env.narrowed_fields {
+            if let Some(v) = narrowed_field(env, &b, &name.name) {
+                // (the read itself made as anywhere else, `lookup_held`)
+                self.get_field(b, &name.name, name.span)?;
+                return Ok(v);
+            }
+        }
+        // in the tail of a field being worked out: the read is left to the field's
+        // work, which goes on with it in a loop (`tail_chain`), not one level deeper
+        if tail && self.uses.is_none() {
+            if let V::Struct(sv) = &b {
+                if sv.has(&name.name) && !matches!(name.name.as_str(), "repr" | "display") {
+                    self.tail_req = Some(TailRead { sv: sv.clone(), f: name.name, lib: in_library(env) });
+                    return Ok(V::Any);
+                }
+            }
+        }
+        let kept = self.uses.is_some().then(|| b.clone());
+        // (a value that is a failure, not one that may be: said so)
+        let is_failure = matches!(&b, V::Val(Value::Tag(..)));
+        let r = self.get_field(b, &name.name, name.span);
+        // a field the program reads names the value as the program writes it, a
+        // field of one of the library's definitions too (`menu.at` is `at`)
+        // (and each value of a choice it is, `match menu.at { NotUnique => …, m => … }`)
+        if let (Ok(v), false) = (&r, in_library(env)) {
+            self.name_terms_of(v, &name.name, true);
+        }
+        if let Some(b) = kept {
+            self.note_field(name, env, b, &r);
+        }
+        // the value is named as the program writes it: "nothing says `point` (a
+        // struct) has a field `z`"
+        r.map_err(|e| read_error(e, base, name, is_failure))
+    }
+
     /// `a op b` for the values `a` and `b` of the two sides of an operator. Kept out of
     /// `eval_inner`, which is on the stack once for every level of work that goes deep (a set
     /// that mentions itself): what only an operator needs is not kept in its frame.
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    fn binary_op(
+    pub(crate) fn binary_op(
         &mut self,
         e: &ast::Expr,
         op: &ast::BinOp,
@@ -3909,7 +3937,7 @@ impl Ev {
     /// nor a set that writes `has` (`setkinds.rs`), `d` no set of lists (`listsets.rs`,
     /// `classify`), the braces saying something, no piece of `d` the braces' own, and
     /// nothing read from an export, a host or the event runtime.
-    fn joins_braces(&mut self, d: &Rc<StructV>, lit: &Rc<Lit>) -> R<bool> {
+    pub(crate) fn joins_braces(&mut self, d: &Rc<StructV>, lit: &Rc<Lit>) -> R<bool> {
         if self.export_reads.is_some() || self.ins.is_some() || self.vol_on() || self.for_rust {
             return Ok(false);
         }
@@ -3939,7 +3967,7 @@ impl Ev {
     /// `d: { … }` met as `refine` meets them when `joins_braces` holds: `d`'s pieces, then
     /// `braces` (the braces' one piece), with the `:` kept (`StructV::refines`). One step of
     /// the budget, as the meet's.
-    fn def_with_braces(&mut self, d: &Rc<StructV>, braces: Vec<Piece>, left: &ast::Expr, span: Span) -> R<V> {
+    pub(crate) fn def_with_braces(&mut self, d: &Rc<StructV>, braces: Vec<Piece>, left: &ast::Expr, span: Span) -> R<V> {
         self.spend_step(span)?;
         let left_q = self.quoted_of(left);
         self.note_refine_pieces(&left_q, d, &braces);
@@ -4483,7 +4511,7 @@ impl Ev {
     }
 
     /// `v` with each choice the facts of the arms around decide made.
-    fn known_in_arm(&mut self, v: V) -> V {
+    pub(crate) fn known_in_arm(&mut self, v: V) -> V {
         use crate::facts::V3;
         match v {
             V::Choice(c, a, b) => match self.prove_in_arm(c) {
@@ -4555,7 +4583,7 @@ impl Ev {
     /// The way to read a value kept apart for Rust only is kept under (`MKey::prefix`): a value
     /// whose work met a test decided one way lowered for Rust and the same way in every other
     /// way to read (`rust_tests`).
-    fn rust_prefix(&self) -> u8 {
+    pub(crate) fn rust_prefix(&self) -> u8 {
         if self.for_rust {
             5
         } else {
@@ -5084,24 +5112,8 @@ impl Ev {
                         self.view(t, v)?
                     }
                 }
-            } else if v.is_value() && !matches!(&v, V::Struct(x) if super::rules::rule_only(x).is_some()) {
-                v
-            } else if super::residual::sets_without_term(&v)
-                && sv.pieces.iter().any(|p| matches!(p, Piece::Provided { .. }))
-                && !self.for_rust
-                && self.export_reads.is_none()
-                && self.ins.is_none()
-                && !self.vol_on()
-            {
-                // a struct the library works out a field of (`format`, given the pieces of a
-                // text with holes): what it is given as sets that hold no term (`with: [p,
-                // Str]` of `f"{p}{Str}"`), and what it gives from them, are those sets as
-                // they are: nothing in them is given later, so no member of them stands for
-                // it (DESIGN_TYPES §7; lowered for Rust or for a host, a member is made)
-                v
             } else {
-                let base = self.inst(sv);
-                self.make_member(v, Origin::Field(base, Value::kw(f)))?
+                self.field_value_of(sv, f, v)?
             })
         });
         let v = match r {
@@ -5113,27 +5125,90 @@ impl Ev {
                 // going too deep is not kept: it depends on how deep the question was asked;
                 // a value the runtime has not found yet is kept only while it looks
                 // (`inputs.rs`, `as_it_was`)
-                sv.memo.borrow_mut().remove_key(mk);
-                if e.code != "E-DEPTH" && e.code != super::strict::OUTER_BUSY && self.keeps() {
-                    let key = if self.mode_tests != tests_before || self.declare > 0 {
-                        mk
-                    } else if self.rust_tests != rust_before {
-                        MKey::new(self.rust_prefix(), fr)
-                    } else {
-                        MKey::plain(fr)
-                    };
-                    if e.code == super::inputs::PENDING {
-                        if let Some(ins) = self.ins.as_mut() {
-                            ins.waiting.push((Rc::downgrade(sv), key.text().to_string()));
-                        }
-                    }
-                    sv.memo
-                        .borrow_mut()
-                        .insert(key, Slot::Failed(Box::new(e.clone())));
-                }
+                self.field_failed(sv, mk, &e, tests_before, rust_before);
                 return Err(e);
             }
         };
+        self.field_named(sv, f, &v, span);
+        let key = if self.mode_tests != tests_before || self.declare > 0 {
+            mk
+        } else if self.rust_tests != rust_before {
+            MKey::new(self.rust_prefix(), fr)
+        } else {
+            MKey::plain(fr)
+        };
+        // a value worked out while it read a field of another struct that was being worked
+        // out (which it then found empty) is not kept: it is worked out again once that field
+        // has its value (`strict.rs`, `outer_field`)
+        let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|(p, _)| *p != me));
+        {
+            let mut memo = sv.memo.borrow_mut();
+            memo.remove_key(mk);
+            if !provisional && self.keeps() {
+                memo.insert(key, Slot::Done(v.clone()));
+            }
+        }
+        if self.outer_depth == 0 && hits == 0 {
+            self.busy_hits.clear();
+        }
+        if self.arm_scopes > 0 {
+            self.arm_memo.push((Rc::downgrade(sv), key));
+        }
+        Ok(v)
+    }
+
+    /// What a field's statements gave, as the field's value (`field_end`): one value as it is,
+    /// a set the library's provided part works out from as it is, anything else a member of
+    /// the struct's term.
+    pub(crate) fn field_value_of(&mut self, sv: &Rc<StructV>, f: &str, v: V) -> R<V> {
+        Ok(if v.is_value() && !matches!(&v, V::Struct(x) if super::rules::rule_only(x).is_some()) {
+            v
+        } else if super::residual::sets_without_term(&v)
+            && sv.pieces.iter().any(|p| matches!(p, Piece::Provided { .. }))
+            && !self.for_rust
+            && self.export_reads.is_none()
+            && self.ins.is_none()
+            && !self.vol_on()
+        {
+            // a struct the library works out a field of (`format`, given the pieces of a
+            // text with holes): what it is given as sets that hold no term (`with: [p,
+            // Str]` of `f"{p}{Str}"`), and what it gives from them, are those sets as
+            // they are: nothing in them is given later, so no member of them stands for
+            // it (DESIGN_TYPES §7; lowered for Rust or for a host, a member is made)
+            v
+        } else {
+            let base = self.inst(sv);
+            self.make_member(v, Origin::Field(base, Value::kw(f)))?
+        })
+    }
+
+    /// A field's error, kept as its value (`field_end`).
+    pub(crate) fn field_failed(&mut self, sv: &Rc<StructV>, mk: MKey, e: &Error, tests_before: u64, rust_before: u64) {
+        let fr = mk.field;
+        sv.memo.borrow_mut().remove_key(mk);
+        if e.code != "E-DEPTH" && e.code != super::strict::OUTER_BUSY && self.keeps() {
+            let key = if self.mode_tests != tests_before || self.declare > 0 {
+                mk
+            } else if self.rust_tests != rust_before {
+                MKey::new(self.rust_prefix(), fr)
+            } else {
+                MKey::plain(fr)
+            };
+            if e.code == super::inputs::PENDING {
+                if let Some(ins) = self.ins.as_mut() {
+                    ins.waiting.push((Rc::downgrade(sv), key.text().to_string()));
+                }
+            }
+            sv.memo
+                .borrow_mut()
+                .insert(key, Slot::Failed(Box::new(e.clone())));
+        }
+    }
+
+    /// What a field's value is named and placed by (`field_end`).
+    pub(crate) fn field_named(&mut self, sv: &Rc<StructV>, f: &str, v: &V, span: Span) {
+        let me = Rc::as_ptr(sv);
+        let v = v.clone();
         // the field a value is given as names it too (`db` of `UserProfile: { db: … }`),
         // where no field it is read through named it first
         // (asked only of a value with a term to name)
@@ -5176,31 +5251,6 @@ impl Ev {
         if let Some(p) = parent {
             self.place_at(&v, || format!("{} → {f}", p.name));
         }
-        let key = if self.mode_tests != tests_before || self.declare > 0 {
-            mk
-        } else if self.rust_tests != rust_before {
-            MKey::new(self.rust_prefix(), fr)
-        } else {
-            MKey::plain(fr)
-        };
-        // a value worked out while it read a field of another struct that was being worked
-        // out (which it then found empty) is not kept: it is worked out again once that field
-        // has its value (`strict.rs`, `outer_field`)
-        let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|(p, _)| *p != me));
-        {
-            let mut memo = sv.memo.borrow_mut();
-            memo.remove_key(mk);
-            if !provisional && self.keeps() {
-                memo.insert(key, Slot::Done(v.clone()));
-            }
-        }
-        if self.outer_depth == 0 && hits == 0 {
-            self.busy_hits.clear();
-        }
-        if self.arm_scopes > 0 {
-            self.arm_memo.push((Rc::downgrade(sv), key));
-        }
-        Ok(v)
     }
 
     /// What a field of a struct that combines with itself builds (section 8, "A name that
@@ -5277,7 +5327,7 @@ impl Ev {
     /// of the struct, not a new one each time. The last `BRACES_SCOPES` are kept, each in a
     /// place found from the struct, the braces and `env` (`braces_scopes`): a struct whose
     /// field's work went deep through many others finds its scope there still.
-    fn braces_scope(&mut self, sv: &Rc<StructV>, env: &Env, group: &Rc<Group>) -> Env {
+    pub(crate) fn braces_scope(&mut self, sv: &Rc<StructV>, env: &Env, group: &Rc<Group>) -> Env {
         let k = ((Rc::as_ptr(sv) as usize >> 4) ^ (Rc::as_ptr(group) as usize >> 3) ^ (Rc::as_ptr(env) as usize >> 5)).wrapping_mul(0x9e37_79b9) >> 7;
         let k = k % BRACES_SCOPES;
         if self.braces_scopes.is_empty() {
@@ -6603,7 +6653,7 @@ impl Ev {
     /// Names the term a value is when Rust works it out (`Cx::name_term`): the value itself,
     /// or the map a choice gives when it gives one (`match { … } { NotUnique => {}, m => m }`,
     /// `menu.at`): the map is that field's whatever else the choice gives.
-    fn name_terms_of(&mut self, v: &V, name: &str, weak: bool) {
+    pub(crate) fn name_terms_of(&mut self, v: &V, name: &str, weak: bool) {
         match v {
             V::Res(t, _) => self.cx.name_term(*t, name, weak),
             V::Map(m) => self.cx.name_term(m.term, name, weak),
@@ -6625,6 +6675,24 @@ impl Ev {
             _ => {}
         }
     }
+}
+
+/// The error of a read `base.name` as the program writes it (`field_read`): "nothing says
+/// `point` (a struct) has a field `z`".
+pub(crate) fn read_error(mut e: Error, base: &ast::Expr, name: &ast::Name, is_failure: bool) -> Error {
+    if e.code == "E-MAY-FAIL" && e.at.start() == name.span.start() {
+        return may_fail_read(e, base, &name.name, is_failure);
+    }
+    let lead = "nothing says this ";
+    let tail = format!(" has a field `{}`", name.name);
+    if e.code == "E-NO-FIELD" && e.message.starts_with(lead) && e.message.ends_with(&tail) && e.at.start() == name.span.start() {
+        let kind = &e.message[lead.len()..e.message.len() - tail.len()];
+        let q = quoted(base);
+        if !q.ends_with("…`") {
+            e.message = format!("nothing says {q} ({}) has a field `{}`", article(kind), name.name);
+        }
+    }
+    e
 }
 
 /// Whether field `f` of the struct is the program's own: written by the program (a
