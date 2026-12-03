@@ -1379,3 +1379,12 @@ WALKTHROUGH.md.
   reports for `PortParser`) already fail on `book-implementation-wip` (2026-12-02).
 - **A text's box in a cell's inline slot** stays one line tall (the hint it is in is one line
   of the editor): a text of several lines is written in the Inputs pane or the Application tab.
+
+## No silent `None` (OPEN_QUESTIONS 147, CLAUDE.md; designer 2026-12-02)
+
+A field read of a value that may be `None` does not build: the program matches it or gives a
+default. To change: the evaluator's `get_field_of` answer for `None` (54's optional chaining),
+the prelude's `None: { k: None for k in Str }` and `otherwise`'s doc, the book page *Values that
+may be missing* and *Lists* ("read with `??`"), every program that reads through a maybe-`None`,
+and the error corpus (a new error naming the read and the `None` it may meet, with the `match`
+to write). `??` goes for `or` once 147's second half is decided.

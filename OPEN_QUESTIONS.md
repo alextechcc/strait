@@ -1749,7 +1749,7 @@ maybe: (Optional: { of: Int32 }).value;      // Int32 | None
 ```
 
 - **One absent value, `None`.** `get`, maps, the book and the compiler's lookups by name all answer `None`; there is no second tag for "not there".
-- **Reading a field of `None` gives `None`** (optional chaining, with no syntax): `None` is the struct whose every field is `None`. `a.b.c` is `None` as soon as one step is.
+- **Reversed by the designer 2026-12-02 (question 147): a field of `None` does not build; the value is matched or given a default first.** Was: **Reading a field of `None` gives `None`** (optional chaining, with no syntax): `None` is the struct whose every field is `None`. `a.b.c` is `None` as soon as one step is.
 - **`a ?? b`** is `a`, or `b` where `a` is `None`. It is an entry of the prelude's table of binary operators, written in the language; `b` is worked out only when it is needed, as everything is.
 - **Rust:** `T | None` is `Option<T>`, `??` is `unwrap_or` (or `unwrap_or_else` when `b` costs something), and a field read through a value that may be `None` is `.and_then(…)` or `?`. `None | None` is `None`, so an `Optional` of an `Optional` is one `Option<T>`, not `Option<Option<T>>` as in Rust: the nesting case above is told apart with a wrapper.
 

@@ -36,6 +36,12 @@ means. Read the pages you touch before changing anything.
   compiler never finds a rule by its name.
 - A set's name completes "x is …" (`Range`, `Checked`, `Keyed`; not `Check`, `Memoize`): the
   book's Style page, "Names of sets".
+- No silent absence. A value that may be `None` (a missing key, `xs[i]`, an optional field) must
+  be matched, or given a default with `or`, before anything reads into it: `user.address.city`
+  does not build while `address` may be `None`. A field of `None` is never `None` passed along
+  (designer, 2026-12-02: "it would be stupid if we build the language with None there silently
+  passing a failure and being even less safe than rust"; OPEN_QUESTIONS 147, reversing 54's
+  optional chaining).
 - Never describe the language with the words "function" or "call": a computation is a
   field that is worked out. Prefer giving a value the right type class and reading a field
   of it (`text.chars`, `a.add`, `s.len`) over narrowing a separate struct with givens just to
