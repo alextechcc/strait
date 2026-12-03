@@ -281,14 +281,16 @@ mod slow {
     /// of time (generous: the machine may be busy). A change to the evaluator or to
     /// `parse.graph` that makes it cost more than the ceiling fails here; one that makes it
     /// cost less lowers the ceiling (IMPLEMENTATION_LOG, "The evaluator's cost: by design").
+    /// Measured on branch `eval-speed`: 71.3 million steps (100.1 million before it); the time
+    /// ceiling is about four times the debug build's on an idle machine.
     #[test]
     #[ignore = "slow: the full tier"]
     fn parse_graph_reads_the_prelude_within_its_cost() {
         if !crate::support::in_own_process("parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost") {
             return;
         }
-        const MAX_STEPS: &str = "STEPS_CEILING";
-        const MAX_SECONDS: u64 = SECONDS_CEILING;
+        const MAX_STEPS: &str = "80000000";
+        const MAX_SECONDS: u64 = 240;
         std::env::set_var("GRAPH_MAX_STEPS", MAX_STEPS);
         for (k, v) in [("GRAPH_MAX_TERMS", "40000000"), ("GRAPH_MAX_STRUCTS", "40000000")] {
             std::env::set_var(k, v);
