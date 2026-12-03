@@ -9335,7 +9335,6 @@ section).
   examples layout tree_sitter` (the corpus's one change is the new "did you mean" for
   `length`); graph-web `notebook definition docs library inspect tools book`; graph-lsp;
   graph-repl's completion.
-||||||| f99f05a7
 
 ## 2026-12-03 — The prelude's conveniences: three evaluator gaps closed, the text and `*_by` members (branch `conveniences`)
 
