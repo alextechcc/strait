@@ -69,8 +69,8 @@ till: {
 ```
 
 A value at a position is read with brackets, as in any list, and is `None` where the list is
-shorter ([Lists](../data/lists.md)): `menu.values[0] ?? 0` is `first` again, said the other
-way, and `menu.values[i] ?? 0` with `i` given by Rust reads the position `i`, counted from the
+shorter ([Lists](../data/lists.md)): `menu.values[0] or 0` is `first` again, said the other
+way, and `menu.values[i] or 0` with `i` given by Rust reads the position `i`, counted from the
 end when it is below 0.
 
 In Rust the pairs are kept once, as Rust gives them, a `Vec` of `(key, value)`. The length

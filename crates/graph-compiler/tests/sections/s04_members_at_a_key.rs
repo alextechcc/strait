@@ -43,7 +43,7 @@ fn a_struct_key_gives_several_inputs() {
 fn the_key_must_be_in_the_set() {
     // a key no rule is about gives `None`, as a position past the end of a list does
     let src = "half[n: Int: % 2 == 0]: n / 2;\n\
-               a: half[6];\nb: half[7];\nc: half[7] ?? 0;";
+               a: half[6];\nb: half[7];\nc: half[7] or 0;";
     shows(src, "a", "3");
     shows(src, "b", "None");
     shows(src, "c", "0");

@@ -291,7 +291,7 @@ fn s4_positions_from_the_end() {
              before: xs[-2];      // 6\n\
              none:   xs[3];       // None: past the end\n\
              far:    xs[-4];      // None: past the start\n\
-             first:  [][0] ?? 0;  // 0: an empty list has no member\n";
+             first:  [][0] or 0;  // 0: an empty list has no member\n";
     shows(a, "last", "7");
     shows(a, "before", "6");
     shows(a, "none", "None");
@@ -343,17 +343,37 @@ ones:     [1, ..ones];                     // 1, 1, 1, …
 powers:   [1, ..[p * 2 for p in powers]];  // 1, 2, 4, 8, …
 ";
 
-// Values that may be missing: `??` and fields of `None`.
+// Values that may be missing: no silent absence, and `or`.
 #[test]
 fn s10_values_that_may_be_missing_otherwise() {
     let src = "user:  { name: \"ann\", address: None };\n\
-               city:  user.address.city ?? \"unknown\";  // \"unknown\"\n\
+               city:  match user.address { None => \"unknown\", a => a.city };  // \"unknown\"\n\
                xs:    [3, 1, 2];\n\
-               last:  xs[-1] ?? 0;  // 2\n\
-               fifth: xs[4] ?? 0;   // 0\n";
+               last:  xs[-1] or 0;  // 2\n\
+               fifth: xs[4] or 0;   // 0\n";
     shows(src, "city", "\"unknown\"");
     shows(src, "last", "2");
     shows(src, "fifth", "0");
+}
+
+// Values that may be missing, "Failures, and `or`": a kind joins `Failure` by a statement.
+#[test]
+fn s10_failures_and_or() {
+    let src = "ParseError: Failure: { line: Int };\n\
+               bad:        ParseError: { line: 3 };\n\
+               told:       bad is Failure;  // true\n\
+               port: (get: { from: { name: \"web\" }, at: \"port\" }).value or 8080;  // 8080: `Missing`\n\
+               wait: (Err: { error: \"offline\" }) or 0;                            // 0\n";
+    shows(src, "told", "true");
+    shows(src, "port", "8080");
+    shows(src, "wait", "0");
+    // Failures are values: a kind of failure says it is one
+    let half = "Odd: Failure: { id };\n\
+                half: { n: Int, value: match n % 2 { 0 => (n / 2).floor, _ => Odd } };\n\
+                q: (half: { n: 7 }).value or 0;\n\
+                h: (half: { n: 8 }).value or 0;\n";
+    shows(half, "q", "0");
+    shows(half, "h", "4");
 }
 
 // Taking apart, "Taking apart inside braces": the blocks as the book writes them.
@@ -510,7 +530,7 @@ fn s4_members_at_a_key() {
     holds(&format!("{money}ok: total is Money;"), "ok");
     shows(&format!("{money}c: a.plus[b].plus[a].cents;"), "c", "1050");
     let half = "half[n: Int: % 2 == 0]: n / 2;\n\n\
-                three: half[6];       // 3\nnone:  half[7];       // None\nsome:  half[7] ?? 0;  // 0\n";
+                three: half[6];       // 3\nnone:  half[7];       // None\nsome:  half[7] or 0;  // 0\n";
     shows(half, "three", "3");
     shows(half, "none", "None");
     shows(half, "some", "0");
@@ -1239,11 +1259,11 @@ fn s10_values_by_key_in_order() {
     }
     does_not_build(&format!("{TILL}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, found => found[k] }} }};"));
     // a position, known or arriving, is the value there or `None` (section 4, Lists)
-    let t = format!("{TILL}t: {{ e: [[Str, Int32]; _], i: Int32, v: (OrderedMap: {{ pairs: e }}).values[i] ?? -1 }};\n");
+    let t = format!("{TILL}t: {{ e: [[Str, Int32]; _], i: Int32, v: (OrderedMap: {{ pairs: e }}).values[i] or -1 }};\n");
     for (i, v) in [("0", "1"), ("1", "2"), ("2", "-1"), ("-1", "2"), ("-3", "-1")] {
         shows(&format!("{t}r: (t: {{ e: [[\"a\", 1], [\"b\", 2]], i: {i} }}).v;"), "r", v);
     }
-    shows(&format!("{TILL}r: (till: {{ items: [], item: \"tea\" }}).menu.values[0] ?? 0;"), "r", "0");
+    shows(&format!("{TILL}r: (till: {{ items: [], item: \"tea\" }}).menu.values[0] or 0;"), "r", "0");
 }
 
 mod till {

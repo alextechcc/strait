@@ -19,12 +19,9 @@ module.exports = grammar({
     _rank_1: $ => choice($._rank_2, alias($._binary_1, $.binary)),
     _binary_1: $ => choice(
       seq(field('left', $._rank_1), field('operator', ':'), field('right', $._rank_2))),
-    _rank_2: $ => choice($._rank_3, alias($._binary_2, $.binary)),
+    _rank_2: $ => choice($._rank_4, alias($._binary_2, $.binary)),
     _binary_2: $ => choice(
-      seq(field('left', $._rank_2), field('operator', '|'), field('right', $._rank_3))),
-    _rank_3: $ => choice($._rank_4, alias($._binary_3, $.binary)),
-    _binary_3: $ => choice(
-      seq(field('left', $._rank_3), field('operator', '??'), field('right', $._rank_4))),
+      seq(field('left', $._rank_2), field('operator', '|'), field('right', $._rank_4))),
     _rank_4: $ => choice($._rank_5, alias($._binary_4, $.binary)),
     _binary_4: $ => choice(
       seq(field('left', $._rank_4), field('operator', 'or'), field('right', $._rank_5))),

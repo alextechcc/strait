@@ -729,18 +729,18 @@ fn fields_by_name_against_their_target() {
     );
 }
 
-/// Positions of a list given by Rust, counted from either end, and `??`
+/// Positions of a list given by Rust, counted from either end, and `or`
 /// (`targets/positions.rs`).
 const POSITIONS_FORMS: &str = r#"
 Ends: {
     ys:    [Int32; _],
     i:     Int32,
     n:     Int32 | None,
-    first: ys[0] ?? 0,
-    last:  ys[-1] ?? 0,
-    back:  ys[-2] ?? 0,
-    at:    ys[i] ?? -1,
-    or_n:  n ?? 7,
+    first: ys[0] or 0,
+    last:  ys[-1] or 0,
+    back:  ys[-2] or 0,
+    at:    ys[i] or -1,
+    or_n:  n or 7,
 };
 Ends.build.visible: true;
 "#;

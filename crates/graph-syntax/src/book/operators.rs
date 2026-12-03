@@ -55,8 +55,7 @@ use Associativity::{Left, Non, Right};
 pub const BINARY: &[Fixity] = &[
     op(":", Some("both"), 1, Left),
     op("|", Some("either"), 2, Left),
-    op("??", None, 3, Left),
-    op("or", None, 4, Left),
+    op("or", Some("or"), 4, Left),
     op("and", None, 5, Left),
     op("==", Some("eq"), 7, Left),
     op("!=", Some("eq"), 7, Left),
@@ -108,13 +107,13 @@ pub const SURROUND: &[(&str, &str)] = &[("(", ")"), ("[", "]"), ("{", "}")];
 /// what to write instead (`&`, `&&`, `||`, `->`, `+=` …, `<<`, `>>`, `::`).
 pub const SYMBOLS: &[&str] = &[
     // operators
-    ":", "|", "??", "==", "!=", "<", "<=", ">", ">=", "..", "..=", "+", "-", "*", "/", "%", ".",
+    ":", "|", "==", "!=", "<", "<=", ">", ">=", "..", "..=", "+", "-", "*", "/", "%", ".",
     // brackets
     "(", ")", "[", "]", "{", "}",
     // punctuation
     ";", ",", "=>", "=", "^",
     // read whole only to be refused
-    "&", "&&", "||", "->", "+=", "-=", "*=", "/=", "%=", "<<", ">>", "::",
+    "&", "&&", "||", "??", "->", "+=", "-=", "*=", "/=", "%=", "<<", ">>", "::",
 ];
 
 /// The entry of `table` for `text`.

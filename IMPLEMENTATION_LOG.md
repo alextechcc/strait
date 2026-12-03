@@ -9125,3 +9125,47 @@ of `App` lists `self` (`top_conditions`); `replace` and `EventHandler` are writt
 own name (graph-web `definition`, `inspect`). Nothing hides `self` by its name.
 Tests: cargo-graph `tree_sitter`; graph-compiler `top_conditions`; graph `features`; graph-web
 `inspect`, `flow`, `definition`, `todomvc`, `notebook`, `page_example` (66).
+
+## 2026-12-03 — No silent absence: `Failure`, `E-MAY-FAIL`, and `or` in place of `??` (branch `no-silent-none`; OPEN_QUESTIONS 147, 151)
+
+- **A read into a failure does not build.** The evaluator's answer "a field of `None` is
+  `None`" is gone. A read that reaches a failure id (`None`, `Missing`, `NotUnique`: asked of
+  the prelude's set `Failure`, never of a name) is `E-MAY-FAIL`, and so is a read of a union
+  or a choice one of whose alternatives is a failure struct beside one that is none
+  (`failure_struct_among`). The message names the read and the value as written, "`.city`
+  reads `user.address`, which may be `None`", says why (no silent absence) and shows the
+  `match` to write; a value that is a failure says "which is". `EventHandler`'s non-`Init`
+  arms still read `state.x` (the arm shows `event` is not `Init`); `states[1].x` does not build.
+- **The prelude's `Failure`**: `None | Missing | NotUnique | { failure: true }`; `Err:
+  Failure: { error: _ }`; `parse.graph`'s `ParseFailure: Failure: { … }`. A kind joins by
+  narrowing it, which gives its values `failure: true`; an id has no field to carry that, so
+  the library's are listed (OPEN_QUESTIONS 151 (A), recommendation taken).
+- **`or`**: the table `operators.or`, one rule in the operators' braces, `or[{ left: l, right: r
+  }]: match l { b: Bool => b or r, Failure => r, v => v }` (151 (B): the language has no `not
+  Failure`). `a or b` reads it when `a` is no Bool (`bool_side`), and is the language's own
+  `or` of two Bools as before; its `Fixity` field is `"or"`. Both parsers read a word of the
+  language as a rule's name before its key (`or[…]: …`, not `match`, `never`, `not`, `in`,
+  `for`, `include`), as they read one before `:`. `b` is worked out when the pair is made.
+- **`??` and `otherwise` are gone**: from the operator tables (Rust and prelude), the AST
+  (`BinOp::Otherwise`), the packed library, the evaluator (`eval_otherwise`), `sections.rs`
+  and the events generator (whose `or` now unwraps an `Option` or passes a value through).
+  `??` stays a symbol read whole to be refused, in both parsers: "a default is given with
+  `or`". Every use rewritten (the prelude's settings, `events.graph`'s `sent`, `settled` and
+  `newest_before`, `display.graph`, the watching examples, tests, targets' programs); reads
+  through a maybe-`None` became `match`es (`sent`, graph-html's `Field`, the book's thermostat).
+- **Book**: "Values that may be missing" has "No silent absence" and "Failures, and `or`";
+  Lists, Members at a key, the operator table, Patterns, Said with what is there, Values by key
+  in order, Handlers (`state` at `Init`), Watching, Failures are values, Not built yet.
+- **Error corpus**: field of None, of a value that may be None, of a member that may be
+  missing, and `??`.
+- **Rust**: generated Rust byte-identical for every target (graph-codegen `targets` 132,
+  cargo-graph `targets_compare`); `x or d` of an `Option` is `unwrap_or`, as `??` was. The tree-
+  sitter grammar is printed again (no `??` rank).
+
+**Tests** (targeted, each capped): graph-syntax (all); graph-compiler lib (68) and `sections`
+(883), the slow `parse_graph_coverage` (`--test-threads=1`, 371 s); graph `all` filtered
+`book_examples event optimizer` (179) and `rust` (180); graph-html (21 + 33); graph-codegen
+`targets` (132); cargo-graph `targets_compare`, `error_corpus` (rewritten with
+`UPDATE_ERRORS=1`: four new cases, checked), `examples` and its slow test (one thread),
+`layout`, `tree_sitter`; graph-web `notebook todomvc flow inspect definition page_example` (71).
+Not run: the full tiers.

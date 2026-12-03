@@ -270,7 +270,7 @@ fn an_included_file_has_a_module_of_its_own() {
 
 mod ends {
     graph::graph! {
-        Ends: { ys: [Int32; _], first: ys[0] ?? 0, last: ys[-1] ?? 0, n: ys.len,
+        Ends: { ys: [Int32; _], first: ys[0] or 0, last: ys[-1] or 0, n: ys.len,
                 total: ys.sum };
         Ends.build.visible: true;
     }
@@ -282,7 +282,7 @@ mod ends {
 #[test]
 fn rule3_reading_a_list_at_a_position_has_no_cell_walking_it_has_one() {
     let code = expand(
-        "Ends: { ys: [Int32; _], first: ys[0] ?? 0, last: ys[-1] ?? 0, n: ys.len, total: ys.sum };
+        "Ends: { ys: [Int32; _], first: ys[0] or 0, last: ys[-1] or 0, n: ys.len, total: ys.sum };
          Ends.build.visible: true;",
     );
     let f = fields(&code, "Ends");

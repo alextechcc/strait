@@ -1,39 +1,79 @@
 //! The core pieces the events design (`DESIGN_EVENTS.md`, 2026-11-27) is written with:
-//! `a ?? b` and fields of `None` (Values that may be missing), and taking apart inside braces
+//! `a or b` and reads into a `Failure` (Values that may be missing), and taking apart inside braces
 //! (Taking apart), with the `match` whose arms are struct values built with `..` copies that
 //! a `Recurrence`' step is. Positions counted from the end are in `s04_data`.
 
 use super::support::*;
 
-// ---------------------------------------------------------------- `??` and fields of `None`
+// ---------------------------------------------------------------- `or` and reads into a `Failure`
 
 #[test]
-fn otherwise_is_the_left_unless_it_is_none() {
-    shows("a: None ?? 3;", "a", "3");
-    shows("a: 2 ?? 3;", "a", "2");
-    // looser than `or` and `+`, tighter than `|`
-    shows("a: None ?? 0 + 1;", "a", "1");
-    shows("a: None ?? None ?? 4;", "a", "4");
-    // the right is worked out only where it is read
-    shows("a: 2 ?? [1][5].nope;", "a", "2");
+fn or_is_the_left_unless_it_is_a_failure() {
+    shows("a: None or 3;", "a", "3");
+    shows("a: 2 or 3;", "a", "2");
+    shows("a: Missing or 3;", "a", "3");
+    shows("a: (Err: { error: \"late\" }) or 3;", "a", "3");
+    // tighter than `|`, looser than `+`; a chain falls through to the first that is no failure
+    shows("a: None or 0 + 1;", "a", "1");
+    shows("a: None or None or 4;", "a", "4");
+    // of two Bools, either (the language's own `or`)
+    shows("a: false or true;", "a", "true");
+    shows("a: false or false;", "a", "false");
+    // the table says so too
+    shows("a: operators.or[{ left: None, right: 5 }];", "a", "5");
 }
 
 #[test]
-fn a_field_of_none_is_none() {
-    shows("a: None.x;", "a", "None");
-    shows("user: { address: None };\na: user.address.city;", "a", "None");
-    shows("user: { address: None };\na: user.address.city ?? \"unknown\";", "a", "\"unknown\"");
-    shows("user: { address: { city: \"Oslo\" } };\na: user.address.city ?? \"unknown\";", "a", "\"Oslo\"");
+fn a_kind_joins_failure_by_a_statement() {
+    let src = "ParseError: Failure: { line: Int };\ne: ParseError: { line: 3 };\n";
+    shows(&format!("{src}k: e is Failure;"), "k", "true");
+    shows(&format!("{src}k: {{ line: 3 }} is Failure;"), "k", "false");
+    shows(&format!("{src}k: e or 0;"), "k", "0");
+    // a kind's own fields are read once a `match` has taken it apart
+    shows(&format!("{src}k: match e {{ p: ParseError => p.line, _ => 0 }};"), "k", "3");
+    // the library's: `None`, `Missing`, `NotUnique`; not the values of an order or a float
+    shows("k: [None is Failure, Missing is Failure, NotUnique is Failure];", "k", "[true, true, true]");
+    shows("k: [Unordered is Failure, NotANumber is Failure, Less is Failure];", "k", "[false, false, false]");
+}
+
+fn may_fail(src: &str) -> graph_compiler::book::Error {
+    match source(src).evaluate() {
+        Ok(_) => panic!("expected a read into a failure not to build\n--- program ---\n{src}"),
+        Err(e) => {
+            assert_eq!(e.code, "E-MAY-FAIL", "{e}\n--- program ---\n{src}");
+            e
+        }
+    }
 }
 
 #[test]
-fn otherwise_of_a_value_given_later() {
-    let src = "M: { n: Int32 | None, v: (n ?? 0) + 1 };\n";
+fn a_read_into_a_value_that_may_be_a_failure_does_not_build() {
+    // no silent absence: `user.address.city` does not build while `address` may be `None`
+    let e = may_fail("user: { address: None };\na: user.address.city;");
+    assert_eq!(e.message, "`.city` reads `user.address`, which is `None`");
+    let e = may_fail("U: { address: { city: Str } | None, city: address.city };");
+    assert_eq!(e.message, "`.city` reads `address`, which may be `None`");
+    assert!(e.help.as_deref().unwrap().contains("match address { None => …, v => v.city }"), "{e}");
+    may_fail("xs: [{ n: 1 }];\nv: xs[3].n;");
+    may_fail("a: None.x;");
+    // a failure struct among the alternatives, though the field is in both
+    let e = may_fail("Note: { error: Str };\nR: { r: Note | Err, v: r.error };");
+    assert_eq!(e.message, "`.error` reads `r`, which may be `Err`");
+    shows("Note: { error: Str };\nR: { r: Note | Err, v: match r { Err => \"failed\", n => n.error } };\nk: (R: { r: Err: { error: \"late\" } }).v;", "k", "\"failed\"");
+    // matched, it builds; and `or` gives a default in its place
+    shows("user: { address: None };\na: match user.address { None => \"unknown\", at => at.city };", "a", "\"unknown\"");
+    shows("user: { address: { city: \"Oslo\" } };\na: match user.address { None => \"unknown\", at => at.city };", "a", "\"Oslo\"");
+    shows("xs: [{ n: 1 }];\nv: (xs[3] or { n: 0 }).n;", "v", "0");
+}
+
+#[test]
+fn or_of_a_value_given_later() {
+    let src = "M: { n: Int32 | None, v: (n or 0) + 1 };\n";
     shows(&format!("{src}m: M: {{ n: None }};"), "m.v", "1");
     shows(&format!("{src}m: M: {{ n: 5 }};"), "m.v", "6");
     // the newest member of a list, or a start where there is none
-    shows("xs: [1, 2, 3];\nv: xs[-1] ?? 0;", "v", "3");
-    shows("xs: [];\nv: xs[-1] ?? 0;", "v", "0");
+    shows("xs: [1, 2, 3];\nv: xs[-1] or 0;", "v", "3");
+    shows("xs: [];\nv: xs[-1] or 0;", "v", "0");
 }
 
 // ---------------------------------------------------------------- taking apart inside braces
@@ -80,13 +120,13 @@ Closed: id; Open: id; Locked: id;
 Door: {
     before: { state: Closed | Open | Locked } | None,
     event:  Init | Push | Lock | Unlock,
-    { state: Closed | Open | Locked }: match [before.state, event] {
-        [_, Init]        => { state: Closed },
-        [Closed, Push]   => { state: Open },
-        [Open,   Push]   => { state: Closed },
-        [Closed, Lock]   => { state: Locked },
-        [Locked, Unlock] => { state: Closed },
-        _                => before,
+    { state: Closed | Open | Locked }: match [before, event] {
+        [_, Init]                    => { state: Closed },
+        [{ state: Closed }, Push]   => { state: Open },
+        [{ state: Open },   Push]   => { state: Closed },
+        [{ state: Closed }, Lock]   => { state: Locked },
+        [{ state: Locked }, Unlock] => { state: Closed },
+        _                            => before,
     },
 };
 d0: Door: { before: None, event: Init };
@@ -104,8 +144,9 @@ fn a_step_takes_its_fields_apart_from_one_match() {
     shows(DOOR, "d3.state", "Locked");
     // `_ => before`: a push while locked changes nothing
     shows(DOOR, "d4.state", "Locked");
-    // `before.state` at the first step is `None`, which only `_` takes
-    shows(DOOR, "d0.before.state", "None");
+    // `before` at the first step is `None`, which only `_` takes; nothing reads into it
+    shows(DOOR, "d0.before", "None");
+    fails(DOOR, "d0.before.state");
 }
 
 #[test]

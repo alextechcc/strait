@@ -930,7 +930,7 @@ it, and the values the program shows. The programs are the cases' as built
 | `events_counter.rs` | 1, 2 | a count kept as a number; the panel's `Increment` a direct update; a `Watch` sending outside |
 | `events_door.rs` | 4, 12 | a `Machine` as one state stepped by a `const fn`; a `Watch` on another thing's value |
 | `events_panel.rs` | 2, 3 | who hears what is worked out when compiling: an event to the panel is heard by the log (it listens to `panel`) and answered with a direct update of the counter; `log.lines` is a `Vec<Kind>`, the one list a reader needs whole; `Out` is an empty enum |
-| `events_form.rs` | 6 | `events_in[-1].text ?? ""`: one `String` per field, set by each event, starting at the `??`'s value; three statements are three fields, not a collection |
+| `events_form.rs` | 6 | `events_in[-1].text or ""`: one `String` per field, set by each event, starting at the `or`'s value; three statements are three fields, not a collection |
 | `events_viewer.rs` | 7 | a request out (`Out::Read`), the reply in (`In::ReadCompleted { request: Read, … }`): a kind that is a field's type is a struct; `from` known when compiling is `Out::from()`, a `const fn`; `shown` (a `match events_in[-1]` read later) kept as its value |
 | `events_todos.rs` | 8 | things made at run time: an `OrderedMap` keyed `0..n` in order is a `Vec`; a row is `To::TodosRow(n)`, the receiver chosen at run time, reached by its key; `[t for t: Toggle in events_in].len % 2 == 1` a `bool` flipped, `events_in is [.._, Delete, .._]` a `bool` set |
 | `events_http.rs` | 9 | a `to` chosen at run time (`r.conn`): `enum Id` (the program's named things and `Host(u64)`), a `match` on it collapsing to "out" since no receiver has an id; `App` a unit struct |
@@ -988,7 +988,7 @@ Routing:
 State, kept only as its readers need:
 
 10. `events_in.len`: an integer, `+= 1`.
-11. `events_in[-1].f ?? d`, and a field that is a `match events_in[-1]` read after the run:
+11. `events_in[-1].f or d`, and a field that is a `match events_in[-1]` read after the run:
     the value, set when an event arrives, starting at what it is for no event.
 12. A field read only by `events_out` through `events_in[-1]`: nothing.
 13. A list read whole (`[e.id for e in events_in]`): a `Vec`, pushed.
@@ -1121,7 +1121,7 @@ The general rules changed (each with a test in `crates/graph/tests/target_rules.
    member at a position (`first()`, `get(k)`), a text's length, a choice's alternative, a
    comparison with a known value are a few operations; a walk (`for`, a comparison of two
    lists or texts), a lookup in a map (hashing), and a text or list made are not. Before, any
-   step that read an input that is not `Copy` had a cell (`count: comments.len`, `ys[0] ??
+   step that read an input that is not `Copy` had a cell (`count: comments.len`, `ys[0] or
    0`, `on: match mode {…}`). Took 49 lines out of `positions`, and cells out of `members`,
    `unique`, `choices`, `lists`, `thermostat_ui`, `counter`, `picks`.
 2. **A step nothing reads is not written** (`live_steps`): what Rust reads (outputs, kept
@@ -1481,9 +1481,9 @@ for `trip`), or the first thing it refuses.
 | `order.rs` | the web REPL's `inputs.graph`, `Order` | a form: `Int32: > 0`, a regex, `Str \| None`, a choice of ids, a choice of structs, a map whose keys arrive, `[Item; <= 4]`; `f"…"`, a sum of lookups | 299 | 225 |
 | `port_parser.rs` | the web REPL's `error_sets.graph`, `PortParser` | a text read as a number, what is wrong with it given back as data (CLAUDE.md, "Inputs from Rust") | 153 | 92 |
 | `trip.rs` | tour 11's `trip + walk`, `walk < trip`, `convert`, with the amounts from Rust | units of one dimension added, compared and converted at run time (an offset too: °C to K) | 169 | 134 |
-| `events_todomvc.rs` | `todomvc.graph`'s `TodoMvc` without its page | a `Machine` whose state is a list (six steps), `[…][-1] ?? "all"`, `match […][-1] { e: K => e.f, _ => Nobody }`, a parity read by a `match`, `before.left` | refused: `I32` where `Tags(0)` is wanted (`edited`) | 127 |
-| `events_board.rs` | `board.graph`'s board without its page | an `OrderedMap` keyed by a list a `Machine` keeps, `id[k]`, a struct that names itself (`moved`), `keep in` (a filter as a flat map), channels, `[…][-1] ?? 0` | refused: `trim` of a `Str` (in the `Machine`'s step) | 76 |
-| `events_watching.rs` | `examples/events/04_watching.graph` with its page | a `When` and a `Watch` on one kept value, `c.old ?? "nothing"` in a text, a page whose parts mix texts and elements | refused: the set of `at` (the page) | 125 |
+| `events_todomvc.rs` | `todomvc.graph`'s `TodoMvc` without its page | a `Machine` whose state is a list (six steps), `[…][-1] or "all"`, `match […][-1] { e: K => e.f, _ => Nobody }`, a parity read by a `match`, `before.left` | refused: `I32` where `Tags(0)` is wanted (`edited`) | 127 |
+| `events_board.rs` | `board.graph`'s board without its page | an `OrderedMap` keyed by a list a `Machine` keeps, `id[k]`, a struct that names itself (`moved`), `keep in` (a filter as a flat map), channels, `[…][-1] or 0` | refused: `trim` of a `Str` (in the `Machine`'s step) | 76 |
+| `events_watching.rs` | `examples/events/04_watching.graph` with its page | a `When` and a `Watch` on one kept value, `c.old or "nothing"` in a text, a page whose parts mix texts and elements | refused: the set of `at` (the page) | 125 |
 
 **`order.rs`.** Each input is of its set's type, so `Order` tests nothing (`Number(i32)`,
 `Code(String)`, `Items(VecList<Item>)` testing its length and each `qty` in one pass, `Option`,
@@ -1563,7 +1563,7 @@ What it needs, by general cause:
   the matching members, `[one for one: cond in before.xs]` a `retain`, `before` itself nothing;
   `before.left` (a field worked out from the state before) read before the change.
 - **`steps.len - 1`** as a counter of the steps taken.
-- **`[x.f for x: K in events_in][-1] ?? d`** as a value set by each `K` (rule 11 for a list made
+- **`[x.f for x: K in events_in][-1] or d`** as a value set by each `K` (rule 11 for a list made
   by a `for`), and **`match [e for e: A | B | (C: {…}) in events_in][-1] { a: A => a.f, _ =>
   Id }`** as an `Option` set by `A` and cleared by the others.
 - **`match [x for x: K in events_in].len % 2 { 0 => a, _ => b }`** as rule 14's flipped `bool`
@@ -1587,7 +1587,7 @@ fields. What it needs, by general cause:
 - **An `OrderedMap` keyed by a list a `Machine` keeps, each value made from its key with `id[k]`**:
   one `Vec` of the values in the keys' order (rule 16 is built for keys `0..n` only), a value
   made once when its key is added, a receiver chosen at run time found by its key.
-- **`[w.now for w: Watching in events_in][-1] ?? 0`** on a receiver with no id that only a
+- **`[w.now for w: Watching in events_in][-1] or 0`** on a receiver with no id that only a
   channel reaches.
 - Found in the evaluator: an event to a key with no value (`board.items.at[0]` after `Delete`)
   is refused (`E-NO-FIELD`), where the Rust drops it as heard by nobody; the test hands in no
@@ -1618,7 +1618,7 @@ refuses the page (`the set of at`), as for `events_page`. What it needs, by gene
    fields (`trim`) in a step, `steps.len - 1` a counter. Two of the six programs, and the shape
    of every list a page edits.
 2. **Values read off the newest events** (`todomvc`, `board`): `[x.f for x: K in events_in][-1]
-   ?? d`, `match [e for e: A | B in events_in][-1] { … _ => Id }` as an `Option`, a parity read
+   or d`, `match [e for e: A | B in events_in][-1] { … _ => Id }` as an `Option`, a parity read
    by a `match`, a closed choice of texts as an event's field (`enum Filter`).
 3. **An `OrderedMap` keyed by a kept list, with `id[k]`** (`board`): one `Vec` of values in key
    order, each holding its key.

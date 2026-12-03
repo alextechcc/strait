@@ -28,7 +28,7 @@
 (shorthand (name) @property)
 ["match" "for" "include" "extern" "as" "fn"] @keyword
 ["and" "is" "or" "in" "not"] @keyword.operator
-["!=" "%" "*" "+" "-" ".." "..=" "/" ":" "<" "<=" "==" ">" ">=" "??" "|" "." "^" "="] @operator
+["!=" "%" "*" "+" "-" ".." "..=" "/" ":" "<" "<=" "==" ">" ">=" "|" "." "^" "="] @operator
 ["(" ")" "[" "]" "{" "}"] @punctuation.bracket
 [";" "," "=>"] @punctuation.delimiter
 (hole "{" @punctuation.special "}" @punctuation.special)

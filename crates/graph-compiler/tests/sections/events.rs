@@ -294,8 +294,8 @@ fn a_watchers_received_holds_the_changes_of_what_it_watches_when_compiled() {
 Warmer: { id };
 room: EventHandler: { id, events: [Warmer; _], temperature: 20 + [w for w: Warmer in events].len };
 temperatures: EventHandler: { id, events: [Changed: { of: room.temperature }; _] };
-log:    [f"{c.old ?? \"nothing\"} to {c.new}" for c in temperatures.events];
-newest: [f"{c.old ?? \"nothing\"} to {c.new}" for c in temperatures.events[0..100]];
+log:    [f"{c.old or \"nothing\"} to {c.new}" for c in temperatures.events];
+newest: [f"{c.old or \"nothing\"} to {c.new}" for c in temperatures.events[0..100]];
 "#;
     if let Err(e) = Source::text(src).lower() {
         panic!("{e}");

@@ -384,7 +384,6 @@ impl Writer {
                     BinOp::Or => self.n(7),
                     BinOp::Both => self.n(8),
                     BinOp::Either => self.n(9),
-                    BinOp::Otherwise => self.n(10),
                 }
                 self.sp(*op_span);
                 self.expr(left);
@@ -671,7 +670,6 @@ impl Reader<'_> {
                     7 => BinOp::Or,
                     8 => BinOp::Both,
                     9 => BinOp::Either,
-                    10 => BinOp::Otherwise,
                     _ => return None,
                 };
                 ExprKind::Binary { op, op_span: self.sp()?, left: self.bexpr()?, right: self.bexpr()? }

@@ -85,9 +85,9 @@ EventHandler: h: {
     receive:  _,                                // narrowed to `steps[0]` at each step, `None` before any (when written in it)
     sent:     match [x for "send": x in h] {    // `send` is present only when written
         []           => [],
-        [many: List] => [..many, ..(history[1].sent ?? [])],
-        [None]       => history[1].sent ?? [],
-        [one]        => [one, ..(history[1].sent ?? [])],
+        [many: List] => [..many, ..(match history[1] { None => [], b => b.sent })],
+        [None]       => match history[1] { None => [], b => b.sent },
+        [one]        => [one, ..(match history[1] { None => [], b => b.sent })],
     },
     history:  [{ ..h, steps: ^steps[k..] } for k in 0..steps.len + 1],
 };

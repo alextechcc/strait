@@ -5,7 +5,7 @@
 //!
 //! The room's temperature is `20 + warmer's clicks - cooler's`; `too_hot` watches
 //! `room.temperature > 22` and sends `TooHot` to `alerts` when it goes from `false` to `true`;
-//! `changes` watches the temperature and shows what it was and is now, `c.old ?? "nothing"`
+//! `changes` watches the temperature and shows what it was and is now, `c.old or "nothing"`
 //! the first time. The page shows the three.
 //!
 //! - **`In` by path, with the library's kinds**: `In::Warmer(Click)`, `In::Cooler(Click)` (the
@@ -60,7 +60,7 @@ too_hot: EventHandler: {
 changes: EventHandler: Component: {
     id,
     view: p: { body: match event {
-        c: Changed: { of: room.temperature } => f"was {c.old ?? \"nothing\"}, now {c.new}",
+        c: Changed: { of: room.temperature } => f"was {c.old or \"nothing\"}, now {c.new}",
         Init       => "",
     } },
 };

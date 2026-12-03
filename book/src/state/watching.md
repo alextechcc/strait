@@ -107,10 +107,13 @@ Thermostat: EventHandler: {
         _            => state.target,
     },
     hot: temp > 30,
-    send: match [state.hot, hot] {
-        [false, true] => TooHot: { to: pager },
-        [true, false] => Cooled: { to: pager },
-        _             => None,
+    send: match state {
+        None => None,
+        before => match [before.hot, hot] {
+            [false, true] => TooHot: { to: pager },
+            [true, false] => Cooled: { to: pager },
+            _             => None,
+        },
     },
 };
 hall: Thermostat: { id };
@@ -118,4 +121,5 @@ hall: Thermostat: { id };
 
 Each field keeps what it was (`state`) unless the event is the one it is about. `send`
 sends `TooHot` as the hall goes over 30 degrees and `Cooled` as it comes back; at `Init`
-there is no handler one step ago (`state` has no value), and nothing is sent.
+there is no handler one step ago (`state` is `None`, matched before it is read), and nothing
+is sent.

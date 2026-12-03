@@ -66,7 +66,6 @@ pub fn section_text(e: &ast::Expr) -> String {
                 ast::BinOp::Or => "or",
                 ast::BinOp::Both => "&",
                 ast::BinOp::Either => "|",
-                ast::BinOp::Otherwise => "??",
             };
             let l = section_text(left);
             if l.is_empty() {

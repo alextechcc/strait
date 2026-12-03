@@ -90,6 +90,18 @@ error[E-SYNTAX]: `&&` is not part of the language: `:` narrows, `and` combines B
   |         ^
 
 
+## default written ??
+
+xs: [1, 2];
+first: xs[0] ?? 0;
+
+error[E-SYNTAX]: `??` is not part of the language: a default is given with `or`, `xs[0] or 0`, which gives the right where the left is a `Failure` such as `None`
+ --> program.graph:2:14
+  |
+2 | first: xs[0] ?? 0;
+  |              ^
+
+
 ## word the language keeps
 
 x: for + 1;
@@ -262,6 +274,47 @@ error[E-NO-FIELD]: nothing says this text has a field `first`
 2 | a: s[0];
   |    ^^^^
   = help: a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)
+
+
+## field of None
+
+user: { address: None };
+city: user.address.city;
+
+error[E-MAY-FAIL]: `.city` reads `user.address`, which is `None`
+ --> program.graph:2:20
+  |
+2 | city: user.address.city;
+  |                    ^^^^
+  = because: nothing reads into a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence
+  = help: `None` has no fields: read `.city` where the value is no `Failure`
+
+
+## field of a value that may be None
+
+User: { address: { city: Str } | None, city: address.city };
+
+error[E-MAY-FAIL]: `.city` reads `address`, which may be `None`
+ --> program.graph:1:54
+  |
+1 | User: { address: { city: Str } | None, city: address.city };
+  |                                                      ^^^^
+  = because: nothing reads into a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence
+  = help: match it first: `match address { None => …, v => v.city }`, or give a default in its place with `or`
+
+
+## field of a member that may be missing
+
+xs: [{ n: 1 }];
+v: xs[2].n;
+
+error[E-MAY-FAIL]: `.n` reads `xs[2]`, which is `None`
+ --> program.graph:2:10
+  |
+2 | v: xs[2].n;
+  |          ^
+  = because: nothing reads into a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence
+  = help: `None` has no fields: read `.n` where the value is no `Failure`
 
 
 ## two statements disagree

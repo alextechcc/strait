@@ -53,7 +53,7 @@ fn a_pair_no_rule_is_about_does_not_build() {
 fn read_as_a_member_a_pair_no_rule_is_about_is_none() {
     shows(&format!("{VEC2}r: operators.add[{{ left: p, right: 1 }}];"), "r", "None");
     shows("r: operators.add[{ left: \"a\", right: \"b\" }];", "r", "None");
-    shows(&format!("{VEC2}r: operators.add[{{ left: p, right: 1 }}] ?? 0;"), "r", "0");
+    shows(&format!("{VEC2}r: operators.add[{{ left: p, right: 1 }}] or 0;"), "r", "0");
 }
 
 #[test]

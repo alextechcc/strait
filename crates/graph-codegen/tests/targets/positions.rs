@@ -1,4 +1,4 @@
-//! Target for positions of a list given by Rust, and `??` (book, Data structures: "Lists",
+//! Target for positions of a list given by Rust, and `or` (book, Data structures: "Lists",
 //! "Positions from the end, and past the ends"; The library: "Values that may be missing"):
 //!
 //! ```text
@@ -6,16 +6,16 @@
 //!     ys:    [Int32; _],
 //!     i:     Int32,
 //!     n:     Int32 | None,
-//!     first: ys[0] ?? 0,
-//!     last:  ys[-1] ?? 0,
-//!     back:  ys[-2] ?? 0,
-//!     at:    ys[i] ?? -1,
-//!     or_n:  n ?? 7,
+//!     first: ys[0] or 0,
+//!     last:  ys[-1] or 0,
+//!     back:  ys[-2] or 0,
+//!     at:    ys[i] or -1,
+//!     or_n:  n or 7,
 //! };
 //! Ends.build.visible: true;
 //! ```
 //!
-//! A position is the member there or `None`, so each read is an `Option` and `??` its
+//! A position is the member there or `None`, so each read is an `Option` and `or` its
 //! `unwrap_or`. A position known when compiling is what a Rust programmer writes for it:
 //! `first()`, `last()`, `get(k)`, and from the end `iter().rev().nth(k - 1)`. A position that
 //! arrives may count from either end, so it is `graph_std::at`, which says exactly that.

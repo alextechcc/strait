@@ -66,7 +66,7 @@ panel: EventHandler: Component: {
     view:    button: { onclick: OnClick, body: "+1" },
 };
 Typed: { id, value: Str };
-Field: EventHandler: Component: { events: [Typed; _], typed: events[0].value ?? "", view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
+Field: EventHandler: Component: { events: [Typed; _], typed: match events[0] { None => "", t => t.value }, view: p: { body: [input: { oninput: Typed, value: typed }, f"<{typed}>"] } };
 name: Field: { id };
 page: BrowserPage: { id, view: div: { body: [counter, panel, name] } };
 "#;
@@ -201,7 +201,7 @@ fn an_element_that_is_an_event_handler_hears_the_browser() {
 plus: button: EventHandler: { id, events: [Click; _], body: "+" };
 counter: { count: plus.events.len };
 title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
-named: [k.target.value for k in title_box.events][0] ?? "untitled";
+named: [k.target.value for k in title_box.events][0] or "untitled";
 page: BrowserPage: { id, view: div: { body: [plus, span: { body: f"{counter.count}" }, title_box] } };
 "#,
     );

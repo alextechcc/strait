@@ -18,6 +18,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("text never closed", "a: \"abc;\n"),
     ("semicolon in braces", "p: { x: 1; y: 2 };\n"),
     ("and written &&", "a: true && false;\n"),
+    ("default written ??", "xs: [1, 2];\nfirst: xs[0] ?? 0;\n"),
     ("word the language keeps", "x: for + 1;\n"),
     ("id with no key inside a for", "Row: { id: Id, n: Int32 };\nrows: [Row: { id, n } for n in 0..3];\n"),
     ("bad escape", "a: \"\\q\";\n"),
@@ -34,6 +35,9 @@ const CORPUS: &[(&str, &str)] = &[
     ("another language's field", "xs: [1, 2];\na: xs.length;\n"),
     ("index from the end of a list with no end", "n: [k for k in 0..];\nv: n[-1];\n"),
     ("index of a text", "s: \"abc\";\na: s[0];\n"),
+    ("field of None", "user: { address: None };\ncity: user.address.city;\n"),
+    ("field of a value that may be None", "User: { address: { city: Str } | None, city: address.city };\n"),
+    ("field of a member that may be missing", "xs: [{ n: 1 }];\nv: xs[2].n;\n"),
     // ---------------------------------------------------------------- empty values
     ("two statements disagree", "x: 3;\nx: 4;\n"),
     ("value outside a sized set", "a: Int8;\na: 300;\n"),

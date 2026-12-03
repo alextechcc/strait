@@ -305,7 +305,7 @@ fn the_names_every_program_sees_are_frozen() {
         "BooleanAlgebra", "Checked", "CommutativeRing", "Cons", "Dividable", "Empty", "Equivalence",
         "Entity", "Equatable", "EuclideanDomain", "Field", "Float32", "Float64", "Greater", "Html", "Int", "Int16",
         "Int32", "Int64", "Int8", "IntegralDomain", "Lattice", "Less", "List", "ListChanges", "Literal",
-        "Missing", "Module", "Multipliable", "MulMonoid", "MulSemigroup", "Nat", "Negatable", "None",
+        "Missing", "Failure", "Err", "Module", "Multipliable", "MulMonoid", "MulSemigroup", "Nat", "Negatable", "None",
         "NotANumber", "NotUnique", "Closed", "OrderedField",
         "OrderedMap", "OrderedRing", "Comparable", "PartialOrder", "Rational", "Modular", "Ring",
         "Same", "Semiring", "Str", "Subtractable", "Id", "Template", "TotalOrder", "UInt16",
@@ -313,7 +313,7 @@ fn the_names_every_program_sees_are_frozen() {
         "contains", "data", "ends_with", "esc", "every_struct", "format", "get", "holds",
         "html_part", "html_text", "insert", "integers", "join", "law", "list_moves",
         "naturals", "notation", "numeral", "numeral_digit",
-        "numeral_fraction", "numeral_whole", "order", "otherwise", "rationals", "replace", "run", "same",
+        "numeral_fraction", "numeral_whole", "order", "rationals", "replace", "run", "same",
         "split", "split_from", "starts_with", "texts", "zip",
         // what the operators mean: the pairs the prelude's rules are about, and the members a
         // rule of `operators.eq` and `operators.cmp` reads (OPEN_QUESTIONS 139, 146)

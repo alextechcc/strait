@@ -70,7 +70,7 @@ What Rust does not see is left out of the Rust items.
   or taking apart such a list inside a definition, a position counted from the end
   (`xs[-1]`) of a list made of parts (`[a, ..xs, b]` given by Rust), and a `for` with two
   `in` parts over one. Walking, summing, counting, sorting at the top of a definition,
-  taking apart in a `match`, and a member at any position, known or not (`xs[i] ?? 0`,
+  taking apart in a `match`, and a member at any position, known or not (`xs[i] or 0`,
   `values[i]` of an [`OrderedMap`](../library/values-by-key-in-order.md) whose pairs
   arrive), are built.
 - **A list of elements as long as a list from Rust** (a `for` over a list from Rust whose

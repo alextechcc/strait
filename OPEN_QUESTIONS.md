@@ -8998,7 +8998,7 @@ forms above:
   endless list does not build (choice 6 (a)).
 - Next, by the designer: "adapt the event handler system to take advantage of this".
 
-## 147. A field of `None`, and what replaces `??` (raised by the designer, 2026-12-02)
+## 147. A field of `None`, and what replaces `??` (raised by the designer, 2026-12-02; decided the same day; built, branch `no-silent-none`)
 
 *What it is.* Today a field of `None` is `None` (the prelude, `otherwise`'s doc), so
 `user.address.city` gives `None` when `address` is `None`, and `?? "unknown"` fills it in, as
@@ -9032,6 +9032,19 @@ line: Int }`). The `or` rules: `operators.or[{ left: Failure, right: d }]: d;` a
 be a `Failure` does not build until it is matched (the no-silent-absence rule, for every failure
 kind alike). `if let` is a `match` with one pattern and `_`; no new syntax. In Rust a `T |
 Failure kinds` value is an `Option` or a `Result`. Open to reopening.
+
+**Built (branch `no-silent-none`, 2026-12-03).** The evaluator's answer for a field of `None`
+is gone: a read that reaches a failure id, or a union or choice with a failure struct beside a
+value that is none, is `E-MAY-FAIL` ("`.city` reads `user.address`, which may be `None`", with
+the `match` to write). The prelude's `Failure` is `None | Missing | NotUnique | { failure: true
+}`, which `Err: Failure: { error: _ }`, `parse.graph`'s `ParseFailure` and a program's kinds
+narrow (question 151 (A): an id has no field to carry the mark, so the library's are listed).
+`or` is the table `operators.or`, one rule with a `match` (151 (B): the language has no `not
+Failure`), read when the left is no Bool; `??`, `otherwise` and the parsers' `??` are gone,
+and `??` is refused with `or` as the help. In Rust `x or d` of an `Option` is its `unwrap_or`,
+as `??` was: generated Rust is byte-identical. `EventHandler`'s `sent` matches `state`; a
+non-`Init` arm reads `state.x`, since the arm shows `event` is not `Init`; `states[1].x`
+does not build. What is left: TODO, "No silent `None`".
 
 ## 148. `{ xs: … for xs in S }` with `S` a set of lists: a rule over lists, or a walk of each list? (raised building 144 on branch `rules-d`, 2026-12-02; recommendation (a) taken)
 
@@ -9163,3 +9176,60 @@ and nothing new is added. (c) is the shorthand to consider once `data` is rename
 (branch `self-rule`): the library (`parse.graph`'s operator lists, `holds`, `units.graph`),
 the book (Walking with for, Members at a key, Reading a field by its name, Values that may be
 missing, Rules) and the tests read `data` where they read a struct as a map.
+
+## 151. How a kind joins `Failure` by a statement, and how `or`'s rule is written (raised building 147 on branch `no-silent-none`, 2026-12-03; recommendations taken)
+
+*What it is.* Question 147 decided a prelude set `Failure` that failure kinds join "by a
+statement, never by their spelling": `None: Failure;`, `Err: Failure: { error: _ };`, a
+program's `ParseError: Failure: { line: Int }`; and two rules for `or`,
+`operators.or[{ left: Failure, right: d }]: d;` and `operators.or[{ left: v: not Failure: not
+Bool, right: _ }]: v;`. Building it met two things the language cannot say as written.
+
+**(A) What `X: Failure` gives `X`.** `:` narrows: `ParseError: Failure: { line: Int }` is the
+values of `Failure` that also have a `line`. For `e is Failure` to be true of a `ParseError`
+and false of a plain `{ line: 3 }`, a `ParseError` must carry something a plain struct does not:
+the language tells structs apart only by their fields (`Entity` is every struct with an `id`).
+And `None`, `Missing` and `NotUnique` are bare ids (`None: id;`), which have no fields at all:
+`None: Failure;` with `Failure` a struct set leaves `None` empty.
+
+```graph
+Failure: None | Missing | NotUnique | { failure: true };
+Err:        Failure: { error: _ };        // { failure: true, error: _ }
+ParseError: Failure: { line: Int };       // { failure: true, line: Int }
+k1: (ParseError: { line: 3 }) is Failure; // true
+k2: { line: 3 } is Failure;               // false
+```
+
+*Other languages.* Rust: a type implements a trait by an `impl`, written anywhere (nominal).
+TypeScript: a discriminant field (`kind: "error"`). Haskell: a class instance. CUE: a field.
+
+*Options.*
+- (a) **A field the statement gives:** `Failure` is the library's ids, listed, and every struct
+  with `failure: true`; narrowing `Failure` gives a kind the field, so it joins by its
+  statement. A bare id of a program cannot join (`Oops: id; Oops: Failure;` is empty); it is
+  written `Oops: Failure: { id }`. `None: Failure;` holds, and says nothing `Failure` does
+  not, so the prelude does not write it.
+- (b) **The compiler gathers** every definition whose statement narrows the prelude's
+  `Failure`, and `x is Failure` asks that list. `None: Failure;` then does the joining, for ids
+  too. But `Failure` would mean one thing on the left of `:` (any value, so that narrowing it
+  is not circular) and another as a test: a rule the compiler keeps, not one written.
+- (c) Wait for question 136's kinds (a kind carries its path, `Kind: { kind: Path }`), and test
+  a failure kind by the kinds its definition narrows.
+
+*Recommendation:* (a): written in the language, structural as every other set, and the forms
+147 decided (`Err: Failure: { error: _ }`, `ParseError: Failure: { line: Int }`) mean what they
+say. **Taken** (branch `no-silent-none`).
+
+**(B) `not Failure` is no set.** `not` combines Bools; the language has no complement of a set,
+so `v: not Failure: not Bool` cannot be a rule's key, and two rules about one key both answer
+(a rule cannot be "the rest"). Options: (a) one rule whose value is a `match`, as a `match`'s
+last arm is the rest: `or[{ left: l, right: r }]: match l { b: Bool => b or r, Failure => r, v
+=> v }`, the Bool arm the language's own `or`; (b) add complements of sets to the language.
+*Recommendation:* (a), nothing new. **Taken.** The rule sits in the prelude's `operators`
+braces beside `add` … `cmp`, which needed one change to both parsers: a word of the language
+is a rule's name before its key (`or[…]: …`), as it is a name before `:` (`{ for: "email" }`);
+the library reads no statement on a path (`operators.or[…]: …;` at its top), as a program does.
+`a or b` reads the table only when `a` is no Bool; of two Bools it is the language's own `or`,
+as `add` over two numbers is the language's own sum. `b` is worked out when the pair is made
+(a struct with an empty field has no value), where `??`'s `b` was worked out only where it was
+read.

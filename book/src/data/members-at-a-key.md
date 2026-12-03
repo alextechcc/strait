@@ -71,13 +71,13 @@ own (`a.plus[b].plus[a]` is 1050 cents).
 - **Two rules about one key** both say something of its member: the member is in both
   sets, as a field written twice is ([Combining](../set-operations/combining.md)).
 - **A key no rule is about** gives `None`, as a position past the end of a list does, and
-  `??` gives another value in its place:
+  `or` gives another value in its place:
 
   ```graph
   half[n: Int: % 2 == 0]: n / 2;
   three: half[6];       // 3
   none:  half[7];       // None
-  some:  half[7] ?? 0;  // 0
+  some:  half[7] or 0;  // 0
   ```
 
   A name written in the program that nothing gives is still refused when compiling, as
@@ -199,7 +199,7 @@ write.
 A member read at a key that may be outside the rule's keys may be `None`, and an operator
 refuses it with that read named: written `{ n: Int8, r: h[n] + 1 }` with `h` a rule over the
 even numbers, `h[n]` may be `None` (the odd keys), and the program does not build until the
-key is narrowed (a `match` on `n`) or `??` gives another value.
+key is narrowed (a `match` on `n`) or `or` gives another value.
 
 `fib` is a recurrence ([A recurrence in a loop](#a-recurrence-in-a-loop)), so its `fn` is one
 loop from the least key up, its window of two members in locals, as a Rust programmer writes

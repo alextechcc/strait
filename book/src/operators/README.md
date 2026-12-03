@@ -105,8 +105,7 @@ From the loosest to the tightest:
 | --- | --- | --- |
 | 1 | `a: b` | from the left |
 | 2 | `a \| b` | from the left |
-| 3 | `a ?? b` | from the left |
-| 4 | `a or b` | from the left |
+| 4 | `a or b` (of two Bools, either; of a `Failure`, `b`; of any other value, `a`) | from the left |
 | 5 | `a and b` | from the left |
 | 6 | `not a` | before a value |
 | 7 | `== != < <= > >=`, `x is P`; the bounds `> 0`, `in xs` | from the left |

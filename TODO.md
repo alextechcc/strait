@@ -1417,17 +1417,22 @@ WALKTHROUGH.md.
 - **The tree-sitter grammar and the formatter** read the new forms as they read any index and
   any `for`, untested beyond the layout test.
 
-## No silent `None` (OPEN_QUESTIONS 147, CLAUDE.md; designer 2026-12-02)
+## No silent `None` — built (branch `no-silent-none`, 2026-12-03; OPEN_QUESTIONS 147, 151)
 
-A field read of a value that may be `None` does not build: the program matches it or gives a
-default. To change: the evaluator's `get_field_of` answer for `None` (54's optional chaining),
-the prelude's `None: { k: None for k in Str }` and `otherwise`'s doc, the book page *Values that
-may be missing* and *Lists* ("read with `??`"), every program that reads through a maybe-`None`,
-and the error corpus (a new error naming the read and the `None` it may meet, with the `match`
-to write). `??` goes for `or`, which falls through on any `Failure` (147, decided): the prelude's `Failure` set
-(`None: Failure;`, `Err: Failure: { error: _ };`), `operators.or[{ left: Failure, right: d }]: d;`,
-`operators.or[{ left: v: not Failure: not Bool, right: _ }]: v;`, and a program's own kinds joining by
-statement. In the same branch.
+A read into a value that may be a `Failure` does not build (`E-MAY-FAIL`, naming the read, the
+failure and the `match` to write); `or` gives a default, by the prelude's `operators.or`; `??`
+and `otherwise` are gone (`??` is refused with `or` as the help). What is left:
+
+- **A failure struct among alternatives** is refused where a union or a choice is read (each
+  struct alternative asked whether it is a `Failure`); a run-time value whose set is a union
+  of structs is read through its view, which is a choice, so it is too. Not measured: the cost
+  of that fit on programs that read many unions of structs.
+- **`or`'s right is worked out when the pair is made** (a struct with an empty field has no
+  value), not only where the table's rule reads it, as `??`'s was (OPEN_QUESTIONS 151 (B)).
+- **A read through an index** (`xs[0][1]` with `xs[0]` maybe `None`) is refused by the list
+  read, not by `E-MAY-FAIL`.
+- **147 (a)**, a member `or` given to every `Failure` (`(f: Failure).or[d: _]: d`), is possible
+  with 149's form if the designer reopens it.
 
 ## Rename every field called `of` (designer, 2026-12-03; CLAUDE.md naming rule)
 

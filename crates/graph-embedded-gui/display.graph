@@ -114,7 +114,7 @@ text_damage: {
     old_chars: previous.text.chars,
     new_chars: next.text.chars,
     count:     [old_chars.len, new_chars.len].max,
-    changed:   [(old_chars[i] ?? " ") != (new_chars[i] ?? " ") for i in 0..count],
+    changed:   [(old_chars[i] or " ") != (new_chars[i] or " ") for i in 0..count],
     starts: [
         i for i in 0..count,
         keep in match [changed[i], match i { 0 => false, _ => changed[i - 1] }] {
@@ -124,7 +124,7 @@ text_damage: {
     ],
     ends: [
         i for i in 1..(count + 1),
-        keep in match [changed[i - 1], changed[i] ?? false] {
+        keep in match [changed[i - 1], changed[i] or false] {
             [true, false] => [i],
             _             => [],
         },
@@ -229,7 +229,7 @@ paint_region: {
             false => [],
         },
     ],
-    base: covers[-1] ?? [-1, background],
+    base: covers[-1] or [-1, background],
     region: {
         clip,
         commands: [

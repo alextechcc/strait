@@ -24,7 +24,7 @@ field of a list. With `xs`, `ys` lists, `xss` a list of lists, and `a`, `b`, `d`
 | a whole number from 1 to 6 | `1..=6` |
 | a text three times over | `(join: { parts: [s; 3], by: "" }).text` |
 | `v`, or `d` where it is missing | `match v { Missing => d, found => found }` |
-| `v`, or `d` where it is `None` | `v ?? d` |
+| `v`, or `d` where it is `None` (or any `Failure`) | `v or d` |
 
 The first two are sets of lists ([Data structures](../data/README.md)): "every member is above 0" is being in the set
 of lists whose members are all above 0. So they are also how a list is narrowed, not only

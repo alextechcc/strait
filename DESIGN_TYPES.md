@@ -448,10 +448,10 @@ what is left".
    `operators.symbols`. Chosen while building:
    - An entry is an `operators.Fixity: { field: Str | None, rank: UInt8, associativity }`,
      Haskell's word for an operator's rank and grouping. `field` is what the operator reads
-     (`+` → `add`, `<` → `cmp`, `:` → `both`, `|` → `either`, `-x` → `neg`); `None` where it
-     reads no field of the values it is given (`and`, `or`, `not`, `is`, `in`, `..`, `.`,
-     `[`, and `??`, which narrows the prelude's `otherwise`), so nothing claims a field that
-     is not there.
+     (`+` → `add`, `<` → `cmp`, `:` → `both`, `|` → `either`, `-x` → `neg`, `or` → `or`, the
+     table that gives a default in place of a `Failure`); `None` where it reads no field of
+     the values it is given (`and`, `not`, `is`, `in`, `..`, `.`, `[`), so nothing claims a
+     field that is not there.
    - `associativity` is one of three tags, `LeftAssociative`, `RightAssociative`,
      `NonAssociative` (adjectives: "`+` is left-associative"; tags become a Rust enum). A
      prefix operator is right-associative when it may stand before another of its rank (`not
@@ -887,7 +887,7 @@ over `Nat` then reads `fib` at keys of at least 1: the same as naming the arm (`
 - **`None` at an operator, named** (`why_none`, `eval.rs`): where an operator refuses
   `None` and a side is a member read (`h[n]`, `xs[i]`) that may be `None`, the error says
   that read may be `None`, which keys the read may be at, and which its rules are about (or
-  that a position no member is at gives `None`), with `match` or `??` as the help.
+  that a position no member is at gives `None`), with `match` or `or` as the help.
 
 ## 8. Tooling as one graphlang program
 

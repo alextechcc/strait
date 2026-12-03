@@ -22,7 +22,7 @@ too_hot: EventHandler: {
 changes: EventHandler: Component: {
     id,
     view: p: { body: match event {
-        c: Changed: { of: room.temperature } => f"was {c.old ?? \"nothing\"}, now {c.new}",
+        c: Changed: { of: room.temperature } => f"was {c.old or \"nothing\"}, now {c.new}",
         Init       => "",
     } },
 };

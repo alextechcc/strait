@@ -70,7 +70,7 @@ text: on a value that might be something else, narrow it with a `match` first.
 is.
 
 Parentheses only group: `(a + b) * c`. `.` binds most tightly, then `* / %`, then
-`+ -`, then ranges, then the comparisons, then `not`, `and`, `or` and `??`, then `|`, then
+`+ -`, then ranges, then the comparisons, then `not`, `and` and `or`, then `|`, then
 `:`, the loosest: `Int: >= 0 | Str` is `Int: (>= 0 | Str)`, and a narrowed alternative takes
 parentheses, `(Int: >= 0) | Str`. Operators of the same rank group from the left: `a - b - c`
 is `(a - b) - c`, and a chain `a: b: c` narrows `a` by `b`, then by `c`. The prelude states

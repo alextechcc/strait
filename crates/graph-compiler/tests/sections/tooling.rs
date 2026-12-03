@@ -325,7 +325,7 @@ struct Told {
 fn diagnostics(text: &str) -> Result<Vec<Told>, String> {
     let src = format!(
         "outside_: [ToolEntry; _]: {};\ntold_: (tool_diagnostics: {{ path: \"program.graph\", statements: {}, outside: outside_ }}).value;\n\
-         lines_: [f\"{{d.code}}\\t{{d.place.lo.line}}\\t{{d.place.lo.col}}\\t{{d.message}}\\t{{d.help ?? \\\"\\\"}}\" for d in told_];\n\
+         lines_: [f\"{{d.code}}\\t{{d.place.lo.line}}\\t{{d.place.lo.col}}\\t{{d.message}}\\t{{d.help or \\\"\\\"}}\" for d in told_];\n\
          report_: (join: {{ parts: lines_, by: \"\\n\" }}).text;\n",
         library_outline(),
         statements(text, "program.graph")

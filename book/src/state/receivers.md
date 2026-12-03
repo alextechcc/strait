@@ -37,9 +37,9 @@ EventHandler: {
     event:  Init | in steps[0..1],
     sent: match [x for "send": x in self] {
         []           => [],
-        [many: List] => [..many, ..(state.sent ?? [])],
-        [None]       => state.sent ?? [],
-        [one]        => [one, ..(state.sent ?? [])],
+        [many: List] => [..many, ..(match state { None => [], s => s.sent })],
+        [None]       => match state { None => [], s => s.sent },
+        [one]        => [one, ..(match state { None => [], s => s.sent })],
     },
     states: [
         {
@@ -68,8 +68,11 @@ EventHandler: {
   inside the program to the handler goes into it. Nothing subscribes and nothing delivers.
   `Init` is not in it: nothing sent it, and `events.len` counts what happened.
 - **`state`** is the handler before this event, and **`states`** the handler before each of
-  its events ([Step by step](machines.md)). At `Init` there is none: an `Init =>` arm does not
-  read `state`.
+  its events ([Step by step](machines.md)). At `Init` there is none, `state` is `None`: an
+  `Init =>` arm does not read `state`, and another arm reads `state.count` because the arm
+  shows that `event` is not `Init`. Anything that reads it where it may be `None` matches it
+  first, as `sent` does ([Values that may be missing](../library/values-that-may-be-missing.md));
+  `states[k]` with `k` above 0 may be `None` in any arm, and is matched before it is read.
 - **`sent`** is every event it sent ([Sending](senders.md)).
 
 ```graph

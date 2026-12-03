@@ -3297,7 +3297,7 @@ fn known_texts_struct(part: &TokenStream) -> Option<((proc_macro2::Ident, TokenS
     Some(((maker.clone(), item), quote!(#maker(#(#texts),*))))
 }
 
-// ---------------------------------------------------------------- positions and `??`
+// ---------------------------------------------------------------- positions and `or`
 
 impl Gen<'_> {
     /// `xs[i]` where `i` may be past either end (book, Data structures: "Lists"): an
@@ -3366,7 +3366,7 @@ impl Gen<'_> {
         Ok(quote!(#found.map(|__x| #some)))
     }
 
-    /// The value a `??` reads when `c` asks whether it is `None` and `v` is that value where
+    /// The value an `or` reads when `c` asks whether it is `None` and `v` is that value where
     /// it is not: `match left { None => right, v => v }`, kept as an `Option`.
     pub(crate) fn otherwise_of(&mut self, c: TermId, v: TermId) -> Option<TermId> {
         let is_none = |cx: &Cx, t: TermId| {
@@ -3392,12 +3392,12 @@ impl Gen<'_> {
         (w == x).then_some(x)
     }
 
-    /// `x ?? d` with `x` an `Option`: `x.unwrap_or(d)`, or `unwrap_or_else` when `d` is
+    /// `x or d` with `x` an `Option`: `x.unwrap_or(d)`, or `unwrap_or_else` when `d` is
     /// worked out (it is worked out only where it is read).
     pub(crate) fn unwrap_or(&mut self, x: TermId, d: TermId, r: &Repr, cx: &Ctx) -> G<TokenStream> {
         let xr = self.repr(x)?;
         let Some(InfoKind::Option(inner)) = self.info_of_repr(&xr) else {
-            return Err(Error::new("E-UNSUPPORTED", self.span, "`??` of a value not kept as an `Option`"));
+            return Err(Error::new("E-UNSUPPORTED", self.span, "`or` of a value not kept as an `Option`"));
         };
         let ir = diag(self.cx.repr_of(&inner, self.span))?;
         // an `Option` of a value that is `Copy` is read where it is

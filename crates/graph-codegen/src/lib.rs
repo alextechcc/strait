@@ -1641,7 +1641,7 @@ impl<'c> Gen<'c> {
                     None => bug("a looked-up text"),
                 }
             }
-            // `a ?? b` of a value kept as an `Option`: its `unwrap_or`
+            // `a or b` of a value kept as an `Option`: its `unwrap_or`
             Term::Select(c, d, v) if self.otherwise_of(c, v).is_some() => {
                 let x = self.otherwise_of(c, v).unwrap();
                 self.unwrap_or(x, d, &r, cx)

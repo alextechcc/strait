@@ -780,8 +780,8 @@ tool_other_word: { word: Str, value: Str | None: match word {
     "Never" | "Void" | "void" | "Bottom" => "the empty set is written `never`",
     "Option" | "Maybe" | "Some" | "Just" =>
         "a value that may be missing is a set with `None` in it, `Int32 | None`; there is no wrapper around the value (section 10)",
-    "Result" | "Ok" | "Err" | "Error" | "Either" =>
-        "a failure is a value: give an id of your own (`Odd: id;`) in place of the result, and `match` on it (section 5)",
+    "Result" | "Ok" | "Error" | "Either" =>
+        "a failure is a value: the library's `Err: { error }`, or a kind of your own that joins `Failure` (`Odd: Failure: { id };`), in place of the result; `match` on it, or give a default with `or` (section 5)",
     "Vec" | "Array" | "array" | "list" | "Seq" => "a list of any number of `T`s is `[T; _]`, and any list `List` (section 4)",
     "Map" | "HashMap" | "Dict" | "dict" | "map" => "a map is a struct made from `[name, value]` pairs with a `for` in braces (sections 7 and 10)",
     "len" | "length" | "size" => "the length of a list or a text is its field `len`: `xs.len`",

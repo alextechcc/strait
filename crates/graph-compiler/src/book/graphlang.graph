@@ -23,29 +23,43 @@
 //
 // The library's ids (section 10): each a value unique to where it is written (`Name: id;`,
 // book, "Identity").
-/// What a value that may be missing holds when it is: `Int32 | None`.
+/// What a value that may be missing holds when it is: `Int32 | None`. It is a `Failure`, so
+/// nothing reads into a value that may be `None` before it is matched or given a default with
+/// `or` (OPEN_QUESTIONS 147: no silent absence).
 ///
 /// ```
 /// maybe: 3 | None;
 /// match None { None => 0, n => n + 1 }
+/// None or 3
 /// ```
 None: id;
-/// `a ?? b`: `a`, or `b` where `a` is `None` (OPEN_QUESTIONS 54). It is short for narrowing
-/// this with `a` as `left` and `b` as `right`, and reading `value` (OPEN_QUESTIONS 139: `??`
-/// stays this until every value can be given a member). A field of `None` is `None`, so `user.address.city ?? "unknown"` is the city, or
-/// `"unknown"` as soon as one step is `None`.
-///
-/// ```
-/// None ?? 3
-/// 2 ?? 3
-/// ```
-otherwise: { left: _, right: _, value: match left { None => right, v => v } };
 /// What `get` gives for a field that is not there.
 ///
 /// ```
 /// (get: { from: { a: 1 }, at: "b" }).value
 /// ```
 Missing: id;
+/// A value that says there was no ordinary answer: `None`, `Missing`, `NotUnique`, `Err`, a
+/// parse's `ParseFailure`, and a program's own kinds. A kind joins with a statement, never by
+/// how it is spelt: `ParseError: Failure: { line: Int }` gives its values `failure: true`,
+/// which is what tells them apart from other structs. The library's ids have no fields to
+/// carry it, so they are written here (OPEN_QUESTIONS 151). Nothing reads into a value that
+/// may be a `Failure` before a `match` takes it apart (`match x { f: Failure => …, v => v.name
+/// }`), and `x or d` gives `d` in its place. `Unordered`, `NotANumber`, `Infinity` and
+/// `MinusZero` are values, not failures, as is an event that says a file could not be read.
+///
+/// ```
+/// None is Failure
+/// (Err: { error: "no such user" }) is Failure
+/// 3 is Failure
+/// ```
+Failure: None | Missing | NotUnique | { failure: true };
+/// A failure that says why, in `error`: `Err: { error: "no such user" }`.
+///
+/// ```
+/// (Err: { error: "no such user" }).error
+/// ```
+Err: Failure: { error: _ };
 /// What `.int` and `.f64` of a text give when it does not spell a number, and what an `F64`
 /// holds that is not a number (`(0f64 / 0f64).holds`).
 ///
@@ -66,7 +80,7 @@ Greater: id;
 /// What `order` gives for two values that cannot be put in order (a float that is not a
 /// number).
 Unordered: id;
-/// What a map made with `{ k: v for … }` is when two pairs have the same name.
+/// What a map made with `{ k: v for … }` is when two pairs have the same name: a `Failure`.
 ///
 /// ```
 /// { k: v for [k, v] in [["a", 1], ["a", 2]] }
@@ -2181,7 +2195,8 @@ NonAssociative: id;
 /// The operators: how each is written, and what each means. `binary`, `prefix` and `postfix`
 /// are keyed by the operator's text, each entry a `Fixity`: the field it reads (`a + b` reads
 /// the table `add`, `-x` reads `neg`; `:` and `|` read a set's `both` and `either`; `None`
-/// where it reads none: `and`, `or` and `not` combine Bools, `??` narrows `otherwise`), its
+/// where it reads none: `and` and `not` combine Bools, and `or` combines two Bools and reads
+/// the table `or` for any other value), its
 /// `rank` (higher binds tighter) and its `associativity`. `surround` is the brackets, each with
 /// what closes it, and `symbols` every symbol the lexer reads as one token, the longest one
 /// where characters could be read as several (`<=` is not `<` then `=`).
@@ -2221,8 +2236,7 @@ operators: {
         for [text, entry] in [
             [":", { field: "both", rank: 1, associativity: LeftAssociative }],
             ["|", { field: "either", rank: 2, associativity: LeftAssociative }],
-            ["??", { field: None, rank: 3, associativity: LeftAssociative }],
-            ["or", { field: None, rank: 4, associativity: LeftAssociative }],
+            ["or", { field: "or", rank: 4, associativity: LeftAssociative }],
             ["and", { field: None, rank: 5, associativity: LeftAssociative }],
             ["==", { field: "eq", rank: 7, associativity: LeftAssociative }],
             ["!=", { field: "eq", rank: 7, associativity: LeftAssociative }],
@@ -2274,13 +2288,12 @@ operators: {
     },
     /// Every symbol the lexer reads as one token: the operators, the brackets, the fixed
     /// punctuation, and the symbols the language has no place for, read whole so that each
-    /// is refused with what to write instead (`&`, `&&`, `||`, `->`, `+=`, …, `<<`, `>>`,
+    /// is refused with what to write instead (`&`, `&&`, `||`, `??`, `->`, `+=`, …, `<<`, `>>`,
     /// `::`).
     symbols: [
         // operators
         ":",
         "|",
-        "??",
         "==",
         "!=",
         "<",
@@ -2312,6 +2325,7 @@ operators: {
         "&",
         "&&",
         "||",
+        "??",
         "->",
         "+=",
         "-=",
@@ -2357,6 +2371,11 @@ operators: {
     /// `Greater` or `Unordered`.
     cmp[pair: SameKindPair]: (order: { a: pair.left, b: pair.right }).value,
     cmp[sides: FloatPair]: (float_compared: { left: sides.left, right: sides.right }).cmp,
+    /// What `a or b` is. Two Bools: whether either holds, the language's own `or`. A `Failure`
+    /// on the left (`None`, `Missing`, `Err`, …): the right, worked out only then, so `xs[0] or
+    /// 0` is the first member, or 0 for an empty list. Any other value: itself (OPEN_QUESTIONS
+    /// 147).
+    or[{ left: l, right: r }]: match l { b: Bool => b or r, Failure => r, v => v },
 };
 
 // ======================================================================== the program's text
@@ -2834,8 +2853,8 @@ postlude: {
             false => None,
         },
         value: {
-            few:  asked ?? Recomputed,
-            more: asked ?? Memoized,
+            few:  asked or Recomputed,
+            more: asked or Memoized,
             lent: Memoized,
         },
     },
@@ -2942,7 +2961,7 @@ postlude: {
         value: {
             few:      Sequential,
             short:    Sequential,
-            more:     match on { true => asked ?? Sequential, false => Sequential },
+            more:     match on { true => asked or Sequential, false => Sequential },
             floats:   ^floats,
             at_least: ^at_least,
         },

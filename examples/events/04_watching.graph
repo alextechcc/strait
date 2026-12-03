@@ -63,7 +63,7 @@ too_hot: EventHandler: {
 temperatures: EventHandler: { id, events: [Changed: { of: room.temperature }; _] };
 
 log: Component: { view: ul: { body: [
-    li: { body: f"{c.old ?? \"nothing\"} to {c.new}" }
+    li: { body: f"{c.old or \"nothing\"} to {c.new}" }
     for c in temperatures.events[0..100]
 ] } };
 

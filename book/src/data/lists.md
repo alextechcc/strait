@@ -30,9 +30,11 @@ Everything said about structs in [Structs](../structs/README.md) and [Operations
   `[10, _]: [_, 20]` is `[10, 20]`.
 - **Length is ordinary narrowing.** `[10, 20]: [10, 20, 30]` leaves nothing: one says
   `len` is 2 and the other 3.
-- **A position past either end is `None`.** `pair[2]` and `[][0]` are `None`, as a field of
-  `None` is ([Values that may be missing](../library/values-that-may-be-missing.md)), so
-  `xs[0] ?? 0` is the first member, or 0 for an empty list.
+- **A position past either end is `None`.** `pair[2]` and `[][0]` are `None`, so a member
+  read at a position that may be missing is matched, or given a default with `or`, before
+  anything reads into it ([Values that may be missing](../library/values-that-may-be-missing.md)):
+  `xs[0] or 0` is the first member, or 0 for an empty list, and `xs[0].name` does not build
+  while `xs` may be empty.
 
 The rest of the list notation is short for something about `first` and `rest`:
 
@@ -94,11 +96,11 @@ last:   xs[-1];      // 7
 before: xs[-2];      // 6
 none:   xs[3];       // None: past the end
 far:    xs[-4];      // None: past the start
-first:  [][0] ?? 0;  // 0: an empty list has no member
+first:  [][0] or 0;  // 0: an empty list has no member
 ```
 
 A position is the member there or `None`, so a position worked out as the program runs
-(`xs[i]` with `i` given by Rust) is a value or `None`, and is read with `??` or a `match`.
+(`xs[i]` with `i` given by Rust) is a value or `None`, and is read with `or` or a `match`.
 
 **Watch a position worked out by subtracting.** `xs[i - 1]` reads the member before `i`, but
 at `i = 0` it is `xs[-1]`, the *last* member, not `None`. Treating a written `-1` and a

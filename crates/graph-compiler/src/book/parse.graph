@@ -167,7 +167,7 @@ ParseNode: { id: _, place: SyntaxPlace };
 /// A piece read: its node, and the tokens after it.
 Parsed: { id, node: ParseNode, rest: List };
 /// A piece that cannot be read: what is wrong, and where (in the file).
-ParseFailure: { id, message: Str, lo: SyntaxPos, hi: SyntaxPos };
+ParseFailure: Failure: { id, message: Str, lo: SyntaxPos, hi: SyntaxPos };
 
 /// The words of the language, which are no names.
 parse_reserved: ["match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "id", "as",
@@ -236,11 +236,16 @@ parse_expr: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: (parse_c
 parse_head: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: (parse_climb: { ts, least: parse_rank_of_both + 1, cx }).value };
 
 /// What a statement narrows: a word of the language straight before its `:` is a name there
-/// (`{ for: "email" }`), as it is after `.` (`id` is a name there already, `parse_left_of`);
-/// else what stands before its first `:`.
+/// (`{ for: "email" }`), as it is after `.` (`id` is a name there already, `parse_left_of`),
+/// and so is one before the key of a rule (`or[…]: …`) that cannot begin a value; else what
+/// stands before its first `:`.
 parse_statement_head: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [t: ParseToken: { text: LexemeWord }, c: ParseToken: { text: ":" }, ..more] => match t.text != "id" and t.text is in parse_reserved {
         true  => Parsed: { node: SyntaxName: { name: t.text, place: (parse_whole: { t }).value }, rest: [c, ..more] },
+        false => (parse_head: { ts, cx }).value,
+    },
+    [t: ParseToken: { text: LexemeWord }, b: ParseToken: { text: "[" }, ..more] => match t.text is in parse_reserved and not (t.text is in ["id", "match", "never", "not", "in", "for", "include"]) {
+        true  => (parse_climb_rest: { e: SyntaxName: { name: t.text, place: (parse_whole: { t }).value }, ts: [b, ..more], least: parse_rank_of_both + 1, most: 255, cx }).value,
         false => (parse_head: { ts, cx }).value,
     },
     _ => (parse_head: { ts, cx }).value,
@@ -336,8 +341,9 @@ parse_climb_rest: { e: ParseNode, ts: List, least: Nat, most: Nat, cx: ParseCont
         false => Parsed: { node: e, rest: ts },
     },
     [t: { text: in parse_binary_ops }, ..more] => (parse_climb_op: { e, t, more, least, most, cx, f: operators.binary[t.text] }).value,
-    [t: { text: "&" | "&&" | "||" }, ..] => (parse_failed_at: { ts, message: match t.text {
+    [t: { text: "&" | "&&" | "||" | "??" }, ..] => (parse_failed_at: { ts, message: match t.text {
         "||" => "`||` is not part of the language: `|` is what is in either, `or` combines Bools",
+        "??" => "`??` is not part of the language: a default is given with `or`, `xs[0] or 0`, which gives the right where the left is a `Failure` such as `None`",
         "&&" => "`&&` is not part of the language: `:` narrows, `and` combines Bools",
         _    => "`&` is not part of the language: `:` narrows, `Room: { w: 3 }`",
     } }).value,

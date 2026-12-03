@@ -524,12 +524,16 @@ impl Parser {
     }
 
     /// Whether the cursor is at a word of the language written as a statement's name,
-    /// straight before its `:` (`{ for: "email" }`): there it is a name, as any word after `.`
-    /// is (`x.for`). (`id` is a name there already: `left_of`.)
+    /// straight before its `:` (`{ for: "email" }`), or before the key of a rule (`or[…]: …`,
+    /// a word that cannot begin a value): there it is a name, as any word after `.` is
+    /// (`x.for`). (`id` is a name there already: `left_of`.)
     fn at_word_name(&self) -> bool {
-        matches!(self.tok(0), Some(TokenTree::Ident(i)) if i != "id" && RESERVED.iter().any(|r| i == r))
-            && self.punct_at(1, ':')
-            && !(self.joint_at(1) && self.punct_at(2, ':'))
+        let colon_at = |i: usize| self.punct_at(i, ':') && !(self.joint_at(i) && self.punct_at(i + 1, ':'));
+        let word = matches!(self.tok(0), Some(TokenTree::Ident(i)) if i != "id" && RESERVED.iter().any(|r| i == r));
+        let keyed = matches!(self.tok(0), Some(TokenTree::Ident(i)) if !matches!(i.to_string().as_str(), "match" | "never" | "not" | "in" | "for" | "include"))
+            && matches!(self.tok(1), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Bracket)
+            && colon_at(2);
+        word && (colon_at(1) || keyed)
     }
 
     /// What a statement narrows: a word of the language before its `:` (`at_word_name`), or
@@ -539,7 +543,8 @@ impl Parser {
             let Some(TokenTree::Ident(i)) = self.tok(0) else { unreachable!() };
             let (name, span) = (i.to_string(), i.span());
             self.pos += 1;
-            return Ok(mk(ExprKind::Name(Name { name, span }), span));
+            // (and the key of a rule after it, `or[…]`)
+            return self.climb_rest(mk(ExprKind::Name(Name { name, span }), span), operators::rank(":") + 1);
         }
         self.head()
     }
@@ -972,18 +977,21 @@ impl Parser {
             if self.at("||") {
                 return err(self.span(), "`||` is not part of the language: `|` is what is in either, `or` combines Bools");
             }
+            if self.at("??") {
+                return err(self.span(), "`??` is not part of the language: a default is given with `or`, `xs[0] or 0`, which gives the right where the left is a `Failure` such as `None`");
+            }
             if self.at("&&") {
                 return err(self.span(), "`&&` is not part of the language: `:` narrows, `and` combines Bools");
             }
             if self.at("&") {
                 // `&` is gone (`:` is the one narrowing operator): it is refused where it
-                // stood, between `|` and `??`, with the `:` form as help
-                if min > operators::rank("??") {
+                // stood, just looser than `|`, with the `:` form as help
+                if min > operators::rank("|") + 1 {
                     return Ok(e);
                 }
                 let s = self.span();
                 self.pos += 1;
-                let r = self.climb(operators::rank("??"))?;
+                let r = self.climb(operators::rank("|") + 1)?;
                 return Err(Error::new(
                     "E-SYNTAX",
                     s,
@@ -2183,7 +2191,7 @@ fn without_subject(e: &Expr, x: &str) -> Option<String> {
     match &e.kind {
         ExprKind::Name(n) if n.name == x => Some(String::new()),
         ExprKind::Field { base, name } => Some(format!("{}.{}", without_subject(base, x)?, name.name)),
-        ExprKind::Binary { op, left, right, .. } if !matches!(op, BinOp::Both | BinOp::Either | BinOp::And | BinOp::Or | BinOp::Otherwise) => {
+        ExprKind::Binary { op, left, right, .. } if !matches!(op, BinOp::Both | BinOp::Either | BinOp::And | BinOp::Or) => {
             Some(format!("{} {} {}", without_subject(left, x)?, op.text(), plain(right)))
         }
         _ => None,
@@ -2204,7 +2212,6 @@ pub(crate) fn binop_of(text: &str) -> BinOp {
     match text {
         ":" => BinOp::Both,
         "|" => BinOp::Either,
-        "??" => BinOp::Otherwise,
         "or" => BinOp::Or,
         "and" => BinOp::And,
         "+" => BinOp::Add,

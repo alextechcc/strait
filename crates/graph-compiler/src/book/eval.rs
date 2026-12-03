@@ -2370,8 +2370,8 @@ impl Ev {
             "Option" | "Maybe" | "Some" | "Just" => {
                 Some("a value that may be missing is a set with `None` in it, `Int32 | None`; there is no wrapper around the value (section 10)")
             }
-            "Result" | "Ok" | "Err" | "Error" | "Either" => {
-                Some("a failure is a value: give an id of your own (`Odd: id;`) in place of the result, and `match` on it (section 5)")
+            "Result" | "Ok" | "Error" | "Either" => {
+                Some("a failure is a value: the library's `Err: { error }`, or a kind of your own that joins `Failure` (`Odd: Failure: { id };`), in place of the result; `match` on it, or give a default with `or` (section 5)")
             }
             "Vec" | "Array" | "array" | "list" | "Seq" => Some("a list of any number of `T`s is `[T; _]`, and any list `List` (section 4)"),
             "Map" | "HashMap" | "Dict" | "dict" | "map" => {
@@ -2828,60 +2828,19 @@ impl Ev {
         err.fix = None;
     }
 
-    /// `a ?? b` (OPEN_QUESTIONS 54): `(otherwise: { left: a, right: b }).value` with the
-    /// library's `otherwise`, always (a program's name `otherwise` does not change what `??`
-    /// means). `b` is a field of braces written in place, worked out only where the
-    /// library's `match` reads it, and seen from here.
-    fn eval_otherwise(&mut self, e: &ast::Expr, left: &ast::Expr, right: &ast::Expr, env: &Env) -> R<V> {
-        let Some(i) = self.lib_by_name.get("otherwise").copied() else {
-            return err("E-NAME", e.span, "the library has no `otherwise`, which `??` narrows");
-        };
-        let maker = self.name_value(i)?;
-        let a = self.eval(left, env)?;
-        // the braces `{ right: b }`, one for each `??` of the source (kept as a literal is)
-        let key = e as *const ast::Expr as usize;
-        let lit = match self.lits.get(&key) {
-            Some(l) => l.clone(),
-            None => {
-                let name = ast::Name { name: "right".to_string(), span: right.span };
-                let st = ast::Statement {
-                    left: ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(name), span: right.span }),
-                    right: right.clone(),
-                    span: right.span,
-                    doc: None,
-                };
-                let l = Rc::new(Lit {
-                    key,
-                    stmts: vec![Rc::new(st)],
-                    conds: vec![],
-                    copies: vec![],
-                    rules: vec![],
-                    whole: vec![],
-                    written: Rc::new(["right".to_string()].into_iter().collect()),
-                    line: line_of(e.span),
-                    place_id: Default::default(),
-                });
-                self.lits.insert(key, l.clone());
-                l
-            }
-        };
-        let given = V::Struct(StructV::new(
-            vec![
-                Piece::Given { name: "left".to_string(), val: a },
-                Piece::Lit {
-                    lit,
-                    skip: Rc::new(BTreeSet::new()),
-                    env: env.clone(),
-                    // no names of its own: `b` reads the names around it, never `left`
-                    group: Rc::new(Group::default()),
-                    copied: false,
-                },
-            ],
-            None,
-            &self.made,
-        ));
-        let q = self.meet(maker, given, e.span)?;
-        self.get_field(q, "value", e.span)
+    /// Whether `a`, the left of an `or`, is a Bool, or a set of Bools: then `or` is the
+    /// language's own, of two Bools. (What a field is said to be, `declare`, counts as one.)
+    fn bool_side(&mut self, a: &V) -> bool {
+        match a {
+            V::Val(x) => self.cx.as_bool(x).is_some(),
+            V::Res(_, s) if matches!(**s, V::Any) => true,
+            V::Res(t, _) => *self.cx.term_desc[*t as usize] == *self.cx.d_bool,
+            V::Choice(_, x, y) => self.bool_side(x) && self.bool_side(y),
+            V::Guarded(_, x) => self.bool_side(x),
+            V::Union(xs) => xs.iter().all(|x| self.bool_side(x)),
+            V::Any | V::Never => true,
+            _ => false,
+        }
     }
 
     fn eval_inner(&mut self, e: &ast::Expr, env: &Env, tail: bool) -> R<V> {
@@ -2963,6 +2922,8 @@ impl Ev {
                     }
                 }
                 let kept = self.uses.is_some().then(|| b.clone());
+                // (a value that is a failure, not one that may be: said so)
+                let is_failure = matches!(&b, V::Val(Value::Tag(..)));
                 let r = self.get_field(b, &name.name, name.span);
                 // a field the program reads names the value as the program writes it, a
                 // field of one of the library's definitions too (`menu.at` is `at`)
@@ -2976,6 +2937,9 @@ impl Ev {
                 // the value is named as the program writes it: "nothing says `point` (a
                 // struct) has a field `z`"
                 r.map_err(|mut e| {
+                    if e.code == "E-MAY-FAIL" && e.at.start() == name.span.start() {
+                        return may_fail_read(e, base, &name.name, is_failure);
+                    }
                     let lead = "nothing says this ";
                     let tail = format!(" has a field `{}`", name.name);
                     if e.code == "E-NO-FIELD" && e.message.starts_with(lead) && e.message.ends_with(&tail) && e.at.start() == name.span.start() {
@@ -3098,7 +3062,6 @@ impl Ev {
                 };
                 self.lookup(&n, env)
             }
-            K::Binary { op: ast::BinOp::Otherwise, left, right, .. } => self.eval_otherwise(e, left, right, env),
             K::Binary {
                 op, left, right, ..
             } => {
@@ -3113,6 +3076,17 @@ impl Ev {
                 let a = self.eval(left, env);
                 self.raw_top = false;
                 let a = a?;
+                // `a or b` of a value that is no Bool: the member of the prelude's table
+                // `operators.or` at `{ left: a, right: b }` (OPEN_QUESTIONS 147): `b` where `a`
+                // is a `Failure`, else `a`
+                if *op == ast::BinOp::Or {
+                    let a = self.need(a, left.span)?;
+                    let b = self.eval(right, env)?;
+                    if !self.bool_side(&a) {
+                        return self.pair_answer("or", &a, &b, e.span);
+                    }
+                    return self.binary_op(e, op, left, right, a, b, env);
+                }
                 let def = match &a {
                     V::Struct(s) if raw => Some(s.clone()),
                     _ => None,
@@ -3280,7 +3254,7 @@ impl Ev {
             if rules.is_empty() {
                 e = e
                     .with_because(format!("{key} may be any of `{key_set}`, and a position no member is at gives `None` (section 4)"))
-                    .with_help(format!("narrow {key} to the positions there are, or give another value with `??`"));
+                    .with_help(format!("narrow {key} to the positions there are, or give another value with `or`"));
             } else {
                 let keys = self.set_text(&V::union(rules), 0);
                 e = e
@@ -3289,7 +3263,7 @@ impl Ev {
                         quoted(base)
                     ))
                     .with_help(format!(
-                        "narrow {key} to the rule's keys (in a `match` on a name, each arm sees that name without what the arms above it took), or give another value with `??`"
+                        "narrow {key} to the rule's keys (in a `match` on a name, each arm sees that name without what the arms above it took), or give another value with `or`"
                     ));
             }
             return e;
@@ -5609,6 +5583,87 @@ impl Ev {
         self.get_field_of(v, name, span)
     }
 
+    /// Whether the id `x` is a `Failure`, the library's set of values that say there was no
+    /// ordinary answer (OPEN_QUESTIONS 147): asked of the set as written, never of a name.
+    pub(crate) fn is_failure_tag(&mut self, x: &Value, span: Span) -> R<bool> {
+        let Some(i) = self.lib_by_name.get("Failure").copied() else {
+            return Ok(false);
+        };
+        let set = self.name_value(i)?;
+        Ok(self.fits(&V::Val(x.clone()), &set, span)? == Fit::Yes)
+    }
+
+    /// The name of a failure struct (`Err`, a parse's `ParseFailure`, a program's kind that
+    /// narrows `Failure`) that `v` may be, when it may also be something that is no failure:
+    /// a value nothing reads into before a `match` takes it apart (OPEN_QUESTIONS 147).
+    fn failure_struct_among(&mut self, v: &V, span: Span) -> R<Option<String>> {
+        fn alternatives(v: &V, out: &mut Vec<V>) {
+            match v {
+                V::Union(xs) => xs.iter().for_each(|x| alternatives(x, out)),
+                V::Choice(_, a, b) => {
+                    alternatives(a, out);
+                    alternatives(b, out);
+                }
+                V::Guarded(_, x) => alternatives(x, out),
+                other => out.push(other.clone()),
+            }
+        }
+        let mut alts = Vec::new();
+        alternatives(v, &mut alts);
+        if !alts.iter().any(|a| matches!(a, V::Struct(_))) {
+            return Ok(None);
+        }
+        let Some(i) = self.lib_by_name.get("Failure").copied() else {
+            return Ok(None);
+        };
+        let set = self.name_value(i)?;
+        let (mut failure, mut other) = (None, false);
+        for a in &alts {
+            let fit = match a {
+                V::Struct(_) | V::Val(_) => self.fits(a, &set, span)?,
+                _ => Fit::No,
+            };
+            match (fit, a) {
+                (Fit::Yes, V::Struct(_)) if failure.is_none() => failure = Some(a.clone()),
+                (Fit::Yes, _) => {}
+                _ => other = true,
+            }
+        }
+        match (failure, other) {
+            (Some(f), true) => {
+                // (the definition the failure is, as written, else the one it is built from)
+                let mut named = None;
+                if let V::Struct(sv) = &f {
+                    let keys = sv.lit_keys();
+                    for d in self.defs.clone() {
+                        if let DefState::Done(V::Struct(dv)) = &*d.state.borrow() {
+                            if !keys.is_empty() && dv.lit_keys() == keys {
+                                named = Some(d.name.clone());
+                                break;
+                            }
+                        }
+                    }
+                }
+                let named = named.unwrap_or_else(|| self.kind_name(&f));
+                Ok(Some(if named == "a struct" { "a `Failure`".to_string() } else { format!("`{named}`") }))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// A read of `.name` of a value one of whose alternatives is a failure struct (`Err: {
+    /// error }`, a program's own kind) beside one that is no failure, refused as a read of a
+    /// value that may be `None` is (the failure ids are refused where the read reaches them).
+    fn no_failure_struct_read(&mut self, v: &V, name: &str, span: Span) -> R<()> {
+        if self.declare > 0 || name == "repr" || name == "display" || super::view::NOTATION.contains(&name) {
+            return Ok(());
+        }
+        match self.failure_struct_among(v, span)? {
+            Some(shown) => err("E-MAY-FAIL", span, format!("`.{name}` reads a value that may be {shown}")),
+            None => Ok(()),
+        }
+    }
+
     fn get_field_of(&mut self, v: V, name: &str, span: Span) -> R<V> {
         // a field of any value is any value (the members of the rest of a list asked again
         // while it is worked out, `[s, .._]`, and their fields)
@@ -5620,9 +5675,10 @@ impl Ev {
         if self.declare > 0 && matches!(&v, V::Res(_, s) if matches!(**s, V::Any)) {
             return Ok(V::Any);
         }
-        // a field of `None` is `None` (OPEN_QUESTIONS 54): `a.b.c` is `None` as soon as one
-        // step is. The fields the library gives every value (`repr`, the operators) are its
-        // own still
+        // nothing reads into a `Failure` (OPEN_QUESTIONS 147: no silent absence): a field of
+        // `None`, or of a value one of whose alternatives is `None`, does not build, and the
+        // program matches it first or gives a default with `or`. The fields the library gives
+        // every value (`repr`, the operators) are its own still
         let tag = match &v {
             _ if name == "repr" || name == "display" || super::view::NOTATION.contains(&name) => None,
             V::Val(x @ Value::Tag(..)) => Some(x.clone()),
@@ -5633,10 +5689,14 @@ impl Ev {
             _ => None,
         };
         if let Some(x) = tag {
-            if let Some(none) = self.library_tag("None") {
-                if super::ops::same_value(&x, &none) {
-                    return Ok(V::Val(none));
-                }
+            if self.is_failure_tag(&x, span)? {
+                let Value::Tag(d, _) = &x else { unreachable!() };
+                let shown = d.name.to_string();
+                return err(
+                    "E-MAY-FAIL",
+                    span,
+                    format!("`.{name}` reads a value that may be `{shown}`"),
+                );
             }
         }
         // every list ends (section 8), so the `len` of a list in `List` is a whole number:
@@ -5703,6 +5763,7 @@ impl Ev {
                 _ => Ok(V::Never),
             },
             V::Choice(c, a, b) => {
+                self.no_failure_struct_read(&V::Choice(c, a.clone(), b.clone()), name, span)?;
                 let x = self.get_field((*a).clone(), name, span)?;
                 let y = self.get_field((*b).clone(), name, span)?;
                 Ok(self.choice(c, x, y))
@@ -5712,6 +5773,7 @@ impl Ev {
                 Ok(guard(c, y))
             }
             V::Union(alts) => {
+                self.no_failure_struct_read(&V::Union(alts.clone()), name, span)?;
                 let mut out = Vec::new();
                 for a in alts.iter() {
                     out.push(self.get_field(a.clone(), name, span)?);
@@ -6297,6 +6359,33 @@ fn written_by_program(sv: &StructV, f: &str) -> bool {
 
 pub fn in_library(env: &Env) -> bool {
     env.root == Root::Library
+}
+
+/// The error of a read into a value that may be a `Failure` (`E-MAY-FAIL`, OPEN_QUESTIONS
+/// 147), told with the value as the program writes it and the `match` to write.
+fn may_fail_read(mut e: Error, base: &ast::Expr, field: &str, is_failure: bool) -> Error {
+    let failure = e
+        .message
+        .rsplit_once("may be ")
+        .map(|(_, f)| f.to_string())
+        .unwrap_or_else(|| "a `Failure`".to_string());
+    let q = quoted(base);
+    let quiet = q.ends_with("…`");
+    let what = if quiet { "a value".to_string() } else { q.clone() };
+    e.message = if is_failure {
+        format!("`.{field}` reads {what}, which is {failure}")
+    } else {
+        format!("`.{field}` reads {what}, which may be {failure}")
+    };
+    e.because.push("nothing reads into a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence".to_string());
+    let bare = if failure.starts_with('`') { failure.trim_matches('`') } else { "Failure" };
+    let subject = if quiet { "it".to_string() } else { q.trim_matches('`').to_string() };
+    if is_failure {
+        return e.with_help(format!("`{bare}` has no fields: read `.{field}` where the value is no `Failure`"));
+    }
+    e.with_help(format!(
+        "match it first: `match {subject} {{ {bare} => …, v => v.{field} }}`, or give a default in its place with `or`"
+    ))
 }
 
 /// "a struct", "an input": the kind of value with its article.

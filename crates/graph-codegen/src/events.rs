@@ -2622,12 +2622,14 @@ impl<'a> L<'a> {
             K::Binary { op, left, right, .. } => match op {
                 ast::BinOp::Both => self.make_value(e, env),
                 ast::BinOp::Either => Ok(V::Set),
-                ast::BinOp::And | ast::BinOp::Or => {
+                ast::BinOp::And => {
                     let a = self.eval(left, env)?;
                     let b = self.eval(right, env)?;
                     self.logic(*op, a, b)
                 }
-                ast::BinOp::Otherwise => {
+                // `a or b`: of two Bools, either; of a `Failure` (`None`), `b`; of an `Option`,
+                // its `unwrap_or`; of any other value, itself (the prelude's `operators.or`)
+                ast::BinOp::Or => {
                     let a = self.eval(left, env)?;
                     match a {
                         V::NoneV => self.eval(right, env),
@@ -2638,7 +2640,12 @@ impl<'a> L<'a> {
                             let ts = &r.ts;
                             Ok(V::rust(quote!(#ts.unwrap_or(#bt)), (**inner).clone()))
                         }
-                        other => Ok(other),
+                        other @ (V::Int(..) | V::Ratio(..) | V::Float(..) | V::Text(_) | V::Tag(_) | V::Kind(_) | V::List(_)) => Ok(other),
+                        V::Rust(r) if !matches!(r.ty, Ty::Bool) => Ok(V::Rust(r)),
+                        a => {
+                            let b = self.eval(right, env)?;
+                            self.logic(*op, a, b)
+                        }
                     }
                 }
                 ast::BinOp::Compare(c) => {

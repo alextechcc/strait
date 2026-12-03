@@ -10,21 +10,64 @@ A value that may be missing is a set with `None` in it. `None` is an id (`None: 
 maybe: Int32 | None;
 ```
 
-A field of `None` is `None`, so `user.address.city` is `None` as soon as one step is, and
-`a ?? b` is `a`, or `b` where `a` is `None`. It is a narrowing of the prelude's `otherwise`
-with `a` and `b` as `left` and `right`, and `b` is worked out only where it is read. A position past the end of a list is `None` too
-([Lists](../data/lists.md)):
+## No silent absence
+
+Nothing reads into a value that may be `None`. `user.address.city` does not build while
+`address` may be `None`: the program says what happens when it is, with a `match`, or gives a
+default in its place with `or`, before it reads the city. A missing value never travels on as
+`None` until something far away trips over it, as Rust's `Option` and Elm's `Maybe` do not let
+it travel either.
 
 ```graph
 user:  { name: "ann", address: None };
-city:  user.address.city ?? "unknown";  // "unknown"
+city:  match user.address { None => "unknown", a => a.city };  // "unknown"
 xs:    [3, 1, 2];
-last:  xs[-1] ?? 0;  // 2
-fifth: xs[4] ?? 0;   // 0
+last:  xs[-1] or 0;  // 2
+fifth: xs[4] or 0;   // 0
 ```
 
-`??` is looser than `or` and tighter than `|`: `x.n ?? 0 + 1` is `x.n ?? (0 + 1)`. In Rust,
-`Int32 | None` is an `Option<i32>`, and `??` its `unwrap_or`.
+```text
+error[E-MAY-FAIL]: `.city` reads `user.address`, which is `None`
+ --> program.graph:2:20
+  |
+2 | city: user.address.city;
+  |                    ^^^^
+  = because: nothing reads into a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence
+  = help: `None` has no fields: read `.city` where the value is no `Failure`
+```
+
+The same holds for every read that may find nothing: a position past the end of a list
+([Lists](../data/lists.md)), a key no rule is about ([Members at a key](../data/members-at-a-key.md)),
+and a field that may be given as `None`. Each is a value of the set `T | None`, matched before
+it is used.
+
+## Failures, and `or`
+
+`None` is one of the library's **failures**: values that say there was no ordinary answer.
+They make up the set `Failure`: `None`, `Missing` (what `get` gives for a field that is not
+there), `NotUnique`, `Err: { error }` (a failure that says why), a parse's `ParseFailure`, and
+a program's own kinds, which join with a statement, never by how they are spelt:
+
+```graph
+ParseError: Failure: { line: Int };
+bad:        ParseError: { line: 3 };
+told:       bad is Failure;  // true
+```
+
+`Unordered`, `NotANumber`, `Infinity` and `MinusZero` are values, not failures: an order or a
+float that is one is an answer.
+
+`a or b` is `a`, or `b` where `a` is a failure; of two Bools it is whether either holds. It is
+the prelude's table `operators.or`, written in the language beside the other operators. It is
+looser than `and` and tighter than `|`: `x.n or 0 + 1` is `x.n or (0 + 1)`. In Rust,
+`Int32 | None` is an `Option<i32>`, and `or` its `unwrap_or`.
+
+```graph
+port: (get: { from: { name: "web" }, at: "port" }).value or 8080;  // 8080: `Missing`
+wait: (Err: { error: "offline" }) or 0;                            // 0
+```
+
+## Maps
 
 A **map** is a struct whose field names arrive while the program runs. It is made from
 `[name, value]` pairs with a `for` in braces, `{ k: v for [k, v] in pairs }` ([Walking with for](../for/README.md)). Pairs that arrive from Rust
@@ -52,6 +95,8 @@ A map may also have fields that are known when the program is compiled:
 only the names that arrive are kept, in the map's store. A name that arrives and is also a
 known field must give it the same value, or the result is `NotUnique`, as for two pairs that
 give one name different values.
+
+## Sets held as data
 
 A **set you hold as data**, such as the users seen so far, is a set like any other, made
 from a list with `in` ([Sets, and names that mention themselves](../sets-and-self/README.md)):

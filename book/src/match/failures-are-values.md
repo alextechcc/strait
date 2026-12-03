@@ -16,3 +16,8 @@ quarter: {
 
 `floor` ([The library](../library/README.md)) gives the whole number at or below `n / 2`, which here is `n / 2`
 itself. In the arm `h`, the value is known not to be `Odd`, so it is an `Int`.
+
+A kind of failure can say that it is one, with a statement: `Odd: Failure: { id };`. It joins
+the library's set `Failure`, beside `None`, `Missing` and `Err`. Nothing then reads into a value
+that may be an `Odd` before a `match` takes it apart, and `(half: { n: 7 }).value or 0` gives
+0 in its place ([Values that may be missing](../library/values-that-may-be-missing.md)).

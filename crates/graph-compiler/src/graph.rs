@@ -515,7 +515,7 @@ pub fn plan(cx: &Cx, roots: &[TermId], leaves: &BTreeSet<TermId>) -> Plan {
             guards.insert(c, merged);
         }
     }
-    // `xs[i] ?? d`: the test for `None` and the value where it is not are one read of the
+    // `xs[i] or d`: the test for `None` and the value where it is not are one read of the
     // `Option` (`unwrap_or`), so a position read so is not kept for two
     for t in &post {
         if let Term::Select(c, _, v) = &cx.terms[*t as usize] {
