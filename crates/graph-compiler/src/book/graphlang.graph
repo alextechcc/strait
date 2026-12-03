@@ -2972,7 +2972,8 @@ postlude: {
     /// The names the program's `passes` says that are no pass: a program that says one does
     /// not build (`E-SETTING`).
     unknown_passes: match "passes" is in [k for k: _ in main] {
-        true  => [k for [k, false] in [[k, k is in passes] for k in (data: { of: main.passes }).names]],
+        // (a walk lists what every struct has too, `self`: no pass)
+        true  => [k for [k, false] in [[k, k is in passes or k is in every_struct] for k: _ in main.passes]],
         false => [],
     },
     /// What the program says of the pass `name`: `said`, its field of the program's `passes`
