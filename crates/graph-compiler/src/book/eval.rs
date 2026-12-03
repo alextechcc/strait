@@ -324,6 +324,10 @@ pub struct Ev {
     pub itail_req: Option<super::interp::TailReq>,
     /// The layout of the uses of each definition with each braces (`Ev::layout`), by the two.
     pub frame_layouts: FastMap<(usize, usize), (Rc<StructV>, Option<Rc<super::interp::Layout>>)>,
+    /// The frames made (`interp.rs`), as `made` holds the structs: what they hold is let go
+    /// of when the evaluator is (a frame's slots can hold a struct whose scope holds the frame),
+    /// and the count of those alive after the record was last cut.
+    pub frames_made: (Vec<std::rc::Weak<super::interp::UseFrame>>, usize),
     /// The deepest `depth` allowed now (`strict.rs` lowers it while deciding emptiness).
     pub depth_limit: u32,
     pub pat_memo: HashMap<usize, (Vec<(Sym, V)>, Fit)>,
@@ -925,6 +929,12 @@ impl Drop for Ev {
         // (every struct alive is held while the twins table lets go of its own: a chain of
         // structs each holding the one before, all kept there, is then freed newest first,
         // not each from inside the freeing of the next)
+        // (the frames first: their slots can hold structs whose scopes hold the frame)
+        let frames: Vec<Rc<super::interp::UseFrame>> = self.frames_made.0.drain(..).filter_map(|w| w.upgrade()).collect();
+        for fr in &frames {
+            fr.forget_all();
+        }
+        drop(frames);
         let alive = self.made.hold_alive();
         self.twins.clear();
         super::val::forget(alive);
@@ -1081,6 +1091,7 @@ impl Ev {
             interp_stats: [0; 4],
             frames_on: std::env::var("GRAPH_FRAMES").map_or(true, |v| v != "0"),
             frame_layouts: FastMap::default(),
+            frames_made: (Vec::new(), 0),
             arm_noted: FastSet::default(),
             itail: false,
             itail_req: None,

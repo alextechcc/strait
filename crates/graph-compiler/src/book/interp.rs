@@ -742,7 +742,7 @@ impl Ev {
         }
         let mut slots = Vec::with_capacity(lay.names.len());
         slots.resize_with(lay.names.len(), || FSlot::Empty);
-        Ok(UseOut::Frame(Rc::new(UseFrame {
+        let fr = Rc::new(UseFrame {
             d: d.clone(),
             braces,
             lay,
@@ -754,7 +754,16 @@ impl Ev {
             keyed: std::cell::Cell::new(false),
             left: super::val::AstRef(left as *const ast::Expr),
             span: e.span,
-        })))
+        });
+        // (kept in the record of frames made, which is cut to those alive each time it grows
+        // to twice what was alive after the last cut)
+        let (rec, mark) = &mut self.frames_made;
+        rec.push(Rc::downgrade(&fr));
+        if rec.len() >= (2 * *mark).max(1 << 14) {
+            rec.retain(|w| w.strong_count() > 0);
+            *mark = rec.len();
+        }
+        Ok(UseOut::Frame(fr))
     }
 
     /// A name, read: a field of a struct the interpreter works out by it, anything else as
@@ -1046,6 +1055,20 @@ impl UseFrame {
     fn piece(&self, i: usize) -> &Piece {
         let n = self.d.pieces.len();
         if i < n { &self.d.pieces[i] } else { &self.braces }
+    }
+    /// What the evaluator does when it is let go of: its slots let go of, busy or not.
+    pub fn forget_all(&self) {
+        if let Ok(mut slots) = self.slots.try_borrow_mut() {
+            let values: Vec<V> = slots
+                .iter_mut()
+                .filter_map(|s| match std::mem::replace(s, FSlot::Empty) {
+                    FSlot::Done(v) => Some(v),
+                    _ => None,
+                })
+                .collect();
+            drop(slots);
+            super::val::let_go_of(Vec::new(), values);
+        }
     }
     /// What a collector that found it reached by nothing in use does (`collect.rs`): its
     /// slots let go of, as a struct's memo is (worked out again if read).
