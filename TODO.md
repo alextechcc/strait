@@ -1322,6 +1322,60 @@ WALKTHROUGH.md.
   `n.name == "Template"`), a spelling read in the tooling. Find it by what made it, as the
   evaluator does (found merging `fstring-template`, 2026-12-02).
 
+## Question 156: what is left of the `.value` migration (branch `no-value`, 2026-12-03)
+
+Done on `no-value`: the prelude's computations that are written in the language and read by
+nothing in Rust (numbers, floats, operators, lists, sets, the program's places), `data` as every
+struct's `entries`, `Closed`, `has`/`both`/`either` as rules (OPEN_QUESTIONS 156 has the table),
+a struct key of one value read as a value (kept per key), and the rules every struct has kept
+off its `entries`. Left, in this order:
+
+- **`parse.graph`, `tooling.graph`, `lsp.graph`, `tree_sitter.graph`, `repl_tools.graph`**
+  (about 670 reads): converted by script on `no-value` (each definition a rule, its steps
+  braces taken apart by a `match`; scripts and the converted files in the job folder,
+  `nv-scripts/`), then held back: a rule read at a struct key that is one value but has no
+  key in `twins.rs` (a list longer than `KEY_LIST_PLAIN_MAX`, a parser's characters) or holds a
+  value given later goes the way of a set of keys (`rules.rs`, `rule_at_key`), so a rule that
+  reads itself there asks for its set (`E-RULE`) or answers with it (`E-MANY-VALUES`), where the
+  narrowed struct worked its value out. The evaluator must tell one value from a set of keys as
+  a narrowed struct does (worked out where read, a set only where a field is one): a change to
+  the core, with `value-interp`. Then convert again and measure the ceiling.
+
+- **The provided computations** (`join`, `split`, `replace`, `format`, `same`, `get`,
+  `starts_with`, `ends_with`, `contains`, `ieee`, `ieee_eq`, `ieee_cmp`, `ieee_neg`,
+  `float_display_text`, `float_repr_text`, `program_of`, `program_errors`): give a rule's member
+  its provided answer (`library::provided_fields` is by a definition's name and field today), and
+  the generator's `lit_format`/`lit_same` (`graph-codegen/src/events.rs`) a rule read; hand-write
+  any target the names change first. Then the members: `parts.joined[by]`, `text.split[by]`
+  (already a member, over `split`), `text.replaced[{ this, with }]`, `text.starts_with[this]`, …
+- **A number's and a float's own fields** (`library::OWN_FIELDS`): `(number: Number).binary: …`,
+  `(float: F64 | F32).abs: …`, and the table goes (`floats.rs`, `own_written_field_of`).
+- **Literal makers** (`numeral`, `Literal`, `f64`, `f32`, a program's `km`): a design of their
+  own (a maker as a rule with its `suffix`); `numeral`'s steps stay narrowed structs until then,
+  since a literal read while a definition's set is declared reaches a rule that reads itself
+  at keys not known (`E-RULE`).
+- **The postlude's passes** (`folds`, `answers`: `passes.rs`, `settings.rs` read `value`) and
+  `run`'s `update` (`now`).
+- **HTML** (`esc`, `html_part`, `html_text`, `html.graph`, the pages, `notebook.graph`), after
+  `components` (133) merges: `esc`'s `replace` chain is what the generator writes as a
+  `CharMap`, so check its `const` names stay.
+- **Programs, examples, `units.graph`, `display.graph`, `lex.graph`, the rest of the book**: the
+  reads of what is left above, as each is done.
+- **`W-VALUE-READ`** (OPEN_QUESTIONS 157, taken): build it once the count is 0.
+- **A rule read at a struct key not known when compiling** goes the way of a rule that reads
+  itself (`rules.rs`, `rule_at_key`): a computation that recursed through a narrowed struct over
+  such a key worked symbolically (a struct that combines with itself); as a rule it must state
+  the set of its members (`split_from[…]: [Str; _]`, `inserted[…]: List`), and where it does,
+  that set is the member while compiling. The same struct key of one value is now a key like a
+  number (kept per key, `kept_structs`).
+- **`record.entries` of a field `record: {}` given a value a `match` arm narrowed from `_`** (the
+  definition checked with the field its whole set) is no list (`E-NOT-LIST`): `notebook.graph`'s
+  `json_struct` reads it as `match record { r: {} => r.entries }` meanwhile. Find where the read
+  of a member every struct has misses such a value (`owners.rs`, `owner_member_of_value`).
+- **A member every struct has takes its name from every struct** (`entries`, as `self`): a
+  program's field named `entries` makes its struct empty. Say so where it is written (an error
+  that names the member every struct has, not "empty"), or the book page "The whole value".
+
 ## Question 139: what is left (branch `member-reads`, phase 1 built; phase 2 step 1 on `member-reads-2`)
 
 - **Built (`member-reads-2`): a rule read at a key from Rust that reads itself** is a `fn`
@@ -1348,11 +1402,8 @@ WALKTHROUGH.md.
   - `:` and `|` still read a set's own `both` and `either` fields (DESIGN_TYPES §2): whether
     they become tables too is not asked yet;
   - `??` stays `otherwise` until every value can be given a member (139, point 3).
-- **The library's `(x: { … }).value` reads**, to become `x[{ … }]` or `x.op[…]` (and results
-  named otherwise, `parts`, `text_after`, the member itself). Counted 2026-12-02 as
-  `).value` occurrences: `graphlang.graph` 239, `parse.graph` 399, `tooling.graph` 347,
-  `html.graph` 30, 15 other `.graph` files under `crates/` (91 together; 1,106 under
-  `crates/` in all), the book 71, `examples/` 39. Not migrated yet (the brief: list first).
+- **The library's `(x: { … }).value` reads**: under way on branch `no-value` ("Question 156:
+  what is left", above).
 - **A struct key is not kept** (`joined[{ parts, by }]` is worked out again on each read):
   a member is kept by key only for a number, a text, a tag or another value of one piece.
   Keeping by a struct key needs the struct's sameness (`twins.rs`) as the key.

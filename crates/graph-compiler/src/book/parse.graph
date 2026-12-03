@@ -880,7 +880,7 @@ parse_name: { ts: List, what: Str, value: Parsed | ParseFailure: match ts {
 } };
 parse_reserved_hint: { word: Str, value: Str: match word {
     "if" | "then" | "else" => ". There is no `if`: choose with a `match`, as in `match n > 0 { true => a, false => b }` (section 5)",
-    "fn" => ". There is no `fn`: write a struct whose field is computed from the others, `double: { n: Int, value: n * 2 }`, and give its fields with `:`: `(double: { n: 4 }).value` (section 3)",
+    "fn" => ". There is no `fn`: a computation is a rule, the member at its input, `double[n: Int]: n * 2;`, read as `double[4]` (book, \"Members at a key\")",
     "where" => ". A condition is one more statement in the braces: `{ lo: Int, hi: Int, lo <= hi: true }` (section 3)",
     "any" => ". Anything is written `_`",
     _ => "",

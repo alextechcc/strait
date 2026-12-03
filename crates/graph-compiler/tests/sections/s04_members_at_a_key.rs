@@ -111,7 +111,7 @@ fn lists_are_read_by_position_as_before() {
 #[test]
 fn a_rule_writes_no_field() {
     // (a walk lists only what every struct has, `self`)
-    shows("double[n: Int]: n * 2;\nv: [k for [k, _] in double];", "v", "[\"self\"]");
+    shows("double[n: Int]: n * 2;\nv: [k for [k, _] in double];", "v", "[\"entries\", \"self\"]");
 }
 
 

@@ -338,6 +338,23 @@ impl Ev {
             Ok(V::Struct(s)) => s,
             _ => return Ok(false),
         };
+        // rules written in one place (`both[{ left, right }]: …` of one type): one definition
+        let rules = |s: &StructV| -> Option<Vec<usize>> {
+            let mut out = Vec::new();
+            for p in &s.pieces {
+                match p {
+                    Piece::Rule(r) => out.push(r.value.0 as usize),
+                    _ => return None,
+                }
+            }
+            (!out.is_empty()).then(|| {
+                out.sort();
+                out
+            })
+        };
+        if let (Some(x), Some(y)) = (rules(&fa), rules(&fb)) {
+            return Ok(x == y);
+        }
         // a piece copied with `..` says the same statements as the piece it copies, so it is
         // the same definition (section 3, "Copying")
         let plain = |k: Vec<(usize, Vec<String>)>| -> Vec<(usize, Vec<String>)> {

@@ -34,7 +34,7 @@ fn equals_sign_in_a_statement() {
 #[test]
 fn words_the_language_keeps_say_what_to_write() {
     says("x: if true then 1 else 2;", &["`if`", "`match"]);
-    says("f: fn (x) => x + 1;", &["`fn`", "computed", "`:`"]);
+    says("f: fn (x) => x + 1;", &["`fn`", "a rule", "`double[4]`"]);
     // a word with nothing to add keeps the plain message
     let e = error("x: match;");
     assert!(e.ends_with("cannot be a name"), "{e}");
@@ -113,7 +113,7 @@ fn another_languages_name_for_a_field() {
     says("s: \"abc\"; a: s[0];", &["this text", "`chars`"]);
     says("s: \"abc\"; a: s.starts_with;", &["`(starts_with: { text: s, this: \"ab\" }).value`"]);
     says("n: 3.5; a: n.to_string;", &["`display`"]);
-    says("p: { x: 1 }; a: p.keys;", &["`[k for [k, _] in s]`"]);
+    says("p: { x: 1 }; a: p.keys;", &["`[k for [k, _] in s.entries]`"]);
     // a field of texts asked of a number is a field it does not have, not one still to build
     says("n: 3.5; a: n.int;", &["E-NO-FIELD", "`floor`, `ceil` or `round`"]);
     says("n: 3.5f64; a: n.upper;", &["E-NO-FIELD"]);

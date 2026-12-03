@@ -131,6 +131,11 @@ impl Ev {
         if !self.owners.names.contains(f) || matches!(v, V::Struct(_)) {
             return Ok(None);
         }
+        // (a map is a struct whose names arrive while the program runs: what every struct has,
+        // it has)
+        if let V::Map(m) = v {
+            return self.owner_member_at(v, Rc::as_ptr(m) as usize, f, span);
+        }
         // (where the value is kept, while its pattern is asked: a text's characters)
         let at = match v {
             V::Val(Value::Str(s)) => s.as_ptr() as usize,
@@ -145,9 +150,23 @@ impl Ev {
         }
         let mut acc: Option<V> = None;
         for (i, r) in self.owners.rules.clone().into_iter().enumerate() {
-            if r.path[0] != f || (r.every && !matches!(whole, V::Struct(_))) {
+            if r.path[0] != f {
                 continue;
             }
+            // (a value that may be one of many, some of them structs: the structs of it, as a
+            // field narrowed by `{}` is)
+            let mut whole = whole.clone();
+            if r.every && !matches!(whole, V::Struct(_) | V::Map(_)) {
+                if matches!(whole, V::Val(_) | V::List(_) | V::Gen(..)) {
+                    continue;
+                }
+                let set = self.pat_set(&r.pattern, &r.env)?;
+                whole = self.meet(whole, set, span)?;
+                if !matches!(whole, V::Struct(_)) {
+                    continue;
+                }
+            }
+            let whole = &whole;
             let Some(m) = self.owner_binds(i, &r, whole, at, span)? else { continue };
             let env = push(&r.env, Frame::Local(m));
             let mut v = self.eval(&r.stmt.right, &env)?;

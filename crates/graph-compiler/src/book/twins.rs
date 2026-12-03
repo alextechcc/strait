@@ -182,6 +182,7 @@ impl Ev {
         let Some((key, keep)) = made else {
             return Ok(sv);
         };
+        sv.has_key.set(true);
         // (looked up once: a key is as long as what the struct was given)
         let found = match self.twins.get(&key) {
             Some(held) => {
@@ -237,17 +238,20 @@ impl Ev {
             return None;
         }
         let t = self.twin(sv.clone(), span).ok()?;
-        if !Rc::ptr_eq(&t, sv) {
+        if !Rc::ptr_eq(&t, sv) || t.has_key.get() {
             return Some(t);
         }
         if t.keyless.get() {
             return None;
         }
-        // (kept now, or only now and then: whether it has a key at all)
+        // (keyed only now and then, `twin_counts`: whether it has a key at all)
         self.vol_push();
         let made = self.struct_key(sv, span);
         self.vol_pop_alone();
-        made.map(|_| sv.clone())
+        made.map(|_| {
+            sv.has_key.set(true);
+            sv.clone()
+        })
     }
 
     /// The definition whose keys `twin_counts` counts for `sv` (its first literal), when its

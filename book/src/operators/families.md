@@ -129,18 +129,18 @@ in mathematics an abelian group is written with `+`.
 ## Laws are tried, not assumed
 
 `law` is given the name of a law, a structure, and three of its values, and says whether
-the law holds of them. `holds` tries every law of a structure on every three of its samples:
+the law holds of them. `laws_hold` tries every law of a structure on every three of its samples:
 
 ```graph
 one: law[{ name: "add_commutative", over: integers, a: 1, b: 2, c: 0 }];
 // true
 
-all:  laws_hold[integers];   // true
+all:  laws_hold[integers];    // true
 none: broken_laws[integers];  // []
 ```
 
-`failures` lists what did not hold, each as `[law, a, b, c]`, and `broken` the names of
-those laws. This is a test on known values and not a proof: it finds a law that is broken
+`law_failures` lists what did not hold, each as `[law, a, b, c]`, and `broken_laws` the
+names of those laws. This is a test on known values and not a proof: it finds a law that is broken
 when a sample breaks it.
 
 | Law | Says |
@@ -293,7 +293,7 @@ whose `sub` forgot a minus sign does not build.
 
 `Vec2` joined nothing by being written. `(Vec2: { x: 1, y: 2 }) is Addable` is `true`
 because a rule of `operators.add` is about two of them. `vectors` is in `VectorSpace`
-because it says so, and `holds` is what checks it.
+because it says so, and `laws_hold` is what checks it.
 
 ## What it costs
 
@@ -317,19 +317,19 @@ These are open questions for the designer (`OPEN_QUESTIONS.md`, question 73).
 ## To come: the laws as a family's own check
 
 Decided, and waiting on question 73 (`OPEN_QUESTIONS.md`); the whole value is `self`
-([The whole value: `self`](../names/naming-the-value.md)). `holds` will then not be something a program asks for. The root of the families is
+([The whole value: `self`](../names/naming-the-value.md)). `laws_hold` will then not be something a program asks for. The root of the families is
 `Checked`, and its `valid_if` is whether its laws hold
 ([Conditions](../set-operations/conditions.md)):
 
 ```text
 Equivalence: Checked: { has[x: _]: _, samples: List,
     laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
-    valid_if: holds[self],
+    valid_if: laws_hold[self],
 };
 ```
 
-`self` is the whole structure (`holds` read at a key, as the rule it is to become: a key is
-not a struct, so `self` there is still the structure), with every law a family further down adds and every field a
+`self` is the whole structure (`laws_hold` read at it: a key is not a scope, so `self` there
+is still the structure), with every law a family further down adds and every field a
 program gives. So narrowing with a family is the check: `vectors: VectorSpace: { … }`
 builds only when the laws of a `VectorSpace` hold of its samples, with no `lawful` line.
 `Field: { ..integers }` then does not build, and the error names the laws that broke

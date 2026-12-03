@@ -1407,7 +1407,7 @@ tool_checked: { k: Str, file: ToolFile, direct: List,
 };
 tool_other: { r: Str, k: Str, value: List: match r == k { true => [], false => [r] } };
 /// What the statements about `k` read and make, of `each` (what each statement does).
-tool_each_of: { k: Str, file: ToolFile, each: List, value: List: [ys for [s, ys] in file.statements.zip[each] for x in (tool_about: { s, k }).value] };
+tool_each_of: { k: Str, file: ToolFile, each: List, value: List: [ys for [s, ys] in zip[{ left: file.statements, right: each }] for x in (tool_about: { s, k }).value] };
 tool_about: { s: _, k: Str, value: List: match s {
     _: SyntaxStatement: { left: SyntaxName: { name: == k } } => [s],
     _ => [],

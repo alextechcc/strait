@@ -439,6 +439,12 @@ impl Ev {
                 if let Some(t) = self.struct_key_twin(s, span) {
                     return self.rule_at_struct_kept(r, t, sv, span);
                 }
+                // (one value too long to keep by, a parser's list of tokens: worked out each
+                // time it is read; a field given later, `or`'s right, is no value yet)
+                let later = s.pieces.iter().any(|p| matches!(p, Piece::Later { .. }));
+                if !later && self.known(&key) {
+                    return self.rule_at(r, key, Some(sv));
+                }
             }
         }
         if let Some(i) = self.rule_sets_open.iter().rposition(|(o, _)| Rc::ptr_eq(o, r)) {

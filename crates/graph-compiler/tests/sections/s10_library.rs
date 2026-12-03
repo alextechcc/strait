@@ -196,20 +196,20 @@ fn struct_fields_and_keys() {
     let src = "point: { x: 3, y: 4 };\n";
     // (`keys` is gone, Q7)
     holds(
-        &format!("{src}ok: [k for [k, _] in point] == [.self, .x, .y];"),
+        &format!("{src}ok: [k for [k, _] in point] == [.entries, .self, .x, .y];"),
         "ok",
     );
-    shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "3");
+    shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "4");
     shows(&format!("{src}n: [k for [k, _] in point.entries].len;"), "n", "2");
     shows(&format!("{src}v: [w for [_, w] in point.entries][1];"), "v", "4");
-    holds(&format!("{src}ok: [k for [k, _] in point][1] == .x;"), "ok");
+    holds(&format!("{src}ok: [k for [k, _] in point][2] == .x;"), "ok");
 }
 
 #[test]
 fn fields_put_number_names_first_then_alphabetical() {
     holds(
         "m[k for [k, v] in [[.b, 1], [10, \"y\"], [.a, 3], [2, \"x\"]]]: v;\n\
-         ok: [k for [k, _] in m] == [2, 10, .a, .b, .self];",
+         ok: [k for [k, _] in m] == [2, 10, .a, .b, .entries, .self];",
         "ok",
     );
 }
@@ -218,7 +218,7 @@ fn fields_put_number_names_first_then_alphabetical() {
 fn fields_of_a_struct_with_computed_fields() {
     // OPEN_QUESTIONS 7, decided: `fields` lists every field, computed ones too
     holds(
-        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room] == [.area, .h, .self, .w];",
+        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room] == [.area, .entries, .h, .self, .w];",
         "ok",
     );
 }
@@ -715,7 +715,7 @@ fn an_ordered_map_reads_only_what_is_there() {
 
 #[test]
 fn an_ordered_map_from_pairs_that_arrive_is_read_with_get() {
-    let src = "s: { entries: [[Str, Int32]; _], key: Str,\n     m: OrderedMap: { pairs: entries },\n     price: match m.at { NotUnique => -2, found => match (get: { from: found, at: key }).value { Missing => -1, c => c } } };\n";
+    let src = "s: { pairs: [[Str, Int32]; _], key: Str,\n     m: OrderedMap: { pairs },\n     price: match m.at { NotUnique => -2, found => match (get: { from: found, at: key }).value { Missing => -1, c => c } } };\n";
     let t = type_of(src, "s.m.at");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
     // (`entries` nobody narrows is its set, OPEN_QUESTIONS 95: each arm takes its part, #123;
@@ -728,7 +728,7 @@ fn an_ordered_map_from_pairs_that_arrive_is_read_with_get() {
         ("[[\"tea\", 3], [\"tea\", 3]]", "tea", "3"),
     ] {
         shows(
-            &format!("{src}v: (s: {{ entries: {entries}, key: \"{key}\" }}).price;"),
+            &format!("{src}v: (s: {{ pairs: {entries}, key: \"{key}\" }}).price;"),
             "v",
             price,
         );

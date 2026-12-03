@@ -21,7 +21,7 @@ fn a_rule_writes_no_field() {
     shows(&format!("{RULES}n: [k for [k, _] in Deep.entries].len;"), "n", "0");
     shows(&format!("{RULES}n: [k for [k, _] in (Deep: {{ a: 9 }}).entries].len;"), "n", "1");
     // a walk lists what every struct has, `self`
-    shows(&format!("{RULES}n: [k for [k, _] in Deep];"), "n", "[\"self\"]");
+    shows(&format!("{RULES}n: [k for [k, _] in Deep];"), "n", "[\"entries\", \"self\"]");
 }
 
 #[test]

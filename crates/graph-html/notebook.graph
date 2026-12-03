@@ -60,7 +60,7 @@ json_list: { members: List,
 json_struct: { record: {},
     inside: (join: {
         parts: [
-            (json_pair: { key, held }).text for [key, held] in record.entries
+            (json_pair: { key, held }).text for [key, held] in match record { r: {} => r.entries }
         ],
         by:    ",",
     }).text,
@@ -127,7 +127,7 @@ line_plot: {
     spec: {
         title, width, height, mark,
         data: { values: [
-            { x: at, y: up } for [at, up] in x.zip[y]
+            { x: at, y: up } for [at, up] in zip[{ left: x, right: y }]
         ] },
         encoding: {
             // (`^x` is the list: inside `encoding`, `x` is its own field)

@@ -65,7 +65,7 @@ order[{ a, b }]: match a < b {
 // - What holds of the operators of a whole set of values, under the name mathematics
 //   gives it (`AddMonoid`, `Ring`, `Field`, `TotalOrder`, …): a struct that says which
 //   values it is about (`has`), names the special ones (`zero`, `one`), lists some known
-//   ones to try (`samples`), and says which laws it promises (`laws`). `holds` tries
+//   ones to try (`samples`), and says which laws it promises (`laws`). `laws_hold` tries
 //   every law on every three samples.
 
 // Each is a set by its `has` (book, "Either and both"): a value is in it when the table has
@@ -428,9 +428,7 @@ law_failures[structure: _]: [[name, a, b, c] for [name, a, b, c, false] in law_t
 /// broken_laws[Field: { ..integers }]
 /// ```
 broken_laws[structure: _]:
-    match law_failures[structure] {
-        failures => [name for [name: in [n for [n, _, _, _] in failures], _] in structure.laws],
-    };
+    [name for [name: in [n for [n, _, _, _] in law_failures[structure]], _] in structure.laws.entries];
 /// Whether the laws of a structure hold of its `samples`: every law tried on every three of
 /// them (`law_tries`). It is a test on known values, not a proof.
 ///

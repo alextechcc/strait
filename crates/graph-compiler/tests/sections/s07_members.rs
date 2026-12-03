@@ -22,7 +22,7 @@ fn for_walks_only_lists() {
         "[10, 12]",
     );
     // a struct is walked as its `[name, value]` pairs, not as the list it holds
-    shows(&format!("{bag}v: [k for [k, _] in b];"), "v", "[\"items\", \"members\", \"self\"]");
+    shows(&format!("{bag}v: [k for [k, _] in b];"), "v", "[\"entries\", \"items\", \"members\", \"self\"]");
     // a text walks its characters, said
     does_not_build("v: [c for c in \"ab\"];");
     shows("v: [c for c in \"ab\".chars];", "v", "[\"a\", \"b\"]");
@@ -55,8 +55,8 @@ fn a_set_is_walked_through_its_members_field() {
 #[test]
 fn a_record_is_walked_as_its_pairs() {
     let point = "point: { x: 3, y: 4 };\n";
-    shows(&format!("{point}v: [k for [k, _] in point];"), "v", "[\"self\", \"x\", \"y\"]");
-    shows(&format!("{point}v: [[k, w] for [k: != \"self\", w] in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
+    shows(&format!("{point}v: [k for [k, _] in point];"), "v", "[\"entries\", \"self\", \"x\", \"y\"]");
+    shows(&format!("{point}v: [[k, w] for [k, w] in point.entries];"), "v", "[[\"x\", 3], [\"y\", 4]]");
     // a struct is walked as its fields, a name and a value each
     let e = source(&format!("{point}v: [p for p in point];")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-WALK");
@@ -79,12 +79,12 @@ fn fields_lists_everything() {
     shows(
         "r: { w: 3, h: 4, area: w * h };\nv: [k for [k, _] in r];",
         "v",
-        "[\"area\", \"h\", \"self\", \"w\"]",
+        "[\"area\", \"entries\", \"h\", \"self\", \"w\"]",
     );
     shows(
         "q: { x: 1, add: { left: _, right: _, value: 0 } };\nv: [k for [k, _] in q];",
         "v",
-        "[\"add\", \"self\", \"x\"]",
+        "[\"add\", \"entries\", \"self\", \"x\"]",
     );
     // `keys` is gone
     does_not_build("p: { x: 1 };\nv: p.keys;");

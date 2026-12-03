@@ -27,7 +27,7 @@
 /// ```
 Empty: { len: 0, sum: 0, product: 1, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [],
     is_unique: true, distinct: [], counts: [],
-    take[_: Nat]: [], drop[_: Nat]: [], count[_: _]: 0, sorted_by[_: _]: [], zip[_: List]: [] };
+    take[_: Nat]: [], drop[_: Nat]: [], count[_: _]: 0, sorted_by[_: _]: [] };
 /// A list that is not empty: a `first` member and the `rest`. `xs: Cons` says a list is
 /// known not to be empty, which `first`, `min` and `max` need.
 ///
@@ -168,16 +168,6 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         counts: match len {
             _ => [[m, count[m]] for m in distinct],
         },
-        /// The members of this list and of `other` side by side, `[[x, y], …]`, as long as the
-        /// shorter.
-        ///
-        /// ```
-        /// [1, 2, 3].zip[["a", "b"]]
-        /// ```
-        zip[other: List]: match other {
-            []          => [],
-            [o, ..more] => [[first, o], ..rest.zip[more]],
-        },
         // a key computation handed in is named first (`age[p: Person]: p.age;`), and read at
         // each member
         /// The members in the order of their members at `key`, least first: `key` is a rule
@@ -269,6 +259,14 @@ inserted_by[{ x, into, key }]: List: match into {
 // The store of every list, unless a program names another (section 10, "Stores"): its
 // `build.rust`, read by the Rust boundary (`lower.rs`). `_` is the members' store.
 List.build.rust: "graph_std::VecList<_>";
+
+// The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
+/// The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
+///
+/// ```
+/// zip[{ left: [1, 2, 3], right: ["a", "b"] }]
+/// ```
+zip[{ left: List, right: List }]: [[left[i], right[i]] for i in 0..[left.len, right.len].min];
 
 // ------------------------------------------------------------------ runs (section 8)
 

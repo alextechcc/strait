@@ -96,7 +96,7 @@ pub const ENTRIES: &[Entry] = &[
     e("lists", "is_unique", "a list", "is_unique", "true when no two members are == (a list with no repeat: `ids.is_unique: true`).", "[[3, 1, 2].is_unique, [3, 1, 3].is_unique]"),
     e("lists", "[… for … in …]", "a list", "a list", "Change or choose members (there is no map or filter).", "[x * x for x in 1..6]"),
     e("lists", "[a, ..r]", "a first member, a list", "a list", "A list made from a first member and the rest.", "[0, ..[1, 2]]"),
-    e("lists", "zip[other]", "a list, a list", "a list", "The members of the two side by side, as long as the shorter.", "[1, 2, 3].zip[[\"a\", \"b\"]]"),
+    e("lists", "zip[{ left, right }]", "two lists", "a list", "The members of the two side by side, as long as the shorter.", "zip[{ left: [1, 2, 3], right: [\"a\", \"b\"] }]"),
     e("lists", "List, Cons, Empty", "", "the shapes of a list", "`[]` is Empty; `xs: Cons` says xs is not empty.", "[1] is Cons"),
     // sets, maps, missing
     e("sets", "in", "a list", "a set held as data", "The set of the list's members, each once.", "\"ann\" is in [\"ann\", \"bo\"]"),

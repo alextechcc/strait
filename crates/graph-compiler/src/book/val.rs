@@ -885,6 +885,8 @@ pub struct StructV {
     pub keyed: Cell<bool>,
     /// Whether it was found to have no key (`twins.rs`).
     pub keyless: Cell<bool>,
+    /// Whether it was found to have a key (`twins.rs`): one value, a rule's key (`rules.rs`).
+    pub has_key: Cell<bool>,
     /// Whether its memo was emptied by the collector (`collect.rs`): it is not used as the
     /// twin of a struct made later (whose fields it would work out again).
     pub forgotten: Cell<bool>,
@@ -1142,6 +1144,7 @@ impl StructV {
             twin: RefCell::new(None),
             keyed: Cell::new(false),
             keyless: Cell::new(false),
+            has_key: Cell::new(false),
             forgotten: Cell::new(false),
             refines: RefCell::new(Vec::new()),
             place: RefCell::new(None),

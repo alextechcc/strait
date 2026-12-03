@@ -144,7 +144,7 @@ fn a_build_is_not_data() {
                same: a.entries == b.entries;\n";
     let p = Source::text(src).evaluate().unwrap();
     assert_eq!(show(&p, "d"), "[[\"x\", 1]]");
-    assert_eq!(show(&p, "names"), "[\"build\", \"self\", \"x\"]");
+    assert_eq!(show(&p, "names"), "[\"build\", \"entries\", \"self\", \"x\"]");
     assert!(!show(&p, "shown").contains("build"), "{}", show(&p, "shown"));
     assert_eq!(show(&p, "same"), "true");
 }

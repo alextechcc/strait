@@ -236,16 +236,16 @@ fn names_of_files_and_braces() {
 fn names_of_patterns() {
     agrees("limit: 10;\nn: 12;\nx: match n { limit => 0, m: > 5 => m + limit, _ => 1 };\n");
     agrees("xs: [1, 2, 3];\nys: [x * 2 for x in xs];\nzs: [a + b for a in xs for b in ys];\n");
-    agrees("p: { x: 1, y: 2 };\nks: [k for [k, _] in p];\nvs: [v for [_: != \"self\", v] in p];\n");
+    agrees("p: { x: 1, y: 2 };\nks: [k for [k, _] in p];\nvs: [v for [_, v] in p.entries];\n");
     agrees("pair: [1, 2];\n[one, two]: pair;\nt: one + two;\n");
     agrees("Odd: id;\nv: Int32 | Odd;\nw: match v { Odd => 0, n: Int32 => n };\n");
     // a name said twice in one pattern, or made in two `in` parts of one `for`, is one name
     // with both places (units.graph's `dims[k for [k, x] in … for [k, y] in …]: x + y`)
     agrees("xs: [[1, 1], [1, 2]];\nys: [a for [a, a] in xs];\n");
-    agrees("p: { x: 1 };\nq: { x: 2 };\nc[k for [k: != \"self\", v] in p for [k, w] in q]: v + w;\n");
-    let m = mine("p: { x: 1 };\nq: { x: 2 };\nc[k for [k: != \"self\", v] in p for [k, w] in q]: v + w;\n").unwrap();
+    agrees("p: { x: 1 };\nq: { x: 2 };\nc[k for [k, v] in p.entries for [k, w] in q.entries]: v + w;\n");
+    let m = mine("p: { x: 1 };\nq: { x: 2 };\nc[k for [k, v] in p.entries for [k, w] in q.entries]: v + w;\n").unwrap();
     let (_, _, k) = m.iter().find(|(at, n, _)| *at == (3, 3) && n == "k").expect("the key's `k`");
-    assert_eq!(k.here, [(3, 10), (3, 37)].into(), "{k:?}");
+    assert_eq!(k.here, [(3, 10), (3, 34)].into(), "{k:?}");
 }
 
 #[test]

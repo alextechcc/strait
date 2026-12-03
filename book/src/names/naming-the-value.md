@@ -42,7 +42,7 @@ of a floor.
 - **A field that needs itself has no value**, as in `{ n: n - 1 }`: `{ a: self.a + 1 }`, and
   `all: [v for [_, v] in self]`, which reads every value, `self` and its own among them.
 - **The data of a struct leaves it out.** What every struct has is not what a struct says:
-  `data` leaves out the members every struct has, which it finds by walking `{}`, the set of
+  `entries` leaves out the members every struct has, which it finds by walking `{}`, the set of
   all structs. So `==` by fields, ordering and `repr` never follow `self`. `self` is taken on
   every struct: `{ self: 3 }` says the struct is `3`, and is empty.
 - **In Rust, `self` is `self`**: the value a method of the struct's `impl` is given. It takes

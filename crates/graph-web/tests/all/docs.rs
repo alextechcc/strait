@@ -174,7 +174,7 @@ fn the_library_grouped_as_types_and_operations() {
     for t in ["Equivalence", "Ring", "OrderedField"] {
         assert_eq!(group(t), "interface", "{t}");
     }
-    for t in ["format", "join", "split", "same", "get", "insert", "order"] {
+    for t in ["format", "join", "split", "same", "get", "inserted", "order"] {
         assert_eq!(group(t), "operation", "{t}");
     }
     assert_eq!(group("None"), "id");

@@ -212,6 +212,12 @@ impl Ev {
         if let Some((_, v)) = m.known.iter().find(|(f, _)| f == name) {
             return Ok(v.clone());
         }
+        // a member every struct has (`entries`): what its statement gives the map, as a struct
+        if self.owners.every_has(name) {
+            if let Some(v) = self.owner_member_of_value(&V::Map(m.clone()), name, span)? {
+                return Ok(v);
+            }
+        }
         match name {
             "len" => {
                 let Some(t) = self.map_term(m) else {

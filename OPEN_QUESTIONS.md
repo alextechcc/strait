@@ -9474,3 +9474,132 @@ refusing the users, as Narrowing says a struct Rust runs does. The lowering make
 for an output whose own value carries it (`lower.rs`, `empty_tests`); where it is dropped on the
 way from `db` through `match` and `get` to `top` is not found yet. Under (b) the walk carries no
 such test, but any other value that has one may lose it the same way (TODO).
+
+## 156. Names chosen during the `.value` migration (raised on branch `no-value`, 2026-12-03; built as below, for the designer to confirm any name)
+
+*What it is.* Question 139 decided one read, the member at a key, with computations as members
+given by a rule, and "no `.value`": a computation that was a struct narrowed with its inputs and
+read for its answer (`(power: { base: 2, n: 10 }).value`) is now a member of its type where it has
+a natural owner (149's form, `(s: {}).entries: …`), or otherwise a rule read with `[ ]` (`power[{ base: 2, n: 10 }]`).
+A computation keeps its name where the name says what it holds; it is renamed where it did not
+(a verb such as `insert`), or where it now holds something else.
+
+*How a rule names the steps of its work.* A narrowed struct named its steps as fields
+(`nearest_at`'s `unit`, `places`, `whole`, `rest`, `size`). A rule's member is one value, so its
+steps are written as braces taken apart by a `match`, the braces' fields reading each other as
+any struct's do, and the arm writing the member from the names it takes:
+
+```graph
+nearest_at[{ number: Number, to: BinaryFloats, at: Int }]: match ({
+    unit:   power[{ base: 2, n: at }],
+    places: number / unit,
+    whole:  places.floor,
+    rest:   places - whole,
+    size:   match rest > 1 / 2 or (rest == 1 / 2 and whole % 2 == 1) { … },
+}) {
+    { size } => match size >= to.top { true => Infinity, false => size },
+};
+```
+
+One step is `match E { name => … }`. Nothing new: braces are data and a `match` takes them apart;
+the braces are needed as the narrowed struct was (every step worked out), so the answers and their
+cost are the same. (The braces after `match` are in parentheses: a `{` right after the value a
+`match` looks at opens the arms.) Other languages: Haskell's `where`/`let`, Rust's `let` in a block;
+the language has neither, and these two forms say it with what it has. *For the designer:* whether
+a `where`-like form is wanted later; nothing here needs one.
+
+*The names* (old form, new form):
+
+| Old | New | Why |
+|---|---|---|
+| `(data: { struct: s }).value` | `s.entries` | 150 (c): a member every struct has, `(s: {}).entries: …`; `data` goes |
+| `(data: { struct: s }).names` | `[k for [k, _] in s.entries]` | the names of the entries; no second member every struct has |
+| `(Closed: { fields: S }).value` | `Closed[S]` | a rule whose member is a set ("p is `Closed[{ x: Int32 }]`"); `Closed` completes "x is …" |
+| `(zip: { left: xs, right: ys }).value` | `zip[{ left: xs, right: ys }]` | a rule: written as a member of `Cons` (`xs.zip[ys]`, on `first` and `rest`) it gave no member to a list that arrives while the program runs, which the range it is written with does |
+| `xs.counts` (a struct keyed by the members) | `xs.counts` (a list of `[member, count]`, in the order the members first appear) | the brief; any member, `-2` included |
+| `(insert: { x, into }).value` | `inserted[{ x, into }]` | named for what it holds: the list with `x` put in |
+| `(insert_by: { x, into, key }).value` | `inserted_by[{ x, into, key }]` | the same |
+| `(order: { a, b }).value` | `order[{ a, b }]` | kept |
+| `(law: { name, over, a, b, c }).value` | `law[{ name, over, a, b, c }]` | kept |
+| `(holds: { structure: s }).value` | `laws_hold[s]` | named for what it holds; `holds` was also `F64`'s field. (As a member of every structure, `(structure: { samples: List, laws: {} }).laws_hold`, every walk of a struct asked whether it is a structure, which doubled the prelude's parse.) |
+| `(holds: { structure: s }).broken` | `broken_laws[s]` | the same |
+| `(holds: …).tries`, `.failures` | `law_tries[s]`, `law_failures[s]` | each a rule of its own |
+| `has: { x: S, value: E }` | `has[x: S]: E` | a type's `has` is a rule; the evaluator reads it at the value (`setkinds.rs`) |
+| `both: { left, right, value: E }`, `either: …` | `both[{ left, right }]: E`, `either[{ left, right }]: E` | the same, read at the pair (`opfields.rs`) |
+| `(over.has: { x: v }).value` | `over.has[v]` | |
+| `power`, `floor_log` (`_up`, `_from`, `_down`), `valuation` (`_from`), `denominator_from`, `binary_near`, `binary_whole_at`, `binary_scaled`, `binary_whole`, `binary_fraction`, `nearest` (`_size`, `_above`, `_at`), `round`, `end_further`, `ends_apart`, `congruent_both`, `class_holds`, `euclid`, `euclid_s`, `pos_from`, `place_from`, `list_moves` | the same name as a rule, `name[{ … }]` | kept: each names what it holds |
+| `(denominator: { number: x }).value`, `(end_place: { end: e }).value`, `(either_all: { sets: xs }).value` | `denominator[x]`, `end_place[e]`, `either_all[xs]` | a rule of one input is read at it, no braces |
+| `float_of`, `float_answer`, `ieee_add`, `ieee_mul`, `ieee_div`, `ieee_rem`, `ieee_signed`, `ieee_whole`, `whole_of`, `ieee_narrow`, `reads_as`, `reads_back_as`, `shortest_digits` | the same name as a rule | kept |
+| `(ieee_abs: { holds: h }).value`, `ieee_negative`, `ieee_compared` | `ieee_abs[h]`, … | one input |
+| `(float_compared: { left, right }).eq` and `.cmp` | `float_compared[{ left, right }]`, the pair IEEE compares, read by `operators.eq` and `operators.cmp` with `ieee_eq` and `ieee_cmp` | one answer per rule |
+| `(shortest: { number, to }).text`, `(decimal_text: …).text`, `(decimal_place: …).text`, `(split_from: …).parts`, `(list_moves: …).moved` | `shortest[{ number, to }]`, … | the result field is the member itself (139) |
+| `(shortest_at: { … }).reads_back`, `.choice` | `shortest_at[{ … }]`, a struct `{ reads_back, choice }` | two answers of one piece of work: a struct member, read as data |
+
+*A member every struct has takes its name from every struct.* `entries` meets with any field of
+that name, so a struct that wrote one would be empty (as a struct that wrote `self` would be). The
+library's own were renamed: `SyntaxBraces`'s `entries` is `statements` (as `SyntaxFile`'s; the
+data form `Braces` too, `graph_syntax::book::data`), and `tooling.graph`'s `entries` (a file's
+`ToolEntry`s) are `file_entries`. The parser's list of the members every struct has
+(`EVERY_STRUCT`) is `["entries", "self"]`. *For the designer:* any later member every struct has
+takes a name from every program the same way; such names are best few, and checked against the
+library before they are added.
+
+*Not migrated on this branch, and why* (TODO, "Question 156: what is left"):
+
+- **The provided computations** (`join`, `split`, `replace`, `format`, `same`, `get`,
+  `starts_with`, `ends_with`, `contains`, `ieee`, `ieee_eq`, `ieee_cmp`, `ieee_neg`,
+  `float_display_text`, `float_repr_text`, `program_of`, `program_errors`): the evaluator
+  attaches their Rust answers to a definition's field by the definition's name
+  (`library::provided_fields`), and the generator recognises `format` and `same` by their
+  literal (`graph-codegen/src/events.rs`). As rules or members (`parts.joined[by]`,
+  `text.replaced[{ this, with }]`, `text.contains[this]`, …) the evaluator must give a rule's
+  member its provided answer, and the generator must read the rule: an evaluator change beyond
+  naming, left for its own branch.
+- **A number's and a float's own fields** (`binary_of`, `decimal_of`, `number_f64`,
+  `number_f32`, `number_zero`, `float_abs`, … `float_repr`): `library::OWN_FIELDS` names them by
+  kind; as 149's members (`(number: Number).binary: …`) the table goes, an evaluator change.
+- **Literal makers** (`numeral`, `Literal`, `f64`, `f32`, a program's `km: { ..Literal, suffix,
+  value }`): `5km` is `(km: { text: "5" }).value` by the language's own sugar (`literals.rs`).
+  A maker as a rule (`km[text: Str]: …` with its `suffix`) is a design of its own. `numeral`'s
+  steps stay narrowed structs with it: as rules, a literal read while a definition's set is
+  declared needs the set of a rule that reads itself (`E-RULE`), which a literal never states.
+- **The postlude's passes** (`folds`, `answers`) and `run`'s `update`: read by the evaluator
+  through `value` and `now` (`passes.rs`, `settings.rs`); protocol, as `has` was, for their own
+  step.
+- **`parse.graph`, `tooling.graph`, `lsp.graph`, `tree_sitter.graph`**: converted by script and
+  held back. A rule read at a struct key that the evaluator cannot keep by (a long list of
+  characters) is taken as a set of keys, so a rule that reads itself there asks for the set of
+  its members (`E-RULE`), where the narrowed struct worked its value out (TODO).
+- **HTML** (`html_part`, `html_text`, `esc`, `html.graph`, the pages), waiting on `components`
+  (133); the notebooks, `display.graph`, `units.graph` and the remaining programs and book
+  pages.
+
+*Found and changed in the evaluator* (each small, in `rules.rs`, `twins.rs`, `opfields.rs`,
+`setkinds.rs`, `eval.rs`): a struct key of one value is a key as a number is, its member kept per
+key (`kept_structs`; it went the way of a set of keys before, and a rule reading itself there was
+refused); a type's `has`, `both` and `either` are read at the value or the pair; a rule over a
+struct's keys is not about `entries`, a member every struct has, as `entries` is not about the
+members every struct has (so a map, `Prices[k: Str]: Int32`, has its `entries`). *For the
+designer:* the last is the one rule the change needed beyond naming.
+
+## 157. Is `(name: { … }).value` refused once nothing writes it? (raised on branch `no-value`, 2026-12-03; recommendation taken, to build when the count reaches 0)
+
+*What it is.* After question 139 a computation is a member or a rule. `(name: { … }).value` is
+still legal data: narrowing a struct and reading a field of it is what `:` and `.` do, and a
+struct may have a field named `value` (an element's `value`, a reading's). What is to decide is
+whether the old habit, a narrowed struct read for a field named `value`, gets a word from the
+compiler.
+
+*Other languages.* Rust's clippy warns on code that is legal but has a better form
+(`clippy::redundant_closure`, with the form in its help); Go's `vet` likewise. None refuses a
+field read.
+
+*Options.* (a) Nothing: it is legal data. (b) A warning `W-VALUE-READ` where a definition that
+writes `value` and other fields is narrowed in place and read for `value`, its help the rule form
+(`name[{ … }]`) or the member form where the definition is a type's. (c) An error.
+
+*Recommendation:* (b): it keeps `value` an ordinary field name (an element's `value` is read as
+`input.value` and is no narrowing), and points a reader at the form 139 decided. It is to be built
+when no library file, program or book page writes the old form (the library still does: question
+156's "not migrated"), so that the warning is never one the library itself gives.
+**Taken** (as the brief says); not built yet (TODO).

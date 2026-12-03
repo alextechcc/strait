@@ -21,9 +21,9 @@
 // arrives while the program runs), the definition here is what the answer means, and a test
 // checks that the two agree.
 //
-// A struct that combines with itself passes its own fields on with `^` and `{ name }`
-// (section 3): `insert: { x, into: ^into.rest }` gives the next `insert` this one's `x` and
-// the rest of its `into`. So no field here exists only to give a value a second name.
+// A rule that reads itself passes its key's parts on with `^` and `{ name }` (section 3):
+// `inserted[{ x, into: ^into.rest }]` gives the next read this one's `x` and the rest of its
+// `into`. So no field here exists only to give a value a second name.
 //
 // Every program is this file with the program in it (DESIGN_OPTIMIZER.md): the prelude, the
 // program, and the postlude, which reads the program as data and says how it is to be made.

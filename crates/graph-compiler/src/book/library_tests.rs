@@ -311,11 +311,11 @@ fn the_names_every_program_sees_are_frozen() {
         "Same", "Semiring", "Str", "Subtractable", "Id", "Template", "TotalOrder", "UInt16",
         "UInt32", "UInt64", "UInt8", "Union", "Unordered", "VectorSpace", "bools",
         "broken_laws", "contains", "ends_with", "esc", "every_struct", "format", "get",
-        "html_part", "html_text", "inserted", "inserted_by", "integers", "join", "law", "law_failures",
-        "law_tries", "laws_hold", "list_moves",
+        "html_part", "html_text", "inserted", "inserted_by", "integers", "join", "law",
+        "law_failures", "law_tries", "laws_hold", "list_moves",
         "naturals", "notation", "numeral", "numeral_digit",
         "numeral_fraction", "numeral_whole", "order", "rationals", "replace", "run", "same",
-        "split", "split_from", "starts_with", "texts",
+        "split", "split_from", "starts_with", "texts", "zip",
         // what the operators mean: the pairs the prelude's rules are about, and the members a
         // rule of `operators.eq` and `operators.cmp` reads (OPEN_QUESTIONS 139, 146)
         "NumberPair", "FloatPair", "SameKindPair", "IdPair", "equal_by_fields", "ordered_by_fields",

@@ -9702,3 +9702,55 @@ a cancelled request and a spent budget compared (now not), twins making the inte
 the evaluator's (now none there), a struct written out the same compared by its pieces (now by
 what it is), and a count down of 100,000 given back half way (now nested to 200,000). Not run:
 the full tiers.
+
+## 2026-12-03 — No `.value`, stage 1: the prelude's computations as rules and members (branch `no-value`; OPEN_QUESTIONS 139, 150 (c), 156, 157)
+
+**What was done.** Every computation of the prelude that is written in the language and that
+nothing in Rust names is a rule read at its inputs, or a member of its owner (question 156 has
+the table, old form and new): the exact arithmetic (`power`, `floor_log`, `valuation`,
+`denominator`, the binary digits, `nearest`, `round`), the ends and classes of `Within` and
+`Congruent`, IEEE's steps (`ieee_add` … `ieee_whole`, `float_answer`, `float_compared`, the
+shortest decimal), `order`, `law`, `inserted`, `inserted_by`, `zip`, `list_moves`,
+`either_all`, `pos_from`, `place_from`, `split_from`. A type's `has`, `both` and `either` are
+rules (`has[x: Rational]: …`, `both[{ left, right }]: …`), read by the evaluator at the value or
+the pair (`setkinds.rs`, `opfields.rs`). `data` is gone: every struct has `entries`, `(s:
+{}).entries: …` (150 (c)), and the colliding fields were renamed (`SyntaxBraces`'s `entries` is
+`statements`, also in the data form `Braces`; `tooling.graph`'s are `file_entries`). `Closed[S]`
+is a rule; the law checks are members of every structure (`integers.laws_hold`,
+`s.broken_laws`, `s.law_failures`, `s.law_tries`). `xs.counts` is a list of `[member, count]`.
+Every user of these moved: the library, the book, tests, programs, `graph-web`'s library list,
+the hints of both parsers (`fn`) and of the evaluator (`entries`, `zip`).
+
+**How a rule names its steps.** A narrowed struct's steps were its fields; a rule's are braces
+taken apart by a `match` (`match ({ unit: …, places: …, size: … }) { { size } => … }`), needed as
+the struct was, so the same work.
+
+**Found in the evaluator, changed** (`rules.rs`, `twins.rs`, `val.rs`, `opfields.rs`,
+`setkinds.rs`, `eval.rs`, `maps.rs`, `owners.rs`, `outline.rs`):
+
+- A struct key of one value went the way of a set of keys (`rule_at_key`), so a rule that read
+  itself there was refused (`E-RULE`) or answered with its set. Now a key with a key in
+  `twins.rs` is kept per key as a number is (`RuleV::kept_structs`, `Ev::struct_as_key`); a known
+  key too long to keep by is worked out where read.
+- A type's own operator answering a struct with an empty field had no value through the narrowed
+  struct; read as a rule, the answer is needed (`need_struct`) for the same.
+- Two sides whose `both` is one rule written in one place are one definition
+  (`same_field_definition`), as two copies of one literal were.
+- A rule over a struct's keys is not about `entries` (a map, `Prices[k: Str]: Int32`, keeps its
+  `entries`), and a map from Rust has the members every struct has (`maps.rs`, `owners.rs`).
+- The outline groups a definition that is only rules as an operation, and reads `has[x: _]: _`
+  as a slot to give.
+
+**Held back: `parse.graph`, `tooling.graph`, `lsp.graph`, `tree_sitter.graph`,
+`repl_tools.graph`.** Converted whole by script (each of about 300 definitions a rule, its steps
+braces taken apart; the scripts and the converted files are in the job folder, `nv-scripts/`),
+then reverted: a parser step's key holds the characters of the text, a list too long to keep by,
+and a value given later is no key either, so a rule read there goes the way of a set of keys and
+a rule that reads itself asks for its set (`E-RULE` in `parse_tokens`). Telling one value from a
+set of keys where a narrowed struct does is a change to the evaluator's core (TODO).
+
+**Not migrated** (question 156, TODO "Question 156: what is left"): the computations Rust
+answers (`join`, `split`, `replace`, `format`, `same`, `get`, the text tests, `ieee`, the float
+texts, `program_of`), a number's and a float's own fields (`OWN_FIELDS`), literal makers and
+`numeral`, the postlude's passes, HTML (after `components`), and the programs that read them.
+`W-VALUE-READ` (157) is taken and waits for the count to reach 0.

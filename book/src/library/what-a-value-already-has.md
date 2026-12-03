@@ -8,7 +8,7 @@ Something computed from one value alone is a field of that value:
 | --- | --- |
 | a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32` `zero`, and `repr` `display` |
 | an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32` `zero`, and `repr` `display` (all written in the prelude) |
-| a list | `sum` `product` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique` `distinct` `counts`, the members at a key `take[n]` `zip[other]` `drop[n]` `count[x]` `sorted_by[key]` `min_by[key]` `max_by[key]`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
+| a list | `sum` `product` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique` `distinct` `counts`, the members at a key `take[n]` `drop[n]` `count[x]` `sorted_by[key]` `min_by[key]` `max_by[key]`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
 | a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display`; written in the library: `lines` `trimmed` `number`, the member at a key `split[by]` |
 | a Bool | `repr` `display` |
 | an id | `repr` |
@@ -74,8 +74,8 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   another piece, and `self`, which every struct has ([The whole value: `self`](../names/naming-the-value.md)). Names that are numbers come first, in order, then the others in alphabetical order.
   The names alone are `[k for [k, _] in s]`.
 - **Data and notation.** The fields named `repr` `display` `suffix` back the language's
-  notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included, but what every struct has (`self`, the library's `every_struct`). The library's
-  `data` gives the pairs a `for` walks that are data:
+  notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included, but what every struct has (`self` and `entries`, the library's `every_struct`). A struct's
+  member `entries` is the pairs a `for` walks that are data:
   `s.entries`. `same`, `equal_by_fields` and `ordered_by_fields` compare data, and the view writes it.
 - **Comparing a struct of yours.** `==` and `<` read the prelude's tables `operators.eq` and
   `operators.cmp` at the pair, and no rule of them is about a struct of yours until you add
@@ -152,9 +152,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   members and `drop[n]` the members after them, fewer (or none) when the list is shorter.
   `count[x]` is how many members are `==` to `x`, and `counts` is each member once with how
   many times it is there, `[member, count]`, in the order the members first appear, so a
-  member may be any value. `xs.zip[ys]` is the members of the two side by side, `[[x, y],
-  …]`, as long as the shorter. Each is written in the library, as `Cons` and `Empty`'s
-  members:
+  member may be any value. Each is written in the library, as `Cons` and `Empty`'s members:
 
   ```graph
   rolls:  [3, 4, 3, 5, 3, 4];
@@ -165,13 +163,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   threes: rolls.count[3];          // 3
   words:  ["a", "b", "a"].counts;  // [["a", 2], ["b", 1]]
   // the two most frequent, ties to the smaller: [3, 4]
-  top: [
-      n
-      for [_, n] in [
-          [0 - c, n]
-          for [n, c] in rolls.counts
-      ].sorted.take[2]
-  ];
+  top: [n for [_, n] in [[0 - c, n] for [n, c] in rolls.counts].sorted.take[2]];
   ```
 - **A key computation is named first.** `sorted_by[key]` is the members in the order of
   their members at `key`, least first, members with the same key keeping their order;

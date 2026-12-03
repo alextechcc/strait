@@ -339,8 +339,9 @@ reads_as[{ number: Number, to: BinaryFloats }]: match ({
 }) {
     { unit, whole, down } => { below: number - down / 2, above: number + unit / 2, closed: whole % 2 == 0 },
 };
-// whether `y` has `number` as its nearest member, `near` being `number`'s `reads_as`
-reads_back_as[{ y: Number, near: { below: Number, above: Number, closed: Bool } }]: match near.closed {
+// whether `y` has `number` as its nearest member, `near` being `number`'s `reads_as` (`{ below,
+// above, closed }`)
+reads_back_as[{ y: Number, near }]: match near.closed {
     true  => y >= near.below and y <= near.above,
     false => y > near.below and y < near.above,
 };

@@ -18,9 +18,9 @@ each kind of value it is about:
 | `prelude/numbers.graph` | the sets of numbers (`Int`, `Int32`, `Within`, …), Bools, the exact arithmetic the library writes, `numeral` and `Literal` |
 | `prelude/floats.graph` | Rust's floats, `F64` and `F32`, and their arithmetic (IEEE 754) |
 | `prelude/operators.graph` | what the operators mean (the tables `operators.add`, …), their families and laws, and their syntax |
-| `prelude/lists.graph` | `List` (`Empty`, `Cons`) and the fields every list has, `zip`, `run`, `OrderedMap`, `ListChanges` |
+| `prelude/lists.graph` | `List` (`Empty`, `Cons`) and the fields every list has, `zip`, `inserted`, `run`, `OrderedMap`, `ListChanges` |
 | `prelude/text.graph` | `join`, `split`, `replace`, `starts_with`, `contains`, `format`; `Template` and `Html` |
-| `prelude/structs.graph` | `self`, `data`, `equal_by_fields`, `ordered_by_fields`, `Closed`, `same`, `get` |
+| `prelude/structs.graph` | `self`, `entries`, `equal_by_fields`, `ordered_by_fields`, `Closed`, `same`, `get` |
 | `prelude/program.graph` | a program's text as data (`SyntaxFile`, `SyntaxStatement`, …) |
 
 Beside it are the postlude (`postlude.graph`), which includes the program where it reads it,
@@ -34,7 +34,7 @@ listed where it is used, with the reason the language cannot write it. A struct'
 fields are not one of them: `for` walks a struct.
 
 It names the operators a value has (`Addable`, `Comparable`, …) and the laws they keep
-(`Ring`, `Field`, `TotalOrder`, …), with `holds` to try the laws on known values
+(`Ring`, `Field`, `TotalOrder`, …), with `laws_hold` to try the laws on known values
 ([Operators and their families](../operators/families.md)).
 
 It states the sets of numbers as patterns (`Int: Rational: % 1 == 0;`, with the Rust form of

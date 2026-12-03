@@ -94,10 +94,6 @@ the same in both. That joins two walks:
 ```graph
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost[
-    k
-    for [k, p] in prices.entries
-    for [k, c] in counts.entries
-]: p * c;
+cost[k for [k, p] in prices.entries for [k, c] in counts.entries]: p * c;
 // { apple: 12, pear: 10 }
 ```
