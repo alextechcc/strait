@@ -8968,3 +8968,24 @@ forms above:
   endless list does not build (choice 6 (a)).
 - Next, by the designer: "adapt the event handler system to take advantage of this".
 
+
+## 147. A field of `None`, and what replaces `??` (raised by the designer, 2026-12-02)
+
+*What it is.* Today a field of `None` is `None` (the prelude, `otherwise`'s doc), so
+`user.address.city` gives `None` when `address` is `None`, and `?? "unknown"` fills it in, as
+JavaScript's `?.` and `??` do.
+
+**Decided by the designer (2026-12-02):** "user.address.city shouldn't give None instead of an
+error, you should be forced to match against what's possible". A field read of a value that may
+be `None` does not build; the program matches (`match user.address { None => …, a => a.city }`)
+or gives a default. Rust's `Option` and Elm's `Maybe` work this way. A key a read may miss (139:
+"a key no rule covers gives `None`") is the same: its value is `T | None`, matched before use.
+
+*Open: what replaces `??`* (the designer: "?? should go away and we should use a .or[Init] or
+some syntax like that"). (a) A member `or` on every value (`events.last.or[Init]`): `None`'s
+`or[d]` is `d`, every other value's is itself; needs every value given a member, which the
+prelude cannot yet say. (b) The operator `or`, given rules for `None` beside its Bool rule
+(`operators.or[{ left: None, right: d }]: d;`, `operators.or[{ left: v: != None: not Bool,
+right: _ }]: v;`): `events.last or Init`, Python's `x or default` but only `None` falls
+through. *Recommendation:* (b): no new syntax, no member every value must have, and `??` goes
+from about 50 places.
