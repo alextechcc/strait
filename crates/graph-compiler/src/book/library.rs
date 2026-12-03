@@ -214,12 +214,15 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
             "drop",
             "count",
             "counts",
+            "sorted_by",
+            "min_by",
+            "max_by",
             "repr",
         ],
     ),
     (
         "text",
-        &["len", "trim", "upper", "lower", "chars", "int", "f64", "repr", "display"],
+        &["len", "trim", "upper", "lower", "chars", "int", "f64", "lines", "split", "trimmed", "number", "repr", "display"],
     ),
     ("bool", &["repr", "display"]),
     ("id", &["repr"]),
@@ -1766,6 +1769,8 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("list", "last") => "the last member is at position `len - 1`: `xs[xs.len - 1]`",
         ("list", "reverse") => "did you mean `reversed`?",
         ("list", "sort") => "did you mean `sorted`?",
+        ("list", "sortby" | "sortbykey" | "sortedby") => "sorting by a key is `xs.sorted_by[key]`, with `key` a rule named first (`age[p: Person]: p.age;`)",
+        ("list", "minby" | "minbykey" | "maxby" | "maxbykey") => "did you mean `min_by[key]` or `max_by[key]`?",
         ("list", "enumerate") => "did you mean `enumerated`?",
         ("list", "map" | "filter" | "each" | "foreach" | "flatmap" | "collect") => {
             "changing and choosing members is `for`: `[x * 2 for x in xs]`, `[x for x: > 1 in xs]` (section 7)"
@@ -1781,8 +1786,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("list", "skip") => "the members after the first `n` are `xs.drop[n]`",
         ("text", "uppercase" | "toupper" | "touppercase" | "upcase") => "did you mean `upper`?",
         ("text", "lowercase" | "tolower" | "tolowercase" | "downcase") => "did you mean `lower`?",
-        ("text", "strip" | "trimmed") => "did you mean `trim`?",
-        ("text", "split") => "a text is cut by the library's `split`: `(split: { text: s, by: \",\" }).parts` (section 10)",
+        ("text", "strip") => "did you mean `trimmed`?",
         ("text", "replace") => "the library's `replace` does this: `(replace: { text: s, this: \"a\", with: \"b\" }).text_after` (section 10)",
         ("text", "startswith" | "hasprefix") => "the library's `starts_with` asks this: `(starts_with: { text: s, this: \"ab\" }).value` (section 10)",
         ("text", "endswith" | "hassuffix") => "the library's `ends_with` asks this: `(ends_with: { text: s, this: \"ab\" }).value` (section 10)",
@@ -1790,7 +1794,8 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("text", "first" | "rest" | "head" | "tail" | "last" | "reversed" | "sorted" | "characters" | "bytes" | "codepoints") => {
             "a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)"
         }
-        ("text", "toint" | "parse" | "parseint" | "tonumber" | "number" | "integer") => "the number a text spells is its field `int` or `float`, which is the number or the id `NotANumber` (section 10)",
+        ("text", "toint" | "parse" | "parseint" | "tonumber" | "integer") => "the number a text spells is its member `number`, which is the number or `None`",
+        ("text", "splitlines") => "did you mean `lines`?",
         ("text", "isempty" | "empty") => "whether a text is empty is `s == \"\"`, or `s.len == 0`",
         ("number", "tofloat" | "asfloat" | "float" | "double" | "float32") => "the `F64` nearest a number (Rust's `f64`) is its field `f64`, and the `F32` its `f32` (section 2)",
         ("number", "int" | "toint" | "trunc" | "truncate" | "integer") => "a number is made whole by `floor`, `ceil` or `round` (section 10)",

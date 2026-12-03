@@ -779,12 +779,54 @@ fn the_day_one_program_from_its_numbers() {
 /// The whole day-1 program, from its text: the numbers among the lines (`"+7"` is 7, `"x"` and
 /// `"-2"` are no `UInt32`).
 #[test]
-#[ignore = "waits for members of a text written in the library (`text.lines`, `text.number`): TODO, \"The prelude's conveniences: what is left\""]
 fn the_day_one_program() {
     let src = format!(
         "text: \"3\\n4\\n3\\nx\\n5\\n3\\n4\\n-2\\n7\\n7\\n+7\\n9\\n\";\n\
-         numbers: [n for {{ number: n: UInt32 }} in text.lines];\n{DAY_ONE}"
+         numbers: [n for n: UInt32 in [line.number for line in text.lines]];\n{DAY_ONE}"
     );
     shows(&src, "part1", "84");
     shows(&src, "part2", "180");
+}
+
+#[test]
+fn the_text_members_lines_split_trimmed_number() {
+    shows("v: \"one\\ntwo\\r\\n\\nthree\\n\".lines;", "v", "[\"one\", \"two\", \"\", \"three\"]");
+    shows("v: \"\".lines;", "v", "[]");
+    shows("v: \"\\n\".lines;", "v", "[\"\"]");
+    shows("v: \"a\".lines;", "v", "[\"a\"]");
+    shows("v: \"a,b,,c\".split[\",\"];", "v", "[\"a\", \"b\", \"\", \"c\"]");
+    shows("v: \"  two words \\n\".trimmed;", "v", "\"two words\"");
+    shows("v: \"   \".trimmed;", "v", "\"\"");
+    shows("v: \"x\".trimmed;", "v", "\"x\"");
+    shows("v: \"-12.5\".number;", "v", "-12.5");
+    shows("v: \"+7\".number;", "v", "7");
+    shows("v: \"seven\".number;", "v", "None");
+    shows("v: \"seven\".number or 0;", "v", "0");
+    // a member of a text is no field of the program's: a struct of the program may have its own
+    shows("s: { lines: 3 };\nv: s.lines;", "v", "3");
+}
+
+#[test]
+fn a_key_computation_is_named_first() {
+    let size = "size[w: Str]: w.len;\nws: [\"ccc\", \"a\", \"bb\", \"d\"];\n";
+    shows(&format!("{size}v: ws.sorted_by[size];"), "v", "[\"a\", \"d\", \"bb\", \"ccc\"]");
+    shows(&format!("{size}v: ws.min_by[size];"), "v", "\"a\"");
+    shows(&format!("{size}v: ws.max_by[size];"), "v", "\"ccc\"");
+    shows(&format!("{size}v: [].sorted_by[size];"), "v", "[]");
+    let people = "Person: { name: Str, age: Int };\nage[p: Person]: p.age;\n\
+                  people: [Person: { name: \"ann\", age: 40 }, Person: { name: \"bo\", age: 7 }];\n";
+    shows(&format!("{people}v: [p.name for p in people.sorted_by[age]];"), "v", "[\"bo\", \"ann\"]");
+    // a rule over numbers is read at numbers
+    shows("neg[n: Int]: 0 - n;\nv: [3, 1, 2].sorted_by[neg];", "v", "[3, 2, 1]");
+}
+
+#[test]
+fn a_rule_in_braces_is_a_member_or_a_map_that_arrives() {
+    // worked out from its key, or from a field: one member at each key
+    let money = "M: { cents: Int, twice[n: Int]: cents * n };\na: M: { cents: 3 };\n";
+    shows(&format!("{money}v: a.twice[2];"), "v", "6");
+    // one value at every key
+    shows("s: { k: 0, zero[_: Int]: 0, also[n: Int]: [] };\nv: [s.also[4], s.zero[2]];", "v", "[[], 0]");
+    // a whole number at a key is the number, not the text that spells it
+    shows("s: { items: [3, 4, 3], c[x: _]: [m for m: == x in items].len };\nv: s.c[3];", "v", "2");
 }

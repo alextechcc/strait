@@ -9336,3 +9336,36 @@ section).
   `length`); graph-web `notebook definition docs library inspect tools book`; graph-lsp;
   graph-repl's completion.
 ||||||| f99f05a7
+
+## 2026-12-03 — The prelude's conveniences: three evaluator gaps closed, the text and `*_by` members (branch `conveniences`)
+
+The three gaps `prelude-split` found (TODO, "The prelude's conveniences"), each closed in the
+read it was in, then the members that waited on them.
+
+- **A rule in braces: a map Rust gives, or a member worked out** (`rules.rs`,
+  `rule_map_sets`). Decided as a field is (`field_is_given`): what nothing decides is an input.
+  A rule whose value reads its key or a name given around it (a field of the braces, a member
+  walked, a name a pattern made; read by `meaning`, not by spelling) is worked out: a member
+  at each key. Otherwise its value is worked out with the key standing for every key: one value
+  known (`take[_: Nat]: []`) is that member; a set (`prices[k: Str]: F64`) is a map whose names
+  and values arrive, as before. Against the test `prelude-split` proposed ("uses its key name or
+  is one known value"), this one also takes a rule that reads a field and not its key
+  (`twice[n: Int]: cents * 2`) as worked out, where the other would make it a map that arrives
+  whenever `cents` is not known.
+- **Members of a value that is no struct** (`owners.rs`, and one read in `eval.rs`'s field
+  read after the library's fields): a statement whose path begins with a pattern gives the
+  member to every value the pattern fits, a text, a number or a list, as to a struct
+  (`owner_member_of_value`); a pattern over every struct (`(s: {}).self`) stays about structs.
+  No list of names: the prelude's `(text: Str).lines: …;` is what makes `lines` a text's.
+- **A whole number at a key is the number** (`named.rs`, `read_by_name`): of a struct with
+  rules and no field of that name, the member its rules give at the number, so a rule over any
+  value (`c[x: _]`) is read at `3`, not at `"3"`. (`rules_about`, used only there, is gone.)
+- **The members.** `prelude/text.graph`: `(text: Str).split[by]`, `lines` (as Rust's `lines`),
+  `trimmed` (as `trim`), `number` (digits, `.` digits, a `-` or `+`; `None` otherwise).
+  `prelude/lists.graph`: `sorted_by[key]` (stable, through `insert_by`), `min_by[key]`,
+  `max_by[key]` (the first of equal keys, as `min` and `max`), with `key` a rule named first.
+  `KIND_FIELDS`, the "did you mean" table, the web REPL's library list and the book ("What a
+  value already has") have them.
+- **The day-1 program from its text** gives 84 and 180 (`s10_library::the_day_one_program`, no
+  longer ignored), written `[n for n: UInt32 in [line.number for line in text.lines]]`: the
+  brief's `{ number: n: UInt32 }` fits no text, as the book says of a struct pattern (TODO).

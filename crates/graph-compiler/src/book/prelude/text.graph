@@ -96,6 +96,68 @@ contains: { text: Str, this: Str, value: match this {
 /// ```
 format: { text: Str, with: List, value: Str };
 
+// ---- the members of every text, given by statements whose path begins with a pattern over
+// `Str` (OPEN_QUESTIONS 149): `text` stands for each text, as `s` does for each struct in `(s:
+// {}).self`.
+
+/// The text cut at each `by`, from the left, as Rust's `split` (`by` may not be empty).
+///
+/// ```
+/// "a,b,,c".split[","]
+/// ```
+(text: Str).split[by: Str]: (split: { text, by }).parts;
+
+/// The lines of the text, as Rust's `lines`: cut at each `"\n"`, a `"\r"` that ends a line
+/// taken off, and no line after a `"\n"` that ends the text (so `""` has none).
+///
+/// ```
+/// "one\ntwo\r\n\nthree\n".lines
+/// "".lines
+/// ```
+(text: Str).lines: [
+    match line is r".*\r" {
+        true  => (join: { parts: line.chars[..line.len - 1], by: "" }).text,
+        false => line,
+    }
+    for line in match text.split["\n"] {
+        parts => match parts[parts.len - 1] {
+            "" => parts.take[parts.len - 1],
+            _  => parts,
+        },
+    }
+];
+
+/// The text without the white space at its start and at its end (what Unicode calls white
+/// space, as Rust's `trim`).
+///
+/// ```
+/// "  two words \n".trimmed
+/// ```
+(text: Str).trimmed: match [k for [i, c] in text.chars.enumerated for k in match c is r"\s" {
+    true  => [],
+    false => [i],
+}] {
+    kept => match [kept, kept.reversed] {
+        [[from, ..], [to, ..]] => (join: { parts: ^text.chars[from..to + 1], by: "" }).text,
+        _                      => "",
+    },
+};
+
+/// The number the text spells, or `None` when it spells none: digits, with a `.` and more
+/// digits after them, and a `-` or `+` before them, as Rust's `parse` reads a number. A
+/// `None` is matched (or given a default with `or`) before the number is read.
+///
+/// ```
+/// "-12.5".number
+/// "+7".number
+/// "seven".number or 0
+/// ```
+(text: Str).number: match text {
+    r"-?[0-9]+(\.[0-9]+)?"  => (numeral: { text }).value,
+    r"\+[0-9]+(\.[0-9]+)?" => (numeral: { text: (join: { parts: ^^text.chars[1..], by: "" }).text }).value,
+    _                       => None,
+};
+
 // ------------------------------------------------------------------ texts with holes, and HTML
 
 // A text with holes, `f"…"`, is a `Template` (OPEN_QUESTIONS 137 to 139): its parts kept, and

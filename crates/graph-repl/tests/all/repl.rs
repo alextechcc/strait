@@ -316,7 +316,7 @@ fn completes_the_fields_of_a_list() {
     let repr = cs.iter().position(|c| c == "repr").unwrap();
     assert!(cs.iter().position(|c| c == "sum").unwrap() < repr);
     assert!(!cs.iter().any(|c| c == "eq" || c == "cmp"), "{cs:?}");
-    assert_eq!(r.complete("a.so", 4).1, ["sorted"]);
+    assert_eq!(r.complete("a.so", 4).1, ["sorted", "sorted_by"]);
     assert_eq!(r.complete("[1, 2].en", 9).1, ["enumerated"]);
     // a struct's own fields
     assert_eq!(r.line("p: { width: 1, height: 2 }"), "");

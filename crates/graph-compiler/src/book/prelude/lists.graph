@@ -27,7 +27,7 @@
 /// ```
 Empty: { len: 0, sum: 0, product: 1, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [],
     is_unique: true, distinct: [], counts: { m: 0 for m in [] },
-    take[_: Nat]: [], drop[_: Nat]: [], count[_: _]: 0 };
+    take[_: Nat]: [], drop[_: Nat]: [], count[_: _]: 0, sorted_by[_: _]: [] };
 /// A list that is not empty: a `first` member and the `rest`. `xs: Cons` says a list is
 /// known not to be empty, which `first`, `min` and `max` need.
 ///
@@ -165,6 +165,42 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         counts: match len {
             _ => { m: count[m] for m in distinct },
         },
+        // a key computation handed in is named first (`age[p: Person]: p.age;`), and read at
+        // each member
+        /// The members in the order of their members at `key`, least first: `key` is a rule
+        /// named first (`age[p: Person]: p.age; people.sorted_by[age]`). Members whose keys
+        /// are the same keep their order.
+        ///
+        /// ```
+        /// size[w: Str]: w.len;
+        /// ["ccc", "a", "bb", "d"].sorted_by[size]
+        /// ```
+        sorted_by[key: _]: (insert_by: { x: first, into: rest.sorted_by[key], key }).value,
+        /// The member whose member at `key` is least (the first of those, where several are).
+        ///
+        /// ```
+        /// size[w: Str]: w.len;
+        /// ["ccc", "a", "bb", "d"].min_by[size]
+        /// ```
+        min_by[key: _]: match rest {
+            [] => first,
+            _  => match rest.min_by[key] {
+                m => match key[first] <= key[m] { true => first, false => m },
+            },
+        },
+        /// The member whose member at `key` is greatest (the first of those, where several
+        /// are).
+        ///
+        /// ```
+        /// size[w: Str]: w.len;
+        /// ["ccc", "a", "bb", "d"].max_by[size]
+        /// ```
+        max_by[key: _]: match rest {
+            [] => first,
+            _  => match rest.max_by[key] {
+                m => match key[first] >= key[m] { true => first, false => m },
+            },
+        },
         /// The list written as the language writes it.
         repr: match len {
             _ => (format: { text: "[{}]", with: [
@@ -197,6 +233,23 @@ insert: { x: _, into: _, value: match into.len {
             true  => [into.first, ..(insert: { x, into: ^into.rest }).value],
             false => never,
         },
+    },
+} };
+
+// `x` put into `into`, sorted by `key`, before the first member whose key is greater: how
+// `sorted_by` is written (stable: `x` comes before the members of `into` with its key).
+/// `x` put into `into`, a list sorted by `key`, before the first member whose member at `key`
+/// is greater than `x`'s: how `sorted_by` is written.
+///
+/// ```
+/// size[w: Str]: w.len;
+/// (insert_by: { x: "bb", into: ["a", "ccc"], key: size }).value
+/// ```
+insert_by: { x: _, into: _, key: _, value: match into {
+    [] => [x],
+    [y, ..more] => match key[x] <= key[y] {
+        true  => [x, ..into],
+        false => [y, ..(insert_by: { x, into: more, key }).value],
     },
 } };
 

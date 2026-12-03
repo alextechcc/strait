@@ -371,7 +371,7 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.
 
-## The prelude split into files, and its conveniences (queued 2026-12-02; split built, conveniences built in part, branch `prelude-split`, 2026-12-03)
+## The prelude split into files, and its conveniences (queued 2026-12-02; built, branches `prelude-split` and `conveniences`, 2026-12-03)
 
 The designer: "the prelude should have the conveniences. I think the prelude should be split up
 into different categories of stuff now that it's gotten large". Starts after `operators-c` and
@@ -404,6 +404,11 @@ the files from that `include` (`LIBRARY_FILES`, `LIBRARY_SOURCE`), so it is the 
 places, go-to-definition, the language server's files, the web REPL's cards and the book's
 prelude page name each file. Generated Rust is byte-identical. The list members `product`,
 `distinct`, `take[n]`, `drop[n]`, `count[x]` and `counts` are written in `Cons` and `Empty`, and
-the day-1 program from its numbers gives 84 and 180. Left (TODO, "The prelude's conveniences:
-what is left"): the text members (`lines`, `split[by]`, `trimmed`, `number`) and `sorted_by`,
-`min_by`, `max_by`, each waiting for the evaluator, and the day-1 program from its text.
+the day-1 program from its numbers gives 84 and 180.
+
+**Built (branch `conveniences`, 2026-12-03).** The three evaluator gaps closed: a rule in
+braces is a map that arrives only when nothing decides its value; a statement whose path
+begins with a pattern gives members to values that are no struct; a whole number at a key is
+the number. With them the text members `lines`, `split[by]`, `trimmed`, `number` and the list
+members `sorted_by[key]`, `min_by[key]`, `max_by[key]` (a key rule named first), and the day-1
+program from its text (84 and 180). Left: TODO, "The prelude's conveniences: what is left".

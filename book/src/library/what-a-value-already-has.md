@@ -8,8 +8,8 @@ Something computed from one value alone is a field of that value:
 | --- | --- |
 | a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32` `zero`, and `repr` `display` |
 | an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32` `zero`, and `repr` `display` (all written in the prelude) |
-| a list | `sum` `product` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique` `distinct` `counts`, the members at a key `take[n]` `drop[n]` `count[x]`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
-| a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display` |
+| a list | `sum` `product` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique` `distinct` `counts`, the members at a key `take[n]` `drop[n]` `count[x]` `sorted_by[key]` `min_by[key]` `max_by[key]`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
+| a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display`; written in the library: `lines` `trimmed` `number`, the member at a key `split[by]` |
 | a Bool | `repr` `display` |
 | an id | `repr` |
 | a struct | nothing: `for k: v in s` walks its fields ([Walking with for](../for/structs.md)) |
@@ -45,9 +45,10 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
 
 Where these come from: a list's fields are written in the library's file, as fields of the
 two shapes of `List` (`Cons` and `Empty`), and so is every struct of the next part but
-`format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: the fields of numbers, texts, Bools and ids and `format`, because a number or a
-text is not a struct, so a written field would have no name for the value it belongs to
-(whether to give it one is an open question). A written definition is what its field means,
+`format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: the fields of numbers, texts, Bools and ids and `format`.
+A member of a text can be written too: a statement whose path begins with a pattern gives it
+to every value the pattern fits, `(text: Str).lines: …;`, which names the text `text` (below);
+`lines`, `split[by]`, `trimmed` and `number` are written so. A written definition is what its field means,
 also when the program runs: the Rust made from a program may use Rust's own `str::split` or a
 `Vec`'s length, which must give the same answer.
 
@@ -171,4 +172,33 @@ also when the program runs: the Rust made from a program may use Rust's own `str
           for [n, c] in (data: { struct: rolls.counts }).value
       ].sorted.take[2]
   ];
+  ```
+- **A key computation is named first.** `sorted_by[key]` is the members in the order of
+  their members at `key`, least first, members with the same key keeping their order;
+  `min_by[key]` and `max_by[key]` are the member whose key is least and greatest (the first of
+  those, where several are). `key` is a rule the program names, read at each member:
+
+  ```graph
+  Person: { name: Str, age: Int };
+  age[p: Person]: p.age;
+  people: [Person: { name: "ann", age: 40 }, Person: { name: "bo", age: 7 }];
+  young:  [p.name for p in people.sorted_by[age]];  // ["bo", "ann"]
+  oldest: people.max_by[age].name;                  // "ann"
+  ```
+- **A text's members written in the library.** `lines` is the text's lines, as Rust's `lines`:
+  cut at each `"\n"`, a `"\r"` that ends a line taken off, and no line after a `"\n"` that
+  ends the text. `split[by]` cuts it at each `by`, as Rust's `split`. `trimmed` is the text
+  without the white space at either end. `number` is the number the text spells (digits, a
+  `.` and more digits, a `-` or `+` before), or `None`, which is matched or given a default
+  with `or` before the number is read. Each is a statement whose path begins with a pattern
+  over `Str`, `(text: Str).lines: …;`, which gives every text the member, as `(s: {}).self: s;`
+  gives every struct its `self` ([The whole value: `self`](../names/naming-the-value.md)):
+
+  ```graph
+  input:   "3\n4\nx\n+7\n";
+  rows:    input.lines;                                    // ["3", "4", "x", "+7"]
+  numbers: [n for n: UInt32 in [r.number for r in rows]];  // [3, 4, 7]
+  cells:   "a, b".split[","];                              // ["a", " b"]
+  clean:   [c.trimmed for c in cells];                     // ["a", "b"]
+  zero:    "x".number or 0;                                // 0
   ```

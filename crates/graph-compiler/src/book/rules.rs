@@ -274,18 +274,6 @@ impl Ev {
         Ok(acc)
     }
 
-    /// Whether a rule of `sv` is about the name `f` (`rule_key_of_name`).
-    pub(crate) fn rules_about(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<bool> {
-        for i in 0..sv.pieces.len() {
-            let Piece::Rule(r) = &sv.pieces[i] else { continue };
-            let r = r.clone();
-            if self.rule_key_of_name(&r, f, span)?.is_some() {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
     /// `b[key]` where `b` is a struct whose members are named (not a list) and `key` is no
     /// name it may have: the member at `key` (`member_by_rules`). A set of keys each of which
     /// is one value gives the set of the members at each. `None` (the Rust `Option`) where
@@ -1157,14 +1145,42 @@ pub(crate) fn rule_only(sv: &StructV) -> Option<Rc<RuleV>> {
     }
 }
 
+/// Whether `v` is one value known while compiling: a number, a text, a Bool, an id, or a list
+/// of such values.
+fn one_known(v: &V) -> bool {
+    match v {
+        V::Val(_) => true,
+        V::List(l) => l.items.iter().all(one_known) && l.tail.as_ref().is_none_or(|t| one_known(t)),
+        _ => false,
+    }
+}
+
 impl Ev {
     /// The names and the values of the map a struct that is only a rule is, when its names
     /// arrive: the rule's names, and what it says of any of them (worked out with `k` any of
     /// its names). `None` when what it says mentions a struct (a rule that mentions itself).
+    ///
+    /// What nothing decides is an input, as for a field (`field_is_given`): a rule whose value
+    /// is a set nothing narrows (`prices[k: Str]: F64`) is a map whose names and values arrive.
+    /// A rule whose value is worked out is a member at each key, so `None`: one that reads its
+    /// key or a name given around it (a field of the braces, a member walked, a name a
+    /// pattern made: `take[n: Nat]: …` reading `n`, `twice[n: Int]: cents * n` reading
+    /// `cents`), and one whose value is one value (`take[_: Nat]: []`).
     pub(crate) fn rule_map_sets(&mut self, sv: &Rc<StructV>) -> R<Option<(V, V)>> {
         let Some(r) = rule_only(sv) else { return Ok(None) };
         if r.name.is_empty() {
             return Ok(None);
+        }
+        // (a definition of the program or the library, `Int32`, `F64`, decides nothing: it is
+        // a set, or one value, which the value below shows)
+        for n in super::strict::free_names(r.value.get()) {
+            if n == r.name {
+                return Ok(None);
+            }
+            let name = ast::Name { name: graph_syntax::book::Sym::new(&n), span: r.span };
+            if !matches!(self.meaning(&name, &r.env, 0), super::eval::Meaning::Def { .. } | super::eval::Meaning::Outside) {
+                return Ok(None);
+            }
         }
         let mut m = Locals::default();
         m.insert(graph_syntax::book::Sym::new(&r.name), r.names.clone());
@@ -1181,7 +1197,7 @@ impl Ev {
                 _ => true,
             }
         }
-        if !plain(&v) {
+        if !plain(&v) || one_known(&v) {
             return Ok(None);
         }
         Ok(Some((r.names.clone(), v)))
