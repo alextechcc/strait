@@ -249,7 +249,7 @@ fn a_field_in_a_list_another_input_gives_is_a_condition_rust_tests() {
     // the list's members, the map's names, a range's ends (`door_checks.rs` runs the first two)
     for src in [
         "Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };\nPick.build.visible: true;",
-        "V: { users[who: Str]: Str, selected: in [k for k: _ in users], shown: selected };\nV.build.visible: true;",
+        "V: { users[who: Str]: Str, selected: in [k for [k, _] in users], shown: selected };\nV.build.visible: true;",
         "B: { n: UInt8, i: in 0..n, j: i + 1 };\nB.build.visible: true;",
     ] {
         assert_eq!(refusal(src), None, "{src}");

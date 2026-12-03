@@ -22,7 +22,7 @@ fn for_walks_only_lists() {
         "[10, 12]",
     );
     // a struct is walked as its `[name, value]` pairs, not as the list it holds
-    shows(&format!("{bag}v: [k for k: _ in b];"), "v", "[\"items\", \"members\", \"self\"]");
+    shows(&format!("{bag}v: [k for [k, _] in b];"), "v", "[\"items\", \"members\", \"self\"]");
     // a text walks its characters, said
     does_not_build("v: [c for c in \"ab\"];");
     shows("v: [c for c in \"ab\".chars];", "v", "[\"a\", \"b\"]");
@@ -55,8 +55,8 @@ fn a_set_is_walked_through_its_members_field() {
 #[test]
 fn a_record_is_walked_as_its_pairs() {
     let point = "point: { x: 3, y: 4 };\n";
-    shows(&format!("{point}v: [k for k: _ in point];"), "v", "[\"self\", \"x\", \"y\"]");
-    shows(&format!("{point}v: [[k, w] for (k: != \"self\"): w in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
+    shows(&format!("{point}v: [k for [k, _] in point];"), "v", "[\"self\", \"x\", \"y\"]");
+    shows(&format!("{point}v: [[k, w] for [k: != \"self\", w] in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
     // a struct is walked as its fields, a name and a value each
     let e = source(&format!("{point}v: [p for p in point];")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-WALK");
@@ -67,7 +67,7 @@ fn a_record_is_walked_as_its_pairs() {
     shows("xs: [1, 5, 9];\nv: [x for x: > 2 in xs];", "v", "[5, 9]");
     // and a struct can be made from what is walked
     shows(
-        &format!("{point}v: {{ k: w * 2 for [k, w] in (data: {{ struct: point }}).value }};"),
+        &format!("{point}v[k for [k, w] in (data: {{ struct: point }}).value]: w * 2;"),
         "v",
         "{ x: 6, y: 8 }",
     );
@@ -77,12 +77,12 @@ fn a_record_is_walked_as_its_pairs() {
 fn fields_lists_everything() {
     // computed fields and operators too; not `graph` or `fields`
     shows(
-        "r: { w: 3, h: 4, area: w * h };\nv: [k for k: _ in r];",
+        "r: { w: 3, h: 4, area: w * h };\nv: [k for [k, _] in r];",
         "v",
         "[\"area\", \"h\", \"self\", \"w\"]",
     );
     shows(
-        "q: { x: 1, add: { left: _, right: _, value: 0 } };\nv: [k for k: _ in q];",
+        "q: { x: 1, add: { left: _, right: _, value: 0 } };\nv: [k for [k, _] in q];",
         "v",
         "[\"add\", \"self\", \"x\"]",
     );
@@ -161,7 +161,7 @@ fn spread_anywhere_in_brackets() {
 #[test]
 fn map_key_add_is_not_an_operator() {
     // a name that comes as a pair is data, as every field is: `+` reads `operators.add`
-    let m = "m: { a: b for [a, b] in [[\"add\", 1]] };\n";
+    let m = "m[a for [a, b] in [[\"add\", 1]]]: b;\n";
     does_not_build(&format!("{m}r: m + m;"));
     shows(&format!("{m}r: m.add;"), "r", "1");
     shows(
@@ -171,10 +171,10 @@ fn map_key_add_is_not_an_operator() {
     );
 }
 
-/// A `for` in braces may give any name: none is kept back (OPEN_QUESTIONS 129, 131).
+/// A walk after a name may give any name: none is kept back (OPEN_QUESTIONS 129, 131).
 #[test]
 fn a_pair_may_give_any_name() {
-    shows("m: { k: v for [k, v] in [[\"graph\", 1]] };\ngot: m.graph;", "got", "1");
+    shows("m[k for [k, v] in [[\"graph\", 1]]]: v;\ngot: m.graph;", "got", "1");
 }
 
 #[test]

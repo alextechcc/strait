@@ -143,7 +143,7 @@ fn a_family_is_the_laws_of_the_families_it_is_built_from() {
     );
     assert_eq!(names("TotalOrder").matches("le_").count(), 4);
     // a ring is a semiring and an abelian group: it has every law of both
-    let has = |s: &str, law: &str| value(&format!("r: [k for (k: \"{law}\"): _ in {s}.laws].len;"), "r");
+    let has = |s: &str, law: &str| value(&format!("r: [k for [k: \"{law}\", _] in {s}.laws].len;"), "r");
     for law in ["neg_inverse", "add_commutative", "distributive", "mul_identity"] {
         assert_eq!(has("Ring", law), "1", "{law}");
     }

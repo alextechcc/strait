@@ -960,7 +960,7 @@ impl Ev {
             V::Struct(_) | V::Map(_) => err(
                 "E-NOT-LIST",
                 span,
-                "`in` takes a list, and this is a struct: the set of its names is `in [k for k: _ in s]`",
+                "`in` takes a list, and this is a struct: the set of its names is `in [k for [k, _] in s]`",
             ),
             _ => unsupported(
                 span,
@@ -1079,7 +1079,7 @@ impl Ev {
                 return Ok(Fit::Test(self.cx.and_term(lo, hi)));
             }
         }
-        // the names of a map, walked out of it (`in [k for k: _ in m]`): whether the map has
+        // the names of a map, walked out of it (`in [k for [k, _] in m]`): whether the map has
         // the name, which is what the walk gives, asked of the map (`m` has `k` exactly when
         // `k` is one of the names the walk lists)
         if let Some(m) = names_walked(&self.cx, *t) {
@@ -1496,7 +1496,7 @@ fn members_only(out: Vec<SeqPart>, span: Span) -> R<Vec<V>> {
 }
 
 /// The map whose names the list `t` is, when `t` is those names walked out of it
-/// (`[k for k: _ in m]`: each name with its value, `[k, m[k]]`, then the first of each).
+/// (`[k for [k, _] in m]`: each name with its value, `[k, m[k]]`, then the first of each).
 fn names_walked(cx: &crate::Cx, t: crate::value::TermId) -> Option<crate::value::TermId> {
     use crate::cx::{EachKind, Op, Term};
     let zero = |v: &Value| v.as_num().is_some_and(|n| n == &rat(0));

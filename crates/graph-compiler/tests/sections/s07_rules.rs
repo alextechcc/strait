@@ -1,4 +1,4 @@
-//! Rules (chapter "Walking with for", page "Rules"): a `for` in braces over a set of names
+//! Rules (chapter "Walking with for", page "Rules"): a rule after its name over a set of names
 //! that cannot be listed writes no field, and says what any field with such a name is.
 
 use crate::support::*;
@@ -21,7 +21,7 @@ fn a_rule_writes_no_field() {
     shows(&format!("{RULES}n: (data: {{ struct: Deep }}).names.len;"), "n", "0");
     shows(&format!("{RULES}n: (data: {{ struct: Deep: {{ a: 9 }} }}).names.len;"), "n", "1");
     // a walk lists what every struct has, `self`
-    shows(&format!("{RULES}n: [k for k: _ in Deep];"), "n", "[\"self\"]");
+    shows(&format!("{RULES}n: [k for [k, _] in Deep];"), "n", "[\"self\"]");
 }
 
 #[test]
@@ -99,12 +99,12 @@ fn any_others_is_a_rule_that_says_nothing() {
 
 #[test]
 fn a_rule_is_written_as_a_pair_of_the_name_walked() {
-    let e = source("R: { \"x\": Int for k in Str };").evaluate().err().expect("refused");
+    let e = source("R[\"x\" for k in Str]: Int;").evaluate().err().expect("refused");
     assert_eq!(e.code, "E-RULE");
-    let e = source("R: { k: Int for k: \"a\" in Str };").evaluate().err().expect("refused");
+    let e = source("R[k for k: \"a\" in Str]: Int;").evaluate().err().expect("refused");
     assert_eq!(e.code, "E-RULE");
-    // over a set that can be listed, a `for` in braces writes fields
-    shows("R: { k: 0 for k in in [\"a\", \"b\"] };", "R", "{ a: 0, b: 0 }");
+    // over a set that can be listed, a walk after a name writes fields
+    shows("R[k for k in in [\"a\", \"b\"]]: 0;", "R", "{ a: 0, b: 0 }");
 }
 
 #[test]

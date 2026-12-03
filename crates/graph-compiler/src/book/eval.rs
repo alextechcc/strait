@@ -79,7 +79,7 @@ pub enum Meaning {
     /// A field of the struct whose braces it is written in (or of another piece of the same
     /// definition): the field of `this`, the value being worked out.
     Field(Rc<StructV>),
-    /// The value of a member of a struct being walked (`v` of `for k: v in s`): a field,
+    /// The value of a member of a struct being walked (`v` of `for [k, v] in s`): a field,
     /// worked out when read.
     Member(Rc<StructV>, String),
     /// A name a pattern made: a `match` arm's or a `for`'s.
@@ -258,7 +258,7 @@ pub struct Ev {
     /// asked again there is asked of sets again, as inside a choice made as the program runs
     /// (`again`).
     pub over_set: u32,
-    /// The next `for` walks for a struct (`{ e for p in s }`): a set that can be listed is
+    /// The next `for` walks for a struct (`name[k for p in s]: v`): a set that can be listed is
     /// walked in any order there, since a struct's fields have none.
     pub walk_in_braces: bool,
     /// The fields a rule left empty, by rule and field, with what to say (`rules.rs`).
@@ -2450,7 +2450,7 @@ impl Ev {
             }
             "Vec" | "Array" | "array" | "list" | "Seq" => Some("a list of any number of `T`s is `[T; _]`, and any list `List` (section 4)"),
             "Map" | "HashMap" | "Dict" | "dict" | "map" => {
-                Some("a map is a struct made from `[name, value]` pairs with a `for` in braces (sections 7 and 10)")
+                Some("a map is a struct given a member for each `[name, value]` pair, `m[k for [k, v] in pairs]: v` (sections 7 and 10)")
             }
             "len" | "length" | "size" => Some("the length of a list or a text is its field `len`: `xs.len`"),
             "print" | "println" | "echo" | "log" => {
@@ -4026,7 +4026,7 @@ impl Ev {
                     }
                 }
                 // a rule written at the top that does not read the value it is about (no `b`
-                // of `b: { … }: { k: … b.limit … for k in … }`) says of each field what it
+                // of `b[k: …]: … b.limit …`) says of each field what it
                 // says in the copy too: what the field kept is already what it says. Another
                 // works out what it says in a scope that may be gone, or from fields the copy
                 // changes.
@@ -6838,7 +6838,7 @@ impl Ev {
     }
 
     /// The name of the file whose value is a set of maps of the symbol `t`
-    /// (`{ k: v for [k, v] in [[Str, Int32]; _] }`, a map whose term is a symbol of its own).
+    /// (`Prices[k for [k, v] in [[Str, Int32]; _]]: v`, a map whose term is a symbol of its own).
     /// Of several names of one such set (`prices: Prices: {}`), the one the exported struct
     /// being lowered reads.
     pub fn map_set_name(&self, t: TermId) -> Option<String> {
@@ -6855,7 +6855,7 @@ impl Ev {
     }
 
     /// The symbols of the sets of maps in `v` (a map whose term is a symbol of its own, alone
-    /// or among the members of a union: `{ k: v for [k, v] in [[Str, Int32]; _] }`).
+    /// or among the members of a union: `Prices[k for [k, v] in [[Str, Int32]; _]]: v`).
     fn map_sets(&self, v: &V) -> Vec<TermId> {
         match v {
             V::Map(m) if matches!(self.cx.terms[m.term as usize], Term::Sym(_)) => vec![m.term],

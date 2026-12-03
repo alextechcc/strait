@@ -2885,7 +2885,7 @@ impl Lower<'_> {
     }
 
     /// The conditions that the struct's given fields said to be `in` a list that arrives
-    /// (`sel: in ids`, `sel: in [k for k: _ in users]`, `i: in 0..n`) are members of it, as
+    /// (`sel: in ids`, `sel: in [k for [k, _] in users]`, `i: in 0..n`) are members of it, as
     /// the evaluator tests a value against a set made with `in` (`fits_listed_res`).
     fn listed_conditions(&mut self, a: &Analysis, span: Span) -> Result<Vec<(Span, TermId)>, Error> {
         let mut out = Vec::new();
@@ -4349,7 +4349,7 @@ impl Lower<'_> {
                 }
                 // a struct of the file an exported struct reads, with a field nothing
                 // decides: an input it does not list
-                // a set of maps of the file (`users: { who: name for [who, name] in … }: {}`,
+                // a set of maps of the file (`users[who for [who, name] in …]: name; users: {}`,
                 // its value a symbol of its own): the value of that name, wherever it is
                 // read, so the input of that name when the struct has one
                 if let Some(n) = self.ev.map_set_name(t) {

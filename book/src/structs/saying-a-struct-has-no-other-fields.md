@@ -41,13 +41,14 @@ struct given as a field. Reading a field that is not there is the usual error
 ```graph
 Closed: {
     fields: {},
-    names:  [n for n: _ in fields],
-    value:  fields: { k: match k { in names => _, _ => never } for k in Str },
+    names:  [n for [n, _] in fields],
+    value:  fields,
+    value[k: Str]: match k { in names => _, _ => never },
 };
 ```
 
-`names` are the names `fields` writes, its computed fields included. `value` is `fields` narrowed by
-a rule about every name: a member whose name is one of `names` may be anything else
+`names` are the names `fields` writes, its computed fields included. `value` is `fields`, and
+two statements about one field both hold: the second narrows it by a rule about every name: a member whose name is one of `names` may be anything else
 `fields` says, and any other member is `never`. A field that is `never` has no value, so a
 struct given one is empty, and the rule is named in the error. A rule that says a name is
 `never` also says there is no field of that name: reading it is an error, as for any field
@@ -55,8 +56,7 @@ that is not there.
 
 Nothing new is in the core: structs stay open, and `Closed` is a definition any program
 could have written. A rule's names may be any set of texts that cannot be listed, `Str`
-narrowed as well: `{ k: never for k in Str: != "x": != "y" }` is the same rule written by
-hand.
+narrowed as well: `Point[k: Str: != "x": != "y"]: never` is the same rule written by hand.
 
 **Why `fields` is a field of its own.** It would be shorter to narrow by `Closed`
 directly, `Point: Closed: { x: Int32, y: Int32 }`, with `Closed` walking the value it

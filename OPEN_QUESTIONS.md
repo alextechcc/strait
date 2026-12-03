@@ -8866,7 +8866,7 @@ the event runtime's way to step such a rule once per new member of a topic, whic
 not rewritten and `Recurrence` stays, since rewriting them would make their Rust worse (TODO,
 "Question 144: what is left").
 
-## 145. One form for rules and comprehensions (raised by the designer, 2026-12-02; decided the same day, see the end)
+## 145. One form for rules and comprehensions (raised by the designer, 2026-12-02; decided the same day, see the end; built, branches `rules-d` and `old-forms`)
 
 *What it is.* After 143 (d) the language has two forms that say "for each of these, this":
 rules (`fib[n: Nat]: …`) and comprehensions (`[x * 2 for x in xs]`, `{ x: c[x] for x in xs }`).
@@ -8997,6 +8997,16 @@ forms above:
 - **Two statements about one key must agree** (choice 5 (a)); a walk with a worked-out key over an
   endless list does not build (choice 6 (a)).
 - Next, by the designer: "adapt the event handler system to take advantage of this".
+
+**Built (branches `rules-d` and `old-forms`, 2026-12-03).** Every use in the repository is in
+the decided form: rules `name[k: S]: T` (a rule over a set of lists `name[xs: [Int; _]]: …`,
+one in a chain two statements, the prelude's `Closed` `value: fields, value[k: Str]: …`), a
+struct's members by a walk `name[k for p in xs]: v` (braces of no name `{ self[k for …]: v }`),
+nested walks repeating `for`, a struct walked as `[k, v]` pairs (which read a value only where
+it is used, as `k: v` did). The old forms are refused with the new one in the help: a walk in
+braces and walks joined by a comma by both parsers, `for k: v in s` over a struct by the
+evaluator (`E-WALK`; over a list `x: P in xs` is the member narrowed). A walk in a key read as a
+value is refused too (question 153). Generated Rust is byte-identical.
 
 ## 147. A field of `None`, and what replaces `??` (raised by the designer, 2026-12-02; decided the same day; built, branch `no-silent-none`)
 
@@ -9302,3 +9312,44 @@ each computation, not a rename.
 
 *Recommendation:* (a), for the designer to confirm or change any one name (each is one
 name to change wherever it is written).
+
+## 153. A walk in a key read as a value, `x[k for p in xs]` (raised finishing 145 on branch `old-forms`, 2026-12-03; recommendation (a) taken)
+
+*What it is.* Question 145 put walks inside brackets only. After a name on a statement's left,
+a walk in the key gives the keys: `by_name[p.name for p in people]: p.age;` gives `by_name` a
+member for each person. The same text can be written where a value is read, not on a
+statement's left:
+
+```graph
+people:  [{ name: "ann", age: 3 }, { name: "bo", age: 5 }];
+by_name[p.name for p in people]: p.age;
+v:       by_name[p.name for p in people];   // ?
+```
+
+Both parsers read `v`'s key as the list the walk makes, so `v` is the member of `by_name` at
+the key `["ann", "bo"]`, which it has none of. Nothing in the text says a list is meant: on the
+left the same brackets mean "each of these keys", and a reader who sees them on the right
+expects the same, the members at each key (`[3, 5]`). Elsewhere a list written as a key has
+brackets of its own, `x[[a, b]]`, and a walk is a list written `[… for …]`, so the list key a
+walk makes is `x[[k for p in xs]]`.
+
+*What other languages do.* Python's `d[k for k in ks]` is a syntax error (a generator needs its
+own parentheses, `d[(k for k in ks)]`, and is then one key). NumPy reads `a[[0, 2]]` as the
+members at each position ("fancy indexing"), and `a[(0, 2)]` as one place. Haskell and Rust
+have no comprehension in an index. Mathematica's `Part[x, {1, 3}]` is the members at each.
+
+*Options.*
+- **(a) Refuse it where a value is read.** A walk in a key is only on a statement's left; a list
+  key a walk makes is written `x[[k for p in xs]]`. One meaning for the form, the one 145 gave
+  it, and the help says what to write. Cost: none in the repository (no program reads one).
+- **(b) The members at each key,** `[x[k] for p in xs]`, as NumPy's fancy indexing: reads like
+  the left. Cost: a second meaning of `x[…]` (one member, or a list of members) told by the
+  form of the key; and `[x[k] for p in xs]` already says it.
+- **(c) Keep today's reading** (the member at the list): one key, as any other index, but the
+  text says nothing of it and it reads as (b).
+
+*Recommendation:* (a). Taken (branch `old-forms`): the Rust parser refuses a walk in a key
+anywhere but a statement's left (`E-SYNTAX`, its help `x[[k for p in xs]]`), checked over the
+whole tree once a file is read; `parse.graph` refuses one not followed by the statement's `:`
+(so a chain `a: x[k for p in xs]: Int`, which the Rust parser refuses, it reads; no program
+writes one). Error corpus: "walk in a key read as a value".

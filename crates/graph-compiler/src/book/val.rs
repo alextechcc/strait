@@ -265,7 +265,7 @@ pub enum GenKind {
     /// The chars of a text, seen as a list: the text and two positions, with nothing laid
     /// out (`texts.rs`; DESIGN_TYPES §7, decided E).
     Chars(super::texts::CharsV),
-    /// `[e for p in xs, …]` whose members are worked out as they are read.
+    /// `[e for p in xs for …]` whose members are worked out as they are read.
     For {
         f: AstRef<ast::For>,
         env: Env,
@@ -532,7 +532,7 @@ pub enum Piece {
         name: Sym,
         op: super::library::ProvidedOp,
     },
-    /// A rule: `{ k: T for k in S }` with `S` a set of names that cannot be listed (`Str`,
+    /// A rule: `name[k: S]: T` with `S` a set of names that cannot be listed (`Str`,
     /// a regex). It writes no field; any field whose name is in `S` is also a `T`, read with
     /// `k` the field's name (section 7, "Rules").
     Rule(Rc<RuleV>),
@@ -1247,7 +1247,7 @@ pub enum Frame {
     Refined(Rc<BTreeSet<String>>),
     /// A `match` arm: the names its pattern makes.
     Local(Locals),
-    /// A name a `for` over a struct gives a member's value (`v` of `for k: v in s`): the
+    /// A name a `for` over a struct gives a member's value (`v` of `for [k, v] in s`): the
     /// field `field` of `of`, worked out when the name is read (a walk reads only the values
     /// it uses).
     Member { name: String, of: Rc<StructV>, field: String },

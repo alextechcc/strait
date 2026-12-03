@@ -22,7 +22,7 @@
 //   now; a comment whose author is no user any more is refused at `comments[0].author`, on
 //   every view; and "every comment by the same user" (`user: author`) shows the user, not
 //   editable;
-// - `selected: in [id for id: _ in users]` with `users` a map: a pick of the ids there are
+// - `selected: in [id for [id, _] in users]` with `users` a map: a pick of the ids there are
 //   now, in the cell and the tab; a user added is one more choice, and the output follows the
 //   pick; the user picked taken away, the pick is marked refused and keeps its value;
 // - an export's inputs are those it lists and those its fields read (`Out: { total: n + m }`
@@ -201,7 +201,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await tabRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad .vwhy').count() === 1), `${label}: on every view of it`);
   // ---- one of the ids a map has now (the reactive page's `selected`; named `people`, since
   // the `users` given above, a list, is kept for that name)
-  await program('people: { who: name for [who, name] in [[Str, Str]; _] }: {};\nselected: in [who for who: _ in people];\nLook: { people, selected, shown: (get: { from: people, at: selected }).value };\nLook.build.visible: true;\nLook.shown');
+  await program('people: { who: name for [who, name] in [[Str, Str]; _] }: {};\nselected: in [who for [who, _] in people];\nLook: { people, selected, shown: (get: { from: people, at: selected }).value };\nLook.build.visible: true;\nLook.shown');
   check(await until(async () => await cellRow("people").count() === 1 && await cellRow("selected").count() === 1), `${label}: people and selected have their controls`);
   const addUser = async (id, name) => {
     const row = cellRow("people").locator(".vrow.vnew");

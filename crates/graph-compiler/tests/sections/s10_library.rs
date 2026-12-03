@@ -196,20 +196,20 @@ fn struct_fields_and_keys() {
     let src = "point: { x: 3, y: 4 };\n";
     // (`keys` is gone, Q7)
     holds(
-        &format!("{src}ok: [k for k: _ in point] == [.self, .x, .y];"),
+        &format!("{src}ok: [k for [k, _] in point] == [.self, .x, .y];"),
         "ok",
     );
-    shows(&format!("{src}n: [k for k: _ in point].len;"), "n", "3");
+    shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "3");
     shows(&format!("{src}n: (data: {{ struct: point }}).names.len;"), "n", "2");
     shows(&format!("{src}v: [w for [_, w] in (data: {{ struct: point }}).value][1];"), "v", "4");
-    holds(&format!("{src}ok: [k for k: _ in point][1] == .x;"), "ok");
+    holds(&format!("{src}ok: [k for [k, _] in point][1] == .x;"), "ok");
 }
 
 #[test]
 fn fields_put_number_names_first_then_alphabetical() {
     holds(
-        "m: { k: v for [k, v] in [[.b, 1], [10, \"y\"], [.a, 3], [2, \"x\"]] };\n\
-         ok: [k for k: _ in m] == [2, 10, .a, .b, .self];",
+        "m[k for [k, v] in [[.b, 1], [10, \"y\"], [.a, 3], [2, \"x\"]]]: v;\n\
+         ok: [k for [k, _] in m] == [2, 10, .a, .b, .self];",
         "ok",
     );
 }
@@ -218,7 +218,7 @@ fn fields_put_number_names_first_then_alphabetical() {
 fn fields_of_a_struct_with_computed_fields() {
     // OPEN_QUESTIONS 7, decided: `fields` lists every field, computed ones too
     holds(
-        "room: { w: 3, h: 4, area: w * h };\nok: [k for k: _ in room] == [.area, .h, .self, .w];",
+        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room] == [.area, .h, .self, .w];",
         "ok",
     );
 }
@@ -539,7 +539,7 @@ fn library_tags_are_distinct() {
 #[test]
 fn map_from_pairs_the_compiler_can_see() {
     shows(
-        "m: { k: v for [k, v] in [[.a, 1], [.b, 2]] };\nx: (get: { from: m, at: .b }).value;",
+        "m[k for [k, v] in [[.a, 1], [.b, 2]]]: v;\nx: (get: { from: m, at: .b }).value;",
         "x",
         "2",
     );
@@ -570,7 +570,7 @@ fn a_set_made_from_a_list_that_ends_can_be_walked() {
     );
     shows(&format!("{src}n: seen.len;"), "n", "3");
     shows(
-        &format!("{src}w: [[n, s] for n in (in [1, 1, 2]).members, s: \"bo\" in seen.members];"),
+        &format!("{src}w: [[n, s] for n in (in [1, 1, 2]).members for s: \"bo\" in seen.members];"),
         "w",
         "[[1, \"bo\"], [2, \"bo\"]]",
     );
@@ -605,14 +605,14 @@ fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
 fn in_keys_is_the_set_of_names() {
     // a map's keys, with `in`: a set of the names
     // (`keys` is gone, Q7: the names are the first of each pair of `fields`)
-    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { name: None for name in names };\nSeen: in [k for k: _ in m];\n";
+    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm[name for name in names]: None;\nSeen: in [k for [k, _] in m];\n";
     holds(&format!("{src}x: Seen: \"bo\";\nok: x == \"bo\";"), "ok");
     fails(&format!("{src}x: Seen: \"cy\";"), "x");
 }
 
 #[test]
 fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
-    let src = "s: { incoming: [[Str, F64]; _],\n     rates: { k: v for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0f64, m => match (get: { from: m, at: \"usd\" }).value { Missing => 0.0f64, x => x } } };\n";
+    let src = "s: { incoming: [[Str, F64]; _],\n     rates[k for [k, v] in incoming]: v,\n     use: match rates { NotUnique => 0.0f64, m => match (get: { from: m, at: \"usd\" }).value { Missing => 0.0f64, x => x } } };\n";
     let t = type_of(src, "s.rates");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
     // (`incoming` nobody narrows is its set, OPEN_QUESTIONS 95: each arm takes its part, #123)
@@ -691,7 +691,7 @@ fn an_ordered_map_keeps_the_order_the_pairs_were_added_in() {
 
 #[test]
 fn an_ordered_map_with_two_values_for_one_key_has_at_not_unique() {
-    // the rule of `{ k: v for [k, v] in pairs }`: one name with two values is `NotUnique`
+    // the rule of `m[k for [k, v] in pairs]: v`: one name with two values is `NotUnique`
     let src = "m: OrderedMap: { pairs: [[\"a\", 1], [\"b\", 3], [\"a\", 2]] };\n";
     shows(&format!("{src}v: m.at;"), "v", "NotUnique");
     shows(&format!("{src}v: m.keys;"), "v", "[\"a\", \"b\", \"a\"]");

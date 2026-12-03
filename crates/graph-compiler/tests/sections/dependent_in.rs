@@ -25,9 +25,10 @@ fn show(src: &str, name: &str) -> String {
 const IDS: &str = "ids: [Str; _];\nselected: in ids;\n";
 
 const USERS: &str = "UserId: Str: r\"u[0-9]+\";
-users: { who: name for [who, name] in [[UserId, Str]; _] }: {};
-selected: in [k for k: _ in users];
-comments: [{ author: in [k for k: _ in users], words: Str }; _];
+users[who for [who, name] in [[UserId, Str]; _]]: name;
+users: {};
+selected: in [k for [k, _] in users];
+comments: [{ author: in [k for [k, _] in users], words: Str }; _];
 ";
 
 #[test]
@@ -61,7 +62,7 @@ fn the_names_of_a_map_given_later_are_a_set() {
     assert_eq!(show(&ok, "comments"), "[{ author: \"u1\", words: \"hi\" }]");
     // an id that is well formed but nobody's
     let why = refusal(&format!("{given}selected: \"u7\";"));
-    assert!(why.contains("`\"u7\"`") && why.contains("`in [k for k: _ in users]`"), "{why}");
+    assert!(why.contains("`\"u7\"`") && why.contains("`in [k for [k, _] in users]`"), "{why}");
     let why = refusal(&format!("{given}comments: [{{ author: \"u9\", words: \"hi\" }}];"));
     assert!(why.contains("comments[0].author") && why.contains("`\"u9\"`"), "{why}");
     // a user taken away with the comment that names them
@@ -74,7 +75,7 @@ fn in_takes_a_list_and_a_struct_is_not_one() {
     // the names of a map are walked out of it; `in users` is not its names
     let why = refusal("users[who: Str]: Str;\nselected: in users;");
     assert!(why.starts_with("E-NOT-LIST"), "{why}");
-    assert!(why.contains("in [k for k: _ in s]"), "{why}");
+    assert!(why.contains("in [k for [k, _] in s]"), "{why}");
 }
 
 #[test]

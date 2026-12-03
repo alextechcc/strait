@@ -450,7 +450,7 @@ const FORM: &str = "Small: id;\nLarge: id;\nCircle: { r: F64 };\nSquare: { side:
 
 /// `FORM` with a map and a set held as data among its fields.
 fn form_with_maps() -> String {
-    let maps = "Prices: { k: v for [k, v] in [[Str, Int32]; _] };\n";
+    let maps = "Prices[k for [k, v] in [[Str, Int32]; _]]: v;\n";
     maps.to_string()
         + &FORM.replace(
             "note:  Str | None;",
@@ -612,7 +612,7 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
     assert_eq!(s["value"]["set"], "Int32");
     assert_eq!(
         t["inputs"]["prices"]["start"],
-        "{ k: v for [k, v] in [] }"
+        "{ self[k for [k, v] in []]: v }"
     );
     // as the editor writes it
     let t = tree(
@@ -620,7 +620,7 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
         &mut sid,
         json!([[
             "prices",
-            "{ k: v for [k, v] in [[\"tea\", 3], [\"jam\", 4]] }",
+            "{ self[k for [k, v] in [[\"tea\", 3], [\"jam\", 4]]]: v }",
             "value"
         ]]),
     );
@@ -631,14 +631,14 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
         &mut sid,
         json!([[
             "prices",
-            "{ k: v for [k, v] in [[\"tea\", 2.5f64]] }",
+            "{ self[k for [k, v] in [[\"tea\", 2.5f64]]]: v }",
             "value"
         ]]),
     );
     assert!(t["refused"].is_string(), "{t}");
     // a set held as data: member rows (the page refuses a member twice before sending)
     let mut sid = None;
-    let src = "Seen: { m: None for [m] in [[Str]; _] };\nseen: Seen: {};\nvisits: { seen, count: 1 };";
+    let src = "Seen[m for [m] in [[Str]; _]]: None;\nseen: Seen: {};\nvisits: { seen, count: 1 };";
     let r = run(&app, &mut sid, &[("1", src)]);
     assert_eq!(r["results"][0]["error"], false, "{r}");
     let t = tree(&app, &mut sid, json!([]));
@@ -650,7 +650,7 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
         &mut sid,
         json!([[
             "seen",
-            "{ m: None for m in [\"ann\", \"bo\"] }",
+            "{ self[m for m in [\"ann\", \"bo\"]]: None }",
             "value"
         ]]),
     );
@@ -670,7 +670,7 @@ fn a_map_given_a_name_twice_is_not_taken() {
         &mut sid,
         json!([[
             "prices",
-            "{ k: v for [k, v] in [[\"tea\", 3], [\"tea\", 4]] }",
+            "{ self[k for [k, v] in [[\"tea\", 3], [\"tea\", 4]]]: v }",
             "value"
         ]]),
     );

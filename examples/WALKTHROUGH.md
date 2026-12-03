@@ -469,7 +469,7 @@ The pattern may take a member apart, and two `in` parts give every combination:
 ```
 pairs: [[1, "one"], [2, "two"]];
 words: [word for [_, word] in pairs];
-grid:  [[x, y] for x in 0..2, y in 0..2];
+grid:  [[x, y] for x in 0..2 for y in 0..2];
 ```
 
 ```
@@ -503,7 +503,7 @@ In braces, a `for` writes a struct instead of a list. Each `[name, value]` pair 
 field:
 
 ```
-place: { n: i for [i, n] in names.sorted.enumerated };
+place[n for [i, n] in names.sorted.enumerated]: i;
 ```
 
 ```

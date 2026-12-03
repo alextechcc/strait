@@ -131,7 +131,7 @@ fn literals_and_words() {
 #[test]
 fn lists_braces_walks_and_matches() {
     agrees("a: [1, 2, ..rest];\nb: [x, ..xs, y];\nc: [Int32; _];\nd: [x * 2 for x in xs];\n");
-    agrees("e: { x: 1, y, id, ..p };\nf: { k: v for k: v in s };\nT: id;\nU: { id, x: Int32 };\n");
+    agrees("e: { x: 1, y, id, ..p };\nf[k for [k, v] in s]: v;\nT: id;\nU: { id, x: Int32 };\n");
     agrees("g: match n { 0 => \"zero\", n: > 0 => \"pos\", _ => \"neg\" };\nh: match p { { x, y: 0 } => x, [a, ..] => a, _ => 0 };\n");
 }
 
@@ -155,7 +155,7 @@ fn a_pattern_begins_a_statements_path() {
 #[test]
 fn quoted_names_and_words_before_a_colon() {
     agrees("a: { \"data-row\": 4, \"title\": 1, for: 2, match: 3, id: 4 };\n\"x-y\": 5;\nfor: 6;\nextern: 7;\n");
-    agrees("b: a.\"data-row\" + a.for;\nc: .\"x-y\";\nd: { \"k\": v for v in xs };\ne: match p { { \"data-row\": r } => r, _ => 0 };\n");
+    agrees("b: a.\"data-row\" + a.for;\nc: .\"x-y\";\nd[\"k\" for v in xs]: v;\ne: match p { { \"data-row\": r } => r, _ => 0 };\n");
 }
 
 #[test]

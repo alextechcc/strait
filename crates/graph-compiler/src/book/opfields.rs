@@ -246,14 +246,14 @@ impl Ev {
     /// the union `a.name | b.name` leaves nothing (section 9).
     pub(crate) fn field_answer(&mut self, side: &V, name: &str, a: &V, b: &V, span: Span) -> R<V> {
         // notation is read from what the program writes, never from data: a field that is
-        // only a value given to the struct (an entry of a `for` in braces, a map's name) is
+        // only a value given to the struct (a member a walk gave it, a map's name) is
         // data, so `+` does not read an `add` that came as a pair (section 10)
         if let V::Struct(sv) = side {
             if sv.has(name) && !written_field(sv, name) {
                 return err(
                     "E-NO-FIELD",
                     span,
-                    format!("this struct's `{name}` is data, a value it was given (a pair of a `for` in braces), so it is no operator: operators are read only from fields written in braces (section 10)"),
+                    format!("this struct's `{name}` is data, a value it was given (a pair a walk gave it), so it is no operator: operators are read only from fields written in braces (section 10)"),
                 );
             }
         }

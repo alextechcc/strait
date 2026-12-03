@@ -138,8 +138,8 @@ Todo: EventHandler: Component: {
         for e: StartEdit | SaveEdit | (EditKey: { value: "Escape" }) in events
     ] { [_: StartEdit, ..] => true, _ => false },
     deleted: events is [.., _: Destroy, ..] or [
-        saved for saved: SaveEdit in events,
-        keep in match saved.value.trim { "" => [saved], _ => [] },
+        saved for saved: SaveEdit in events
+        for keep in match saved.value.trim { "" => [saved], _ => [] },
     ].len > 0,
     view: li: {
         class: match editing {
@@ -271,8 +271,8 @@ Todos: EventHandler: Component: {
         [k, Todo: { id: id[k], added: n.value.trim }] for [
             k,
             n: NewTodo,
-        ] in events.reversed.enumerated,
-        keep in match n.value.trim { "" => [], _ => [n] },
+        ] in events.reversed.enumerated
+        for keep in match n.value.trim { "" => [], _ => [n] },
     ] },
     todos: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in added.pairs] },
     left: [t for t: { done: false } in todos.values].len,

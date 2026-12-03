@@ -37,10 +37,11 @@ operators.mul[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
-        dims: {
-            k: x + y for [k, x] in (data: { struct: a.dims }).value,
-            [k, y] in (data: { struct: b.dims }).value,
-        },
+        dims[
+            k
+            for [k, x] in (data: { struct: a.dims }).value
+            for [k, y] in (data: { struct: b.dims }).value
+        ]: x + y,
         scale:      a.unit.scale * b.unit.scale,
         offset:     0,
         short_name: f"{a.unit.short_name}·{b.unit.short_name}",
@@ -62,10 +63,11 @@ operators.div[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
-        dims: {
-            k: x - y for [k, x] in (data: { struct: a.dims }).value,
-            [k, y] in (data: { struct: b.dims }).value,
-        },
+        dims[
+            k
+            for [k, x] in (data: { struct: a.dims }).value
+            for [k, y] in (data: { struct: b.dims }).value
+        ]: x - y,
         scale:      a.unit.scale / b.unit.scale,
         offset:     0,
         short_name: f"{a.unit.short_name}/{b.unit.short_name}",
@@ -82,7 +84,7 @@ operators.div[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [n, b] => Quantity: {
     unit: {
-        dims:       { k: 0 - y for [k, y] in (data: { struct: b.dims }).value },
+        dims[k for [k, y] in (data: { struct: b.dims }).value]: 0 - y,
         scale:      1 / b.unit.scale,
         offset:     0,
         short_name: f"1/{b.unit.short_name}",

@@ -911,11 +911,63 @@ error[E-WALK]: a struct is walked as its fields, each a name and a value: `for [
 
 zeros: { [k, 0] for k in in ["a", "b"] };
 
-error[E-SYNTAX]: a `for` in braces writes a field for each member, `name: value`: `{ k: v * 2 for k: v in point }`
- --> program.graph:1:10
+error[E-SYNTAX]: a walk gives a struct its members after the struct's name, not in braces
+ --> program.graph:1:8
   |
 1 | zeros: { [k, 0] for k in in ["a", "b"] };
-  |          ^^^^^^
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `name[k for …]: v`, a statement or a field; in braces with no name of their own, `{ self[k for …]: v }`
+
+
+## walk in braces
+
+point: { x: 3, y: 4 };
+twice: { k: v * 2 for [k, v] in (data: { struct: point }).value };
+
+error[E-SYNTAX]: a walk gives a struct its members after the struct's name, not in braces
+ --> program.graph:2:8
+  |
+2 | twice: { k: v * 2 for [k, v] in (data: { struct: point }).value };
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `name[k for …]: (v * 2)`, a statement or a field; in braces with no name of their own, `{ self[k for …]: (v * 2) }`
+
+
+## walks joined by a comma
+
+grid: [[x, y] for x in 0..3, y in 0..2];
+
+error[E-SYNTAX]: a walk inside a walk repeats `for`; a `,` does not join them
+ --> program.graph:1:28
+  |
+1 | grid: [[x, y] for x in 0..3, y in 0..2];
+  |                            ^
+  = help: write `for` in place of the `,`: `[m for part in parts for m in part]`
+
+
+## struct walked as k: v
+
+point: { x: 3, y: 4 };
+names: [k for k: _ in point];
+
+error[E-WALK]: a struct is walked as its `[name, value]` pairs, and `k: v` is a member narrowed, not a pair
+ --> program.graph:2:15
+  |
+2 | names: [k for k: _ in point];
+  |               ^^^^^^^^^^^^^
+  = help: write the pair: `for [k, _] in …`
+
+
+## walk in a key read as a value
+
+m[k for k in ["a", "b"]]: 1;
+v: m[k for k in ["a", "b"]];
+
+error[E-SYNTAX]: a walk in a key gives the keys on a statement's left (`name[k for p in xs]: v`), and is read nowhere else
+ --> program.graph:2:5
+  |
+2 | v: m[k for k in ["a", "b"]];
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: a key that is a list made by a walk is written in brackets of its own: `x[[k for p in xs]]`
 
 
 ## misspelt id in a pattern
@@ -1035,13 +1087,13 @@ error[E-SYNTAX]: a `for` keeps the members its pattern fits, and takes no condit
 
 ## rule written wrongly
 
-R: { k: Int for k: != "a" in Str };
+R[k for k: != "a" in Str]: Int;
 
-error[E-RULE]: a `for` in braces over a set that is not walked writes no field: it says what the member at any key in the set is, written `{ k: T for k in S }`: `k` is a name
- --> program.graph:1:17
+error[E-RULE]: a walk over a set that is not walked gives no member: a rule says what the member at any key in the set is, written `name[k: S]: T`: `k` is a name
+ --> program.graph:1:9
   |
-1 | R: { k: Int for k: != "a" in Str };
-  |                 ^^^^^^^^^
+1 | R[k for k: != "a" in Str]: Int;
+  |         ^^^^^^^^^
 
 
 ## value that needs itself

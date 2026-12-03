@@ -18,7 +18,7 @@ field of a list. With `xs`, `ys` lists, `xss` a list of lists, and `a`, `b`, `d`
 | the three largest | `xs.sorted.reversed[..3]` |
 | the smaller of two values; the larger | `[a, b].min`; `[a, b].max` |
 | two lists as one | `[..xs, ..ys]` |
-| a list of lists as one list | `[m for part in xss, m in part]` |
+| a list of lists as one list | `[m for part in xss for m in part]` |
 | the sum of the squares | `[x * x for x in xs].sum` |
 | every fifth number up to 20 | `[i * 5 for i in 0..=4]` |
 | a whole number from 1 to 6 | `1..=6` |

@@ -26,7 +26,8 @@ UserId: Str: r"u[0-9]+";
 /// A user's name: not empty.
 UserName: Str: != "";
 /// Every user: a name by id (a field per id, so each id once).
-users: { who: name for [who, name] in [[UserId, UserName]; _] }: {};
+users[who for [who, name] in [[UserId, UserName]; _]]: name;
+users: {};
 /// Each comment: its author, one of the users' ids, and the words.
 comments: [{ author: in (data: { struct: users }).names, words: Str }; _];
 /// The user being looked at: one of the users' ids.

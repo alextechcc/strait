@@ -151,7 +151,7 @@ fn what_a_widget_cannot_show_is_checked_live() {
 #[test]
 fn a_set_a_map_is_made_from_is_no_input() {
     let app = app();
-    let program = "UserId: Str: r\"u[0-9]+\";\nUserName: Str: != \"\";\nusers: { who: name for [who, name] in [[UserId, UserName]; _] }: {};\nselected: UserId;\ncomments: [{ author: UserId, words: Str }; _];\nshown: (get: { from: users, at: selected }).value;\nk: comments.len;\n";
+    let program = "UserId: Str: r\"u[0-9]+\";\nUserName: Str: != \"\";\nusers[who for [who, name] in [[UserId, UserName]; _]]: name;\nusers: {};\nselected: UserId;\ncomments: [{ author: UserId, words: Str }; _];\nshown: (get: { from: users, at: selected }).value;\nk: comments.len;\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
     let paths: Vec<&str> = f["inputs"].as_array().unwrap().iter().filter_map(|i| i["path"].as_str()).collect();
@@ -168,7 +168,7 @@ fn a_set_a_map_is_made_from_is_no_input() {
 #[test]
 fn a_pick_of_the_names_a_map_has_now_follows_the_map() {
     let app = app();
-    let program = "UserId: Str: r\"u[0-9]+\";\nusers: { who: name for [who, name] in [[UserId, Str]; _] }: {};\n\
+    let program = "UserId: Str: r\"u[0-9]+\";\nusers[who for [who, name] in [[UserId, Str]; _]]: name;\nusers: {};\n\
                    selected: in (data: { struct: users }).names;\ncomments: [{ author: in (data: { struct: users }).names, words: Str }; _];\n\
                    shown: (get: { from: users, at: selected }).value;\ncount: comments.len;\n";
     let mut sid = notebook(&app, program);

@@ -32,7 +32,7 @@ repl_found: { file: ToolFile, text: Str, at: SyntaxPos, d: ToolDef,
     shown: ToolCard: (tool_card: { file, text, d }).value,
     value: {
         def: (repl_def: { d }).value,
-        here: [q for q: { path: == file.path } in d.places, x in (tool_holds_list: { p: q.place, at }).value].len > 0,
+        here: [q for q: { path: == file.path } in d.places for x in (tool_holds_list: { p: q.place, at }).value].len > 0,
         uses: [..[{ place: p, defines: true } for p in refs.defines], ..[{ place: p, defines: false } for p in refs.reads]],
         card: { doc: shown.doc, sets: shown.sets, definition: shown.definition, tests: shown.tests, steps: shown.steps },
     },

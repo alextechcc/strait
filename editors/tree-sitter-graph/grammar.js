@@ -76,7 +76,7 @@ module.exports = grammar({
     _field_12: $ => seq(field('base', $._rank_12), '.', field('name', choice(reserved('any_word', $.name), $.quoted))),
     _index_12: $ => seq(field('base', $._rank_12), '[', field('index', $._index), ']'),
 
-    _index: $ => choice($._rank_1, $.slice_to),
+    _index: $ => choice($._rank_1, $.slice_to, $.key_walk),
     slice_to: $ => seq(choice('..', '..='), field('to', $._rank_9)),
     _primary: $ => choice($.numeral, $.quoted, alias($._escaped_quoted, $.quoted), $.regex, $.template, $.name,
       $.truth, $.anything, $.nothing, $.identity, $.outer, $.field_name, $.parenthesized, $.list, $.repeated,
@@ -106,9 +106,8 @@ module.exports = grammar({
     list: $ => seq('[', optional(sep1(choice($._rank_1, $.spread))), ']'),
     spread: $ => seq('..', optional(field('list', $._rank_1))),
     repeated: $ => seq('[', sep1(choice($._rank_1, $.spread)), ';', field('count', $._rank_1), ']'),
-    walk: $ => choice(
-      seq('[', field('body', $._rank_1), 'for', sep1($.clause), ']'),
-      seq('{', field('body', $.entry), 'for', sep1($.clause), '}')),
+    walk: $ => seq('[', field('body', $._rank_1), repeat1(seq('for', $.clause)), optional(','), ']'),
+    key_walk: $ => seq(field('key', $._rank_1), repeat1(seq('for', $.clause)), optional(',')),
     clause: $ => seq(field('pattern', $._rank_1), 'in', field('list', $._rank_1)),
     braces: $ => seq('{', optional(sep1(choice($.entry, $.shorthand, $.copy))), '}'),
     entry: $ => seq(field('left', choice($._rank_2, $._keyword_name)), ':', field('right', $._rank_1)),

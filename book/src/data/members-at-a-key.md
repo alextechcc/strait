@@ -163,7 +163,7 @@ any field (`r.before.total` is 9).
 
 A list's members are at its positions, `rest` that many times and then `first`
 ([Lists](lists.md)): a list is made with `Cons` and `Empty`, not with a rule, and `xs[i]`
-reads it as before. A `for` in braces over a list or a range that ends still writes one
+reads it as before. A walk after a name over a list or a range that ends still writes one
 field for each member ([Walking with for](../for/structs.md)); a rule is a `for` over a
 set that is not walked.
 

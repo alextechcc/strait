@@ -214,9 +214,58 @@ fn parse_items(ts: TokenStream) -> R<Program> {
         }
         items.push(item);
     }
+    for item in &items {
+        if let Item::Statement(s) = item {
+            let mut at = None;
+            s.each_expr(&mut |e| key_walk_as_value(e, &mut at));
+            if let Some(span) = at {
+                return Err(key_walk_error(span));
+            }
+        }
+    }
     let lines = p.file_docs.borrow();
     let doc = (!lines.is_empty()).then(|| lines.join("\n"));
     Ok(Program { items, doc, silences: Vec::new(), parts: Vec::new() })
+}
+
+/// `{ e for … }` and `{ k: v for … }`, a walk written in braces (refused since OPEN_QUESTIONS
+/// 145): the members a walk gives a struct are written after the struct's name.
+fn struct_walk_error(span: Span, key: &Expr, value: Option<&Expr>) -> Error {
+    // (as written: the parentheses `Display` puts around an operator's group left off the whole)
+    let plain = |e: &Expr| match &e.kind {
+        ExprKind::Binary { .. } => e.to_string().strip_prefix('(').and_then(|t| t.strip_suffix(')')).map(str::to_string).unwrap_or_else(|| e.to_string()),
+        _ => e.to_string(),
+    };
+    let (key, value) = match value {
+        Some(v) => (plain(key), plain(v)),
+        None => ("k".to_string(), "v".to_string()),
+    };
+    Error::new("E-SYNTAX", span, "a walk gives a struct its members after the struct's name, not in braces").with_help(format!(
+        "write `name[{key} for …]: {value}`, a statement or a field; in braces with no name of their own, `{{ self[{key} for …]: {value} }}`"
+    ))
+}
+
+/// A walk in a key anywhere but a statement's left (`x[k for p in xs]` read as a value): the
+/// first such place. On a statement's left the walk gives the keys (`name[k for p in xs]: v`)
+/// and is no index any more; anywhere else a key is one value, and a list made by a walk is
+/// written in brackets of its own, `x[[k for p in xs]]` (OPEN_QUESTIONS 153).
+fn key_walk_as_value(e: &Expr, at: &mut Option<Span>) {
+    if at.is_none() {
+        if let ExprKind::Index { index, .. } = &e.kind {
+            if matches!(&index.kind, ExprKind::ListFor(f) if f.fields) {
+                *at = Some(index.span);
+            }
+        }
+    }
+}
+
+fn key_walk_error(span: Span) -> Error {
+    Error::new(
+        "E-SYNTAX",
+        span,
+        "a walk in a key gives the keys on a statement's left (`name[k for p in xs]: v`), and is read nowhere else",
+    )
+    .with_help("a key that is a list made by a walk is written in brackets of its own: `x[[k for p in xs]]`")
 }
 
 /// Parses a program from its text. `//` comments are dropped by the Rust tokenizer, except
@@ -235,6 +284,11 @@ pub fn parse_expr_str(src: &str) -> R<Expr> {
     let mut p = Parser::top(ts);
     let e = p.expr().map_err(with_hint_as_help)?;
     p.done("after the expression").map_err(with_hint_as_help)?;
+    let mut at = None;
+    e.each(&mut |x| key_walk_as_value(x, &mut at));
+    if let Some(span) = at {
+        return Err(key_walk_error(span));
+    }
     Ok(e)
 }
 
@@ -775,8 +829,16 @@ impl Parser {
             let span = join(first.span, right.span);
             let right = match key {
                 // `by_name[p.name for p in people]: p.age`: one key for each member walked, the
-                // walk in braces it is (a field for each)
-                Some(Expr { kind: ExprKind::ListFor(f), .. }) => {
+                // walk it is, a member for each
+                Some(Expr { kind: ExprKind::ListFor(f), .. }) if f.fields => {
+                    if let Some(at) = bare_id(&right) {
+                        return Err(Error::new(
+                            "E-ID-KEY",
+                            at,
+                            "a bare `id` inside a `for` would be one id for every member: give each member a key of its own with `id[k]`",
+                        )
+                        .with_help("write `id[k]` with a key `k` that stays with the member, such as `id[n]` in `[Row: { id: id[n] } for n in …]`"));
+                    }
                     let body_span = join(f.body.span, right.span);
                     let body = mk(ExprKind::List { items: vec![*f.body, right], rest: None }, body_span);
                     mk(ExprKind::StructFor(For { body: Box::new(body), fields: true, clauses: f.clauses }), span)
@@ -1257,9 +1319,11 @@ impl Parser {
             ));
         }
         let i = sp.expr()?;
-        // `name[k for p in xs]`: the keys a walk gives (OPEN_QUESTIONS 145)
+        // `name[k for p in xs]`: the keys a walk gives (OPEN_QUESTIONS 145), marked by `fields`
+        // apart from a list a walk makes written as the key, `x[[k for p in xs]]`
         let i = if sp.is_word("for") {
-            let f = sp.for_rest(i)?;
+            let mut f = sp.for_rest(i)?;
+            f.fields = true;
             mk(ExprKind::ListFor(f), gspan)
         } else {
             i
@@ -1500,10 +1564,7 @@ impl Parser {
             } else {
                 let e = self.statement_head()?;
                 if entries.is_empty() && self.is_word("for") {
-                    return err(
-                        e.span,
-                        "a `for` in braces writes a field for each member, `name: value`: `{ k: v * 2 for k: v in point }`",
-                    );
+                    return Err(struct_walk_error(gspan, &e, None));
                 }
                 // `{ name }`: the field `name` and the word `name` around the braces are one
                 // value, `name: ^name` (section 3); `{ id }` is `id: id`
@@ -1541,19 +1602,10 @@ impl Parser {
                 }
                 let written = e.clone();
                 let mut st = self.statement_after(e)?;
-                // `{ k: v for … }`: a field for each member, the name `k` read, not written
+                // `{ k: v for … }`, the walk in braces OPEN_QUESTIONS 145 replaced: the walk is
+                // written after a name, `name[k for …]: v`
                 if entries.is_empty() && self.is_word("for") {
-                    let span = join(written.span, st.right.span);
-                    let body = mk(
-                        ExprKind::List {
-                            items: vec![written, st.right],
-                            rest: None,
-                        },
-                        span,
-                    );
-                    let mut f = self.for_rest(body)?;
-                    f.fields = true;
-                    return Ok(mk(ExprKind::StructFor(f), gspan));
+                    return Err(struct_walk_error(gspan, &written, Some(&st.right)));
                 }
                 st.doc = doc;
                 entries.push(Entry::statement(st));
@@ -1580,6 +1632,10 @@ impl Parser {
     fn for_rest(&mut self, body: Expr) -> R<For> {
         self.pos += 1; // `for`
         let mut clauses = Vec::new();
+        // a `,` after a part, before another (`for a in xs, b in ys`): walks inside one another
+        // repeat `for` (OPEN_QUESTIONS 145); refused once what follows is read as a part, so
+        // a condition there is told as one
+        let mut comma: Option<Span> = None;
         loop {
             if self.at_end() {
                 if clauses.is_empty() {
@@ -1587,6 +1643,7 @@ impl Parser {
                 }
                 break;
             }
+            let comma_before = comma.take();
             let start = self.span();
             let e = self.head()?;
             // `k: v in s`: the fields of a struct, each its name and its value
@@ -1613,15 +1670,13 @@ impl Parser {
                         fields: true,
                         member: Some(member),
                     });
+                    if let Some(at) = comma_before {
+                        return Err(Self::comma_walk_error(at));
+                    }
                     if self.eat_word("for") {
                         continue;
                     }
-                    if !self.eat_comma() && !self.at_end() {
-                        return err(
-                            self.span(),
-                            format!("expected `,` between the parts of a `for`, found {}", self.describe()),
-                        );
-                    }
+                    comma = self.part_end()?;
                     continue;
                 }
                 let span = join(e.span, v.span);
@@ -1665,10 +1720,15 @@ impl Parser {
                     fields: false,
                     member: None,
                 });
+                if let Some(at) = comma_before {
+                    return Err(Self::comma_walk_error(at));
+                }
                 // a walk inside a walk repeats `for`
                 if self.eat_word("for") {
                     continue;
                 }
+                comma = self.part_end()?;
+                continue;
             } else if clauses.is_empty() {
                 return err(
                     self.span(),
@@ -1682,15 +1742,6 @@ impl Parser {
                     self.span(),
                     format!(
                         "expected `in` or a condition `value: set` in the `for`, found {}",
-                        self.describe()
-                    ),
-                );
-            }
-            if !self.eat_comma() && !self.at_end() {
-                return err(
-                    self.span(),
-                    format!(
-                        "expected `,` between the parts of a `for`, found {}",
                         self.describe()
                     ),
                 );
@@ -1709,6 +1760,28 @@ impl Parser {
             fields: false,
             clauses,
         })
+    }
+
+    /// After a part of a `for`: the end of the brackets, or a `,` (the place of one before
+    /// more, which the caller refuses once it reads what follows as a part).
+    fn part_end(&mut self) -> R<Option<Span>> {
+        if self.at_end() {
+            return Ok(None);
+        }
+        if self.at(",") {
+            let at = self.span();
+            self.pos += 1;
+            return Ok((!self.at_end()).then_some(at));
+        }
+        err(
+            self.span(),
+            format!("expected `for` or the end of the walk, found {}", self.describe()),
+        )
+    }
+
+    fn comma_walk_error(at: Span) -> Error {
+        Error::new("E-SYNTAX", at, "a walk inside a walk repeats `for`; a `,` does not join them")
+            .with_help("write `for` in place of the `,`: `[m for part in parts for m in part]`")
     }
 
     /// After `match`: the value looked at, then the arms in braces.
@@ -1853,7 +1926,7 @@ pub(crate) fn list_of_parts(parts: Vec<Part<Expr>>, span: Span) -> Expr {
 }
 
 /// `[a, ..xs, b, ..ys]` with a `..` before the end: short for the walk that writes the
-/// members of each part in turn, `[m for part in [[a], xs, [b], ys], m in part]` (section 4).
+/// members of each part in turn, `[m for part in [[a], xs, [b], ys] for m in part]` (section 4).
 /// The names it makes cannot be written in a program, so they hide nothing.
 fn spread(parts: Vec<Expr>, span: Span) -> Expr {
     let name = |n: &str| Name {
@@ -2139,8 +2212,8 @@ fn text_literal(s: &str, span: Span) -> R<Option<String>> {
 /// name the last walk makes; otherwise the two ways a pattern says it.
 fn filter_help(clauses: &[Clause], st: &Statement) -> String {
     let general = "write the test as the pattern of what is walked: `[x for x: % 2 == 0 in xs]`, \
-`[v for \"body\": v in s]`, `[e for e: { done: false } in items]`; a later pattern \
-may read an earlier walked name: `for a in xs, b: > a in ys`; any other test is a pattern \
+`[v for [\"body\", v] in s]`, `[e for e: { done: false } in items]`; a later pattern \
+may read an earlier walked name: `for a in xs for b: > a in ys`; any other test is a pattern \
 on a list that holds its result: `[x for [x, true] in [[x, test] for x in xs]]`";
     let Some(Clause { pattern, list, .. }) = clauses.last() else {
         return general.to_string();

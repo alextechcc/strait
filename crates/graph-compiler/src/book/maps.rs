@@ -1,7 +1,7 @@
 //! Maps whose field names arrive while the program runs (book section 10, "Values that may
 //! be missing, maps and sets").
 //!
-//! `{ k: v for [k, v] in incoming }` with `incoming` from Rust is a map or the tag
+//! `rates[k for [k, v] in incoming]: v` with `incoming` from Rust is a map or the tag
 //! `NotUnique`, decided as the program runs. The map is kept as a run-time term of the
 //! runtime's `Map` (`Desc::MapT`): only the names that arrive are in it. Fields known when
 //! compiling (`{ unit: "km" }: rates`) are not stored; they are kept beside the term.

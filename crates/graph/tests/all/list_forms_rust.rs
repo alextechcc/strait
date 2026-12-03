@@ -314,7 +314,7 @@ mod chosen {
             spread: [..match n { 0 => [], _ => [x] }, y],
             // walked, and a later `in` part that walks one
             walked: [m * 2 for m in match on { true => [x], false => [x, y] }],
-            later: [[a, b] for a in [1, 2], b in match on { true => [], false => [a + x] }],
+            later: [[a, b] for a in [1, 2] for b in match on { true => [], false => [a + x] }],
         };
         chosen.build.visible: true;
     }

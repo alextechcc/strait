@@ -63,7 +63,7 @@ Interaction: { name: Str, value: Str };
 
 Element: Html: {
     element: Str,
-    self: f"<{element}{(attrs_of: { el: ^self }).attrs}>{[inside for \"body\": inside in self]}</{element}>",
+    self: f"<{element}{(attrs_of: { el: ^self }).attrs}>{[inside for [\"body\", inside] in self]}</{element}>",
     // an `on_removed` it is given is a command or a list of them
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes;
@@ -189,11 +189,11 @@ Void: in [
 /// The fields of an element that are not attributes: those `Element` itself is written with
 /// (its own and `Html`'s, read by walking it), what is inside it, its `key` and its
 /// `on_removed`.
-NotAttr: in [..[field for field: _ in Element], ..handler_fields, "body", "key", "on_removed"];
+NotAttr: in [..[field for [field, _] in Element], ..handler_fields, "body", "key", "on_removed"];
 /// The fields an element has when it is an `EventHandler` (and those a handler has only when
 /// it writes them): no attributes (its `events` is written `hears`, below), and none of a
 /// plain node.
-handler_fields: [..[field for field: _ in EventHandler], "send", "quiet", "at_most", "in_groups_of"];
+handler_fields: [..[field for [field, _] in EventHandler], "send", "quiet", "at_most", "in_groups_of"];
 
 /// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
 /// element that is there into the new one, keeping what did not change (and so the caret, the
@@ -264,11 +264,11 @@ attr_value: { field: Str, given: _,
 attributes_of: { el: {},
     pairs: [
         pair
-        for field: given in el,
+        for [field, given] in el
         // an element that hears events (an `EventHandler`) is written `hears`, so the browser
         // knows it listens; a name that is not an attribute gives nothing, and its value is
         // not read
-        pair in match [field == "events", field is NotAttr] {
+        for pair in match [field == "events", field is NotAttr] {
             [true, _] => [["hears", true]],
             [_, true] => [],
             _ => match (attr_value: { field, given }).value {
@@ -290,9 +290,9 @@ attributes_of: { el: {},
 attrs_of: { el: {},
     attrs: [
         attr
-        for field: given in el,
+        for [field, given] in el
         // `hears` for an `EventHandler`, as `attributes_of` writes it
-        attr in match [field == "events", field is NotAttr] {
+        for attr in match [field == "events", field is NotAttr] {
             [true, _] => [Html: f" hears"],
             [_, true] => [],
             _ => match (attr_value: { field, given }).value {
@@ -390,7 +390,7 @@ nodes_of: { content: _, nodes: match content {
     words: Str           => [words],
     number: Number | F64 | F32 => [f"{number}"],
     many: List           => (joined_texts: {
-        parts: [node for one in many, node in (nodes_of: { content: one }).nodes],
+        parts: [node for one in many for node in (nodes_of: { content: one }).nodes],
     }).nodes,
     el: { element: Str }          => [el],
     rows_shown: keyed_rows        => (nodes_of: { content: rows_shown.shown }).nodes,
@@ -440,12 +440,13 @@ unplaced: { commands: _, hook: match commands {
 } };
 /// An element as a plain node (`plain_node`), but for its hook: each handler as its kind
 /// alone (`plain_field`).
-plain_element: { el: { element: Str }, node: {
-        ..{
-            name: (plain_field: { given }).value
-            for name: given in el,
-            keep in match name is in handler_fields { true => [], false => [name] }
-        },
+plain_element: { el: { element: Str },
+    fields[name
+        for [name, given] in el
+        for keep in match name is in handler_fields { true => [], false => [name] }
+    ]: (plain_field: { given }).value,
+    node: {
+        ..fields,
         body: [(plain_node: { content: one }).node for one in (inside_of: { el }).nodes],
         values: match el.element is Void {
             true  => [el.element, (attrs_of: { el }).attrs],
@@ -475,7 +476,7 @@ plain_nodes: { nodes: List,
     plain: [(plain_node: { content: one }).node for one in nodes] };
 
 /// What is inside an element, as nodes.
-inside_of: { el: {}, nodes: (nodes_of: { content: [inside for "body": inside in el] }).nodes };
+inside_of: { el: {}, nodes: (nodes_of: { content: [inside for ["body", inside] in el] }).nodes };
 
 /// What an element is known by among its neighbours: its `key`, else its `id`, else `None`.
 known_by: { node: _, value: match node {
@@ -524,11 +525,11 @@ removal: { node: _, at: Path, changes: match (shown_of: { content: node }).shown
 attribute_changes: { at: Path, old: [[Str, Str | Bool]; _], new: [[Str, Str | Bool]; _],
     names: [name for [name, _] in new],
     changes: [
-        ..[change for [attribute, written] in new, change in match [attribute, written] is in old {
+        ..[change for [attribute, written] in new for change in match [attribute, written] is in old {
             true  => [],
             false => [AttributeChange: { at, name: attribute, value: written }],
         }],
-        ..[change for [gone, _] in old, change in match gone is in names {
+        ..[change for [gone, _] in old for change in match gone is in names {
             true  => [],
             false => [AttributeChange: { at, name: gone, value: false }],
         }],
@@ -542,7 +543,7 @@ attribute_changes: { at: Path, old: [[Str, Str | Bool]; _], new: [[Str, Str | Bo
 element_changes: { old: {}, new: {}, at: Path, parent: Path, place: Nat,
     was: (inside_of: { el: old }).nodes,
     now: (inside_of: { el: new }).nodes,
-    finished: [one for one in [..was, ..now], keep in match one {
+    finished: [one for one in [..was, ..now] for keep in match one {
         Str              => [],
         { element: Str } => [],
         _                => [one],
@@ -563,16 +564,16 @@ element_changes: { old: {}, new: {}, at: Path, parent: Path, place: Nat,
 /// (`[]`: the place the page is shown in), the first of them at place `start`. Each element
 /// known by a key that no node of `want` is, is taken out first; then `walk_children`.
 children_changes: { at: Path, cur: List, want: List, start: Nat,
-    gone: [one for one in cur, keep in match (wanted_nowhere: { node: one, want }).value {
+    gone: [one for one in cur for keep in match (wanted_nowhere: { node: one, want }).value {
         true  => [one],
         false => [],
     }],
-    kept: [one for one in cur, keep in match (wanted_nowhere: { node: one, want }).value {
+    kept: [one for one in cur for keep in match (wanted_nowhere: { node: one, want }).value {
         true  => [],
         false => [one],
     }],
     changes: [
-        ..[change for one in gone, change in (removal: {
+        ..[change for one in gone for change in (removal: {
             node: one,
             at:   [..^at, (step_to: { node: one, place: 0 }).step],
         }).changes],
@@ -587,8 +588,8 @@ children_changes: { at: Path, cur: List, want: List, start: Nat,
 walk_children: { at: Path, cur: List, want: List, start: Nat, changes: match [cur, want] {
     [_, []] => [
         change
-        for [back, gone] in cur.reversed.enumerated,
-        change in (removal: {
+        for [back, gone] in cur.reversed.enumerated
+        for change in (removal: {
             node: gone,
             at:   [..^at, (step_to: { node: gone, place: start + cur.len - 1 - back }).step],
         }).changes
@@ -598,7 +599,7 @@ walk_children: { at: Path, cur: List, want: List, start: Nat, changes: match [cu
 
 /// Whether `node` is an element known by a key that no node of `want` is.
 wanted_nowhere: { node: _, want: List, value: match (keyed: { node }).value {
-    true  => [one for one in want, keep in match (same_element: { old: node, new: one }).value {
+    true  => [one for one in want for keep in match (same_element: { old: node, new: one }).value {
         true  => [one],
         false => [],
     }].len == 0,
@@ -624,8 +625,8 @@ found_in: { cur: List, node: _, found: match (known_by: { node }).value {
     },
     _ => match [
         keep
-        for [spot, one] in cur.enumerated,
-        keep in match (same_element: { old: one, new: node }).value { true => [[spot, one]], false => [] }
+        for [spot, one] in cur.enumerated
+        for keep in match (same_element: { old: one, new: node }).value { true => [[spot, one]], false => [] }
     ] {
         [first_found, ..] => [first_found],
         _                  => [],
@@ -698,7 +699,7 @@ same_html: { old: _, new: _, value: (node_html: { node: old }).html == (node_htm
 
 /// Whether the first of `first` is one of `texts` after its first.
 text_among: { texts: [Str; _], first: [Str; _], value: match [first, texts] {
-    [[one, ..], [_, ..after]] => [t for t in after, keep in match t == one { true => [t], false => [] }].len > 0,
+    [[one, ..], [_, ..after]] => [t for t in after for keep in match t == one { true => [t], false => [] }].len > 0,
     _                         => false,
 } };
 
@@ -756,7 +757,7 @@ in_place: { at: Path, cur: List, wanted: _, later: List, start: Nat,
                 }).changes,
                 ..(walk_children: {
                     at,
-                    cur:   [other for [n, other] in ^cur.enumerated, keep in match n == spot {
+                    cur:   [other for [n, other] in ^cur.enumerated for keep in match n == spot {
                         true  => [],
                         false => [other],
                     }],
@@ -837,8 +838,8 @@ parts_of: {
     at:    Path,
     nodes: List,
     parts: [
-        part for [place, node] in nodes.enumerated,
-        part in (node_parts: {
+        part for [place, node] in nodes.enumerated
+        for part in (node_parts: {
             at: [..^at, (step_to: { node, place }).step],
             node,
         }).parts,
@@ -854,8 +855,8 @@ node_parts: {
         el: { element: Str } => [
             ..[
                 Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }
-                for field: given in el,
-                keep in match field is NotAttr { true => [], false => [field] },
+                for [field, given] in el
+                for keep in match field is NotAttr { true => [], false => [field] },
             ],
             ..(inside_parts: { at, members: (inside_members: { el }).members }).parts,
         ],
@@ -865,17 +866,17 @@ node_parts: {
 
 /// Whether an element holds texts only (or nothing): a line of a list.
 texts_only: { node: _, value: match node {
-    el: { element: Str } => [one for one in (inside_of: { el }).nodes, keep in match one { _: Str => [], _ => [one] }].len == 0,
+    el: { element: Str } => [one for one in (inside_of: { el }).nodes for keep in match one { _: Str => [], _ => [one] }].len == 0,
     _ => false,
 } };
 
 /// What is inside an element as its parts are found: its nodes (`inside_of`), except that a
 /// keyed list (`keyed_rows`) is one member, not its rows.
-inside_members: { el: {}, members: (members_of: { content: [inside for "body": inside in el] }).members };
+inside_members: { el: {}, members: (members_of: { content: [inside for ["body", inside] in el] }).members };
 /// What a `body` holds, as `nodes_of` gives it, but with each keyed list kept whole.
 members_of: { content: _, members: match content {
     many: List             => (joined_texts: {
-        parts: [member for one in many, member in (members_of: { content: one }).members],
+        parts: [member for one in many for member in (members_of: { content: one }).members],
     }).nodes,
     el: { element: Str }   => [el],
     rows_shown: keyed_rows => [rows_shown],
@@ -892,20 +893,20 @@ members_of: { content: _, members: match content {
 inside_parts: {
     at:      Path,
     members: List,
-    by_keys: [one for one in members, keep in match (keyed: { node: one }).value {
+    by_keys: [one for one in members for keep in match (keyed: { node: one }).value {
         true  => [],
         false => [one],
     }].len == 0,
-    rows:    [kind for one in members, kind in match [one, (keyed: { node: one }).value] {
+    rows:    [kind for one in members for kind in match [one, (keyed: { node: one }).value] {
         [el: { element: Str }, false] => [el.element],
         _                             => [],
     }],
     alike:   match rows {
-        [first_kind: Str, ..] => [k for k: Str in rows, keep in match k == first_kind { true => [], false => [k] }].len == 0,
+        [first_kind: Str, ..] => [k for k: Str in rows for keep in match k == first_kind { true => [], false => [k] }].len == 0,
         _                     => false,
     },
     by_rows: match rows.len == members.len and alike {
-        true  => [one for one in members, keep in match (texts_only: { node: one }).value { true => [], false => [one] }].len == 0,
+        true  => [one for one in members for keep in match (texts_only: { node: one }).value { true => [], false => [one] }].len == 0,
         false => false,
     },
     parts:   match [members, by_keys, by_rows] {
@@ -947,8 +948,8 @@ keyed_parts: { at: Path, before: Nat, pairs: [[Nat | Str, _]; _],
         part:    "keyed",
     },
     parts:   [watch, ..[
-        part for [row_key, shown_row] in pairs,
-        part in (node_parts: { at: [..rows_at, { key: row_key }], node: (shown_of: { content: shown_row }).shown }).parts,
+        part for [row_key, shown_row] in pairs
+        for part in (node_parts: { at: [..rows_at, { key: row_key }], node: (shown_of: { content: shown_row }).shown }).parts,
     ]],
 };
 
@@ -1074,7 +1075,7 @@ inside_changes: { at: Path, old: List | None, new: List, changes: match old {
 /// What HTML writes of the field `field` holding `given`: a text, `true` (written alone)
 /// or `false` (not written), as `attributes_of` writes it.
 attribute_value: { field: Str, given: _,
-    pairs: (attributes_of: { el: { name: held for [name, held] in [[field, given]] } }).pairs,
+    pairs: (attributes_of: { el[name for [name, held] in [[field, given]]]: held }).pairs,
     value: match pairs { [] => false, [[_, written], ..] => written },
 };
 
@@ -1115,11 +1116,11 @@ keyed_changes: { at: Path, before: Nat, old: Keyed | None, new: Keyed,
     old_keys: match old { None => new.keys, was => was.keys },
     new_keys: new.keys,
     changed: ListChanges: { old: old_keys, new: new_keys },
-    kept: [k for k in new_keys, keep in match k is in changed.added { true => [], false => [k] }],
+    kept: [k for k in new_keys for keep in match k is in changed.added { true => [], false => [k] }],
     changes: match old {
         None => [],
         was  => [
-            ..[change for gone in changed.removed, change in (removal: {
+            ..[change for gone in changed.removed for change in (removal: {
                 node: (keyed_row: { key: gone, row: was.at[gone] }).shown,
                 at:   [..^at, { key: gone }],
             }).changes],
@@ -1132,7 +1133,7 @@ keyed_changes: { at: Path, before: Nat, old: Keyed | None, new: Keyed,
                     at:   [..^at, { place: before + n }],
                     html: (plain_node: { content: (keyed_row: { key: k, row: new.at[k] }).shown }).node,
                 }
-                for [n, k] in new.keys.enumerated, keep in match k is in changed.added { true => [k], false => [] }
+                for [n, k] in new.keys.enumerated for keep in match k is in changed.added { true => [k], false => [] }
             ],
         ],
     },

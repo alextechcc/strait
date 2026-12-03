@@ -25,7 +25,7 @@ How a name Rust sees looks in Rust is the compiler's choice, unless you choose i
 | `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
 | `[A; _] \| [B; _]` | an `enum` of `Vec`s: one tag for the whole list |
 | `T \| None` | `Option<T>` |
-| a struct whose names arrive with it, like `Prices: { k: Int32 for k in Str }`, that the program only looks names up in | `HashMap<String, i32>`, named as the program names the set (`pub type Prices = HashMap<String, i32>;`) |
+| a struct whose names arrive with it, like `Prices[k: Str]: Int32`, that the program only looks names up in | `HashMap<String, i32>`, named as the program names the set (`pub type Prices = HashMap<String, i32>;`) |
 | a number worked out as the program runs | the narrowest of `i32`, `i64` and `i128` that holds every value it can have (`len` of `[T; <= 4]` is an `i32`, a sum of four `Int32`s an `i64`) |
 | `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each id |
 | a `Template` (`f"…"`) | the text it is, a `String` |
@@ -201,7 +201,7 @@ App.build.memoize: Memoized;  // later, by hand or by a profiler
 ```
 
 `build` is said to the compiler: it is not an output, and Rust has no getter for it. Nor is
-it data: `data`, and so `==` by fields, and `{:?}` leave it out (a walk, `for k: v in s`,
+it data: `data`, and so `==` by fields, and `{:?}` leave it out (a walk, `for [k, v] in s`,
 meets it, as any field it writes). A `build` that is not a struct of these settings, each in
 its set, does not build, and the error names the setting:
 
@@ -283,8 +283,8 @@ fn hops(at: u8, asking: &mut HashSet<u8>) -> Result<u8, Trap> {
 Which answers are kept never changes what a value is; a test checks the three agree with the
 evaluator.
 
-A rule that reads its own members only a few keys back (`fib: { n: … fib[n - 1] + fib[n - 2]
-… for n in Nat }`, read at a key from Rust) is a recurrence, and left alone it is no `fn` that
+A rule that reads its own members only a few keys back (`fib[n: Nat]: … fib[n - 1] + fib[n -
+2] …`, read at a key from Rust) is a recurrence, and left alone it is no `fn` that
 recurses but one loop from its least key up, keeping only the members its reads reach back to
 in locals: the postlude's `folds` pass chooses so from how the rule reads itself, as [Members at
 a key](../data/members-at-a-key.md#a-recurrence-in-a-loop) shows. A rule whose `memoize` says

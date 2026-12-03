@@ -15,7 +15,7 @@ b:     point[which];  // 4
 It is the brackets of a list's position ([Lists](lists.md)) given a name instead of a number:
 **`x[k]` reads the member of `x` that `k` names.** A text names a field. A whole number names
 a position of a list, `rest` that many times and then `first`; a struct whose names are numbers
-(`{ i: n for [i, n] in pairs }`) is read by them the same way. A list is a struct, so it has
+(`s[i for [i, n] in pairs]: n`) is read by them the same way. A list is a struct, so it has
 both: `xs[0]` is `xs.first`, and `xs["len"]` is `xs.len`. Which one a number reads is what
 `for` already tells apart: a list is walked as its members in order, a struct as its fields by
 name ([Walking with for](../for/README.md)). Nothing here depends on how a name is spelt, and a
@@ -77,7 +77,7 @@ name:
 
 ```graph
 Point: { x: Int32, y: Int32, z: Int32 };
-flat:  { p: Point, value: { n: p[n] for n in in ["x", "z"] } };  // { x: …, z: … }
+flat:  { p: Point, value[n for n in in ["x", "z"]]: p[n] };  // { x: …, z: … }
 ```
 
 And a table of names can say which field each entry reads. Here each operator of a small
@@ -85,11 +85,11 @@ syntax table reads the field its row names (an operator is a field, `add` or `mu
 values on either side, [Operators](../operators/README.md)):
 
 ```graph
-Binary:     { left: Number, right: Number };
-binary_ops: { k: v for [k, v] in [["+", "add"], ["*", "mul"]] };
-binary: {
-    op: { ..Binary, value: ((left[f] | right[f]): { left, right }).value }
-    for [op, f] in (data: { struct: binary_ops }).value
+Binary: { left: Number, right: Number };
+binary_ops[k for [k, v] in [["+", "add"], ["*", "mul"]]]: v;
+binary[op for [op, f] in (data: { struct: binary_ops }).value]: {
+    ..Binary,
+    value: ((left[f] | right[f]): { left, right }).value,
 };
 three: (binary["+"]: { left: 1, right: 2 }).value;  // 3
 six:   (binary["*"]: { left: 2, right: 3 }).value;  // 6

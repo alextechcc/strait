@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 /// The words of the language, each with what the book says it is.
 pub const WORDS: &[(&str, &str)] = &[
     ("match", "`match x { pattern => result, … }`: the result of the first arm whose pattern the value is in. Each arm is a scope: the names its pattern makes are new there (section 5)."),
-    ("for", "`[e for p in xs]` and `{ e for p in xs }`: change or choose the members of a list; there is no map or filter (section 7)."),
+    ("for", "`[e for p in xs]` changes or chooses the members of a list, and `name[k for p in xs]: v` gives a struct a member for each; there is no map or filter (section 7)."),
     ("in", "`p in xs` walks the list `xs` in a `for`; `in xs` on its own is the set of the list's members (sections 2, 7 and 8)."),
     ("is", "`x is P`: whether `x` fits the pattern `P`, a Bool; short for `match x { P => true, _ => false }`."),
     ("and", "`a and b`: both Bools true. `and`, `or` and `not` are for Bools (sections 2 and 9)."),

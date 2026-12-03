@@ -58,9 +58,9 @@ whole number, read with brackets, `double[4]`. The names are any set of texts, `
 regex, or either narrowed, as in `N[k: Str: != "x": != "y"]: never;`, a rule about every name
 but `x` and `y`. Reading a rule's member at a key is [Members at a key](../data/members-at-a-key.md).
 
-The form before question 145, a `for` in braces over a set that is not walked (`{ k: T for k
-in Str }`), still reads as a rule while the repository is moved to the form above. A rule over
-a struct's own keys is written after `self`, in its braces, and reads their names:
+A rule is written after the name it gives members to, never as a `for` in braces (`{ k: T
+for k in Str }` does not build, and its help writes `name[k: Str]: T`). A rule over a
+struct's own keys is written after `self`, in its braces, and reads their names:
 `Budget: { limit: Int, self[k: r".*_cost"]: Int: <= limit }` ([The whole value:
 `self`](../names/naming-the-value.md)).
 

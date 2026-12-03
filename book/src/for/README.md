@@ -10,15 +10,20 @@ how a range is walked: `for i in 0..5` is 0, 1, 2, 3, 4, and `for n in 0..` goes
 | Written | Writes |
 | --- | --- |
 | `[e for p in xs]` | a list: `e` for each member kept, in order |
-| `{ k: e for p in xs }` | a struct: each member gives the field `k` (read, not written) with the value `e` |
-| `{ k: T for k in S }`, `S` a set of names that cannot be listed | no field: a rule, that any field whose name is in `S` is a `T` ([Rules](rules.md)) |
+| `name[k for p in xs]: e` | the struct `name`: each member gives it the member `k` (read, not written) with the value `e` |
 
-In braces the order does not matter, so any set that can be listed is walked there:
-`{ k: 0 for k in in ["a", "b"] }` is `{ a: 0, b: 0 }`. In brackets a set of texts has no
-order: walk the list of its members, `s.members`.
+A struct's members are written after its name, as a [rule](rules.md)'s are: `name[k: S]: T`
+says the member at any key in the set `S` is a `T`, and `name[k for p in xs]: e` gives `name`
+a member for each member walked. Braces with no name of their own write the struct they make
+as `self`: `{ self[k for p in xs]: e }`. Walks inside one another repeat `for`: `[m for part
+in parts for m in part]`.
 
-A struct is walked as its fields, `for k: v in s` ([Structs](structs.md)); a list it holds is
-walked as that list's members. A text is not walked: its `chars` are.
+The keys of a struct have no order, so any set that can be listed is walked there:
+`m[k for k in in ["a", "b"]]: 0` makes `m` `{ a: 0, b: 0 }`. In brackets a set of texts has
+no order: walk the list of its members, `s.members`.
+
+A struct is walked as its `[name, value]` pairs, `for [k, v] in s` ([Structs](structs.md)); a
+list it holds is walked as that list's members. A text is not walked: its `chars` are.
 
 ```graph
 xs:      [3, 1, 2];
@@ -54,21 +59,21 @@ kept: [r for r: .id != gone in rows];  // the row whose id is 2
 same text walks its fields, `k` the name and `P` the value ([Structs](structs.md)): what is
 walked says which, since a list's members have no names and a struct's fields do.
 
-There is no condition after the `in` parts: `[x for x in xs, x % 2: 0]` does not build, and
+There is no condition after the `in` parts: `[x for x in xs for x % 2: 0]` does not build, and
 its help is `for x: % 2 == 0 in xs`. One way to choose means a reader looks in one place to
 see which members are kept, and a filter is read the same in a `for` and in a `match` arm.
 
 Two `in` parts give every combination, the second inside the first:
 
 ```graph
-grid: [[x, y] for x in 0..3, y in 0..2];
+grid: [[x, y] for x in 0..3 for y in 0..2];
 ```
 
 A later `in` part's pattern may read a name an earlier one made, so a test that compares
 two walked members is a pattern on the second:
 
 ```graph
-ascending: [[a, b] for a in xs, b: > a in xs];  // [[1, 3], [1, 2], [2, 3]]
+ascending: [[a, b] for a in xs for b: > a in xs];  // [[1, 3], [1, 2], [2, 3]]
 ```
 
 A test that needs several walked names and is not a comparison with one of them is a
@@ -76,7 +81,7 @@ pattern on a list that holds its result: walk the combinations with the test wor
 beside them, and keep those where it is `true`:
 
 ```graph
-fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs, b in xs]];
+fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs for b in xs]];
 // [[3, 1], [1, 3], [2, 2]]
 ```
 
@@ -86,9 +91,10 @@ the same in both. That joins two walks:
 ```graph
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost: {
-    k: p * c for [k, p] in (data: { struct: prices }).value,
-    [k, c] in (data: { struct: counts }).value,
-};
+cost[
+    k
+    for [k, p] in (data: { struct: prices }).value
+    for [k, c] in (data: { struct: counts }).value
+]: p * c;
 // { apple: 12, pear: 10 }
 ```

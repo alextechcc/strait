@@ -20,7 +20,7 @@ fn reads_that_work() {
     shows(&format!("{NAT}x: powers[10];"), "x", "1024");
     shows(&format!("{NAT}x: ones[99];"), "x", "1");
     shows(&format!("{NAT}x: [1, 2, ..naturals][3];"), "x", "1");
-    shows(&format!("{NAT}x: [[a, b] for a in naturals, b in 0..2][3];"), "x", "[1, 1]");
+    shows(&format!("{NAT}x: [[a, b] for a in naturals for b in 0..2][3];"), "x", "[1, 1]");
     shows(&format!("{NAT}x: [n for n in Nat][..3];"), "x", "[0, 1, 2]");
     // a part is a list that ends
     holds(&format!("{NAT}x: squares[..5] is List;"), "x");

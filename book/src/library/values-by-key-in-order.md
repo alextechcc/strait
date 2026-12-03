@@ -14,12 +14,12 @@ OrderedMap: {
     pairs:  [[_, _]; _],
     keys:   [k for [k, _] in pairs],
     values: [v for [_, v] in pairs],
-    at:     { k: v for [k, v] in pairs },
+    at[k for [k, v] in pairs]: v,
 };
 ```
 
 You give `pairs`, each a `[key, value]`. `keys` and `values` are lists, in the order of the
-pairs. `at` is a struct made with a `for` in braces ([Walking with for](../for/README.md)),
+pairs. `at` is a struct given a member for each pair, `at[k for [k, v] in pairs]: v` ([Walking with for](../for/README.md)),
 read as any struct is: `at[k]` is the value for the key `k`
 ([Reading a field by its name](../data/reading-a-field-by-its-name.md)), and `get` answers
 `Missing` for a key that is not there.

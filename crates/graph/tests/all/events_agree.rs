@@ -911,7 +911,7 @@ mod todos {
             said: |o| match *o {},
             shown: |a| {
                 let rows: Vec<String> = a.todos_rows.iter().map(|(k, r)| format!("[{k}, {}, {}]", quoted(&r.title), r.done)).collect();
-                vec![("[[k, r.title, r.done] for [k, r] in todos.rows.pairs, keep in match r.deleted { true => [], false => [k] }]", format!("[{}]", rows.join(", ")))]
+                vec![("[[k, r.title, r.done] for [k, r] in todos.rows.pairs for keep in match r.deleted { true => [], false => [k] }]", format!("[{}]", rows.join(", ")))]
             },
             same_fields: true,
         };
@@ -1614,7 +1614,7 @@ mod todos_debug {
                     .filter(|(_, r)| !r.deleted)
                     .map(|(k, r)| format!("[{k}, {}, {}]", quoted(&r.title), r.done % 2 == 1))
                     .collect();
-                vec![("[[k, r.title, r.done] for [k, r] in todos.rows.pairs, keep in match r.deleted { true => [], false => [k] }]", format!("[{}]", rows.join(", ")))]
+                vec![("[[k, r.title, r.done] for [k, r] in todos.rows.pairs for keep in match r.deleted { true => [], false => [k] }]", format!("[{}]", rows.join(", ")))]
             },
             same_fields: false,
         };

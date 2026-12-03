@@ -85,8 +85,8 @@ subtract: {
                 { ..rect, top: hit.bottom },
                 { ..rect, right: hit.left, top: hit.top, bottom: hit.bottom },
                 { ..rect, left: hit.right, top: hit.top, bottom: hit.bottom },
-            ],
-            keep in match piece.left < piece.right and piece.top < piece.bottom {
+            ]
+            for keep in match piece.left < piece.right and piece.top < piece.bottom {
                 true  => [piece],
                 false => [],
             },
@@ -101,8 +101,8 @@ uncovered: {
     pieces: List: match covered {
         [] => [area],
         [earlier, ..rest] => [
-            piece for remaining in (subtract: { rect: area, cut: earlier }).pieces,
-            piece in (uncovered: { area: remaining, covered: rest }).pieces,
+            piece for remaining in (subtract: { rect: area, cut: earlier }).pieces
+            for piece in (uncovered: { area: remaining, covered: rest }).pieces,
         ],
     },
 };
@@ -116,15 +116,15 @@ text_damage: {
     count:     [old_chars.len, new_chars.len].max,
     changed:   [(old_chars[i] or " ") != (new_chars[i] or " ") for i in 0..count],
     starts: [
-        i for i in 0..count,
-        keep in match [changed[i], match i { 0 => false, _ => changed[i - 1] }] {
+        i for i in 0..count
+        for keep in match [changed[i], match i { 0 => false, _ => changed[i - 1] }] {
             [true, false] => [i],
             _             => [],
         },
     ],
     ends: [
-        i for i in 1..(count + 1),
-        keep in match [changed[i - 1], changed[i] or false] {
+        i for i in 1..(count + 1)
+        for keep in match [changed[i - 1], changed[i] or false] {
             [true, false] => [i],
             _             => [],
         },
@@ -169,13 +169,13 @@ damage: {
     viewport: Rect,
     count:    [before.len, after.len].max,
     changed: [
-        bounds for slot in 0..count,
-        area in (slot_damage: { before: ^before[slot], after: ^after[slot] }).areas,
-        bounds: Rect in [(intersection: { a: viewport, b: area }).value],
+        bounds for slot in 0..count
+        for area in (slot_damage: { before: ^before[slot], after: ^after[slot] }).areas
+        for bounds: Rect in [(intersection: { a: viewport, b: area }).value],
     ],
     regions: [
-        part for [slot, area] in changed.enumerated,
-        part in (uncovered: { area, covered: changed[..slot] }).pieces,
+        part for [slot, area] in changed.enumerated
+        for part in (uncovered: { area, covered: changed[..slot] }).pieces,
     ],
 };
 
@@ -219,12 +219,12 @@ paint_region: {
         match shape {
             label: DrawMonoText   => (clip_text: { label, hit }).paint,
             card: FillRoundedRect => card,
-        } for shape: Paint in items,
-        hit: Rect in [(intersection: { a: clip, b: shape.bounds }).value],
+        } for shape: Paint in items
+        for hit: Rect in [(intersection: { a: clip, b: shape.bounds }).value],
     ],
     covers: [
-        [index, shape.color] for [index, shape: FillRoundedRect] in visible.enumerated,
-        keep in match (opaque_cover: { clip, shape }).covers {
+        [index, shape.color] for [index, shape: FillRoundedRect] in visible.enumerated
+        for keep in match (opaque_cover: { clip, shape }).covers {
             true  => [index],
             false => [],
         },

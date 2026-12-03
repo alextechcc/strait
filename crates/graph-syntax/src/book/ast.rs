@@ -438,7 +438,7 @@ pub enum ExprKind {
         rest: Option<Box<Expr>>,
     },
     /// `[a, ..xs, b]`, with a `..` before the end: the members of each part in turn (section
-    /// 4). `walk` is what it is short for, `[m for part in [[a], xs, [b]], m in part]`
+    /// 4). `walk` is what it is short for, `[m for part in [[a], xs, [b]] for m in part]`
     /// (section 7); `Expr::each` visits the parts only.
     Concat {
         parts: Vec<Part<Expr>>,
@@ -449,9 +449,11 @@ pub enum ExprKind {
     Repeat { group: Box<Expr>, count: Box<Expr> },
     /// `{ … }`: statements and copies (`..x`), in the order written.
     Struct { entries: Vec<Entry> },
-    /// `[e for p in xs, …]`.
+    /// `[e for p in xs for …]`. With `fields` set, the keys of `name[k for p in xs]` as the
+    /// parser reads them, before the statement makes them a `StructFor`.
     ListFor(For),
-    /// `{ e for p in xs, … }`.
+    /// The members a walk gives a struct, `name[k for p in xs]: v` (OPEN_QUESTIONS 145): the
+    /// struct `name` is, its body the pair `[k, v]`.
     StructFor(For),
     /// `match subject { pattern => result, … }`.
     Match { subject: Box<Expr>, arms: Vec<Arm> },
@@ -559,11 +561,12 @@ impl Rule {
     }
 }
 
-/// What follows the opening bracket or brace in `[e for …]` and `{ e for … }`.
+/// A walk: what follows the opening bracket in `[e for …]`, or the key and value of
+/// `name[k for …]: v`.
 #[derive(Debug, Clone)]
 pub struct For {
-    /// What each member kept writes. In braces (`{ k: v for … }`) it is the field written,
-    /// kept as the pair `[k, v]`, and `fields` is set.
+    /// What each member kept writes. For a struct (`name[k for …]: v`) it is the member
+    /// written, kept as the pair `[k, v]`, and `fields` is set.
     pub body: Box<Expr>,
     pub fields: bool,
     /// The `in` parts, in order: two or more give every combination. Which members are kept
@@ -571,9 +574,11 @@ pub struct For {
     pub clauses: Vec<Clause>,
 }
 
-/// `pattern in list`: one `in` part of a `for`. `k: v in s` over a struct walks its fields:
-/// `fields` is set, and `pattern` is the two patterns `[k, v]`, the field's name and its
-/// value. Over a list the same text is a member narrowed, `x: > 1`, kept in `member`.
+/// `pattern in list`: one `in` part of a `for`. A struct is walked as its `[name, value]`
+/// pairs, `[k, v] in s` (OPEN_QUESTIONS 145). `x: P in xs` is the member `x` narrowed by `P`,
+/// kept in `member`, with `fields` set and `pattern` the two patterns `[x, P]`: over a struct
+/// it is the walk of fields question 145 replaced, which the evaluator refuses with the pair
+/// to write.
 #[derive(Debug, Clone)]
 pub struct Clause {
     pub pattern: Pattern,
@@ -584,12 +589,11 @@ pub struct Clause {
 }
 
 impl Clause {
-    /// The patterns of a walk of fields, `k: v`: the name's and the value's.
+    /// The patterns of a pair, `[k, v]`, the walk of a struct's fields: the name's and the
+    /// value's.
     pub fn field_patterns(&self) -> Option<(&Pattern, &Pattern)> {
-        match (&self.pattern.kind, self.fields) {
-            (PatternKind::List { items, rest: None }, true) if items.len() == 2 => {
-                Some((&items[0], &items[1]))
-            }
+        match &self.pattern.kind {
+            PatternKind::List { items, rest: None } if items.len() == 2 => Some((&items[0], &items[1])),
             _ => None,
         }
     }

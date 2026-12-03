@@ -66,7 +66,7 @@ is:
 ```graph
 Between: { lo: Int32, hi: Int32 };
 Between.lo                    // Int32
-[k for k: _ in Between]       // ["hi", "lo"]
+[k for [k, _] in Between]       // ["hi", "lo"]
 b: Between: { lo: 2 };        // lo is 2, hi is still Int32
 ```
 
@@ -100,11 +100,10 @@ value a default `both` that a type replaces, since two copies of a field must ag
 other fields; `Ev.any_of`; `Ev.id` is `Union`'s.*
 
 ```graph
-Union: union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any_of] },
-                either: … }: {
-    k: (either_all: { sets: [a[k] for a in union.any_of] }).value
-    for k in Str: != "id": != "any_of": != "has": != "either"
-};                                  // graphlang.graph
+Union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any_of] },
+    either: …,
+    self[k: Str: != "id": != "any_of": != "has": != "either"]: (either_all: { sets: [a[k] for a in any_of] }).value,
+};                                  // prelude/sets.graph (the form of OPEN_QUESTIONS 145, 149)
 Ev: OnClick | OnKey;                // is Union: { any_of: [OnClick, OnKey] }
 Ev.any_of                           // [OnClick, OnKey]
 [a.id for a in Ev.any_of]           // the kinds
@@ -219,7 +218,7 @@ Box:     Checked: { w: Int32, h: Int32, wide: w > 0, tall: h > 0, valid_if: wide
 
 *Built (branch `types-1`).*
 
-`Sound: { k: true for k in r"type" }` made any field spelt `type` be `true`, a rule over a
+`Sound[k: r"type"]: true` made any field spelt `type` be `true`, a rule over a
 spelling found by the evaluator by its name (`module_rule`). `Checked` says it
 explicitly, so `Sound` and `module_rule` go; each `type: c` becomes `Checked: { valid_if: c
 }` or `c: true`. There is no single module rule: a rule is a statement a struct makes about
@@ -508,7 +507,7 @@ makes 3,700 (IMPLEMENTATION_LOG, "The parser's speed and memory, round 2").
 "The evaluator's cost a struct, round 3"):**
 
 - **A spread is the walk it is short for, given its parts once.** `[a, ..xs, b]` means `[m for
-  part in [[a], xs, [b]], m in part]` (section 4); the evaluator works each part out once
+  part in [[a], xs, [b]] for m in part]` (section 4); the evaluator works each part out once
   (it must, to see whether one is a set of lists or arrives while the program runs) and then
   works that walk out with its list of parts read from those values, not from the parts'
   expressions again. Nothing else changes: the walk is still what the list is.
@@ -549,7 +548,7 @@ IMPLEMENTATION_LOG, "Evaluator gaps, round 2"):**
 - **A name made in two parts of a `for` is one name, with both places** ("a `for` is one
   scope, so a name made in two of its `in` parts is said twice"), as a name said twice in one
   pattern is: the compiler's definition finder and `tool_names` both give
-  `{ k: x + y for k: x in a.dims, k: y in b.dims }`'s `k` the places of both parts. In
+  `dims[k for [k, x] in a.dims for [k, y] in b.dims]`'s `k` the places of both parts. In
   `tool_names` a name the pattern (or an earlier part) made already is made again, not read.
 - **The set of a `for`'s pattern `x: set` is worked out once a walk** (`within_set`,
   `walk_within`): it is worked out where the pattern is, never from the member, so it is the
@@ -748,7 +747,7 @@ every event).
   an `Html` and `joined_texts` never glues one, with no special case. `Html: { content_type,
   template, values, html, display: html }`, its `html` from `format`.
 - **Elements are written with an f-string**: `Element: e: Html: f"<{e.element}{(attrs_of: { el:
-  e }).attrs}>{[inside for \"body\": inside in e]}</{e.element}>": { element: Str, … }`
+  e }).attrs}>{[inside for [\"body\", inside] in e]}</{e.element}>": { element: Str, … }`
   (`VoidElement` alike). A hole reads `e.element`: the f-string's braces are not the element's.
   With no `value` on `Template`, an element's `value` attribute is its own.
 - **A template's `text` is not checked where the template is needed** (`strict.rs`): it is

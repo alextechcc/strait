@@ -8,7 +8,7 @@ That reaches the fields the braces write. It does not reach the value as a whole
 field that somebody adds later with `:`. For those, the braces read `self`:
 
 ```graph
-Room: { w: Int32, h: Int32, area: w * h, names: [k for k: _ in self] };
+Room: { w: Int32, h: Int32, area: w * h, names: [k for [k, _] in self] };
 
 kitchen: Room: { w: 3, h: 4, floor: "tiles" };
 size:    kitchen.area;   // 12
@@ -40,7 +40,7 @@ of a floor.
 - **`self` is a value like any other.** It may be given to another struct, compared, or be
   what a field holds: `same: self` holds the value itself, not a copy of it.
 - **A field that needs itself has no value**, as in `{ n: n - 1 }`: `{ a: self.a + 1 }`, and
-  `all: [v for _: v in self]`, which reads every value, `self` and its own among them.
+  `all: [v for [_, v] in self]`, which reads every value, `self` and its own among them.
 - **The data of a struct leaves it out.** What every struct has is not what a struct says:
   `data` leaves out the members every struct has, which it finds by walking `{}`, the set of
   all structs. So `==` by fields, ordering and `repr` never follow `self`. `self` is taken on

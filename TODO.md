@@ -1426,23 +1426,27 @@ WALKTHROUGH.md.
 - **A text's box in a cell's inline slot** stays one line tall (the hint it is in is one line
   of the editor): a text of several lines is written in the Inputs pane or the Application tab.
 
-## Question 145: what is left (branch `rules-d`)
+## Question 145 — built (branches `rules-d` and `old-forms`, 2026-12-03); what is left
 
-- **The repository is moved only in part.** Rules written `name: { k: T for k in S }` are
-  `name[k: S]: T`; still in today's form, and still read: struct comprehensions (`{ k: e for p
-  in xs }` → `name[k for p in xs]: e`), `for k: v in s` (→ `for [k, v] in s`), walks joined by a
-  comma (→ repeated `for`), rules over a set of lists (`for xs in [Int; _]`). Once moved, the
-  old forms are refused with the new one in the help (as on `rules-d-syntax`).
-- **Rules with no `name[…]` form**: a rule over the struct's own keys is `self[k: …]: …` in its
-  braces since question 149 (`Budget`, the prelude's `Union`, built on `self-rule`). Left: the
-  prelude's `Closed` (`fields: { k: … for k in Str }`, a rule over the keys of `fields`, not of the
-  value itself), and one written in a chain after other sets (`r: { n: Int for n in Int }: { …
-  }`, which two statements `r[n: Int]: …` can say).
-- **A walk in a key read as a value** (`x[k for p in xs]` outside a statement's left) is read as
-  the member at the list the walk makes; the page says such a key is one list only when written
-  `x[[… for …]]`. Refuse it there?
-- **The tree-sitter grammar and the formatter** read the new forms as they read any index and
-  any `for`, untested beyond the layout test.
+Every rule, struct comprehension, walk of a struct and nested walk in the repository is in the
+decided form, and the old forms are refused with the new one in the help: a walk in braces
+(`{ k: v for … }`, both parsers), walks joined by a comma (both parsers), `for k: v in s` over a
+struct (the evaluator, `E-WALK`: over a list `x: P` is a member narrowed, so only the walk of a
+struct can tell), and a walk in a key read as a value (OPEN_QUESTIONS 153). What is left:
+
+- **`parse.graph` refuses a walk in a key not followed by `:`**, where the Rust parser refuses
+  one anywhere but a statement's left: a chain `a: x[k for p in xs]: Int` is read by
+  `parse.graph` and refused by the Rust parser. No program writes one.
+- **Braces of no name use `self`** where a walk makes an anonymous struct: the prelude's
+  `counts` (`match len { _ => { self[m for m in distinct]: count[m] } }`, the `match` holding
+  the walk until it is read), `page.graph`'s database (`{ self[who for [who, name] in users]:
+  name }`), and the texts the evaluator and the REPL write for a map or a set held as data
+  (`view.rs`, `left.rs`, `graph-web`'s `ui.rs`).
+- **The history files** (IMPLEMENTATION_LOG, DESIGN_ANALYSIS, NUMBERS_PROPOSAL, ROADMAP, the
+  questions of OPEN_QUESTIONS before 145, the codegen targets' review notes) keep the forms they
+  were written in.
+- **The tree-sitter grammar** reads the new forms (`walk` with repeated `for`, `key_walk` in an
+  index); the CLI's own test of every program (`TREE_SITTER`) was not run (no CLI here).
 
 ## No silent `None` — built (branch `no-silent-none`, 2026-12-03; OPEN_QUESTIONS 147, 151)
 
@@ -1469,17 +1473,13 @@ and `otherwise` are gone (`??` is refused with `or` as the help). What is left:
   decided where the statement is written: its set is braces that say nothing). Not tried: a
   rule after such a path (`(f: Failure).or[d: _]: d`, 147 (a)), which the parsers read.
 - **A struct read as a map** reads its `data` (OPEN_QUESTIONS 150, (a) taken): the programs
-  still written `[k for k: _ in users]` over a map given from Rust (`door_checks.rs`,
+  still written `[k for [k, _] in users]` over a map given from Rust (`door_checks.rs`,
   `target_rules.rs`, `dependent_in.rs`, `targets_compare.rs`'s `picks`, `graph-web`'s
   `page.graph`) give `"self"` among the names once the map is a known struct. A map that
   arrives from Rust is walked as its entries (no `self`); left as they are.
 - **`self: X` in braces** is worked out in the braces' scope where the braces are made: a part
   of `X` that is not braces (`self: match element { … }`) reads the names around the braces,
   not the struct's fields (an `f"…"` or braces in `X` read them, as chain pieces do).
-- **The walk `for [k, v] in s`** reads every value (a list of pairs), so from inside a struct it
-  meets the field being worked out (`names: [k for [k, _] in self]` misses `names`); `for k: _
-  in s` reads only what it uses. The book page uses `k: _` until question 145's conversion
-  makes the pair walk read values only where they are used.
 - **The tree-sitter grammar and the language server** read `(s: {}).self` as any path;
   untested beyond the layout test and the tooling agreement.
 

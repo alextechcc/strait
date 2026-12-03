@@ -89,6 +89,11 @@ const CORPUS: &[(&str, &str)] = &[
     ("for over a number", "a: [x for x in 3];\n"),
     ("struct walked as a list", "point: { x: 3, y: 4 };\nv: [p for p in point];\n"),
     ("for in braces written as a pair", "zeros: { [k, 0] for k in in [\"a\", \"b\"] };\n"),
+    // (the forms question 145 replaced, each refused with the new one in its help)
+    ("walk in braces", "point: { x: 3, y: 4 };\ntwice: { k: v * 2 for [k, v] in (data: { struct: point }).value };\n"),
+    ("walks joined by a comma", "grid: [[x, y] for x in 0..3, y in 0..2];\n"),
+    ("struct walked as k: v", "point: { x: 3, y: 4 };\nnames: [k for k: _ in point];\n"),
+    ("walk in a key read as a value", "m[k for k in [\"a\", \"b\"]]: 1;\nv: m[k for k in [\"a\", \"b\"]];\n"),
     ("misspelt id in a pattern", "Missing: id;\nfound: Int32 | Missing;\nx: { f: found, v: match f { Missign => 0, n: Int32 => n } };\n"),
     ("arm never taken", "s: { n: Int32, v: match n { Int32 => 1, other => 2 } };\n"),
     ("pattern that can never match", "number: { text: Str };\nx: match 3 { number: Number => number, _ => 0 };\n"),
@@ -98,7 +103,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("statement written with ->", "xs: [1, 2];\nxs.len + 1 -> n;\n"),
     ("condition after a for", "xs: [1, 2, 3];\nevens: [x for x in xs, x % 2: 0];\n"),
     // ---------------------------------------------------------------- rules and structs
-    ("rule written wrongly", "R: { k: Int for k: != \"a\" in Str };\n"),
+    ("rule written wrongly", "R[k for k: != \"a\" in Str]: Int;\n"),
     ("value that needs itself", "x: { n: n - 1 };\n"),
     // ---------------------------------------------------------------- Rust
     ("export of an input with no size", "s: {\n  x: Int, y: x + 1 };\ns.build.visible: true;\n"),

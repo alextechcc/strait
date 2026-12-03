@@ -12,7 +12,7 @@ Something computed from one value alone is a field of that value:
 | a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display`; written in the library: `lines` `trimmed` `number`, the member at a key `split[by]` |
 | a Bool | `repr` `display` |
 | an id | `repr` |
-| a struct | nothing: `for k: v in s` walks its fields ([Walking with for](../for/structs.md)) |
+| a struct | nothing: `for [k, v] in s` walks its fields ([Walking with for](../for/structs.md)) |
 | a set made from a list | `members` `len` |
 
 ```graph
@@ -69,10 +69,10 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   only when it gives it, as a text computed from its fields, so `{}` of a struct without one
   does not build. A quantity ([Case study: units](../units/README.md)) could give
   `display: f"{amount} {unit.short_name}"`.
-- **No field lists a struct's fields.** `for k: v in s` walks them, a name and a value
+- **No field lists a struct's fields.** `for [k, v] in s` walks them, a name and a value
   for every field the struct is known to have: given or computed, copied or from
   another piece, and `self`, which every struct has ([The whole value: `self`](../names/naming-the-value.md)). Names that are numbers come first, in order, then the others in alphabetical order.
-  The names alone are `[k for k: _ in s]`.
+  The names alone are `[k for [k, _] in s]`.
 - **Data and notation.** The fields named `repr` `display` `suffix` back the language's
   notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included, but what every struct has (`self`, the library's `every_struct`). The library's
   `data` gives the pairs a `for` walks that are data:
@@ -127,9 +127,9 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   choosing the members stays `for` ([Walking with for](../for/README.md)):
 
   ```graph
-  ranked: thing.items.sorted.enumerated;                  // [[0, …], [1, …], …]
-  place:  { name: i for [i, name] in names.enumerated };  // from name to position
-  rises:  [b - a for [a, b] in readings.pairs];
+  ranked: thing.items.sorted.enumerated;             // [[0, …], [1, …], …]
+  place[name for [i, name] in names.enumerated]: i;  // from name to position
+  rises: [b - a for [a, b] in readings.pairs];
   ```
 - `is_unique` is `true` when no two members are equal: each member is compared with `==` to
   the members after it, so the members must compare (a struct of yours compares field by

@@ -115,7 +115,7 @@ What Rust does not see is left out of the Rust items.
   [Conditions](../set-operations/conditions.md) with `from: Int32: <= to`), given by Rust: Rust's door tests each input against
   its own set, not against another input. Such a struct is refused; write the condition
   `from <= to: true` instead. An input `in` a list another input gives (`sel: in ids`,
-  `i: in 0..n`, `selected: in [k for k: _ in users]`) is built: it is a condition of the
+  `i: in 0..n`, `selected: in [k for [k, _] in users]`) is built: it is a condition of the
   struct ([Values that may be missing](../library/values-that-may-be-missing.md#a-set-that-depends-on-an-input)). A value seen as a member of such a set anywhere
   but a field Rust gives (`x: (in ids) + 1`) is refused.
 - **`enumerated`, `pairs` and `zip` of lists that arrive while the program runs**
@@ -124,7 +124,7 @@ What Rust does not see is left out of the Rust items.
 - **A quotient worked out as the program runs, rounded or compared with a constant**
   (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
   are built.
-- **A store of your own for a set of maps** (a `for` in braces over a set of lists).
+- **A store of your own for a set of maps** (a walk after a name over a set of lists, `Rates[k for [k, v] in [[Str, F64]; _]]: v`).
 - **A value known only as the program runs to be in `Id`, and no more**
   ([Identity](../structs/identity.md)), such as a field `id: Id` given by Rust, or an
   `id[k]` whose key `k` arrives while the program runs: it has no Rust form and is refused
@@ -150,8 +150,8 @@ What Rust does not see is left out of the Rust items.
   is refused as possibly empty; a struct that holds the `Bool` is passed instead (the demo
   `htmx-demo` does so).
 - **A map Rust gives under a rule that says more than the Rust types** ([Rules](../for/rules.md)):
-  `{ k: Int32: >= 0 for k in Str }` or names in a regex would check each entry at the door,
-  and a rule that mentions itself (`Deep`) has no map form. A rule `{ k: T for k in Str }`
+  `Prices[k: Str]: Int32: >= 0` or names in a regex would check each entry at the door,
+  and a rule that mentions itself (`Deep`) has no map form. A rule `Prices[k: Str]: T`
   with `T` a Rust type is built (a `Map<String, T>`).
 - **A member of a value with an input, as a Rust method**
   ([Members at a key](../data/members-at-a-key.md)): `a.plus[b]` is not made a method

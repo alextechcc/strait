@@ -48,10 +48,10 @@ fn members_that_do_not_fit_the_pattern_are_left_out() {
 fn a_pattern_keeps_members() {
     shows(&format!("{XS}evens: [x for x: % 2 == 0 in xs];"), "evens", "[2]");
     // a later pattern may read an earlier walked name
-    shows("ys: [1, 2, 3];\nup: [[a, b] for a in ys, b: > a in ys];", "up", "[[1, 2], [1, 3], [2, 3]]");
+    shows("ys: [1, 2, 3];\nup: [[a, b] for a in ys for b: > a in ys];", "up", "[[1, 2], [1, 3], [2, 3]]");
     // a test of several walked names is a pattern on a list that holds its result
     shows(
-        "ys: [1, 2, 3];\nsum4: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in ys, b in ys]];",
+        "ys: [1, 2, 3];\nsum4: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in ys for b in ys]];",
         "sum4",
         "[[1, 3], [2, 2], [3, 1]]",
     );
@@ -59,7 +59,7 @@ fn a_pattern_keeps_members() {
 
 #[test]
 fn a_condition_after_the_in_parts_is_refused() {
-    let e = source(&format!("{XS}evens: [x for x in xs, x % 2: 0];")).evaluate().err().expect("refused");
+    let e = source(&format!("{XS}evens: [x for x in xs for x % 2: 0];")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-SYNTAX");
     assert!(e.message.contains("keeps the members its pattern fits"), "{}", e.message);
     assert!(
@@ -72,7 +72,7 @@ fn a_condition_after_the_in_parts_is_refused() {
 #[test]
 fn two_in_parts_give_every_combination() {
     shows(
-        "grid: [[x, y] for x in 0..3, y in 0..2];",
+        "grid: [[x, y] for x in 0..3 for y in 0..2];",
         "grid",
         "[[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1]]",
     );
@@ -82,7 +82,7 @@ fn two_in_parts_give_every_combination() {
 fn name_in_two_in_parts_joins_two_walks() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, pear: 5 };\n\
-         cost: { k: p * c for [k, p] in (data: { struct: prices }).value, [k, c] in (data: { struct: counts }).value };",
+         cost[k for [k, p] in (data: { struct: prices }).value for [k, c] in (data: { struct: counts }).value]: p * c;",
         "cost",
         "{ apple: 12, pear: 10 }",
     );
@@ -92,7 +92,7 @@ fn name_in_two_in_parts_joins_two_walks() {
 fn join_keeps_only_names_in_both() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, kiwi: 5 };\n\
-         cost: { k: p * c for [k, p] in (data: { struct: prices }).value, [k, c] in (data: { struct: counts }).value };",
+         cost[k for [k, p] in (data: { struct: prices }).value for [k, c] in (data: { struct: counts }).value]: p * c;",
         "cost",
         "{ apple: 12 }",
     );
@@ -101,7 +101,7 @@ fn join_keeps_only_names_in_both() {
 #[test]
 fn for_in_braces_walks_fields() {
     shows(
-        "point: { x: 3, y: 4 };\ntwice: { k: v * 2 for [k, v] in (data: { struct: point }).value };",
+        "point: { x: 3, y: 4 };\ntwice[k for [k, v] in (data: { struct: point }).value]: v * 2;",
         "twice",
         "{ x: 6, y: 8 }",
     );
@@ -113,25 +113,25 @@ fn for_in_braces_walks_fields() {
 // a field of the postlude is read (`data`, and so `==` by fields)
 #[test]
 fn a_struct_with_fields_called_first_and_len_is_walked_as_its_fields() {
-    shows("s: { first: 1, len: 2, b: 3 };\nr: [k for k: _ in s];", "r", "[\"b\", \"first\", \"len\", \"self\"]");
-    shows("s: { first: 1, b: 2 };\nr: { k: v * 2 for [k, v] in (data: { struct: s }).value };", "r", "{ b: 4, first: 2 }");
-    shows("first: 1;\nr: [k for k: _ in main];", "r", "[\"first\", \"r\", \"self\"]");
+    shows("s: { first: 1, len: 2, b: 3 };\nr: [k for [k, _] in s];", "r", "[\"b\", \"first\", \"len\", \"self\"]");
+    shows("s: { first: 1, b: 2 };\nr[k for [k, v] in (data: { struct: s }).value]: v * 2;", "r", "{ b: 4, first: 2 }");
+    shows("first: 1;\nr: [k for [k, _] in main];", "r", "[\"first\", \"r\", \"self\"]");
     shows("first: 1;\nP: { a: Int32 };\noperators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\nr: (P: { a: 1 }) == (P: { a: 1 });", "r", "true");
     // a struct given as a set, not known yet, is walked as its fields too
-    shows("f: { s: { first: Int32, len: Int32 }, r: [k for k: _ in s] };\nr: f.r;", "r", "[\"first\", \"len\", \"self\"]");
+    shows("f: { s: { first: Int32, len: Int32 }, r: [k for [k, _] in s] };\nr: f.r;", "r", "[\"first\", \"len\", \"self\"]");
     // and walking one as a list is refused, whatever its fields are called
     does_not_build("s: { first: 1, rest: [], len: 1 };\nr: [x for x in s];");
 }
 
 #[test]
 fn field_name_as_a_value() {
-    shows("s: { .x: 1 for _ in [0] };", "s", "{ x: 1 }");
+    shows("s[.x for _ in [0]]: 1;", "s", "{ x: 1 }");
 }
 
 #[test]
 fn two_pairs_with_one_name_and_one_value_give_one_field() {
     shows(
-        "s: { k: 1 for k in [.a, .a, .b] };",
+        "s[k for k in [.a, .a, .b]]: 1;",
         "s",
         "{ a: 1, b: 1 }",
     );
@@ -140,7 +140,7 @@ fn two_pairs_with_one_name_and_one_value_give_one_field() {
 #[test]
 fn two_values_for_one_name_give_not_unique() {
     holds(
-        "s: { k: v for [k, v] in [[.a, 1], [.a, 2]] };\nok: s == NotUnique;",
+        "s[k for [k, v] in [[.a, 1], [.a, 2]]]: v;\nok: s == NotUnique;",
         "ok",
     );
 }
@@ -176,7 +176,7 @@ fn list_of_any_number_of_int32s() {
 fn for_walks_lists_and_structs() {
     does_not_build("xs: [x for x in 5];");
     // a struct is walked as its `[name, value]` pairs
-    shows("point: { x: 3, y: 4 };\nxs: [v for (_: != \"self\"): v in point];", "xs", "[3, 4]");
+    shows("point: { x: 3, y: 4 };\nxs: [v for [_: != \"self\", v] in point];", "xs", "[3, 4]");
 }
 
 #[test]
