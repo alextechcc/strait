@@ -127,6 +127,7 @@ impl Graph {
                                 }
                             }
                             Piece::Given { val, .. } => self.value(val),
+                            Piece::Later { env, .. } => self.env(env),
                             Piece::Rule(r) => self.edge(r, Node::Rule(Rc::as_ptr(r))),
                             Piece::Provided { .. } => {}
                         }
@@ -274,6 +275,12 @@ pub(crate) fn reads_no_scope(sv: &StructV) -> bool {
                     if !skip.contains(n) && !kept(&memo, n) {
                         return false;
                     }
+                }
+            }
+            // (a field given as written reads its scope until it is worked out)
+            Piece::Later { name, .. } => {
+                if !kept(&memo, name.as_str()) {
+                    return false;
                 }
             }
             Piece::Given { .. } | Piece::Provided { .. } => {}

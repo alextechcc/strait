@@ -743,7 +743,7 @@ fn one_statement_only(sv: &StructV, f: &str) -> bool {
                     }
                 }
             }
-            Piece::Given { name, .. } | Piece::Provided { name, .. } if name == f => return false,
+            Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } if name == f => return false,
             Piece::Rule(_) => return false,
             _ => {}
         }
@@ -1939,7 +1939,7 @@ impl Ev {
                             skip2.extend(lit.written.iter().filter(|w| names.contains(*w)).cloned());
                             Piece::Lit { lit: lit.clone(), skip: Rc::new(skip2), env: env.clone(), group: group.clone(), copied: *copied }
                         }
-                        Piece::Given { name, .. } | Piece::Provided { name, .. } if names.contains(name.as_str()) => continue,
+                        Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } if names.contains(name.as_str()) => continue,
                         other => other.clone(),
                     });
                 }
@@ -3261,13 +3261,14 @@ impl Ev {
                 let a = a?;
                 // `a or b` of a value that is no Bool: the member of the prelude's table
                 // `operators.or` at `{ left: a, right: b }` (OPEN_QUESTIONS 147): `b` where `a`
-                // is a `Failure`, else `a`
+                // is a `Failure`, else `a`. `b` is worked out only where the rule reads it
+                // (151: nothing is worked out unless it is read)
                 if *op == ast::BinOp::Or {
                     let a = self.need(a, left.span)?;
-                    let b = self.eval(right, env)?;
                     if !self.bool_side(&a) {
-                        return self.pair_answer("or", &a, &b, e.span);
+                        return self.pair_answer_later("or", &a, right, env, e.span);
                     }
+                    let b = self.eval(right, env)?;
                     return self.binary_op(e, op, left, right, a, b, env);
                 }
                 let def = match &a {
@@ -3821,6 +3822,11 @@ impl Ev {
                             });
                         }
                     }
+                    Piece::Later { name, .. } => {
+                        if !lit.written.contains(name.as_str()) && !settled.iter().any(|(n, _)| n == name) {
+                            pieces.push(p.clone());
+                        }
+                    }
                     Piece::Rule(r) => pieces.push(Piece::Rule(r.clone())),
                 }
             }
@@ -4032,7 +4038,7 @@ impl Ev {
                 // changes.
                 Piece::Rule(r) if r.whole.is_none() && top_level(&r.env) => {}
                 Piece::Rule(_) => return Vec::new(),
-                Piece::Given { .. } | Piece::Provided { .. } => {}
+                Piece::Given { .. } | Piece::Later { .. } | Piece::Provided { .. } => {}
             }
         }
         // each field kept, with the fields of the struct its statements read
@@ -5427,6 +5433,16 @@ impl Ev {
                             piece_said = Some(val.clone());
                         }
                         acc = self.meet(acc, val.clone(), span)?;
+                    }
+                }
+                // (a field given as written: worked out now, where it is read)
+                Piece::Later { name, expr, env } => {
+                    if name == f {
+                        let v = self.eval(expr.get(), env)?;
+                        if !said.is_empty() {
+                            piece_said = Some(v.clone());
+                        }
+                        acc = self.meet(acc, v, span)?;
                     }
                 }
                 Piece::Provided { .. } | Piece::Rule(_) => {}

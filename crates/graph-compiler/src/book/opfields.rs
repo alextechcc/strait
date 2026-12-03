@@ -541,6 +541,39 @@ impl Ev {
         self.table_answer(name, key, a, Some(b), span)
     }
 
+    /// `a op b` with `b` not worked out yet: the member of the operator's table at `{ left:
+    /// a, right: b }`, whose `right` is worked out, in `env`, only where a rule reads it
+    /// (OPEN_QUESTIONS 151: `x or d` works out `d` only where `x` is a `Failure`).
+    pub(crate) fn pair_answer_later(&mut self, name: &str, a: &V, b: &ast::Expr, env: &Env, span: Span) -> R<V> {
+        let key = V::Struct(StructV::new(
+            vec![
+                Piece::Given { name: "left".into(), val: a.clone() },
+                Piece::Later { name: "right".into(), expr: AstRef(b as *const ast::Expr), env: env.clone() },
+            ],
+            None,
+            &self.made,
+        ));
+        self.table_answer(name, key, a, None, span)
+    }
+
+    /// The right side of an operator's key, for saying why the table has no member there:
+    /// `b` as given, or the key's field given as written, worked out now (only where there is
+    /// no member, after the rules read what they read); `never` for a key of one side.
+    fn right_side(&mut self, key: &V, b: Option<&V>, span: Span) -> R<V> {
+        if let Some(b) = b {
+            return Ok(b.clone());
+        }
+        let V::Struct(sv) = key else { return Ok(V::Never) };
+        let later = sv.pieces.iter().find_map(|p| match p {
+            Piece::Later { name, .. } => Some(name.to_string()),
+            _ => None,
+        });
+        match later {
+            Some(f) => self.get_field(key.clone(), &f, span),
+            None => Ok(V::Never),
+        }
+    }
+
     /// The member of the operator's table `name` at `key` (`{ left: a, right: b }`, or the
     /// value itself for `neg`): what each rule about the key writes, met where two are about
     /// it, as a field written twice is. A key no rule is about has no member: the operator has
@@ -585,12 +618,12 @@ impl Ev {
             }
         }
         let here = std::mem::replace(&mut self.reached_never, reached);
-        let b = b.cloned().unwrap_or(V::Never);
         let r = match (full, parts) {
             (Some(x), Some(y)) => self.meet(x, y, span)?,
             (Some(x), None) | (None, Some(x)) => x,
             (None, None) => {
                 self.no_rule_hit = true;
+                let b = self.right_side(&key, b, span)?;
                 return Ok(self.no_rule_answers(name, a, &b, reasons, false));
             }
         };
@@ -613,6 +646,7 @@ impl Ev {
                     (None, None) => format!("its rule ({at}) has no value for it"),
                 });
             }
+            let b = self.right_side(&key, b, span)?;
             return Ok(self.no_rule_answers(name, a, &b, reasons, true));
         }
         self.why_none.truncate(reasons);
@@ -1438,7 +1472,7 @@ pub(crate) fn written_field(sv: &StructV, f: &str) -> bool {
     sv.pieces.iter().any(|p| match p {
         Piece::Lit { lit, skip, .. } => lit.shape.slot(fs).is_some() && (skip.is_empty() || !skip.contains(f)),
         Piece::Provided { name, .. } => name == f,
-        Piece::Given { .. } | Piece::Rule(_) => false,
+        Piece::Given { .. } | Piece::Later { .. } | Piece::Rule(_) => false,
     })
 }
 

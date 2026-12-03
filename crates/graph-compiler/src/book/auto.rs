@@ -663,7 +663,7 @@ impl Ev {
                         }
                     }
                 }
-                Piece::Provided { .. } => return Ok(None),
+                Piece::Provided { .. } | Piece::Later { .. } => return Ok(None),
             }
         }
         if has_empty && has_cons {

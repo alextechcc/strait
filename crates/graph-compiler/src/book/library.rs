@@ -1220,7 +1220,7 @@ impl Ev {
                         }
                     }
                 }
-                Piece::Given { .. } | Piece::Rule(_) => {}
+                Piece::Given { .. } | Piece::Later { .. } | Piece::Rule(_) => {}
                 Piece::Provided { name, .. } => {
                     if name == f {
                         return false;

@@ -55,7 +55,7 @@ fn hash_pieces(pieces: &[Piece], h: &mut FxHasher) -> bool {
     for p in pieces {
         match p {
             Piece::Lit { lit, skip, .. } if skip.is_empty() => h.write_usize(lit.key),
-            Piece::Given { name, .. } | Piece::Provided { name, .. } => h.write_usize((name.id() as usize) << 1 | 1),
+            Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => h.write_usize((name.id() as usize) << 1 | 1),
             _ => return false,
         }
     }

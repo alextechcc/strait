@@ -692,3 +692,21 @@ fn a_tail_step_whose_struct_fails_fails_at_once() {
         assert!(steps < 100_000, "{set:?}: {steps} steps");
     }
 }
+
+#[test]
+fn or_pays_nothing_for_a_right_side_it_does_not_read() {
+    // `x or d` works out `d` only where `x` is a `Failure` (OPEN_QUESTIONS 151, reversed):
+    // a count down of 2,000 steps on the right of a value that is no failure costs nothing
+    let down = count_down("", 2000);
+    let (v, alone) = show_and_steps(&format!("{down}\ny: 2 or 3;"), "y");
+    assert_eq!(v, "2");
+    let (v, with) = show_and_steps(&format!("{down}\ny: 2 or x;"), "y");
+    assert_eq!(v, "2");
+    let (v, down_steps) = show_and_steps(&down, "x");
+    assert_eq!(v, "0");
+    assert!(with < alone + 200, "2 or x: {with} steps; 2 or 3: {alone}; x: {down_steps}");
+    // a `Failure` on the left: the right, and its steps
+    let (v, failed) = show_and_steps(&format!("{down}\ny: None or x;"), "y");
+    assert_eq!(v, "0");
+    assert!(failed > down_steps / 2, "None or x: {failed} steps; x: {down_steps}");
+}

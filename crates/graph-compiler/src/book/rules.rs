@@ -236,7 +236,24 @@ impl Ev {
     /// in the rule's keys.
     pub(crate) fn rule_at(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>) -> R<V> {
         let mut m = Locals::default();
+        let env = match (&r.whole, this) {
+            (Some(group), Some(this)) => push_struct(&r.env, &group, &this),
+            _ => r.env.clone(),
+        };
+        let mut env = env;
         if r.name.is_empty() {
+            // a struct key taken apart into names (`{ left: l, right: r }`): each name is the
+            // key's field, worked out where the name is read, as a walk's member is
+            // (`Frame::Member`): a field the rule does not read is not worked out (`b` of `a
+            // or b`, OPEN_QUESTIONS 151)
+            if let Some(fields) = self.key_names(&key, r)? {
+                let V::Struct(sv) = &key else { unreachable!("`key_names` takes a struct") };
+                for (name, field) in fields {
+                    self.note_read(&key, &field);
+                    env = push(&env, Frame::Member { name, of: sv.clone(), field });
+                }
+                return self.eval(r.value.get(), &env);
+            }
             // the key taken apart by its pattern, as an arm takes its value
             let mut out = Vec::new();
             let fit = self.walk(&key, r.key.get(), &r.env, &mut out, true)?;
@@ -249,12 +266,30 @@ impl Ev {
         } else {
             m.insert(graph_syntax::book::Sym::new(&r.name), key);
         }
-        let env = match (&r.whole, this) {
-            (Some(group), Some(this)) => push_struct(&r.env, &group, &this),
-            _ => r.env.clone(),
-        };
         let env2 = push(&env, Frame::Local(m));
         self.eval(r.value.get(), &env2)
+    }
+
+    /// For a struct key and a rule whose key pattern takes a struct apart into new names, one
+    /// a field (`{ left: l, right: r }`): each name with its field. `None` for any other key
+    /// or pattern, taken apart by `walk`.
+    fn key_names(&mut self, key: &V, r: &Rc<RuleV>) -> R<Option<Vec<(String, String)>>> {
+        let V::Struct(sv) = key else { return Ok(None) };
+        let ast::PatternKind::Struct { fields } = &r.key.get().kind else { return Ok(None) };
+        let mut out: Vec<(String, String)> = Vec::with_capacity(fields.len());
+        for fp in fields {
+            let ast::PatternKind::Name(n) = &fp.pattern.kind else { return Ok(None) };
+            // (a name something around says something about is a test, and a name written
+            // twice asks the two parts to be equal: both read the field, so `walk` takes them)
+            if !sv.has(&fp.field.name)
+                || out.iter().any(|(m, _)| *m == n.name.as_str())
+                || self.pattern_reads(&n.name, &r.env)?
+            {
+                return Ok(None);
+            }
+            out.push((n.name.to_string(), fp.field.name.to_string()));
+        }
+        Ok(Some(out))
     }
 
     /// What the rules of a struct say a field named `f` is, when one of them is about it; a
