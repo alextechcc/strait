@@ -1558,7 +1558,8 @@ impl Ev {
     /// Lint: a name of a pattern that is read where the program may well have meant a new
     /// name (section 4, "Choosing a name"):
     ///
-    /// - one an included file says something about (`item` from `html.graph`);
+    /// - one an included file says something about (`item` from `html.graph`), but a kind of
+    ///   event (`Click`), which a `match event` names;
     /// - one of the file's own names whose value is one ordinary value (a number, a text, a
     ///   list, a struct with nothing left to give, a value not known yet, or a name still
     ///   being worked out): `xs: [name for name in [1, 2]]; name: xs.len;`. A set, a tag or
@@ -1586,6 +1587,11 @@ impl Ev {
             return;
         }
         let what = if scope != here {
+            // (a kind of event of an included file, `Click` from `html.graph`, is what a
+            // `match event` names: meant, as one of the file's own is)
+            if self.is_kind(i) {
+                return;
+            }
             match &self.scope_modules[scope] {
                 Some(m) => format!("`{0}` from `{m}.graph`", n.name),
                 None => format!("`{0}` from an included file", n.name),
@@ -1663,6 +1669,20 @@ impl Ev {
     /// tag: a number, a text, a Bool, a list of values, a struct with no field left to give,
     /// a value not known yet, or a name still being worked out (read inside its own
     /// definition).
+    /// Whether the name `i` is a kind: a struct with an id of its own (`Click: { id, … }`).
+    fn is_kind(&mut self, i: usize) -> bool {
+        if matches!(&*self.defs[i].state.borrow(), super::eval::DefState::Busy) {
+            return false;
+        }
+        self.lenient += 1;
+        let r = match self.name_value(i) {
+            Ok(V::Struct(sv)) if sv.has("id") => matches!(self.field(&sv, "id", Span::call_site()), Ok(V::Val(Value::Tag(..)))),
+            _ => false,
+        };
+        self.lenient -= 1;
+        r
+    }
+
     fn is_one_value(&mut self, i: usize) -> bool {
         if matches!(&*self.defs[i].state.borrow(), super::eval::DefState::Busy) {
             return true;

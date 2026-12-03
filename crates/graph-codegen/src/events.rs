@@ -7531,6 +7531,14 @@ impl<'a> L<'a> {
                 Ty::Kinds(x) => self.kind_enums.borrow()[*x].kinds.clone(),
                 _ => return not_built("a host's thing that hears this"),
             };
+            // (an element that takes only the program's own kinds, `alerts: EventHandler: p: {
+            // events: [TooHot; _] }`, takes nothing from the host: they come from the program)
+            if !kinds.iter().any(|&k| self.m.kinds[k].rust.is_some()) {
+                continue;
+            }
+            if kinds.iter().any(|&k| self.m.kinds[k].rust.is_none()) {
+                return not_built("an element that takes both the browser's events and the program's own");
+            }
             let member = self.inputs.borrow()[i].member;
             for &k in &kinds {
                 let kname = self.m.kinds[k].name;

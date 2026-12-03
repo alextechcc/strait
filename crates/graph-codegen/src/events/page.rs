@@ -619,17 +619,39 @@ impl<'a> L<'a> {
             // a list of class names: with a space between each two, the empty ones left out
             V::List(items) => {
                 let mut words = Vec::new();
+                let mut later = false;
                 for x in items.iter() {
                     match x {
                         V::Text(t) if t.is_empty() => {}
-                        V::Text(t) => words.push(t.to_string()),
-                        _ => return not_built("a list of class names worked out at run time"),
+                        V::Text(t) => words.push(quote!(#t)),
+                        v => {
+                            later = true;
+                            let ts = self.to_rust(v, &Ty::Str)?;
+                            words.push(quote!(&#ts));
+                        }
                     }
                 }
                 if words.is_empty() {
                     return Ok(None);
                 }
-                Attr::Text(vec![Piece::Lit(words.join(" "))])
+                if !later {
+                    let known: Vec<String> = items.iter().filter_map(|x| match x {
+                        V::Text(t) if !t.is_empty() => Some(t.to_string()),
+                        _ => None,
+                    }).collect();
+                    Attr::Text(vec![Piece::Lit(known.join(" "))])
+                } else {
+                    // (some worked out at run time: written with a space between each two, the
+                    // empty ones left out, as `html.graph`'s `spaced_tokens`)
+                    let n = words.len();
+                    Attr::Text(vec![Piece::Hole(
+                        quote!({
+                            let words: [&str; #n] = [#(#words),*];
+                            words.iter().copied().filter(|w| !w.is_empty()).collect::<::std::vec::Vec<&str>>().join(" ")
+                        }),
+                        Ty::Str,
+                    )])
+                }
             }
             v @ (V::Rust(_) | V::Cases(_)) => match self.ty_of(&v)? {
                 Ty::Bool => Attr::Flag(self.to_rust(&v, &Ty::Bool)?),

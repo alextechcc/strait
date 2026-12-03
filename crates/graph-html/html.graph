@@ -83,14 +83,14 @@ Element: Html: {
     self: f"<{element}{(attrs_of: { el: ^self, element }).attrs}>{[inside for [\"inner\", inside] in self]}</{element}>",
     // an `on_removed` it is given is a command or a list of them
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
-}: PatternAttributes: GlobalAttributes;
+}: PatternAttributes: GlobalAttributes: AddedAttributes;
 
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
 VoidElement: Html: {
     element: Str,
     self: f"<{element}{(attrs_of: { el: ^self, element }).attrs}>",
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
-}: PatternAttributes: GlobalAttributes;
+}: PatternAttributes: GlobalAttributes: AddedAttributes;
 
 // the document
 html: Element: { element: "html" };
@@ -885,19 +885,24 @@ is_attribute: { element: Str, field: Str, value: match field {
 } };
 
 /// `given`, the value of the attribute `field`, as it is written: an ARIA `Bool` is a text
-/// (`aria-hidden="true"`), and an attribute a library adds with the set its values are in
-/// (`htmx.graph`'s `hx_swap: { set: HxSwap }`) refuses one outside it. (HTML's own are typed by
-/// rules on the elements, `GlobalAttributes` and each element's, as ARIA's by
-/// `PatternAttributes`: a value outside its set does not build where it is given.)
+/// (`aria-hidden="true"`). (Attributes are typed by rules on the elements, `GlobalAttributes`,
+/// each element's, `AddedAttributes` and `PatternAttributes`: a value outside its set does not
+/// build where it is given.)
 attribute_checked: { field: Str, given: _, value: match field {
     AriaName                  => match given { yes: Bool => f"{yes}", _ => given },
     PatternName               => given,
-    known: in attribute_names => match html_attributes[known] {
-        { set: values } => match given is values { true => given, false => never },
-        _               => given,
-    },
     _                         => given,
 } };
+
+/// The sets of the values of the attributes libraries add to `html_attributes`, by name: a
+/// library says each with a statement about a field of it (`added_attributes.hx_swap: HxSwap;`,
+/// `htmx.graph`). None here.
+added_attributes: {};
+/// Their names: its members but what every struct has.
+added_attribute_names: [k for [k, _] in added_attributes for keep in match k is in every_struct { true => [], false => [k] }];
+/// The sets of the attributes libraries add, a rule over their names that `Element` is narrowed
+/// by, as HTML's own are by `GlobalAttributes`: one outside its set does not build.
+AddedAttributes[k: in added_attribute_names]: added_attributes[k];
 
 /// What HTML writes of an attribute named `name` (as HTML writes it) holding `given`, as
 /// `attributes_of` lists it: `[[name, true]]` for one written alone, `[[name, words]]` for a
@@ -959,24 +964,25 @@ checked_pair: { field: Str, held: _,
 /// (attributes_of: { el: box, element: box.element }).pairs
 /// ```
 attributes_of: { el: {}, element: Str,
-    pairs: [
-        ..[
-            pair
-            for [field, given] in el
-            for pair in match [field == "events", (is_attribute: { element, field }).value] {
-                [true, _] => [["hears", true]],
-                [_, true] => (attribute_pair: { field, given }).pairs,
-                _         => [],
-            }
-        ],
-        ..[
-            pair
-            for more in [x for ["x_attrs", x] in el]
-            for [field, given] in more
-            for keep in match field is in every_struct { true => [], false => [field] }
-            for pair in (written_pair: { name: (attr_name: { field }).name, given }).pairs
-        ],
+    // (its own attributes and those of its `x_attrs` as two lists, then one: each is worked
+    // out a member at a time, as `attrs_of` writes them)
+    own: [
+        pair
+        for [field, given] in el
+        for pair in match [field == "events", (is_attribute: { element, field }).value] {
+            [true, _] => [["hears", true]],
+            [_, true] => (attribute_pair: { field, given }).pairs,
+            _         => [],
+        }
     ],
+    more: [
+        pair
+        for attrs_given: {} in [held for ["x_attrs", held] in el]
+        for [field, given] in attrs_given
+        for keep in match field is in every_struct { true => [], false => [field] }
+        for pair in (written_pair: { name: (attr_name: { field }).name, given }).pairs
+    ],
+    pairs: [..own, ..more],
 };
 
 /// The attributes of an element (`el`) as texts of HTML: ` name="value"` (the value escaped
@@ -995,8 +1001,8 @@ attrs_of: { el: {}, element: Str,
     ],
     more: [
         attr
-        for x in [x for ["x_attrs", x] in el]
-        for [field, given] in x
+        for attrs_given: {} in [held for ["x_attrs", held] in el]
+        for [field, given] in attrs_given
         for keep in match field is in every_struct { true => [], false => [field] }
         for attr in (written_pair: { name: (attr_name: { field }).name, given }).html
     ],
@@ -1155,15 +1161,16 @@ plain_element: { el: { element: Str },
 };
 /// Whether the field `name` of an element of the kind `element` is one a browser sees, which a
 /// plain node keeps: those `Element` itself is written with (its tag, its text of HTML: read
-/// by walking it), what it is known by (`key`, `id`), that it hears (`events`), the
-/// attributes no library knows (`x_attrs`), and its attributes (`is_attribute`).
+/// by walking it), what it is known by (`key`, `id`, or the `address` a plain node keeps an
+/// identity as), that it hears (`events`), the attributes no library knows (`x_attrs`), and
+/// its attributes (`is_attribute`).
 ///
 /// ```
 /// (shown_field: { element: "li", name: "done" }).value
 /// ```
 shown_field: { element: Str, name: Str, value: match name {
     in element_fields                    => true,
-    "key" | "id" | "events" | "x_attrs" => true,
+    "key" | "id" | "address" | "events" | "x_attrs" => true,
     _                                    => (is_attribute: { element, field: name }).value,
 } };
 /// The fields `Element` is written with: its own and `Html`'s.
@@ -1559,8 +1566,8 @@ node_parts: {
             ],
             ..[
                 Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }
-                for more in [x for ["x_attrs", x] in el]
-                for [field, given] in more
+                for attrs_given: {} in [held for ["x_attrs", held] in el]
+                for [field, given] in attrs_given
                 for keep in match field is in every_struct { true => [], false => [field] }
             ],
             ..(inside_parts: { at, members: (inside_members: { el }).members }).parts,

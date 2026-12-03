@@ -87,13 +87,14 @@ fn case_11_the_page_sends_what_changed() {
     // an event that changes nothing shown sends nothing
     assert!(app.handle("ReadCompleted: { to: viewer, request: Read: { path: \"a.txt\" }, contents: \"hello\" }").unwrap().is_empty());
 
-    // the third click: the button is now `disabled`, one `AttributeChange`, and its text
+    // the third click: the button is now `disabled`, one `AttributeChange`, and its text, in one
+    // `Patch` (the counter is the button: both are parts of one element)
     app.handle("Increment: { to: counter }").unwrap();
     let out = app.handle("Click: { to: counter, target: { value: \"\", checked: false }, time_ms: 0 }").unwrap();
     let texts: Vec<String> = out.iter().map(|s| s.to_string()).collect();
-    assert_eq!(out.len(), 2, "{texts:?}");
-    assert!(texts[0].contains("AttributeChange") && texts[0].contains("disabled"), "{texts:?}");
-    assert!(texts[1].contains("TextChange"), "{texts:?}");
+    assert_eq!(out.len(), 1, "{texts:?}");
+    let (attribute, text) = (texts[0].find("AttributeChange"), texts[0].find("TextChange"));
+    assert!(texts[0].contains("disabled") && attribute.is_some() && text.is_some() && attribute < text, "{texts:?}");
     carry_out(&mut app, &mut page, &out);
     assert_eq!(page.clone().settled(), Dom::page(&shown(&mut app)).settled());
 

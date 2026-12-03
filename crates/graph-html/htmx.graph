@@ -21,44 +21,77 @@ HxSwap: in [
     "afterend", "delete", "none", "morph", "morph:innerHTML", "morph:outerHTML",
 ];
 
-// Each statement adds one field to `html.graph`'s `html_attributes` (a statement about a
-// field of a value another file makes narrows that value wherever it is read): every
-// element takes it (no `on`), with the set of values htmx reads.
+// Each pair of statements adds one attribute: to `html.graph`'s `html_attributes` (a statement
+// about a field of a value another file makes narrows that value wherever it is read), on every
+// element (no `on`), and to `added_attributes`, with the set of values htmx reads.
 
 // sending a request
-html_attributes.hx_get:          { set: Str };
-html_attributes.hx_post:         { set: Str };
-html_attributes.hx_put:          { set: Str };
-html_attributes.hx_patch:        { set: Str };
-html_attributes.hx_delete:       { set: Str };
-html_attributes.hx_trigger:      { set: Str };
-html_attributes.hx_vals:         { set: Str };
-html_attributes.hx_headers:      { set: Str };
-html_attributes.hx_include:      { set: Str };
-html_attributes.hx_params:       { set: Str };
-html_attributes.hx_encoding:     { set: "multipart/form-data" };
-html_attributes.hx_request:      { set: Str };
-html_attributes.hx_sync:         { set: Str };
-html_attributes.hx_confirm:      { set: Str };
-html_attributes.hx_prompt:       { set: Str };
-html_attributes.hx_validate:     { set: "true" | "false" };
-html_attributes.hx_indicator:    { set: Str };
-html_attributes.hx_disabled_elt: { set: Str };
+html_attributes.hx_get:          {};
+added_attributes.hx_get:         Str;
+html_attributes.hx_post:         {};
+added_attributes.hx_post:        Str;
+html_attributes.hx_put:          {};
+added_attributes.hx_put:         Str;
+html_attributes.hx_patch:        {};
+added_attributes.hx_patch:       Str;
+html_attributes.hx_delete:       {};
+added_attributes.hx_delete:      Str;
+html_attributes.hx_trigger:      {};
+added_attributes.hx_trigger:     Str;
+html_attributes.hx_vals:         {};
+added_attributes.hx_vals:        Str;
+html_attributes.hx_headers:      {};
+added_attributes.hx_headers:     Str;
+html_attributes.hx_include:      {};
+added_attributes.hx_include:     Str;
+html_attributes.hx_params:       {};
+added_attributes.hx_params:      Str;
+html_attributes.hx_encoding:     {};
+added_attributes.hx_encoding:    "multipart/form-data";
+html_attributes.hx_request:      {};
+added_attributes.hx_request:     Str;
+html_attributes.hx_sync:         {};
+added_attributes.hx_sync:        Str;
+html_attributes.hx_confirm:      {};
+added_attributes.hx_confirm:     Str;
+html_attributes.hx_prompt:       {};
+added_attributes.hx_prompt:      Str;
+html_attributes.hx_validate:     {};
+added_attributes.hx_validate:    "true" | "false";
+html_attributes.hx_indicator:    {};
+added_attributes.hx_indicator:   Str;
+html_attributes.hx_disabled_elt: {};
+added_attributes.hx_disabled_elt:Str;
 // where the answer goes
-html_attributes.hx_target:       { set: Str };
-html_attributes.hx_swap:         { set: HxSwap };
-html_attributes.hx_swap_oob:     { set: Str };
-html_attributes.hx_select:       { set: Str };
-html_attributes.hx_select_oob:   { set: Str };
-html_attributes.hx_preserve:     { set: Bool };
+html_attributes.hx_target:       {};
+added_attributes.hx_target:      Str;
+html_attributes.hx_swap:         {};
+added_attributes.hx_swap:        HxSwap;
+html_attributes.hx_swap_oob:     {};
+added_attributes.hx_swap_oob:    Str;
+html_attributes.hx_select:       {};
+added_attributes.hx_select:      Str;
+html_attributes.hx_select_oob:   {};
+added_attributes.hx_select_oob:  Str;
+html_attributes.hx_preserve:     {};
+added_attributes.hx_preserve:    Bool;
 // the browser's history
-html_attributes.hx_push_url:     { set: Str };
-html_attributes.hx_replace_url:  { set: Str };
-html_attributes.hx_history:      { set: "false" };
-html_attributes.hx_history_elt:  { set: Bool };
+html_attributes.hx_push_url:     {};
+added_attributes.hx_push_url:    Str;
+html_attributes.hx_replace_url:  {};
+added_attributes.hx_replace_url: Str;
+html_attributes.hx_history:      {};
+added_attributes.hx_history:     "false";
+html_attributes.hx_history_elt:  {};
+added_attributes.hx_history_elt: Bool;
 // what an element passes on to those inside it
-html_attributes.hx_boost:        { set: "true" | "false" };
-html_attributes.hx_disable:      { set: Bool };
-html_attributes.hx_disinherit:   { set: Str };
-html_attributes.hx_inherit:      { set: Str };
-html_attributes.hx_ext:          { set: Str };
+html_attributes.hx_boost:        {};
+added_attributes.hx_boost:       "true" | "false";
+html_attributes.hx_disable:      {};
+added_attributes.hx_disable:     Bool;
+html_attributes.hx_disinherit:   {};
+added_attributes.hx_disinherit:  Str;
+html_attributes.hx_inherit:      {};
+added_attributes.hx_inherit:     Str;
+html_attributes.hx_ext:          {};
+added_attributes.hx_ext:         Str;

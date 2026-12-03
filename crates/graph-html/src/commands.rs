@@ -182,10 +182,24 @@ fn element(program: &BookProgram, h: &Handle, given_key: Option<String>) -> R<No
         },
     };
     let mut attrs = Vec::new();
-    let pairs = program.eval_expr("(attributes_of: { el }).pairs", &[("el", h)]).map_err(|e| e.to_string())?;
-    let Look::List(pairs) = look(program, &pairs)? else {
-        return Err("an element's `attributes_of` is a list of pairs".into());
-    };
+    // (its own attributes, then those of its `x_attrs`: two lists, each worked out a member at
+    // a time)
+    let mut pairs = Vec::new();
+    for part in ["own", "more"] {
+        let h = program.eval_expr(&format!("(attributes_of: {{ el, element: el.element }}).{part}"), &[("el", h)]).map_err(|e| e.to_string())?;
+        match look(program, &h)? {
+            Look::List(xs) => pairs.extend(xs),
+            other => {
+                let what = match other {
+                    Look::NotKnown => "a set of many values".to_string(),
+                    Look::Struct(fs) => format!("a struct of {}", fs.join(", ")),
+                    Look::Other(t) => t,
+                    _ => "a value of another kind".to_string(),
+                };
+                return Err(format!("an element's `attributes_of` is a list of pairs, not {what}"));
+            }
+        }
+    }
     for pair in &pairs {
         let Look::List(two) = look(program, pair)? else {
             return Err("an attribute is a pair `[name, value]`".into());

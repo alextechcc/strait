@@ -1284,6 +1284,37 @@ WALKTHROUGH.md.
   `definition.rs`'s field places), as the events lowering does (`is_fstring`): a text, whose
   holes are read.
 
+## Components (133): what is left (branch `components`, 2026-12-03)
+
+- **SVG's attributes** are in no table: an SVG element's go in `x_attrs` (SVG 2's attribute
+  index lists few; its geometry is CSS properties). A `svg.graph` adding them, as `htmx.graph`
+  adds htmx's, from the SVG standard.
+- **`key` and HTML's `id`**: once question 136 removes `id` from the language, decide whether a
+  row's `key` becomes HTML's `id` (the designer's direction) or stays a key among neighbours.
+- **Typing errors read as the rule**: `x: input: { checked: "yes" }` says "`x` is not
+  `InputAttributes`: its `checked` is \"yes\", but it needs to be in the set `match k { … }`";
+  better: "`checked` of an `input` is a `Bool`". And a copy of a component given a wrong
+  attribute (`{ ..toggle, size: "md" }`) runs out of memory instead of being refused.
+- **A component's own field named like an attribute of its element** is refused by its type
+  or written: a lint saying "`name` is an attribute of `button`: name it otherwise" (the
+  design's lint) is not built.
+- **An element that takes both the browser's events and the program's own** (`Counter:
+  EventHandler: button: { events: [Click | Increment; _] }`) runs on the evaluator; the Rust
+  generator refuses it (`not built`).
+- **Every element an `EventHandler`** (the 2026-11-30 direction) is not taken: an element that
+  takes events narrows `EventHandler` and, until 136, has an `id`.
+- **A copy of a component made a handler** (`EventHandler: { ..btn, id, send: match event {
+  Click => X, _ => None } }`) takes nothing: `hearing` reads only a copy's copied pieces (so
+  that `state`'s copies take what the value takes). The programs write a plain element with
+  daisyUI's classes instead.
+- **A topic named inside an element of a plain struct** (`shown_board: div: { adder: form:
+  EventHandler: { send: … Add: { to: moves } } }`) is read as its value, `to: []`, and nothing
+  arrives; inside a `Recurrence`'s value the same form works.
+- **`send: match event { Click => X, Init => None }`** on an element fails lint (`E-MATCH`: the
+  event may be more than `Click | Init`); `_ => None` builds.
+- **A list of class names worked out at run time** in generated Rust is joined at run time
+  (`[&str; N]` filtered and joined); a target for it, hand-written first, is not.
+
 ## Names cleanup: what is left (branch `names-cleanup`, OPEN_QUESTIONS 133 "Names")
 
 - **A quoted name Rust cannot spell** (`"data-row"` with its `-`) is refused where Rust would
