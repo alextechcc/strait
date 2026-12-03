@@ -929,7 +929,7 @@ error[E-SYNTAX]: a walk gives a struct its members after the struct's name, not 
   |
 2 | twice: { k: v * 2 for [k, v] in (data: { struct: point }).value };
   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write `name[k for …]: (v * 2)`, a statement or a field; in braces with no name of their own, `{ self[k for …]: (v * 2) }`
+  = help: write `name[k for …]: v * 2`, a statement or a field; in braces with no name of their own, `{ self[k for …]: v * 2 }`
 
 
 ## walks joined by a comma

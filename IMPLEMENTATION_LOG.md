@@ -9545,3 +9545,13 @@ examples, notebooks (their programs printed anew by `cargo graph program`) and b
 laid out again.
 
 Generated Rust is byte-identical (graph-codegen `targets`, 132).
+
+**Tests** (targeted, debug, each capped, after merging `book-implementation-wip`): graph-syntax
+(26 + 25 + 3); graph-compiler lib (68) and `sections` (853); the slow `parse_graph_coverage`,
+`parse_graph_reads_itself` and `parse_graph_reads_the_prelude_within_its_cost` (one thread,
+256 s); graph `all` filtered `book_examples library event rust optimizer` (220); graph-html (21 +
+33); graph-codegen `targets` (132, every target byte-identical; `events/todomvc.rs`'s `PROGRAM`
+is the notebook's program laid out anew); cargo-graph `targets_compare error_corpus examples
+layout tree_sitter` (72) and `examples::slow::` (the page's refusal now at line 127, one line
+for `users: {};`); graph-web `notebook flow todomvc inspect web page_example` (66). Not run: the
+full tiers, and the tree-sitter CLI's own test (no CLI here).
