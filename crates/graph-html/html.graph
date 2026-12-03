@@ -80,7 +80,7 @@ Interaction: { name: Str, value: Str };
 
 Element: Html: {
     element: Str,
-    self: f"<{element}{(attrs_of: { el: ^self }).attrs}>{[inside for [\"inner\", inside] in self]}</{element}>",
+    self: f"<{element}{(attrs_of: { el: ^self, element }).attrs}>{[inside for [\"inner\", inside] in self]}</{element}>",
     // an `on_removed` it is given is a command or a list of them
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes;
@@ -88,7 +88,7 @@ Element: Html: {
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
 VoidElement: Html: {
     element: Str,
-    self: f"<{element}{(attrs_of: { el: ^self }).attrs}>",
+    self: f"<{element}{(attrs_of: { el: ^self, element }).attrs}>",
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes;
 
@@ -436,17 +436,18 @@ PatternAttributes[k: PatternName]: match k {
     _                   => Str | Number,
 };
 
-/// Whether the field `field` of the element `el` is an attribute: one HTML's patterns name
-/// (`data_…`, `aria_…`), or one the table knows for every element or for this one
-/// (`placeholder` is an attribute of an `input`, and a field of a `div` HTML does not know).
+/// Whether the field `field` of an element of the kind `element` (its tag) is an attribute: one
+/// HTML's patterns name (`data_…`, `aria_…`), or one the table knows for every element or for
+/// this one (`placeholder` is an attribute of an `input`, and a field of a `div` HTML does not
+/// know).
 ///
 /// ```
-/// (is_attribute: { el: input, field: "placeholder" }).value
+/// (is_attribute: { element: "input", field: "placeholder" }).value
 /// ```
-is_attribute: { el: { element: Str }, field: Str, value: match field {
+is_attribute: { element: Str, field: Str, value: match field {
     PatternName                => true,
     known: in attribute_names => match html_attributes[known] {
-        { on: tags } => el.element is in tags,
+        { on: tags } => element is in tags,
         _            => true,
     },
     _                          => false,
@@ -500,10 +501,15 @@ spaced_tokens: { tokens: [Str; _],
 /// checked (`attribute_checked`). A field holding an identity (an `Id`: a handler's `id`) is
 /// the value's identity in the language, no attribute.
 attribute_pair: { field: Str, given: _,
-    checked: (attribute_checked: { field, given }).value,
+    pairs: match given { _: Id => [], held => (checked_pair: { field, held }).pairs },
+    html:  match given { _: Id => [], held => (checked_pair: { field, held }).html },
+};
+/// The attribute `field` holding `held`, checked and written.
+checked_pair: { field: Str, held: _,
+    checked: (attribute_checked: { field, given: held }).value,
     written: written_pair: { name: (attr_name: { field }).name, given: checked },
-    pairs:   match given { _: Id => [], _ => written.pairs },
-    html:    match given { _: Id => [], _ => written.html },
+    pairs:   written.pairs,
+    html:    written.html,
 };
 
 /// The attributes of an element (`el`), each `[name, value]`: the name as HTML writes it
@@ -513,14 +519,15 @@ attribute_pair: { field: Str, given: _,
 /// `EventHandler`) is written `hears` where its `events` is, so the browser knows it listens.
 ///
 /// ```
-/// (attributes_of: { el: input: { placeholder: "name", required: true, x_attrs: { "my-flag": "on" } } }).pairs
+/// box: input: { placeholder: "name", required: true, x_attrs: { "my-flag": "on" } };
+/// (attributes_of: { el: box, element: box.element }).pairs
 /// ```
-attributes_of: { el: { element: Str },
+attributes_of: { el: {}, element: Str,
     pairs: [
         ..[
             pair
             for [field, given] in el
-            for pair in match [field == "events", (is_attribute: { el, field }).value] {
+            for pair in match [field == "events", (is_attribute: { element, field }).value] {
                 [true, _] => [["hears", true]],
                 [_, true] => (attribute_pair: { field, given }).pairs,
                 _         => [],
@@ -529,7 +536,8 @@ attributes_of: { el: { element: Str },
         ..[
             pair
             for more in [x for ["x_attrs", x] in el]
-            for [field, given] in (data: { struct: more }).value
+            for [field, given] in more
+            for keep in match field is in every_struct { true => [], false => [field] }
             for pair in (written_pair: { name: (attr_name: { field }).name, given }).pairs
         ],
     ],
@@ -537,12 +545,12 @@ attributes_of: { el: { element: Str },
 
 /// The attributes of an element (`el`) as texts of HTML: ` name="value"` (the value escaped
 /// where it is put in), or ` name` alone for `true`: `attributes_of`, written out.
-attrs_of: { el: { element: Str },
+attrs_of: { el: {}, element: Str,
     attrs: [
         ..[
             attr
             for [field, given] in el
-            for attr in match [field == "events", (is_attribute: { el, field }).value] {
+            for attr in match [field == "events", (is_attribute: { element, field }).value] {
                 [true, _] => [Html: f" hears"],
                 [_, true] => (attribute_pair: { field, given }).html,
                 _         => [],
@@ -551,7 +559,8 @@ attrs_of: { el: { element: Str },
         ..[
             attr
             for more in [x for ["x_attrs", x] in el]
-            for [field, given] in (data: { struct: more }).value
+            for [field, given] in more
+            for keep in match field is in every_struct { true => [], false => [field] }
             for attr in (written_pair: { name: (attr_name: { field }).name, given }).html
         ],
     ],
@@ -686,33 +695,37 @@ unplaced: { commands: _, hook: match commands {
 plain_element: { el: { element: Str },
     fields[name
         for [name, given] in el
-        for keep in match (shown_field: { el, name }).value { true => [name], false => [] }
+        for keep in match (shown_field: { element: el.element, name }).value { true => [name], false => [] }
     ]: match name { "events" => [], _ => given },
     node: {
         ..fields,
         inner:  [(plain_node: { content: one }).node for one in (inside_of: { el }).nodes],
         values: match el.element is Void {
-            true  => [el.element, (attrs_of: { el }).attrs],
+            true  => [el.element, (attrs_of: { el, element: el.element }).attrs],
             false => [
                 el.element,
-                (attrs_of: { el }).attrs,
+                (attrs_of: { el, element: el.element }).attrs,
                 { content_type: "text/html", html: (html_part: { part: inner }).html },
                 el.element,
             ],
         },
     },
 };
-/// Whether the field `name` of the element `el` is one a browser sees, which a plain node
-/// keeps: its tag (`element`), what it is known by (`key`, `id`), that it hears (`events`),
-/// the attributes no library knows (`x_attrs`), and its attributes (`is_attribute`).
+/// Whether the field `name` of an element of the kind `element` is one a browser sees, which a
+/// plain node keeps: those `Element` itself is written with (its tag, its text of HTML: read
+/// by walking it), what it is known by (`key`, `id`), that it hears (`events`), the
+/// attributes no library knows (`x_attrs`), and its attributes (`is_attribute`).
 ///
 /// ```
-/// (shown_field: { el: li: { done: true, class: "done" }, name: "done" }).value
+/// (shown_field: { element: "li", name: "done" }).value
 /// ```
-shown_field: { el: { element: Str }, name: Str, value: match name {
-    "element" | "key" | "id" | "events" | "x_attrs" => true,
-    _                                    => (is_attribute: { el, field: name }).value,
+shown_field: { element: Str, name: Str, value: match name {
+    in element_fields                    => true,
+    "key" | "id" | "events" | "x_attrs" => true,
+    _                                    => (is_attribute: { element, field: name }).value,
 } };
+/// The fields `Element` is written with: its own and `Html`'s.
+element_fields: (data: { struct: Element }).names;
 /// Plain nodes (`plain_node`) of the list `nodes`, as `plain` (a name apart from `nodes`,
 /// the list given).
 plain_nodes: { nodes: List,
@@ -783,7 +796,7 @@ attribute_changes: { at: Path, old: [[Str, Str | Bool]; _], new: [[Str, Str | Bo
 /// `place` in the element at `parent`): its attributes, then what is inside it. With
 /// finished HTML inside either, what is inside it is not known, so when it changed the
 /// element is put in again.
-element_changes: { old: {}, new: {}, at: Path, parent: Path, place: Nat,
+element_changes: { old: { element: Str }, new: { element: Str }, at: Path, parent: Path, place: Nat,
     was: (inside_of: { el: old }).nodes,
     now: (inside_of: { el: new }).nodes,
     finished: [one for one in [..was, ..now] for keep in match one {
@@ -791,8 +804,8 @@ element_changes: { old: {}, new: {}, at: Path, parent: Path, place: Nat,
         { element: Str } => [],
         _                => [one],
     }],
-    old_pairs: (attributes_of: { el: old }).pairs,
-    new_pairs: (attributes_of: { el: new }).pairs,
+    old_pairs: (attributes_of: { el: old, element: old.element }).pairs,
+    new_pairs: (attributes_of: { el: new, element: new.element }).pairs,
     attributes: (attribute_changes: { at, old: old_pairs, new: new_pairs }).changes,
     changes: match finished {
         [] => [..attributes, ..(children_changes: { at, cur: was, want: now, start: 0 }).changes],
@@ -1098,12 +1111,13 @@ node_parts: {
             ..[
                 Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }
                 for [field, given] in el
-                for keep in match (is_attribute: { el, field }).value { true => [field], false => [] },
+                for keep in match (is_attribute: { element: el.element, field }).value { true => [field], false => [] },
             ],
             ..[
                 Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }
                 for more in [x for ["x_attrs", x] in el]
-                for [field, given] in (data: { struct: more }).value
+                for [field, given] in more
+                for keep in match field is in every_struct { true => [], false => [field] }
             ],
             ..(inside_parts: { at, members: (inside_members: { el }).members }).parts,
         ],
@@ -1332,13 +1346,9 @@ inside_changes: { at: Path, old: List | None, new: List, changes: match old {
 /// What HTML writes of the field `field` holding `given`: a text, `true` (written alone)
 /// or `false` (not written), as `attributes_of` writes it.
 attribute_value: { field: Str, given: _,
-    pairs: match given {
-        _: Id => [],
-        _     => (written_pair: {
-            name:  field,
-            given: match field { AriaName => match given { yes: Bool => f"{yes}", _ => given }, _ => given },
-        }).pairs,
-    },
+    // (an ARIA `Bool` is a text, as `attribute_checked` writes it)
+    held:  match field { AriaName => match given { yes: Bool => f"{yes}", _ => given }, _ => given },
+    pairs: match given { _: Id => [], _ => (written_pair: { name: field, given: held }).pairs },
     value: match pairs { [] => false, [[_, written], ..] => written },
 };
 
