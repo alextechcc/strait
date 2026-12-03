@@ -232,3 +232,57 @@ fn a_recurrence_over_a_list_holds_a_window() {
     let fold = "steps: { xs: match xs { [] => 1, [x, ..rest] => (steps[rest] * 3 + x) % 1000007 } for xs in [Int; _] };\n";
     shows(&format!("{fold}big: [k for k in 0..50000];\nv: steps[big] >= 0;"), "v", "true");
 }
+
+// ---------------------------------------------------------------- the forms of question 145
+
+#[test]
+fn a_rule_is_written_after_its_name_with_its_key_a_pattern() {
+    shows("double[n: Int]: n * 2;\nv: double[4];", "v", "8");
+    let fib = "fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } };\n";
+    shows(&format!("{fib}v: fib[90];"), "v", "2880067194370816120");
+    let nth = "nth: { n: UInt8, number: fib[n] };\n";
+    shows(&format!("{fib}{nth}v: (nth: {{ n: 40 }}).number;"), "v", "102334155");
+    // a signature and the rule, two statements that meet
+    let split = "f[n: Nat]: UInt64;\nf[n: Nat]: match n { 0 => 0, 1 => 1, _ => match f[n - 1] + f[n - 2] { s: UInt64 => s, _ => 0 } };\n";
+    shows(&format!("{split}v: f[30];"), "v", "832040");
+    // a base case and the rest, over keys that do not overlap
+    shows("g[0]: 1;\ng[n: Nat: >= 1]: n * g[n - 1];\nv: g[5];", "v", "120");
+    // a field of a type, read on its values
+    let money = "Money: m: { cents: Int, plus[other: Money]: Money: { cents: m.cents + other.cents } };\n\
+                 a: Money: { cents: 300 };\nb: Money: { cents: 450 };\n";
+    shows(&format!("{money}v: a.plus[b].cents;"), "v", "750");
+}
+
+#[test]
+fn a_struct_key_names_its_fields() {
+    let area = "area[{ w: Number, h: Number }]: w * h;\n";
+    shows(&format!("{area}v: area[{{ w: 3, h: 4 }}];"), "v", "12");
+    let mul = "Quantity: { value: Number, unit: Str };\n\
+               mul[{ left: Number, right: Quantity }]: Quantity: { value: left * right.value, unit: right.unit };\n";
+    shows(&format!("{mul}v: mul[{{ left: 2, right: Quantity: {{ value: 5, unit: \"m\" }} }}].value;"), "v", "10");
+}
+
+#[test]
+fn a_list_key_taken_apart_in_the_rule() {
+    let product = "product[xs: [Int; _]]: match xs { [] => 1, [x, ..rest] => x * product[rest] };\n";
+    shows(&format!("{product}v: product[[1, 2, 3, 4]];"), "v", "24");
+    let running = "running[xs: [Int; _]]: match xs {\n\
+                       [] => { total: 0, count: 0 },\n\
+                       [x, ..rest] => { before: running[rest], total: before.total + x, count: before.count + 1 },\n\
+                   };\n";
+    shows(&format!("{running}big: [k for k in 0..20000];\nv: running[big].count;"), "v", "20000");
+}
+
+#[test]
+fn a_walk_in_the_key_writes_a_member_for_each() {
+    let people = "people: [{ name: \"ann\", age: 30 }, { name: \"bo\", age: 4 }];\n";
+    shows(&format!("{people}by_name[p.name for p in people]: p.age;\nv: by_name.bo;"), "v", "4");
+    shows("prices: { tea: 3, cake: 5 };\ndoubled[k for [k, v] in prices]: v * 2;\nv: doubled.cake;", "v", "10");
+    // nested walks repeat `for`
+    shows("parts: [[1, 2], [3]];\nflat: [m for part in parts for m in part];", "flat", "[1, 2, 3]");
+    // a struct's fields walked as pairs, and a list of pairs taken apart
+    shows("point: { x: 1, y: 2 };\nv: [f\"{k}={v}\" for [k, v] in point];", "v", "[\"x=1\", \"y=2\"]");
+    shows("pairs: [[1, 2], [3, 4]];\nv: [a + b for [a, b] in pairs];", "v", "[3, 7]");
+    // a bracket alone on the left still takes a list apart
+    shows("[one, two]: [10, 20];\nv: one + two;", "v", "30");
+}

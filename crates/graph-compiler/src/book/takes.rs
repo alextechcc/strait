@@ -148,6 +148,11 @@ fn walk<'a>(e: &'a ast::Expr, own: &mut dyn FnMut(&'a ast::Expr) -> bool, out: &
                         }
                     }
                     ast::Entry::Copy { from, .. } => walk(from, own, out),
+                    ast::Entry::Rule(r) => {
+                        if !r.key.makes(EVENT) {
+                            walk(&r.value, own, out);
+                        }
+                    }
                 }
             }
         }

@@ -2470,10 +2470,14 @@ SyntaxList: { id, items: [SyntaxExpr | SyntaxSpread; _], place: SyntaxPlace };
 SyntaxSpread: { id, of: SyntaxPattern };
 /// `[group; count]`.
 SyntaxRepeated: { id, group: SyntaxExpr, count: SyntaxExpr, place: SyntaxPlace };
-/// `{ … }`: statements and copies, in the order written.
-SyntaxBraces: { id, entries: [SyntaxStatement | SyntaxCopy; _], place: SyntaxPlace };
+/// `{ … }`: statements, copies and rules, in the order written.
+SyntaxBraces: { id, entries: [SyntaxStatement | SyntaxCopy | SyntaxRule; _], place: SyntaxPlace };
 /// `..from` in braces.
 SyntaxCopy: { id, from: SyntaxExpr, place: SyntaxPlace };
+/// A rule, `name[key]: value`: the member at every key the pattern `key` fits. Written as the
+/// statement `name: { … }` whose braces hold it (`after_name`), placed as the rule is.
+SyntaxRule: { id, key: SyntaxPattern, value: SyntaxExpr, doc: Str | None, after_name: Bool,
+              place: SyntaxPlace };
 /// `[body for …]`, or `{ body for … }` in braces (`braces`).
 SyntaxWalk: { id, body: SyntaxExpr, braces: Bool, clauses: [SyntaxClause; _], place: SyntaxPlace };
 /// `pattern in list`, one part of a walk. `k: v in s` has `fields`, and the pattern
@@ -2589,6 +2593,7 @@ syntax: {
     Repeated:      == SyntaxRepeated,
     Braces:        == SyntaxBraces,
     Copy:          == SyntaxCopy,
+    Rule:          == SyntaxRule,
     Walk:          == SyntaxWalk,
     Clause:        == SyntaxClause,
     Match:         == SyntaxMatch,

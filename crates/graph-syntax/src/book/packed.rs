@@ -426,6 +426,14 @@ impl Writer {
                             self.expr(from);
                             self.sp(*span);
                         }
+                        Entry::Rule(r) => {
+                            self.n(2);
+                            self.pattern(&r.key);
+                            self.expr(&r.value);
+                            self.sp(r.span);
+                            self.os(&r.doc);
+                            self.b(r.after_name);
+                        }
                     }
                 }
             }
@@ -694,6 +702,13 @@ impl Reader<'_> {
                     entries.push(match self.n()? {
                         0 => Entry::statement(self.statement()?),
                         1 => Entry::Copy { from: self.expr()?, span: self.sp()? },
+                        2 => Entry::Rule(std::rc::Rc::new(Rule {
+                            key: self.pattern()?,
+                            value: self.expr()?,
+                            span: self.sp()?,
+                            doc: self.os()?,
+                            after_name: self.b()?,
+                        })),
                         _ => return None,
                     });
                 }

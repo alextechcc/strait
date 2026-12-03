@@ -87,6 +87,7 @@ impl Ev {
             .map(|d| d.name.clone());
         let rule = Rc::new(RuleV {
             names: src,
+            key: AstRef(pattern as *const ast::Pattern),
             name: k.name.clone(),
             value: AstRef(&items[1] as *const ast::Expr),
             env: env.clone(),
@@ -102,6 +103,59 @@ impl Ev {
             None,
             &self.made,
         ))))
+    }
+
+    /// The rule `name[key]: value` (`rule`, kept in braces as `ast::Entry::Rule`), worked out in `env`, the scope
+    /// around the braces: its keys the set its key pattern fits. `whole` is the scope of the
+    /// braces, when the rule is written beside fields or in a definition that names its value:
+    /// what it says is then worked out with the braces' names meaning the struct read.
+    pub(crate) fn rule_of(&mut self, rule: &ast::Rule, env: &Env, whole: Option<Rc<Group>>) -> R<Rc<RuleV>> {
+        let names = self.pat_set(&rule.key, env)?;
+        let name = match &rule.key.kind {
+            ast::PatternKind::Name(n) => n.name.clone(),
+            ast::PatternKind::Within { pattern, .. } => match &pattern.kind {
+                ast::PatternKind::Name(n) => n.name.clone(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        // (the key taken apart by `walk`, as an arm takes its value, unless it is one name, or
+        // one name narrowed, that reads nothing around)
+        let whole_name = !name.is_empty() && !self.pattern_reads(&name, env)?;
+        let span = rule.span;
+        let owner = self.definition_holding(span);
+        Ok(Rc::new(RuleV {
+            names,
+            key: AstRef(&rule.key as *const ast::Pattern),
+            name: if whole_name { name } else { String::new() },
+            value: AstRef(&rule.value as *const ast::Expr),
+            env: env.clone(),
+            span,
+            owner,
+            whole,
+            kept: Default::default(),
+            keys_of_names: Default::default(),
+            fold: Default::default(),
+        }))
+    }
+
+    /// The name of the definition whose statements hold the place `span`, for errors and for
+    /// the settings of a rule written there.
+    fn definition_holding(&self, span: Span) -> Option<String> {
+        let inside = |outer: Span| {
+            let (a, b) = (outer.start(), outer.end());
+            let (x, y) = (span.start(), span.end());
+            (a.line, a.column) <= (x.line, x.column) && (y.line, y.column) <= (b.line, b.column)
+        };
+        self.defs
+            .iter()
+            .find(|d| {
+                d.sources.iter().any(|s| match s {
+                    super::eval::Source::Stmt(st) => inside(st.span),
+                    _ => false,
+                })
+            })
+            .map(|d| d.name.clone())
     }
 
     /// Whether `e` reads a field of a struct around, a member walked or a name a pattern made
@@ -171,7 +225,19 @@ impl Ev {
     /// in the rule's keys.
     pub(crate) fn rule_at(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>) -> R<V> {
         let mut m = Locals::default();
-        m.insert(r.name.clone(), key);
+        if r.name.is_empty() {
+            // the key taken apart by its pattern, as an arm takes its value
+            let mut out = Vec::new();
+            let fit = self.walk(&key, r.key.get(), &r.env, &mut out, true)?;
+            if fit == Fit::No {
+                return Ok(V::Never);
+            }
+            for (n, v) in out {
+                m.insert(n, v);
+            }
+        } else {
+            m.insert(r.name.clone(), key);
+        }
         let env = match (&r.whole, this) {
             (Some(group), Some(this)) => push(
                 &r.env,
@@ -542,7 +608,10 @@ impl Ev {
             }
         }
         let _ = declared;
-        self.rule_calls.insert(t, (name, r.name.clone()));
+        self.rule_calls.insert(t, (name, match r.name.is_empty() {
+            true => key_text(r.key.get()),
+            false => r.name.clone(),
+        }));
         Ok(t)
     }
 
@@ -712,7 +781,7 @@ impl Ev {
     fn rule_fold_asked(&mut self, r: &Rc<RuleV>, span: Span) -> R<Option<(crate::value::Rat, usize)>> {
         use num_traits::ToPrimitive;
         let Some(owner) = r.owner.clone() else { return Ok(None) };
-        let (back, other) = rule_reads_written(r.value.get(), &r.name, &owner);
+        let (back, other) = rule_reads_written(r.value.get(), r.key.get(), &owner);
         if back.is_empty() {
             return Ok(None);
         }
@@ -932,6 +1001,17 @@ pub(crate) struct RuleRefusal {
     pub none: bool,
 }
 
+/// A rule's key pattern as written (`n: Nat`).
+pub(crate) fn key_text(p: &ast::Pattern) -> String {
+    p.span.source_text().unwrap_or_else(|| {
+        let t = p.to_string();
+        match t.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
+            Some(inner) => inner.to_string(),
+            None => t,
+        }
+    })
+}
+
 /// Whether a key is a list (made of members, or worked out a member at a time): a rule keyed by
 /// lists works its member at it out as at one value (`rule_at_list`), whatever its members are.
 /// (Not `is_list_value`, which looks at every member: a recurrence reads a list's tails once
@@ -979,7 +1059,7 @@ fn whole_from(keys: &V) -> Option<crate::value::Rat> {
 /// `postlude.folds` says so, which changes no member), so a name that hides the key and
 /// is read as one is at worst a fold that costs more; the Rust reads the same fact from the
 /// steps the rule lowers to (`Cx::asks_back`).
-pub(crate) fn rule_reads_written(body: &ast::Expr, name: &str, owner: &str) -> (Vec<i128>, bool) {
+pub(crate) fn rule_reads_written(body: &ast::Expr, key: &ast::Pattern, owner: &str) -> (Vec<i128>, bool) {
     use ast::PatternKind as P;
     // the names that stand for the key, and those that stand for its rest after some members
     let mut keys: Vec<String> = Vec::new();
@@ -998,7 +1078,12 @@ pub(crate) fn rule_reads_written(body: &ast::Expr, name: &str, owner: &str) -> (
             _ => None,
         }
     }
-    keys.push(name.to_string());
+    if let Some(n) = whole_name(key) {
+        keys.push(n.name.clone());
+    }
+    if let Some((r, c)) = list_tail(key) {
+        tails.push((r.name.clone(), c));
+    }
     loop {
         let before = keys.len() + tails.len();
         body.each(&mut |e| {
@@ -1073,6 +1158,9 @@ impl Ev {
     /// its names). `None` when what it says mentions a struct (a rule that mentions itself).
     pub(crate) fn rule_map_sets(&mut self, sv: &Rc<StructV>) -> R<Option<(V, V)>> {
         let Some(r) = rule_only(sv) else { return Ok(None) };
+        if r.name.is_empty() {
+            return Ok(None);
+        }
         let mut m = Locals::default();
         m.insert(r.name.clone(), r.names.clone());
         let env2 = push(&r.env, Frame::Local(m));

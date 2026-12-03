@@ -408,6 +408,7 @@ tool_children: { n: _, value: List: match n {
     x: SyntaxBraces        => x.entries,
     x: SyntaxStatement     => [x.left, x.right],
     x: SyntaxCopy          => [x.from],
+    x: SyntaxRule          => [x.key, x.value],
     x: SyntaxWalk          => [x.body, ..x.clauses],
     x: SyntaxClause        => [x.pattern, x.list],
     x: SyntaxMatch         => [x.subject, ..x.arms],
@@ -518,6 +519,7 @@ tool_left_tests: { p: _, value: List: match p {
 tool_braces: { b: SyntaxBraces, cx: ToolContext, group: List, lefts: List,
     stmts: List: [s for s: SyntaxStatement in b.entries],
     copies: List: [c for c: SyntaxCopy in b.entries],
+    rules: List: [r for r: SyntaxRule in b.entries],
     own: List: (tool_written: { stmts, cx, kind: ToolFieldName }).value,
     copied: List: [f for c in copies, f in (tool_fields_of: { e: c.from, cx }).value],
     frame: List: (tool_merged: { defs: [..own, ..group, ..copied, ..lefts] }).value,
@@ -526,7 +528,16 @@ tool_braces: { b: SyntaxBraces, cx: ToolContext, group: List, lefts: List,
         ..[d for d: { name: in (tool_names_of: { defs: own }).value } in frame],
         ..[y for c in copies, y in (tool_walk: { n: c.from, cx }).value],
         ..[y for s in stmts, y in (tool_statement: { s, cx: inner }).value],
+        ..[y for r in rules, y in (tool_rule: { r, cx: inner }).value],
     ],
+};
+
+/// A rule in braces, `[key]: value`: its key, a pattern, then its value, where the names the
+/// key made are.
+tool_rule: { r: SyntaxRule, cx: ToolContext,
+    pat: (tool_pattern: { p: r.key, cx, made: [] }).value,
+    seen: ToolContext: { ..cx, frames: [pat.made, ..cx.frames] },
+    value: List: [..pat.found, ..(tool_walk: { n: r.value, cx: seen }).value],
 };
 
 /// A statement in braces: what its left and its right read.

@@ -320,6 +320,8 @@ pub struct Lit {
     pub conds: Vec<Rc<ast::Statement>>,
     /// `..from`
     pub copies: Vec<ast::Expr>,
+    /// `[key]: value`: the rules written in the braces.
+    pub rules: Vec<Rc<ast::Rule>>,
     /// The names its statements make.
     pub written: Rc<BTreeSet<String>>,
     pub line: usize,
@@ -383,10 +385,13 @@ pub enum Piece {
 }
 
 pub struct RuleV {
-    /// The keys it is about: a set of texts (names), or any other set that is not walked
-    /// (`rules.rs`, `keys_of_a_rule`).
+    /// The keys it is about: the set its key pattern fits (`[k: S]`: `S`).
     pub names: V,
-    /// The name the `for` gives each key (`k`).
+    /// The pattern between its brackets, which takes each key apart as an arm does.
+    pub key: AstRef<ast::Pattern>,
+    /// The name the pattern gives the whole key (`k` of `[k]` and `[k: S]`), when it is one
+    /// that reads nothing around: the key is then that name alone, taken apart by nothing.
+    /// Empty for any other pattern.
     pub name: String,
     /// What any such field is (`T` of `k: T`), worked out where it is read.
     pub value: AstRef<ast::Expr>,

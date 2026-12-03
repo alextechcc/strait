@@ -3079,6 +3079,7 @@ impl<'a> L<'a> {
                             ev.fields.push((n.name.clone(), v));
                         }
                     }
+                    ast::Entry::Rule(_) => return not_built("a rule in an event"),
                 }
             }
         }

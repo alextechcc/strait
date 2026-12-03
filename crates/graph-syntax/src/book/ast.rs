@@ -522,12 +522,40 @@ pub enum Entry {
     Statement(std::rc::Rc<Statement>),
     /// `..from`: copies the fields of `from` into the braces.
     Copy { from: Expr, span: Span },
+    /// `[key]: value`: a rule, the member at every key the pattern `key` fits (book, "Rules";
+    /// OPEN_QUESTIONS 143 (d)).
+    Rule(std::rc::Rc<Rule>),
 }
 
 impl Entry {
     /// The entry of the statement `st`.
     pub fn statement(st: Statement) -> Entry {
         Entry::Statement(std::rc::Rc::new(st))
+    }
+}
+
+/// `[key]: value` in braces: what the member at each key the pattern `key` fits is, `value`
+/// worked out with the names `key` makes standing for the parts of that key (book, "Rules").
+/// `key` is a pattern as in a `match` arm. `name[key]: value`, a statement about `name`, is
+/// short for `name: { [key]: value }`: the parser writes it so, with `after_name` set, the
+/// braces' place that of `[key]: value`.
+#[derive(Debug, Clone)]
+pub struct Rule {
+    pub key: Pattern,
+    pub value: Expr,
+    /// From `[` to the end of `value`.
+    pub span: Span,
+    /// The `///` lines just before it, in braces.
+    pub doc: Option<String>,
+    /// Written straight after the name it gives members to (`fib[n: Nat]: …`), not in braces.
+    pub after_name: bool,
+}
+
+impl Rule {
+    /// Every expression written in the rule, its key first (`Expr::each`).
+    pub fn each_expr(&self, f: &mut dyn FnMut(&Expr)) {
+        self.key.each_expr(f);
+        self.value.each(f);
     }
 }
 
@@ -652,6 +680,7 @@ impl Expr {
                     match en {
                         Entry::Statement(st) => st.each_expr(f),
                         Entry::Copy { from, .. } => from.each(f),
+                        Entry::Rule(r) => r.each_expr(f),
                     }
                 }
             }

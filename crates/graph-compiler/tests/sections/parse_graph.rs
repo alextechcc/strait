@@ -136,6 +136,15 @@ fn lists_braces_walks_and_matches() {
 }
 
 #[test]
+fn rules_and_walks_in_keys() {
+    // the forms of OPEN_QUESTIONS 145: a rule after its name, a walk in a key, nested walks,
+    // a struct's fields walked as pairs
+    agrees("fib[n: Nat]: UInt64: match n { 0 => 0, _ => fib[n - 1] };\narea[{ w: Number, h: Number }]: w * h;\n");
+    agrees("m: { plus[o: Money]: o, cents: 1 };\nby_name[p.name for p in people]: p.age;\n");
+    agrees("doubled[k for [k, v] in prices]: v * 2;\nflat: [m for part in parts for m in part];\n[one, two]: pair;\n");
+}
+
+#[test]
 fn quoted_names_and_words_before_a_colon() {
     agrees("a: { \"data-row\": 4, \"title\": 1, for: 2, match: 3, id: 4 };\n\"x-y\": 5;\nfor: 6;\nextern: 7;\n");
     agrees("b: a.\"data-row\" + a.for;\nc: .\"x-y\";\nd: { \"k\": v for v in xs };\ne: match p { { \"data-row\": r } => r, _ => 0 };\n");

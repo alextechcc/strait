@@ -2932,6 +2932,10 @@ impl BookNav {
                     match en {
                         ast::Entry::Statement(st) => n.statement(st, true),
                         ast::Entry::Copy { from, .. } => n.expr(from),
+                        ast::Entry::Rule(r) => n.block(|n| {
+                            n.arm_pattern(&r.key, true);
+                            n.expr(&r.value);
+                        }),
                     }
                 }
             }),
