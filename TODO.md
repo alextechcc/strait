@@ -1428,3 +1428,10 @@ to write). `??` goes for `or`, which falls through on any `Failure` (147, decide
 (`None: Failure;`, `Err: Failure: { error: _ };`), `operators.or[{ left: Failure, right: d }]: d;`,
 `operators.or[{ left: v: not Failure: not Bool, right: _ }]: v;`, and a program's own kinds joining by
 statement. In the same branch.
+
+## Rename every field called `of` (designer, 2026-12-03; CLAUDE.md naming rule)
+
+`of` explains nothing. Each use gets a name for what it holds: `Changed: { of }` (the watched
+value), `operators.neg[{ of }]`, `float_repr`, `ieee_compared`, `data: { of }`, the events
+design's `after[{ of: Clicks, … }]`, and every other place `of:` appears in the library, the
+book, programs and tests.

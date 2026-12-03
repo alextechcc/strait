@@ -34,6 +34,10 @@ means. Read the pages you touch before changing anything.
   (prelude, `main.graph`, postlude) is a struct like any other, so its statements about what
   it holds are how the prelude gives every value the fields it should have. The
   compiler never finds a rule by its name.
+- A field is named for what it holds. Never `of` (designer, 2026-12-03: "FUCK THE WORD 'of' - it
+  never ever ever explains what it means"), nor any other word that only says "the thing this is
+  about": `Changed: { of: hot }` is `{ watched: hot }`, `neg[{ of: x }]` is `neg[{ value: … }]`'s
+  proper name, and so on.
 - A set's name completes "x is …" (`Range`, `Checked`, `Keyed`; not `Check`, `Memoize`): the
   book's Style page, "Names of sets".
 - No silent absence. A value that may be `None` (a missing key, `xs[i]`, an optional field) must
