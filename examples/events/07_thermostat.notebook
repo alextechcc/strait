@@ -55,28 +55,36 @@ to_log: EventHandler: {
 
 //! ## On a page
 //!
-//! `hall` is one thermostat; its buttons tell it what is wanted and what the room reads. The
-//! newest hundred alarms are listed under it.
+//! `hall` is one thermostat, shown as a `div`; its buttons tell it what is wanted and what the
+//! room reads. Each button takes its own clicks and sends the event it is given, with no `to`:
+//! an event with no `to` goes to the nearest thing around the one that sent it that takes it,
+//! here the thermostat. The newest hundred alarms are listed under it.
 
-hall: Thermostat: Component: {
+Says: EventHandler: button: {
+    message: _,
+    send:    match event { Click => message, _ => None },
+};
+
+hall: Thermostat: div: {
     id,
-    view: div: { body: [
-        p: { body: [
+    want_18:  Says: { id, message: SetTarget: { celsius: 18f64 }, inner: "want 18°" },
+    want_22:  Says: { id, message: SetTarget: { celsius: 22f64 }, inner: "want 22°" },
+    reads_19: Says: { id, message: Reading: { celsius: 19f64 }, inner: "reads 19°" },
+    reads_31: Says: { id, message: Reading: { celsius: 31f64 }, inner: "reads 31°" },
+    inner: [
+        p: { inner: [
             f"wanted {target}°, reads {reading}°: ",
             match heating { true => "heating", false => "off" },
         ] },
-        button: { onclick: SetTarget: { celsius: 18f64 }, body: "want 18°" },
-        button: { onclick: SetTarget: { celsius: 22f64 }, body: "want 22°" },
-        button: { onclick: Reading: { celsius: 19f64 }, body: "reads 19°" },
-        button: { onclick: Reading: { celsius: 31f64 }, body: "reads 31°" },
-        ul: { body: [
-            li: { body: f"{alarm.text} at {alarm.celsius}°" }
+        want_18, want_22, reads_19, reads_31,
+        ul: { inner: [
+            li: { inner: f"{alarm.text} at {alarm.celsius}°" }
             for alarm in alarms[0..100]
         ] },
-    ] },
+    ],
 };
 
-page: BrowserPage: { id, view: hall };
+page: BrowserPage: { id, inner: hall };
 
 //! ## Raising the alarms
 //!

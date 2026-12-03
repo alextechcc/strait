@@ -11,54 +11,70 @@ include "../../crates/graph-html/html.graph";
 
 //! ## One event to another thing
 //!
-//! The score counts the `Point`s it is sent. A press of the button goes to the bonus (the
-//! nearest thing around the button), and the bonus answers each press with a `Point` for the
-//! score.
+//! The score counts the `Point`s it is sent. The bonus is a button: it takes its own clicks,
+//! and answers each with a `Point` for the score.
 
-Point:   { id };
-Pressed: { id };
+Point: { id };
 
-score: EventHandler: Component: {
+score: EventHandler: h2: {
     id,
     events: [Point; _],
     points: events.len,
-    view:   h2: { body: f"{points} points" },
+    inner:  f"{points} points",
 };
 
-bonus: EventHandler: Component: {
+bonus: EventHandler: button: {
     id,
-    send: match event { _: Pressed => Point: { to: score }, _ => None },
-    view: button: { onclick: Pressed, body: "+1 point" },
+    send:  match event { Click => Point: { to: score }, _ => None },
+    inner: "+1 point",
 };
 
 //! ## Back to itself
 //!
-//! An event with no `to` goes outside the program, to the host. To send to itself, a thing
-//! names itself: each press of the bell sends the bell a `Ding`; a `Ding` sends nothing, so
-//! it ends there. The bell takes what its `match event` names: `Pressed` and `Ding`.
+//! To send to itself, a thing names itself: each click on the bell sends the bell a `Ding`;
+//! a `Ding` sends nothing, so it ends there. The bell takes what its `match event` names:
+//! `Click` and `Ding`.
 
 Ding: { id };
 
-bell: EventHandler: Component: {
+bell: EventHandler: button: {
     id,
     send: match event {
-        _: Pressed => Ding: { to: bell },
-        _: Ding    => None,
-        Init       => None,
+        Click => Ding: { to: bell },
+        Ding  => None,
+        Init  => None,
     },
     dings: [d for d: Ding in events].len,
-    view:  button: { onclick: Pressed, body: f"ring ({dings} dings)" },
+    inner: f"ring ({dings} dings)",
+};
+
+//! ## To the thing around it
+//!
+//! An event with no `to` goes to the nearest thing around the one that sent it that takes it,
+//! as the browser's own events go to the nearest around the element they happen on; when none
+//! does, it goes outside the program, to the host. The panel holds two buttons, each sending
+//! its own kind of event with no `to`; the panel takes both kinds, and counts them.
+
+Up:   { id };
+Down: { id };
+
+panel: EventHandler: div: {
+    id,
+    up:    EventHandler: button: { id, send: match event { Click => Up, _ => None }, inner: "up" },
+    down:  EventHandler: button: { id, send: match event { Click => Down, _ => None }, inner: "down" },
+    level: match event { Init => 0, Up => state.level + 1, Down => state.level - 1 },
+    inner: [up, down, f" level {level}"],
 };
 
 //! ## Stepping over another list
 //!
 //! A thing whose `events` is narrowed to another list steps over that list instead, and
-//! takes no event of its own. The echo steps over the bonus's events: each press of the
-//! bonus rings the bell too.
+//! takes no event of its own. The echo steps over the bonus's events: each click on the bonus
+//! gives the bell a ding too.
 
 echo: EventHandler: {
     events: bonus.events,
-    send:   match event { _: Pressed => Pressed: { to: bell }, _ => None },
+    send:   match event { Click => Ding: { to: bell }, _ => None },
 };
 
 //! ## Choosing where
@@ -71,10 +87,10 @@ Order:     { id, dish: Str };
 Complaint: { id, text: Str };
 inbox:     [Order | Complaint; _];
 
-Tray: EventHandler: Component: {
+Tray: EventHandler: p: {
     name:   Str,
     events: [Order | Complaint; _],
-    view:   p: { body: f"{name}: {events.len}" },
+    inner:  f"{name}: {events.len}",
 };
 kitchen: Tray: { id, name: "kitchen" };
 manager: Tray: { id, name: "manager" };
@@ -88,11 +104,18 @@ desk: EventHandler: {
     },
 };
 
-orders: Component: { view: div: { body: [
-    button: { onclick: Order: { to: inbox, dish: "soup" }, body: "order soup" },
-    button: { onclick: Complaint: { to: inbox, text: "cold" }, body: "complain" },
-    kitchen,
-    manager,
-] } };
+orders: div: {
+    soup:  EventHandler: button: {
+        id,
+        send:  match event { Click => Order: { to: inbox, dish: "soup" }, _ => None },
+        inner: "order soup",
+    },
+    cold:  EventHandler: button: {
+        id,
+        send:  match event { Click => Complaint: { to: inbox, text: "cold" }, _ => None },
+        inner: "complain",
+    },
+    inner: [soup, cold, kitchen, manager],
+};
 
-page: BrowserPage: { id, view: div: { body: [score, bonus, bell, orders] } };
+page: BrowserPage: { id, inner: [score, bonus, bell, panel, orders] };

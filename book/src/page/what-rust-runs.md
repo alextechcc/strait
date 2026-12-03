@@ -8,10 +8,10 @@ let mut page = Page::new(PageInputs {
     comments: pairs(&[("u2", "Nice <b>page</b>!"), ("u1", "Thanks."), ("u9", "Who am I?")]),
     selected: "u1".into(),
 });
-println!("{}", page.html());
+println!("{}", page.shown());
 ```
 
-An `Html` reaches Rust as its `html`, the text it makes ([Rust](../rust/README.md)), so `page.html()` is the page's
+An `Html` reaches Rust as its `html`, the text it makes ([Rust](../rust/README.md)), so `page.shown()` is the page's
 HTML, a `&str`, and `page.top()` the banner's, each worked out when it is first read. Each is written straight into one `String`, the
 known tags and classes one text with holes, a name escaped as it is written.
 

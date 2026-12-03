@@ -1,8 +1,8 @@
 //! # A reactive page
 //!
 //! A page built by a program (book section 15): users, their comments, and the user being
-//! looked at go in; the page's HTML comes out. The page is made of small parts, each a
-//! struct with a `view`, and one of them, a user's name, needs the database of users,
+//! looked at go in; the page's HTML comes out. The page is made of small parts, each the
+//! element it shows, and one of them, a user's name, needs the database of users,
 //! which is given once near the top and never passed down by hand. Turn **Runtime** on and
 //! give the inputs (`users` as ids with their names, `comments` as rows, `selected` chosen
 //! from the users' ids): the page is worked out again. The book's own version, which Rust runs, is
@@ -36,27 +36,29 @@ selected: in (data: { struct: users }).names
 //! ## HTML values
 //!
 //! The HTML library (`crates/graph-html/html.graph`, in a tab of its own): an element is a
-//! struct (`span`, `li`, `main`), its attributes are its fields and what is inside it is its
-//! `body`. Every element is `Html`, and its `html` is its text, made from what is inside it.
+//! struct (`span`, `li`, `main`), the attributes HTML knows for it are its fields and what is
+//! inside it is its `inner`. Every element is `Html`, and its `html` is its text, made from
+//! what is inside it.
 
 include "../../graph-html/html.graph";
 
 //! ## The component
 //!
 //! A user's name, looked up in the database by id. `db` is given once, near the top of the
-//! page; `user_id` is given where the name is shown. A `Component` is an `Html` written
-//! as its `view`, so it goes wherever an element goes. `get` may find nothing, so an id
+//! page; `user_id` is given where the name is shown. A component is the element it narrows
+//! (a `UserProfile` is a `span`), so it goes wherever an element goes; its own fields (`db`,
+//! `user_id`) are no attributes HTML knows, and are never written out. `get` may find nothing, so an id
 //! nobody has is shown as it is, marked missing (here every id shown is one of the users'
 //! ids, but the component does not know where its `user_id` comes from).
 
 /// A user's name, by id, from `db`.
-UserProfile: Component: {
+UserProfile: span: {
     db:      {},
     user_id: Str,
     user:    (get: { from: db, at: user_id }).value,
     shown:   match user { Missing => user_id, name => name },
     class:   match user { Missing => "user missing", _ => "user" },
-    view:    span: { class, body: shown },
+    inner:   shown,
 };
 
 //! ## The layers
@@ -65,35 +67,33 @@ UserProfile: Component: {
 //! database already given, and gives it only a `user_id`.
 
 /// The top of the page: who is signed in.
-banner: Component: {
+banner: header: {
     show_user: UserProfile,
     current:   Str,
-    view:      header: { body: ["Signed in as ", show_user: { user_id: current }] },
+    inner:     ["Signed in as ", show_user: { user_id: current }],
 };
 
 /// The side of the page: whose profile this is.
-sidebar: Component: {
+sidebar: aside: {
     show_user: UserProfile,
     current:   Str,
-    view: aside: {
-        class: "profile",
-        body:  ["Profile: ", show_user: { user_id: current }],
-    },
+    class:     "profile",
+    inner:     ["Profile: ", show_user: { user_id: current }],
 };
 
 /// One comment: its author's name and the words.
-comment: Component: {
+comment: li: {
     show_user: UserProfile,
     author:    Str,
     words:     Str,
-    view:      li: { body: [show_user: { user_id: author }, words] },
+    inner:     [show_user: { user_id: author }, words],
 };
 
 //! Each comment is written out where it is made, and the list holds the finished text (a
 //! list of components as long as a list not known yet is not built: book/src/limits):
 
 /// Every comment, in a list.
-comment_list: Component: {
+comment_list: ul: {
     show_user: UserProfile,
     items:     [{ author: UserId, words: Str }; _],
     each: [
@@ -101,7 +101,8 @@ comment_list: Component: {
         for one in items
     ],
     written: (join: { parts: each, by: "" }).text,
-    view: ul: { class: "comments", body: { content_type: "text/html", html: written } },
+    class:   "comments",
+    inner:   { content_type: "text/html", html: written },
 };
 
 //! ## The page
@@ -120,14 +121,14 @@ page: {
 
     // the whole page: an element holding the parts; its `html` is the page written out,
     // each part written once
-    view: main: { body: [top, div: { class: "body", body: [side, talk] }] },
+    root: main: { inner: [top, div: { class: "body", inner: [side, talk] }] },
 };
 
-Page: { html: page.view };
+Page: { html: page.root };
 Page.build.visible: true;
 
 //! ## What it shows
 //!
 //! The finished page, once Runtime is given the inputs.
 
-shown: page.view
+shown: page.root

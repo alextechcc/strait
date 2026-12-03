@@ -2,32 +2,33 @@
 //!
 //! A request out and an answer back: the viewer sends `files` a `Read`, and the host answers
 //! whoever sent it with `ReadCompleted` or `ReadFailed`, into the viewer's `events`. Waiting
-//! is a state: the newest event is an `Open`. (Book: State, "The outside world".)
+//! is a state: the newest event is the form's `Submit`. (Book: State, "The outside world".)
 
 include "../../../graph-html/html.graph";
 
-Open:          { id, value: Str };
 Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
-//! The viewer is an `EventHandler`: `event` is the event of each step (`Init` at the start),
-//! and what it sends for an `Open` is a `Read` for `files`. It takes the kinds its `match
-//! event`s name: `Open`, `ReadCompleted` and `ReadFailed`.
+//! The viewer is the `div` it shows, an `EventHandler`: `event` is the event of each step
+//! (`Init` at the start). The form's `Submit` goes to the nearest thing around the form that
+//! takes it, the viewer, with what was typed as `target.value`; what the viewer sends for it is
+//! a `Read` for `files`. It takes the kinds its `match event`s name: `Submit`,
+//! `ReadCompleted` and `ReadFailed`.
 
-Viewer: EventHandler: Component: {
-    send: match event { o: Open => Read: { to: files, path: o.value }, _ => None },
+Viewer: EventHandler: div: {
+    send: match event { opened: Submit => Read: { to: files, path: opened.target.value }, _ => None },
     shown: match event {
-        o: Open          => f"loading {o.value}",
+        opened: Submit   => f"loading {opened.target.value}",
         r: ReadCompleted => r.contents,
         f: ReadFailed    => f"could not read: {f.error}",
         Init             => "",
     },
-    view: div: { body: [
-        form: { onsubmit: Open, body: input: { name: "path", placeholder: "a file" } },
-        pre:  { body: shown },
-    ] },
+    inner: [
+        form: { inner: input: { name: "path", placeholder: "a file" } },
+        pre:  { inner: shown },
+    ],
 };
 
 viewer: Viewer: { id };
-page:   BrowserPage: { id, view: viewer };
+page:   BrowserPage: { id, inner: viewer };

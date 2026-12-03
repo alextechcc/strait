@@ -25,19 +25,23 @@ What to click:
 
 | File | What it is |
 | --- | --- |
-| `src/board.graph` | The program, in the graph language: HTML elements and daisyUI components written as structs; each item a thing of its own (it hears its own `Toggle`); the board, whose order is a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`); and the page, a `BrowserPage`. A `check` at its end gives the board a history by hand when compiling. |
+| `src/board.graph` | The program, in the graph language: HTML elements and daisyUI components written as structs; each item a thing of its own (it takes the `Toggle` its first button sends); the board, whose order is a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`); and the page, a `BrowserPage`. A `check` at its end gives the board a history by hand when compiling. |
 | `src/main.rs` | The host: the program on events (`graph_html::run::Running`), a route for events, a stream of changes, the assets. |
 | `src/tests.rs` | The routes asked as a browser asks them. |
 
-The page is not a template with holes and nobody escapes anything: `span: { body: words }` is
-an element with a text inside, and a text is escaped where it is written.
+The page is not a template with holes and nobody escapes anything: `span: { inner: words }`
+is an element with a text inside, and a text is escaped where it is written.
 
-Each button holds an event, `onclick: Toggle` or `onclick: Up: { to: moves, which: n }` (a
-topic the board's order is worked out from); the event is not written into the HTML, only that the button
-listens (`<button onclick>`).
-`graph-patch.js` (`GraphPatch.events('/event')`) posts the button's path in the page, the
-event's name and the element's value. The server finds the button in the page as it is now
-and hands its event in, to its `to`, else to the nearest thing around it (the item):
+No button holds an event (there is no `onclick`): each button is an element that takes its own
+clicks (`button: EventHandler: { …, send: match event { Click => Toggle, Init => None } }`),
+and sends the program's own event for each: `Toggle` with no `to`, which goes to the nearest
+thing around the button that takes it (the item), or `Up: { to: moves, which: n }` (a topic
+the board's order is worked out from). The form takes the browser's `Submit` and sends `Add`.
+Each is written into the HTML with its address (`data-at`), so the page script knows it
+listens: `graph-patch.js` (`GraphPatch.events('/event')`) posts the path of the nearest such
+element around the one clicked, the event's name and the element's value. The server finds
+the element in the page as it is now and hands in the browser's event (`Click`, `Submit`) to
+the nearest thing around it (the element itself first) that takes it:
 
 ```rust
 async fn event(State(server): State<Server>, Form(posted): Form<Posted>) -> (StatusCode, String) {

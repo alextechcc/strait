@@ -276,7 +276,7 @@ fn todomvc_is_checked_with_no_event() {
             panic!("`{path}` with no event: {e}");
         }
     }
-    for path in ["todomvc.left", "todomvc.todos", "todomvc.added", "todomvc.view"] {
+    for path in ["todomvc.left", "todomvc.todos", "todomvc.added", "todomvc.html"] {
         if let Err(e) = p.type_of(path) {
             assert!(!e.to_string().contains("reversed"), "`{path}` with no event: {e}");
         }

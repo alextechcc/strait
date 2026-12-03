@@ -51,7 +51,7 @@ pears:  Counter: { id, words: "pears" };
 
 more_apples: EventHandler: button: {
     id,
-    send:  match event { Init => None, Click => Increment: { to: apples } },
+    send:  match event { Click => Increment: { to: apples }, _ => None },
     inner: "+1 apple",
 };
 
@@ -67,7 +67,7 @@ notices: [Notice; _];
 
 Say: EventHandler: button: {
     words: Str,
-    send:  match event { Init => None, Click => Notice: { to: notices, text: words } },
+    send:  match event { Click => Notice: { to: notices, text: words }, _ => None },
     inner: f"say {words}",
 };
 

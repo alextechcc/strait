@@ -41,10 +41,11 @@ fn on_board(steps: &[Step]) -> Vec<Step> {
     at
 }
 
-/// The path of the `n`-th button of item `k` (0 done, 1 up, 2 delete).
+/// The path of the `n`-th button of item `k` (0 done, 1 up, 2 delete): a button takes its own
+/// clicks, so it is known by its address (`data-at`), as the page script reports it.
 fn item(k: u32, button: u32) -> Vec<Step> {
-    let place = [0, 3, 4][button as usize];
-    on_board(&[Step::Key("items".into()), Step::Key(k.to_string()), Step::Place(place)])
+    let name = ["toggle", "up", "remove"][button as usize];
+    on_board(&[Step::Key("items".into()), Step::Key(k.to_string()), Step::Key(format!("board.items.{k}.{name}"))])
 }
 
 /// An event, as `graph-patch.js` posts it.
@@ -85,10 +86,11 @@ mod slow {
         assert!(page.contains("<div class=\"stats shadow w-full\" id=\"summary\">"), "{page}");
         assert!(page.contains("<div class=\"stat-value\">3 of 3</div>"), "{page}");
         // written with its keys (`data-key`), so that the commands sent later find each row
-        assert!(page.contains("<li data-key=\"2\" class=\"list-row items-center\" id=\"item-2\">"), "{page}");
-        // a button holds an event; the page says only that it listens
-        assert!(page.contains("<button class=\"btn btn-sm btn-ghost\" onclick title=\"Done or not\">"), "{page}");
-        assert!(page.contains("<form data-key=\"add\" class=\"join w-full\" onsubmit>"), "{page}");
+        assert!(page.contains("<li data-key=\"2\" class=\"list-row items-center\" data-at=\"board.items.2\">"), "{page}");
+        // an element that takes events is written with its address; no handler is written
+        assert!(page.contains("<button class=\"btn btn-sm btn-ghost\" data-at=\"board.items.2.toggle\" title=\"Done or not\">"), "{page}");
+        assert!(page.contains("<form data-key=\"add\" class=\"join w-full\" data-at=\"board.adder\">"), "{page}");
+        assert!(!page.contains("onclick") && !page.contains("onsubmit"), "{page}");
         assert!(!page.contains("Toggle") && !page.contains("which"), "{page}");
         // nothing from anywhere else, and every file it names is served
         assert!(!page.contains("http://") && !page.contains("https://"), "{page}");
@@ -128,7 +130,7 @@ mod slow {
         assert!(sent.contains("\"command\":\"Move\""), "{sent}");
         assert!(!sent.contains("\"command\":\"TextChange\""), "{sent}");
         let page = page(&server).await;
-        assert!(page.find("id=\"item-2\"").unwrap() < page.find("id=\"item-1\"").unwrap());
+        assert!(page.find("<li data-key=\"2\"").unwrap() < page.find("<li data-key=\"1\"").unwrap());
         // the first cannot go further up: nothing changes, nothing is sent
         event(&server, &item(0, UP), "click", None).await;
         assert!(changes.try_recv().is_err());
@@ -144,7 +146,7 @@ mod slow {
         event(&server, &item(0, DELETE), "click", None).await;
         let sent = next(&mut changes);
         assert!(sent.contains("\"text\":\"2 of 2\"") && sent.contains("\"command\":\"Removal\""), "{sent}");
-        assert!(!page(&server).await.contains("item-0\""));
+        assert!(!page(&server).await.contains("<li data-key=\"0\""));
     }
 
     /// The commands sent, carried out on the page as a browser has it, give the page as the
@@ -180,7 +182,7 @@ mod slow {
         server.watching(-1).await;
         assert!(next(&mut changes).contains("\"text\":\"0\""));
         // a browser that connects is given the board as it is
-        let snapshot = server.with_run(|run| run.page_html("board")).await.unwrap();
+        let snapshot = server.with_run(|run| run.page_html("{ inner: shown_board }")).await.unwrap();
         assert!(snapshot.starts_with("<div class=\"flex flex-col gap-4\" id=\"board\">"), "{snapshot}");
     }
 

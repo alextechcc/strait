@@ -1,7 +1,8 @@
 //! # A to-do list whose rows are things
 //!
-//! Each row is a thing of its own (its id is made in a `for`, from the row's key), so a
-//! click on a row's button goes to that row. The page shows the rows not deleted, by
+//! Each row has an identity of its own (its id is made in a `for`, from the row's key), and
+//! so do its box and its button, so a click on a row's button goes to that button, which the
+//! row reads. The page shows the rows not deleted, by
 //! their keys: a row added is one `Insertion`, a row deleted fades out (its
 //! `on_removed`). (Book: State, "Rows in a list" and "The page"; "Changing the page in
 //! place".)
@@ -10,57 +11,44 @@
 
 include "../../../graph-html/html.graph";
 
-//! ## The events
-//!
-//! `Add` is sent by the form: what was typed is its `value`.
-
-Add:    { id, value: Str };
-Toggle: { id };
-Delete: { id };
-
 //! ## A row
 //!
-//! A row is an `EventHandler`: it takes `Toggle` and `Delete` (the set of its `events`, which
-//! it walks rather than matching `event`), and `events` is every event it took, newest first. It is done when it was toggled an odd number of times, and deleted
-//! once it is sent a `Delete`. It fades out as it leaves the page.
+//! A row is the `li` it shows. Its box and its delete button each take their own clicks and
+//! count them (`events: [Click; _]`); the row reads them: it is done when its box was ticked
+//! an odd number of times, and deleted once its button was pressed. It fades out as it leaves
+//! the page. (Its words are `words`: `title` is an attribute every element has.)
 
-Row: EventHandler: Component: {
-    events:  [Toggle | Delete; _],
-    title:   Str,
-    done:    [t for t: Toggle in events].len % 2 == 1,
-    deleted: events is [.., _: Delete, ..],
-    view: li: {
-        on_removed: FadeOut: { ms: 200 },
-        body: [
-            input:  { type: "checkbox", checked: done, onclick: Toggle },
-            span:   { body: title },
-            button: { body: "×", onclick: Delete },
-        ],
-    },
+Row: li: {
+    words:      Str,
+    box:        input: EventHandler: { id, type: "checkbox", checked: done, events: [Click; _] },
+    remove:     button: EventHandler: { id, events: [Click; _], inner: "×" },
+    done:       box.events.len % 2 == 1,
+    deleted:    remove.events.len > 0,
+    on_removed: FadeOut: { ms: 200 },
+    inner:      [box, span: { inner: words }, remove],
 };
 
 //! ## The list
 //!
-//! The list takes `Add` (`events: [Add; _]`). A row is keyed by the place of its `Add`, which never changes. (`added`, not `a`: with
-//! the HTML library, `a` is the link element, and a name in a pattern stands for its value.)
+//! The list takes the form's `Submit`, the browser's event: the list is the nearest thing
+//! around the form that takes it, and what was typed is its `target.value`. A row is keyed by
+//! the place of its `Submit`, which never changes. (`added`, not `a`: with the HTML library,
+//! `a` is the link element, and a name in a pattern stands for its value.)
 
-Todos: EventHandler: Component: {
-    events: [Add; _],
+Todos: EventHandler: div: {
+    events: [Submit; _],
     rows: OrderedMap: { pairs: [
-        [added.place, Row: { id: id[added.place], title: added.value }]
+        [added.place, Row: { id: id[added.place], words: added.target.value }]
         for added in events.reversed
     ] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,
-    view: div: { body: [
-        form: {
-            onsubmit: Add,
-            body:     input: { name: "title", placeholder: "What needs doing?" },
-        },
-        ul: { body: keyed_rows: { rows: kept } },
-        p:  { body: f"{left} left" },
-    ] },
+    inner: [
+        form: { inner: input: { name: "title", placeholder: "What needs doing?" } },
+        ul:   { inner: keyed_rows: { rows: kept } },
+        p:    { inner: f"{left} left" },
+    ],
 };
 
 todos: Todos: { id };
-page:  BrowserPage: { id, view: todos };
+page:  BrowserPage: { id, inner: todos };

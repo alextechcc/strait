@@ -24,7 +24,7 @@ score: EventHandler: h2: {
 
 bonus: EventHandler: button: {
     id,
-    send:  match event { Click => Point: { to: score }, Init => None },
+    send:  match event { Click => Point: { to: score }, _ => None },
     inner: "+1 point",
 };
 
@@ -59,8 +59,8 @@ Down: { id };
 
 panel: EventHandler: div: {
     id,
-    up:    EventHandler: button: { id, send: match event { Click => Up, Init => None }, inner: "up" },
-    down:  EventHandler: button: { id, send: match event { Click => Down, Init => None }, inner: "down" },
+    up:    EventHandler: button: { id, send: match event { Click => Up, _ => None }, inner: "up" },
+    down:  EventHandler: button: { id, send: match event { Click => Down, _ => None }, inner: "down" },
     level: match event { Init => 0, Up => state.level + 1, Down => state.level - 1 },
     inner: [up, down, f" level {level}"],
 };
@@ -106,12 +106,12 @@ desk: EventHandler: {
 orders: div: {
     soup:  EventHandler: button: {
         id,
-        send:  match event { Click => Order: { to: inbox, dish: "soup" }, Init => None },
+        send:  match event { Click => Order: { to: inbox, dish: "soup" }, _ => None },
         inner: "order soup",
     },
     cold:  EventHandler: button: {
         id,
-        send:  match event { Click => Complaint: { to: inbox, text: "cold" }, Init => None },
+        send:  match event { Click => Complaint: { to: inbox, text: "cold" }, _ => None },
         inner: "complain",
     },
     inner: [soup, cold, kitchen, manager],

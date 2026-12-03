@@ -116,7 +116,7 @@ back_moves: EventHandler: {
 
 Messenger: EventHandler: button: {
     message: _,
-    send:    match event { Click => message, Init => None },
+    send:    match event { Click => message, _ => None },
 };
 
 doors: div: {

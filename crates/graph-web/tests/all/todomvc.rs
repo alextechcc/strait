@@ -111,8 +111,11 @@ mod slow {
             assert!(html.contains("class=\"btn btn-primary join-item\""), "{html}");
             assert!(html.contains("class=\"toggle toggle-sm\""), "{html}");
             assert!(html.contains("Nothing to do yet."));
-            // a handler is written alone: the browser knows the element listens
-            assert!(html.contains("<form data-key=\"new\" class=\"join tm-entry\" onsubmit>"), "{html}");
+            // no handler in the HTML: the list around the form takes its `Submit`, and is
+            // written with its address, so the browser knows it listens
+            assert!(html.contains("<form data-key=\"new\" class=\"join tm-entry\">"), "{html}");
+            assert!(html.contains("data-at=\"todomvc\""), "{html}");
+            assert!(!html.contains("onclick") && !html.contains("onsubmit"), "{html}");
             // no list, no footer, no "toggle all" while there is nothing
             assert!(!html.contains("todo-list") && !html.contains("todo-count") && !html.contains("toggle-all"), "{html}");
         })
@@ -179,7 +182,7 @@ mod slow {
             assert!(model(&mut app).contains("editing: [\"Walk the dog\"]"));
             let html = html(&mut app);
             assert!(html.contains("value=\"Walk the dog\""), "{html}");
-            assert!(html.contains("autofocus") && html.contains("onkeydown"), "{html}");
+            assert!(html.contains("autofocus") && html.contains("tm-edit-box"), "{html}");
             // a key that is not Escape changes nothing
             assert!(on_row(&mut app, 1, &["edit", "box"], "keydown", Some("a")).is_empty());
             // Enter sends the form: the words are kept, trimmed
@@ -396,7 +399,7 @@ mod notebook {
             assert!(html.contains(">Buy milk<") && html.contains("1 item left"), "{html}");
             // the answer is the commands that change the page, and the event handed in
             assert!(a["changes"].as_array().is_some_and(|c| !c.is_empty()), "{a}");
-            assert!(a["event"].as_str().is_some_and(|e| e.contains("onsubmit") && e.contains("Buy milk")), "{a}");
+            assert!(a["event"].as_str().is_some_and(|e| e.starts_with("Submit: { to: todomvc") && e.contains("Buy milk")), "{a}");
             let html = page(&event(&app, &mut sid, &cell, &html, &["new"], "submit", Some("Walk the dog")));
             let html = page(&event(&app, &mut sid, &cell, &html, &[&key_of_row(&html, 1), "done"], "click", None));
             assert!(html.contains("1 item left") && html.contains("tm-done"), "{html}");
@@ -424,14 +427,14 @@ mod notebook {
             // the log comes with each answer (the output's Graph view): every event so far
             let a = event(&app, &mut sid, &cell, &html, &["theme"], "click", None);
             let state = a["state"].as_str().unwrap_or_else(|| panic!("{a}"));
-            assert!(state.contains("SwitchTheme") && state.contains("Walk the cat"), "{state}");
+            assert!(state.contains("theme_box") && state.contains("Walk the cat"), "{state}");
             let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
             let shown = run["results"].as_array().unwrap().iter().find(|r| r["live"] == true).unwrap();
             // (handing the events in again may take longer than a run may: those left out are
             // counted in the cell's output; a debug build hands in about four a second)
             let state = shown["state"].as_str().unwrap_or("");
             let output = shown["output"].as_str().unwrap_or("");
-            assert!(state.contains("NewTodo") && (state.contains("SwitchTheme") || output.contains("were left out")), "{shown}");
+            assert!(state.contains("Submit") && (state.contains("theme_box") || output.contains("were left out")), "{shown}");
 
             // a new notebook, and the example again: its page is clicked as before (the pages the
             // session's clicks reach are the ones its runs start)

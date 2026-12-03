@@ -303,10 +303,10 @@ note: EventOnChange: { value: sensor.high, send: match new { true => Log: { to: 
   await page.click("#rnopen");
   // (the page is the Application tab's: no cell names it)
   const cellFrame = () => page.frameLocator("#evpage iframe.page");
-  check(await until(async () => await cellFrame().locator("#todoapp").count() === 1 && await page.locator("#apevents").isVisible() && await page.locator("#evkinds .ev-kind").count() > 0, 240000), "todomvc: the tab shows the Events pane, with the kinds of event the program writes");
+  check(await until(async () => await cellFrame().locator(".tm").count() === 1 && await page.locator("#apevents").isVisible() && await page.locator("#evkinds .ev-kind").count() > 0, 240000), "todomvc: the tab shows the Events pane, with the kinds of event the program writes");
   const kinds = await page.locator("#evkinds .ev-kind").allInnerTexts();
-  check(kinds.includes("NewTodo"), `todomvc: NewTodo is one of them (${kinds})`);
-  await page.locator("#evkinds .ev-kind", { hasText: /^NewTodo$/ }).click();
+  check(kinds.includes("Submit"), `todomvc: Submit is one of them (${kinds})`);
+  await page.locator("#evkinds .ev-kind", { hasText: /^Submit$/ }).click();
   const f = page.locator("#evfields");
   const to = f.locator('.vfield[data-f="to"] select').first();
   if (await to.count()) await to.selectOption({ label: "todomvc" });
@@ -315,7 +315,7 @@ note: EventOnChange: { value: sensor.high, send: match new { true => Log: { to: 
   await value.fill("Milk"); await value.press("Control+Enter");
   check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText().catch(() => "")), 60000), "todomvc: an event sent from the tab changes the page");
   const row = page.locator("#evlog .ev-row").first();
-  check(await until(async () => /NewTodo/.test(await row.locator(".ev-sent").innerText()) && /Milk/.test(await row.locator(".ev-sent").innerText()) && /page: .*Insertion/.test(await row.locator(".ev-out").innerText()), 5000), `todomvc: the row shows the event sent and the page's commands (${await row.innerText().catch(() => "")})`);
+  check(await until(async () => /Submit/.test(await row.locator(".ev-sent").innerText()) && /Milk/.test(await row.locator(".ev-sent").innerText()) && /page: .*Insertion/.test(await row.locator(".ev-out").innerText()), 5000), `todomvc: the row shows the event sent and the page's commands (${await row.innerText().catch(() => "")})`);
   await row.locator(".ev-page").click();
   check(/Insertion/.test(await row.locator(".ev-more").innerText()), "todomvc: the page's commands in detail, on demand");
   // a todo typed in the page is a row too, on top

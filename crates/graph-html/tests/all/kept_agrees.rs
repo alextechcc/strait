@@ -99,18 +99,21 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn the_todos_example_kept_agrees_with_compiling_again() {
-        // (rows are keyed by the place of their `Add`: 4 and 14 here: the page's `Changed`s go inside too)
+        // (rows are keyed by the place of their `Submit`: 4 and 15 here: the page's `Changed`s
+        // go inside too; a row's box and button each take their own clicks)
+        let click = |to: &str| format!("Click: {{ to: {to}, target: {{ value: \"\", checked: false }}, time_ms: 0 }}");
+        let submit = |words: &str| format!("Submit: {{ to: todos, target: {{ value: {words:?}, checked: false }}, time_ms: 0 }}");
         agree(
             "crates/graph/examples/state/todos.graph",
             &[
-                "Add: { to: todos, value: \"milk\" }",
-                "Add: { to: todos, value: \"eggs\" }",
-                "Toggle: { to: todos.rows.at[14] }",
-                "Delete: { to: todos.rows.at[4] }",
-                "Add: { to: todos, value: \"tea\" }",
-                "Toggle: { to: todos.rows.at[14] }",
+                &submit("milk"),
+                &submit("eggs"),
+                &click("todos.rows.at[15].box"),
+                &click("todos.rows.at[4].remove"),
+                &submit("tea"),
+                &click("todos.rows.at[15].box"),
             ],
-            &["todos.left", "[r.done for r in todos.rows.values]", "todos.rows.keys", "page.view.view.html"],
+            &["todos.left", "[r.done for r in todos.rows.values]", "todos.rows.keys", "page.inner.html"],
         );
     }
 }

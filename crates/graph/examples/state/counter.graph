@@ -13,34 +13,32 @@ include "../../../graph-html/html.graph";
 
 //! ## The events, and the counter
 //!
-//! A button holds the event a click sends. It has no `to`, so the page hands it to the nearest
-//! thing around the button: the counter it is in.
+//! A counter is the `div` it shows. Each of its buttons takes its own clicks and sends the
+//! counter an event of the program's own, with no `to`: an event with no `to` goes to the
+//! nearest thing around the one that sent it that takes it, the counter it is in.
 
 Inc:   { id };
 Reset: { id };
 
-Counter: EventHandler: Component: {
+Counter: EventHandler: div: {
     count: match event {
         _: Inc       => [state.count + 1, 999].min,
         Reset | Init => 0,  // a reset, or no event yet
     },
-    view: div: {
-        class: "counter",
-        body: [
-            span:   { body: f"{count}" },
-            button: { body: "+1", onclick: Inc },
-            button: { body: "reset", onclick: Reset },
-        ],
-    },
+    plus:  button: EventHandler: { id, inner: "+1", send: match event { Click => Inc, _ => None } },
+    reset: button: EventHandler: { id, inner: "reset", send: match event { Click => Reset, _ => None } },
+    class: "counter",
+    inner: [span: { inner: f"{count}" }, plus, reset],
 };
 
 //! ## Two counters, and the page
 //!
-//! Each counter has an id of its own, so each hears its own events.
+//! Each counter has an id of its own, so each hears its own events, and so do its buttons
+//! (`apples → plus`).
 
 apples: Counter: { id };
 pears:  Counter: { id };
-page:   BrowserPage: { id, view: div: { id: "app", body: [apples, pears] } };
+page:   BrowserPage: { id, inner: div: { id: "app", inner: [apples, pears] } };
 
 //! ## Steps by hand
 //!

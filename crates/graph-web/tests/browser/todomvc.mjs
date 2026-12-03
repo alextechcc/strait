@@ -35,7 +35,7 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   let frame = null;
   for (let i = 0; i < 240 && !frame; i++) {
     for (const f of page.frames()) {
-      if (await f.$("#todoapp").catch(() => null)) { frame = f; break; }
+      if (await f.$(".tm").catch(() => null)) { frame = f; break; }
     }
     if (!frame) await page.waitForTimeout(500);
   }
@@ -145,14 +145,14 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
 
   // the dark theme
   await frame.locator("[data-key='theme']").click();
-  await until(() => document.querySelector("#todoapp")?.dataset.theme === "dark", null, "the switch turns the dark theme on");
+  await until(() => document.querySelector(".tm")?.dataset.theme === "dark", null, "the switch turns the dark theme on");
   const darkCard = await style(".tm-card", "backgroundColor");
   const darkBg = await style(".tm-entry .btn-primary", "backgroundColor");
   check(darkCard !== lightCard, `${label}: the card is dark (${lightCard} -> ${darkCard})`);
   check(darkBg !== "rgba(0, 0, 0, 0)", `${label}: daisyUI styles the button in the dark theme too (${darkBg})`);
   if (process.env.SHOTS) await frameEl.screenshot({ path: `${process.env.SHOTS}/todomvc-${label}-dark.png` });
   await frame.locator("[data-key='theme']").click();
-  await until(() => document.querySelector("#todoapp")?.dataset.theme === "light", null, "and off");
+  await until(() => document.querySelector(".tm")?.dataset.theme === "light", null, "and off");
 
   check(errors.length === 0, `${label}: no error reached the page ${errors.length ? JSON.stringify(errors) : ""}`);
   await ctx.close();

@@ -105,7 +105,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1300, height: 900 
   await until(async () => JSON.stringify(await last.locator(".viewtabs button").allTextContents()) === '["Graph","Page","Source"]', async () => `the page has Graph, Page and Source (${JSON.stringify(await last.locator(".viewtabs button").allTextContents())})`, 1500);
   check(await last.locator('.viewtabs button[aria-selected="true"]').textContent() === "Page" && await last.locator("iframe.page").isVisible(), `${label}: Page is picked first, the frame shown`);
   let frame = null;
-  for (let i = 0; i < 100 && !frame; i++) { for (const fr of page.frames()) if (await fr.$("#todoapp").catch(() => null)) { frame = fr; break; } if (!frame) await page.waitForTimeout(200); }
+  for (let i = 0; i < 100 && !frame; i++) { for (const fr of page.frames()) if (await fr.$(".tm").catch(() => null)) { frame = fr; break; } if (!frame) await page.waitForTimeout(200); }
   check(!!frame, `${label}: the page is drawn in its frame`);
   // (once the notebook has stopped working: the runs after the first draw the page again)
   await until(async () => await page.locator("#busy").isHidden(), "the notebook has finished working", 1500);
@@ -116,13 +116,13 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1300, height: 900 
   }
   await last.locator(".viewtabs button", { hasText: "Graph" }).click();
   const graph = await last.locator(".viewsrc").textContent();
-  check(/the events so far/.test(graph) && /NewTodo/.test(graph) && graph.includes("Inspect the source"), `${label}: Graph is the page's events, with the todo just added ${JSON.stringify(graph.slice(0, 200))}`);
+  check(/the events so far/.test(graph) && /Submit/.test(graph) && graph.includes("Inspect the source"), `${label}: Graph is the page's events, with the todo just added ${JSON.stringify(graph.slice(0, 200))}`);
   check(!(await last.locator("iframe.page").isVisible()), `${label}: the frame is hidden behind Graph`);
   await last.locator(".viewtabs button", { hasText: "Source" }).click();
   const src = last.locator(".viewsrc");
   const text = await src.textContent();
-  check(text.split("\n").length > 20 && /\n\s+<li [^\n]*id="todo-1"/.test(text), `${label}: Source is the HTML over lines, indented (${text.split("\n").length} lines)`);
-  check(/<div [^\n]*id="todoapp"/.test(text) && text.includes("Inspect the source"), `${label}: Source is the page's HTML`);
+  check(text.split("\n").length > 20 && /\n\s+<li [^\n]*data-key="/.test(text), `${label}: Source is the HTML over lines, indented (${text.split("\n").length} lines)`);
+  check(/<div [^\n]*class="tm"/.test(text) && text.includes("Inspect the source"), `${label}: Source is the page's HTML`);
   check(await src.locator(".h-tag").count() > 20 && await src.locator(".h-attr").count() > 20 && await src.locator(".h-val").count() > 20, `${label}: Source is highlighted`);
   const colours = await src.evaluate(el => ["h-tag", "h-attr", "h-val", "h-txt"].map(k => getComputedStyle(el.querySelector("." + k)).color));
   check(new Set(colours).size >= 3, `${label} (${scheme}): tags, attributes and values have colours of their own ${JSON.stringify(colours)}`);

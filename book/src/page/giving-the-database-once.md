@@ -2,12 +2,12 @@
 
 The [reactive page case study](README.md) continued: the page Rust runs. `UserProfile` is from [The component](the-component.md); `banner`, `sidebar` and `comment_list` are on [Passing it down](passing-it-down.md).
 
-The page is a struct Rust runs, and it is the page's `main` element. Rust gives it the users,
-as pairs of an id and a name, the comments, as pairs of an author's id and the words, and the
-id of the user being looked at:
+The page is a struct Rust runs, holding the page's `main` element in its field `shown`. Rust
+gives it the users, as pairs of an id and a name, the comments, as pairs of an author's id and
+the words, and the id of the user being looked at:
 
 ```graph
-page: main: {
+page: {
     users:    [[Str, Str]; _],
     comments: [[Str, Str]; _],
     selected: Str,
@@ -20,7 +20,7 @@ page: main: {
     top:  banner: { show_user: profile, current: selected },
     side: sidebar: { show_user: profile, current: selected },
     talk: comment_list: { show_user: profile, items: comments },
-    inner: [top, div: { class: "body", inner: [side, talk] }],
+    shown: main: { inner: [top, div: { class: "body", inner: [side, talk] }] },
 };
 page.build.visible: true;
 ```
@@ -36,8 +36,9 @@ is worked out yet. Giving fields with `:` a few at a time is the `Room: { w: 10 
 again, here used to make a component that knows its database.
 
 Each part is a component with the page's `profile` given to it. The whole page is one more
-element: a `main` with the banner in it and a `div` holding the other two parts. Its own fields
-(`users`, `profile`, `top`, …) are no attributes, so the `main` is written with only what is
-inside it. Its `html` is the page written out, each part written once, as its own `html`
-([HTML as values](html-as-values.md)): `page.html` is the whole page, and `page.top.html` the
-banner alone.
+element, `shown`: a `main` with the banner in it and a `div` holding the other two parts. Its
+`html` is the page written out, each part written once, as its own `html`
+([HTML as values](html-as-values.md)): `page.shown.html` is the whole page, and `page.top.html`
+the banner alone. (The page is a plain struct holding its element, not the element itself, so
+that what Rust is given of it is what it reads: the element's own fields, `template`, `values`,
+would otherwise be read from Rust too.)

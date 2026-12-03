@@ -21,7 +21,7 @@
 //   library's steps hidden, kept in the browser with the view;
 // - a list of 100, an endless one stopping at 1 000 members and ↓ showing more;
 // - a value that waits says for what;
-// - Events 7's `hall` (an `EventHandler` and a `Component`): every field, `history: [Self; _]`,
+// - Events 7's `hall` (an `EventHandler` and a `div`): every field, `history: [Self; _]`,
 //   no `?`; its flow, two lines of steps meeting in `hall`; a door given what it heard: its history's
 //   members `Self`, each opening on demand (the running program's card: `tests/all/inspect.rs`);
 // - Enter makes a value the subject with a path at the top, Backspace goes back; C copies;
@@ -302,41 +302,41 @@ async function hoverHall(page) {
     let b = await body(page);
     check(/history:?\s*\[Self; _\]/.test(b) && !/history: \[\{/.test(b), `hall: history is [Self; _], not written again (${b.slice(0, 400)})`);
     check(!/: \?/.test(b) && !/\?,/.test(b), "hall: no field is ?");
-    check(/events/.test(b) && /view/.test(b) && /heating/.test(b) && /content_type/.test(b), "hall: every field, the library's among them");
+    check(/events/.test(b) && /inner/.test(b) && /heating/.test(b) && /content_type/.test(b), "hall: every field, the library's among them");
     check(!/r"\(\?/.test(b) && /html:?\s*(f"<|Str)/.test(b), `hall: html is the texts it is, no regex (${(await row(page, "html")) || ""})`);
     check(!/9223372036854775807|worked out a member at a time/.test(b), "hall: no long bound, no phrase for a list");
-    check(/view:?\s*\{\.\.\}/.test(b) && !/view:?\s*\{ /.test(b), `hall: view is {..} (${await row(page, "▸ view")})`);
+    check(/inner:?\s*\[\.\.\]/.test(b) && !/inner:?\s*\[\{ /.test(b), `hall: inner is [..] (${await row(page, "▸ inner")})`);
     await shot(page, "flat-hall");
     await pin(page);
     // the flow: two lines of steps meeting in hall
     await view(page, "flow");
     let g = await graph(page);
     const x = n => g.nodes.find(k => k.name === n)?.box.l ?? NaN;
-    check(x("") < x("hall") && x("hall") < x("Thermostat") && x("hall") < x("Component") && x("Thermostat") < x("EventHandler") && x("Component") < x("Html"),
-      `hall flow: the value leftmost, hall, then Thermostat and Component, then EventHandler and Html (${g.nodes.map(n => n.name + "@" + Math.round(n.box.l))})`);
+    check(x("") < x("hall") && x("hall") < x("Thermostat") && x("hall") < x("div") && x("Thermostat") < x("EventHandler") && x("div") < x("Element"),
+      `hall flow: the value leftmost, hall, then Thermostat and div, then EventHandler and Element (${g.nodes.map(n => n.name + "@" + Math.round(n.box.l))})`);
     const merge = g.lines.filter(l => l.kind === "m").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ");
-    check(merge === "Component>hall EventHandler>Thermostat Html>Component Thermostat>hall hall>value", `hall flow: a line from each step to each step it narrows (${merge})`);
+    check(merge === "Element>div EventHandler>Thermostat Html>Element Thermostat>hall div>hall hall>value", `hall flow: a line from each step to each step it narrows (${merge})`);
     const fields = await card(page).locator(".hc-gv .hc-row[data-f]").evaluateAll(rs => rs.map(r => r.dataset.f));
     const toValue = new Set(g.lines.filter(l => l.kind === "f" && !l.to).map(l => l.f));
     check(fields.length >= 17 && fields.every(f => toValue.has(f)), `hall flow: every field of the value has a line to its row (${fields.filter(f => !toValue.has(f))})`);
     const again = g.lines.filter(l => l.kind === "f" && l.to).map(l => `${l.from}>${l.to}.${l.f}`).sort().join(" ");
-    check(/Component>hall\.view/.test(again), `hall flow: a field narrowed again has a line from the farther statement to the nearer (${again})`);
+    check(/Element>div\.element/.test(again), `hall flow: a field narrowed again has a line from the farther statement to the nearer (${again})`);
     check(g.crossing.length === 0, `hall flow: no line crosses a struct (${g.crossing})`);
     check(g.drawn.length === 0, `hall flow: at rest no field line is drawn, only the five between the steps (${g.drawn.length})`);
     check(!(await card(page).locator(".hc-gr").allTextContents()).some(x => /\{ [a-z_]+: .*\{/.test(x)), "hall flow: nothing nested written out in a step");
     check(/target: match event \{\.\.\}/.test(await rowText(page, "Thermostat", "target")), `hall flow: target is Thermostat's, short (${await rowText(page, "Thermostat", "target")})`);
     const hi = await card(page).locator('.hc-gn[data-step="EventHandler"] .hc-gr[data-f="history"]').evaluate(x => [x.textContent, x.title]).catch(() => ["", ""]);
     check(/history: \[\.\.\]/.test(hi[0]) && hi[1].includes("..h"), `hall flow: history is EventHandler's, short, the whole on hover (${hi})`);
-    check(/^▾\s*hall: Thermostat: Component: \{/.test((await card(page).locator('.hc-gn[data-step="hall"] .hc-gh').textContent()).trim()), "hall flow: hall's head as written");
-    await card(page).locator(".hc-gv .hc-row[data-f='view']").hover(); await page.waitForTimeout(150);
+    check(/^▾\s*hall: Thermostat: div: \{/.test((await card(page).locator('.hc-gn[data-step="hall"] .hc-gh').textContent()).trim()), "hall flow: hall's head as written");
+    await card(page).locator(".hc-gv .hc-row[data-f='element']").hover(); await page.waitForTimeout(150);
     g = await graph(page);
-    check(g.lines.filter(l => l.hot && l.f === "view").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ") === "Component>hall hall>value" && await card(page).locator(".hc-gtap.hot").count() === 2, `hall flow: hovering view lights its whole path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to + "." + l.f)})`);
+    check(g.lines.filter(l => l.hot && l.f === "element").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ") === "Element>div div>value" && await card(page).locator(".hc-gtap.hot").count() === 2, `hall flow: hovering element lights its whole path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to + "." + l.f)})`);
     check(await card(page).locator(".hc-gr.hot").count() === 2, "hall flow: and its two statements");
-    check(g.drawn.length > 0 && g.drawn.every(l => l.f.split(" ").includes("view")), `hall flow: only view's lines are drawn (${JSON.stringify(g.drawn)})`);
+    check(g.drawn.length > 0 && g.drawn.every(l => l.f.split(" ").includes("element")), `hall flow: only element's lines are drawn (${JSON.stringify(g.drawn)})`);
     await card(page).locator('.hc-gn[data-step="Thermostat"] .hc-gh').hover(); await page.waitForTimeout(150);
     g = await graph(page);
     check(g.drawn.length > 0 && g.drawn.every(l => l.from === "Thermostat" || l.to === "Thermostat") && g.drawn.some(l => l.from === "EventHandler") && g.drawn.some(l => l.to === ""), `hall flow: hovering a step draws the lines of the fields it says, in and out (${[...new Set(g.drawn.map(l => l.from + ">" + l.to))]})`);
-    await card(page).locator(".hc-gv .hc-row[data-f='view']").hover(); await page.waitForTimeout(150);
+    await card(page).locator(".hc-gv .hc-row[data-f='element']").hover(); await page.waitForTimeout(150);
     await shot(page, "flow-hall");
     await card(page).locator("[data-lib]").click(); await laid(page);
     g = await graph(page);

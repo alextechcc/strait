@@ -112,23 +112,29 @@ back_moves: EventHandler: {
     },
 };
 
-doors: Component: { view: div: { body: [
-    p: { body: [
-        f"front ({front_door.status:?}): ",
-        button: { onclick: Push: { to: front_door }, body: "push" },
-        button: { onclick: Lock: { to: front_door }, body: "lock" },
-        button: { onclick: Unlock: { to: front_door }, body: "unlock" },
-    ] },
-    p: { body: [
-        f"back ({back_door.status:?}): ",
-        button: { onclick: Push: { to: back_door }, body: "push" },
-        button: { onclick: Lock: { to: back_door }, body: "lock" },
-        button: { onclick: Unlock: { to: back_door }, body: "unlock" },
-    ] },
-    ul: { body: [
-        li: { body: f"the {m.door} door is {m.new:?}" }
-        for m in moves[0..100]
-    ] },
-] } };
+//! Each button sends its door one event at each click (`Messenger`, a button that takes its
+//! clicks and sends what it is given).
 
-page: BrowserPage: { id, view: doors };
+Messenger: EventHandler: button: {
+    message: _,
+    send:    match event { Click => message, _ => None },
+};
+
+doors: div: {
+    front_push:   Messenger: { id, message: Push: { to: front_door }, inner: "push" },
+    front_lock:   Messenger: { id, message: Lock: { to: front_door }, inner: "lock" },
+    front_unlock: Messenger: { id, message: Unlock: { to: front_door }, inner: "unlock" },
+    back_push:    Messenger: { id, message: Push: { to: back_door }, inner: "push" },
+    back_lock:    Messenger: { id, message: Lock: { to: back_door }, inner: "lock" },
+    back_unlock:  Messenger: { id, message: Unlock: { to: back_door }, inner: "unlock" },
+    inner: [
+        p: { inner: [f"front ({front_door.status:?}): ", front_push, front_lock, front_unlock] },
+        p: { inner: [f"back ({back_door.status:?}): ", back_push, back_lock, back_unlock] },
+        ul: { inner: [
+            li: { inner: f"the {m.door} door is {m.new:?}" }
+            for m in moves[0..100]
+        ] },
+    ],
+};
+
+page: BrowserPage: { id, inner: doors };
