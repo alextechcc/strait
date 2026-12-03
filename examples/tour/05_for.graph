@@ -41,7 +41,7 @@ words: [word for [_, word] in pairs];
 
 //! Two `in` parts give every combination.
 
-grid: [[x, y] for x in 0..2, y in 0..2];
+grid: [[x, y] for x in 0..2 for y in 0..2];
 
 //! ## A list's own fields
 //!
@@ -65,7 +65,7 @@ total:  14;
 //!
 //! In braces, a `for` writes a struct: each `[name, value]` pair gives one field.
 
-place: { n: i for [i, n] in names.sorted.enumerated };
+place[n for [i, n] in names.sorted.enumerated]: i;
 
 //! ```
 //! place.bo

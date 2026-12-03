@@ -183,7 +183,7 @@ tree_sitter: {
     fixities: [..[f for [_, f] in (data: { struct: operators.binary }).value], ..[f for [_, f] in (data: { struct: operators.prefix }).value],
                ..[f for [_, f] in (data: { struct: operators.postfix }).value]],
     ranks: (ts_unique: { xs: [f.rank for f in fixities].sorted }).value,
-    levels: [rule for r in ranks, rule in (ts_level: { r, next: (ts_next: { ranks, r }).value }).rules],
+    levels: [rule for r in ranks for rule in (ts_level: { r, next: (ts_next: { ranks, r }).value }).rules],
     expr: f"$._rank_{parse_rank_of_both}",
     head: (ts_next: { ranks, r: parse_rank_of_both }).value,
     range_to: (ts_next: { ranks, r: parse_rank_of_range }).value,
@@ -229,7 +229,7 @@ tree_sitter: {
         "",
         ..levels,
         "",
-        f"    _index: $ => choice({expr}, $.slice_to),",
+        f"    _index: $ => choice({expr}, $.slice_to, $.key_walk),",
         f"    slice_to: $ => seq(choice({ranges}), field('to', {range_to})),",
         "    _primary: $ => choice($.numeral, $.quoted, alias($._escaped_quoted, $.quoted), $.regex, $.template, $.name,",
         "      $.truth, $.anything, $.nothing, $.identity, $.outer, $.field_name, $.parenthesized, $.list, $.repeated,",
@@ -255,9 +255,10 @@ tree_sitter: {
         f"    list: $ => seq({bracket}, optional(sep1(choice({expr}, $.spread))), {bracket_close}),",
         f"    spread: $ => seq('..', optional(field('list', {expr}))),",
         f"    repeated: $ => seq({bracket}, sep1(choice({expr}, $.spread)), ';', field('count', {expr}), {bracket_close}),",
-        "    walk: $ => choice(",
-        f"      seq({bracket}, field('body', {expr}), 'for', sep1($.clause), {bracket_close}),",
-        f"      seq({brace}, field('body', $.entry), 'for', sep1($.clause), {brace_close})),",
+        // (a walk inside a walk repeats `for`; the keys a walk gives a statement's left are
+        // its index, `name[k for p in xs]: v`, OPEN_QUESTIONS 145)
+        f"    walk: $ => seq({bracket}, field('body', {expr}), repeat1(seq('for', $.clause)), optional(','), {bracket_close}),",
+        f"    key_walk: $ => seq(field('key', {expr}), repeat1(seq('for', $.clause)), optional(',')),",
         f"    clause: $ => seq(field('pattern', {expr}), 'in', field('list', {expr})),",
         f"    braces: $ => seq({brace}, optional(sep1(choice($.entry, $.shorthand, $.copy))), {brace_close}),",
         f"    entry: $ => seq({left}, ':', field('right', {expr})),",
@@ -278,7 +279,7 @@ tree_sitter: {
 
     // ---- highlights: a later pattern wins over an earlier one (as Neovim and the
     // tree-sitter CLI read them), so the names come first and the narrower patterns after
-    brackets: [x for [o, s] in (data: { struct: operators.surround }).value, x in [o, s.close]],
+    brackets: [x for [o, s] in (data: { struct: operators.surround }).value for x in [o, s.close]],
     operator_symbols: (ts_without: { xs: [..[o for o: LexemeSymbol in operator_texts], "^", "="], out: brackets }).value,
     highlight_lines: [
         "; The highlights of graphlang for tree-sitter, printed by `tree_sitter.graph` from the tables",

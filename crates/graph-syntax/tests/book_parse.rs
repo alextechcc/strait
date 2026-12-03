@@ -318,7 +318,7 @@ fn lists_ranges_and_positions() {
     match parse_expr_str("[..a, 1]").unwrap().kind {
         ExprKind::Concat { walk, .. } => assert_eq!(
             walk.to_string(),
-            "[·member for ·part in [a, [1]], ·member in ·part]"
+            "[·member for ·part in [a, [1]] for ·member in ·part]"
         ),
         other => panic!("not a list of parts: {other:?}"),
     }
@@ -380,8 +380,8 @@ fn quoted_names_and_words_before_a_colon() {
     assert_eq!(ex(r#"row."data-row""#), r#"row."data-row""#);
     assert_eq!(ex(r#"row."title""#), "row.title");
     assert_eq!(ex(r#"."data-row""#), r#"."data-row""#);
-    // a `for` after a field is still a walk; a text in a pattern is still a text
-    assert!(matches!(parse_expr_str("{ k: 1 for k in xs }").unwrap().kind, ExprKind::StructFor(_)));
+    // a `for` in a key is still a walk; a text in a pattern is still a text
+    assert!(matches!(stmt("m[k for k in xs]: 1;").right.kind, ExprKind::StructFor(_)));
     assert!(ex(r#"match x { "a" => 1, _ => 2 }"#).contains(r#""a""#));
     // anywhere else a word of the language is no name
     assert!(parse_error("x: for + 1;").contains("`for` is a word of the language"));
@@ -390,7 +390,7 @@ fn quoted_names_and_words_before_a_colon() {
 
 #[test]
 fn walks() {
-    let e = parse_expr_str("[x for x: > 1 in xs, y in ys]").unwrap();
+    let e = parse_expr_str("[x for x: > 1 in xs for y in ys]").unwrap();
     let ExprKind::ListFor(f) = e.kind else {
         panic!()
     };
@@ -411,25 +411,49 @@ fn walks() {
     // members are chosen by the pattern only: a condition after the `in` parts is refused,
     // and the help writes it as a pattern
     for (src, help) in [
+        ("[x for x in xs for x % 2: 0]", "`for x: % 2 == 0 in xs`"),
+        ("[x for x in xs for x > 2: false]", "`for x: <= 2 in xs`"),
+        ("[p for p in parts for p.len > 2: true]", "`for p: .len > 2 in parts`"),
+        ("[a for a in xs for b in ys for a < b: true]", "`for a in xs for b: > a in ys`"),
+        // (a condition after a `,`, as the walks of today were joined, is told as a condition)
         ("[x for x in xs, x % 2: 0]", "`for x: % 2 == 0 in xs`"),
-        ("[x for x in xs, x > 2: false]", "`for x: <= 2 in xs`"),
-        ("[p for p in parts, p.len > 2: true]", "`for p: .len > 2 in parts`"),
-        ("[a for a in xs, b in ys, a < b: true]", "`for a in xs, b: > a in ys`"),
     ] {
         let e = parse_expr_str(src).err().expect(src);
         assert!(e.message.contains("takes no condition"), "{src}: {}", e.message);
         assert!(e.help.as_deref().unwrap_or("").contains(help), "{src}: {:?}", e.help);
     }
-    let e = parse_expr_str("{ k: p * c for k: p in prices, k: c in counts }")
-        .unwrap();
-    let ExprKind::StructFor(f) = e.kind else {
+    let e = stmt("cost[k for [k, p] in prices for [k, c] in counts]: p * c;").right;
+    let ExprKind::StructFor(f) = &e.kind else {
         panic!()
     };
-    assert_eq!(
-        f.to_string(),
-        "k: (p * c) for k: p in prices, k: c in counts"
-    );
+    assert_eq!(f.to_string(), "[k, (p * c)] for [k, p] in prices for [k, c] in counts");
+    assert_eq!(e.to_string(), "{ self[k for [k, p] in prices for [k, c] in counts]: (p * c) }");
     assert_eq!(ex("[Int32; _]"), "[Int32; _]");
+}
+
+/// The forms OPEN_QUESTIONS 145 replaced are refused, each with the form to write in its
+/// help: a walk in braces, walks joined by a comma; and a walk in a key read as a value
+/// (question 153).
+#[test]
+fn the_old_walks_are_refused() {
+    for (src, message, help) in [
+        ("twice: { k: v * 2 for [k, v] in pairs };", "after the struct's name, not in braces", "`name[k for …]: v * 2`"),
+        ("m: { k for k in xs };", "after the struct's name, not in braces", "`{ self[k for …]: v }`"),
+        ("grid: [[x, y] for x in xs, y in ys];", "repeats `for`", "`[m for part in parts for m in part]`"),
+        ("cost[k for [k, p] in ps, [k, c] in cs]: p * c;", "repeats `for`", "write `for` in place of the `,`"),
+        ("v: m[k for k in xs];", "is read nowhere else", "`x[[k for p in xs]]`"),
+        ("v: m[k for k in xs].len;", "is read nowhere else", "`x[[k for p in xs]]`"),
+    ] {
+        let e = parse_program_str(src).expect_err(src);
+        assert_eq!(e.code, "E-SYNTAX", "{src}");
+        assert!(e.message.contains(message), "{src}: {}", e.message);
+        assert!(e.help.as_deref().unwrap_or("").contains(help), "{src}: {:?}", e.help);
+    }
+    // a `,` after the last part is no join; a key that is a list a walk makes is one value
+    assert!(parse_program_str("xs: [x for x in ys,];").is_ok());
+    assert!(parse_program_str("v: m[[k for k in xs]];").is_ok());
+    // and on a statement's left, a rule at that list key, not the keys of a walk
+    assert!(matches!(stmt("m[[k for k in xs]]: 1;").right.kind, ExprKind::Struct { .. }));
 }
 
 #[test]
@@ -904,13 +928,13 @@ fn id_is_a_value_and_a_field() {
 fn an_id_in_a_for_has_a_key() {
     assert_eq!(stmt("rows: [{ id: id[n] } for n in 0..3];").to_string(), "rows: [{ id: id[n] } for n in (0..3)]");
     // `{ k: v for … }` too, and an `id[k]` anywhere in the member
-    assert!(parse_program_str("m: { k: { id: id[k] } for k in [\"a\"] };").is_ok());
+    assert!(parse_program_str("m[k for k in [\"a\"]]: { id: id[k] };").is_ok());
     assert!(parse_program_str("rows: [[{ id: id[n] }, id[n + 1]] for n in 0..3];").is_ok());
     for src in [
         "rows: [{ id } for n in 0..3];",
         "rows: [{ id: id } for n in 0..3];",
         "rows: [[id[n], id] for n in 0..3];",
-        "m: { k: { id } for k in [\"a\"] };",
+        "m[k for k in [\"a\"]]: { id };",
     ] {
         let e = parse_program_str(src).expect_err(src);
         assert_eq!(e.code, "E-ID-KEY", "{src}");

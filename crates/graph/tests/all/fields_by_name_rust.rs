@@ -23,7 +23,7 @@ const PICK: &str = r#"
         p: Point,
         v: p[k],
         w: p["y"],
-        flat: { n: p[n] for n in in ["x", "z"] },
+        flat[n for n in in ["x", "z"]]: p[n],
         prices: Prices,
         item: Str,
         price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
@@ -39,7 +39,7 @@ mod pick {
             p: Point,
             v: p[k],
             w: p["y"],
-            flat: { n: p[n] for n in in ["x", "z"] },
+            flat[n for n in in ["x", "z"]]: p[n],
             prices: Prices,
             item: Str,
             price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
@@ -94,13 +94,13 @@ fn the_evaluator_and_rust_agree() {
 /// [i, n] in pairs }`) is read by them the same way"): shown, walked, read by `s[k]` and by
 /// `get`, in the evaluator and in Rust alike.
 const NUMBERED: &str = r#"
-    words: { i: w for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]] };
+    words[i for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]]]: w;
     say: { k: 0 | 1 | 2, word: words[k], got: (get: { from: words, at: k }).value, all: words };
 "#;
 
 mod numbered {
     graph::graph! {
-        words: { i: w for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]] };
+        words[i for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]]]: w;
         say: { k: 0 | 1 | 2, word: words[k], got: (get: { from: words, at: k }).value, all: words };
         say.build.visible: true;
     }
@@ -112,7 +112,7 @@ fn a_struct_whose_names_are_numbers_is_read_by_them() {
     shows(&format!("{NUMBERED} v: words[1];"), "v", "\"one\"");
     shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 2 }}).value;"), "v", "\"two\"");
     shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 7 }}).value;"), "v", "Missing");
-    shows(&format!("{NUMBERED} v: [k for k: _ in words];"), "v", "[0, 1, 2, \"self\"]");
+    shows(&format!("{NUMBERED} v: [k for [k, _] in words];"), "v", "[0, 1, 2, \"self\"]");
     use numbered::*;
     for k in 0..3 {
         let s = Say::new(SayInputs { k: K::new(k).unwrap() });

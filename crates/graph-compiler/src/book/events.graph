@@ -82,7 +82,7 @@ EventHandler: {
     events:   [Event; _],
     // the rate written, if any: each a list of the one value written, or none (a field not
     // written does not apply); one rate a thing, so two written fit no arm below
-    rates:    [[ms for "quiet": ms in self], [ms for "at_most": ms in self], [n for "in_groups_of": n in self]],
+    rates:    [[ms for ["quiet", ms] in self], [ms for ["at_most", ms] in self], [n for ["in_groups_of", n] in self]],
     rate:     match rates {
         [[], [], []]   => None,
         // (`^events`: a `Debounced` handles events too, with `events` of its own)
@@ -104,11 +104,11 @@ EventHandler: {
     // (`send` is present only when written: a thing that sends nothing has none)
     // (what it sent before: that of the step before, of which there is none at `Init`; read
     // from `states[0..1]`, the step before or none, so nothing reads into a `None`)
-    sent:     match [x for "send": x in self] {
+    sent:     match [x for ["send", x] in self] {
         []           => [],
-        [many: List] => [..many, ..[x for s in states[0..1], x in s.sent]],
-        [None]       => [x for s in states[0..1], x in s.sent],
-        [one]        => [one, ..[x for s in states[0..1], x in s.sent]],
+        [many: List] => [..many, ..[x for s in states[0..1] for x in s.sent]],
+        [None]       => [x for s in states[0..1] for x in s.sent],
+        [one]        => [one, ..[x for s in states[0..1] for x in s.sent]],
     },
     // a value step by step over `steps`, as a `Recurrence` is: `states[k]` is the thing `k + 1`
     // steps ago (written here rather than narrowing `Recurrence`: walked for its rate above,
@@ -155,14 +155,14 @@ Debounced: EventHandler: {
     // (a `TickRequest` for each new member: its answer goes back to this, the nearest thing
     // around)
     wake:    EventHandler: { events: list, send: match event { Init => None, _ => TickRequest: { to: clock, ms: ^ms } } },
-    settled: [(newest_before: { list, place: [p for "place": p in t][0] or 0 }).event for t in events],
+    settled: [(newest_before: { list, place: [p for ["place", p] in t][0] or 0 }).event for t in events],
 };
 
 /// The newest member of `list` (newest first) that came before `place`, else `None`.
 newest_before: { list: List, place: Nat, event: match list[0] {
     None   => None,
     // (every event that arrived has its `place`; a kind need not say so)
-    newest => match ([p for "place": p in newest][0] or place) < place {
+    newest => match ([p for ["place", p] in newest][0] or place) < place {
         true  => newest,
         false => (newest_before: { list: ^list[1..], place }).event,
     },

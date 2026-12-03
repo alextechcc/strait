@@ -9498,3 +9498,60 @@ scripts (`ec3-tools/step-profile.patch`) for the next round.
 events_agree rust optimizer` (194); graph-html (21 + 33) with its slow ones (16); graph-codegen
 `targets` (132, every target byte-identical); cargo-graph `targets_compare examples` (64);
 graph-web `todomvc notebook inspect flow web` (66). Not run: the full tiers.
+
+## 2026-12-03 — Question 145 finished: the repository moved, the old forms refused (branch `old-forms`; OPEN_QUESTIONS 145, 153)
+
+**Moved** (by a script over the programs, the book's code, notebooks and the programs in the
+tests' texts and `graph!` bodies, then by hand where the script left one): struct
+comprehensions `{ k: e for p in xs }` → `name[k for p in xs]: e` (as a statement or a field;
+the AST is the same `StructFor`, so meaning and Rust are unchanged); rules over a set written
+in braces, multi-line ones and rules over a set of lists among them, → `name[k: S]: T`
+(`fib[n: Nat]: UInt64: …`, `distinct[xs: [Int; _]]: …`); chains → two statements (`r[n:
+Int]: Int; r[n: Int: > 5]: > 0;`, `users[who for …]: name; users: {};`); `for k: v in s` →
+`for [k, v] in s` (`"quiet": ms` → `["quiet", ms]`); walks joined by a comma → repeated
+`for`. By hand:
+
+- **The prelude's `Closed`**: `value: fields, value[k: Str]: match k { in names => _, _ =>
+  never }`, two statements about `value` (the book page says so).
+- **Anonymous structs a walk makes** use braces of their own with `self`: the prelude's
+  `counts` (`match len { _ => { self[m for m in distinct]: count[m] } }`; the `match` still
+  holds the walk, without which `xs is List` walks a list that arrives), `page.graph`'s
+  database, and the texts `view.rs`, `left.rs` and `graph-web`'s `ui.rs` write for a map or a
+  set held as data. `html.graph`'s `plain_element` names its walk (`fields[name for …]: …`,
+  `node: { ..fields, … }`) instead of copying braces.
+- **A pair walk reads a value only where it is used** (TODO 149's note): `Clause::field_patterns`
+  no longer asks for the `k: v` spelling, so `[k, v] in s` over a struct is the lazy walk of
+  fields `k: v` was (`struct_walk`); `[k for [k, _] in self]` from inside a struct does not read
+  the field being worked out.
+
+**Refused**, each with the new form in its help: a walk in braces (both parsers; the help writes
+`name[k for …]: v` with the key and value written, and `{ self[k for …]: v }`); walks joined by a
+comma (both parsers, refused once what follows reads as a part, so a condition after a `,` is
+still told as a condition); `for k: v in s` over a struct (the evaluator, `walk_kind`, `E-WALK`:
+`x: P in xs` is the member narrowed, as over a list, so only the walk can tell; the help writes
+the pair). **Question 153** (a walk in a key read as a value, written up and taken): the Rust
+parser refuses `x[k for p in xs]` anywhere but a statement's left (one pass over the tree once
+a file is read), `parse.graph` one not followed by `:`; a list key is `x[[k for p in xs]]`.
+Error corpus: "walk in braces", "walks joined by a comma", "struct walked as k: v", "walk in a
+key read as a value"; "condition after a for" written with the `,` again. `show.rs` writes a
+walk's parts each after `for`, and a `StructFor` as `{ self[k for …]: v }`. The rule messages
+(`E-RULE`) and helps write `name[k: S]: T`. `codegen`'s rate fields of `EventHandler` are found
+by the pair pattern (`["quiet", ms]`).
+
+**Tools**: the tree-sitter grammar's `walk` repeats `for` (no brace walk) and an index may be
+a `key_walk`; `grammar.js` printed anew. The formatter puts a walk's `for` parts on the line
+after what it writes when they fit there, and else each `for` on a line of its own; the
+examples, notebooks (their programs printed anew by `cargo graph program`) and book blocks
+laid out again.
+
+Generated Rust is byte-identical (graph-codegen `targets`, 132).
+
+**Tests** (targeted, debug, each capped, after merging `book-implementation-wip`): graph-syntax
+(26 + 25 + 3); graph-compiler lib (68) and `sections` (853); the slow `parse_graph_coverage`,
+`parse_graph_reads_itself` and `parse_graph_reads_the_prelude_within_its_cost` (one thread,
+256 s); graph `all` filtered `book_examples library event rust optimizer` (220); graph-html (21 +
+33); graph-codegen `targets` (132, every target byte-identical; `events/todomvc.rs`'s `PROGRAM`
+is the notebook's program laid out anew); cargo-graph `targets_compare error_corpus examples
+layout tree_sitter` (72) and `examples::slow::` (the page's refusal now at line 127, one line
+for `users: {};`); graph-web `notebook flow todomvc inspect web page_example` (66). Not run: the
+full tiers, and the tree-sitter CLI's own test (no CLI here).

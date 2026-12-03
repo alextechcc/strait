@@ -301,8 +301,8 @@ fn members_written_in_braces_are_tested_as_the_evaluator_tests_them() {
 const PICKS: &str = "Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
 Viewer: {
     users[who: Str]: Str,
-    selected: in [k for k: _ in users],
-    comments: [{ author: in [k for k: _ in users], words: Str }; _],
+    selected: in [k for [k, _] in users],
+    comments: [{ author: in [k for [k, _] in users], words: Str }; _],
     shown:    selected,
     count:    comments.len,
 };
@@ -313,8 +313,8 @@ mod picks {
         Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
         Viewer: {
             users[who: Str]: Str,
-            selected: in [k for k: _ in users],
-            comments: [{ author: in [k for k: _ in users], words: Str }; _],
+            selected: in [k for [k, _] in users],
+            comments: [{ author: in [k for [k, _] in users], words: Str }; _],
             shown:    selected,
             count:    comments.len,
         };

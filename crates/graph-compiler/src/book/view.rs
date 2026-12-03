@@ -997,7 +997,7 @@ pub fn gives_repr(v: &V) -> bool {
 
 /// The editor a value given to a struct takes (the web REPL's Runtime pane). What it makes
 /// is written in the language: a list `[a, b]`, a struct `Name: { f: v }`, a map
-/// `{ k: v for [k, v] in [[k1, v1]] }`, a set held as data `{ m: None for m in [m1] }`.
+/// `{ self[k for [k, v] in [[k1, v1]]]: v }`, a set held as data `{ self[m for m in [m1]]: None }`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InputShape {
     /// A value typed in the language, in this set, starting here.
@@ -1109,9 +1109,9 @@ impl InputShape {
                     None => body,
                 })
             }
-            // the map and the set with no names (a `for` in braces over no pairs)
-            InputShape::Map { .. } => Some("{ k: v for [k, v] in [] }".into()),
-            InputShape::SetData { .. } => Some("{ m: None for m in [] }".into()),
+            // the map and the set with no names (a walk over no pairs)
+            InputShape::Map { .. } => Some("{ self[k for [k, v] in []]: v }".into()),
+            InputShape::SetData { .. } => Some("{ self[m for m in []]: None }".into()),
         }
     }
 }

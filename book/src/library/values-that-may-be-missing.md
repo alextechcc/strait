@@ -70,12 +70,12 @@ wait: (Err: { error: "offline" }) or 0;                            // 0
 ## Maps
 
 A **map** is a struct whose field names arrive while the program runs. It is made from
-`[name, value]` pairs with a `for` in braces, `{ k: v for [k, v] in pairs }` ([Walking with for](../for/README.md)). Pairs that arrive from Rust
+`[name, value]` pairs with a walk after its name, `m[k for [k, v] in pairs]: v` ([Walking with for](../for/README.md)). Pairs that arrive from Rust
 may give a name two values, so the result may be `NotUnique`:
 
 ```graph
 incoming: [[Str, F64]; _];              // given by Rust
-rates:    { k: v for [k, v] in incoming };         // a map, or NotUnique
+rates[k for [k, v] in incoming]: v;         // a map, or NotUnique
 use:      match rates {
     NotUnique     => 0.0,                            // a name came twice, with two values
     m             => …,                              // m is the map
@@ -120,11 +120,12 @@ The list `in` is given may be worked out from inputs, and so be known only when 
 given. The set is then the members the list has once they are:
 
 ```graph
-UserId:   Str: r"u[0-9]+";
-users:    { who: name for [who, name] in [[UserId, Str]; _] }: {};  // an input from Rust
+UserId: Str: r"u[0-9]+";
+users[who for [who, name] in [[UserId, Str]; _]]: name;  // an input from Rust
+users:    {};
 selected: in (data: { struct: users }).names;  // one of the users there are
-ids:      [Int32; _];  // an input from Rust
-pick:     in ids;  // one of its members
+ids:      [Int32; _];                          // an input from Rust
+pick:     in ids;                              // one of its members
 ```
 
 Before `users` is given, `selected` is a member of the list of the users' ids, which the

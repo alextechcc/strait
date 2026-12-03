@@ -48,13 +48,13 @@ lsp_diagnostic: { d: SyntaxDiagnostic, value: {
 lsp_told: { file: ToolFile, errors: [SyntaxDiagnostic; _],
     all: List: [..errors,
                 ..file.diagnostics,
-                ..[e for c in (tool_checks: { file }).value, e in c.check.errors]],
+                ..[e for c in (tool_checks: { file }).value for e in c.check.errors]],
     value: List: (lsp_once: { ds: all, done: [] }).value,
 };
 /// The diagnostics `ds`, each code and place once.
 lsp_once: { ds: List, done: List, value: List: match ds {
     [] => done,
-    [d, ..more] => match [x for x in done, y in (lsp_same_told: { a: x, b: d }).value] {
+    [d, ..more] => match [x for x in done for y in (lsp_same_told: { a: x, b: d }).value] {
         [] => (lsp_once: { ds: more, done: [..^done, d] }).value,
         _  => (lsp_once: { ds: more, done }).value,
     },
@@ -73,7 +73,7 @@ lsp_diagnostics: { file: ToolFile, errors: [SyntaxDiagnostic; _],
 /// a quick fix for each `SyntaxFix` of a diagnostic there.
 lsp_actions: { file: ToolFile, text: Str, errors: [SyntaxDiagnostic; _], lo: SyntaxPos, hi: SyntaxPos,
     value: [(lsp_action: { file, text, d, f }).value
-            for d in (lsp_told: { file, errors }).value, h in (lsp_if_meets: { d, lo, hi }).value, f in d.fixes] };
+            for d in (lsp_told: { file, errors }).value for h in (lsp_if_meets: { d, lo, hi }).value for f in d.fixes] };
 lsp_if_meets: { d: SyntaxDiagnostic, lo: SyntaxPos, hi: SyntaxPos, value: List: match (lsp_meets: { p: d.place, lo, hi }).value {
     true  => [d],
     false => [],
@@ -94,7 +94,7 @@ lsp_action: { file: ToolFile, text: Str, d: SyntaxDiagnostic, f: SyntaxFix,
         },
         kind: "quickfix",
         diagnostics: [(lsp_diagnostic: { d }).value],
-        edit: { changes: { u: es for [u, es] in [[file.path, [change]]] } },
+        edit: { changes[u for [u, es] in [[file.path, [change]]]]: es },
     },
 };
 /// The position past the `,` after `at` (spaces between), `at` when no `,` follows on its line.
@@ -149,7 +149,7 @@ lsp_card_text: { c: ToolCard,
 /// The fields of the card's value, each once, as `[name, said, step]`: from the step that
 /// narrows its value most (the steps are the most general first), in the order written.
 lsp_fields: { c: ToolCard,
-    all: List: [[x.name, x.said, st.name] for st in c.steps.reversed, x in st.said],
+    all: List: [[x.name, x.said, st.name] for st in c.steps.reversed for x in st.said],
     value: List: (lsp_each_once: { xs: all, seen: [] }).value,
 };
 lsp_each_once: { xs: List, seen: List, value: List: match xs {
@@ -208,7 +208,7 @@ lsp_symbol: { y: ToolSymbol, value: {
     kind: match [y.tests, y.fields] { [true, _] => 5, [false, []] => 13, _ => 23 },   // Class, Variable, Struct
     range: (lsp_range: { p: y.place }).value,
     selectionRange: (lsp_range: { p: y.at }).value,
-    children: [x for f in y.fields, x in (lsp_field_symbol: { f }).value],
+    children: [x for f in y.fields for x in (lsp_field_symbol: { f }).value],
 } };
 lsp_field_symbol: { f: ToolDef, value: List: match f.places {
     [q, ..] => [{

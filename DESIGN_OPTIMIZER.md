@@ -149,7 +149,7 @@ reads its `value`, as a program narrows any computation:
 (postlude.keeping: { build: <App's settings> }).value   // { few: Memoized, more: Memoized, lent: Memoized }
 ```
 
-- **What it reads.** Today: the program through `main` (walked with `for k: v in main`, read
+- **What it reads.** Today: the program through `main` (walked with `for [k, v] in main`, read
   with `get`), the program's text as data (`file.program`: what each definition reads), and the
   facts the generator hands it as givens. Later: sets as data (question 93: `any_of`,
   `fields`, `conditions`, `rules`) and the program's syntax as data (stage 7 of the syntax
@@ -157,7 +157,7 @@ reads its `value`, as a program narrows any computation:
   them, not only choose.
   A pass must not work out the program's values to read its shape: found while building,
   `get` on a struct walks values, and a program with an endless list (`squares: [n * n for
-  n in 0..]`) then has no answer. A pass reads names (`[k for k: _ in s]`), small settings
+  n in 0..]`) then has no answer. A pass reads names (`[k for [k, _] in s]`), small settings
   it is given (`build`), and `graph`, which works nothing out.
 - **What it writes.** Choices, as plain values: per struct, per field path, or per kind of
   step. The generator obeys them and decides nothing a pass could decide. A choice the Rust
@@ -272,7 +272,7 @@ The designer's points to settle, with the answers taken here:
     `…Outputs`). The pass is given the struct's `build` (`{}` when it writes none) and walks
     only that small struct, never the program's values.
   - **Walks, `data`, `repr`**: a struct that writes `build` has it as a field, so
-    `for k: v in s`, `data`, `repr` and the derives meet it. **Recommendation:** leave it so
+    `for [k, v] in s`, `data`, `repr` and the derives meet it. **Recommendation:** leave it so
     in the language (no special case in `for`; `Closed` allows it, since the struct writes
     it), and let `data` and `repr`, which are written in the prelude, leave out the
     postlude's `properties` by reading that list, as they read `notation` today. Built
@@ -596,8 +596,8 @@ program's own `mode`).
 
 ## 11. Folds: a recurrence in a loop (branch `folds-pass`, 2026-12-02)
 
-**Built.** A rule that reads its own members only a few keys back (`fib: { n: UInt64: match n
-{ 0 => 0, 1 => 1, _ => … fib[n - 1] + fib[n - 2] … } for n in Nat }`) is a recurrence with a
+**Built.** A rule that reads its own members only a few keys back (`fib[n: Nat]: UInt64: match n
+{ 0 => 0, 1 => 1, _ => … fib[n - 1] + fib[n - 2] … }`) is a recurrence with a
 fixed window: its member at `n` needs only the `window` members before it. Read at a key that
 arrives from Rust, it is one loop from the least key up, the window in locals (target
 `rule_folds.rs`, written first):
@@ -780,7 +780,7 @@ member by member is checked against `Cons`/`List` by walking it."* Half right.
 
 - **Lists**: since `folds-fix` a list's check against `List` is kept by list and found again
   (at 10,000 chars, 3 K checks made, 25.6 K found kept); not where the time goes. What was a
-  walk is the spread: `[..^toks, t]` is short for the walk `[m for part in [toks, [t]], m in
+  walk is the spread: `[..^toks, t]` is short for the walk `[m for part in [toks, [t]] for m in
   part]`, and the evaluator stepped it member by member (a scope, a pattern, the body) at every
   token, so a statement of `n` tokens cost `n²/2` member steps: 5% of all instructions.
   **Built**: below.

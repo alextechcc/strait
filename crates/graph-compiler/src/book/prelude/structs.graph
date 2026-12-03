@@ -5,9 +5,9 @@
 
 // A struct's members are walked with `for`, as a list's are: each is a `[name, value]`
 // pair, names that are numbers first, in order, then the others alphabetically, operators
-// included. Nothing is provided for it: `for k: v in s` is how a struct is read whole.
+// included. Nothing is provided for it: `for [k, v] in s` is how a struct is read whole.
 //
-//     [k for k: _ in { b: 2, a: 1 }]   gives ["a", "b"]
+//     [k for [k, _] in { b: 2, a: 1 }]   gives ["a", "b"]
 
 // The names that back the language's notation (sections 9 and 10): the holes of `format`
 // and the suffix of a literal. A field of one of these names is behaviour; every other field
@@ -49,8 +49,8 @@ every_struct: [k for [k, _] in {}];
 /// (data: { struct: { a: 1, build: { memoize: Recomputed } } }).value
 /// ```
 data: { struct: {},
-    names: [k for [k, false] in [[k, k is notation or k is in postlude.properties or k is in every_struct] for k: _ in struct]],
-    value: [[k, w] for (k: in names): w in struct],
+    names: [k for [k, false] in [[k, k is notation or k is in postlude.properties or k is in every_struct] for [k, _] in struct]],
+    value: [[k, w] for [k: in names, w] in struct],
 };
 
 // A struct is compared where a rule of `operators.eq` is about it (section 9). These two
@@ -98,8 +98,9 @@ ordered_by_fields[pair: { left: {}, right: {} }]: (order: { a: (data: { struct: 
 /// p.y
 /// ({ x: 1, y: 2, z: 3 }) is Point
 /// ```
-Closed: { fields: {}, names: [n for n: _ in fields],
-    value: fields: { k: match k { in names => _, _ => never } for k in Str },
+Closed: { fields: {}, names: [n for [n, _] in fields],
+    value: fields,
+    value[k: Str]: match k { in names => _, _ => never },
 };
 
 // ------------------------------------------------------------------ more than one value
@@ -144,7 +145,7 @@ same: { a: _, b: _, value: match [a, b] {
 /// (get: { from: { a: 1 }, at: "a" }).value
 /// (get: { from: { a: 1 }, at: "b" }).value
 /// ```
-get: { from: {}, at: _, value: match [p for == at: p in from] {
+get: { from: {}, at: _, value: match [p for [== at, p] in from] {
     []        => Missing,
     [v, ..]  => v,
 } };

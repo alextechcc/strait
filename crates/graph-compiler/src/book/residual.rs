@@ -2048,7 +2048,7 @@ impl Ev {
 }
 
 impl Ev {
-    /// `[e for p in xs, q in ys, …]` with `xs` not known when compiling: for each member of
+    /// `[e for p in xs for q in ys …]` with `xs` not known when compiling: for each member of
     /// `xs`, the list the other parts give, one after another (`EachKind::FlatMap`).
     fn for_flat(&mut self, f: &ast::For, env: &Env, xs: TermId, member: V, span: Span) -> R<V> {
         let pattern = self.clause_pattern(&f.clauses[0]);

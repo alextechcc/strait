@@ -70,8 +70,8 @@ v: Vec2: { x: 1, y: 2 };
 w: 3 * v;  // { x: 3, y: 6 }
 ```
 
-`-x` reads `operators.neg` at `{ right: x }`: `operators.neg: { one: Vec2: { x:
--one.right.x, y: -one.right.y } for one in { right: Vec2 } };`.
+`-x` reads `operators.neg` at `{ right: x }`: `operators.neg[one: { right: Vec2 }]: Vec2: {
+x: -one.right.x, y: -one.right.y };`.
 
 - **A pair no rule is about has no answer.** `p + 1` does not build: no rule of
   `operators.add` is about a `Vec2` and a number. Read as a member, `operators.add[{ left: p,

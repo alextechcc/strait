@@ -13,7 +13,8 @@
 //!   `(join: { … }).text`) is not opened on a line of its own: the inner bracket is, and the
 //!   two close together (`] }`, `}).text`).
 //! - A walk (`[x for x in xs]`) that does not fit puts what it writes on one line and its
-//!   `for` part on the next.
+//!   `for` parts on the next, or, when they do not fit there, each `for` (a walk inside a
+//!   walk) on a line of its own.
 //! - Members that are each one line and stand one under the other (no empty line or comment
 //!   between them) have the values after their `name:`, or the results after their `=>`, in
 //!   one column; so do their comments at the end of the line, and those of statements.
@@ -708,12 +709,22 @@ impl Out {
             let walk = nodes.iter().position(|n| matches!(n, Node::Atom(t) if t.text == "for"));
             let ends_in_group = nodes.iter().any(|n| matches!(n, Node::Group(_)));
             if let (Some(w), true) = (walk, w_ok(nodes)) {
-                // a walk: what it writes, then its `for` part
+                // a walk: what it writes, then its `for` parts, on one line when they fit and
+                // else each `for` (a walk inside a walk) on a line of its own
                 self.text(&g.open.to_string());
                 self.newline(indent + 4);
                 self.seq(&nodes[..w], indent + 4, 0);
-                self.newline(indent + 4);
-                self.seq(&nodes[w..], indent + 4, 0);
+                let fits = flat_nodes(&nodes[w..]).is_some_and(|f| indent + 4 + width(&f) <= self.width);
+                let fors: Vec<usize> = if fits {
+                    vec![w]
+                } else {
+                    (w..nodes.len()).filter(|&i| matches!(&nodes[i], Node::Atom(t) if t.text == "for")).collect()
+                };
+                for (k, &start) in fors.iter().enumerate() {
+                    let end = fors.get(k + 1).copied().unwrap_or(nodes.len());
+                    self.newline(indent + 4);
+                    self.seq(&nodes[start..end], indent + 4, 0);
+                }
                 self.newline(indent);
                 self.text(&g.close.to_string());
                 return;

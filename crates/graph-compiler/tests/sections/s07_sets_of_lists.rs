@@ -100,10 +100,10 @@ fn a_set_of_lists_is_walked_as_every_list_in_it() {
     let src = format!("{NODES}a: [m for m in (nodes: {{ content: Str }}).out];");
     assert_eq!(type_of(&src, "a"), "[] | [Str]");
     // walked by a later `in` part, member by member
-    let src = format!("{NODES}b: [m for one in [Str, \"b\"], m in (nodes: {{ content: one }}).out];");
+    let src = format!("{NODES}b: [m for one in [Str, \"b\"] for m in (nodes: {{ content: one }}).out];");
     assert_eq!(type_of(&src, "b"), "[\"b\"] | [Str, \"b\"]");
     // alternatives of other lengths (`[Int, Int]`) are each walked
-    let src = format!("{NODES}c: [m for one in [Str | Int], m in (nodes: {{ content: one }}).out];");
+    let src = format!("{NODES}c: [m for one in [Str | Int] for m in (nodes: {{ content: one }}).out];");
     let c = type_of(&src, "c");
     assert!(c.contains("[Int, Int]") && c.contains("[Str]"), "{c}");
 }

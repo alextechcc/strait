@@ -17,13 +17,15 @@ near: match p.x { 0 => "origin", _ => f"at {p.x:>4}" };
 //                                    ^ string
 //                                         ^ punctuation.special
 //                                             ^ string.special
-evens: [n for n in xs, m in ys] is in zs and not done;
+evens: [n for n in xs for m in ys] is in zs and not done;
 //        ^ keyword
 //              ^ keyword.operator
-//                              ^ keyword.operator
+//                    ^ keyword
+//                          ^ keyword.operator
 //                                 ^ keyword.operator
-//                                       ^ keyword.operator
-//                                           ^ keyword.operator
+//                                    ^ keyword.operator
+//                                          ^ keyword.operator
+//                                              ^ keyword.operator
 words: r"[a-z]+";
 //     ^ string.regexp
 far: { ..near, id, d: ^d * 2km };

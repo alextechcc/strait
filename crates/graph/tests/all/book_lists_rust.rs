@@ -205,7 +205,7 @@ mod rates {
             line:  Str,
             key:   Str,
             words: (split: { text: line, by: " " }).parts,
-            rates: { w: w.len for w in words },
+            rates[w for w in words]: w.len,
             usd:   match rates { NotUnique => 0, m => match (get: { from: m, at: "usd" }).value { Missing => 0, x => x } },
             some: match rates { NotUnique => 0, m => match (get: { from: m, at: key }).value { Missing => 0, x => x } },
             n:     match rates { NotUnique => 0, m => m.len },
@@ -248,7 +248,7 @@ mod incoming {
     graph::graph! {
         conv: {
             incoming: [[Str, Int32]; _],     // given by Rust
-            rates:    { k: v for [k, v] in incoming },  // a map, or NotUnique
+            rates[k for [k, v] in incoming]: v,  // a map, or NotUnique
             usd:      match rates {
                 NotUnique => -1,
                 m         => match (get: { from: m, at: "usd" }).value { Missing => 0, x => x },
@@ -281,7 +281,7 @@ mod flat {
         flat: {
             t:     Str,
             lines: (split: { text: t, by: ";" }).parts,
-            words: [w.upper for l in lines, w: .len > 1 in (split: { text: l, by: " " }).parts],
+            words: [w.upper for l in lines for w: .len > 1 in (split: { text: l, by: " " }).parts],
             count: words.len,
         };
         flat.build.visible: true;

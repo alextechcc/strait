@@ -687,7 +687,7 @@ impl<'a> Model<'a> {
     }
 
     /// The rates a handler may write, read from `EventHandler`'s definition: its walk of
-    /// itself for each rate's field (`rates: [[ms for "quiet": ms in h], …]`), and the
+    /// itself for each rate's field (`rates: [[ms for ["quiet", ms] in h], …]`), and the
     /// definition its `match` on that walk narrows for each (`[[ms], [], []] => Debounced: …`),
     /// whose shape says how the rate is lowered (`rate_shape`).
     fn handler_rates(&self) -> Vec<RateDef<'a>> {
@@ -706,7 +706,7 @@ impl<'a> Model<'a> {
             let [c] = f.clauses.as_slice() else { return None };
             let ast::PatternKind::List { items, .. } = &c.pattern.kind else { return None };
             match items.first().map(|p| &p.kind) {
-                Some(ast::PatternKind::Test(t)) if c.fields => match &t.kind {
+                Some(ast::PatternKind::Test(t)) if !c.fields => match &t.kind {
                     ast::ExprKind::Text(name) => Some(name.as_str()),
                     _ => None,
                 },
@@ -1700,7 +1700,7 @@ struct L<'a> {
     rows: RefCell<Vec<rows::RowsOf<'a>>>,
     /// A field written in the prelude is being worked out (`pattern_reads`).
     in_prelude: Cell<bool>,
-    /// The second part of a `for` a count reads (`[s for s: SaveEdit in xs, keep in …].len`), by
+    /// The second part of a `for` a count reads (`[s for s: SaveEdit in xs for keep in …].len`), by
     /// the first part's pattern: an event counts only where it gives the member.
     count_keeps: RefCell<HashMap<usize, (&'a ast::Clause, &'a ast::Pattern)>>,
     /// The kept values read inside another field (not only by the walk of a thing's fields).

@@ -26,7 +26,7 @@
 /// [].take[3]
 /// ```
 Empty: { len: 0, sum: 0, product: 1, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [],
-    is_unique: true, distinct: [], counts: { m: 0 for m in [] },
+    is_unique: true, distinct: [], counts[m for m in []]: 0,
     take[_: Nat]: [], drop[_: Nat]: [], count[_: _]: 0, sorted_by[_: _]: [] };
 /// A list that is not empty: a `first` member and the `rest`. `xs: Cons` says a list is
 /// known not to be empty, which `first`, `min` and `max` need.
@@ -162,8 +162,10 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         /// ```
         /// ["a", "b", "a"].counts
         /// ```
+        // (worked out where it is read: a `match` holds the walk until then, so a list that
+        // arrives is a `Cons` without its members walked)
         counts: match len {
-            _ => { m: count[m] for m in distinct },
+            _ => { self[m for m in distinct]: count[m] },
         },
         // a key computation handed in is named first (`age[p: Person]: p.age;`), and read at
         // each member
@@ -301,7 +303,7 @@ OrderedMap: {
     pairs:  [[_, _]; _],
     keys:   [k for [k, _] in pairs],
     values: [v for [_, v] in pairs],
-    at:     { k: v for [k, v] in pairs },
+    at[k for [k, v] in pairs]: v,
 };
 
 /// What changed between two lists: the members of `new` that are not in `old` (`added`),
@@ -315,10 +317,10 @@ OrderedMap: {
 /// [changes.added, changes.removed, changes.moved]
 /// ```
 ListChanges: { old: List, new: List,
-    added:    [one for m in new, one in match m is in old { true => [], false => [m] }],
-    removed:  [one for m in old, one in match m is in new { true => [], false => [m] }],
-    kept_old: [one for m in old, one in match m is in new { true => [m], false => [] }],
-    kept_new: [one for m in new, one in match m is in old { true => [m], false => [] }],
+    added:    [one for m in new for one in match m is in old { true => [], false => [m] }],
+    removed:  [one for m in old for one in match m is in new { true => [], false => [m] }],
+    kept_old: [one for m in old for one in match m is in new { true => [m], false => [] }],
+    kept_new: [one for m in new for one in match m is in old { true => [m], false => [] }],
     moved:    (list_moves: { cur: kept_old, want: kept_new }).moved,
 };
 
@@ -328,7 +330,7 @@ list_moves: { cur: List, want: List, moved: match [cur, want] {
     [[c, ..more_cur], [w, ..more_want]] => match c is in [w] {
         true  => (list_moves: { cur: more_cur, want: more_want }).moved,
         false => [w, ..(list_moves: {
-            cur:  [one for m in ^cur, one in match m is in [w] { true => [], false => [m] }],
+            cur:  [one for m in ^cur for one in match m is in [w] { true => [], false => [m] }],
             want: more_want,
         }).moved],
     },

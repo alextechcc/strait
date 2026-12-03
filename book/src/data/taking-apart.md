@@ -107,8 +107,8 @@ The compiler also warns where a name is read that may well have been meant as a 
     = help: …; to name the part, choose a name nothing else has (`name_`, say); to test against the value on purpose, write `== name`
   ```
 
-  `v: [v for "x": v in point];` reads `v`, the name being worked out, and so is not the `[3]`
-  that `[w for "x": w in point]` is. Whether a name is meant is told by where it is defined
+  `v: [v for ["x", v] in point];` reads `v`, the name being worked out, and so is not the `[3]`
+  that `[w for ["x", w] in point]` is. Whether a name is meant is told by where it is defined
   and what its value is, never by how it is spelt.
 
 A value that does not fit the pattern leaves the names in it empty: `[one]: pair;` makes

@@ -70,7 +70,7 @@ pub trait MapStore: Store {
     where
         I: IntoIterator<Item = (Self::Name, Self::Value)>;
 
-    /// A map from `[name, value]` pairs, as a `for` in braces makes it. Two pairs with the
+    /// A map from `[name, value]` pairs, as a walk after a name makes it (`m[k for [k, v] in pairs]: v`). Two pairs with the
     /// same name and the same value give one field; a name with two different values gives
     /// `NotUnique`.
     fn from_pairs<I>(pairs: I) -> Result<Self, NotUnique>

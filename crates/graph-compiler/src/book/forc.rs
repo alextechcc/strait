@@ -1,8 +1,9 @@
-//! Walking with `for` (book section 7), in brackets and in braces.
+//! Walking with `for` (book section 7): a list in brackets, the members a struct is given
+//! after its name.
 //!
-//! `[e for p in xs, …]` walks `xs`. The pattern between `for` and `in` chooses as well as
+//! `[e for p in xs for …]` walks `xs`. The pattern between `for` and `in` chooses as well as
 //! changes (a member that does not fit it is left out, and that is the only way to choose),
-//! several `in` parts give every combination, and a name made in
+//! several `in` parts (each after its own `for`) give every combination, and a name made in
 //! two `in` parts must be the same in both, which joins two walks. A bare name in the pattern
 //! follows Rust's rule (section 4), as in a `match` arm: the pattern is walked by `walk` with
 //! the same rule.
@@ -12,7 +13,7 @@
 //! position, like `sums` in section 8) it is kept as a `Gen` and worked out a member at a
 //! time.
 //!
-//! `{ e for p in xs, … }` gives a struct from `[name, value]` pairs, or the tag `NotUnique`
+//! `name[k for p in xs]: v` gives a struct from `[name, value]` pairs, or the tag `NotUnique`
 //! when two pairs give one name different values.
 
 use std::cell::RefCell;
@@ -337,7 +338,7 @@ impl Ev {
         Ok(Some(V::inter(vec![each, len])))
     }
 
-    /// `[e for p in xs, …]`
+    /// `[e for p in xs for …]`
     pub fn eval_list_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
         let clause = &f.clauses[0];
         let ast::Clause { list, .. } = clause;
@@ -375,7 +376,7 @@ impl Ev {
         self.walk_list(f, env, src, span)
     }
 
-    /// `[e for p in xs, …]` with `xs` worked out (in its order).
+    /// `[e for p in xs for …]` with `xs` worked out (in its order).
     fn walk_list(&mut self, f: &ast::For, env: &Env, src: V, span: Span) -> R<V> {
         let clause = &f.clauses[0];
         let ast::Clause { list, .. } = clause;
@@ -503,8 +504,8 @@ impl Ev {
     /// 1]` walks 1 then 3): whole numbers have an order. In braces a set that can be listed
     /// is walked through its members, since a struct's fields have no order. Anything else
     /// is left for `walks_a_list` to refuse.
-    /// A struct is walked as its fields, `for k: v in s`, and anything else as its members,
-    /// `for x in xs`: the two are told apart where they are written (section 7).
+    /// A struct is walked as its `[name, value]` pairs, `for [k, v] in s`, and anything else
+    /// as its members, `for x in xs` (section 7).
     pub(crate) fn walk_kind(&mut self, src: &V, clause: &ast::Clause) -> R<()> {
         let is_struct = match src {
             V::Struct(sv) => !self.struct_is_list(sv)?,
@@ -523,6 +524,21 @@ impl Ev {
                 "a struct is walked as its fields, each a name and a value: `for [k, v] in s`",
             );
         }
+        // `k: v in s` over a struct, the walk of fields question 145 replaced: a struct is
+        // walked as its pairs, and `x: P` is a member narrowed, which over a struct would
+        // narrow the pair, so the old reading is refused, with the pair to write
+        if clause.fields && is_struct {
+            let help = match clause.field_patterns() {
+                Some((k, v)) => format!("write the pair: `for [{k}, {v}] in …`"),
+                None => "write the pair: `for [k, v] in s`".to_string(),
+            };
+            return Err(super::Error::new(
+                "E-WALK",
+                clause.span,
+                "a struct is walked as its `[name, value]` pairs, and `k: v` is a member narrowed, not a pair",
+            )
+            .with_help(help));
+        }
         if clause.fields {
             self.walks_struct.insert(clause as *const ast::Clause as usize, is_struct);
         }
@@ -532,7 +548,7 @@ impl Ev {
     /// Whether a struct value is a list: made with the library's `Empty` or `Cons` (`List:
     /// Empty | Cons`), what a list is. What its fields are called says nothing: a program
     /// may name its own `first` or `len`, and `main`, the struct of its names, is then still
-    /// walked as its fields (`[k for k: _ in main]`, the postlude's passes).
+    /// walked as its fields (`[k for [k, _] in main]`, the postlude's passes).
     pub(crate) fn struct_is_list(&mut self, sv: &StructV) -> R<bool> {
         let makers = self.list_makers()?;
         Ok(made_by(sv, &makers))
@@ -1055,7 +1071,7 @@ impl Ev {
         Ok(Some(n2))
     }
 
-    /// `{ e for p in xs, … }`: the struct the `[name, value]` pairs give, or `NotUnique`.
+    /// `name[k for p in xs]: v`: the struct the `[name, value]` pairs give, or `NotUnique`.
     pub fn eval_struct_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
         // over a set of names that cannot be listed: a rule, not fields (`rules.rs`)
         if let Some(r) = self.struct_rule(f, env, span)? {
@@ -1072,7 +1088,7 @@ impl Ev {
                 return self.map_of_pairs(t, &member, span);
             }
         }
-        // pairs of a set of lists (a definition, `{ k: v for [k, v] in [[Str, F64]; _] }`):
+        // pairs of a set of lists (a definition, `Rates[k for [k, v] in [[Str, F64]; _]]: v`):
         // the maps they may give, a value not known yet
         if let V::ListSet(ls) = &pairs {
             let member = ls.member.clone();
@@ -1124,7 +1140,7 @@ impl Ev {
                 return err(
                     "E-NOT-PAIR",
                     span,
-                    "each member of a `for` in braces is a `[name, value]` pair",
+                    "each member a walk gives a struct is a `[name, value]` pair",
                 );
             }
             let name = self.need(name, span)?;

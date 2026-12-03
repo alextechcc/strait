@@ -23,13 +23,10 @@ pub use nth::*;
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"/// The Fibonacci numbers, each the member of `fib` at its position, or 0 past what a
 /// `UInt64` holds.
-fib: {
-    n: UInt64: match n {
-        0 => 0,
-        1 => 1,
-        _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
-    }
-    for n in Nat
+fib[n: Nat]: UInt64: match n {
+    0 => 0,
+    1 => 1,
+    _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
 };
 fib.build.memoize: Memoized;
 /// The Fibonacci number at `n`.

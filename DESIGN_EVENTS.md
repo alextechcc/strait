@@ -70,7 +70,7 @@ Address: Entity | [Event; _];
 // ---- a value that handles events
 EventHandler: h: {
     received: [Event; _],                       // the input: nobody narrows it
-    rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
+    rates:    [[ms for ["quiet", ms] in h], [ms for ["at_most", ms] in h], [n for ["in_groups_of", n] in h]],
     rate:     match rates {
         [[], [], []]   => None,
         [[ms], [], []] => Debounced: { list: received, ms },
@@ -84,7 +84,7 @@ EventHandler: h: {
         [[], [], [_]] => rate.groups,
     },
     receive:  _,                                // narrowed to `steps[0]` at each step, `None` before any (when written in it)
-    sent:     match [x for "send": x in h] {    // `send` is present only when written
+    sent:     match [x for ["send", x] in h] {    // `send` is present only when written
         []           => [],
         [many: List] => [..many, ..(match history[1] { None => [], b => b.sent })],
         [None]       => match history[1] { None => [], b => b.sent },
@@ -764,7 +764,7 @@ the shape of what is written, never by a name.
   Rust would have had to count them. The position is the same everywhere and costs one `u64`
   (`todomvc_heard`). The notebook and the program say so.
 - **Words saved empty delete a todo for good**, as `Destroy` does (`deleted: received is [..,
-  _: Destroy, ..] or [s for s: SaveEdit in received, keep in …].len > 0`). It was `words == ""`,
+  _: Destroy, ..] or [s for s: SaveEdit in received for keep in …].len > 0`). It was `words == ""`,
   which goes back when words are saved again (only an event handed in from Rust could do that:
   the page shows no deleted todo): a flag that never goes back drops the row (R4, R6).
 - **The filters' tabs read the list's filter** (`open: ^filter == "all"`): inside `filter_tab`'s

@@ -272,7 +272,8 @@ Square: { kind: \"square\", side: Int32 };
 samples: [UInt16; <= 8];
 level:   in 1..=5;
 shape:   Circle | Square;
-prices:  { k: v for [k, v] in [[Str, Int32]; _] }: {};
+prices[k for [k, v] in [[Str, Int32]; _]]: v;
+prices:  {};
 code:    Str;
 Out: {
     n:     samples.len,
@@ -290,7 +291,8 @@ mod shapes {
         samples: [UInt16; <= 8];
         level:   in 1..=5;
         shape:   Circle | Square;
-        prices:  { k: v for [k, v] in [[Str, Int32]; _] }: {};
+        prices[k for [k, v] in [[Str, Int32]; _]]: v;
+        prices:  {};
         code:    Str;
         Out: {
             n:     samples.len,
@@ -350,7 +352,7 @@ fn an_implied_input_is_the_input_a_listed_one_is() {
     };
     let defs = "Circle: { kind: \"circle\", r: Int32 }; Square: { kind: \"square\", side: Int32 }; \
                 samples: [UInt16; <= 8]; level: in 1..=5; shape: Circle | Square; \
-                prices: { k: v for [k, v] in [[Str, Int32]; _] }: {};";
+                prices[k for [k, v] in [[Str, Int32]; _]]: v; prices: {};";
     let fields = "n: samples.len, heat: level * 10, \
                   area: match shape { c: Circle => c.r, s: Square => s.side }, \
                   price: match (get: { from: prices, at: \"a\" }).value { Missing => 0, p => p }";

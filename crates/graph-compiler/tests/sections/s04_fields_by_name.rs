@@ -41,7 +41,7 @@ fn any_value_with_fields_is_read_by_name() {
 #[test]
 fn a_name_dot_cannot_write_is_read_with_brackets() {
     shows(
-        "ops: { k: v for [k, v] in [[\"+\", \"add\"], [\"*\", \"mul\"]] };\nf: ops[\"*\"];",
+        "ops[k for [k, v] in [[\"+\", \"add\"], [\"*\", \"mul\"]]]: v;\nf: ops[\"*\"];",
         "f",
         "\"mul\"",
     );
@@ -128,7 +128,7 @@ fn only_and_open_structs_are_read_the_same_way() {
 
 #[test]
 fn a_maps_known_names_are_read_by_name() {
-    let m = "m: { k: v for [k, v] in [[\"a\", 1], [\"b\", 2]] };\n";
+    let m = "m[k for [k, v] in [[\"a\", 1], [\"b\", 2]]]: v;\n";
     shows(&format!("{m}x: m[\"b\"];"), "x", "2");
     assert_eq!(type_of(&format!("{m}f: {{ k: \"a\" | \"b\", v: m[k] }};\nw: f.v;"), "w"), "1 | 2");
     does_not_build(&format!("{m}x: m[\"c\"];"));
@@ -148,9 +148,8 @@ fn a_name_in_str_of_a_map_from_rust_is_read_with_get() {
 #[test]
 fn a_syntax_table_reads_each_operator_by_the_name_its_row_gives() {
     let src = "Binary:     { left: Number, right: Number };\n\
-               binary_ops: { k: v for [k, v] in [[\"+\", \"add\"], [\"*\", \"mul\"]] };\n\
-               binary:     { op: { ..Binary, value: operators[f][{ left, right }] }\n\
-               \x20             for op: f in binary_ops };\n\
+               binary_ops[k for [k, v] in [[\"+\", \"add\"], [\"*\", \"mul\"]]]: v;\n\
+               binary[op for [op, f] in binary_ops]: { ..Binary, value: operators[f][{ left, right }] };\n\
                three:      (binary[\"+\"]: { left: 1, right: 2 }).value;\n\
                six:        (binary[\"*\"]: { left: 2, right: 3 }).value;\n";
     shows(src, "three", "3");
@@ -160,7 +159,7 @@ fn a_syntax_table_reads_each_operator_by_the_name_its_row_gives() {
 #[test]
 fn fields_chosen_by_a_walk() {
     let src = "Point: { x: Int32, y: Int32, z: Int32 };\n\
-               flat:  { p: Point, value: { n: p[n] for n in in [\"x\", \"z\"] } };\n\
+               flat:  { p: Point, value[n for n in in [\"x\", \"z\"]]: p[n] };\n\
                v:     (flat: { p: { x: 1, y: 2, z: 3 } }).value;";
     shows(src, "v", "{ x: 1, z: 3 }");
 }
@@ -178,14 +177,14 @@ fn a_config_read_by_a_key() {
 // are called: a struct with fields called `first`, `len` and `rest` is read by its names.
 #[test]
 fn a_struct_with_fields_called_first_and_len_is_read_by_its_names() {
-    shows("s: { i: n for [i, n] in [[0, \"a\"], [\"first\", 1]] };\nr: s[0];", "r", "\"a\"");
+    shows("s[i for [i, n] in [[0, \"a\"], [\"first\", 1]]]: n;\nr: s[0];", "r", "\"a\"");
     shows(
-        "s: { i: n for [i, n] in [[0, \"a\"], [\"len\", 5], [\"rest\", 2]] };\nr: s[0];",
+        "s[i for [i, n] in [[0, \"a\"], [\"len\", 5], [\"rest\", 2]]]: n;\nr: s[0];",
         "r",
         "\"a\"",
     );
     // the same struct by its other names, and a list written out with the library's shapes
     // by its positions
-    shows("s: { i: n for [i, n] in [[0, \"a\"], [\"len\", 5]] };\nr: s[\"len\"];", "r", "5");
+    shows("s[i for [i, n] in [[0, \"a\"], [\"len\", 5]]]: n;\nr: s[\"len\"];", "r", "5");
     shows("s: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };\nr: s[1];", "r", "20");
 }

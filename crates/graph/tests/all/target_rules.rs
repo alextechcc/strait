@@ -541,9 +541,9 @@ fn members_at_both_ends_are_a_slice_pattern() {
 mod asked {
     graph::graph! {
         Viewer: {
-            users:    { who: Str for who in Str },
-            selected: in [k for k: _ in users],
-            comments: [{ author: in [k for k: _ in users], words: Str }; _],
+            users[who: Str]: Str,
+            selected: in [k for [k, _] in users],
+            comments: [{ author: in [k for [k, _] in users], words: Str }; _],
             count:    comments.len,
         };
         Viewer.build.visible: true;
@@ -556,9 +556,9 @@ mod asked {
 fn a_key_only_asked_about_is_contains_key() {
     let code = expand(
         "Viewer: {
-            users:    { who: Str for who in Str },
-            selected: in [k for k: _ in users],
-            comments: [{ author: in [k for k: _ in users], words: Str }; _],
+            users[who: Str]: Str,
+            selected: in [k for [k, _] in users],
+            comments: [{ author: in [k for [k, _] in users], words: Str }; _],
             count:    comments.len,
         };
         Viewer.build.visible: true;",
@@ -1002,7 +1002,7 @@ fn float_arithmetic_folds_as_ieee_does() {
 
 mod priced {
     graph::graph! {
-        Prices: { k: Int32 for k in Str };
+        Prices[k: Str]: Int32;
         Priced: {
             prices: Prices,
             at: Str,
@@ -1013,7 +1013,7 @@ mod priced {
 }
 
 const PRICED: &str = r#"
-    Prices: { k: Int32 for k in Str };
+    Prices[k: Str]: Int32;
     Priced: {
         prices: Prices,
         at: Str,

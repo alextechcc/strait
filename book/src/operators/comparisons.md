@@ -24,8 +24,8 @@ operators.eq[pair: { left: Point, right: Point }]: equal_by_fields[pair];
 operators.cmp[pair: { left: Point, right: Point }]: ordered_by_fields[pair];
 ```
 
-A rule may compare in any other way: `operators.eq: { pair: pair.left.id == pair.right.id for
-pair in { left: User, right: User } };` says two users are equal when their ids are.
+A rule may compare in any other way: `operators.eq[pair: { left: User, right: User }]:
+pair.left.id == pair.right.id;` says two users are equal when their ids are.
 
 `and`, `or` and `not` are for Bools.
 

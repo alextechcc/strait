@@ -80,7 +80,7 @@ fn a_name_nothing_says_anything_about_names_the_part() {
     shows("x: match [1, 2] { [a, b] => a + b };", "x", "3");
     shows("x: match ({ p: 7 }) { { p: q } => q };", "x", "7");
     shows("x: [n * 2 for n in [1, 2]];", "x", "[2, 4]");
-    shows("x: [k for k: _ in { a: 1, b: 2 }];", "x", "[\"a\", \"b\", \"self\"]");
+    shows("x: [k for [k, _] in { a: 1, b: 2 }];", "x", "[\"a\", \"b\", \"self\"]");
     holds("ok: 3 is n;", "ok");
 }
 
@@ -123,7 +123,7 @@ fn a_name_said_twice_in_one_pattern_asks_for_equal_parts() {
     shows("x: [a for [a, a] in [[1, 1], [1, 2], [3, 3]]];", "x", "[1, 3]");
     shows("x: match ({ p: 4, q: 4 }) { { p: v, q: v } => v, _ => 0 };", "x", "4");
     // two `in` parts: the second reads the first's name, and joins the walks
-    shows("x: [k for k: _ in { a: 1, b: 2 }, k: _ in { b: 3, c: 4 }];", "x", "[\"b\", \"self\"]");
+    shows("x: [k for [k, _] in { a: 1, b: 2 } for [k, _] in { b: 3, c: 4 }];", "x", "[\"b\", \"self\"]");
 }
 
 #[test]
@@ -139,11 +139,11 @@ fn nested_patterns_read_the_names_outer_ones_made() {
 #[test]
 fn walking_a_struct_names_or_tests_the_field_and_its_value() {
     let p = "point: { x: 3, y: 4, label: \"p\" };\n";
-    shows(&format!("{p}v: {{ k: w * 2 for k: w: Int in point }};"), "v", "{ x: 6, y: 8 }");
+    shows(&format!("{p}v[k for [k, w: Int] in point]: w * 2;"), "v", "{ x: 6, y: 8 }");
     // `Int` is read: the fields whose value is in it
-    shows(&format!("{p}v: [k for k: Int in point];"), "v", "[\"x\", \"y\"]");
+    shows(&format!("{p}v: [k for [k, Int] in point];"), "v", "[\"x\", \"y\"]");
     // a text for the name: that field only
-    shows(&format!("{p}v: [w for \"y\": w in point];"), "v", "[4]");
+    shows(&format!("{p}v: [w for [\"y\", w] in point];"), "v", "[4]");
     // rules are written with the same braces
     holds("Ints_i[k: r\".*_i\"]: Int;\nok: ({ a_i: 3 }) is Ints_i;", "ok");
 }
@@ -193,7 +193,7 @@ fn a_name_of_the_file_that_is_one_value_read_in_a_pattern_says_so() {
     let p = program("xs: [name for name in [1, 2]];\nname: xs.len;");
     assert!(p.warnings().iter().any(|w| w.code == "W-PATTERN-READS" && w.message.contains("`name`")));
     // a name read inside its own definition
-    let p = program("point: { x: 3, y: 4 };\nv: [v for \"x\": v in point];");
+    let p = program("point: { x: 3, y: 4 };\nv: [v for [\"x\", v] in point];");
     let w = p.warnings();
     assert!(
         w.iter().any(|w| w.code == "W-PATTERN-READS" && w.message.contains("being worked out")),
@@ -219,9 +219,9 @@ fn a_name_of_the_file_that_is_one_value_read_in_a_pattern_says_so() {
 
 #[test]
 fn walking_a_struct_by_a_written_name_takes_that_field() {
-    // book, Walking with for, Structs: `[v for "x": v in point]` is `[3]`
-    shows("point: { x: 3, y: 4 };\nu: [v for \"x\": v in point];", "u", "[3]");
-    shows("point: { x: 3, y: 4 };\nu: [v * 2 for \"y\": v in point];", "u", "[8]");
+    // book, Walking with for, Structs: `[v for ["x", v] in point]` is `[3]`
+    shows("point: { x: 3, y: 4 };\nu: [v for [\"x\", v] in point];", "u", "[3]");
+    shows("point: { x: 3, y: 4 };\nu: [v * 2 for [\"y\", v] in point];", "u", "[8]");
 }
 
 #[test]

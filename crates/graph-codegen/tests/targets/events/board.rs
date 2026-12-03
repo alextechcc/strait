@@ -79,8 +79,8 @@ order_step: {
         },
         gone: Delete => {
             order: [
-                k for k in before.order,
-                keep in match k == gone.which { true => [], false => [k] },
+                k for k in before.order
+                for keep in match k == gone.which { true => [], false => [k] },
             ],
             made: before.made,
         },
@@ -103,8 +103,8 @@ board: Board: {
     said: [
         ..first_words,
         ..[
-            w.value.trim for w: Add in steps.reversed,
-            keep in match w.value.trim { "" => [], _ => [w] },
+            w.value.trim for w: Add in steps.reversed
+            for keep in match w.value.trim { "" => [], _ => [w] },
         ],
     ],
     items: OrderedMap: { pairs: [

@@ -1,7 +1,7 @@
-//! Rules: a `for` in braces over a set that is not walked (book, "Rules" and "Members at a
-//! key"; OPEN_QUESTIONS 139).
+//! Rules: `name[k: S]: T`, the member at any key in a set that is not walked (book, "Rules"
+//! and "Members at a key"; OPEN_QUESTIONS 139).
 //!
-//! `{ k: T for k in S }` with `S` a set of texts that cannot be listed (`Str`, a regex
+//! `name[k: S]: T` with `S` a set of texts that cannot be listed (`Str`, a regex
 //! `r"…"`, either narrowed: `Str: != "x"`) or any other set that is not walked (numbers,
 //! `Money`, `_`: `keys_of_a_rule`) writes no field. It says what the member at any key in `S`
 //! is: `T`, worked out with `k` standing for the key. So
@@ -27,7 +27,7 @@ use proc_macro2::Span;
 use std::rc::Rc;
 
 impl Ev {
-    /// `{ e for p in s, … }` where `s` is a set that is not walked (`keys_of_a_rule`): the
+    /// `name[k for p in s]: v` where `s` is a set that is not walked (`keys_of_a_rule`): the
     /// rule it says, as a struct with no field written. `None` when `s` is something a `for`
     /// walks.
     pub(crate) fn struct_rule(&mut self, f: &ast::For, env: &Env, span: Span) -> R<Option<V>> {
@@ -48,8 +48,8 @@ impl Ev {
         if !lists && !names_that_cannot_be_listed(&src) && !(f.clauses.len() == 1 && self.keys_of_a_rule(&src, &f.clauses[0])?) {
             return Ok(None);
         }
-        let say = "a `for` in braces over a set that is not walked writes no field: it says \
-                   what the member at any key in the set is, written `{ k: T for k in S }`";
+        let say = "a walk over a set that is not walked gives no member: a rule says what the \
+                   member at any key in the set is, written `name[k: S]: T`";
         if f.clauses.len() > 1 {
             return err("E-RULE", span, format!("{say}, with one `in` part"));
         }
@@ -57,7 +57,7 @@ impl Ev {
             return err("E-RULE", pattern.span, format!("{say}: `k` is a name"));
         };
         let ast::ExprKind::List { items, rest: None } = &f.body.kind else {
-            return err("E-RULE", f.body.span, format!("{say}: the field `k: T`"));
+            return err("E-RULE", f.body.span, format!("{say}: the key the name walked"));
         };
         let first_is_k = items.len() == 2
             && matches!(&items[0].kind, ast::ExprKind::Name(n) if n.name == k.name);
@@ -65,7 +65,7 @@ impl Ev {
             return err(
                 "E-RULE",
                 f.body.span,
-                format!("{say}: the field's name is the name walked, `{}: T`", k.name),
+                format!("{say}: the key is the name walked, `name[{}: S]: T`", k.name),
             );
         }
         // the definition the rule is written in, for errors: the statement whose right
@@ -170,7 +170,7 @@ impl Ev {
     }
 
     /// Whether `e` reads a field of a struct around, a member walked or a name a pattern made
-    /// (`names` of `s: { names: [Str; _], seen: { m: None for m in names } }`): a value given
+    /// (`names` of `s: { names: [Str; _], seen[m for m in names]: None }`): a value given
     /// later, not a set the program names.
     fn read_from_around(&mut self, e: &ast::Expr, env: &Env) -> bool {
         let Some(n) = e.root_name() else { return false };
@@ -232,7 +232,7 @@ impl Ev {
     }
 
     /// What the rule says its member at `key` is: what it writes, worked out with its name
-    /// (`k` of `{ k: T for k in S }`) standing for `key`. The caller has seen that `key` is
+    /// (`k` of `name[k: S]: T`) standing for `key`. The caller has seen that `key` is
     /// in the rule's keys.
     pub(crate) fn rule_at(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>) -> R<V> {
         let mut m = Locals::default();
@@ -460,7 +460,7 @@ impl Ev {
                 ),
             )
             .map_err(|e: super::Error| {
-                e.with_help("say a set with a Rust type before the member, as `{ n: UInt64: … for n in Nat }`")
+                e.with_help("say a set with a Rust type before the member, as `fib[n: Nat]: UInt64: …`")
             });
         }
         if self.fits(&key, first, span)? != Fit::Yes {
@@ -483,7 +483,7 @@ impl Ev {
 
     /// The set a rule says its members are in: what it writes worked out with `match` giving
     /// `_` (`declare`), its name standing for every key, as for a field that combines with
-    /// itself (`self_call`). A rule that says none (`{ n: match n { … } for n in Nat }`) is
+    /// itself (`self_call`). A rule that says none (`fib[n: Nat]: match n { … }`) is
     /// refused here, where it reads its own members at keys not known when compiling: the
     /// set of its answer would be needed before the answer is worked out.
     pub(crate) fn rule_declared(&mut self, r: &Rc<RuleV>, sv: &Rc<StructV>, span: Span) -> R<V> {
@@ -492,8 +492,8 @@ impl Ev {
             return Ok(v.clone());
         }
         let mut v = self.rule_says(r, sv)?;
-        // the other rules of the struct about the same keys say it too (`{ n: UInt64 for n in
-        // Nat }` met with `{ n: match n { … } for n in Nat }`): what they say meets
+        // the other rules of the struct about the same keys say it too (`fib[n: Nat]: UInt64`
+        // met with `fib[n: Nat]: match n { … }`): what they say meets
         for i in 0..sv.pieces.len() {
             let Piece::Rule(r2) = &sv.pieces[i] else { continue };
             if Rc::ptr_eq(r2, r) {
@@ -518,10 +518,7 @@ impl Ev {
             )
             .map_err(|e: super::Error| {
                 e.with_because("a member that reads itself says its set, as a field that combines with itself does (OPEN_QUESTIONS 139)")
-                    .with_help(format!(
-                        "say the set before what the rule writes: `{{ {}: UInt64: … for {} in … }}`",
-                        r.name, r.name
-                    ))
+                    .with_help(format!("say the set before what the rule writes: `{name}[{}: …]: UInt64: …`", r.name))
             });
         }
         self.rule_sets_said.insert(id, v.clone());
@@ -869,10 +866,10 @@ impl Ev {
         Ok(())
     }
 
-    /// Whether `src`, walked by `{ k: T for k in src }`, is the keys of a rule rather than
+    /// Whether `src`, walked by `name[k: src]: T`, is the keys of a rule rather than
     /// something the `for` walks to write fields: a set whose members are not names that
     /// can be listed. A struct that is not a list (`Money`, the set of every value it
-    /// says; a struct is walked only as its fields, `for k: v in s`), a set of numbers that
+    /// says; a struct is walked only as its fields, `for [k, v] in s`), a set of numbers that
     /// does not end or is not whole (`Nat`, `Int`, `F64`), tags. A list, a range and a
     /// set that can be listed (`in xs`, `0..5`) are walked as before.
     pub(crate) fn keys_of_a_rule(&mut self, src: &V, clause: &ast::Clause) -> R<bool> {

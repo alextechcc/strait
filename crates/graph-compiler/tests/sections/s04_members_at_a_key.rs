@@ -1,7 +1,7 @@
 //! Data structures, "Members at a key" (OPEN_QUESTIONS 139): one read, the member of a value
 //! at a key. `x.name` is the read with the key written as a name, `x[k]` the same read with the
 //! key worked out. A value's members are given one by one, or by a rule over any set of keys,
-//! `{ k: T for k in S }`: the member at a key `x` in `S` is `T` with `k` standing for `x`.
+//! `name[k: S]: T`: the member at a key `x` in `S` is `T` with `k` standing for `x`.
 
 use super::support::*;
 
@@ -59,13 +59,12 @@ fn the_key_must_be_in_the_set() {
 
 #[test]
 fn two_rules_about_one_key_meet() {
-    let src = "r: { n: Int for n in Int }: { n: > 0 for n in Int: > 5 };\n\
-               a: r[7];\nb: r[-1];";
+    let src = "r[n: Int]: Int;\nr[n: Int: > 5]: > 0;\na: r[7];\nb: r[-1];";
     assert_eq!(type_of(src, "b"), "Int");
     let a = type_of(src, "a");
     assert!(a.contains("> 0") || a.contains(">= 1"), "{a}");
     // a rule and another that says `never` of a key: no value there
-    fails("r: { n: n for n in Int }: { n: never for n in Int: > 5 };\nv: r[7];", "v");
+    fails("r[n: Int]: n;\nr[n: Int: > 5]: never;\nv: r[7];", "v");
 }
 
 #[test]
@@ -105,14 +104,14 @@ fn lists_are_read_by_position_as_before() {
     shows(src, "a", "20");
     shows(src, "b", "30");
     shows(src, "c", "None");
-    // a list is still walked by a `for` in braces over a range it ends
-    shows("r: { k: k * 2 for k in 0..3 };\nv: r[2];", "v", "4");
+    // a list is still walked by a walk after a name over a range it ends
+    shows("r[k for k in 0..3]: k * 2;\nv: r[2];", "v", "4");
 }
 
 #[test]
 fn a_rule_writes_no_field() {
     // (a walk lists only what every struct has, `self`)
-    shows("double[n: Int]: n * 2;\nv: [k for k: _ in double];", "v", "[\"self\"]");
+    shows("double[n: Int]: n * 2;\nv: [k for [k, _] in double];", "v", "[\"self\"]");
 }
 
 
@@ -180,20 +179,20 @@ fn a_rule_keyed_by_lists_reads_itself_at_the_rest() {
     shows(&format!("{product}v: product[[1, 2, 3, 4]];"), "v", "24");
     shows(&format!("{product}v: product[[]];"), "v", "1");
     // the set written where the rule is
-    let distinct = "distinct: { xs: match xs {\n\
-                        [] => [],\n\
-                        [x, ..rest] => match x is in rest { true => distinct[rest], false => [x, ..distinct[rest]] },\n\
-                    } for xs in [Int; _] };\n";
+    let distinct = "distinct[xs: [Int; _]]: match xs {\n\
+            [] => [],\n\
+            [x, ..rest] => match x is in rest { true => distinct[rest], false => [x, ..distinct[rest]] },\n\
+        };\n";
     shows(&format!("{distinct}v: distinct[[1, 2, 1, 3, 2]];"), "v", "[1, 3, 2]");
     // the member's set before it, and the `match` reading the key
-    let sum = "sum_of: { xs: Nat: match xs { [] => 0, [x, ..rest] => x + sum_of[rest] } for xs in [Nat; _] };\n";
+    let sum = "sum_of[xs: [Nat; _]]: Nat: match xs { [] => 0, [x, ..rest] => x + sum_of[rest] };\n";
     shows(&format!("{sum}v: sum_of[[1, 2, 3]];"), "v", "6");
 }
 
 #[test]
 fn a_field_holding_a_set_of_lists_is_walked() {
     // a list given later: walked as one, a field for each member
-    let s = "s: { names: [Str; _], seen: { m: None for m in names } };\n";
+    let s = "s: { names: [Str; _], seen[m for m in names]: None };\n";
     shows(&format!("{s}t: (s: {{ names: [\"a\", \"b\", \"a\"] }}).seen;"), "t", "{ a: None, b: None }");
 }
 
@@ -210,26 +209,26 @@ fn a_rule_keyed_by_structs_reads_their_fields() {
 fn a_rule_that_says_the_set_of_the_members_meets_one_that_reads_itself() {
     // the set of the members said by one rule, what they are by another: met, as a set said
     // before a field's value is
-    let fib = "fib: { n: UInt64 for n in Nat }: { n: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+    let fib = "fib[n: Nat]: UInt64;\nfib[n: Nat]: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } };\n";
     shows(&format!("{fib}v: fib[30];"), "v", "832040");
     let nth = "nth: { n: UInt8, number: fib[n] };\n";
     shows(&format!("{fib}{nth}v: (nth: {{ n: 40 }}).number;"), "v", "102334155");
-    shows("g: { n: Int for n in Int }: { n: 7 for n in Int: > 5 };\nv: g[9];", "v", "7");
-    fails("g: { n: n for n in Int }: { n: 7 for n in Int: > 5 };\nv: g[9];", "v");
+    shows("g[n: Int]: Int;\ng[n: Int: > 5]: 7;\nv: g[9];", "v", "7");
+    fails("g[n: Int]: n;\ng[n: Int: > 5]: 7;\nv: g[9];", "v");
 }
 
 #[test]
 fn a_recurrence_over_a_list_holds_a_window() {
     // a rule over lists that reads itself at the list's rest is worked out from `[]` up, each
     // member from the one before; its members are structs, worked out as they are made
-    let running = "running: { xs: match xs {\n\
-                       [] => { total: 0, count: 0 },\n\
-                       [x, ..rest] => { before: running[rest], total: before.total + x, count: before.count + 1 },\n\
-                   } for xs in [Int; _] };\n";
+    let running = "running[xs: [Int; _]]: match xs {\n\
+            [] => { total: 0, count: 0 },\n\
+            [x, ..rest] => { before: running[rest], total: before.total + x, count: before.count + 1 },\n\
+        };\n";
     shows(&format!("{running}v: running[[3, 4, 5]].total;"), "v", "12");
     shows(&format!("{running}v: running[[3, 4, 5]].before.before.total;"), "v", "5");
     shows(&format!("{running}big: [k for k in 0..20000];\nv: running[big].count;"), "v", "20000");
-    let fold = "steps: { xs: match xs { [] => 1, [x, ..rest] => (steps[rest] * 3 + x) % 1000007 } for xs in [Int; _] };\n";
+    let fold = "steps[xs: [Int; _]]: match xs { [] => 1, [x, ..rest] => (steps[rest] * 3 + x) % 1000007 };\n";
     shows(&format!("{fold}big: [k for k in 0..50000];\nv: steps[big] >= 0;"), "v", "true");
 }
 

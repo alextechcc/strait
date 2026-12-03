@@ -9001,7 +9001,7 @@ impl<'c> Gen<'c> {
     }
 
     /// A map (`HashMap`, not cleared) read only on the side of a choice where its pairs give
-    /// no name two values (`match { k: v for [k, v] in xs } { NotUnique => a, m => … m … }`):
+    /// no name two values (`match ({ self[k for [k, v] in xs]: v }) { NotUnique => a, m => … m … }`):
     /// the map and that test are one value, made in one pass, `None` when a name comes with
     /// two values (`option_maps`).
     fn choose_option_maps(&mut self, live: &[bool], roots: &BTreeSet<TermId>) {
@@ -9055,7 +9055,7 @@ impl<'c> Gen<'c> {
         }
     }
 
-    /// `match { k: v for [k, v] in xs } { NotUnique => {}, m => m }` is written as a flag
+    /// `match ({ self[k for [k, v] in xs]: v }) { NotUnique => {}, m => m }` is written as a flag
     /// (`not unique`) and a map, each lookup asking `flag or not m has k`. When every use of
     /// the flag is such a test, the map is made empty when a name comes with two values, and
     /// the flag is not worked out: one value, one lookup.
@@ -10164,7 +10164,7 @@ impl<'c> Gen<'c> {
     }
 
     /// A test that every member of a list holds (`Each(All, …)`), as the program writes it
-    /// on the member: `user: author`, `user: in ids`, `author: in [k for k: _ in users]`;
+    /// on the member: `user: author`, `user: in ids`, `author: in [k for [k, _] in users]`;
     /// and the members, named as one of the list (`comment` of `comments`).
     fn show_each(&self, t: TermId, params: &[String]) -> Option<(String, String)> {
         let Term::Each(EachKind::All, ltpl, args) = &self.cx.terms[t as usize] else {
@@ -10228,7 +10228,7 @@ impl<'c> Gen<'c> {
                 format!("{}: in {}", field(v[1])?, outer(l)?)
             }
             Term::Prim(Op::Has, v) if v.len() == 2 => {
-                format!("{}: in [k for k: _ in {}]", field(v[1])?, outer(v[0])?)
+                format!("{}: in [k for [k, _] in {}]", field(v[1])?, outer(v[0])?)
             }
             // one field among known values: `user: 3 | 5 | 8`
             Term::Select(..) => {
@@ -10322,9 +10322,9 @@ impl<'c> Gen<'c> {
                 }
                 format!("{} is in {}", sh(v[1])?, sh(l)?)
             }
-            // a name of a map (`sel: in [k for k: _ in users]`)
+            // a name of a map (`sel: in [k for [k, _] in users]`)
             Term::Prim(Op::Has, v) if v.len() == 2 => {
-                format!("{} is in [k for k: _ in {}]", sh(v[1])?, sh(v[0])?)
+                format!("{} is in [k for [k, _] in {}]", sh(v[1])?, sh(v[0])?)
             }
             _ => return None,
         })
@@ -11446,7 +11446,7 @@ fn plain_ty(t: &graph_compiler::book::lower::PlainTy) -> TokenStream {
 /// The Rust name of a plain type's field: in snake case (`a` for `A`) unless another field
 /// of the type has that name.
 fn plain_field(fields: &[(String, graph_compiler::book::lower::PlainTy)], f: &str) -> Ident {
-    // a name that is a number (`{ i: n for [i, n] in pairs }`) is not a Rust name: `_0`,
+    // a name that is a number (`s[i for [i, n] in pairs]: n`) is not a Rust name: `_0`,
     // with more `_` while another field has that name
     if f.chars().all(|c| c.is_ascii_digit()) && !f.is_empty() {
         let mut n = format!("_{f}");

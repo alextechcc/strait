@@ -95,19 +95,19 @@ tags, with holes for its name, its attributes and what is inside it. (An `f"…"
 ```graph
 Element: Html: {
     element: Str,
-    self:    f"<{element}{(attrs_of: { el: ^self }).attrs}>{[inside for \"body\": inside in self]}</{element}>",
+    self:    f"<{element}{(attrs_of: { el: ^self }).attrs}>{[inside for [\"body\", inside] in self]}</{element}>",
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes;
 
 NotAttr: in [
-    ..[field for field: _ in Element],
+    ..[field for [field, _] in Element],
     ..handler_fields,
     "body",
     "key",
     "on_removed",
 ];
 handler_fields: [
-    ..[field for field: _ in EventHandler],
+    ..[field for [field, _] in EventHandler],
     "send",
     "quiet",
     "at_most",

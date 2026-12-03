@@ -164,7 +164,7 @@ warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
 ```
 
 What counts as read is what the program reads, as the compiler works it out: a name used, a
-field read with `.`, by its name inside braces, by a pattern, by a walk (`for k: v in s`),
+field read with `.`, by its name inside braces, by a pattern, by a walk (`for [k, v] in s`),
 by a test against a struct set, and whatever a name Rust sees holds (Rust reads it). Nothing
 is decided from how a name is spelt. It is measured in a program that Rust sees something of,
 from what it sees. Not measured, and so never warned about: a file Rust sees nothing of (a

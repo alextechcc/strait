@@ -259,10 +259,10 @@ fn errors_reach_the_user_as_compile_errors() {
 // ---------------------------------------------------------------- maps and ranges
 
 /// Was `Map`, `map_values`, `fold_entries`, `range`, `keys`, `slice`, `dissoc` and `get`;
-/// now a map made with a `for` in braces (section 7), `.keys`, a range, a part of a list,
+/// now a map made with a walk after its name (section 7), `.keys`, a range, a part of a list,
 /// and `get` (section 10). `dissoc` has no counterpart in the book.
 const SUMMARY: &str = "summary: { prices: { apple: Int32, pear: Int32 }, n: UInt8, extra: Str,
-    doubled: { k: p * 2 for [k, p] in (data: { struct: prices }).value },
+    doubled[k for [k, p] in (data: { struct: prices }).value]: p * 2,
     total:   [v for [_, v] in (data: { struct: doubled }).value].sum,
     names:   (data: { struct: prices }).names,
 };";
@@ -311,7 +311,7 @@ fn ranges_of_a_length_given_later() {
 fn run_time_maps_and_ranges() {
     makes_rust(
         "summary: { pairs: [[Str, Int32]; _], n: UInt8, extra: Str,
-            prices: { k: v for [k, v] in pairs },
+            prices[k for [k, v] in pairs]: v,
             idx: [i for i in 0..n],
             found: match prices { NotUnique => -1, m => match (get: { from: m, at: extra }).value { Missing => -1, v => v } },
         };",

@@ -212,7 +212,7 @@ fn s3_conditions() {
     does_not_build("server: { port: Int32, log: { level: 0..=3, to: Str } };\nserver.log.level: 7;\n");
     // a path through `build` says how the name is made, not what its values are: it narrows
     // nothing (the name's settings, `settings.rs`)
-    shows("App: { n: Int32 };\nApp.build.memoize: Memoized;\nk: [f for f: _ in App];\n", "k", "[\"n\", \"self\"]");
+    shows("App: { n: Int32 };\nApp.build.memoize: Memoized;\nk: [f for [f, _] in App];\n", "k", "[\"n\", \"self\"]");
     let p = source("App: { n: Int32 };\nApp.build.memoize: Memoized;\n").evaluate().unwrap();
     assert_eq!(p.settings("App").unwrap(), "{ memoize: Memoized }");
     does_not_build("b: Int32;\nb + 1: 10;\n");
@@ -519,8 +519,7 @@ fn s4_members_at_a_key() {
     let double = "double[n: Int]: n * 2;\n\na: double[4];   // 8\nb: double[-3];  // -6\n";
     shows(double, "a", "8");
     shows(double, "b", "-6");
-    let joined = "joined: {\n    key: (join: { parts: key.parts, by: key.by }).text\n    \
-                  for key in { parts: [Str; _], by: Str }\n};\n\n\
+    let joined = "joined[key: { parts: [Str; _], by: Str }]: (join: { parts: key.parts, by: key.by }).text;\n\n\
                   dashed: joined[{ parts: [\"a\", \"b\", \"c\"], by: \"-\" }];  // \"a-b-c\"\n";
     shows(joined, "dashed", "\"a-b-c\"");
     let money = "Money: { cents: Int, plus[other: Money]: Money: { cents: ^cents + other.cents } };\n\n\
@@ -540,8 +539,8 @@ fn s4_members_at_a_key() {
                big: fib[90];  // 2880067194370816120\n";
     shows(fib, "big", "2880067194370816120");
     // "In Rust": a rule that reads itself says the set of its members, and is a `fn` there
-    let said = "fib: {\n    n: UInt64: match n {\n        0 => 0,\n        1 => 1,\n        \
-                m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 },\n    }\n    for n in Nat\n};\n\n\
+    let said = "fib[n: Nat]: UInt64: match n {\n  0 => 0,\n  1 => 1,\n  \
+                m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 },\n};\n\n\
                 nth: { n: UInt8, number: fib[n] };\n";
     shows(&format!("{said}v: (nth: {{ n: 94 }}).number;"), "v", "0");
     shows(&format!("{said}v: (nth: {{ n: 90 }}).number;"), "v", "2880067194370816120");
@@ -881,14 +880,14 @@ rows:  [{ id: 1, done: true }, { id: 2, done: false }];
 todo:  [r.id for r: { done: false } in rows];   // [2]
 gone:  1;
 kept:  [r for r: .id != gone in rows];
-ascending: [[a, b] for a in xs, b: > a in xs];
-fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs, b in xs]];
-grid: [[x, y] for x in 0..3, y in 0..2];
+ascending: [[a, b] for a in xs for b: > a in xs];
+fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs for b in xs]];
+grid: [[x, y] for x in 0..3 for y in 0..2];
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost:   { k: p * c for [k, p] in (data: { struct: prices }).value, [k, c] in (data: { struct: counts }).value };
+cost[k for [k, p] in (data: { struct: prices }).value for [k, c] in (data: { struct: counts }).value]: p * c;
 point:  { x: 3, y: 4 };
-twice: { k: v * 2 for [k, v] in (data: { struct: point }).value };  // { x: 6, y: 8 }
+twice[k for [k, v] in (data: { struct: point }).value]: v * 2;  // { x: 6, y: 8 }
 numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
 ";
 
@@ -1051,7 +1050,7 @@ fn s10_fields_a_value_has() {
                label: (format: { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\n\
                maybe: Int32 | None;\n\
                names: [\"ann\", \"bo\", \"ann\"];\n\
-               seen:  { name: None for name in names };    // { ann: None, bo: None }\n";
+               seen[name for name in names]: None;    // { ann: None, bo: None }\n";
     shows(src, "shout", "\"TWO WORDS\"");
     shows(src, "low", "4");
     shows(src, "words", "[\"two\", \"words\"]");
@@ -1138,7 +1137,7 @@ fn s10_sets_held_as_data() {
 
 #[test]
 fn s10_a_map_with_known_fields() {
-    let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates: { k: v for [k, v] in pairs };\nm: { unit: \"km\" }: rates;\n";
+    let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates[k for [k, v] in pairs]: v;\nm: { unit: \"km\" }: rates;\n";
     shows(
         &format!("{src}r: (get: {{ from: m, at: \"unit\" }}).value;"),
         "r",
@@ -1178,7 +1177,7 @@ fn s10_stores() {}
 fn s10_maps_from_rust() {
     builds(
         "incoming: [[Str, F64]; _];\n\
-         rates:    { k: v for [k, v] in incoming };\n\
+         rates[k for [k, v] in incoming]: v;\n\
          use:      match rates { NotUnique => 0.0, m => 1.0 };\n",
     );
 }
@@ -1189,7 +1188,7 @@ OrderedMap: {
     pairs:  [[_, _]; _],
     keys:   [k for [k, _] in pairs],
     values: [v for [_, v] in pairs],
-    at:     { k: v for [k, v] in pairs },
+    at[k for [k, v] in pairs]: v,
 };
 ";
 

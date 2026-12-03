@@ -3,7 +3,7 @@
 //! misspelt field added with `:` (`k: Room: { widht: 3 }`).
 //!
 //! What counts as read is what the program reads, as the evaluator sees it: a name looked up,
-//! a field read with `.`, by its name in braces, by a pattern, by a walk (`for k: v in s`), or
+//! a field read with `.`, by its name in braces, by a pattern, by a walk (`for [k, v] in s`), or
 //! shown. Nothing is decided from how a name is spelt.
 
 use super::eval::Ev;

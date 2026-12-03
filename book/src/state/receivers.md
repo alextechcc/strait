@@ -35,11 +35,11 @@ Init: { id };
 EventHandler: {
     events: [Event; _],
     event:  Init | in steps[0..1],
-    sent: match [x for "send": x in self] {
+    sent: match [x for ["send", x] in self] {
         []           => [],
-        [many: List] => [..many, ..[x for s in states[0..1], x in s.sent]],
-        [None]       => [x for s in states[0..1], x in s.sent],
-        [one]        => [one, ..[x for s in states[0..1], x in s.sent]],
+        [many: List] => [..many, ..[x for s in states[0..1] for x in s.sent]],
+        [None]       => [x for s in states[0..1] for x in s.sent],
+        [one]        => [one, ..[x for s in states[0..1] for x in s.sent]],
     },
     states: [
         {

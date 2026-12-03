@@ -10,7 +10,7 @@
 // (OPEN_QUESTIONS 139, option C). Each operator has one table, a struct of rules keyed by both
 // sides, so neither side is favoured; the tables are fields of `operators` (below, beside how
 // each operator is written). A file adds rules for the pairs of sets it knows with a statement
-// about the table, `operators.mul: { p: … for p in { left: Number, right: Quantity } };`: one
+// about the table, `operators.mul[p: { left: Number, right: Quantity }]: …;`: one
 // more piece of `operators`, as any statement about a field is (book, "Conditions"). Two rules
 // about one pair both answer, so they must agree; a pair no rule is about does not build.
 //
@@ -230,10 +230,10 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
         k * (a + b) == k * a + k * b for k in over.scalars.samples
     ] is [true; _],
     "scalars_distribute"   => [
-        (k + l) * a == k * a + l * a for k in over.scalars.samples, l in over.scalars.samples
+        (k + l) * a == k * a + l * a for k in over.scalars.samples for l in over.scalars.samples
     ] is [true; _],
     "scale_associative"    => [
-        (k * l) * a == k * (l * a) for k in over.scalars.samples, l in over.scalars.samples
+        (k * l) * a == k * (l * a) for k in over.scalars.samples for l in over.scalars.samples
     ] is [true; _],
     "scale_identity"       => over.scalars.one * a == a,
 
@@ -421,10 +421,13 @@ holds: { structure: _,
     // each try with whether the law held, and the tries where it did not
     tries: [
         [name, a, b, c, (law: { name, over: structure, a, b, c }).value]
-        for name in (data: { struct: structure.laws }).names, a in structure.samples, b in structure.samples, c in structure.samples
+        for name in (data: { struct: structure.laws }).names
+        for a in structure.samples
+        for b in structure.samples
+        for c in structure.samples
     ],
     failures: [[name, a, b, c] for [name, a, b, c, false] in tries],
-    broken: [name for (name: in [n for [n, _, _, _] in failures]): _ in structure.laws],
+    broken: [name for [name: in [n for [n, _, _, _] in failures], _] in structure.laws],
     value: failures.len == 0,
 };
 
@@ -544,61 +547,49 @@ operators: {
     /// The operators written between two values, loosest first. `:` and `|` read `both` and
     /// `either` (DESIGN_TYPES §2); a comparison reads `eq` or `cmp`; `x is P` tests `x`
     /// against the pattern `P`; `a..b` is a range, `a..=b` one that includes its end.
-    binary: {
-        text: Fixity: entry
-        for [text, entry] in [
-            [":", { field: "both", rank: 1, associativity: LeftAssociative }],
-            ["|", { field: "either", rank: 2, associativity: LeftAssociative }],
-            ["or", { field: "or", rank: 4, associativity: LeftAssociative }],
-            ["and", { field: None, rank: 5, associativity: LeftAssociative }],
-            ["==", { field: "eq", rank: 7, associativity: LeftAssociative }],
-            ["!=", { field: "eq", rank: 7, associativity: LeftAssociative }],
-            ["<", { field: "cmp", rank: 7, associativity: LeftAssociative }],
-            ["<=", { field: "cmp", rank: 7, associativity: LeftAssociative }],
-            [">", { field: "cmp", rank: 7, associativity: LeftAssociative }],
-            [">=", { field: "cmp", rank: 7, associativity: LeftAssociative }],
-            ["is", { field: None, rank: 7, associativity: LeftAssociative }],
-            ["..", { field: None, rank: 8, associativity: NonAssociative }],
-            ["..=", { field: None, rank: 8, associativity: NonAssociative }],
-            ["+", { field: "add", rank: 9, associativity: LeftAssociative }],
-            ["-", { field: "sub", rank: 9, associativity: LeftAssociative }],
-            ["*", { field: "mul", rank: 10, associativity: LeftAssociative }],
-            ["/", { field: "div", rank: 10, associativity: LeftAssociative }],
-            ["%", { field: "rem", rank: 10, associativity: LeftAssociative }],
-        ]
-    },
+    binary[text for [text, entry] in [
+        [":", { field: "both", rank: 1, associativity: LeftAssociative }],
+        ["|", { field: "either", rank: 2, associativity: LeftAssociative }],
+        ["or", { field: "or", rank: 4, associativity: LeftAssociative }],
+        ["and", { field: None, rank: 5, associativity: LeftAssociative }],
+        ["==", { field: "eq", rank: 7, associativity: LeftAssociative }],
+        ["!=", { field: "eq", rank: 7, associativity: LeftAssociative }],
+        ["<", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+        ["<=", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+        [">", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+        [">=", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+        ["is", { field: None, rank: 7, associativity: LeftAssociative }],
+        ["..", { field: None, rank: 8, associativity: NonAssociative }],
+        ["..=", { field: None, rank: 8, associativity: NonAssociative }],
+        ["+", { field: "add", rank: 9, associativity: LeftAssociative }],
+        ["-", { field: "sub", rank: 9, associativity: LeftAssociative }],
+        ["*", { field: "mul", rank: 10, associativity: LeftAssociative }],
+        ["/", { field: "div", rank: 10, associativity: LeftAssociative }],
+        ["%", { field: "rem", rank: 10, associativity: LeftAssociative }],
+    ]]: Fixity: entry,
     /// The operators written before a value: `not`, the bounds (`> 0`, `in xs`: the set of
     /// values the comparison is true of) and the minus sign.
-    prefix: {
-        text: Fixity: entry
-        for [text, entry] in [
-            ["not", { field: None, rank: 6, associativity: RightAssociative }],
-            ["==", { field: "eq", rank: 7, associativity: NonAssociative }],
-            ["!=", { field: "eq", rank: 7, associativity: NonAssociative }],
-            ["<", { field: "cmp", rank: 7, associativity: NonAssociative }],
-            ["<=", { field: "cmp", rank: 7, associativity: NonAssociative }],
-            [">", { field: "cmp", rank: 7, associativity: NonAssociative }],
-            [">=", { field: "cmp", rank: 7, associativity: NonAssociative }],
-            ["in", { field: None, rank: 7, associativity: NonAssociative }],
-            ["-", { field: "neg", rank: 11, associativity: RightAssociative }],
-        ]
-    },
+    prefix[text for [text, entry] in [
+        ["not", { field: None, rank: 6, associativity: RightAssociative }],
+        ["==", { field: "eq", rank: 7, associativity: NonAssociative }],
+        ["!=", { field: "eq", rank: 7, associativity: NonAssociative }],
+        ["<", { field: "cmp", rank: 7, associativity: NonAssociative }],
+        ["<=", { field: "cmp", rank: 7, associativity: NonAssociative }],
+        [">", { field: "cmp", rank: 7, associativity: NonAssociative }],
+        [">=", { field: "cmp", rank: 7, associativity: NonAssociative }],
+        ["in", { field: None, rank: 7, associativity: NonAssociative }],
+        ["-", { field: "neg", rank: 11, associativity: RightAssociative }],
+    ]]: Fixity: entry,
     /// The operators written after a value: a range with no end (`1..`), a field read
     /// (`a.b`) and a member read (`xs[i]`, closed as `surround` says).
-    postfix: {
-        text: Fixity: entry
-        for [text, entry] in [
-            ["..", { field: None, rank: 8, associativity: NonAssociative }],
-            [".", { field: None, rank: 12, associativity: LeftAssociative }],
-            ["[", { field: None, rank: 12, associativity: LeftAssociative }],
-        ]
-    },
+    postfix[text for [text, entry] in [
+        ["..", { field: None, rank: 8, associativity: NonAssociative }],
+        [".", { field: None, rank: 12, associativity: LeftAssociative }],
+        ["[", { field: None, rank: 12, associativity: LeftAssociative }],
+    ]]: Fixity: entry,
     /// The brackets, each with what closes it: `( )` only groups, `[ ]` writes a list and
     /// `{ }` a struct.
-    surround: {
-        open: { close }
-        for [open, close] in [["(", ")"], ["[", "]"], ["{", "}"]]
-    },
+    surround[open for [open, close] in [["(", ")"], ["[", "]"], ["{", "}"]]]: { close },
     /// Every symbol the lexer reads as one token: the operators, the brackets, the fixed
     /// punctuation, and the symbols the language has no place for, read whole so that each
     /// is refused with what to write instead (`&`, `&&`, `||`, `??`, `->`, `+=`, …, `<<`, `>>`,

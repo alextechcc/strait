@@ -100,7 +100,15 @@ impl Display for Expr {
                 write!(f, "[{inner}; {count}]")
             }
             ExprKind::ListFor(x) => write!(f, "[{x}]"),
-            ExprKind::StructFor(x) => write!(f, "{{ {x} }}"),
+            // (no name to write it after: braces of their own, `self` the struct they make)
+            ExprKind::StructFor(x) => match (&x.body.kind, x.fields) {
+                (ExprKind::List { items, rest: None }, true) if items.len() == 2 => {
+                    write!(f, "{{ self[{} for ", items[0])?;
+                    x.clauses_text(f)?;
+                    write!(f, "]: {} }}", items[1])
+                }
+                _ => write!(f, "{{ self[{x}] }}"),
+            },
             ExprKind::Match { subject, arms } => {
                 write!(f, "match {subject} {{ ")?;
                 for (i, a) in arms.iter().enumerate() {
@@ -125,20 +133,24 @@ fn spread(rest: &str) -> String {
 
 impl Display for For {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        // in braces the body is the field written, `k: v`, kept as the pair `[k, v]`
-        match (&self.body.kind, self.fields) {
-            (ExprKind::List { items, rest: None }, true) if items.len() == 2 => {
-                write!(f, "{}: {} for ", items[0], items[1])?
-            }
-            _ => write!(f, "{} for ", self.body)?,
-        }
+        write!(f, "{} for ", self.body)?;
+        self.clauses_text(f)
+    }
+}
+
+impl For {
+    /// The parts after the first `for`, each after its own `for`.
+    fn clauses_text(&self, f: &mut Formatter<'_>) -> fmt::Result {
         for (i, c) in self.clauses.iter().enumerate() {
             if i > 0 {
-                f.write_str(", ")?;
+                f.write_str(" for ")?;
             }
-            match c.field_patterns() {
-                Some((k, v)) => write!(f, "{k}: {v} in {}", c.list)?,
-                None => write!(f, "{} in {}", c.pattern, c.list)?,
+            // (`x: P in xs`, the member narrowed, kept as the two patterns `[x, P]`)
+            match (&c.pattern.kind, c.fields) {
+                (PatternKind::List { items, rest: None }, true) if items.len() == 2 => {
+                    write!(f, "{}: {} in {}", items[0], items[1], c.list)?
+                }
+                _ => write!(f, "{} in {}", c.pattern, c.list)?,
             }
         }
         Ok(())

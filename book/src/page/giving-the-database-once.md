@@ -11,7 +11,7 @@ page: {
     comments: [[Str, Str]; _],
     selected: Str,
 
-    profile: UserProfile: { db: match ({ who: name for [who, name] in users }) {
+    profile: UserProfile: { db: match ({ self[who for [who, name] in users]: name }) {
         NotUnique => {},
         found     => found,
     } },
@@ -24,7 +24,8 @@ page: {
 page.build.visible: true;
 ```
 
-The users become a map with a `for` in braces ([Walking with for](../for/README.md)). Their ids arrive with the
+The users become a map with a walk in braces of their own, `self[who for …]: name`, the
+struct the braces make given a member for each pair ([Walking with for](../for/README.md)). Their ids arrive with the
 program running, so two pairs may give one id two names; then the result is `NotUnique`,
 and the page treats nobody as known (`{}` has no fields, so `get` gives `Missing`).
 

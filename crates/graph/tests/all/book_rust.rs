@@ -948,8 +948,8 @@ fn pace_has_no_run_time_step_over_constants() {
 
 mod maps {
     graph::graph! {
-        rates: { pairs: [[Str, Int32]; _], m: { k: v for [k, v] in pairs } };
-        seen:  { names: [Str; _], set: { n: None for n in names } };
+        rates: { pairs: [[Str, Int32]; _], m[k for [k, v] in pairs]: v };
+        seen:  { names: [Str; _], set[n for n in names]: None };
         rates.build.visible: true;
         seen.build.visible: true;
     }

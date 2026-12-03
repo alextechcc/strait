@@ -649,13 +649,13 @@ fn sets_against_their_target() {
 
 const FIELDS_BY_NAME_FORMS: &str = r#"
 Point:  { x: Int32, y: Int32, z: Int32 };
-Prices: { k: Int32 for k in Str };
+Prices[k: Str]: Int32;
 pick: {
     k: "x" | "y" | "z",
     p: Point,
     v: p[k],
     w: p["y"],
-    flat: { n: p[n] for n in in ["x", "z"] },
+    flat[n for n in in ["x", "z"]]: p[n],
     prices: Prices,
     item: Str,
     price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
@@ -1504,9 +1504,9 @@ fn members_against_its_target() {
 const PICKS_FORMS: &str = r#"
 Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
 Viewer: {
-    users:    { who: Str for who in Str },
-    selected: in [k for k: _ in users],
-    comments: [{ author: in [k for k: _ in users], words: Str }; _],
+    users[who: Str]: Str,
+    selected: in [k for [k, _] in users],
+    comments: [{ author: in [k for [k, _] in users], words: Str }; _],
     shown:    selected,
     count:    comments.len,
 };
@@ -1522,7 +1522,7 @@ fn picks_against_its_target() {
         &expand(PICKS_FORMS, None),
         PICKS,
         &[
-            "\"`author: in [k for k: _ in users]` does not hold for every comment\"",
+            "\"`author: in [k for [k, _] in users]` does not hold for every comment\"",
             ".all(|x| inputs.users.contains_key(&*x.author))",
             // (codegen loop 6, README "Conventions" 5) Rust's `HashMap`, given as it is
             "pub users: HashMap<String, String>,",

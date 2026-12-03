@@ -29,24 +29,18 @@ pub use nth::*;
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"/// The Fibonacci numbers, each the member of `fib` at its position, or 0 past what a
 /// `UInt64` holds.
-fib: {
-    n: UInt64: match n {
-        0 => 0,
-        1 => 1,
-        _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
-    }
-    for n in Nat
+fib[n: Nat]: UInt64: match n {
+    0 => 0,
+    1 => 1,
+    _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
 };
 /// Each member twice the one before it and the one three before it, or 0 past what a
 /// `UInt64` holds.
-steps: {
-    n: UInt64: match n {
-        0 => 1,
-        1 => 1,
-        2 => 2,
-        _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 },
-    }
-    for n in Nat
+steps[n: Nat]: UInt64: match n {
+    0 => 1,
+    1 => 1,
+    2 => 2,
+    _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 },
 };
 /// The members of `fib` and `steps` at `n`.
 nth: { n: UInt16, number: fib[n], stepped: steps[n] };

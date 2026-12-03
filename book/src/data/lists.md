@@ -56,7 +56,7 @@ The rest of the list notation is short for something about `first` and `rest`:
 
 `..` before a list in brackets puts its members there; at the end, that list is the rest.
 `[a, ..xs, b, ..ys]` is short for the walk that writes the members of each part in turn,
-`[m for part in [[a], xs, [b], ys], m in part]` ([Walking with for](../for/README.md)). What follows `..` may be a set
+`[m for part in [[a], xs, [b], ys] for m in part]` ([Walking with for](../for/README.md)). What follows `..` may be a set
 of lists, anywhere in the brackets: `[Str, ..Ints, Bool]` is a text, then any list in
 `Ints`, then a Bool. `..` between or before numbers, as in `0..5` and `xs[..3]`, is a range,
 which is something else ([Ranges](ranges.md)).

@@ -16,7 +16,7 @@
 //!   [second, ..later], which }).list] }, short => short } }`) is the first place its test holds
 //!   (`position`) and the members of that place put in their new order (`swap`).
 //! - **A list made of known members and then one member list per event of an input**
-//!   (`said: [..first_words, ..[w.value.trim for w: Add in steps.reversed, keep in …]]`) is
+//!   (`said: [..first_words, ..[w.value.trim for w: Add in steps.reversed for keep in …]]`) is
 //!   kept only as its readers read it: read at a key that a kept whole number gives (`said[k]`
 //!   with `k` the state's `made`), it is the member the event adds, where that number is
 //!   proved to be the list's length before each event (R10, `proved_len`).
@@ -49,7 +49,7 @@ pub(super) struct Grown<'a> {
 pub(super) enum ListOp<'a> {
     /// `[..xs, x]`: `x` put last.
     Push(usize, V<'a>),
-    /// `[k for k in xs, keep in …]`, where the second part gives each member or nothing: the
+    /// `[k for k in xs for keep in …]`, where the second part gives each member or nothing: the
     /// members kept, in order.
     Retain { list: usize, var: String, clause: &'a ast::Clause, body: &'a ast::Expr, env: Env<'a> },
     /// A struct that names itself to walk the list: the first place whose members `window`

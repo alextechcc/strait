@@ -934,7 +934,7 @@ Row: EventHandler: { events: [Tick; _] };
 List: EventHandler: {
     events:  [Add; _],
     rows:    [Row: { id: id[k] } for [k, _] in events.enumerated],
-    ticks:   [tick for row in rows, tick in row.events].len,
+    ticks:   [tick for row in rows for tick in row.events].len,
     text:    f"{rows.len} rows, {ticks} ticks",
 };
 list: List: { id };

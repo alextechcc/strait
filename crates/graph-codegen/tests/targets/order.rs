@@ -39,7 +39,7 @@ Large: id;
 Item: { name: Str, qty: Int32: >= 1 };
 Circle: { kind: "circle", r: F64 };
 Square: { kind: "square", side: F64 };
-Prices: { k: v for [k, v] in [[Str, Int32]; _] };
+Prices[k for [k, v] in [[Str, Int32]; _]]: v;
 number: Int32: > 0;
 code:   Str: r"[A-Z]{3}";  // three capital letters
 note:   Str | None;        // a text, or nothing

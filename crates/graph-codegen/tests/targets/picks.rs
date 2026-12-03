@@ -5,8 +5,8 @@
 //! Pick:   { ids: [Int32; _], sel: in ids, twice: sel * 2 };
 //! Viewer: {
 //!     users:    { who: Str for who in Str },
-//!     selected: in [k for k: _ in users],
-//!     comments: [{ author: in [k for k: _ in users], words: Str }; _],
+//!     selected: in [k for [k, _] in users],
+//!     comments: [{ author: in [k for [k, _] in users], words: Str }; _],
 //!     shown:    selected,
 //!     count:    comments.len,
 //! };
@@ -19,7 +19,7 @@
 //! refused, nothing changes. One `sel` against one list is one walk of the list
 //! (`as_slice().contains`): a `HashSet` built for one lookup costs more than the walk.
 //!
-//! `[k for k: _ in users]` are the names of the map: `selected` is one of them when the map
+//! `[k for [k, _] in users]` are the names of the map: `selected` is one of them when the map
 //! has it, `users.contains_key(&selected)`; the list of names is never made. Each comment's
 //! `author` is tested the same way, in one walk of the comments.
 
@@ -139,12 +139,12 @@ mod viewer {
     impl Viewer {
         /// A comment's `author` is not a name of `users`.
         pub const CONDITION_5_17: Refusal =
-            Refusal::new("Viewer", "comments, users", "`author: in [k for k: _ in users]` does not hold for every comment", 5, 17);
+            Refusal::new("Viewer", "comments, users", "`author: in [k for [k, _] in users]` does not hold for every comment", 5, 17);
         /// `selected` is not a name of `users`.
         pub const CONDITION_4_4: Refusal = Refusal::new(
             "Viewer",
             "selected, users",
-            "`selected is in [k for k: _ in users]: true` does not hold",
+            "`selected is in [k for [k, _] in users]: true` does not hold",
             4,
             4,
         );

@@ -73,13 +73,13 @@ Reading a field by its name (OPEN_QUESTIONS 87, 2026-11-24), written first:
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `fields_by_name.rs` | `pick`: `p[k]` with `k: "x" \| "y" \| "z"` (a `match` on the text), `p["y"]` (the field), `{ n: p[n] for n in in ["x", "z"] }` (a plain struct), `get` from a map (one `get`) | 144 | 82 |
+| `fields_by_name.rs` | `pick`: `p[k]` with `k: "x" \| "y" \| "z"` (a `match` on the text), `p["y"]` (the field), `flat[n for n in in ["x", "z"]]: p[n]` (a plain struct), `get` from a map (one `get`) | 144 | 82 |
 
 Inputs said to be `in` a list another input gives (rust-gaps G8, 2026-11-25), written first:
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `picks.rs` | `Pick`: `sel: in ids` (`ids.as_slice().contains(&sel)`, a condition); `Viewer`: `selected: in [k for k: _ in users]` and each comment's `author` likewise (`users.contains_key(…)`, the names never listed) | 213 | 137 |
+| `picks.rs` | `Pick`: `sel: in ids` (`ids.as_slice().contains(&sel)`, a condition); `Viewer`: `selected: in [k for [k, _] in users]` and each comment's `author` likewise (`users.contains_key(…)`, the names never listed) | 213 | 137 |
 
 The generator writes the tests as the target does (`contains`, `contains_key`); what it does
 not yet: `get(…).is_some()` for `contains_key`, the member test's key made a `String` (`author.to_string()`), and the comments'
@@ -1308,7 +1308,7 @@ The general rules (each with a test in `crates/graph/tests/target_rules.rs`, "co
    too (`match … { NotUnique => {}, found => found }`). `ordered_map`'s `s215` is `at`,
    `page`'s `s6101` `db`, `s6118` `each`, `html` `written`.
 4. **A condition on each member of a list says what fails** (`show_each`): "`user: author`
-   does not hold for every comment", "`user: in ids` …", "`author: in [k for k: _ in users]`
+   does not hold for every comment", "`user: in ids` …", "`author: in [k for [k, _] in users]`
    …", "`user: 3 | 5 | 8` does not hold for every member" (a set of lists), where it said
    "`the test: true` does not hold". `members`, `picks`.
 5. **A map whose names must be unique is looked up, then added to** (one-pass and emptied
@@ -1762,7 +1762,7 @@ The rules (each with a test in `crates/graph/tests/target_rules.rs`, "codegen lo
    the struct, in a loop it is given to and in the tests of its conditions and set, is a
    `get` or a `contains_key`, and no map of that set the program makes is walked. **Named as
    the program names its set** (`lazy.rs`, `port_alias`; `lower.rs`, `named_sets` takes a set
-   of maps too, `{ k: Int32 for k in Str }` included): `pub type Prices = HashMap<String,
+   of maps too, `Prices[k: Str]: Int32` included): `pub type Prices = HashMap<String,
    i32>;`, the input's field and setter of that type. **A setter takes a map as it is** (no
    `impl Into`), and **a choice of tags alone is `Copy`**, given by value (`set_size(v:
    Size)`; `book.rs`): `order`, `fields_by_name`, `picks`, `counter`, `thermostat_ui`.
@@ -2005,7 +2005,7 @@ all of these otherwise in a copy of `events.graph` and gets the same `App`, spel
 
 | target | program | what it shows |
 | --- | --- | --- |
-| `rule_answers.rs` | `fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => … fib[n - 1] + fib[n - 2] … } for n in Nat }`, `fib.build.memoize: Memoized`, `nth: { n: UInt8, number: fib[n] }` | a rule read at a key from Rust that reads its own members is a free `fn` that recurses, `fn fib(n: u8, answers: &mut HashMap<u8, u64>) -> u64`: its parameter the set of the key it is first read at (`UInt8`), its answer the set the rule says (`UInt64`); kept as the definition that holds the rule says (`build.memoize`), with the table lent by a method of the struct, as for a struct that combines with itself (`answers.rs`); the read itself, `fib[n]`, is the `fn` at `n`, kept with the others |
+| `rule_answers.rs` | `fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => … fib[n - 1] + fib[n - 2] … }`, `fib.build.memoize: Memoized`, `nth: { n: UInt8, number: fib[n] }` | a rule read at a key from Rust that reads its own members is a free `fn` that recurses, `fn fib(n: u8, answers: &mut HashMap<u8, u64>) -> u64`: its parameter the set of the key it is first read at (`UInt8`), its answer the set the rule says (`UInt64`); kept as the definition that holds the rule says (`build.memoize`), with the table lent by a method of the struct, as for a struct that combines with itself (`answers.rs`); the read itself, `fib[n]`, is the `fn` at `n`, kept with the others |
 
 A rule that reads itself and says no set for its members is refused where it is read at a key
 not known when compiling: the set of its answer is needed before the answer is worked out.

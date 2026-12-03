@@ -175,7 +175,7 @@ impl Ev {
         Ok(acc)
     }
 
-    /// The names a value is known to have, as `for k: _ in s` walks them (a map: its
+    /// The names a value is known to have, as `for [k, _] in s` walks them (a map: its
     /// fields known when compiling; its other names arrive while the program runs).
     fn names_of(&mut self, b: &V) -> Vec<String> {
         match b {

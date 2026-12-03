@@ -566,7 +566,7 @@ fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
     let s = "t: { n: Int32, x: Int32, y: Int32, on: Bool,\n\
              spread: [..match n { 0 => [], _ => [x] }, y],\n\
              walked: [m * 2 for m in match on { true => [x], false => [x, y] }],\n\
-             later: [a + b for a in [1, 2], b in match on { true => [], false => [x] }],\n\
+             later: [a + b for a in [1, 2] for b in match on { true => [], false => [x] }],\n\
              joined: (join: { parts: match on { true => [\"a\"], false => [] }, by: \",\" }).text };";
     // read in the program, a field nobody narrows is its set, and each arm takes its part
     // (OPEN_QUESTIONS 95, 123); chosen as the program runs, its inputs given, the same

@@ -2832,7 +2832,7 @@ impl Walker<'_> {
                     if matches!(x, V::List(_) | V::Gen(..) | V::Seq(_)) && ev.ins.as_ref().is_some_and(|i| i.from_input.contains(&f)) {
                         continue;
                     }
-                    // a list made of parts (`[p for n in ns, p in n.parts]` over several
+                    // a list made of parts (`[p for n in ns for p in n.parts]` over several
                     // lists) is kept as a value not known when read as one field; its parts,
                     // worked out again, are the list
                     if let V::Res(..) = &x {
