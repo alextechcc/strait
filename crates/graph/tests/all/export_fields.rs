@@ -1,8 +1,8 @@
-//! What an exported struct takes and gives (OPEN_QUESTIONS 78 and 79, the designer,
+//! What a struct Rust sees (`build.visible: true`) takes and gives (OPEN_QUESTIONS 78 and 79, the designer,
 //! 2026-11-24): Rust reads exactly the fields it lists that the program works out, a field
 //! that holds a struct as one value of a struct type; its inputs are implied (its fields
 //! nothing decides and the names of the file nothing decides that it reads), and may be
-//! listed; `export App: { … };` is `App: { … }; export App;`. Each answer Rust gives is the
+//! listed; `App: { …, build: { visible: true } };` is `App: { … }; App.build.visible: true;`. Each answer Rust gives is the
 //! evaluator's.
 
 use crate::book_support as support;
@@ -82,7 +82,7 @@ fn an_input_in_a_struct_of_the_file_is_named_by_its_path() {
     assert_eq!(g.a(), 10);
 }
 
-// ---------------------------------------------------------------- `export App: { … };`
+// ---------------------------------------------------------------- `App.build.visible: true;`
 
 mod shorthand {
     graph::graph! {
@@ -96,7 +96,7 @@ mod shorthand {
 }
 
 #[test]
-fn an_export_written_with_its_definition_is_the_two_statements() {
+fn a_visible_struct_written_on_one_line_or_two_is_the_same() {
     use shorthand::*;
     let g = Out::new(OutInputs { n: 2, m: 3 });
     assert_eq!(g.to_outputs(), OutOutputs { a: 4, b: 2 });
@@ -105,7 +105,7 @@ fn an_export_written_with_its_definition_is_the_two_statements() {
     assert_eq!(written, apart);
 }
 
-// ---------------------------------------------------------------- two exports
+// ---------------------------------------------------------------- two visible structs
 
 const PAIRS: &str = "Pair: { x: Int32, d: x * 2, s: f\"x is {x}\" };
 n: Int32;
@@ -124,7 +124,7 @@ mod overlap {
 }
 
 #[test]
-fn two_exports_keep_their_own_inputs_and_share_what_they_make() {
+fn two_visible_structs_keep_their_own_inputs_and_share_what_they_make() {
     use overlap::*;
     let mut a = A::new(AInputs { n: 1 });
     let b = B::new(BInputs { n: 1 });
@@ -264,7 +264,7 @@ fn one_name_read_two_ways_is_an_error_naming_both() {
 // ------------------------------------------------- implied inputs that are not plain sets
 
 // A name of the file read as a value is an input whatever its set: a list, a range, a choice
-// of structs, a map given by pairs. Each is the input it would be if the export listed it,
+// of structs, a map given by pairs. Each is the input it would be if the visible struct listed it,
 // and a template (`f"…"`) or a walk (`for`) over one reads that one value.
 
 const SHAPES: &str = "Circle: { kind: \"circle\", r: Int32 };
@@ -344,7 +344,7 @@ fn implied_inputs_of_every_shape_agree_with_the_evaluator() {
 
 #[test]
 fn an_implied_input_is_the_input_a_listed_one_is() {
-    // the inputs Rust gives are the same whether the export lists them or not
+    // the inputs Rust gives are the same whether the visible struct lists them or not
     let inputs = |src: &str| -> String {
         let text = expand(src);
         let at = text.find("pub struct OutInputs").expect("an inputs struct");
@@ -367,7 +367,7 @@ fn an_implied_input_is_the_input_a_listed_one_is() {
 
 // ------------------------------------------- conditions of a struct with nothing to work out
 
-// An exported struct whose fields Rust gives and which has a condition, and no field the
+// A visible struct whose fields Rust gives and which has a condition, and no field the
 // program works out, is still a struct Rust runs: its `new` and `update` test the condition,
 // so Rust cannot make a `Span` the evaluator says has no value.
 

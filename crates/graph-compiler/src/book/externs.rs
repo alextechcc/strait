@@ -264,7 +264,7 @@ pub fn refuse_defined_externs(program: &ast::Program) -> Result<(), super::Error
                         .map(|p| p.text.replace(" :: ", "::").replace(" <", "<").replace("< ", "<").replace(" >", ">").replace(" ,", ","))
                         .unwrap_or_else(|| e.name.name.to_string());
                     return Err(super::Error::new(
-                        "E-EXPORT",
+                        "E-EXTERN",
                         e.span,
                         format!("`{0}` is defined by the program: choose its Rust type with `{0}.build.rust: {path:?};` (`extern` is for Rust items the program does not define)", e.name.name),
                     ));

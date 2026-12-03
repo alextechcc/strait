@@ -18,7 +18,7 @@ dev-dependencies (structure round S2).
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `pace.rs` | `units_book/pace.graph` (`export pace;`) | 84 | 80 |
+| `pace.rs` | `units_book/pace.graph` (`pace.build.visible: true;`) | 84 | 80 |
 | `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 103 | 97 |
 | `monitor.rs` | `sensor/sensor.graph` | 322 | 285 |
 | `page.rs` | `reactive_page/page.graph` (2026-11-23, `Html` one set) | 255 | 238 |
@@ -28,7 +28,7 @@ dev-dependencies (structure round S2).
 | `lists.rs` | `tagged` (a tuple), `pairs` (a `Vec` of groups), `shapes` (sets made of parts tested as the program runs) | 340 | 277 |
 | `choices.rs` | `one`, `maybe` (a choice of values of different Rust types), `flags` (`[A \| B; _]`), `column` (`[A; _] \| [B; _]`) | 430 | 362 |
 | `shares.rs` | `THIRD` (a `const` `Ratio<i32>`), `split` (`cents / people`, a `Ratio<i32>`), `scaled` (`Rational & >= 0`, a `BigRational` tested at the door) | 246 | 222 |
-| `counter.rs` | the counter's `update` (book, State: "Reducers"), `export step;` | — | — |
+| `counter.rs` | the counter's `update` (book, State: "Reducers"), `step.build.visible: true;` | — | — |
 
 (The numbers below are the history of these targets. Since ev-rustapp-3 (2026-11-27) there
 are no kept fields: `monitor.rs` is `events_monitor.rs`, the sensor as a program on events,
@@ -39,7 +39,7 @@ associated `const` per known struct of the plain types `Unit`, `Dims` and `Calib
 getters. Generated against target: `pace` 170 against 161, `monitor` 398 against 358 (a doc
 of several lines, `/** … */` as `prettyplease` writes it, is not counted).
 
-Exports list their outputs and inputs (the designer, 2026-11-24; OPEN_QUESTIONS 78): what Rust
+Structs Rust sees list their outputs and inputs (the designer, 2026-11-24; OPEN_QUESTIONS 78): what Rust
 reads is exactly the fields a struct lists that the program works out, and a field that holds
 a struct is one output of a struct type, not one output per leaf. `pace` gives `speed`, a
 `Quantity { amount }` (161 → 165 lines); `price` gives `t`, a `Tax { tax }` (111 → 115);
@@ -115,7 +115,7 @@ the map.
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),
 each over one of the targets above, which the test crate includes as the module `notebook`.
-The plain cell keeps each exported struct from one run to the next (made with `new` at the
+The plain cell keeps each struct Rust sees from one run to the next (made with `new` at the
 first run), gives it a run's inputs in one `update` (tested once; refused, nothing changes),
 reads its outputs through its getters, and says which cells the run filled (`ran`, when a
 struct has cells): `plain.rs` (over `thermostat_ui.rs`: no cells, no `ran`), `plain_extra.rs`
@@ -205,9 +205,9 @@ hold a value without running a getter (what a runner reports as a run's work,
    `Missing` is an `Option`. No `…Parts` struct that repeats the store; no `…Look` struct when every field is a
    `Copy` value: then the value is its own look, like a number's (`type IncLook<'a> = Inc;`).
 10. **A `Store` impl only where something needs it.** `Event` has one because `PoolVec`
-    asks its members to be stores. `Step`, `Inc` and `Dbl` have none: exporting a type does
+    asks its members to be stores. `Step`, `Inc` and `Dbl` have none: making a type visible does
     not put it in a store, and a program that keeps steps in a pool names the pool
-    (`export Steps = graph_std::PoolVec<Step, 4>;`), which then asks for the impl. `page`'s `Node`, `Open`, `Text`, `Close` and `Attr` have none:
+    (`Steps.build.rust: "graph_std::PoolVec<Step, 4>";`), which then asks for the impl. `page`'s `Node`, `Open`, `Text`, `Close` and `Attr` have none:
     nothing uses one. No `FromKnown` impl unless a known value of the type is built.
 11. **Borrow, don't clone.** Texts in values are `Cow<'static, str>`, borrowed when known
     (`"warn"`, `"span"`, `"user missing"`). Escaping is a `Display` wrapper that writes
@@ -284,8 +284,8 @@ Codegen loop 6 (2026-11-27) added three more:
    no hashing of values). (A program that walks a map Rust gives, in key order as the
    language walks one, would get a `BTreeMap`: no target has one yet.)
 6. **A choice of structs delegates a field every alternative has (`Step::kind()`) when the
-   program exports the choice by name, or when the expansion reads that field of it**; a choice
-   that is only the type of an input (`order`'s `Shape`) has none. Why: `export Step;` says
+   program makes the choice visible by name, or when the expansion reads that field of it**; a choice
+   that is only the type of an input (`order`'s `Shape`) has none. Why: `Step.build.visible: true;` says
    the choice's fields are its API, as `run`'s `step.result` reads one; Rust that builds a
    `Shape` to give it in can `match` it, and a public method nothing asks for is code to keep
    for nobody (pay for what you use).
@@ -329,7 +329,7 @@ mod monitor {
 
 ### Paths the program writes, inside the module (decided in TARGETS_ROUND_A3.md)
 
-The program's `extern` and `export … = path` lines are written relative to where `graph!`
+The program's `extern` lines and `build.rust` paths are written relative to where `graph!`
 is invoked, and the items that use them are now one module deeper. So:
 
 - **`self::` and `super::` paths are rewritten by the depth of the module they land in.**
@@ -1766,7 +1766,7 @@ The rules (each with a test in `crates/graph/tests/target_rules.rs`, "codegen lo
    i32>;`, the input's field and setter of that type. **A setter takes a map as it is** (no
    `impl Into`), and **a choice of tags alone is `Copy`**, given by value (`set_size(v:
    Size)`; `book.rs`): `order`, `fields_by_name`, `picks`, `counter`, `thermostat_ui`.
-2. **A choice's delegating method is public only when the program exports the choice by
+2. **A choice's delegating method is public only when the program makes the choice visible by
    name** (`book.rs`, `choice_field_fns`); else it is private, and **a private method nothing
    names is not written** (`tidy`, `drop_unused_methods`, an `impl` left empty with it):
    `order`'s `Shape::kind()` (8 lines) is gone, `step_run`'s `Step::kind()` stays.

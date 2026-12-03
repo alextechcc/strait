@@ -127,8 +127,8 @@ fn a_struct_with_an_empty_field_is_never() {
 fn rust_shows_what_graph_writes() {
     let mut r = Repl::new();
     assert_eq!(r.line("scale: { a: F64, double: a * 2.0 };"), "");
-    // Rust sees only what is exported (section 12)
-    assert!(r.line(":rust").contains("nothing is exported"));
+    // Rust sees only the names made visible (section 12)
+    assert!(r.line(":rust").contains("Rust sees nothing of this program"));
     assert_eq!(r.line("scale.build.visible: true;"), "");
     let code = r.line(":rust");
     assert!(code.contains("pub struct ScaleInputs"), "{code}");

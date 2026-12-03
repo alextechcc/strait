@@ -1119,14 +1119,15 @@ pub fn rust_of(src: &str) -> String {
     rust_of_in(src, Files::Refused)
 }
 
-/// The Rust of a program that exports nothing itself, shown as if it exported each of its
-/// names that has a Rust form (whole, types, impls), with a comment first saying so and
-/// naming each name that has none, with the compiler's reason. `None` when the program
-/// exports a name, or does not parse (then `rust_of_in` says why).
+/// The Rust of a program that makes no name visible to Rust itself, shown as if each of its
+/// names that has a Rust form were visible (whole, types, impls), with a comment first saying
+/// so and naming each name that has none, with the compiler's reason. `None` when the program
+/// makes a name visible, or does not parse (then `rust_of_in` says why).
 ///
-/// Rust sees only what a program exports (section 12): this is what the Rust panes show of
-/// one that exports nothing, so that its types and logic are seen as they would be.
-pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, String)> {
+/// Rust sees only the names a program makes visible (`name.build.visible: true;`, section
+/// 12): this is what the Rust panes show of one that makes none visible, so that its types
+/// and logic are seen as they would be.
+pub fn rust_as_if_visible(src: &str, files: Files) -> Option<(String, String, String)> {
     use graph_syntax::book::Item;
     let parsed = graph_syntax::book::parse_program_str(src).ok()?;
     if !graph_compiler::book::settings::visible_in_text(&parsed).is_empty() {
@@ -1144,20 +1145,20 @@ pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, Stri
             }
         }
     }
-    // (an included file may export names of its own: its Rust is all there is to show)
+    // (an included file may make names of its own visible: its Rust is all there is to show)
     let own = rust_of_in(src, files);
     let included = !own.trim().is_empty() && !own.starts_with("//") && !own.contains("compile_error");
     if names.is_empty() {
-        return if included { None } else { Some((NOTHING_EXPORTED.into(), String::new(), String::new())) };
+        return if included { None } else { Some((NOTHING_VISIBLE.into(), String::new(), String::new())) };
     }
-    let names: Vec<String> = names.into_iter().take(SHOWN_EXPORTS).collect();
+    let names: Vec<String> = names.into_iter().take(SHOWN_NAMES).collect();
     let (mut found, mut skipped) = (Vec::new(), Vec::new());
-    crate::runner::try_exports_keeping(src, files, &names, &mut found, &mut skipped, &|_, _| true, true);
+    crate::runner::try_visible_keeping(src, files, &names, &mut found, &mut skipped, &|_, _| true, true);
     let found: Vec<String> = names.iter().filter(|n| found.contains(n)).cloned().collect();
     skipped.sort_by_key(|(n, _)| names.iter().position(|m| m == n));
     let mut head = String::from(
-        "// This program exports nothing: Rust sees only what it says it sees (`name.build.visible:\n\
-         // true;`, book section 12).",
+        "// Rust sees nothing of this program: it sees only the names a program makes visible\n\
+         // (`name.build.visible: true;`, book section 12).",
     );
     let file = if found.is_empty() {
         None
@@ -1168,17 +1169,17 @@ pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, Stri
     match &file {
         Some(_) => {
             let list: Vec<String> = found.iter().map(|n| format!("`{n}`")).collect();
-            head.push_str(&format!(" Below is its Rust as if it exported {}.\n", list.join(", ")));
+            head.push_str(&format!(" Below is its Rust as if {} were visible.\n", list.join(", ")));
         }
         None => head.push_str(" None of its names has a Rust form.\n"),
     }
     for (n, why) in &skipped {
         let why = why.lines().next().unwrap_or("").trim();
-        let why = why.strip_prefix(&format!("E-UNSUPPORTED: `{n}` is exported, but ")).unwrap_or(why);
+        let why = why.strip_prefix(&format!("E-UNSUPPORTED: `{n}` is visible to Rust (`{n}.build.visible: true`), but ")).unwrap_or(why);
         head.push_str(&format!("// `{n}` has no Rust form: {why}\n"));
     }
-    if names.len() == SHOWN_EXPORTS {
-        head.push_str(&format!("// (the first {SHOWN_EXPORTS} names only)\n"));
+    if names.len() == SHOWN_NAMES {
+        head.push_str(&format!("// (the first {SHOWN_NAMES} names only)\n"));
     }
     let Some(file) = file else {
         return Some((head, String::new(), String::new()));
@@ -1188,10 +1189,10 @@ pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, Stri
     Some((whole, format!("{head}\n{t}"), format!("{head}\n{i}")))
 }
 
-/// The most names `rust_as_exported` tries.
-const SHOWN_EXPORTS: usize = 40;
+/// The most names `rust_as_if_visible` tries.
+const SHOWN_NAMES: usize = 40;
 
-const NOTHING_EXPORTED: &str = "// nothing is exported: add `name.build.visible: true;` for each name Rust should see";
+const NOTHING_VISIBLE: &str = "// Rust sees nothing of this program: add `name.build.visible: true;` for each name Rust should see";
 
 /// How many expansions a thread keeps (`expand_text`).
 const EXPANSIONS_KEPT: usize = 16;
@@ -1249,15 +1250,15 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
         Ok(t) => t,
         Err(e) => return format!("error: the program is not Rust tokens: {e}"),
     };
-    // Rust sees only what the program exports (section 12)
-    let exports = graph_syntax::book::parse_program(ts.clone())
+    // Rust sees only the names the program makes visible (section 12)
+    let visible = graph_syntax::book::parse_program(ts.clone())
         .map(|p| {
             !graph_compiler::book::settings::visible_in_text(&p).is_empty()
                 || p.items.iter().any(|i| matches!(i, graph_syntax::book::Item::Include(_)))
         })
         .unwrap_or(true);
-    if !exports {
-        return NOTHING_EXPORTED.into();
+    if !visible {
+        return NOTHING_VISIBLE.into();
     }
     drop(ts);
     let out = match expand_text(src, files) {
@@ -1265,8 +1266,8 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
         Err(e) => return format!("error: the program is not Rust tokens: {e}"),
     };
     match syn::parse2::<syn::File>(out.clone()) {
-        // (an `include` of a file that exports nothing: nothing is exported either)
-        Ok(f) if f.items.is_empty() => NOTHING_EXPORTED.into(),
+        // (an `include` of a file that makes nothing visible: Rust sees nothing either)
+        Ok(f) if f.items.is_empty() => NOTHING_VISIBLE.into(),
         Ok(f) => prettyplease::unparse(&f),
         Err(_) => out.to_string(),
     }
@@ -1506,7 +1507,7 @@ fn written_names(inside: &str) -> Vec<String> {
 
 // ---------------------------------------------------------------- the Rust of one name
 
-/// The Rust `graph!` writes for one name of a program, as if the program exported it
+/// The Rust `graph!` writes for one name of a program, as if the program made it visible
 /// (`name.build.visible: true;` is added and the expansion made the same way as `rust_of_in`): the
 /// whole expansion, and the items about the name (the struct or enum or constant it
 /// becomes, and its `impl`s) with every item of the expansion they name, followed in turn.
@@ -1522,7 +1523,7 @@ pub struct RustOf {
     /// The Rust names of the items about the name itself.
     pub items: Vec<String>,
     /// For a set (a name whose Rust form is a type alias): the parts of the structs that
-    /// use it, as if they were exported too: each one's inputs and its door (its refusals,
+    /// use it, as if they were visible too: each one's inputs and its door (its refusals,
     /// `new`, and the setters of the fields that read the set). Empty otherwise.
     pub uses: String,
     /// Those fields, `struct.field`.
@@ -1582,7 +1583,7 @@ pub fn rust_for(src: &str, files: Files, name: &str) -> Result<RustOf, String> {
 }
 
 /// The structs of the program whose fields read the set `name` (`p: { n, … }` for `n`,
-/// `q: { c: Count, … }` for `Count`), expanded as if they were exported: of each, its inputs'
+/// `q: { c: Count, … }` for `Count`), expanded as if they were visible: of each, its inputs'
 /// struct and its door (the refusals, `new`, and the setters of those fields), laid out; and
 /// the fields, `struct.field`. Nothing when no struct reads it or they have no Rust form.
 fn set_uses(src: &str, files: Files, name: &str) -> (String, Vec<String>) {
@@ -1661,7 +1662,7 @@ fn set_uses(src: &str, files: Files, name: &str) -> (String, Vec<String>) {
     door_parts(&file, &fields)
 }
 
-/// `set_uses` for one struct `t`, exported alone.
+/// `set_uses` for one struct `t`, made visible alone.
 fn set_uses_of(src: &str, files: Files, _name: &str, t: &str, fields: &[&(String, String)]) -> (String, Vec<String>) {
     let program = format!("{src}\n{t}.build.visible: true;\n");
     let Ok(out) = expand_text(&program, files) else {
@@ -1869,7 +1870,7 @@ pub fn split_kinds(file: &syn::File) -> (String, String) {
 
 /// The Rust of a program (`rust_of_in`), and the same parted (`split_kinds`).
 pub fn rust_split(src: &str, files: Files) -> (String, String, String) {
-    if let Some(shown) = rust_as_exported(src, files) {
+    if let Some(shown) = rust_as_if_visible(src, files) {
         return shown;
     }
     let whole = rust_of_in(src, files);

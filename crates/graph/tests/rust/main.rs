@@ -1,7 +1,7 @@
 //! The book's Rust chapter through `graph!`: `book_rust`, `book_lists_rust`, `rust_behaviour`,
 //! `door_checks` and `module_paths` check what it says; the `*_rust` modules
 //! and `worked_examples_rust` run programs from Rust; `export_fields` and `export_errors` check
-//! what an export gives. A second test binary beside `all` (its modules are files of
+//! what a struct Rust sees gives. A second test binary beside `all` (its modules are files of
 //! `tests/all`): each `graph!` runs the compiler while the binary is built, and two binaries
 //! are built side by side. The slow checks are in `slow` modules (README, "Tests").
 

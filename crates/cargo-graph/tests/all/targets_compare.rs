@@ -131,7 +131,7 @@ const FORBIDDEN: &[&str] = &[
     "Err(::graph_runtime::Refusal::new(",
     // a range test is a range pattern
     "(i8::MIN as i32) <=",
-    // a set the program names and exports has a Rust item: its alias
+    // a set the program names and makes visible has a Rust item: its alias
     "has no Rust item of its own",
     // a struct's items are in a module of its own, not a `const _` block; with nothing to
     // hide, no `#[allow]`; the expansion's diagnostics are not an item of the crate
@@ -625,7 +625,7 @@ Unit:    F64: >= 0.0: <= 1.0;
 Percent.build.visible: true; Byte.build.visible: true; level.build.visible: true; Unit.build.visible: true;
 "#;
 
-/// An exported set of many values: its Rust type, named for it, and its test when it is
+/// A visible set of many values: its Rust type, named for it, and its test when it is
 /// narrower than the type.
 #[test]
 fn sets_against_their_target() {
@@ -1677,7 +1677,7 @@ mod slow {
             &expand_text(&event_program("port_parser")),
             PORT_PARSER,
             &[
-                // (codegen loop 5) the result named for the export's field, built in its own
+                // (codegen loop 5) the result named for the visible struct's field, built in its own
                 // `enum`; `.int` matched once where it is read; one cell
                 "pub enum PortParserResult {",
                 "pub const MAXIMUM:",

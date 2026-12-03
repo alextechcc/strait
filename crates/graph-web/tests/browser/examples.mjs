@@ -5,7 +5,7 @@
 //     node crates/graph-web/tests/browser/examples.mjs http://127.0.0.1:8799
 //
 // For each example: the cells and tabs load, no exception reaches the page, every cell is
-// drawn, and the Application tab has an editor for each input its exports list, and says
+// drawn, and the Application tab has an editor for each input its visible structs list, and says
 // whether its Rust is built; no input is shown twice or under another name (a struct's
 // field `page.name` or `page_name` beside the input `name` it is), and the runner's Rust section
 // holds no input control and no output value.
@@ -40,13 +40,13 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
     const cells = await page.locator(".cell").count();
     check(cells > 0 && errors.length === 0, `${label} ${id}: loads (${cells} cells) ${errors.length ? JSON.stringify(errors) : ""}`);
     // always live: the Application tab is there (its strip, and the tab), built or saying
-    // why not, with an editor for each input its exports list
+    // why not, with an editor for each input its visible structs list
     await idle(page);
     const boxes = await page.locator("#apbody .row.inp").count(), editors = await page.locator("#apbody .inslot .inbox").count();
     const state = (await page.textContent("#rnstate")) || "";
     check(errors.length === 0 && boxes === editors && /built in|doesn't build|not built/.test(state), `${label} ${id}: the Application tab (${boxes} inputs, ${editors} editors; ${state.slice(0, 60)}) ${errors.length ? JSON.stringify(errors) : ""}`);
-    if (["inputs", "page", "thermostat", "plain-page"].includes(id)) check(boxes > 0, `${label} ${id}: its export has inputs`);
-    // each input once in each export, and none that is another's field under another name
+    if (["inputs", "page", "thermostat", "plain-page"].includes(id)) check(boxes > 0, `${label} ${id}: its visible struct has inputs`);
+    // each input once in each visible struct, and none that is another's field under another name
     // (`page.name`, `page_name` beside `name`); the runner's Rust section holds no control or value
     const seen = await page.evaluate(() => {
       const sections = [...document.querySelectorAll("#apexports .ap-x, #aprunner")].map(x => [...x.querySelectorAll(".row.inp")].map(r => r.dataset.p));

@@ -364,7 +364,7 @@ fn a_struct_that_combines_with_itself_on_values_from_rust_is_reported() {
          } };
          fact.build.visible: true;",
     );
-    // exported by its own line, it is refused, saying why (no Rust item made silently)
+    // visible to Rust by its own line, it is refused, saying why (no Rust item made silently)
     assert!(!code.contains("pub struct Fact "), "{code}");
     assert!(code.contains("compile_error"), "{code}");
     assert!(code.contains("E-UNSUPPORTED"), "{code}");
@@ -1153,7 +1153,7 @@ pub fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed : * self . speed
 "##;
 
 #[test]
-fn only_what_is_exported_is_written() {
+fn only_what_rust_sees_is_written() {
     let src = r#"
         Inc:  { kind: "inc", x: Int32, result: x + 1 };
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
@@ -1162,7 +1162,7 @@ fn only_what_is_exported_is_written() {
         double: { a: Int32, twice: a * 2 };
         limit: 80;
     "#;
-    // nothing exported: nothing written
+    // nothing visible: nothing written
     let code = expand(src);
     assert!(
         !code.contains("pub struct") && !code.contains("pub const"),
@@ -1197,7 +1197,7 @@ fn only_what_is_exported_is_written() {
 fn extern_for_a_defined_name_is_its_rust_setting_now() {
     let code = expand("Reading: { x: Int32 };\nextern Reading = crate::Reading;");
     assert!(
-        code.contains("E-EXPORT") && code.contains("Reading.build.rust: \\\"crate::Reading\\\""),
+        code.contains("E-EXTERN") && code.contains("Reading.build.rust: \\\"crate::Reading\\\""),
         "{code}"
     );
     // `export` is gone: the parser says what to write

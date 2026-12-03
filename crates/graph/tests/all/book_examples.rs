@@ -1887,7 +1887,7 @@ fn s14_the_sensor_is_the_example_and_builds() {
     let pages = chapter("sensor");
     let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
     files_are_blocks(&pages, &[include_str!("../../examples/sensor/sensor.graph")]);
-    // through the Rust boundary, which reads its `export` lines as `graph!` does
+    // through the Rust boundary, which reads its `build.visible` lines as `graph!` does
     if let Err(d) =
         graph_compiler::Source::text("include \"examples/sensor/sensor.graph\";").lower()
     {
@@ -1909,7 +1909,7 @@ fn s15_the_reactive_page_is_the_example_and_builds() {
             graph_compiler::book::library::LIBRARY_SOURCE,
         ],
     );
-    // through the Rust boundary, which reads its `export` lines as `graph!` does
+    // through the Rust boundary, which reads its `build.visible` lines as `graph!` does
     if let Err(d) =
         graph_compiler::Source::text("include \"examples/reactive_page/page.graph\";").lower()
     {
@@ -1927,7 +1927,7 @@ fn expand(src: &str) -> String {
 
 #[test]
 fn s12_extern_store() {
-    // `export Reading = crate::Reading;` with a store of the user's own is in book_rust.rs;
+    // `Reading.build.rust: "crate::Reading";` with a store of the user's own is in book_rust.rs;
     // here the definition alone gets a generated store
     let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };\nReading.build.visible: true;");
     assert!(code.contains("pub struct Reading"), "{code}");

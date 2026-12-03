@@ -1,11 +1,11 @@
 //! The Rust a notebook's runner is built on: the program's expansion with `Interface`
-//! derived for what crosses the door, what it exports, and the runner cell a notebook
+//! derived for what crosses the door, the names Rust sees, and the runner cell a notebook
 //! starts with.
 //!
-//! A runner names what the program exports. A program that exports nothing gets a
-//! `name.build.visible: true;` line for each of its names that is a struct Rust runs (one with inputs to
-//! give): the names a notebook's inputs are given to. Those lines are part of the answer
-//! (`exports`), so the notebook can show them.
+//! A runner names the names of the program Rust sees. A program that makes no name visible
+//! to Rust gets a `name.build.visible: true;` line for each of its names that is a struct
+//! Rust runs (one with inputs to give): the names a notebook's inputs are given to. Those
+//! lines are part of the answer (`exports`), so the notebook can show them.
 
 use graph_compiler::book::include::Files;
 pub use graph_codegen::runner::{Extra, Facts, Fit, Kind, Runs};
@@ -88,8 +88,8 @@ fn may_be_a_struct(e: &graph_syntax::book::Expr) -> bool {
 /// Rust form, with why (`skipped`): an expansion with a `build.visible` line for each; when it has
 /// no Rust form, the name the compiler names is put aside and the others tried again (each
 /// half, when it names none).
-fn try_exports(src: &str, files: Files, names: &[String], found: &mut Vec<String>, skipped: &mut Vec<(String, String)>) {
-    try_exports_keeping(src, files, names, found, skipped, &|n, file| {
+fn try_visible(src: &str, files: Files, names: &[String], found: &mut Vec<String>, skipped: &mut Vec<(String, String)>) {
+    try_visible_keeping(src, files, names, found, skipped, &|n, file| {
         runs_of(file).iter().any(|r| r.name == n && !r.inputs.is_empty())
     }, false);
 }
@@ -98,7 +98,7 @@ fn try_exports(src: &str, files: Files, names: &[String], found: &mut Vec<String
 /// expansion), tried together and halved where a group has none; `skipped`, each name that
 /// has no Rust form with the compiler's reason (every reason when `all_reasons`, else only
 /// a construct not built yet).
-pub(crate) fn try_exports_keeping(
+pub(crate) fn try_visible_keeping(
     src: &str,
     files: Files,
     names: &[String],
@@ -111,8 +111,8 @@ pub(crate) fn try_exports_keeping(
         return;
     }
     let lines: String = names.iter().map(|n| format!("{n}.build.visible: true;\n")).collect();
-    let try_exports = |src: &str, files: Files, names: &[String], found: &mut Vec<String>, skipped: &mut Vec<(String, String)>| {
-        try_exports_keeping(src, files, names, found, skipped, keep, all_reasons)
+    let try_visible = |src: &str, files: Files, names: &[String], found: &mut Vec<String>, skipped: &mut Vec<(String, String)>| {
+        try_visible_keeping(src, files, names, found, skipped, keep, all_reasons)
     };
     match expansion(&format!("{src}\n{lines}"), files) {
         Ok(file) => {
@@ -125,21 +125,21 @@ pub(crate) fn try_exports_keeping(
             }
         }
         Err(why) => {
-            // the name the compiler says has no Rust form (`` `x` is exported, but … ``) is
+            // the name the compiler says has no Rust form (`` `x` is visible to Rust (…), but … ``) is
             // that name's answer alone; the others are tried again without it
-            let named = why.split('`').nth(1).filter(|n| why.contains(&format!("`{n}` is exported")));
+            let named = why.split('`').nth(1).filter(|n| why.contains(&format!("`{n}` is visible to Rust")));
             match named.and_then(|n| names.iter().position(|m| m == n)) {
                 Some(k) => {
                     if all_reasons || why.contains("not built yet") || why.contains("no Rust form yet") {
                         skipped.push((names[k].clone(), why.clone()));
                     }
                     let rest: Vec<String> = names.iter().enumerate().filter(|(j, _)| *j != k).map(|(_, n)| n.clone()).collect();
-                    try_exports(src, files, &rest, found, skipped);
+                    try_visible(src, files, &rest, found, skipped);
                 }
                 None => {
                     let (a, b) = names.split_at(names.len() / 2);
-                    try_exports(src, files, a, found, skipped);
-                    try_exports(src, files, b, found, skipped);
+                    try_visible(src, files, a, found, skipped);
+                    try_visible(src, files, b, found, skipped);
                 }
             }
         }
@@ -155,7 +155,7 @@ pub fn runner_rust(src: &str, files: Files) -> Result<RunnerRust, String> {
 }
 
 /// The same, with the generated cell also taking `extras` (the program's inputs that no
-/// exported struct takes), whose types `decls` declares.
+/// struct Rust sees takes), whose types `decls` declares.
 pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) -> Result<RunnerRust, String> {
     if src.trim().is_empty() {
         return Ok(RunnerRust {
@@ -171,12 +171,12 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
         });
     }
     let parsed = graph_syntax::book::parse_program_str(src).map_err(|e| format!("{}: {}", e.code, e.one_line()))?;
-    let exported = !graph_compiler::book::settings::visible_in_text(&parsed).is_empty();
+    let visible = !graph_compiler::book::settings::visible_in_text(&parsed).is_empty();
     let mut exports = Vec::new();
     let mut skipped = Vec::new();
     let mut program = src.to_string();
     // a program on events is its `App` (book: State, "In Rust"): it is run as it is
-    let on_events = if exported {
+    let on_events = if visible {
         None
     } else {
         match expansion(src, files) {
@@ -186,7 +186,7 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
             Err(_) => None,
         }
     };
-    if !exported && on_events.is_none() {
+    if !visible && on_events.is_none() {
         // each name that is a struct Rust runs, with something to give it
         let mut names: Vec<String> = Vec::new();
         for i in &parsed.items {
@@ -202,11 +202,11 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
             }
         }
         // the names tried together, and a group that has no Rust form halved, down to the
-        // names that have none: one expansion when every name has one (each export is
+        // names that have none: one expansion when every name has one (each visible name is
         // lowered on its own, so a name's answer is the same in a group as alone)
         let names: Vec<String> = names.into_iter().take(MAX_TRIED).collect();
         let mut found: Vec<String> = Vec::new();
-        try_exports(src, files, &names, &mut found, &mut skipped);
+        try_visible(src, files, &names, &mut found, &mut skipped);
         // (in the program's order)
         exports.extend(names.iter().filter(|n| found.contains(n)).cloned());
         skipped.sort_by_key(|(n, _)| names.iter().position(|m| m == n));
@@ -218,7 +218,7 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
     let (file, runs) = if let Some(file) = on_events {
         let runs = runs_of(&file);
         (file, runs)
-    } else if exported || !exports.is_empty() {
+    } else if visible || !exports.is_empty() {
         let file = expansion(&program, files)?;
         let runs = runs_of(&file);
         (file, runs)
@@ -260,7 +260,7 @@ mod tests {
     const PROGRAM: &str = "Red: id; Green: id;\nn: Int32: > 0;\nname: Str;\ncolor: Red | Green;\ntags: [Str; <= 3];\np: { n, name, color, tags, twice: n * 2, greeting: f\"hi {name}\", count: tags.len, red: color is Red };\nq: { n, shade: color, warm: shade is Red, big: n > 10 };\nItem: { name: Str };\n";
 
     #[test]
-    fn a_program_with_no_export_exports_the_structs_rust_runs() {
+    fn a_program_with_nothing_visible_makes_the_structs_rust_runs_visible() {
         let r = runner_rust(PROGRAM, Files::Refused).unwrap();
         assert_eq!(r.exports, ["p", "q"]);
         let p = &r.runs[0];
@@ -288,12 +288,12 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_exports_is_taken_as_written() {
+    fn a_program_that_makes_names_visible_is_taken_as_written() {
         let r = runner_rust(&format!("{PROGRAM}q.build.visible: true;\n"), Files::Refused).unwrap();
         assert!(r.exports.is_empty());
         assert_eq!(r.runs.len(), 1);
         assert_eq!(r.runs[0].name, "q");
-        // an export that has no Rust form is the compiler's error
+        // a visible name that has no Rust form is the compiler's error
         let e = runner_rust("x: Int;\ny: { x, z: x + 1 };\ny.build.visible: true;\n", Files::Refused).unwrap_err();
         assert!(e.contains("no Rust form") || e.contains("`x`"), "{e}");
     }
@@ -371,7 +371,7 @@ mod forms {
 
     /// A program on events that says no name is visible is run as it is: no name is tried for one.
     #[test]
-    fn a_program_on_events_exports_nothing() {
+    fn a_program_on_events_gets_no_visible_lines() {
         let src = "Add: { id, n: Int32 };\nTotal: EventHandler: { events: [Add; _], count: events.len };\ntotal: Total: { id };\n";
         let r = runner_rust(src, Files::Refused).unwrap();
         assert!(r.exports.is_empty() && r.runs.is_empty(), "{:?}", r.exports);
@@ -397,7 +397,7 @@ mod forms {
         match runner_rust(&src, Files::Given(FILES)) {
             Err(e) => assert!(e.contains("not built yet"), "{e}"),
             Ok(r) if r.exports.is_empty() => assert!(fit(&r, Kind::Events), "{:?}", r.kinds),
-            Ok(r) => panic!("TodoMVC was given exports {:?}", r.exports),
+            Ok(r) => panic!("TodoMVC was given `build.visible` lines {:?}", r.exports),
         }
     }
 }
