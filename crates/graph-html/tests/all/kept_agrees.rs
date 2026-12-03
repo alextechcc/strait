@@ -99,7 +99,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn the_todos_example_kept_agrees_with_compiling_again() {
-        // (rows are keyed by the place of their `Submit`: 4 and 15 here: the page's `Changed`s
+        // (rows are keyed by the place of their `Submit`: 3 and 11 here: the page's `Changed`s
         // go inside too; a row's box and button each take their own clicks)
         let click = |to: &str| format!("Click: {{ to: {to}, target: {{ value: \"\", checked: false }}, time_ms: 0 }}");
         let submit = |words: &str| format!("Submit: {{ to: todos, target: {{ value: {words:?}, checked: false }}, time_ms: 0 }}");
@@ -108,10 +108,10 @@ mod slow {
             &[
                 &submit("milk"),
                 &submit("eggs"),
-                &click("todos.rows.at[15].box"),
-                &click("todos.rows.at[4].remove"),
+                &click("todos.rows.at[11].box"),
+                &click("todos.rows.at[3].remove"),
                 &submit("tea"),
-                &click("todos.rows.at[15].box"),
+                &click("todos.rows.at[11].box"),
             ],
             &["todos.left", "[r.done for r in todos.rows.values]", "todos.rows.keys", "page.inner.html"],
         );

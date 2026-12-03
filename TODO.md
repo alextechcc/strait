@@ -1286,6 +1286,29 @@ WALKTHROUGH.md.
 
 ## Components (133): what is left (branch `components`, 2026-12-03)
 
+- **The evaluator's page of plain rows on a browser that connects**
+  (`events_agree::page::the_three_agree`, ignored with this reason; crates/graph/tests/programs/events/page.graph): the
+  row typed now agrees (a keyed watch's value, a list made a member at a time, is read a member
+  at a time, `data_of`), but at `Connected` the page's `whole` fails with `E-UNSUPPORTED`:
+  "`format` with a list that is a set of many lists". `todos.html` (the `ul` holding
+  `keyed_rows`) is a `format` whose list is a `V::Gen` (made a member at a time), which `need`
+  makes the set it is in; each row's own `html` works. Reading it a member at a time in
+  `format` (as `data_of` now does) ran out of memory on the next `KeyDown`: what `need` should
+  make of a `Gen` that ends is the open part.
+- **An element's event is the kind it sends, in the generator** (targets README, same title):
+  the TodoMVC target hands an element's event to the method of what takes the kind it sends
+  (`self.todo(k, TodoEvent::Toggle, browser)`); the generator writes the kind's effect again in
+  each element's arm. Generated TodoMVC is 2.01 of its target's lines (1.28 before 133).
+- **A watch whose value is no plain data is passed over in silence** (`events.rs`, `changes`:
+  `let Ok(new) = data_of(…) else { continue }`): that is how the keyed watch above sent nothing.
+  A watch narrowed to a value that cannot be data should be an error that says so.
+- **`html_attributes` is lowered as a struct of the program** for every program that includes
+  `html.graph` (each entry a known struct type, `Abbr`, `Accept`, …, then dropped as unused):
+  wasted work in every lowering.
+- **`wrap` and `saturate`** (book: limits/waiting-on-an-open-question.md;
+  `book_examples::s10_wrap`, `s12_counter`): question 1 gave their `into` (`into: == Int32`),
+  but their form with no `.value` (a member read, `n.wrapped[== Int32]`, or a rule) is a design
+  question; the book's library table still lists `(wrap: { … }).value`.
 - **SVG's attributes** are in no table: an SVG element's go in `x_attrs` (SVG 2's attribute
   index lists few; its geometry is CSS properties). A `svg.graph` adding them, as `htmx.graph`
   adds htmx's, from the SVG standard.

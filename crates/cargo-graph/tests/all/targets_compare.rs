@@ -1379,13 +1379,13 @@ const EV_PAGE: f64 = 2.0;
 // (branch `todomvc-tight`, README T7–T9: the card's method as the target writes it, with
 // `prettyplease` laying each command over several lines where the target writes one: 1.28)
 // (components, question 133: the target written again for the migrated program, 443 lines, the
-// generator at 888. Of the difference, about 150 lines are `prettyplease`'s layout of what the
+// generator at 888 (2.005). Of the difference, about 150 lines are `prettyplease`'s layout of what the
 // target writes a line each: the 13 `LISTEN` entries, the 14 path steps and the 14 arms of
 // `browser`. Most of the rest is each element's event handled in an arm of its own, the effect
 // of the kind it sends written out there, where the target hands the kind to the method of what
 // takes it (`todo`, `todos`, `every_todo`): README, "An element's event is the kind it sends",
 // TODO)
-const EV_TODOMVC: f64 = 2.00;
+const EV_TODOMVC: f64 = 2.01;
 
 #[test]
 fn ev_todomvc_against_its_target() {

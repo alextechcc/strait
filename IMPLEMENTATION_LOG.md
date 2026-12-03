@@ -9686,3 +9686,54 @@ an included file (`Click =>`).
 **Moved:** the events notebooks 01–08, TodoMVC, the page notebooks, `crates/graph/examples`,
 htmx-demo, graph-web's Rust and JavaScript, the book's page and state chapters, the tests. See
 TODO, "Components (133): what is left".
+
+## 2026-12-03 — Components finished: the merge, and what it left broken (branch `components`; OPEN_QUESTIONS 133)
+
+`book-implementation-wip` merged in (`reactive_page`'s database stays a named member, `by_id`,
+so that two names for one id leave nobody known, beside 133's elements; the log's two entries
+side by side). Then:
+
+- **`watching.graph` linted without end** (`div: { inner: [room, changes] }`). Two causes. The
+  check of the page's `sent` (`[send, ..states[0..1]'s sent]`) worked out the state one step
+  ago, then its state, without end: each is a copy of the page with fewer steps, read inside a
+  `for` over a list known only as the program runs, and only a `match` decided then counted as
+  a choice made as the program runs, so the field asked again of a copy was never built from
+  itself (`field_begin`'s `again`). A template's body (`build_template`) now counts as such a
+  choice (`residual`), as an arm decided then does; a handler's `sent` stops at the copy that
+  asks it again, as `too_hot`'s did. Then `joined_texts` (`html.graph`) on a text beside an
+  element: its arms `[]`, `[a: Str, b: Str, ..]`, `[one, ..]` did not cover a set of lists the
+  matcher could not split; the last arm is now `_ => []` (the same meaning). The other fast
+  cases were fast only because the check stopped at the page's `display`, not built.
+- **`events_agree::page`**: a row typed on a page of plain rows sent nothing. The page's keyed
+  watch's value is a list made a member at a time (`V::Gen`), which `data_of` needed whole and
+  so got the set it is in, a symbol, and `changes` passed the watch over (`else { continue }`).
+  `data_of` now reads such a list a member at a time. The rows typed, ticked and taken out now
+  agree; a browser that connects does not yet: the `ul`'s `html` is a `format` of such a list,
+  which `need` makes its set (`E-UNSUPPORTED`). Reading it a member at a time there too (only
+  where the list ends) ran out of memory at the first row typed, so the test is ignored with
+  that reason (TODO). The places of the rows of `state/todos.graph` moved (3 and 11, not 4 and
+  15: the page takes fewer `Changed`s with no watch of an `id`), in `kept_agrees`.
+- **No watch of an identity**: `node_parts` watched every handler's `id` as an attribute (the
+  table names `id` for every element), whose value is never written. A field holding an `Id` is
+  no attribute there, as `attribute_pair` already said.
+- **No `pub struct Default { on: … }`**: `html_attributes`' entry `default` became a known
+  struct type of that name, kept because the generator's walk of what items use read the
+  identifiers of attributes too, and `#[derive(…, Default)]` named it. `item_uses` passes over
+  an attribute (`#[…]`). The card is back at 0.96 of its target, the page at 0.84.
+- **A list of class names with one choice of known texts** (`["btn", "join-item", "tm-all",
+  match left { 0 => "btn-success", _ => "" }]`) is lowered as that choice of the joined names
+  (`events/page.rs`, `tokens_choice`), as a format of such values is (T5): no run-time join.
+- **The TodoMVC target written again** for the migrated program (`targets/events/todomvc.rs`,
+  443 lines; its scenarios in `graph-codegen`'s `targets`), and `ev_todomvc_against_its_target`
+  un-ignored at 2.01 (README, "An element's event is the kind it sends", says what the
+  generator is to do). Watching stays above its old limit (2.40 → 2.55, lowered from 2.60):
+  `alerts` and `changes` are known by their addresses, a key step in each of the paths
+  written in each arm.
+- **The book**: `Element`'s block as `html.graph` writes it (`PatternAttributes:
+  GlobalAttributes: AddedAttributes`, and a sentence on the three rules). `wrap`/`saturate`:
+  not in the library, and the merge does not change that; `s10_wrap` and `s12_counter` say
+  why (their form with no `.value` is a design question), as the limits page now does.
+- **One name for what a page shows**: `shown` (the page notebook's `root` renamed; `root` stays
+  `frame`'s and `document`'s `html` element).
+- **Browser suites**: `hovercard.mjs` reads `states` where it read `history` (135);
+  `application.mjs`'s map is `people[who for [who, name] in [[Str, Str]; _]]: name; people: {};`.

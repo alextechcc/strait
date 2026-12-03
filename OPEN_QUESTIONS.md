@@ -7897,6 +7897,19 @@ is shown in the place the host gives it, and may be a list); `frame` and `docume
 they show in `content` and write their `html` element as `root`; `x_attrs` holds attributes no
 library knows, written after the rest, as given.
 
+
+**Also settled, finishing the branch (2026-12-03).** *One name for what a page shows:* the
+page notebook called its `main` element `root` and the reactive page `shown`; both now say
+`shown`, what the field holds (the page as shown), since `root` is already the name
+`frame` and `document` give their `html` element. *A field that holds an identity is no
+attribute*: not written (as before) and not watched either (a page watched every handler's
+`id` as an attribute that never changes).
+
+**Built** (branch `components`, 2026-12-03, merged with `book-implementation-wip`): every part
+above, in `html.graph`, the evaluator's runtime, the host, `graph-patch.js`, the Rust generator,
+the book, the examples and notebooks, and the TodoMVC target written again. What is left is in
+TODO, "Components (133): what is left".
+
 ## 134. One way to make events: elements take the browser's events through `on`, or make the program's own through `on…`? (raised 2026-12-01 by the design pass of question 133; DESIGN_EVENTS.md section 10; decided 2026-12-02: option 3, a value takes the kinds its `match event` names; built, see the end)
 
 **What it is.** Today a program's events are made two ways. A handler makes them with `send`

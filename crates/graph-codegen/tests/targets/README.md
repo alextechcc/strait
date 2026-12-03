@@ -433,7 +433,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
 | `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
 | `events/rally.rs` | two things that answer each other: a cycle of events is a run-time queue (`next: Option<In>`), counted against `limit`; `handle` gives a `Cascade` past it (H10) |
-| `events/todomvc.rs` | TodoMVC as question 133 made it (written again 2026-12-03): its elements take the browser's events (`In::TodomvcAddedDoneBox(k, Click)`, `LISTEN` names each) and send the value around them its own kinds; the target hands each element's event to the method of what takes the kind it sends (`todo`, `todos`, `every_todo`); the todos a `BTreeMap<u64, Todo>`, `Filter` an `enum`, the card's body one part compared from `InnerWas` in `Diff`'s order, "toggle all"'s class list a choice of two texts (`toggle_all_class`); generated (2.00: README, "An element's event is the kind it sends") |
+| `events/todomvc.rs` | TodoMVC as question 133 made it (written again 2026-12-03): its elements take the browser's events (`In::TodomvcAddedDoneBox(k, Click)`, `LISTEN` names each) and send the value around them its own kinds; the target hands each element's event to the method of what takes the kind it sends (`todo`, `todos`, `every_todo`); the todos a `BTreeMap<u64, Todo>`, `Filter` an `enum`, the card's body one part compared from `InnerWas` in `Diff`'s order, "toggle all"'s class list a choice of two texts (`toggle_all_class`); generated (2.01: README, "An element's event is the kind it sends") |
 | `events/board.rs` | the htmx board (R7–R10): topics by name (`In::Moves(MovesEvent)`, one arm per kind), a row made while running by its key (`In::BoardItems(k, Toggle)`), the `Recurrence`'s struct kept as its fields, its list the rows in order (`Vec<Item>`) stepped in place (`push`, `retain`, a struct that names itself as `position` and `swap`), `said[k]` kept in the row it made; generated (branch `board-rows`) |
 | `events/watching.rs` | a page lowered (P1–P5): `impl BrowserApp`, `start` the page (`FIRST_PAGE`) and the first look, each part's command to the browser's sink at a `const` path, `page_html` for a browser that connects; two counts read only as their difference one `i64`; generated |
 | `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
@@ -2019,7 +2019,7 @@ what takes the kind (`In::TodomvcAddedDoneBox(k, _) => self.todo(k, TodoEvent::T
 browser)`): one method each for the todo, the list and the topic every todo answers. The
 generator writes each element's arm with the kind's effect in it (`row.done = !row.done` and
 the page's changes, again in each arm), most of the generated TodoMVC's lines over the target's
-(2.00) beside `prettyplease`'s layout. To build: an arm of an element whose `send` gives one
+(2.01) beside `prettyplease`'s layout. To build: an arm of an element whose `send` gives one
 kind for its event is the arm of that kind, called with the kind made from the event's fields.
 
 A list of class names known but for one `match`'s choice of known texts (`["btn", "tm-all",
