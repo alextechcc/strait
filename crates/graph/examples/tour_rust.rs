@@ -1,5 +1,5 @@
 //! Step 10 of the tour, run from Rust: the program is `examples/tour/10_rust.graph` at the
-//! root of the repository, and this file gives its exported struct its inputs and reads its
+//! root of the repository, and this file gives its visible struct its inputs and reads its
 //! outputs, and hands its program on events one event at a time.
 //!
 //!     cargo run -p graph --example tour_rust

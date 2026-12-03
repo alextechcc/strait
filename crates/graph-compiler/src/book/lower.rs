@@ -35,7 +35,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Something of the program that got no Rust item: its name (`s`, or `s.f` for a field of
-/// it), and why, as the error it is when that name is exported, pointing at the field or the
+/// it), and why, as the error it is when Rust sees that name, pointing at the field or the
 /// statement that is the reason.
 #[derive(Clone, Debug)]
 pub struct Note {
@@ -74,7 +74,7 @@ pub struct BookItems {
     /// Names given a store with `extern`, with the path.
     pub externs: Vec<(ast::Name, Option<ast::RustPath>)>,
     /// What could not be given a Rust item, and why. Not an error here: it is one when the
-    /// program exports that name by its own `export` line (section 12), and the code
+    /// program makes that name visible (`name.build.visible: true;`, section 12), and the code
     /// generator reports it then.
     pub notes: Vec<Note>,
     /// For each struct Rust runs (by the span of its name): where each output's field is
@@ -1220,7 +1220,7 @@ impl Lower<'_> {
                     "a range with no end, or a long one, has no Rust item of its own (it is used where it is named)",
                 ),
                 V::Gen(..) if self.ev.list_ends(&values[i]).ok() == Some(Some(false)) => {
-                    let msg = format!("`{name}` has no end, and Rust is handed only what ends: export a part, `{name}[..n]`");
+                    let msg = format!("`{name}` has no end, and Rust is handed only what ends: make a part of it visible, `{name}[..n]`");
                     self.note(&name, span, &msg)
                 }
                 V::Listed(l) if matches!(&l.list, V::List(xs) if xs.tail.is_none() && xs.items.iter().all(|x| matches!(x, V::Val(Value::Num(_)) | V::Val(Value::Str(_))))) => {

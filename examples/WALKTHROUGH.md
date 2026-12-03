@@ -55,8 +55,8 @@ The tool has four commands:
 | --- | --- |
 | `cargo graph repl file` | loads the file and answers questions about it |
 | `cargo graph lint file` | says nothing if the program builds, and prints the error if it does not |
-| `cargo graph expand file` | prints the Rust the compiler writes for what the program exports |
-| `cargo graph dot file` | prints a picture of each exported struct, for Graphviz |
+| `cargo graph expand file` | prints the Rust the compiler writes for the names Rust sees (`name.build.visible: true;`) |
+| `cargo graph dot file` | prints a picture of each struct Rust sees, for Graphviz |
 
 Inside the REPL, a line that ends in `;` is a statement added to the program, and a line
 without one is a question. These help:

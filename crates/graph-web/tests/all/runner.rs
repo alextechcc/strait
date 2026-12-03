@@ -76,7 +76,7 @@ mod slow {
         let r = runner(&app, &mut sid, &[]);
         assert_eq!(r["unavailable"], Value::Null, "{r}");
         assert_eq!(r["default"], true);
-        assert_eq!(r["exports"], json!(["p"]), "the struct the inputs are given to is exported for the runner");
+        assert_eq!(r["exports"], json!(["p"]), "the struct the inputs are given to is made visible for the runner");
         assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
         // run's parameters: the program's inputs, each with its editor and where it starts
         let d = &r["describe"];
@@ -202,7 +202,7 @@ mod slow {
         let mut sid = notebook(&app, &format!("{PROGRAM}\np.build.visible: true;"));
         // (the enum of `color` is named by the generator: found in the generated cell)
         let first = runner(&app, &mut sid, &[]);
-        assert_eq!(first["exports"], json!([]), "the program exports for itself");
+        assert_eq!(first["exports"], json!([]), "the program says itself what Rust sees");
         let color = first["runs"][0]["inputs"].as_array().unwrap().iter().find(|i| i[0] == "color").unwrap()[1].as_str().unwrap().to_string();
         let own = OWN.replace("Color::Red", &format!("{color}::Red"));
         let r = runner(&app, &mut sid, &[("cell", &own)]);

@@ -260,7 +260,7 @@ struct Maps {
     /// The `const fn`s written for the module that make a struct of known texts
     /// (`known_attr`), by name.
     known_makers: Vec<String>,
-    /// The terms something Rust runs reads (the exported structs' outputs, the templates'
+    /// The terms something Rust runs reads (the visible structs' outputs, the templates'
     /// bodies, and what they read), by id; a term made after it was worked out is read.
     live: Vec<bool>,
     /// The replacement tables of the module being written (`replacements`).
@@ -390,7 +390,7 @@ fn int_lit(v: &Rat, ty: IntTy) -> TokenStream {
 }
 
 impl<'c> Gen<'c> {
-    /// An exported struct one of whose values has no Rust type (a list of elements, each
+    /// A struct Rust sees one of whose values has no Rust type (a list of elements, each
     /// with a list of parts of different kinds, worked out from a list Rust gives): the
     /// program is sound (the evaluator works it out), so this is a part not built yet, and
     /// the refusal names the field it is made for. Another error is returned as it is.
@@ -411,7 +411,7 @@ impl<'c> Gen<'c> {
                         "E-UNSUPPORTED",
                         e.at,
                         format!(
-                            "`{}` is exported, but has no Rust form yet: the field `{}`: not built yet: a value it is made from has no Rust type ({})",
+                            "`{0}` is visible to Rust (`{0}.build.visible: true`), but has no Rust form yet: the field `{1}`: not built yet: a value it is made from has no Rust type ({2})",
                             ge.name, o.name, e.message
                         ),
                     );
@@ -787,7 +787,7 @@ impl<'c> Gen<'c> {
                 let r = diag(self.cx.repr_of(&d, span))?;
                 if r == Repr::BigRatio {
                     return Err(Error::new(
-                        "E-EXPORT",
+                        "E-VISIBLE",
                         span,
                         "an exact number whose numerator or denominator needs \
                          more than 128 bits has no `const` Rust form",
@@ -10818,7 +10818,8 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         select_as: None,
         static_texts: false,
     };
-    // Only what the program exports is written (section 12), with what it needs: each item
+    // Only what Rust sees is written (section 12: the names whose `build.visible` is true),
+    // with what it needs: each item
     // keyed by the name it is in the program, or by the Rust names (or path) it defines
     let exported: BTreeSet<String> = c
         .items
@@ -10848,7 +10849,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
                 .insert(st.ty, (Ident::new(&st.name, st.span), len));
         }
     }
-    // what got no Rust item, and why, for the names exported: readable in the expansion
+    // what got no Rust item, and why, for the names Rust sees: readable in the expansion
     let notes: Vec<String> = b
         .notes
         .iter()
@@ -10943,9 +10944,10 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
     for st in &c.items.sets {
         keyed.push((book::ItemKey::Value(st.name.to_string()), g.set_item(st)?));
     }
-    // a name the program exports by its own `export` line asks for its Rust item: when it got
-    // none, the reason it got none is an error (section 12), at the field or statement that is
-    // the reason. What only something exported needs, and is left out, stays a note.
+    // a name the program makes visible (`name.build.visible: true;`) asks for its Rust item:
+    // when it got none, the reason it got none is an error (section 12), at the field or
+    // statement that is the reason. What only something visible needs, and is left out, stays
+    // a note.
     let b = &c.items;
     for e in &b.exported {
         let n = &e.name.name;
@@ -10956,8 +10958,8 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         if made {
             continue;
         }
-        // the note of the name itself, else one of a field of it (`P.page`): never an export
-        // that gives nothing and says nothing
+        // the note of the name itself, else one of a field of it (`P.page`): never a visible
+        // name that gives nothing and says nothing
         let prefix = format!("{n}.");
         let note = b
             .notes
@@ -10972,7 +10974,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
                 Some(f) => format!("the field `{f}`: "),
                 None => String::new(),
             };
-            e.message = format!("`{n}` is exported, but has no Rust form{yet}: {field}{}", e.message);
+            e.message = format!("`{n}` is visible to Rust (`{n}.build.visible: true`), but has no Rust form{yet}: {field}{}", e.message);
             return Err(e);
         }
     }
@@ -10991,7 +10993,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
     tags.retain(|(k, _)| !matches!(k, book::ItemKey::Defines(ds) if ds.iter().any(|d| defined.contains(d))));
     tags.extend(keyed);
     let keyed = tags;
-    // what is written: the exported items, then every type that is exported or named by
+    // what is written: the visible items, then every type that is visible or named by
     // something written, until nothing more is named
     let mut written = vec![false; keyed.len()];
     // what written items name: their identifiers, and their text without spaces (for a path
@@ -11220,7 +11222,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
 }
 
 /// (round 5) A choice the compiler named by where it is made (`ParsePortResult`), read by
-/// Rust through a field of an exported struct, is named for that field (`PortParserResult`),
+/// Rust through a field of a visible struct, is named for that field (`PortParserResult`),
 /// as `one`'s `x` is `OneX` (README, "Conventions" 2): what Rust reads names it.
 fn output_choice_names(c: &mut Compiled, exports: &[Export]) {
     let exported: BTreeSet<String> = c.items.exported.iter().map(|e| e.name.name.to_string()).collect();

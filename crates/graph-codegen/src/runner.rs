@@ -29,7 +29,7 @@ use std::collections::HashMap;
 /// A struct Rust runs, as the expansion writes it.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Runs {
-    /// The exported name (`thermostat`), which is also its module's.
+    /// The visible name (`thermostat`), which is also its module's.
     pub name: String,
     /// Its Rust types: the struct, its inputs, its outputs.
     pub ty: String,

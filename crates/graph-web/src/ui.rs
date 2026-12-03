@@ -218,7 +218,7 @@ pub(crate) fn shape_value(s: &S, text: &str) -> Option<Value> {
     }
 }
 
-/// A Rust type for an input of the program that no exported struct takes
+/// A Rust type for an input of the program that no struct Rust sees takes
 /// (`graph_codegen::runner::rust_type`).
 pub(crate) fn rust_type(s: &S, hint: &str, decls: &mut Vec<(String, String)>) -> (String, bool) {
     graph_codegen::runner::rust_type(s, hint, decls)

@@ -237,7 +237,7 @@ Not wired yet. For each case, what the generated Rust looks like (`gs` = `::grap
   `x.look().field`; making one is `X::make(XParts { .. })`. For a choice, `XLook` and `XParts`
   are enums with one variant per alternative.
 
-- **An `export Name = path;` store**: everything above, with `path` in place of the default
+- **A store named by `Name.build.rust: "path";`**: everything above, with `path` in place of the default
   type, and nothing generated for the store itself beyond the `XLook`/`XParts` types. Plus
   compile-time checks that the type is a store of this set:
 
@@ -251,7 +251,7 @@ Not wired yet. For each case, what the generated Rust looks like (`gs` = `::grap
   ```
 
   If the set has no bound on `len`, the store's `CAPACITY` must be `usize::MAX`.
-  `export List = graph_std::VecList;` names the store without its member: the generator adds
+  `List.build.rust: "graph_std::VecList";` names the store without its member: the generator adds
   the member's store as the first type argument (`VecList<M>`).
 
 - **Copying** whenever a value goes from a field of one set into a field of another:
@@ -314,7 +314,7 @@ Not wired yet. For each case, what the generated Rust looks like (`gs` = `::grap
     pairs `[k, NaN]` give `NotUnique`, and `0.0` and `-0.0` count as the same value. The
     book's `eq` for floats is not spelled out.
 
-11. **`export List = graph_std::VecList;`** names a store without its member type, while
-    `export Readings = firmware::PoolVec<Reading, 64>;` names it whole. Assumed above: the
+11. **`List.build.rust: "graph_std::VecList";`** names a store without its member type, while
+    `Readings.build.rust: "firmware::PoolVec<Reading, 64>";` names it whole. Assumed above: the
     generator adds the member store when the path has no arguments. The book should say which form is
     meant.

@@ -33,9 +33,10 @@ pub struct Unused {
     pub own_keys: FastSet<usize>,
     /// The names Rust sees (`build.visible: true`): what Rust reads.
     pub exported: HashSet<String>,
-    /// Whether the program's own file exports anything. What is read is measured from the
-    /// exports; a file that exports nothing is a set of names to be asked about (a notebook,
-    /// the REPL, a file to include), each of them there to be read from outside.
+    /// Whether the program's own file makes anything visible to Rust. What is read is
+    /// measured from the names Rust sees; a file that makes nothing visible is a set of names
+    /// to be asked about (a notebook, the REPL, a file to include), each of them there to be
+    /// read from outside.
     pub has_exports: bool,
     /// The pairs of definitions `note_refine` noted already (a hash of the literals of each
     /// side, when each side is literals alone): what it notes of a pair is the same each time.
@@ -214,11 +215,11 @@ impl Ev {
     }
 
     /// The warnings: each field added with `:` to a struct of the program's own file that
-    /// nothing reads, in a file that exports something.
+    /// nothing reads, in a file that makes something visible to Rust.
     pub fn unused_warnings(&self) -> Vec<Error> {
         let u = &self.unused;
         let mut out = Vec::new();
-        // a file that exports nothing is a set of names to be asked about (a notebook, the
+        // a file that makes nothing visible is a set of names to be asked about (a notebook, the
         // REPL, a library to include): any of its names, and any field of them, may be read
         // from outside, so nothing is measured
         if !u.has_exports {

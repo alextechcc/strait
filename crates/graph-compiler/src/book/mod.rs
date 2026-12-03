@@ -355,7 +355,7 @@ fn check_one_here(ev: &mut Ev, i: usize, seen: &mut HashSet<Vec<usize>>) -> Resu
     // reported where such a value is used, not for the definition itself
     let name = ev.defs[i].name.clone();
     let needs_before = ev.needs_itself.len();
-    // what an export holds is read by Rust: every field worked out while checking it is read
+    // what a name Rust sees holds is read by Rust: every field worked out while checking it is read
     let root = ev.unused.exported.contains(&name) as u32;
     ev.unused_all += root;
     // (whether it has a value is whether some narrowing of its sets leaves one: `choosing`)
@@ -404,7 +404,7 @@ fn check_names(ev: &mut Ev, checked_before: bool, setup: impl FnOnce(&mut Ev) ->
             return Err(e);
         }
     }
-    // the names Rust sees (each one's `build.visible`, `settings.rs`): what an export holds
+    // the names Rust sees (each one's `build.visible`, `settings.rs`): what such a name holds
     // is read by Rust, so every field of it is read
     let visible = ev.visible_names()?;
     ev.note_exports(&visible);

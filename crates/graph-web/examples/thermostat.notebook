@@ -1,7 +1,7 @@
 //! # A thermostat
 //!
 //! A small application: a temperature, a mode and a level in; whether the heating (or the
-//! cooling) is on, and how hard, out. It is exported, so Rust can run it, and the
+//! cooling) is on, and how hard, out. It is visible to Rust, so Rust can run it, and the
 //! **Application** tab shows it as an application: its inputs to give, its outputs to read.
 //!
 //! ## What it is given
@@ -20,7 +20,7 @@ level:   in 1..=5;  // how hard to work, 1 to 5
 
 //! ## The thermostat
 //!
-//! An exported struct lists the fields Rust reads. Its inputs are what those fields read
+//! A struct Rust sees lists the fields Rust reads. Its inputs are what those fields read
 //! that nothing decides: here `celsius`, `mode` and `level`, without being listed.
 
 Thermostat: {

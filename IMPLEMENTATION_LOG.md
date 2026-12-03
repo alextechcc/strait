@@ -9702,3 +9702,48 @@ a cancelled request and a spent budget compared (now not), twins making the inte
 the evaluator's (now none there), a struct written out the same compared by its pieces (now by
 what it is), and a count down of 100,000 given back half way (now nested to 200,000). Not run:
 the full tiers.
+
+## 2026-12-03 — "Visible to Rust", not "exported" (branch `visible-words`; OPEN_QUESTIONS 117)
+
+The designer: "'exports nothing' is confusing - isn't it build.visible?" Every text a person
+reads now says what the program says, `name.build.visible: true;`, in one phrasing: a name is
+**visible to Rust**, or **Rust sees** it. Wording only: the generated Rust is byte-identical.
+
+- **Compiler errors**: `` `x` is exported, but has no Rust form yet: … `` is now
+  `` `x` is visible to Rust (`x.build.visible: true`), but has no Rust form yet: … ``
+  (graph-codegen). The code `E-EXPORT` is gone: an exact number past 128 bits with no `const`
+  form is `E-VISIBLE`; `extern` of a name the program defines is `E-EXTERN`. A list with no
+  end says "make a part of it visible, `xs[..n]`" (was "export a part"); `print` says "Rust
+  reads the names it sees" (`eval.rs` and `tooling.graph` alike).
+- **REPL Rust pane** (`graph_repl::repl`): `// Rust sees nothing of this program: add
+  `name.build.visible: true;` for each name Rust should see`, and for the panes' "as if" view,
+  `… Below is its Rust as if `Point` were visible.` Renamed `rust_as_exported` →
+  `rust_as_if_visible`, `NOTHING_EXPORTED` → `NOTHING_VISIBLE`, `try_exports*` →
+  `try_visible*`. The runner finds the name an error is about by "`x` is visible to Rust".
+- **Web REPL**: the strip and the Application tab say "Rust sees nothing" / "Rust sees
+  Thermostat"; the Rust panes' notes, tooltips and aria labels likewise; the regex that
+  shortens a compiler error in a section's header follows the new message. The example "Tour
+  10" is "what Rust sees, scale and the counter". "export .graph" (saving the session as a
+  file) keeps its word: it is not about Rust.
+- **The book**: "Visible to Rust" (units, at run time), "make a part of it visible" (lists).
+  The pages that say `export` is not part of the language keep the word on purpose.
+- **Readers' comments and docs**: graph-web README and examples (`.graph` and `.notebook`
+  alike), the top README and WALKTHROUGH (`cargo graph expand`/`dot`), graph-std DESIGN (the
+  old `export Name = path;` stores are `Name.build.rust: "path";`), the targets README's
+  current conventions, test names and headers.
+- **Kept**: JSON fields the browser and tests read (`exports` of `/api/flow` and the runner,
+  `exported` of the flow job), `RunnerRust::exports`, the compiler's types (`Export`,
+  `GraphExport`, `ExportReads`, `Compiled::exports`, `exported`), the test files
+  `export_errors.rs`/`export_fields.rs`, `/api/export` (the session file), and the reserved
+  word `export`. Developer comments in `eval.rs`, `lower.rs`, `sets.rs`, `forc.rs` that say
+  "exported struct" are left for now (three branches are editing those files). The notebook
+  runner's generated doc comments ("each exported struct, once made") are generated Rust and
+  stay, with their targets.
+
+**Tests** (targeted, debug, capped): graph-repl (9 + 31); cargo-graph `error_corpus
+targets_compare examples` (66; the corpus regenerated with `UPDATE_ERRORS=1`, a wording-only
+diff of four entries); graph-codegen `targets` (132, the Rust byte-identical); graph `rust`
+(180, with `export_errors`, `export_fields`, `book_rust`) and `all` filtered `features
+book_examples book_rust` (98); graph-web `runner notebook web flow rust_for page_speed` (63).
+The browser suites (`application.mjs` and others, whose expected texts changed) were not run.
+Not run: the full tiers.

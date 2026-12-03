@@ -242,7 +242,7 @@ fn the_flow_names_what_the_program_exports() {
     let f = flow(&app, &mut sid, json!([]));
     // its inputs: those it lists (`m`), and those its fields read (`n`, through `foo.a`)
     assert_eq!(f["exports"], json!([{ "name": "Out", "fields": ["a", "b", "m"], "inputs": ["n", "m"] }]), "{}", f["exports"]);
-    // a program with no `export` line exports nothing
+    // a program with no `build.visible` line: Rust sees nothing
     let mut sid = notebook(&app, "n: Int32;\nq: { n, twice: n * 2 };\n");
     let f = flow(&app, &mut sid, json!([]));
     assert_eq!(f["exports"], json!([]), "{}", f["exports"]);

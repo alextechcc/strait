@@ -139,7 +139,7 @@ mod slow {
         assert!(r.get("error").is_none(), "{r}");
         let rust = r["rust"].as_str().unwrap();
         assert!(
-            rust.contains("pub struct Page") || rust.contains("`Page` is exported, but has no Rust form yet"),
+            rust.contains("pub struct Page") || rust.contains("`Page` is visible to Rust (`Page.build.visible: true`), but has no Rust form yet"),
             "{r}"
         );
         assert!(took < budget, "the Rust pane took {took:?}");

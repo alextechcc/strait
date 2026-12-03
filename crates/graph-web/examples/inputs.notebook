@@ -40,7 +40,7 @@ items:  [Item; <= 4];  // up to four lines
 //! ## The order, given the inputs
 //!
 //! The order reads every input, so each is an input of it: nothing is listed. It is
-//! exported, so the **Application** tab shows it: its inputs (what its fields read), and
+//! visible to Rust, so the **Application** tab shows it: its inputs (what its fields read), and
 //! its fields.
 
 Order: {

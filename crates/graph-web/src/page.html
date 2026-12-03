@@ -250,7 +250,7 @@
   .tabrow .inclib:hover { color:var(--fg); background:var(--sel); }
   .tabrow .rtbtn { border-radius:0; }
   .tabrow .tabbar { flex:1 1 auto; min-width:0; border-bottom:0; padding-left:0; }
-  /* the strip at the top of the notebook: what the program exports, whether it runs, and
+  /* the strip at the top of the notebook: the names Rust sees, whether it runs, and
      the Application tab's button */
   .rnstrip { display:flex; align-items:center; gap:4px 10px; flex-wrap:wrap; min-width:0; margin:0 0 10px; padding:3px 4px 3px 10px; background:var(--card); border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:8px; font-size:12.5px; }
   .rnstrip.bad { border-left-color:var(--warn); }
@@ -258,7 +258,7 @@
   .rnstrip .rs-text { flex:1 1 12em; min-width:0; color:var(--muted); overflow-wrap:anywhere; }
   .rnstrip .rs-bad { color:var(--warn); }
   .rnstrip button.tiny { padding:0 10px; font-size:12.5px; min-height:26px; }
-  /* the Application tab: one section per export, its inputs (the cells' editors) and its
+  /* the Application tab: one section per struct Rust sees, its inputs (the cells' editors) and its
      outputs (the cells' output views), the kind's controls, and the Rust at the bottom */
   .apppane .body { display:flex; flex-direction:column; gap:12px; container-type:inline-size; }
   .apppane [hidden] { display:none !important; }
@@ -372,7 +372,7 @@
   .ap-diagnostic pre { margin:6px 0 0; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--card); border:1px solid var(--line); border-radius:6px; font-size:12px; }
   .rp-every { display:inline-flex; align-items:center; gap:4px; font-size:12.5px; }
   .rp-every input { width:5em; padding:1px 4px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); }
-  /* An export's inputs and outputs are one form: a column of names (as wide as the longest
+  /* A visible struct's inputs and outputs are one form: a column of names (as wide as the longest
      name, each input's set small under it) and, right beside it, the control or the value */
   .ap-form, .ap-rows { display:grid; grid-template-columns:minmax(6.5em, max-content) minmax(0, 1fr); column-gap:12px; min-width:0; }
   .ap-form > .ap-rows { grid-column:1 / -1; grid-template-columns:subgrid; }
@@ -905,9 +905,9 @@
 
 <template id="t-notebook"><div class="pane" data-id="notebook">
   <div class="tabrow"><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" class="inclib" hidden title="put every input back where it starts">reset inputs</button><button id="inclib" class="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button></div>
-  <div class="body" id="cellsview"><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="runnerbox" class="rnstrip" role="status" aria-label="what the program exports"><span class="rs-title">application</span><span id="rnstrip" class="rs-text">…</span><button type="button" id="rnopen" class="tiny" title="what the program exports: its inputs to give and its outputs, and what runs it">Application ↗</button></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
+  <div class="body" id="cellsview"><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="runnerbox" class="rnstrip" role="status" aria-label="the structs Rust sees"><span class="rs-title">application</span><span id="rnstrip" class="rs-text">…</span><button type="button" id="rnopen" class="tiny" title="the structs Rust sees: their inputs to give and their outputs, and what runs them">Application ↗</button></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32: >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type. <b>Save</b> (Ctrl+S, ⌘S on a Mac) keeps the notebook as a <code>.notebook</code> file in the server's notebooks folder; <b>Open…</b> lists them.</p>
-    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel, or read the <a href="#book-README.md">Book</a>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Tab indents and Shift+Tab unindents; Esc leaves a cell's text (then Tab moves on), and a cell's <b>Format</b> lays its code out. Hover a name for its definition and value; right-click it for more. An input's control is under the cell that declares it; the <b>Application</b> tab (the strip at the top) shows what the program exports: its inputs and its outputs; the Rust that runs it is at the end of <b>Rust: Impls</b>.</p></div></div>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel, or read the <a href="#book-README.md">Book</a>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Tab indents and Shift+Tab unindents; Esc leaves a cell's text (then Tab moves on), and a cell's <b>Format</b> lays its code out. Hover a name for its definition and value; right-click it for more. An input's control is under the cell that declares it; the <b>Application</b> tab (the strip at the top) shows the structs Rust sees: their inputs and their outputs; the Rust that runs it is at the end of <b>Rust: Impls</b>.</p></div></div>
 </div></template>
 
 <template id="t-application"><div class="pane apppane" data-id="application">
@@ -930,7 +930,7 @@
         <p class="note ev-empty" id="evempty">Nothing sent yet.</p>
       </div>
     </section>
-    <div id="apexports" class="ap-exports" aria-label="what the program exports"></div>
+    <div id="apexports" class="ap-exports" aria-label="the structs Rust sees"></div>
     <section id="aprunner" class="ap-x ap-runner" hidden><header class="ap-h"><h3>The runner also takes</h3><span class="ap-sub note">parameters of the Rust that runs the program that are no input of the program</span></header>
       <div class="ap-form"><div id="aprustins" class="ap-rows ap-ins" aria-label="what the runner takes that the program does not"></div></div></section>
     <div class="rn-out" id="rnout" aria-live="polite"></div>
@@ -939,9 +939,9 @@
   <div class="body" id="docsbody"><p class="note">loading…</p></div></div></template>
 <template id="t-book"><div class="pane bookpane" data-id="book"><div class="docstop booktop"><button id="booktoc" aria-controls="booknav" aria-expanded="true" title="show or hide the contents" aria-label="contents">☰</button><button id="bookprev" title="back (Alt+←)" aria-label="back">←</button><button id="booknext" title="forward (Alt+→)" aria-label="forward">→</button><input id="bookq" type="search" placeholder="search the book…" aria-label="search the book" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
   <div class="bookwrap"><nav id="booknav" class="booknav" aria-label="the book's contents"></nav><div class="body" id="bookbody"><p class="note">loading…</p></div></div></div></template>
-<template id="t-rusttypes"><div class="pane rustpane" data-id="rusttypes" data-kind="types"><header><nav class="crumbs" aria-label="what the Rust shows"></nav><span class="sp"></span><button data-r="whole" title="the whole expansion of what the program exports">whole</button><button data-r="pin" hidden title="open this Rust as a read-only tab, to keep it beside others">pin as tab</button><button data-r="copy">copy</button></header>
+<template id="t-rusttypes"><div class="pane rustpane" data-id="rusttypes" data-kind="types"><header><nav class="crumbs" aria-label="what the Rust shows"></nav><span class="sp"></span><button data-r="whole" title="the whole expansion of what Rust sees of the program">whole</button><button data-r="pin" hidden title="open this Rust as a read-only tab, to keep it beside others">pin as tab</button><button data-r="copy">copy</button></header>
   <div class="body"><div class="note rhint" hidden></div><pre class="mono rcode" aria-label="the Rust types"></pre></div></div></template>
-<template id="t-rustimpls"><div class="pane rustpane" data-id="rustimpls" data-kind="impls"><header><nav class="crumbs" aria-label="what the Rust shows"></nav><span class="sp"></span><button data-r="runner" hidden title="the runner: the Rust that runs the app, after the program's impls">runner ↓</button><button data-r="whole" title="the whole expansion of what the program exports">whole</button><button data-r="pin" hidden title="open this Rust as a read-only tab, to keep it beside others">pin as tab</button><button data-r="copy">copy</button></header>
+<template id="t-rustimpls"><div class="pane rustpane" data-id="rustimpls" data-kind="impls"><header><nav class="crumbs" aria-label="what the Rust shows"></nav><span class="sp"></span><button data-r="runner" hidden title="the runner: the Rust that runs the app, after the program's impls">runner ↓</button><button data-r="whole" title="the whole expansion of what Rust sees of the program">whole</button><button data-r="pin" hidden title="open this Rust as a read-only tab, to keep it beside others">pin as tab</button><button data-r="copy">copy</button></header>
   <div class="body"><div class="note rhint" hidden></div><pre class="mono rcode" aria-label="the Rust impls and helpers"></pre>
     <section id="rprust" class="rp-rust" aria-labelledby="rprustsum" hidden>
       <div class="rp-rusthead"><h3 id="rprustsum">The runner: how the app is run</h3><span class="note" id="rnstate">…</span><span class="sp"></span><button type="button" id="rnedit" class="tiny" title="make the runner's Rust your own, to write in (Custom)">Edit</button><button type="button" id="rndefault" class="tiny" hidden title="forget your Rust and take the generated one again">Back to the generated Rust</button></div>
@@ -1587,7 +1587,7 @@ function showResult(id, flash) {
   }
   drawResult(out, results[id], id, !!(c && c.fold), flash);
 }
-// A result drawn in an output area: a cell's, or an output of an export in the Application
+// A result drawn in an output area: a cell's, or an output of a visible struct in the Application
 // tab (`id` keeps the view picked)
 function drawResult(out, r, id, folded, flash) {
   out.querySelector(":scope > .outline")?.remove();
@@ -1822,7 +1822,7 @@ async function runNotebook() {
   const asked = ++running;
   setBusy(1);
   let r;
-  // (with the questions the Application tab asks: each output of an export; when only
+  // (with the questions the Application tab asks: each output of a visible struct; when only
   // those are new, the cells as they were run last, only they are answered)
   const asks = JSON.stringify(appAsks()); appAsked = asks;
   const onlyAsks = !!lastRun && lastRun.cells === sent && lastRun.tabs === sentTabs && lastRun.asks !== asks && asks !== "[]";
@@ -3474,7 +3474,7 @@ const programNow = () => cellsJson(mainCells) + tabsJson();
 // (a text's only other view is its `display`, the text itself: the compiled value gives it)
 const interpretedView = (r, ui) => r && (r.html != null || r.template != null || r.live || richKind(r)
   || (r.views?.length && !(ui?.kind === "str" && r.views.every(([label]) => label === "Display"))));
-// A notebook question that reads an exported output shares the answer already produced
+// A notebook question that reads a visible struct's output shares the answer already produced
 // by that graph. Other questions keep the evaluator path.
 function compiledQuestion(id) {
   const code = mainCells.find(c => c.id === id)?.code.trim();
@@ -3667,15 +3667,15 @@ function paintDecided() {
 function keptNow(p) {
   return undefined;
 }
-// ---- the notebook's strip: what the program exports, the kind that keeps its state and how
+// ---- the notebook's strip: the names Rust sees, the kind that keeps its state and how
 // far it is, how many inputs, whether it runs
 function drawStrip() {
   const el = $("rnstrip"), box = $("runnerbox"); if (!el) return;
   const r = runner.last, ins = Object.values(flow.inputs).filter(i => !i.rust), n = ins.length;
   const xs = (flow.data?.exports || []).map(e => e.name);
-  // (a program on events is that first: what it exports, if anything, after)
+  // (a program on events is that first: the names Rust sees, if any, after)
   const live = liveCell(), sent = r?.kind === "Events" ? runner.msgs.length : live ? (evSeen[live] || []).length : null;
-  const parts = [xs.length ? xs.join(", ") : sent != null ? "on events" : "exports nothing"];
+  const parts = [xs.length ? xs.join(", ") : sent != null ? "on events" : "Rust sees nothing"];
   if (sent != null) { if (xs.length) parts.push("events"); parts.push(`${sent} sent`); }
   else if (r?.kind === "custom") parts.push("your own Rust");
   parts.push(`${n} input${n === 1 ? "" : "s"}`);
@@ -3777,7 +3777,7 @@ function applyRunner(r, sent = {}) {
   let line = r.default ? "generated from the program" : "your own (Custom)";
   state.title = (r.skipped || []).map(([n, why]) => `${n} has no Rust form yet: ${why}`).join("\n");
   // what keeps it from running, and the compiler's warnings, are said here (the header of
-  // an export says it short)
+  // a visible struct says it short)
   const t = runnerTrouble(r);
   const trouble = t ? t.long || (t.short !== "not built" ? t.short : "") : "";
   errs.hidden = !trouble; errs.textContent = trouble;
@@ -3847,19 +3847,19 @@ function runnerOutput(r) {
   out.replaceChildren(...parts);
 }
 // ---- the Application tab
-// What the program exports, one section each, named as in the program: its inputs, each
+// The structs Rust sees, one section each, named as in the program: its inputs, each
 // with the editor its cell has (a view of the one store: the two stay in step), and its
 // outputs, each shown as a cell shows a value (the same views; a page can be clicked). An
 // output's value is the notebook's answer to `Name.field`, asked with the cells
 // (`appAsks`); with a kind that keeps state, it is what the last step (message) gave. The
 // Rust that runs it is under a curtain at the bottom.
 const appId = (x, o) => `app:${x}.${o}`;
-// (Rust names the outputs of an export `Name` by its field `name`)
+// (Rust names the outputs of a visible struct `Name` by its field `name`)
 const snake = n => n.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 const KEPT_WHY = {};
-// The exports, each with its inputs (the paths of the store, by field) and its outputs:
+// The structs Rust sees, each with its inputs (the paths of the store, by field) and its outputs:
 // as lowering says them when the program has a Rust form (`structs`), else the inputs of
-// the program it reads (`exports[].inputs`) and the other fields it lists.
+// the program it reads (`exports[].inputs`, the JSON's name) and the other fields it lists.
 function appExports() {
   const f = flow.data; if (!f) return [];
   const kind = runner.last?.kind;
@@ -3896,7 +3896,7 @@ function appAsksChanged() {
   appAsked = k;
   runAll();
 }
-// what a run gave: the outputs of an export, and their shapes
+// what a run gave: the outputs of a visible struct, and their shapes
 const runOut = (x, out = runner.out) => { const ran = out?.Ok ?? out; return ran?.[x] ?? ran?.[snake(x)]; };
 function runOutUi(x, o) {
   let ui = runner.last?.describe?.output; if (!ui) return null;
@@ -4290,8 +4290,8 @@ function drawApp() {
   const none = $("apnone");
   none.hidden = !!xs.length || (!flow.data && !flow.error) || !!ev.src;
   if (!xs.length) none.innerHTML = flow.error && !flow.data
-    ? esc("What the program exports cannot be worked out now: " + plainWhy(flow.error))
-    : `This program exports nothing. Make a struct visible to Rust to see it here as an application: its inputs to give, its outputs to read. For example:<pre class="mono">${hl("App: { n, total: … };\nApp.build.visible: true;")}</pre>`;
+    ? esc("What Rust sees of the program cannot be worked out now: " + plainWhy(flow.error))
+    : `Rust sees nothing of this program. Make a struct visible to Rust to see it here as an application: its inputs to give, its outputs to read. For example:<pre class="mono">${hl("App: { n, total: … };\nApp.build.visible: true;")}</pre>`;
   const rustOnly = Object.values(flow.inputs).filter(i => i.rust && !xs.some(x => x.ins.some(y => y.p === i.path))).map(i => i.path);
   const key = JSON.stringify([xs.map(x => [x.name, x.ins, x.outs]), kind, rustOnly, Object.values(flow.inputs).map(i => [i.path, i.set, i.cell])]);
   if (key !== flow.tabKey) {
@@ -4303,13 +4303,13 @@ function drawApp() {
   }
   appHeads(); appValues(); lightOutput(flow.hover || flow.lit); drawTop();
 }
-// the tab's top bar: what the program is (on events, what it exports), beside the chooser of
+// the tab's top bar: what the program is (on events, the names Rust sees), beside the chooser of
 // what runs it
 function drawTop() {
   const t = $("aptoptitle"); if (!t) return;
   const xs = appExports(), src = ev.src, names = xs.map(x => esc(x.name)).join(", ");
-  const html = src ? `<b>A program on events</b>${xs.length ? " · exports " + names : ""}`
-    : xs.length ? `<b>Exports</b> ${names}` : flow.data ? `<b>Exports nothing</b>` : "…";
+  const html = src ? `<b>A program on events</b>${xs.length ? " · Rust sees " + names : ""}`
+    : xs.length ? `<b>Rust sees</b> ${names}` : flow.data ? `<b>Rust sees nothing</b>` : "…";
   if (t.innerHTML !== html) t.innerHTML = html;
 }
 function appSection(x, first) {
@@ -4346,7 +4346,7 @@ function appInput(x, i) {
   n.onclick = () => inp.rust ? (x && goToName(x.name, i.field)) : goToCell(inp.cell, i.p);
   lab.append(n);
   if (!x) {
-    // whose it is: a field of a struct the runner runs for a program that exports nothing,
+    // whose it is: a field of a struct the runner runs for a program Rust sees nothing of,
     // or a parameter of a Custom cell's own
     const flat = q => q.replace(/\./g, "_");
     const owner = (flow.data?.structs || []).find(s => (runner.last?.exports || []).includes(s.name) && (s.inputs || []).some(y => !y.input && (flat(y.path) === i.p || `${s.name}_${flat(y.path)}` === i.p)));
@@ -4362,7 +4362,7 @@ function appInput(x, i) {
   row.append(slot);
   return row;
 }
-// each export's header: the kind and how far it is (the first), and what keeps it from
+// each visible struct's header: the kind and how far it is (the first), and what keeps it from
 // running, short with the full diagnostic available underneath
 function appHeads() {
   const r = runner.last, kind = r?.kind, t = runnerTrouble(r);
@@ -4374,7 +4374,7 @@ function appHeads() {
     let b = "", title = "", muted = false;
     const pe = typeof r?.program_error === "string" && !givenUp({ error:r.program_error }) ? r.program_error : "";
     if (pe && (pe.includes("`" + x + "`") || (flow.data?.exports || []).length === 1)) {
-      const first = plainWhy(pe.split("\n")[0]).replace(/^`[^`]*` is exported, but has no Rust form( yet)?: /, "");
+      const first = plainWhy(pe.split("\n")[0]).replace(/^`[^`]*` is visible to Rust \(`[^`]*`\), but has no Rust form( yet)?: /, "");
       muted = /^E-UNSUPPORTED/.test(pe);
       b = (muted ? "no Rust form yet: " : "doesn't build: ") + first; title = pe;
     } else if (t?.bad && k === 0) { b = "doesn't build: " + (String(t.long || "").split("\n").find(l => l.trim()) || "see the runner in Rust: Impls"); title = t.long || ""; }
@@ -5802,7 +5802,7 @@ function followSelection(r) {
 
 // ---------------------------------------------------------------- the Rust of the selection
 // The Rust panel shows the whole expansion, or (with a name selected) the Rust of that name
-// as if it were exported (`/api/rust_for`): its items and those they use, with a crumb back
+// as if it were visible (`/api/rust_for`): its items and those they use, with a crumb back
 // to the whole expansion, where its items are marked.
 let rustFocus = null, rustView = "whole", rustWhole = null;
 const RUST_KINDS = ["types", "impls"];
@@ -5833,12 +5833,12 @@ async function loadRust() {
   for (const k of RUST_KINDS) {
     const p = rustPane(k);
     p.code.innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>`
-      : refused ? `<span class="note">No Rust yet: what the program exports has no Rust form, so the notebook's values are the evaluator's.</span>\n\n<span class="bad">${esc(why)}</span>`
-      : (r[k] || "").trim() ? hlRust(r[k]) : `<span class="note">${k === "types" ? "no types: nothing exported has a struct, an enum or a constant" : "no impls: nothing exported has logic"}</span>`;
+      : refused ? `<span class="note">No Rust yet: a name Rust sees has no Rust form, so the notebook's values are the evaluator's.</span>\n\n<span class="bad">${esc(why)}</span>`
+      : (r[k] || "").trim() ? hlRust(r[k]) : `<span class="note">${k === "types" ? "no types: nothing Rust sees has a struct, an enum or a constant" : "no impls: nothing Rust sees has logic"}</span>`;
   }
   drawRunnerRust();
 }
-// The Rust of a name, as if it were exported. `move`: a choice of the user's (a selection,
+// The Rust of a name, as if it were visible. `move`: a choice of the user's (a selection,
 // View Rust implementation), which may bring the pane that holds its own items to the front;
 // a redraw because values changed never does.
 async function focusRust(name, move) {
@@ -5864,7 +5864,7 @@ function drawRust() {
       p.crumbs.innerHTML = `<button type="button" data-c="whole" title="the whole expansion, with ${esc(r.name)} marked">whole expansion</button>›<b>${esc(r.name)}</b>`;
       p.code.innerHTML = (r[k] || "").trim() ? hlRust(r[k]) : `<span class="note">${esc(r.name)} has no ${k === "types" ? "types" : "impls"} of its own; see Rust: ${k === "types" ? "Impls" : "Types"}</span>`;
       // a set: where the structs that read it take it (their inputs, their doors)
-      if ((r.uses || "").trim() && k === ownKind(r)) p.code.innerHTML += `\n\n<span class="note">// where ${esc(r.name)} is read: ${esc((r.used_by || []).join(", "))}, as if exported (their inputs and their doors)</span>\n` + hlRust(r.uses);
+      if ((r.uses || "").trim() && k === ownKind(r)) p.code.innerHTML += `\n\n<span class="note">// where ${esc(r.name)} is read: ${esc((r.used_by || []).join(", "))}, as if visible (their inputs and their doors)</span>\n` + hlRust(r.uses);
     } else {
       p.crumbs.innerHTML = `<b>whole expansion</b>›<button type="button" data-c="focused">${esc(r.name)}</button>`;
       // the lines of the name's own items are marked, and the first is scrolled to
@@ -5901,7 +5901,7 @@ for (const k of RUST_KINDS) {
     const r = rustFocus; if (!r || r.error) return;
     const name = r.name + (k === "types" ? ".types.rs" : ".impls.rs"), text = rustView === "focused" ? r[k] : r["whole_" + k];
     const at = tabs.findIndex(t => t.name === name);
-    const tab = { name, readonly:true, text, cells:[], note:`the Rust ${k} of ${r.name}, as if it were exported` };
+    const tab = { name, readonly:true, text, cells:[], note:`the Rust ${k} of ${r.name}, as if it were visible` };
     if (at >= 0) tabs[at] = tab; else tabs.push(tab);
     openTab(at >= 0 ? at : tabs.length - 1);
   };

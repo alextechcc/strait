@@ -288,7 +288,7 @@ fn sums_sorts_and_collects() {
 // ---------------------------------------------------------------- Rust types for sets
 
 /// Was `#[rust(Point)] tag Point { … }`, `#[rust(Axis)]` and `#[rust(Item)]`: Rust types
-/// that already exist, standing for a set. The book's way is `export Name = path;` with a
+/// that already exist, standing for a set. The book's way is `Name.build.rust: "path";` with a
 /// store (section 12; `book_rust.rs` checks a store of the user's own). Tags that carry a
 /// value are gone. `include "file" as geo;` is checked below.
 #[test]

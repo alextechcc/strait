@@ -935,7 +935,7 @@ impl App {
             return Response::json(answer);
         }
         if rust["error"].is_string() {
-            // the program does not build (or an export has no Rust form): nothing to run on
+            // the program does not build (or a name Rust sees has no Rust form): nothing to run on
             answer["build"] = json!({ "ok": false, "errors": "", "marks": [] });
             return Response::json(answer);
         }

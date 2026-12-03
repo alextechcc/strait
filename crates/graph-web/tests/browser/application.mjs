@@ -9,8 +9,8 @@
 // It checks that
 // - the Application tab is open at first, beside the notebook; closed, the Panels menu and the strip's
 //   "Application ↗" open it;
-// - a program that exports nothing says so, with how to export one;
-// - an export is a section named as in the program, with exactly its listed inputs (each
+// - a program Rust sees nothing of says so, with how to make a struct visible;
+// - a struct Rust sees is a section named as in the program, with exactly its listed inputs (each
 //   with the editor its cell has, one store: editing one sets the other) and its outputs
 //   (each shown with a cell's views, numbers rounded with the whole value in the tooltip);
 //   no internal labels, no "cell ↗" buttons: a name goes to its cell; an output hovered
@@ -25,7 +25,7 @@
 // - `selected: in [id for [id, _] in users]` with `users` a map: a pick of the ids there are
 //   now, in the cell and the tab; a user added is one more choice, and the output follows the
 //   pick; the user picked taken away, the pick is marked refused and keeps its value;
-// - an export's inputs are those it lists and those its fields read (`Out: { total: n + m }`
+// - a visible struct's inputs are those it lists and those its fields read (`Out: { total: n + m }`
 //   takes n and m);
 // - a sensor of the test's own (the new events design) is a program on events, run by the
 //   language's runtime: its Events pane sits directly in the tab (no `App` section), the kinds
@@ -36,7 +36,7 @@
 // - the Application tab shows no Rust: its top bar links to Rust: Impls, whose last section
 //   is the runner ("the runner: how the app is run"), read-only (the Custom runner's checks
 //   wait for the generator's lowering of a program on events);
-// - TodoMVC's page, an output of its export, can be clicked in the tab; its Events pane lists
+// - TodoMVC's page, an output of its visible `App`, can be clicked in the tab; its Events pane lists
 //   the kinds of event the program writes, sends one with its fields (Enter), shows the page's
 //   commands on demand, and lists the page's own clicks too, newest first;
 // - the runner's section holds no input control and no output value: what a run gives (a
@@ -90,7 +90,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   const out = async () => ((await page.locator(".cell .out").first().innerText()) || "").trim();
   const tap = async l => { if (phone) await l.tap(); else await l.click(); };
   // the runner's section (in Rust: Impls): no control of an input, no value of an output
-  // (those are the export's); and the Application tab: no Rust code
+  // (those are the visible struct's); and the Application tab: no Rust code
   const rustHoldsNoValues = () => page.evaluate(() => !document.getElementById("rprust").querySelector(".row.inp, .inslot, .inbox, :is(input, textarea).v, select.v, .ap-out, .ap-val, .rn-out, .rn-value, .rn-state")
     && !!document.querySelector('.rustpane[data-id="rustimpls"] #rprust') && !document.getElementById("apbody").querySelector("#rned, #rnta, .cm-editor, #rnedit, #rndefault, #rpdiff"));
 
@@ -108,15 +108,15 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await page.click("#rnopen"); await page.waitForTimeout(500);
   check(await tabOpen(), `${label}: the strip's "Application ↗" opens it`);
 
-  // ---- a program that exports nothing
+  // ---- a program Rust sees nothing of
   await program("n: Int32;\ntwice: n * 2;\ntwice");
   await toApp();
-  check(await until(async () => /exports nothing/.test(await page.textContent("#apnone")) && /App\.build\.visible: true;/.test(await page.textContent("#apnone"))), `${label}: a program that exports nothing says how to export one (${(await page.textContent("#apnone")).slice(0, 80)})`);
-  check(await until(async () => /exports nothing · 1 input/.test(await page.textContent("#rnstrip"))), `${label}: and the strip says so (${await page.textContent("#rnstrip")})`);
+  check(await until(async () => /Rust sees nothing/.test(await page.textContent("#apnone")) && /App\.build\.visible: true;/.test(await page.textContent("#apnone"))), `${label}: a program Rust sees nothing of says how to make a struct visible (${(await page.textContent("#apnone")).slice(0, 80)})`);
+  check(await until(async () => /Rust sees nothing · 1 input/.test(await page.textContent("#rnstrip"))), `${label}: and the strip says so (${await page.textContent("#rnstrip")})`);
 
-  // ---- an export: its inputs and outputs
+  // ---- a struct Rust sees: its inputs and outputs
   await program(THERMO);
-  check(await until(async () => /^Thermostat · 3 inputs$/.test((await page.textContent("#rnstrip")).trim())), `${label}: the strip names the export (${await page.textContent("#rnstrip")})`);
+  check(await until(async () => /^Thermostat · 3 inputs$/.test((await page.textContent("#rnstrip")).trim())), `${label}: the strip names the struct Rust sees (${await page.textContent("#rnstrip")})`);
   check(await until(async () => await cellRow("celsius").count() === 1 && await cellRow("level").count() === 1), `${label}: each input has its control at the cell that declares it`);
   check(JSON.stringify(await cellRow("level").locator("select option").allInnerTexts()) === JSON.stringify(["1", "2", "3", "4", "5"]), `${label}: a range of few values is a pick of them, and nothing else`);
   check(await cellRow("mode").locator("select option").allInnerTexts().then(o => o.join()) === "Heat,Cool,Off", `${label}: a choice of tags is a pick`);
@@ -228,7 +228,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await page.waitForTimeout(1000);
   check(await until(async () => /7/.test(await cellRow("comments").locator(".vdecided").first().innerText()) && await cellRow("comments").locator(".vfield[data-f=user] :is(input, textarea)").count() === 0), `${label}: each comment's user is shown, decided by author, not edited`);
 
-  // ---- an export's inputs: those it lists, and the inputs of the program its fields read
+  // ---- a visible struct's inputs: those it lists, and the inputs of the program its fields read
   await program("n: Int32;\nm: Int32;\nOut: { n, total: n + m };\nOut.build.visible: true;\n");
   await toApp();
   check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["n","m"]', 240000), `${label}: an export's inputs are those its fields read too (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
@@ -249,7 +249,7 @@ note: EventOnChange: { value: sensor.high, send: match new { true => Log: { to: 
   check(await until(async () => /on events · 0 sent/.test(await page.textContent("#rnstrip")), 240000), `${label}: the sensor is run on events, and the strip leads with that (${await page.textContent("#rnstrip")})`);
   await toApp();
   check(await until(async () => await page.locator("#apevents").isVisible(), 240000) && await page.locator("#apexports .ap-x", { hasText: /^\s*App\b/ }).count() === 0, `${label}: the Events pane sits directly in the tab, no App section`);
-  check(await page.locator("#apnone").isHidden(), `${label}: a program on events does not lead with "exports nothing"`);
+  check(await page.locator("#apnone").isHidden(), `${label}: a program on events does not lead with "Rust sees nothing"`);
   check(await until(async () => !(await page.locator("#evsend").isDisabled()), 240000), `${label}: Send can be used`);
   check((await page.locator("#evsend").innerText()).trim() === "Send" && !/\bhand(ed|s)? in\b|\bhand it\b/i.test(await page.locator("#apevents").innerText()), `${label}: the button is Send, and nothing says "hand in"`);
   const kinds = await page.locator("#evkinds .ev-kind:not(.ev-inside)").allInnerTexts(), inner = await page.locator("#evkinds .ev-kind.ev-inside").allInnerTexts();
