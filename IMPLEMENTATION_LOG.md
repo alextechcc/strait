@@ -9636,3 +9636,9 @@ Tests: `s07_for::a_walk_in_braces_giving_a_name_two_values_has_no_value` (what t
 now, both ways), `s13_left::what_is_left_tests_that_no_name_has_two_values_as_the_language_does`
 (the text, and that it reads back and agrees with the map for three lists of pairs). Generated
 Rust is untouched (no change reaches codegen).
+
+Run (targeted, debug, capped): graph-compiler lib (69) and `sections` (856); graph `all`
+filtered `reactive_page target_rules rust book_examples` (124); graph-web `notebook flow
+page_example` (45); graph-codegen `targets` (132); cargo-graph `targets_compare` (58). Then
+merged `book-implementation-wip` (its question 154 came first: this one is 155). Not run: the
+full tiers.
