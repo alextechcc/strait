@@ -835,6 +835,16 @@ pub type Locals = FastMap<Sym, V>;
 /// A set hashed with [`FxHasher`].
 pub type FastSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
 
+/// Whether a struct of these pieces has the field `f` (`StructV::has_sym`).
+#[inline]
+pub fn pieces_have(pieces: &[Piece], f: Sym) -> bool {
+    pieces.iter().any(|p| match p {
+        Piece::Lit { lit, skip, .. } => lit.shape.slot(f).is_some() && (skip.is_empty() || !skip.contains(f.as_str())),
+        Piece::Given { name, .. } | Piece::Provided { name, .. } => *name == f,
+        Piece::Rule(_) => false,
+    })
+}
+
 pub struct StructV {
     pub pieces: Vec<Piece>,
     /// The term that stands for this struct when it is a value not known when compiling.
@@ -1178,11 +1188,7 @@ impl StructV {
     /// Whether the struct has the field `f` (its pieces' shapes, names compared as kept once).
     #[inline]
     pub fn has_sym(&self, f: Sym) -> bool {
-        self.pieces.iter().any(|p| match p {
-            Piece::Lit { lit, skip, .. } => lit.shape.slot(f).is_some() && (skip.is_empty() || !skip.contains(f.as_str())),
-            Piece::Given { name, .. } | Piece::Provided { name, .. } => *name == f,
-            Piece::Rule(_) => false,
-        })
+        pieces_have(&self.pieces, f)
     }
     /// The same definition, as a new value (nothing worked out yet).
     /// It is at the same place (book, "Identity"): a statement's value read by another

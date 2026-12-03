@@ -7,7 +7,7 @@
 //! shown. Nothing is decided from how a name is spelt.
 
 use super::eval::Ev;
-use super::val::{FastMap, FastSet, FxHasher, Lit, Piece, StructV, Sym, V};
+use super::val::{pieces_have, FastMap, FastSet, FxHasher, Lit, Piece, StructV, Sym, V};
 use super::Error;
 use graph_syntax::book as ast;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -45,11 +45,19 @@ pub struct Unused {
 /// The literals of a struct made of literals alone (nothing left to a copy, no given field),
 /// hashed after `h`; `false` when it is made of anything else.
 fn hash_lits(sv: &StructV, h: &mut FxHasher) -> bool {
+    hash_pieces(&sv.pieces, h)
+}
+
+/// `hash_lits` of a struct of these pieces (`StructV::names_key`).
+fn hash_pieces(pieces: &[Piece], h: &mut FxHasher) -> bool {
     use std::hash::Hasher;
     // (a given or provided field by its name: what is noted reads only the names)
-    let Some(key) = sv.names_key() else { return false };
-    for k in key {
-        h.write_usize(k);
+    for p in pieces {
+        match p {
+            Piece::Lit { lit, skip, .. } if skip.is_empty() => h.write_usize(lit.key),
+            Piece::Given { name, .. } | Piece::Provided { name, .. } => h.write_usize((name.id() as usize) << 1 | 1),
+            _ => return false,
+        }
     }
     h.write_usize(usize::MAX);
     true
@@ -155,9 +163,15 @@ impl Ev {
     /// `A: B` with both sides structs: which of `B`'s fields narrow `A`'s, and which of
     /// `A`'s fields `B` gives.
     pub fn note_refine(&mut self, left: &str, a: &Rc<StructV>, b: &Rc<StructV>) {
+        self.note_refine_pieces(left, a, &b.pieces)
+    }
+
+    /// `note_refine` where the right is a struct of the pieces `b` (braces met with a
+    /// definition as they are made, `make_struct`).
+    pub fn note_refine_pieces(&mut self, left: &str, a: &Rc<StructV>, b: &[Piece]) {
         // (a pair of definitions met again: noted already)
         let mut h = FxHasher::default();
-        if hash_lits(a, &mut h) && hash_lits(b, &mut h) && !self.unused.refines_noted.insert(std::hash::Hasher::finish(&h)) {
+        if hash_lits(a, &mut h) && hash_pieces(b, &mut h) && !self.unused.refines_noted.insert(std::hash::Hasher::finish(&h)) {
             return;
         }
         let fa = a.fields();
@@ -168,7 +182,7 @@ impl Ev {
             sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if ev.unused.own_keys.contains(&lit.key)))
         };
         let measured = own(self, a);
-        for p in &b.pieces {
+        for p in b {
             if let Piece::Lit { lit, .. } = p {
                 if !measured {
                     self.unused.not_measured.insert(lit.key);
@@ -187,7 +201,7 @@ impl Ev {
         }
         for p in &a.pieces {
             if let Piece::Lit { lit, .. } = p {
-                for f in lit.written.iter().filter(|f| b.has(f)) {
+                for f in lit.written.iter().filter(|f| pieces_have(b, Sym::of(f))) {
                     self.unused.given.insert((lit.key, f.clone()));
                 }
             }

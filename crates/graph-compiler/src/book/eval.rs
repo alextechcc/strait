@@ -2721,6 +2721,18 @@ impl Ev {
         r
     }
 
+    /// `eval` of braces `right` written right of `d: ` (`make_struct_on`).
+    fn eval_braces_on(&mut self, right: &ast::Expr, entries: &[ast::Entry], env: &Env, d: &Rc<StructV>, left: &ast::Expr, at: Span) -> R<(V, bool)> {
+        self.enter(right.span)?;
+        self.tail_here = false;
+        let mut r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.make_struct_on(right, entries, env, None, Some((d, left, at))));
+        self.leave();
+        if let Err(err) = &mut r {
+            self.tell_in_own_text(err, right.span);
+        }
+        r
+    }
+
     /// A warning when a name read beside `..x` is a field the copy brought in, and a name of
     /// the same spelling is outside the braces: the reader may take it for that one. (The
     /// name after `..` itself keeps its outer meaning, OPEN_QUESTIONS 101.)
@@ -3101,7 +3113,18 @@ impl Ev {
                 };
                 let b = if *op == ast::BinOp::Both {
                     let env_b = self.refined_env(&a, right, env)?;
-                    self.eval(right, &env_b)?
+                    match (&def, &right.kind) {
+                        // (`D: { … }`: met as the braces are made, when that is the meet)
+                        (Some(d), K::Struct { entries }) => {
+                            let d = d.clone();
+                            let (b, joined) = self.eval_braces_on(right, entries, &env_b, &d, left, e.span)?;
+                            if joined {
+                                return Ok(b);
+                            }
+                            b
+                        }
+                        _ => self.eval(right, &env_b)?,
+                    }
                 } else {
                     self.eval(right, env)?
                 };
@@ -3487,6 +3510,23 @@ impl Ev {
         env: &Env,
         group: Option<Rc<Group>>,
     ) -> R<V> {
+        self.make_struct_on(e, entries, env, group, None).map(|(v, _)| v)
+    }
+
+    /// `make_struct`, and with `on` (a definition `d` written left of these braces, `d: {
+    /// … }`, the left as written, and the place of the `:`): when the meet of `d` with the
+    /// braces is `d`'s pieces then the braces' piece, as `refine` makes it (`joins_braces`),
+    /// that meet is made at once, with no struct of the braces alone and nothing of the
+    /// long way of `meet` asked (DESIGN_OPTIMIZER §12.3, C). The second value says whether
+    /// it was: otherwise the value is the braces, for the caller to meet with `d`.
+    pub(crate) fn make_struct_on(
+        &mut self,
+        e: &ast::Expr,
+        entries: &[ast::Entry],
+        env: &Env,
+        group: Option<Rc<Group>>,
+        on: Option<(&Rc<StructV>, &ast::Expr, Span)>,
+    ) -> R<(V, bool)> {
         let lit = self.lit(e, entries, env)?;
         let group = group.unwrap_or_default();
         // (rules alone in braces that are a piece of the struct around, `self[k: …]: …`, read
@@ -3666,16 +3706,21 @@ impl Ev {
                 copied: false,
             });
         }
+        if let Some((d, left, at)) = on {
+            if pieces.len() == 1 && lit_rc.whole.is_empty() && lit_rc.copies.is_empty() && lit_rc.rules.is_empty() && self.joins_braces(d, &lit_rc)? {
+                return self.def_with_braces(d, pieces, left, at).map(|v| (v, true));
+            }
+        }
         let made = StructV::new(pieces, None, &self.made);
         *made.place.borrow_mut() = copied_place;
         // a value the event runtime runs, one step ago: as it was then (`inputs.rs`)
         if let (Some(c), Some(true)) = (&copied_struct, self.ins.as_ref().map(|i| !i.pasts.is_empty() || i.finding.is_some())) {
             if let Some(was) = self.as_it_was(&made, c, &lit_rc.written)? {
-                return Ok(was);
+                return Ok((was, false));
             }
         }
         if lit_rc.whole.is_empty() {
-            return Ok(V::Struct(made));
+            return Ok((V::Struct(made), false));
         }
         // what the braces say of a member that is the struct itself (`self: X`) they say of the
         // struct: `X` is one more piece of it, its braces read inside these, with the same
@@ -3692,7 +3737,64 @@ impl Ev {
             let right = self.quoted_of(&st.right);
             v = self.refine_named(v, x, st.span, |_| (left, right, false))?;
         }
-        Ok(v)
+        Ok((v, false))
+    }
+
+    /// Whether `d: { … }`, `d` a struct and the braces the one literal `lit` (no copy, rule
+    /// or `self`), is met by `refine` as `d`'s pieces then the braces' piece, with no check
+    /// of the long way of `meet` (`meet_inner`) deciding otherwise: neither side a template
+    /// nor a set that writes `has` (`setkinds.rs`), `d` no set of lists (`listsets.rs`,
+    /// `classify`), the braces saying something, no piece of `d` the braces' own, and
+    /// nothing read from an export, a host or the event runtime.
+    fn joins_braces(&mut self, d: &Rc<StructV>, lit: &Rc<Lit>) -> R<bool> {
+        if self.export_reads.is_some() || self.ins.is_some() || self.vol_on() || self.for_rust {
+            return Ok(false);
+        }
+        if d.pieces.is_empty() || d.inst.get().is_some() || !d.refines.borrow().is_empty() {
+            return Ok(false);
+        }
+        if lit.stmts.is_empty() && lit.conds.is_empty() {
+            return Ok(false);
+        }
+        if lit.written.contains("has") || super::opfields::written_field(d, "has") || super::templates::is_template(d) {
+            return Ok(false);
+        }
+        // (`d` says nothing the braces do not: `meet_inner` gives the braces as they are)
+        let says_nothing = d.pieces.iter().all(|p| match p {
+            Piece::Lit { lit, .. } => lit.stmts.is_empty() && lit.conds.is_empty() && lit.copies.is_empty(),
+            _ => false,
+        });
+        if says_nothing || d.pieces.iter().any(|p| matches!(p, Piece::Lit { lit: l, .. } if l.key == lit.key)) {
+            return Ok(false);
+        }
+        if d.only_field("len") || self.struct_is_list(d)? {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// `d: { … }` met as `refine` meets them when `joins_braces` holds: `d`'s pieces, then
+    /// `braces` (the braces' one piece), with the `:` kept (`StructV::refines`). One step of
+    /// the budget, as the meet's.
+    fn def_with_braces(&mut self, d: &Rc<StructV>, braces: Vec<Piece>, left: &ast::Expr, span: Span) -> R<V> {
+        self.spend_step(span)?;
+        let left_q = self.quoted_of(left);
+        self.note_refine_pieces(&left_q, d, &braces);
+        let mid = d.pieces.len();
+        let mut pieces = Vec::with_capacity(mid + braces.len());
+        pieces.extend(d.pieces.iter().cloned());
+        pieces.extend(braces);
+        let end = pieces.len();
+        let m = StructV::new(pieces, None, &self.made);
+        if let Some(p) = self.thing_place(d) {
+            *m.place.borrow_mut() = Some(p);
+        }
+        let right = self.key_of(None, "`{ … }`");
+        let mut refines = m.refines.borrow_mut();
+        refines.reserve_exact(1);
+        refines.push(super::val::Refine { start: 0, mid, end, left: left_q, at: span, braces: true, right });
+        drop(refines);
+        Ok(V::Struct(m))
     }
 
     /// The fields of `sv` that a copy of it (`{ ..sv, … }` writing `written`) has with the
