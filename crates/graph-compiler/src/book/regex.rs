@@ -227,8 +227,10 @@ fn reach(d: &Rc<dense::DFA<Vec<u32>>>, s: StateID) -> Option<(bool, bool)> {
     }
     let acc = |x: StateID| d.is_match_state(d.next_eoi_state(x));
     let (mut some, mut every) = (false, true);
-    let mut seen: HashSet<StateID> = HashSet::from([s]);
+    let mut seen: FastSet<StateID> = FastSet::default();
+    seen.insert(s);
     let mut todo = vec![s];
+    let bytes = joint_classes(d, d);
     while let Some(x) = todo.pop() {
         if acc(x) {
             some = true;
@@ -241,7 +243,7 @@ fn reach(d: &Rc<dense::DFA<Vec<u32>>>, s: StateID) -> Option<(bool, bool)> {
         if d.is_dead_state(x) {
             continue;
         }
-        for byte in 0..=255u8 {
+        for &byte in &bytes {
             let y = d.next_state(x, byte);
             if seen.insert(y) {
                 if seen.len() > MAX_PAIRS {
@@ -293,9 +295,10 @@ fn exists(a: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
     let cfg = start::Config::new().anchored(Anchored::Yes);
     let (sa, sb) = (da.start_state(&cfg).ok()?, db.start_state(&cfg).ok()?);
     let acc = |d: &dense::DFA<Vec<u32>>, s: StateID| d.is_match_state(d.next_eoi_state(s));
-    let mut seen: HashSet<(StateID, StateID)> = HashSet::new();
+    let mut seen: FastSet<(StateID, StateID)> = FastSet::default();
     let mut todo = vec![(sa, sb)];
     seen.insert((sa, sb));
+    let bytes = joint_classes(&da, &db);
     while let Some((x, y)) = todo.pop() {
         if want(acc(&da, x), acc(&db, y)) {
             return Some(true);
@@ -307,7 +310,7 @@ fn exists(a: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
         {
             continue;
         }
-        for byte in 0..=255u8 {
+        for &byte in &bytes {
             let p = (da.next_state(x, byte), db.next_state(y, byte));
             if seen.insert(p) {
                 if seen.len() > MAX_PAIRS {
@@ -318,6 +321,14 @@ fn exists(a: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
         }
     }
     Some(false)
+}
+
+/// One byte of each class the two automata both tell apart (`ByteClasses`): two bytes of
+/// the same class in each go to the same states, so stepping one of them is stepping both.
+fn joint_classes(a: &dense::DFA<Vec<u32>>, b: &dense::DFA<Vec<u32>>) -> Vec<u8> {
+    let (ca, cb) = (a.byte_classes(), b.byte_classes());
+    let mut seen: FastSet<(u8, u8)> = FastSet::default();
+    (0..=255u8).filter(|&x| seen.insert((ca.get(x), cb.get(x)))).collect()
 }
 
 /// Whether some text is in both patterns (`None`: the automata are too large to look through).
