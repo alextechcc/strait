@@ -307,7 +307,7 @@ fn tops_of(text: &str) -> Rc<Vec<(usize, usize, String)>> {
         for it in &p.items {
             if let ast::Item::Statement(st) = it {
                 if let Some(n) = st.left.as_name() {
-                    out.push((st.span.start().line, st.span.end().line, n.name.clone()));
+                    out.push((st.span.start().line, st.span.end().line, n.name.to_string()));
                 }
             }
         }
@@ -397,7 +397,7 @@ impl Ev {
             // a name of a set, not of one value that happens to be made the same way
             if let Some(s) = found {
                 if !self.known_data(&s) {
-                    return Some(d.name.clone());
+                    return Some(d.name.to_string());
                 }
             }
         }
@@ -455,7 +455,7 @@ fn chain_names(e: &ast::Expr, out: &mut Vec<String>) {
             chain_names(left, out);
             chain_names(right, out);
         }
-        ast::ExprKind::Name(n) => out.push(n.name.clone()),
+        ast::ExprKind::Name(n) => out.push(n.name.to_string()),
         _ => {}
     }
 }
@@ -818,7 +818,7 @@ impl Lay {
                 self.rows.push(Row { indent, path: path.into(), key, pos, text: "{".into(), field, ..Row::default() });
                 let mut last: Option<(bool, Role)> = None;
                 for f in ordered(fs) {
-                    let p = if path.is_empty() { f.name.clone() } else { format!("{path}.{}", f.name) };
+                    let p = if path.is_empty() { f.name.to_string() } else { format!("{path}.{}", f.name) };
                     let at = self.rows.len();
                     let note = FieldNote {
                         role: f.role,
@@ -831,7 +831,7 @@ impl Lay {
                             _ => None,
                         },
                     };
-                    self.value(&f.value, indent + 1, &p, Some(f.name.clone()), None, Some(note), false);
+                    self.value(&f.value, indent + 1, &p, Some(f.name.to_string()), None, Some(note), false);
                     let group = (f.library, f.role == Role::Computed);
                     let divider = match last {
                         Some((lib, _)) if !lib && f.library => Some("library"),
@@ -1535,7 +1535,7 @@ impl Ev {
         let known = !unknown(&node, &mut waits_for) && !matches!(node, Node::Set { .. });
         // the header names the inputs of its own that it waits for, else whatever it waits for
         let inputs: Vec<String> = match &node {
-            Node::Struct(fs) => fs.iter().filter(|f| f.role == Role::Input).map(|f| f.name.clone()).collect(),
+            Node::Struct(fs) => fs.iter().filter(|f| f.role == Role::Input).map(|f| f.name.to_string()).collect(),
             _ => vec![],
         };
         let own: Vec<String> = waited.iter().filter(|w| inputs.contains(w)).cloned().collect();
@@ -1568,10 +1568,10 @@ impl Ev {
             for st in &lit.stmts {
                 let ast::Left::Pattern(pt) = &st.left else { continue };
                 for n in pt.names() {
-                    if skip.contains(&n.name) || said.iter().any(|(m, _, _): &(String, String, usize)| *m == n.name) {
+                    if skip.contains(n.name.as_str()) || said.iter().any(|(m, _, _): &(String, String, usize)| *m == n.name) {
                         continue;
                     }
-                    said.push((n.name.clone(), one_line(&st.right), st.span.start().line));
+                    said.push((n.name.to_string(), one_line(&st.right), st.span.start().line));
                 }
             }
             out.push(FlowStep { place: Place { line: tops_line(&at), ..at }, said, from: vec![], narrows: vec![] });
@@ -1592,14 +1592,14 @@ impl Ev {
             chain_parts(&st.right, &mut parts);
             for p in &parts {
                 if let ast::ExprKind::Name(n) = &p.kind {
-                    out.push(n.name.clone());
+                    out.push(n.name.to_string());
                 }
             }
             for p in &parts {
                 if let ast::ExprKind::Struct { entries } = &p.kind {
                     for e in entries {
                         if let ast::Entry::Copy { from: ast::Expr { kind: ast::ExprKind::Name(n), .. }, .. } = e {
-                            out.push(n.name.clone());
+                            out.push(n.name.to_string());
                         }
                     }
                 }
@@ -1770,7 +1770,7 @@ fn fill_waits(ev: &mut Ev, n: &mut Node, syms: &HashMap<crate::value::TermId, St
             }
             Node::Struct(fs) => {
                 for f in fs {
-                    let p = if path.is_empty() { f.name.clone() } else { format!("{path}.{}", f.name) };
+                    let p = if path.is_empty() { f.name.to_string() } else { format!("{path}.{}", f.name) };
                     terms(&f.value, &p, out);
                 }
             }
@@ -1824,7 +1824,7 @@ fn fill_waits(ev: &mut Ev, n: &mut Node, syms: &HashMap<crate::value::TermId, St
             }
             Node::Struct(fs) => {
                 for f in fs.iter_mut() {
-                    let p = if path.is_empty() { f.name.clone() } else { format!("{path}.{}", f.name) };
+                    let p = if path.is_empty() { f.name.to_string() } else { format!("{path}.{}", f.name) };
                     fill(ev, &mut f.value, &p, named, syms, all);
                 }
             }

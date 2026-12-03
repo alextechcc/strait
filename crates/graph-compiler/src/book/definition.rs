@@ -272,7 +272,7 @@ pub fn noted_uses(src: &str, files: Files) -> Result<Vec<NotedUse>, String> {
         }
         let s = name.span.start();
         let definition = ev.definition(t, f, &program);
-        out.push(NotedUse { name: name.name.clone(), line: s.line, col: s.column, up: *up, definition });
+        out.push(NotedUse { name: name.name.to_string(), line: s.line, col: s.column, up: *up, definition });
     }
     ev.restore(saved);
     out.sort_by_key(|u| (u.line, u.col));
@@ -935,7 +935,7 @@ impl Ev {
                 name, top: true, ..
             } => {
                 let mut d = from_syntax(target, frames, program);
-                if let Some(i) = self.by_name.get(&name.name).copied() {
+                if let Some(i) = self.by_name.get(name.name.as_str()).copied() {
                     if !self.defs[i].lib {
                         d.places = self.def_places(i);
                     }

@@ -21,8 +21,8 @@ fn names(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for s in p.statements() {
         if let Some(n) = s.left.as_name() {
-            if !out.contains(&n.name) {
-                out.push(n.name.clone());
+            if !out.iter().any(|q: &String| *q == n.name) {
+                out.push(n.name.to_string());
             }
         }
     }

@@ -1038,8 +1038,11 @@ fix does. Built on `eval-speed`: spreads of known lists, meets with `_`, scalar 
 and `[Str; _]` decided at once, prefix sets against one text (the prelude's parse 100.1 → 71.3
 M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
 
-1. Shapes and slots: names resolved once where written (A), structs with slot vectors (B),
-   interned field names (J).
+1. ~~Shapes and slots~~: built on branch `eval-core-1` (DESIGN_OPTIMIZER §12.5): names kept
+   once (`Sym`), literal shapes, memo keys of two numbers, scopes looked through by number;
+   the prelude's parse −14% instructions (−31% with a rule's owner found once), lexing −12%,
+   the lints −3 to −6%. Not built (§12.5 says why): a slot vector by a struct's own slots,
+   names resolved to (depth, slot) where written.
 2. Expressions compiled to closures once a literal is used (G), falling back to `eval` where a
    value is a set of many.
 3. One struct a use of a definition (C), facts by construction for declared sets (D), struct
@@ -1049,7 +1052,7 @@ M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
    outside an `Rc` (H).
 
 Each stage lowers the ceiling of `parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`
-(80 M steps now).
+(45 M steps now; 39.5 M taken).
 
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 

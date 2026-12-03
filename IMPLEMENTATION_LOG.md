@@ -9220,6 +9220,61 @@ No computation was redesigned: each is still a narrowed struct read for its answ
   cargo-graph `targets_compare error_corpus examples layout tree_sitter` (the corpus needed no
   update); graph-web `notebook todomvc flow inspect definition page_example`.
 
+## 2026-12-03 — The evaluator's core, stage 1: names kept once, shapes (branch `eval-core-1`; DESIGN_OPTIMIZER §12.5)
+
+Stage 1 of §12.4 (A, B, J), each part kept only where it measured as a win. No definition's
+meaning changed and no library field is answered natively; the steps are the same.
+
+- **Names kept once** (J): `ast::Name::name` is a `Sym` (`graph-syntax/src/book/sym.rs`): one
+  copy of each spelling, compared and hashed as a number, read as its text, ordered as its
+  text. The rest of the workspace was changed mechanically where a name was cloned into a
+  `String` or looked up in a set of texts.
+- **A literal's shape** (A, B): `Lit::shape`, its names in slot order with the statements about
+  each; `Lit::syms`. Reading a field goes straight to its statements; `has`, `written_field`,
+  `only_field`, `one_statement_only`, `statements_each_pieces`, `says_alone` and the noted reads
+  (`unused.rs`) compare numbers.
+- **Memo keys of two numbers** (B): `MKey` (the field's `Sym`, the char of the way it was read)
+  in `Memo`, `FieldWork`, `fields_working`, `active`, `arm_memo`; given and provided pieces,
+  tail reads, pattern binds and `Locals` hold `Sym`s; a braces' names have their `Sym`s
+  (`Group::syms`, changed only through `set_names` and `add_name`).
+- **A rule's owner found once**: `rule_of` looked for the definition holding the rule
+  (`definition_holding`) at every struct made with rules in its braces, by comparing lines and
+  columns with every definition's; a column in a long line is a count of its chars, and the
+  prelude's parse has its input on one line: 20% of its instructions (perf, sampled by
+  instructions, at 6d53ae5c). Kept by the rule (`Ev::rule_owners`).
+- Tried and dropped: a struct holding (weakly) the scope of its braces made last (no fewer
+  instructions, heap +6%). Not built: a slot vector by a struct's own slots, and names
+  resolved to (depth, slot) where they are written (DESIGN_OPTIMIZER §12.5 says why).
+
+**Measured** (release, each run in the capped scope, two runs alternated, the machine shared
+with other builds: instructions are exact, times and cycles vary by a few percent; "before" is
+book-implementation-wip at f99f05a7, "after" this branch merged with it; inputs as at
+f99f05a7):
+
+| | before | after |
+| --- | --- | --- |
+| `parse.graph` on the whole prelude (308 statements) | 39.5 M steps, 149.8 G instructions, 74.1–75.7 G cycles, 14.2–15.6 s, heap 696 MB, RSS 775 MB | 39.5 M steps, 103.5 G (−31%; about −14% without the rule owners' 30 G), 60.5–62.7 G cycles (−18%), 11.3–11.8 s, heap 688 MB, RSS 759 MB |
+| lex 60,000 chars (`lex.graph`, 13,900 tokens) | 8.22 M steps, 27.0 G, 11.6–12.3 G cycles, 2.26–2.39 s, heap 66 MB | 8.22 M steps, 23.7 G (−12%), 10.8–11.1 G cycles (−8%), 2.10–2.14 s, heap 65 MB |
+| `cargo graph lint` of `x: 1 + 2;` | 115.9 M, 12–19 ms | 112.9 M (−3%), 12–16 ms |
+| the same with `include "html.graph"` | 1,474 M, 643–654 M cycles, 131–134 ms | 1,392 M (−6%), 603–608 M cycles (−7%), 124 ms |
+| `cargo graph lint` of TodoMVC | 11.58 G, 4.77–5.00 G cycles, 0.94–0.99 s | 11.14 G (−4%), 4.53 G cycles (−6%), 0.89 s |
+
+About half of what §12.3 expected of A, B and J: what is left of a step's cost is the
+bookkeeping around a field, twin keys and checks, meets and allocation (C to F, I).
+
+**The ceiling** (`parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`): 80 → 45 M
+steps (39.5 M now: the branches since `eval-speed` took the steps off; this one makes a step
+cheaper, not fewer).
+
+**Tests** (targeted, each capped, after merging book-implementation-wip at f99f05a7): graph-syntax
+(all, with `sym.rs`'s own); graph-compiler lib (68) and `sections` (847); the slow
+`parse_graph_reads_the_prelude_within_its_cost` (13.5 s debug, under the new 45 M),
+`parse_graph_reads_itself` (56 s), `parse_graph_coverage` (324 s), `tooling::slow::names_coverage`
+(109 s) and `speed::slow::` (3), each with one thread; graph `all` filtered `book_examples event
+optimizer` (179) and `rust` (180); graph-html (21 + 33) with its slow ones (16); graph-codegen
+`targets` (132, every target byte-identical); cargo-graph `targets_compare examples` (64);
+graph-web `todomvc notebook inspect` (34). Not run: the full tiers.
+
 ## 2026-12-03 — The prelude split into files, and the list members (branch `prelude-split`)
 
 The designer: "the prelude should have the conveniences. I think the prelude should be split
@@ -9253,7 +9308,7 @@ section).
   test that named `graphlang.graph` for a definition now names its file
   (`prelude/numbers.graph` for `Int32`, `prelude/text.graph` for `join` and `Html`).
 - **`parse.graph` reading the prelude** is now a file at a time
-  (`parse_graph_reads_the_prelude_within_its_cost`, 40 million steps a file). Each file read
+  (`parse_graph_reads_the_prelude_within_its_cost`, 15 million steps a file). Each file read
   in a process of its own (`textbench`, debug build), peak resident memory: `graphlang.graph`
   27 MB, `sets` 43 MB, `numbers` 217 MB, `floats` 199 MB, `operators` 211 MB, `lists` 73 MB,
   `text` 64 MB, `structs` 51 MB, `program` 108 MB, `postlude.graph` 116 MB; about 17 s in all
@@ -9280,3 +9335,4 @@ section).
   examples layout tree_sitter` (the corpus's one change is the new "did you mean" for
   `length`); graph-web `notebook definition docs library inspect tools book`; graph-lsp;
   graph-repl's completion.
+||||||| f99f05a7

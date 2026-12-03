@@ -237,7 +237,7 @@ impl Ev {
             None => {
                 let mut f2 = f.clone();
                 f2.clauses[0].list = ast::Expr {
-                    kind: ast::ExprKind::Name(ast::Name { name: PARTS.to_string(), span: f2.clauses[0].list.span }),
+                    kind: ast::ExprKind::Name(ast::Name { name: graph_syntax::book::Sym::from(PARTS.to_string()), span: f2.clauses[0].list.span }),
                     span: f2.clauses[0].list.span,
                 };
                 let e = Rc::new(ast::Expr { kind: ast::ExprKind::ListFor(f2), span: walk.span });
@@ -266,7 +266,7 @@ impl Ev {
         }
         let parts = self.make_list(lists, None);
         let mut names = super::val::Locals::default();
-        names.insert(PARTS.to_string(), parts);
+        names.insert(graph_syntax::book::Sym::new(&PARTS), parts);
         let env2 = push(env, Frame::Local(names));
         self.eval(&reads, &env2)
     }

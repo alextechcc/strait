@@ -88,7 +88,7 @@ impl Ev {
         let rule = Rc::new(RuleV {
             names: src,
             key: AstRef(pattern as *const ast::Pattern),
-            name: k.name.clone(),
+            name: k.name.to_string(),
             value: AstRef(&items[1] as *const ast::Expr),
             env: env.clone(),
             span,
@@ -115,19 +115,30 @@ impl Ev {
             ast::PatternKind::Name(n) => n.name.clone(),
             ast::PatternKind::Within { pattern, .. } => match &pattern.kind {
                 ast::PatternKind::Name(n) => n.name.clone(),
-                _ => String::new(),
+                _ => graph_syntax::book::Sym::from(String::new()),
             },
-            _ => String::new(),
+            _ => graph_syntax::book::Sym::from(String::new()),
         };
         // (the key taken apart by `walk`, as an arm takes its value, unless it is one name, or
         // one name narrowed, that reads nothing around)
         let whole_name = !name.is_empty() && !self.pattern_reads(&name, env)?;
         let span = rule.span;
-        let owner = self.definition_holding(span);
+        // (the same for every struct the braces make: asked once a rule, by where it is
+        // written; finding it compares the rule's place with every definition's)
+        let at = span.byte_range();
+        let key = (rule as *const ast::Rule as usize, at.start, at.end);
+        let owner = match self.rule_owners.get(&key) {
+            Some(o) => o.clone(),
+            None => {
+                let o = self.definition_holding(span);
+                self.rule_owners.insert(key, o.clone());
+                o
+            }
+        };
         Ok(Rc::new(RuleV {
             names,
             key: AstRef(&rule.key as *const ast::Pattern),
-            name: if whole_name { name } else { String::new() },
+            name: if whole_name { name.to_string() } else { String::new() },
             value: AstRef(&rule.value as *const ast::Expr),
             env: env.clone(),
             span,
@@ -236,7 +247,7 @@ impl Ev {
                 m.insert(n, v);
             }
         } else {
-            m.insert(r.name.clone(), key);
+            m.insert(graph_syntax::book::Sym::new(&r.name), key);
         }
         let env = match (&r.whole, this) {
             (Some(group), Some(this)) => push_struct(&r.env, &group, &this),
@@ -1073,28 +1084,28 @@ pub(crate) fn rule_reads_written(body: &ast::Expr, key: &ast::Pattern, owner: &s
         }
     }
     if let Some(n) = whole_name(key) {
-        keys.push(n.name.clone());
+        keys.push(n.name.to_string());
     }
     if let Some((r, c)) = list_tail(key) {
-        tails.push((r.name.clone(), c));
+        tails.push((r.name.to_string(), c));
     }
     loop {
         let before = keys.len() + tails.len();
         body.each(&mut |e| {
             let ast::ExprKind::Match { subject, arms } = &e.kind else { return };
             let ast::ExprKind::Name(s) = &subject.kind else { return };
-            if !keys.contains(&s.name) {
+            if !keys.iter().any(|q| *q == s.name) {
                 return;
             }
             for a in arms {
                 if let Some(m) = whole_name(&a.pattern) {
-                    if !keys.contains(&m.name) {
-                        keys.push(m.name.clone());
+                    if !keys.iter().any(|q| *q == m.name) {
+                        keys.push(m.name.to_string());
                     }
                 }
                 if let Some((r, c)) = list_tail(&a.pattern) {
                     if !tails.iter().any(|(t, _)| *t == r.name) {
-                        tails.push((r.name.clone(), c));
+                        tails.push((r.name.to_string(), c));
                     }
                 }
             }
@@ -1110,7 +1121,7 @@ pub(crate) fn rule_reads_written(body: &ast::Expr, key: &ast::Pattern, owner: &s
             let c = match &index.kind {
                 // `fib[n - 2]`
                 ast::ExprKind::Binary { op: ast::BinOp::Sub, left, right, .. } => match (&left.kind, &right.kind) {
-                    (ast::ExprKind::Name(k), ast::ExprKind::Number(c)) if keys.contains(&k.name) && c.suffix.is_none() => {
+                    (ast::ExprKind::Name(k), ast::ExprKind::Number(c)) if keys.iter().any(|q| *q == k.name) && c.suffix.is_none() => {
                         c.text.replace('_', "").parse::<i128>().ok()
                     }
                     _ => None,
@@ -1119,7 +1130,7 @@ pub(crate) fn rule_reads_written(body: &ast::Expr, key: &ast::Pattern, owner: &s
                 ast::ExprKind::Name(r) => tails.iter().find(|(t, _)| *t == r.name).map(|(_, c)| *c),
                 // `monitor[steps[2..]]`
                 ast::ExprKind::Slice { base: list, from: Some(from), to: None } => match (&list.kind, &from.kind) {
-                    (ast::ExprKind::Name(k), ast::ExprKind::Number(c)) if keys.contains(&k.name) && c.suffix.is_none() => {
+                    (ast::ExprKind::Name(k), ast::ExprKind::Number(c)) if keys.iter().any(|q| *q == k.name) && c.suffix.is_none() => {
                         c.text.replace('_', "").parse::<i128>().ok()
                     }
                     _ => None,
@@ -1156,7 +1167,7 @@ impl Ev {
             return Ok(None);
         }
         let mut m = Locals::default();
-        m.insert(r.name.clone(), r.names.clone());
+        m.insert(graph_syntax::book::Sym::new(&r.name), r.names.clone());
         let env2 = push(&r.env, Frame::Local(m));
         let v = self.eval(r.value.get(), &env2)?;
         let v = match v {

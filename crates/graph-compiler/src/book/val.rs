@@ -9,6 +9,7 @@
 
 use crate::value::{Desc, TermId, Value};
 use graph_syntax::book as ast;
+pub use graph_syntax::book::Sym;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap};
@@ -331,13 +332,124 @@ pub struct Lit {
     /// Whether it writes an `id` in the braces of a field (`strict.rs`, `writes_place_id`):
     /// 0 not asked yet, 1 no, 2 yes.
     pub place_id: std::cell::Cell<u8>,
+    /// Its shape (DESIGN_OPTIMIZER §12, A and B): the names it writes, kept once, each with
+    /// the statements about it, made with the literal.
+    pub shape: Shape,
+    /// `written`, kept once (shared with the braces' `Group` that has only these names).
+    pub syms: Rc<SymSet>,
+}
+
+/// What a literal writes (`Lit::shape`): each name it writes once (`Sym`), in the order its
+/// statements first write them (a name's slot), and for each, the statements of `stmts` about
+/// it in the order they are written. Reading a field finds its slot by comparing names as
+/// numbers and goes straight to its statements.
+#[derive(Default)]
+pub struct Shape {
+    pub names: Vec<Sym>,
+    pub about: Vec<smallvec::SmallVec<[u32; 2]>>,
+    /// (a long literal's slots, by name: most literals write a few names, looked along)
+    index: Option<FastMap<Sym, u32>>,
+}
+
+/// The most names a shape looks along before it keeps a table of its slots.
+const SHAPE_FEW: usize = 12;
+
+impl Shape {
+    /// The shape of the statements `stmts` (each about the names its left makes).
+    pub fn of(stmts: &[Rc<ast::Statement>]) -> Shape {
+        let mut sh = Shape::default();
+        for (i, st) in stmts.iter().enumerate() {
+            let ast::Left::Pattern(p) = &st.left else { continue };
+            for n in p.names() {
+                let k = match sh.names.iter().position(|x| *x == n.name) {
+                    Some(k) => k,
+                    None => {
+                        sh.names.push(n.name);
+                        sh.about.push(smallvec::SmallVec::new());
+                        sh.names.len() - 1
+                    }
+                };
+                if sh.about[k].last() != Some(&(i as u32)) {
+                    sh.about[k].push(i as u32);
+                }
+            }
+        }
+        if sh.names.len() > SHAPE_FEW {
+            sh.index = Some(sh.names.iter().enumerate().map(|(k, n)| (*n, k as u32)).collect());
+        }
+        sh
+    }
+    /// The slot of the name `f`, when the literal writes it.
+    #[inline]
+    pub fn slot(&self, f: Sym) -> Option<usize> {
+        match &self.index {
+            Some(m) => m.get(&f).map(|k| *k as usize),
+            None => self.names.iter().position(|x| *x == f),
+        }
+    }
+    /// The statements about `f`, by their place in `stmts` (none when it writes no `f`).
+    #[inline]
+    pub fn about(&self, f: Sym) -> &[u32] {
+        match self.slot(f) {
+            Some(k) => &self.about[k],
+            None => &[],
+        }
+    }
+}
+
+/// A set of names compared as kept once (`Sym`): a short list looked along, a hash table once
+/// it is long.
+#[derive(Default, Clone)]
+pub struct SymSet {
+    list: Vec<Sym>,
+    map: Option<FastSet<Sym>>,
+}
+
+impl SymSet {
+    pub fn of_names<'a>(names: impl IntoIterator<Item = &'a String>) -> SymSet {
+        let mut s = SymSet::default();
+        for n in names {
+            s.insert(Sym::new(n));
+        }
+        s
+    }
+    #[inline]
+    pub fn contains(&self, n: Sym) -> bool {
+        match &self.map {
+            Some(m) => m.contains(&n),
+            None => self.list.contains(&n),
+        }
+    }
+    pub fn insert(&mut self, n: Sym) -> bool {
+        if self.contains(n) {
+            return false;
+        }
+        self.list.push(n);
+        match &mut self.map {
+            Some(m) => {
+                m.insert(n);
+            }
+            None if self.list.len() > SHAPE_FEW => self.map = Some(self.list.iter().copied().collect()),
+            None => {}
+        }
+        true
+    }
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
 }
 
 /// The names of one scope of braces: those written, copied in, and those of the other pieces
 /// of the same definition.
 pub struct Group {
     /// (shared with the literal that wrote them while no other piece adds to them)
+    /// Changed only through `set_names` and `add_name`, which keep `syms` the same names.
     pub names: RefCell<Rc<BTreeSet<String>>>,
+    /// The same names, kept once (`Sym`): what a name read is looked for in (`meaning`).
+    pub syms: RefCell<Rc<SymSet>>,
     /// The names that are names here only because `..` copied them (no piece writes them),
     /// each with the braces and the place of its `..` among their copies: read beside the copy
     /// where a name of the same spelling is outside the braces, they warn (`lint_copied_name`).
@@ -356,13 +468,36 @@ impl Default for Group {
     /// (no names, shared: every change to a group's names is a copy on write, `Rc::make_mut`,
     /// and most braces put their literal's names in at once)
     fn default() -> Group {
-        thread_local!(static NONE: Rc<BTreeSet<String>> = Rc::new(BTreeSet::new()));
+        thread_local!(static NONE: (Rc<BTreeSet<String>>, Rc<SymSet>) = (Rc::new(BTreeSet::new()), Rc::new(SymSet::default())));
         Group {
-            names: RefCell::new(NONE.with(|n| n.clone())),
+            names: RefCell::new(NONE.with(|n| n.0.clone())),
+            syms: RefCell::new(NONE.with(|n| n.1.clone())),
             copied: RefCell::new(BTreeMap::new()),
             kept_out: RefCell::new(Vec::new()),
             around: RefCell::new(None),
         }
+    }
+}
+
+impl Group {
+    /// The braces' names are `names`, kept once as `syms` (shared with what wrote them).
+    pub fn set_names(&self, names: Rc<BTreeSet<String>>, syms: Rc<SymSet>) {
+        *self.names.borrow_mut() = names;
+        *self.syms.borrow_mut() = syms;
+    }
+    /// `n` is one more name of the braces; whether it was not one already.
+    pub fn add_name(&self, n: &str) -> bool {
+        if self.names.borrow().contains(n) {
+            return false;
+        }
+        Rc::make_mut(&mut self.names.borrow_mut()).insert(n.to_string());
+        Rc::make_mut(&mut self.syms.borrow_mut()).insert(Sym::new(n));
+        true
+    }
+    /// Whether `n` is a name of the braces.
+    #[inline]
+    pub fn has_name(&self, n: Sym) -> bool {
+        self.syms.borrow().contains(n)
     }
 }
 
@@ -379,11 +514,11 @@ pub enum Piece {
         copied: bool,
     },
     /// A field whose value is already worked out (a given field copied from a value).
-    Given { name: String, val: V },
+    Given { name: Sym, val: V },
     /// A field the library's provided part works out from the other fields of the same value
     /// (section 10: what cannot be said in the language, such as splitting a text).
     Provided {
-        name: String,
+        name: Sym,
         op: super::library::ProvidedOp,
     },
     /// A rule: `{ k: T for k in S }` with `S` a set of names that cannot be listed (`Str`,
@@ -437,15 +572,50 @@ pub enum Slot {
     Failed(Box<super::Error>),
 }
 
-/// A struct's fields worked out, by their memo keys (`memo_key_of`): a short vector while
-/// there are few (most structs have a few fields: no hash table to make, and a look along a
-/// few short keys is as quick as hashing one), a hash table once there are many.
+/// A memo key: the name of a field, kept once, and the char of the way it was read
+/// (`Ev::memo_key`, `Ev::rust_prefix`; 0 for none: kept for every way). Compared as two numbers.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MKey {
+    pub field: Sym,
+    pub prefix: u8,
+}
+
+impl MKey {
+    #[inline]
+    pub fn new(prefix: u8, field: Sym) -> MKey {
+        MKey { field, prefix }
+    }
+    /// The key kept for every way to read.
+    #[inline]
+    pub fn plain(field: Sym) -> MKey {
+        MKey { field, prefix: 0 }
+    }
+    /// The key spelt `k`: a char below 8 then the name, or the name alone.
+    pub fn from_text(k: &str) -> MKey {
+        match k.as_bytes().first() {
+            Some(&c) if c < 8 => MKey::new(c, Sym::of(&k[1..])),
+            _ => MKey::plain(Sym::of(k)),
+        }
+    }
+    /// The key as it is spelt: the char of the way it was read (if any), then the name.
+    pub fn text(&self) -> std::borrow::Cow<'static, str> {
+        if self.prefix == 0 {
+            std::borrow::Cow::Borrowed(self.field.as_str())
+        } else {
+            std::borrow::Cow::Owned(format!("{}{}", self.prefix as char, self.field))
+        }
+    }
+}
+
+/// A struct's fields worked out, by their memo keys (`MKey`): a short vector while there are
+/// few (most structs have a few fields: no hash table to make, and a look along a few keys,
+/// each two numbers, is as quick as hashing one), a hash table once there are many.
 #[derive(Default)]
 pub struct Memo(MemoKind);
 
 enum MemoKind {
-    Few(Vec<(Rc<str>, Slot)>),
-    Many(FastMap<Rc<str>, Slot>),
+    Few(Vec<(MKey, Slot)>),
+    Many(FastMap<MKey, Slot>),
 }
 
 impl Default for MemoKind {
@@ -459,12 +629,12 @@ const MEMO_FEW: usize = 24;
 
 /// The entries of a memo, in no order.
 pub enum MemoIter<'a> {
-    Few(std::slice::Iter<'a, (Rc<str>, Slot)>),
-    Many(std::collections::hash_map::Iter<'a, Rc<str>, Slot>),
+    Few(std::slice::Iter<'a, (MKey, Slot)>),
+    Many(std::collections::hash_map::Iter<'a, MKey, Slot>),
 }
 
 impl<'a> Iterator for MemoIter<'a> {
-    type Item = (&'a Rc<str>, &'a Slot);
+    type Item = (&'a MKey, &'a Slot);
     fn next(&mut self) -> Option<Self::Item> {
         match self {
             MemoIter::Few(i) => i.next().map(|(k, s)| (k, s)),
@@ -474,29 +644,31 @@ impl<'a> Iterator for MemoIter<'a> {
 }
 
 impl Memo {
+    /// The slot kept under the key spelt `k` (`MKey::from_text`).
     pub fn get(&self, k: &str) -> Option<&Slot> {
+        self.get_key(MKey::from_text(k))
+    }
+    #[inline]
+    pub fn get_key(&self, k: MKey) -> Option<&Slot> {
         match &self.0 {
-            MemoKind::Few(v) => v.iter().find(|(x, _)| &**x == k).map(|(_, s)| s),
-            MemoKind::Many(m) => m.get(k),
+            MemoKind::Few(v) => v.iter().find(|(x, _)| *x == k).map(|(_, s)| s),
+            MemoKind::Many(m) => m.get(&k),
         }
     }
     /// The slot kept under the first of the keys `own` then `f`, `rust` then `f`, and `f`
-    /// (`Ev::memo_key`, `Ev::rust_key`) that has one, and which of them that is: one look
-    /// along the memo, the keys compared as they are spelt, without making them
-    /// (`field_begin`).
-    pub fn get_first_spelt(&self, own: u8, rust: u8, f: &str) -> Option<(&Slot, usize)> {
-        let which = |x: &str| -> Option<usize> {
-            let b = x.as_bytes();
-            if b.len() == f.len() {
-                (b == f.as_bytes()).then_some(2)
-            } else if b.len() == f.len() + 1 && &b[1..] == f.as_bytes() {
-                if b[0] == own {
-                    Some(0)
-                } else if b[0] == rust {
-                    Some(1)
-                } else {
-                    None
-                }
+    /// (`Ev::memo_key`, `Ev::rust_prefix`) that has one, and which of them that is: one look
+    /// along the memo (`field_begin`).
+    #[inline]
+    pub fn get_first_spelt(&self, own: u8, rust: u8, f: Sym) -> Option<(&Slot, usize)> {
+        let which = |x: &MKey| -> Option<usize> {
+            if x.field != f {
+                None
+            } else if x.prefix == 0 {
+                Some(2)
+            } else if x.prefix == own {
+                Some(0)
+            } else if x.prefix == rust {
+                Some(1)
             } else {
                 None
             }
@@ -517,37 +689,25 @@ impl Memo {
                 best
             }
             MemoKind::Many(m) => {
-                let mut kb = [0u8; 64];
-                let mut find = |p: Option<u8>| -> Option<&Slot> {
-                    match p {
-                        None => m.get(f),
-                        Some(c) if f.len() < kb.len() => {
-                            kb[0] = c;
-                            kb[1..=f.len()].copy_from_slice(f.as_bytes());
-                            m.get(std::str::from_utf8(&kb[..=f.len()]).ok()?)
-                        }
-                        Some(c) => m.get(format!("{}{f}", c as char).as_str()),
-                    }
-                };
-                if let Some(s) = find(Some(own)) {
+                if let Some(s) = m.get(&MKey::new(own, f)) {
                     return Some((s, 0));
                 }
-                if let Some(s) = find(Some(rust)) {
+                if let Some(s) = m.get(&MKey::new(rust, f)) {
                     return Some((s, 1));
                 }
-                find(None).map(|s| (s, 2))
+                m.get(&MKey::plain(f)).map(|s| (s, 2))
             }
         }
     }
     /// Keeps `s` under `k`; what was kept under it before.
-    pub fn insert(&mut self, k: Rc<str>, s: Slot) -> Option<Slot> {
+    pub fn insert(&mut self, k: MKey, s: Slot) -> Option<Slot> {
         match &mut self.0 {
             MemoKind::Few(v) => {
-                if let Some(e) = v.iter_mut().find(|(x, _)| Rc::ptr_eq(x, &k) || **x == *k) {
+                if let Some(e) = v.iter_mut().find(|(x, _)| *x == k) {
                     return Some(std::mem::replace(&mut e.1, s));
                 }
                 if v.len() >= MEMO_FEW {
-                    let mut m: FastMap<Rc<str>, Slot> = v.drain(..).collect();
+                    let mut m: FastMap<MKey, Slot> = v.drain(..).collect();
                     m.insert(k, s);
                     self.0 = MemoKind::Many(m);
                     return None;
@@ -558,13 +718,17 @@ impl Memo {
             MemoKind::Many(m) => m.insert(k, s),
         }
     }
+    /// What was kept under the key spelt `k` (`MKey::from_text`), taken out.
     pub fn remove(&mut self, k: &str) -> Option<Slot> {
+        self.remove_key(MKey::from_text(k))
+    }
+    pub fn remove_key(&mut self, k: MKey) -> Option<Slot> {
         match &mut self.0 {
-            MemoKind::Few(v) => v.iter().position(|(x, _)| &**x == k).map(|i| v.swap_remove(i).1),
-            MemoKind::Many(m) => m.remove(k),
+            MemoKind::Few(v) => v.iter().position(|(x, _)| *x == k).map(|i| v.swap_remove(i).1),
+            MemoKind::Many(m) => m.remove(&k),
         }
     }
-    pub fn retain(&mut self, mut f: impl FnMut(&Rc<str>, &mut Slot) -> bool) {
+    pub fn retain(&mut self, mut f: impl FnMut(&MKey, &mut Slot) -> bool) {
         match &mut self.0 {
             MemoKind::Few(v) => v.retain_mut(|(k, s)| f(k, s)),
             MemoKind::Many(m) => m.retain(|k, s| f(k, s)),
@@ -667,7 +831,7 @@ pub type FastMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
 
 /// The names an arm, a `for` or a rule gives, by name (`Frame::Local`): read at every name
 /// looked up through them, so hashed fast.
-pub type Locals = FastMap<String, V>;
+pub type Locals = FastMap<Sym, V>;
 /// A set hashed with [`FxHasher`].
 pub type FastSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<FxHasher>>;
 
@@ -964,7 +1128,7 @@ impl StructV {
     }
     /// What the names this struct has follow from, when they follow from its pieces alone:
     /// each literal (with nothing left to a copy) by its key, each given or provided field by
-    /// its shared name (`memo_key_of`; odd, so never a literal's address). Two structs of the
+    /// its name (its number, made odd, so never a literal's address). Two structs of the
     /// same shape have the same fields (`Ev::struct_fields`, `refined_env`, `note_refine`).
     pub fn names_key(&self) -> Option<smallvec::SmallVec<[usize; 4]>> {
         let mut key = smallvec::SmallVec::with_capacity(self.pieces.len());
@@ -972,7 +1136,7 @@ impl StructV {
             match p {
                 Piece::Lit { lit, skip, .. } if skip.is_empty() => key.push(lit.key),
                 Piece::Given { name, .. } | Piece::Provided { name, .. } => {
-                    key.push(Rc::as_ptr(&memo_key_of(name)) as *const u8 as usize | 1)
+                    key.push((name.id() as usize) << 1 | 1)
                 }
                 _ => return None,
             }
@@ -991,7 +1155,7 @@ impl StructV {
                     }
                 }
                 Piece::Given { name, .. } | Piece::Provided { name, .. } => {
-                    out.insert(name.clone());
+                    out.insert(name.to_string());
                 }
                 Piece::Rule(_) => {}
             }
@@ -1000,17 +1164,23 @@ impl StructV {
     }
     /// Whether `f` is the one field this struct is known to have.
     pub fn only_field(&self, f: &str) -> bool {
-        self.has(f)
+        let fs = Sym::of(f);
+        self.has_sym(fs)
             && self.pieces.iter().all(|p| match p {
-                Piece::Lit { lit, skip, .. } => lit.written.iter().all(|n| n == f || skip.contains(n)),
+                Piece::Lit { lit, skip, .. } => lit.shape.names.iter().all(|n| *n == fs || (!skip.is_empty() && skip.contains(n.as_str()))),
                 Piece::Given { name, .. } | Piece::Provided { name, .. } => name == f,
                 Piece::Rule(_) => true,
             })
     }
     pub fn has(&self, f: &str) -> bool {
+        self.has_sym(Sym::of(f))
+    }
+    /// Whether the struct has the field `f` (its pieces' shapes, names compared as kept once).
+    #[inline]
+    pub fn has_sym(&self, f: Sym) -> bool {
         self.pieces.iter().any(|p| match p {
-            Piece::Lit { lit, skip, .. } => lit.written.contains(f) && !skip.contains(f),
-            Piece::Given { name, .. } | Piece::Provided { name, .. } => name == f,
+            Piece::Lit { lit, skip, .. } => lit.shape.slot(f).is_some() && (skip.is_empty() || !skip.contains(f.as_str())),
+            Piece::Given { name, .. } | Piece::Provided { name, .. } => *name == f,
             Piece::Rule(_) => false,
         })
     }

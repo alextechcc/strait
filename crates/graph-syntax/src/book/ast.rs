@@ -119,10 +119,13 @@ impl Item {
     }
 }
 
+pub use super::sym::Sym;
+
 /// A name as written. Raw identifiers (`r#x`) are stored without the `r#`.
 #[derive(Debug, Clone)]
 pub struct Name {
-    pub name: String,
+    /// (kept once: `sym.rs`)
+    pub name: super::sym::Sym,
     pub span: Span,
 }
 

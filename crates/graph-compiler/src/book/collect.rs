@@ -283,7 +283,7 @@ pub(crate) fn reads_no_scope(sv: &StructV) -> bool {
 }
 
 /// Whether the field `f` is kept in `memo` for the plain way to read: under its name (every
-/// way), under the key of every way but Rust's (`rust_key`), or under the plain way's own
+/// way), under the key of every way but Rust's (`rust_prefix`), or under the plain way's own
 /// (`memo_key`). (Read in another way, it is worked out again: a memo only saves work.)
 fn kept(memo: &Memo, f: &str) -> bool {
     let done = |k: &str| matches!(memo.get(k), Some(Slot::Done(_)));

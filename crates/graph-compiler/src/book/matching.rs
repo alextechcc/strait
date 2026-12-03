@@ -155,7 +155,7 @@ impl Ev {
         pattern: &ast::Pattern,
         s: &V,
         env: &Env,
-        out: &mut Vec<(String, V)>,
+        out: &mut Vec<(Sym, V)>,
         arm: bool,
     ) -> R<Fit> {
         use ast::PatternKind as P;
@@ -206,7 +206,7 @@ impl Ev {
         v: &V,
         p: &ast::Pattern,
         env: &Env,
-        out: &mut Vec<(String, V)>,
+        out: &mut Vec<(Sym, V)>,
         arm: bool,
     ) -> R<Fit> {
         use ast::PatternKind as P;
@@ -227,7 +227,7 @@ impl Ev {
                         return self.fits(v, &first, n.span);
                     }
                 }
-                out.push((n.name.clone(), v.clone()));
+                out.push((n.name, v.clone()));
                 Ok(Fit::Yes)
             }
             P::Any => Ok(Fit::Yes),
@@ -327,7 +327,7 @@ impl Ev {
                 let shape = V::Rec(Rc::new(
                     fields
                         .iter()
-                        .map(|f| (f.field.name.clone(), V::Any))
+                        .map(|f| (f.field.name.to_string(), V::Any))
                         .collect(),
                 ));
                 let f = self.fits(v, &shape, p.span)?;
@@ -443,7 +443,7 @@ impl Ev {
     fn same_everywhere(&self, e: &ast::Expr, env: &Env) -> bool {
         super::strict::free_names(e).iter().all(|n| {
             let name = ast::Name {
-                name: n.clone(),
+                name: graph_syntax::book::Sym::from(n.clone()),
                 span: e.span,
             };
             self.name_same_everywhere(&name, env)
@@ -616,7 +616,7 @@ impl Ev {
             P::Struct { fields } => {
                 let mut fs = Vec::new();
                 for f in fields {
-                    fs.push((f.field.name.clone(), self.pat_set(&f.pattern, env)?));
+                    fs.push((f.field.name.to_string(), self.pat_set(&f.pattern, env)?));
                 }
                 V::Rec(Rc::new(fs))
             }
@@ -642,7 +642,7 @@ impl Ev {
         p: &ast::Pattern,
         parts: &[ast::Part<ast::Pattern>],
         env: &Env,
-        out: &mut Vec<(String, V)>,
+        out: &mut Vec<(Sym, V)>,
         arm: bool,
     ) -> R<Fit> {
         // whether the pattern makes names: a name it reads (`Delete`, `Str`, an outer `x`) is
@@ -873,7 +873,7 @@ impl Ev {
                     let new = !self.pattern_reads(&n.name, env)?;
                     // a new name the arm never reads names nothing: beside a tag or a set of
                     // that spelling, it is most likely that one misspelt
-                    if new && !self.expr_free(&a.result).contains(&n.name) {
+                    if new && !self.expr_free(&a.result).contains(n.name.as_str()) {
                         self.lint_new_slip(n, env);
                     }
                     new
@@ -1275,9 +1275,9 @@ impl Ev {
         self.arm_scopes -= 1;
         for (sv, name) in self.arm_memo.drain(start..).collect::<Vec<_>>() {
             if let Some(sv) = sv.upgrade() {
-                let done = matches!(sv.memo.borrow().get(&name), Some(Slot::Done(_)));
+                let done = matches!(sv.memo.borrow().get_key(name), Some(Slot::Done(_)));
                 if done {
-                    sv.memo.borrow_mut().remove(&name);
+                    sv.memo.borrow_mut().remove_key(name);
                 }
             }
         }
@@ -1330,7 +1330,7 @@ impl Ev {
             root = base;
         }
         match &root.kind {
-            ast::ExprKind::Name(n) => self.expr_free(&arm.result).contains(&n.name),
+            ast::ExprKind::Name(n) => self.expr_free(&arm.result).contains(n.name.as_str()),
             _ => false,
         }
     }
@@ -1359,14 +1359,14 @@ impl Ev {
             return Ok(env.clone());
         }
         let frame = match &subject.kind {
-            ast::ExprKind::Name(n) => Frame::Narrowed(Rc::new(Narrowing { name: n.name.clone(), of: None, value: part.clone() })),
+            ast::ExprKind::Name(n) => Frame::Narrowed(Rc::new(Narrowing { name: n.name.to_string(), of: None, value: part.clone() })),
             ast::ExprKind::Field { base, name } => {
                 // (the same field of the same value: a struct, or a value given later)
                 let b = self.eval(base, env)?;
                 if !matches!(b, V::Struct(_) | V::Res(..)) {
                     return Ok(env.clone());
                 }
-                Frame::Narrowed(Rc::new(Narrowing { name: name.name.clone(), of: Some(b), value: part.clone() }))
+                Frame::Narrowed(Rc::new(Narrowing { name: name.name.to_string(), of: Some(b), value: part.clone() }))
             }
             _ => return Ok(env.clone()),
         };
@@ -1374,7 +1374,7 @@ impl Ev {
     }
 
     /// `f`, with each name the pattern made more than once asked to be one value.
-    fn repeated_names_fit(&mut self, f: Fit, binds: &[(String, V)], span: Span) -> R<Fit> {
+    fn repeated_names_fit(&mut self, f: Fit, binds: &[(Sym, V)], span: Span) -> R<Fit> {
         let mut acc = f;
         for (k, (n, v)) in binds.iter().enumerate() {
             if let Some((_, first)) = binds[..k].iter().find(|(m, _)| m == n) {
@@ -1397,7 +1397,7 @@ impl Ev {
             let said = match &e.frame {
                 Frame::Struct { group, .. } => group.names.borrow().contains(name) || self.owners.every_has(name),
                 Frame::Refined(r) => r.contains(name),
-                Frame::Local(m) => m.contains_key(name),
+                Frame::Local(m) => m.contains_key(&graph_syntax::book::Sym::of(name)),
                 Frame::Member { name: n, .. } => n == name,
                 Frame::File => self.by_name.contains_key(name),
                 Frame::Scope(k) => self.scope_seen[*k].contains_key(name),
@@ -1480,7 +1480,7 @@ impl Ev {
         };
         // only a name that would have tested is a slip: a tag or a set (`Missing`, `Int32`),
         // not one value (`words`, beside a new `word`)
-        let near_name = ast::Name { name: near.clone(), span: n.span };
+        let near_name = ast::Name { name: graph_syntax::book::Sym::from(near.clone()), span: n.span };
         let tests = match self.lookup(&near_name, env) {
             Ok(V::Val(crate::value::Value::Tag(..))) => true,
             Ok(V::Ty(_) | V::Num(_) | V::Cmp(..) | V::Sect(_) | V::Union(_) | V::Inter(_) | V::Rec(_)) => true,
@@ -1881,7 +1881,7 @@ impl Ev {
         let known = std::mem::take(&mut self.arm_known);
         let mut m = Locals::default();
         if let ast::PatternKind::Name(n) = &arm.pattern.kind {
-            m.insert(n.name.clone(), sv.clone());
+            m.insert(graph_syntax::book::Sym::new(&n.name), sv.clone());
         }
         let env2 = push(around, Frame::Local(m));
         self.note_never_arm(arm);
@@ -2250,7 +2250,7 @@ thread_local! {
             for it in &p.items {
                 if let ast::Item::Statement(s) = it {
                     if let Some(n) = s.left.as_name() {
-                        out.insert(n.name.clone());
+                        out.insert(n.name.to_string());
                     }
                 }
             }
@@ -2295,7 +2295,7 @@ impl Ev {
         use ast::PatternKind as P;
         let kind = match &p.kind {
             P::Name(n) => {
-                if !own.contains(&n.name) && self.said_around(&n.name, around)? {
+                if !own.contains(n.name.as_str()) && self.said_around(&n.name, around)? {
                     P::Test(ast::Expr {
                         kind: ast::ExprKind::Name(n.clone()),
                         span: n.span,

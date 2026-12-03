@@ -866,3 +866,54 @@ Together (after merging `operators-c`): the whole prelude's parse 28.1 → 25.1 
 G; TodoMVC's lint and `html.graph`'s check about 1% (their cost is the check of each
 definition and the lowering, §12.1's per-step cost, not these meets). As expected from §12.1:
 local fixes take the steps down and leave the cost of a step; the targets need §12.4.
+
+### 12.5 Stage 1 built: names kept once, shapes (branch `eval-core-1`, 2026-12-03)
+
+**Built** (A, B and J of §12.3, as far as each measured as a win; IMPLEMENTATION_LOG, "The
+evaluator's core, stage 1"):
+
+- **J: every name of the syntax tree is kept once.** `ast::Name::name` is a `Sym`
+  (`graph-syntax`, `book/sym.rs`): one copy of each spelling for the process, compared and
+  hashed as a number, read as its text (`Deref<Target = str>`), ordered as its text (a sorted
+  set of names is in the order it was). `Sym::of` finds the name of a text read from a `Sym`
+  by its address alone; any other text is looked up. The library's tree read when the
+  compiler is built makes its names once.
+- **A, B: a literal's shape.** Each literal (`Lit`) has a `Shape` made with it: the names it
+  writes in slot order and, for each, the statements about it. A field's work goes straight to
+  its statements (`field_statements`, `statements_each_pieces`, `says_alone`,
+  `one_statement_only`), where it compared every statement's left with the field's name; whether
+  a struct has a field (`has`, `written_field`, `only_field`, the noted reads) compares numbers.
+- **B: a struct's memo keyed by numbers.** `Memo` is keyed by `MKey` (the field's `Sym` and the
+  char of the way it was read): a few fields are a short vector looked along by two numbers,
+  many a hash table. The fields being worked out, the active fields, an arm's memo and a tail
+  read hold `Sym`s.
+- **A: names looked up by number.** A braces' names (`Group::syms`, kept with its texts by
+  `set_names` and `add_name`), the names an arm, a `for` or a rule gives (`Locals`, keyed by
+  `Sym`), a pattern's binds and the members every struct has are looked for by number
+  (`meaning_narrowed`, `lint_copied_name`, which no longer holds each scope it looks through).
+- **Found on the way, not part of the design:** each struct made with rules in its braces
+  looked for the definition holding the rule by comparing the line and column of the rule
+  with every definition's statement (`definition_holding`), and a line and column of a place
+  in a long line is a count of its chars: 20% of the instructions of the prelude's parse
+  (its input is one line). Now found once a rule (`Ev::rule_owners`).
+
+**Measured, not kept:** each struct holding the scope of its braces made last (a weak
+reference, so that a struct's fields after the first find it): no fewer instructions, 6%
+more heap. **Not built, and why:** a slot vector indexed by a struct's own slots. A read
+finds a field kept in its struct's memo by looking along a few keys of two numbers; a slot
+number would have to be found first in the shapes of the struct's pieces, which is the same
+look. A name resolved where it is written to a (depth, slot): the scopes a name is looked
+through are not the same at every read (a `match` arm's narrowing, a copy's names, the
+`Refined` frame of `A: B`), so a resolution would have to be checked at each read; with every
+scope's names compared as numbers, the look through the scopes is about 3% of the time.
+
+**What it gives** (release, capped, book-implementation-wip at f99f05a7 against this branch):
+the prelude's parse 149.8 → 103.5 G instructions (of which about 30 G the rule owners, the
+rest stage 1: about −14%), cycles −18%; lexing 60,000 chars −12% instructions, −8% cycles;
+`html.graph`'s check −6% and −7%; TodoMVC's lint −4% and −6%; the tiny program −3%. Steps
+unchanged (39.5 M): stage 1 makes a step cheaper, not fewer. That is about half of what §12.3
+expected of A, B and J (15–30%): the names were cheaper than §12.1's `memcmp` suggested (a cache
+of keys by address, `key_cache`, already shared most of them), and what is left of a step's
+cost is the bookkeeping around a field, the twin keys and checks, the meets and the allocator
+(C to F and I), none of which names touch. Stage 2 (G) is next; C to F are where the steps a
+use of a definition takes come down.

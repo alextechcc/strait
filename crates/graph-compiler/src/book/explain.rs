@@ -301,7 +301,7 @@ impl Ev {
         let ast::ExprKind::Name(n) = &e.kind else {
             return None;
         };
-        let i = *self.by_name.get(&n.name)?;
+        let i = *self.by_name.get(n.name.as_str())?;
         let def = &self.defs[i];
         if !def.lib {
             return None;

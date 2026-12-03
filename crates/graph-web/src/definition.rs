@@ -68,7 +68,7 @@ pub fn statement_lines(code: &str) -> Vec<(String, usize, usize)> {
         let Ok(p) = ast::parse_program_str(&ch.text) else { continue };
         for it in &p.items {
             let name = match it {
-                ast::Item::Statement(st) => st.left.as_name().map(|n| n.name.clone()),
+                ast::Item::Statement(st) => st.left.as_name().map(|n| n.name.to_string()),
                 _ => None,
             };
             if let Some(n) = name {
@@ -187,7 +187,7 @@ pub fn name_places(code: &str) -> Vec<NamePlace> {
         let mut fs = Vec::new();
         fields(&st.right, &n.name, &mut fs, &at, &slice);
         out.push(NamePlace {
-            name: n.name.clone(),
+            name: n.name.to_string(),
             first: at(st.span.start()).0,
             last: at(st.span.end()).0,
             end: b,
@@ -506,7 +506,7 @@ thread_local! {
     static LIBRARY_STATEMENTS: Vec<(Option<String>, usize, usize)> = match ast::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE) {
         Ok(p) => p.items.iter().map(|i| {
             let name = match i {
-                ast::Item::Statement(st) => st.left.as_name().map(|n| n.name.clone()),
+                ast::Item::Statement(st) => st.left.as_name().map(|n| n.name.to_string()),
                 _ => None,
             };
             (name, i.span().start().line, i.span().end().line)

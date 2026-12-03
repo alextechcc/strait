@@ -679,7 +679,7 @@ impl Ev {
                     let s2: std::collections::BTreeSet<String> = skip.iter().filter(|n| !names.contains(*n)).cloned().collect();
                     pieces.push(Piece::Lit { lit: lit.clone(), skip: Rc::new(s2), env: env.clone(), group: group.clone(), copied: *c });
                 }
-                Piece::Given { name, .. } if names.contains(name) && !written.contains(name) => {}
+                Piece::Given { name, .. } if names.contains(name.as_str()) && !written.contains(name.as_str()) => {}
                 other => pieces.push(other.clone()),
             }
         }
@@ -785,15 +785,15 @@ impl Ev {
                     s2.extend(names.iter().cloned());
                     pieces.push(Piece::Lit { lit: lit.clone(), skip: Rc::new(s2), env: env.clone(), group: group.clone(), copied: *copied });
                 }
-                Piece::Given { name, .. } | Piece::Provided { name, .. } if names.contains(name) => {}
+                Piece::Given { name, .. } | Piece::Provided { name, .. } if names.contains(name.as_str()) => {}
                 other => pieces.push(other.clone()),
             }
         }
         for (name, val) in fields.iter() {
-            pieces.push(Piece::Given { name: name.clone(), val: val.clone() });
+            pieces.push(Piece::Given { name: graph_syntax::book::Sym::new(&name), val: val.clone() });
         }
         for name in unread {
-            pieces.push(Piece::Given { name, val: V::Any });
+            pieces.push(Piece::Given { name: graph_syntax::book::Sym::from(name), val: V::Any });
         }
         let was = StructV::new(pieces, None, &self.made);
         *was.place.borrow_mut() = made.place.borrow().clone();

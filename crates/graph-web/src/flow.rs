@@ -143,8 +143,8 @@ fn names_in(e: &ast::Expr) -> Vec<String> {
     let mut out = Vec::new();
     e.each(&mut |x: &ast::Expr| {
         if let ExprKind::Name(n) | ExprKind::Outer { name: n, .. } = &x.kind {
-            if !out.contains(&n.name) {
-                out.push(n.name.clone());
+            if !out.iter().any(|q: &String| *q == n.name) {
+                out.push(n.name.to_string());
             }
         }
     });
@@ -223,7 +223,7 @@ fn syntax_marks(e: &ast::Expr, at: &str, inputs: &[String], me: &str, fields: &[
             let own: Vec<String> = entries
                 .iter()
                 .filter_map(|en| match en {
-                    Entry::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
+                    Entry::Statement(s) => s.left.as_name().map(|n| n.name.to_string()),
                     _ => None,
                 })
                 .collect();
@@ -661,7 +661,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
                 continue;
             }
             if let Some(f) = field_set(&p0, src, &r.name, path) {
-                own_fields.insert((r.name.clone(), path.join(".")), f);
+                own_fields.insert((r.name.to_string(), path.join(".")), f);
             }
         }
     }
@@ -934,7 +934,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
                 // a field of its own that `run` takes (a Messages runner's `was`): its set
                 // as the program says it, and the editor that set gives
                 if input.is_none() {
-                    let f = own_fields.get(&(r.name.clone(), path.join(".")));
+                    let f = own_fields.get(&(r.name.to_string(), path.join(".")));
                     if let Some((set, ui, start)) = f.map(|(set, shape, default, w)| field_editor(set, shape, default.clone(), w.as_ref().is_some_and(|w| answer(src, w)))) {
                         x["set"] = json!(set);
                         x["ui"] = crate::ui::json_of(&ui);
@@ -1115,14 +1115,14 @@ fn event_kinds(items: &[&ast::Item]) -> Vec<(String, Vec<String>)> {
         let names: Vec<String> = entries
             .iter()
             .filter_map(|e| match e {
-                Entry::Statement(f) => f.left.as_name().map(|n| n.name.clone()),
+                Entry::Statement(f) => f.left.as_name().map(|n| n.name.to_string()),
                 _ => None,
             })
             .collect();
         if !names.iter().any(|f| f == "id") || out.iter().any(|(k, _)| *k == n.name) {
             continue;
         }
-        out.push((n.name.clone(), names.into_iter().filter(|f| !matches!(f.as_str(), "id" | "to" | "place")).collect()));
+        out.push((n.name.to_string(), names.into_iter().filter(|f| !matches!(f.as_str(), "id" | "to" | "place")).collect()));
     }
     out
 }
@@ -1134,7 +1134,7 @@ fn where_written(items: &[&ast::Item]) -> (std::collections::HashSet<String>, st
     fn names(e: &ast::Expr, into: &mut HashMap<String, i64>, by: i64) {
         e.each(&mut |x| {
             if let ExprKind::Name(n) = &x.kind {
-                *into.entry(n.name.clone()).or_default() += by;
+                *into.entry(n.name.to_string()).or_default() += by;
             }
         });
     }

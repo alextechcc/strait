@@ -389,7 +389,7 @@ impl Ev {
         for st in &lit.stmts {
             if let ast::Left::Pattern(p) = &st.left {
                 let ns = p.names();
-                if !ns.is_empty() && ns.iter().all(|n| skip.contains(&n.name)) {
+                if !ns.is_empty() && ns.iter().all(|n| skip.contains(n.name.as_str())) {
                     continue;
                 }
             }
@@ -530,16 +530,17 @@ impl Ev {
         // ones worked out again included, when its own fields are worked out, later: a
         // a thing's piece reading its `steps`)
         let others = t.memo.borrow().iter().any(|(f, slot)| {
-            !roots.iter().any(|r| **r == **f)
-                && !given.iter().any(|g| **g == **f)
-                && (reads.as_ref().is_some_and(|r| r.contains(&**f)) || matches!(slot, Slot::Done(V::Struct(_))))
+            let f = f.text();
+            !roots.iter().any(|r| **r == *f)
+                && !given.iter().any(|g| **g == *f)
+                && (reads.as_ref().is_some_and(|r| r.contains(&*f)) || matches!(slot, Slot::Done(V::Struct(_))))
         });
         if others || now.iter().any(|(_, v)| v.is_never()) {
             return false;
         }
         let mut memo = t.memo.borrow_mut();
         for (f, v) in now {
-            if let Some(Slot::Done(old)) = memo.insert(memo_key_of(&f), Slot::Done(v)) {
+            if let Some(Slot::Done(old)) = memo.insert(MKey::from_text(&f), Slot::Done(v)) {
                 self.vol.graveyard.push(old);
             }
         }
@@ -808,7 +809,7 @@ fn forget_of_round(gone: Vec<std::rc::Rc<StructV>>) {
                 proc_macro2::Span::call_site(),
                 format!("`{f}` was worked out from the events of an earlier round and let go of: it cannot be worked out again in this one"),
             );
-            memo.insert(memo_key_of(&f), Slot::Failed(Box::new(e)));
+            memo.insert(MKey::from_text(&f), Slot::Failed(Box::new(e)));
         }
         drop(memo);
         if let Some(r) = sv.rare.borrow_mut().as_mut() {
@@ -907,12 +908,12 @@ impl<'a> Marks<'a> {
                     return None;
                 };
                 let n = &n.name;
-                if skip.contains(n) || loose.contains(n) {
+                if skip.contains(n.as_str()) || loose.contains(n.as_str()) {
                     continue;
                 }
                 let free = self.stmt_free(st);
                 if free.iter().any(|m| whole.contains(m) || (m != n && sv.has(m))) {
-                    loose.insert(n.clone());
+                    loose.insert(n.to_string());
                     continue;
                 }
                 let val = match memo.get(n.as_str()) {
@@ -923,7 +924,7 @@ impl<'a> Marks<'a> {
                     },
                 };
                 if !val.is_some_and(super::eval::settled_value) {
-                    loose.insert(n.clone());
+                    loose.insert(n.to_string());
                 }
             }
         }
@@ -933,7 +934,7 @@ impl<'a> Marks<'a> {
                 .map(|p| match p {
                     Piece::Lit { lit, skip, env, .. } => {
                         top_level(env)
-                            || lit.stmts.iter().any(|st| st.left.as_name().is_some_and(|n| !skip.contains(&n.name) && loose.contains(&n.name)))
+                            || lit.stmts.iter().any(|st| st.left.as_name().is_some_and(|n| !skip.contains(n.name.as_str()) && loose.contains(n.name.as_str())))
                     }
                     _ => true,
                 })

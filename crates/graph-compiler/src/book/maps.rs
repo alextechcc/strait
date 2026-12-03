@@ -420,7 +420,7 @@ impl Ev {
         let (c, given) = self.map_struct_test(m, wants, span)?;
         let mut pieces = set.pieces.clone();
         for (f, v) in given {
-            pieces.push(Piece::Given { name: f, val: v });
+            pieces.push(Piece::Given { name: graph_syntax::book::Sym::from(f), val: v });
         }
         let view = V::Struct(StructV::new(pieces, None, &self.made));
         Ok(match c {

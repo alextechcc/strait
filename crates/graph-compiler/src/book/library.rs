@@ -161,8 +161,8 @@ pub fn rust_types() -> std::collections::BTreeMap<String, String> {
                 let ast::Item::Statement(s) = it else { continue };
                 let Some((root, fields)) = s.condition_path() else { continue };
                 if let ([b, r], ast::ExprKind::Text(t)) = (fields.as_slice(), &s.right.kind) {
-                    if props.contains(&b.name) && r.name == "rust" {
-                        out.insert(root.name.clone(), t.clone());
+                    if props.iter().any(|q| *q == b.name) && r.name == "rust" {
+                        out.insert(root.name.to_string(), t.clone());
                     }
                 }
             }

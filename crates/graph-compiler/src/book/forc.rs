@@ -755,7 +755,7 @@ impl Ev {
             ast::PatternKind::Any => {}
             // the name is some member: in the set the members are in
             ast::PatternKind::Name(n) if !self.pattern_reads(&n.name, env)? => {
-                m.insert(n.name.clone(), member_value.clone());
+                m.insert(graph_syntax::book::Sym::new(&n.name), member_value.clone());
             }
             _ => {
                 // the pattern taken over the set of the members (`[k, v]` over `[Str, Str]`):
@@ -768,7 +768,7 @@ impl Ev {
                     Err(e) if e.code == "E-UNSUPPORTED" => match &pattern.kind {
                         ast::PatternKind::Within { pattern: inner, .. } => match &inner.kind {
                             ast::PatternKind::Name(n) => {
-                                binds = vec![(n.name.clone(), member_value.clone())];
+                                binds = vec![(graph_syntax::book::Sym::new(&n.name), member_value.clone())];
                                 Fit::Partly
                             }
                             _ => return Err(e),
@@ -782,7 +782,7 @@ impl Ev {
                 }
                 all_fit = fit == Fit::Yes;
                 for (k, v) in binds {
-                    m.insert(k, v);
+                    m.insert(graph_syntax::book::Sym::from(k), v);
                 }
             }
         }
@@ -794,7 +794,7 @@ impl Ev {
             return unsupported(span, "walking a list that is a set of many lists");
         }
         let source_name = match &f.clauses[0].list.kind {
-            ast::ExprKind::Name(n) => Some(n.name.clone()),
+            ast::ExprKind::Name(n) => Some(n.name.to_string()),
             _ => None,
         };
         let (source, source_name) = if all_fit {
@@ -980,7 +980,7 @@ impl Ev {
                                 env_in = push(
                                     env,
                                     Frame::Member {
-                                        name: n.name.clone(),
+                                        name: n.name.to_string(),
                                         of: of.clone(),
                                         field: field.clone(),
                                     },
@@ -1031,7 +1031,7 @@ impl Ev {
     fn for_join(
         &mut self,
         names: &Locals,
-        binds: Vec<(String, V)>,
+        binds: Vec<(Sym, V)>,
         span: Span,
     ) -> R<Option<Locals>> {
         let mut n2 = names.clone();
@@ -1050,7 +1050,7 @@ impl Ev {
                 }
                 _ => {}
             }
-            n2.insert(n, v);
+            n2.insert(graph_syntax::book::Sym::from(n), v);
         }
         Ok(Some(n2))
     }
@@ -1162,7 +1162,7 @@ impl Ev {
         }
         let pieces = fields
             .into_iter()
-            .map(|(name, val)| Piece::Given { name, val })
+            .map(|(name, val)| Piece::Given { name: graph_syntax::book::Sym::from(name), val })
             .collect();
         Ok(V::Struct(StructV::new(pieces, None, &self.made)))
     }

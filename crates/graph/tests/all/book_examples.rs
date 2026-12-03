@@ -1692,7 +1692,7 @@ fn state_program(paths: &[&str]) -> String {
         .items
         .iter()
         .filter_map(|i| match i {
-            graph_syntax::book::Item::Statement(st) => st.left.as_name().map(|n| n.name.clone()),
+            graph_syntax::book::Item::Statement(st) => st.left.as_name().map(|n| n.name.to_string()),
             _ => None,
         })
         .collect();
@@ -1705,7 +1705,7 @@ fn state_program(paths: &[&str]) -> String {
             }
             let p = graph_syntax::book::parse_program_str(&b).unwrap_or_else(|e| panic!("{path}: {e}\n{b}"));
             let all_library = p.items.iter().all(|i| match i {
-                graph_syntax::book::Item::Statement(st) => st.left.as_name().is_some_and(|n| lib_names.contains(&n.name)),
+                graph_syntax::book::Item::Statement(st) => st.left.as_name().is_some_and(|n| lib_names.iter().any(|q| *q == n.name)),
                 _ => false,
             });
             if !all_library {

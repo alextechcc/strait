@@ -105,7 +105,7 @@ impl<'a> L<'a> {
                 if name.name != "enumerated" {
                     return None;
                 }
-                (var, Some(n.name.clone()), &**base, only)
+                (var, Some(n.name.to_string()), &**base, only)
             }
             _ => return None,
         };
@@ -132,7 +132,7 @@ impl<'a> L<'a> {
             let ins = self.inputs.borrow();
             let mut v = ins[input].var.borrow_mut();
             if v.is_none() {
-                *v = Some(var.name.clone());
+                *v = Some(var.name.to_string());
             }
         }
         let menv = env.locals(Self::row_binds(r, &var.name, &index));
@@ -150,7 +150,7 @@ impl<'a> L<'a> {
                 if let ast::Entry::Statement(st) = en {
                     if let Some(n) = st.left.as_name() {
                         if n.name != "id" {
-                            given.push((n.name.clone(), Ty::Bool));
+                            given.push((n.name.to_string(), Ty::Bool));
                         }
                     }
                 }
@@ -158,7 +158,7 @@ impl<'a> L<'a> {
         }
         let ty_name = template.pieces.iter().find_map(|p| self.def_name(p.lit)).unwrap_or_else(|| camel(&format!("{f}_row")));
         let name = o.name();
-        self.rows.borrow_mut().push(RowsOf { input, var: var.name.clone(), index, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: None, over: Cell::new(None), making_key: RefCell::new(None), only, keep, given_read: RefCell::new(BTreeSet::new()), given_start: RefCell::new(BTreeSet::new()) });
+        self.rows.borrow_mut().push(RowsOf { input, var: var.name.to_string(), index, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: None, over: Cell::new(None), making_key: RefCell::new(None), only, keep, given_read: RefCell::new(BTreeSet::new()), given_start: RefCell::new(BTreeSet::new()) });
         Some(r)
     }
 
@@ -193,7 +193,7 @@ impl<'a> L<'a> {
                 if let ast::Entry::Statement(st) = en {
                     if let Some(n) = st.left.as_name() {
                         if n.name != "id" {
-                            given.push((n.name.clone(), Ty::Bool));
+                            given.push((n.name.to_string(), Ty::Bool));
                         }
                     }
                 }
@@ -201,7 +201,7 @@ impl<'a> L<'a> {
         }
         let ty_name = template.pieces.iter().find_map(|p| self.def_name(p.lit)).unwrap_or_else(|| camel(&format!("{f}_row")));
         let name = o.name();
-        self.rows.borrow_mut().push(RowsOf { input: usize::MAX, var: var.name.clone(), index: None, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: Some(list), over: Cell::new(None), making_key: RefCell::new(None), only: None, keep: None, given_read: RefCell::new(BTreeSet::new()), given_start: RefCell::new(BTreeSet::new()) });
+        self.rows.borrow_mut().push(RowsOf { input: usize::MAX, var: var.name.to_string(), index: None, key, made_by: e, template, given: RefCell::new(given), typed: Cell::new(false), name, ty_name, env, list: Some(list), over: Cell::new(None), making_key: RefCell::new(None), only: None, keep: None, given_read: RefCell::new(BTreeSet::new()), given_start: RefCell::new(BTreeSet::new()) });
         Some(r)
     }
 
@@ -242,12 +242,12 @@ impl<'a> L<'a> {
         let var = rb[r].var.clone();
         let found = rb[r].template.pieces.first().and_then(|p| {
             p.entries.iter().find_map(|en| match en {
-                ast::Entry::Statement(st) if matches!(&st.right.kind, ast::ExprKind::Name(n) if n.name == var) => st.left.as_name().map(|n| n.name.clone()),
+                ast::Entry::Statement(st) if matches!(&st.right.kind, ast::ExprKind::Name(n) if n.name == var) => st.left.as_name().map(|n| n.name.to_string()),
                 _ => None,
             })
         });
         match found {
-            Some(f) => Ok(f),
+            Some(f) => Ok(f.to_string()),
             None => not_built("a row made from a list's member that holds no field of its key"),
         }
     }

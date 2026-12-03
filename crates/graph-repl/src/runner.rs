@@ -195,8 +195,8 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
                     // (only a name whose value may be a struct: one written as a struct, a
                     // narrowing, or another name; not a number, a text, a list or a value
                     // worked out of others)
-                    if !names.contains(&n.name) && may_be_a_struct(&s.right) {
-                        names.push(n.name.clone());
+                    if !names.iter().any(|q| *q == n.name) && may_be_a_struct(&s.right) {
+                        names.push(n.name.to_string());
                     }
                 }
             }

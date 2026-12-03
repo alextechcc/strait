@@ -228,7 +228,7 @@ impl Ev {
                     for e in entries {
                         if let ast::Entry::Statement(st) = e {
                             if let Some(n) = st.left.as_name() {
-                                at.entry(n.name.clone()).or_insert(st.span);
+                                at.entry(n.name.to_string()).or_insert(st.span);
                             }
                         }
                     }

@@ -687,7 +687,7 @@ impl Repl {
                 };
                 if n.name.starts_with(prefix) && !names.iter().any(|x| x.0 == n.name) {
                     names.push((
-                        n.name.clone(),
+                        n.name.to_string(),
                         ast::line(n.span),
                         tag,
                         file.map(str::to_string),
@@ -968,7 +968,7 @@ fn library_defs() -> Vec<Def> {
         match it {
             ast::Item::Statement(st) if st.tag_name().is_some() => tags.push(Def {
                 group: "ids".into(),
-                name: st.tag_name().unwrap().name.clone(),
+                name: st.tag_name().unwrap().name.to_string(),
                 answer: "an id: a value unique to where it is written".into(),
                 runs: false,
             }),
@@ -1005,7 +1005,7 @@ fn library_defs() -> Vec<Def> {
                 let list = n.name == "List";
                 let d = Def {
                     group: if list { "lists" } else { "structs" }.into(),
-                    name: n.name.clone(),
+                    name: n.name.to_string(),
                     answer: cut(&answer, 160),
                     runs: false,
                 };
@@ -1061,8 +1061,8 @@ fn names_in(e: &ast::Expr, out: &mut Vec<String>) {
     use ast::ExprKind as K;
     match &e.kind {
         K::Name(n) => {
-            if !out.contains(&n.name) {
-                out.push(n.name.clone())
+            if !out.iter().any(|q| *q == n.name) {
+                out.push(n.name.to_string())
             }
         }
         K::Field { base, .. } => names_in(base, out),
@@ -1139,8 +1139,8 @@ pub fn rust_as_exported(src: &str, files: Files) -> Option<(String, String, Stri
             _ => None,
         };
         if let Some(n) = n {
-            if !names.contains(&n) {
-                names.push(n);
+            if !names.iter().any(|q| *q == *n) {
+                names.push(n.to_string());
             }
         }
     }
@@ -1430,12 +1430,12 @@ impl Repl {
                 ast::Item::Statement(st) => {
                     if let ast::Left::Pattern(p) = &st.left {
                         for n in p.names() {
-                            names.push(n.name.clone());
+                            names.push(n.name.to_string());
                         }
                     }
                 }
-                ast::Item::ExternRustFn(e) => names.push(e.name.name.clone()),
-                ast::Item::ExternType(e) => names.push(e.name.name.clone()),
+                ast::Item::ExternRustFn(e) => names.push(e.name.name.to_string()),
+                ast::Item::ExternType(e) => names.push(e.name.name.to_string()),
                 _ => {}
             }
         }
@@ -1618,7 +1618,7 @@ fn set_uses(src: &str, files: Files, name: &str) -> (String, Vec<String>) {
                 if let Some(fname) = f.left.as_name() {
                     let outer = matches!(&f.right.kind, ExprKind::Outer { name: n, .. } if n.name == name);
                     if outer || (!own.contains(&name) && reads(&f.right)) {
-                        fields.push((t.name.clone(), fname.name.clone()));
+                        fields.push((t.name.to_string(), fname.name.to_string()));
                     }
                 }
             }

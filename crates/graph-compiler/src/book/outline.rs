@@ -233,7 +233,7 @@ fn operands(e: &ast::Expr, op: ast::BinOp, out: &mut Vec<ast::Expr>) {
 fn set_heads(e: &ast::Expr, out: &mut Vec<String>) {
     use ast::ExprKind as K;
     match &e.kind {
-        K::Name(n) => out.push(n.name.clone()),
+        K::Name(n) => out.push(n.name.to_string()),
         K::Binary { op: ast::BinOp::Both | ast::BinOp::Either, left, right, .. } => {
             set_heads(left, out);
             set_heads(right, out);
@@ -275,7 +275,7 @@ fn tails(e: &ast::Expr, path: &str, out: &mut Vec<(String, String)>, top: bool) 
         K::Field { base, .. } => {
             if let K::Binary { op: ast::BinOp::Both, left, right, .. } = &base.kind {
                 if let (K::Name(n), K::Struct { .. }) = (&left.kind, &right.kind) {
-                    out.push((n.name.clone(), path.to_string()));
+                    out.push((n.name.to_string(), path.to_string()));
                 }
             }
         }
@@ -302,7 +302,7 @@ fn entries_of(entries: &[ast::Entry]) -> Vec<(String, &ast::Expr, Option<String>
         .iter()
         .filter_map(|en| match en {
             ast::Entry::Statement(st) => {
-                st.left.as_name().map(|n| (n.name.clone(), &st.right, st.doc.clone()))
+                st.left.as_name().map(|n| (n.name.to_string(), &st.right, st.doc.clone()))
             }
             _ => None,
         })
@@ -343,7 +343,7 @@ impl<'a> Outliner<'a> {
     fn resolve(&self, i: usize, name: &str) -> Option<usize> {
         if i < self.n_defs() {
             let env = self.env_of(i);
-            let n = ast::Name { name: name.to_string(), span: Span::call_site() };
+            let n = ast::Name { name: graph_syntax::book::Sym::from(name.to_string()), span: Span::call_site() };
             if let Meaning::Def { i: j, .. } = self.ev.meaning(&n, &env, 0) {
                 return Some(j);
             }
@@ -533,7 +533,7 @@ impl<'a> Outliner<'a> {
                 }
             }
         }
-        let mut siblings: BTreeSet<String> = inherited.iter().map(|f| f.name.clone()).collect();
+        let mut siblings: BTreeSet<String> = inherited.iter().map(|f| f.name.to_string()).collect();
         for s in &structs {
             siblings.extend(entries_of(s).into_iter().map(|(n, _, _)| n));
         }
@@ -861,7 +861,7 @@ impl<'a> Outliner<'a> {
             let fields = self.fields(i);
             let p = &self.parts[i];
             let (narrows, copies, unites) = (p.narrows.clone(), p.copies.clone(), p.unites.clone());
-            let field_names: BTreeSet<String> = fields.iter().map(|f| f.name.clone()).collect();
+            let field_names: BTreeSet<String> = fields.iter().map(|f| f.name.to_string()).collect();
             let mut mentions: Vec<usize> = Vec::new();
             let rights = p.rights.clone();
             for st in &rights {
@@ -898,7 +898,7 @@ impl<'a> Outliner<'a> {
                 vec![]
             };
             items.push(Item {
-                name: d.name.clone(),
+                name: d.name.to_string(),
                 file,
                 line,
                 group: groups[i],

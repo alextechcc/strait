@@ -148,7 +148,7 @@ fn theirs(text: &str) -> Result<Vec<((usize, usize), String, Meant)>, String> {
                     graph_syntax::book::Item::ExternRustFn(e) => Some(&e.name),
                     _ => None,
                 })
-                .map(|n| (n.name.clone(), (n.span.start().line, n.span.start().column + 1)))
+                .map(|n| (n.name.to_string(), (n.span.start().line, n.span.start().column + 1)))
                 .collect()
         })
         .unwrap_or_default();
@@ -532,7 +532,7 @@ fn top_names(text: &str) -> Vec<(String, (usize, usize))> {
         if let graph_syntax::book::Item::Statement(st) = it {
             if let Some(n) = st.left.as_name() {
                 if !out.iter().any(|(m, _)| *m == n.name) {
-                    out.push((n.name.clone(), (n.span.start().line, n.span.start().column + 1)));
+                    out.push((n.name.to_string(), (n.span.start().line, n.span.start().column + 1)));
                 }
             }
         }
@@ -548,7 +548,7 @@ fn rights_written(text: &str) -> Vec<(String, String)> {
         if let graph_syntax::book::Item::Statement(st) = it {
             if let (Some(n), Some(src)) = (st.left.as_name(), st.right.span.source_text()) {
                 if !out.iter().any(|(m, _)| *m == n.name) {
-                    out.push((n.name.clone(), src));
+                    out.push((n.name.to_string(), src));
                 }
             }
         }

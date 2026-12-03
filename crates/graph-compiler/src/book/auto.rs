@@ -645,7 +645,7 @@ impl Ev {
                     }
                 }
                 Piece::Given { name, .. } => {
-                    if !list_fields.contains(name) {
+                    if !list_fields.contains(name.as_str()) {
                         return Ok(Some(dead_nfa()));
                     }
                     if !matches!(name.as_str(), "first" | "rest" | "len") {

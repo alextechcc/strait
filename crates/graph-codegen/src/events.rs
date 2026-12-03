@@ -434,7 +434,7 @@ fn narrowed_in(e: &ast::Expr, out: &mut HashSet<String>) {
         if let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &x.kind {
             for side in [left, right] {
                 if let ast::ExprKind::Name(n) = &side.kind {
-                    out.insert(n.name.clone());
+                    out.insert(n.name.to_string());
                 }
             }
         }
@@ -451,7 +451,7 @@ fn library_sets<'a>(lib: &[&'a ast::Statement]) -> HashSet<&'a str> {
     let kept = graph_compiler::book::library::rust_types();
     for st in lib {
         if let Some(n) = st.left.as_name() {
-            if kept.contains_key(&n.name) {
+            if kept.contains_key(n.name.as_str()) {
                 sets.insert(n.name.as_str());
             }
         }
@@ -520,7 +520,7 @@ impl<'a> Model<'a> {
         let mut order = Vec::new();
         let mut lib_order = Vec::new();
         let settings = graph_compiler::book::library::library_properties();
-        let says_setting = |s: &ast::Statement| s.condition_path().is_some_and(|(_, f)| settings.contains(&f[0].name));
+        let says_setting = |s: &ast::Statement| s.condition_path().is_some_and(|(_, f)| settings.iter().any(|q| *q == f[0].name));
         let own_root = program.items.iter().any(|i| matches!(i, ast::Item::Statement(s) if !says_setting(s)));
         for it in &program.items {
             match it {
@@ -810,7 +810,7 @@ impl<'a> Model<'a> {
                     arm.result.each(&mut |y| {
                         if let ast::ExprKind::Field { base, name } = &y.kind {
                             if time.is_none() && matches!(&base.kind, ast::ExprKind::Name(b) if b.name == e.name) {
-                                time = Some(name.name.clone());
+                                time = Some(name.name.to_string());
                             }
                         }
                     });
@@ -2130,7 +2130,7 @@ impl<'a> L<'a> {
                     })
             }
             // (a kind of event is no struct: `onclick: Destroy` is the event)
-            ast::ExprKind::Name(n) => self.m.narrowed.contains(&n.name) && !self.m.kind_of.contains_key(n.name.as_str()) && self.m.defs(&n.name, lib).is_some_and(|(sts, l)| sts.iter().any(|st| self.makes_obj(&st.right, l))),
+            ast::ExprKind::Name(n) => self.m.narrowed.contains(n.name.as_str()) && !self.m.kind_of.contains_key(n.name.as_str()) && self.m.defs(&n.name, lib).is_some_and(|(sts, l)| sts.iter().any(|st| self.makes_obj(&st.right, l))),
             _ => false,
         }
     }
@@ -3085,7 +3085,7 @@ impl<'a> L<'a> {
         for l in lits.iter().rev() {
             let ast::ExprKind::Struct { entries } = &l.kind else { continue };
             let mut names: Vec<String> = entries.iter().filter_map(|en| match en {
-                ast::Entry::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
+                ast::Entry::Statement(s) => s.left.as_name().map(|n| n.name.to_string()),
                 _ => None,
             }).collect();
             // (the event's braces have what every struct has, `self`: `^self` there is the
@@ -3132,7 +3132,7 @@ impl<'a> L<'a> {
                             ev.to = Some(v);
                         } else {
                             ev.fields.retain(|(f, _)| f != &n.name);
-                            ev.fields.push((n.name.clone(), v));
+                            ev.fields.push((n.name.to_string(), v));
                         }
                     }
                     ast::Entry::Rule(_) => return not_built("a rule in an event"),
@@ -3299,7 +3299,7 @@ impl<'a> L<'a> {
                     SetFit::Rust(p, _) => Fit::Rust(strip_binding(&p), Vec::new()),
                 })
             }
-            P::Name(n) => Ok(Fit::Yes(vec![(n.name.clone(), v.clone())])),
+            P::Name(n) => Ok(Fit::Yes(vec![(n.name.to_string(), v.clone())])),
             // `Changed: { new: Open }`: an event of a kind whose fields fit these
             P::Within { pattern, set } if matches!((&set.kind, v), (ast::ExprKind::Struct { .. }, V::Event(_))) => {
                 let (ast::ExprKind::Struct { entries }, V::Event(ev)) = (&set.kind, v) else { unreachable!() };
@@ -3351,9 +3351,9 @@ impl<'a> L<'a> {
                                     V::Rust(r) => (r.ev, r.place && !self.copy(&r.ty) && !(r.ev && self.owned.get())),
                                     _ => (false, false),
                                 };
-                                Ok(Fit::Rust(pat, vec![(n.name.clone(), V::Rust(Rc::new(RV { ts: quote!(#id), ty: held, place: true, ev: from_ev, by_ref, fmt: None })))]))
+                                Ok(Fit::Rust(pat, vec![(n.name.to_string(), V::Rust(Rc::new(RV { ts: quote!(#id), ty: held, place: true, ev: from_ev, by_ref, fmt: None })))]))
                             }
-                            (P::Name(n), None) => Ok(Fit::Rust(pat, vec![(n.name.clone(), v.clone())])),
+                            (P::Name(n), None) => Ok(Fit::Rust(pat, vec![(n.name.to_string(), v.clone())])),
                             _ => not_built("a pattern inside a kind's pattern"),
                         }
                     }
@@ -3612,7 +3612,7 @@ impl<'a> L<'a> {
                 Fit::No => {}
                 Fit::Yes(b) => {
                     if let ast::PatternKind::Name(n) = &arm.pattern.kind {
-                        bind = Some(n.name.clone());
+                        bind = Some(n.name.to_string());
                     }
                     let v = self.eval(&arm.result, &env.locals(b))?;
                     if out.is_empty() {
@@ -3824,9 +3824,9 @@ impl<'a> L<'a> {
         });
         let binds = || -> Vec<(String, V<'a>)> {
             match &name.kind {
-                ast::PatternKind::Name(n) => vec![(n.name.clone(), ev.clone())],
+                ast::PatternKind::Name(n) => vec![(n.name.to_string(), ev.clone())],
                 ast::PatternKind::Within { pattern, .. } => match &pattern.kind {
-                    ast::PatternKind::Name(n) => vec![(n.name.clone(), ev.clone())],
+                    ast::PatternKind::Name(n) => vec![(n.name.to_string(), ev.clone())],
                     _ => Vec::new(),
                 },
                 _ => Vec::new(),
@@ -3930,7 +3930,7 @@ impl<'a> L<'a> {
         for arm in arms {
             let fit = match (&arm.pattern.kind, &ev) {
                 (P::Any, _) => Fit::Yes(Vec::new()),
-                (P::Name(n), _) => Fit::Yes(vec![(n.name.clone(), V::Input(i))]),
+                (P::Name(n), _) => Fit::Yes(vec![(n.name.to_string(), V::Input(i))]),
                 (P::List { items, rest: None }, None) if items.is_empty() => Fit::Yes(Vec::new()),
                 (P::List { .. } | P::Seq { .. }, None) => Fit::No,
                 (P::List { items, rest: None }, Some(_)) if items.is_empty() => Fit::No,
@@ -4386,7 +4386,7 @@ impl<'a> L<'a> {
         for st in &self.m.order {
             if let Some(l) = first_literal(&st.right) {
                 if key(l) == lit {
-                    return st.left.as_name().map(|n| n.name.clone());
+                    return st.left.as_name().map(|n| n.name.to_string());
                 }
             }
         }
@@ -5443,7 +5443,7 @@ impl<'a> L<'a> {
     /// rate's field (`IN_GROUPS_OF`), and for the mapping too when the program has more than
     /// one group.
     fn group_const(&self, name: &str, field: &str) -> Ident {
-        let groups: Vec<String> = self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Groups { .. })).map(|r| r.name.clone()).collect();
+        let groups: Vec<String> = self.rates.borrow().iter().filter(|r| matches!(r.kind, RateKind::Groups { .. })).map(|r| r.name.to_string()).collect();
         if groups.first().is_some_and(|g| g == name) {
             format_ident!("{}", field.to_uppercase())
         } else {
@@ -6319,7 +6319,7 @@ impl<'a> L<'a> {
                 ast::PatternKind::Within { pattern, set } => {
                     if let (ast::PatternKind::Name(n), ast::ExprKind::Name(s)) = (&pattern.kind, &set.kind) {
                         if s.name == kind && found.is_none() {
-                            *found = Some(n.name.clone());
+                            *found = Some(n.name.to_string());
                         }
                     }
                     walk(pattern, kind, found);
@@ -7639,7 +7639,7 @@ fn narrowing_of(takes: &ast::Expr, kind: &str) -> Vec<(String, Vec<String>)> {
                 _ => None,
             }).collect();
             if texts.len() == vs.len() {
-                out.push((f.name.clone(), texts));
+                out.push((f.name.to_string(), texts));
             }
         }
     }

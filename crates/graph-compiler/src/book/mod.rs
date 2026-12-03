@@ -208,9 +208,9 @@ pub(crate) fn tell_in_part(ev: &Ev, e: &mut Error) {
 fn part_statement_name(ev: &Ev, at: proc_macro2::Span) -> Option<String> {
     let about = |s: &graph_syntax::book::Statement| -> Option<String> {
         if let Some((root, _)) = s.condition_path() {
-            return Some(root.name.clone());
+            return Some(root.name.to_string());
         }
-        s.left.as_name().map(|n| n.name.clone())
+        s.left.as_name().map(|n| n.name.to_string())
     };
     for c in &ev.conds {
         if within(at, c.span) {
@@ -221,7 +221,7 @@ fn part_statement_name(ev: &Ev, at: proc_macro2::Span) -> Option<String> {
         for src in &d.sources {
             let (eval::Source::Stmt(s) | eval::Source::Pat(s)) = src;
             if within(at, s.span) {
-                return about(s).or_else(|| Some(d.name.clone()));
+                return about(s).or_else(|| Some(d.name.to_string()));
             }
         }
     }
@@ -256,7 +256,7 @@ fn tuning_lint(ev: &mut Ev, items: &[graph_syntax::book::Item]) {
         let Some(part) = ev.part_of(s.span) else { continue };
         let what = if let Some((root, fields)) = s.condition_path() {
             // `App.build.memoize: Memoized;` narrows a setting of a name the program writes
-            let program_name = ev.by_name.get(&root.name).is_some_and(|i| *i < ev.n_user);
+            let program_name = ev.by_name.get(root.name.as_str()).is_some_and(|i| *i < ev.n_user);
             if program_name && is_setting(&fields[0].name) {
                 continue;
             }
@@ -270,7 +270,7 @@ fn tuning_lint(ev: &mut Ev, items: &[graph_syntax::book::Item]) {
                 found.push((s.span, part.path.clone(), format!("`{}`", s.left)));
                 continue;
             };
-            if compiling.contains(&n.name) {
+            if compiling.iter().any(|q| *q == n.name) {
                 continue;
             }
             // `App: { build: { … } };` gives settings only
@@ -281,7 +281,7 @@ fn tuning_lint(ev: &mut Ev, items: &[graph_syntax::book::Item]) {
                 }),
                 _ => false,
             };
-            let program_name = ev.by_name.get(&n.name).is_some_and(|i| *i < ev.n_user)
+            let program_name = ev.by_name.get(n.name.as_str()).is_some_and(|i| *i < ev.n_user)
                 && own_definition(ev, &n.name).is_some();
             if only_settings && program_name {
                 continue;
@@ -738,7 +738,7 @@ impl Ev {
             }
             if let eval::DefState::Done(val::V::Struct(x)) = &*d.state.borrow() {
                 if x.pieces.iter().any(|p| matches!(p, val::Piece::Rule(q) if Rc::ptr_eq(q, r))) {
-                    holder = Some(d.name.clone());
+                    holder = Some(d.name.to_string());
                     break;
                 }
             }
@@ -1063,7 +1063,7 @@ impl BookProgram {
                         let mut fields = Vec::new();
                         for name in show::sorted_fields(sv.fields()) {
                             let value = ev.field(sv, &name, proc_macro2::Span::call_site())?;
-                            fields.push(val::Piece::Given { name, val: bounds(ev, &value)? });
+                            fields.push(val::Piece::Given { name: graph_syntax::book::Sym::from(name), val: bounds(ev, &value)? });
                         }
                         fields.extend(sv.pieces.iter().filter(|piece| matches!(piece, val::Piece::Rule(_))).cloned());
                         Ok(V::Struct(val::StructV::new(fields, None, &ev.made)))

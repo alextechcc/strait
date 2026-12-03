@@ -258,7 +258,7 @@ impl Ev {
                     }
                 }
                 Piece::Given { name, .. } => given.push(self.key_of(None, name)),
-                Piece::Provided { name, .. } => parts.push(Part::Provided(name.clone())),
+                Piece::Provided { name, .. } => parts.push(Part::Provided(name.to_string())),
                 // a rule says the same of the same names in every struct that holds it
                 Piece::Rule(r) => parts.push(Part::Rule(Rc::as_ptr(r) as usize)),
             }
@@ -359,9 +359,9 @@ impl Ev {
                     self.key_depth += 1;
                     let k = self.value_key(val, span);
                     self.key_depth -= 1;
-                    given.push((name.clone(), k?));
+                    given.push((name.to_string(), k?));
                 }
-                Piece::Provided { name, .. } => other.push(name.clone()),
+                Piece::Provided { name, .. } => other.push(name.to_string()),
                 Piece::Rule(r) => other.push(format!("rule {:p}", Rc::as_ptr(r))),
             }
         }
