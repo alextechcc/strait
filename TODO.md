@@ -1435,3 +1435,11 @@ statement. In the same branch.
 value), `operators.neg[{ of }]`, `float_repr`, `ieee_compared`, `data: { of }`, the events
 design's `after[{ of: Clicks, … }]`, and every other place `of:` appears in the library, the
 book, programs and tests.
+
+## Question 149: `self` by a prelude rule (decided 2026-12-03)
+
+Build: the parser and `parse.graph` reading a pattern at the start of a statement's left path;
+the evaluator ranging its names over their set; the prelude's `(s: {}).self: s;`; `data` leaving
+out what every struct has (walking `{}`); `^self`; removing the own name `r:` (17 uses, listed
+on the page) and its parser rule; the book page "Naming the value" becoming "The whole value:
+`self`"; Rust `self`. Then the `Budget`/`Union` rules over own keys as `self[k: …]: …`.

@@ -9067,3 +9067,30 @@ given later is `seen[m for m in names]: None`. Until the conversion is done, tod
 bracket alone on the left still takes a list apart. The rules are moved; struct comprehensions,
 `for k: v` and comma-joined walks still read and are not moved yet (TODO, "Question 145: what
 is left", which also lists what the decision leaves unclear).
+
+## 149. `self` given by a rule of the prelude, and a pattern that begins a statement's path (raised by the designer, 2026-12-03; decided the same day)
+
+*What it is.* The designer's model of scopes: "in any scope (all scopes are structs) every value
+starts with all values as any value. Then you're narrowing Struct to be just what comes after
+the colon. Then, within struct, you have a whole new set of values to narrow down. You do get to
+refer to stuff in scopes above." Read by it, the own name `Room: r: { … }` breaks what `:` means
+(`r` would be a new name of the outer scope for the braces' set). The designer: "There can be a
+rule written to provide the self field."
+
+**Decided (designer, 2026-12-03: "ya i agree with the new form"),** as the design page "Self as a
+Rule" (https://claude.ai/artifact/8AbaaXtiZn3zx7EU8b21pH; copy in the job folder,
+`self-rule.decided.html`):
+
+- **One new form:** a pattern may begin the path on a statement's left, and the names it makes
+  range over their set as a key's do. `(s: {}).self: s;` reads "for each struct `s`, its `self`
+  is `s`".
+- **The prelude states `(s: {}).self: s;` once.** Every struct has a member `self`, the struct
+  itself; programs write `self`, `self.x`, `{ ..self, f: v }`; `^self` is the struct one out
+  (`^^self` two out). In Rust it is `self`.
+- **`data` leaves out the keys every struct has,** found by walking `{}` (the set of all
+  structs), so `==`, ordering and `repr` never follow `self`; no field name is spelt.
+- **The own name `r:` goes** (17 uses, each rewritten on the page). Question 72's "no `self`" is
+  reversed; its `Self`, the set, stays.
+- The same form gives a struct a rule over its own keys (`self[k: …]: …`, the gap `rules-d`
+  found) and gives every value of a set a member (`(f: Failure).or[d: _]: d;`), which reopens
+  147 (a) as possible.
