@@ -10,17 +10,15 @@
 //!   `GraphPatch.apply`. Everything else sent outside (a `Read` for `files`, a `StartTimer`
 //!   for `clock`, a `Reply` to a client) is [`Out::Other`], for the host to carry out and
 //!   answer with [`Running::reply`].
-//! - **What a browser reports.** An element with a handler (`onclick: Toggle`) is written
-//!   alone in the page (`<button onclick>`), so the browser knows it listens. The browser
-//!   reports the element by its path from the place the page is shown in (the same steps a
-//!   command's `at` has: `{"key":"3"}` or `{"place":0}`), the event's name and the element's
-//!   value ([`BrowserEvent`]). [`Running::interact`] finds the element in the page as it is
-//!   now, reads its handler, and hands the event in: to its `to` when it has one, else to the
-//!   nearest thing around the element (a value with an `id` of its own), given what the
-//!   element sends as `value` when the event has a field `value` nothing gave, and when it
-//!   happened as `time_ms` (the browser's `timeStamp`) when it has a field `time_ms` nothing
-//!   gave (`EventMapping`'s `at_most` reads it). The handler is
-//!   never sent to the browser, so a click always means what the page now says it means.
+//! - **What a browser reports.** An element that takes events (an `EventHandler`) is written
+//!   with its address (`data-at`), so the browser knows it listens. The browser reports the
+//!   element by its path from the place the page is shown in (the same steps a command's `at`
+//!   has: `{"key":"3"}` or `{"place":0}`), the event's name and the value of the element it
+//!   happened on ([`BrowserEvent`]). [`Running::interact`] finds the element in the page as it
+//!   is now and hands in the library's event (`Click`, `KeyDown`, …) to the nearest
+//!   `EventHandler` around it (the element itself first) that takes it, as the browser's own
+//!   events pass up to the elements around (OPEN_QUESTIONS 133). No element makes an event of
+//!   the program's: a value that takes the browser's event sends its own (`send`).
 //!
 //! ```ignore
 //! let (mut run, first) = Running::new(&source, None, Files::Read)?;  // Start: the first page
@@ -28,7 +26,7 @@
 //! for o in out { if let Out::Patch { commands, .. } = o { /* send CommandsJson(&commands) */ } }
 //! ```
 
-use crate::commands::{self, is_event};
+use crate::commands;
 use crate::patch::{AsAttr, Command, ForBrowser, Node, Step};
 use graph_compiler::book::data::{Handle, Look};
 use graph_compiler::book::events::{App, Sent};
@@ -124,10 +122,10 @@ impl Running {
     }
 
     /// The event a browser reports on the page `page` (an expression naming it, `page`), as
-    /// the event handed in for it, written as the program would write it: the handler of the
-    /// element, with its `to` and `value` when it waits for them. `Err` when the page has no
-    /// such element now, or the element no handler for it (a page the browser has not yet
-    /// changed: nothing is handed in).
+    /// the event handed in for it, written as the program would write it: the library's kind
+    /// (`Click: { to: counter, … }`), to the nearest `EventHandler` around the element. `Err`
+    /// when the page has no such element now, or nothing around it takes events (a page the
+    /// browser has not yet changed: nothing is handed in).
     pub fn event_for(&mut self, page: &str, e: &BrowserEvent) -> R<String> {
         Ok(self.events_for(page, e)?.remove(0))
     }
@@ -173,8 +171,8 @@ impl Running {
     /// key written with it, `data-key`): for a browser that connects after the start.
     pub fn page_html(&mut self, page: &str) -> R<String> {
         let p = self.app.program().map_err(|e| e.to_string())?;
-        let view = p.eval_expr(&format!("{page}.view"), &[]).map_err(|e| e.to_string())?;
-        Ok(ForBrowser(&commands::nodes(p, &view)?).to_string())
+        let inner = p.eval_expr(&format!("{page}.inner"), &[]).map_err(|e| e.to_string())?;
+        Ok(ForBrowser(&commands::nodes(p, &inner)?).to_string())
     }
 
     /// The value of an expression after every event so far, as the language writes it.
@@ -215,7 +213,7 @@ impl Running {
 // ---------------------------------------------------------------- the element a browser names
 
 /// A node of the page as the browser holds it: texts side by side are one, an empty text is
-/// none (as `html.graph`'s `nodes_of` reads a `body`).
+/// none (as `html.graph`'s `nodes_of` reads an `inner`).
 enum Item {
     Text,
     /// Finished HTML (`Html: f"…"`): one node here, whatever it holds.
@@ -269,7 +267,7 @@ fn hears(p: &BookProgram, h: &Handle) -> R<bool> {
 /// browser's name of the event (`click`, `keydown`).
 const BROWSER_KINDS: &[&str] = &["Click", "DblClick", "Input", "Change", "KeyDown", "Submit", "FocusOut"];
 
-/// The nodes of what a `body` holds (`h`, read by `path`), inside the thing `thing`.
+/// The nodes of what an `inner` holds (`h`, read by `path`), inside the thing `thing`.
 fn items(p: &BookProgram, h: &Handle, path: &str, thing: &Option<String>, key: Option<String>, out: &mut Vec<Item>) -> R<()> {
     match look(p, h)? {
         Look::Text(t) | Look::Number(t) => {
@@ -293,16 +291,6 @@ fn items(p: &BookProgram, h: &Handle, path: &str, thing: &Option<String>, key: O
             let thing = if hears(p, h)? { Some(path.to_string()) } else { thing.clone() };
             out.push(Item::El { h: h.clone(), path: path.to_string(), thing, key });
         }
-        Look::Struct(fields) if fields.iter().any(|f| f == "view") => {
-            let thing = if hears(p, h)? { Some(path.to_string()) } else { thing.clone() };
-            let key = match key {
-                Some(k) => Some(k),
-                None => known(p, h, "key")?,
-            };
-            if let Some(view) = field(p, h, "view")? {
-                items(p, &view, &format!("{path}.view"), &thing, key, out)?;
-            }
-        }
         // a keyed list (`keyed_rows`, no component): its rows
         Look::Struct(fields) if fields.iter().any(|f| f == "rows") && fields.iter().any(|f| f == "shown") => {
             if let Some(shown) = field(p, h, "shown")? {
@@ -325,10 +313,10 @@ fn event_texts(p: &BookProgram, page: &str, e: &BrowserEvent) -> R<Vec<String>> 
     // the handlers around the element, outermost first (not the page: it hears its own
     // parts' changes)
     let mut around: Vec<String> = Vec::new();
-    let view = field(p, &page_h, "view")?.ok_or_else(|| format!("`{page}` has no `view`: it is not a page"))?;
+    let inner = field(p, &page_h, "inner")?.ok_or_else(|| format!("`{page}` has no `inner`: it is not a page"))?;
     let mut nodes = Vec::new();
-    items(p, &view, &format!("{page}.view"), &thing, None, &mut nodes)?;
-    let mut found = None;
+    items(p, &inner, &format!("{page}.inner"), &thing, None, &mut nodes)?;
+    let mut found = false;
     for (n, step) in e.at.iter().enumerate() {
         let item = match step {
             Step::Key(k) => nodes.iter().find(|i| matches!(i, Item::El { key, .. } if key == k)),
@@ -345,67 +333,28 @@ fn event_texts(p: &BookProgram, page: &str, e: &BrowserEvent) -> R<Vec<String>> 
             }
         }
         if n + 1 == e.at.len() {
-            found = Some((h, path));
+            found = true;
             break;
         }
         nodes = Vec::new();
-        if let Some(body) = field(p, &h, "body")? {
-            items(p, &body, &format!("{path}.body"), &thing, None, &mut nodes)?;
+        if let Some(inner) = field(p, &h, "inner")? {
+            items(p, &inner, &format!("{path}.inner"), &thing, None, &mut nodes)?;
         }
     }
-    let Some((el, path)) = found else {
+    if !found {
         return Err("a browser's event names no element".into());
-    };
+    }
     // the library's event, to the nearest `EventHandler` around the element (the element
     // itself first) that takes it
     // (the runtime refuses one that does not take it: `Running::interact` tries
     // the next around)
-    let mut texts = Vec::new();
-    if let Some(kind) = BROWSER_KINDS.iter().find(|k| k.to_lowercase() == e.name) {
-        let value = e.value.clone().unwrap_or_default();
-        let key = if *kind == "KeyDown" { format!("key: {value:?}, ") } else { String::new() };
-        let fields = format!("{key}target: {{ value: {value:?}, checked: false }}, time_ms: {}", e.time_ms.unwrap_or(0));
-        for handler in around.iter().rev() {
-            texts.push(format!("{kind}: {{ to: {handler}, {fields} }}"));
-        }
-    }
-    let name = format!("on{}", e.name);
-    let handler = match field(p, &el, &name)? {
-        Some(h) if is_event(p, &h)? => h,
-        _ if !texts.is_empty() => return Ok(texts),
-        _ => return Err(format!("the element at {} has no `{name}` now", path_text(&e.at))),
+    let Some(kind) = BROWSER_KINDS.iter().find(|k| k.to_lowercase() == e.name) else {
+        return Err(format!("`{}` is no event of a page this library knows", e.name));
     };
-    texts.push(handler_text(p, &path, &name, &handler, &thing, e)?);
-    Ok(texts)
-}
-
-/// The event an element's handler (`onclick: Toggle`) hands in: to its `to`, else to the
-/// nearest `EventHandler` around the element.
-fn handler_text(p: &BookProgram, path: &str, name: &str, handler: &Handle, thing: &Option<String>, e: &BrowserEvent) -> R<String> {
-    let handler = handler.clone();
-    let text = format!("{path}.{name}");
-    let mut extra = Vec::new();
-    if field(p, &handler, "to")?.is_none() {
-        match &thing {
-            Some(t) => extra.push(format!("to: {t}")),
-            None => {
-                return Err(format!(
-                    "`{text}` has no `to`, and there is no `EventHandler` around the element to send it to"
-                ))
-            }
-        }
-    }
-    if let (Some(v), Some(given)) = (&e.value, field(p, &handler, "value")?) {
-        if matches!(look(p, &given)?, Look::NotKnown | Look::Other(_)) {
-            extra.push(format!("value: {v:?}"));
-        }
-    }
-    if let (Some(t), Some(given)) = (e.time_ms, field(p, &handler, "time_ms")?) {
-        if matches!(look(p, &given)?, Look::NotKnown | Look::Other(_)) {
-            extra.push(format!("time_ms: {t}"));
-        }
-    }
-    Ok(if extra.is_empty() { text } else { format!("({text}): {{ {} }}", extra.join(", ")) })
+    let value = e.value.clone().unwrap_or_default();
+    let key = if *kind == "KeyDown" { format!("key: {value:?}, ") } else { String::new() };
+    let fields = format!("{key}target: {{ value: {value:?}, checked: false }}, time_ms: {}", e.time_ms.unwrap_or(0));
+    Ok(around.iter().rev().map(|handler| format!("{kind}: {{ to: {handler}, {fields} }}")).collect())
 }
 
 /// A path as a browser writes it.

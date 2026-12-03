@@ -1971,8 +1971,19 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
             }
             address_target(ev, to, known, what)?
         }
-        // no `to`: outside the program, to the host
-        None => Target::Outside,
+        // no `to`: to the nearest thing around the one that sent it that takes it, as the
+        // browser's events go to the nearest around the element they happen on; with none,
+        // outside the program, to the host (OPEN_QUESTIONS 133, "Settled while building")
+        None => match &from {
+            Some((id, _)) => match nearest_taker(ev, id, &v, known, what)? {
+                Some((t, target)) => {
+                    to_thing = Some(t);
+                    target
+                }
+                None => Target::Outside,
+            },
+            None => Target::Outside,
+        },
     };
     // an event that went into a list keeps no `to` naming the list (the list holds it)
     if let (Target::Input(_), Data::Struct(fs)) = (&target, &mut event) {
@@ -2014,6 +2025,44 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
         }
     }
     Ok(Entry { place: None, from: from.map(|(id, _)| id), reply_to, event, target, line: None })
+}
+
+/// The nearest thing around the thing `from` (by its id's path: `todomvc → filters → all` is
+/// inside `todomvc → filters`, then `todomvc`) that takes the event `v` (the kinds its `match
+/// event`s name, or its `events` says): where an event `from` sends with no `to` goes, with the
+/// input it goes into. `None` when no thing around it takes it.
+fn nearest_taker(ev: &mut Ev, from: &Value, v: &V, known: &mut Known, what: &str) -> R<Option<(Rc<StructV>, Target)>> {
+    let Value::Tag(d, _) = from else { return Ok(None) };
+    let steps: Vec<String> = d.name.split(" → ").map(str::to_string).collect();
+    for n in (1..steps.len()).rev() {
+        let around = steps[..n].join(" → ");
+        let Some(thing) = ev.ins.as_ref().and_then(|i| i.things.get(&around)).cloned() else { continue };
+        let V::Struct(sv) = &thing else { continue };
+        if !ev.handles_events_pub(sv) {
+            continue;
+        }
+        let takes = match ev.hearing(sv) {
+            Ok(h) if !watches(ev, &h)? => h,
+            _ => continue,
+        };
+        let arriving = match v {
+            V::Struct(s) if !s.has("place") => {
+                let placed = ev.placed();
+                match ev.meet(v.clone(), placed, sp())? {
+                    V::Never => v.clone(),
+                    m => m,
+                }
+            }
+            _ => v.clone(),
+        };
+        if matches!(ev.condition_fit(&arriving, &takes, sp())?, super::val::Fit::No) {
+            continue;
+        }
+        let Some(id) = thing_id(ev, &thing) else { continue };
+        let target = thing_target(ev, &id, &thing, known, what)?;
+        return Ok(Some((sv.clone(), target)));
+    }
+    Ok(None)
 }
 
 /// The value as plain data: every field worked out. A field `to` that holds a thing is kept as

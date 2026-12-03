@@ -1,0 +1,8 @@
+# From W3C's ARIA in HTML, "Allowed ARIA roles, states and properties" (read 2026-12-03):
+# https://www.w3.org/TR/html-aria/#docconformance
+# The `role` attribute HTML elements take (WAI-ARIA 1.2, "role attribute": a set of
+# space-separated tokens), which the WHATWG index leaves to ARIA; written by hand, as the
+# standard has no index of it. ARIA's states and properties (`aria-*`) are a rule of
+# `html.graph` over their names (`PatternAttributes`), not rows here.
+# attribute	elements	value
+role	HTML elements	Set of space-separated tokens

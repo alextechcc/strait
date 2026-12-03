@@ -1,0 +1,64 @@
+//! htmx's attributes (<https://htmx.org/reference/>), added to `html.graph`'s table of the
+//! attributes HTML knows, so that a program that includes this file writes them at the top
+//! level of any element, each checked against its set as `placeholder` is:
+//!
+//! ```
+//! save: button: { hx_post: "/save", hx_target: "#list", hx_swap: "outerHTML", inner: "Save" };
+//! save.html
+//! ```
+//!
+//! Without this file the same attributes go in `x_attrs` (`x_attrs: { hx_post: "/save" }`),
+//! where nothing checks them. `hx-on` is not added: it is a script run in the browser, and an
+//! element takes the browser's events its `match event` names (OPEN_QUESTIONS 133).
+
+include "html.graph";
+
+/// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
+/// element that is there into the new one, keeping what did not change (and so the caret, the
+/// focus and the scrolling); it needs the `morph` extension, which `document` loads.
+HxSwap: in [
+    "innerHTML", "outerHTML", "textContent", "beforebegin", "afterbegin", "beforeend",
+    "afterend", "delete", "none", "morph", "morph:innerHTML", "morph:outerHTML",
+];
+
+// Each statement adds one field to `html.graph`'s `html_attributes` (a statement about a
+// field of a value another file makes narrows that value wherever it is read): every
+// element takes it (no `on`), with the set of values htmx reads.
+
+// sending a request
+html_attributes.hx_get:          { set: Str };
+html_attributes.hx_post:         { set: Str };
+html_attributes.hx_put:          { set: Str };
+html_attributes.hx_patch:        { set: Str };
+html_attributes.hx_delete:       { set: Str };
+html_attributes.hx_trigger:      { set: Str };
+html_attributes.hx_vals:         { set: Str };
+html_attributes.hx_headers:      { set: Str };
+html_attributes.hx_include:      { set: Str };
+html_attributes.hx_params:       { set: Str };
+html_attributes.hx_encoding:     { set: "multipart/form-data" };
+html_attributes.hx_request:      { set: Str };
+html_attributes.hx_sync:         { set: Str };
+html_attributes.hx_confirm:      { set: Str };
+html_attributes.hx_prompt:       { set: Str };
+html_attributes.hx_validate:     { set: "true" | "false" };
+html_attributes.hx_indicator:    { set: Str };
+html_attributes.hx_disabled_elt: { set: Str };
+// where the answer goes
+html_attributes.hx_target:       { set: Str };
+html_attributes.hx_swap:         { set: HxSwap };
+html_attributes.hx_swap_oob:     { set: Str };
+html_attributes.hx_select:       { set: Str };
+html_attributes.hx_select_oob:   { set: Str };
+html_attributes.hx_preserve:     { set: Bool };
+// the browser's history
+html_attributes.hx_push_url:     { set: Str };
+html_attributes.hx_replace_url:  { set: Str };
+html_attributes.hx_history:      { set: "false" };
+html_attributes.hx_history_elt:  { set: Bool };
+// what an element passes on to those inside it
+html_attributes.hx_boost:        { set: "true" | "false" };
+html_attributes.hx_disable:      { set: Bool };
+html_attributes.hx_disinherit:   { set: Str };
+html_attributes.hx_inherit:      { set: Str };
+html_attributes.hx_ext:          { set: Str };

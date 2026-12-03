@@ -212,18 +212,20 @@
     return n === base ? steps : null;
   }
 
-  // Events for a page on events (graph_html::run). An element with a handler is written with
-  // the handler's name alone (`<button onclick>`: `html.graph` writes a field holding an event
-  // so), and the event stays in the program. `GraphPatch.events(url)` posts each such event
-  // to `url` as a form: `at` (the element's path from the place the page is shown in, as
-  // JSON), `name` (the event: click, dblclick, input, change, submit, keydown, focusout) and
-  // `value`: for input, change and focusout the element's value; for submit the value of the
-  // form's first input, select or textarea; for keydown the key (`Enter`, `Escape`, `a`);
-  // and `time_ms`, when it happened (the event's `timeStamp`, rounded to a millisecond). The
-  // host finds the element in the page as it is now and hands in its event. The answer is not
-  // read: what changed arrives as commands, over `listen`. A submit is not sent the browser's
-  // way, and its form is emptied. Events are sent one at a time, in the order they happened,
-  // so a box left before a click is reported before the click.
+  // Events for a page on events (graph_html::run). An element that takes events (an
+  // `EventHandler`) is written with its address (`data-at`, or `hears` in a page's own text).
+  // An event on an element is reported for the nearest such element around it (itself first),
+  // as the browser passes its events up; the host hands it to the nearest value there that
+  // takes it. `GraphPatch.events(url)` posts each event to `url` as a form: `at` (that
+  // element's path from the place the page is shown in, as JSON), `name` (the event: click,
+  // dblclick, input, change, submit, keydown, focusout) and `value`: for input, change and
+  // focusout the value of the element it happened on; for submit the value of the form's first
+  // input, select or textarea; for keydown the key (`Enter`, `Escape`, `a`); and `time_ms`,
+  // when it happened (the event's `timeStamp`, rounded to a millisecond). The host finds the
+  // element in the page as it is now and hands in the event. The answer is not read: what
+  // changed arrives as commands, over `listen`. A submit is not sent the browser's way, and its
+  // form is emptied. Events are sent one at a time, in the order they happened, so a box left
+  // before a click is reported before the click.
   //
   // `options.root` is the document or element listened to (a frame's document, say),
   // `options.base` the place the page is shown in there (`root` unless given), and
@@ -252,19 +254,20 @@
     }
     function on(name) {
       root.addEventListener(name, function (event) {
-        // an element with a handler for this event, or one that hears events (an
-        // `EventHandler`: written with its address, `data-at`, or `hears` in a page's own
-        // text; the host gives the event to the nearest one around that takes it)
-        var element = event.target.closest && event.target.closest("[on" + name + "], [data-at], [hears]");
+        // the nearest element around that hears events (an `EventHandler`: written with its
+        // address, `data-at`, or `hears` in a page's own text; the host gives the event to
+        // the nearest one around that takes it)
+        var element = event.target.closest && event.target.closest("[data-at], [hears]");
         if (!element || element.graphLeaving) return;
         var value = null;
         if (name === "submit") {
           event.preventDefault();
-          var field = element.querySelector("input, select, textarea");
+          var form = event.target;
+          var field = form.querySelector && form.querySelector("input, select, textarea");
           value = field ? field.value : "";
-          element.reset();
+          if (form.reset) form.reset();
         } else if (name === "input" || name === "change" || name === "focusout") {
-          value = element.value;
+          value = event.target.value != null ? event.target.value : element.value;
         } else if (name === "keydown") {
           value = event.key;
         } else if (name === "click" && element.closest("form")) {

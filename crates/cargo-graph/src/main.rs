@@ -30,6 +30,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 mod run;
+mod html_table;
 mod tree_sitter;
 
 /// The programs of a `.rs` file: the inside of each `graph! { … }`.
@@ -274,7 +275,7 @@ fn main() {
     }
     let tuning = files_of(&mut args);
     let Some(cmd) = args.first().cloned() else {
-        eprintln!("usage: cargo graph <lint|dot|expand|repl|run|fmt|program|lsp|tree-sitter> [--tuning <file>] <file>...");
+        eprintln!("usage: cargo graph <lint|dot|expand|repl|run|fmt|program|lsp|tree-sitter|html-attributes> [--tuning <file>] <file>...");
         std::process::exit(2);
     };
     if cmd == "lsp" {
@@ -293,6 +294,9 @@ fn main() {
     }
     if cmd == "tree-sitter" {
         std::process::exit(tree_sitter::tree_sitter(&args[1..]));
+    }
+    if cmd == "html-attributes" {
+        std::process::exit(html_table::html_attributes(&args[1..]));
     }
     if cmd == "program" {
         std::process::exit(programs(&args[1..]));
