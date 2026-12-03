@@ -9433,3 +9433,60 @@ graph-compiler lib (68) and `sections` (853); the slow
 events_agree rust optimizer` (194); graph-html (21 + 33) with its slow ones (16); graph-codegen
 `targets` (132, every target byte-identical); cargo-graph `targets_compare examples` (64);
 graph-web `todomvc notebook inspect flow` (52). Not run: the full tiers.
+
+## 2026-12-03 — The evaluator's core: fewer steps a use (branch `eval-core-3`; DESIGN_OPTIMIZER §12.7, §12.8)
+
+What §12.6 left: a use of a definition as one frame, its declared sets met once, the struct
+check only where it decides, an arena and numbers outside an `Rc`. Each change measured alone
+(release, capped, instructions exact) and kept only as a win. No definition's meaning changed
+and no library field is answered natively; every answer is the same.
+
+**Kept** (steps and instructions: the prelude's parse at 20,000 chars / lexing 20,000 chars /
+`include "html.graph"` / TodoMVC's lint, each against the change before):
+
+| change | parse | lex | html | TodoMVC |
+| --- | --- | --- | --- | --- |
+| M1 a `match` on a value asks no arm below the one it takes; the taken arm keeps the names its pattern made (`kept_binds`) | −6.7% steps, −5.2% | −4.8%, −2.1% | −1.2% | −1.0% |
+| S1 a set written with the library's names and literals worked out once where it is written (`kept_set`, held with its statement); a literal in a pattern is its value with no step (`literal_now`) | −23%, −3.4% | −26%, −3.4% | −0.4% | −0.5% |
+| F6 anything fits `_`; a known text fits a regex by the regex (`Ev::fits`) | −3.6%, 0 | −2.0%, 0 | 0 | 0 |
+
+S1's first form kept sets by the expression's address alone, as `same_sets` keeps `[S; _]`:
+a rule's key pattern made into braces for each use put a different expression at the same
+address (`mul[{ left: Int, right: Q }]` read `Q` as `Int`, `s04_members_at_a_key`). A kept set
+now holds its statement (`Rc<ast::Statement>`), so its address stays its own, and is kept only
+for a statement of a literal's own braces (no copy, not a copied piece). Patterns' sets are not
+kept (a pattern has no `Rc` to hold); only their literals take no step.
+
+**Measured, not built** (DESIGN_OPTIMIZER §12.7 says why): the struct check only where it
+decides (every field the check works out is read by the use: none is worked out for the check
+alone); an arena (jemalloc or tcmalloc preloaded: −7 to −9% cycles, so the allocator is a
+tenth, not a factor); known structs letting go of their scopes (the collector already leaves
+such scopes out); numbers outside an `Rc` (the whole numbers below 65,536 are shared already).
+
+**Found on the way:** the steps taken away were the cheap ones (a library name read, a
+literal, an arm walked a second time): the steps fell by a third and the instructions by a
+twelfth, and a step now costs about 2,740 instructions (2,130 before). A use of a definition in
+the parse costs about 57,000 instructions. DESIGN_OPTIMIZER §12.8 writes what a value
+interpreter beside the set reasoner would take, with that evidence and an estimate.
+
+**Measured** (release, each run in the capped scope; "before" book-implementation-wip as merged
+on `eval-core-2` at 6adfbab4, "after" this branch; inputs as in §12.6):
+
+| | before | after |
+| --- | --- | --- |
+| `parse.graph` on the whole prelude (308 statements) | 39.3 M steps, 83.6 G instructions, 42.7 G cycles, 7.9 s, heap 621 MB | 28.0 M steps (−29%), 76.5 G (−8%), 39.1 G cycles (−8%), 7.3 s, heap 642 MB |
+| lex 60,000 chars (13,900 tokens) | 8.14 M steps, 17.6 G, 7.4 G cycles, 1.43 s | 5.57 M steps (−32%), 16.7 G (−5%), 6.7 G cycles (−10%), 1.28 s |
+| `cargo graph lint` of `x: 1 + 2;` | 106.5 M | 106.2 M |
+| the same with `include "html.graph"` | 1,506 M, 589 M cycles, 118 ms | 1,482 M (−2%), 578 M cycles, 116 ms |
+| `cargo graph lint` of TodoMVC | 7.83 G, 3.27 G cycles, 0.65 s | 7.71 G (−2%), 3.20 G cycles, 0.63 s |
+
+Steps a use of a definition takes (steps over the uses `D: { … }`): lexing 20.5 → 14.1, the
+prelude's parse 27.4 → 19.1, a count down 16.1 → 13.0.
+
+**The ceiling** (`parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`): 12 → 9 M
+steps a file (the largest, `prelude/operators.graph`, 10.31 → 7.59 M steps).
+
+**The step profile used here** (a count of steps by the Rust place that spent them, by the
+expression and its line, and of `meet`/`fits` by the kinds met; `GRAPH_STEP_PROFILE=1` with
+`GRAPH_BUDGET_REPORT=1`) was taken out again; the patch is kept beside the branch's bench
+scripts (`ec3-tools/step-profile.patch`) for the next round.

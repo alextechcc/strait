@@ -268,8 +268,13 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   (§12.6: `D: { … }` one struct, twin keys only where found again, facts kept on values and
   lists, proofs under an arm's facts kept, the bookkeeping cut): the prelude's parse −20%
   instructions (9.5 → 7.9 s), lexing −26%, TodoMVC's lint −31% (0.84 → 0.65 s); stage 2
-  (closures) not built, as it would not pay. Left: a use of a definition as one frame with its
-  declared sets met once, and stage 4 (TODO.md, "The evaluator's cost: the rewrite of the core
+  (closures) not built, as it would not pay. Fewer steps a use on branch `eval-core-3`
+  (§12.7: a `match` on a value stops at its arm and keeps its names, declared sets kept where
+  written, literal patterns with no step): the prelude's parse 39.3 → 28.0 M steps but only
+  −8% instructions (7.9 → 7.3 s), lexing −32% steps, −5%; an arena and the struct check
+  measured and not built. Left: a value interpreter beside the set reasoner (§12.8, the only
+  change that reaches the targets by the evidence, several branches), and `html.graph`
+  checked once and kept for the lints (TODO.md, "The evaluator's cost: the rewrite of the core
   step").
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`

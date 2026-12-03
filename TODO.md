@@ -1052,18 +1052,28 @@ M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
    (DESIGN_OPTIMIZER §12.6): `D: { … }` one struct, twin keys sampled by definition, a value
    made with a set's pieces in it, a list's facts kept on it, proofs under an arm's facts kept,
    the bookkeeping cut; the prelude's parse −20% instructions, lexing −26%, TodoMVC's lint
-   −31%, `html.graph` −5%. Left of it: a use of a definition as one frame, its declared sets
-   (`n: Nat`, `t: ParseToken`) met once per definition and value rather than worked out at each
-   use, and the struct check of a needed struct only where it decides something (every field
-   is worked out by it now, read or not): the steps a use takes (about 20) come down only so.
-4. An arena per request and known structs that let go of their scopes (I), numbers in `i64`
-   outside an `Rc` (H). The scope of braces made for each struct's fields is 3% of the
-   prelude's parse (`braces_scope`): a struct that kept its scopes would save it (stage 1 tried
-   a weak one and found no gain), which is I's question too.
+   −31%, `html.graph` −5%. ~~Left of it~~, built on branch `eval-core-3` (DESIGN_OPTIMIZER
+   §12.7): a `match` on a value stops at the arm it takes and keeps its names, a use's declared
+   sets kept where they are written, literal patterns and `_` with no step: the steps a use
+   takes 20.5 → 14.1 (lexing), 27.4 → 19.1 (the parse); the prelude's parse −29% steps but
+   only −8% instructions. The struct check only where it decides: measured, nothing to save
+   (every field it works out is read by the use).
+4. ~~An arena per request and known structs that let go of their scopes (I), numbers in `i64`
+   outside an `Rc` (H)~~: measured on branch `eval-core-3`, not built (DESIGN_OPTIMIZER §12.7):
+   another allocator saves 7–9% of cycles (an arena no more), the collector already leaves the
+   scopes of settled structs out, small numbers are shared already. A faster allocator for
+   the binaries (a `#[global_allocator]` in `cargo-graph` and the tests) is the designer's
+   choice of a dependency.
+5. **A value interpreter beside the set reasoner** (DESIGN_OPTIMIZER §12.8): a definition
+   compiled once to a frame of slots, a use a frame, declared sets tested once per (set,
+   value), falling back to `eval` on anything that is not a known value, agreeing with it on
+   every test. The only change measured or estimated that reaches the parse's target (a use
+   57,000 instructions now, a few hundred to 2,000 so); staged (a)–(d) there. For the lints,
+   `html.graph` checked once and kept, as the library is.
 
 Each stage lowers the ceiling of `parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`
-(a file at a time since the prelude was split: 12 M steps a file since branch `eval-core-2`,
-the largest file taking 10.3 M).
+(a file at a time since the prelude was split: 9 M steps a file since branch `eval-core-3`,
+the largest file taking 7.6 M).
 
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 

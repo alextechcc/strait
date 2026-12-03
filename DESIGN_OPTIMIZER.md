@@ -998,3 +998,155 @@ one frame of its definition's fields, its declared sets met once per definition 
 which is §12.3's C and D taken further than this branch could check against the general
 evaluator; and I (an arena, known structs letting go of their scopes) for the allocator and
 the memory.
+
+### 12.7 A use of a definition, fewer steps (branch `eval-core-3`, 2026-12-03)
+
+**Built** (each measured alone, release, capped, instructions exact; kept only as a win;
+IMPLEMENTATION_LOG, "The evaluator's core: fewer steps a use"):
+
+- **A `match` on a value asks no arm below the one it takes, and keeps that arm's names**
+  (`eval_match_in`, `kept_binds`). In the plain way (`tail_mode`) the arms below the first the
+  value fits are not walked: nothing read whether they fit (`take_nth` and the lint read only
+  the arms above it). The names the taken arm's pattern made while the arms were tried are
+  given to the arm (`take_arm`), where its pattern was walked a second time. The prelude's
+  parse (20,000 chars) −7% steps, −5% instructions.
+- **A use's declared sets met once where they are written** (`kept_set`): the right of a
+  statement (or the left of its `S: e`) written only with names of the library and of the
+  language, literals, `|` and `[S; _]` (`set_form`: `n: Nat`, `doc: Str | None`, `cs: [Str;
+  _]`, `value: Nat: …`) is worked out once and kept by where it is written, held with its
+  statement (a key is an address: kept only while the statement is). A name's value is given
+  again through `top_ref`, so a struct is a new value of its definition at each use, as reading
+  the name makes one; a set that holds structs is not kept (its parts are told apart by where
+  they are kept, `is_every_list`). Not while only sets are asked, for tooling, a host or the
+  event runtime, nor in braces with a copy (`..x` brings names in). A literal in a pattern
+  (`true`, `";"`, `0`) is its value with no step (`literal_now`). The meet of the kept set with
+  the given value is as before: a scalar's is decided at once (stage 1), and a struct value met
+  with its own definition was measured on `eval-core-2` (D2, −0.3%), so it is not kept on the
+  value. Steps −23% (parse), −26% (lex); instructions −3%.
+- **Anything is in `_`, and a known text in a regex, decided at once** (`Ev::fits`): what the
+  long way's first and last checks answer. Steps −2 to −4%, instructions unchanged.
+
+**Measured, not built:**
+
+- *The struct check of a needed struct only where it decides something.* Counted on the
+  prelude's parse: the check (`struct_state_inner`) is where every field of a use is worked out
+  first, and every one of them is read by the use as well (`join`'s `parts`, `by`, `text`;
+  `parse_longest_in`'s five fields; `Template`'s two): no field is worked out for the check
+  alone. A check that skipped fields would save no step here.
+- *An arena (I).* The C library is 22% of the parse's cycles (allocating, freeing, copying).
+  Run with jemalloc or tcmalloc in its place (`LD_PRELOAD`, no rebuild): the parse −8.6% and
+  −7.3% cycles, −14% and −12% time; lexing −8.6% and −6.3% cycles. An arena per request can
+  save about that much and no more: the allocator is a tenth, not a factor. Not built: a
+  struct's `Rc` cannot be made in an arena on stable Rust, and every `Rc<StructV>` (hundreds of
+  places) would change. A faster allocator for the binaries (`cargo-graph`, the tests) is a
+  dependency for the designer to choose (a `#[global_allocator]` in the binary, not in the
+  library).
+- *Known structs letting go of their scopes (I).* The collector already leaves out the scopes
+  of a struct whose every field is worked out (`collect.rs`, "a scope that nothing can read
+  again"), so what such a struct holds is freed when nothing else reaches it; letting go of the
+  scope itself would need a struct's pieces to change after it is made, which every reader of
+  `pieces` assumes they do not.
+- *Numbers outside an `Rc` (H).* The whole numbers from 0 below 65,536 are made once and
+  shared (`small_num`), and `Int` arithmetic is in `i64`/`i128` (`ops.rs`): no allocation for
+  the numbers the parse and the lexer use.
+
+**Steps a use of a definition takes** (steps over the uses `D: { … }`, release):
+
+| | before | after |
+| --- | --- | --- |
+| lexing 10,000 chars (`lex.graph`) | 20.5 | 14.1 |
+| the prelude's parse, 20,000 chars | 27.4 | 19.1 |
+| a count down, `(Loop: { i: ^i - 1, acc: ^acc + 1 }).value` | 16.1 | 13.0 |
+
+**What it gives** (release, capped; "before" book-implementation-wip as merged on `eval-core-2`
+at 6adfbab4; inputs as in §12.6):
+
+| | before | after | target |
+| --- | --- | --- | --- |
+| the prelude's parse | 39.3 M steps, 83.6 G instructions, 42.7 G cycles, 7.9 s, heap 621 MB | 28.0 M steps (−29%), 76.5 G (−8%), 39.1 G cycles (−8%), 7.3 s, heap 642 MB | under 1 s |
+| lexing 60,000 chars | 8.14 M steps, 17.6 G, 7.4 G cycles, 1.43 s | 5.57 M steps (−32%), 16.7 G (−5%), 6.7 G cycles (−10%), 1.28 s | |
+| `include "html.graph"` and `x: 1 + 2;` | 1,506 M, 589 M cycles, 118 ms | 1,482 M (−2%), 578 M cycles, 116 ms | under 20 ms |
+| TodoMVC's lint | 7.83 G, 3.27 G cycles, 0.65 s | 7.71 G (−2%), 3.20 G cycles, 0.63 s | under 100 ms |
+| `x: 1 + 2;` | 106.5 M | 106.2 M | |
+
+The steps fell by a third and the instructions by a twelfth: a step costs more now (2,130 →
+2,740 instructions on the parse), because the steps taken away were the cheap ones (a name of
+the library read, a literal, an arm's pattern walked again). A use of `Loop` above costs 29,300
+instructions for its 13 steps (30,700 before). The targets are 7, 6 and 6 times away.
+
+### 12.8 What reaching the targets would take: a value interpreter beside the set reasoner
+
+**The evidence.** Four branches of local work (§12.4 to §12.7) took the prelude's parse from
+150 G instructions to 76.5 G and its steps from 100 M to 28 M; what is left is spread as §12.1
+found it. No part of the evaluator is above 7% of the parse's cycles (`field_statements` 6.8%,
+`field_begin` 3.2%, `eval_inner` 2.5%, `field_end` 2.2%, `meaning_narrowed` 2.1%, `V::clone`
+2.0%, `Memo::insert` 1.5%, the collector about 3%, the C library 22%). A use of a definition in
+the parse costs about 57,000 instructions (19 steps); one in the count down 29,000 (13 steps).
+An interpreter that keeps a frame of slots for a use takes a few hundred instructions for the
+same work: binding the given values, reading the fields the use reads, a `match`'s test. The
+gap is not in how many expressions are worked out (a third fewer changed the time by a twelfth)
+but in what every field, struct and scope costs in the evaluator that is also the set reasoner:
+each field read goes through `field_begin`/`field_end` (memo keys by way of reading, the
+fields being worked out, the active fields, the event log, places, lints' reads), each use
+makes a `StructV` with its memo, refines, place, twin and state cells, a scope for its braces,
+a check of the struct that works each field inside `outer_field` with its depth limits, a twin
+key now and then, and the collector's walk over all of them. Each is there for a reason the
+set reasoner has (a field asked again inside a choice made as the program runs, a struct that
+combines with itself, a value given later, the event runtime's rounds); none is needed when
+every value is known.
+
+**The design.** Keep today's evaluator as the set reasoner, unchanged in meaning, and put a
+second, small evaluator in front of it for known values only:
+
+1. *A definition compiled once* (each struct literal, the first time a use of it is worked
+   out): a frame layout (a slot for each field it writes, given or worked out), and each
+   field's statements as a tree of plain operations over slots, the arm's names and the
+   library's names, which are resolved where written (A, which the general evaluator could
+   not do because its scopes vary: here a compiled literal is only used where its scope is the
+   lexical one, no copy, no `A: B` of a value, no rule).
+2. *A use is a frame*: `(D: { a: x }).f` makes a vector of slots, puts the given values in,
+   and works out `f`, each other slot when first read (a slot being worked out read again is a
+   field that needs itself, as `Slot::Busy` is). The declared sets are tested once per (set,
+   value): a scalar against a range or a regex directly, a struct value by its definition (a
+   value made with every piece of `D` is in `D`, D1). The strict rule (a struct with an empty
+   field has no value) is kept by working out every slot before the frame is given as a value,
+   or once per definition where a check of the definition with its given fields' sets proves
+   them all non-empty (`strict_memo` taken to given fields).
+3. *Operations on values as Rust's*: numbers, texts, Bools, tags, lists as vectors (a spread
+   that shares its prefix where it only appends), struct values as frames. The library's
+   fields are still worked out from what the library writes (`join`, `len`, the operators'
+   tables): compiled like any definition, never answered natively (CLAUDE.md); where a written
+   definition is slow by its own algorithm, the library's text changes.
+4. *Falling back*: any operation that meets a set of many (a `Ty`, a `Union` not of values, a
+   term, a `Lazy`), a rule, a copy, an `id`, an export, a host, the event runtime, lowering or
+   tooling gives the same expression and a scope made from the frame (its slots as given
+   pieces, `Piece::Given`) to today's `eval`, which goes on as now. A frame read by the general
+   evaluator is a `StructV` of given pieces plus the definition's literal, made when asked.
+5. *Agreement*: the two are run side by side on every test and example (as `events_agree`
+   runs the event runtime against a fresh compile), comparing values; the budget's steps count
+   the compiled operations one each, so the ceiling tests keep their meaning.
+
+**The estimate.** For the parse and the lexer nearly everything is a known value: the lexer's
+chars and tokens, the descent's lists of tokens and its nodes; the sets met are the declared
+sets of the definitions and the patterns' sets, all written with the library's names. At a few
+hundred to 2,000 instructions a use (the frame, the given values, a `match`, a slot or two, the
+declared sets tested), against 57,000 now: the prelude's parse 76.5 G → about 3–8 G
+instructions, 0.4–1 s; lexing 60,000 chars about 0.1–0.2 s. That reaches the parse's target,
+and lexing becomes the program's own algorithm (`longest_in` joins every prefix again). The
+lints are different work: TodoMVC's and `html.graph`'s cost is the check of each definition
+with sets and the lowering (their step profiles are meets and fits of sets, `fits(struct,
+struct)`, `meet(union, …)`, patterns' sets), where the value interpreter helps little. For
+them: `html.graph` is the same file in every program that includes it, so its check could be
+made once and kept (as the library is read when the compiler is built, branch `cold-speed`),
+leaving a lint the cost of the program's own definitions; and the set reasoner's meets of a
+definition's sets could be kept by definition (the same sets each time).
+
+**The size.** The compiled layouts and the interpreter for what `parse.graph` and the lexer use
+(struct literals, field reads, `match` with literal, list, struct and set patterns, the
+operators' tables, lists with spreads and slices, f-strings) are about 3,000–5,000 lines of
+Rust; the fallback and the frame's view as a `StructV` about 1,000–2,000; the agreement runs
+and their tests about 1,000. Built in stages behind a switch, each agreeing with the general
+evaluator before the next: (a) frames for definitions given known values, the declared sets
+tested once, falling back on anything else, on the lexer; (b) patterns and lists, on the parse;
+(c) f-strings, the operators' tables and texts; (d) on by default, the ceilings lowered. Several
+branches of the size of `eval-speed`; not started here.
