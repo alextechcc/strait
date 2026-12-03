@@ -75,10 +75,10 @@ fn float_sets_are_sets_of_numbers() {
     holds("ok: 0.5 is Float32 and 0.5 is Rational;", "ok");
     holds("ok: not (0.1 is Float64) and 0.1 is Decimal;", "ok");
     // its arithmetic is exact: 2^53 + 1 is a number, though no f64 holds it
-    holds("big: (power: { base: 2, n: 53 }).value;\nok: big is Float64 and not (big + 1 is Float64);", "ok");
+    holds("big: power[{ base: 2, n: 53 }];\nok: big is Float64 and not (big + 1 is Float64);", "ok");
     // the largest member is f64::MAX, the smallest above 0 the smallest subnormal
-    holds("m: ((power: { base: 2, n: 53 }).value - 1) * (power: { base: 2, n: 971 }).value;\nok: m is Float64 and not (m * 2 is Float64);", "ok");
-    holds("ok: (power: { base: 2, n: -1074 }).value is Float64 and not ((power: { base: 2, n: -1075 }).value is Float64);", "ok");
+    holds("m: (power[{ base: 2, n: 53 }] - 1) * power[{ base: 2, n: 971 }];\nok: m is Float64 and not (m * 2 is Float64);", "ok");
+    holds("ok: power[{ base: 2, n: -1074 }] is Float64 and not (power[{ base: 2, n: -1075 }] is Float64);", "ok");
 }
 
 #[test]

@@ -18,8 +18,8 @@ fn and_narrows_the_fields_that_are_there() {
 
 #[test]
 fn a_rule_writes_no_field() {
-    shows(&format!("{RULES}n: (data: {{ struct: Deep }}).names.len;"), "n", "0");
-    shows(&format!("{RULES}n: (data: {{ struct: Deep: {{ a: 9 }} }}).names.len;"), "n", "1");
+    shows(&format!("{RULES}n: [k for [k, _] in Deep.entries].len;"), "n", "0");
+    shows(&format!("{RULES}n: [k for [k, _] in (Deep: {{ a: 9 }}).entries].len;"), "n", "1");
     // a walk lists what every struct has, `self`
     shows(&format!("{RULES}n: [k for [k, _] in Deep];"), "n", "[\"self\"]");
 }

@@ -60,18 +60,18 @@ tool_language: [ToolDef: { name: "Number", kind: ToolLanguageSet, places: [] },
 /// Where the walk is: the file's path, the `at` of the statement it is in (in the file), the
 /// scopes around, the nearest first (each a list of `ToolDef`s, or the files around as a
 /// `ToolIndex`; the outermost is the sets of the language), the top names of the file with
-/// their fields (`entries`, `ToolEntry`s), those of the files around (`outside`), and the
+/// their fields (`file_entries`, `ToolEntry`s), those of the files around (`outside`), and the
 /// members every struct has (`every`, `self`), names in every braces.
-ToolContext: { path: Str, at: SyntaxPos, frames: List, entries: List, outside: _, every: List };
+ToolContext: { path: Str, at: SyntaxPos, frames: List, file_entries: List, outside: _, every: List };
 
 /// Entries kept in the order of their names, to find one by halves (the library has some
 /// eight hundred names, and every name a file reads that its own scopes do not make is looked
 /// for among them): `names` in order, `items` the entry of each.
 ToolIndex: { id, names: List, items: List };
-/// The entries `entries` as a `ToolIndex`.
-tool_index: { entries: List,
-    order: List: [[entries[k].def.name, k] for k in 0..entries.len].sorted,
-    value: ToolIndex: { names: [o[0] for o in order], items: [entries[o[1]] for o in order] },
+/// The file_entries `file_entries` as a `ToolIndex`.
+tool_index: { file_entries: List,
+    order: List: [[file_entries[k].def.name, k] for k in 0..file_entries.len].sorted,
+    value: ToolIndex: { names: [o[0] for o in order], items: [file_entries[o[1]] for o in order] },
 };
 /// The entry named `wanted` in `index`, `None` when there is none.
 tool_index_find: { index: ToolIndex, wanted: Str,
@@ -87,9 +87,9 @@ tool_halves_at: { names: List, items: List, wanted: Str, lo: Nat, hi: Nat, mid: 
         _             => (tool_halves: { names, items, wanted, lo, hi: mid }).value,
     },
 };
-/// The entry of the name `wanted` of the file (`entries`, a list) or of the files around
+/// The entry of the name `wanted` of the file (`file_entries`, a list) or of the files around
 /// (`outside`, a `ToolIndex` or a list), the file's first.
-tool_entry_named: { wanted: Str, entries: List, outside: _, value: ToolEntry | None: match [en for en: { def: { name: == wanted } } in entries] {
+tool_entry_named: { wanted: Str, file_entries: List, outside: _, value: ToolEntry | None: match [en for en: { def: { name: == wanted } } in file_entries] {
     [en, ..] => en,
     [] => match outside {
         x: ToolIndex => (tool_index_find: { index: x, wanted }).value,
@@ -97,7 +97,7 @@ tool_entry_named: { wanted: Str, entries: List, outside: _, value: ToolEntry | N
     },
 } };
 
-/// Of the scope `defs` (a list of definitions, or a `ToolIndex` of entries), the one named
+/// Of the scope `defs` (a list of definitions, or a `ToolIndex` of file_entries), the one named
 /// `wanted`, `None` when there is none.
 tool_in_frame: { defs: _, wanted: Str, value: ToolDef | None: match defs {
     // (a member every struct has, in the outline too, is a name in braces only: `tool_braces`)
@@ -131,7 +131,7 @@ tool_lookup: { frames: List, wanted: Str, skip: Nat, value: ToolDef | None: matc
 } };
 
 /// The place `p`, counted from the statement the walk is in, in the file.
-tool_in_file: { p: SyntaxPlace, cx: ToolContext, value: SyntaxPlace: (place_from: { place: p, at: cx.at }).value };
+tool_in_file: { p: SyntaxPlace, cx: ToolContext, value: SyntaxPlace: place_from[{ place: p, at: cx.at }] };
 
 /// A name written where it is read, and what it means there.
 tool_use_of: { written: SyntaxName, ups: Nat, cx: ToolContext, value: ToolUse: {
@@ -339,7 +339,7 @@ tool_slip: { m: ToolDef, result: List, cx: ToolContext, value: List: match [m.na
 /// set of the language, or a name of a file whose statements say so.
 tool_tests: { wanted: Str, cx: ToolContext, value: Bool: match (tool_lookup: { frames: cx.frames, wanted, skip: 0 }).value {
     _: ToolDef: { kind: ToolLanguageSet } => true,
-    _: ToolDef: { kind: ToolTopName } => match (tool_entry_named: { wanted, entries: cx.entries, outside: cx.outside }).value {
+    _: ToolDef: { kind: ToolTopName } => match (tool_entry_named: { wanted, file_entries: cx.file_entries, outside: cx.outside }).value {
         en: ToolEntry => en.tests,
         _             => false,
     },
@@ -388,7 +388,7 @@ tool_children: { n: _, value: List: match n {
     x: SyntaxList          => x.items,
     x: SyntaxSpread        => [x.list],
     x: SyntaxRepeated      => [x.group, x.count],
-    x: SyntaxBraces        => x.entries,
+    x: SyntaxBraces        => x.statements,
     x: SyntaxStatement     => [x.left, x.right],
     x: SyntaxCopy          => [x.from],
     x: SyntaxRule          => [x.key, x.value],
@@ -428,7 +428,7 @@ tool_written: { stmts: List, cx: ToolContext, kind: _,
     value: List: (tool_merged: { defs: [d for x in stmts for d in (tool_written_by: { s: x, cx, own, kind }).value] }).value,
 };
 tool_written_by: { s: SyntaxStatement, cx: ToolContext, own: List, kind: _,
-    here: ToolContext: { ..cx, at: (pos_from: { pos: s.at, at: cx.at }).value },
+    here: ToolContext: { ..cx, at: pos_from[{ pos: s.at, at: cx.at }] },
     value: List: match s.left {
         x: SyntaxName => [(tool_def_at: { written: x, kind, cx: here }).value],
         p => match (tool_is_pattern: { e: p }).value {
@@ -475,9 +475,9 @@ tool_left_tests: { p: _, value: List: match p {
 /// write, and the value's name) and `lefts` (the fields of what is on the left of the `:` they
 /// are on the right of, which the braces' own hide).
 tool_braces: { b: SyntaxBraces, cx: ToolContext, group: List, lefts: List,
-    stmts: List: [s for s: SyntaxStatement in b.entries],
-    copies: List: [c for c: SyntaxCopy in b.entries],
-    rules: List: [r for r: SyntaxRule in b.entries],
+    stmts: List: [s for s: SyntaxStatement in b.statements],
+    copies: List: [c for c: SyntaxCopy in b.statements],
+    rules: List: [r for r: SyntaxRule in b.statements],
     // (a statement about a member every struct has, `self: X`, says it of the struct: no field
     // is written)
     every_names: List: [d.name for d in cx.every],
@@ -510,7 +510,7 @@ tool_rule: { r: SyntaxRule, cx: ToolContext,
 
 /// A statement in braces: what its left and its right read.
 tool_statement: { s: SyntaxStatement, cx: ToolContext,
-    here: ToolContext: { ..cx, at: (pos_from: { pos: s.at, at: cx.at }).value },
+    here: ToolContext: { ..cx, at: pos_from[{ pos: s.at, at: cx.at }] },
     value: List: [..(tool_left_uses: { p: s.left, cx: here }).value, ..(tool_right: { e: s.right, cx: here, group: [] }).value],
 };
 
@@ -518,30 +518,30 @@ tool_statement: { s: SyntaxStatement, cx: ToolContext,
 /// of a file, of each part of a chain of `:`s, and those braces write.
 tool_fields_of: { e: _, cx: ToolContext, value: List: match e {
     x: SyntaxName => match (tool_lookup: { frames: cx.frames, wanted: x.name, skip: 0 }).value {
-        d: ToolDef: { kind: ToolTopName } => (tool_value_fields: { wanted: d.name, entries: cx.entries, outside: cx.outside }).value,
+        d: ToolDef: { kind: ToolTopName } => (tool_value_fields: { wanted: d.name, file_entries: cx.file_entries, outside: cx.outside }).value,
         _ => [],
     },
     x: SyntaxOp: { op: ":" } => (tool_merged: { defs: [..(tool_fields_of: { e: x.left, cx }).value, ..(tool_fields_of: { e: x.right, cx }).value] }).value,
-    x: SyntaxBraces => (tool_written: { stmts: [s for s: SyntaxStatement in x.entries], cx, kind: ToolFieldName }).value,
+    x: SyntaxBraces => (tool_written: { stmts: [s for s: SyntaxStatement in x.statements], cx, kind: ToolFieldName }).value,
     _ => [],
 } };
 
 /// The fields of the value of the name `wanted` of a file (its entry, the file's own first):
 /// those its braces write, and those of the names on the left of its `:`s and copied in.
-tool_value_fields: { wanted: Str, entries: List, outside: _,
-    names: List: (tool_from_closure: { todo: [wanted], seen: [], entries, outside }).value,
-    value: List: (tool_merged: { defs: [f for k in names for f in (tool_value_fields_own: { wanted: k, entries, outside }).value] }).value,
+tool_value_fields: { wanted: Str, file_entries: List, outside: _,
+    names: List: (tool_from_closure: { todo: [wanted], seen: [], file_entries, outside }).value,
+    value: List: (tool_merged: { defs: [f for k in names for f in (tool_value_fields_own: { wanted: k, file_entries, outside }).value] }).value,
 };
 /// The names reached from `todo` through each entry's `from`, each once: the names whose
 /// fields a value has.
-tool_from_closure: { todo: List, seen: List, entries: List, outside: _, value: List: match todo {
+tool_from_closure: { todo: List, seen: List, file_entries: List, outside: _, value: List: match todo {
     [] => seen,
     [k, ..more] => match k is in seen {
-        true  => (tool_from_closure: { todo: more, seen, entries, outside }).value,
-        false => (tool_from_closure: { todo: [..more, ..(tool_from_of: { k, entries, outside }).value], seen: [..^seen, k], entries, outside }).value,
+        true  => (tool_from_closure: { todo: more, seen, file_entries, outside }).value,
+        false => (tool_from_closure: { todo: [..more, ..(tool_from_of: { k, file_entries, outside }).value], seen: [..^seen, k], file_entries, outside }).value,
     },
 } };
-tool_from_of: { k: Str, entries: List, outside: _, value: List: match (tool_entry_named: { wanted: k, entries, outside }).value {
+tool_from_of: { k: Str, file_entries: List, outside: _, value: List: match (tool_entry_named: { wanted: k, file_entries, outside }).value {
     en: ToolEntry => en.from,
     _ => [],
 } };
@@ -586,8 +586,8 @@ tool_entry_parts: { s: SyntaxStatement, cx: ToolContext,
     chain: List: (tool_chain_parts: { e: s.right }).value,
     braces: List: [b for b: SyntaxBraces in chain],
     value: {
-        fields: [f for b in braces for f in (tool_written: { stmts: [x for x: SyntaxStatement in b.entries], cx: here, kind: ToolFieldName }).value],
-        from: [..[x.name for x: SyntaxName in chain], ..[c.from.name for b in braces for c: SyntaxCopy: { from: SyntaxName } in b.entries]],
+        fields: [f for b in braces for f in (tool_written: { stmts: [x for x: SyntaxStatement in b.statements], cx: here, kind: ToolFieldName }).value],
+        from: [..[x.name for x: SyntaxName in chain], ..[c.from.name for b in braces for c: SyntaxCopy: { from: SyntaxName } in b.statements]],
     },
 };
 
@@ -595,7 +595,7 @@ tool_entry_parts: { s: SyntaxStatement, cx: ToolContext,
 /// file that reads this one sees of it. `around` are the scopes around the file (a name of
 /// a pattern at its top that one of them says something about is read, not written).
 tool_outline: { path: Str, statements: List, around: List,
-    cx: ToolContext: { path, at: { line: 0, col: 0 }, frames: around, entries: [], outside: [], every: [] },
+    cx: ToolContext: { path, at: { line: 0, col: 0 }, frames: around, file_entries: [], outside: [], every: [] },
     own: List: [x.left.name for x: SyntaxStatement: { left: SyntaxName } in statements],
     defs: List: (tool_merged: { defs: [d for s in statements for d in (tool_top_defs: { s, cx, own }).value] }).value,
     value: List: [..[(tool_entry: { d, statements, cx }).value for d in defs], ..(tool_every_entries: { statements }).value],
@@ -605,7 +605,7 @@ tool_outline: { path: Str, statements: List, around: List,
 /// entry of a field with no place of its own.
 tool_every_entries: { statements: List, value: List: [
     ToolEntry: { def: ToolDef: { name: x.left.name.name, kind: ToolFieldName, places: [] }, fields: [], from: [], tests: false, doc: x.doc, sets: [] }
-    for x: SyntaxStatement: { left: SyntaxField: { base: SyntaxOp: { op: ":", left: SyntaxName, right: SyntaxBraces: { entries: [] } } } } in statements
+    for x: SyntaxStatement: { left: SyntaxField: { base: SyntaxOp: { op: ":", left: SyntaxName, right: SyntaxBraces: { statements: [] } } } } in statements
 ] };
 
 /// A statement of a file at its top: what its left and its right read.
@@ -616,7 +616,7 @@ tool_item: { s: _, cx: ToolContext, value: List: match s {
 } };
 tool_top_statement: { s: SyntaxStatement, cx: ToolContext,
     group: List: match s.left {
-        x: SyntaxName => (tool_value_fields_own: { wanted: x.name, entries: cx.entries, outside: cx.outside }).value,
+        x: SyntaxName => (tool_value_fields_own: { wanted: x.name, file_entries: cx.file_entries, outside: cx.outside }).value,
         _ => [],
     },
     value: List: match (tool_path_pattern: { e: s.left }).value {
@@ -646,7 +646,7 @@ tool_pattern_node: { e: SyntaxOp, value: match e.left {
     _ => e,
 } };
 /// The fields the braces of every statement of a name write (not those of its left).
-tool_value_fields_own: { wanted: Str, entries: List, outside: _, value: List: match (tool_entry_named: { wanted, entries, outside }).value {
+tool_value_fields_own: { wanted: Str, file_entries: List, outside: _, value: List: match (tool_entry_named: { wanted, file_entries, outside }).value {
     en: ToolEntry => en.fields,
     _ => [],
 } };
@@ -657,15 +657,15 @@ tool_value_fields_own: { wanted: Str, entries: List, outside: _, value: List: ma
 /// `outside` is what the file sees around it: the outline of the library's files and of the
 /// files it includes (`tool_outline`).
 tool_names: { path: Str, statements: List, outside: List,
-    index: ToolIndex: (tool_index: { entries: outside }).value,
+    index: ToolIndex: (tool_index: { file_entries: outside }).value,
     around: List: [index, tool_language],
-    entries: List: (tool_outline: { path, statements, around }).value,
-    every: List: [en.def for en: { def: { kind: ToolFieldName } } in [..entries, ..outside]],
-    cx: ToolContext: { path, at: { line: 0, col: 0 }, frames: [[e.def for e: { def: { kind: ToolTopName } } in ^entries], ..around], entries: ^entries, outside: index, every: ^every },
+    file_entries: List: (tool_outline: { path, statements, around }).value,
+    every: List: [en.def for en: { def: { kind: ToolFieldName } } in [..file_entries, ..outside]],
+    cx: ToolContext: { path, at: { line: 0, col: 0 }, frames: [[e.def for e: { def: { kind: ToolTopName } } in ^file_entries], ..around], file_entries: ^file_entries, outside: index, every: ^every },
     each: List: [(tool_item: { s, cx }).value for s in statements],
     found: List: [y for ys in each for y in ys],
     uses: [ToolUse; _]: [u for u: ToolUse in found],
-    defs: [ToolDef; _]: [..[e.def for e in entries], ..[d for d: ToolDef in found]],
+    defs: [ToolDef; _]: [..[e.def for e in file_entries], ..[d for d: ToolDef in found]],
 };
 
 // ------------------------------------------------------------------ names near a name
@@ -823,7 +823,7 @@ ToolFile: { path: Str, statements: List, outside: [ToolEntry; _],
 /// `SyntaxField` and the position its places are counted from (in the file). A field of a
 /// field (`k.room.w`) is not one.
 tool_fields_in: { n: _, base: SyntaxPos, value: List: match n {
-    s: SyntaxStatement => (tool_fields_in: { n: [s.left, s.right], base: (pos_from: { pos: s.at, at: ^base }).value }).value,
+    s: SyntaxStatement => (tool_fields_in: { n: [s.left, s.right], base: pos_from[{ pos: s.at, at: ^base }] }).value,
     x: SyntaxField     => [..(tool_field_of_name: { x, base }).value, ..(tool_fields_in: { n: x.base, base }).value],
     m                  => [r for c in (tool_children: { n: m }).value for r in (tool_fields_in: { n: c, base }).value],
 } };
@@ -836,17 +836,17 @@ tool_field_of_name: { x: SyntaxField, base: SyntaxPos, value: List: match x.base
 /// of the file or of the files around (`tool_value_fields`: what its braces write and the names
 /// it gets fields from), `None` where the value has none written (a field of a kind, `xs.len`,
 /// is known from the value: the compiler's) or the name is a pattern's or a field.
-/// (Given the parts of the file's names it reads, `uses`, `entries` and `index`: a field given
+/// (Given the parts of the file's names it reads, `uses`, `file_entries` and `index`: a field given
 /// `_` and read for its fields leaves the struct with no value.)
-tool_field_use: { x: SyntaxField, base: SyntaxPos, uses: List, entries: List, index: _,
-    lo: SyntaxPos: (pos_from: { pos: x.base.place.lo, at: base }).value,
+tool_field_use: { x: SyntaxField, base: SyntaxPos, uses: List, file_entries: List, index: _,
+    lo: SyntaxPos: pos_from[{ pos: x.base.place.lo, at: base }],
     base_defs: List: [u.def for u: ToolUse: { def: ToolDef: { kind: ToolTopName } } in uses for h in (tool_at_pos: { a: u.place.lo, b: lo }).value],
     value: ToolUse: {
         name: x.name.name,
         up: 0,
-        place: (place_from: { place: x.name.place, at: base }).value,
+        place: place_from[{ place: x.name.place, at: base }],
         def: match base_defs {
-            [d, ..] => (tool_field_named: { fields: (tool_value_fields: { wanted: d.name, entries, outside: index }).value, wanted: x.name.name }).value,
+            [d, ..] => (tool_field_named: { fields: (tool_value_fields: { wanted: d.name, file_entries, outside: index }).value, wanted: x.name.name }).value,
             []      => None,
         },
     },
@@ -880,8 +880,8 @@ tool_definition: { file: ToolFile, at: SyntaxPos,
     defined_here: List: [d for x in names.defs for d in (tool_defined_at: { d: x, at, in_path: file.path }).value],
     value: ToolDef | None: match [..read_here, ..defined_here] {
         [d, ..] => d,
-        []      => match [r for r in file.field_reads for h in (tool_holds_list: { p: (place_from: { place: r[0].name.place, at: r[1] }).value, at }).value] {
-            [r, ..] => (tool_field_use: { x: r[0], base: r[1], uses: names.uses, entries: names.entries, index: names.index }).value.def,
+        []      => match [r for r in file.field_reads for h in (tool_holds_list: { p: place_from[{ place: r[0].name.place, at: r[1] }], at }).value] {
+            [r, ..] => (tool_field_use: { x: r[0], base: r[1], uses: names.uses, file_entries: names.file_entries, index: names.index }).value.def,
             []      => None,
         },
     },
@@ -908,7 +908,7 @@ tool_reads_def: { u: ToolUse, d: ToolDef, value: List: match (tool_same_def: { a
 tool_references: { file: ToolFile, def: ToolDef,
     names: _: file.names,
     read: List: match def.kind {
-        ToolFieldName => [..names.uses, ..[(tool_field_use: { x: r[0], base: r[1], uses: names.uses, entries: names.entries, index: names.index }).value
+        ToolFieldName => [..names.uses, ..[(tool_field_use: { x: r[0], base: r[1], uses: names.uses, file_entries: names.file_entries, index: names.index }).value
                                             for r: [SyntaxField: { name: { name: == def.name } }, _] in file.field_reads]],
         _             => names.uses,
     },
@@ -977,7 +977,7 @@ tool_card_top: { file: ToolFile, text: Str, d: ToolDef, cx: ToolContext,
         doc: (tool_docs: { ss: mine }).value,
         sets: (tool_sets: { ss: mine, name: d.name, cx }).value,
         definition: match mine {
-            [first, ..] => (tool_one_line: { text, place: (place_from: { place: first.right.place, at: first.at }).value }).value,
+            [first, ..] => (tool_one_line: { text, place: place_from[{ place: first.right.place, at: first.at }] }).value,
             []          => None,
         },
         steps: (tool_steps: { file, text, name: d.name }).value,
@@ -1005,28 +1005,28 @@ tool_card_outside: { file: ToolFile, text: Str, d: ToolDef, index: ToolIndex, va
 tool_steps: { file: ToolFile, text: Str, name: Str,
     names: _: file.names,
     reached: List: (tool_flow_near: { ks: [[name, []]], seen: [], near: [], far: [], file }).value,
-    // (`tool_flow_order` lists each name after those it narrows: given the entries the other
+    // (`tool_flow_order` lists each name after those it narrows: given the file_entries the other
     // way, those reached from a nearer name come last, so nearest once the list is read back)
-    outer: List: (tool_flow_order: { ks: reached[1].reversed, done: [], busy: [], file, entries: names.entries, outside: names.index }).value,
+    outer: List: (tool_flow_order: { ks: reached[1].reversed, done: [], busy: [], file, file_entries: names.file_entries, outside: names.index }).value,
     order: List: [..outer, ..reached[0].reversed],
-    tested: List: [k for k in order for t in (tool_tested: { k: ^k[0], entries: names.entries, outside: names.index }).value],
+    tested: List: [k for k in order for t in (tool_tested: { k: ^k[0], file_entries: names.file_entries, outside: names.index }).value],
     found: List: match tested {
-        [] => [s for k in order for s in (tool_step: { file, text, k: ^k[0], skip: ^k[1], entries: names.entries, outside: names.index }).value],
+        [] => [s for k in order for s in (tool_step: { file, text, k: ^k[0], skip: ^k[1], file_entries: names.file_entries, outside: names.index }).value],
         _  => [],
     },
     named: List: [st.name for st in found],
-    value: List: [ToolStep: { ..st, narrows: (tool_step_narrows: { ks: st.from, seen: [st.name], out: [], steps: named, file, entries: names.entries, outside: names.index }).value }
+    value: List: [ToolStep: { ..st, narrows: (tool_step_narrows: { ks: st.from, seen: [st.name], out: [], steps: named, file, file_entries: names.file_entries, outside: names.index }).value }
                   for st in found],
 };
 /// The steps (among the names `steps`) the names `ks` are or narrow, each once, in the order
 /// reached: a name that is a step is one; the names one that is no step is narrowed from
 /// (`tool_flow_below`) are looked at after the others (`seen`: the names looked at, so that a
 /// name that narrows itself ends).
-tool_step_narrows: { ks: List, seen: List, out: List, steps: List, file: ToolFile, entries: List, outside: _, value: List: match ks {
+tool_step_narrows: { ks: List, seen: List, out: List, steps: List, file: ToolFile, file_entries: List, outside: _, value: List: match ks {
     [] => out,
-    [k, ..more] => (tool_step_narrows_next: { k, more, seen, out, steps, file, entries, outside }).value,
+    [k, ..more] => (tool_step_narrows_next: { k, more, seen, out, steps, file, file_entries, outside }).value,
 } };
-tool_step_narrows_next: { k: Str, more: List, seen: List, out: List, steps: List, file: ToolFile, entries: List, outside: _,
+tool_step_narrows_next: { k: Str, more: List, seen: List, out: List, steps: List, file: ToolFile, file_entries: List, outside: _,
     // (`[a step?, followed?]`)
     at: List: match [k is in seen, k is in steps] {
         [false, true]  => [true, false],
@@ -1034,18 +1034,18 @@ tool_step_narrows_next: { k: Str, more: List, seen: List, out: List, steps: List
         _              => [false, false],
     },
     below: List: match at[1] {
-        true  => [r[0] for r in (tool_flow_below: { k: ^k, skip: [], file, entries, outside }).value],
+        true  => [r[0] for r in (tool_flow_below: { k: ^k, skip: [], file, file_entries, outside }).value],
         false => [],
     },
     value: List: (tool_step_narrows: {
         ks:   [..more, ..below],
         seen: [..^seen, k],
         out:  match at[0] { true => [..^out, k], false => ^out },
-        steps, file, entries, outside,
+        steps, file, file_entries, outside,
     }).value,
 };
 /// `[k]` when the statements of the name `k` say it is an id or a set (`tests`), else `[]`.
-tool_tested: { k: Str, entries: List, outside: _, value: List: match (tool_entry_named: { wanted: k, entries, outside }).value {
+tool_tested: { k: Str, file_entries: List, outside: _, value: List: match (tool_entry_named: { wanted: k, file_entries, outside }).value {
     en: ToolEntry => match en.tests { true => [k], false => [] },
     _ => [],
 } };
@@ -1082,26 +1082,26 @@ tool_flow_near_next: { k: List, more: List, seen: List, near: List, far: List, f
 /// The names reached from `ks` (each `[name, skip]`: the fields a copy replaces) through each
 /// name's `:` chains and copies, those it reaches before each name (`done`, in order; `busy`:
 /// the names whose own are being found, so that a name that narrows itself ends).
-tool_flow_order: { ks: List, done: List, busy: List, file: ToolFile, entries: List, outside: _, value: List: match ks {
+tool_flow_order: { ks: List, done: List, busy: List, file: ToolFile, file_entries: List, outside: _, value: List: match ks {
     [] => done,
-    [k, ..more] => (tool_flow_next: { k, more, done, busy, file, entries, outside }).value,
+    [k, ..more] => (tool_flow_next: { k, more, done, busy, file, file_entries, outside }).value,
 } };
-tool_flow_next: { k: List, more: List, done: List, busy: List, file: ToolFile, entries: List, outside: _,
+tool_flow_next: { k: List, more: List, done: List, busy: List, file: ToolFile, file_entries: List, outside: _,
     fresh: Bool: match [k[0] is in [d[0] for d in done], k[0] is in busy] { [false, false] => true, _ => false },
     below: List: match fresh {
-        true  => (tool_flow_order: { ks: (tool_flow_below: { k: ^k[0], skip: ^k[1], file, entries, outside }).value,
-                                     done, busy: [..^busy, k[0]], file, entries, outside }).value,
+        true  => (tool_flow_order: { ks: (tool_flow_below: { k: ^k[0], skip: ^k[1], file, file_entries, outside }).value,
+                                     done, busy: [..^busy, k[0]], file, file_entries, outside }).value,
         false => done,
     },
-    value: List: (tool_flow_order: { ks: more, done: match fresh { true => [..below, k], false => ^done }, busy, file, entries, outside }).value,
+    value: List: (tool_flow_order: { ks: more, done: match fresh { true => [..below, k], false => ^done }, busy, file, file_entries, outside }).value,
 };
 /// The names the name `k` is narrowed from, each `[name, skip]`: for a name of the file, the
 /// other names of its statements' `:` chains, and the names their braces copy (whose fields
 /// those braces write are replaced); for a name of the files around, its entry's `from`.
-tool_flow_below: { k: Str, skip: List, file: ToolFile, entries: List, outside: _,
+tool_flow_below: { k: Str, skip: List, file: ToolFile, file_entries: List, outside: _,
     mine: List: [x for x: SyntaxStatement: { left: SyntaxName: { name: == k } } in file.statements],
     value: List: match mine {
-        [] => [[f, skip] for f in (tool_from_of: { k, entries, outside }).value],
+        [] => [[f, skip] for f in (tool_from_of: { k, file_entries, outside }).value],
         _  => [r for s in mine for r in (tool_flow_chain: { s, skip }).value],
     },
 };
@@ -1111,19 +1111,19 @@ tool_flow_chain: { s: SyntaxStatement, skip: List,
                   ..[r for b: SyntaxBraces in chain for r in (tool_flow_copies: { b, skip }).value]],
 };
 tool_flow_copies: { b: SyntaxBraces, skip: List,
-    written: List: [x.left.name for x: SyntaxStatement: { left: SyntaxName } in b.entries],
-    value: List: [[c.from.name, [..skip, ..written]] for c: SyntaxCopy: { from: SyntaxName } in b.entries],
+    written: List: [x.left.name for x: SyntaxStatement: { left: SyntaxName } in b.statements],
+    value: List: [[c.from.name, [..skip, ..written]] for c: SyntaxCopy: { from: SyntaxName } in b.statements],
 };
 /// The step of the name `k`, saying nothing of the fields `skip`: `[step]`, or `[]` where `k`
 /// is no name of the file nor of the files around (the name a definition gives its value, `h`
 /// of `EventHandler: h: { … }`) or its braces write no field.
-tool_step: { file: ToolFile, text: Str, k: Str, skip: List, entries: List, outside: _,
+tool_step: { file: ToolFile, text: Str, k: Str, skip: List, file_entries: List, outside: _,
     mine: List: [x for x: SyntaxStatement: { left: SyntaxName: { name: == k } } in file.statements],
-    entry: ToolEntry | None: (tool_entry_named: { wanted: k, entries, outside }).value,
+    entry: ToolEntry | None: (tool_entry_named: { wanted: k, file_entries, outside }).value,
     found: List: match [mine, entry] {
         [[first, ..], _] => [{
             name: k,
-            place: ToolPlace: { path: file.path, place: (place_from: { place: first.left.place, at: first.at }).value },
+            place: ToolPlace: { path: file.path, place: place_from[{ place: first.left.place, at: first.at }] },
             said: [x for s in mine for x in (tool_said_by: { s, text, path: file.path }).value for y in (tool_kept: { name: x.name, skip }).value],
             from: [r[0] for s in mine for r in (tool_flow_chain: { s, skip: [] }).value],
         }],
@@ -1146,13 +1146,13 @@ tool_kept: { name: Str, skip: List, value: List: match name is in skip { true =>
 /// What the braces of the `:` chain of the statement `s` (at the top of the file `text`) say:
 /// each field written in them, with its statement's right on one line.
 tool_said_by: { s: SyntaxStatement, text: Str, path: Str,
-    value: List: [(tool_said: { x, at: (pos_from: { pos: x.at, at: s.at }).value, text, path }).value
-                  for b: SyntaxBraces in (tool_chain_parts: { e: s.right }).value for x: SyntaxStatement: { left: SyntaxName } in b.entries],
+    value: List: [(tool_said: { x, at: pos_from[{ pos: x.at, at: s.at }], text, path }).value
+                  for b: SyntaxBraces in (tool_chain_parts: { e: s.right }).value for x: SyntaxStatement: { left: SyntaxName } in b.statements],
 };
 tool_said: { x: SyntaxStatement, at: SyntaxPos, text: Str, path: Str, value: ToolSaid: {
     name: x.left.name,
-    place: ToolPlace: { path, place: (place_from: { place: x.left.place, at }).value },
-    said: (tool_one_line: { text, place: (place_from: { place: x.right.place, at }).value }).value,
+    place: ToolPlace: { path, place: place_from[{ place: x.left.place, at }] },
+    said: (tool_one_line: { text, place: place_from[{ place: x.right.place, at }] }).value,
 } };
 
 /// The card of a field written in braces of the file: the statement whose left is the name at
@@ -1167,7 +1167,7 @@ tool_card_field: { file: ToolFile, text: Str, d: ToolDef, at: SyntaxPos, cx: Too
             tests: false,
             doc: (tool_docs: { ss: [s] }).value,
             sets: (tool_sets: { ss: [s], name: d.name, cx }).value,
-            definition: (tool_one_line: { text, place: (place_from: { place: s.right.place, at: here }).value }).value,
+            definition: (tool_one_line: { text, place: place_from[{ place: s.right.place, at: here }] }).value,
             steps: [],
         },
         _ => { name: d.name, def: d, tests: false, doc: None, sets: [], definition: None, steps: [] },
@@ -1181,9 +1181,9 @@ tool_statement_named_at: { n: _, base: SyntaxPos, want: SyntaxPos, value: List: 
     x => [r for c in (tool_children: { n: x }).value for r in (tool_statement_named_at: { n: c, base, want }).value],
 } };
 tool_statement_at: { s: SyntaxStatement, base: SyntaxPos, want: SyntaxPos,
-    here: SyntaxPos: (pos_from: { pos: s.at, at: base }).value,
+    here: SyntaxPos: pos_from[{ pos: s.at, at: base }],
     value: List: match s.left {
-        x: SyntaxName => match (tool_same_pos: { a: (pos_from: { pos: x.place.lo, at: here }).value, b: want }).value {
+        x: SyntaxName => match (tool_same_pos: { a: pos_from[{ pos: x.place.lo, at: here }], b: want }).value {
             true  => [[s, here]],
             false => (tool_statement_named_at: { n: s.right, base: here, want }).value,
         },
@@ -1290,13 +1290,13 @@ tool_completion: { file: ToolFile, text: Str, at: SyntaxPos,
     word: Str: (join: { parts: cs[start..], by: "" }).text,
     names: _: file.names,
     offered: List: match [match start { 0 => "", k => cs[k - 1] }, word] {
-        [".", _] => (tool_fields_after: { cs, dot: start - 1, frames: names.cx.frames, entries: names.entries, index: names.index }).value,
+        [".", _] => (tool_fields_after: { cs, dot: start - 1, frames: names.cx.frames, file_entries: names.file_entries, index: names.index }).value,
         [_, ""]  => [],
-        _ => [..[e.def for e in names.entries], ..[en.def for en in (tool_index_begins: { index: names.index, word }).value], ..tool_language],
+        _ => [..[e.def for e in names.file_entries], ..[en.def for en in (tool_index_begins: { index: names.index, word }).value], ..tool_language],
     },
     value: [ToolDef; _]: (tool_merged: { defs: [d for d in offered for x in (tool_begins: { name: d.name, word }).value] }).value,
 };
-/// The entries of `index` whose names begin with `word`, in order: found by halves from the
+/// The file_entries of `index` whose names begin with `word`, in order: found by halves from the
 /// first name not before `word` (the library's eight hundred names are not each asked).
 tool_index_begins: { index: ToolIndex, word: Str,
     from: Nat: (tool_lower: { names: index.names, word, lo: 0, hi: index.names.len }).value,
@@ -1325,12 +1325,12 @@ tool_begins: { name: Str, word: Str, value: List: match (starts_with: { text: na
     false => [],
 } };
 /// The fields of the value of the name written before the `.` at `dot` of `cs`, looked up in
-/// `frames` (the file's `entries` and the outline's `index` give its fields).
-tool_fields_after: { cs: List, dot: Nat, frames: List, entries: List, index: ToolIndex,
+/// `frames` (the file's `file_entries` and the outline's `index` give its fields).
+tool_fields_after: { cs: List, dot: Nat, frames: List, file_entries: List, index: ToolIndex,
     from: Nat: (parse_word_start: { cs, k: dot }).value,
     base: Str: (join: { parts: cs[from..dot], by: "" }).text,
     value: List: match (tool_lookup: { frames, wanted: base, skip: 0 }).value {
-        d: ToolDef: { kind: ToolTopName } => (tool_value_fields: { wanted: d.name, entries, outside: index }).value,
+        d: ToolDef: { kind: ToolTopName } => (tool_value_fields: { wanted: d.name, file_entries, outside: index }).value,
         _ => [],
     },
 };
@@ -1346,14 +1346,14 @@ tool_symbols: { file: ToolFile,
     value: [ToolSymbol; _]: [(tool_symbol: { s, path: file.path }).value for s: SyntaxStatement: { left: SyntaxName } in file.statements],
 };
 tool_symbol: { s: SyntaxStatement, path: Str,
-    cx: ToolContext: { path, at: s.at, frames: [], entries: [], outside: [], every: [] },
+    cx: ToolContext: { path, at: s.at, frames: [], file_entries: [], outside: [], every: [] },
     value: ToolSymbol: {
         name: s.left.name,
         tests: (tool_test_shape: { e: s.right }).value.len > 0,
-        place: (place_from: { place: s.place, at: s.at }).value,
-        at: (place_from: { place: s.left.place, at: s.at }).value,
+        place: place_from[{ place: s.place, at: s.at }],
+        at: place_from[{ place: s.left.place, at: s.at }],
         fields: (tool_merged: { defs: [f for b: SyntaxBraces in (tool_chain_parts: { e: s.right }).value
-                                         for f in (tool_written: { stmts: [x for x: SyntaxStatement in b.entries], cx, kind: ToolFieldName }).value] }).value,
+                                         for f in (tool_written: { stmts: [x for x: SyntaxStatement in b.statements], cx, kind: ToolFieldName }).value] }).value,
     },
 };
 
@@ -1375,7 +1375,7 @@ tool_placed_in: { e: SyntaxDiagnostic, def: List, value: List: match [s for s in
     [] => [],
     _  => [e],
 } };
-tool_statement_holds: { s: _, at: SyntaxPos, p: SyntaxPlace: (place_from: { place: s.place, at: s.at }).value,
+tool_statement_holds: { s: _, at: SyntaxPos, p: SyntaxPlace: place_from[{ place: s.place, at: s.at }],
     value: List: match [p.lo.line < at.line or (p.lo.line == at.line and p.lo.col <= at.col),
                         at.line < p.hi.line or (at.line == p.hi.line and at.col <= p.hi.col)] {
         [true, true] => [s],
@@ -1407,7 +1407,7 @@ tool_checked: { k: Str, file: ToolFile, direct: List,
 };
 tool_other: { r: Str, k: Str, value: List: match r == k { true => [], false => [r] } };
 /// What the statements about `k` read and make, of `each` (what each statement does).
-tool_each_of: { k: Str, file: ToolFile, each: List, value: List: [ys for [s, ys] in (zip: { left: file.statements, right: each }).value for x in (tool_about: { s, k }).value] };
+tool_each_of: { k: Str, file: ToolFile, each: List, value: List: [ys for [s, ys] in file.statements.zip[each] for x in (tool_about: { s, k }).value] };
 tool_about: { s: _, k: Str, value: List: match s {
     _: SyntaxStatement: { left: SyntaxName: { name: == k } } => [s],
     _ => [],

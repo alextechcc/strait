@@ -73,70 +73,70 @@ Excluded: { id, at: Rational };
 Within: Span: Checked: {
     lo:       Rational | Excluded | None,
     hi:       Rational | Excluded | None,
-    has:      { x: Rational, value: match lo {
-                    None         => true,
-                    e_: Excluded => e_.at < x,
-                    n            => n <= x,
-                } and match hi {
-                    None         => true,
-                    e_: Excluded => x < e_.at,
-                    n            => x <= n,
-                } },
-    valid_if: not (ends_apart: { below: hi, above: lo, two_spans: false }).value,
-    both:     { left: _, right: _, value: match [left, right] {
+    has[x: Rational]: match lo {
+        None         => true,
+        e_: Excluded => e_.at < x,
+        n            => n <= x,
+    } and match hi {
+        None         => true,
+        e_: Excluded => x < e_.at,
+        n            => x <= n,
+    },
+    valid_if: not ends_apart[{ below: hi, above: lo, two_spans: false }],
+    both[{ left, right }]: match [left, right] {
         [a: Within, b: Within] => { ..a,
-            lo: (end_further: { one: a.lo, other: b.lo, up: true, tighter: true }).value,
-            hi: (end_further: { one: a.hi, other: b.hi, up: false, tighter: true }).value },
+            lo: end_further[{ one: a.lo, other: b.lo, up: true, tighter: true }],
+            hi: end_further[{ one: a.hi, other: b.hi, up: false, tighter: true }] },
         _ => never,
-    } },
-    either:   { left: _, right: _, value: match [left, right] {
+    },
+    either[{ left, right }]: match [left, right] {
         // overlapping or touching: one span; with a gap between them, a `Union` of the two
-        [a: Within, b: Within] => match (ends_apart: { below: a.hi, above: b.lo, two_spans: true }).value
-                                     or (ends_apart: { below: b.hi, above: a.lo, two_spans: true }).value {
+        [a: Within, b: Within] => match ends_apart[{ below: a.hi, above: b.lo, two_spans: true }]
+                                     or ends_apart[{ below: b.hi, above: a.lo, two_spans: true }] {
             true  => Union: { any_of: [a, b] },
             false => { ..a,
-                lo: (end_further: { one: a.lo, other: b.lo, up: false, tighter: false }).value,
-                hi: (end_further: { one: a.hi, other: b.hi, up: true, tighter: false }).value },
+                lo: end_further[{ one: a.lo, other: b.lo, up: false, tighter: false }],
+                hi: end_further[{ one: a.hi, other: b.hi, up: true, tighter: false }] },
         },
         _ => never,
-    } },
+    },
 };
 // Where an end of a `Within` is.
-end_place: { end: Rational | Excluded, value: match end { e_: Excluded => e_.at, n => n } };
+end_place[end: Rational | Excluded]: match end { e_: Excluded => e_.at, n => n };
 // Of two lower ends (`up: true` for the one further up, as `both` needs) or two upper ends
 // (`up: false` for the one further down), the end further that way. `tighter`: of two ends at
 // one place, the `Excluded` one (for `both`), else the one that is in the set (for `either`).
 // `None` is furthest out on its side.
-end_further: { one: Rational | Excluded | None, other: Rational | Excluded | None, up: Bool,
-               tighter: Bool, value: match one {
+end_further[{ one: Rational | Excluded | None, other: Rational | Excluded | None, up: Bool,
+              tighter: Bool }]: match one {
     None => match tighter { true => other, false => one },
     p    => match other {
         None => match tighter { true => p, false => other },
-        q    => match (end_place: { end: p }).value == (end_place: { end: q }).value {
+        q    => match end_place[p] == end_place[q] {
             true  => match (p is Excluded) == tighter { true => p, false => q },
-            false => match ((end_place: { end: p }).value < (end_place: { end: q }).value) == up {
+            false => match (end_place[p] < end_place[q]) == up {
                 true  => q,
                 false => p,
             },
         },
     },
-} };
+};
 // Whether an upper end `below` and a lower end `above` have no number between them. At one
 // place, the ends of one span (`two_spans: false`) leave nothing when either is `Excluded`;
 // the ends of two spans leave a gap only when both are.
-ends_apart: { below: Rational | Excluded | None, above: Rational | Excluded | None,
-              two_spans: Bool, value: match below {
+ends_apart[{ below: Rational | Excluded | None, above: Rational | Excluded | None,
+             two_spans: Bool }]: match below {
     None => false,
     h    => match above {
         None => false,
-        l    => (end_place: { end: h }).value < (end_place: { end: l }).value
-            or ((end_place: { end: h }).value == (end_place: { end: l }).value
+        l    => end_place[h] < end_place[l]
+            or (end_place[h] == end_place[l]
                 and match two_spans {
                     true  => h is Excluded and l is Excluded,
                     false => h is Excluded or l is Excluded,
                 }),
     },
-} };
+};
 /// The numbers that leave `r` when divided by `m`, counted from below: `x - m * (x / m).floor`
 /// is `r`. `Congruent: { m: 2, r: 0 }` is the even numbers, `{ m: 1, r: 0 }` the whole ones.
 /// Two classes meet in one class by the Chinese remainder theorem, or in nothing; two join
@@ -152,51 +152,52 @@ Congruent: Checked: {
     m:        Nat,
     r:        Nat,
     valid_if: r < m,
-    has:      { x: Rational, value: x - m * (x / m).floor == r },
-    both:     { left: _, right: _, value: match [left, right] {
-        [a: Congruent, b: Congruent] => (congruent_both: { one: a, other: b }).value,
+    has[x: Rational]: x - m * (x / m).floor == r,
+    both[{ left, right }]: match [left, right] {
+        [a: Congruent, b: Congruent] => congruent_both[{ one: a, other: b }],
         _                            => never,
-    } },
-    either:   { left: _, right: _, value: match [left, right] {
-        [a: Congruent, b: Congruent] => match [(class_holds: { big: a, small: b }).value,
-                                               (class_holds: { big: b, small: a }).value] {
+    },
+    either[{ left, right }]: match [left, right] {
+        [a: Congruent, b: Congruent] => match [class_holds[{ big: a, small: b }],
+                                               class_holds[{ big: b, small: a }]] {
             [true, _] => a,
             [_, true] => b,
             _         => Union: { any_of: [a, b] },
         },
         _ => never,
-    } },
+    },
 };
 // Two classes (the Chinese remainder theorem): `x = one.r + one.m * k` is in `other` for the
 // `k` that Bézout's `s` gives, when the gap between the remainders is whole times the greatest
 // common divisor `g`; else no number is in both.
-congruent_both: { one: _, other: _,
-    g:     (euclid: { a: one.m, b: other.m, s: 1, s_next: 0 }).value,
-    s:     (euclid_s: { a: one.m, b: other.m, s: 1, s_next: 0 }).value,
+congruent_both[{ one, other }]: match ({
+    g:     euclid[{ a: one.m, b: other.m, s: 1, s_next: 0 }],
+    s:     euclid_s[{ a: one.m, b: other.m, s: 1, s_next: 0 }],
     gap:   other.r - one.r,
     whole: one.m / g * other.m,
     first: one.r + one.m * s * (gap / g),
-    value: match gap - g * (gap / g).floor {
+}) {
+    { g, gap, whole, first } => match gap - g * (gap / g).floor {
         0 => { ..one, m: whole, r: first - whole * (first / whole).floor },
         _ => never,
     },
 };
 // Whether the class `big` holds every number of the class `small`.
-class_holds: { big: _, small: _,
-    value: small.m - big.m * (small.m / big.m).floor == 0
-       and small.r - big.m * (small.r / big.m).floor == big.r };
-// Euclid's steps on `a` and `b`, carrying Bézout's `s` along: `value` is the greatest
-// common divisor of the two, and `s` at the last step a number with `a * s - g` whole times `b`.
-euclid: { a: Int, b: Int, s: Int, s_next: Int, value: Int: match b {
+class_holds[{ big, small }]: small.m - big.m * (small.m / big.m).floor == 0
+                         and small.r - big.m * (small.r / big.m).floor == big.r;
+// Euclid's steps on `a` and `b`, carrying Bézout's `s` along: the member is the greatest
+// common divisor of the two (`euclid`), and `s` at the last step a number with `a * s - g`
+// whole times `b` (`euclid_s`).
+euclid[{ a: Int, b: Int, s: Int, s_next: Int }]: Int: match b {
     0 => a,
-    n => (euclid: { a: n, b: ^a - n * (^a / n).floor, s: ^s_next,
-                    s_next: ^s - (^a / n).floor * ^s_next }).value,
-} };
-euclid_s: { a: Int, b: Int, s: Int, s_next: Int, value: Int: match b {
+    n => euclid[{ a: n, b: ^a - n * (^a / n).floor, s: ^s_next,
+                  s_next: ^s - (^a / n).floor * ^s_next }],
+};
+euclid_s[{ a: Int, b: Int, s: Int, s_next: Int }]: Int: match b {
     0 => s,
-    n => (euclid_s: { a: n, b: ^a - n * (^a / n).floor, s: ^s_next,
-                      s_next: ^s - (^a / n).floor * ^s_next }).value,
-} };
+    n => euclid_s[{ a: n, b: ^a - n * (^a / n).floor, s: ^s_next,
+                    s_next: ^s - (^a / n).floor * ^s_next }],
+};
 /// The whole numbers that fit 8 bits with a sign: -128 to 127.
 ///
 /// ```
@@ -246,7 +247,7 @@ Decimal: Rational: .decimal is { digits: Int, places: Nat };
 /// ```
 Cents: Rational: * 100 % 1 == 0;
 /// A number with at most `places` decimal places, kept for `round` (`to: Places: { places: 2 }`).
-Places: { places: Nat, scale: (power: { base: 10, n: places }).value };
+Places: { places: Nat, scale: power[{ base: 10, n: places }] };
 
 /// A binary float format: the numbers m · 2^e with m whole, |m| below 2^`digits`, and e from
 /// `lowest` to `highest`. `top` is the first power of two above all of them, `most` the first
@@ -254,11 +255,11 @@ Places: { places: Nat, scale: (power: { base: 10, n: places }).value };
 /// `F64` and `F32` round to them.
 ///
 /// ```
-/// binary64.top == (power: { base: 2, n: 1024 }).value
+/// binary64.top == power[{ base: 2, n: 1024 }]
 /// ```
 BinaryFloats: { digits: Nat, lowest: Int, highest: Int,
-    top:  (power: { base: 2, n: digits + highest }).value,
-    most: (power: { base: 2, n: digits }).value,
+    top:  power[{ base: 2, n: digits + highest }],
+    most: power[{ base: 2, n: digits }],
     // the most significant digits `display` ever needs to tell two members apart
     shown: ((digits * 30103) / 100000).ceil + 1,
 };
@@ -285,7 +286,7 @@ Float64: Dyadic: .binary is { significand: > -binary64.most: < binary64.most,
 ///
 /// ```
 /// 0.5 is Float32
-/// (power: { base: 2, n: -149 }).value is Float32
+/// power[{ base: 2, n: -149 }] is Float32
 /// ```
 Float32: Dyadic: .binary is { significand: > -binary32.most: < binary32.most,
                               exponent: >= binary32.lowest }
@@ -307,7 +308,7 @@ BFloat16: Dyadic: .binary is { significand: > -bfloat16.most: < bfloat16.most,
 Bool: true | false;
 
 // The fields every number has that are written in the language: `x.binary` is
-// `(binary_of: { number: x }).value`, `x.f64` is `(number_f64: { number: x }).value`. Each is a struct of its own, so that one with no value (`binary`
+// `binary_of`'s `value` given `x` as its `number`, `x.f64` `number_f64`'s. Each is a struct of its own, so that one with no value (`binary`
 // of a third) leaves no other empty. (`abs`, `floor`, `ceil` and `round` are still the
 // compiler's, OPEN_QUESTIONS 68.)
 /// A number's `f64`: the `F64` nearest it.
@@ -316,7 +317,7 @@ Bool: true | false;
 /// 0.1.f64
 /// ```
 number_f64: { number: Number,
-    value: F64: { holds: (nearest: { number, to: binary64 }).value } };
+    value: F64: { holds: nearest[{ number, to: binary64 }] } };
 /// A number's `zero`: what a sum of numbers starts from, the `0` adding changes nothing of.
 ///
 /// ```
@@ -325,86 +326,83 @@ number_f64: { number: Number,
 number_zero: { number: Number, value: 0 };
 /// A number's `f32`: the `F32` nearest it.
 number_f32: { number: Number,
-    value: F32: { holds: (nearest: { number, to: binary32 }).value } };
+    value: F32: { holds: nearest[{ number, to: binary32 }] } };
 
 /// `base` multiplied by itself `n` times (`n` whole; below 0, one over that).
 ///
 /// ```
-/// (power: { base: 2, n: 10 }).value
-/// (power: { base: 10, n: -2 }).value
+/// power[{ base: 2, n: 10 }]
+/// power[{ base: 10, n: -2 }]
 /// ```
-power: { base: Number, n: Int, value: match n < 0 {
-    true  => 1 / (power: { base, n: 0 - ^n }).value,
+power[{ base: Number, n: Int }]: match n < 0 {
+    true  => 1 / power[{ base, n: 0 - ^n }],
     false => match n {
         0 => 1,
         _ => match n % 2 {
-            0 => (power: { base: ^base * ^base, n: ^n / 2 }).value,
-            _ => base * (power: { base: ^base * ^base, n: (^n - 1) / 2 }).value,
+            0 => power[{ base: ^base * ^base, n: ^n / 2 }],
+            _ => base * power[{ base: ^base * ^base, n: (^n - 1) / 2 }],
         },
     },
-} };
+};
 
-/// The greatest whole `value` with `base` to that power at most `number` (`number` above 0, `base` a
-/// whole number above 1): `floor(log number)`.
+/// The greatest whole number with `base` to that power at most `number` (`number` above 0,
+/// `base` a whole number above 1): `floor(log number)`.
 ///
 /// ```
-/// (floor_log: { number: 1000, base: 10 }).value
-/// (floor_log: { number: 0.3, base: 2 }).value
+/// floor_log[{ number: 1000, base: 10 }]
+/// floor_log[{ number: 0.3, base: 2 }]
 /// ```
-floor_log: { number: Number, base: Nat, value: match number >= 1 {
-    true  => (floor_log_up: { x: number, base }).value,
-    false => (floor_log_down: { x: number, base, f: (floor_log_up: { x: 1 / number, base }).value }).value,
-} };
+floor_log[{ number: Number, base: Nat }]: match number >= 1 {
+    true  => floor_log_up[{ x: number, base }],
+    false => floor_log_down[{ x: number, base, f: floor_log_up[{ x: 1 / number, base }] }],
+};
 // `x` at least 1
-floor_log_up: { x: Number, base: Nat, value: match x < base {
+floor_log_up[{ x: Number, base: Nat }]: match x < base {
     true  => 0,
-    false => (floor_log_from: { x, base, e: 1, p: base }).value,
-} };
+    false => floor_log_from[{ x, base, e: 1, p: base }],
+};
 // `p`, `base` to the `e`, is at most `x`: squared while its square is too
-floor_log_from: { x: Number, base: Nat, e: Nat, p: Number, value: match p * p <= x {
-    true  => (floor_log_from: { x, base, e: ^e + ^e, p: ^p * ^p }).value,
-    false => e + (floor_log_up: { x: ^x / p, base }).value,
-} };
+floor_log_from[{ x: Number, base: Nat, e: Nat, p: Number }]: match p * p <= x {
+    true  => floor_log_from[{ x, base, e: ^e + ^e, p: ^p * ^p }],
+    false => e + floor_log_up[{ x: ^x / p, base }],
+};
 // `x` below 1, with `base` to the `f` at most `1 / x` and the next power above it
-floor_log_down: { x: Number, base: Nat, f: Nat,
-    value: match x * (power: { base, n: f }).value == 1 {
-        true  => 0 - f,
-        false => 0 - f - 1,
-    },
+floor_log_down[{ x: Number, base: Nat, f: Nat }]: match x * power[{ base, n: f }] == 1 {
+    true  => 0 - f,
+    false => 0 - f - 1,
 };
 
 /// How many times `by` divides the whole number `number` (not 0).
 ///
 /// ```
-/// (valuation: { number: 40, by: 2 }).value
+/// valuation[{ number: 40, by: 2 }]
 /// ```
-valuation: { number: Int, by: Nat, value: match number % by {
-    0 => (valuation_from: { number, by, k: 1, p: by }).value,
+valuation[{ number: Int, by: Nat }]: match number % by {
+    0 => valuation_from[{ number, by, k: 1, p: by }],
     _ => 0,
-} };
+};
 // `p`, `by` to the `k`, divides `number`: squared while its square does
-valuation_from: { number: Int, by: Nat, k: Nat, p: Int, value: match number % (p * p) {
-    0 => (valuation_from: { number, by, k: ^k + ^k, p: ^p * ^p }).value,
-    _ => k + (valuation: { number: ^number / p, by }).value,
-} };
+valuation_from[{ number: Int, by: Nat, k: Nat, p: Int }]: match number % (p * p) {
+    0 => valuation_from[{ number, by, k: ^k + ^k, p: ^p * ^p }],
+    _ => k + valuation[{ number: ^number / p, by }],
+};
 
 /// The denominator of `number` in lowest terms, from its continued fraction: each step
 /// takes the whole part away and turns what is left over.
 ///
 /// ```
-/// (denominator: { number: 0.375 }).value
+/// denominator[0.375]
 /// ```
-denominator: { number: Number,
-    value: (denominator_from: { rest: number.abs % 1, k: 1, k_before: 0 }).value };
+denominator[number: Number]: denominator_from[{ rest: number.abs % 1, k: 1, k_before: 0 }];
 // `rest` is what is left, from 0 to below 1; `k` the denominator of the fraction so far
-denominator_from: { rest: Number, k: Nat, k_before: Nat, value: match rest {
+denominator_from[{ rest: Number, k: Nat, k_before: Nat }]: match rest {
     0 => k,
-    _ => (denominator_from: {
+    _ => denominator_from[{
         rest: 1 / ^rest % 1,
         k: (1 / ^rest - 1 / ^rest % 1) * ^k + ^k_before,
         k_before: ^k,
-    }).value,
-} };
+    }],
+};
 
 // A number's `binary`: for p / 2^a, the odd whole `significand` and the `exponent` with
 // number = significand · 2^exponent; 0 is `{ significand: 0, exponent: 0 }`. Any other number has
@@ -412,36 +410,37 @@ denominator_from: { rest: Number, k: Nat, k_before: Nat, value: match rest {
 binary_of: { number: Number, value: match number % 1 {
     0 => match number {
         0 => { significand: 0, exponent: 0 },
-        _ => (binary_whole: { number, twos: (valuation: { number, by: 2 }).value }).value,
+        _ => binary_whole[{ number, twos: valuation[{ number, by: 2 }] }],
     },
     // a fraction a binary float holds is a whole number of 2^-1074: its significand is
     // found from its first 53 binary digits, or from that whole number, without its
     // continued fraction
-    _ => match number * (power: { base: 2, n: 1074 }).value % 1 {
-        0 => (binary_near: { number, e: (floor_log: { number: ^number.abs, base: 2 }).value }).value,
-        _ => (binary_fraction: { number, d: (denominator: { number }).value }).value,
+    _ => match number * power[{ base: 2, n: 1074 }] % 1 {
+        0 => binary_near[{ number, e: floor_log[{ number: ^number.abs, base: 2 }] }],
+        _ => binary_fraction[{ number, d: denominator[number] }],
     },
 } };
 // `number`, a whole number of 2^-1074 and not whole, with 2^e <= |number| < 2^(e+1): its
 // first 53 binary digits, when they are all of it
-binary_near: { number: Number, e: Int,
-    digits: number * (power: { base: 2, n: 52 - e }).value,
-    value: match digits % 1 {
-        0 => (binary_whole_at: { whole: digits, at: e - 52 }).value,
-        _ => (binary_scaled: { number, scaled: number * (power: { base: 2, n: 1074 }).value }).value,
+binary_near[{ number: Number, e: Int }]: match number * power[{ base: 2, n: 52 - e }] {
+    digits => match digits % 1 {
+        0 => binary_whole_at[{ whole: digits, at: e - 52 }],
+        _ => binary_scaled[{ number, scaled: number * power[{ base: 2, n: 1074 }] }],
     },
 };
 // `whole` · 2^`at`: the odd significand and its exponent
-binary_whole_at: { whole: Int, at: Int, twos: (valuation: { number: whole, by: 2 }).value,
-    value: { significand: whole / (power: { base: 2, n: twos }).value, exponent: at + twos } };
+binary_whole_at[{ whole: Int, at: Int }]: match valuation[{ number: whole, by: 2 }] {
+    twos => { significand: whole / power[{ base: 2, n: twos }], exponent: at + twos },
+};
 // `number` is `scaled` / 2^1074, `scaled` whole: the odd significand and the exponent
 // from it
-binary_scaled: { number: Number, scaled: Int, twos: (valuation: { number: scaled, by: 2 }).value,
-    value: { significand: scaled / (power: { base: 2, n: twos }).value, exponent: twos - 1074 } };
-binary_whole: { number: Int, twos: Nat,
-    value: { significand: number / (power: { base: 2, n: twos }).value, exponent: twos } };
-binary_fraction: { number: Number, d: Nat, twos: (valuation: { number: d, by: 2 }).value,
-    value: match d == (power: { base: 2, n: twos }).value {
+binary_scaled[{ number: Number, scaled: Int }]: match valuation[{ number: scaled, by: 2 }] {
+    twos => { significand: scaled / power[{ base: 2, n: twos }], exponent: twos - 1074 },
+};
+binary_whole[{ number: Int, twos: Nat }]:
+    { significand: number / power[{ base: 2, n: twos }], exponent: twos };
+binary_fraction[{ number: Number, d: Nat }]: match valuation[{ number: d, by: 2 }] {
+    twos => match d == power[{ base: 2, n: twos }] {
         true  => { significand: number * d, exponent: 0 - twos },
         false => never,
     },
@@ -449,12 +448,12 @@ binary_fraction: { number: Number, d: Nat, twos: (valuation: { number: d, by: 2 
 
 // A number's `decimal`: for p / (2^a · 5^b), the whole `digits` and the fewest `places`
 // with number = digits / 10^places. Any other number has no value.
-decimal_of: { number: Number, d: (denominator: { number }).value,
-    twos:   (valuation: { number: d, by: 2 }).value,
-    fives:  (valuation: { number: d, by: 5 }).value,
+decimal_of: { number: Number, d: denominator[number],
+    twos:   valuation[{ number: d, by: 2 }],
+    fives:  valuation[{ number: d, by: 5 }],
     places: match twos < fives { true => fives, false => twos },
-    value:  match d == (power: { base: 2, n: twos }).value * (power: { base: 5, n: fives }).value {
-        true  => { digits: number * (power: { base: 10, n: places }).value, places },
+    value:  match d == power[{ base: 2, n: twos }] * power[{ base: 5, n: fives }] {
+        true  => { digits: number * power[{ base: 10, n: places }], places },
         false => never,
     },
 };
@@ -464,29 +463,27 @@ decimal_of: { number: Number, d: (denominator: { number }).value,
 /// `MinusInfinity`; a number below 0 that rounds to 0 is `MinusZero`.
 ///
 /// ```
-/// (nearest: { number: 0.1, to: binary64 }).value
-/// (nearest: { number: 1 / 3, to: binary32 }).value
+/// nearest[{ number: 0.1, to: binary64 }]
+/// nearest[{ number: 1 / 3, to: binary32 }]
 /// ```
-nearest: { number: Number, to: BinaryFloats,
-    value: (ieee_signed: { negative: number < 0, size: (nearest_size: { number: ^number.abs, to }).value }).value,
-};
+nearest[{ number: Number, to: BinaryFloats }]:
+    ieee_signed[{ negative: number < 0, size: nearest_size[{ number: ^number.abs, to }] }];
 // `number` at least 0
-nearest_size: { number: Number, to: BinaryFloats, value: match number {
+nearest_size[{ number: Number, to: BinaryFloats }]: match number {
     0 => 0,
-    _ => (nearest_above: { number, to }).value,
-} };
+    _ => nearest_above[{ number, to }],
+};
 // `number` above 0, with 2^e <= number < 2^(e+1): put to a whole number of its last place
-nearest_above: { number: Number, to: BinaryFloats,
-    e: (floor_log: { number: ^number, base: 2 }).value,
-    value: (nearest_at: { number, to, at: match e - to.digits + 1 < to.lowest {
+nearest_above[{ number: Number, to: BinaryFloats }]: match floor_log[{ number, base: 2 }] {
+    e => nearest_at[{ number, to, at: match e - to.digits + 1 < to.lowest {
         true  => to.lowest,
         false => e - to.digits + 1,
-    } }).value,
+    } }],
 };
 // `number` (above 0) put to a whole number of 2^`at`, ties to an even number of them; at
 // or past the format's `top`, `Infinity`
-nearest_at: { number: Number, to: BinaryFloats, at: Int,
-    unit:   (power: { base: 2, n: at }).value,
+nearest_at[{ number: Number, to: BinaryFloats, at: Int }]: match ({
+    unit:   power[{ base: 2, n: at }],
     places: number / unit,
     whole:  places.floor,
     rest:   places - whole,
@@ -494,7 +491,8 @@ nearest_at: { number: Number, to: BinaryFloats, at: Int,
         true  => (whole + 1) * unit,
         false => whole * unit,
     },
-    value:  match size >= to.top { true => Infinity, false => size },
+}) {
+    { size } => match size >= to.top { true => Infinity, false => size },
 };
 
 /// What `round` gives for a number exactly halfway: the one with an even last digit.
@@ -505,21 +503,22 @@ TiesAwayFromZero: id;
 /// place a program rounds an exact number.
 ///
 /// ```
-/// (round: { number: 2.675, to: Places: { places: 2 }, ties: TiesToEven }).value
-/// (round: { number: 0.125, to: Places: { places: 2 }, ties: TiesAwayFromZero }).value
+/// round[{ number: 2.675, to: Places: { places: 2 }, ties: TiesToEven }]
+/// round[{ number: 0.125, to: Places: { places: 2 }, ties: TiesAwayFromZero }]
 /// ```
-round: { number: Number, to: Places, ties: TiesToEven | TiesAwayFromZero,
+round[{ number: Number, to: Places, ties: TiesToEven | TiesAwayFromZero }]: match ({
     scaled: number.abs * to.scale,
     whole:  scaled.floor,
     rest:   scaled - whole,
     up:     match [rest > 1 / 2, rest == 1 / 2, ties] {
-        [true, _, _]          => true,
-        [_, true, TiesToEven]     => whole % 2 == 1,
+        [true, _, _]                => true,
+        [_, true, TiesToEven]       => whole % 2 == 1,
         [_, true, TiesAwayFromZero] => true,
-        _                     => false,
+        _                           => false,
     },
     size:   match up { true => (whole + 1) / to.scale, false => whole / to.scale },
-    value:  match number < 0 { true => 0 - size, false => size },
+}) {
+    { size } => match number < 0 { true => 0 - size, false => size },
 };
 
 // ------------------------------------------------------------------ literals (book, "Literals")

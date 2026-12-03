@@ -95,6 +95,7 @@ impl Ev {
             owner,
             whole: None,
             kept: Default::default(),
+            kept_structs: Default::default(),
             keys_of_names: Default::default(),
             fold: Default::default(),
         });
@@ -145,6 +146,7 @@ impl Ev {
             owner,
             whole,
             kept: Default::default(),
+            kept_structs: Default::default(),
             keys_of_names: Default::default(),
             fold: Default::default(),
         }))
@@ -429,6 +431,16 @@ impl Ev {
         if matches!(key, V::Val(_)) || list_key(&key) {
             return self.rule_at_kept(r, key, Some(sv), span);
         }
+        // a struct key that is one value (its fields each one value: `power[{ base: 2, n: 10
+        // }]`) is a key like a number: its member is what the rule writes for it, as a narrowed
+        // struct's field is (no set of keys, so no `fn` that recurses)
+        if let V::Struct(s) = &key {
+            if self.declare == 0 {
+                if let Some(t) = self.struct_key_twin(s, span) {
+                    return self.rule_at_struct_kept(r, t, sv, span);
+                }
+            }
+        }
         if let Some(i) = self.rule_sets_open.iter().rposition(|(o, _)| Rc::ptr_eq(o, r)) {
             let first = self.rule_sets_open[i].1.clone();
             return self.rule_reads_itself(r, key, &first, sv, span);
@@ -458,6 +470,42 @@ impl Ev {
             return self.view(t, declared);
         }
         Ok(v)
+    }
+
+    /// The struct a struct given as a key is, when it is one value: the one made before with
+    /// the same key (`twins.rs`). `None` for a set of many structs.
+    fn struct_key_twin(&mut self, s: &Rc<StructV>, span: Span) -> Option<Rc<StructV>> {
+        self.struct_as_key(s, span)
+    }
+
+    /// `rule_at` at a key that is a struct of one value, kept by the rule per key as a member
+    /// at a number is (`rule_at_kept`): asked again, it is what was found; read again while it
+    /// is worked out, it needs itself and has no value.
+    fn rule_at_struct_kept(&mut self, r: &Rc<RuleV>, key: Rc<StructV>, sv: &Rc<StructV>, span: Span) -> R<V> {
+        if r.whole.is_some() || self.vol_on() || self.ins.is_some() {
+            return self.rule_at(r, V::Struct(key), Some(sv));
+        }
+        let mk = (self.memo_prefix(), Rc::as_ptr(&key) as usize);
+        match r.kept_structs.borrow().get(&mk) {
+            Some((_, Slot::Done(v))) => return Ok(v.clone()),
+            Some((_, Slot::Failed(e))) => return Err((**e).clone()),
+            Some((_, Slot::Busy)) => {
+                return err(
+                    "E-NEVER",
+                    span,
+                    "this member needs itself: working it out reads it again, so it has no value",
+                )
+            }
+            None => {}
+        }
+        r.kept_structs.borrow_mut().insert(mk, (key.clone(), Slot::Busy));
+        let v = self.rule_at(r, V::Struct(key.clone()), Some(sv));
+        let slot = match &v {
+            Ok(v) => Slot::Done(v.clone()),
+            Err(e) => Slot::Failed(Box::new(e.clone())),
+        };
+        r.kept_structs.borrow_mut().insert(mk, (key, slot));
+        v
     }
 
     /// A rule read again at a key that is not one value while its member at such a key is

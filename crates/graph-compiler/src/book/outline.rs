@@ -23,7 +23,7 @@
 //!   their data: a struct all of whose fields are operations (`text_operators`,
 //!   `EqualByFields`), a union with a struct of operator fields (`Addable: Number | { add:
 //!   Operator }`), a struct with a field to give that holds an operation
-//!   (`Equivalence`'s `has: { x: _, value: _ }`), and a set that narrows an interface and
+//!   (`Equivalence`'s `has[x: _]: _`), and a set that narrows an interface and
 //!   still has fields to give (`Ring: Semiring: AbelianGroup`), unless that interface has
 //!   only operators to give and the set adds data (`P: EqualByFields: { x: Int32 }` is a
 //!   type).
@@ -36,7 +36,7 @@
 //!   { w: 3, h: 4 }`, the library's `rationals`).
 //!
 //! An operation is "behind a field" when a field of some other definition is defined as its
-//! answer (`Cons`'s `sorted` is `(insert: { … }).value`): then the field is how it is used.
+//! answer (`Cons`'s `sorted` is `inserted[{ … }]`): then the field is how it is used.
 
 use super::definition::File;
 use super::eval::{Ev, Meaning, Source};
@@ -265,7 +265,8 @@ fn pattern_sets(p: &ast::Pattern, out: &mut Vec<String>) {
     }
 }
 
-/// The operations a field's answer is the answer of: `insert` for `(insert: { … }).value`,
+/// The operations a field's answer is the answer of: `inserted` for `inserted[{ … }]` (a rule
+/// read at its inputs), `join` for `(join: { … }).text`,
 /// in each arm of a `match`, and, for a field that is itself an operation (`cmp: { left:
 /// _, right: _, value: … }`), in its fields (with their names after the field's:
 /// `cmp.value`).
@@ -277,6 +278,11 @@ fn tails(e: &ast::Expr, path: &str, out: &mut Vec<(String, String)>, top: bool) 
                 if let (K::Name(n), K::Struct { .. }) = (&left.kind, &right.kind) {
                     out.push((n.name.to_string(), path.to_string()));
                 }
+            }
+        }
+        K::Index { base, .. } => {
+            if let K::Name(n) = &base.kind {
+                out.push((n.name.to_string(), path.to_string()));
             }
         }
         K::Match { arms, .. } => arms.iter().for_each(|a| tails(&a.result, path, out, false)),
@@ -489,6 +495,18 @@ impl<'a> Outliner<'a> {
         if let ast::ExprKind::Struct { entries } = &right.kind {
             let inner = entries_of(entries);
             let names: BTreeSet<String> = inner.iter().map(|(n, _, _)| n.clone()).collect();
+            // a rule (`has[x: _]: x is Int`): an operation, read at its key; one that says only
+            // that its members are any value (`has[x: _]: _`) is one to give
+            let rules: Vec<&ast::Rule> = entries
+                .iter()
+                .filter_map(|en| match en {
+                    ast::Entry::Rule(r) => Some(&**r),
+                    _ => None,
+                })
+                .collect();
+            if inner.is_empty() && !rules.is_empty() {
+                return if rules.iter().all(|r| matches!(r.value.kind, ast::ExprKind::Any)) { Role::Open } else { Role::Operation };
+            }
             if inner.is_empty() {
                 return Role::Open;
             }
@@ -736,6 +754,15 @@ impl<'a> Outliner<'a> {
         if p.by_pattern && p.rights.is_empty() {
             return Group::Value;
         }
+        // a rule and nothing else (`inserted[{ x, into }]: …`): a computation, read at its
+        // inputs (OPEN_QUESTIONS 139)
+        if p.narrows.is_empty()
+            && p.unites.is_empty()
+            && !p.structs.is_empty()
+            && p.structs.iter().all(|s| !s.is_empty() && s.iter().all(|en| matches!(en, ast::Entry::Rule(_))))
+        {
+            return Group::Operation;
+        }
         let parents: Vec<usize> = p.narrows.iter().chain(&p.unites).copied().collect();
         let has_structs = !p.structs.is_empty();
         let union_structs = p.union_structs.clone();
@@ -781,11 +808,18 @@ impl<'a> Outliner<'a> {
             return Group::Operation;
         }
         // a field to give that holds an operation: a struct of fields to give only
-        // (`has: { x: _, value: _ }`), or an operator field to give (`add: Operator`)
+        // (`has[x: _]: _`), or an operator field to give (`add: Operator`)
         let mut slot = false;
         for s in &structs {
             for (n, r, _) in entries_of(s) {
                 let is_slot = match &r.kind {
+                    // a rule that says only that its members are any value (`has[x: _]: _`)
+                    ast::ExprKind::Struct { entries }
+                        if !entries.is_empty()
+                            && entries.iter().all(|en| matches!(en, ast::Entry::Rule(r) if matches!(r.value.kind, ast::ExprKind::Any))) =>
+                    {
+                        true
+                    }
                     ast::ExprKind::Struct { entries } => {
                         let inner = entries_of(entries);
                         let names: BTreeSet<String> = inner.iter().map(|(n, _, _)| n.clone()).collect();
@@ -963,7 +997,7 @@ mod tests {
         for t in ["Equivalence", "Ring", "OrderedField"] {
             assert_eq!(g(t), Group::Interface, "{t}");
         }
-        for t in ["join", "split", "format", "same", "get", "order", "insert", "run", "replace"] {
+        for t in ["join", "split", "format", "same", "get", "order", "inserted", "run", "replace"] {
             assert_eq!(g(t), Group::Operation, "{t}");
         }
         for t in ["None", "Less", "Missing"] {
@@ -986,7 +1020,7 @@ mod tests {
         // `format` is used in `Html`'s `html` and is behind it
         let html = o.items.iter().position(|it| it.name == "Html").unwrap();
         assert!(o.items[html].mentions.contains(&fmt));
-        let insert = item(&o, "insert");
+        let insert = item(&o, "inserted");
         assert!(insert.behind.iter().any(|(t, f)| o.items[*t].name == "Cons" && f == "sorted"), "{:?}", insert.behind);
     }
 

@@ -219,6 +219,27 @@ impl Ev {
         Ok(sv)
     }
 
+    /// The struct `sv` is when it is one value, a key of a rule (`rules.rs`): the one made
+    /// before with the same key, or `sv` itself when it has a key. `None` for a struct that has
+    /// none (a set of many structs, a field given later).
+    pub(crate) fn struct_as_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<Rc<StructV>> {
+        if sv.keyless.get() {
+            return None;
+        }
+        let t = self.twin(sv.clone(), span).ok()?;
+        if !Rc::ptr_eq(&t, sv) {
+            return Some(t);
+        }
+        if t.keyless.get() {
+            return None;
+        }
+        // (kept now, or only now and then: whether it has a key at all)
+        self.vol_push();
+        let made = self.struct_key(sv, span);
+        self.vol_pop_alone();
+        made.map(|_| sv.clone())
+    }
+
     /// The definition whose keys `twin_counts` counts for `sv` (its first literal), when its
     /// keys may be made only now and then: in the plain way of working out known values
     /// (`tail_mode`), and for a struct none of whose literals writes an `id` (a value used

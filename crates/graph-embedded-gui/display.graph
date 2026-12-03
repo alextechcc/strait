@@ -136,7 +136,7 @@ text_damage: {
             right:  previous.bounds.left + glyph_width * end_cell,
             bottom: previous.bounds.bottom,
         }
-        for [start_cell: Int, end_cell: Int] in (zip: { left: starts, right: ends }).value
+        for [start_cell: Int, end_cell: Int] in starts.zip[ends]
     ],
 };
 

@@ -26,21 +26,18 @@ join: { parts: [Str; _], by: Str, text: match parts {
 /// ```
 split: { text: Str, by: Str, parts: match by {
     "" => never,
-    _  => (split_from: { cs: text.chars, bs: by.chars, at: 0, start: 0 }).parts,
+    _  => split_from[{ cs: text.chars, bs: by.chars, at: 0, start: 0 }],
 } };
 
 // The parts of the characters `cs` cut at each `bs`, looking from position `at`, the part
-// being looked at starting at `start`. (Each part is joined in the arm that finds its end:
-// a field of its own would be worked out at every step, as every field of a struct is
-// where the struct is needed, section 3.)
-split_from: { cs: _, bs: _, at: Nat, start: Nat,
-    parts: match at + bs.len > cs.len {
-        true  => [(join: { parts: cs[start..], by: "" }).text],
-        false => match cs[at..at + bs.len] == bs {
-            true  => [(join: { parts: cs[start..at], by: "" }).text,
-                      ..(split_from: { cs, bs, at: ^at + bs.len, start: ^at + bs.len }).parts],
-            false => (split_from: { cs, bs, at: ^at + 1, start }).parts,
-        },
+// being looked at starting at `start`. (Each part is joined in the arm that finds its end, so
+// that no part is joined before it is known to end there.)
+split_from[{ cs, bs, at: Nat, start: Nat }]: [Str; _]: match at + bs.len > cs.len {
+    true  => [(join: { parts: cs[start..], by: "" }).text],
+    false => match cs[at..at + bs.len] == bs {
+        true  => [(join: { parts: cs[start..at], by: "" }).text,
+                  ..split_from[{ cs, bs, at: ^at + bs.len, start: ^at + bs.len }]],
+        false => split_from[{ cs, bs, at: ^at + 1, start }],
     },
 };
 

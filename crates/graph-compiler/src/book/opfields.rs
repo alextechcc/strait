@@ -263,18 +263,23 @@ impl Ev {
             }
             other => other?,
         };
+        // the operator's rule at the pair (`both[{ left, right }]: …`): where it has no value it
+        // leaves nothing, so its member is read as a field that may be empty is
         let lr = self.left_right(a, b);
-        let q = self.meet(f, lr, span)?;
-        if q.is_never() {
-            return Ok(V::Never);
-        }
-        // the operator's struct given the pair is a part of the union: where it has no value
-        // it leaves nothing, so its `value` is read as a field that may be empty is
         let reached = self.reached_never.take();
-        let q_kept = q.clone();
         self.lenient += 1;
-        let r = self.get_field(q, "value", span);
+        // (a struct answer with an empty field has no value, as a narrowed struct's field
+        // holding it had none: it is needed here)
+        let r = self.index(f.clone(), lr.clone(), span).and_then(|r| {
+            let none = self.none_value();
+            match r {
+                r if r.is_val_of(&none) => Ok(V::Never),
+                V::Struct(sv) => self.need_struct(sv, span),
+                r => Ok(r),
+            }
+        });
         self.lenient -= 1;
+        let q_kept = lr;
         let here = std::mem::replace(&mut self.reached_never, reached);
         let v = r?;
         // (an answer that is a struct with no value, as in `trip + time`, whose `dims` would

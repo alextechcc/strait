@@ -124,11 +124,11 @@ fn the_right_may_add_fields_to_an_open_struct() {
 
 #[test]
 fn a_closed_struct_refuses_an_added_field_with_did_you_mean() {
-    let src = "Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, yy: 2 };";
+    let src = "Point: Closed[{ x: Int32, y: Int32 }];\np: Point: { x: 1, yy: 2 };";
     let (code, text) = refusal(src);
     assert_eq!(code, "E-NEVER");
     assert!(text.contains("did you mean `y`?"), "{text}");
-    shows("Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, y: 2 };", "p.y", "2");
+    shows("Point: Closed[{ x: Int32, y: Int32 }];\np: Point: { x: 1, y: 2 };", "p.y", "2");
 }
 
 // ---------------------------------------------------------------- rule 3: names in the braces

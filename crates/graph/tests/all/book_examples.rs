@@ -47,7 +47,7 @@ fn s2_numbers_and_floats() {
     shows(floats, "mixed", "3f64");
     shows(floats, "shown", "\"0.1\"");
     // the money example: exact, then rounded where the program means it
-    shows("t: (round: { number: 19.99 * 1.08, to: Places: { places: 2 }, ties: TiesToEven }).value;", "t", "21.59");
+    shows("t: round[{ number: 19.99 * 1.08, to: Places: { places: 2 }, ties: TiesToEven }];", "t", "21.59");
     shows("x: (1 / 3 * 3).f64;", "x", "1f64");
 }
 
@@ -229,21 +229,21 @@ fn s3_a_struct_with_an_empty_field_is_empty() {
 /// Structs, "Saying a struct has no other fields": each block, with what its comments say.
 #[test]
 fn s3_saying_a_struct_has_no_other_fields() {
-    let first = "Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;\n\
-                 Room:  (Closed: { fields: { width: Int32, h: Int32, area: width * h } }).value;\n\n\
+    let first = "Point: Closed[{ x: Int32, y: Int32 }];\n\
+                 Room:  Closed[{ width: Int32, h: Int32, area: width * h }];\n\n\
                  p:       Point: { x: 1, y: 2 };       // fine\n\
                  kitchen: Room: { width: 3, h: 4 };    // fine: its area is 12\n";
     shows(first, "p", "{ x: 1, y: 2 }");
     shows(first, "kitchen.area", "12");
     does_not_build(&format!("{first}q: Point: {{ x: 1, yy: 2 }};"));
     does_not_build(&format!("{first}ps: [Point; _];\nps: [{{ x: 3, z: 4 }}];"));
-    let wider = "Shape: { x: Int32, y: Int32 };\nPoint: (Closed: { fields: Shape }).value;\n\
-                 Named: (Closed: { fields: { ..Shape, name: Str } }).value;\n\
+    let wider = "Shape: { x: Int32, y: Int32 };\nPoint: Closed[Shape];\n\
+                 Named: Closed[{ ..Shape, name: Str }];\n\
                  n:     Named: { x: 1, y: 2, name: \"start\" };\n";
     shows(wider, "n.name", "\"start\"");
     does_not_build(&format!("{wider}m: Point: {{ name: \"a\" }};"));
-    let shapes = "Circle: (Closed: { fields: { r: Int32 } }).value;\n\
-                  Square: (Closed: { fields: { side: Int32 } }).value;\n\
+    let shapes = "Circle: Closed[{ r: Int32 }];\n\
+                  Square: Closed[{ side: Int32 }];\n\
                   area:   { shape: Circle | Square, value: match shape {\n\
                       c: Circle => c.r * c.r * 3,\n\
                       s: Square => s.side * s.side,\n\
@@ -885,9 +885,9 @@ fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs for b in xs]]
 grid: [[x, y] for x in 0..3 for y in 0..2];
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost[k for [k, p] in (data: { struct: prices }).value for [k, c] in (data: { struct: counts }).value]: p * c;
+cost[k for [k, p] in prices.entries for [k, c] in counts.entries]: p * c;
 point:  { x: 3, y: 4 };
-twice[k for [k, v] in (data: { struct: point }).value]: v * 2;  // { x: 6, y: 8 }
+twice[k for [k, v] in point.entries]: v * 2;  // { x: 6, y: 8 }
 numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
 ";
 

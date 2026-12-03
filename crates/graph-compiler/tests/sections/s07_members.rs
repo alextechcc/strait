@@ -62,12 +62,12 @@ fn a_record_is_walked_as_its_pairs() {
     assert_eq!(e.code, "E-WALK");
     assert!(e.message.contains("`for [k, v] in s`"), "{}", e.message);
     // the pairs taken apart by a list pattern (OPEN_QUESTIONS 145)
-    shows(&format!("{point}v: [[k, w] for [k, w] in (data: {{ struct: point }}).value];"), "v", "[[\"x\", 3], [\"y\", 4]]");
+    shows(&format!("{point}v: [[k, w] for [k, w] in point.entries];"), "v", "[[\"x\", 3], [\"y\", 4]]");
     // and a list as its members: there `x: P` is the member narrowed by `P`
     shows("xs: [1, 5, 9];\nv: [x for x: > 2 in xs];", "v", "[5, 9]");
     // and a struct can be made from what is walked
     shows(
-        &format!("{point}v[k for [k, w] in (data: {{ struct: point }}).value]: w * 2;"),
+        &format!("{point}v[k for [k, w] in point.entries]: w * 2;"),
         "v",
         "{ x: 6, y: 8 }",
     );
@@ -94,19 +94,19 @@ fn fields_lists_everything() {
 fn data_leaves_out_notation_fields() {
     let q = "Q: { x: Int32, y: Int32, repr: \"q\" };\nq: Q: { x: 1, y: 2 };\n";
     shows(
-        &format!("{q}v: (data: {{ struct: q }}).value;"),
+        &format!("{q}v: q.entries;"),
         "v",
         "[[\"x\", 1], [\"y\", 2]]",
     );
     // `members` and `items` are ordinary data
     shows(
-        "b: { items: [1], members: [1] };\nv: [k for [k, _] in (data: { struct: b }).value];",
+        "b: { items: [1], members: [1] };\nv: [k for [k, _] in b.entries];",
         "v",
         "[\"items\", \"members\"]",
     );
     // a field named as an operator is data: the operators are tables, not fields
     shows(
-        "q: { x: 1, add: 2 };\nv: (data: { struct: q }).value;",
+        "q: { x: 1, add: 2 };\nv: q.entries;",
         "v",
         "[[\"add\", 2], [\"x\", 1]]",
     );

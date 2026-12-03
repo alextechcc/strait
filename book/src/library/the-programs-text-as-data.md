@@ -81,7 +81,7 @@ The place in the file is worked out by the library's `pos_from` and `place_from`
 ```graph
 p:       SyntaxPos: { line: 0, col: 4 };
 at:      SyntaxPos: { line: 3, col: 5 };
-in_file: (pos_from: { pos: p, at }).value;  // { col: 9, line: 3 }
+in_file: pos_from[{ pos: p, at }];  // { col: 9, line: 3 }
 ```
 
 ## Reading a text: `parse`

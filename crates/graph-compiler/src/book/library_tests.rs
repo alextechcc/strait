@@ -310,11 +310,12 @@ fn the_names_every_program_sees_are_frozen() {
         "OrderedMap", "OrderedRing", "Comparable", "PartialOrder", "Rational", "Modular", "Ring",
         "Same", "Semiring", "Str", "Subtractable", "Id", "Template", "TotalOrder", "UInt16",
         "UInt32", "UInt64", "UInt8", "Union", "Unordered", "VectorSpace", "bools",
-        "contains", "data", "ends_with", "esc", "every_struct", "format", "get", "holds",
-        "html_part", "html_text", "insert", "insert_by", "integers", "join", "law", "list_moves",
+        "broken_laws", "contains", "ends_with", "esc", "every_struct", "format", "get",
+        "html_part", "html_text", "inserted", "inserted_by", "integers", "join", "law", "law_failures",
+        "law_tries", "laws_hold", "list_moves",
         "naturals", "notation", "numeral", "numeral_digit",
         "numeral_fraction", "numeral_whole", "order", "rationals", "replace", "run", "same",
-        "split", "split_from", "starts_with", "texts", "zip",
+        "split", "split_from", "starts_with", "texts",
         // what the operators mean: the pairs the prelude's rules are about, and the members a
         // rule of `operators.eq` and `operators.cmp` reads (OPEN_QUESTIONS 139, 146)
         "NumberPair", "FloatPair", "SameKindPair", "IdPair", "equal_by_fields", "ordered_by_fields",
@@ -528,7 +529,7 @@ fn operators_agree_with_the_parser() {
     use graph_syntax::book::operators as ops;
     let text = |t: &str| format!("{t:?}");
     for (table, rust) in [("binary", ops::BINARY), ("prefix", ops::PREFIX), ("postfix", ops::POSTFIX)] {
-        let mut src = format!("count: (data: {{ struct: operators.{table} }}).names.len;\n");
+        let mut src = format!("count: [k for [k, _] in operators.{table}.entries].len;\n");
         for (i, f) in rust.iter().enumerate() {
             let at = format!("operators.{table}[{}]", text(f.text));
             src.push_str(&format!(
@@ -548,7 +549,7 @@ fn operators_agree_with_the_parser() {
             assert_eq!(show(&p, &format!("fixity{i}")), "true", "{what}");
         }
     }
-    let mut src = "count: (data: { struct: operators.surround }).names.len;\n".to_string();
+    let mut src = "count: [k for [k, _] in operators.surround.entries].len;\n".to_string();
     for (i, (open, _)) in ops::SURROUND.iter().enumerate() {
         src.push_str(&format!("close{i}: operators.surround[{}].close;\n", text(open)));
     }
@@ -1095,7 +1096,7 @@ mod number_sets {
         assert_eq!(p.type_of("c").unwrap(), p.type_of("f").unwrap());
         assert_eq!(p.type_of("d").unwrap(), p.type_of("e").unwrap());
         for (x, set, holds) in [("5", "Within: { lo: 0, hi: 9 }", true), ("0", "Within: { lo: Excluded: { at: 0 }, hi: 9 }", false), ("-3", "Congruent: { m: 4, r: 1 }", true), ("3", "Congruent: { m: 4, r: 1 }", false)] {
-            let p = program(&format!("s: {set};\nr: {x} is s;\nt: (s.has: {{ x: {x} }}).value;\n"));
+            let p = program(&format!("s: {set};\nr: {x} is s;\nt: s.has[{x}];\n"));
             assert_eq!(show(&p, "r"), holds.to_string(), "{x} is {set}");
             assert_eq!(show(&p, "t"), holds.to_string(), "{x} has {set}");
         }

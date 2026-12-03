@@ -24,7 +24,7 @@ p: Vec2: { x: 1, y: 2 };
 fn vectors(family: &str) -> String {
     format!(
         "{VEC2}vectors: {family}: {{
-    has:     {{ x: _, value: x is Vec2 }},
+    has[x: _]: x is Vec2,
     zero:    Vec2: {{ x: 0, y: 0 }},
     scalars: rationals,
     samples: [Vec2: {{ x: 1, y: 2 }}, Vec2: {{ x: -3, y: 0.5 }}, Vec2: {{ x: 0, y: 0 }}],
@@ -113,7 +113,7 @@ s: S: { n: 2 };
 #[test]
 fn a_law_is_tried_on_three_values() {
     let l = |name: &str, a: &str, b: &str, c: &str| {
-        format!("r: (law: {{ name: \"{name}\", over: rationals, a: {a}, b: {b}, c: {c} }}).value;")
+        format!("r: law[{{ name: \"{name}\", over: rationals, a: {a}, b: {b}, c: {c} }}];")
     };
     holds(&l("add_commutative", "1", "2", "0"), "r");
     holds(&l("add_associative", "1", "2", "3"), "r");
@@ -129,14 +129,14 @@ fn a_law_is_tried_on_three_values() {
 #[test]
 fn the_sets_of_the_prelude_keep_the_laws_of_their_families() {
     for s in ["rationals", "integers", "naturals", "bools", "texts"] {
-        holds(&format!("ok: (holds: {{ structure: {s} }}).value;"), "ok");
-        shows(&format!("r: (holds: {{ structure: {s} }}).broken;"), "r", "[]");
+        holds(&format!("ok: laws_hold[{s}];"), "ok");
+        shows(&format!("r: broken_laws[{s}];"), "r", "[]");
     }
 }
 
 #[test]
 fn a_family_is_the_laws_of_the_families_it_is_built_from() {
-    let names = |s: &str| value(&format!("r: (data: {{ struct: {s}.laws }}).names;"), "r");
+    let names = |s: &str| value(&format!("r: [k for [k, _] in {s}.laws.entries];"), "r");
     assert_eq!(
         names("AddMonoid"),
         r#"["add_associative", "add_closed", "add_identity", "eq_reflexive", "eq_symmetric", "eq_transitive"]"#
@@ -156,48 +156,48 @@ fn a_family_is_the_laws_of_the_families_it_is_built_from() {
 #[test]
 fn what_a_set_is_not_is_the_laws_it_breaks() {
     // 1 / 2 is not whole
-    shows("r: (holds: { structure: Field: { ..integers } }).broken;", "r", r#"["div_closed"]"#);
+    shows("r: broken_laws[Field: { ..integers }];", "r", r#"["div_closed"]"#);
     shows(
-        "r: (holds: { structure: Field: { ..integers } }).failures[0];",
+        "r: law_failures[Field: { ..integers }][0];",
         "r",
         r#"["div_closed", -7, 2, -7]"#,
     );
     // -2 and 2 - 7 are below 0
     shows(
-        "r: (holds: { structure: Ring: { ..naturals } }).broken;",
+        "r: broken_laws[Ring: { ..naturals }];",
         "r",
         r#"["neg_closed", "sub_closed"]"#,
     );
     // a text has no `add` at all: that is not a broken law, the program does not build
-    fails("r: (holds: { structure: AddMonoid: { ..texts, zero: \"\" } }).value;", "r");
+    fails("r: laws_hold[AddMonoid: { ..texts, zero: \"\" }];", "r");
 }
 
 #[test]
 fn a_float_is_in_no_family() {
     let floats = "floats: OrderedField: {
-    has: { x: _, value: x is F64 }, zero: 0f64, one: 1f64,
+    has[x: _]: x is F64, zero: 0f64, one: 1f64,
     samples: [0.1f64, 0.2f64, 0.3f64],
 };\n";
     shows(
-        &format!("{floats}r: (holds: {{ structure: floats }}).broken;"),
+        &format!("{floats}r: broken_laws[floats];"),
         "r",
         r#"["add_associative", "distributive", "mul_associative"]"#,
     );
     // the float that is not a number is not equal to itself
     let nan = "nan: 0f64 / 0f64;
-floats: Equivalence: { has: { x: _, value: x is F64 }, samples: [nan, 1f64] };\n";
-    shows(&format!("{nan}r: (holds: {{ structure: floats }}).broken;"), "r", r#"["eq_reflexive"]"#);
+floats: Equivalence: { has[x: _]: x is F64, samples: [nan, 1f64] };\n";
+    shows(&format!("{nan}r: broken_laws[floats];"), "r", r#"["eq_reflexive"]"#);
 }
 
 #[test]
 fn a_sized_set_is_in_no_family() {
     // arithmetic is exact: the sum of two Int32s may be outside Int32
     let src = "int32s: Ring: {
-    has: { x: _, value: x is Int32 }, zero: 0, one: 1,
+    has[x: _]: x is Int32, zero: 0, one: 1,
     samples: [2147483647, 1, 0],
 };\n";
     shows(
-        &format!("{src}r: (holds: {{ structure: int32s }}).broken;"),
+        &format!("{src}r: broken_laws[int32s];"),
         "r",
         r#"["add_closed", "mul_closed"]"#,
     );
@@ -208,9 +208,9 @@ fn a_sized_set_is_in_no_family() {
 #[test]
 fn a_struct_of_the_program_joins_a_family() {
     let src = vectors("AbelianGroup");
-    holds(&format!("{src}ok: (holds: {{ structure: vectors }}).value;"), "ok");
+    holds(&format!("{src}ok: laws_hold[vectors];"), "ok");
     // and the laws can be part of the program
-    builds(&format!("{src}lawful: true: (holds: {{ structure: vectors }}).value;"));
+    builds(&format!("{src}lawful: true: laws_hold[vectors];"));
 }
 
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
@@ -222,7 +222,7 @@ mod slow {
     fn vectors_are_a_vector_space_over_the_exact_numbers() {
         let _alone = crate::support::alone();
         let src = vectors("VectorSpace");
-        shows(&format!("{src}r: (holds: {{ structure: vectors }}).broken;"), "r", "[]");
+        shows(&format!("{src}r: broken_laws[vectors];"), "r", "[]");
     }
 
     #[test]
@@ -231,7 +231,7 @@ mod slow {
         let _alone = crate::support::alone();
         let src = format!(
             "{}{EXACT}lengths: VectorSpace: {{
-    has:     {{ x: _, value: x is Length }},
+    has[x: _]: x is Length,
     zero:    Metres: {{ amount: 0 }},
     scalars: rationals,
     samples: [
@@ -243,7 +243,7 @@ mod slow {
 ",
             units()
         );
-        shows(&format!("{src}r: (holds: {{ structure: lengths }}).broken;"), "r", "[]");
+        shows(&format!("{src}r: broken_laws[lengths];"), "r", "[]");
     }
 }
 
@@ -252,11 +252,11 @@ fn a_broken_law_is_found_and_may_stop_the_program() {
     // `sub` forgot its minus sign on `y`
     let src = vectors("AbelianGroup").replace("y: pair.left.y - pair.right.y", "y: pair.left.y + pair.right.y");
     shows(
-        &format!("{src}r: (holds: {{ structure: vectors }}).broken;"),
+        &format!("{src}r: broken_laws[vectors];"),
         "r",
         r#"["sub_adds_opposite"]"#,
     );
-    does_not_build(&format!("{src}lawful: true: (holds: {{ structure: vectors }}).value;"));
+    does_not_build(&format!("{src}lawful: true: laws_hold[vectors];"));
 }
 
 // ---------------------------------------------------------------- quantities
@@ -281,7 +281,7 @@ fn temperatures_in_units_with_an_offset_are_not_a_group() {
     // adding brings the right side into the left side's unit, offset included
     let src = format!(
         "{}{EXACT}temperatures: AbelianGroup: {{
-    has:     {{ x: _, value: x is Temperature }},
+    has[x: _]: x is Temperature,
     zero:    DegreesC: {{ amount: 0 }},
     samples: [DegreesC: {{ amount: 20 }}, Quantity: {{ unit: kelvin, amount: 5 }}],
 }};
@@ -289,7 +289,7 @@ fn temperatures_in_units_with_an_offset_are_not_a_group() {
         units()
     );
     shows(
-        &format!("{src}r: (holds: {{ structure: temperatures }}).broken;"),
+        &format!("{src}r: broken_laws[temperatures];"),
         "r",
         r#"["add_associative", "add_commutative", "add_identity", "neg_inverse", "sub_adds_opposite"]"#,
     );

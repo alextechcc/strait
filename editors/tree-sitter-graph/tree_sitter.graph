@@ -128,9 +128,9 @@ ts_choice: { name: Str, alts: [Str; _], body: Str: (join: { parts: alts, by: ",\
 ts_level: { r: UInt8, next: Str,
     me: f"$._rank_{r}",
     // (a table read as a map: its data, which leaves out what every struct has, OPEN_QUESTIONS 150)
-    bin: [o for [o, { rank: == r }] in (data: { struct: operators.binary }).value],
-    pre: [o for [o, { rank: == r }] in (data: { struct: operators.prefix }).value],
-    post: [o for [o, { rank: == r }] in (data: { struct: operators.postfix }).value],
+    bin: [o for [o, { rank: == r }] in operators.binary.entries],
+    pre: [o for [o, { rank: == r }] in operators.prefix.entries],
+    post: [o for [o, { rank: == r }] in operators.postfix.entries],
     dot: [o for o: == "." in post],
     brackets: [o for o: == "[" in post],
     plain_post: (ts_without: { xs: post, out: ts_shaped_postfix }).value,
@@ -180,17 +180,17 @@ tree_sitter: {
     token_rules: [f"    {t.node}: $ => {(ts_regex: { source: t.source }).value}," for t: { node: Str, source: Str } in tokens],
 
     // ---- operators: one rule for each rank, loosest first
-    fixities: [..[f for [_, f] in (data: { struct: operators.binary }).value], ..[f for [_, f] in (data: { struct: operators.prefix }).value],
-               ..[f for [_, f] in (data: { struct: operators.postfix }).value]],
+    fixities: [..[f for [_, f] in operators.binary.entries], ..[f for [_, f] in operators.prefix.entries],
+               ..[f for [_, f] in operators.postfix.entries]],
     ranks: (ts_unique: { xs: [f.rank for f in fixities].sorted }).value,
     levels: [rule for r in ranks for rule in (ts_level: { r, next: (ts_next: { ranks, r }).value }).rules],
     expr: f"$._rank_{parse_rank_of_both}",
     head: (ts_next: { ranks, r: parse_rank_of_both }).value,
     range_to: (ts_next: { ranks, r: parse_rank_of_range }).value,
-    ranges: (join: { parts: [(ts_js: { text: o }).value for [o, { rank: == parse_rank_of_range }] in (data: { struct: operators.binary }).value], by: ", " }).text,
+    ranges: (join: { parts: [(ts_js: { text: o }).value for [o, { rank: == parse_rank_of_range }] in operators.binary.entries], by: ", " }).text,
 
     // ---- words: those the parser does not read as names, of the ones the grammar writes
-    operator_texts: (ts_unique: { xs: [..parse_binary_ops, ..parse_prefix_ops, ..(data: { struct: operators.postfix }).names] }).value,
+    operator_texts: (ts_unique: { xs: [..parse_binary_ops, ..parse_prefix_ops, ..[k for [k, _] in operators.postfix.entries]] }).value,
     operator_words: [o for o: LexemeWord in operator_texts],
     reserved: [w for w: in [..ts_words, ..operator_words] in [..parse_reserved, "_", "true", "false"]],
     reserved_text: (join: { parts: [(ts_js: { text: w }).value for w in reserved], by: ", " }).text,
@@ -279,7 +279,7 @@ tree_sitter: {
 
     // ---- highlights: a later pattern wins over an earlier one (as Neovim and the
     // tree-sitter CLI read them), so the names come first and the narrower patterns after
-    brackets: [x for [o, s] in (data: { struct: operators.surround }).value for x in [o, s.close]],
+    brackets: [x for [o, s] in operators.surround.entries for x in [o, s.close]],
     operator_symbols: (ts_without: { xs: [..[o for o: LexemeSymbol in operator_texts], "^", "="], out: brackets }).value,
     highlight_lines: [
         "; The highlights of graphlang for tree-sitter, printed by `tree_sitter.graph` from the tables",

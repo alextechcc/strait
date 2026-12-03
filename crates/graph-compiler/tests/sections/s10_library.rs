@@ -200,8 +200,8 @@ fn struct_fields_and_keys() {
         "ok",
     );
     shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "3");
-    shows(&format!("{src}n: (data: {{ struct: point }}).names.len;"), "n", "2");
-    shows(&format!("{src}v: [w for [_, w] in (data: {{ struct: point }}).value][1];"), "v", "4");
+    shows(&format!("{src}n: [k for [k, _] in point.entries].len;"), "n", "2");
+    shows(&format!("{src}v: [w for [_, w] in point.entries][1];"), "v", "4");
     holds(&format!("{src}ok: [k for [k, _] in point][1] == .x;"), "ok");
 }
 
@@ -679,7 +679,7 @@ fn an_ordered_map_keeps_the_order_the_pairs_were_added_in() {
     let src = "m: OrderedMap: { pairs: [[\"pear\", 2], [\"apple\", 3], [\"fig\", 1]] };\n";
     shows(&format!("{src}v: m.keys;"), "v", "[\"pear\", \"apple\", \"fig\"]");
     shows(&format!("{src}v: m.values;"), "v", "[2, 3, 1]");
-    shows(&format!("{src}v: (data: {{ struct: m.at }}).names;"), "v", "[\"apple\", \"fig\", \"pear\"]");
+    shows(&format!("{src}v: [k for [k, _] in m.at.entries];"), "v", "[\"apple\", \"fig\", \"pear\"]");
     shows(&format!("{src}v: m.at.apple;"), "v", "3");
     shows(&format!("{src}v: m.at[\"fig\"];"), "v", "1");
     // the same entries in another order are another value
@@ -755,16 +755,16 @@ fn the_list_members_product_distinct_take_drop_count_counts() {
     shows(&format!("{xs}v: xs.count[3];"), "v", "2");
     shows(&format!("{xs}v: xs.count[7];"), "v", "0");
     shows("v: [\"a\", \"b\", \"a\"].count[\"a\"];", "v", "2");
-    shows("v: [\"a\", \"b\", \"a\"].counts;", "v", "{ a: 2, b: 1 }");
-    shows(&format!("{xs}v: (data: {{ struct: xs.counts }}).value;"), "v", "[[3, 2], [4, 2], [5, 1]]");
+    shows("v: [\"a\", \"b\", \"a\"].counts;", "v", "[[\"a\", 2], [\"b\", 1]]");
+    shows(&format!("{xs}v: xs.counts;"), "v", "[[3, 2], [4, 2], [5, 1]]");
+    shows("v: [-2, 3, -2].counts;", "v", "[[-2, 2], [3, 1]]");
 }
 
 /// The day-1 program (TODO, "Found converting a Rust program by hand"), from its numbers on:
 /// the product of the three most frequent numbers, ties to the smaller, then of the three
 /// least frequent.
 const DAY_ONE: &str = "\
-counts: numbers.counts;
-pairs:  (data: { struct: counts }).value;
+pairs:  numbers.counts;
 part1:  [n for [_, n] in [[0 - c, n] for [n, c] in pairs].sorted.take[3]].product;
 part2:  [n for [_, n] in [[c, n] for [n, c] in pairs].sorted.take[3]].product;
 ";

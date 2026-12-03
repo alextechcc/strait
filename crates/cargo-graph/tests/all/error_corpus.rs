@@ -53,7 +53,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("usual value refused by the set", "Size: \"sm\" | \"md\" | \"lg\";\nButton: { size: Size, label: Str };\nbutton_defaults: { size: \"md\" };\nhuge: Button: { ..button_defaults, size: \"huge\", label: \"Go\" };\n"),
     ("field of the left read in another piece", "Base: { n: Int32, twice: n * 2 };\nC: Base: { a: 1 };\nC: { next: twice + 1 };\n"),
     ("added field nothing reads (warning)", "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { widht: 3, h: 4 };\nSize: { extra: Int32, total: k.h + extra }; Size.build.visible: true;\n"),
-    ("closed struct given another field", "Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, yy: 2 };\n"),
+    ("closed struct given another field", "Point: Closed[{ x: Int32, y: Int32 }];\np: Point: { x: 1, yy: 2 };\n"),
     ("checked type false", "Span: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi };\nt: Span: { lo: 9, hi: 2 };\n"),
     ("checked type false, number", "Positive: Checked: { value: Int32, valid_if: value > 0 };\nmy_number: Positive: { value: -1 };\n"),
     ("struct condition false", "S: { lo: Int32, hi: Int32, lo <= hi: true };\ns: S: { lo: 9, hi: 2 };\n"),
@@ -90,7 +90,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("struct walked as a list", "point: { x: 3, y: 4 };\nv: [p for p in point];\n"),
     ("for in braces written as a pair", "zeros: { [k, 0] for k in in [\"a\", \"b\"] };\n"),
     // (the forms question 145 replaced, each refused with the new one in its help)
-    ("walk in braces", "point: { x: 3, y: 4 };\ntwice: { k: v * 2 for [k, v] in (data: { struct: point }).value };\n"),
+    ("walk in braces", "point: { x: 3, y: 4 };\ntwice: { k: v * 2 for [k, v] in point.entries };\n"),
     ("walks joined by a comma", "grid: [[x, y] for x in 0..3, y in 0..2];\n"),
     ("struct walked as k: v", "point: { x: 3, y: 4 };\nnames: [k for k: _ in point];\n"),
     ("walk in a key read as a value", "m[k for k in [\"a\", \"b\"]]: 1;\nv: m[k for k in [\"a\", \"b\"]];\n"),

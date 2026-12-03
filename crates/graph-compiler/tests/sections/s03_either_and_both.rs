@@ -68,7 +68,7 @@ fn union_is_in_the_prelude() {
 
 #[test]
 fn a_struct_that_writes_has_stands_for_what_it_lets_in() {
-    let even = "Even: { has: { x: Rational, value: x % 2 == 0 } };\n";
+    let even = "Even: { has[x: Rational]: x % 2 == 0 };\n";
     shows(&format!("{even}b: 4 is Even;"), "b", "true");
     shows(&format!("{even}b: 3 is Even;"), "b", "false");
     shows(&format!("{even}n: 4: Even;"), "n", "4");
@@ -125,22 +125,22 @@ fn the_braces_that_give_a_type_its_fields_are_data() {
     // `Within: { lo: 0, hi: 9 }` meets `Within` with braces that are no set: field by field
     shows("w: Within: { lo: 0, hi: 9 };\nk: [w.lo, w.hi];", "k", "[0, 9]");
     // a type that writes `both` but no `has` is data: met field by field
-    does_not_build("S: { lo: Rational, both: { left: _, right: _, value: 1 } };\na: S: { lo: 0 };\nb: S: { lo: 1 };\nm: a: b;");
+    does_not_build("S: { lo: Rational, both[{ left, right }]: 1 };\na: S: { lo: 0 };\nb: S: { lo: 1 };\nm: a: b;");
 }
 
 #[test]
 fn the_laws_of_sets_that_meet_and_join() {
     for s in ["spans", "spans_apart", "classes"] {
-        shows(&format!("r: (holds: {{ structure: {s} }}).broken;"), "r", "[]");
+        shows(&format!("r: broken_laws[{s}];"), "r", "[]");
     }
     // a `both` that keeps its left side is not commutative, nor exact
-    let bad = "Bad: { lo: Rational, hi: Rational, has: { x: Rational, value: lo <= x and x <= hi },\n\
-               both: { left: _, right: _, value: match [left, right] { [a: Bad, b: Bad] => a, _ => never } } };\n\
-               bads: MeetSemilattice: { has: { x: _, value: x is Bad },\n\
+    let bad = "Bad: { lo: Rational, hi: Rational, has[x: Rational]: lo <= x and x <= hi,\n\
+               both[{ left, right }]: match [left, right] { [a: Bad, b: Bad] => a, _ => never } };\n\
+               bads: MeetSemilattice: { has[x: _]: x is Bad,\n\
                samples: [Bad: { lo: 0, hi: 5 }, Bad: { lo: 3, hi: 9 }], points: [0, 4, 8] };\n";
-    shows(&format!("{bad}r: (holds: {{ structure: bads }}).broken;"), "r", "[\"both_commutative\", \"both_exact\"]");
+    shows(&format!("{bad}r: broken_laws[bads];"), "r", "[\"both_commutative\", \"both_exact\"]");
     // as for the other families, a program that says so does not build
-    does_not_build(&format!("{bad}lawful: true: (holds: {{ structure: bads }}).value;"));
+    does_not_build(&format!("{bad}lawful: true: laws_hold[bads];"));
 }
 
 /// `== S` holds the set `S` itself as one value (OPEN_QUESTIONS 1 (a)): a struct given it is

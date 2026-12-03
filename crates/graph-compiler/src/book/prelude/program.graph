@@ -36,19 +36,19 @@ SyntaxPlace: Span: { lo: SyntaxPos, hi: SyntaxPos };
 /// statement at the top of a file.
 ///
 /// ```
-/// (pos_from: { pos: SyntaxPos: { line: 0, col: 4 }, at: SyntaxPos: { line: 3, col: 5 } }).value
-/// (pos_from: { pos: SyntaxPos: { line: 2, col: 4 }, at: SyntaxPos: { line: 3, col: 5 } }).value
+/// pos_from[{ pos: SyntaxPos: { line: 0, col: 4 }, at: SyntaxPos: { line: 3, col: 5 } }]
+/// pos_from[{ pos: SyntaxPos: { line: 2, col: 4 }, at: SyntaxPos: { line: 3, col: 5 } }]
 /// ```
-pos_from: { pos: SyntaxPos, at: SyntaxPos, value: SyntaxPos: {
+pos_from[{ pos: SyntaxPos, at: SyntaxPos }]: SyntaxPos: {
     line: at.line + pos.line,
     col: match pos.line { 0 => at.col + pos.col, _ => pos.col },
-} };
+};
 /// A place counted from `at`, counted as `at` is (`pos_from` of each end): where a node of a
 /// statement is in the file, given the statement's `at`.
-place_from: { place: SyntaxPlace, at: SyntaxPos, value: SyntaxPlace: {
-    lo: (pos_from: { pos: place.lo, at }).value,
-    hi: (pos_from: { pos: place.hi, at }).value,
-} };
+place_from[{ place: SyntaxPlace, at: SyntaxPos }]: SyntaxPlace: {
+    lo: pos_from[{ pos: place.lo, at }],
+    hi: pos_from[{ pos: place.hi, at }],
+};
 
 // ---- the statements of a file
 
@@ -124,7 +124,7 @@ SyntaxSpread: { id, list: SyntaxPattern };
 /// `[group; count]`.
 SyntaxRepeated: { id, group: SyntaxExpr, count: SyntaxExpr, place: SyntaxPlace };
 /// `{ … }`: statements, copies and rules, in the order written.
-SyntaxBraces: { id, entries: [SyntaxStatement | SyntaxCopy | SyntaxRule; _], place: SyntaxPlace };
+SyntaxBraces: { id, statements: [SyntaxStatement | SyntaxCopy | SyntaxRule; _], place: SyntaxPlace };
 /// `..from` in braces.
 SyntaxCopy: { id, from: SyntaxExpr, place: SyntaxPlace };
 /// A rule, `name[key]: value`: the member at every key the pattern `key` fits. Written as the
