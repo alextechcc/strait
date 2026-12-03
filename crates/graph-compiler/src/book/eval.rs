@@ -160,10 +160,9 @@ pub struct Ev {
     /// The walk each `[…, ..xs, …]` of the source is short for, reading its list of parts
     /// from a name (`listsets.rs`, `concat_walk`), by the walk's address and place.
     pub concat_walks: HashMap<(usize, usize, usize), Rc<ast::Expr>>,
-    /// The scopes of braces of the structs whose fields were worked out last (`braces_scope`),
-    /// and which of them is replaced next.
-    pub braces_scopes: Vec<Env>,
-    pub braces_next: usize,
+    /// The scopes of braces of the structs whose fields were worked out last, each in a place
+    /// found from the struct, the braces and the scope around (`braces_scope`).
+    pub braces_scopes: Vec<Option<Env>>,
     /// The same, for a struct held in a field and asked as a set of structs, whose own open
     /// fields narrow only it (`strict.rs`, `open_fields_state`).
     pub open_memo: HashMap<Vec<(usize, Vec<String>)>, Option<String>>,
@@ -862,6 +861,9 @@ impl Drop for Ev {
 
 const MAX_DEPTH: u32 = 200_000;
 
+/// How many scopes of braces `braces_scope` keeps.
+const BRACES_SCOPES: usize = 64;
+
 thread_local! {
     /// How many times each field (by the line of the literal that writes it) was worked out
     /// (`GRAPH_FIELD_PROFILE`): for finding what a run on events works out again.
@@ -1071,7 +1073,6 @@ impl Ev {
             raw_top: false,
             concat_walks: HashMap::default(),
             braces_scopes: Vec::new(),
-            braces_next: 0,
             open_memo: HashMap::default(),
             rests: HashMap::default(),
             arrays: HashMap::default(),
@@ -5125,24 +5126,24 @@ impl Ev {
     /// The meet of the statements about `f`. With `others`, only those not being worked out
     /// now.
     /// The scope of the braces `group` of `sv`, seen from `env`: the same scope for each field
-    /// of the struct worked out one after another (kept for the last few, `braces_scopes`), not
-    /// a new one each time.
+    /// of the struct, not a new one each time. The last `BRACES_SCOPES` are kept, each in a
+    /// place found from the struct, the braces and `env` (`braces_scopes`): a struct whose
+    /// field's work went deep through many others finds its scope there still.
     fn braces_scope(&mut self, sv: &Rc<StructV>, env: &Env, group: &Rc<Group>) -> Env {
-        let found = self.braces_scopes.iter().find(|e| match (&e.frame, &e.parent) {
-            (Frame::Struct { group: g, this }, Some(p)) => Rc::ptr_eq(this, sv) && Rc::ptr_eq(g, group) && Rc::ptr_eq(p, env),
-            _ => false,
-        });
-        if let Some(e) = found {
-            return e.clone();
+        let k = ((Rc::as_ptr(sv) as usize >> 4) ^ (Rc::as_ptr(group) as usize >> 3) ^ (Rc::as_ptr(env) as usize >> 5)).wrapping_mul(0x9e37_79b9) >> 7;
+        let k = k % BRACES_SCOPES;
+        if self.braces_scopes.is_empty() {
+            self.braces_scopes.resize(BRACES_SCOPES, None);
         }
-        let e = push_struct(&env, &group, &sv);
-        if self.braces_scopes.len() < 4 {
-            self.braces_scopes.push(e.clone());
-        } else {
-            let k = self.braces_next % 4;
-            self.braces_scopes[k] = e.clone();
-            self.braces_next = self.braces_next.wrapping_add(1);
+        if let Some(e) = &self.braces_scopes[k] {
+            if let (Frame::Struct { group: g, this }, Some(p)) = (&e.frame, &e.parent) {
+                if Rc::ptr_eq(this, sv) && Rc::ptr_eq(g, group) && Rc::ptr_eq(p, env) {
+                    return e.clone();
+                }
+            }
         }
+        let e = push_struct(env, group, sv);
+        self.braces_scopes[k] = Some(e.clone());
         e
     }
 
