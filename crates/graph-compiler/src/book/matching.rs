@@ -836,8 +836,36 @@ impl Ev {
         tail: bool,
         bufs: &mut (Vec<bool>, Vec<Fit>, Vec<bool>),
     ) -> R<V> {
-        let (is_default, fits, partly) = (&mut bufs.0, &mut bufs.1, &mut bufs.2);
         let sv = self.eval(subject, env)?;
+        self.match_value_in(sv, subject, arms, env, span, tail, bufs)
+    }
+
+    /// `eval_match` of a `match` whose subject's value is `sv`, worked out already (the value
+    /// interpreter's, `interp.rs`).
+    pub(crate) fn match_value(&mut self, sv: V, subject: &ast::Expr, arms: &[ast::Arm], env: &Env, span: Span, tail: bool) -> R<V> {
+        let mut bufs = self.match_bufs.pop().unwrap_or_default();
+        bufs.0.clear();
+        bufs.1.clear();
+        bufs.2.clear();
+        let r = self.match_value_in(sv, subject, arms, env, span, tail, &mut bufs);
+        if self.match_bufs.len() < 64 {
+            self.match_bufs.push(bufs);
+        }
+        r
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn match_value_in(
+        &mut self,
+        sv: V,
+        subject: &ast::Expr,
+        arms: &[ast::Arm],
+        env: &Env,
+        span: Span,
+        tail: bool,
+        bufs: &mut (Vec<bool>, Vec<Fit>, Vec<bool>),
+    ) -> R<V> {
+        let (is_default, fits, partly) = (&mut bufs.0, &mut bufs.1, &mut bufs.2);
         // a template (`templates.rs`) whose text is such a set (`f"{p}{Str}"`) is that set of
         // texts: no one member to narrow, so it goes through the arms as the set (below)
         let sv = match super::templates::text_template(&sv) && !self.for_rust {
@@ -1413,7 +1441,7 @@ impl Ev {
     }
 
     /// `f`, with each name the pattern made more than once asked to be one value.
-    fn repeated_names_fit(&mut self, f: Fit, binds: &[(Sym, V)], span: Span) -> R<Fit> {
+    pub(crate) fn repeated_names_fit(&mut self, f: Fit, binds: &[(Sym, V)], span: Span) -> R<Fit> {
         let mut acc = f;
         for (k, (n, v)) in binds.iter().enumerate() {
             if let Some((_, first)) = binds[..k].iter().find(|(m, _)| m == n) {
@@ -1487,7 +1515,7 @@ impl Ev {
 
     /// Whether `env` is a place in the program's own file (not an included file's, nor the
     /// library's).
-    fn in_own_file(&self, env: &Env) -> bool {
+    pub(crate) fn in_own_file(&self, env: &Env) -> bool {
         match env.root {
             Root::File => true,
             Root::Scope(k) => k == 0,
@@ -1511,7 +1539,7 @@ impl Ev {
     /// it is near would have tested.
     /// Whether it is a slip is told by the names around and what they are, never by how a
     /// name is spelt.
-    fn lint_new_slip(&mut self, n: &ast::Name, env: &Env) {
+    pub(crate) fn lint_new_slip(&mut self, n: &ast::Name, env: &Env) {
         if n.name.chars().count() < 4 {
             return;
         }
@@ -1942,7 +1970,7 @@ impl Ev {
 
     /// An arm whose result is `never`, taken: kept for the message of an operator with no
     /// value for its pair (`opfields.rs`).
-    fn note_never_arm(&mut self, arm: &ast::Arm) {
+    pub(crate) fn note_never_arm(&mut self, arm: &ast::Arm) {
         if matches!(arm.result.kind, ast::ExprKind::Never) {
             self.reached_never = Some(arm.span);
         }

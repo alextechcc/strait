@@ -144,6 +144,11 @@ impl Ev {
         if let Some(t) = sv.twin.borrow().as_ref() {
             return Ok(t.clone());
         }
+        // (the value interpreter's side of an agreement run works each value out anew: a
+        // twin would be the evaluator's, worked out just before, `interp.rs`)
+        if self.interp_no_twins {
+            return Ok(sv);
+        }
         // (a program kept for a run of events looks for the twin of a value whose state was
         // worked out too: what was worked out of it is worked out of the twin, `vol.rs`)
         let worked = sv.state.borrow().is_some() && !self.vol_on();
@@ -162,6 +167,11 @@ impl Ev {
         }
         // (what the key reads is what the value is; the one who needs it reads its fields
         // after, and notes then what they read: `vol.rs`)
+        // (the value interpreter works out what the key reads, the fields the value is given,
+        // where it works the value out: `interp.rs`)
+        if self.interp != super::interp::Interp::Off && self.interp_depth > 0 {
+            self.fast_given(&sv, span);
+        }
         self.vol_push();
         let made = self.struct_key(&sv, span);
         self.vol_pop_alone();

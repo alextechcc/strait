@@ -1150,3 +1150,94 @@ evaluator before the next: (a) frames for definitions given known values, the de
 tested once, falling back on anything else, on the lexer; (b) patterns and lists, on the parse;
 (c) f-strings, the operators' tables and texts; (d) on by default, the ceilings lowered. Several
 branches of the size of `eval-speed`; not started here.
+
+### 12.9 Stages 1 and 2 of §12.8 built, on the evaluator's own values (branch `value-interp`, 2026-12-03)
+
+**Built** (`interp.rs`; IMPLEMENTATION_LOG, "The value interpreter, stages 1 and 2"):
+
+- **The switch and agreement** (stage 1). `GRAPH_INTERP` is `off` (the default), `on`, or
+  `agree`: in agreement mode the outermost read of a use is worked out by the evaluator alone
+  first, then by the interpreter, each on the budget the read began with, and a read where the
+  two differ stops the program with both answers (the evaluator's is the one used). Values
+  are compared as values (scalars, lists member by member, structs by their definitions and
+  the fields both worked out), errors by their codes; a request cancelled or a budget spent
+  compares nothing. The interpreter's side looks for no twins (`interp_no_twins`): a twin
+  would be the value the evaluator worked out just before, compared with itself.
+  `GRAPH_BUDGET_REPORT` adds a line `INTERP uses= given-back= compared=
+  differ=`, and `GRAPH_INTERP_WHY` says why each read was given back.
+- **The interpreter for the plain cases** (stage 2), in the plain way of working out known
+  values only (`tail_mode`). A read `(D: { … }).f` is made, needed and read by it: the use made
+  as `def_with_braces` makes it (`iuse`, its join with the definition decided once per braces);
+  its twin looked for first, with the fields it is given worked out by the interpreter before
+  the twin's key reads them; the struct checked once by working out each of its fields, in the
+  evaluator's order and inside the same checks (`checking`, `strict_memo`, `outer_field`'s
+  notes); each field kept in the memo under the key `field_end` would keep it, with its value,
+  error, naming and place made by the evaluator's own steps (`field_value_of`, `field_failed`,
+  `field_named`, factored out of `field_end`); a statement `S: e` as `eval_def_in` works it
+  out (`fast_def`). Its expressions: names (a field of a struct it
+  works out read by it, any other through `lookup_meaning`), field reads, operators (the
+  evaluator's `binary_op`), lists, `not`, `-`, and a `match` on one value (its arms tried in
+  order, a literal against a scalar compared directly, other patterns walked by `walk`, the
+  arm taken noted for the lint of arms never taken). Every other expression, a struct none of
+  whose pieces is a literal of plain statements (`plain_lit`: no condition, copy, rule,
+  `self`, `id`, `event(s)`, `has`, `len`, `repr`, `display`), a field that needs itself, and a
+  set a `match` has to split go to `eval` with the same expression and scope. A read it cannot
+  finish is given back to the evaluator at that read (`read_struct_field` on the same struct).
+  Nothing of the library is answered natively: the operators, `join`, the patterns are the
+  evaluator's, as written.
+
+**What it gives.** Every targeted test passes with the switch on, and in agreement mode no read differs (two of the largest parses stop at the memory guard there, holding both sides' values). Measured
+(release, capped, instructions exact; book-implementation-wip at 15d42b75 merged, the
+interpreter off against on, the same binary):
+
+| | off | on |
+| --- | --- | --- |
+| the prelude's parse | 27.1 M steps, 75.2 G instructions, 40.9 G cycles, 7.7 s | 29.7 M steps, 80.5 G (+7%), 41.9 G cycles (+2%), 7.8 s |
+| the parse of its first 20,000 chars | 3.36 M steps, 10.23 G | 3.85 M steps, 11.59 G (+13%) |
+| lexing 60,000 chars | 5.57 M steps, 17.1 G, 6.99 G cycles, 1.35 s | 5.47 M steps, 15.0 G (−12%), 6.09 G cycles (−13%), 1.19 s |
+| a count down (`Loop`, 1,000 uses) | 33,000 instructions a use | 25,600 (−22%) |
+| `include "html.graph"` and `x: 1 + 2;` | 1,462 M | 1,452 M (−0.7%) |
+| TodoMVC's lint | 7.51 G, 0.58 s | 7.46 G (−0.7%), 0.57 s |
+| `x: 1 + 2;` | 98.9 M | 98.9 M |
+
+So the switch stays off. **Why so little**: this stage keeps the evaluator's representation —
+a use is still a `StructV` with its memo, its `Group`, a `Refined` scope and a scope of braces
+for each piece, its twin looked for, its definition's key made (`mentions_place`), its field
+names asked (`struct_fields`), each field kept in a memo by key, each name looked up through
+the chain of scopes — and takes away only the bookkeeping of `field_begin`/`field_end` and of
+`eval`'s step around each expression. That is a fifth of a use (33,000 → 25,600 instructions),
+not the factor of 20 to 100 §12.8 estimates for a frame of slots. On the prelude's parse it costs
+more than it saves: more structs are made (414 K → 548 K on the whole prelude), most of the parse's field work is in definitions it gives to `eval` (the
+f-strings and templates, `join`, `format`: §12.8's stage (c)), and the count of fields worked
+out (`GRAPH_FIELD_PROFILE`) shows twin keys made for a definition of `parse.graph` (its line
+3623, 6,757 at 40,000 chars) that the evaluator, reaching those structs through `tail_chain`,
+does not key.
+A profile of a count down of 20,000 uses (frame pointers, `perf`, user cycles, inclusive):
+the start and end of the program a fifth; the allocator a seventh; twins, with the given
+fields they have the interpreter work out, a fifth; the operators' general path (`binary_op` →
+`operator` → `operator_sides` → `arith_v`) a thirteenth; no other part above a tenth.
+
+A chain of reads in the tail of a field (the lexer's step at each token) is a Rust frame a
+use in the interpreter, where the evaluator keeps it flat (`tail_chain`): the same steps (a
+count down of 100,000: 1.30 M steps off, 1.20 M on), but about 3 KB of stack a use (its peak
+memory 175 → 459 MB); a use is given back to the evaluator past 200,000 nested uses.
+
+**What is next**, by that evidence: the frame of §12.8 itself — a use as a vector of slots, its
+names resolved to slots where they are written, made into a `StructV` only where a value
+leaves it (`(stage a)` there) — and with it stage (c) (f-strings, templates and the operators'
+tables in the interpreter), without which the parse's work stays in `eval`. The switch, the
+agreement runs and the plain cases built here are what those stages are checked with.
+
+**Also measured.** *jemalloc for the binaries*: `cargo-graph` built with it against the same
+build with the system's allocator, `include "html.graph"` and `x: 1 + 2;` 605 → 552 M cycles
+(−9%), TodoMVC's lint 3.33 → 2.95 G cycles (−11%, 0.58 s), `x: 1 + 2;` −9% (instructions −3%);
+preloaded under `textbench`, the parse of the prelude's first 20,000 chars −11% cycles and
+lexing −2%. Built in `cargo-graph` behind its `jemalloc` feature, on by default
+(`tikv-jemallocator` 0.6, a `#[global_allocator]` in the binary; the library crates keep the
+allocator of whatever links them; it builds within the 3 GB cap). Not in `graph-web`, whose
+REPL limits are read from its resident memory, which jemalloc keeps differently: the
+designer's choice. *`html.graph` checked once and kept* (§12.8): not built — what a lint of a
+program that includes it keeps of its check is the evaluator's state after reading it (every
+definition's value, memo and terms), which is made at run time, not by the compiler's build
+as the library's tree is (`cold-speed`), and keeping it across runs is caching earlier results;
+not small.

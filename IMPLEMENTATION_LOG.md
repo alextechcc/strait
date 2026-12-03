@@ -9642,3 +9642,63 @@ filtered `reactive_page target_rules rust book_examples` (124); graph-web `noteb
 page_example` (45); graph-codegen `targets` (132); cargo-graph `targets_compare` (58). Then
 merged `book-implementation-wip` (its question 154 came first: this one is 155). Not run: the
 full tiers.
+
+## 2026-12-03 — The value interpreter, stages 1 and 2 (branch `value-interp`; DESIGN_OPTIMIZER §12.8, §12.9)
+
+The designer approved §12.8 ("yes continue the optimizer things"). Built its first two
+stages; the third (widening) only as far as twins and errors, since the second already showed
+where the cost is. No definition's meaning changed and no library field is answered natively.
+
+- **Stage 1, the switch and agreement** (`interp.rs`): `GRAPH_INTERP=off|on|agree`, off by
+  default. In agreement mode the outermost read of a use is worked out by the evaluator alone,
+  then by the interpreter on the budget the read began with, and a difference stops the
+  program with both answers. `GRAPH_BUDGET_REPORT` counts uses, reads given back, reads
+  compared and differences; `GRAPH_INTERP_WHY` says why a read was given back.
+- **Stage 2, the plain cases**, in the plain way only (`tail_mode`): a read `(D: { … }).f` made
+  (`iuse`, as `def_with_braces`), needed (its twin, its check field by field inside the same
+  checks as `struct_state`) and read (each field kept as `field_end` keeps it) by the
+  interpreter, for structs whose every piece is a literal of plain statements (`plain_lit`);
+  names, field reads, operators (`binary_op`), lists, `not`, `-` and a `match` on one value
+  worked out by it; everything else given to `eval` with the same expression and scope, and a
+  read it cannot finish given back to the evaluator at that read.
+- **Widened**: the fields a use is given worked out by the interpreter before its twin's key
+  reads them (`fast_given`, called from `twin`); a field's value, error, naming and place made
+  by the evaluator's own steps, factored out of `field_end` (`field_value_of`, `field_failed`,
+  `field_named`); an error worded as the read writes it (`read_error`, factored out of the
+  field read) and told in the program's own text, as `eval` tells it; a statement `S: e`
+  (`value: Nat: match …`) worked out by it as `eval_def_in` works it out (`fast_def`), so a
+  count down written so stays in the interpreter. Before these, TodoMVC's
+  lint gave 18% of its reads back (values with terms, errors the check takes as undecided) and
+  ran 40% slower.
+- **Measured** (DESIGN_OPTIMIZER §12.9 has the table): lexing 60,000 chars −12% instructions
+  and −13% cycles (1.35 → 1.19 s), a use of the count down 33,000 → 25,600 instructions, but
+  the prelude's parse +7% (+13% on its first 20,000 chars: more structs made, and the parse's
+  field work in f-strings, templates and `join` it gives to `eval`); the lints within 1%. The switch stays
+  off: this stage keeps the evaluator's representation of a use (a `StructV`, its memo, group
+  and scopes, its twin and key), and only a frame of slots (§12.8 stage (a) proper, with stage
+  (c)) takes the cost of a use down by the factor the targets need; a chain of reads in the tail
+  of a field as a loop (`tail_chain`) belongs with it (here a Rust frame a use, about 3 KB:
+  a count down of 100,000 peaks at 459 MB on, 175 MB off). The interpreter's side of an
+  agreement run looks for no twins: a twin would be the evaluator's value, compared with
+  itself (found by the counts: the first runs compared one read of the parse).
+- **jemalloc for `cargo-graph`** (feature `jemalloc`, on by default; `tikv-jemallocator` 0.6): the
+  lints' cycles −9 to −11% (`html.graph`'s 605 → 552 M, TodoMVC's 3.33 → 2.95 G), instructions
+  −3%; builds within the cap. Not in
+  `graph-web` (its REPL limits read resident memory). `html.graph` checked once and kept: not
+  built (§12.9 says why).
+
+**Tests** (targeted, debug, each capped, after merging book-implementation-wip at 15d42b75).
+*With the switch on*, all pass: graph-compiler lib (68) and `sections` (853); the slow
+`parse_graph_reads_the_prelude_within_its_cost` (9.8 s), `parse_graph_reads_itself` (39 s),
+`parse_graph_coverage` (211 s), `tooling::slow::names_coverage` (104 s) and `speed::slow::` (3),
+each with one thread; graph `all` filtered `book_examples event events_agree rust optimizer`
+(194); graph-html (21 + 33) with its slow ones (16); graph-codegen `targets` (132, the Rust
+byte-identical); cargo-graph `targets_compare examples` (64); graph-web `todomvc notebook
+inspect flow web` (66). *In agreement mode* the same, and no read differs anywhere; but
+`parse_graph_reads_itself` and two of `parse_graph_coverage`'s 352 programs (`parse.graph` and
+`tooling.graph` read by `parse.graph`) stop at the 2,500 MB memory guard, since agreement holds
+both sides' values at once (the other 350 read alike). Found by the agreement runs and fixed:
+a cancelled request and a spent budget compared (now not), twins making the interpreter's side
+the evaluator's (now none there), a struct written out the same compared by its pieces (now by
+what it is), and a count down of 100,000 given back half way (now nested to 200,000). Not run:
+the full tiers.

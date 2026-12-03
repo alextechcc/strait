@@ -272,10 +272,12 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   (§12.7: a `match` on a value stops at its arm and keeps its names, declared sets kept where
   written, literal patterns with no step): the prelude's parse 39.3 → 28.0 M steps but only
   −8% instructions (7.9 → 7.3 s), lexing −32% steps, −5%; an arena and the struct check
-  measured and not built. Left: a value interpreter beside the set reasoner (§12.8, the only
-  change that reaches the targets by the evidence, several branches), and `html.graph`
-  checked once and kept for the lints (TODO.md, "The evaluator's cost: the rewrite of the core
-  step").
+  measured and not built. A value interpreter beside the set reasoner (§12.8): stages 1 and 2
+  built on branch `value-interp` (§12.9: `GRAPH_INTERP=off|on|agree`, agreement on every
+  targeted test, the plain cases on the evaluator's own values), lexing −12% but the
+  prelude's parse +7%, so off by default; jemalloc in `cargo-graph`, the lints −9 to −11%
+  cycles. Left: the frame of slots itself and stage (c) (f-strings, templates, operators'
+  tables), several branches (TODO.md, "The evaluator's cost: the rewrite of the core step").
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,

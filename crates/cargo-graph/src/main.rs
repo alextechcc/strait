@@ -23,6 +23,11 @@
 //! `graph_syntax::notebook`) is the program it stands for; any other file is one program. All
 //! are read in the book's notation.
 
+/// jemalloc in place of the system's allocator (the `jemalloc` feature, on by default).
+#[cfg(feature = "jemalloc")]
+#[global_allocator]
+static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 use graph_compiler::graph::plan;
 use graph_compiler::*;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};

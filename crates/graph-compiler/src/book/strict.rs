@@ -55,7 +55,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 /// What is known about whether a struct has a value.
-enum State {
+pub(crate) enum State {
     Full,
     Empty(String),
     /// Not empty exactly when this Bool term holds.
@@ -63,7 +63,7 @@ enum State {
 }
 
 /// How deep structs inside structs are checked before the rest is taken as not empty.
-const MAX_NEST: usize = 64;
+pub(crate) const MAX_NEST: usize = 64;
 
 /// What the check of a struct a chain reads would do (`Ev::chain_check`).
 pub(crate) enum ChainCheck {
@@ -77,7 +77,7 @@ pub(crate) enum ChainCheck {
 
 /// How much deeper the evaluator may go while one field is worked out to decide whether a
 /// struct has a value.
-const STRICT_DEPTH: u32 = 4000;
+pub(crate) const STRICT_DEPTH: u32 = 4000;
 
 /// The code of a field that stopped because it met a field of another struct that is being
 /// worked out around the `outer_field` it is in (`Ev::outer_stack`): it cannot be decided there,
@@ -646,7 +646,7 @@ impl Ev {
     }
 
     /// Whether a value (a field's, or a list's member) is known to have a value.
-    fn value_state(&mut self, v: &V, span: Span) -> R<State> {
+    pub(crate) fn value_state(&mut self, v: &V, span: Span) -> R<State> {
         Ok(match v {
             V::Never => State::Empty("it is `never`".into()),
             V::Guarded(c, x) => match self.value_state(x, span)? {
