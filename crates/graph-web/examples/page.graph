@@ -122,14 +122,14 @@ page: {
 
     // the whole page: an element holding the parts; its `html` is the page written out,
     // each part written once
-    root: main: { inner: [top, div: { class: "body", inner: [side, talk] }] },
+    shown: main: { inner: [top, div: { class: "body", inner: [side, talk] }] },
 };
 
-Page: { html: page.root };
+Page: { html: page.shown };
 Page.build.visible: true;
 
 //! ## What it shows
 //!
 //! The finished page, once Runtime is given the inputs.
 
-shown: page.root;
+shown: page.shown;

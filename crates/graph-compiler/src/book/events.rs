@@ -2074,6 +2074,9 @@ pub(crate) fn data_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
     let v = match v {
         // a template that is a text is the text it is (`templates.rs`)
         V::Struct(_) => ev.as_text(v, sp())?,
+        // a list made a member at a time is read a member at a time (below): needed whole, it
+        // would be the set it is in (a page's keyed rows, `[[k, …] for [k, row] in pairs]`)
+        V::Gen(..) => v,
         other => ev.need(other, sp())?,
     };
     Ok(match &v {

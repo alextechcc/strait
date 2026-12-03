@@ -510,10 +510,10 @@ const STEP_RUN: f64 = 0.98;
 // Codegen loop 4 (README, "Codegen loop 4"): lowered where the generator came closer.
 const TAGGED_CEILING: f64 = 0.67;
 const PAGE: f64 = 0.85;
-// (components, question 133: 0.96 → 1.00; the generated card has a `pub struct Default { on: … }`
-// of no use, made from `html.graph`'s table of attributes, read where an element's attributes are
-// told apart: TODO, "Components (133): what is left")
-const CARD: f64 = 1.00;
+// (components, question 133: 0.96 → 1.00 while the generated card had a `pub struct Default { on:
+// … }` of no use, `html.graph`'s table's entry for `default`, kept because `#[derive(Default)]`
+// named it; back to 0.96 once an attribute's names were no uses of an item, `item_uses`)
+const CARD: f64 = 0.96;
 // (codegen loop 5: counted without its `PROGRAM`; ev-rustapp-4: `acc_step(total, step)`)
 const SCALE_COUNTER: f64 = 1.16;
 const CLAMP_CEILING: f64 = 1.19;
@@ -1366,20 +1366,28 @@ const EV_SEARCH: f64 = 1.08;
 const EV_RALLY: f64 = 1.17;
 // (the generator writes the watches and the page's parts in each arm that can change them,
 // where the target writes them once, in a method both arms call)
-// (components, question 133: 2.40 → 2.60; `alerts` and `changes` take events, so the page
-// knows them by their addresses, a key step each path, made where it is used)
-const EV_WATCHING: f64 = 2.60;
+// (components, question 133: 2.40 → 2.55; `alerts` and `changes` take events, so the page
+// knows them by their addresses: each path to what is inside them has a key step
+// (`Step::Key("changes".to_string())`) where it had a place, written in each of the three arms
+// that change it, and `prettyplease` lays each such path over a line a step)
+const EV_WATCHING: f64 = 2.55;
 const EV_TODOS: f64 = 1.05;
 // (prettyplease lays the first rows and the push out over several lines, the target on one)
 const EV_BOARD: f64 = 1.20;
 // (prettyplease lays the commands and their paths out over several lines, the target on one)
 const EV_PAGE: f64 = 2.0;
 // (branch `todomvc-tight`, README T7–T9: the card's method as the target writes it, with
-// `prettyplease` laying each command over several lines where the target writes one)
-const EV_TODOMVC: f64 = 1.28;
+// `prettyplease` laying each command over several lines where the target writes one: 1.28)
+// (components, question 133: the target written again for the migrated program, 443 lines, the
+// generator at 888. Of the difference, about 150 lines are `prettyplease`'s layout of what the
+// target writes a line each: the 13 `LISTEN` entries, the 14 path steps and the 14 arms of
+// `browser`. Most of the rest is each element's event handled in an arm of its own, the effect
+// of the kind it sends written out there, where the target hands the kind to the method of what
+// takes it (`todo`, `todos`, `every_todo`): README, "An element's event is the kind it sends",
+// TODO)
+const EV_TODOMVC: f64 = 2.00;
 
 #[test]
-#[ignore = "waits for the hand-written target of TodoMVC as question 133 migrated it (TODO, \"Components (133): what is left\")"]
 fn ev_todomvc_against_its_target() {
     // TodoMVC (README T1–T6): a set of texts an `enum`, the todos made by one kind of the list's
     // events and kept by a second part, each todo's values named for its fields, every todo's

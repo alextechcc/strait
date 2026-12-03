@@ -8,7 +8,7 @@
 // - Fields, the default view: every field flat, `name: value`, no rules and no "from the
 //   library"; a field nobody narrowed is its set; where a field is written shows on hover;
 // - a nested value is short, `{..}` or `[3 items]`, in every column, and opens in place by
-//   its caret on the left; a value that holds itself (`history`) is not written again, and
+//   its caret on the left; a value that holds itself (`states`) is not written again, and
 //   opens on demand; no column grows with what is nested;
 // - a set of texts a template writes reads as the texts it is (`f"<div>…{Str}…"`), never a
 //   regex; a length is `Int64: >= 0`;
@@ -21,8 +21,8 @@
 //   library's steps hidden, kept in the browser with the view;
 // - a list of 100, an endless one stopping at 1 000 members and ↓ showing more;
 // - a value that waits says for what;
-// - Events 7's `hall` (an `EventHandler` and a `div`): every field, `history: [Self; _]`,
-//   no `?`; its flow, two lines of steps meeting in `hall`; a door given what it heard: its history's
+// - Events 7's `hall` (an `EventHandler` and a `div`): every field, `states: [Self; _]`,
+//   no `?`; its flow, two lines of steps meeting in `hall`; a door given what it heard: its states'
 //   members `Self`, each opening on demand (the running program's card: `tests/all/inspect.rs`);
 // - Enter makes a value the subject with a path at the top, Backspace goes back; C copies;
 // - a click pins the card, Esc closes it; Alt+Enter pins it at the caret;
@@ -274,7 +274,7 @@ const rowText = async (page, step, f) => ((await card(page).locator(`.hc-gn[data
   await ctx.close();
 }
 
-// ---- Events 7: a handler with `history` and `events`, running
+// ---- Events 7: a handler with `states` and `events`, running
 async function thermostat(page) {
   await page.selectOption("#examples", "ev-thermostat");
   let frame = null;
@@ -300,7 +300,7 @@ async function hoverHall(page) {
     // while compiling, before any event
     await hoverHall(page);
     let b = await body(page);
-    check(/history:?\s*\[Self; _\]/.test(b) && !/history: \[\{/.test(b), `hall: history is [Self; _], not written again (${b.slice(0, 400)})`);
+    check(/states:?\s*\[Self; _\]/.test(b) && !/states: \[\{/.test(b), `hall: states is [Self; _], not written again (${b.slice(0, 400)})`);
     check(!/: \?/.test(b) && !/\?,/.test(b), "hall: no field is ?");
     check(/events/.test(b) && /inner/.test(b) && /heating/.test(b) && /content_type/.test(b), "hall: every field, the library's among them");
     check(!/r"\(\?/.test(b) && /html:?\s*(f"<|Str)/.test(b), `hall: html is the texts it is, no regex (${(await row(page, "html")) || ""})`);
@@ -325,8 +325,8 @@ async function hoverHall(page) {
     check(g.drawn.length === 0, `hall flow: at rest no field line is drawn, only the five between the steps (${g.drawn.length})`);
     check(!(await card(page).locator(".hc-gr").allTextContents()).some(x => /\{ [a-z_]+: .*\{/.test(x)), "hall flow: nothing nested written out in a step");
     check(/target: match event \{\.\.\}/.test(await rowText(page, "Thermostat", "target")), `hall flow: target is Thermostat's, short (${await rowText(page, "Thermostat", "target")})`);
-    const hi = await card(page).locator('.hc-gn[data-step="EventHandler"] .hc-gr[data-f="history"]').evaluate(x => [x.textContent, x.title]).catch(() => ["", ""]);
-    check(/history: \[\.\.\]/.test(hi[0]) && hi[1].includes("..h"), `hall flow: history is EventHandler's, short, the whole on hover (${hi})`);
+    const hi = await card(page).locator('.hc-gn[data-step="EventHandler"] .hc-gr[data-f="states"]').evaluate(x => [x.textContent, x.title]).catch(() => ["", ""]);
+    check(/states: \[\.\.\]/.test(hi[0]) && hi[1].includes("..self"), `hall flow: states is EventHandler's, short, the whole on hover (${hi})`);
     check(/^▾\s*hall: Thermostat: div: \{/.test((await card(page).locator('.hc-gn[data-step="hall"] .hc-gh').textContent()).trim()), "hall flow: hall's head as written");
     await card(page).locator(".hc-gv .hc-row[data-f='element']").hover(); await page.waitForTimeout(150);
     g = await graph(page);
@@ -355,22 +355,22 @@ async function hoverHall(page) {
   await ctx.close();
 }
 
-// ---- a handler given what it heard: `history` is the value itself, each step opening on demand
+// ---- a handler given what it heard: `states` are the value one and two steps ago, each opening on demand
 {
   const { ctx, page, errors } = await open({ width: 1300, height: 900 });
   await notebook(page, ["Push: { id };\nDoor: EventHandler: { events: [Push; _], pushes: events.len };", "front: Door: { events: [Push, Push] }"]);
   await hover(page, "front");
   let b = await body(page);
-  check(/history:?\s*\[3 items\]/.test(b) && /pushes:?\s*2/.test(b), `front: history is [3 items] (${b.slice(0, 300)})`);
+  check(/states:?\s*\[2 items\]/.test(b) && /pushes:?\s*2/.test(b), `front: states is [2 items] (${b.slice(0, 300)})`);
   await shot(page, "flat-door");
   await pin(page);
-  await card(page).locator(".hc-row[data-p='history'] .hc-tw").click(); await settle(page);
+  await card(page).locator(".hc-row[data-p='states'] .hc-tw").click(); await settle(page);
   const hs = (await rows(page)).filter(x => /^▸\s*\d\s*Self/.test(x));
-  check(hs.length === 3, `front: history opens to its three members, each Self (${(await rows(page)).slice(0, 12).join(" | ")})`);
+  check(hs.length === 2, `front: states opens to its two members, each Self (${(await rows(page)).slice(0, 12).join(" | ")})`);
   await card(page).locator(".hc-row[data-p='state'] .hc-tw").click(); await settle(page);
   b = await body(page);
-  check(/pushes:?\s*1/.test(b) && /history:?\s*\[2 items\]/.test(b), `front: state opens on demand: the door one push ago (${b.slice(0, 500)})`);
-  await shot(page, "flat-door-history-open");
+  check(/pushes:?\s*1/.test(b) && /states:?\s*\[1 items?\]/.test(b), `front: state opens on demand: the door one push ago (${b.slice(0, 500)})`);
+  await shot(page, "flat-door-states-open");
   await view(page, "flow");
   await shot(page, "flow-door");
   await view(page, "flat");

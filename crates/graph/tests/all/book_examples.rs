@@ -1151,7 +1151,7 @@ fn s10_a_map_with_known_fields() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set"]
+#[ignore = "`wrap` is not in the library (book: limits/waiting-on-an-open-question.md): question 1 gave its `into` (`== Int32`), but its form as a member read or a rule (question 139, no `.value`) is not decided (TODO, \"wrap and saturate\")"]
 fn s10_wrap() {
     shows(
         "sum32: (wrap: { n: 2000000000 + 2000000000, into: Int32 }).value;",
@@ -1340,7 +1340,7 @@ fn s12_scale() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #11: counter's `total` is an `Int`, and whether `clicks` is reset after each settle"]
+#[ignore = "`wrap` is not in the library (as `s10_wrap`), and OPEN_QUESTIONS 11: counter's `total` is an `Int`, and whether `clicks` is reset after each settle"]
 fn s12_counter() {
     let code = expand(
         "counter: {

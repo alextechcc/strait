@@ -11284,13 +11284,24 @@ pub(crate) fn enum_names(ts: TokenStream, out: &mut BTreeSet<String>) {
 }
 
 /// The names of items these tokens use: every identifier, but the name of an alternative
-/// (a variant in an `enum`'s body, and `V` in `E::V` for an enum `E` of `enums`).
+/// (a variant in an `enum`'s body, and `V` in `E::V` for an enum `E` of `enums`), and those
+/// of an attribute (`#[derive(Clone, Default)]` names traits, not items: a known struct the
+/// program calls `Default` is no more used for it).
 pub(crate) fn item_uses(ts: TokenStream, enums: &BTreeSet<String>, out: &mut BTreeSet<String>) {
     use proc_macro2::TokenTree as T;
     let toks: Vec<T> = ts.into_iter().collect();
     let mut i = 0;
     let mut prev_enum = false;
     while i < toks.len() {
+        // (an attribute, `#[…]` or `#![…]`: passed over)
+        if matches!(&toks[i], T::Punct(p) if p.as_char() == '#') {
+            let j = if matches!(toks.get(i + 1), Some(T::Punct(p)) if p.as_char() == '!') { i + 2 } else { i + 1 };
+            if matches!(toks.get(j), Some(T::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Bracket) {
+                i = j + 1;
+                prev_enum = false;
+                continue;
+            }
+        }
         match &toks[i] {
             T::Ident(id) => {
                 let s = id.to_string();

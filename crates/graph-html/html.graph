@@ -1094,11 +1094,12 @@ nodes_of: { content: _, nodes: match content {
 
 /// Texts side by side made one.
 joined_texts: { parts: List, nodes: match parts {
-    []                                      => [],
     [words: Str, more_words: Str, ..later] => (joined_texts: {
         parts: [f"{words}{more_words}", ..later],
     }).nodes,
     [one, ..later]                          => [one, ..(joined_texts: { parts: later }).nodes],
+    // (none: a list of no members)
+    _                                       => [],
 } };
 
 /// A node as a browser holds it: an element with only what a browser sees of it (its tag, its
@@ -1562,7 +1563,12 @@ node_parts: {
             ..[
                 Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }
                 for [field, given] in el
-                for keep in match (is_attribute: { element: el.element, field }).value { true => [field], false => [] },
+                // (a field holding an identity, a handler's `id`, is no attribute: nothing is
+                // written of it, so nothing is watched)
+                for keep in match (is_attribute: { element: el.element, field }).value {
+                    true  => match given { _: Id => [], _ => [field] },
+                    false => [],
+                },
             ],
             ..[
                 Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }

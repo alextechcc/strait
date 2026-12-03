@@ -163,8 +163,13 @@ Element: Html: {
     element: Str,
     self:    f"<{element}{(attrs_of: { el: ^self, element }).attrs}>{[inside for [\"inner\", inside] in self]}</{element}>",
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
-}: PatternAttributes;
+}: PatternAttributes: GlobalAttributes: AddedAttributes;
 ```
+
+The three rules it is narrowed by give its attributes their sets: `PatternAttributes` those
+HTML names by a pattern, `GlobalAttributes` those of every element, and `AddedAttributes`
+those a library adds; an element with attributes of its own is narrowed by its rule as well
+(`input: InputAttributes;`).
 
 (An element with nothing inside, such as `br`, is a `VoidElement`: `"<{}{}>"`, its name and its
 attributes.) So an element's `html` is made from what is inside it, each child written as its own

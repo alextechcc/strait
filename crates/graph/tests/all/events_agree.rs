@@ -1178,9 +1178,8 @@ mod page {
 /// own kinds, which go to the nearest value around that takes them (OPEN_QUESTIONS 133).
 ///
 /// Run two ways: the Rust `graph!` writes against the evaluator. The hand-written target of
-/// this program (`targets/events/todomvc.rs`) is of the program before question 133 (its
-/// elements sent by `onclick`-style fields) and waits to be written again for this one
-/// (TODO, "Components (133): what is left").
+/// this program (`targets/events/todomvc.rs`) is compared with the generated Rust by its
+/// lines and what it writes (cargo-graph's `targets_compare`), and runs scenarios of its own.
 mod todomvc {
     graph::graph! { include "../graph-web/examples/todomvc.graph"; }
     use graph_html::patch::Command;

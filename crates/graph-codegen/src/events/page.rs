@@ -171,6 +171,53 @@ impl Attrs {
     }
 }
 
+/// A list of class names, each a known text or one `match`'s choice of known texts (the same
+/// `match` for each, flattened as `flat_cases` does), as that choice of the names joined with a
+/// space between each two, the empty ones left out (`html.graph`'s `spaced_tokens`).
+fn tokens_choice<'a>(items: &[V<'a>]) -> Option<Cases<'a>> {
+    let flat: Vec<V<'a>> = items
+        .iter()
+        .map(|v| match v {
+            V::Cases(c) => flat_cases(Cases { scrut: c.scrut.clone(), arms: c.arms.clone(), bind: c.bind.clone() }),
+            other => other.clone(),
+        })
+        .collect();
+    let mut chosen = flat.iter().filter_map(|v| match v {
+        V::Cases(c) => Some(c.clone()),
+        _ => None,
+    });
+    let first = chosen.next()?;
+    let scrut = first.scrut.to_string();
+    let texts = |c: &Cases<'a>| c.arms.iter().all(|(_, x)| matches!(x, V::Text(_)));
+    if !texts(&first) || !chosen.all(|c| c.scrut.to_string() == scrut && c.arms.len() == first.arms.len() && texts(&c)) {
+        return None;
+    }
+    if !flat.iter().all(|v| matches!(v, V::Text(_) | V::Cases(_))) {
+        return None;
+    }
+    let arms = first
+        .arms
+        .iter()
+        .enumerate()
+        .map(|(n, (p, _))| {
+            let words: Vec<&str> = flat
+                .iter()
+                .filter_map(|v| match v {
+                    V::Text(t) => Some(t.as_ref()),
+                    V::Cases(c) => match &c.arms[n].1 {
+                        V::Text(t) => Some(t.as_ref()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .filter(|t| !t.is_empty())
+                .collect();
+            (p.clone(), V::Text(words.join(" ").into()))
+        })
+        .collect();
+    Some(Cases { scrut: first.scrut.clone(), arms, bind: first.bind.clone() })
+}
+
 /// `html.graph`'s `Void`.
 const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
@@ -619,6 +666,14 @@ impl<'a> L<'a> {
             V::Bool(false) => return Ok(None),
             V::Text(t) => Attr::Text(vec![Piece::Lit(t.to_string())]),
             V::Int(n, _) => Attr::Text(vec![Piece::Lit(n.to_string())]),
+            // a list of class names known but for one `match`'s choice of known texts: the
+            // texts it chooses between, each joined (`["btn", "tm-all", match left { 0 =>
+            // "btn-success", _ => "" }]` is `match left { 0 => "btn tm-all btn-success", _ =>
+            // "btn tm-all" }`), as a format of such values is (T5)
+            V::List(items) if tokens_choice(&items).is_some() => {
+                let v = V::Cases(Rc::new(tokens_choice(&items).unwrap()));
+                Attr::Text(self.row_choice(o, f, self.text_pieces(&v)?)?)
+            }
             // a list of class names: with a space between each two, the empty ones left out
             V::List(items) => {
                 let mut words = Vec::new();

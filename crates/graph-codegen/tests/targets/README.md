@@ -433,7 +433,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
 | `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
 | `events/rally.rs` | two things that answer each other: a cycle of events is a run-time queue (`next: Option<In>`), counted against `limit`; `handle` gives a `Cascade` past it (H10) |
-| `events/todomvc.rs` | TodoMVC (T1–T6, branch `todomvc-rust`): `Filter: in […]` an `enum`; the todos made by one kind of the list's events where a second part gives the event (`[k, n: NewTodo] in events.reversed.enumerated, keep in …`), keyed by the events the list heard (`todomvc_heard`); each todo's values named for its fields, `words` starting as the given `added` (not stored); the topic every todo answers one walk of the map (`values_mut`, a `retain` where a todo drops itself); the card's body a part whose nodes come and go, compared from what it is worked out from as it was (`BodyWas`, `body_changes`) in `Diff`'s order; `LISTEN` empty (its elements send by handler fields); generated (2.12; 1.28 on branch `todomvc-tight`, T7–T9) |
+| `events/todomvc.rs` | TodoMVC as question 133 made it (written again 2026-12-03): its elements take the browser's events (`In::TodomvcAddedDoneBox(k, Click)`, `LISTEN` names each) and send the value around them its own kinds; the target hands each element's event to the method of what takes the kind it sends (`todo`, `todos`, `every_todo`); the todos a `BTreeMap<u64, Todo>`, `Filter` an `enum`, the card's body one part compared from `InnerWas` in `Diff`'s order, "toggle all"'s class list a choice of two texts (`toggle_all_class`); generated (2.00: README, "An element's event is the kind it sends") |
 | `events/board.rs` | the htmx board (R7–R10): topics by name (`In::Moves(MovesEvent)`, one arm per kind), a row made while running by its key (`In::BoardItems(k, Toggle)`), the `Recurrence`'s struct kept as its fields, its list the rows in order (`Vec<Item>`) stepped in place (`push`, `retain`, a struct that names itself as `position` and `swap`), `said[k]` kept in the row it made; generated (branch `board-rows`) |
 | `events/watching.rs` | a page lowered (P1–P5): `impl BrowserApp`, `start` the page (`FIRST_PAGE`) and the first look, each part's command to the browser's sink at a `const` path, `page_html` for a browser that connects; two counts read only as their difference one `i64`; generated |
 | `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
@@ -2009,3 +2009,21 @@ all of these otherwise in a copy of `events.graph` and gets the same `App`, spel
 
 A rule that reads itself and says no set for its members is refused where it is read at a key
 not known when compiling: the set of its answer is needed before the answer is worked out.
+
+## An element's event is the kind it sends (components, question 133, 2026-12-03)
+
+With no `onclick`, an element takes the browser's event and sends the value around it a kind of
+the program's own (`send: match event { Click => Toggle, _ => None }`), which goes to the
+nearest value around that takes it. The TodoMVC target hands such an event to the method of
+what takes the kind (`In::TodomvcAddedDoneBox(k, _) => self.todo(k, TodoEvent::Toggle,
+browser)`): one method each for the todo, the list and the topic every todo answers. The
+generator writes each element's arm with the kind's effect in it (`row.done = !row.done` and
+the page's changes, again in each arm), most of the generated TodoMVC's lines over the target's
+(2.00) beside `prettyplease`'s layout. To build: an arm of an element whose `send` gives one
+kind for its event is the arm of that kind, called with the kind made from the event's fields.
+
+A list of class names known but for one `match`'s choice of known texts (`["btn", "tm-all",
+match left { 0 => "btn-success", _ => "" }]`) is that choice of the joined names (T5, as a
+format of such values is): `toggle_all_class(left)` in the target, compared by which it chooses
+(`(left == 0) != (was_left == 0)`); built (`events/page.rs`, `tokens_choice`).
+
