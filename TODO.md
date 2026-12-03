@@ -3,6 +3,63 @@
 Work that is decided and waiting to be built. Open design questions go in
 `OPEN_QUESTIONS.md`; this file is for what we already know we want.
 
+## Status board (kept current by the coordinator; newest state, 2026-12-03)
+
+Everything being tracked, in one place. Details are in the sections below and in the
+OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued** (next, in
+order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
+
+### Running
+- **Components (133)** — branch `components`: merge the main branch, fix the `watching.graph`
+  lint hang and the page keyed-watch bug, the book's `Element` block, `wrap` examples, browser
+  suites (hovercard, application), elements watching their own `id`, the stray `Default` struct,
+  hand-write TodoMVC's Rust target, one name for a page's content. Then the decisions list goes
+  to the designer.
+- **The `.value` migration (139, CLAUDE.md rule)** — branch `no-value`: every
+  `(name: { … }).value` (~1,300) to a member read or a rule; `x.entries` (150 (c)); `counts` as
+  `[value, count]` pairs; a warning for new ones.
+- **Evaluator frames of slots and tail chains (DESIGN_OPTIMIZER §12.8–12.9)** — branch
+  `eval-frames`; the value interpreter (`GRAPH_INTERP`) on by default only when faster
+  everywhere. Targets: prelude parse < 1 s, TodoMVC lint < 100 ms, `html.graph` + tiny < 20 ms.
+
+### Queued (in this order)
+1. **Capitalized HTML elements and `event: Init | …` declarations (154)** — after components.
+2. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
+   the reactive page.
+3. **The page compiled to Rust keeps one of two names for an id** (a silent failure; the
+   "only where unique" test is lost between `db` and the outputs) — see "`{ self[k for …]: v }`".
+4. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
+   members (waiting), `.keys`/`sorted_by` on pairs.
+5. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
+6. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
+   `Failed` streams, env and args asked for, files held open as values with identity.
+7. **Rust for event programs in the current design**: six `targets_compare` tests ignored as
+   "waiting on lowering for the new event design".
+8. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
+   `Board`, `Throttled`, `ExpFilter`.
+9. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
+10. **`Self` (72)**: decided 2026-11-25, not built.
+11. **htmx-demo on the new route.**
+
+### Waiting on the designer
+- **Defaults (`Defaulted: { default }`)**: to write up as a question first.
+- **A struct pattern matching a value's members** (`[n for { number: n: UInt32 } in text.lines]`).
+- **Names chosen in 152** (the `of` renames) — to confirm.
+- **jemalloc in the REPL server** (it is in `cargo graph` by default).
+
+### Decided, recorded, nothing to build
+- Laziness: (a) lazy work, strict checks (151 end). Event handlers stay as they are (147 end).
+  No silent absence; `or` over `Failure` (147). No field named `of`. No new `.value`.
+
+### Left over (known gaps, no branch yet)
+- Errors in the library name a line of the joined text, not the file.
+- `x["3"]` read as the number 3 by a rule over numbers; `[-2, 3].counts` does not build.
+- The old built-in `trim`, `int`, `f64` beside the written `trimmed`, `number`.
+- A chain `a: x[k for p in xs]: Int` read by `parse.graph`, refused by the Rust parser.
+- `or`'s Bool rule still works out both sides (`true or x`).
+- The tree-sitter grammar is unchecked by its CLI (no CLI on this machine).
+- A `Failure` struct among alternatives: the cost of the check on programs with many unions.
+
 ## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
 
 - **What a value takes (branch `events-by-match`, OPEN_QUESTIONS 134):** below, `receive` is
