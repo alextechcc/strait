@@ -2050,13 +2050,14 @@ impl Ev {
         // compared first: one that does not fit answers the question without the others
         // being worked out (a list is told from `Empty` by its `len`, before its
         // `enumerated` is worked out).
-        let held = |f: &String| {
+        let held = |f: &&String| {
             matches!(v.memo.borrow().get(f.as_str()), Some(Slot::Done(_)))
                 || v.pieces
                     .iter()
-                    .any(|p| matches!(p, Piece::Given { name, .. } if name == f))
+                    .any(|p| matches!(p, Piece::Given { name, .. } if name == *f))
         };
-        let (mut fields, later): (Vec<String>, Vec<String>) = fields.iter().cloned().partition(held);
+        // (the names as the set keeps them, not copied)
+        let (mut fields, later): (Vec<&String>, Vec<&String>) = fields.iter().partition(held);
         fields.extend(later);
         self.assuming.push(key);
         // (whether it is in the set is asked of its narrowings, as whether it has a value

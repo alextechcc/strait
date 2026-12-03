@@ -2130,7 +2130,7 @@ impl Ev {
             name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
                 | (1 << 63)
         };
-        Rc::new(Place { key, name })
+        Rc::new(Place { key, name, thing: Default::default() })
     }
 
     /// The place of `sv` when it is a value's own, named by a path from a statement of the
@@ -2142,6 +2142,23 @@ impl Ev {
     /// is that value still, at its own place.
     pub fn thing_place(&mut self, sv: &StructV) -> Option<Rc<Place>> {
         let p = sv.place.borrow().clone().filter(|p| p.named())?;
+        // (asked once a place: what makes it a thing's is the program's statements)
+        match p.thing.get() {
+            1 => return Some(p),
+            2 => return None,
+            _ => {}
+        }
+        let thing = self.thing_place_of(&p);
+        p.thing.set(if thing { 1 } else { 2 });
+        thing.then_some(p)
+    }
+
+    /// Whether `p`, a place named by a path, is a thing's own (`thing_place`).
+    fn thing_place_of(&mut self, p: &Place) -> bool {
+        self.thing_place_named(p).is_some()
+    }
+
+    fn thing_place_named(&mut self, p: &Place) -> Option<()> {
         let root = p.name.split(" → ").next().unwrap_or("");
         let &i = self.by_name.get(root)?;
         if i >= self.n_user || self.defs[i].lib {
@@ -2164,7 +2181,7 @@ impl Ev {
             }
             self.narrowed_names = Some(Rc::new(out));
         }
-        (!self.narrowed_names.as_ref().unwrap().contains(root)).then_some(p)
+        (!self.narrowed_names.as_ref().unwrap().contains(root)).then_some(())
     }
 
     /// Gives a struct value the place `name` when it has none yet.
@@ -2450,7 +2467,7 @@ impl Ev {
     /// most one name of a spelling.
     /// The definition `name` is in `by_name` (`which` 0), `lib_by_name` (1) or the names a
     /// scope sees (its number + 2), through `name_index`.
-    fn index_of(&self, which: usize, name: Sym) -> Option<usize> {
+    pub(crate) fn index_of(&self, which: usize, name: Sym) -> Option<usize> {
         if let Some(&i) = self.name_index.borrow().get(&(which, name)) {
             return i;
         }

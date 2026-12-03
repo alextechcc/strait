@@ -950,6 +950,9 @@ pub struct Place {
     pub key: u64,
     /// How it is shown: `shopping`, `app → todos`; `_` for a value with no name.
     pub name: String,
+    /// Whether it is a thing's own place (`Ev::thing_place`), once asked: 0 not asked, 1 yes,
+    /// 2 no.
+    pub thing: Cell<u8>,
 }
 
 impl Place {

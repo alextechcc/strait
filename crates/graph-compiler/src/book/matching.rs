@@ -1408,26 +1408,28 @@ impl Ev {
     /// looked at must be in it. Otherwise the name is new: the part, narrowed by whatever
     /// else the pattern says about it. That is the one rule for every name of a pattern.
     pub fn pattern_reads(&mut self, name: &str, env: &Env) -> R<bool> {
-        let mut cur = Some(env.clone());
+        // (the scopes looked through without holding them, the name as kept once)
+        let sym = graph_syntax::book::Sym::of(name);
+        let mut cur: Option<&Env> = Some(env);
         while let Some(e) = cur {
             let said = match &e.frame {
-                Frame::Struct { group, .. } => group.names.borrow().contains(name) || self.owners.every_has(name),
+                Frame::Struct { group, .. } => group.has_name(sym) || self.owners.every_has_sym(sym),
                 Frame::Refined(r) => r.contains(name),
-                Frame::Local(m) => m.contains_key(&graph_syntax::book::Sym::of(name)),
+                Frame::Local(m) => m.contains_key(&sym),
                 Frame::Member { name: n, .. } => n == name,
-                Frame::File => self.by_name.contains_key(name),
-                Frame::Scope(k) => self.scope_seen[*k].contains_key(name),
-                Frame::Library => self.lib_by_name.contains_key(name),
+                Frame::File => self.index_of(0, sym).is_some(),
+                Frame::Scope(k) => self.index_of(*k + 2, sym).is_some(),
+                Frame::Library => self.index_of(1, sym).is_some(),
                 // (a name narrowed is said further out too)
                 Frame::Narrowed(_) => false,
             };
             if said {
                 return Ok(true);
             }
-            cur = e.parent.clone();
+            cur = e.parent.as_ref();
         }
         // the library's names are seen everywhere a program is, and so are the language's
-        Ok(self.lib_by_name.contains_key(name)
+        Ok(self.index_of(1, sym).is_some()
             || self.builtin(name).is_some()
             || !matches!(self.extern_name(name, proc_macro2::Span::call_site()), Ok(None)))
     }
