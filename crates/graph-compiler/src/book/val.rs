@@ -1248,6 +1248,11 @@ pub enum Frame {
     Library,
     /// The braces of a struct: its names are the fields of `this`.
     Struct { group: Rc<Group>, this: Rc<StructV> },
+    /// The braces of a use of a definition the value interpreter works out as a frame of
+    /// slots (`interp.rs`, `UseFrame`): its names are the fields of the use, as `Struct`'s are
+    /// of `this`; the use is a `StructV` only once something needs it as one
+    /// (`Ev::frame_struct`).
+    Slots { group: Rc<Group>, fr: Rc<super::interp::UseFrame> },
     /// Just outside the braces `B` of `A: B`: the fields of `A`, which are names inside `B`
     /// as its own fields are (section 3, "Combining"). Each is the field of the value the
     /// braces describe, the `this` of the `Struct` frame just inside this one.

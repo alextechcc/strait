@@ -663,7 +663,9 @@ fn env_sig(env: &Env) -> Option<Vec<u64>> {
             Frame::Scope(i) => out.push(u64::MAX - 2 - *i as u64),
             Frame::Struct { this, .. } => out.push(this.place.borrow().as_ref().map_or(0, |p| p.key)),
             Frame::Refined(_) => out.push(u64::MAX - 1_000_000),
-            Frame::Local(_) | Frame::Member { .. } | Frame::Narrowed(_) => return None,
+            // (a use worked out as a frame of slots, `interp.rs`: only in the plain way, never
+            // kept for a later round)
+            Frame::Local(_) | Frame::Member { .. } | Frame::Narrowed(_) | Frame::Slots { .. } => return None,
         }
         cur = e.parent.as_ref();
     }
@@ -776,6 +778,11 @@ fn structs_around(env: &Env) -> Vec<std::rc::Rc<StructV>> {
     while let Some(e) = cur {
         if let Frame::Struct { this, .. } = &e.frame {
             out.push(this.clone());
+        }
+        if let Frame::Slots { fr, .. } = &e.frame {
+            if let Some(sv) = fr.made() {
+                out.push(sv);
+            }
         }
         cur = e.parent.as_ref();
     }
@@ -969,6 +976,7 @@ impl<'a> Marks<'a> {
                         Frame::Local(m) => self.todo.extend(m.values().cloned()),
                         Frame::Member { of, .. } => self.todo.push(V::Struct(of.clone())),
                         Frame::Narrowed(n) => self.todo.extend(n.of.iter().chain([&n.value]).cloned()),
+                        Frame::Slots { fr, .. } => self.todo.extend(fr.held()),
                         _ => {}
                     }
                     cur = n.parent.clone();

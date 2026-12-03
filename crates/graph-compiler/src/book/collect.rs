@@ -51,6 +51,8 @@ enum Node {
     Sect(*const super::sections::SectV),
     Seq(*const SeqV),
     Rule(*const RuleV),
+    /// A use the value interpreter works out as a frame of slots (`interp.rs`).
+    Frame(*const super::interp::UseFrame),
 }
 
 struct Info {
@@ -154,6 +156,7 @@ impl Graph {
                     let e = &*p;
                     match &e.frame {
                         Frame::Struct { this, .. } => self.edge(this, Node::Struct(Rc::as_ptr(this))),
+                        Frame::Slots { fr, .. } => self.edge(fr, Node::Frame(Rc::as_ptr(fr))),
                         Frame::Local(m) => {
                             for v in m.values() {
                                 self.value(v);
@@ -240,6 +243,35 @@ impl Graph {
                 Node::Rule(p) => {
                     self.env(&(*p).env);
                     self.value(&(*p).names);
+                }
+                Node::Frame(p) => {
+                    let fr = &*p;
+                    self.edge(&fr.d, Node::Struct(Rc::as_ptr(&fr.d)));
+                    if let Ok(sv) = fr.sv.try_borrow() {
+                        if let Some(s) = &*sv {
+                            self.edge(s, Node::Struct(Rc::as_ptr(s)));
+                        }
+                    }
+                    // (with `weak_scopes`, a frame whose every field is worked out reads its
+                    // scope no more, as a struct's: `reads_no_scope`)
+                    let mut all_done = true;
+                    match fr.slots.try_borrow() {
+                        Ok(slots) => {
+                            for s in slots.iter() {
+                                match s {
+                                    super::interp::FSlot::Done(v) => self.value(v),
+                                    super::interp::FSlot::Failed(_) => {}
+                                    _ => all_done = false,
+                                }
+                            }
+                        }
+                        Err(_) => all_done = false,
+                    }
+                    if !(weak_scopes && all_done) {
+                        if let Piece::Lit { env, .. } = &fr.braces {
+                            self.env(env);
+                        }
+                    }
                 }
             }
         }
@@ -342,11 +374,30 @@ impl Ev {
         }
         let gone: Vec<Rc<StructV>> =
             all.iter().filter(|sv| !g.nodes.get(&(Rc::as_ptr(sv) as usize)).is_some_and(|i| i.used)).cloned().collect();
+        // the frames of slots nothing in use reaches let go of what their slots hold (as a
+        // struct's memo is emptied: worked out again if read)
+        // SAFETY: each was reached through an `Rc` held by a struct of `all`, alive until `all`
+        // is let go of; each is held here by an `Rc` of its own before that
+        let frames: Vec<Rc<super::interp::UseFrame>> = g
+            .nodes
+            .values()
+            .filter_map(|i| match i.node {
+                Node::Frame(p) if !i.used => unsafe {
+                    Rc::increment_strong_count(p);
+                    Some(Rc::from_raw(p))
+                },
+                _ => None,
+            })
+            .collect();
         let (nodes, n_gone) = (g.nodes.len(), gone.len());
         self.collect_nodes = nodes;
         drop(g);
         drop(all);
         forget_some(gone);
+        for fr in &frames {
+            fr.forget();
+        }
+        drop(frames);
         // (what was let go of is given back to the system, which is what the memory guard
         // and the system's own limits count)
         #[cfg(all(target_os = "linux", target_env = "gnu"))]

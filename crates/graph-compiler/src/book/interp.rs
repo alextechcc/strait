@@ -23,6 +23,7 @@
 //! stops the program (the agreement runs of the tests).
 
 use super::eval::{Ev, Meaning, R};
+use super::val::FastMap;
 use super::strict::State;
 use super::val::*;
 use graph_syntax::book as ast;
@@ -64,6 +65,12 @@ impl Interp {
             _ => DEFAULT,
         }
     }
+}
+
+/// A use `D: { … }` as the interpreter made it: a value, or a frame of slots.
+enum UseOut {
+    Val(V),
+    Frame(Rc<UseFrame>),
 }
 
 /// Whether `e` is a use of a definition: `D: { … }`, a name met with braces.
@@ -264,7 +271,20 @@ impl Ev {
 
     /// `(D: { … }).f`: the use made as the evaluator makes it, then needed and its field read.
     fn iread(&mut self, base: &ast::Expr, name: &ast::Name, env: &Env) -> R<V> {
-        let b = self.ieval(base, env)?;
+        let b = if self.frames_here() {
+            match self.ieval_use(base, env)? {
+                UseOut::Val(v) => v,
+                UseOut::Frame(fr) => {
+                    let r = self.read_frame(fr, name, env);
+                    if let (Ok(v), false) = (&r, super::eval::in_library(env)) {
+                        self.name_terms_of(v, &name.name, true);
+                    }
+                    return r.map_err(|e| if e.code == BACK { e } else { super::eval::read_error(e, base, name, false) });
+                }
+            }
+        } else {
+            self.ieval(base, env)?
+        };
         let r = self.ifield_of(b, name, env);
         if let (Ok(v), false) = (&r, super::eval::in_library(env)) {
             self.name_terms_of(v, &name.name, true);
@@ -430,125 +450,6 @@ impl Ev {
         Ok(())
     }
 
-    /// The field `f` of a struct the interpreter works out (`fast_struct`): kept in its memo
-    /// as `field_begin` and `field_end` keep it, worked out from its statements in each piece
-    /// (`field_statements`) with the interpreter.
-    pub(crate) fn fast_field(&mut self, sv: &Rc<StructV>, f: Sym, span: Span) -> R<V> {
-        let r = self.fast_field_in(sv, f, span);
-        // (a field worked out apart from the arm it is read in is, inside the arm, what the
-        // arm's facts leave of it, as `field` gives it)
-        match r {
-            Ok(v @ (V::Choice(..) | V::Guarded(..))) if !self.arm_lengths.is_empty() => Ok(self.known_in_arm(v)),
-            other => other,
-        }
-    }
-
-    fn fast_field_in(&mut self, sv: &Rc<StructV>, f: Sym, span: Span) -> R<V> {
-        {
-            let memo = sv.memo.borrow();
-            match memo.get_first_spelt(self.memo_prefix(), self.rust_prefix(), f) {
-                Some((Slot::Done(v), i)) => {
-                    match i {
-                        0 => self.mode_tests += 1,
-                        1 => self.rust_tests += 1,
-                        _ => {}
-                    }
-                    return Ok(v.clone());
-                }
-                Some((Slot::Failed(e), i)) => {
-                    match i {
-                        0 => self.mode_tests += 1,
-                        1 => self.rust_tests += 1,
-                        _ => {}
-                    }
-                    return Err((**e).clone());
-                }
-                // (a field that needs itself: the evaluator says what it is)
-                Some((Slot::Busy, _)) => return back("busy"),
-                None => {}
-            }
-        }
-        if !sv.has_sym(f) || f == "event" || f == "events" || self.owners.names.contains(f.as_str()) {
-            return back("not plain");
-        }
-        let mk = MKey::new(self.memo_prefix(), f);
-        let (tests_before, rust_before, hits) = (self.mode_tests, self.rust_tests, self.busy_hits.len());
-        let me = Rc::as_ptr(sv);
-        sv.memo.borrow_mut().insert(mk, Slot::Busy);
-        self.fields_working.push((me, f));
-        self.lenient += 1;
-        let mut keys = 0usize;
-        for p in &sv.pieces {
-            if let Piece::Lit { lit, .. } = p {
-                if lit.shape.slot(f).is_some() {
-                    self.active.push((lit.key, f));
-                    keys += 1;
-                }
-            }
-        }
-        let r = self.fast_statements(sv, f, span);
-        // (as `field_end`)
-        match self.fields_working.last() {
-            Some((p, g)) if *p == me && *g == f => {
-                self.fields_working.pop();
-            }
-            _ => {
-                if let Some(i) = self.fields_working.iter().rposition(|(p, g)| *p == me && *g == f) {
-                    self.fields_working.truncate(i);
-                }
-            }
-        }
-        if self.busy_hits.len() > hits {
-            let mut i = hits;
-            while i < self.busy_hits.len() {
-                if self.busy_hits[i].0 == me && self.busy_hits[i].1 == f.as_str() {
-                    self.busy_hits.remove(i);
-                } else {
-                    i += 1;
-                }
-            }
-        }
-        for _ in 0..keys {
-            self.active.pop();
-        }
-        self.lenient -= 1;
-        let r = r.and_then(|v| self.field_value_of(sv, f.as_str(), v));
-        let v = match r {
-            Ok(v) => v,
-            Err(e) if e.code == BACK => {
-                sv.memo.borrow_mut().remove_key(mk);
-                return Err(e);
-            }
-            Err(e) => {
-                self.field_failed(sv, mk, &e, tests_before, rust_before);
-                return Err(e);
-            }
-        };
-        self.field_named(sv, f.as_str(), &v, span);
-        let key = if self.mode_tests != tests_before || self.declare > 0 {
-            mk
-        } else if self.rust_tests != rust_before {
-            MKey::new(self.rust_prefix(), f)
-        } else {
-            MKey::plain(f)
-        };
-        let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|(p, _)| *p != me));
-        {
-            let mut memo = sv.memo.borrow_mut();
-            memo.remove_key(mk);
-            if !provisional && self.keeps() {
-                memo.insert(key, Slot::Done(v.clone()));
-            }
-        }
-        if self.outer_depth == 0 && hits == 0 {
-            self.busy_hits.clear();
-        }
-        if self.arm_scopes > 0 {
-            self.arm_memo.push((Rc::downgrade(sv), key));
-        }
-        Ok(v)
-    }
-
     /// What every statement about `f` in every piece of `sv` says, met (`field_statements`).
     fn fast_statements(&mut self, sv: &Rc<StructV>, f: Sym, span: Span) -> R<V> {
         let _ = span;
@@ -627,8 +528,20 @@ impl Ev {
     /// The value of `e` in `env`: what `eval` gives, by the interpreter where it knows the
     /// expression, else by `eval`. One step of the budget each.
     pub(crate) fn ieval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+        // (in the tail of a field's one statement, `work_field`: a read left to the field's
+        // loop tells its error here once it is worked out, `tail_post`)
+        let tail = std::mem::take(&mut self.itail);
         self.spend_step(e.span)?;
-        let mut r = stacker::maybe_grow(256 * 1024, 4 * 1024 * 1024, || self.ieval_inner(e, env));
+        let mut r = stacker::maybe_grow(256 * 1024, 4 * 1024 * 1024, || {
+            self.itail = tail;
+            self.ieval_inner(e, env)
+        });
+        if tail {
+            if let Some(req) = self.itail_req.as_mut() {
+                req.spans.push(e.span);
+                return r;
+            }
+        }
         if let Err(err) = &mut r {
             if err.code != BACK {
                 self.tell_in_own_text(err, e.span);
@@ -639,6 +552,7 @@ impl Ev {
 
     fn ieval_inner(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
         use ast::ExprKind as K;
+        let tail = std::mem::take(&mut self.itail);
         match &e.kind {
             K::Number(_) | K::Text(_) | K::Bool(_) | K::Any | K::Never | K::FieldName(_) => self.eval_inner(e, env, false),
             K::Name(n) => {
@@ -653,7 +567,30 @@ impl Ev {
                 r
             }
             K::Field { base, name } => {
-                let b = self.ieval(base, env)?;
+                let b = if is_use(base) && self.frames_here() {
+                    match self.ieval_use(base, env)? {
+                        UseOut::Val(v) => v,
+                        UseOut::Frame(fr) if tail => {
+                            self.itail_req = Some(TailReq {
+                                fr,
+                                name: super::val::AstRef(name as *const ast::Name),
+                                base: super::val::AstRef(&**base as *const ast::Expr),
+                                lib: super::eval::in_library(env),
+                                spans: smallvec::SmallVec::new(),
+                            });
+                            return Ok(V::Any);
+                        }
+                        UseOut::Frame(fr) => {
+                            let r = self.read_frame(fr, name, env);
+                            if let (Ok(v), false) = (&r, super::eval::in_library(env)) {
+                                self.name_terms_of(v, &name.name, true);
+                            }
+                            return r.map_err(|e| if e.code == BACK { e } else { super::eval::read_error(e, base, name, false) });
+                        }
+                    }
+                } else {
+                    self.ieval(base, env)?
+                };
                 let is_failure = matches!(&b, V::Val(crate::value::Value::Tag(..)));
                 let r = self.ifield_of(b, name, env);
                 if let (Ok(v), false) = (&r, super::eval::in_library(env)) {
@@ -687,7 +624,7 @@ impl Ev {
                 let v = self.ieval(x, env)?;
                 self.not(v, e.span)
             }
-            K::Match { subject, arms } if self.declare == 0 => self.imatch(subject, arms, env, e.span),
+            K::Match { subject, arms } if self.declare == 0 => self.imatch(subject, arms, env, e.span, tail),
             K::Binary { op: ast::BinOp::Both, left, right, .. } if is_use(e) => self.iuse(e, left, right, env),
             _ => self.eval(e, env),
         }
@@ -697,8 +634,31 @@ impl Ev {
     /// definition at once (`make_struct_on`, `def_with_braces`): `D`'s pieces, then the braces'
     /// piece. Anything else is made by `eval`.
     fn iuse(&mut self, e: &ast::Expr, left: &ast::Expr, right: &ast::Expr, env: &Env) -> R<V> {
-        let ast::ExprKind::Struct { entries } = &right.kind else { return self.eval(e, env) };
-        let ast::ExprKind::Name(n) = &left.kind else { return self.eval(e, env) };
+        match self.iuse_or_frame(e, left, right, env, false)? {
+            UseOut::Val(v) => Ok(v),
+            UseOut::Frame(fr) => Ok(V::Struct(self.frame_struct(&fr))),
+        }
+    }
+
+    /// `D: { … }` (`e`) as `ieval` works it out, a step spent on it, where the field `f` is
+    /// read of it next (`K::Field`): a frame where it can be one (`iuse_or_frame`).
+    fn ieval_use(&mut self, e: &ast::Expr, env: &Env) -> R<UseOut> {
+        self.spend_step(e.span)?;
+        let ast::ExprKind::Binary { left, right, .. } = &e.kind else { unreachable!("a use") };
+        let mut r = stacker::maybe_grow(256 * 1024, 4 * 1024 * 1024, || self.iuse_or_frame(e, left, right, env, true));
+        if let Err(err) = &mut r {
+            if err.code != BACK {
+                self.tell_in_own_text(err, e.span);
+            }
+        }
+        r
+    }
+
+    /// `iuse`, made a frame (`UseFrame`) where `frame` asks for one and the use can be one
+    /// (`frames_here`, a `Layout` for its definition and braces).
+    fn iuse_or_frame(&mut self, e: &ast::Expr, left: &ast::Expr, right: &ast::Expr, env: &Env, frame: bool) -> R<UseOut> {
+        let ast::ExprKind::Struct { entries } = &right.kind else { return self.eval(e, env).map(UseOut::Val) };
+        let ast::ExprKind::Name(n) = &left.kind else { return self.eval(e, env).map(UseOut::Val) };
         // (the name as the left of `:` with braces on its right reads it, `raw_top`)
         self.spend_step(left.span)?;
         self.raw_top = true;
@@ -707,11 +667,32 @@ impl Ev {
         let a = a?;
         self.note_name(n, 0, env, &Ok(a.clone()));
         self.lint_copied_name(n, env);
-        let V::Struct(d) = &a else { return self.eval(e, env) };
+        let V::Struct(d) = &a else { return self.eval(e, env).map(UseOut::Val) };
+        // a use of these braces with this definition made a frame before: what was found of
+        // the two then (`Layout`), the rest made as below
+        if frame && self.frames_here() {
+            if let Some(lit) = self.lits.get(&(right as *const ast::Expr as usize)) {
+                let k = (Rc::as_ptr(d) as usize, lit.key);
+                if let Some((d2, Some(lay))) = self.frame_layouts.get(&k) {
+                    if Rc::ptr_eq(d2, d) && lay.own_done.get() {
+                        let (lit, lay, d) = (lit.clone(), lay.clone(), d.clone());
+                        if self.thing_place(&d).is_none() {
+                            // (as `refined_env`: the definition's fields, just around the braces)
+                            let env_b = match &lay.refined {
+                                Some(names) => push(env, Frame::Refined(names.clone())),
+                                None => env.clone(),
+                            };
+                            self.rules_beside = false;
+                            return self.make_frame(&d, lit, env_b, lay, left, e);
+                        }
+                    }
+                }
+            }
+        }
         let env_b = self.refined_env(&a, right, env)?;
         let lit = self.lit(right, entries, &env_b)?;
         if !lit.copies.is_empty() || !lit.rules.is_empty() || !lit.whole.is_empty() {
-            return self.eval(e, env);
+            return self.eval(e, env).map(UseOut::Val);
         }
         let joins = match self.interp_joins.get(&lit.key) {
             Some((d2, j)) if Rc::ptr_eq(d2, d) => *j,
@@ -722,18 +703,51 @@ impl Ev {
             }
         };
         if !joins {
-            return self.eval(e, env);
+            return self.eval(e, env).map(UseOut::Val);
         }
         // (as `make_struct_on` makes the braces' one piece)
         self.rules_beside = false;
-        let group: Rc<Group> = Rc::new(Group::default());
-        group.set_names(lit.written.clone(), lit.syms.clone());
         if super::literals::file_of(&env_b) == Some(0) && self.unused.own_keys.insert(lit.key) {
             self.unused.own.push((lit.clone(), right.span));
         }
-        let piece = Piece::Lit { lit, skip: Rc::new(Default::default()), env: env_b, group, copied: false };
+        let lay = if frame && self.frames_here() && self.thing_place(d).is_none() { self.layout(d, &lit) } else { None };
+        let Some(lay) = lay else {
+            let group: Rc<Group> = Rc::new(Group::default());
+            group.set_names(lit.written.clone(), lit.syms.clone());
+            let piece = Piece::Lit { lit, skip: Rc::new(Default::default()), env: env_b, group, copied: false };
+            let d = d.clone();
+            return self.def_with_braces(&d, vec![piece], left, e.span).map(UseOut::Val);
+        };
+        lay.own_done.set(true);
         let d = d.clone();
-        self.def_with_braces(&d, vec![piece], left, e.span)
+        self.make_frame(&d, lit, env_b, lay, left, e)
+    }
+
+    /// The use `D: { … }` (`e`) as a frame: `d` and the braces `lit` seen from `env_b`, as
+    /// `def_with_braces` makes the use, its step spent here.
+    fn make_frame(&mut self, d: &Rc<StructV>, lit: Rc<Lit>, env_b: Env, lay: Rc<Layout>, left: &ast::Expr, e: &ast::Expr) -> R<UseOut> {
+        let braces = Piece::Lit { lit, skip: NO_SKIP.with(|s| s.clone()), env: env_b, group: lay.group.clone(), copied: false };
+        self.spend_step(e.span)?;
+        if !lay.noted.get() {
+            let left_q = self.quoted_of(left);
+            self.note_refine_pieces(&left_q, d, std::slice::from_ref(&braces));
+            lay.noted.set(true);
+        }
+        let mut slots = Vec::with_capacity(lay.names.len());
+        slots.resize_with(lay.names.len(), || FSlot::Empty);
+        Ok(UseOut::Frame(Rc::new(UseFrame {
+            d: d.clone(),
+            braces,
+            lay,
+            slots: std::cell::RefCell::new(slots),
+            sv: std::cell::RefCell::new(None),
+            scopes: Default::default(),
+            state: std::cell::Cell::new(0),
+            check_at: std::cell::Cell::new(0),
+            keyed: std::cell::Cell::new(false),
+            left: super::val::AstRef(left as *const ast::Expr),
+            span: e.span,
+        })))
     }
 
     /// A name, read: a field of a struct the interpreter works out by it, anything else as
@@ -743,12 +757,18 @@ impl Ev {
         let mut narrowed = None;
         let meaning = self.meaning_narrowed(name, env, up, &mut narrowed);
         if narrowed.is_none() {
-            if let Meaning::Field(this) = &meaning {
-                if self.fast_struct(this) {
+            match &meaning {
+                Meaning::Field(this) if self.fast_struct(this) => {
                     let this = this.clone();
                     self.note_read_of(&this, &name.name);
                     return self.fast_field(&this, name.name, name.span).map(V::read);
                 }
+                Meaning::Slot(fr) => {
+                    let fr = fr.clone();
+                    self.note_read_frame(&fr, name.name);
+                    return self.frame_field(&fr, name.name, name.span).map(V::read);
+                }
+                _ => {}
             }
         }
         self.lookup_meaning(name, env, up, raw, meaning, narrowed).map(V::read)
@@ -757,12 +777,15 @@ impl Ev {
     /// `match subject { … }` (`eval_match`), for a subject that is one value: its arms tried
     /// top to bottom, the first that fits taken, as the plain way takes it. A subject that is
     /// not one value is matched by the evaluator.
-    fn imatch(&mut self, subject: &ast::Expr, arms: &[ast::Arm], env: &Env, span: Span) -> R<V> {
+    fn imatch(&mut self, subject: &ast::Expr, arms: &[ast::Arm], env: &Env, span: Span, tail: bool) -> R<V> {
         use ast::PatternKind as P;
         let sv = self.ieval(subject, env)?;
         let sv = match sv {
             V::Struct(s) if !super::templates::is_template(&s) && self.fast_struct(&s) => V::Struct(self.fast_needed(s, subject.span)?),
             v @ V::Val(_) => v,
+            // (a list that is a set of many, `[Str, ..[Str; _]]`: matched by the evaluator, as
+            // any set; asked before anything is worked out for its arms)
+            v @ V::List(_) if !v.is_value() => return self.match_value(v, subject, arms, env, span, false),
             v @ (V::Struct(_) | V::List(_) | V::Gen(..)) if !super::templates::text_template(&v) => self.need(v, subject.span)?,
             other => return self.match_value(other, subject, arms, env, span, false),
         };
@@ -816,7 +839,13 @@ impl Ev {
                     break;
                 }
                 Fit::No => continue,
-                _ => return back("an arm decided as the program runs"),
+                other => {
+                    if std::env::var_os("GRAPH_INTERP_WHY").is_some() {
+                        let t = self.set_text(&sv, 0);
+                        eprintln!("INTERP-ARM {:?} subject {} pattern at line {}", std::mem::discriminant(&other), t.chars().take(120).collect::<String>(), super::eval::line_of(a.span));
+                    }
+                    return back("an arm decided as the program runs");
+                }
             }
         }
         let Some((y, binds)) = taken else { return back("no arm fits") };
@@ -842,12 +871,17 @@ impl Ev {
             push(env, Frame::Local(m))
         };
         self.note_never_arm(arm);
+        self.itail = tail;
         self.ieval(&arm.result, &env2)
     }
 
     /// The arm `y` of a `match` of the program's own file taken on one value: noted as the
     /// evaluator notes it (`eval_match`'s lint of arms never taken), every arm above it not.
     fn note_arm_taken(&mut self, arms: &[ast::Arm], span: Span, y: usize) {
+        // (noted already: noting it again changes nothing)
+        if !self.arm_noted.insert((arms.as_ptr() as usize, y)) {
+            return;
+        }
         let n = arms.len();
         let ranges = match self.arm_ranges.get(&(arms.as_ptr() as usize)) {
             Some(r) if r.len() == n => r.clone(),
@@ -875,5 +909,1016 @@ impl Ev {
                 .or_insert_with(|| (false, false, super::Error::new("W-ARM-NEVER", arms[i].span, String::new())));
             e.1 |= i == y;
         }
+    }
+}
+
+// ---------------------------------------------------------------------- frames of slots
+
+/// A field of a use worked out as a frame (`UseFrame::slots`): as a struct's memo keeps it
+/// (`Slot`), for the plain way to read alone.
+pub enum FSlot {
+    Empty,
+    /// Being worked out; its work began in the way to read `prefix` (`MKey::prefix`).
+    Busy(u8),
+    Done(V),
+    Failed(Rc<super::Error>),
+}
+
+/// What every use `(D: { … })` of one definition with the same braces has in common: the
+/// fields, each with the statements about it in each piece, worked out once (`Ev::layout`).
+pub struct Layout {
+    /// Every field, each once, in slot order.
+    pub names: Vec<Sym>,
+    /// For each field, the statements about it: (the piece, the statement in its literal).
+    pub about: Vec<smallvec::SmallVec<[(u16, u32); 2]>>,
+    /// The fields in the order a check works them out (`struct_fields`: by their text).
+    pub sorted: Vec<Sym>,
+    /// The literals, sorted, each once: what the check of a use is known by (`checking`).
+    pub keys: super::eval::CheckKeys,
+    /// The names of the braces: one group for every use of them (no use adds a name: no copy).
+    pub group: Rc<Group>,
+    /// The definition whose twins are counted (`twin_def`): its first literal, when none of
+    /// them writes an `id`.
+    pub twin_def: Option<usize>,
+    /// Whether the braces mention their place in every use (`mentions_place`): a name they
+    /// read is a field of the definition (the `Refined` scope just around them), or they
+    /// write an `id`. Such a use is never the same set wherever it is made
+    /// (`definition_key`).
+    pub braces_mention: bool,
+    /// Whether the meet of the definition with these braces is noted for the lint of fields
+    /// added (`note_refine_pieces`): it notes each pair of literals once, so once is enough.
+    noted: std::cell::Cell<bool>,
+    /// Whether a use of these braces was made the long way once (`iuse_or_frame`): what it
+    /// notes of them for the lints is noted (`own_keys`).
+    own_done: std::cell::Cell<bool>,
+    /// The definition's fields, the names just around the braces (`refined_env`).
+    refined: Option<Rc<std::collections::BTreeSet<String>>>,
+    index: Option<FastMap<Sym, u32>>,
+}
+
+impl Layout {
+    #[inline]
+    pub fn slot(&self, f: Sym) -> Option<usize> {
+        match &self.index {
+            Some(m) => m.get(&f).map(|k| *k as usize),
+            None => self.names.iter().position(|x| *x == f),
+        }
+    }
+}
+
+/// A use of a definition, `(D: { a: x }).f`, as the value interpreter works it out (DESIGN_OPTIMIZER
+/// §12.8): `D`'s pieces and the braces', each field a slot, read through the scopes of its
+/// pieces (`Frame::Slots`). It is the value `D: { … }` makes, kept so until something needs it
+/// as a struct (`Ev::frame_struct`): then the struct is made with the same pieces, its memo
+/// given what the slots hold, and from then on the struct is where its fields are kept.
+pub struct UseFrame {
+    pub d: Rc<StructV>,
+    /// The braces' piece (`Piece::Lit`), seen from the scope around them.
+    pub braces: Piece,
+    pub lay: Rc<Layout>,
+    pub slots: std::cell::RefCell<Vec<FSlot>>,
+    /// The use as a struct, once made.
+    pub sv: std::cell::RefCell<Option<Rc<StructV>>>,
+    /// The scope each piece's statements are read in (`Frame::Slots`), once made: not held
+    /// (the scope holds the frame).
+    scopes: std::cell::RefCell<smallvec::SmallVec<[std::rc::Weak<EnvNode>; 3]>>,
+    /// Whether it is checked to have a value (`struct_state`): 0 not yet, 1 being checked, 2 yes.
+    pub state: std::cell::Cell<u8>,
+    /// Where it is in `checking_structs` while it is being checked.
+    check_at: std::cell::Cell<usize>,
+    /// Whether it was looked for among the values needed before (`twins.rs`).
+    keyed: std::cell::Cell<bool>,
+    /// `D` as written, and where the use is (the struct made of it says so, `Refine`).
+    left: super::val::AstRef<ast::Expr>,
+    span: Span,
+}
+
+impl UseFrame {
+    /// The use as a struct, when it was made one.
+    pub fn made(&self) -> Option<Rc<StructV>> {
+        self.sv.borrow().clone()
+    }
+    /// What it holds that the event runtime's walk follows (`vol.rs`).
+    pub fn held(&self) -> Vec<V> {
+        let mut out = vec![V::Struct(self.d.clone())];
+        if let Some(sv) = self.made() {
+            out.push(V::Struct(sv));
+        }
+        for s in self.slots.borrow().iter() {
+            if let FSlot::Done(v) = s {
+                out.push(v.clone());
+            }
+        }
+        out
+    }
+    /// What it is known by in the evaluator's stacks of fields being worked out: its struct,
+    /// once made, else itself.
+    fn ident(&self) -> *const StructV {
+        match &*self.sv.borrow() {
+            Some(s) => Rc::as_ptr(s),
+            None => self as *const UseFrame as *const StructV,
+        }
+    }
+    fn piece(&self, i: usize) -> &Piece {
+        let n = self.d.pieces.len();
+        if i < n { &self.d.pieces[i] } else { &self.braces }
+    }
+    /// What a collector that found it reached by nothing in use does (`collect.rs`): its
+    /// slots let go of, as a struct's memo is (worked out again if read).
+    pub fn forget(&self) {
+        if let Ok(mut slots) = self.slots.try_borrow_mut() {
+            if slots.iter().any(|s| matches!(s, FSlot::Busy(_))) || self.state.get() == 1 {
+                return;
+            }
+            let taken: Vec<FSlot> = slots.iter_mut().map(|s| std::mem::replace(s, FSlot::Empty)).collect();
+            drop(slots);
+            drop(taken);
+        }
+    }
+}
+
+thread_local! {
+    /// The struct `checking_structs` holds for a use being checked as a frame, until it is
+    /// made a struct: none of its pieces is a copy and it stands for no term, as a frame.
+    static NO_STRUCT: Rc<StructV> = Rc::new(StructV {
+        pieces: Vec::new(),
+        inst: std::cell::Cell::new(None),
+        memo: std::cell::RefCell::new(Memo::default()),
+        state: std::cell::RefCell::new(None),
+        twin: std::cell::RefCell::new(None),
+        keyed: std::cell::Cell::new(false),
+        keyless: std::cell::Cell::new(false),
+        forgotten: std::cell::Cell::new(false),
+        refines: std::cell::RefCell::new(Vec::new()),
+        place: std::cell::RefCell::new(None),
+        rare: std::cell::RefCell::new(None),
+    });
+    /// No field left to a copy (every frame's braces).
+    static NO_SKIP: Rc<std::collections::BTreeSet<String>> = Rc::new(Default::default());
+}
+
+impl Ev {
+    /// Whether a use read here may be worked out as a frame: the plain way, nothing forgotten
+    /// after an arm (`forgetting_after`).
+    fn frames_here(&self) -> bool {
+        self.interp_here() && self.arm_scopes == 0 && self.frames_on
+    }
+
+    /// The layout of the uses of `d` with the braces `lit`, kept by the two; `None` when such a
+    /// use is not worked out as a frame: a piece that is not a literal of plain statements, a
+    /// piece written inside the braces of a member that is the struct itself.
+    fn layout(&mut self, d: &Rc<StructV>, lit: &Rc<Lit>) -> Option<Rc<Layout>> {
+        let k = (Rc::as_ptr(d) as usize, lit.key);
+        if let Some((d2, l)) = self.frame_layouts.get(&k) {
+            if Rc::ptr_eq(d2, d) {
+                return l.clone();
+            }
+        }
+        let l = self.make_layout(d, lit).map(Rc::new);
+        self.frame_layouts.insert(k, (d.clone(), l.clone()));
+        l
+    }
+
+    fn make_layout(&mut self, d: &Rc<StructV>, lit: &Rc<Lit>) -> Option<Layout> {
+        if !self.plain_lit(lit) || d.pieces.len() >= u16::MAX as usize {
+            return None;
+        }
+        let mut lits: Vec<Rc<Lit>> = Vec::new();
+        for p in &d.pieces {
+            match p {
+                Piece::Lit { lit, skip, copied: false, group, .. } if skip.is_empty() && group.around.borrow().is_none() => {
+                    if !self.plain_lit(lit) {
+                        return None;
+                    }
+                    lits.push(lit.clone());
+                }
+                _ => return None,
+            }
+        }
+        lits.push(lit.clone());
+        let mut names: Vec<Sym> = Vec::new();
+        let mut about: Vec<smallvec::SmallVec<[(u16, u32); 2]>> = Vec::new();
+        for (pi, l) in lits.iter().enumerate() {
+            for (ni, n) in l.shape.names.iter().enumerate() {
+                let k = match names.iter().position(|x| x == n) {
+                    Some(k) => k,
+                    None => {
+                        names.push(*n);
+                        about.push(smallvec::SmallVec::new());
+                        names.len() - 1
+                    }
+                };
+                for &si in &l.shape.about[ni] {
+                    about[k].push((pi as u16, si));
+                }
+            }
+        }
+        let mut sorted = names.clone();
+        sorted.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        let mut keys: super::eval::CheckKeys = lits.iter().map(|l| l.key).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        let group: Rc<Group> = Rc::new(Group::default());
+        group.set_names(lit.written.clone(), lit.syms.clone());
+        let twin_def = if lits.iter().any(|l| self.lit_writes_id(l)) { None } else { lits.first().map(|l| l.key) };
+        let index = (names.len() > 12).then(|| names.iter().enumerate().map(|(k, n)| (*n, k as u32)).collect());
+        let braces_mention = self.writes_place_id(lit) || {
+            let free = self.lit_free(lit);
+            let d_names = d.fields();
+            free.iter().any(|n| d_names.contains(n))
+        };
+        let refined = Some(Rc::new(d.fields())).filter(|n| !n.is_empty());
+        Some(Layout {
+            names,
+            about,
+            sorted,
+            keys,
+            group,
+            twin_def,
+            braces_mention,
+            noted: std::cell::Cell::new(false),
+            own_done: std::cell::Cell::new(false),
+            refined,
+            index,
+        })
+    }
+
+    /// The program read the field `f` of the use `fr` (`note_read_of`).
+    pub(crate) fn note_read_frame(&mut self, fr: &UseFrame, f: Sym) {
+        self.note_read_pieces(&fr.d.pieces, std::slice::from_ref(&fr.braces), f);
+    }
+
+    /// The use as a struct: made the first time it is asked (as `def_with_braces` makes it,
+    /// its step spent where the use was made), its memo given what its slots hold, its check
+    /// and its place among the fields being worked out its own. From then on its fields are
+    /// kept in the struct.
+    pub(crate) fn frame_struct(&mut self, fr: &Rc<UseFrame>) -> Rc<StructV> {
+        if let Some(sv) = fr.made() {
+            return sv;
+        }
+        let d = &fr.d;
+        let mid = d.pieces.len();
+        let mut pieces = Vec::with_capacity(mid + 1);
+        pieces.extend(d.pieces.iter().cloned());
+        pieces.push(fr.braces.clone());
+        let end = pieces.len();
+        let m = StructV::new(pieces, None, &self.made);
+        let left_q = self.quoted_of(fr.left.get());
+        let right = self.key_of(None, "`{ … }`");
+        m.refines.borrow_mut().push(super::val::Refine { start: 0, mid, end, left: left_q, at: fr.span, braces: true, right });
+        {
+            let slots = fr.slots.borrow();
+            let mut memo = m.memo.borrow_mut();
+            for (k, s) in slots.iter().enumerate() {
+                let f = fr.lay.names[k];
+                match s {
+                    FSlot::Empty => {}
+                    FSlot::Busy(p) => {
+                        memo.insert(MKey::new(*p, f), Slot::Busy);
+                    }
+                    FSlot::Done(v) => {
+                        memo.insert(MKey::plain(f), Slot::Done(v.clone()));
+                    }
+                    FSlot::Failed(e) => {
+                        memo.insert(MKey::plain(f), Slot::Failed(Box::new((**e).clone())));
+                    }
+                }
+            }
+        }
+        match fr.state.get() {
+            1 => {
+                *m.state.borrow_mut() = Some(Slot::Busy);
+                if let Some(s) = self.checking_structs.get_mut(fr.check_at.get()) {
+                    *s = m.clone();
+                }
+            }
+            2 => *m.state.borrow_mut() = Some(Slot::Done(V::Any)),
+            _ => {}
+        }
+        m.keyed.set(fr.keyed.get());
+        // (what it was known by in the stacks of work under way is now the struct: only a use
+        // some of whose work is under way is in them)
+        let (old, new) = (fr.ident(), Rc::as_ptr(&m));
+        let under_way = fr.state.get() == 1 || fr.slots.borrow().iter().any(|s| matches!(s, FSlot::Busy(_)));
+        for x in self.fields_working.iter_mut().filter(|_| under_way) {
+            if x.0 == old {
+                x.0 = new;
+            }
+        }
+        for x in self.outer_stack.iter_mut().filter(|_| under_way) {
+            if x.0 == old {
+                x.0 = new;
+            }
+        }
+        for x in self.busy_hits.iter_mut().filter(|_| under_way) {
+            if x.0 == old {
+                x.0 = new;
+            }
+        }
+        for x in self.working.iter_mut().filter(|_| under_way) {
+            if x.0 == old as usize {
+                x.0 = new as usize;
+            }
+        }
+        *fr.sv.borrow_mut() = Some(m.clone());
+        m
+    }
+
+    /// The scope the statements of the piece `i` of `fr` are read in.
+    fn frame_scope(&mut self, fr: &Rc<UseFrame>, i: usize) -> Env {
+        if let Some(w) = fr.scopes.borrow().get(i) {
+            if let Some(e) = w.upgrade() {
+                return e;
+            }
+        }
+        let Piece::Lit { env, group, .. } = fr.piece(i) else { unreachable!("a frame's pieces are literals") };
+        let e = push(env, Frame::Slots { group: group.clone(), fr: fr.clone() });
+        let mut sc = fr.scopes.borrow_mut();
+        while sc.len() <= i {
+            sc.push(std::rc::Weak::new());
+        }
+        sc[i] = Rc::downgrade(&e);
+        e
+    }
+
+    /// `fr` where it is needed, its twin first (`twin`): `Some` the struct to read where the
+    /// use was made a struct to look for one (its definition is keyed now, `TwinCount`).
+    fn frame_twin(&mut self, fr: &Rc<UseFrame>, span: Span) -> R<Option<Rc<StructV>>> {
+        if let Some(sv) = fr.made() {
+            return self.twin(sv, span).map(Some);
+        }
+        if self.interp_no_twins || fr.keyed.get() || fr.state.get() != 0 {
+            return Ok(None);
+        }
+        fr.keyed.set(true);
+        // (as `twin_def`: in the plain way, and the use has no place)
+        let def = if self.tail_mode() { fr.lay.twin_def } else { None };
+        if let Some(d) = def {
+            if !self.twin_counts.entry(d).or_default().keys() {
+                return Ok(None);
+            }
+        }
+        let sv = self.frame_struct(fr);
+        self.twin_keyed(sv, def, span).map(Some)
+    }
+
+    /// `fast_need` of a use worked out as a frame.
+    fn frame_need(&mut self, fr: &Rc<UseFrame>, span: Span) -> R<()> {
+        if let Some(sv) = fr.made() {
+            return self.fast_need(&sv, span);
+        }
+        if fr.state.get() != 0 {
+            return Ok(());
+        }
+        if fr.slots.borrow().iter().any(|s| matches!(s, FSlot::Busy(_))) {
+            return Ok(());
+        }
+        // (braces that read a field of the definition mention their place in every use)
+        let def_key = if fr.lay.braces_mention { None } else { self.definition_key_of(&fr.d.pieces, std::slice::from_ref(&fr.braces)) };
+        if let Some(k) = &def_key {
+            if let Some(found) = self.strict_memo.get(k) {
+                return if found.is_none() { Ok(()) } else { back("its definition is empty") };
+            }
+        }
+        let keys = fr.lay.keys.clone();
+        if self.checking.len() >= super::strict::MAX_NEST || self.checking.contains(&keys) {
+            return Ok(());
+        }
+        fr.state.set(1);
+        fr.check_at.set(self.checking_structs.len());
+        self.checking.push(keys);
+        self.checking_structs.push(NO_STRUCT.with(|s| s.clone()));
+        self.choosing += 1;
+        let r = self.frame_check(fr, span);
+        self.choosing -= 1;
+        self.checking_structs.pop();
+        self.checking.pop();
+        // (made a struct meanwhile: its state is the struct's)
+        let made = fr.made();
+        let reset = |fr: &UseFrame| {
+            fr.state.set(0);
+            if let Some(sv) = &made {
+                *sv.state.borrow_mut() = None;
+            }
+        };
+        if let Err(e) = r {
+            reset(fr);
+            return Err(e);
+        }
+        if !self.keeps() {
+            reset(fr);
+            return Ok(());
+        }
+        if let Some(k) = def_key {
+            self.strict_memo.insert(k, None);
+        }
+        fr.state.set(2);
+        if let Some(sv) = &made {
+            *sv.state.borrow_mut() = Some(Slot::Done(V::Any));
+        }
+        Ok(())
+    }
+
+    fn frame_check(&mut self, fr: &Rc<UseFrame>, span: Span) -> R<()> {
+        let lay = fr.lay.clone();
+        for &f in lay.sorted.iter() {
+            let hits = self.busy_hits.len();
+            self.outer_depth += 1;
+            let at = self.outer_stack.len();
+            self.outer_stack.push((fr.ident(), self.fields_working.len()));
+            let r = self.frame_field(fr, f, span);
+            self.outer_stack.truncate(at);
+            self.outer_depth -= 1;
+            let me = fr.ident();
+            let outer = self.busy_hits[hits.min(self.busy_hits.len())..].iter().any(|(p, _)| *p != me);
+            if self.outer_depth == 0 {
+                self.busy_hits.clear();
+            }
+            if outer {
+                return back("outer");
+            }
+            let r = r.and_then(|v| self.value_state(&v, span));
+            match r {
+                Ok(State::Full) => {}
+                Ok(_) => return back("empty"),
+                Err(e) if e.code == BACK => return Err(e),
+                Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" || e.code == super::inputs::PENDING || e.code == super::vol::LET_GO => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// The field `f` of a use read by the evaluator (a name in its braces, `lookup_meaning`):
+    /// by the interpreter where it may work, else (or where it gives the field back) as the
+    /// evaluator reads the field of the use made a struct. Never gives back.
+    pub(crate) fn frame_field_general(&mut self, fr: &Rc<UseFrame>, f: Sym, span: Span) -> R<V> {
+        if self.interp_here() {
+            match self.frame_field(fr, f, span) {
+                Err(e) if e.code == BACK => {}
+                r => return r,
+            }
+        }
+        let sv = self.frame_struct(fr);
+        self.field(&sv, f.as_str(), span)
+    }
+
+    /// What every statement about the field in slot `k` of `fr` says, met (`fast_statements`).
+    fn frame_statements(&mut self, fr: &Rc<UseFrame>, k: usize, span: Span) -> R<V> {
+        let _ = span;
+        let mut acc: Option<V> = None;
+        let mid = fr.d.pieces.len();
+        let mut saying = 0usize;
+        let mut right_values = true;
+        let lay = fr.lay.clone();
+        let mut last = usize::MAX;
+        let mut fg: Option<Rc<Group>> = None;
+        let mut env2: Option<Env> = None;
+        for &(pi, si) in lay.about[k].iter() {
+            let i = pi as usize;
+            if i != last {
+                last = i;
+                saying += 1;
+                fg = None;
+                env2 = Some(self.frame_scope(fr, i));
+            }
+            let Piece::Lit { lit, env, .. } = fr.piece(i) else { continue };
+            let (lit, env) = (lit.clone(), env.clone());
+            let st = lit.stmts[si as usize].clone();
+            let me = fr.ident() as usize;
+            self.working.push((me, Rc::as_ptr(&st) as usize));
+            let n0 = self.cx.terms.len();
+            let v = self.fast_statement(&st, env2.as_ref().expect("a scope"), &mut fg);
+            if self.cx.terms.len() != n0 {
+                self.note_origin(n0, self.cx.terms.len(), &st, &env);
+            }
+            self.working.pop();
+            let v = v?;
+            if i >= mid && !v.is_value() {
+                right_values = false;
+            }
+            acc = Some(match acc {
+                None => v,
+                Some(a) => self.meet(a, v, st.span)?,
+            });
+        }
+        let acc = acc.unwrap_or(V::Any);
+        if saying >= 2 && (acc.is_never() || !right_values) {
+            return back("a `:` to check");
+        }
+        Ok(acc)
+    }
+}
+
+// ---------------------------------------------------------------------- a field's work, in a loop
+
+/// What a field's work is about: a use worked out as a frame, or a struct.
+#[derive(Clone)]
+enum Unit {
+    F(Rc<UseFrame>),
+    S(Rc<StructV>),
+}
+
+/// A field whose work was begun (`unit_begin`): what its end (`unit_end`) needs.
+struct Begun {
+    /// its slot (a frame's)
+    k: usize,
+    f: Sym,
+    /// the way to read its work began in (`memo_prefix`)
+    prefix: u8,
+    tests_before: u64,
+    rust_before: u64,
+    hits: usize,
+    /// how many `active` it pushed
+    pushed: usize,
+}
+
+/// A read left in the tail of the one statement of a field (`(D: { … }).f`, in an arm), for the
+/// field's work to go on with in its loop (`work_field`), not one level deeper on the Rust
+/// stack: the use, made a frame, the name read, and what the read's expression and the
+/// expressions around it in the statement do with its value once it is worked out.
+pub(crate) struct TailReq {
+    fr: Rc<UseFrame>,
+    name: super::val::AstRef<ast::Name>,
+    base: super::val::AstRef<ast::Expr>,
+    /// Whether the read is written in the library.
+    lib: bool,
+    /// Where each expression the read is in the tail of is written, innermost first: each
+    /// tells an error in the program's own text (`ieval`).
+    spans: smallvec::SmallVec<[Span; 4]>,
+}
+
+/// One field of a chain of reads in the tail of a field (`work_field`), waiting for the value
+/// of the read its statement left.
+struct Level {
+    u: Unit,
+    b: Begun,
+    st: Rc<ast::Statement>,
+    /// the terms there were when the statement's work began, and the scope of its piece
+    n0: usize,
+    penv: Env,
+    req: TailReq,
+}
+
+/// What `read_pre` found: the field to work out next, or the read's value.
+enum Pre {
+    Go(Unit, Sym),
+    Done(R<V>),
+}
+
+impl Ev {
+    /// The field `f` of a struct the interpreter works out (`fast_struct`): kept in its memo
+    /// as `field_begin` and `field_end` keep it, worked out from its statements in each piece
+    /// (`field_statements`) with the interpreter.
+    pub(crate) fn fast_field(&mut self, sv: &Rc<StructV>, f: Sym, span: Span) -> R<V> {
+        self.work_field(Unit::S(sv.clone()), f, span)
+    }
+
+    /// The field `f` of a use worked out as a frame (`fast_field`).
+    pub(crate) fn frame_field(&mut self, fr: &Rc<UseFrame>, f: Sym, span: Span) -> R<V> {
+        self.work_field(Unit::F(fr.clone()), f, span)
+    }
+
+    /// `fr.f`, read where the use was written: needed (its twin, its check), then its field.
+    fn read_frame(&mut self, fr: Rc<UseFrame>, name: &ast::Name, env: &Env) -> R<V> {
+        match self.read_pre(&fr, name, super::eval::in_library(env)) {
+            Pre::Done(r) => r,
+            Pre::Go(u, f) => {
+                let r = self.work_field(u, f, name.span);
+                self.read_post(&fr, name, r)
+            }
+        }
+    }
+
+    /// The start of the read `fr.name` (`read_frame`): the use needed, its twin looked for
+    /// first; `Go` the field to work out (then `read_post`), or the read's value.
+    fn read_pre(&mut self, fr: &Rc<UseFrame>, name: &ast::Name, lib: bool) -> Pre {
+        if !lib {
+            self.note_read_frame(fr, name.name);
+        }
+        let f = name.name;
+        if fr.lay.slot(f).is_none() || f == "len" {
+            let sv = self.frame_struct(fr);
+            return Pre::Done(self.get_field(V::Struct(sv), &name.name, name.span));
+        }
+        self.interp_stats[0] += 1;
+        if self.interp_level >= MAX_LEVEL {
+            self.interp_stats[1] += 1;
+            let sv = self.frame_struct(fr);
+            return Pre::Done(self.read_struct_field(sv, &name.name, name.span).map(V::read));
+        }
+        self.interp_level += 1;
+        let r = stacker::maybe_grow(256 * 1024, 4 * 1024 * 1024, || -> R<Unit> {
+            match self.frame_twin(fr, name.span)? {
+                Some(t) => {
+                    if !self.fast_struct(&t) {
+                        return back("its twin is not plain");
+                    }
+                    self.fast_need(&t, name.span)?;
+                    Ok(Unit::S(t))
+                }
+                None => {
+                    self.frame_need(fr, name.span)?;
+                    Ok(Unit::F(fr.clone()))
+                }
+            }
+        });
+        match r {
+            Ok(u) => Pre::Go(u, f),
+            Err(e) => Pre::Done(self.read_post(fr, name, Err(e))),
+        }
+    }
+
+    /// The end of the read `fr.name` begun by `read_pre`, `r` the field's value: given back to
+    /// the evaluator where the interpreter could not finish it.
+    fn read_post(&mut self, fr: &Rc<UseFrame>, name: &ast::Name, r: R<V>) -> R<V> {
+        self.interp_level -= 1;
+        match r {
+            Ok(v) => Ok(v.read()),
+            Err(e) if e.code == BACK => {
+                self.interp_stats[1] += 1;
+                if std::env::var_os("GRAPH_INTERP_WHY").is_some() {
+                    eprintln!("INTERP-BACK {} {} at line {} `{}`", e.code, e.message.chars().take(80).collect::<String>(), super::eval::line_of(name.span), name.name);
+                }
+                let sv = self.frame_struct(fr);
+                let twin = sv.twin.borrow().clone();
+                let sv = twin.unwrap_or(sv);
+                self.read_struct_field(sv, &name.name, name.span).map(V::read)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// What the read's expression (`K::Field`) and the expressions it is in the tail of
+    /// (`ieval`) do with the value of a read left to the loop.
+    fn tail_post(&mut self, req: &TailReq, r: R<V>) -> R<V> {
+        let name = req.name.get();
+        if let (Ok(v), false) = (&r, req.lib) {
+            self.name_terms_of(v, &name.name, true);
+        }
+        let mut r = r.map_err(|e| if e.code == BACK { e } else { super::eval::read_error(e, req.base.get(), name, false) });
+        if let Err(err) = &mut r {
+            if err.code != BACK {
+                for &at in req.spans.iter() {
+                    self.tell_in_own_text(err, at);
+                }
+            }
+        }
+        r
+    }
+
+    /// The field `f` of `u`, worked out; a chain of reads each in the tail of the one statement
+    /// of the field before (`(Lex: { … }).value` in an arm of `Lex`'s `value`) is worked out
+    /// in a loop, one field after the other, and each finished after, innermost first, as
+    /// the reads would have finished them: the Rust stack stays as deep however long the chain
+    /// (as the evaluator's `tail_chain`).
+    fn work_field(&mut self, u: Unit, f: Sym, span: Span) -> R<V> {
+        let mut levels: Vec<Level> = Vec::new();
+        let (mut u, mut f) = (u, f);
+        // (the last read's value, when `read_pre` found it without a field's work)
+        let mut read_done = false;
+        let mut r: R<V>;
+        loop {
+            if let Unit::F(fr) = &u {
+                if let Some(sv) = fr.made() {
+                    u = Unit::S(sv);
+                }
+            }
+            let b = match self.unit_begin(&u, f) {
+                Ok(Ok(v)) => {
+                    r = Ok(v);
+                    break;
+                }
+                Err(e) => {
+                    r = Err(e);
+                    break;
+                }
+                Ok(Err(b)) => b,
+            };
+            let Some((st, scope, penv)) = self.tail_statement(&u, &b) else {
+                let w = self.unit_statements(&u, &b, span);
+                r = self.unit_end(&u, b, w, span);
+                break;
+            };
+            self.working.push((unit_ident(&u) as usize, Rc::as_ptr(&st) as usize));
+            let n0 = self.cx.terms.len();
+            self.itail = true;
+            let v = self.ieval(&st.right, &scope);
+            self.itail = false;
+            let req = self.itail_req.take();
+            match (v, req) {
+                (Ok(_), Some(req)) => {
+                    let pre = self.read_pre(&req.fr, req.name.get(), req.lib);
+                    levels.push(Level { u, b, st, n0, penv, req });
+                    match pre {
+                        Pre::Go(u2, f2) => {
+                            u = u2;
+                            f = f2;
+                        }
+                        Pre::Done(r2) => {
+                            r = r2;
+                            read_done = true;
+                            break;
+                        }
+                    }
+                }
+                (v, _) => {
+                    let v = self.statement_post(&st, n0, &penv, v);
+                    r = self.unit_end(&u, b, v, span);
+                    break;
+                }
+            }
+        }
+        if !read_done {
+            r = self.known_in_arm_r(r);
+        }
+        while let Some(l) = levels.pop() {
+            if !std::mem::take(&mut read_done) {
+                r = self.read_post(&l.req.fr, l.req.name.get(), r);
+            }
+            r = self.tail_post(&l.req, r);
+            r = self.statement_post(&l.st, l.n0, &l.penv, r);
+            r = self.unit_end(&l.u, l.b, r, span);
+            r = self.known_in_arm_r(r);
+        }
+        r
+    }
+
+    /// A field worked out apart from the arm it is read in is, inside the arm, what the arm's
+    /// facts leave of it, as `field` gives it.
+    fn known_in_arm_r(&mut self, r: R<V>) -> R<V> {
+        match r {
+            Ok(v @ (V::Choice(..) | V::Guarded(..))) if !self.arm_lengths.is_empty() => Ok(self.known_in_arm(v)),
+            other => other,
+        }
+    }
+
+    /// The end of the work of a field's one statement (`fast_statements`).
+    fn statement_post(&mut self, st: &Rc<ast::Statement>, n0: usize, penv: &Env, v: R<V>) -> R<V> {
+        if self.cx.terms.len() != n0 {
+            self.note_origin(n0, self.cx.terms.len(), st, penv);
+        }
+        self.working.pop();
+        v
+    }
+
+    /// The one statement about the field `b` of `u`, when it is all that says anything of it
+    /// and its value is an expression the interpreter works out (not `S: e`, braces or a set
+    /// kept where it is written): with the scope it is read in and the scope of its piece.
+    fn tail_statement(&mut self, u: &Unit, b: &Begun) -> Option<(Rc<ast::Statement>, Env, Env)> {
+        let tailable = |e: &ast::Expr| {
+            !matches!(&e.kind, ast::ExprKind::Binary { op: ast::BinOp::Both, .. } | ast::ExprKind::Struct { .. }) && !super::eval::set_form(e)
+        };
+        match u {
+            Unit::F(fr) => {
+                let about = &fr.lay.about[b.k];
+                if about.len() != 1 {
+                    return None;
+                }
+                let (pi, si) = (about[0].0 as usize, about[0].1 as usize);
+                let Piece::Lit { lit, env, .. } = fr.piece(pi) else { return None };
+                let st = lit.stmts[si].clone();
+                if !tailable(&st.right) {
+                    return None;
+                }
+                let penv = env.clone();
+                let scope = self.frame_scope(fr, pi);
+                Some((st, scope, penv))
+            }
+            Unit::S(sv) => {
+                let mut found: Option<(usize, u32)> = None;
+                for (i, p) in sv.pieces.iter().enumerate() {
+                    let Piece::Lit { lit, .. } = p else { continue };
+                    let about = lit.shape.about(b.f);
+                    if about.is_empty() {
+                        continue;
+                    }
+                    if found.is_some() || about.len() != 1 {
+                        return None;
+                    }
+                    found = Some((i, about[0]));
+                }
+                let (i, si) = found?;
+                let Piece::Lit { lit, env, group, .. } = &sv.pieces[i] else { return None };
+                let st = lit.stmts[si as usize].clone();
+                if !tailable(&st.right) {
+                    return None;
+                }
+                let (env, group) = (env.clone(), group.clone());
+                let scope = self.braces_scope(sv, &env, &group);
+                Some((st, scope, env))
+            }
+        }
+    }
+
+    fn unit_statements(&mut self, u: &Unit, b: &Begun, span: Span) -> R<V> {
+        match u {
+            Unit::F(fr) => self.frame_statements(fr, b.k, span),
+            Unit::S(sv) => self.fast_statements(sv, b.f, span),
+        }
+    }
+
+    /// The start of working out the field `f` of `u` (`field_begin`): its value when it is kept,
+    /// or else the field marked as being worked out.
+    fn unit_begin(&mut self, u: &Unit, f: Sym) -> R<Result<V, Begun>> {
+        match u {
+            Unit::F(fr) => {
+                let Some(k) = fr.lay.slot(f) else { return back("not plain") };
+                match &fr.slots.borrow()[k] {
+                    FSlot::Done(v) => return Ok(Ok(v.clone())),
+                    FSlot::Failed(e) => return Err((**e).clone()),
+                    FSlot::Busy(_) => return back("busy"),
+                    FSlot::Empty => {}
+                }
+                let prefix = self.memo_prefix();
+                let (tests_before, rust_before, hits) = (self.mode_tests, self.rust_tests, self.busy_hits.len());
+                fr.slots.borrow_mut()[k] = FSlot::Busy(prefix);
+                self.fields_working.push((fr.ident(), f));
+                self.lenient += 1;
+                let mut pushed = 0usize;
+                let mut last = usize::MAX;
+                for &(pi, _) in fr.lay.about[k].iter() {
+                    if pi as usize != last {
+                        last = pi as usize;
+                        let Piece::Lit { lit, .. } = fr.piece(last) else { continue };
+                        self.active.push((lit.key, f));
+                        pushed += 1;
+                    }
+                }
+                Ok(Err(Begun { k, f, prefix, tests_before, rust_before, hits, pushed }))
+            }
+            Unit::S(sv) => {
+                {
+                    let memo = sv.memo.borrow();
+                    match memo.get_first_spelt(self.memo_prefix(), self.rust_prefix(), f) {
+                        Some((Slot::Done(v), i)) => {
+                            match i {
+                                0 => self.mode_tests += 1,
+                                1 => self.rust_tests += 1,
+                                _ => {}
+                            }
+                            return Ok(Ok(v.clone()));
+                        }
+                        Some((Slot::Failed(e), i)) => {
+                            match i {
+                                0 => self.mode_tests += 1,
+                                1 => self.rust_tests += 1,
+                                _ => {}
+                            }
+                            return Err((**e).clone());
+                        }
+                        // (a field that needs itself: the evaluator says what it is)
+                        Some((Slot::Busy, _)) => return back("busy"),
+                        None => {}
+                    }
+                }
+                if !sv.has_sym(f) || f == "event" || f == "events" || self.owners.names.contains(f.as_str()) {
+                    return back("not plain");
+                }
+                let prefix = self.memo_prefix();
+                let (tests_before, rust_before, hits) = (self.mode_tests, self.rust_tests, self.busy_hits.len());
+                sv.memo.borrow_mut().insert(MKey::new(prefix, f), Slot::Busy);
+                self.fields_working.push((Rc::as_ptr(sv), f));
+                self.lenient += 1;
+                let mut pushed = 0usize;
+                for p in &sv.pieces {
+                    if let Piece::Lit { lit, .. } = p {
+                        if lit.shape.slot(f).is_some() {
+                            self.active.push((lit.key, f));
+                            pushed += 1;
+                        }
+                    }
+                }
+                Ok(Err(Begun { k: 0, f, prefix, tests_before, rust_before, hits, pushed }))
+            }
+        }
+    }
+
+    /// The end of working out a field begun by `unit_begin` (`field_end`), `r` what its
+    /// statements gave: kept as `field_end` keeps it.
+    fn unit_end(&mut self, u: &Unit, b: Begun, r: R<V>, span: Span) -> R<V> {
+        let Begun { k, f, prefix, tests_before, rust_before, hits, pushed } = b;
+        let me = unit_ident(u);
+        match self.fields_working.last() {
+            Some((p, g)) if *p == me && *g == f => {
+                self.fields_working.pop();
+            }
+            _ => {
+                if let Some(i) = self.fields_working.iter().rposition(|(p, g)| *p == me && *g == f) {
+                    self.fields_working.truncate(i);
+                }
+            }
+        }
+        if self.busy_hits.len() > hits {
+            let mut i = hits;
+            while i < self.busy_hits.len() {
+                if self.busy_hits[i].0 == me && self.busy_hits[i].1 == f.as_str() {
+                    self.busy_hits.remove(i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        for _ in 0..pushed {
+            self.active.pop();
+        }
+        self.lenient -= 1;
+        let mk = MKey::new(prefix, f);
+        // the struct its fields are kept in, when there is one (a frame made a struct while
+        // the field was worked out keeps it there)
+        let made = match u {
+            Unit::S(sv) => Some(sv.clone()),
+            Unit::F(fr) => fr.made(),
+        };
+        let r = match (&made, u) {
+            (Some(sv), Unit::S(_)) => r.and_then(|v| self.field_value_of(sv, f.as_str(), v)),
+            // (a frame's value is one value: `field_value_of` gives it as it is)
+            _ => r.and_then(|v| {
+                if v.is_value() && !matches!(&v, V::Struct(x) if super::rules::rule_only(x).is_some()) {
+                    Ok(v)
+                } else {
+                    back("not one value")
+                }
+            }),
+        };
+        let v = match r {
+            Ok(v) => v,
+            Err(e) => {
+                match &made {
+                    Some(sv) if e.code == BACK => {
+                        sv.memo.borrow_mut().remove_key(mk);
+                    }
+                    Some(sv) => self.field_failed(sv, mk, &e, tests_before, rust_before),
+                    None => {
+                        let Unit::F(fr) = u else { unreachable!("a struct is made") };
+                        let keep = e.code != BACK && e.code != "E-DEPTH" && e.code != super::strict::OUTER_BUSY && self.keeps();
+                        let plain = self.mode_tests == tests_before && self.declare == 0 && self.rust_tests == rust_before;
+                        fr.slots.borrow_mut()[k] = FSlot::Empty;
+                        if keep {
+                            if plain {
+                                fr.slots.borrow_mut()[k] = FSlot::Failed(Rc::new(e.clone()));
+                            } else {
+                                // (kept for one way to read: in the struct's memo)
+                                let sv = self.frame_struct(fr);
+                                self.field_failed(&sv, mk, &e, tests_before, rust_before);
+                            }
+                        }
+                    }
+                }
+                return Err(e);
+            }
+        };
+        if let Some(sv) = &made {
+            self.field_named(sv, f.as_str(), &v, span);
+        }
+        let key = if self.mode_tests != tests_before || self.declare > 0 {
+            mk
+        } else if self.rust_tests != rust_before {
+            MKey::new(self.rust_prefix(), f)
+        } else {
+            MKey::plain(f)
+        };
+        let me = unit_ident(u);
+        let provisional = self.busy_hits.get(hits..).is_some_and(|h| h.iter().any(|(p, _)| *p != me));
+        let keep = !provisional && self.keeps();
+        match &made {
+            Some(sv) => {
+                {
+                    let mut memo = sv.memo.borrow_mut();
+                    memo.remove_key(mk);
+                    if keep {
+                        memo.insert(key, Slot::Done(v.clone()));
+                    }
+                }
+                if self.arm_scopes > 0 {
+                    self.arm_memo.push((Rc::downgrade(sv), key));
+                }
+            }
+            None => {
+                let Unit::F(fr) = u else { unreachable!("a struct is made") };
+                fr.slots.borrow_mut()[k] = FSlot::Empty;
+                if keep && self.arm_scopes == 0 {
+                    if key.prefix == 0 {
+                        fr.slots.borrow_mut()[k] = FSlot::Done(v.clone());
+                    } else {
+                        // (kept for one way to read: in the struct's memo)
+                        let sv = self.frame_struct(fr);
+                        sv.memo.borrow_mut().insert(key, Slot::Done(v.clone()));
+                    }
+                }
+            }
+        }
+        if self.outer_depth == 0 && hits == 0 {
+            self.busy_hits.clear();
+        }
+        Ok(v)
+    }
+}
+
+/// What a unit is known by in the stacks of fields being worked out.
+fn unit_ident(u: &Unit) -> *const StructV {
+    match u {
+        Unit::F(fr) => fr.ident(),
+        Unit::S(sv) => Rc::as_ptr(sv),
     }
 }

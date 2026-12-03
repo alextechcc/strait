@@ -106,8 +106,13 @@ impl Ev {
 
     /// The program read the field `f` of the struct `sv`.
     pub fn note_read_of(&mut self, sv: &Rc<StructV>, f: &str) {
-        let fs = Sym::of(f);
-        for p in &sv.pieces {
+        self.note_read_pieces(&sv.pieces, &[], Sym::of(f));
+    }
+
+    /// `note_read_of` a struct of the pieces `a` then `b`.
+    pub fn note_read_pieces(&mut self, a: &[Piece], b: &[Piece], fs: Sym) {
+        let f = fs.as_str();
+        for p in a.iter().chain(b.iter()) {
             if let Piece::Lit { lit, skip, .. } = p {
                 // (a read noted already, asked again: the most common, kept in a small table by
                 // the literal and where the name is kept, the name checked; noting it again

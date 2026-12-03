@@ -1464,7 +1464,7 @@ impl Ev {
         let mut cur: Option<&Env> = Some(env);
         while let Some(e) = cur {
             let said = match &e.frame {
-                Frame::Struct { group, .. } => group.has_name(sym) || self.owners.every_has_sym(sym),
+                Frame::Struct { group, .. } | Frame::Slots { group, .. } => group.has_name(sym) || self.owners.every_has_sym(sym),
                 Frame::Refined(r) => r.contains(name),
                 Frame::Local(m) => m.contains_key(&sym),
                 Frame::Member { name: n, .. } => n == name,
