@@ -1269,8 +1269,16 @@ not small.
   statement ends, through `match` arms, in a read of a use (`(Lex: { … }).value`), the read is
   left to the field's work (`TailReq`), which begins the next field at the same depth and
   finishes each, innermost first, as the reads would have (`read_post`, `tail_post`,
-  `unit_end`): the Rust stack is as deep for 100,000 uses as for one. A count down of 100,000
-  peaks at 126 MB (459 MB a Rust frame a use before; the evaluator 175 MB).
+  `unit_end`); `S: e` too, `S` met with the read's value after (`refine_tail`). The Rust stack
+  is as deep for 100,000 uses as for one, and a chain of frames is let go of in a loop, as a
+  chain of structs is (`let_go_of`). A count down of 100,000 peaks at 126 MB (459 MB a Rust
+  frame a use before; the evaluator 175 MB).
+- **Frames are let go of** as structs are: the collector follows them (`Node::Frame`) and
+  empties the slots of one nothing in use reaches; the evaluator, when it is let go of,
+  empties the slots of every frame it made (`frames_made`), where a slot can hold a struct
+  whose scope holds the frame. (Found by the agreement runs: without it, a frame's cycle
+  outlived its evaluator, and `parse_graph_coverage` reached the memory guard on 30 programs
+  after the first.)
 - **Found on the way, and the cause of the parse's +7% (§12.9):** the fields a use is given
   were worked out for its twin key on every struct, also a definition read by its name and
   copied: reading `operators.Fixity` worked out the prelude's operator tables again each time

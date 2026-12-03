@@ -9769,8 +9769,15 @@ same (agreement runs below).
 - **Tail chains as a loop** (`work_field`, `TailReq`, `read_pre`/`read_post`/`tail_post`,
   `unit_begin`/`unit_end`, which split the old `fast_field_in`): the read a field's one
   statement ends in, through `match` arms, is begun at the same depth; each is finished after,
-  innermost first. A count down of 100,000: peak 405 → 126 MB, 287 → 119 ms (instructions
-  +4% a use: kept, as asked, for the flat stack).
+  innermost first; `name: S: e` too (`refine_tail`). A count down of 100,000: peak 405 → 126
+  MB, 287 → 119 ms (instructions +4% a use: kept, as asked, for the flat stack). A chain of
+  frames is let go of in a loop (`impl Drop for UseFrame`, `let_go_of`): the lib test
+  `a_count_down_in_tail_steps_takes_steps_as_long_as_it` overflowed the stack letting go of
+  100,000 frames.
+- **Frames let go of with their evaluator** (`frames_made`, `forget_all`): a frame's slot can
+  hold a struct whose scope holds the frame, a cycle the evaluator's own letting go (which
+  empties the structs' memos) did not break; found by `parse_graph_coverage` in agreement mode,
+  where every program after the first two reached the memory guard.
 - **`fast_given` only for a use's braces**: the interpreter worked out every field of any
   struct keyed for twins, also of a definition read by its name; `operators.Fixity`, read by
   `parse.graph` at each operator, worked out the prelude's operator tables again (49,644 steps

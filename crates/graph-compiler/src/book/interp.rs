@@ -40,8 +40,10 @@ pub enum Interp {
     Agree,
 }
 
-/// The way used when `GRAPH_INTERP` says none.
-const DEFAULT: Interp = Interp::Off;
+/// The way used when `GRAPH_INTERP` says none: on since branch `eval-frames`, where with a use
+/// as a frame of slots it was faster than the evaluator alone on every measure
+/// (DESIGN_OPTIMIZER §12.10) and every targeted test passed, on and in agreement.
+const DEFAULT: Interp = Interp::On;
 
 /// How deep the uses the interpreter works out may be nested before it gives the read back to
 /// the evaluator (which keeps a chain of reads in the tail of a field flat, `tail_chain`, and
