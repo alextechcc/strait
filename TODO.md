@@ -1527,3 +1527,12 @@ Built: the list members `product`, `distinct`, `take[n]`, `drop[n]`, `count[x]`,
   copies, walks) and list it against the book's rule "where one is empty, the program does not
   build, at that place, whether or not anything reads it" (Narrowing), which the designer's
   direction may reverse: open, see the question raised with the designer.
+
+## `{ self[k for …]: v }` keeps one value when two members give one key (found 2026-12-03, `old-forms-fix`)
+
+Decided (145, choice 5 (a)): two statements about one key must agree, or it does not build; a map
+that arrives with two values at one key is `NotUnique` (a `Failure`, 147). The anonymous form
+`{ self[k for p in xs]: v }` silently keeps one of them, so `left.rs`'s uniqueness check
+(`not ({ self[…] } is NotUnique)`) is wrong when a name comes twice. Fix the form to give
+`NotUnique` (as `name[k for …]: v` does), then put back the self form where `old-forms-fix`
+named a helper for it. No silent failure.
