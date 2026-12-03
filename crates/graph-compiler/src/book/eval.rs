@@ -4110,7 +4110,7 @@ impl Ev {
     /// Whether every field given to a struct where it is made (the fields of its literals that
     /// do not write `f`'s statements, `keys`) is known in kind: a known scalar, a struct, or a
     /// list whose members are written out, or a text. Such a struct combining with itself is
-    /// worked out where it is (`html_part: { of: [x, y] }` inside a walk of a list that arrives: its
+    /// worked out where it is (`html_part: { part: [x, y] }` inside a walk of a list that arrives: its
     /// shape is known, so the combining ends); one given a value that arrives (`fact & { n:
     /// m - 1 }`) is left for run time.
     ///

@@ -33,7 +33,7 @@ tests check both builds agree.
 
 ```graph
 // app.graph: what the program means, untouched
-Report: { rows: [Row; _], scores: [(score: { of: r }).value for r in rows],
+Report: { rows: [Row; _], scores: [(score: { row: r }).value for r in rows],
           total: scores.sum, title: f"{rows.len} rows" };
 Search: { query: Str, names: [Str; _], found: [n for n: == query in names].len };
 Report.build.visible: true;           // Rust sees it (was `export Report;`)
@@ -366,7 +366,7 @@ field that lists its steps, OPEN_QUESTIONS 131), is the dependency graph, so a p
 **The strategy is data** the generator obeys, like `memoize`'s choices:
 
 ```graph
-App: { xs: [Float64; _], ys: [Float64; _], a: (score: { of: xs }).value, b: (score: { of: ys }).value };
+App: { xs: [Float64; _], ys: [Float64; _], a: (score: { xs }).value, b: (score: { xs: ys }).value };
 App: { build: { parallel: Parallel } };   // or Sequential; left alone, the pass chooses
 
 // what the pass gives for App (sketch)

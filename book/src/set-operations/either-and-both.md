@@ -107,8 +107,8 @@ j: a | b;  // Within: { lo: 0, hi: 20 }
   `either` (both together, `SetAlgebra`), and tries them on a structure's `samples` with
   `holds`, each made set asked about the structure's `points`, as the laws of the other
   families are ([Operators and their families](../operators/families.md)). A program that
-  says `lawful: true: (holds: { of: my_sets }).value;` does not build when its type breaks
-  one.
+  says `lawful: true: (holds: { structure: my_sets }).value;` does not build when its type
+  breaks one.
 
 ## Sets of numbers
 

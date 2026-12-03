@@ -514,7 +514,7 @@ impl Writer<'_> {
             Term::Extern(i, args) => {
                 let a: Vec<String> = args.iter().map(|x| self.term(*x, 0)).collect();
                 format!(
-                    "({}: {{ of: [{}] }}).value",
+                    "({}: {{ inputs: [{}] }}).value",
                     self.ev.cx.extern_fns[i].name,
                     a.join(", ")
                 )

@@ -342,7 +342,7 @@ Decimal: Rational: .decimal is { digits: Int, places: Nat };
 /// ```
 Cents: Rational: * 100 % 1 == 0;
 /// A number with at most `places` decimal places, kept for `round` (`to: Places: { places: 2 }`).
-Places: { places: Nat, scale: (power: { of: 10, n: places }).value };
+Places: { places: Nat, scale: (power: { base: 10, n: places }).value };
 
 /// A binary float format: the numbers m · 2^e with m whole, |m| below 2^`digits`, and e from
 /// `lowest` to `highest`. `top` is the first power of two above all of them, `most` the first
@@ -350,11 +350,11 @@ Places: { places: Nat, scale: (power: { of: 10, n: places }).value };
 /// `F64` and `F32` round to them.
 ///
 /// ```
-/// binary64.top == (power: { of: 2, n: 1024 }).value
+/// binary64.top == (power: { base: 2, n: 1024 }).value
 /// ```
 BinaryFloats: { digits: Nat, lowest: Int, highest: Int,
-    top:  (power: { of: 2, n: digits + highest }).value,
-    most: (power: { of: 2, n: digits }).value,
+    top:  (power: { base: 2, n: digits + highest }).value,
+    most: (power: { base: 2, n: digits }).value,
     // the most significant digits `display` ever needs to tell two members apart
     shown: ((digits * 30103) / 100000).ceil + 1,
 };
@@ -381,7 +381,7 @@ Float64: Dyadic: .binary is { significand: > -binary64.most: < binary64.most,
 ///
 /// ```
 /// 0.5 is Float32
-/// (power: { of: 2, n: -149 }).value is Float32
+/// (power: { base: 2, n: -149 }).value is Float32
 /// ```
 Float32: Dyadic: .binary is { significand: > -binary32.most: < binary32.most,
                               exponent: >= binary32.lowest }
@@ -403,7 +403,7 @@ BFloat16: Dyadic: .binary is { significand: > -bfloat16.most: < bfloat16.most,
 Bool: true | false;
 
 // The fields every number has that are written in the language: `x.binary` is
-// `(binary_of: { of: x }).value`, `x.f64` is `(number_f64: { of: x }).value`. Each is a struct of its own, so that one with no value (`binary`
+// `(binary_of: { number: x }).value`, `x.f64` is `(number_f64: { number: x }).value`. Each is a struct of its own, so that one with no value (`binary`
 // of a third) leaves no other empty. (`abs`, `floor`, `ceil` and `round` are still the
 // compiler's, OPEN_QUESTIONS 68.)
 /// A number's `f64`: the `F64` nearest it.
@@ -411,43 +411,45 @@ Bool: true | false;
 /// ```
 /// 0.1.f64
 /// ```
-number_f64: { of: Number, value: F64: { holds: (nearest: { of, to: binary64 }).value } };
+number_f64: { number: Number,
+    value: F64: { holds: (nearest: { number, to: binary64 }).value } };
 /// A number's `zero`: what a sum of numbers starts from, the `0` adding changes nothing of.
 ///
 /// ```
 /// 7.zero
 /// ```
-number_zero: { of: Number, value: 0 };
+number_zero: { number: Number, value: 0 };
 /// A number's `f32`: the `F32` nearest it.
-number_f32: { of: Number, value: F32: { holds: (nearest: { of, to: binary32 }).value } };
+number_f32: { number: Number,
+    value: F32: { holds: (nearest: { number, to: binary32 }).value } };
 
-/// `of` multiplied by itself `n` times (`n` whole; below 0, one over that).
+/// `base` multiplied by itself `n` times (`n` whole; below 0, one over that).
 ///
 /// ```
-/// (power: { of: 2, n: 10 }).value
-/// (power: { of: 10, n: -2 }).value
+/// (power: { base: 2, n: 10 }).value
+/// (power: { base: 10, n: -2 }).value
 /// ```
-power: { of: Number, n: Int, value: match n < 0 {
-    true  => 1 / (power: { of, n: 0 - ^n }).value,
+power: { base: Number, n: Int, value: match n < 0 {
+    true  => 1 / (power: { base, n: 0 - ^n }).value,
     false => match n {
         0 => 1,
         _ => match n % 2 {
-            0 => (power: { of: ^of * ^of, n: ^n / 2 }).value,
-            _ => of * (power: { of: ^of * ^of, n: (^n - 1) / 2 }).value,
+            0 => (power: { base: ^base * ^base, n: ^n / 2 }).value,
+            _ => base * (power: { base: ^base * ^base, n: (^n - 1) / 2 }).value,
         },
     },
 } };
 
-/// The greatest whole `value` with `base` to that power at most `of` (`of` above 0, `base` a
-/// whole number above 1): `floor(log of)`.
+/// The greatest whole `value` with `base` to that power at most `number` (`number` above 0, `base` a
+/// whole number above 1): `floor(log number)`.
 ///
 /// ```
-/// (floor_log: { of: 1000, base: 10 }).value
-/// (floor_log: { of: 0.3, base: 2 }).value
+/// (floor_log: { number: 1000, base: 10 }).value
+/// (floor_log: { number: 0.3, base: 2 }).value
 /// ```
-floor_log: { of: Number, base: Nat, value: match of >= 1 {
-    true  => (floor_log_up: { x: of, base }).value,
-    false => (floor_log_down: { x: of, base, f: (floor_log_up: { x: 1 / of, base }).value }).value,
+floor_log: { number: Number, base: Nat, value: match number >= 1 {
+    true  => (floor_log_up: { x: number, base }).value,
+    false => (floor_log_down: { x: number, base, f: (floor_log_up: { x: 1 / number, base }).value }).value,
 } };
 // `x` at least 1
 floor_log_up: { x: Number, base: Nat, value: match x < base {
@@ -461,35 +463,35 @@ floor_log_from: { x: Number, base: Nat, e: Nat, p: Number, value: match p * p <=
 } };
 // `x` below 1, with `base` to the `f` at most `1 / x` and the next power above it
 floor_log_down: { x: Number, base: Nat, f: Nat,
-    value: match x * (power: { of: base, n: f }).value == 1 {
+    value: match x * (power: { base, n: f }).value == 1 {
         true  => 0 - f,
         false => 0 - f - 1,
     },
 };
 
-/// How many times `by` divides the whole number `of` (not 0).
+/// How many times `by` divides the whole number `number` (not 0).
 ///
 /// ```
-/// (valuation: { of: 40, by: 2 }).value
+/// (valuation: { number: 40, by: 2 }).value
 /// ```
-valuation: { of: Int, by: Nat, value: match of % by {
-    0 => (valuation_from: { of, by, k: 1, p: by }).value,
+valuation: { number: Int, by: Nat, value: match number % by {
+    0 => (valuation_from: { number, by, k: 1, p: by }).value,
     _ => 0,
 } };
-// `p`, `by` to the `k`, divides `of`: squared while its square does
-valuation_from: { of: Int, by: Nat, k: Nat, p: Int, value: match of % (p * p) {
-    0 => (valuation_from: { of, by, k: ^k + ^k, p: ^p * ^p }).value,
-    _ => k + (valuation: { of: ^of / p, by }).value,
+// `p`, `by` to the `k`, divides `number`: squared while its square does
+valuation_from: { number: Int, by: Nat, k: Nat, p: Int, value: match number % (p * p) {
+    0 => (valuation_from: { number, by, k: ^k + ^k, p: ^p * ^p }).value,
+    _ => k + (valuation: { number: ^number / p, by }).value,
 } };
 
-/// The denominator of `of` in lowest terms, from its continued fraction: each step takes
-/// the whole part away and turns what is left over.
+/// The denominator of `number` in lowest terms, from its continued fraction: each step
+/// takes the whole part away and turns what is left over.
 ///
 /// ```
-/// (denominator: { of: 0.375 }).value
+/// (denominator: { number: 0.375 }).value
 /// ```
-denominator: { of: Number,
-    value: (denominator_from: { rest: of.abs % 1, k: 1, k_before: 0 }).value };
+denominator: { number: Number,
+    value: (denominator_from: { rest: number.abs % 1, k: 1, k_before: 0 }).value };
 // `rest` is what is left, from 0 to below 1; `k` the denominator of the fraction so far
 denominator_from: { rest: Number, k: Nat, k_before: Nat, value: match rest {
     0 => k,
@@ -501,85 +503,87 @@ denominator_from: { rest: Number, k: Nat, k_before: Nat, value: match rest {
 } };
 
 // A number's `binary`: for p / 2^a, the odd whole `significand` and the `exponent` with
-// of = significand · 2^exponent; 0 is `{ significand: 0, exponent: 0 }`. Any other number has
+// number = significand · 2^exponent; 0 is `{ significand: 0, exponent: 0 }`. Any other number has
 // no value.
-binary_of: { of: Number, value: match of % 1 {
-    0 => match of {
+binary_of: { number: Number, value: match number % 1 {
+    0 => match number {
         0 => { significand: 0, exponent: 0 },
-        _ => (binary_whole: { of, twos: (valuation: { of, by: 2 }).value }).value,
+        _ => (binary_whole: { number, twos: (valuation: { number, by: 2 }).value }).value,
     },
     // a fraction a binary float holds is a whole number of 2^-1074: its significand is
     // found from its first 53 binary digits, or from that whole number, without its
     // continued fraction
-    _ => match of * (power: { of: 2, n: 1074 }).value % 1 {
-        0 => (binary_near: { of, e: (floor_log: { of: ^of.abs, base: 2 }).value }).value,
-        _ => (binary_fraction: { of, d: (denominator: { of }).value }).value,
+    _ => match number * (power: { base: 2, n: 1074 }).value % 1 {
+        0 => (binary_near: { number, e: (floor_log: { number: ^number.abs, base: 2 }).value }).value,
+        _ => (binary_fraction: { number, d: (denominator: { number }).value }).value,
     },
 } };
-// `of`, a whole number of 2^-1074 and not whole, with 2^e <= |of| < 2^(e+1): its first 53
-// binary digits, when they are all of it
-binary_near: { of: Number, e: Int,
-    digits: of * (power: { of: 2, n: 52 - e }).value,
+// `number`, a whole number of 2^-1074 and not whole, with 2^e <= |number| < 2^(e+1): its
+// first 53 binary digits, when they are all of it
+binary_near: { number: Number, e: Int,
+    digits: number * (power: { base: 2, n: 52 - e }).value,
     value: match digits % 1 {
         0 => (binary_whole_at: { whole: digits, at: e - 52 }).value,
-        _ => (binary_scaled: { of, scaled: of * (power: { of: 2, n: 1074 }).value }).value,
+        _ => (binary_scaled: { number, scaled: number * (power: { base: 2, n: 1074 }).value }).value,
     },
 };
 // `whole` · 2^`at`: the odd significand and its exponent
-binary_whole_at: { whole: Int, at: Int, twos: (valuation: { of: whole, by: 2 }).value,
-    value: { significand: whole / (power: { of: 2, n: twos }).value, exponent: at + twos } };
-// `of` is `scaled` / 2^1074, `scaled` whole: the odd significand and the exponent from it
-binary_scaled: { of: Number, scaled: Int, twos: (valuation: { of: scaled, by: 2 }).value,
-    value: { significand: scaled / (power: { of: 2, n: twos }).value, exponent: twos - 1074 } };
-binary_whole: { of: Int, twos: Nat,
-    value: { significand: of / (power: { of: 2, n: twos }).value, exponent: twos } };
-binary_fraction: { of: Number, d: Nat, twos: (valuation: { of: d, by: 2 }).value,
-    value: match d == (power: { of: 2, n: twos }).value {
-        true  => { significand: of * d, exponent: 0 - twos },
+binary_whole_at: { whole: Int, at: Int, twos: (valuation: { number: whole, by: 2 }).value,
+    value: { significand: whole / (power: { base: 2, n: twos }).value, exponent: at + twos } };
+// `number` is `scaled` / 2^1074, `scaled` whole: the odd significand and the exponent
+// from it
+binary_scaled: { number: Number, scaled: Int, twos: (valuation: { number: scaled, by: 2 }).value,
+    value: { significand: scaled / (power: { base: 2, n: twos }).value, exponent: twos - 1074 } };
+binary_whole: { number: Int, twos: Nat,
+    value: { significand: number / (power: { base: 2, n: twos }).value, exponent: twos } };
+binary_fraction: { number: Number, d: Nat, twos: (valuation: { number: d, by: 2 }).value,
+    value: match d == (power: { base: 2, n: twos }).value {
+        true  => { significand: number * d, exponent: 0 - twos },
         false => never,
     },
 };
 
 // A number's `decimal`: for p / (2^a · 5^b), the whole `digits` and the fewest `places`
-// with of = digits / 10^places. Any other number has no value.
-decimal_of: { of: Number, d: (denominator: { of }).value,
-    twos:   (valuation: { of: d, by: 2 }).value,
-    fives:  (valuation: { of: d, by: 5 }).value,
+// with number = digits / 10^places. Any other number has no value.
+decimal_of: { number: Number, d: (denominator: { number }).value,
+    twos:   (valuation: { number: d, by: 2 }).value,
+    fives:  (valuation: { number: d, by: 5 }).value,
     places: match twos < fives { true => fives, false => twos },
-    value:  match d == (power: { of: 2, n: twos }).value * (power: { of: 5, n: fives }).value {
-        true  => { digits: of * (power: { of: 10, n: places }).value, places },
+    value:  match d == (power: { base: 2, n: twos }).value * (power: { base: 5, n: fives }).value {
+        true  => { digits: number * (power: { base: 10, n: places }).value, places },
         false => never,
     },
 };
 
-/// The member of the binary format `to` nearest the exact number `of`, ties to the one whose
+/// The member of the binary format `to` nearest the exact number `number`, ties to the one whose
 /// significand is even (IEEE 754's rounding); past the largest member, `Infinity` or
 /// `MinusInfinity`; a number below 0 that rounds to 0 is `MinusZero`.
 ///
 /// ```
-/// (nearest: { of: 0.1, to: binary64 }).value
-/// (nearest: { of: 1 / 3, to: binary32 }).value
+/// (nearest: { number: 0.1, to: binary64 }).value
+/// (nearest: { number: 1 / 3, to: binary32 }).value
 /// ```
-nearest: { of: Number, to: BinaryFloats,
-    value: (ieee_signed: { negative: of < 0, size: (nearest_size: { of: ^of.abs, to }).value }).value,
+nearest: { number: Number, to: BinaryFloats,
+    value: (ieee_signed: { negative: number < 0, size: (nearest_size: { number: ^number.abs, to }).value }).value,
 };
-// `of` at least 0
-nearest_size: { of: Number, to: BinaryFloats, value: match of {
+// `number` at least 0
+nearest_size: { number: Number, to: BinaryFloats, value: match number {
     0 => 0,
-    _ => (nearest_above: { of, to }).value,
+    _ => (nearest_above: { number, to }).value,
 } };
-// `of` above 0, with 2^e <= of < 2^(e+1): put to a whole number of its last place
-nearest_above: { of: Number, to: BinaryFloats, e: (floor_log: { of: ^of, base: 2 }).value,
-    value: (nearest_at: { of, to, at: match e - to.digits + 1 < to.lowest {
+// `number` above 0, with 2^e <= number < 2^(e+1): put to a whole number of its last place
+nearest_above: { number: Number, to: BinaryFloats,
+    e: (floor_log: { number: ^number, base: 2 }).value,
+    value: (nearest_at: { number, to, at: match e - to.digits + 1 < to.lowest {
         true  => to.lowest,
         false => e - to.digits + 1,
     } }).value,
 };
-// `of` (above 0) put to a whole number of 2^`at`, ties to an even number of them; at or
-// past the format's `top`, `Infinity`
-nearest_at: { of: Number, to: BinaryFloats, at: Int,
-    unit:   (power: { of: 2, n: at }).value,
-    places: of / unit,
+// `number` (above 0) put to a whole number of 2^`at`, ties to an even number of them; at
+// or past the format's `top`, `Infinity`
+nearest_at: { number: Number, to: BinaryFloats, at: Int,
+    unit:   (power: { base: 2, n: at }).value,
+    places: number / unit,
     whole:  places.floor,
     rest:   places - whole,
     size:   match rest > 1 / 2 or (rest == 1 / 2 and whole % 2 == 1) {
@@ -593,15 +597,15 @@ nearest_at: { of: Number, to: BinaryFloats, at: Int,
 TiesToEven: id;
 /// What `round` gives for a number exactly halfway: the one further from 0.
 TiesAwayFromZero: id;
-/// `of` rounded to the nearest number of `to` (a `Places`), halves as `ties` says. The one
+/// `number` rounded to the nearest number of `to` (a `Places`), halves as `ties` says. The one
 /// place a program rounds an exact number.
 ///
 /// ```
-/// (round: { of: 2.675, to: Places: { places: 2 }, ties: TiesToEven }).value
-/// (round: { of: 0.125, to: Places: { places: 2 }, ties: TiesAwayFromZero }).value
+/// (round: { number: 2.675, to: Places: { places: 2 }, ties: TiesToEven }).value
+/// (round: { number: 0.125, to: Places: { places: 2 }, ties: TiesAwayFromZero }).value
 /// ```
-round: { of: Number, to: Places, ties: TiesToEven | TiesAwayFromZero,
-    scaled: of.abs * to.scale,
+round: { number: Number, to: Places, ties: TiesToEven | TiesAwayFromZero,
+    scaled: number.abs * to.scale,
     whole:  scaled.floor,
     rest:   scaled - whole,
     up:     match [rest > 1 / 2, rest == 1 / 2, ties] {
@@ -611,7 +615,7 @@ round: { of: Number, to: Places, ties: TiesToEven | TiesAwayFromZero,
         _                     => false,
     },
     size:   match up { true => (whole + 1) / to.scale, false => whole / to.scale },
-    value:  match of < 0 { true => 0 - size, false => size },
+    value:  match number < 0 { true => 0 - size, false => size },
 };
 
 // ------------------------------------------------------------------ Rust's floats
@@ -652,7 +656,7 @@ F64: { id, holds: Float64 | MinusZero | Infinity | MinusInfinity | NotANumber };
 /// ```
 F32: { id, holds: Float32 | MinusZero | Infinity | MinusInfinity | NotANumber };
 // The fields of a float beside what it holds and its operators: `x.abs` is
-// `(float_abs: { of: x }).value`, as a number's `f64` is `number_f64`. (Kept apart from the
+// `(float_abs: { float: x }).value`, as a number's `f64` is `number_f64`. (Kept apart from the
 // struct, each in a struct of its own, so that a float does not work them all out to be a
 // value: a struct's data fields are worked out where the struct is needed, and a float made
 // by `+` is not written out as text unless it is shown.)
@@ -662,9 +666,9 @@ F32: { id, holds: Float32 | MinusZero | Infinity | MinusInfinity | NotANumber };
 /// ```
 /// 0.1f64.display
 /// ```
-float_display: { of: F64 | F32, value: match of {
-    _: F64 => (float_display_text: { of: ^of.holds, to: binary64 }).text,
-    _      => (float_display_text: { of: ^of.holds, to: binary32 }).text,
+float_display: { float: F64 | F32, value: match float {
+    _: F64 => (float_display_text: { holds: float.holds, to: binary64 }).text,
+    _      => (float_display_text: { holds: float.holds, to: binary32 }).text,
 } };
 /// A float's `repr`: as the language writes it, `0.1f64`, `-(0f64)`.
 ///
@@ -672,22 +676,22 @@ float_display: { of: F64 | F32, value: match of {
 /// 0.1f64.repr
 /// (0f64 * -1f64).repr
 /// ```
-float_repr: { of: F64 | F32, value: match of {
-    _: F64 => (float_repr_text: { of: ^of.holds, to: binary64, kind: "F64", suffix: "f64" }).text,
-    _      => (float_repr_text: { of: ^of.holds, to: binary32, kind: "F32", suffix: "f32" }).text,
+float_repr: { float: F64 | F32, value: match float {
+    _: F64 => (float_repr_text: { holds: float.holds, to: binary64, kind: "F64", suffix: "f64" }).text,
+    _      => (float_repr_text: { holds: float.holds, to: binary32, kind: "F32", suffix: "f32" }).text,
 } };
 /// A float's `abs`: the float without its sign.
 ///
 /// ```
 /// (-2.5f64).abs
 /// ```
-float_abs:   { of: F64 | F32, value: (float_of: { like: of, holds: (ieee_abs: { of: ^of.holds }).value }).value };
+float_abs:   { float: F64 | F32, value: (float_of: { like: float, holds: (ieee_abs: { holds: float.holds }).value }).value };
 /// A float's `floor`: the greatest whole float not above it (Rust's `floor`).
-float_floor: { of: F64 | F32, value: (float_of: { like: of, holds: (ieee_whole: { of: ^of.holds, way: "floor" }).value }).value };
+float_floor: { float: F64 | F32, value: (float_of: { like: float, holds: (ieee_whole: { holds: float.holds, way: "floor" }).value }).value };
 /// A float's `ceil`: the least whole float not below it.
-float_ceil:  { of: F64 | F32, value: (float_of: { like: of, holds: (ieee_whole: { of: ^of.holds, way: "ceil" }).value }).value };
+float_ceil:  { float: F64 | F32, value: (float_of: { like: float, holds: (ieee_whole: { holds: float.holds, way: "ceil" }).value }).value };
 /// A float's `round`: the nearest whole float, a half away from 0 (Rust's `round`).
-float_round: { of: F64 | F32, value: (float_of: { like: of, holds: (ieee_whole: { of: ^of.holds, way: "round" }).value }).value };
+float_round: { float: F64 | F32, value: (float_of: { like: float, holds: (ieee_whole: { holds: float.holds, way: "round" }).value }).value };
 /// A float's `zero`: what a sum of floats starts from, `-0` of its kind (`-(0f64)` or
 /// `-(0f32)`): IEEE's `-0 + x` is `x` for every float, `-0` included, where `0 + -0` is `0`.
 /// So `[F64; _]`'s empty list sums to `-(0f64)`, as Rust's `iter().sum::<f64>()` does.
@@ -695,15 +699,15 @@ float_round: { of: F64 | F32, value: (float_of: { like: of, holds: (ieee_whole: 
 /// ```
 /// 2.5f64.zero
 /// ```
-float_zero:  { of: F64 | F32, value: match of { _: F64 => -(0f64), _ => -(0f32) } };
+float_zero:  { float: F64 | F32, value: match float { _: F64 => -(0f64), _ => -(0f32) } };
 /// A float's `f64`: the same value as an `F64`, exactly (`Float32` is inside `Float64`).
-float_f64:   { of: F64 | F32, value: F64: { holds: of.holds } };
+float_f64:   { float: F64 | F32, value: F64: { holds: float.holds } };
 /// A float's `f32`: the nearest `F32`.
 ///
 /// ```
 /// 0.1f64.f32
 /// ```
-float_f32:   { of: F64 | F32, value: F32: { holds: (ieee_narrow: { of: ^of.holds, to: binary32 }).value } };
+float_f32:   { float: F64 | F32, value: F32: { holds: (ieee_narrow: { holds: float.holds, to: binary32 }).value } };
 // A float of the kind of `like` that holds `holds`.
 float_of: { like: F64 | F32, holds: _, value: match like {
     _: F64 => F64: { holds },
@@ -760,7 +764,7 @@ float_compared: { left: _, right: _,
 /// IEEE 754's `op` (`"add"`, `"sub"`, `"mul"`, `"div"`, `"rem"`) of what two floats hold.
 ieee: { op: Str, a: _, b: _, to: BinaryFloats, value: match op {
     "add" => (ieee_add: { a, b, to }).value,
-    "sub" => (ieee_add: { a, b: (ieee_neg: { of: ^b }).value, to }).value,
+    "sub" => (ieee_add: { a, b: (ieee_neg: { holds: ^b }).value, to }).value,
     "mul" => (ieee_mul: { a, b, to }).value,
     "div" => (ieee_div: { a, b, to }).value,
     "rem" => (ieee_rem: { a, b }).value,
@@ -784,12 +788,12 @@ ieee_add: { a: _, b: _, to: BinaryFloats, value: match [a, b] {
     [MinusZero, MinusZero]    => MinusZero,
     [MinusZero, y]            => y,
     [x, MinusZero]            => x,
-    [x, y]                    => (nearest: { of: x + y, to }).value,
+    [x, y]                    => (nearest: { number: x + y, to }).value,
 } };
 /// The product: the exact product put to its nearest member, with the sign of the two
 /// signs together; an infinity times a zero is NaN.
 ieee_mul: { a: _, b: _, to: BinaryFloats,
-    negative: (ieee_negative: { of: a }).value != (ieee_negative: { of: b }).value,
+    negative: (ieee_negative: { holds: a }).value != (ieee_negative: { holds: b }).value,
     value: match [a, b] {
         [NotANumber, _]                           => NotANumber,
         [_, NotANumber]                           => NotANumber,
@@ -799,13 +803,13 @@ ieee_mul: { a: _, b: _, to: BinaryFloats,
         [_, Infinity | MinusInfinity]             => (ieee_signed: { negative, size: Infinity }).value,
         [0 | MinusZero, _]                        => (ieee_signed: { negative, size: 0 }).value,
         [_, 0 | MinusZero]                        => (ieee_signed: { negative, size: 0 }).value,
-        [x, y]                                    => (nearest: { of: x * y, to }).value,
+        [x, y]                                    => (nearest: { number: x * y, to }).value,
     },
 };
 /// The quotient: the exact quotient put to its nearest member; a number over a zero is an
 /// infinity, zero over zero and an infinity over an infinity NaN.
 ieee_div: { a: _, b: _, to: BinaryFloats,
-    negative: (ieee_negative: { of: a }).value != (ieee_negative: { of: b }).value,
+    negative: (ieee_negative: { holds: a }).value != (ieee_negative: { holds: b }).value,
     value: match [a, b] {
         [NotANumber, _]                                       => NotANumber,
         [_, NotANumber]                                       => NotANumber,
@@ -815,7 +819,7 @@ ieee_div: { a: _, b: _, to: BinaryFloats,
         [_, Infinity | MinusInfinity]                         => (ieee_signed: { negative, size: 0 }).value,
         [_, 0 | MinusZero]                                    => (ieee_signed: { negative, size: Infinity }).value,
         [0 | MinusZero, _]                                    => (ieee_signed: { negative, size: 0 }).value,
-        [x, y]                                                => (nearest: { of: x / y, to }).value,
+        [x, y]                                                => (nearest: { number: x / y, to }).value,
     },
 };
 /// What is left of `a` after taking whole `b`s away, toward zero, as Rust's `%` on floats
@@ -830,7 +834,7 @@ ieee_rem: { a: _, b: _, value: match [a, b] {
     [x, y]                         => (ieee_signed: { negative: x < 0, size: (x % y).abs }).value,
 } };
 /// The value with the other sign.
-ieee_neg: { of: _, value: match of {
+ieee_neg: { holds: _, value: match holds {
     NotANumber    => NotANumber,
     Infinity      => MinusInfinity,
     MinusInfinity => Infinity,
@@ -839,14 +843,14 @@ ieee_neg: { of: _, value: match of {
     x             => 0 - x,
 } };
 /// The value without its sign.
-ieee_abs: { of: _, value: match of {
+ieee_abs: { holds: _, value: match holds {
     MinusZero     => 0,
     MinusInfinity => Infinity,
     x: Number     => x.abs,
     other         => other,
 } };
 /// Whether IEEE writes the value with a minus sign.
-ieee_negative: { of: _, value: match of {
+ieee_negative: { holds: _, value: match holds {
     MinusZero     => true,
     MinusInfinity => true,
     x: Number     => x < 0,
@@ -861,7 +865,7 @@ ieee_signed: { negative: Bool, size: _, value: match [negative, size] {
 } };
 /// The whole number `way` takes of a float's value (Rust's `floor`, `ceil`, `round`); a
 /// number below 0 that becomes 0 becomes -0, and the others are themselves.
-ieee_whole: { of: _, way: "floor" | "ceil" | "round", value: match of {
+ieee_whole: { holds: _, way: "floor" | "ceil" | "round", value: match holds {
     x: Number => (ieee_signed: { negative: x < 0, size: (whole_of: { x, way }).value.abs }).value,
     other     => other,
 } };
@@ -871,15 +875,15 @@ whole_of: { x: Number, way: Str, value: match way {
     _       => x.round,
 } };
 /// The value of a wider format put to the format `to`: its nearest member there.
-ieee_narrow: { of: _, to: BinaryFloats, value: match of {
-    x: Number => (nearest: { of: x, to }).value,
+ieee_narrow: { holds: _, to: BinaryFloats, value: match holds {
+    x: Number => (nearest: { number: x, to }).value,
     other     => other,
 } };
 // A value as `==` and the order see it: -0 is 0.
-ieee_compared: { of: _, value: match of { MinusZero => 0, x => x } };
+ieee_compared: { holds: _, value: match holds { MinusZero => 0, x => x } };
 /// IEEE's `==`: NaN equals nothing, itself included; -0 equals 0; numbers are compared
 /// exactly.
-ieee_eq: { a: _, b: _, value: match [(ieee_compared: { of: a }).value, (ieee_compared: { of: b }).value] {
+ieee_eq: { a: _, b: _, value: match [(ieee_compared: { holds: a }).value, (ieee_compared: { holds: b }).value] {
     [NotANumber, _]                => false,
     [_, NotANumber]                => false,
     [Infinity, Infinity]           => true,
@@ -888,7 +892,7 @@ ieee_eq: { a: _, b: _, value: match [(ieee_compared: { of: a }).value, (ieee_com
     _                              => false,
 } };
 /// IEEE's order: `Unordered` with NaN, the infinities at the ends, numbers exactly.
-ieee_cmp: { a: _, b: _, value: match [(ieee_compared: { of: a }).value, (ieee_compared: { of: b }).value] {
+ieee_cmp: { a: _, b: _, value: match [(ieee_compared: { holds: a }).value, (ieee_compared: { holds: b }).value] {
     [NotANumber, _]                => Unordered,
     [_, NotANumber]                => Unordered,
     [Infinity, Infinity]           => Same,
@@ -903,56 +907,57 @@ ieee_cmp: { a: _, b: _, value: match [(ieee_compared: { of: a }).value, (ieee_co
 /// A float's `display`: the shortest decimal that reads back as the value (Rust's `{}`).
 ///
 /// ```
-/// (float_display_text: { of: 0.1f64.holds, to: binary64 }).text
+/// (float_display_text: { holds: 0.1f64.holds, to: binary64 }).text
 /// ```
-float_display_text: { of: _, to: BinaryFloats, text: match of {
+float_display_text: { holds: _, to: BinaryFloats, text: match holds {
     NotANumber    => "NaN",
     Infinity      => "inf",
     MinusInfinity => "-inf",
     MinusZero     => "-0",
     0             => "0",
     x: Number     => match x < 0 {
-        true  => (join: { parts: ["-", (shortest: { of: 0 - x, to }).text], by: "" }).text,
-        false => (shortest: { of: x, to }).text,
+        true  => (join: { parts: ["-", (shortest: { number: 0 - x, to }).text], by: "" }).text,
+        false => (shortest: { number: x, to }).text,
     },
 } };
 // A float's `repr`: `0.1f64`, `-(0f64)`, and the values that are not numbers spelt out.
-float_repr_text: { of: _, to: BinaryFloats, kind: Str, suffix: Str, text: match of {
-    x: Number             => (join: { parts: [(float_display_text: { of, to }).text, suffix], by: "" }).text,
+float_repr_text: { holds: _, to: BinaryFloats, kind: Str, suffix: Str, text: match holds {
+    x: Number             => (join: { parts: [(float_display_text: { holds, to }).text, suffix], by: "" }).text,
     // `-0f64` is the literal `-0`, which is 0: the value with the other sign is `-(0f64)`
     MinusZero             => (join: { parts: ["-(0", suffix, ")"], by: "" }).text,
     other                 => (join: { parts: ["(", kind, ": { holds: ", other.repr, " })"], by: "" }).text,
 } };
-// The shortest decimal of `of` (a member of `to` above 0) that reads back as it: the fewest
-// significant digits `d` for which one of the two `d`-digit decimals around `of` has `of`
-// as its nearest member, and of two such, the nearer (the one further from 0 if both are as
-// near, as Rust).
-shortest: { of: Number, to: BinaryFloats,
-    e10:    (floor_log: { of, base: 10 }).value,
-    near:   (reads_as: { of, to }).value,
-    d:      (shortest_digits: { of, near, e10, lo: 1, hi: to.shown }).value,
-    choice: (shortest_at: { of, near, e10, d }).choice,
+// The shortest decimal of `number` (a member of `to` above 0) that reads back as it: the fewest
+// significant digits `d` for which one of the two `d`-digit decimals around `number` has
+// `number` as its nearest member, and of two such, the nearer (the one further from 0 if
+// both are as near, as Rust).
+shortest: { number: Number, to: BinaryFloats,
+    e10:    (floor_log: { number, base: 10 }).value,
+    near:   (reads_as: { number, to }).value,
+    d:      (shortest_digits: { number, near, e10, lo: 1, hi: to.shown }).value,
+    choice: (shortest_at: { number, near, e10, d }).choice,
     text:   (decimal_text: { digits: choice, at: e10 - d + 1 }).text,
 };
-// The numbers whose nearest member of `to` is `of` (a member above 0): those from `below`
-// to `above`, the ends among them when `closed`. Each end is halfway to the member next to
-// `of`, and a number halfway goes to the member with the even significand (`nearest`). The
-// member below a power of two is nearer than the one above, but at the least exponent.
-reads_as: { of: Number, to: BinaryFloats,
-    e:     (floor_log: { of: ^of, base: 2 }).value,
+// The numbers whose nearest member of `to` is `number` (a member above 0): those from
+// `below` to `above`, the ends among them when `closed`. Each end is halfway to the
+// member next to `number`, and a number halfway goes to the member with the even
+// significand (`nearest`). The member below a power of two is nearer than the one above,
+// but at the least exponent.
+reads_as: { number: Number, to: BinaryFloats,
+    e:     (floor_log: { number: ^number, base: 2 }).value,
     at:    match e - to.digits + 1 < to.lowest {
         true  => to.lowest,
         false => e - to.digits + 1,
     },
-    unit:  (power: { of: 2, n: at }).value,
-    whole: of / unit,
+    unit:  (power: { base: 2, n: at }).value,
+    whole: number / unit,
     down:  match whole * 2 == to.most and at > to.lowest {
         true  => unit / 2,
         false => unit,
     },
-    value: { below: of - down / 2, above: of + unit / 2, closed: whole % 2 == 0 },
+    value: { below: number - down / 2, above: number + unit / 2, closed: whole % 2 == 0 },
 };
-// whether `y` has `of` as its nearest member, `near` being `of`'s `reads_as`
+// whether `y` has `number` as its nearest member, `near` being `number`'s `reads_as`
 reads_back_as: { y: Number, near: { below: Number, above: Number, closed: Bool },
     value: match near.closed {
         true  => y >= near.below and y <= near.above,
@@ -960,29 +965,29 @@ reads_back_as: { y: Number, near: { below: Number, above: Number, closed: Bool }
     },
 };
 // the fewest digits from `lo` to `hi` (which is enough) that read back
-shortest_digits: { of: Number, near: _, e10: Int, lo: Nat, hi: Nat,
+shortest_digits: { number: Number, near: _, e10: Int, lo: Nat, hi: Nat,
     mid: (lo + hi - (lo + hi) % 2) / 2,
     value: match lo == hi {
         true  => lo,
-        false => match (shortest_at: { of, near, e10, d: mid }).reads_back {
-            true  => (shortest_digits: { of, near, e10, lo, hi: ^mid }).value,
-            false => (shortest_digits: { of, near, e10, lo: ^mid + 1, hi }).value,
+        false => match (shortest_at: { number, near, e10, d: mid }).reads_back {
+            true  => (shortest_digits: { number, near, e10, lo, hi: ^mid }).value,
+            false => (shortest_digits: { number, near, e10, lo: ^mid + 1, hi }).value,
         },
     },
 };
-// the two `d`-digit decimals around `of`, `below` and `below + 1` units of 10^(e10 - d + 1)
-shortest_at: { of: Number, near: _, e10: Int, d: Nat,
-    unit:    (power: { of: 10, n: e10 - d + 1 }).value,
-    below:   (of / unit).floor,
+// the two `d`-digit decimals around `number`, `below` and `below + 1` units of 10^(e10 - d + 1)
+shortest_at: { number: Number, near: _, e10: Int, d: Nat,
+    unit:    (power: { base: 10, n: e10 - d + 1 }).value,
+    below:   (number / unit).floor,
     low:     (reads_back_as: { y: below * unit, near }).value,
     high:    (reads_back_as: { y: (below + 1) * unit, near }).value,
     reads_back: low or high,
     choice:  match [low, high] {
         [true, false] => below,
         [false, true] => below + 1,
-        _             => match of - below * unit < (below + 1) * unit - of {
+        _             => match number - below * unit < (below + 1) * unit - number {
             true  => below,
-            false => match (below + 1) * unit - of < of - below * unit {
+            false => match (below + 1) * unit - number < number - below * unit {
                 true  => below + 1,
                 // exactly halfway: the one further from 0, as Rust's `{}` writes it
                 false => below + 1,
@@ -1141,16 +1146,16 @@ Union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any
         _                    => never,
     } },
     // any other member is the alternatives' members at that key, together
-    self[k: Str: != "id": != "any_of": != "has": != "either"]: (either_all: { of: [a[k] for a in any_of] }).value,
+    self[k: Str: != "id": != "any_of": != "has": != "either"]: (either_all: { sets: [a[k] for a in any_of] }).value,
 };
 /// The sets of a list together, `a | b | …`: what is in one of them. `never` for none.
 ///
 /// ```
-/// (either_all: { of: [1, 2, 3] }).value
+/// (either_all: { sets: [1, 2, 3] }).value
 /// ```
-either_all: { of: List, value: match of {
+either_all: { sets: List, value: match sets {
     []           => never,
-    [s, ..rest]  => s | (either_all: { of: rest }).value,
+    [s, ..rest]  => s | (either_all: { sets: rest }).value,
 } };
 
 // ------------------------------------------------------------------ lists (section 10)
@@ -1419,15 +1424,15 @@ Modular: { has: { x: _, value: match x {
     _                      => false,
 } } };
 /// Everything that may stand after a minus sign, `-x`: the values `x` where `operators.neg`
-/// has a member at `{ of: x }`. As Rust's `Neg`.
+/// has a member at `{ right: x }`. As Rust's `Neg`.
 ///
 /// ```
 /// 3 is Negatable
-/// operators.neg[{ of: 3 }]
+/// operators.neg[{ right: 3 }]
 /// ```
 Negatable: { has: { x: _, value: match x {
     _: Number | F64 | F32  => true,
-    v: Str | Id | List | {} => not (operators.neg[{ of: v }] is None),
+    v: Str | Id | List | {} => not (operators.neg[{ right: v }] is None),
     _                      => false,
 } } };
 /// Everything `==` and `!=` have an answer for with the value on both sides: numbers, texts,
@@ -1589,7 +1594,7 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
 /// ways and through a third. As Rust's `Eq`.
 ///
 /// ```
-/// (holds: { of: texts }).value
+/// (holds: { structure: texts }).value
 /// ```
 Equivalence: { has: { x: _, value: _ }, samples: List,
     laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
@@ -1621,7 +1626,7 @@ AddGroup: AddMonoid: {
 /// amounts of one kind.
 ///
 /// ```
-/// (holds: { of: AbelianGroup: { ..integers } }).value
+/// (holds: { structure: AbelianGroup: { ..integers } }).value
 /// ```
 AbelianGroup: AddGroup: { laws: { add_commutative: true } };
 
@@ -1655,8 +1660,8 @@ EuclideanDomain: IntegralDomain: {
 /// numbers.
 ///
 /// ```
-/// (holds: { of: rationals }).value
-/// (holds: { of: Field: { ..integers } }).broken
+/// (holds: { structure: rationals }).value
+/// (holds: { structure: Field: { ..integers } }).broken
 /// ```
 Field: IntegralDomain: { laws: { div_closed: true, div_inverse: true } };
 /// A `Ring` in order, where adding the same to both sides keeps the order and the product
@@ -1687,7 +1692,7 @@ Lattice: PartialOrder: {
 /// A `Lattice` with a least value `bottom`, a greatest `top`, and `not`.
 ///
 /// ```
-/// (holds: { of: bools }).value
+/// (holds: { structure: bools }).value
 /// ```
 BooleanAlgebra: Lattice: { bottom: _, top: _,
     laws: { lattice_distributive: true, complement: true },
@@ -1712,7 +1717,7 @@ JoinSemilattice: { has: { x: _, value: _ }, samples: List, points: List,
 /// Both: sets that meet and join, as Swift's `SetAlgebra`.
 ///
 /// ```
-/// (holds: { of: spans }).value
+/// (holds: { structure: spans }).value
 /// ```
 SetAlgebra: MeetSemilattice: JoinSemilattice;
 
@@ -1722,17 +1727,17 @@ SetAlgebra: MeetSemilattice: JoinSemilattice;
 /// laws, each once. It is a test on known values, not a proof.
 ///
 /// ```
-/// (holds: { of: integers }).value
-/// (holds: { of: Field: { ..integers } }).broken
+/// (holds: { structure: integers }).value
+/// (holds: { structure: Field: { ..integers } }).broken
 /// ```
-holds: { of: _,
+holds: { structure: _,
     // each try with whether the law held, and the tries where it did not
     tries: [
-        [name, a, b, c, (law: { name, over: of, a, b, c }).value]
-        for name in (data: { of: ^of.laws }).names, a in of.samples, b in of.samples, c in of.samples
+        [name, a, b, c, (law: { name, over: structure, a, b, c }).value]
+        for name in (data: { struct: structure.laws }).names, a in structure.samples, b in structure.samples, c in structure.samples
     ],
     failures: [[name, a, b, c] for [name, a, b, c, false] in tries],
-    broken: [name for (name: in [n for [n, _, _, _] in failures]): _ in of.laws],
+    broken: [name for (name: in [n for [n, _, _, _] in failures]): _ in structure.laws],
     value: failures.len == 0,
 };
 
@@ -1744,7 +1749,7 @@ holds: { of: _,
 /// The exact numbers: an `OrderedField`, and a `EuclideanDomain` by `%`.
 ///
 /// ```
-/// (holds: { of: rationals }).value
+/// (holds: { structure: rationals }).value
 /// ```
 rationals: OrderedField: EuclideanDomain: {
     has: { x: _, value: x is Rational }, zero: 0, one: 1,
@@ -1841,7 +1846,7 @@ Template: { template: Str, values: List, text: Str };
 /// ```
 Html: { content_type: "text/html", template: Str, values: List,
     html: (format: { text: template, with: [
-        match one { number: Number | F64 | F32 => number, _ => (html_part: { of: one }).html }
+        match one { number: Number | F64 | F32 => number, _ => (html_part: { part: one }).html }
         for one in values
     ] }).value,
     display: html };
@@ -1851,29 +1856,29 @@ Html: { content_type: "text/html", template: Str, values: List,
 /// or a `body` holding a `Bool`, an id or a struct that is not `Html` does not build.
 ///
 /// ```
-/// (html_part: { of: ["a<b", 3, Html: f"<br>"] }).html  // => "a&lt;b3<br>"
+/// (html_part: { part: ["a<b", 3, Html: f"<br>"] }).html  // => "a&lt;b3<br>"
 /// ```
-html_part: { of: _, html: Str: match of {
-    words: Str      => (esc: { of: words }).html,
+html_part: { part: _, html: Str: match part {
+    words: Str      => (esc: { text: words }).html,
     number: Number | F64 | F32 => f"{number}",
-    many: List      => (join: { parts: [(html_part: { of: one }).html for one in many], by: "" }).text,
-    other            => (html_text: { of: other }).html,
+    many: List      => (join: { parts: [(html_part: { part: one }).html for one in many], by: "" }).text,
+    other            => (html_text: { markup: other }).html,
 } };
 
 /// What a hole or a `body` reads of an `Html`: that it is one (its `content_type`) and its
 /// text. (Not `Html` itself, whose `html` is worked out from `template` and `values`: a value is
 /// not asked to work it out again to be read.) Given anything else, it has no value.
-html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
+html_text: { markup: { content_type: "text/html", html: Str }, html: markup.html };
 
 /// A text as HTML writes it: `&`, `<`, `>` and `"` escaped. The one definition of escaping:
 /// `html_part` escapes every text that is put into HTML, so no program escapes a text
 /// itself. (Rust writes the four in one pass over the text, `graph_std::text::CharMap`.)
 ///
 /// ```
-/// (esc: { of: "<script>" }).html  // => "&lt;script&gt;"
+/// (esc: { text: "<script>" }).html  // => "&lt;script&gt;"
 /// ```
-esc: { of: Str,
-    amp:  (replace: { text: of,   this: "&", with: "&amp;" }).text_after,
+esc: { text: Str,
+    amp:  (replace: { text,       this: "&", with: "&amp;" }).text_after,
     lt:   (replace: { text: amp,  this: "<", with: "&lt;" }).text_after,
     gt:   (replace: { text: lt,   this: ">", with: "&gt;" }).text_after,
     html: (replace: { text: gt,   this: "\"", with: "&quot;" }).text_after,
@@ -1915,12 +1920,12 @@ every_struct: [k for [k, _] in {}];
 /// its `self`); `names` are their names.
 ///
 /// ```
-/// (data: { of: { a: 1, repr: "x" } }).value
-/// (data: { of: { a: 1, build: { memoize: Recomputed } } }).value
+/// (data: { struct: { a: 1, repr: "x" } }).value
+/// (data: { struct: { a: 1, build: { memoize: Recomputed } } }).value
 /// ```
-data: { of: {},
-    names: [k for [k, false] in [[k, k is notation or k is in postlude.properties or k is in every_struct] for k: _ in of]],
-    value: [[k, w] for (k: in names): w in of],
+data: { struct: {},
+    names: [k for [k, false] in [[k, k is notation or k is in postlude.properties or k is in every_struct] for k: _ in struct]],
+    value: [[k, w] for (k: in names): w in struct],
 };
 
 // A struct is compared where a rule of `operators.eq` is about it (section 9). These two
@@ -1935,7 +1940,7 @@ data: { of: {},
 /// (P: { x: 1, y: 2 }) == (P: { x: 1, y: 2 })
 /// (P: { x: 1, y: 2 }) is Equatable
 /// ```
-equal_by_fields[pair: { left: {}, right: {} }]: (data: { of: pair.left }).value == (data: { of: pair.right }).value;
+equal_by_fields[pair: { left: {}, right: {} }]: (data: { struct: pair.left }).value == (data: { struct: pair.right }).value;
 
 /// Which of two structs comes first, by their data fields one by one, in the order a `for`
 /// walks them: the first field that differs decides. The member at a pair, for a rule of
@@ -1947,29 +1952,29 @@ equal_by_fields[pair: { left: {}, right: {} }]: (data: { of: pair.left }).value 
 /// operators.cmp[pair: { left: P, right: P }]: ordered_by_fields[pair];
 /// (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 })
 /// ```
-ordered_by_fields[pair: { left: {}, right: {} }]: (order: { a: (data: { of: pair.left }).value, b: (data: { of: pair.right }).value }).value;
+ordered_by_fields[pair: { left: {}, right: {} }]: (order: { a: (data: { struct: pair.left }).value, b: (data: { struct: pair.right }).value }).value;
 
 // A struct says what is known about its fields, and nothing about any others (book,
 // "Structs say what is known"). One that says all of its fields is narrowed by a rule over
 // every name: a field whose name is not one of its own is `never`, so it cannot be given.
-// The names are read from the struct given as `of`, so they are written once. `of` is a
-// field of its own, apart from `value`: a rule inside `value` that walked `value` would see
-// every field given to it later as one of its own (the direction of `:` orders what may be
-// said about a field, not which fields the value has).
+// The names are read from the struct given as `fields`, so they are written once.
+// `fields` is a field of its own, apart from `value`: a rule inside `value` that walked
+// `value` would see every field given to it later as one of its own (the direction of `:`
+// orders what may be said about a field, not which fields the value has).
 // Nothing here is provided: a walk, a rule over names and a `match`.
-/// A struct that has the fields of `of` and no others, as `value`: `of` narrowed by a rule
-/// that a member whose name is not in `names` (the names `of` writes, computed ones too) is
-/// `never`. A field given that `of` does not write is refused where it is given, with the
-/// nearest of `names`; reading one is an error, as for any field that is not there.
+/// A struct that has the fields of `fields` and no others, as `value`: `fields` narrowed by a rule
+/// that a member whose name is not in `names` (the names `fields` writes, computed ones too) is
+/// `never`. A field given that `fields` does not write is refused where it is given, with
+/// the nearest of `names`; reading one is an error, as for any field that is not there.
 ///
 /// ```
-/// Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
+/// Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;
 /// p: Point: { x: 1, y: 2 };
 /// p.y
 /// ({ x: 1, y: 2, z: 3 }) is Point
 /// ```
-Closed: { of: {}, names: [n for n: _ in of],
-    value: of: { k: match k { in names => _, _ => never } for k in Str },
+Closed: { fields: {}, names: [n for n: _ in fields],
+    value: fields: { k: match k { in names => _, _ => never } for k in Str },
 };
 
 // ------------------------------------------------------------------ more than one value
@@ -2099,7 +2104,7 @@ same: { a: _, b: _, value: match [a, b] {
         },
     },
     other => match [a, b] {
-        [_: {}, _: {}] => (same: { a: (data: { of: ^a }).value, b: (data: { of: ^b }).value }).value,
+        [_: {}, _: {}] => (same: { a: (data: { struct: ^a }).value, b: (data: { struct: ^b }).value }).value,
         // an id is the same only as itself; two values of different kinds are not the same
         pair => match a {
             _: (Number | F64 | F32 | Str | Bool | {}) => false,
@@ -2203,7 +2208,7 @@ NonAssociative: id;
 ///
 /// `add`, `sub`, `mul`, `div`, `rem`, `neg`, `eq` and `cmp` are what the operators mean: a
 /// table of rules each, keyed by both sides (OPEN_QUESTIONS 139, option C). `a * b` is
-/// `operators.mul[{ left: a, right: b }]`, `-x` is `operators.neg[{ of: x }]`, `a == b` is
+/// `operators.mul[{ left: a, right: b }]`, `-x` is `operators.neg[{ right: x }]`, `a == b` is
 /// `operators.eq[{ left: a, right: b }]` (`!=` its `not`), and `a < b` is whether
 /// `operators.cmp[{ left: a, right: b }]` is `Less` (`<=`: `Less` or `Same`, …). A file adds a
 /// rule for the pairs of sets it knows with a statement about the table, which is one more
@@ -2356,12 +2361,13 @@ operators: {
     /// What `a % b` is.
     rem[pair: NumberPair]: pair.left % pair.right,
     rem[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "rem" }).value,
-    /// What `-x` is: the member at `{ of: x }` (a struct, so that a text is never read as the
-    /// name of a field; a minus sign written straight before a number is part of the number).
-    neg[one: { of: Number }]: 0 - one.of,
-    neg[one: { of: F64 | F32 }]: match one.of {
-        a: F64 => F64: { holds: (ieee_neg: { of: a.holds }).value },
-        a      => F32: { holds: (ieee_neg: { of: a.holds }).value },
+    /// What `-x` is: the member at `{ right: x }`, named for its side of the sign
+    /// (a struct: no text is read as a field's name; a minus sign straight before a number is
+    /// part of it).
+    neg[one: { right: Number }]: 0 - one.right,
+    neg[one: { right: F64 | F32 }]: match one.right {
+        a: F64 => F64: { holds: (ieee_neg: { holds: a.holds }).value },
+        a      => F32: { holds: (ieee_neg: { holds: a.holds }).value },
     },
     /// What `a == b` is (`a != b` is `not (a == b)`): `true` or `false`.
     eq[pair: SameKindPair | IdPair]: pair.left == pair.right,
@@ -2496,8 +2502,8 @@ SyntaxOp: { id, op: Str, left: SyntaxExpr, right: SyntaxExpr, op_place: SyntaxPl
             place: SyntaxPlace };
 /// `[a, b, ..rest]`, `[a, ..xs, b]`: the members written and the lists spread in turn.
 SyntaxList: { id, items: [SyntaxExpr | SyntaxSpread; _], place: SyntaxPlace };
-/// `..xs` among the members of a list: the members of `of`, in turn.
-SyntaxSpread: { id, of: SyntaxPattern };
+/// `..xs` among the members of a list: the members of `list`, in turn.
+SyntaxSpread: { id, list: SyntaxPattern };
 /// `[group; count]`.
 SyntaxRepeated: { id, group: SyntaxExpr, count: SyntaxExpr, place: SyntaxPlace };
 /// `{ … }`: statements, copies and rules, in the order written.

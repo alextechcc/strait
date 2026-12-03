@@ -180,8 +180,8 @@ fn walk<'a>(e: &'a ast::Expr, own: &mut dyn FnMut(&'a ast::Expr) -> bool, out: &
 }
 
 /// The value a watch in a pattern watches, and the other fields it narrows but `old` and
-/// `new` (which say which changes the arm takes, not which value): `of: too_hot` of
-/// `c: Changed: { of: too_hot }`. `None` for a pattern that narrows no `of`.
+/// `new` (which say which changes the arm takes, not which value): `watched: too_hot` of
+/// `c: Changed: { watched: too_hot }`. `None` for a pattern that narrows no `watched`.
 pub fn watch_of(p: &ast::Pattern) -> Option<(&ast::Expr, Vec<String>)> {
     match &p.kind {
         ast::PatternKind::Within { pattern, set } => {
@@ -190,7 +190,7 @@ pub fn watch_of(p: &ast::Pattern) -> Option<(&ast::Expr, Vec<String>)> {
             for part in parts {
                 let ast::ExprKind::Struct { entries } = &part.kind else { continue };
                 let of = entries.iter().find_map(|en| match en {
-                    ast::Entry::Statement(st) if st.left.as_name().is_some_and(|n| n.name == "of") => Some(&st.right),
+                    ast::Entry::Statement(st) if st.left.as_name().is_some_and(|n| n.name == "watched") => Some(&st.right),
                     _ => None,
                 });
                 if let Some(of) = of {
@@ -198,7 +198,7 @@ pub fn watch_of(p: &ast::Pattern) -> Option<(&ast::Expr, Vec<String>)> {
                         .iter()
                         .filter_map(|en| match en {
                             ast::Entry::Statement(st) => match st.left.as_name() {
-                                Some(n) if !["of", "old", "new"].contains(&n.name.as_str()) => Some(format!("{}: {}", n.name, st.right)),
+                                Some(n) if !["watched", "old", "new"].contains(&n.name.as_str()) => Some(format!("{}: {}", n.name, st.right)),
                                 _ => None,
                             },
                             _ => None,

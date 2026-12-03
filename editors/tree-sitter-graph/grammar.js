@@ -104,7 +104,7 @@ module.exports = grammar({
     field_name: $ => seq('.', field('name', choice(reserved('any_word', $.name), $.quoted))),
     parenthesized: $ => seq('(', $._rank_1, ')'),
     list: $ => seq('[', optional(sep1(choice($._rank_1, $.spread))), ']'),
-    spread: $ => seq('..', optional(field('of', $._rank_1))),
+    spread: $ => seq('..', optional(field('list', $._rank_1))),
     repeated: $ => seq('[', sep1(choice($._rank_1, $.spread)), ';', field('count', $._rank_1), ']'),
     walk: $ => choice(
       seq('[', field('body', $._rank_1), 'for', sep1($.clause), ']'),

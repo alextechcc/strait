@@ -10,7 +10,7 @@
 //! - **Commands to the host's things go to the host**: `mute_led` sends `SetLed: { to: volume
 //!   }`, a command (the host's `commands`) to one of its things, so it goes to the host's sink
 //!   with the knob's path; `TooLoud: { to: pager }` goes to `Outputs`.
-//! - **`Changed: { of: volume.muted }`**: `muted` is a flipped `bool`, which changes with every
+//! - **`Changed: { watched: volume.muted }`**: `muted` is a flipped `bool`, which changes with every
 //!   press, so the press's arm sends without comparing. The first look (before any event,
 //!   `old` `None`) sends `SetLed: { on: false }`: `start`, which the host trait has too, and
 //!   the host calls once.
@@ -36,12 +36,12 @@ volume: Knob: {
     muted: [p for p: Pressed in events].len % 2 == 1,
 };
 mute_led: EventHandler: { id,
-    send: match event { c: Changed: { of: volume.muted } => SetLed: { to: volume, on: c.new }, Init => None } };
+    send: match event { c: Changed: { watched: volume.muted } => SetLed: { to: volume, on: c.new }, Init => None } };
 
 TooLoud: { id, level: Int32 };
 pager:   Entity: { id };
 loud: EventHandler: { id,
-    send: match event { Changed: { of: volume.level > 80, new: true } => TooLoud: { to: pager, level: volume.level }, _ => None } };
+    send: match event { Changed: { watched: volume.level > 80, new: true } => TooLoud: { to: pager, level: volume.level }, _ => None } };
 "#;
 
 /// The device library's crate, written by hand once for every program that includes it.

@@ -102,7 +102,7 @@ other fields; `Ev.any_of`; `Ev.id` is `Union`'s.*
 ```graph
 Union: union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any_of] },
                 either: … }: {
-    k: (either_all: { of: [a[k] for a in union.any_of] }).value
+    k: (either_all: { sets: [a[k] for a in union.any_of] }).value
     for k in Str: != "id": != "any_of": != "has": != "either"
 };                                  // graphlang.graph
 Ev: OnClick | OnKey;                // is Union: { any_of: [OnClick, OnKey] }
@@ -154,7 +154,7 @@ w: Within: { lo: 15, hi: 20 };      // both → { lo: 15, hi: 10 }: not Checked,
 must be idempotent, commutative, associative and exact. The prelude's `MeetSemilattice`
 (`both_*`), `JoinSemilattice` (`either_*`) and `SetAlgebra` (both) name them; `holds` tries
 them on `samples`, each made set asked about `points`. `spans`, `spans_apart` and `classes`
-hold; a program that writes `lawful: true: (holds: { of: … }).value` does not build when its
+hold; a program that writes `lawful: true: (holds: { structure: … }).value` does not build when its
 type breaks one, as for the other families.
 
 Other languages: CUE (types and values in one lattice, `&` is the meet, no user-defined
@@ -747,7 +747,7 @@ every event).
   `Html: f"…"` is an `Html`, markup, not a `Str`. So html.graph's `words: Str` arms never take
   an `Html` and `joined_texts` never glues one, with no special case. `Html: { content_type,
   template, values, html, display: html }`, its `html` from `format`.
-- **Elements are written with an f-string**: `Element: e: Html: f"<{e.element}{(attrs_of: { of:
+- **Elements are written with an f-string**: `Element: e: Html: f"<{e.element}{(attrs_of: { el:
   e }).attrs}>{[inside for \"body\": inside in e]}</{e.element}>": { element: Str, … }`
   (`VoidElement` alike). A hole reads `e.element`: the f-string's braces are not the element's.
   With no `value` on `Template`, an element's `value` attribute is its own.
@@ -1443,7 +1443,7 @@ set is empty); `match` splitting a set in order; the leaf kinds (`Rational`, the
 | `numset.rs` | the prelude's `Within`/`Congruent` with `both`/`either`; Rust as the tested fast path |
 | `type: c` and `Sound` | `Checked: { valid_if: c }` |
 | question 93's `.type`, `shape`, `reify`/`reflect` | nothing: a type is read as a value; `file.program` for text |
-| `Closed`'s `of`, `data`'s list of behaviour fields | read the type's fields directly |
+| `Closed`'s `fields`, `data`'s list of behaviour fields | read the type's fields directly |
 | `inspect.rs` (the hover) | `tooling.graph` |
 
 ## 10. Names of sets

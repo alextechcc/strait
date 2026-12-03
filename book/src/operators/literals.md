@@ -7,7 +7,7 @@ each piece of notation is short for.
 | Written | Short for |
 | --- | --- |
 | `a * b` | `operators.mul[{ left: a, right: b }]` |
-| `-x` | `operators.neg[{ of: x }]` |
+| `-x` | `operators.neg[{ right: x }]` |
 | `f"{n} of {total}"` | `Template: { template: "{} of {}", values: [n, total] }`, a `Str` |
 | `1.5` | `(numeral: { text: "1.5" }).value` |
 | `5km` | `(km: { text: "5" }).value`, `km` being the maker whose `suffix` is `"km"` |

@@ -75,7 +75,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
 - **Data and notation.** The fields named `repr` `display` `suffix` back the language's
   notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included, but what every struct has (`self`, the library's `every_struct`). The library's
   `data` gives the pairs a `for` walks that are data:
-  `(data: { of: s }).value`. `same`, `equal_by_fields` and `ordered_by_fields` compare data, and the view writes it.
+  `(data: { struct: s }).value`. `same`, `equal_by_fields` and `ordered_by_fields` compare data, and the view writes it.
 - **Comparing a struct of yours.** `==` and `<` read the prelude's tables `operators.eq` and
   `operators.cmp` at the pair, and no rule of them is about a struct of yours until you add
   one. `equal_by_fields` and `ordered_by_fields` are the members such a rule reads to compare

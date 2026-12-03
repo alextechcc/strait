@@ -39,7 +39,7 @@ fn an_operator_is_the_member_of_its_table_at_the_pair() {
         "4",
     );
     shows("r: operators.mul[{ left: 2, right: 3 }];", "r", "6");
-    shows("x: 5;\nr: operators.neg[{ of: x }];", "r", "-5");
+    shows("x: 5;\nr: operators.neg[{ right: x }];", "r", "-5");
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn minus_before_a_value_reads_neg_at_it() {
     shows("x: 5;\ny: -x;", "y", "-5");
     let src = "\
 V: { x: Rational };
-operators.neg[one: { of: V }]: V: { x: -one.of.x };
+operators.neg[one: { right: V }]: V: { x: -one.right.x };
 v: V: { x: 3 };
 w: -v;
 ";

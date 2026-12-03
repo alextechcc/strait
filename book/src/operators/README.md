@@ -22,12 +22,13 @@ On two numbers the operators do what [Basic syntax](../getting-started/basic-syn
 says. The prelude's rule for them is provided by the compiler: multiplying two numbers
 cannot be written in terms of anything simpler.
 
-A minus sign before a value reads a table too, `operators.neg`, at `{ of: x }`, the one value
-(a struct, so that a text is never read as the name of a field, as `x["name"]` is):
+A minus sign before a value reads a table too, `operators.neg`, at `{ right: x }`: the one
+value, named for the side of the sign it is written on, as a pair's are `left` and `right` (a
+struct, so that a text is never read as the name of a field, as `x["name"]` is):
 
 ```graph
 x:       5;
-minus_x: operators.neg[{ of: x }];  // what -x is short for: -5
+minus_x: operators.neg[{ right: x }];  // what -x is short for: -5
 ```
 
 The prelude's `neg` is the number times -1 for a number. (A minus sign written straight
@@ -69,8 +70,8 @@ v: Vec2: { x: 1, y: 2 };
 w: 3 * v;  // { x: 3, y: 6 }
 ```
 
-`-x` reads `operators.neg` at `{ of: x }`: `operators.neg: { one: Vec2: { x: -one.of.x, y:
--one.of.y } for one in { of: Vec2 } };`.
+`-x` reads `operators.neg` at `{ right: x }`: `operators.neg: { one: Vec2: { x:
+-one.right.x, y: -one.right.y } for one in { right: Vec2 } };`.
 
 - **A pair no rule is about has no answer.** `p + 1` does not build: no rule of
   `operators.add` is about a `Vec2` and a number. Read as a member, `operators.add[{ left: p,

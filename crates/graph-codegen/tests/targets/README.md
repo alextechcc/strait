@@ -408,7 +408,7 @@ target: a cell for `aim`'s `c.target` where the target lends the field.
 `events/` was rewritten to the settled design (TODO.md, "EventHandler", "Out lists, and
 callbacks for what goes outside"; the coordinator's notes of the same day: `HandleEvents` is
 named `EventHandler`; `runs`, `RunDone`, `Start`, `EventMapping`, `EventOnChange` are gone; a
-handler hears a value's changes with `Changed: { of: … }` in its `receive`; since OPEN_QUESTIONS
+handler hears a value's changes with `Changed: { watched: … }` in its `receive`; since OPEN_QUESTIONS
 134, in an arm of its `match event`, and a handler takes the kinds its arms name, or its
 `events` says). Each program is written on `EventHandler` (`event`, `send`, `events`, `state`); `page.rs` and the new
 `knob.rs` are programs that include a library with a `Host`. The section below ("Targets for the
@@ -425,7 +425,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/viewer.rs` | `send` in the arm; `out.read(Read)`; a host implementing `Outputs` by hand |
 | `events/todos.rs` | rows made while running (R1–R4): a `BTreeMap<Place, Row>`, `In::TodosRows(k, RowEvent)` by path with one arm per kind, `done` a flipped `bool`, a deleted row dropped; places from 0, one per event handed in; generated |
 | `events/http.rs` | a `to` chosen at run time is the method's first argument (`reply(to, Reply)`) |
-| `events/timer.rs` | `Changed: { of: garage.state }`: compared in the arm that can change it, nothing stored; the first look is `start` (`StopTimer`) |
+| `events/timer.rs` | `Changed: { watched: garage.state }`: compared in the arm that can change it, nothing stored; the first look is `start` (`StopTimer`) |
 | `events/alarm.rs` | two `Changed`s on `f64` tests, each compared on its own; a change into a list inside |
 | `events/router.rs` | forwarding to an `Entity` chosen at run time: a direct update or an `Outputs` method |
 | `events/search.rs` | rates on `EventHandler`; the clock's `Tick` back into `In::Search(Tick)` |
@@ -447,7 +447,7 @@ H1. **`In`, typed by path through ids.** One variant per thing that hears events
     the path is carried first (`TodosRows(Place, RowEvent)`). The variant carries what the
     thing hears: one kind's struct (a unit struct for a kind with no fields: `In::Counter(
     OnClick)`), a choice an `enum` named for its owner (`DoorEvent`), `Event` for every kind.
-    `Changed: { of: … }` among what a handler takes is delivered inside and is no part of `In`.
+    `Changed: { watched: … }` among what a handler takes is delivered inside and is no part of `In`.
 H2. **A kind is a struct**, a unit struct when it has no fields; in a choice's `enum` a kind
     with no fields is a unit variant. A kind declared by a library with a Rust side (a
     `Host`) is that crate's type, next to its trait (`graph_html::app::Click`,
@@ -470,7 +470,7 @@ H4. **`new` is the program before any event**, a `const fn` where every kept val
     each command with the path of the thing it is sent to (empty: the host itself).
 H5. **What is kept** is N3's keep policy, read on `events` (`events.len` a count, a
     `match event` the value it gives, `state` a step in place).
-H6. **`Changed: { of: v }`**: `v` is worked out at the start of each arm that can change it
+H6. **`Changed: { watched: v }`**: `v` is worked out at the start of each arm that can change it
     (from what is kept: nothing is stored for it, since after every `handle` the handler
     has seen the value as it is), compared after the arm's updates, and the change goes
     straight into the handler's update: its `match` on `event`, `old` and `new` the two
@@ -654,7 +654,7 @@ T4. **What is inside an element is one part when every node there is known by a 
     (`use graph_html::patch::Step;`) and sends through one closure, every path from its
     element's (`at(&[Step::Key("foot".into())])`).
 T5. **Choices of known values are worked out as choices.** A `match` on a value a `match` chooses
-    among known values matches each (`spaced: { of }` on `match left { 0 => "…", _ => "…" }`); a
+    among known values matches each (`spaced: { words }` on `match left { 0 => "…", _ => "…" }`); a
     format of known values and one such choice is the choice of the texts (`classes`' `text`: one
     `match left { 0 => "btn join-item tm-all btn-success", _ => "btn join-item tm-all" }`); an arm
     of a `match` on the same value takes the same arm; such a choice compared with a known value

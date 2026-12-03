@@ -4,8 +4,8 @@
 //!
 //! A struct is needed (`need_struct`) each time a field of it is read with `.`, and a struct
 //! that is needed has every field worked out (section 3, `strict.rs`). Narrowing makes a new
-//! struct value each time it is written (`render: { of: card }` in two places, `replace & {
-//! text: name, … }` for every name, `esc & { of: words }` for the same words again), so the
+//! struct value each time it is written (`render: { view: card }` in two places, `replace & {
+//! text: name, … }` for every name, `esc & { text: words }` for the same words again), so the
 //! same fields were worked out again for each. Here a struct value, the first time it is
 //! needed, is given a key: the definitions it is made of and the values it is given. When a
 //! value with the same key was needed before, that value is used instead, and nothing is
@@ -16,7 +16,7 @@
 //! - a literal that mentions no name of the place it is written (no field of a struct around
 //!   it, no name an arm made): it is the same set wherever it is made, so it is known by its
 //!   place in the source (as in `strict.rs`, "once per definition");
-//! - a literal that does mention such names and only gives fields (`{ text: of, this: "&" }`:
+//! - a literal that does mention such names and only gives fields (`{ text: amp, this: "<" }`:
 //!   statements `name: …`, no conditions, no `..`): what it says is the values of those
 //!   fields, so it is known by them (the struct's own fields, which are those values met with
 //!   what the other pieces say);

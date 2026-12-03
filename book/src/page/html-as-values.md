@@ -60,7 +60,7 @@ Html: {
         with: [
             match one {
                 number: Number | F64 | F32 => number,
-                _ => (html_part: { of: one }).html,
+                _ => (html_part: { part: one }).html,
             }
             for one in values
         ],
@@ -69,19 +69,19 @@ Html: {
 };
 
 html_part: {
-    of: _,
-    html: Str: match of {
-        words: Str => (esc: { of: words }).html,
+    part: _,
+    html: Str: match part {
+        words: Str => (esc: { text: words }).html,
         number: Number | F64 | F32 => f"{number}",
         many: List => (join: {
-            parts: [(html_part: { of: one }).html for one in many],
+            parts: [(html_part: { part: one }).html for one in many],
             by:    "",
         }).text,
-        other => (html_text: { of: other }).html,
+        other => (html_text: { markup: other }).html,
     },
 };
 
-html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
+html_text: { markup: { content_type: "text/html", html: Str }, html: markup.html };
 ```
 
 A hole is filled as HTML fills it: a text escaped, a number written, an `Html` put in as its
@@ -95,7 +95,7 @@ tags, with holes for its name, its attributes and what is inside it. (An `f"…"
 ```graph
 Element: Html: {
     element: Str,
-    self:    f"<{element}{(attrs_of: { of: ^self }).attrs}>{[inside for \"body\": inside in self]}</{element}>",
+    self:    f"<{element}{(attrs_of: { el: ^self }).attrs}>{[inside for \"body\": inside in self]}</{element}>",
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes;
 

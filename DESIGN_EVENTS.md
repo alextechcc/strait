@@ -33,7 +33,8 @@ back, a timer's tick.
 | a channel | a **topic**: a list of events made at a statement, nobody narrows it, read by whoever reads it |
 | state | `history[1]`, the handler one event ago; `Recurrence`, a value step by step over any list |
 | sending | `send`: what this step sends (an event, `None`, a list); `sent`, every event sent, newest first |
-| watching | `Changed: { of: value }` in `receive`: a step each time the value changed |
+| watching | `Changed: { watched: value }` in `receive`: a step each time the value
+changed |
 | the page | `BrowserPage`: an `EventHandler` that watches each part of its view and sends what changed |
 
 You write `receive` and `send`; you read `received` and `sent`. Both lists only grow at the
@@ -93,8 +94,8 @@ EventHandler: h: {
 };
 
 // ---- watching a value
-/// The kind a handler hears to watch a value, by narrowing `of` in its `receive`.
-Changed: { id, of: _, old: _, new: _ };
+/// The kind a handler hears to watch a value, by narrowing `watched` in its `receive`.
+Changed: { id, watched: _, old: _, new: _ };
 
 // ---- rates: which members of a list pass, as lists of their own
 Debounced: EventHandler: { id: id[0], list, ms,  // hears the clock's Ticks
@@ -133,7 +134,7 @@ kind `Connected: { id, conn: Id }`, and the commands.
 | input | `received` when nobody narrows it: the runtime narrows such a list to the events sent to the handler. |
 | topic | A list of events made at a statement, nobody narrows it: `notices: [Notice; _]`. |
 | `steps`, `history` | What a handler steps over (`received`, or what its rate leaves), and the handler after each step, newest first. |
-| `Changed` | What it says: a value changed, with `of`, `old` and `new`. An ordinary kind of the library. |
+| `Changed` | What it says: a value changed, with `watched`, `old` and `new`. An ordinary kind of the library. |
 | `Recurrence` | A value defined step by step from its earlier steps, over any list. |
 | `place` | Where an event is in the whole run: given as it arrives, never changes. |
 
@@ -142,7 +143,7 @@ Gone, and why:
 - **`EventMapping`** (`each`, `event`, `send`): an `EventHandler` whose `received` is
   narrowed to that list; its rates are the same fields on `EventHandler`.
 - **`EventOnChange`** (`value`, `was`, `becomes`, `send`): inside a handler, `match
-  [history[1].x, x]` in its `send`; watching a value, `Changed: { of: value }` in a handler's
+  [history[1].x, x]` in its `send`; watching a value, `Changed: { watched: value }` in a handler's
   `receive`, with "which changes matter" as patterns in `send`.
 - **`Start`, `start`**: the `None` arm of `receive`; each handler looks once before any event.
 - **`runs`, `RunDone`**: the runtime looks at watched values once everything is handled, with
@@ -301,11 +302,11 @@ when wanted: `quiet: 300` (once `received` has been quiet that many ms; `receive
 `at_most: 50` (at most one each that many ms, by the events' own `time_ms`), `in_groups_of:
 10` (once each that many events; `receive` the group, newest first). One rate a handler.
 
-**Watching a value.** A handler subscribes by putting a `Changed` with `of` narrowed into its
+**Watching a value.** A handler subscribes by putting a `Changed` with `watched` narrowed into its
 `receive`:
 
 ```graph
-alarm: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }), send: match receive {
+alarm: EventHandler: { id, receive: None | (Changed: { watched: room.value > 30 }), send: match receive {
     Changed: { new: true }  => TooHot: { to: pager },
     Changed: { new: false } => Cooled: { to: pager },
     _                       => None,
@@ -313,13 +314,13 @@ alarm: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }), s
 ```
 
 Once an event and everything it caused are handled, the runtime looks at each value watched,
-and when it differs from what it was at the last look it adds `Changed: { of, old, new }`
+and when it differs from what it was at the last look it adds `Changed: { watched, old, new }`
 (plus any other fields the subscription narrowed, such as a page's `at`) to that handler's
 `received`; `old` is `None` at the first look. **This is all the runtime provides
-for watching: a step when a watched value changed, found by structure** (a `Changed` with `of`
+for watching: a step when a watched value changed, found by structure** (a `Changed` with `watched`
 narrowed in a `receive`), never by names. Which changes matter are patterns in `send`. A
 watcher has an input, so it needs an `id`. `A | B: { … }` reads as `(A | B): { … }`, so a
-handler that hears its own events too writes `receive: None | Tick | (Changed: { of: garage.state })`.
+handler that hears its own events too writes `receive: None | Tick | (Changed: { watched: garage.state })`.
 
 **A run** is one handed-in event and everything it causes:
 
@@ -499,7 +500,7 @@ StartTimer: { id, every_ms: Int64 };   // to clock; Ticks go to whoever started 
 StopTimer:  { id };
 
 garage: Door: { id };
-timer:  EventHandler: { id, receive: None | Tick | (Changed: { of: garage.state }), send: match receive {
+timer:  EventHandler: { id, receive: None | Tick | (Changed: { watched: garage.state }), send: match receive {
     Changed: { new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
     Changed: { new: Closed } => StopTimer: { to: clock },
     _                        => None,
@@ -524,7 +525,7 @@ A value shown on the page is a component: `Counter: EventHandler: Component: { �
 TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
-alarm: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }), send: match receive {
+alarm: EventHandler: { id, receive: None | (Changed: { watched: room.value > 30 }), send: match receive {
     Changed: { new: true }  => TooHot: { to: pager },
     Changed: { new: false } => Cooled: { to: pager },
     _                       => None,
@@ -532,7 +533,7 @@ alarm: EventHandler: { id, receive: None | (Changed: { of: room.value > 30 }), s
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];                          // this program's topic holds door moves
-door_log:  EventHandler: { id, receive: None | (Changed: { of: front_door.state }), send: match receive {
+door_log:  EventHandler: { id, receive: None | (Changed: { watched: front_door.state }), send: match receive {
     c: Changed => DoorMoved: { to: notices, old: c.old, new: c.new },
     _          => None,
 } };
@@ -916,9 +917,9 @@ btn: button: {
     color: "default", size: "md", look: "default", more_classes: [],
     color is Color: true, size is Size: true, look is Look: true,
     class: ["btn",
-        (variant: { name: "btn", of: color }).class,
-        (variant: { name: "btn", of: size }).class,
-        (variant: { name: "btn", of: look }).class,
+        (variant: { name: "btn", choice: color }).class,
+        (variant: { name: "btn", choice: size }).class,
+        (variant: { name: "btn", choice: look }).class,
         ..more_classes],
 };
 // with include "htmx.graph", hx_post is well known; without it, x_attrs: { hx_post: "/save" }
@@ -1000,7 +1001,7 @@ from every program; the rules, as built:
   inside it, `answer: EventHandler: { … }`, whose `event` is its own): `Click`, a kind narrowed
   (`k: KeyDown: { key: "Enter" }` takes only those keys, and the browser is asked for only
   those: `LISTEN`'s `only`), a choice (`e: Push | Lock | Unlock => …`), a watch (`c: Changed:
-  { of: too_hot }`). `_` and `Init` name nothing it takes. `graph_compiler::book::takes` finds
+  { watched: too_hot }`). `_` and `Init` name nothing it takes. `graph_compiler::book::takes` finds
   the arms in the text, for the evaluator (`inputs.rs`, `hearing`) and the generator
   (`events.rs`, `takes`) alike. That set is what the runtime refuses others by
   (`E-EVENTS-REFUSED`), what the browser forwards, and the generator's `In` (a kind, or an
@@ -1017,17 +1018,17 @@ from every program; the rules, as built:
   alarms`) takes what that list holds, as before. Decided here as the coordinator recommended.
 - **Several `match event`s** take what they name together; each must still cover every event
   the value takes (`_ => state.label`), as any `match` must.
-- **Watches**: `c: Changed: { of: too_hot }` in an arm names that watch. In an arm the `of` of
+- **Watches**: `c: Changed: { watched: too_hot }` in an arm names that watch. In an arm the `watched` of
   a watch says which value is watched and is no test (a change is about the value as it was at
   its step, and the arm takes every change of it; `matching.rs`, `within_set`,
   `events::watch_in_pattern`); the other fields it narrows are tested (`new: true`). A value
   that watches two values tells their changes apart by a field each watch narrows (`which:
   "a"`, carried by each change as `at` is for the page's parts); two watches told apart by
   nothing are `E-EVENT-KIND`. The generator knows which watch it delivers (`watching`), so the
-  arm's `of` is decided when compiling there too.
+  arm's `watched` is decided when compiling there too.
 - **Topics read with `in`**: `receive: in parts` (the page's watches) is the page's arm `c: in
   parts => …`: a set made of a list is its members, each a watch, so the arm names every part
-  the page watches, and takes the change of each (its `of` no test, its `at` and `part` tested,
+  the page watches, and takes the change of each (its `watched` no test, its `at` and `part` tested,
   `matching.rs`, `watches_in_pattern`). Written as the set of `events` instead (`events: [in
   parts; _]`), the parts were worked out wherever `events` was, the thermostat's page read
   `hall` before its steps could be told apart, and Events 7 did not build. A value may still
@@ -1045,9 +1046,9 @@ from every program; the rules, as built:
   steps`, the keep policy (`Reads`) read every `match event` as a read of any step, and the
   things that match their events kept every event; the newest step written out is a read one
   deep, as `state` is two.)
-- **Watches and `of`** (OPEN_QUESTIONS 142): an arm's `of` is still no test (the rule above).
+- **Watches and `watched`** (OPEN_QUESTIONS 142): an arm's `watched` is still no test (the rule above).
   Testing it soundly needs a watch's identity decided when the program is written; the
-  recommendation taken is a kind per watch, named by the program (`HotChanged: Changed: { of:
+  recommendation taken is a kind per watch, named by the program (`HotChanged: Changed: { watched:
   hot }`, arms naming `HotChanged: { new: true }`), not built yet: it changes generated Rust and
   wants question 136 A.
 - **`to` stays** (136 C, corrected): `TooHot: { to: pager }` goes to the pager; an event with

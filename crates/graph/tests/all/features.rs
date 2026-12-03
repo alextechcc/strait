@@ -262,9 +262,9 @@ fn errors_reach_the_user_as_compile_errors() {
 /// now a map made with a `for` in braces (section 7), `.keys`, a range, a part of a list,
 /// and `get` (section 10). `dissoc` has no counterpart in the book.
 const SUMMARY: &str = "summary: { prices: { apple: Int32, pear: Int32 }, n: UInt8, extra: Str,
-    doubled: { k: p * 2 for [k, p] in (data: { of: prices }).value },
-    total:   [v for [_, v] in (data: { of: doubled }).value].sum,
-    names:   (data: { of: prices }).names,
+    doubled: { k: p * 2 for [k, p] in (data: { struct: prices }).value },
+    total:   [v for [_, v] in (data: { struct: doubled }).value].sum,
+    names:   (data: { struct: prices }).names,
 };";
 
 #[test]
@@ -516,7 +516,7 @@ fn types_come_in_any_order() {
 mod rust_functions {
     graph::graph! {
         extern first_n: fn (Int32) => [Int32; _] = crate::features::first_n;
-        count: { k: Int32, value: (first_n: { of: [k] }).value.len };
+        count: { k: Int32, value: (first_n: { inputs: [k] }).value.len };
         count.build.visible: true;
     }
 }

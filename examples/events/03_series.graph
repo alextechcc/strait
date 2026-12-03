@@ -90,7 +90,7 @@ moves: [Moved; _];
 front_moves: EventHandler: {
     id,
     send: match event {
-        c: Changed: { of: front_door.status } => Moved: {
+        c: Changed: { watched: front_door.status } => Moved: {
             to:   moves,
             door: "front",
             old:  c.old,
@@ -102,7 +102,7 @@ front_moves: EventHandler: {
 back_moves: EventHandler: {
     id,
     send: match event {
-        c: Changed: { of: back_door.status } => Moved: {
+        c: Changed: { watched: back_door.status } => Moved: {
             to:   moves,
             door: "back",
             old:  c.old,

@@ -29,7 +29,7 @@ Draw:    { id, previous: Str | None, text: Str };
 screen: EventHandler: {
     id,
     send: match event {
-        c: Changed: { of: sensor.current } => Draw: {
+        c: Changed: { watched: sensor.current } => Draw: {
             to: display,
             previous: match c.old {
                 None       => None,

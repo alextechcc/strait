@@ -15,11 +15,11 @@ fn expand(src: &str) -> String {
 }
 
 const SHAPES: &str = "
-    Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
+    Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;
     norm: { p: Point, n: p.x * p.x + p.y * p.y };
     total: { ps: [Point; _], n: [p.x + p.y for p in ps].sum };
-    Circle: (Closed: { of: { r: Int32 } }).value;
-    Square: (Closed: { of: { side: Int32 } }).value;
+    Circle: (Closed: { fields: { r: Int32 } }).value;
+    Square: (Closed: { fields: { side: Int32 } }).value;
     area: { shape: Circle | Square, value: match shape {
         c: Circle => c.r * c.r * 3,
         s: Square => s.side * s.side,
@@ -28,11 +28,11 @@ const SHAPES: &str = "
 
 mod shapes {
     graph::graph! {
-        Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
+        Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;
         norm: { p: Point, n: p.x * p.x + p.y * p.y };
         total: { ps: [Point; _], n: [p.x + p.y for p in ps].sum };
-        Circle: (Closed: { of: { r: Int32 } }).value;
-        Square: (Closed: { of: { side: Int32 } }).value;
+        Circle: (Closed: { fields: { r: Int32 } }).value;
+        Square: (Closed: { fields: { side: Int32 } }).value;
         area: { shape: Circle | Square, value: match shape {
             c: Circle => c.r * c.r * 3,
             s: Square => s.side * s.side,
@@ -78,7 +78,7 @@ fn the_evaluator_and_rust_agree() {
 mod badge {
     graph::graph! {
         include "../graph-html/html.graph";
-        Badge: (Closed: { of: Component: { label: Str, view: span: { class: "badge", body: label } } }).value;
+        Badge: (Closed: { fields: Component: { label: Str, view: span: { class: "badge", body: label } } }).value;
         card: { label: Str, page: (div: { body: [Badge: { label }] }).html };
         card.build.visible: true;
     }
@@ -89,7 +89,7 @@ fn a_component_narrowed_by_closed_writes_what_the_evaluator_writes() {
     let html = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph-html/html.graph");
     let src = format!(
         "include {html:?};\n\
-         Badge: (Closed: {{ of: Component: {{ label: Str, view: span: {{ class: \"badge\", body: label }} }} }}).value;\n\
+         Badge: (Closed: {{ fields: Component: {{ label: Str, view: span: {{ class: \"badge\", body: label }} }} }}).value;\n\
          card: {{ label: Str, page: (div: {{ body: [Badge: {{ label }}] }}).html }};\n\
          v: (card: {{ label: \"a<b\" }}).page;"
     );

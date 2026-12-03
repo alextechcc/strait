@@ -15,14 +15,14 @@ alerts: EventHandler: Component: {
 too_hot: EventHandler: {
     id,
     send: match event {
-        Changed: { of: room.temperature > 22, old: false, new: true } => TooHot: { to: alerts },
+        Changed: { watched: room.temperature > 22, old: false, new: true } => TooHot: { to: alerts },
         _ => None,
     },
 };
 changes: EventHandler: Component: {
     id,
     view: p: { body: match event {
-        c: Changed: { of: room.temperature } => f"was {c.old or \"nothing\"}, now {c.new}",
+        c: Changed: { watched: room.temperature } => f"was {c.old or \"nothing\"}, now {c.new}",
         Init       => "",
     } },
 };

@@ -6,9 +6,9 @@ volume: Knob: {
     muted: [p for p: Pressed in events].len % 2 == 1,
 };
 mute_led: EventHandler: { id,
-    send: match event { c: Changed: { of: volume.muted } => SetLed: { to: volume, on: c.new }, Init => None } };
+    send: match event { c: Changed: { watched: volume.muted } => SetLed: { to: volume, on: c.new }, Init => None } };
 
 TooLoud: { id, level: Int32 };
 pager:   Entity: { id };
 loud: EventHandler: { id,
-    send: match event { Changed: { of: volume.level > 80, new: true } => TooLoud: { to: pager, level: volume.level }, _ => None } };
+    send: match event { Changed: { watched: volume.level > 80, new: true } => TooLoud: { to: pager, level: volume.level }, _ => None } };

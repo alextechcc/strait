@@ -111,7 +111,7 @@ pub const FORMS: &[(&str, &[(&str, Holds)])] = &[
     ("PatternTest", &[("value", V), ("pattern", V), ("place", P)]),
     ("Op", &[("op", V), ("left", V), ("right", V), ("op_place", P), ("place", P)]),
     ("List", &[("items", V), ("place", P)]),
-    ("Spread", &[("of", V)]),
+    ("Spread", &[("list", V)]),
     ("Repeated", &[("group", V), ("count", V), ("place", P)]),
     ("Braces", &[("entries", V), ("place", P)]),
     ("Copy", &[("from", V), ("place", P)]),
@@ -320,7 +320,7 @@ impl Enc {
             PatternKind::List { items, rest } => {
                 let mut out: Vec<Data> = items.iter().map(|i| self.pattern(i)).collect::<ER<_>>()?;
                 if let Some(r) = rest {
-                    out.push(node("Spread", vec![("of", self.pattern(r)?)]));
+                    out.push(node("Spread", vec![("list", self.pattern(r)?)]));
                 }
                 node("ListPattern", vec![("items", Data::List(out)), ("place", place)])
             }
@@ -329,7 +329,7 @@ impl Enc {
                     .iter()
                     .map(|pt| match pt {
                         Part::One(x) => self.pattern(x),
-                        Part::Spread(x) => Ok(node("Spread", vec![("of", self.pattern(x)?)])),
+                        Part::Spread(x) => Ok(node("Spread", vec![("list", self.pattern(x)?)])),
                     })
                     .collect::<ER<_>>()?;
                 node("ListPattern", vec![("items", Data::List(out)), ("place", place)])
@@ -435,7 +435,7 @@ impl Enc {
             ExprKind::List { items, rest } => {
                 let Data::List(mut out) = self.exprs(items)? else { unreachable!() };
                 if let Some(r) = rest {
-                    out.push(node("Spread", vec![("of", self.expr(r)?)]));
+                    out.push(node("Spread", vec![("list", self.expr(r)?)]));
                 }
                 node("List", vec![("items", Data::List(out)), ("place", place)])
             }
@@ -444,7 +444,7 @@ impl Enc {
                     .iter()
                     .map(|pt| match pt {
                         Part::One(e) => self.expr(e),
-                        Part::Spread(e) => Ok(node("Spread", vec![("of", self.expr(e)?)])),
+                        Part::Spread(e) => Ok(node("Spread", vec![("list", self.expr(e)?)])),
                     })
                     .collect::<ER<_>>()?;
                 node("List", vec![("items", Data::List(out)), ("place", place)])
@@ -784,7 +784,7 @@ fn as_list(d: &Data) -> DR<&[Data]> {
 
 fn spread_of(d: &Data) -> Option<&Data> {
     match d {
-        Data::Node("Spread", _) => d.get("of"),
+        Data::Node("Spread", _) => d.get("list"),
         _ => None,
     }
 }

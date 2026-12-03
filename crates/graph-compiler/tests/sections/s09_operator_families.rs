@@ -14,7 +14,7 @@ Vec2Pair: { left: Vec2, right: Vec2 };
 operators.eq[pair: Vec2Pair]: equal_by_fields[pair];
 operators.add[pair: Vec2Pair]: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y };
 operators.sub[pair: Vec2Pair]: Vec2: { x: pair.left.x - pair.right.x, y: pair.left.y - pair.right.y };
-operators.neg[one: { of: Vec2 }]: Vec2: { x: -one.of.x, y: -one.of.y };
+operators.neg[one: { right: Vec2 }]: Vec2: { x: -one.right.x, y: -one.right.y };
 operators.mul[pair: { left: Rational, right: Vec2 }]: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y };
 operators.mul[pair: { left: Vec2, right: Rational }]: Vec2: { x: pair.right * pair.left.x, y: pair.right * pair.left.y };
 p: Vec2: { x: 1, y: 2 };
@@ -93,10 +93,10 @@ fn an_operator_on_any_value_of_a_family_is_not_built_yet() {
 #[test]
 fn a_minus_sign_reads_neg() {
     shows(&format!("{VEC2}r: (-p).x;"), "r", "-1");
-    shows(&format!("{VEC2}r: operators.neg[{{ of: p }}].y;"), "r", "-2");
+    shows(&format!("{VEC2}r: operators.neg[{{ right: p }}].y;"), "r", "-2");
     // the prelude's rule for a number is the language's own
     shows("x: 5;\nr: -x;", "r", "-5");
-    shows("r: operators.neg[{ of: 3 }];", "r", "-3");
+    shows("r: operators.neg[{ right: 3 }];", "r", "-3");
     shows("r: -(2.5f64);", "r", "-2.5f64");
     // no rule of `neg` is about a struct until one is written, whatever `mul` says
     let scaled = "S: { n: Rational };
@@ -129,14 +129,14 @@ fn a_law_is_tried_on_three_values() {
 #[test]
 fn the_sets_of_the_prelude_keep_the_laws_of_their_families() {
     for s in ["rationals", "integers", "naturals", "bools", "texts"] {
-        holds(&format!("ok: (holds: {{ of: {s} }}).value;"), "ok");
-        shows(&format!("r: (holds: {{ of: {s} }}).broken;"), "r", "[]");
+        holds(&format!("ok: (holds: {{ structure: {s} }}).value;"), "ok");
+        shows(&format!("r: (holds: {{ structure: {s} }}).broken;"), "r", "[]");
     }
 }
 
 #[test]
 fn a_family_is_the_laws_of_the_families_it_is_built_from() {
-    let names = |s: &str| value(&format!("r: (data: {{ of: {s}.laws }}).names;"), "r");
+    let names = |s: &str| value(&format!("r: (data: {{ struct: {s}.laws }}).names;"), "r");
     assert_eq!(
         names("AddMonoid"),
         r#"["add_associative", "add_closed", "add_identity", "eq_reflexive", "eq_symmetric", "eq_transitive"]"#
@@ -156,20 +156,20 @@ fn a_family_is_the_laws_of_the_families_it_is_built_from() {
 #[test]
 fn what_a_set_is_not_is_the_laws_it_breaks() {
     // 1 / 2 is not whole
-    shows("r: (holds: { of: Field: { ..integers } }).broken;", "r", r#"["div_closed"]"#);
+    shows("r: (holds: { structure: Field: { ..integers } }).broken;", "r", r#"["div_closed"]"#);
     shows(
-        "r: (holds: { of: Field: { ..integers } }).failures[0];",
+        "r: (holds: { structure: Field: { ..integers } }).failures[0];",
         "r",
         r#"["div_closed", -7, 2, -7]"#,
     );
     // -2 and 2 - 7 are below 0
     shows(
-        "r: (holds: { of: Ring: { ..naturals } }).broken;",
+        "r: (holds: { structure: Ring: { ..naturals } }).broken;",
         "r",
         r#"["neg_closed", "sub_closed"]"#,
     );
     // a text has no `add` at all: that is not a broken law, the program does not build
-    fails("r: (holds: { of: AddMonoid: { ..texts, zero: \"\" } }).value;", "r");
+    fails("r: (holds: { structure: AddMonoid: { ..texts, zero: \"\" } }).value;", "r");
 }
 
 #[test]
@@ -179,14 +179,14 @@ fn a_float_is_in_no_family() {
     samples: [0.1f64, 0.2f64, 0.3f64],
 };\n";
     shows(
-        &format!("{floats}r: (holds: {{ of: floats }}).broken;"),
+        &format!("{floats}r: (holds: {{ structure: floats }}).broken;"),
         "r",
         r#"["add_associative", "distributive", "mul_associative"]"#,
     );
     // the float that is not a number is not equal to itself
     let nan = "nan: 0f64 / 0f64;
 floats: Equivalence: { has: { x: _, value: x is F64 }, samples: [nan, 1f64] };\n";
-    shows(&format!("{nan}r: (holds: {{ of: floats }}).broken;"), "r", r#"["eq_reflexive"]"#);
+    shows(&format!("{nan}r: (holds: {{ structure: floats }}).broken;"), "r", r#"["eq_reflexive"]"#);
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn a_sized_set_is_in_no_family() {
     samples: [2147483647, 1, 0],
 };\n";
     shows(
-        &format!("{src}r: (holds: {{ of: int32s }}).broken;"),
+        &format!("{src}r: (holds: {{ structure: int32s }}).broken;"),
         "r",
         r#"["add_closed", "mul_closed"]"#,
     );
@@ -208,9 +208,9 @@ fn a_sized_set_is_in_no_family() {
 #[test]
 fn a_struct_of_the_program_joins_a_family() {
     let src = vectors("AbelianGroup");
-    holds(&format!("{src}ok: (holds: {{ of: vectors }}).value;"), "ok");
+    holds(&format!("{src}ok: (holds: {{ structure: vectors }}).value;"), "ok");
     // and the laws can be part of the program
-    builds(&format!("{src}lawful: true: (holds: {{ of: vectors }}).value;"));
+    builds(&format!("{src}lawful: true: (holds: {{ structure: vectors }}).value;"));
 }
 
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
@@ -222,7 +222,7 @@ mod slow {
     fn vectors_are_a_vector_space_over_the_exact_numbers() {
         let _alone = crate::support::alone();
         let src = vectors("VectorSpace");
-        shows(&format!("{src}r: (holds: {{ of: vectors }}).broken;"), "r", "[]");
+        shows(&format!("{src}r: (holds: {{ structure: vectors }}).broken;"), "r", "[]");
     }
 
     #[test]
@@ -243,7 +243,7 @@ mod slow {
 ",
             units()
         );
-        shows(&format!("{src}r: (holds: {{ of: lengths }}).broken;"), "r", "[]");
+        shows(&format!("{src}r: (holds: {{ structure: lengths }}).broken;"), "r", "[]");
     }
 }
 
@@ -252,11 +252,11 @@ fn a_broken_law_is_found_and_may_stop_the_program() {
     // `sub` forgot its minus sign on `y`
     let src = vectors("AbelianGroup").replace("y: pair.left.y - pair.right.y", "y: pair.left.y + pair.right.y");
     shows(
-        &format!("{src}r: (holds: {{ of: vectors }}).broken;"),
+        &format!("{src}r: (holds: {{ structure: vectors }}).broken;"),
         "r",
         r#"["sub_adds_opposite"]"#,
     );
-    does_not_build(&format!("{src}lawful: true: (holds: {{ of: vectors }}).value;"));
+    does_not_build(&format!("{src}lawful: true: (holds: {{ structure: vectors }}).value;"));
 }
 
 // ---------------------------------------------------------------- quantities
@@ -289,7 +289,7 @@ fn temperatures_in_units_with_an_offset_are_not_a_group() {
         units()
     );
     shows(
-        &format!("{src}r: (holds: {{ of: temperatures }}).broken;"),
+        &format!("{src}r: (holds: {{ structure: temperatures }}).broken;"),
         "r",
         r#"["add_associative", "add_commutative", "add_identity", "neg_inverse", "sub_adds_opposite"]"#,
     );

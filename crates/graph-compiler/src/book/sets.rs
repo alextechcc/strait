@@ -777,7 +777,7 @@ impl Ev {
                 self.narrowed_res(t, s, f)?
             }
             (Struct(a), Struct(b)) => {
-                // this side says nothing the other does not (`of: {}` given a struct): the
+                // this side says nothing the other does not (`struct: {}` given a struct): the
                 // other value itself, with what it has worked out
                 let nothing_new = a.pieces.iter().all(|p| match p {
                     Piece::Lit { lit, .. } => {

@@ -18,7 +18,7 @@ second name.
 | `format` | `text`, `with` (a list) | `value` |
 | `same` | `a`, `b` | `value`: whether they are the same, data field by data field |
 | `zip` | `left`, `right` (lists) | `value`: `[[x, y], …]`, the members side by side, as long as the shorter |
-| `data` | `of` (a struct) | `value`: the `[name, value]` pairs of `of` that are data |
+| `data` | `struct` | `value`: the `[name, value]` pairs of `struct` that are data |
 | `equal_by_fields` | a pair of structs as the key: `equal_by_fields[{ left: a, right: b }]` | whether their data fields are equal, one by one, in the order a `for` walks them: the member a rule of `operators.eq` reads |
 | `ordered_by_fields` | a pair, as `equal_by_fields` | `Less`, `Same`, `Greater` or `Unordered`, by the data fields the same way: the member a rule of `operators.cmp` reads |
 | `Equatable` | nothing: it is the set to narrow by where `==` is wanted | the values `operators.eq` has an answer for |

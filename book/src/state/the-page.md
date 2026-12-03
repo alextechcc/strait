@@ -8,8 +8,9 @@ something changes: it is sent **commands** that change it where it changed
 - at its first look (`event` is `Init`) it sends the whole page, and again each time a
   browser connects (the host adds a `Connected` to the topic `connected`);
 - it watches each part of its `view` that can change, each text, each attribute and each
-  keyed list, with a `Changed` of its own (its `of` the part, its `at` where the part is),
-  and for each part that changed it sends the browser a `Patch` of that part's commands.
+  keyed list, with a `Changed` of its own (its `watched` the part, its `at` where the part
+  is), and for each part that changed it sends the browser a `Patch` of that part's
+  commands.
 
 Nobody writes those watches: `BrowserPage` finds the parts in its `view`, and its `match
 event` names the changes of each in one arm, `c: in parts => …` (a set made of a list is its

@@ -948,10 +948,10 @@ mod tests {
 
     #[test]
     fn one_member_that_ends_in_a_bracket_closes_with_it() {
-        let src = "written: (join: { parts: [(html_part: { of: one, at: place }).html for one in many], by: \", \" }).text;\n";
+        let src = "written: (join: { parts: [(html_part: { part: one, at: place }).html for one in many], by: \", \" }).text;\n";
         check(
             src,
-            "written: (join: {\n    parts: [(html_part: { of: one, at: place }).html for one in many],\n    by:    \", \",\n}).text;\n",
+            "written: (join: {\n    parts: [(html_part: { part: one, at: place }).html for one in many],\n    by:    \", \",\n}).text;\n",
         );
     }
 

@@ -920,7 +920,7 @@ At each step `event` is the event the step is about, and at the start it is `Ini
 field's start value goes in an `Init =>` arm; `state` is the thing before this event. An
 event sent with a `to` goes there (a handler, a topic, or a thing outside such as `files` or
 `clock`); with no `to`, it goes outside, to the host. A value is watched by naming
-`Changed: { of: value }` in an arm of `match event`: each time the value changes, the handler
+`Changed: { watched: value }` in an arm of `match event`: each time the value changes, the handler
 hears a `Changed` with `old` and `new`.
 
 The book's chapter "State: events in, events out" is the full account; these eight notebooks
@@ -1104,8 +1104,8 @@ It has four parts.
 
    measured:  EventHandler: { events: adc, send: match event { Init => None, _ => Measured: { to: display, … } } };
    limit_log: EventHandler: { id, send: match event {
-       Changed: { of: monitor.smooth > limit, new: true }  => Log: { … "warn" … },
-       Changed: { of: monitor.smooth > limit, new: false } => Log: { … "info" … },
+       Changed: { watched: monitor.smooth > limit, new: true }  => Log: { … "warn" … },
+       Changed: { watched: monitor.smooth > limit, new: false } => Log: { … "info" … },
        _                       => None,
    } };
    ```
@@ -1268,15 +1268,15 @@ report: {
     orders: [Order; _],
     rates:  Rates,
     style:  Style,
-    totals: (summarize: { of: [orders, rates] }).value,
-    table:  (render_table: { of: [totals, style] }).value,
+    totals: (summarize: { inputs: [orders, rates] }).value,
+    table:  (render_table: { inputs: [totals, style] }).value,
     …
 };
 report.build.visible: true;
 ```
 
 `extern` names something written in Rust. In the language a Rust `fn` is one more struct with
-a computed field: give it `of`, the list of what it takes, and read `value`. Exported,
+a computed field: give it `inputs`, the list of what it takes, and read `value`. Exported,
 `report` runs `summarize` only when the orders or the rates changed, and `render_table` only
 when the totals or the style did. `cargo graph expand examples/report.graph` prints the Rust
 type `Report` that does so.

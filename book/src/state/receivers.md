@@ -93,7 +93,7 @@ matched as that set, as `_: Init =>` is; a name is given only where the event's 
 **What a handler takes is what its arms name.** Each arm of a `match event` names a set: a
 kind (`Click`), a kind narrowed (`k: KeyDown: { key: "Enter" }` takes only those keys, so the
 others need not even leave the browser), a choice of kinds (`e: Push | Lock => …`), or a value
-watched (`c: Changed: { of: too_hot }`, [Watching values](watching.md)). `_` and `Init` name
+watched (`c: Changed: { watched: too_hot }`, [Watching values](watching.md)). `_` and `Init` name
 nothing it takes. With several `match event`s, it takes what they name together; each must
 still have an arm for every event it takes (`_ => state.label`), as any `match` must.
 

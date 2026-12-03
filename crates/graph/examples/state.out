@@ -39,13 +39,13 @@
     page → browser: [{"command":"TextChange","at":[{"place":0},{"place":1},{"place":0}],"text":"hello"}]
   log:
     page → Patch: { to: browser, changes: … }
-    host → Changed: { to: page, at: [{ place: 0 }, { place: 0 }], part: "attribute", field: "onsubmit", of: true, old: None, new: true }
-    host → Changed: { to: page, at: [{ place: 0 }, { place: 0 }], part: "inside", of: [{ content_type: "text/html", display: "<input name=\"path\" placeholder=\"a file\">", element: "input", html: "<input name=\"path\" placeholder=\"a file\">", n…, old: None, new: [{ content_type: "text/html", display: "<input name=\"path\" placeholder=\"a file\">", element: "input", html: "<input name=\"path\" placeholder=\"a file\">", n… }
-    host → Changed: { to: page, at: [{ place: 0 }, { place: 1 }], part: "inside", of: [], old: None, new: [] }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 0 }], part: "attribute", field: "onsubmit", watched: true, old: None, new: true }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 0 }], part: "inside", watched: [{ content_type: "text/html", display: "<input name=\"path\" placeholder=\"a file\">", element: "input", html: "<input name=\"path\" placeholder=\"a file\">", n…, old: None, new: [{ content_type: "text/html", display: "<input name=\"path\" placeholder=\"a file\">", element: "input", html: "<input name=\"path\" placeholder=\"a file\">", n… }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 1 }], part: "inside", watched: [], old: None, new: [] }
     host → Open: { to: viewer, value: "note.txt" }
     viewer → Read: { to: files, path: "note.txt" }
-    host → Changed: { to: page, at: [{ place: 0 }, { place: 1 }], part: "inside", of: ["loading note.txt"], old: [], new: ["loading note.txt"] }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 1 }], part: "inside", watched: ["loading note.txt"], old: [], new: ["loading note.txt"] }
     page → Patch: { to: browser, changes: … }
     host → ReadCompleted: { to: viewer, request: { id: Read, path: "note.txt", to: { id: files } }, contents: "hello" }
-    host → Changed: { to: page, at: [{ place: 0 }, { place: 1 }], part: "inside", of: ["hello"], old: ["loading note.txt"], new: ["hello"] }
+    host → Changed: { to: page, at: [{ place: 0 }, { place: 1 }], part: "inside", watched: ["hello"], old: ["loading note.txt"], new: ["hello"] }
     page → Patch: { to: browser, changes: … }

@@ -53,7 +53,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("usual value refused by the set", "Size: \"sm\" | \"md\" | \"lg\";\nButton: { size: Size, label: Str };\nbutton_defaults: { size: \"md\" };\nhuge: Button: { ..button_defaults, size: \"huge\", label: \"Go\" };\n"),
     ("field of the left read in another piece", "Base: { n: Int32, twice: n * 2 };\nC: Base: { a: 1 };\nC: { next: twice + 1 };\n"),
     ("added field nothing reads (warning)", "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { widht: 3, h: 4 };\nSize: { extra: Int32, total: k.h + extra }; Size.build.visible: true;\n"),
-    ("closed struct given another field", "Point: (Closed: { of: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, yy: 2 };\n"),
+    ("closed struct given another field", "Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;\np: Point: { x: 1, yy: 2 };\n"),
     ("checked type false", "Span: Checked: { lo: Int32, hi: Int32, valid_if: lo <= hi };\nt: Span: { lo: 9, hi: 2 };\n"),
     ("checked type false, number", "Positive: Checked: { value: Int32, valid_if: value > 0 };\nmy_number: Positive: { value: -1 };\n"),
     ("struct condition false", "S: { lo: Int32, hi: Int32, lo <= hi: true };\ns: S: { lo: 9, hi: 2 };\n"),

@@ -7,12 +7,12 @@ Work that is decided and waiting to be built. Open design questions go in
 
 - **What a value takes (branch `events-by-match`, OPEN_QUESTIONS 134):** below, `receive` is
   gone: a handler takes the kinds its `match event`s name, or what its `events` says
-  (`events: [Click; _]`); a watch is named in an arm (`c: Changed: { of: too_hot }`). Left:
+  (`events: [Click; _]`); a watch is named in an arm (`c: Changed: { watched: too_hot }`). Left:
   an element's `on…` fields map onto it when elements become handlers (components); **a watch
   as a kind of its own** (OPEN_QUESTIONS 142, recommendation (a) taken, not built): today a
-  watch's `of` in an arm is no test (a rule for one field: `matching.rs`, `within_set` and
+  watch's `watched` in an arm is no test (a rule for one field: `matching.rs`, `within_set` and
   `pat_set`; `events::watch_in_pattern`), so two watches in one value need a field of their own
-  each; under (a) the program names each watch as a kind (`HotChanged: Changed: { of: hot }`),
+  each; under (a) the program names each watch as a kind (`HotChanged: Changed: { watched: hot }`),
   arms name the kind, the runtime makes each change a value of it, and the rule goes. A branch
   of its own: it changes generated Rust (a variant per watch kind), rewrites every watch (some
   130 places in 38 files, `html.graph`'s page parts one kind told apart by `at`), and wants
@@ -36,8 +36,8 @@ Work that is decided and waiting to be built. Open design questions go in
   No `to` goes outside; only `EventHandler`s take events (an `id` is identity: sending to anything
   else is `E-EVENTS-NOT-HANDLER`; an `Entity`, or an address carried as data, is outside).
   `EventMapping`, `EventOnChange`, `Start`/`start`, `runs`/`RunDone` removed. Watching a value is a
-  `Changed` with `of` narrowed in `receive` (designer's last refinement: no `Watcher`): the runtime
-  delivers `Changed: { of, old, new, …the subscription's other fields }` once an event's cascade has
+  `Changed` with `watched` narrowed in `receive` (designer's last refinement: no `Watcher`): the runtime
+  delivers `Changed: { watched, old, new, …the subscription's other fields }` once an event's cascade has
   settled, `old` `None` at the first look. The page (`BrowserPage`) is an `EventHandler` that
   watches each part of its view with `Changed`s and sends a `Patch` per part that changed.
   Elements hear events only when narrowed by `EventHandler` (by the designer; nothing in
@@ -134,7 +134,7 @@ Work that is decided and waiting to be built. Open design questions go in
     `xs[a]` there are still not built. `receive`'s tie to `steps` is the evaluator's and the runtime's, not written in
     `events.graph` (OPEN_QUESTIONS 126, decided (a): said in words, the runtime narrows `receive` as a host narrows an input).
   - A `Changed`'s `old` and `new` are `_` in the library, so the page's handler is checked with
-    `inside_changes` over any lists (`nodes_of` of `_`); with `new` in the set its `of` is in,
+    `inside_changes` over any lists (`nodes_of` of `_`); with `new` in the set its `watched` is in,
     a text part like `f"{n} points"` would be one text node, patched, never added or removed.
   - `receive: None` (a thing that only looks at the start) is refused; hosts still find "the
     nearest thing around an element" by its id, not by its being an `EventHandler`
@@ -200,7 +200,7 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
 ## Found closing the generated-Rust gaps of the events design (branch `ev-rust`, 2026-11-28)
 
 - **Built (`page-2`): nested things on a page, a browser that connects was sent a stale page.**
-  The cause: a value narrowed (`html_text`'s `of: { content_type: …, html: Str }`, `plain_element`'s
+  The cause: a value narrowed (`html_text`'s `markup: { content_type: …, html: Str }`, `plain_element`'s
   `el: { element: Str }`) was a new struct at no place, so the things in it (`room → warmer`)
   were made again with the id of the statement (`room`), whose input is empty: the room's text
   stayed 20°, and the host, finding `{ id: room }` in a part, wrote the room's view where each
@@ -366,7 +366,7 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 ## Found bringing graph-embedded-gui onto `EventHandler` (branch `embedded-display`, 2026-11-28)
 
 - ~~**`E-MATCH` on a watcher's `receive`**~~ Fixed (branch `lint-fixes`): with no event, a
-  watcher's `receive` is `None` or a `Changed` whose `of` and `new` are in the watched value's set
+  watcher's `receive` is `None` or a `Changed` whose `watched` and `new` are in the watched value's set
   and `old` in it or `None` (`events.rs`, `heard_kinds`); graph-embedded-gui's watchers write
   `None => None`.
 - ~~**`cargo graph run` and an included `export`**~~ Gone with `export` (branch
@@ -726,7 +726,7 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   `None`) are found by their literals, found by name in the evaluator and the generator
   alike: OPEN_QUESTIONS 128 (recommended: a mark on the definition, as Rust's lang items);
   (3) the handler's protocol fields (`receive`, `received`, `send`, `steps`, `rate`, `rates`,
-  `sent`, `history`; `Changed`'s `of`, `old`, `new`; `to`) and the page's element names
+  `sent`, `history`; `Changed`'s `watched`, `old`, `new`; `to`) and the page's element names
   (`page.rs`) are still spelt, as are the native `format` and `same` (`lit_format`,
   `lit_same`, a separate CLAUDE.md item); `lit_map` (`EventMapping`) finds nothing, as the
   library no longer has it, and the code it guards is dead.
@@ -1207,7 +1207,7 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   2026-12-01, which moved every list-or-struct test to `Ev::struct_is_list`). Not about lists,
   so left: `floats.rs` takes any struct with a `holds` for a float's struct
   (`float_from_view`, `float_answer`); `view.rs`'s `is_template` / `is_html` and
-  `inputs.rs` / `events.rs` (`id`, `of`, `send`, `place`) use names as a first filter (some
+  `inputs.rs` / `events.rs` (`id`, `watched`, `send`, `place`) use names as a first filter (some
   then ask `fits`); the generator's page code (`graph-codegen/src/events/page.rs`)
   tells an element, a view and keyed rows apart by `element`, `view`, `rows` and `shown`.
   Each is a rule that depends on how a name is spelt where the question is what made the
@@ -1226,7 +1226,7 @@ automaton. Measured in IMPLEMENTATION_LOG ("Texts as views"). Left:
   `E-NO-FIELD` (`mul`). It is a list (`Cons` made it), so it should walk as `[1]` does. Found
   probing `list-by-maker`; the same before it.
 - **`(same: { a, b: [1] }).value` with `a` a struct** stops with `E-NAME` (`w`, inside
-  `data`'s `value`: `[[k, w] for (k: in names): w in of]` with `of` a list). Found probing
+  `data`'s `value`: `[[k, w] for (k: in names): w in struct]` with `struct` a list). Found probing
   `list-by-maker`; the same before it.
 
 ## "Thing" left in code (after branch `plain-words`, 2026-12-01)
@@ -1408,7 +1408,7 @@ WALKTHROUGH.md.
   old forms are refused with the new one in the help (as on `rules-d-syntax`).
 - **Rules with no `name[…]` form**: a rule over the struct's own keys is `self[k: …]: …` in its
   braces since question 149 (`Budget`, the prelude's `Union`, built on `self-rule`). Left: the
-  prelude's `Closed` (`of: { k: … for k in Str }`, a rule over the keys of `of`, not of the
+  prelude's `Closed` (`fields: { k: … for k in Str }`, a rule over the keys of `fields`, not of the
   value itself), and one written in a chain after other sets (`r: { n: Int for n in Int }: { …
   }`, which two statements `r[n: Int]: …` can say).
 - **A walk in a key read as a value** (`x[k for p in xs]` outside a statement's left) is read as
@@ -1433,13 +1433,6 @@ and `otherwise` are gone (`??` is refused with `or` as the help). What is left:
   read, not by `E-MAY-FAIL`.
 - **147 (a)**, a member `or` given to every `Failure` (`(f: Failure).or[d: _]: d`), is possible
   with 149's form if the designer reopens it.
-
-## Rename every field called `of` (designer, 2026-12-03; CLAUDE.md naming rule)
-
-`of` explains nothing. Each use gets a name for what it holds: `Changed: { of }` (the watched
-value), `operators.neg[{ of }]`, `float_repr`, `ieee_compared`, `data: { of }`, the events
-design's `after[{ of: Clicks, … }]`, and every other place `of:` appears in the library, the
-book, programs and tests.
 
 ## Question 149: `self` by a prelude rule — built (branch `self-rule`, 2026-12-03); what is left
 

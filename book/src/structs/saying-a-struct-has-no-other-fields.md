@@ -10,8 +10,8 @@ the compiler can only warn that nothing reads `widht`. A struct that should have
 fields and no others says so with `Closed`, and then an added field is an error:
 
 ```graph
-Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
-Room:  (Closed: { of: { width: Int32, h: Int32, area: width * h } }).value;
+Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;
+Room:  (Closed: { fields: { width: Int32, h: Int32, area: width * h } }).value;
 
 p:       Point: { x: 1, y: 2 };     // fine
 kitchen: Room: { width: 3, h: 4 };  // fine: its area is 12
@@ -40,33 +40,33 @@ struct given as a field. Reading a field that is not there is the usual error
 
 ```graph
 Closed: {
-    of:    {},
-    names: [n for n: _ in of],
-    value: of: { k: match k { in names => _, _ => never } for k in Str },
+    fields: {},
+    names:  [n for n: _ in fields],
+    value:  fields: { k: match k { in names => _, _ => never } for k in Str },
 };
 ```
 
-`names` are the names `of` writes, its computed fields included. `value` is `of` narrowed by
-a rule about every name: a member whose name is one of `names` may be anything else `of`
-says, and any other member is `never`. A field that is `never` has no value, so a struct
-given one is empty, and the rule is named in the error. A rule that says a name is `never`
-also says there is no field of that name: reading it is an error, as for any field that is
-not there.
+`names` are the names `fields` writes, its computed fields included. `value` is `fields` narrowed by
+a rule about every name: a member whose name is one of `names` may be anything else
+`fields` says, and any other member is `never`. A field that is `never` has no value, so a
+struct given one is empty, and the rule is named in the error. A rule that says a name is
+`never` also says there is no field of that name: reading it is an error, as for any field
+that is not there.
 
 Nothing new is in the core: structs stay open, and `Closed` is a definition any program
 could have written. A rule's names may be any set of texts that cannot be listed, `Str`
 narrowed as well: `{ k: never for k in Str: != "x": != "y" }` is the same rule written by
 hand.
 
-**Why `of` is a field of its own.** It would be shorter to narrow by `Closed` directly,
-`Point: Closed: { x: Int32, y: Int32 }`, with `Closed` walking the value it narrows. That
-cannot mean "these fields". `:` has a direction
+**Why `fields` is a field of its own.** It would be shorter to narrow by `Closed`
+directly, `Point: Closed: { x: Int32, y: Int32 }`, with `Closed` walking the value it
+narrows. That cannot mean "these fields". `:` has a direction
 ([Combining](../set-operations/combining.md)), but what it orders is what may be said, not
 what the value is: `Point: { x: 1, yy: 2 }` is one value with three fields, and a walk of it
 finds `yy` among its own fields ([The whole value:
 `self`](../names/naming-the-value.md)), whichever braces wrote it. Nothing inside a set can
 tell the fields of its definition from those given later. The fields that are allowed have
-to be held apart from the value they are about, and that is `of`.
+to be held apart from the value they are about, and that is `fields`.
 
 ## Adding fields
 
@@ -76,8 +76,8 @@ struct is `Closed` of a wider struct. Keep the open one under a name of its own:
 
 ```graph
 Shape: { x: Int32, y: Int32 };
-Point: (Closed: { of: Shape }).value;
-Named: (Closed: { of: { ..Shape, name: Str } }).value;
+Point: (Closed: { fields: Shape }).value;
+Named: (Closed: { fields: { ..Shape, name: Str } }).value;
 n:     Named: { x: 1, y: 2, name: "start" };
 ```
 
@@ -88,8 +88,8 @@ one has a field the other says is `never`. So in a `match` between them no value
 arms, and the order of the arms does not matter ([Arms over structs](../match/arms-over-structs.md)):
 
 ```graph
-Circle: (Closed: { of: { r: Int32 } }).value;
-Square: (Closed: { of: { side: Int32 } }).value;
+Circle: (Closed: { fields: { r: Int32 } }).value;
+Square: (Closed: { fields: { side: Int32 } }).value;
 area: {
     shape: Circle | Square,
     value: match shape { c: Circle => c.r * c.r * 3, s: Square => s.side * s.side },

@@ -691,7 +691,8 @@ impl Ev {
     }
 
     /// A field of a known value of a kind (`"number"`, `"float"`) written in the library's
-    /// struct for that kind (`library::OWN_FIELDS`), given the value as `of`.
+    /// struct for that kind (`library::OWN_FIELDS`), given the value as the field named for the
+    /// kind.
     fn own_written_field(&mut self, kind: &str, x: &Value, name: &str, span: Span) -> R<Option<V>> {
         self.own_written_field_of(kind, V::Val(x.clone()), name, span)
     }
@@ -711,7 +712,7 @@ impl Ev {
         };
         let set = self.name_value(i)?;
         let given = V::Struct(StructV::new(
-            vec![Piece::Given { name: "of".into(), val: of }],
+            vec![Piece::Given { name: kind.into(), val: of }],
             None,
             &self.made,
         ));

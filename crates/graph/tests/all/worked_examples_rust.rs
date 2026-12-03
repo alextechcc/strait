@@ -6,7 +6,7 @@
 //!   field being written, so `{ n: n - 1 }` would be a field one less than itself (section 3);
 //!   `..` copies and `:` narrows.
 //! - `extern type T;` is `extern T = path;` (section 12), and a Rust function is a struct
-//!   with `of` and `value`: `(summarize: { of: [orders, rates] }).value`.
+//!   with `inputs` and `value`: `(summarize: { inputs: [orders, rates] }).value`.
 //! - `NonZero` and `Keyword` are gone: `Rational: > 0` and a tag.
 //! - `check` and `quot` are gone from the library; `wrap` waits for OPEN_QUESTIONS #1.
 //! - `export` is gone: every name is a Rust item, and a struct Rust runs is named in upper
@@ -95,9 +95,9 @@ mod report_graph {
         extern find_alerts: fn (Totals) => Alerts = crate::worked_examples_rust::report::find_alerts;
         report: {
             orders: [Order; _], rates: Rates, style: Style,
-            totals: (summarize: { of: [orders, rates] }).value,
-            table:  (render_table: { of: [totals, style] }).value,
-            alerts: (find_alerts: { of: [totals] }).value,
+            totals: (summarize: { inputs: [orders, rates] }).value,
+            table:  (render_table: { inputs: [totals, style] }).value,
+            alerts: (find_alerts: { inputs: [totals] }).value,
         };
         report.build.visible: true;
     }
