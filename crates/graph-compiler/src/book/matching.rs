@@ -884,7 +884,18 @@ impl Ev {
         // the arms are tried top to bottom, and the first the value fits is taken (section 5)
         let n = arms.len();
         // the arms that hold part of a set kept as a set, with no symbol of its own
+        // (in the plain way, the arms below the first the value fits are not asked: nothing
+        // reads whether they fit, `take_nth` and the lint read only the arms above it; and the
+        // names the first such arm makes are kept for it, `kept_binds`, as walking its pattern
+        // again would make them)
+        let plain = self.tail_mode();
+        let mut first_binds: Option<Vec<(Sym, V)>> = None;
         for i in 0..n {
+            if plain && fits.contains(&Fit::Yes) {
+                fits.push(Fit::No);
+                partly.push(false);
+                continue;
+            }
             if is_default[i] {
                 fits.push(Fit::Yes);
                 partly.push(false);
@@ -897,6 +908,9 @@ impl Ev {
             let f = self.repeated_names_fit(f, &scratch, arms[i].span)?;
             partly.push(f == Fit::Partly && is_plain_set(&sv));
             let f = if f == Fit::Partly { Fit::No } else { f };
+            if plain && f == Fit::Yes && first_binds.is_none() {
+                first_binds = Some(scratch);
+            }
             fits.push(f);
         }
         let first_yes = (0..n).find(|&i| fits[i] == Fit::Yes);
@@ -1002,7 +1016,16 @@ impl Ev {
         // decided while compiling: the first arm that fits, with none above it to ask
         if tests.is_empty() {
             return match first_yes {
-                Some(y) => self.take_nth(&sv, subject, arms, y, &is_default, &fits, env, tail),
+                Some(y) => {
+                    // (no arm above it may fit: it takes the value as it is, in `env`, and the
+                    // names its pattern made are those `take_arm` would make again)
+                    if let Some(b) = first_binds {
+                        self.kept_binds = Some((&arms[y] as *const ast::Arm as usize, b));
+                    }
+                    let r = self.take_nth(&sv, subject, arms, y, &is_default, &fits, env, tail);
+                    self.kept_binds = None;
+                    r
+                }
                 // the arms must cover everything the value is known to be (section 5)
                 None => {
                     let what = match self.short_value(&sv) {
@@ -1879,8 +1902,14 @@ impl Ev {
     /// `around` (`arm_env`) with the names the pattern makes.
     fn take_arm(&mut self, sv: &V, arm: &ast::Arm, env: &Env, around: &Env, tail: bool) -> R<V> {
         let known = std::mem::take(&mut self.arm_known);
-        let mut binds = Vec::new();
-        self.walk(sv, &arm.pattern, env, &mut binds, true)?;
+        let binds = match self.kept_binds.take() {
+            Some((at, b)) if at == arm as *const ast::Arm as usize => b,
+            _ => {
+                let mut binds = Vec::new();
+                self.walk(sv, &arm.pattern, env, &mut binds, true)?;
+                binds
+            }
+        };
         let mut m: Locals = Locals::default();
         for (n, v) in binds {
             let v = match m.remove(&n) {

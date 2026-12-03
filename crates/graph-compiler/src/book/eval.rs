@@ -386,6 +386,9 @@ pub struct Ev {
     /// The facts the arm about to be taken is worked out with (`matching.rs`), and what the
     /// arms being worked out say of lengths.
     pub arm_known: Vec<(TermId, bool)>,
+    /// The names the pattern of the arm about to be taken made when the arms were tried, by
+    /// the arm (`matching.rs`, `take_arm`): walking the pattern again makes the same.
+    pub kept_binds: Option<(usize, Vec<(Sym, V)>)>,
     pub arm_lengths: Vec<(TermId, bool)>,
     /// What `prove_in_arm` proved under the arms' facts alone, by the goal and those facts,
     /// while the global facts are as many as `arm_proofs_at` (`matching.rs`).
@@ -790,6 +793,7 @@ impl Drop for Ev {
     fn drop(&mut self) {
         if std::env::var("GRAPH_BUDGET_REPORT").is_ok() {
             eprintln!("BUDGET steps={} terms={} structs={}", self.budget.steps, self.cx.terms.len(), self.made.recorded());
+            step_prof_report();
             // (the terms made, by their kind and, for a step, its operation)
             let mut by: BTreeMap<String, usize> = BTreeMap::new();
             for t in self.cx.terms.iter() {
@@ -881,6 +885,34 @@ thread_local! {
 /// one (parsing 10,000 chars of the prelude: 13.52 → 13.16 G instructions;
 /// IMPLEMENTATION_LOG, "eval-cost-5").
 const SET_TAIL_DEPTH: u32 = 256;
+
+thread_local! {
+    pub static STEP_PROF: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::default());
+    pub static STEP_SRC: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::default());
+}
+pub(crate) fn step_prof_on() -> bool {
+    thread_local!(static ON: bool = std::env::var("GRAPH_STEP_PROFILE").is_ok());
+    ON.with(|b| *b)
+}
+#[track_caller]
+pub(crate) fn step_prof(what: &str) {
+    if !step_prof_on() { return; }
+    let l = std::panic::Location::caller();
+    let k = format!("{what} {}:{}", l.file().rsplit('/').next().unwrap_or(""), l.line());
+    STEP_PROF.with(|m| *m.borrow_mut().entry(k).or_insert(0) += 1);
+}
+pub(crate) fn step_prof_report() {
+    if !step_prof_on() { return; }
+    for (name, m) in [("BY RUST CALLER", &STEP_PROF), ("BY SOURCE", &STEP_SRC)] {
+        m.with(|m| {
+            let mut v: Vec<(String, u64)> = m.borrow_mut().drain().collect();
+            let total: u64 = v.iter().map(|x| x.1).sum();
+            v.sort_by(|a, b| b.1.cmp(&a.1));
+            eprintln!("STEPS {name}: {total}");
+            for (k, n) in v.iter().take(70) { eprintln!("  {n:>10} {k}"); }
+        });
+    }
+}
 
 pub(crate) fn field_profile_on() -> bool {
     thread_local!(static ON: bool = std::env::var("GRAPH_FIELD_PROFILE").is_ok());
@@ -1031,6 +1063,7 @@ impl Ev {
             arm_scopes: 0,
             fixing: HashMap::default(),
             arm_known: Vec::new(),
+            kept_binds: None,
             arm_lengths: Vec::new(),
             arm_memo: Vec::new(),
             fields_cache: FastMap::default(),
@@ -1494,7 +1527,9 @@ impl Ev {
     /// `f`, one step deeper: on a stack that grows as needed, and with a clean error when the
     /// work goes deeper than any program needs (something that mentions itself without
     /// end), so that no program crashes the compiler.
+    #[track_caller]
     pub fn deep<T>(&mut self, span: Span, f: impl FnOnce(&mut Ev) -> R<T>) -> R<T> {
+        step_prof("deep");
         self.enter(span)?;
         let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || f(self));
         self.leave();
@@ -1512,7 +1547,9 @@ impl Ev {
     }
     /// One step of work, within the request's budget (`Budget`), for work that is not a
     /// step deeper (the automata of `auto.rs`).
+    #[track_caller]
     pub(crate) fn spend_step(&mut self, span: Span) -> R<()> {
+        step_prof("spend_step");
         self.spend(span)
     }
 
@@ -1578,6 +1615,7 @@ impl Ev {
     pub fn new_request(&mut self) {
         if std::env::var("GRAPH_BUDGET_REPORT").is_ok() {
             eprintln!("BUDGET steps={} terms={} structs={}", self.budget.steps, self.cx.terms.len(), self.made.recorded());
+            step_prof_report();
         }
         self.budget.steps = 0;
         self.budget.spent = None;
@@ -2758,7 +2796,16 @@ impl Ev {
         Ok(push(env, Frame::Refined(names)))
     }
 
+    #[track_caller]
     pub fn eval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+        if step_prof_on() {
+            let kind = format!("{:?}", e.kind);
+            let kind: String = kind.chars().take_while(|c| c.is_alphanumeric()).collect();
+            step_prof(&format!("eval {kind}"));
+            let q = quoted(e);
+            let k = format!("{kind} L{} {}", line_of(e.span), q.chars().take(60).collect::<String>());
+            STEP_SRC.with(|m| *m.borrow_mut().entry(k).or_insert(0) += 1);
+        }
         self.enter(e.span)?;
         // (only this expression is in the tail of the field being worked out, `tail_here`:
         // nothing it works out on the way is)
@@ -2773,6 +2820,7 @@ impl Ev {
 
     /// `eval` of braces `right` written right of `d: ` (`make_struct_on`).
     fn eval_braces_on(&mut self, right: &ast::Expr, entries: &[ast::Entry], env: &Env, d: &Rc<StructV>, left: &ast::Expr, at: Span) -> R<(V, bool)> {
+        step_prof("braces_on");
         self.enter(right.span)?;
         self.tail_here = false;
         let mut r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.make_struct_on(right, entries, env, None, Some((d, left, at))));
