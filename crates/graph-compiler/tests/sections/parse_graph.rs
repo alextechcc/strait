@@ -301,15 +301,17 @@ mod slow {
     /// makes it cost less lowers the ceiling (IMPLEMENTATION_LOG, "The evaluator's cost: by
     /// design"). The prelude as one file: 71.3 million steps on branch `eval-speed` (100.1
     /// million before it), 39.5 million on branch `eval-core-1`. Read a file at a time since
-    /// branch `prelude-split`: the largest file is about a fifth of the prelude, so the ceiling
-    /// is 15 million a file. The time ceiling is about four times the debug test's 14.5 s.
+    /// branch `prelude-split`: the largest file is about a fifth of the prelude. Branch
+    /// `eval-core-2` measured the largest, `prelude/operators.graph`, at 10.3 million steps
+    /// (10.4 million before it), so the ceiling is 12 million a file. The time ceiling is about
+    /// four times the debug test's 14.5 s.
     #[test]
     #[ignore = "slow: the full tier"]
     fn parse_graph_reads_the_prelude_within_its_cost() {
         if !crate::support::in_own_process("parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost") {
             return;
         }
-        const MAX_STEPS: &str = "15000000";
+        const MAX_STEPS: &str = "12000000";
         const MAX_SECONDS: u64 = 60;
         std::env::set_var("GRAPH_MAX_STEPS", MAX_STEPS);
         for (k, v) in [("GRAPH_MAX_TERMS", "40000000"), ("GRAPH_MAX_STRUCTS", "40000000")] {

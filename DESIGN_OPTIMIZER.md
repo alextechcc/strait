@@ -917,3 +917,84 @@ of keys by address, `key_cache`, already shared most of them), and what is left 
 cost is the bookkeeping around a field, the twin keys and checks, the meets and the allocator
 (C to F and I), none of which names touch. Stage 2 (G) is next; C to F are where the steps a
 use of a definition takes come down.
+
+### 12.6 Stage 3 built, stage 2 not (branch `eval-core-2`, 2026-12-03)
+
+**Built** (C, D, E and F of §12.3, each measured alone and kept only as a win; IMPLEMENTATION_LOG,
+"The evaluator's core, stage 3"). The steps are nearly the same (39.6 → 39.3 M on the
+prelude): like stage 1, these make the work around a step cheaper, and take away work no step
+counted.
+
+- **C: one struct for `D: { … }`.** Braces written right of a definition (`(next: { cs
+  }).size`) are met with it as they are made (`make_struct_on`, `def_with_braces`): the meet
+  is `D`'s pieces then the braces' piece with the `:` kept (`StructV::refines`), as `refine`
+  makes it, with no struct of the braces alone and none of `meet`'s long way. Only where
+  nothing that long way asks first could decide otherwise (`joins_braces`: neither side a
+  template nor a set that writes `has`, `D` no set of lists, braces that say something, no
+  copy, rule or `self`, nothing lowered for Rust or read by a host). One step of the budget, as
+  the meet's. The definition read as a set (`top_ref`, `t: ParseToken`) is still copied: the
+  copy is cheap, and a meet that gives the other side at once (D2 below) did not pay.
+- **E: twin keys where they decide something.** A struct's key (`twins.rs`) is made for every
+  value of a definition only while at least one key in 32 is found again (`TwinCount`, by the
+  definition's first literal; every key for the first 64); below that, one value in 16, so a
+  definition whose values begin to be met again is keyed again from its next hit, with room
+  for as many keys again. Only in the plain way (`tail_mode`) and for structs none of whose
+  literals writes an `id` (a twin is that value's thing). A key only saves work: a value not
+  keyed is worked out as its own. On the prelude's parse 3% of keys were found; `join`'s
+  values alone made 83 K keys at 30,000 chars, none found again.
+- **D: facts by construction.** A value made with every piece of a struct set is in it
+  (`fits_struct`, `own_piece`: each of the set's statements, rules and conditions is one of its
+  own, so nothing is asked). A list's being one value (`V::is_value`) and its having a value for
+  good (`value_state`) are kept on the list (`ListV::known`): both were walks of every member,
+  at each field and each struct holding the list.
+- **Proofs under an arm's facts kept** (`prove_in_arm`): with no other local fact, what is
+  proved depends only on the global facts, which only grow, and on the arms' facts; kept by
+  the goal and those facts while the global facts are as many. Learning the arms' facts again
+  for each field read inside an arm was a third of TodoMVC's lint (bounds of `F64` and
+  `Int32` as exact rationals).
+- **F: the plain way's bookkeeping.** A field's memo is looked at once where nothing could
+  change it before the second look; the literals that write a field found by a loop; the
+  scopes of braces kept in 64 places found from the struct, its braces and the scope around
+  (`braces_scope`; it kept the last 4); the names of files and of the library found by number
+  (`Ev::index_of`, cleared wherever those tables change); a place's being a thing's kept on the
+  place; a pattern's names looked for by number; a set's field names not copied to be ordered;
+  a struct missing a field of a set told so before the set's key is made.
+- **Automata** (`regex.rs`): the pairs of states of two automata walked by one byte of each
+  class both tell apart, with a fast hash (the same reachable pairs, so the same answers; the
+  shortest text of a message is still found byte by byte).
+
+**Measured, not kept:** a meet where one struct's every piece is the other's, decided before
+the long way (D2: `t: ParseToken` given a token): −0.3% on the prelude, +0.1% elsewhere.
+
+**Not built: stage 2 (G).** Compiling expressions to closures removes the `match` on an
+expression's kind and the walk to its parts. After stage 3, `eval_inner` and `eval` together
+are about 7% of the prelude's parse (their own instructions, `perf`, frame pointers), and the
+rest of a step is the work a closure would call just the same: a field's work and its memo
+(`field_statements`, `field_begin`, `field_end`, 20%), the struct made and met, the scope
+looked through, the collector (4%). A closure per node saves part of the 7%; it does not pay
+for a second form of every expression that must agree with `eval`.
+
+**What it gives** (release, capped; book-implementation-wip at 044f1c70 against this branch
+merged with it; the prelude's text and `html.graph` as at f99f05a7):
+
+| | before | after |
+| --- | --- | --- |
+| the prelude's parse | 39.6 M steps, 104.9 G instructions, 51.4 G cycles, 9.5 s, heap 688 MB | 39.3 M steps, 83.6 G (−20%), 42.7 G cycles (−17%), 7.9 s, heap 621 MB |
+| lexing 60,000 chars | 23.8 G, 9.6 G cycles, 1.85 s, heap 65 MB | 17.6 G (−26%), 7.4 G cycles (−23%), 1.43 s, heap 51 MB |
+| `include "html.graph"` and `x: 1 + 2;` | 1,586 M, 622 M cycles, 125 ms | 1,506 M (−5%), 589 M cycles, 118 ms |
+| TodoMVC's lint | 11.41 G, 4.28 G cycles, 0.84 s | 7.83 G (−31%), 3.27 G cycles (−24%), 0.65 s |
+| `x: 1 + 2;` | 114.0 M | 106.5 M (−7%) |
+
+The targets (the prelude under 1 s, TodoMVC under 100 ms) are still 8 and 6.5 times away.
+What is left is spread as §12.1 found it, a little thinner: no part of the evaluator above 11%
+of the prelude's parse, a field's work about a fifth, the scope of braces made for each
+struct's fields (`braces_scope`, 3%, a miss for most structs), meets and fits about a tenth,
+the collector 4%, the allocator about a tenth. The large remaining lever is how many steps a
+use of a definition takes (about 20), which these changes did not touch: each declared set of
+a definition is worked out again at each use (`n: Nat`, `cs: [Str; _]`, `t: ParseToken`, a
+step and a scope each), and every field of a needed struct is worked out by its check
+(`struct_state`), read or not. Cutting those is a change of how a use is worked out (a use as
+one frame of its definition's fields, its declared sets met once per definition and value),
+which is §12.3's C and D taken further than this branch could check against the general
+evaluator; and I (an arena, known structs letting go of their scopes) for the allocator and
+the memory.

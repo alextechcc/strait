@@ -9369,3 +9369,67 @@ read it was in, then the members that waited on them.
 - **The day-1 program from its text** gives 84 and 180 (`s10_library::the_day_one_program`, no
   longer ignored), written `[n for n: UInt32 in [line.number for line in text.lines]]`: the
   brief's `{ number: n: UInt32 }` fits no text, as the book says of a struct pattern (TODO).
+
+## 2026-12-03 — The evaluator's core, stage 3: one struct for `D: { … }`, twins and facts where they decide (branch `eval-core-2`; DESIGN_OPTIMIZER §12.6)
+
+Stage 3 of §12.4 (C, D, E, F), built before stage 2 as asked, each change measured alone (release,
+capped, instructions exact) and kept only as a win. No definition's meaning changed and no
+library field is answered natively; every answer is the same.
+
+**Kept**, in the order built (instructions: the prelude's parse / lexing 60,000 chars / `x: 1 +
+2;` / with `html.graph` / TodoMVC's lint, each against the change before):
+
+| change | parse | lex | tiny | html | TodoMVC |
+| --- | --- | --- | --- | --- | --- |
+| C1 `D: { … }` met as the braces are made (`make_struct_on`, `def_with_braces`) | −4.6% | −6.1% | 0 | −0.9% | −0.4% |
+| E1 twin keys only now and then for definitions rarely met again (`TwinCount`) | −9.8% | −12.7% | 0 | +0.6% | −0.3% |
+| D1 a value made with every piece of a struct set is in it (`fits_struct`) | −0.7% | 0 | −0.4% | −0.1% | −0.2% |
+| P1 proofs under an arm's facts kept (`prove_in_arm`) | 0 | −2.7% | 0 | −0.5% | −25.8% |
+| R1 automata walked by joint byte classes, fast hash (`regex.rs`) | 0 | 0 | −5.7% | −1.5% | −4.5% |
+| F1 a field's memo looked at once (`field_begin`) | −0.4% | −0.4% | 0 | 0 | −0.1% |
+| F2 scopes of braces in 64 places (`braces_scope`) | −0.5% | −0.3% | +0.1% | −0.4% | −0.6% |
+| F3 a list's being one value kept on it; file and library names by number; a field's literals by a loop | −3.2% | −1.7% | −0.1% | −0.8% | −0.8% |
+| F4 a struct missing a set's field told before the set's key | −0.2% | 0 | 0 | 0 | 0 |
+| D3 a list found to have a value for good keeps it (`value_state`) | −0.5% | 0 | −0.1% | −0.7% | −0.3% |
+| (merge of book-implementation-wip at 044f1c70: the prelude grew) | | | | | |
+| F5 a place's being a thing's kept on it; a pattern's names by number; a set's field names not copied | −2.7% | −5.1% | −0.3% | −1.8% | −1.5% |
+
+**Measured, not kept**: D2, a meet where one struct's every piece is the other's decided
+before `meet`'s long way (`t: ParseToken` given a token): −0.3% on the parse, +0.1% on the
+others. **Not built**: stage 2, expressions compiled to closures (DESIGN_OPTIMIZER §12.6 says
+why: `eval_inner` and `eval` are about 7% of the parse after stage 3).
+
+**Found on the way:** a third of TodoMVC's lint was learning the facts of the arms around a
+field read again for each read (`known_in_arm` → `prove_in_arm`), the intervals of `F64` and
+`Int32` as exact rationals (`num_bigint`'s shifts and divisions); and two walks of every member
+of a list, at each field holding it (`is_value`) and at each struct check holding it
+(`value_state`), now kept on the list.
+
+**Measured** (release, each run in the capped scope; "before" book-implementation-wip at
+044f1c70, "after" this branch merged with it; the prelude's text and `html.graph` as at
+f99f05a7, so the rows compare with stage 1's):
+
+| | before | after |
+| --- | --- | --- |
+| `parse.graph` on the whole prelude (308 statements) | 39.6 M steps, 104.9 G instructions, 51.4 G cycles, 9.5 s, heap 688 MB, RSS 758 MB | 39.3 M steps, 83.6 G (−20%), 42.7 G cycles (−17%), 7.9 s, heap 621 MB, RSS 682 MB |
+| lex 60,000 chars (`lex.graph`, 13,900 tokens) | 8.22 M steps, 23.8 G, 9.6 G cycles, 1.85 s, heap 65 MB | 8.14 M steps, 17.6 G (−26%), 7.4 G cycles (−23%), 1.43 s, heap 51 MB |
+| `cargo graph lint` of `x: 1 + 2;` | 114.0 M | 106.5 M (−7%) |
+| the same with `include "html.graph"` | 1,586 M, 622 M cycles, 125 ms | 1,506 M (−5%), 589 M cycles, 118 ms |
+| `cargo graph lint` of TodoMVC | 11.41 G, 4.28 G cycles, 0.84 s | 7.83 G (−31%), 3.27 G cycles (−24%), 0.65 s |
+
+**The ceiling** (`parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`, a file at a
+time since `prelude-split`): 15 → 12 M steps a file (the largest, `prelude/operators.graph`,
+10.39 → 10.31 M steps).
+
+Against the targets (the prelude under 1 s, TodoMVC under 100 ms): 7.9 s and 0.65 s, still 8
+and 6.5 times away. What is left and what would take it (a use of a definition as one frame,
+its declared sets met once per definition and value; an arena) is in DESIGN_OPTIMIZER §12.6.
+
+**Tests** (targeted, debug, each capped, after merging book-implementation-wip at 044f1c70):
+graph-compiler lib (68) and `sections` (853); the slow
+`parse_graph_reads_the_prelude_within_its_cost` (9.9 s, under the new 12 M a file),
+`parse_graph_reads_itself` (39 s), `parse_graph_coverage` (234 s), `tooling::slow::names_coverage`
+(98 s) and `speed::slow::` (3), each with one thread; graph `all` filtered `book_examples event
+events_agree rust optimizer` (194); graph-html (21 + 33) with its slow ones (16); graph-codegen
+`targets` (132, every target byte-identical); cargo-graph `targets_compare examples` (64);
+graph-web `todomvc notebook inspect flow` (52). Not run: the full tiers.

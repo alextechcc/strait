@@ -264,8 +264,13 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   → 71.3 M steps, 28.1 → 25.1 s release; a ceiling test in the slow tier. Stage 1 of the
   rewrite built on branch `eval-core-1` (§12.5: names kept once, literal shapes, memo keys of
   two numbers; a rule's owner found once): the prelude's parse 149.8 → 103.5 G instructions,
-  lexing −12%, the lints −3 to −6%; ceiling 45 M steps. Left: stages 2–4 (TODO.md, "The
-  evaluator's cost: the rewrite of the core step").
+  lexing −12%, the lints −3 to −6%; ceiling 45 M steps. Stage 3 built on branch `eval-core-2`
+  (§12.6: `D: { … }` one struct, twin keys only where found again, facts kept on values and
+  lists, proofs under an arm's facts kept, the bookkeeping cut): the prelude's parse −20%
+  instructions (9.5 → 7.9 s), lexing −26%, TodoMVC's lint −31% (0.84 → 0.65 s); stage 2
+  (closures) not built, as it would not pay. Left: a use of a definition as one frame with its
+  declared sets met once, and stage 4 (TODO.md, "The evaluator's cost: the rewrite of the core
+  step").
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,

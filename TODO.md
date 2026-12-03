@@ -1044,15 +1044,26 @@ M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
    the lints −3 to −6%. Not built (§12.5 says why): a slot vector by a struct's own slots,
    names resolved to (depth, slot) where written.
 2. Expressions compiled to closures once a literal is used (G), falling back to `eval` where a
-   value is a set of many.
-3. One struct a use of a definition (C), facts by construction for declared sets (D), struct
-   checks and twin keys only where they decide something (E), the plain way's bookkeeping
-   decided once a request (F).
+   value is a set of many. Not built on branch `eval-core-2` (DESIGN_OPTIMIZER §12.6): after
+   stage 3 `eval_inner` and `eval` are about 7% of the prelude's parse; it does not pay until
+   the work around a step is far smaller.
+3. ~~One struct a use, facts by construction, checks and twins where they decide, the plain
+   way's bookkeeping~~: built as far as it measured as a win on branch `eval-core-2`
+   (DESIGN_OPTIMIZER §12.6): `D: { … }` one struct, twin keys sampled by definition, a value
+   made with a set's pieces in it, a list's facts kept on it, proofs under an arm's facts kept,
+   the bookkeeping cut; the prelude's parse −20% instructions, lexing −26%, TodoMVC's lint
+   −31%, `html.graph` −5%. Left of it: a use of a definition as one frame, its declared sets
+   (`n: Nat`, `t: ParseToken`) met once per definition and value rather than worked out at each
+   use, and the struct check of a needed struct only where it decides something (every field
+   is worked out by it now, read or not): the steps a use takes (about 20) come down only so.
 4. An arena per request and known structs that let go of their scopes (I), numbers in `i64`
-   outside an `Rc` (H).
+   outside an `Rc` (H). The scope of braces made for each struct's fields is 3% of the
+   prelude's parse (`braces_scope`): a struct that kept its scopes would save it (stage 1 tried
+   a weak one and found no gain), which is I's question too.
 
 Each stage lowers the ceiling of `parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`
-(45 M steps now; 39.5 M taken).
+(a file at a time since the prelude was split: 12 M steps a file since branch `eval-core-2`,
+the largest file taking 10.3 M).
 
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 
