@@ -399,7 +399,8 @@ mod notebook {
             assert!(html.contains(">Buy milk<") && html.contains("1 item left"), "{html}");
             // the answer is the commands that change the page, and the event handed in
             assert!(a["changes"].as_array().is_some_and(|c| !c.is_empty()), "{a}");
-            assert!(a["event"].as_str().is_some_and(|e| e.starts_with("Submit: { to: todomvc") && e.contains("Buy milk")), "{a}");
+            // (to the list, found where the page shows it: the page's `inner`)
+            assert!(a["event"].as_str().is_some_and(|e| e.starts_with("Submit: { to: page.inner,") && e.contains("Buy milk")), "{a}");
             let html = page(&event(&app, &mut sid, &cell, &html, &["new"], "submit", Some("Walk the dog")));
             let html = page(&event(&app, &mut sid, &cell, &html, &[&key_of_row(&html, 1), "done"], "click", None));
             assert!(html.contains("1 item left") && html.contains("tm-done"), "{html}");

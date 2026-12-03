@@ -38,13 +38,13 @@ contact: p: { inner: f"{name.typed} <{email.typed}> lives in {city.typed}" };
 //! and a row's own field named so would be written into the page.
 
 Row: li: {
-    words:      Str,
-    box:        input: EventHandler: { id, type: "checkbox", checked: done, events: [Click; _] },
-    remove:     button: EventHandler: { id, events: [Click; _], inner: "×" },
-    done:       box.events.len % 2 == 1,
-    deleted:    remove.events.len > 0,
+    words: Str,
+    box: input: EventHandler: { id, type: "checkbox", checked: done, events: [Click; _] },
+    remove: button: EventHandler: { id, events: [Click; _], inner: "×" },
+    done: box.events.len % 2 == 1,
+    deleted: remove.events.len > 0,
     on_removed: FadeOut: { ms: 200 },
-    inner:      [box, span: { inner: words }, remove],
+    inner: [box, span: { inner: words }, remove],
 };
 
 //! One row on its own, as it is shown before any click:

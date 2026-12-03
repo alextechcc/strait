@@ -929,7 +929,7 @@ error[E-SYNTAX]: a walk gives a struct its members after the struct's name, not 
   |
 2 | twice: { k: v * 2 for [k, v] in (data: { struct: point }).value };
   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write `name[k for …]: (v * 2)`, a statement or a field; in braces with no name of their own, `{ self[k for …]: (v * 2) }`
+  = help: write `name[k for …]: v * 2`, a statement or a field; in braces with no name of their own, `{ self[k for …]: v * 2 }`
 
 
 ## walks joined by a comma
@@ -1107,6 +1107,19 @@ error[E-NEVER]: `x.n` has no value: it is worked out from itself, `n - 1`, with 
   | ^
   = because: perhaps line 1, column 9: `n` here is read while it is being worked out, so it needs itself: a name finds the nearest field of its spelling, the one being written included, among the fields of the braces it is in and, in `(x: { … })`, those of `x`; `^n` is the next one out
   = help: give `n` a value that does not need `n`, or a struct input it is worked out from
+
+
+## an attribute outside the set HTML gives it
+
+include "html.graph";
+box: input: { type: "checkbox", checked: "yes" };
+
+error[E-NEVER]: `box` is not `InputAttributes`: its `checked` is "yes", but it needs to be in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
+ --> program.graph:2:1
+  |
+2 | box: input: { type: "checkbox", checked: "yes" };
+  | ^^^
+  = because: `InputAttributes` (line 551) says every member whose name is in `"accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"` is in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
 
 
 ## export of an input with no size

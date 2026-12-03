@@ -22,7 +22,10 @@ ReadFailed:    { id, request: Read, error: Str };
 
 viewer: EventHandler: div: {
     id,
-    send: match event { posted: Submit => Read: { to: files, path: posted.target.value }, _ => None },
+    send: match event {
+        posted: Submit => Read: { to: files, path: posted.target.value },
+        _              => None,
+    },
     shown: match event {
         posted: Submit   => f"loading {posted.target.value}",
         r: ReadCompleted => f"{r.request.path} has {r.contents.len} characters",
@@ -54,10 +57,7 @@ Open:       id;
 Garage: EventHandler: p: {
     status: match event {
         Init  => Closed,
-        Click => match state.status {
-            Closed => Open,
-            Open   => Closed,
-        },
+        Click => match state.status { Closed => Open, Open => Closed },
     },
     inner: [button: { inner: "push" }, f" the garage is {status:?}"],
 };
@@ -77,4 +77,7 @@ timer: EventHandler: {
     seconds: [t for t: Tick in events].len,
 };
 
-page: BrowserPage: { id, inner: [viewer, garage, p: { inner: f"open for {timer.seconds} s in all" }] };
+page: BrowserPage: {
+    id,
+    inner: [viewer, garage, p: { inner: f"open for {timer.seconds} s in all" }],
+};

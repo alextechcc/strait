@@ -19,13 +19,13 @@ include "../../../graph-html/html.graph";
 //! the page. (Its words are `words`: `title` is an attribute every element has.)
 
 Row: li: {
-    words:      Str,
-    box:        input: EventHandler: { id, type: "checkbox", checked: done, events: [Click; _] },
-    remove:     button: EventHandler: { id, events: [Click; _], inner: "×" },
-    done:       box.events.len % 2 == 1,
-    deleted:    remove.events.len > 0,
+    words: Str,
+    box: input: EventHandler: { id, type: "checkbox", checked: done, events: [Click; _] },
+    remove: button: EventHandler: { id, events: [Click; _], inner: "×" },
+    done: box.events.len % 2 == 1,
+    deleted: remove.events.len > 0,
     on_removed: FadeOut: { ms: 200 },
-    inner:      [box, span: { inner: words }, remove],
+    inner: [box, span: { inner: words }, remove],
 };
 
 //! ## The list

@@ -25,8 +25,16 @@ Counter: EventHandler: div: {
         _: Inc       => [state.count + 1, 999].min,
         Reset | Init => 0,  // a reset, or no event yet
     },
-    plus:  button: EventHandler: { id, inner: "+1", send: match event { Click => Inc, _ => None } },
-    reset: button: EventHandler: { id, inner: "reset", send: match event { Click => Reset, _ => None } },
+    plus: button: EventHandler: {
+        id,
+        inner: "+1",
+        send:  match event { Click => Inc, _ => None },
+    },
+    reset: button: EventHandler: {
+        id,
+        inner: "reset",
+        send:  match event { Click => Reset, _ => None },
+    },
     class: "counter",
     inner: [span: { inner: f"{count}" }, plus, reset],
 };

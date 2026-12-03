@@ -207,7 +207,7 @@ fading: li: { key: 2, on_removed: FadeOut: { ms: 200 }, inner: "eggs" };  // fad
 styled: li: {
     key:        3,
     on_removed: [ClassAddition: { name: "fading" }, DelayedRemoval: { ms: 200 }],
-    inner:       "tea",
+    inner:      "tea",
 };
 leaving: (Diff: {
     from: ul: { inner: [plain, fading, styled] },

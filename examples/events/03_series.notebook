@@ -127,8 +127,18 @@ doors: div: {
     back_lock:    Messenger: { id, message: Lock: { to: back_door }, inner: "lock" },
     back_unlock:  Messenger: { id, message: Unlock: { to: back_door }, inner: "unlock" },
     inner: [
-        p: { inner: [f"front ({front_door.status:?}): ", front_push, front_lock, front_unlock] },
-        p: { inner: [f"back ({back_door.status:?}): ", back_push, back_lock, back_unlock] },
+        p: { inner: [
+            f"front ({front_door.status:?}): ",
+            front_push,
+            front_lock,
+            front_unlock,
+        ] },
+        p: { inner: [
+            f"back ({back_door.status:?}): ",
+            back_push,
+            back_lock,
+            back_unlock,
+        ] },
         ul: { inner: [
             li: { inner: f"the {m.door} door is {m.new:?}" }
             for m in moves[0..100]

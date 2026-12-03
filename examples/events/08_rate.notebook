@@ -20,16 +20,16 @@ Query:   { id, text: Str };
 queries: [Query; _];
 
 SearchBox: EventHandler: input: {
-    quiet:       300,
-    send:        match event { t: Input => Query: { to: queries, text: t.target.value }, _ => None },
+    quiet: 300,
+    send: match event {
+        t: Input => Query: { to: queries, text: t.target.value },
+        _        => None,
+    },
     placeholder: "search",
 };
 search_box: SearchBox: { id };
 
-searched: ul: { inner: [
-    li: { inner: query.text }
-    for query in queries[0..5]
-] };
+searched: ul: { inner: [li: { inner: query.text } for query in queries[0..5]] };
 
 //! ## A pointer trail, at most one point each 50 ms
 //!
@@ -48,10 +48,7 @@ follow: EventHandler: {
     send:    match event { m: Moved => Point: { to: trail, x: m.x, y: m.y }, _ => None },
 };
 
-drawn: ul: { inner: [
-    li: { inner: f"{point.x}, {point.y}" }
-    for point in trail[0..10]
-] };
+drawn: ul: { inner: [li: { inner: f"{point.x}, {point.y}" } for point in trail[0..10]] };
 
 //! ## Readings in groups of three
 //!

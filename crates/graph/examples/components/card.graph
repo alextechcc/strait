@@ -36,9 +36,9 @@ profile_card: {
         ],
         actions: [{
             ..btn,
-            color:   "primary",
-            scale:   "sm",
-            inner:   "Message",
+            color: "primary",
+            scale: "sm",
+            inner: "Message",
             // (htmx's attributes, at the top level: `htmx.graph` adds them to HTML's)
             hx_post: "/message",
             hx_swap: "none",

@@ -159,7 +159,10 @@ board: Board: {
         id,
         key:   "add",
         class: "join w-full",
-        send:  match event { posted: Submit => Add: { to: moves, value: posted.target.value }, _ => None },
+        send: match event {
+            posted: Submit => Add: { to: moves, value: posted.target.value },
+            _              => None,
+        },
         inner: [
             input: {
                 class:       "input join-item grow",
@@ -176,8 +179,8 @@ board: Board: {
 // What the board shows: a `div` that reads the board (the board itself, a value step by step
 // over the moves, keeps its earlier steps, which no element needs to hold).
 shown_board: div: {
-    left: board.left,
-    all:  board.all,
+    left:  board.left,
+    all:   board.all,
     id:    "board",
     class: "flex flex-col gap-4",
     inner: [

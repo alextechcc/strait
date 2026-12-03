@@ -33,12 +33,8 @@ room: p: {
 
 TooHot: { id };
 
-alarm: EventHandler: p: {
-    id,
-    events: [TooHot; _],
-    inner:  f"too hot {events.len} times",
-};
-hot: room.temperature > 22;
+alarm: EventHandler: p: { id, events: [TooHot; _], inner: f"too hot {events.len} times" };
+hot:   room.temperature > 22;
 too_hot: EventHandler: {
     id,
     send: match event {

@@ -17,9 +17,9 @@ page: {
         found     => found,
     } },
 
-    top:  banner: { show_user: profile, current: selected },
-    side: sidebar: { show_user: profile, current: selected },
-    talk: comment_list: { show_user: profile, items: comments },
+    top:   banner: { show_user: profile, current: selected },
+    side:  sidebar: { show_user: profile, current: selected },
+    talk:  comment_list: { show_user: profile, items: comments },
     shown: main: { inner: [top, div: { class: "body", inner: [side, talk] }] },
 };
 page.build.visible: true;

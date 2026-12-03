@@ -92,14 +92,18 @@ html_attributes: {
 a name of the table that is on every element or on this one.
 
 ```graph
-is_attribute: { element: Str, field: Str, value: match field {
-    PatternName                => true,
-    known: in attribute_names => match html_attributes[known] {
-        { on: tags } => element is in tags,
-        _            => true,
+is_attribute: {
+    element: Str,
+    field:   Str,
+    value: match field {
+        PatternName => true,
+        known: in attribute_names => match html_attributes[known] {
+            { on: tags } => element is in tags,
+            _            => true,
+        },
+        _ => false,
     },
-    _                          => false,
-} };
+};
 ```
 
 A library adds a row with a statement about a field of the table, wherever it is written:

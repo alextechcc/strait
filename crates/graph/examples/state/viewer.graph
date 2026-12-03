@@ -17,7 +17,10 @@ ReadFailed:    { id, request: Read, error: Str };
 //! `ReadCompleted` and `ReadFailed`.
 
 Viewer: EventHandler: div: {
-    send: match event { opened: Submit => Read: { to: files, path: opened.target.value }, _ => None },
+    send: match event {
+        opened: Submit => Read: { to: files, path: opened.target.value },
+        _              => None,
+    },
     shown: match event {
         opened: Submit   => f"loading {opened.target.value}",
         r: ReadCompleted => r.contents,

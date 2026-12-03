@@ -125,11 +125,11 @@ Todo: EventHandler: li: {
     },
     destroy: button: EventHandler: {
         id,
-        class:        "btn btn-ghost btn-sm btn-square tm-destroy",
-        key:          "destroy",
-        aria_label:   "Delete",
-        inner:        "✕",
-        send:         match event { Click => Destroy, _ => None },
+        class:      "btn btn-ghost btn-sm btn-square tm-destroy",
+        key:        "destroy",
+        aria_label: "Delete",
+        inner:      "✕",
+        send:       match event { Click => Destroy, _ => None },
     },
     edit_box: EventHandler: input: {
         id,
@@ -151,7 +151,10 @@ Todo: EventHandler: li: {
         key:   "edit",
         class: "list-col-grow",
         inner: edit_box,
-        send:  match event { posted: Submit => SaveEdit: { value: posted.target.value }, _ => None },
+        send: match event {
+            posted: Submit => SaveEdit: { value: posted.target.value },
+            _              => None,
+        },
     },
 
     class: match editing {
@@ -257,10 +260,7 @@ Todos: EventHandler: div: {
         [show, ..] => show.filter,
         []         => "all",
     },
-    theme: match theme_box.events.len % 2 {
-        0 => "light",
-        _ => "dark",
-    },
+    theme: match theme_box.events.len % 2 { 0 => "light", _ => "dark" },
     visible: OrderedMap: { pairs: match filter {
         "active"    => [pair for pair: [_, { done: false }] in todos.pairs],
         "completed" => [pair for pair: [_, { done: true }] in todos.pairs],
@@ -270,13 +270,16 @@ Todos: EventHandler: div: {
     // "toggle all": all done, unless all are done already
     toggle_all: button: EventHandler: {
         id,
-        class:        ["btn", "join-item", "tm-all", match left { 0 => "btn-success", _ => "" }],
-        inner:        "✓",
-        key:          "toggle-all",
-        type:         "button",
-        title:        "Mark all as complete",
-        aria_label:   "Mark all as complete",
-        send:         match event { Click => MarkAll: { to: every_todo, done: left > 0 }, _ => None },
+        class: ["btn", "join-item", "tm-all", match left { 0 => "btn-success", _ => "" }],
+        inner: "✓",
+        key: "toggle-all",
+        type: "button",
+        title: "Mark all as complete",
+        aria_label: "Mark all as complete",
+        send: match event {
+            Click => MarkAll: { to: every_todo, done: left > 0 },
+            _     => None,
+        },
     },
 
     // the box a new todo is typed in, with "toggle all" before it (only when there are todos)
@@ -309,8 +312,13 @@ Todos: EventHandler: div: {
     },
 
     // the filters' tabs, each a thing of its own (the field it is made at, `todomvc → all_tab`)
-    all_tab:       FilterTab: { id, words: "All", filter: "all", open: ^filter == "all" },
-    active_tab:    FilterTab: { id, words: "Active", filter: "active", open: ^filter == "active" },
+    all_tab: FilterTab: { id, words: "All", filter: "all", open: ^filter == "all" },
+    active_tab: FilterTab: {
+        id,
+        words:  "Active",
+        filter: "active",
+        open:   ^filter == "active",
+    },
     completed_tab: FilterTab: {
         id,
         words:  "Completed",

@@ -76,7 +76,10 @@ hall: Thermostat: div: {
             f"wanted {target}°, reads {reading}°: ",
             match heating { true => "heating", false => "off" },
         ] },
-        want_18, want_22, reads_19, reads_31,
+        want_18,
+        want_22,
+        reads_19,
+        reads_31,
         ul: { inner: [
             li: { inner: f"{alarm.text} at {alarm.celsius}°" }
             for alarm in alarms[0..100]
