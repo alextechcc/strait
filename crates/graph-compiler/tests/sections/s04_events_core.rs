@@ -24,6 +24,28 @@ fn or_is_the_left_unless_it_is_a_failure() {
 }
 
 #[test]
+fn or_works_out_its_right_side_only_where_the_left_is_a_failure() {
+    // (OPEN_QUESTIONS 151, reversed by the designer: nothing is worked out unless it is read)
+    // a right side with no value is never read beside a left that is no failure
+    shows("a: 2 or never;", "a", "2");
+    shows("a: 2 or (Int: \"a\");", "a", "2");
+    shows("xs: [1, 2];\na: xs[0] or never;", "a", "1");
+    shows("a: \"x\" or 1 / 0;", "a", "\"x\"");
+    // a failure on the left gives the right side, worked out then
+    shows("a: None or (Int: 4);", "a", "4");
+    shows("xs: [1, 2];\na: xs[5] or xs[1] * 10;", "a", "20");
+    // and a right side with no value is then no value
+    does_not_build("a: None or never;");
+    // a right side that is an `or` itself, read where the left arrives: worked out as where it
+    // is written, not as the rule reading itself
+    let e = "E: { n: Int32 | None, xs: [Int32; _], i: Int32, v: n or (xs[i] or -1) };\n";
+    builds(e);
+    shows(&format!("{e}a: (E: {{ n: None, xs: [4], i: 0 }}).v;"), "a", "4");
+    shows(&format!("{e}a: (E: {{ n: None, xs: [4], i: 3 }}).v;"), "a", "-1");
+    shows(&format!("{e}a: (E: {{ n: 2, xs: [4], i: 0 }}).v;"), "a", "2");
+}
+
+#[test]
 fn a_kind_joins_failure_by_a_statement() {
     let src = "ParseError: Failure: { line: Int };\ne: ParseError: { line: 3 };\n";
     shows(&format!("{src}k: e is Failure;"), "k", "true");

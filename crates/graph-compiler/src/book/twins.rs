@@ -310,6 +310,8 @@ impl Ev {
                     }
                 }
                 Piece::Given { name, .. } => given.push(self.key_of(None, name)),
+                // (a field not worked out yet: its value is not known to be one)
+                Piece::Later { .. } => return None,
                 Piece::Provided { name, .. } => parts.push(Part::Provided(name.to_string())),
                 // a rule says the same of the same names in every struct that holds it
                 Piece::Rule(r) => parts.push(Part::Rule(Rc::as_ptr(r) as usize)),
@@ -414,6 +416,8 @@ impl Ev {
                     given.push((name.to_string(), k?));
                 }
                 Piece::Provided { name, .. } => other.push(name.to_string()),
+                // (a field given as written: what is written, and where)
+                Piece::Later { name, expr, env, .. } => other.push(format!("later {name} {:p} {:p}", expr.0, Rc::as_ptr(env))),
                 Piece::Rule(r) => other.push(format!("rule {:p}", Rc::as_ptr(r))),
             }
         }

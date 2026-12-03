@@ -1562,6 +1562,11 @@ impl Ev {
                     if !a.has(f) {
                         return Ok(Fit::No);
                     }
+                    // (a field the pattern asks nothing of, `right: r`, is not read: every
+                    // value is in `_`)
+                    if matches!(fs_, Any) {
+                        continue;
+                    }
                     let x = self.field(a, f, span)?;
                     let r = self.fits(&x, fs_, span)?;
                     acc = self.fit_and(acc, r);
@@ -1947,6 +1952,11 @@ impl Ev {
                             acc.push(val);
                         }
                     }
+                    Piece::Later { name, expr, env, open } => {
+                        if name == f {
+                            acc.push(self.later_value(&expr, &env, open)?);
+                        }
+                    }
                     Piece::Provided { .. } => {}
                     Piece::Rule(r) => {
                         if let Some(t) = self.rule_value(&r, f, Some(this), Span::call_site())? {
@@ -2029,7 +2039,7 @@ impl Ev {
                 Piece::Given { .. } => {}
                 Piece::Provided { name, .. } if name == f => return false,
                 Piece::Provided { .. } => {}
-                Piece::Rule(_) => return false,
+                Piece::Later { .. } | Piece::Rule(_) => return false,
             }
         }
         true
@@ -2817,6 +2827,6 @@ fn own_piece(v: &StructV, p: &Piece) -> bool {
                 if l2.key == lit.key && Rc::ptr_eq(e2, env) && Rc::ptr_eq(g2, group) && (s2.is_empty() || s2.iter().all(|n| skip.contains(n))))
         }),
         Piece::Rule(r) => v.pieces.iter().any(|q| matches!(q, Piece::Rule(r2) if Rc::ptr_eq(r, r2))),
-        Piece::Given { .. } | Piece::Provided { .. } => false,
+        Piece::Given { .. } | Piece::Later { .. } | Piece::Provided { .. } => false,
     }
 }

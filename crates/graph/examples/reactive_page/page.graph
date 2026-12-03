@@ -67,13 +67,16 @@ comment_list: ul: {
 // The page is a struct Rust runs, holding its `main` element in `shown`, which Rust reads as
 // its `html`.
 
+/// The users by id: a map, or `NotUnique` when an id comes with two names.
+by_id: { users: [[Str, Str]; _], db[who for [who, name] in users]: name };
+
 page: {
     users:    [[Str, Str]; _],  // id and name, from Rust
     comments: [[Str, Str]; _],  // the author's id and the words
     selected: Str,              // the id of the user being looked at
 
     // the database, given once: `profile` now waits only for a `user_id`
-    profile: UserProfile: { db: match ({ self[who for [who, name] in users]: name }) {
+    profile: UserProfile: { db: match (by_id: { users }).db {
         NotUnique => {},  // an id given twice: nobody is known
         found     => found,
     } },

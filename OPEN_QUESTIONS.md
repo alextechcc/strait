@@ -9341,7 +9341,7 @@ and nothing new is added. (c) is the shorthand to consider once `data` is rename
 the book (Walking with for, Members at a key, Reading a field by its name, Values that may be
 missing, Rules) and the tests read `data` where they read a struct as a map.
 
-## 151. How a kind joins `Failure` by a statement, and how `or`'s rule is written (raised building 147 on branch `no-silent-none`, 2026-12-03; recommendations taken)
+## 151. How a kind joins `Failure` by a statement, and how `or`'s rule is written (raised building 147 on branch `no-silent-none`, 2026-12-03; recommendations taken; (B) reversed by the designer and built, branch `lazy-or`)
 
 *What it is.* Question 147 decided a prelude set `Failure` that failure kinds join "by a
 statement, never by their spelling": `None: Failure;`, `Err: Failure: { error: _ };`, a
@@ -9472,6 +9472,23 @@ skip its right side, the whole language should be lazy". `x or d` works out `d` 
 is a `Failure`, as `??` did. And the direction for the whole language: nothing is worked out
 unless it is read.
 
+**Built (branch `lazy-or`, 2026-12-03).** The rule stays as written (`or[{ left: l, right: r
+}]: match l { b: Bool => b or r, Failure => r, v => v }`); what changed is how the evaluator
+reads a key. `a or b` with `a` no Bool makes the key with `b` as written, a field worked out
+in its scope where it is first read (`Piece::Later`); a rule whose key pattern takes a struct
+apart into new names (`{ left: l, right: r }`) gives each name the key's field, worked out
+where the name is read (`Frame::Member`, as a walk's member already was); and a key is in the
+pattern's shape when it has the fields, a field the pattern asks nothing of (`r`) not read
+(in a `match` arm too). So
+`r` is worked out only in the arms that read it: `2 or never` is `2`, `2 or x` takes the steps
+of `2 or 3` whatever `x` costs, `None or x` is `x`. A left that arrives (`Int32 | None`) reads
+`r` in its `Failure` arm, which Rust writes as `unwrap_or_else(|| …)` (`unwrap_or(…)` for a
+constant), as before. The rule change applies to every rule with such a key, not to `or` alone;
+only `or` makes a key with a side not worked out, since the other operators read both sides to
+decide whether the language answers them itself. Two Bools are the language's own `or` and
+still read both sides (TODO, "Laziness"). Whether an unread field that can never have a value
+still fails the build (the Narrowing page) is not touched: open with the designer.
+
 ## 153. A walk in a key read as a value, `x[k for p in xs]` (raised finishing 145 on branch `old-forms`, 2026-12-03; recommendation (a) taken)
 
 *What it is.* Question 145 put walks inside brackets only. After a name on a statement's left,
@@ -9512,3 +9529,102 @@ anywhere but a statement's left (`E-SYNTAX`, its help `x[[k for p in xs]]`), che
 whole tree once a file is read; `parse.graph` refuses one not followed by the statement's `:`
 (so a chain `a: x[k for p in xs]: Int`, which the Rust parser refuses, it reads; no program
 writes one). Error corpus: "walk in a key read as a value".
+
+**Laziness decided (designer, 2026-12-03): (a), lazy work, strict checks.** Nothing is worked out
+unless it is read (`or`'s right side, unread fields, endless lists), but a field that can never
+have a value is still a build error whether or not anything reads it, as a type error is in
+unused code (the book's Narrowing rule stands). A placeholder is written `_`.
+
+## 154. Two conventions from the designer (2026-12-03): capitalized HTML elements, and `event:` to say what a value takes
+
+- **HTML elements are capitalized** (designer: "I think the html lib elements should be
+  capitalized since they act as types you instantiate - this is just convention but we should
+  follow it"): `Div`, `Button`, `Li`, `Input`, … in `html.graph` and every program
+  (`Row: Li: { … }`). A convention only: no rule depends on a name's spelling, and the tag
+  written is the element's `element` field, never its name.
+- **A value says the events it takes by narrowing `event`** (designer: "shouldn't a user specify
+  event: Init | Toggle | Mark instead of the events list, it's less ergonomic to define the list
+  type"): `event: Init | Toggle | Mark` in place of `events: [Toggle | Mark; _]`. What a value
+  takes is `event`'s set without `Init`, together with the kinds its `match event` arms name
+  (134). `events: [K; _]` as a declaration goes.
+
+Both to build after `components` (133) merges, since it rewrites `html.graph` and every page.
+
+## 155. Braces whose walk gives a name two values: `NotUnique`, or empty? (raised on branch `self-walk-unique`, 2026-12-03; open, for the designer)
+
+*What it is.* A walk after a name gives that name a member for each member walked, and when
+two members give one name different values the result is the tag `NotUnique`, not a struct
+(book, "Walking with for" and its page "Structs"):
+
+```graph
+m[k for [k, v] in [["a", 1], ["a", 2]]]: v;   // NotUnique
+rates[k for [k, v] in incoming]: v;           // incoming from Rust: a map, or NotUnique
+```
+
+Braces with no name write the same walk on `self`, `{ self[k for [k, v] in xs]: v }`, and
+"Walking with for" says they "write the struct they make as `self`", as if the two forms were
+one. They are not. Both parsers read `self[k for …]: v` as the statement `self: W`, `W` being
+the walk's value, and the page "The whole value: `self`" says what such a statement means:
+"`self: X` in braces narrows the whole value by `X`, as a chain `X: { … }` does", and "`{ self:
+3 }` says the struct is `3`, and is empty". Braces are a struct; `NotUnique` is an `id`, no
+struct. So:
+
+| Written | Pairs known while compiling, a name twice | Pairs from Rust, a name twice |
+| --- | --- | --- |
+| `m[k for [k, v] in xs]: v` | `NotUnique` | `NotUnique` (the set is "a map \| NotUnique") |
+| `{ self[k for [k, v] in xs]: v }` | empty: does not build | no value: those inputs are not in the struct's set (the set is "a map") |
+
+The second row is what the book's two pages give together, and the evaluator does exactly
+that (`E-NEVER` while compiling; "may have no value" from Rust). Two things went wrong because
+of it: the reactive page was written `match ({ self[who for …]: name }) { NotUnique => {}, … }`,
+whose `NotUnique` arm can never be taken (`old-forms-fix` gave it a named helper, `by_id`); and
+`left.rs` wrote the run-time test "no name has two values" as `not ({ self[…] } is NotUnique)`,
+which is never false (now written `[k for [k, _] in xs.distinct].is_unique`). A third is a bug
+whatever the answer, below.
+
+*What other languages do.* Python's `{k: v for k, v in xs}` and Rust's `collect` into a
+`HashMap` keep the last value; Clojure's `into {}` too. Haskell's `Map.fromListWith` takes a
+function to join two values; `Map.fromList` keeps the last. SQL's `PRIMARY KEY` refuses the
+second row (an error, not a value). None has two forms that differ only in whether the result
+is named.
+
+*Options.*
+- **(a) Keep both pages as they are: the anonymous walk is a struct or nothing.** `{ self[…]: v
+  }` with a repeated name does not build when it is seen, and a struct Rust runs refuses the
+  pairs that repeat one (book, Narrowing: "those givens are simply not in the struct's set").
+  A map that may be `NotUnique` is named (`by_id: { users, db[who for …]: name }`). "Walking
+  with for" says so. Cost: two forms that read alike and differ on the one case where it
+  matters; a `match` on `NotUnique` of the anonymous form is an arm that is never taken (it
+  could be refused, as an empty pattern is).
+- **(b) A walk on `self` gives the braces their members; it is not a statement `self: W`.**
+  Like a rule on `self` (`self[k: S]: T`, a rule over the struct's own keys), the walk is a
+  piece of the braces: the struct the braces make has a member for each pair, and when two
+  pairs give one name different values, the braces are `NotUnique`, the walk's rule. The
+  named form is then the same form, `m: { self[k for …]: v }`, as `m[k: S]: T` is `m: { [k: S]:
+  T }` already, so the two cannot differ. Beside other statements (`{ unit: "km", self[k for
+  …]: v }`) the members meet as a map and a struct of known fields meet today: a name given
+  two values is `NotUnique` ("Values that may be missing"). `{ self: 3 }` stays empty: a
+  statement about `self` still narrows. Cost: a walk on `self` is a piece of its own in the
+  evaluator (not a `self:` statement), and braces are a struct *or* `NotUnique`, which the
+  "self" page must say.
+- **(c) Braces are any value their statements fit.** `{}` is every value, not every struct,
+  so `{ self: X }` is `X` for any `X` (and `{ self: 3 }` is 3). The two forms agree because
+  nothing narrows to structs. Cost: it is the open TODO "whether a struct pattern should test
+  the members of any value" (`3` in `{ abs: _ }`), and it changes `(s: {}).self: s` (every value
+  would have `self`) and `data`'s walk of `{}`.
+
+*Recommendation:* (b). It is what "Walking with for" already says ("the struct they make"),
+it makes the two forms one by construction rather than by a rule about failures, and it keeps
+149's `{ self: 3 }`. Until it is decided: the anonymous form stays as the book's two pages
+give it (a), `page.graph` keeps `by_id`, and the prelude's `counts` (its names come from
+`distinct`, so never twice), `view.rs`'s and `graph-web`'s texts of inputs (written only with
+each name once) and the parsers' help are right under either answer.
+
+*Found while looking, a bug under every option.* A field whose value is a map only where its
+pairs are unique (`{ self[…] }` from Rust, a value with a test) lost that test on its way to
+the outputs: the reactive page in the self form compiled to Rust that kept one of the two names
+(`reactive_page::an_id_given_twice_with_two_names_leaves_nobody_known` failed) instead of
+refusing the users, as Narrowing says a struct Rust runs does. The lowering makes the test
+for an output whose own value carries it (`lower.rs`, `empty_tests`); where it is dropped on the
+way from `db` through `match` and `get` to `top` is not found yet. Under (b) the walk carries no
+such test, but any other value that has one may lose it the same way (TODO).

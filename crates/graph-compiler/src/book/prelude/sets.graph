@@ -63,10 +63,10 @@ Greater: id;
 /// What `order` gives for two values that cannot be put in order (a float that is not a
 /// number).
 Unordered: id;
-/// What a map made with `{ k: v for … }` is when two pairs have the same name: a `Failure`.
+/// What a walk after a name gives when two pairs give one name different values: a `Failure`.
 ///
 /// ```
-/// { k: v for [k, v] in [["a", 1], ["a", 2]] }
+/// m[k for [k, v] in [["a", 1], ["a", 2]]]: v;
 /// ```
 NotUnique: id;
 /// One particular thing: a struct with an id of its own (book, "Identity"). `{ id }` on a

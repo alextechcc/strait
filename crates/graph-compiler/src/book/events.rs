@@ -2167,7 +2167,7 @@ fn field_order(sv: &StructV) -> Vec<String> {
         .pieces
         .iter()
         .filter_map(|p| match p {
-            Piece::Given { name, .. } | Piece::Provided { name, .. } => Some(name),
+            Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => Some(name),
             _ => None,
         })
         .filter(|n| !written_here(n) && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.written.contains(n.as_str()))))
@@ -2185,7 +2185,7 @@ fn field_order(sv: &StructV) -> Vec<String> {
                     }
                 }
             }
-            Piece::Given { name, .. } | Piece::Provided { name, .. } => {
+            Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => {
                 if all.contains(name.as_str()) && !out.iter().any(|q| *q == *name) && !given_at_lit.contains(&name) {
                     out.push(name.to_string());
                 }
@@ -2728,7 +2728,7 @@ impl Walker<'_> {
                         return true;
                     }
                 }
-                Piece::Given { name, .. } | Piece::Provided { name, .. } => {
+                Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => {
                     if name == f && only.is_none() {
                         return true;
                     }

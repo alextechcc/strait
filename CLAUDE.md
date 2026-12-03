@@ -40,6 +40,10 @@ means. Read the pages you touch before changing anything.
   proper name, and so on.
 - A set's name completes "x is …" (`Range`, `Checked`, `Keyed`; not `Check`, `Memoize`): the
   book's Style page, "Names of sets".
+- No `(name: { … }).value`. A computation is a member read (`text.split[by]`, `x.entries`) or a
+  rule (`name[pattern]: value`), never a struct narrowed and read through `.value` (question 139,
+  designer 2026-12-01; "no .value"). The library still has about 1,300 old uses, being migrated;
+  never write a new one, and never copy that style from the library.
 - No silent absence. A value that may be `None` (a missing key, `xs[i]`, an optional field) must
   be matched, or given a default with `or`, before anything reads into it: `user.address.city`
   does not build while `address` may be `None`. A field of `None` is never `None` passed along

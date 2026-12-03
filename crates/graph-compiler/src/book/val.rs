@@ -526,6 +526,13 @@ pub enum Piece {
     },
     /// A field whose value is already worked out (a given field copied from a value).
     Given { name: Sym, val: V },
+    /// A field given as what is written for it (`b` of `a or b`, in the key of an operator's
+    /// table), worked out in `env`, the scope it is written in, where it is read and not
+    /// before (OPEN_QUESTIONS 151: nothing is worked out unless it is read). `open`: how many
+    /// rules were being worked out at a set of keys where it was made (`Ev::rule_sets_open`),
+    /// so that it is worked out as there: a rule that reads the field does not read itself
+    /// when the field's own text reads the same rule (`n or (ys[i] or -1)`).
+    Later { name: Sym, expr: AstRef<ast::Expr>, env: Env, open: usize },
     /// A field the library's provided part works out from the other fields of the same value
     /// (section 10: what cannot be said in the language, such as splitting a text).
     Provided {
@@ -851,7 +858,7 @@ pub type FastSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault
 pub fn pieces_have(pieces: &[Piece], f: Sym) -> bool {
     pieces.iter().any(|p| match p {
         Piece::Lit { lit, skip, .. } => lit.shape.slot(f).is_some() && (skip.is_empty() || !skip.contains(f.as_str())),
-        Piece::Given { name, .. } | Piece::Provided { name, .. } => *name == f,
+        Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => *name == f,
         Piece::Rule(_) => false,
     })
 }
@@ -1159,7 +1166,7 @@ impl StructV {
         for p in &self.pieces {
             match p {
                 Piece::Lit { lit, skip, .. } if skip.is_empty() => key.push(lit.key),
-                Piece::Given { name, .. } | Piece::Provided { name, .. } => {
+                Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => {
                     key.push((name.id() as usize) << 1 | 1)
                 }
                 _ => return None,
@@ -1178,7 +1185,7 @@ impl StructV {
                         }
                     }
                 }
-                Piece::Given { name, .. } | Piece::Provided { name, .. } => {
+                Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => {
                     out.insert(name.to_string());
                 }
                 Piece::Rule(_) => {}
@@ -1192,7 +1199,7 @@ impl StructV {
         self.has_sym(fs)
             && self.pieces.iter().all(|p| match p {
                 Piece::Lit { lit, skip, .. } => lit.shape.names.iter().all(|n| *n == fs || (!skip.is_empty() && skip.contains(n.as_str()))),
-                Piece::Given { name, .. } | Piece::Provided { name, .. } => name == f,
+                Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => name == f,
                 Piece::Rule(_) => true,
             })
     }

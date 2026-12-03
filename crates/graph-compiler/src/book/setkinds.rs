@@ -188,7 +188,7 @@ impl Ev {
                 Piece::Lit { lit, skip, .. } => {
                     lit.written.contains("has") && !skip.contains("has") && !own.contains(&lit.key)
                 }
-                Piece::Given { name, .. } | Piece::Provided { name, .. } => name == "has",
+                Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => name == "has",
                 Piece::Rule(_) => false,
             });
             if other_has {

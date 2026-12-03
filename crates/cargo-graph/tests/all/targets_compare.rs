@@ -744,6 +744,7 @@ Ends: {
     back:  ys[-2] or 0,
     at:    ys[i] or -1,
     or_n:  n or 7,
+    or_at: n or (ys[i] or -1),
 };
 Ends.build.visible: true;
 "#;
@@ -761,6 +762,7 @@ fn positions_against_their_target() {
             ".iter().rev().nth(1).copied()",
             "::graph_std::at(",
             "self.inputs.n.unwrap_or(7",
+            "self.inputs.n.unwrap_or_else(||",
         ],
     );
 }
