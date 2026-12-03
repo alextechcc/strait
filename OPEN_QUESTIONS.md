@@ -9109,7 +9109,10 @@ the start of a statement's path, a rule after it too (`(f: Failure).or[d: _]: d`
 evaluator gives the member to every value the pattern fits (`owners.rs`): read from outside,
 walked, kept as a field, and, for a pattern over `{}`, a name in every braces, `^self` the
 struct one out and `{ ..self, … }` keeping its outer meaning. What braces say of a member that
-is the struct itself (`self: X`, `self[k: …]: …`) is a piece of the struct. The prelude states
+is the struct itself (`self: X`, `self[k: …]: …`) is a piece of the struct, read inside its
+braces. A hole of `f"…"` is no struct: both parsers write a `self` in a hole with one `^` more,
+as they write the braces' own `template` and `values` (the Rust parser's list checked against
+the prelude's `every_struct`, as its operator tables are). The prelude states
 `(s: {}).self: s;`, `every_struct` walks `{}`, and `data` leaves those names out. The own name
 and its rule are gone; the 17 uses and the tests are rewritten; the book page is "The whole
 value: `self`". Generated Rust is byte-identical for every target (todomvc's `Mark: { to:
