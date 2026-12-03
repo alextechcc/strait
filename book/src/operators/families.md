@@ -67,13 +67,13 @@ of a vector is a rule written beside the vector, and nothing is written in the n
 
 ```graph
 Vec2: { x: Rational, y: Rational };
-operators.mul: {
-    pair: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y }
-    for pair in { left: Rational, right: Vec2 }
+operators.mul[pair: { left: Rational, right: Vec2 }]: Vec2: {
+    x: pair.left * pair.right.x,
+    y: pair.left * pair.right.y,
 };
-operators.mul: {
-    pair: Vec2: { x: pair.left.x * pair.right, y: pair.left.y * pair.right }
-    for pair in { left: Vec2, right: Rational }
+operators.mul[pair: { left: Vec2, right: Rational }]: Vec2: {
+    x: pair.left.x * pair.right,
+    y: pair.left.y * pair.right,
 };
 ```
 
@@ -231,10 +231,7 @@ A quantity of the [units case study](../units/operators.md) is in `Addable`, `Su
 `==`, so lengths are given an exact one before they are tried:
 
 ```graph
-operators.eq: {
-    pair: (pair.left - pair.right).amount == 0
-    for pair in { left: Length, right: Length }
-};
+operators.eq[pair: { left: Length, right: Length }]: (pair.left - pair.right).amount == 0;
 
 lengths: VectorSpace: {
     has:     { x: _, value: x is Length },
@@ -265,23 +262,23 @@ an offset is a point, and only differences of temperatures add.
 ```graph
 Vec2:     { x: Rational, y: Rational };
 Vec2Pair: { left: Vec2, right: Vec2 };
-operators.eq: { pair: equal_by_fields[pair] for pair in Vec2Pair };
-operators.add: {
-    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }
-    for pair in Vec2Pair
+operators.eq[pair: Vec2Pair]: equal_by_fields[pair];
+operators.add[pair: Vec2Pair]: Vec2: {
+    x: pair.left.x + pair.right.x,
+    y: pair.left.y + pair.right.y,
 };
-operators.sub: {
-    pair: Vec2: { x: pair.left.x - pair.right.x, y: pair.left.y - pair.right.y }
-    for pair in Vec2Pair
+operators.sub[pair: Vec2Pair]: Vec2: {
+    x: pair.left.x - pair.right.x,
+    y: pair.left.y - pair.right.y,
 };
-operators.neg: { one: Vec2: { x: -one.of.x, y: -one.of.y } for one in { of: Vec2 } };
-operators.mul: {
-    pair: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y }
-    for pair in { left: Rational, right: Vec2 }
+operators.neg[one: { of: Vec2 }]: Vec2: { x: -one.of.x, y: -one.of.y };
+operators.mul[pair: { left: Rational, right: Vec2 }]: Vec2: {
+    x: pair.left * pair.right.x,
+    y: pair.left * pair.right.y,
 };
-operators.mul: {
-    pair: Vec2: { x: pair.left.x * pair.right, y: pair.left.y * pair.right }
-    for pair in { left: Vec2, right: Rational }
+operators.mul[pair: { left: Vec2, right: Rational }]: Vec2: {
+    x: pair.left.x * pair.right,
+    y: pair.left.y * pair.right,
 };
 
 vectors: VectorSpace: {

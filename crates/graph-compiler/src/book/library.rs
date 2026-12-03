@@ -1707,6 +1707,7 @@ fn mentions_in(e: &ast::Expr, names: &dyn Fn(&str) -> bool, nested: u32) -> bool
                 inner(&s.right) || matches!(&s.left, ast::Left::Condition(c) if inner(c))
             }
             ast::Entry::Copy { from, .. } => inner(from),
+            ast::Entry::Rule(r) => inner(&r.value),
         }),
         K::ListFor(f) | K::StructFor(f) => {
             inner(&f.body)

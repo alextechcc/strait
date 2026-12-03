@@ -954,6 +954,7 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                 let inside: &ast::Expr = match en {
                     Entry::Statement(st) => &st.right,
                     Entry::Copy { from, .. } => from,
+                    Entry::Rule(r) => &r.value,
                 };
                 inside.each(&mut |x: &ast::Expr| {
                     if matches!(x.kind, ExprKind::Name(_) | ExprKind::Outer { .. }) {
@@ -1045,6 +1046,10 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                             }
                             Entry::Copy { from, .. } => {
                                 m.insert(from as *const _, Use::Set);
+                            }
+                            Entry::Rule(r) => {
+                                m.insert(&r.value as *const _, Use::Set);
+                                mark_pattern(&r.key, m, &mut Vec::new());
                             }
                         }
                     }

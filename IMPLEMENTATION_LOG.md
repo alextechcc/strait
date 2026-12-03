@@ -8774,6 +8774,55 @@ library`, cargo-graph `examples layout error_corpus targets_compare` (and, befor
 `examples::slow::every_example_program_does_what_it_shows`), graph-codegen `targets`, the slow
 `parse_graph_reads_itself`. Not run: the full tiers.
 
+## 2026-12-02 — Rules keyed by lists and structs, folded over a list's tails; 143 (d) built and held (branch `rules-d`; OPEN_QUESTIONS 143, 144 and 148, DESIGN_OPTIMIZER §11)
+
+**143 (d), built and held.** The whole of (d) was built first (branch `rules-d-syntax`, one
+commit): the Rust parser reads `name[key]: value` as the statement `name: { [key]: value }`
+(`Rule::after_name`) and `[key]: value` in braces as a rule (`ast::Entry::Rule`; a list of one
+pattern on the left of a statement is a key, question 145 there); the data form `SyntaxRule`,
+the packed library, `parse.graph` (agreeing on the repository's programs), `tooling.graph`; a
+rule's key a pattern taken apart as an arm takes its value (`RuleV::key`); a signature and its
+body as two statements that meet; every rule of the library, tests and book converted and the
+old form refused with the new one in its help. The designer then asked to hold it (the opposite
+unification, everything in today's trailing-`for` form, is being considered), so `rules-d`
+was reset to keep today's form and the parts that do not depend on the syntax were ported.
+
+**Built on `rules-d`, in today's form:**
+
+- **Rules keyed by lists** (`rules.rs`, `struct_rule`; OPEN_QUESTIONS 148 (a)): `{ xs: … for xs
+  in Numbers }` with `Numbers: [Int; _]`, or a set of lists written there, is a rule (was
+  `E-NOT-PAIR`, the members of each list walked as names); a field of the struct around, a
+  member walked or a name an arm made is a list given later and walked as before
+  (`read_from_around`, by what the name means). A key that is a list is one value for the rule
+  (`list_key`), worked out by `rule_at_kept`. So in `{ xs: Nat: match xs { … } for xs in [Nat;
+  _] }` the `match` reads the key. Struct keys (`for p in { w: Int, h: Int }`) were rules
+  already; tested.
+- **Rules about one key meet for the set they state** (`rule_declared`): a rule that reads
+  itself at keys from Rust takes its members' set from every rule of the struct over its keys
+  (`{ n: UInt64 for n in Nat }: { n: match n { … } for n in Nat }`).
+- **A fold over a list's tails** (`rule_at_list`, `folded_tail`, `Ev::list_folds`;
+  `rule_reads_written` counts `rest` of `[x, ..rest]` in a `match` on the key, and `xs[c..]`, as
+  keys back; `from` is `0` for a rule over lists): the members at the key's tails worked out
+  from `[]` up, the window kept by length, a read at a tail answered before the key is checked
+  against the rule's set (that check walks the list). Struct members have their fields worked
+  out as they are made (`work_fields_out`): read later, a field asked for a member the window
+  had let go of and started the recurrence again from `[]`.
+
+**Measured** (debug `cargo-graph graph repl`, capped scope, `running: { xs: match xs { [] => {
+total: 0, count: 0 }, [x, ..rest] => { before: running[rest], total: before.total + x, count:
+before.count + 1 } } for xs in [Int; _] }`, `running[[k for k in 0..N]].total`):
+
+| N | first fold (fields lazy) | fields worked out as made |
+| --- | --- | --- |
+| 1 000 | 0.79 s, 4.04 M steps | 0.03 s |
+| 2 000 | 3.0 s | — |
+| 4 000 | `E-TOO-BIG` (20 M steps) | 0.06 s |
+| 20 000 | `E-TOO-BIG` | 0.21 s |
+
+**Not built (TODO, "Question 144: what is left"):** the Rust of a rule over lists; a rule over a
+topic stepped once per new member (what `Recurrence` + `KeptValue` gives the generator today), so
+`Monitor`, `Board`, `Throttled` and `ExpFilter` are not rewritten and `Recurrence` stays:
+rewritten now, their Rust would recurse over the whole topic.
 ## 2026-12-02 — A long list checked from its end up (branch `folds-fix`)
 
 After `folds-pass` merged, the slow tier's `parse_graph::slow::parse_graph_coverage` failed
@@ -8868,6 +8917,29 @@ text's box at desktop and phone width, a list of texts' rows) all pass, as do `p
 `incremental.mjs` (the steps the runner reports, `["result"]` for `["is-empty", "int",
 "result"]`) fail at the same places on a build of `book-implementation-wip` alone: not this
 branch's. The other browser suites and the full tiers were not run.
+
+### The forms of question 145, read (same branch, after the designer's decision)
+
+- **The Rust parser** (`parse.rs`): `name[pattern]: value` (and `a.b[pattern]: value`, a path)
+  is the statement `name: { rule }`, its rule `ast::Entry::Rule` (`after_name`), as on branch
+  `rules-d-syntax`; there is no nameless rule, so a bracket alone on a statement's left takes a
+  list apart as before. `name[k for p in xs]: v` is the walk in braces it writes (a
+  `StructFor` whose body is `[k, v]`); a walk inside a walk repeats `for`; `for [k, v] in s`
+  walks a struct as `[name, value]` pairs: a plain list pattern, which `walk_order` already
+  gives a struct's fields as (`walk_kind` no longer refuses it), so over a list of pairs it takes
+  each apart as before (a clause marked as a walk of fields, tried first, made the generator read
+  it as `k: v`). The data form `SyntaxRule`, the
+  packed library, `show.rs`; `parse.graph` reads the same (`parse_rule_of`, `parse_rule_owner`, a
+  walk in an index), checked by `parse_graph::rules_and_walks_in_keys`.
+- **The evaluator** (`rules.rs`, `rule_of`): a rule's key is a pattern (`RuleV::key`): a name,
+  or a name narrowed, binds the key as before; any other pattern takes the key apart as an arm
+  does (`walk`, so a struct pattern names its fields when new: `area[{ w: Number, h: Number }]:
+  w * h`). Braces that hold fields and rules give each rule the braces' scope (`whole`).
+- **Converted**: every rule written as `name: { k: T for k in S }` (or as a field) whose set is
+  no list (185, by script, among them operators-c's tables: `operators.mul[pair: { left: …,
+  right: … }]: …`). **Not converted**: struct comprehensions (`{ k: e for p in xs }`), `for k: v
+  in s` and walks joined by a comma, which still read; rules over a set of lists; and the rules
+  with no `name[…]` form (TODO, "Question 145: what is left").
 
 ## 2026-12-02 — The evaluator's cost: by design (branch `eval-speed`; DESIGN_OPTIMIZER §12)
 

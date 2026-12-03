@@ -1346,6 +1346,25 @@ WALKTHROUGH.md.
   `KeptValue` for its `NewestRead`); a scan (a list each of whose members reads the one before,
   `[… for …]` over its own earlier members) kept as its last member is not built.
 
+## Question 144: what is left (branch `rules-d`, OPEN_QUESTIONS 144 and 148)
+
+- **The Rust of a rule over lists.** The evaluator folds a rule keyed by lists over its key's
+  tails (`rules::rule_at_list`); the generator has no rule keyed by lists at all, and
+  `postlude.members` gives a struct member `by_value: false`, so `answers` chooses.
+- **A rule over a topic, stepped per new member.** `now: monitor[means]`, with `means` a list
+  Rust appends to, is to be one kept value (the member at the whole list) stepped by the
+  `[x, ..rest]` arm with `monitor[rest]` the value kept, as `Recurrence`'s `history[1]` is
+  today (`events.rs`: `V::History`, `V::Before`, the R7 kept struct, `RateShape::AtMost` for
+  `Throttled`). The events generator would need an object made from a rule's step arm, its
+  fields read from the `[]` arm at `Init` and from the step arm at each event, `before` (the
+  rule at `rest`) its value one step ago. Hand-write the targets first (`events/board.rs` and
+  the sensor's), then rewrite `Monitor`, `Board`, `Throttled` and the State chapter's
+  `ExpFilter`, then remove `Recurrence` from `events.graph`, the book and the event runtime
+  (`events.rs` `LiveRecurrence`, `inputs.rs`, `inspect.rs`).
+- **The evaluator in a run on events** keeps no member of a rule (`vol_on`), so such a rule
+  recurses over the whole list at each step: correct, and linear per event.
+- **Held: 143 (d)** is on branch `rules-d-syntax` (OPEN_QUESTIONS 143), waiting on the
+  designer.
 ## Found converting a Rust program by hand (2026-12-02, coordinator)
 
 - Rules keyed by lists or structs are not built: `{ xs: … for xs in Numbers }` with
@@ -1379,6 +1398,24 @@ WALKTHROUGH.md.
   reports for `PortParser`) already fail on `book-implementation-wip` (2026-12-02).
 - **A text's box in a cell's inline slot** stays one line tall (the hint it is in is one line
   of the editor): a text of several lines is written in the Inputs pane or the Application tab.
+
+## Question 145: what is left (branch `rules-d`)
+
+- **The repository is moved only in part.** Rules written `name: { k: T for k in S }` are
+  `name[k: S]: T`; still in today's form, and still read: struct comprehensions (`{ k: e for p
+  in xs }` → `name[k for p in xs]: e`), `for k: v in s` (→ `for [k, v] in s`), walks joined by a
+  comma (→ repeated `for`), rules over a set of lists (`for xs in [Int; _]`). Once moved, the
+  old forms are refused with the new one in the help (as on `rules-d-syntax`).
+- **Rules with no `name[…]` form** (to ask the designer): a rule over the fields of the value a
+  definition names (`Budget: b: { limit: Int }: { k: Int: <= b.limit for k in r".*_cost" }`,
+  the prelude's `Union` and `Closed`), and one written in a chain after other sets (`r: { n: Int
+  for n in Int }: { … }`, which two statements `r[n: Int]: …` can say). A separate statement
+  `Budget[k: r".*_cost"]: …` cannot read `b`; with no nameless rule, braces cannot hold one.
+- **A walk in a key read as a value** (`x[k for p in xs]` outside a statement's left) is read as
+  the member at the list the walk makes; the page says such a key is one list only when written
+  `x[[… for …]]`. Refuse it there?
+- **The tree-sitter grammar and the formatter** read the new forms as they read any index and
+  any `for`, untested beyond the layout test.
 
 ## No silent `None` (OPEN_QUESTIONS 147, CLAUDE.md; designer 2026-12-02)
 

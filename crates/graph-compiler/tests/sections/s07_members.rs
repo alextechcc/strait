@@ -59,7 +59,9 @@ fn a_record_is_walked_as_its_pairs() {
     // a struct is walked as its fields, a name and a value each
     let e = source(&format!("{point}v: [p for p in point];")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-WALK");
-    assert!(e.message.contains("`for k: v in s`"), "{}", e.message);
+    assert!(e.message.contains("`for [k, v] in s`"), "{}", e.message);
+    // the pairs taken apart by a list pattern (OPEN_QUESTIONS 145)
+    shows(&format!("{point}v: [[k, w] for [k, w] in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
     // and a list as its members: there `x: P` is the member narrowed by `P`
     shows("xs: [1, 5, 9];\nv: [x for x: > 2 in xs];", "v", "[5, 9]");
     // and a struct can be made from what is walked
@@ -114,8 +116,8 @@ fn data_leaves_out_notation_fields() {
         "true",
     );
     let p = "P: { x: Int32, y: Int32 };\n\
-             operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\n\
-             operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: P, right: P } };\n";
+             operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\n\
+             operators.cmp[pair: { left: P, right: P }]: ordered_by_fields[pair];\n";
     shows(
         &format!("{p}v: (P: {{ x: 1, y: 2 }}) == (P: {{ x: 1, y: 2 }});"),
         "v",

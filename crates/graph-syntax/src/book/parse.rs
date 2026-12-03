@@ -760,32 +760,36 @@ impl Parser {
     /// The rest of a statement whose first expression has been read.
     fn statement_after(&mut self, first: Expr) -> R<Statement> {
         if self.colon() {
-            self.pos += 1;
-            // an `id` is shown by the name of the outermost statement it is written in, and
-            // an `id[k]` by the field of it as well
-            let outer = self.shown.is_none();
-            if outer {
-                self.shown = Some(match &first.kind {
-                    ExprKind::Name(n) => Some(n.name.clone()),
-                    _ => None,
-                });
-            }
-            let field = self.top_field.clone();
-            if self.depth == 1 {
-                self.top_field = match &first.kind {
-                    ExprKind::Name(n) => Some(n.name.clone()),
-                    _ => None,
-                };
-            }
-            self.depth += 1;
-            let right = self.expr();
-            self.depth -= 1;
-            self.top_field = field;
-            if outer {
-                self.shown = None;
-            }
-            let right = right?;
+            // `name[key]: value`: a rule of `name`, short for `name: { [key]: value }`
+            // (OPEN_QUESTIONS 143 (d))
+            let (first, key) = match first.kind {
+                ExprKind::Index { base, index } if rule_owner(&base) => (*base, Some(*index)),
+                kind => (Expr { kind, span: first.span }, None),
+            };
+            let right = self.value_after_colon(&first)?;
             let span = join(first.span, right.span);
+            let right = match key {
+                // `by_name[p.name for p in people]: p.age`: one key for each member walked, the
+                // walk in braces it is (a field for each)
+                Some(Expr { kind: ExprKind::ListFor(f), .. }) => {
+                    let body_span = join(f.body.span, right.span);
+                    let body = mk(ExprKind::List { items: vec![*f.body, right], rest: None }, body_span);
+                    mk(ExprKind::StructFor(For { body: Box::new(body), fields: true, clauses: f.clauses }), span)
+                }
+                Some(key) => mk(
+                    ExprKind::Struct {
+                        entries: vec![Entry::Rule(std::rc::Rc::new(Rule {
+                            key: to_pattern(key),
+                            value: right,
+                            span,
+                            doc: None,
+                            after_name: true,
+                        }))],
+                    },
+                    span,
+                ),
+                None => right,
+            };
             return Ok(Statement {
                 left: left_of(first),
                 right,
@@ -813,6 +817,35 @@ impl Parser {
                 self.habit()
             ),
         )
+    }
+
+    /// At the `:` of a statement (or a rule) whose left is `first`: the value after it.
+    fn value_after_colon(&mut self, first: &Expr) -> R<Expr> {
+        self.pos += 1;
+        // an `id` is shown by the name of the outermost statement it is written in, and
+        // an `id[k]` by the field of it as well
+        let outer = self.shown.is_none();
+        if outer {
+            self.shown = Some(match &first.kind {
+                ExprKind::Name(n) => Some(n.name.clone()),
+                _ => None,
+            });
+        }
+        let field = self.top_field.clone();
+        if self.depth == 1 {
+            self.top_field = match &first.kind {
+                ExprKind::Name(n) => Some(n.name.clone()),
+                _ => None,
+            };
+        }
+        self.depth += 1;
+        let right = self.expr();
+        self.depth -= 1;
+        self.top_field = field;
+        if outer {
+            self.shown = None;
+        }
+        right
     }
 
     // ---- expressions, by the operator tables (`operators`) ----
@@ -1216,6 +1249,13 @@ impl Parser {
             ));
         }
         let i = sp.expr()?;
+        // `name[k for p in xs]`: the keys a walk gives (OPEN_QUESTIONS 145)
+        let i = if sp.is_word("for") {
+            let f = sp.for_rest(i)?;
+            mk(ExprKind::ListFor(f), gspan)
+        } else {
+            i
+        };
         sp.done("in the brackets")?;
         Ok(match i.kind {
             ExprKind::Range { from, to } => mk(
@@ -1565,6 +1605,9 @@ impl Parser {
                         fields: true,
                         member: Some(member),
                     });
+                    if self.eat_word("for") {
+                        continue;
+                    }
                     if !self.eat_comma() && !self.at_end() {
                         return err(
                             self.span(),
@@ -1605,6 +1648,8 @@ impl Parser {
             if self.eat_word("in") {
                 let list = self.expr()?;
                 let span = join(start, list.span);
+                // (`[k, v] in s` walks a struct as its `[name, value]` pairs, as any walk of a
+                // struct does: OPEN_QUESTIONS 145)
                 clauses.push(Clause {
                     pattern: to_pattern(e),
                     list,
@@ -1612,6 +1657,10 @@ impl Parser {
                     fields: false,
                     member: None,
                 });
+                // a walk inside a walk repeats `for`
+                if self.eat_word("for") {
+                    continue;
+                }
             } else if clauses.is_empty() {
                 return err(
                     self.span(),
@@ -1909,6 +1958,16 @@ pub(crate) fn to_pattern(e: Expr) -> Pattern {
         _ => unreachable!("checked by takes_apart"),
     };
     Pattern { kind, span }
+}
+
+/// Whether `base` of `base[key]: value` is what a rule is written after: a name, or a path
+/// of fields from one (`a.b[k]: …`).
+fn rule_owner(base: &Expr) -> bool {
+    match &base.kind {
+        ExprKind::Name(_) | ExprKind::Id { .. } => true,
+        ExprKind::Field { base, .. } => rule_owner(base),
+        _ => false,
+    }
 }
 
 /// `{ w }` with `w` one word: the field `w`, and what the word means around the braces. A

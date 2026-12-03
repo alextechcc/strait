@@ -17,7 +17,7 @@ fn expand(src: &str) -> String {
 
 const PICK: &str = r#"
     Point:  { x: Int32, y: Int32, z: Int32 };
-    Prices: { k: Int32 for k in Str };
+    Prices[k: Str]: Int32;
     pick: {
         k: "x" | "y" | "z",
         p: Point,
@@ -33,7 +33,7 @@ const PICK: &str = r#"
 mod pick {
     graph::graph! {
         Point:  { x: Int32, y: Int32, z: Int32 };
-        Prices: { k: Int32 for k in Str };
+        Prices[k: Str]: Int32;
         pick: {
             k: "x" | "y" | "z",
             p: Point,

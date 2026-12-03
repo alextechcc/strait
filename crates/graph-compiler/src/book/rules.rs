@@ -37,7 +37,15 @@ impl Ev {
             V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
             other => other,
         };
-        if !names_that_cannot_be_listed(&src) && !(f.clauses.len() == 1 && self.keys_of_a_rule(&src, &f.clauses[0])?) {
+        // a set of lists the program names or writes (`for xs in Numbers`, `for xs in [Int;
+        // _]`) is the keys of a rule over lists; a field of the struct around holding one is a
+        // list given later, walked as one (OPEN_QUESTIONS 148)
+        let lists = matches!(src, V::ListSet(_))
+            && f.clauses.len() == 1
+            && !f.clauses[0].fields
+            && matches!(pattern.kind, ast::PatternKind::Name(_))
+            && !self.read_from_around(list, env);
+        if !lists && !names_that_cannot_be_listed(&src) && !(f.clauses.len() == 1 && self.keys_of_a_rule(&src, &f.clauses[0])?) {
             return Ok(None);
         }
         let say = "a `for` in braces over a set that is not walked writes no field: it says \
@@ -79,6 +87,7 @@ impl Ev {
             .map(|d| d.name.clone());
         let rule = Rc::new(RuleV {
             names: src,
+            key: AstRef(pattern as *const ast::Pattern),
             name: k.name.clone(),
             value: AstRef(&items[1] as *const ast::Expr),
             env: env.clone(),
@@ -94,6 +103,67 @@ impl Ev {
             None,
             &self.made,
         ))))
+    }
+
+    /// The rule `name[key]: value` (`rule`, kept in braces as `ast::Entry::Rule`), worked out in `env`, the scope
+    /// around the braces: its keys the set its key pattern fits. `whole` is the scope of the
+    /// braces, when the rule is written beside fields or in a definition that names its value:
+    /// what it says is then worked out with the braces' names meaning the struct read.
+    pub(crate) fn rule_of(&mut self, rule: &ast::Rule, env: &Env, whole: Option<Rc<Group>>) -> R<Rc<RuleV>> {
+        let names = self.pat_set(&rule.key, env)?;
+        let name = match &rule.key.kind {
+            ast::PatternKind::Name(n) => n.name.clone(),
+            ast::PatternKind::Within { pattern, .. } => match &pattern.kind {
+                ast::PatternKind::Name(n) => n.name.clone(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        // (the key taken apart by `walk`, as an arm takes its value, unless it is one name, or
+        // one name narrowed, that reads nothing around)
+        let whole_name = !name.is_empty() && !self.pattern_reads(&name, env)?;
+        let span = rule.span;
+        let owner = self.definition_holding(span);
+        Ok(Rc::new(RuleV {
+            names,
+            key: AstRef(&rule.key as *const ast::Pattern),
+            name: if whole_name { name } else { String::new() },
+            value: AstRef(&rule.value as *const ast::Expr),
+            env: env.clone(),
+            span,
+            owner,
+            whole,
+            kept: Default::default(),
+            keys_of_names: Default::default(),
+            fold: Default::default(),
+        }))
+    }
+
+    /// The name of the definition whose statements hold the place `span`, for errors and for
+    /// the settings of a rule written there.
+    fn definition_holding(&self, span: Span) -> Option<String> {
+        let inside = |outer: Span| {
+            let (a, b) = (outer.start(), outer.end());
+            let (x, y) = (span.start(), span.end());
+            (a.line, a.column) <= (x.line, x.column) && (y.line, y.column) <= (b.line, b.column)
+        };
+        self.defs
+            .iter()
+            .find(|d| {
+                d.sources.iter().any(|s| match s {
+                    super::eval::Source::Stmt(st) => inside(st.span),
+                    _ => false,
+                })
+            })
+            .map(|d| d.name.clone())
+    }
+
+    /// Whether `e` reads a field of a struct around, a member walked or a name a pattern made
+    /// (`names` of `s: { names: [Str; _], seen: { m: None for m in names } }`): a value given
+    /// later, not a set the program names.
+    fn read_from_around(&mut self, e: &ast::Expr, env: &Env) -> bool {
+        let Some(n) = e.root_name() else { return false };
+        !matches!(self.meaning(n, env, 0), super::eval::Meaning::Def { .. } | super::eval::Meaning::Outside)
     }
 
     /// What the rule says a field named `f` is, when `f` is one of its keys
@@ -155,7 +225,19 @@ impl Ev {
     /// in the rule's keys.
     pub(crate) fn rule_at(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>) -> R<V> {
         let mut m = Locals::default();
-        m.insert(r.name.clone(), key);
+        if r.name.is_empty() {
+            // the key taken apart by its pattern, as an arm takes its value
+            let mut out = Vec::new();
+            let fit = self.walk(&key, r.key.get(), &r.env, &mut out, true)?;
+            if fit == Fit::No {
+                return Ok(V::Never);
+            }
+            for (n, v) in out {
+                m.insert(n, v);
+            }
+        } else {
+            m.insert(r.name.clone(), key);
+        }
         let env = match (&r.whole, this) {
             (Some(group), Some(this)) => push(
                 &r.env,
@@ -275,6 +357,15 @@ impl Ev {
         for i in 0..sv.pieces.len() {
             let Piece::Rule(r) = &sv.pieces[i] else { continue };
             let r = r.clone();
+            // (a tail of the list a recurrence over lists is worked out at: its member is
+            // kept already, and the tail is one of the rule's keys, as the list was)
+            if let Some(t) = self.folded_tail(&r, key, span)? {
+                acc = Some(match acc {
+                    None => t,
+                    Some(a) => self.meet(a, t, span)?,
+                });
+                continue;
+            }
             let t = match self.fits(key, &r.names, span)? {
                 Fit::Yes => self.rule_at_key(&r, key.clone(), sv, span)?,
                 Fit::No => continue,
@@ -307,7 +398,8 @@ impl Ev {
     /// program runs. A rule that reads its own members again at such keys (`fib[n - 1]` with
     /// `n` from Rust) is a `fn` that recurses (`rule_reads_itself`).
     pub(crate) fn rule_at_key(&mut self, r: &Rc<RuleV>, key: V, sv: &Rc<StructV>, span: Span) -> R<V> {
-        if matches!(key, V::Val(_)) {
+        // (one value: a list is one when it is made of values)
+        if matches!(key, V::Val(_)) || list_key(&key) {
             return self.rule_at_kept(r, key, Some(sv), span);
         }
         if let Some(i) = self.rule_sets_open.iter().rposition(|(o, _)| Rc::ptr_eq(o, r)) {
@@ -406,21 +498,21 @@ impl Ev {
         if let Some(v) = self.rule_sets_said.get(&id) {
             return Ok(v.clone());
         }
-        self.rule_saying.push(id);
-        self.declare += 1;
-        let v = self.rule_at(r, r.names.clone(), Some(sv));
-        self.declare -= 1;
-        self.rule_saying.pop();
-        let v = v?;
-        let v = match v {
-            V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
-            other => other,
-        };
-        // (a `match` standing for `_` there is a value of that set: the set is what is said)
-        let v = match v {
-            V::Res(_, s) => (*s).clone(),
-            other => other,
-        };
+        let mut v = self.rule_says(r, sv)?;
+        // the other rules of the struct about the same keys say it too (`{ n: UInt64 for n in
+        // Nat }` met with `{ n: match n { … } for n in Nat }`): what they say meets
+        for i in 0..sv.pieces.len() {
+            let Piece::Rule(r2) = &sv.pieces[i] else { continue };
+            if Rc::ptr_eq(r2, r) {
+                continue;
+            }
+            let r2 = r2.clone();
+            if self.fits(&r.names, &r2.names, span)? != Fit::Yes {
+                continue;
+            }
+            let w = self.rule_says(&r2, sv)?;
+            v = self.meet(v, w, span)?;
+        }
         if matches!(v, V::Any) {
             let name = r.owner.clone().unwrap_or_else(|| "this rule".into());
             return err(
@@ -441,6 +533,27 @@ impl Ev {
         }
         self.rule_sets_said.insert(id, v.clone());
         Ok(v)
+    }
+
+    /// What a rule says its members are, worked out with `match` giving `_` (`declare`): a
+    /// set, `_` where it says none.
+    fn rule_says(&mut self, r: &Rc<RuleV>, sv: &Rc<StructV>) -> R<V> {
+        let id = Rc::as_ptr(r) as usize;
+        self.rule_saying.push(id);
+        self.declare += 1;
+        let v = self.rule_at(r, r.names.clone(), Some(sv));
+        self.declare -= 1;
+        self.rule_saying.pop();
+        let v = v?;
+        let v = match v {
+            V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
+            other => other,
+        };
+        // (a `match` standing for `_` there is a value of that set: the set is what is said)
+        Ok(match v {
+            V::Res(_, s) => (*s).clone(),
+            other => other,
+        })
     }
 
     /// The template a rule that reads its own members is as the program runs: its key a
@@ -495,7 +608,10 @@ impl Ev {
             }
         }
         let _ = declared;
-        self.rule_calls.insert(t, (name, r.name.clone()));
+        self.rule_calls.insert(t, (name, match r.name.is_empty() {
+            true => key_text(r.key.get()),
+            false => r.name.clone(),
+        }));
         Ok(t)
     }
 
@@ -505,6 +621,9 @@ impl Ev {
     /// definition names (`RuleV::whole`, whose members depend on the struct read), and
     /// anything in a run on events (`vol_on`, `ins`), whose rounds keep what each read.
     pub(crate) fn rule_at_kept(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>, span: Span) -> R<V> {
+        if list_key(&key) {
+            return self.rule_at_list(r, key, this, span);
+        }
         let V::Val(k) = &key else { return self.rule_at(r, key, this) };
         if r.whole.is_some() || self.vol_on() || self.ins.is_some() {
             return self.rule_at(r, key, this);
@@ -544,6 +663,99 @@ impl Ev {
         v
     }
 
+    /// Works out every field of `v`, a member a recurrence keeps, and of the structs they
+    /// hold (a few levels down, each struct once): errors are left where they are, for the read
+    /// that needs the field.
+    fn work_fields_out(&mut self, v: &V, seen: &mut Vec<usize>, depth: usize, span: Span) {
+        let V::Struct(sv) = v else { return };
+        let id = Rc::as_ptr(sv) as usize;
+        if depth > 4 || seen.contains(&id) {
+            return;
+        }
+        seen.push(id);
+        self.lenient += 1;
+        for f in sv.fields() {
+            if let Ok(x) = self.field(sv, &f, span) {
+                self.work_fields_out(&x, seen, depth + 1, span);
+            }
+        }
+        self.lenient -= 1;
+    }
+
+    /// The member of `r` at `key` kept by a recurrence over a list being worked out
+    /// (`rule_at_list`), when `key` is one of its tails.
+    fn folded_tail(&mut self, r: &Rc<RuleV>, key: &V, span: Span) -> R<Option<V>> {
+        if self.list_folds.is_empty() || !list_key(key) {
+            return Ok(None);
+        }
+        let id = Rc::as_ptr(r) as usize;
+        let Some(i) = self.list_folds.iter().rposition(|f| f.0 == id) else { return Ok(None) };
+        let m = self.list_count(key, span)?;
+        match self.list_folds[i].1.get(&m) {
+            Some(v) => v.clone().map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// `rule_at` at a key that is a list. A rule that reads itself only at the list's tails
+    /// (`monitor[rest]` with `[x, ..rest]` the key taken apart: `postlude.folds`, its keys
+    /// counted by their lengths, from `[]`) works its members out from the shortest tail up,
+    /// keeping only the `window` before the one being worked out, so that no read waits on a
+    /// chain of others and what is held does not grow with the list. Read again inside that
+    /// work, the member at a tail is the one kept.
+    fn rule_at_list(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>, span: Span) -> R<V> {
+        let plain = self.declare == 0 && r.whole.is_none() && !self.vol_on() && self.ins.is_none();
+        if !plain || self.list_ends(&key)? != Some(true) {
+            return self.rule_at(r, key, this);
+        }
+        let id = Rc::as_ptr(r) as usize;
+        if let Some(i) = self.list_folds.iter().rposition(|f| f.0 == id) {
+            let m = self.list_count(&key, span)?;
+            if let Some(v) = self.list_folds[i].1.get(&m) {
+                return v.clone();
+            }
+            return self.rule_at(r, key, this);
+        }
+        let window = match self.rule_fold(r, span)? {
+            Some((from, window)) if num_traits::Zero::is_zero(&from) => window,
+            _ => return self.rule_at(r, key, this),
+        };
+        // the tails, longest first
+        let n = self.list_count(&key, span)?;
+        let mut tails = Vec::with_capacity(n + 1);
+        let mut cur = key;
+        for _ in 0..n {
+            let next = self.get_field(cur.clone(), "rest", span)?;
+            tails.push(cur);
+            cur = next;
+        }
+        tails.push(cur);
+        self.list_folds.push((id, Default::default()));
+        let mut last = None;
+        for len in 0..=n {
+            let t = tails.pop().expect("one tail for each length");
+            let v = self.rule_at(r, t, this);
+            // a member that is a struct has its fields worked out now, while the members they
+            // read are kept: read later, a field would ask for one the window has let go of,
+            // and work the recurrence out again from `[]`
+            if let Ok(m) = &v {
+                let mut seen = Vec::new();
+                self.work_fields_out(m, &mut seen, 0, span);
+            }
+            let top = self.list_folds.last_mut().expect("pushed above");
+            top.1.insert(len, v.clone());
+            if len >= window {
+                top.1.remove(&(len - window));
+            }
+            if v.is_err() || len == n {
+                last = Some(v);
+                break;
+            }
+        }
+        self.list_folds.pop();
+        last.expect("the member at the whole list")
+    }
+
     /// Whether the rule is a recurrence with a fixed window (`postlude.folds`, given its
     /// definition's settings and how it reads its own members, `rule_reads_written`): its
     /// least key and the window, or `None`. Asked once per rule, and only of a rule that reads
@@ -569,11 +781,15 @@ impl Ev {
     fn rule_fold_asked(&mut self, r: &Rc<RuleV>, span: Span) -> R<Option<(crate::value::Rat, usize)>> {
         use num_traits::ToPrimitive;
         let Some(owner) = r.owner.clone() else { return Ok(None) };
-        let (back, other) = rule_reads_written(r.value.get(), &r.name, &owner);
+        let (back, other) = rule_reads_written(r.value.get(), r.key.get(), &owner);
         if back.is_empty() {
             return Ok(None);
         }
-        let from = whole_from(&r.names);
+        // (a rule over lists: its keys counted by their lengths, from `[]`)
+        let from = match &r.names {
+            V::ListSet(_) => Some(crate::value::Rat::from_integer(0.into())),
+            other => whole_from(other),
+        };
         let from_i = from.as_ref().and_then(|f| f.to_integer().to_i128());
         let reads = super::lower::rule_reads_text(&back, other, from_i);
         let reads = self.fact_value(&reads, span)?;
@@ -785,6 +1001,25 @@ pub(crate) struct RuleRefusal {
     pub none: bool,
 }
 
+/// A rule's key pattern as written (`n: Nat`).
+pub(crate) fn key_text(p: &ast::Pattern) -> String {
+    p.span.source_text().unwrap_or_else(|| {
+        let t = p.to_string();
+        match t.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
+            Some(inner) => inner.to_string(),
+            None => t,
+        }
+    })
+}
+
+/// Whether a key is a list (made of members, or worked out a member at a time): a rule keyed by
+/// lists works its member at it out as at one value (`rule_at_list`), whatever its members are.
+/// (Not `is_list_value`, which looks at every member: a recurrence reads a list's tails once
+/// each.)
+fn list_key(v: &V) -> bool {
+    matches!(v, V::List(_) | V::Gen(..))
+}
+
 /// The members of a set of a few values, each one value (`2 | 3`, `"a" | Red`).
 fn few_values(set: &V) -> Option<Vec<V>> {
     match set {
@@ -812,20 +1047,45 @@ fn whole_from(keys: &V) -> Option<crate::value::Rat> {
 }
 
 /// How a rule reads its own members, as written (`RuleReads` in the library): for each read at
-/// its key less a whole number written there (`fib[n - 2]`: 2), that number, and whether it
-/// reads them any other way (`fib` named anywhere else). `name` is the rule's key (`n`);
-/// a name an arm of a `match` on it gives the whole of what it matched (`m => fib[m - 1]`)
-/// stands for the key too. `owner` is the definition that holds the rule.
+/// its key less a whole number written there (`fib[n - 2]`: 2), or, for a key that is a list,
+/// at the list less that many of its first members (`monitor[rest]` with `[x, ..rest]` the
+/// key taken apart: 1; `monitor[steps[2..]]`: 2), that number, and whether it reads them any
+/// other way (`fib` named anywhere else). `name` is the rule's key (`n`); a name an arm of a
+/// `match` on the key gives the whole of what it matched (`m => fib[m - 1]`) stands for the
+/// key too, and a name an arm gives the rest of it after some members (`[x, ..rest]`) is that
+/// list less them. `owner` is the definition that holds the rule.
 ///
 /// Only the evaluator's cost rests on it (it works members out from the least key up when
 /// `postlude.folds` says so, which changes no member), so a name that hides the key and
 /// is read as one is at worst a fold that costs more; the Rust reads the same fact from the
 /// steps the rule lowers to (`Cx::asks_back`).
-pub(crate) fn rule_reads_written(body: &ast::Expr, name: &str, owner: &str) -> (Vec<i128>, bool) {
-    // the names that stand for the key
-    let mut keys: Vec<String> = vec![name.to_string()];
+pub(crate) fn rule_reads_written(body: &ast::Expr, key: &ast::Pattern, owner: &str) -> (Vec<i128>, bool) {
+    use ast::PatternKind as P;
+    // the names that stand for the key, and those that stand for its rest after some members
+    let mut keys: Vec<String> = Vec::new();
+    let mut tails: Vec<(String, i128)> = Vec::new();
+    fn whole_name(p: &ast::Pattern) -> Option<&ast::Name> {
+        match &p.kind {
+            P::Name(m) => Some(m),
+            P::Within { pattern, .. } => whole_name(pattern),
+            _ => None,
+        }
+    }
+    fn list_tail(p: &ast::Pattern) -> Option<(&ast::Name, i128)> {
+        match &p.kind {
+            P::List { items, rest: Some(r) } => whole_name(r).map(|r| (r, items.len() as i128)),
+            P::Within { pattern, .. } => list_tail(pattern),
+            _ => None,
+        }
+    }
+    if let Some(n) = whole_name(key) {
+        keys.push(n.name.clone());
+    }
+    if let Some((r, c)) = list_tail(key) {
+        tails.push((r.name.clone(), c));
+    }
     loop {
-        let before = keys.len();
+        let before = keys.len() + tails.len();
         body.each(&mut |e| {
             let ast::ExprKind::Match { subject, arms } = &e.kind else { return };
             let ast::ExprKind::Name(s) = &subject.kind else { return };
@@ -833,22 +1093,19 @@ pub(crate) fn rule_reads_written(body: &ast::Expr, name: &str, owner: &str) -> (
                 return;
             }
             for a in arms {
-                let whole = match &a.pattern.kind {
-                    ast::PatternKind::Name(m) => Some(m),
-                    ast::PatternKind::Within { pattern, .. } => match &pattern.kind {
-                        ast::PatternKind::Name(m) => Some(m),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                if let Some(m) = whole {
+                if let Some(m) = whole_name(&a.pattern) {
                     if !keys.contains(&m.name) {
                         keys.push(m.name.clone());
                     }
                 }
+                if let Some((r, c)) = list_tail(&a.pattern) {
+                    if !tails.iter().any(|(t, _)| *t == r.name) {
+                        tails.push((r.name.clone(), c));
+                    }
+                }
             }
         });
-        if keys.len() == before {
+        if keys.len() + tails.len() == before {
             break;
         }
     }
@@ -856,12 +1113,26 @@ pub(crate) fn rule_reads_written(body: &ast::Expr, name: &str, owner: &str) -> (
     body.each(&mut |e| match &e.kind {
         ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } if n.name == owner => named += 1,
         ast::ExprKind::Index { base, index } if matches!(&base.kind, ast::ExprKind::Name(b) if b.name == owner) => {
-            let ast::ExprKind::Binary { op: ast::BinOp::Sub, left, right, .. } = &index.kind else { return };
-            let (ast::ExprKind::Name(k), ast::ExprKind::Number(c)) = (&left.kind, &right.kind) else { return };
-            if !keys.contains(&k.name) || c.suffix.is_some() {
-                return;
-            }
-            if let Some(c) = c.text.replace('_', "").parse::<i128>().ok().filter(|c| *c > 0) {
+            let c = match &index.kind {
+                // `fib[n - 2]`
+                ast::ExprKind::Binary { op: ast::BinOp::Sub, left, right, .. } => match (&left.kind, &right.kind) {
+                    (ast::ExprKind::Name(k), ast::ExprKind::Number(c)) if keys.contains(&k.name) && c.suffix.is_none() => {
+                        c.text.replace('_', "").parse::<i128>().ok()
+                    }
+                    _ => None,
+                },
+                // `monitor[rest]`
+                ast::ExprKind::Name(r) => tails.iter().find(|(t, _)| *t == r.name).map(|(_, c)| *c),
+                // `monitor[steps[2..]]`
+                ast::ExprKind::Slice { base: list, from: Some(from), to: None } => match (&list.kind, &from.kind) {
+                    (ast::ExprKind::Name(k), ast::ExprKind::Number(c)) if keys.contains(&k.name) && c.suffix.is_none() => {
+                        c.text.replace('_', "").parse::<i128>().ok()
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(c) = c.filter(|c| *c > 0) {
                 back.push(c);
                 read += 1;
             }
@@ -887,6 +1158,9 @@ impl Ev {
     /// its names). `None` when what it says mentions a struct (a rule that mentions itself).
     pub(crate) fn rule_map_sets(&mut self, sv: &Rc<StructV>) -> R<Option<(V, V)>> {
         let Some(r) = rule_only(sv) else { return Ok(None) };
+        if r.name.is_empty() {
+            return Ok(None);
+        }
         let mut m = Locals::default();
         m.insert(r.name.clone(), r.names.clone());
         let env2 = push(&r.env, Frame::Local(m));

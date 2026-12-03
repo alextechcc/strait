@@ -1098,6 +1098,7 @@ fn names_in(e: &ast::Expr, out: &mut Vec<String>) {
                 match en {
                     ast::Entry::Statement(st) => names_in(&st.right, out),
                     ast::Entry::Copy { from, .. } => names_in(from, out),
+                    ast::Entry::Rule(r) => names_in(&r.value, out),
                 }
             }
         }

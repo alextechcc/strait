@@ -265,6 +265,10 @@ pub struct Ev {
     /// only as the program runs) is being worked out (`rules.rs`, `rule_at_key`): the rule,
     /// and the set of the key it was first read at.
     pub rule_sets_open: Vec<(Rc<RuleV>, V)>,
+    /// The recurrences over a list being worked out (`rules.rs`, `rule_at_list`): each rule
+    /// (by address) and its members at the tails worked out so far, by their lengths, the
+    /// window of them.
+    pub list_folds: Vec<(usize, std::collections::BTreeMap<usize, R<V>>)>,
     /// The set each rule that reads its own members says they are in (`rules.rs`,
     /// `rule_declared`), by the rule; and the rules whose set is being worked out.
     pub rule_sets_said: HashMap<usize, V>,
@@ -974,6 +978,7 @@ impl Ev {
             walk_in_braces: false,
             rule_refusals: HashMap::default(),
             rule_sets_open: Vec::new(),
+            list_folds: Vec::new(),
             rule_sets_said: HashMap::default(),
             rule_saying: Vec::new(),
             rule_tpls: Vec::new(),
@@ -2593,6 +2598,7 @@ impl Ev {
                 *whole.value_name.borrow_mut() = Some(name);
                 let rule = Rc::new(RuleV {
                     names: r.names.clone(),
+                    key: r.key.clone(),
                     name: r.name.clone(),
                     value: r.value.clone(),
                     env: r.env.clone(),
@@ -2931,6 +2937,7 @@ impl Ev {
                     stmts: vec![Rc::new(st)],
                     conds: vec![],
                     copies: vec![],
+                    rules: vec![],
                     written: Rc::new(["right".to_string()].into_iter().collect()),
                     line: line_of(e.span),
                     place_id: Default::default(),
@@ -3507,6 +3514,7 @@ impl Ev {
             stmts: vec![],
             conds: vec![],
             copies: vec![],
+            rules: vec![],
             written: Rc::new(BTreeSet::new()),
             line: line_of(e.span),
             place_id: Default::default(),
@@ -3532,6 +3540,7 @@ impl Ev {
                     ast::Left::Condition(_) => lit.conds.push(s.clone()),
                 },
                 ast::Entry::Copy { from, .. } => lit.copies.push(from.clone()),
+                ast::Entry::Rule(r) => lit.rules.push(r.clone()),
             }
         }
         // a field whose statement reads its own name, where a name of that spelling is outside
@@ -3728,13 +3737,26 @@ impl Ev {
                 }
             }
         }
-        pieces.push(Piece::Lit {
-            lit,
-            skip: Rc::new(BTreeSet::new()),
-            env: env.clone(),
-            group,
-            copied: false,
-        });
+        // the rules written in the braces (`[key]: value`), each a piece of its own; braces of
+        // rules alone are those rules
+        let only_rules = !lit.rules.is_empty() && lit.stmts.is_empty() && lit.conds.is_empty() && lit.copies.is_empty();
+        if !lit.rules.is_empty() {
+            let beside = !only_rules || group.value_name.borrow().is_some();
+            for r in lit.rules.clone() {
+                let whole = beside.then(|| group.clone());
+                let rule = self.rule_of(&r, env, whole)?;
+                pieces.push(Piece::Rule(rule));
+            }
+        }
+        if !only_rules {
+            pieces.push(Piece::Lit {
+                lit,
+                skip: Rc::new(BTreeSet::new()),
+                env: env.clone(),
+                group,
+                copied: false,
+            });
+        }
         let made = StructV::new(pieces, None, &self.made);
         *made.place.borrow_mut() = copied_place;
         // a value the event runtime runs, one step ago: as it was then (`inputs.rs`)

@@ -115,6 +115,7 @@ pub const FORMS: &[(&str, &[(&str, Holds)])] = &[
     ("Repeated", &[("group", V), ("count", V), ("place", P)]),
     ("Braces", &[("entries", V), ("place", P)]),
     ("Copy", &[("from", V), ("place", P)]),
+    ("Rule", &[("key", V), ("value", V), ("doc", V), ("after_name", V), ("place", P)]),
     ("Walk", &[("body", V), ("braces", V), ("clauses", V), ("place", P)]),
     ("Clause", &[("pattern", V), ("list", V), ("fields", V), ("member", V), ("place", P)]),
     ("Match", &[("subject", V), ("arms", V), ("place", P)]),
@@ -460,6 +461,16 @@ impl Enc {
                         Entry::Copy { from, span } => {
                             Ok(node("Copy", vec![("from", self.expr(from)?), ("place", self.place(*span)?)]))
                         }
+                        Entry::Rule(r) => Ok(node(
+                            "Rule",
+                            vec![
+                                ("key", self.pattern(&r.key)?),
+                                ("value", self.expr(&r.value)?),
+                                ("doc", opt_text(&r.doc)),
+                                ("after_name", Data::Bool(r.after_name)),
+                                ("place", self.place(r.span)?),
+                            ],
+                        )),
                     })
                     .collect::<ER<_>>()?;
                 node("Braces", vec![("entries", Data::List(es)), ("place", place)])
@@ -1038,6 +1049,13 @@ impl Dec<'_> {
                 for en in as_list(field(d, "entries")?)? {
                     entries.push(match en.form() {
                         Some("Copy") => Entry::Copy { from: self.expr(field(en, "from")?)?, span: self.place_of(en)? },
+                        Some("Rule") => Entry::Rule(std::rc::Rc::new(Rule {
+                            key: self.pattern(field(en, "key")?)?,
+                            value: self.expr(field(en, "value")?)?,
+                            span: self.place_of(en)?,
+                            doc: as_opt_text(field(en, "doc")?)?,
+                            after_name: as_bool(field(en, "after_name")?)?,
+                        })),
                         _ => Entry::statement(self.statement(en)?),
                     });
                 }

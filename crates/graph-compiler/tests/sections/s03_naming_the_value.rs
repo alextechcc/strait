@@ -97,8 +97,8 @@ Money: m: { cents: Int,
     is_debt: m.cents < 0,
     owed: match m.is_debt { true => Money: { cents: 0 - m.cents }, false => m },
 };
-operators.add: { pair: Money: { cents: pair.left.cents + pair.right.cents } for pair in { left: Money, right: Money } };
-operators.eq:  { pair: pair.left.cents == pair.right.cents for pair in { left: Money, right: Money } };
+operators.add[pair: { left: Money, right: Money }]: Money: { cents: pair.left.cents + pair.right.cents };
+operators.eq[pair: { left: Money, right: Money }]: pair.left.cents == pair.right.cents;
 price: Money: { cents: 1250 };
 debt:  Money: { cents: -300 };
 "#;

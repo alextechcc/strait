@@ -136,11 +136,11 @@ fn a_maps_known_names_are_read_by_name() {
 
 #[test]
 fn a_name_in_str_of_a_map_from_rust_is_read_with_get() {
-    let src = "Prices: { k: Int32 for k in Str };\nf: { prices: Prices, at: Str, v: prices[at] };\nw: f.v;";
+    let src = "Prices[k: Str]: Int32;\nf: { prices: Prices, at: Str, v: prices[at] };\nw: f.v;";
     let e = source(src).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-NO-FIELD", "{e}");
     assert!(e.help.as_deref().is_some_and(|h| h.contains("`get`")), "{e:?}");
-    builds("Prices: { k: Int32 for k in Str };\nf: { prices: Prices, at: Str, v: match (get: { from: prices, at }).value { Missing => -1, c => c } };\nw: f.v;");
+    builds("Prices[k: Str]: Int32;\nf: { prices: Prices, at: Str, v: match (get: { from: prices, at }).value { Missing => -1, c => c } };\nw: f.v;");
 }
 
 // ---------------------------------------------------------------- the motivating uses

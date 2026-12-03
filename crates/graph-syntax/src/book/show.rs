@@ -75,6 +75,7 @@ impl Display for Expr {
                     .map(|e| match e {
                         Entry::Statement(s) => s.to_string(),
                         Entry::Copy { from, .. } => format!("..{from}"),
+                        Entry::Rule(r) => r.to_string(),
                     })
                     .collect();
                 if parts.is_empty() {
@@ -193,7 +194,21 @@ impl Display for Left {
 
 impl Display for Statement {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        // `name[key]: value`, written so (`Rule::after_name`)
+        if let ExprKind::Struct { entries } = &self.right.kind {
+            if let [Entry::Rule(r)] = entries.as_slice() {
+                if r.after_name {
+                    return write!(f, "{}{r}", self.left);
+                }
+            }
+        }
         write!(f, "{}: {}", self.left, self.right)
+    }
+}
+
+impl Display for Rule {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write!(f, "[{}]: {}", self.key, self.value)
     }
 }
 

@@ -20,17 +20,17 @@ fn refusal(src: &str) -> graph_syntax::Error {
 #[test]
 fn a_rule_over_every_name_but_these() {
     // `Str` narrowed by `!=` is a set of names that cannot be listed: a rule, not a walk
-    let n = "N: { k: never for k in Str: != \"x\": != \"y\" };\n";
+    let n = "N[k: Str: != \"x\": != \"y\"]: never;\n";
     shows(&format!("{n}p: N: {{ x: 1, y: 2 }};"), "p", "{ x: 1, y: 2 }");
     does_not_build(&format!("{n}p: N: {{ x: 1, yy: 2 }};"));
     holds(&format!("{n}t: ({{ x: 1 }}) is N;"), "t");
     shows(&format!("{n}t: ({{ x: 1, z: 2 }}) is N;"), "t", "false");
     // what the rule says may be any set, as over `Str`
-    let s = "S: { k: Int for k in Str: != \"name\" };\n";
+    let s = "S[k: Str: != \"name\"]: Int;\n";
     shows(&format!("{s}v: S: {{ name: \"a\", n: 3 }};"), "v", "{ n: 3, name: \"a\" }");
     does_not_build(&format!("{s}v: S: {{ name: \"a\", n: \"3\" }};"));
     // and with a regex, a narrower set of names
-    let r = "R: { k: Int for k in r\"[a-z]+\": != \"label\" };\n";
+    let r = "R[k: r\"[a-z]+\": != \"label\"]: Int;\n";
     shows(&format!("{r}v: R: {{ label: \"x\", n: 3 }};"), "v", "{ label: \"x\", n: 3 }");
     does_not_build(&format!("{r}v: R: {{ label: \"x\", n: \"3\" }};"));
 }
@@ -39,7 +39,7 @@ fn a_rule_over_every_name_but_these() {
 fn a_rule_that_says_never_is_no_field_when_read() {
     // a name nobody gave, under a rule that says it is `never`, is not a field: reading it
     // is the usual error, not an empty value
-    let n = "N: { k: never for k in Str: != \"x\" };\np: N: { x: 1 };\nz: p.zz;";
+    let n = "N[k: Str: != \"x\"]: never;\np: N: { x: 1 };\nz: p.zz;";
     let e = refusal(n);
     assert_eq!(e.code, "E-NO-FIELD", "{}", e.text());
 }

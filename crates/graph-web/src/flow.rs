@@ -126,7 +126,7 @@ fn plain_form(e: &ast::Expr) -> bool {
         }
         ExprKind::Struct { entries } => entries.iter().all(|en| match en {
             Entry::Statement(s) => s.left.as_name().is_some() && (plain_form(&s.right) || !matches!(s.right.kind, ExprKind::Repeat { .. } | ExprKind::Struct { .. })),
-            Entry::Copy { .. } => false,
+            Entry::Copy { .. } | Entry::Rule(_) => false,
         }),
         _ => false,
     }

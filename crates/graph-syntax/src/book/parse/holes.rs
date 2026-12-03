@@ -469,6 +469,13 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
                 match en {
                     Entry::Statement(s) => outward_statement(std::rc::Rc::make_mut(s), bound),
                     Entry::Copy { from, .. } => outward(from, bound),
+                    Entry::Rule(r) => {
+                        let r = std::rc::Rc::make_mut(r);
+                        bound.push(r.key.names().into_iter().map(|n| n.name.clone()).collect());
+                        outward_pattern(&mut r.key, bound);
+                        outward(&mut r.value, bound);
+                        bound.pop();
+                    }
                 }
             }
             bound.pop();

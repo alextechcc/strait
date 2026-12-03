@@ -366,15 +366,15 @@ fn the_three_tables_of_answers_agree_with_the_evaluator() {
 
 /// `fib` written as a rule over `Nat` that says the set of its members, read at an `n` from
 /// Rust: a `fn` that recurses (`targets/rule_answers.rs`).
-const FIB_RULE: &str = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+const FIB_RULE: &str = "fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } };\n";
 
 mod fib_rule_all {
     graph::graph! {
-        fib: { n: UInt64: match n {
+        fib[n: Nat]: UInt64: match n {
             0 => 0,
             1 => 1,
             m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
+        };
         fib.build.memoize: Memoized;
         nth: { n: UInt8, number: fib[n] };
         nth.build.visible: true;
@@ -383,11 +383,11 @@ mod fib_rule_all {
 
 mod fib_rule_none {
     graph::graph! {
-        fib: { n: UInt64: match n {
+        fib[n: Nat]: UInt64: match n {
             0 => 0,
             1 => 1,
             m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
+        };
         fib.build.memoize: Recomputed;
         nth: { n: UInt8, number: fib[n] };
         nth.build.visible: true;
@@ -396,15 +396,15 @@ mod fib_rule_none {
 
 // the same rule with its last arm `_`: there `n` is what the arms above left, at least 2
 // (section 5), so `fib[n - 1]` and `fib[n - 2]` are members at keys of the rule, as `m`'s are
-const FIB_RULE_UNDER: &str = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+const FIB_RULE_UNDER: &str = "fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } };\n";
 
 mod fib_rule_under_all {
     graph::graph! {
-        fib: { n: UInt64: match n {
+        fib[n: Nat]: UInt64: match n {
             0 => 0,
             1 => 1,
             _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
+        };
         fib.build.memoize: Memoized;
         nth: { n: UInt8, number: fib[n] };
         nth.build.visible: true;
@@ -413,11 +413,11 @@ mod fib_rule_under_all {
 
 mod fib_rule_under_none {
     graph::graph! {
-        fib: { n: UInt64: match n {
+        fib[n: Nat]: UInt64: match n {
             0 => 0,
             1 => 1,
             _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
+        };
         fib.build.memoize: Recomputed;
         nth: { n: UInt8, number: fib[n] };
         nth.build.visible: true;
@@ -720,22 +720,22 @@ fn the_debug_and_release_builds_agree_with_the_evaluator() {
 
 /// `fib` and a recurrence of window 3 with a step of its own, as rules read at a key from Rust
 /// (`targets/rule_folds.rs`).
-const FOLDS: &str = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n\
-steps: { n: UInt64: match n { 0 => 1, 1 => 1, 2 => 2, _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+const FOLDS: &str = "fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } };\n\
+steps[n: Nat]: UInt64: match n { 0 => 1, 1 => 1, 2 => 2, _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 } };\n";
 
 mod folded {
     graph::graph! {
-        fib: { n: UInt64: match n {
+        fib[n: Nat]: UInt64: match n {
             0 => 0,
             1 => 1,
             _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
-        steps: { n: UInt64: match n {
+        };
+        steps[n: Nat]: UInt64: match n {
             0 => 1,
             1 => 1,
             2 => 2,
             _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
+        };
         nth: { n: UInt16, number: fib[n], stepped: steps[n] };
         nth.build.visible: true;
     }
@@ -743,17 +743,17 @@ mod folded {
 
 mod folded_kept {
     graph::graph! {
-        fib: { n: UInt64: match n {
+        fib[n: Nat]: UInt64: match n {
             0 => 0,
             1 => 1,
             _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
-        steps: { n: UInt64: match n {
+        };
+        steps[n: Nat]: UInt64: match n {
             0 => 1,
             1 => 1,
             2 => 2,
             _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
+        };
         fib.build.memoize: Memoized;
         steps.build.memoize: LRU: { capacity: 64 };
         nth: { n: UInt16, number: fib[n], stepped: steps[n] };
@@ -763,17 +763,17 @@ mod folded_kept {
 
 mod folded_off {
     graph::graph! {
-        fib: { n: UInt64: match n {
+        fib[n: Nat]: UInt64: match n {
             0 => 0,
             1 => 1,
             _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
-        steps: { n: UInt64: match n {
+        };
+        steps[n: Nat]: UInt64: match n {
             0 => 1,
             1 => 1,
             2 => 2,
             _ => match 2 * steps[n - 1] + steps[n - 3] { s: UInt64 => s, _ => 0 },
-        } for n in Nat };
+        };
         nth: { n: UInt16, number: fib[n], stepped: steps[n] };
         nth.build.visible: true;
         passes: { folds: false };

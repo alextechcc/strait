@@ -514,11 +514,13 @@ impl Ev {
             _ => false,
         };
         let known_struct = is_struct && !matches!(src, V::Res(..));
-        if known_struct && !clause.fields {
+        // (`[k, v] in s`: a struct walked as its `[name, value]` pairs, OPEN_QUESTIONS 145)
+        let pairs = matches!(&clause.pattern.kind, ast::PatternKind::List { items, rest: None } if items.len() == 2);
+        if known_struct && !clause.fields && !pairs {
             return err(
                 "E-WALK",
                 clause.span,
-                "a struct is walked as its fields, each a name and a value: `for k: v in s`",
+                "a struct is walked as its fields, each a name and a value: `for [k, v] in s`",
             );
         }
         if clause.fields {

@@ -466,9 +466,14 @@ parse_index: { base: ParseNode, ts: List, cx: ParseContext, inner: ParseContext:
     },
     [o, ..more] => match (parse_expr: { ts: more, cx: inner }).value {
         x: ParseFailure => x,
-        p: Parsed => match p.node {
-            r: SyntaxRange => (parse_index_close: { base, from: r.from, to: r.to, ts: p.rest, o, slice: true }).value,
-            i => (parse_index_close: { base, from: None, to: i, ts: p.rest, o, slice: false }).value,
+        p: Parsed => match [p.node, p.rest] {
+            // `name[k for p in xs]`: the keys a walk gives (OPEN_QUESTIONS 145)
+            [_, [ParseToken: { text: "for" }, ..after]] => match (parse_walk: { body: p.node, braces: false, o, ts: after, clauses: [], cx: inner }).value {
+                x: ParseFailure => x,
+                w: Parsed => Parsed: { node: SyntaxIndex: { base, index: w.node, place: { lo: base.place.lo, hi: w.node.place.hi } }, rest: w.rest },
+            },
+            [r: SyntaxRange, _] => (parse_index_close: { base, from: r.from, to: r.to, ts: p.rest, o, slice: true }).value,
+            [i, _] => (parse_index_close: { base, from: None, to: i, ts: p.rest, o, slice: false }).value,
         },
     },
     _ => (parse_failed_at: { ts, message: "expected `[`" }).value,
@@ -919,6 +924,8 @@ parse_walk: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, clauses: L
 } };
 parse_walk_next: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, clauses: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [ParseToken: { text: "," }, ..more] => (parse_walk: { body, braces, o, ts: more, clauses, cx }).value,
+    // a walk inside a walk repeats `for`
+    [ParseToken: { text: "for" }, ..more] => (parse_walk: { body, braces, o, ts: more, clauses, cx }).value,
     [ParseToken: { text: "]" | "}" }, ..] => (parse_walk: { body, braces, o, ts, clauses, cx }).value,
     _ => (parse_failed_at: { ts, message: f"expected `,` between the parts of a `for`, found {(parse_describe: { ts }).value}" }).value,
 } };
@@ -971,19 +978,41 @@ parse_struct_next: { o: ParseToken, ts: List, entries: List, cx: ParseContext, v
 /// The rest of a statement whose first expression (`first`) and `:` have been read: its
 /// right side, read knowing which statement and field it is in.
 parse_statement_after: { first: ParseNode, ts: List, cx: ParseContext,
+    // `name[key]: value`: a rule of `name`, short for `name: { [key]: value }` (OPEN_QUESTIONS
+    // 143 (d))
+    keyed: Bool: match first { i: SyntaxIndex => (parse_rule_owner: { e: i.base }).value, _ => false },
+    head: ParseNode: match [keyed, first] { [true, i: SyntaxIndex] => i.base, _ => first },
     inner: ParseContext: {
-        shown: match cx.depth { 0 => match first { n: SyntaxName => n.name, _ => None }, _ => cx.shown },
-        field: match cx.depth { 1 => match first { n: SyntaxName => n.name, _ => None }, _ => cx.field },
+        shown: match cx.depth { 0 => match head { n: SyntaxName => n.name, _ => None }, _ => cx.shown },
+        field: match cx.depth { 1 => match head { n: SyntaxName => n.name, _ => None }, _ => cx.field },
         depth: cx.depth + 1,
         no_brace: cx.no_brace,
     },
     value: Parsed | ParseFailure: match (parse_expr: { ts, cx: inner }).value {
         x: ParseFailure => x,
         r: Parsed => Parsed: {
-            node: SyntaxStatement: { at: first.place.lo, left: (parse_left_of: { e: first }).value, right: r.node, doc: None,
-                                     place: { lo: first.place.lo, hi: r.node.place.hi } },
+            node: SyntaxStatement: { at: head.place.lo, left: (parse_left_of: { e: head }).value,
+                                     right: (parse_rule_of: { first, keyed, right: r.node, place: { lo: head.place.lo, hi: r.node.place.hi } }).value,
+                                     doc: None, place: { lo: head.place.lo, hi: r.node.place.hi } },
             rest: r.rest },
     } };
+/// The right of `first: right`, or, for `name[key]: right`, the braces `{ [key]: right }` it
+/// is short for, placed at `place`.
+parse_rule_of: { first: ParseNode, keyed: Bool, right: ParseNode, place: SyntaxPlace, value: ParseNode: match [keyed, first] {
+    // `by_name[p.name for p in people]: p.age`: one key for each member walked (OPEN_QUESTIONS 145)
+    [true, i: SyntaxIndex: { index: SyntaxWalk }] => SyntaxWalk: {
+        body: SyntaxList: { items: [i.index.body, right], place: { lo: i.index.body.place.lo, hi: right.place.hi } },
+        braces: true, clauses: i.index.clauses, place },
+    [true, i: SyntaxIndex] => SyntaxBraces: { entries: [SyntaxRule: { key: (parse_pattern_of: { e: i.index }).value, value: right,
+                                                                     doc: None, after_name: true, place }], place },
+    _ => right,
+} };
+/// Whether `base[key]: value` is a rule of `base`: a name, or a path of fields from one.
+parse_rule_owner: { e: ParseNode, value: Bool: match e {
+    _: SyntaxName | SyntaxIdentity => true,
+    f: SyntaxField => (parse_rule_owner: { e: f.base }).value,
+    _ => false,
+} };
 
 /// An item of the file: `include …;` or a statement, with its `;`.
 parse_item: { ts: List, cx: ParseContext: { shown: None, field: None, depth: 0, no_brace: false }, value: Parsed | ParseFailure: match ts {
@@ -1196,6 +1225,7 @@ parse_relative_node: { n: ParseNode, at: SyntaxPos, place: SyntaxPlace, value: m
     x: SyntaxRepeated => { ..x, group: (parse_relative: { n: x.group, at }).value, count: (parse_relative: { n: x.count, at }).value, place },
     x: SyntaxBraces => { ..x, entries: (parse_relative: { n: x.entries, at }).value, place },
     x: SyntaxCopy => { ..x, from: (parse_relative: { n: x.from, at }).value, place },
+    x: SyntaxRule => { ..x, key: (parse_relative: { n: x.key, at }).value, value: (parse_relative: { n: x.value, at }).value, place },
     x: SyntaxWalk => { ..x, body: (parse_relative: { n: x.body, at }).value, clauses: (parse_relative: { n: x.clauses, at }).value, place },
     x: SyntaxClause => { ..x, pattern: (parse_relative: { n: x.pattern, at }).value, list: (parse_relative: { n: x.list, at }).value,
                          member: (parse_relative: { n: x.member, at }).value, place },

@@ -1538,7 +1538,7 @@ impl Lower<'_> {
                         return Err(Error::new(
                             "E-UNSUPPORTED",
                             span,
-                            format!("not built yet: `{f}`, a map Rust gives under a rule, checked at the door: testing {what} as the map arrives. A rule `{{ k: T for k in Str }}` with `T` a Rust type (`Int32`, `Str`, `F64`) is a `HashMap<String, T>`"),
+                            format!("not built yet: `{f}`, a map Rust gives under a rule, checked at the door: testing {what} as the map arrives. A rule `{{ [k: Str]: T }}` with `T` a Rust type (`Int32`, `Str`, `F64`) is a `HashMap<String, T>`"),
                         ));
                     }
                 }
@@ -1549,7 +1549,7 @@ impl Lower<'_> {
                     return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
-                        format!("not built yet: `{f}`, a struct whose names arrive while the program runs under a rule that mentions itself (`{{ k: Int | Deep for k in Str }}`); a rule whose members are of a set that does not mention it is a `HashMap`"),
+                        format!("not built yet: `{f}`, a struct whose names arrive while the program runs under a rule that mentions itself (`{{ [k: Str]: Int | Deep }}`); a rule whose members are of a set that does not mention it is a `HashMap`"),
                     ));
                 }
             }
@@ -1648,6 +1648,7 @@ impl Lower<'_> {
                 stmts,
                 conds: lit.conds.clone(),
                 copies: lit.copies.clone(),
+                rules: lit.rules.clone(),
                 written: Rc::new(written),
                 line: lit.line,
                 // (the statements added, `n: ^n`, write no `id`)
@@ -1707,7 +1708,7 @@ impl Lower<'_> {
         let conditions = self.runs_conditions(&name, &a)?;
         if (a.computed.is_empty() || all_known) && !conditions {
             // (codegen loop 6) a struct of no fields whose rule lets names arrive (`Prices: {
-            // k: Int32 for k in Str }`) is a set of maps, not one known value: no constant, no
+            // [k: Str]: Int32 }`) is a set of maps, not one known value: no constant, no
             // plain struct of no fields (Rust names the set's maps, `pub type Prices = …`)
             if a.given.is_empty() && sv.fields().is_empty() && sv.pieces.iter().any(|p| matches!(p, Piece::Rule(_))) {
                 return Ok(());
@@ -3385,7 +3386,7 @@ impl Lower<'_> {
                 continue;
             }
             // (codegen loop 6) a struct whose Rust form is a map, its names arriving with it
-            // (`{ k: Int32 for k in Str }`), is a set of maps the program names
+            // (`{ [k: Str]: Int32 }`), is a set of maps the program names
             let desc = self.ev.to_desc(&v);
             use crate::graph::Repr;
             let scalar_or_map = match self.ev.cx.repr_of(&desc, def.span) {
@@ -6582,6 +6583,10 @@ pub(crate) fn expr_names(e: &ast::Expr, out: &mut Vec<String>) {
                         expr_names(&st.right, out);
                     }
                     ast::Entry::Copy { from, .. } => expr_names(from, out),
+                    ast::Entry::Rule(r) => {
+                        r.key.each_expr(&mut |x| expr_names(x, out));
+                        expr_names(&r.value, out);
+                    }
                 }
             }
         }

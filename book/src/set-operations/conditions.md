@@ -70,8 +70,8 @@ The name is found as any name is ([Where a name is looked for](../names/where-a-
 a field of the braces, a name of the file, a name of a file it includes, or a name of the
 prelude. Wherever that name is written, the condition is one more piece of it, for the whole
 program, as two statements about one name in one file are. That is how a library gives an
-operator a meaning for its own sets: `operators.mul: { pair: … for pair in { left: Number,
-right: Quantity } };` is one more piece of the prelude's `operators`, and every `*` of the
+operator a meaning for its own sets: `operators.mul[pair: { left: Number,
+right: Quantity }]: …;` is one more piece of the prelude's `operators`, and every `*` of the
 program reads it ([Operators](../operators/README.md)). A path to a field every value of a kind
 has (`len`), or through a list, a number or a value that arrives while the program runs, is
 checked as written, as is any other condition: it must hold for the values its names have,

@@ -1213,6 +1213,14 @@ fn free_at<'a>(e: &'a ast::Expr, bound: &mut Levels<'a>, free: &mut BTreeSet<Str
                 match en {
                     ast::Entry::Statement(s) => free_in_stmt_at(s, bound, free),
                     ast::Entry::Copy { from, .. } => free_at(from, bound, free),
+                    ast::Entry::Rule(r) => {
+                        let mut names: Vec<&'a str> = Vec::new();
+                        pattern_names(&r.key, &mut names);
+                        let mark = bound.enter(names);
+                        free_in_pat(&r.key, bound, free);
+                        free_at(&r.value, bound, free);
+                        bound.leave(mark);
+                    }
                 }
             }
             bound.leave(mark);

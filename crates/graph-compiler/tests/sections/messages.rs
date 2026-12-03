@@ -176,7 +176,7 @@ fn dividing_by_zero_is_said() {
 fn an_operator_with_no_answer_names_the_pair() {
     says("a: 3 == \"x\";", &["`operators.eq` has no rule for [3, \"x\"]"]);
     says(
-        "P: { x: Int32 };\noperators.add: { pair: P: { x: pair.left.x + pair.right.x } for pair in { left: P, right: P } };\na: (P: { x: 1 }) + 1.5f64;",
+        "P: { x: Int32 };\noperators.add[pair: { left: P, right: P }]: P: { x: pair.left.x + pair.right.x };\na: (P: { x: 1 }) + 1.5f64;",
         &["`operators.add` has no rule for"],
     );
     says("a: \"x\" < 3;", &["`operators.cmp` has no rule for"]);
@@ -221,7 +221,7 @@ fn a_check_that_is_false_names_the_condition_and_the_values() {
     );
     // a rule of the program is named by its definition, at any depth of the value
     says(
-        "Deep: { k: (Int: > 5) | Deep for k in Str };\nsmall: Deep: { a: 3 };",
+        "Deep[k: Str]: (Int: > 5) | Deep;\nsmall: Deep: { a: 3 };",
         &["`small` is not `Deep`", "its `a` is 3", "the set `(Int: > 5) | Deep`"],
     );
 }

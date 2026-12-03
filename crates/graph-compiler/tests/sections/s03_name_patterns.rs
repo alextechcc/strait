@@ -145,7 +145,7 @@ fn walking_a_struct_names_or_tests_the_field_and_its_value() {
     // a text for the name: that field only
     shows(&format!("{p}v: [w for \"y\": w in point];"), "v", "[4]");
     // rules are written with the same braces
-    holds("Ints_i: { k: Int for k in r\".*_i\" };\nok: ({ a_i: 3 }) is Ints_i;", "ok");
+    holds("Ints_i[k: r\".*_i\"]: Int;\nok: ({ a_i: 3 }) is Ints_i;", "ok");
 }
 
 #[test]

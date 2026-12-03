@@ -684,10 +684,7 @@ gets `+` by a rule of `operators.add` about it, and nothing more is needed. (`-`
 ```
 Vec2: { x: Rational, y: Rational };
 
-operators.add: {
-    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }
-    for pair in { left: Vec2, right: Vec2 }
-};
+operators.add[pair: { left: Vec2, right: Vec2 }]: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y };
 ```
 
 The rule says what the member is at every pair of two `Vec2`s: `pair` is the pair, and the
@@ -993,15 +990,12 @@ So `Kilometres: { amount: 12.5 }` is a quantity whose unit is known and whose am
 **The operators** are rules of the prelude's tables (step 8). Here is `+` of two quantities:
 
 ```
-operators.add: {
-    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
-        ..a,
-        dims:   a.dims: b.dims,       // a length and a time leave nothing
-        amount: a.amount + (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
-                            / a.unit.scale,
-    } }
-    for pair in { left: Quantity, right: Quantity }
-};
+operators.add[pair: { left: Quantity, right: Quantity }]: match [pair.left, pair.right] { [a, b] => Quantity: {
+    ..a,
+    dims:   a.dims: b.dims,       // a length and a time leave nothing
+    amount: a.amount + (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
+                        / a.unit.scale,
+} };
 ```
 
 Read it slowly, and every piece is from the tour:

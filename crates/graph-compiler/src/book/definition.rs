@@ -476,6 +476,10 @@ impl Finder {
                     match en {
                         ast::Entry::Statement(st) => self.statement(st, false),
                         ast::Entry::Copy { from, .. } => self.expr(from),
+                        ast::Entry::Rule(r) => {
+                            self.pattern(&r.key, None);
+                            self.with_local(&r.key, |f| f.expr(&r.value));
+                        }
                     }
                 }
                 self.frames.pop();

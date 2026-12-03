@@ -20,11 +20,8 @@ order a `for` walks them, and `ordered_by_fields` the same for `<`
 
 ```graph
 Point: { x: Int32, y: Int32 };
-operators.eq: { pair: equal_by_fields[pair] for pair in { left: Point, right: Point } };
-operators.cmp: {
-    pair: ordered_by_fields[pair]
-    for pair in { left: Point, right: Point }
-};
+operators.eq[pair: { left: Point, right: Point }]: equal_by_fields[pair];
+operators.cmp[pair: { left: Point, right: Point }]: ordered_by_fields[pair];
 ```
 
 A rule may compare in any other way: `operators.eq: { pair: pair.left.id == pair.right.id for

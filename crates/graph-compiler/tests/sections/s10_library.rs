@@ -438,8 +438,8 @@ fn same_compares_field_by_field() {
 #[test]
 fn equal_by_fields_and_ordered_by_fields_give_eq_and_cmp() {
     let p = "Point: { x: Int32, y: Int32 };\n\
-             operators.eq: { pair: equal_by_fields[pair] for pair in { left: Point, right: Point } };\n\
-             operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: Point, right: Point } };\n";
+             operators.eq[pair: { left: Point, right: Point }]: equal_by_fields[pair];\n\
+             operators.cmp[pair: { left: Point, right: Point }]: ordered_by_fields[pair];\n";
     shows(
         &format!("{p}x: (Point: {{ x: 1, y: 2 }}) == (Point: {{ x: 1, y: 2 }});"),
         "x",

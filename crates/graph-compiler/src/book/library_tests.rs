@@ -356,7 +356,7 @@ fn the_names_every_program_sees_are_frozen() {
         "SyntaxNothing", "SyntaxIdentity", "SyntaxFieldName", "SyntaxField", "SyntaxIndex",
         "SyntaxSlice", "SyntaxRange", "SyntaxPrefixed", "SyntaxSection", "SyntaxSubject",
         "SyntaxPatternTest", "SyntaxOp", "SyntaxList", "SyntaxSpread", "SyntaxRepeated",
-        "SyntaxBraces", "SyntaxCopy", "SyntaxWalk", "SyntaxClause", "SyntaxMatch", "SyntaxArm",
+        "SyntaxBraces", "SyntaxCopy", "SyntaxRule", "SyntaxWalk", "SyntaxClause", "SyntaxMatch", "SyntaxArm",
         "SyntaxUnparsed", "SyntaxExpr", "SyntaxNarrowed", "SyntaxListPattern",
         "SyntaxStructPattern", "SyntaxFieldPattern", "SyntaxPattern", "SyntaxError",
         "SyntaxWarning", "SyntaxFix", "SyntaxDiagnostic", "SyntaxSilence", "SyntaxFile",
@@ -381,7 +381,7 @@ fn the_names_every_program_sees_are_frozen() {
         "parse_pattern_of", "parse_prefix_ops", "parse_prefixed", "parse_prefixed_op",
         "parse_primary", "parse_rank_of_both", "parse_rank_of_cmp", "parse_rank_of_post",
         "parse_rank_of_range", "parse_raw_inner", "parse_rel", "parse_rel_place", "parse_relative",
-        "parse_relative_item", "parse_relative_node", "parse_reserved", "parse_reserved_hint",
+        "parse_relative_item", "parse_relative_node", "parse_reserved", "parse_reserved_hint", "parse_rule_of", "parse_rule_owner",
         "parse_rust_joined", "parse_rust_path", "parse_rust_text", "parse_section",
         "parse_section_cmp", "parse_slice_end", "parse_starts_operand", "parse_statement_after",
         "parse_statements", "parse_struct_body", "parse_struct_next", "parse_takes_apart",
@@ -409,7 +409,7 @@ fn the_names_every_program_sees_are_frozen() {
         "tool_other_word", "tool_outline", "tool_pattern", "tool_pattern_then", "tool_patterns",
         "tool_patterns_next", "tool_place_unless", "tool_placed_in", "tool_places_once",
         "tool_read", "tool_read_at", "tool_reads_def", "tool_references", "tool_right",
-        "tool_rights", "tool_same_def", "tool_slip", "tool_slip_diagnostic", "tool_statement",
+        "tool_rights", "tool_rule", "tool_same_def", "tool_slip", "tool_slip_diagnostic", "tool_statement",
         "tool_statement_holds", "tool_test_shape", "tool_tests", "tool_top_defs",
         "tool_top_statement", "tool_tops_read", "tool_unknown_diagnostic", "tool_use_of",
         "tool_value_fields", "tool_value_fields_own", "tool_value_name", "tool_walk",
@@ -461,7 +461,7 @@ fn the_names_every_program_sees_are_frozen() {
 /// member, and structs by the rules of `operators.eq` (`equal_by_fields`: field by field).
 #[test]
 fn is_unique_compares_with_eq() {
-    let p = "P: { a: Int32, b: Int32 };\noperators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\n";
+    let p = "P: { a: Int32, b: Int32 };\noperators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\n";
     for (list, unique) in [
         ("[]", true),
         ("[7]", true),
@@ -659,7 +659,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn is_unique_of_a_few_hundred_members() {
-        let p = "P: { a: Int32, b: Int32 };\noperators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\n";
+        let p = "P: { a: Int32, b: Int32 };\noperators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\n";
         // each member made from `i`; the second list ends with the member of `i` 0 again
         for (n, member) in [(300, "i"), (300, "f\"u{i}\""), (300, "[i, 1]"), (200, "P: { a: i, b: 1 }")] {
             let again = member.replace("{i}", "0").replace('i', "0");

@@ -83,8 +83,8 @@ also when the program runs: the Rust made from a program may use Rust's own `str
 
   ```graph
   P: { x: Int32, y: Int32 };
-  operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };
-  operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: P, right: P } };
+  operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];
+  operators.cmp[pair: { left: P, right: P }]: ordered_by_fields[pair];
   same_point: (P: { x: 1, y: 2 }) == (P: { x: 1, y: 2 });  // true
   before:     (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 });   // true: `y` decides
   ```

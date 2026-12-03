@@ -281,6 +281,11 @@ impl Facts {
                             self.line("copy", *span, "");
                             self.expr(from);
                         }
+                        Entry::Rule(r) => {
+                            self.line("rule", r.span, &format!("{} {:?}", r.after_name, r.doc));
+                            self.pattern(&r.key);
+                            self.expr(&r.value);
+                        }
                     }
                 }
             }

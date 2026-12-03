@@ -65,10 +65,10 @@ fn parts_of_a_list_with_no_end() {
 
 mod rules {
     graph::graph! {
-        Prices: { k: Int32 for k in Str };
+        Prices[k: Str]: Int32;
         inv: { prices: Prices, at: Str, found: match (get: { from: prices, at }).value { Missing => -1, v => v } };
         inv.build.visible: true;
-        Deep: { k: (Int: > 5) | Deep for k in Str };
+        Deep[k: Str]: (Int: > 5) | Deep;
         bigger: Deep: { a: 6, b: 7 };
         bigger.build.visible: true;
     }

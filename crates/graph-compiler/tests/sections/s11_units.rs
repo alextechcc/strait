@@ -304,7 +304,7 @@ fn a_pair_no_rule_is_about_is_named_with_the_table() {
 #[test]
 fn a_type_written_later_multiplies_a_quantity_by_a_rule_of_its_own() {
     let m = "Matrix: { a: Rational };\n\
-             operators.mul: { pair: 42 for pair in { left: Quantity, right: Matrix } };\n\
+             operators.mul[pair: { left: Quantity, right: Matrix }]: 42;\n\
              mx: Matrix: { a: 1 };\n";
     shows(&with(&format!("{m}r: trip * mx;")), "r", "42");
     // no rule is about `[Matrix, Quantity]`
