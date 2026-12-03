@@ -9587,7 +9587,11 @@ where the cost is. No definition's meaning changed and no library field is answe
   the f-strings, templates and `join` it gives to `eval`); the lints within 1%. The switch stays
   off: this stage keeps the evaluator's representation of a use (a `StructV`, its memo, group
   and scopes, its twin and key), and only a frame of slots (§12.8 stage (a) proper, with stage
-  (c)) takes the cost of a use down by the factor the targets need.
+  (c)) takes the cost of a use down by the factor the targets need; a chain of reads in the tail
+  of a field as a loop (`tail_chain`) belongs with it (here a Rust frame a use, about 3 KB:
+  a count down of 100,000 peaks at 459 MB on, 175 MB off). The interpreter's side of an
+  agreement run looks for no twins: a twin would be the evaluator's value, compared with
+  itself (found by the counts: the first runs compared one read of the parse).
 - **jemalloc for `cargo-graph`** (feature `jemalloc`, on by default; `tikv-jemallocator` 0.6): the
   lints' cycles −9 to −11% (`html.graph`'s 605 → 552 M, TodoMVC's 3.33 → 2.95 G), instructions
   −3%; builds within the cap. Not in

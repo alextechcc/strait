@@ -1161,7 +1161,9 @@ branches of the size of `eval-speed`; not started here.
   two differ stops the program with both answers (the evaluator's is the one used). Values
   are compared as values (scalars, lists member by member, structs by their definitions and
   the fields both worked out), errors by their codes; a request cancelled or a budget spent
-  compares nothing. `GRAPH_BUDGET_REPORT` adds a line `INTERP uses= given-back= compared=
+  compares nothing. The interpreter's side looks for no twins (`interp_no_twins`): a twin
+  would be the value the evaluator worked out just before, compared with itself.
+  `GRAPH_BUDGET_REPORT` adds a line `INTERP uses= given-back= compared=
   differ=`, and `GRAPH_INTERP_WHY` says why each read was given back.
 - **The interpreter for the plain cases** (stage 2), in the plain way of working out known
   values only (`tail_mode`). A read `(D: { … }).f` is made, needed and read by it: the use made
@@ -1214,6 +1216,11 @@ A profile of a count down of 20,000 uses (frame pointers, `perf`, user cycles, i
 the start and end of the program a fifth; the allocator a seventh; twins, with the given
 fields they have the interpreter work out, a fifth; the operators' general path (`binary_op` →
 `operator` → `operator_sides` → `arith_v`) a thirteenth; no other part above a tenth.
+
+A chain of reads in the tail of a field (`(Lex: { … }).value` at each token) is a Rust frame a
+use in the interpreter, where the evaluator keeps it flat (`tail_chain`): the same steps (a
+count down of 100,000: 1.30 M steps off, 1.20 M on), but about 3 KB of stack a use (its peak
+memory 175 → 459 MB); a use is given back to the evaluator past 200,000 nested uses.
 
 **What is next**, by that evidence: the frame of §12.8 itself — a use as a vector of slots, its
 names resolved to slots where they are written, made into a `StructV` only where a value
