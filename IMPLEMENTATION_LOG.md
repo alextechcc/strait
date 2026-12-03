@@ -8948,3 +8948,26 @@ filtered `book_examples event optimizer` (177) and `rust` (180); graph-html with
 ones (21 + 49; its three doc examples marked `ignore` do not compile under
 `--include-ignored`, as before); graph-codegen `targets` (132); cargo-graph `targets_compare
 examples` (64); graph-web `todomvc notebook inspect` (34). Not run: the full tiers.
+
+## 2026-12-02 — A spread laid out at once pays its steps (branch `eval-speed-fix`)
+
+After `eval-speed` merged, the slow tier was killed by its 3 GB scope:
+`speed::slow::work_without_end_stops_with_e_too_big` builds `[..(f: { n: m - 1 }).value,
+..(f: { n: m - 1 }).value]`, a list twice as long at each step, and expects the budget's
+`E-TOO-BIG`. `members_in_turn` (listsets.rs) laid a spread of known lists out without the
+walk's steps, so nothing counted the members and the memory guard (looked at by the steps)
+was never reached before the process outgrew the scope.
+
+- **The fix**: each member a spread lays out is one step of the budget (`Ev::spend_step`),
+  charged before the list is made. A list that doubles stops with the same `E-TOO-BIG` (now
+  in 0.4 s), and the memory guard is looked at every 16,384 of those steps as before. One
+  step a member is far less than the walk's scope, pattern and body a member: the speed win
+  stays.
+- **The other quick paths of `eval-speed`** make no values: the meets decided at once give
+  back one side as it is or `never`, `List` and `[Str; _]` are asked of a list or a view
+  already made, and the prefix set's fit is a `starts_with`. Nothing there can grow.
+
+Tests (debug, capped, one at a time): the test alone; every `slow::` test of `sections` one
+at a time (`parse_graph_coverage` 351 s, 336 programs alike; `parse_graph_reads_itself` 54 s;
+`parse_graph_reads_the_prelude_within_its_cost` 14.6 s; `names_coverage` 153 s; the two
+operator families, the library edge case and the three `speed::slow` tests); `sections` (834).

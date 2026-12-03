@@ -224,7 +224,7 @@ impl Ev {
         // every part a list kept as its members, each member one value: the walk gives each
         // member as it is, in turn (its pattern is a bare name and its body that name), so
         // its value is those members side by side, worked out without stepping the walk
-        if let Some(items) = self.members_in_turn(&vs) {
+        if let Some(items) = self.members_in_turn(&vs, walk.span)? {
             return Ok(list_of(items));
         }
         // the walk with its list of parts read from a name the program cannot write, kept
@@ -276,9 +276,13 @@ impl Ev {
     /// (`tail_mode`), every part one value or a list kept as its members (or a view of one),
     /// and every member one value that is not a term, a choice or a set held as a value (what
     /// the walk's bare name gives back as it is). `None` otherwise: the walk is worked out.
-    fn members_in_turn(&self, vs: &[SeqPart]) -> Option<Vec<V>> {
+    ///
+    /// Each member laid out is a step of the budget (`Ev::spend`), charged before the list is
+    /// made, as the walk's steps were: a list that doubles at each step still stops with
+    /// `E-TOO-BIG` (or at the memory guard, which the steps look at) before it is laid out.
+    fn members_in_turn(&mut self, vs: &[SeqPart], span: Span) -> R<Option<Vec<V>>> {
         if !self.tail_mode() {
-            return None;
+            return Ok(None);
         }
         fn plain(v: &V) -> bool {
             match v {
@@ -297,10 +301,13 @@ impl Ev {
                     GenKind::Of { list } if list.tail.is_none() && *off <= list.items.len() && list.items[*off..].iter().all(plain) => {
                         list.items.len() - off
                     }
-                    _ => return None,
+                    _ => return Ok(None),
                 },
-                _ => return None,
+                _ => return Ok(None),
             };
+        }
+        for _ in 0..n {
+            self.spend_step(span)?;
         }
         let mut out = Vec::with_capacity(n);
         for p in vs {
@@ -312,10 +319,10 @@ impl Ev {
                         out.extend(list.items[*off..].iter().cloned());
                     }
                 }
-                _ => return None,
+                _ => return Ok(None),
             }
         }
-        Some(out)
+        Ok(Some(out))
     }
 
     /// `[a, ..xs, b]` where some part is a list not known when compiling: the vectors of the
