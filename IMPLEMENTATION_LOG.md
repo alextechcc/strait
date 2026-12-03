@@ -9556,6 +9556,17 @@ layout tree_sitter` (72) and `examples::slow::` (the page's refusal now at line 
 for `users: {};`); graph-web `notebook flow todomvc inspect web page_example` (66). Not run: the
 full tiers, and the tree-sitter CLI's own test (no CLI here).
 
+**Fix (branch `old-forms-fix`).** `reactive_page`'s database had become `match ({ self[who for
+[who, name] in users]: name }) { NotUnique => {}, … }`, and braces whose `self` is the walk are
+no `NotUnique` when an id comes with two names: the Rust page kept one of them
+(`reactive_page::an_id_given_twice_with_two_names_leaves_nobody_known`). The map is now a
+named member, `by_id: { users: [[Str, Str]; _], db[who for [who, name] in users]: name };`
+read `(by_id: { users }).db` (named `db` so the cell keeps its name: the page's Rust is the
+target's again); a field of `page` itself would be exported, and a map that may be `NotUnique`
+has no Rust form there. The book page says the same. TODO lists the other `self`-form uses.
+Tests: graph `reactive_page target_rules rust` (57), graph-codegen `targets` (132),
+cargo-graph `targets_compare layout` (62).
+
 ## 2026-12-03 — `or` works out its right side only where its left is a `Failure` (branch `lazy-or`; OPEN_QUESTIONS 151 (B) reversed)
 
 The designer: "of course or should skip its right side, the whole language should be lazy".

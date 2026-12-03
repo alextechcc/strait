@@ -101,7 +101,7 @@ pub const ENTRIES: &[Entry] = &[
     // sets, maps, missing
     e("sets", "in", "a list", "a set held as data", "The set of the list's members, each once.", "\"ann\" is in [\"ann\", \"bo\"]"),
     e("sets", "members, len", "a set made from a list", "members, len", "Its members as a list, each once; how many there are.", "(in [\"ann\", \"bo\", \"ann\"]).len"),
-    e("sets", "name[k for …]: v", "[name, value] pairs", "a map, or NotUnique", "A struct whose names arrive while the program runs: a member for each pair, written after its name (`{ self[k for …]: v }` in braces of no name).", "{ self[k for [k, v] in [[\"a\", 1], [\"b\", 2]]]: v }"),
+    e("sets", "name[k for …]: v", "[name, value] pairs", "a map, or NotUnique", "A struct whose names arrive while the program runs: a member for each pair, written after its name.", "{ self[k for [k, v] in [[\"a\", 1], [\"b\", 2]]]: v }"),
     e("sets", "get", "from, at", "value", "The field of `from` named `at`, or Missing.", "(get: { from: { a: 1 }, at: \"b\" }).value"),
     e("sets", "T | None", "", "a value that may be missing", "A set with None in it; `match` tells them apart.", "match 3 { None => 0, n => n + 1 }"),
     e("sets", "ids", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered", "Each a value unique to where it is written. Write your own with `Name: id;`.", "Missing"),

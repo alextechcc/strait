@@ -6,12 +6,14 @@ The page is a struct Rust runs. Rust gives it the users, as pairs of an id and a
 comments, as pairs of an author's id and the words, and the id of the user being looked at:
 
 ```graph
+by_id: { users: [[Str, Str]; _], db[who for [who, name] in users]: name };
+
 page: {
     users:    [[Str, Str]; _],
     comments: [[Str, Str]; _],
     selected: Str,
 
-    profile: UserProfile: { db: match ({ self[who for [who, name] in users]: name }) {
+    profile: UserProfile: { db: match (by_id: { users }).db {
         NotUnique => {},
         found     => found,
     } },
@@ -24,9 +26,9 @@ page: {
 page.build.visible: true;
 ```
 
-The users become a map with a walk in braces of their own, `self[who for …]: name`, the
-struct the braces make given a member for each pair ([Walking with for](../for/README.md)). Their ids arrive with the
-program running, so two pairs may give one id two names; then the result is `NotUnique`,
+The users become a map, `by_id`'s `db`, a member for each pair ([Walking with
+for](../for/README.md)); `db` is no field of `page` itself, which Rust reads whole. Their ids
+arrive with the program running, so two pairs may give one id two names; then the result is `NotUnique`,
 and the page treats nobody as known (`{}` has no fields, so `get` gives `Missing`).
 
 `profile` is `UserProfile` with its `db` given. It is still waiting for a `user_id`: it is a

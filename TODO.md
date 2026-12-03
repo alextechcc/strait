@@ -1442,6 +1442,14 @@ struct can tell), and a walk in a key read as a value (OPEN_QUESTIONS 153). What
   the walk until it is read), `page.graph`'s database (`{ self[who for [who, name] in users]:
   name }`), and the texts the evaluator and the REPL write for a map or a set held as data
   (`view.rs`, `left.rs`, `graph-web`'s `ui.rs`).
+- **`{ self[k for …]: v }` is not the old `{ k: v for … }` when two pairs give one name two
+  values**: the walk is `NotUnique`, and braces whose `self` is `NotUnique` are not (the Rust of
+  `reactive_page` kept one of the names, branch `old-forms-fix`). A map that may be `NotUnique`
+  is a named member (`by_id: { users, db[who for …]: name }`, read `(by_id: { users }).db`).
+  Still in the `self` form, where no name comes twice or the text is only shown: the prelude's
+  `counts`, `view.rs`'s and `ui.rs`'s texts of inputs, `left.rs`'s text of `ToMap` and
+  `UniqueKeys` (whose `is NotUnique` the `self` form cannot be), and the parsers' help for a
+  walk in braces. What braces whose `self` is a failure are is a question for the designer.
 - **The history files** (IMPLEMENTATION_LOG, DESIGN_ANALYSIS, NUMBERS_PROPOSAL, ROADMAP, the
   questions of OPEN_QUESTIONS before 145, the codegen targets' review notes) keep the forms they
   were written in.
@@ -1528,3 +1536,12 @@ Built: the list members `product`, `distinct`, `take[n]`, `drop[n]`, `count[x]`,
   copies, walks) and list it against the book's rule "where one is empty, the program does not
   build, at that place, whether or not anything reads it" (Narrowing), which the designer's
   direction may reverse: open, see the question raised with the designer.
+
+## `{ self[k for …]: v }` keeps one value when two members give one key (found 2026-12-03, `old-forms-fix`)
+
+Decided (145, choice 5 (a)): two statements about one key must agree, or it does not build; a map
+that arrives with two values at one key is `NotUnique` (a `Failure`, 147). The anonymous form
+`{ self[k for p in xs]: v }` silently keeps one of them, so `left.rs`'s uniqueness check
+(`not ({ self[…] } is NotUnique)`) is wrong when a name comes twice. Fix the form to give
+`NotUnique` (as `name[k for …]: v` does), then put back the self form where `old-forms-fix`
+named a helper for it. No silent failure.
