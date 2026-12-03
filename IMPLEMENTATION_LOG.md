@@ -9608,7 +9608,7 @@ Run (targeted, debug, capped, after merging `book-implementation-wip`): graph-co
 graph-codegen `targets` (132); cargo-graph `targets_compare error_corpus` (60); graph-web
 `notebook` (27). Not run: the full tiers.
 
-## 2026-12-03 — `{ self[k for …]: v }` and `NotUnique`: why the two forms differ (branch `self-walk-unique`; OPEN_QUESTIONS 154 raised)
+## 2026-12-03 — `{ self[k for …]: v }` and `NotUnique`: why the two forms differ (branch `self-walk-unique`; OPEN_QUESTIONS 155 raised)
 
 The task: make braces' walk on `self` give `NotUnique` when two members give one name different
 values, as `name[k for …]: v` does. What was found: the evaluator does what the book's two pages
@@ -9618,7 +9618,7 @@ say together. Both parsers read `self[k for …]: v` as the statement `self: W`;
 (`E-NEVER`), and with pairs from Rust their set is "a map" where the pairs are unique and nothing
 elsewhere (`make_struct_on`'s `whole` statements, met by `refine_named`; `map_of_pairs`'s choice
 with `NotUnique` met with `{}` keeps the map's side only). Making the braces `NotUnique` instead
-needs a meaning the book does not give, so it is written up for the designer (OPEN_QUESTIONS 154:
+needs a meaning the book does not give, so it is written up for the designer (OPEN_QUESTIONS 155:
 (a) keep it, (b) a walk on `self` is a piece giving the braces their members, so the named form
 is `name: { self[k for …]: v }` and the two cannot differ — recommended, (c) braces are any value
 their statements fit). Nothing in the evaluator changed.

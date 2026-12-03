@@ -69,7 +69,7 @@ fn each_step_left_remembers_its_statement() {
 fn what_is_left_tests_that_no_name_has_two_values_as_the_language_does() {
     // the test a map from pairs that arrive is made with: the names of the pairs, each pair
     // once, are each there once (not braces of a walk on `self`, which are never `NotUnique`,
-    // OPEN_QUESTIONS 154)
+    // OPEN_QUESTIONS 155)
     let src = "s: { xs: [[Str, Str]; _], m[k for [k, v] in xs]: v, n: match m { NotUnique => -1, f => 0 } };\n";
     let left = crate::support::program(src).what_is_left("s.n").expect("written");
     assert!(left.contains("[k for [k, _] in [[m[0], m[1]] for m in _.xs].distinct].is_unique"), "{left}");
