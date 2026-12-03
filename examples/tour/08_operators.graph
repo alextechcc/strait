@@ -19,7 +19,10 @@ Vec2: { x: Rational, y: Rational };
 //! the prelude's table: all statements about a name hold (step 2), wherever they are written.
 
 /// Two `Vec2`s added: `x` to `x` and `y` to `y`.
-operators.add[pair: { left: Vec2, right: Vec2 }]: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y };
+operators.add[pair: { left: Vec2, right: Vec2 }]: Vec2: {
+    x: pair.left.x + pair.right.x,
+    y: pair.left.y + pair.right.y,
+};
 
 //! ## Using it
 
