@@ -9545,3 +9545,47 @@ examples, notebooks (their programs printed anew by `cargo graph program`) and b
 laid out again.
 
 Generated Rust is byte-identical (graph-codegen `targets`, 132).
+
+## 2026-12-03 — Components are the elements they narrow; no `onclick` (branch `components`; OPEN_QUESTIONS 133)
+
+The designer's decisions of question 133 built, with the open parts settled while building
+(OPEN_QUESTIONS 133, "Settled while building"; DESIGN_EVENTS 10).
+
+**`html.graph`.** No `view`, no `Component`: a component is the element it narrows (`btn:
+button: { … }`), its own fields never written. What is inside an element is `inner`.
+Attributes: a field is one when the table of the standard's attributes names it for every
+element or for that one (`is_attribute`), or a pattern names it (`data_…`, `aria_…`); `x_attrs`
+holds the rest, written after, as given; `class` and the other token sets take a list of
+texts. The table is generated: `tools/html_standard.py` extracts the WHATWG index's attribute
+and event-handler tables into `crates/graph-html/standard/*.tsv` (with `aria.tsv`, `role`, and
+`ui-events.tsv`, `focusin`/`focusout`, by hand), and `cargo graph html-attributes` writes
+`html.graph`'s section between two marker lines: `html_attributes` (each name and the elements
+it is on), `GlobalAttributes` and one rule per element that has attributes of its own
+(`InputAttributes`, …), narrowing the elements so that a value outside its set does not build
+where it is given, and `html_events`. A test (cargo-graph `html_attributes`) checks the section
+is what the snapshot gives and that the library's browser kinds are the standard's. Typing in
+the walk itself (`given is html_attributes[k].set`) was tried first: the generator's lowering
+of a program that exports HTML ran out of memory on it, so the sets moved to rules, as ARIA's
+already were. `htmx.graph` adds htmx's attributes (`html_attributes.hx_x: {}` and
+`added_attributes.hx_x: Set`, typed by `AddedAttributes`). No event handler attribute is in the
+table. daisyUI's components are elements; `heading`, `content`, `scale`, `more_classes` where
+their own fields met an attribute; a `modal` opens with invoker commands. `BrowserPage` shows its
+`inner` (a list is fine); `frame`/`document` take `content` and write `root`. A plain node keeps
+only what a browser sees, an identity as its `address` (a thing's address collapsed whole lost
+a keyed row's `on_removed`). Two traps met: a shorthand `{ field, given }` inside braces that
+have a field `given` reads that field (a value that is itself: memory ran out), and a list
+made by spreading two lists worked out a member at a time is a set of many lists the walks
+cannot read (two lists side by side instead).
+
+**Events.** No `on…` field: an element takes the browser's events its `match event` names. One
+rule for where an event goes with no `to`: the nearest value around the place it was made that
+takes it, else out to Rust. The host (`graph_html::run`) and `graph-patch.js` already handed a
+browser event to the nearest handler around the element; the runtime (`events.rs`,
+`nearest_taker`) and the generator (`events.rs`, `taker_around`) now do the same for an event a
+value sends. The host asks the program for an element's attributes (`attributes_of`) instead of
+its own lists of fields that are not attributes. The lint `W-PATTERN-READS` leaves out a kind of
+an included file (`Click =>`).
+
+**Moved:** the events notebooks 01–08, TodoMVC, the page notebooks, `crates/graph/examples`,
+htmx-demo, graph-web's Rust and JavaScript, the book's page and state chapters, the tests. See
+TODO, "Components (133): what is left".
