@@ -310,7 +310,8 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - The three points, recommended in DESIGN_OPTIMIZER.md section 2 and questions 110 to 112:
   a lint when a program reads `main` or `postlude`; libraries adding passes (question 47).
   (The `Sound` rule is gone, with no rule in its place: question 111, branch `types-1`.)
-- `events.graph` as an `include` of `graphlang.graph` once the library's files are split.
+- ~~`events.graph` as an `include` of `graphlang.graph` once the library's files are split.~~
+  Done (branch `prelude-split`): the root includes every file of the library.
 - ~~The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
   the mode and pass switches, warnings from passes, `LRU`.~~ Built (`LRU` on
   `build-leftovers`; the rest on `optimizer-passes`, DESIGN_OPTIMIZER §10). Left there:
@@ -1378,7 +1379,9 @@ WALKTHROUGH.md.
   is a set of many lengths`.
 - A recursion through a narrowed struct (`(Product: { xs: rest }).value`) needs its `value`'s
   set stated (`value: Int: match …`) before `x * …` builds (`E-NO-FIELD … mul`).
-- No `product`, `distinct`/`dedup`, `take`, `sort_by` in the prelude.
+- ~~No `product`, `distinct`/`dedup`, `take`, `sort_by` in the prelude.~~ `product`, `distinct`,
+  `take`, `drop`, `count`, `counts` written (branch `prelude-split`); `sorted_by` left (below,
+  "The prelude's conveniences: what is left").
 
 ## The REPL's notebook files: what is left (branch `repl-files`, 2026-12-02)
 
@@ -1455,3 +1458,44 @@ and `otherwise` are gone (`??` is refused with `or` as the help). What is left:
   makes the pair walk read values only where they are used.
 - **The tree-sitter grammar and the language server** read `(s: {}).self` as any path;
   untested beyond the layout test and the tooling agreement.
+
+## The prelude's conveniences: what is left (branch `prelude-split`, 2026-12-03)
+
+The split is built and the list members `product`, `distinct`, `take[n]`, `drop[n]`, `count[x]`,
+`counts` are written in `Cons` and `Empty` (`prelude/lists.graph`). What the brief asked for
+beyond them waits for three things the evaluator does not do yet; the branch was kept to
+library loading and tooling (`eval-core-1` is rewriting the core), so none is changed there.
+
+- **A rule in braces whose member is no struct, written as one statement, is read as a map
+  that arrives.** `M: { cents: Int, twice[n: Int]: cents * n }; a: M: { cents: 3 };
+  v: a.twice[2];` is `E-NO-FIELD` ("a map's fields are a set of many names"); with `[a]` at a
+  struct key it is `E-UNSUPPORTED` (a position in a list). A field read makes the member of
+  the field's set (`make_member`), and a struct that is only one rule with a plain member is
+  taken as a map whose names arrive (`rules.rs`, `rule_map_sets`). A member worked out from
+  its key, or one value at every key, is a computation, not a map type: `rule_map_sets` could
+  give `None` when the rule's value uses its key's name (`strict::expr_uses`) or is one known
+  value. Until then the list members are written by cases (two statements, `take[0]: []` and
+  `take[n: Nat: > 0]: …`), or with a key pattern that names nothing (`Empty`'s `take[_:
+  Nat]: []`), which are read as rules. `sorted_by[key]`, `min_by[key]` and `max_by[key]` have no
+  such split: worked out with `key` standing for every key, `key[m]` is refused.
+- **No member of a text can be written in the library.** Question 149's form gives members to
+  every value of a set (`(t: Str).lines: …;`), but only structs are asked (`owners.rs`,
+  `owner_member` takes a struct; `library_value_field`'s text arm reads `text_field` only):
+  `"a".shout` with `(t: Str).shout: t.upper;` is `E-NO-FIELD`. Waiting on it: `text.lines` (as
+  Rust's `lines`), `text.split[by]`, `text.trimmed`, `text.number` (the number the text spells or
+  `None`), and the day-1 program from its text (`s10_library::the_day_one_program`, ignored;
+  from its numbers it is `the_day_one_program_from_its_numbers` and gives 84 and 180).
+- **A whole number at a key is read as its spelt name.** `x[3]` of a struct with a rule over a
+  set that holds texts reads the member at the text `"3"` (`named.rs`, `read_by_name`, then
+  `rules.rs`, `rule_key_of_name_once`, which tries the text first): with `s: { items: [3, 4,
+  3], c[x: _]: [m for m: == x in items].len, c[x: Nat: < 0]: never };` (two statements, so a
+  rule), `s.c[3]` is 0. `count` is written by cases (`count[x: == first]`, `count[x: !=
+  first]`), whose keys hold no text spelling a number, so `[3, 4, 3].count[3]` is 2; a list of
+  texts and numbers together has no `count` of a text (`[1, "x"].count["x"]` is `E-NO-FIELD`:
+  `!= 1` holds no text).
+- `counts` is a struct, so its names are texts or whole numbers from 0: `[-2, 3].counts` does
+  not build. Its pairs are read through `data` (a walk lists `self`, OPEN_QUESTIONS 150).
+- An error met in the library still says "line 2074 of the library", a line of the joined
+  text (`eval.rs`, the error's place in another file); a place (`inspect.rs`) and the web
+  REPL's cards name the file (`prelude/lists.graph`, `library::library_file_at`).
+- The day-1 program as a codegen target, once it builds from its text.

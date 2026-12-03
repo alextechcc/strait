@@ -16,14 +16,18 @@
 // A list is one of two shapes, each named (OPEN_QUESTIONS 6): `Empty` and `Cons`. `[]` is
 // short for `Empty`, and `[a, ..r]` for `Cons: { first: a, rest: r }`. `xs: Cons` says a list
 // is known not to be empty (what `first`, `min` and `max` need).
-/// The empty list, `[]`: its `len` is 0, its `sum` is 0, and it has no `first`, `min` or `max`.
+/// The empty list, `[]`: its `len` is 0, its `sum` is 0, its `product` 1, and it has no
+/// `first`, `min` or `max`. Taking or dropping any number of members leaves it empty.
 ///
 /// ```
 /// [] is Empty
 /// [].len
 /// [].sum
+/// [].take[3]
 /// ```
-Empty: { len: 0, sum: 0, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [], is_unique: true };
+Empty: { len: 0, sum: 0, product: 1, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [],
+    is_unique: true, distinct: [], counts: { m: 0 for m in [] },
+    take[_: Nat]: [], drop[_: Nat]: [], count[_: _]: 0 };
 /// A list that is not empty: a `first` member and the `rest`. `xs: Cons` says a list is
 /// known not to be empty, which `first`, `min` and `max` need.
 ///
@@ -106,6 +110,60 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         is_unique: match [m for m: == first in rest] {
             [] => rest.is_unique,
             _  => false,
+        },
+        /// The members multiplied together.
+        ///
+        /// ```
+        /// [3, 4, 5].product
+        /// ```
+        product: match len {
+            1 => first,
+            _ => first * rest.product,
+        },
+        // the first, then the rest's members each once, without the first
+        /// Each member once, where it first appears, in order (`==`, so structs compare field
+        /// by field).
+        ///
+        /// ```
+        /// [3, 4, 3, 5, 4].distinct
+        /// ```
+        distinct: match len {
+            _ => [first, ..[m for m: != first in rest.distinct]],
+        },
+        // by cases: none of a list, or its first and one fewer of the rest
+        /// The first `n` members, in order: all of them when there are fewer.
+        ///
+        /// ```
+        /// [5, 6, 7].take[2]
+        /// [5, 6, 7].take[9]
+        /// ```
+        take[0]: [],
+        take[n: Nat: > 0]: [first, ..rest.take[n - 1]],
+        /// The members after the first `n`, in order: none when there are fewer.
+        ///
+        /// ```
+        /// [5, 6, 7].drop[1]
+        /// [5, 6, 7].drop[9]
+        /// ```
+        drop[0]: [first, ..rest],
+        drop[n: Nat: > 0]: rest.drop[n - 1],
+        // by cases: the first is the value counted, or it is not
+        /// How many members are equal to `x` (`==`).
+        ///
+        /// ```
+        /// ["a", "b", "a"].count["a"]
+        /// [3, 4, 3].count[3]
+        /// ```
+        count[x: == first]: rest.count[x] + 1,
+        count[x: != first]: rest.count[x],
+        /// Each member once with how many times it is in the list: a struct whose names are the
+        /// members (each a text, or a whole number from 0, as any struct's names are).
+        ///
+        /// ```
+        /// ["a", "b", "a"].counts
+        /// ```
+        counts: match len {
+            _ => { m: count[m] for m in distinct },
         },
         /// The list written as the language writes it.
         repr: match len {

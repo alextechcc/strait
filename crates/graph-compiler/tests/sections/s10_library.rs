@@ -736,3 +736,55 @@ fn an_ordered_map_from_pairs_that_arrive_is_read_with_get() {
     // a key that may be any text is not known to be one of the map's names
     does_not_build(&format!("{src}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, m => m[k] }} }};"));
 }
+
+// ---------------------------------------------------------------- the list members of the prelude
+
+#[test]
+fn the_list_members_product_distinct_take_drop_count_counts() {
+    let xs = "xs: [3, 4, 3, 5, 4];\n";
+    shows(&format!("{xs}v: xs.product;"), "v", "720");
+    shows("v: [].product;", "v", "1");
+    shows(&format!("{xs}v: xs.distinct;"), "v", "[3, 4, 5]");
+    shows("v: [\"b\", \"a\", \"b\"].distinct;", "v", "[\"b\", \"a\"]");
+    shows(&format!("{xs}v: xs.take[2];"), "v", "[3, 4]");
+    shows(&format!("{xs}v: xs.take[9];"), "v", "[3, 4, 3, 5, 4]");
+    shows(&format!("{xs}v: xs.take[0];"), "v", "[]");
+    shows(&format!("{xs}v: xs.drop[3];"), "v", "[5, 4]");
+    shows(&format!("{xs}v: xs.drop[9];"), "v", "[]");
+    shows("v: [].take[2];", "v", "[]");
+    shows(&format!("{xs}v: xs.count[3];"), "v", "2");
+    shows(&format!("{xs}v: xs.count[7];"), "v", "0");
+    shows("v: [\"a\", \"b\", \"a\"].count[\"a\"];", "v", "2");
+    shows("v: [\"a\", \"b\", \"a\"].counts;", "v", "{ a: 2, b: 1 }");
+    shows(&format!("{xs}v: (data: {{ struct: xs.counts }}).value;"), "v", "[[3, 2], [4, 2], [5, 1]]");
+}
+
+/// The day-1 program (TODO, "Found converting a Rust program by hand"), from its numbers on:
+/// the product of the three most frequent numbers, ties to the smaller, then of the three
+/// least frequent.
+const DAY_ONE: &str = "\
+counts: numbers.counts;
+pairs:  (data: { struct: counts }).value;
+part1:  [n for [_, n] in [[0 - c, n] for [n, c] in pairs].sorted.take[3]].product;
+part2:  [n for [_, n] in [[c, n] for [n, c] in pairs].sorted.take[3]].product;
+";
+
+#[test]
+fn the_day_one_program_from_its_numbers() {
+    let src = format!("numbers: [3, 4, 3, 5, 3, 4, 7, 7, 7, 9];\n{DAY_ONE}");
+    shows(&src, "part1", "84");
+    shows(&src, "part2", "180");
+}
+
+/// The whole day-1 program, from its text: the numbers among the lines (`"+7"` is 7, `"x"` and
+/// `"-2"` are no `UInt32`).
+#[test]
+#[ignore = "waits for members of a text written in the library (`text.lines`, `text.number`): TODO, \"The prelude's conveniences: what is left\""]
+fn the_day_one_program() {
+    let src = format!(
+        "text: \"3\\n4\\n3\\nx\\n5\\n3\\n4\\n-2\\n7\\n7\\n+7\\n9\\n\";\n\
+         numbers: [n for {{ number: n: UInt32 }} in text.lines];\n{DAY_ONE}"
+    );
+    shows(&src, "part1", "84");
+    shows(&src, "part2", "180");
+}

@@ -8,7 +8,7 @@ Something computed from one value alone is a field of that value:
 | --- | --- |
 | a number | `abs` `floor` `ceil` `round` `binary` `decimal` `f64` `f32` `zero`, and `repr` `display` |
 | an `F64` or `F32` | `holds`, `abs` `floor` `ceil` `round` `f64` `f32` `zero`, and `repr` `display` (all written in the prelude) |
-| a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
+| a list | `sum` `product` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique` `distinct` `counts`, the members at a key `take[n]` `drop[n]` `count[x]`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
 | a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display` |
 | a Bool | `repr` `display` |
 | an id | `repr` |
@@ -146,3 +146,29 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   The condition is written on the struct, not on the list's set: inside `xs: { … }` the name
   `xs` is the struct being written, so a set of lists cannot read the list it narrows
   (OPEN_QUESTIONS 88).
+- `product` is the members multiplied, as `sum` is the members added; an empty list's is `1`.
+  `distinct` is each member once, where it first appears, in order. `take[n]` is the first `n`
+  members and `drop[n]` the members after them, fewer (or none) when the list is shorter.
+  `count[x]` is how many members are `==` to `x`, and `counts` is each member once with how
+  many times it is there: a struct whose names are the members, so the members are texts or
+  whole numbers from 0, as any struct's names are. Its pairs are its data
+  (`(data: { struct: c }).value`), since a walk of a struct lists `self` too. Each is written
+  in the library, as `Cons` and `Empty`'s members:
+
+  ```graph
+  rolls:  [3, 4, 3, 5, 3, 4];
+  all:    rolls.product;           // 2160
+  once:   rolls.distinct;          // [3, 4, 5]
+  first:  rolls.take[2];           // [3, 4]
+  later:  rolls.drop[4];           // [3, 4]
+  threes: rolls.count[3];          // 3
+  words:  ["a", "b", "a"].counts;  // { a: 2, b: 1 }
+  // the two most frequent, ties to the smaller: [3, 4]
+  top: [
+      n
+      for [_, n] in [
+          [0 - c, n]
+          for [n, c] in (data: { struct: rolls.counts }).value
+      ].sorted.take[2]
+  ];
+  ```

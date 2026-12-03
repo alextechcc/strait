@@ -9219,3 +9219,64 @@ No computation was redesigned: each is still a narrowed struct read for its answ
   (`state.out`'s changes say `watched`); graph-html; graph-codegen `targets` (byte-identical);
   cargo-graph `targets_compare error_corpus examples layout tree_sitter` (the corpus needed no
   update); graph-web `notebook todomvc flow inspect definition page_example`.
+
+## 2026-12-03 — The prelude split into files, and the list members (branch `prelude-split`)
+
+The designer: "the prelude should have the conveniences. I think the prelude should be split
+up into different categories of stuff now that it's gotten large" (ROADMAP, the queued
+section).
+
+- **The split.** `graphlang.graph` (3,095 lines) is now 54 lines: its doc, and one `include [
+  … ];` of the library's files, read as one file (one scope): `prelude/sets.graph` (the ids,
+  `Failure`, `Entity`, `Checked`, `Union`), `prelude/numbers.graph` (the sets of numbers,
+  Bools, the exact arithmetic, `numeral`, `Literal`), `prelude/floats.graph` (`F64`, `F32`,
+  IEEE), `prelude/operators.graph` (the tables, families and laws, the operators' syntax),
+  `prelude/lists.graph` (`List`, `zip`, `run`, `OrderedMap`, `ListChanges`),
+  `prelude/text.graph` (`join`, `split`, `replace`, `starts_with`, …, `format`, `Template`,
+  `Html`), `prelude/structs.graph` (`self`, `data`, the comparisons, `Closed`, `same`, `get`),
+  `prelude/program.graph` (the program's text as data), `postlude.graph`, `events.graph`,
+  `parse.graph`, `tooling.graph`. Each file was cut from the old one by its section headings,
+  statement for statement; a heading begins each. `include ["main.graph", "tuning.graph"] as
+  main;` moved to the top of `postlude.graph`, which reads `main`: a file an `include` reads
+  does not see the names of the file that includes it, so the program comes in where it is
+  read, and the root says nothing but its `include`.
+- **One list of the files.** `build.rs` reads the root's `include` (with no `as`) and writes
+  `LIBRARY_FILES` and `LIBRARY_SOURCE` (`include!`d by `book::library`), then packs the joined
+  text as before (`the_packed_library_is_the_library_read` holds). `library_file_at` and
+  `library_file_start` tell a line of the joined text's file: `inspect.rs`'s places (they
+  named four files by hand), the web REPL's cards ("in the library (prelude/text.graph)"), the
+  language server's files (a prelude file is written in its folder beside the outline), the
+  book's prelude page (a table of the files, then each file). The evaluator was not changed:
+  it reads the joined text as one library, as it did (`load_library` passes over an `include`
+  that is not the program's).
+- **No meaning changes.** Generated Rust is byte-identical (graph-codegen `targets`); every
+  test that named `graphlang.graph` for a definition now names its file
+  (`prelude/numbers.graph` for `Int32`, `prelude/text.graph` for `join` and `Html`).
+- **`parse.graph` reading the prelude** is now a file at a time
+  (`parse_graph_reads_the_prelude_within_its_cost`, 40 million steps a file). Each file read
+  in a process of its own (`textbench`, debug build), peak resident memory: `graphlang.graph`
+  27 MB, `sets` 43 MB, `numbers` 217 MB, `floats` 199 MB, `operators` 211 MB, `lists` 73 MB,
+  `text` 64 MB, `structs` 51 MB, `program` 108 MB, `postlude.graph` 116 MB; about 17 s in all
+  (the prelude read whole peaked near the 3 GB cap).
+- **The list members** (`prelude/lists.graph`, in `Cons` and `Empty`): `product`, `distinct`
+  (the first, then the rest's `distinct` without it), `take[n]` and `drop[n]` (by cases, `take[0]`
+  and `take[n: Nat: > 0]`; `Empty`'s `take[_: Nat]: []`), `count[x]` (by cases, `x: == first` and
+  `x: != first`), `counts` (`{ m: count[m] for m in distinct }`). The by-cases form is what the
+  evaluator reads as a rule today: one statement whose member is no struct is read as a map
+  that arrives (TODO, "The prelude's conveniences: what is left"). `KIND_FIELDS`, the web
+  REPL's library list and the "did you mean" table know them; the book's "What a value already
+  has" shows them. The day-1 program from its numbers gives 84 and 180
+  (`s10_library::the_day_one_program_from_its_numbers`).
+- **Not built, waiting for the evaluator** (the branch kept to library loading and tooling):
+  the text members `lines`, `split[by]`, `trimmed`, `number` (no member of a text can be
+  written in the library), `sorted_by`, `min_by`, `max_by` (a rule reading its key in braces is
+  a map), and the day-1 program from its text (ignored test). TODO has the three evaluator
+  gaps, each with a program that shows it and the change that would close it.
+- Tests: graph-syntax; graph-compiler lib and `sections`, and the slow
+  `parse_graph_reads_the_prelude_within_its_cost` (309 statements, 14.8 s),
+  `parse_graph_reads_itself`, `names_coverage` and `parse_graph_coverage` (352 programs read
+  alike, none differ), one thread each; graph-codegen `targets` (byte-identical); graph `all`
+  filtered `book_examples library`, and `rust`; cargo-graph `targets_compare error_corpus
+  examples layout tree_sitter` (the corpus's one change is the new "did you mean" for
+  `length`); graph-web `notebook definition docs library inspect tools book`; graph-lsp;
+  graph-repl's completion.
