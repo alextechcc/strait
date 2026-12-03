@@ -342,6 +342,13 @@ impl Ev {
         if !self.interp_here() || !self.fast_struct(sv) {
             return;
         }
+        // (only a use's braces are what it is given: a definition read by its name, copied,
+        // has none, and working out its every field for a key was the operators' tables
+        // worked out again at each read of `operators.Fixity`)
+        let given = matches!(&sv.refines.borrow()[..], [r] if r.braces && r.mid + 1 == sv.pieces.len());
+        if !given {
+            return;
+        }
         let Some(Piece::Lit { lit, .. }) = sv.pieces.last() else { return };
         let names = lit.shape.names.clone();
         for n in names {
