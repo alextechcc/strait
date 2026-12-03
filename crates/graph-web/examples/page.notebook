@@ -15,9 +15,8 @@
 //! field once, so no id can be there twice.
 //!
 //! A comment's author and the user looked at are not any `UserId`: each is one of the ids
-//! there are. `(data: { of: users }).names` are the users' ids (a walk of `users` would
-//! give `self` too, which every struct has: OPEN_QUESTIONS 150), so it is the list
-//! of their ids, and `in` that list is the set of its members (book: library, "A set that
+//! there are. `(data: { of: users }).names` is the list of the users' ids (a walk of `users`
+//! gives `self` too), and `in` that list is the set of its members (book: library, "A set that
 //! depends on an input"). The set is known once `users` is given, and changes with it: an
 //! id nobody has is refused, naming the id and the set, and the editors offer the ids there
 //! are.
