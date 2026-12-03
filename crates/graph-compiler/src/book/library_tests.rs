@@ -381,7 +381,7 @@ fn the_names_every_program_sees_are_frozen() {
         "parse_pattern_of", "parse_prefix_ops", "parse_prefixed", "parse_prefixed_op",
         "parse_primary", "parse_rank_of_both", "parse_rank_of_cmp", "parse_rank_of_post",
         "parse_rank_of_range", "parse_raw_inner", "parse_rel", "parse_rel_place", "parse_relative",
-        "parse_relative_item", "parse_relative_node", "parse_reserved", "parse_reserved_hint", "parse_rule_of", "parse_rule_owner", "parse_clause_of",
+        "parse_relative_item", "parse_relative_node", "parse_reserved", "parse_reserved_hint", "parse_rule_of", "parse_rule_owner",
         "parse_rust_joined", "parse_rust_path", "parse_rust_text", "parse_section",
         "parse_section_cmp", "parse_slice_end", "parse_starts_operand", "parse_statement_after",
         "parse_statements", "parse_struct_body", "parse_struct_next", "parse_takes_apart",
@@ -461,7 +461,7 @@ fn the_names_every_program_sees_are_frozen() {
 /// member, and structs by the rules of `operators.eq` (`equal_by_fields`: field by field).
 #[test]
 fn is_unique_compares_with_eq() {
-    let p = "P: { a: Int32, b: Int32 };\noperators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\n";
+    let p = "P: { a: Int32, b: Int32 };\noperators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\n";
     for (list, unique) in [
         ("[]", true),
         ("[7]", true),
@@ -659,7 +659,7 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn is_unique_of_a_few_hundred_members() {
-        let p = "P: { a: Int32, b: Int32 };\noperators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\n";
+        let p = "P: { a: Int32, b: Int32 };\noperators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\n";
         // each member made from `i`; the second list ends with the member of `i` 0 again
         for (n, member) in [(300, "i"), (300, "f\"u{i}\""), (300, "[i, 1]"), (200, "P: { a: i, b: 1 }")] {
             let again = member.replace("{i}", "0").replace('i', "0");

@@ -8800,6 +8800,9 @@ opposite unification, everything in today's trailing-`for` form (`{ n: UInt64: m
 for n in Nat }`), so the conversion is held on that branch, not merged; branch `rules-d` keeps
 today's form, with rules keyed by lists and structs (147 below).
 **Resumed (2026-12-02)** with the design question 145 decided, which extends (d): see there.
+**Built (branch `rules-d`, 2026-12-02)** as 145 has it: `name[pattern]: value` read by both
+parsers, the key a pattern (a struct key naming its fields), the repository's rules moved where
+they have such a form; what is left is in TODO, "Question 145: what is left".
 
 
 ## 144. Does `Recurrence` go, now that a rule can read itself? (raised by the designer, 2026-12-02; decided (a))
@@ -9024,3 +9027,9 @@ a type) from a mapped object by where it is written.
 apart: a rule over lists is `product[xs: [Int; _]]: …`, and a field for each member of a list
 given later is `seen[m for m in names]: None`. Until the conversion is done, today's form keeps
 (a).
+**Built in part (branch `rules-d`, 2026-12-02).** Read by the Rust parser and `parse.graph`:
+`name[pattern]: value`, `name[k for p in xs]: v`, walks repeating `for`, `for [k, v] in s`; a
+bracket alone on the left still takes a list apart. The rules are moved; struct comprehensions,
+`for k: v` and comma-joined walks still read and are not moved yet (TODO, "Question 145: what
+is left", which also lists what the decision leaves unclear).
+

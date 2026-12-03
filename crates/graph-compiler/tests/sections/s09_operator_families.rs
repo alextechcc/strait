@@ -11,12 +11,12 @@ use crate::support::*;
 const VEC2: &str = "\
 Vec2: { x: Rational, y: Rational };
 Vec2Pair: { left: Vec2, right: Vec2 };
-operators.eq:  { pair: equal_by_fields[pair] for pair in Vec2Pair };
-operators.add: { pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y } for pair in Vec2Pair };
-operators.sub: { pair: Vec2: { x: pair.left.x - pair.right.x, y: pair.left.y - pair.right.y } for pair in Vec2Pair };
-operators.neg: { one: Vec2: { x: -one.of.x, y: -one.of.y } for one in { of: Vec2 } };
-operators.mul: { pair: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y } for pair in { left: Rational, right: Vec2 } };
-operators.mul: { pair: Vec2: { x: pair.right * pair.left.x, y: pair.right * pair.left.y } for pair in { left: Vec2, right: Rational } };
+operators.eq[pair: Vec2Pair]: equal_by_fields[pair];
+operators.add[pair: Vec2Pair]: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y };
+operators.sub[pair: Vec2Pair]: Vec2: { x: pair.left.x - pair.right.x, y: pair.left.y - pair.right.y };
+operators.neg[one: { of: Vec2 }]: Vec2: { x: -one.of.x, y: -one.of.y };
+operators.mul[pair: { left: Rational, right: Vec2 }]: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y };
+operators.mul[pair: { left: Vec2, right: Rational }]: Vec2: { x: pair.right * pair.left.x, y: pair.right * pair.left.y };
 p: Vec2: { x: 1, y: 2 };
 ";
 
@@ -100,7 +100,7 @@ fn a_minus_sign_reads_neg() {
     shows("r: -(2.5f64);", "r", "-2.5f64");
     // no rule of `neg` is about a struct until one is written, whatever `mul` says
     let scaled = "S: { n: Rational };
-operators.mul: { pair: S: { n: pair.left.n * pair.right } for pair in { left: S, right: Rational } };
+operators.mul[pair: { left: S, right: Rational }]: S: { n: pair.left.n * pair.right };
 s: S: { n: 2 };
 ";
     shows(&format!("{scaled}r: (s * -1).n;"), "r", "-2");
@@ -263,7 +263,7 @@ fn a_broken_law_is_found_and_may_stop_the_program() {
 
 /// An exact `==` for quantities, which have none of their own (book: units, The operators).
 const EXACT: &str = "\
-operators.eq: { pair: (pair.left - pair.right).amount == 0 for pair in { left: Quantity, right: Quantity } };
+operators.eq[pair: { left: Quantity, right: Quantity }]: (pair.left - pair.right).amount == 0;
 ";
 
 #[test]

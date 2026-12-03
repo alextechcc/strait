@@ -490,8 +490,8 @@ fn two_rules_about_one_pair_meet() {
     // section 9: two rules about one pair both answer, so the answer is in both
     // (OPEN_QUESTIONS 139, option C; option G's "either of them" is gone)
     let src = "A: { kind: \"a\", x: F64 };\nB: { kind: \"b\", x: F64 };
-operators.add: { pair: { v: pair.left.x + pair.right.x } for pair in { left: A, right: B } };
-operators.add: { pair: { w: pair.left.x * pair.right.x } for pair in { left: A, right: B } };
+operators.add[pair: { left: A, right: B }]: { v: pair.left.x + pair.right.x };
+operators.add[pair: { left: A, right: B }]: { w: pair.left.x * pair.right.x };
 a: A: { x: 2f64 };\nb: B: { x: 3f64 };\nr: a + b;";
     assert_eq!(show(src, "r"), "{ v: 5f64, w: 6f64 }");
 }

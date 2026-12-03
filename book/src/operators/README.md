@@ -42,9 +42,9 @@ library's `sum` included:
 
 ```graph
 Vec2: { x: Rational, y: Rational };
-operators.add: {
-    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }
-    for pair in { left: Vec2, right: Vec2 }
+operators.add[pair: { left: Vec2, right: Vec2 }]: Vec2: {
+    x: pair.left.x + pair.right.x,
+    y: pair.left.y + pair.right.y,
 };
 
 p: Vec2: { x: 1, y: 2 };
@@ -56,13 +56,13 @@ number on the left of a vector is one more rule, and nothing is written in the n
 
 ```graph
 Vec2: { x: Rational, y: Rational };
-operators.mul: {
-    pair: Vec2: { x: pair.left * pair.right.x, y: pair.left * pair.right.y }
-    for pair in { left: Rational, right: Vec2 }
+operators.mul[pair: { left: Rational, right: Vec2 }]: Vec2: {
+    x: pair.left * pair.right.x,
+    y: pair.left * pair.right.y,
 };
-operators.mul: {
-    pair: Vec2: { x: pair.left.x * pair.right, y: pair.left.y * pair.right }
-    for pair in { left: Vec2, right: Rational }
+operators.mul[pair: { left: Vec2, right: Rational }]: Vec2: {
+    x: pair.left.x * pair.right,
+    y: pair.left.y * pair.right,
 };
 
 v: Vec2: { x: 1, y: 2 };

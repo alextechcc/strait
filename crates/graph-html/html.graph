@@ -223,21 +223,19 @@ AriaNumber:   r"aria_value(min|max|now)";
 /// the top level of an element and are typed: every `data_…` is a text, and every `aria_…` is
 /// in the set ARIA gives it, else a text. (One rule, its set chosen by the name: a field is
 /// asked about one regex, and only a name in it about the rest.)
-PatternAttributes: {
-    k: match k {
-        AriaBool            => Bool,
-        AriaTristate        => Bool | "mixed",
-        "aria_current"      => Bool | "page" | "step" | "location" | "date" | "time",
-        "aria_invalid"      => Bool | "grammar" | "spelling",
-        "aria_haspopup"     => Bool | "menu" | "listbox" | "tree" | "grid" | "dialog",
-        "aria_live"         => "off" | "polite" | "assertive",
-        "aria_autocomplete" => "inline" | "list" | "both" | "none",
-        "aria_orientation"  => "horizontal" | "vertical",
-        "aria_sort"         => "ascending" | "descending" | "none" | "other",
-        AriaInt             => Int,
-        AriaNumber          => Number,
-        _                   => Str,
-    } for k in r"(data|aria)_.*"
+PatternAttributes[k: r"(data|aria)_.*"]: match k {
+    AriaBool            => Bool,
+    AriaTristate        => Bool | "mixed",
+    "aria_current"      => Bool | "page" | "step" | "location" | "date" | "time",
+    "aria_invalid"      => Bool | "grammar" | "spelling",
+    "aria_haspopup"     => Bool | "menu" | "listbox" | "tree" | "grid" | "dialog",
+    "aria_live"         => "off" | "polite" | "assertive",
+    "aria_autocomplete" => "inline" | "list" | "both" | "none",
+    "aria_orientation"  => "horizontal" | "vertical",
+    "aria_sort"         => "ascending" | "descending" | "none" | "other",
+    AriaInt             => Int,
+    AriaNumber          => Number,
+    _                   => Str,
 };
 
 /// An attribute whose values are a set is tested here, so one outside it does not build; an

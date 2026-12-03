@@ -7,12 +7,13 @@ written as a name; `x[k]` is the same read with the key worked out, any value. `
 is `x.title`, and `xs[0]` is the first member of a list ([Lists](lists.md)).
 
 A value's members are given one by one (`title: "milk"`), or by a rule over a set of keys,
-`{ k: T for k in S }` ([Rules](../for/rules.md)). A rule writes no member. It says what the
-member at any key in `S` is: reading `[x]` of it, with `x` in `S`, is `T` with `k` standing
-for `x`.
+written with its key as a pattern in brackets after the name it gives members to,
+`name[k: S]: T;` ([Rules](../for/rules.md)): the definition looks like the read. A rule writes
+no member. It says what the member at any key in `S` is: reading `[x]` of it, with `x` in `S`,
+is `T` with `k` standing for `x`.
 
 ```graph
-double: { n: n * 2 for n in Int };
+double[n: Int]: n * 2;
 
 a: double[4];   // 8
 b: double[-3];  // -6
@@ -27,10 +28,7 @@ The keys of a rule are any set: texts, numbers, structs, a type of your own. Wit
 inputs, the key is a struct of them:
 
 ```graph
-joined: {
-    key: (join: { parts: key.parts, by: key.by }).text
-    for key in { parts: [Str; _], by: Str }
-};
+joined[key: { parts: [Str; _], by: Str }]: (join: { parts: key.parts, by: key.by }).text;
 
 dashed: joined[{ parts: ["a", "b", "c"], by: "-" }];  // "a-b-c"
 ```
@@ -41,13 +39,13 @@ the key's rest:
 
 ```graph
 Numbers: [Int; _];
-product: { xs: match xs { [] => 1, [x, ..rest] => x * product[rest] } for xs in Numbers };
+product[xs: Numbers]: match xs { [] => 1, [x, ..rest] => x * product[rest] };
 
 six: product[[1, 2, 3]];  // 6
 ```
 
 (A field of the struct around that holds a set of lists is a list given later, and is walked as
-that list: `s: { names: [Str; _], seen: { m: None for m in names } }` writes a field for each
+that list: `s: { names: [Str; _], seen[m for m in names]: None }` writes a field for each
 name it is given.)
 
 A member a type gives each of its values, with an input, is a rule written in the type. The
@@ -55,10 +53,7 @@ name of the value ([Naming the value being defined](../names/naming-the-value.md
 the value the member is read from:
 
 ```graph
-Money: m: {
-    cents: Int,
-    plus:  { other: Money: { cents: m.cents + other.cents } for other in Money },
-};
+Money: m: { cents: Int, plus[other: Money]: Money: { cents: m.cents + other.cents } };
 
 a:     Money: { cents: 300 };
 b:     Money: { cents: 450 };
@@ -78,7 +73,7 @@ own (`a.plus[b].plus[a]` is 1050 cents).
   `??` gives another value in its place:
 
   ```graph
-  half:  { n: n / 2 for n in Int: % 2 == 0 };
+  half[n: Int: % 2 == 0]: n / 2;
   three: half[6];       // 3
   none:  half[7];       // None
   some:  half[7] ?? 0;  // 0
@@ -95,20 +90,17 @@ A rule keeps each member it was asked for, by its key. A rule that reads its own
 works each of them out once, however many reads lead to it:
 
 ```graph
-fib: {
-    n: match n {
-        0 => 0,
-        1 => 1,
-        _ => fib[n - 1] + fib[n - 2],
-    }
-    for n in Nat
+fib[n: Nat]: match n {
+    0 => 0,
+    1 => 1,
+    _ => fib[n - 1] + fib[n - 2],
 };
 
 big: fib[90];  // 2880067194370816120
 ```
 
 `fib[90]` works out the 91 members from `fib[0]` to `fib[90]`, each once. A member that
-reads itself, as `{ n: loop[n] + 1 for n in Int }` would, has no value.
+reads itself, as `loop[n: Int]: loop[n] + 1;` would, has no value.
 
 ## A recurrence in a loop
 
@@ -118,14 +110,11 @@ key needs only the few members before it. A member of it is worked out from the 
 in one loop, and only those few are kept on the way:
 
 ```graph
-steps: {
-    n: match n {
-        0 => 1,
-        1 => 1,
-        2 => 2,
-        _ => (2 * steps[n - 1] + steps[n - 3]) % 1000007,
-    }
-    for n in Nat
+steps[n: Nat]: match n {
+    0 => 1,
+    1 => 1,
+    2 => 2,
+    _ => (2 * steps[n - 1] + steps[n - 3]) % 1000007,
 };
 
 ten: steps[10];     // 1255
@@ -153,16 +142,13 @@ back, and `running[xs[2..]]` two. Read at a list of twenty thousand members, its
 list's tails are worked out from `[]` up, each from the one before:
 
 ```graph
-running: {
-    xs: match xs {
-        [] => { total: 0, count: 0 },
-        [x, ..rest] => {
-            before: running[rest],
-            total:  before.total + x,
-            count:  before.count + 1,
-        },
-    }
-    for xs in [Int; _]
+running[xs: [Int; _]]: match xs {
+    [] => { total: 0, count: 0 },
+    [x, ..rest] => {
+        before: running[rest],
+        total:  before.total + x,
+        count:  before.count + 1,
+    },
 };
 
 r: running[[3, 4, 5]];  // total 12, count 3, and `before`, the member at [4, 5]
@@ -192,13 +178,10 @@ first, as a field of a struct that combines with itself does
 ([A name that mentions itself](../sets-and-self/a-name-that-mentions-itself.md)):
 
 ```graph
-fib: {
-    n: UInt64: match n {
-        0 => 0,
-        1 => 1,
-        _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
-    }
-    for n in Nat
+fib[n: Nat]: UInt64: match n {
+    0 => 0,
+    1 => 1,
+    _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
 };
 
 nth: { n: UInt8, number: fib[n] };

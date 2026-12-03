@@ -101,7 +101,7 @@ pub const ENTRIES: &[Entry] = &[
     e("structs", "data", "of", "value", "The pairs of `fields` that are data (no repr or display).", "(data: { of: { a: 1, repr: \"x\" } }).value"),
     e("structs", "same", "a, b", "value", "Whether two values are the same, data field by data field.", "(same: { a: { x: 1 }, b: { x: 1 } }).value"),
     e("structs", "Equatable", "a set to narrow by", "values == answers", "Everything operators.eq has a rule for: numbers, texts, Bools, ids, lists, floats, and a struct a rule is about.", "\"a\" is Equatable"),
-    e("structs", "equal_by_fields", "a pair, { left, right }", "true or false", "== that compares two structs' data fields one by one, for a rule: `operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };`.", "equal_by_fields[{ left: { x: 1 }, right: { x: 1 } }]"),
+    e("structs", "equal_by_fields", "a pair, { left, right }", "true or false", "== that compares two structs' data fields one by one, for a rule: `operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];`.", "equal_by_fields[{ left: { x: 1 }, right: { x: 1 } }]"),
     e("structs", "ordered_by_fields", "a pair, { left, right }", "Less, Same, Greater, Unordered", "The order of two structs by their data fields one by one, for a rule of operators.cmp.", "ordered_by_fields[{ left: { x: 1 }, right: { x: 2 } }]"),
     e("structs", "== < <= > >=", "two values", "true or false", "Comparisons read the tables operators.eq and operators.cmp at the pair.", "[2 == 2, \"a\" < \"b\"]"),
     e("structs", "order", "a, b", "value", "Less, Same, Greater or Unordered.", "(order: { a: 1, b: 2 }).value"),

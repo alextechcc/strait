@@ -9,101 +9,91 @@ The operators are rules of the prelude's operator tables, one for each pair of s
 ```graph
 // What `+`, `-`, `*`, `/`, `-x` and the comparisons mean for quantities: rules of the prelude's
 // operator tables, one for each pair of sets they know (OPEN_QUESTIONS 139, option C)
-operators.add: {
-    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
-        ..a,
-        dims: a.dims: b.dims,  // a length and a time leave nothing
-        amount: a.amount + (
-            b.amount * b.unit.scale + b.unit.offset - a.unit.offset
-        ) / a.unit.scale,
-    } }
-    for pair in { left: Quantity, right: Quantity }
-};
+operators.add[pair: { left: Quantity, right: Quantity }]: match [pair.left, pair.right] { [
+    a,
+    b,
+] => Quantity: {
+    ..a,
+    dims: a.dims: b.dims,  // a length and a time leave nothing
+    amount: a.amount + (
+        b.amount * b.unit.scale + b.unit.offset - a.unit.offset
+    ) / a.unit.scale,
+} };
 
-operators.sub: {
-    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
-        ..a,
-        dims: a.dims: b.dims,
-        amount: a.amount - (
-            b.amount * b.unit.scale + b.unit.offset - a.unit.offset
-        ) / a.unit.scale,
-    } }
-    for pair in { left: Quantity, right: Quantity }
-};
+operators.sub[pair: { left: Quantity, right: Quantity }]: match [pair.left, pair.right] { [
+    a,
+    b,
+] => Quantity: {
+    ..a,
+    dims: a.dims: b.dims,
+    amount: a.amount - (
+        b.amount * b.unit.scale + b.unit.offset - a.unit.offset
+    ) / a.unit.scale,
+} };
 
 // two quantities whose units have no offset: 20 °C times 2 m has no meaning
-operators.mul: {
-    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
-        unit: {
-            dims:       { k: x + y for k: x in a.dims, k: y in b.dims },
-            scale:      a.unit.scale * b.unit.scale,
-            offset:     0,
-            short_name: f"{a.unit.short_name}·{b.unit.short_name}",
-        },
-        amount: a.amount * b.amount,
-    } }
-    for pair in {
-        left:  Quantity: { unit: { offset: 0 } },
-        right: Quantity: { unit: { offset: 0 } },
-    }
-};
+operators.mul[pair: {
+    left:  Quantity: { unit: { offset: 0 } },
+    right: Quantity: { unit: { offset: 0 } },
+}]: match [pair.left, pair.right] { [a, b] => Quantity: {
+    unit: {
+        dims:       { k: x + y for k: x in a.dims, k: y in b.dims },
+        scale:      a.unit.scale * b.unit.scale,
+        offset:     0,
+        short_name: f"{a.unit.short_name}·{b.unit.short_name}",
+    },
+    amount: a.amount * b.amount,
+} };
 // a number on either side scales the amount
-operators.mul: {
-    pair: Quantity: { ..pair.left, amount: pair.left.amount * pair.right }
-    for pair in { left: Quantity, right: Number | F64 }
+operators.mul[pair: { left: Quantity, right: Number | F64 }]: Quantity: {
+    ..pair.left,
+    amount: pair.left.amount * pair.right,
 };
-operators.mul: {
-    pair: Quantity: { ..pair.right, amount: pair.right.amount * pair.left }
-    for pair in { left: Number | F64, right: Quantity }
+operators.mul[pair: { left: Number | F64, right: Quantity }]: Quantity: {
+    ..pair.right,
+    amount: pair.right.amount * pair.left,
 };
 
-operators.div: {
-    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
-        unit: {
-            dims:       { k: x - y for k: x in a.dims, k: y in b.dims },
-            scale:      a.unit.scale / b.unit.scale,
-            offset:     0,
-            short_name: f"{a.unit.short_name}/{b.unit.short_name}",
-        },
-        amount: a.amount / b.amount,
-    } }
-    for pair in {
-        left:  Quantity: { unit: { offset: 0 } },
-        right: Quantity: { unit: { offset: 0 } },
-    }
-};
-operators.div: {
-    pair: Quantity: { ..pair.left, amount: pair.left.amount / pair.right }
-    for pair in { left: Quantity, right: Number | F64 }
+operators.div[pair: {
+    left:  Quantity: { unit: { offset: 0 } },
+    right: Quantity: { unit: { offset: 0 } },
+}]: match [pair.left, pair.right] { [a, b] => Quantity: {
+    unit: {
+        dims:       { k: x - y for k: x in a.dims, k: y in b.dims },
+        scale:      a.unit.scale / b.unit.scale,
+        offset:     0,
+        short_name: f"{a.unit.short_name}/{b.unit.short_name}",
+    },
+    amount: a.amount / b.amount,
+} };
+operators.div[pair: { left: Quantity, right: Number | F64 }]: Quantity: {
+    ..pair.left,
+    amount: pair.left.amount / pair.right,
 };
 // a number over a quantity: the opposite powers (`1 / trip` is per kilometre)
-operators.div: {
-    pair: match [pair.left, pair.right] { [n, b] => Quantity: {
-        unit: {
-            dims:       { k: 0 - y for k: y in b.dims },
-            scale:      1 / b.unit.scale,
-            offset:     0,
-            short_name: f"1/{b.unit.short_name}",
-        },
-        amount: n / b.amount,
-    } }
-    for pair in { left: Number | F64, right: Quantity: { unit: { offset: 0 } } }
+operators.div[pair: {
+    left:  Number | F64,
+    right: Quantity: { unit: { offset: 0 } },
+}]: match [pair.left, pair.right] { [n, b] => Quantity: {
+    unit: {
+        dims:       { k: 0 - y for k: y in b.dims },
+        scale:      1 / b.unit.scale,
+        offset:     0,
+        short_name: f"1/{b.unit.short_name}",
+    },
+    amount: n / b.amount,
+} };
+
+operators.cmp[pair: { left: Quantity, right: Quantity }]: match (
+    pair.left - pair.right
+).amount {
+    < 0  => Less,
+    > 0  => Greater,
+    == 0 => Same,
+    _    => Unordered,
 };
 
-operators.cmp: {
-    pair: match (pair.left - pair.right).amount {
-        < 0  => Less,
-        > 0  => Greater,
-        == 0 => Same,
-        _    => Unordered,
-    }
-    for pair in { left: Quantity, right: Quantity }
-};
-
-operators.neg: {
-    one: Quantity: { ..one.of, amount: -one.of.amount }
-    for one in { of: Quantity }
-};
+operators.neg[one: { of: Quantity }]: Quantity: { ..one.of, amount: -one.of.amount };
 
 convert: {
     from: Quantity,

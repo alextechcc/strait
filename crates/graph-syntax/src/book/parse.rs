@@ -1648,16 +1648,14 @@ impl Parser {
             if self.eat_word("in") {
                 let list = self.expr()?;
                 let span = join(start, list.span);
-                // `[k, v] in s`: over a struct, its fields as `[name, value]` pairs; over a list,
-                // each member taken apart so (OPEN_QUESTIONS 145)
-                let pair = matches!(&e.kind, ExprKind::List { items, rest: None } if items.len() == 2);
-                let pattern = to_pattern(e);
+                // (`[k, v] in s` walks a struct as its `[name, value]` pairs, as any walk of a
+                // struct does: OPEN_QUESTIONS 145)
                 clauses.push(Clause {
-                    member: pair.then(|| pattern.clone()),
-                    pattern,
+                    pattern: to_pattern(e),
                     list,
                     span,
-                    fields: pair,
+                    fields: false,
+                    member: None,
                 });
                 // a walk inside a walk repeats `for`
                 if self.eat_word("for") {

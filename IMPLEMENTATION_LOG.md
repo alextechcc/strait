@@ -8917,3 +8917,26 @@ text's box at desktop and phone width, a list of texts' rows) all pass, as do `p
 `incremental.mjs` (the steps the runner reports, `["result"]` for `["is-empty", "int",
 "result"]`) fail at the same places on a build of `book-implementation-wip` alone: not this
 branch's. The other browser suites and the full tiers were not run.
+
+### The forms of question 145, read (same branch, after the designer's decision)
+
+- **The Rust parser** (`parse.rs`): `name[pattern]: value` (and `a.b[pattern]: value`, a path)
+  is the statement `name: { rule }`, its rule `ast::Entry::Rule` (`after_name`), as on branch
+  `rules-d-syntax`; there is no nameless rule, so a bracket alone on a statement's left takes a
+  list apart as before. `name[k for p in xs]: v` is the walk in braces it writes (a
+  `StructFor` whose body is `[k, v]`); a walk inside a walk repeats `for`; `for [k, v] in s`
+  walks a struct as `[name, value]` pairs: a plain list pattern, which `walk_order` already
+  gives a struct's fields as (`walk_kind` no longer refuses it), so over a list of pairs it takes
+  each apart as before (a clause marked as a walk of fields, tried first, made the generator read
+  it as `k: v`). The data form `SyntaxRule`, the
+  packed library, `show.rs`; `parse.graph` reads the same (`parse_rule_of`, `parse_rule_owner`, a
+  walk in an index), checked by `parse_graph::rules_and_walks_in_keys`.
+- **The evaluator** (`rules.rs`, `rule_of`): a rule's key is a pattern (`RuleV::key`): a name,
+  or a name narrowed, binds the key as before; any other pattern takes the key apart as an arm
+  does (`walk`, so a struct pattern names its fields when new: `area[{ w: Number, h: Number }]:
+  w * h`). Braces that hold fields and rules give each rule the braces' scope (`whole`).
+- **Converted**: every rule written as `name: { k: T for k in S }` (or as a field) whose set is
+  no list (185, by script, among them operators-c's tables: `operators.mul[pair: { left: …,
+  right: … }]: …`). **Not converted**: struct comprehensions (`{ k: e for p in xs }`), `for k: v
+  in s` and walks joined by a comma, which still read; rules over a set of lists; and the rules
+  with no `name[…]` form (TODO, "Question 145: what is left").

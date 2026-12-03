@@ -1473,9 +1473,9 @@ fn instead_text(sa: Side, sb: Side, name: &str) -> String {
         (Side::Text, "mul") => "a text written out several times is `(join: { parts: [s; 3], by: \"\" }).text` (section 10)",
         (Side::List, "add") => "two lists one after the other are `[..xs, ..ys]` (section 4)",
         (Side::Bool, "add" | "mul") => "Bools are combined with `and`, `or` and `not` (section 2)",
-        (Side::Fields, "eq") => "a struct is compared where a rule of `operators.eq` is about it: `operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };`, or ask `(same: { a, b }).value` (sections 9 and 10)",
-        (Side::Fields, "cmp") => "a struct is ordered where a rule of `operators.cmp` is about it: `operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: P, right: P } };` (section 9)",
-        (Side::Fields, _) => return format!("a file gives an operator a meaning for its own sets with a rule of the operator's table: `operators.{name}: {{ pair: … for pair in {{ left: P, right: P }} }};` (section 9)"),
+        (Side::Fields, "eq") => "a struct is compared where a rule of `operators.eq` is about it: `operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];`, or ask `(same: { a, b }).value` (sections 9 and 10)",
+        (Side::Fields, "cmp") => "a struct is ordered where a rule of `operators.cmp` is about it: `operators.cmp[pair: { left: P, right: P }]: ordered_by_fields[pair];` (section 9)",
+        (Side::Fields, _) => return format!("a file gives an operator a meaning for its own sets with a rule of the operator's table: `operators.{name}[pair: {{ left: P, right: P }}]: …;` (section 9)"),
         _ => "",
     }
     .to_string()

@@ -10,10 +10,7 @@ use crate::support::*;
 
 const VEC2: &str = "\
 Vec2: { x: Rational, y: Rational };
-operators.add: {
-    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }
-    for pair in { left: Vec2, right: Vec2 }
-};
+operators.add[pair: { left: Vec2, right: Vec2 }]: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y };
 
 p: Vec2: { x: 1, y: 2 };
 q: p + p;
@@ -75,8 +72,8 @@ fn a_struct_with_a_rule_for_add_has_none_for_mul() {
 fn a_number_on_either_side_is_a_rule_of_its_own() {
     let src = "\
 V: { x: Rational };
-operators.mul: { pair: V: { x: pair.left.x * pair.right } for pair in { left: V, right: Number | F64 } };
-operators.mul: { pair: V: { x: pair.right.x * pair.left } for pair in { left: Number | F64, right: V } };
+operators.mul[pair: { left: V, right: Number | F64 }]: V: { x: pair.left.x * pair.right };
+operators.mul[pair: { left: Number | F64, right: V }]: V: { x: pair.right.x * pair.left };
 v: V: { x: 3 };
 ";
     shows(&format!("{src}r: v * 2;"), "r.x", "6");
@@ -88,7 +85,7 @@ fn a_number_over_a_struct_is_a_rule_too() {
     // the left side is a number: nothing is written in the numbers
     let src = "\
 V: { x: Rational };
-operators.div: { pair: V: { x: pair.left / pair.right.x } for pair in { left: Number, right: V } };
+operators.div[pair: { left: Number, right: V }]: V: { x: pair.left / pair.right.x };
 v: V: { x: 4 };
 ";
     shows(&format!("{src}r: 1 / v;"), "r.x", "0.25");
@@ -99,7 +96,7 @@ fn minus_before_a_value_reads_neg_at_it() {
     shows("x: 5;\ny: -x;", "y", "-5");
     let src = "\
 V: { x: Rational };
-operators.neg: { one: V: { x: -one.of.x } for one in { of: V } };
+operators.neg[one: { of: V }]: V: { x: -one.of.x };
 v: V: { x: 3 };
 w: -v;
 ";
@@ -113,8 +110,8 @@ fn two_rules_about_one_pair_meet() {
     // both answer, so the answer is in both: two different answers have no value
     let src = "\
 C: { kind: \"c\" };
-operators.add: { pair: { v: 1 } for pair in { left: C, right: C } };
-operators.add: { pair: { v: 2 } for pair in { left: C, right: C } };
+operators.add[pair: { left: C, right: C }]: { v: 1 };
+operators.add[pair: { left: C, right: C }]: { v: 2 };
 c: C;
 r: c + c;
 ";
@@ -122,8 +119,8 @@ r: c + c;
     // two answers that agree, or say different fields, are one answer with both
     let src = "\
 C: { kind: \"c\" };
-operators.add: { pair: { from_a: 1 } for pair in { left: C, right: C } };
-operators.add: { pair: { from_b: 2 } for pair in { left: C, right: C } };
+operators.add[pair: { left: C, right: C }]: { from_a: 1 };
+operators.add[pair: { left: C, right: C }]: { from_b: 2 };
 c: C;
 r: c + c;
 ";
@@ -136,17 +133,17 @@ fn a_rule_a_program_adds_about_two_numbers_meets_the_languages_answer() {
     // the prelude's rule for two numbers is the arithmetic itself; another rule about a pair
     // of numbers answers too, and must agree
     shows(
-        "operators.add: { pair: 2 for pair in { left: 1, right: 1 } };\nr: 1 + 1;",
+        "operators.add[pair: { left: 1, right: 1 }]: 2;\nr: 1 + 1;",
         "r",
         "2",
     );
     fails(
-        "operators.add: { pair: 3 for pair in { left: 1, right: 1 } };\nr: 1 + 1;",
+        "operators.add[pair: { left: 1, right: 1 }]: 3;\nr: 1 + 1;",
         "r",
     );
     // a pair the rule is not about is the language's alone
     shows(
-        "operators.add: { pair: 3 for pair in { left: 1, right: 1 } };\nr: 2 + 2;",
+        "operators.add[pair: { left: 1, right: 1 }]: 3;\nr: 2 + 2;",
         "r",
         "4",
     );
@@ -163,14 +160,11 @@ fn sides_are_values_worked_out_where_the_operator_is_written() {
 
 const VEQ: &str = "\
 V: { x: Rational };
-operators.eq: { pair: pair.left.x == pair.right.x for pair in { left: V, right: V } };
-operators.cmp: {
-    pair: match pair.left.x - pair.right.x {
-        < 0  => Less,
-        > 0  => Greater,
-        _    => Same,
-    }
-    for pair in { left: V, right: V }
+operators.eq[pair: { left: V, right: V }]: pair.left.x == pair.right.x;
+operators.cmp[pair: { left: V, right: V }]: match pair.left.x - pair.right.x {
+    < 0  => Less,
+    > 0  => Greater,
+    _    => Same,
 };
 one: V: { x: 1 };
 one_again: V: { x: 1 };
@@ -204,7 +198,7 @@ fn order_is_read_from_cmp() {
 
 #[test]
 fn unordered_makes_all_four_false() {
-    let src = "U: { kind: \"u\" };\noperators.cmp: { pair: Unordered for pair in { left: U, right: U } };\nu: U;\n";
+    let src = "U: { kind: \"u\" };\noperators.cmp[pair: { left: U, right: U }]: Unordered;\nu: U;\n";
     for op in ["<", "<=", ">", ">="] {
         shows(&format!("{src}r: u {op} u;"), "r", "false");
     }
@@ -273,8 +267,8 @@ fn structs_cannot_be_compared_until_a_rule_says_how() {
 #[test]
 fn ordered_by_fields_compares_field_by_field() {
     let p = "Point: { x: Int32, y: Int32 };\n\
-             operators.eq: { pair: equal_by_fields[pair] for pair in { left: Point, right: Point } };\n\
-             operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: Point, right: Point } };\n\
+             operators.eq[pair: { left: Point, right: Point }]: equal_by_fields[pair];\n\
+             operators.cmp[pair: { left: Point, right: Point }]: ordered_by_fields[pair];\n\
              a: Point: { x: 1, y: 5 };\nb: Point: { x: 2, y: 0 };\nc: Point: { x: 1, y: 5 };\n";
     shows(&format!("{p}r: a == c;"), "r", "true");
     shows(&format!("{p}r: a == b;"), "r", "false");
@@ -288,8 +282,8 @@ fn ordered_by_fields_compares_field_by_field() {
 #[test]
 fn a_struct_with_fields_called_first_rest_and_len_compares_as_a_struct() {
     let p = "P: { first: Int32, rest: Int32, len: Int32 };\n\
-             operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\n\
-             operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: P, right: P } };\n\
+             operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\n\
+             operators.cmp[pair: { left: P, right: P }]: ordered_by_fields[pair];\n\
              a: P: { first: 1, rest: 2, len: 2 };\nb: P: { first: 1, rest: 3, len: 2 };\n";
     shows(&format!("{p}r: a == a;"), "r", "true");
     shows(&format!("{p}r: a != b;"), "r", "true");
@@ -328,9 +322,9 @@ fn a_pair_no_rule_is_about_names_the_table_and_the_pair() {
 fn a_rule_written_later_is_about_the_pairs_it_names() {
     // `Vec2` knows nothing of `Scale`; a rule about `[Vec2, Scale]` gives `p * s`
     let src = format!(
-        "{VEC2}operators.mul: {{ pair: pair.left.x * pair.right.x + pair.left.y * pair.right.y for pair in {{ left: Vec2, right: Vec2 }} }};
+        "{VEC2}operators.mul[pair: {{ left: Vec2, right: Vec2 }}]: pair.left.x * pair.right.x + pair.left.y * pair.right.y;
 Scale: {{ k: Rational }};
-operators.mul: {{ pair: Vec2: {{ x: pair.left.x * pair.right.k, y: pair.left.y * pair.right.k }} for pair in {{ left: Vec2, right: Scale }} }};
+operators.mul[pair: {{ left: Vec2, right: Scale }}]: Vec2: {{ x: pair.left.x * pair.right.k, y: pair.left.y * pair.right.k }};
 s: Scale: {{ k: 3 }};
 r: p * s;"
     );

@@ -9,7 +9,7 @@ use super::support::*;
 
 #[test]
 fn a_rule_over_numbers_gives_a_member_at_each() {
-    let src = "double: { n: n * 2 for n in Int };\n\
+    let src = "double[n: Int]: n * 2;\n\
                a: double[4];\nb: double[-3];\nc: double[0];";
     shows(src, "a", "8");
     shows(src, "b", "-6");
@@ -21,7 +21,7 @@ fn the_money_example() {
     // the designer's worked example: a type-class field with an input is a rule on the value
     let money = "Money: m: {\n\
                      cents: Int,\n\
-                     plus:  { other: Money: { cents: m.cents + other.cents } for other in Money },\n\
+                     plus[other: Money]: Money: { cents: m.cents + other.cents },\n\
                  };\n\
                  a: Money: { cents: 300 };\n\
                  b: Money: { cents: 450 };\n";
@@ -34,8 +34,7 @@ fn the_money_example() {
 #[test]
 fn a_struct_key_gives_several_inputs() {
     // several inputs: the key is a struct
-    let src = "joined: { key: (join: { parts: key.parts, by: key.by }).text\n\
-                   for key in { parts: [Str; _], by: Str } };\n\
+    let src = "joined[key: { parts: [Str; _], by: Str }]: (join: { parts: key.parts, by: key.by }).text;\n\
                v: joined[{ parts: [\"a\", \"b\", \"c\"], by: \"-\" }];";
     shows(src, "v", "\"a-b-c\"");
 }
@@ -43,15 +42,15 @@ fn a_struct_key_gives_several_inputs() {
 #[test]
 fn the_key_must_be_in_the_set() {
     // a key no rule is about gives `None`, as a position past the end of a list does
-    let src = "half: { n: n / 2 for n in Int: % 2 == 0 };\n\
+    let src = "half[n: Int: % 2 == 0]: n / 2;\n\
                a: half[6];\nb: half[7];\nc: half[7] ?? 0;";
     shows(src, "a", "3");
     shows(src, "b", "None");
     shows(src, "c", "0");
     // a name nothing gives, written in the program, is the error `.name` gives
-    does_not_build("half: { n: n / 2 for n in Int };\nc: half[\"x\"];");
-    does_not_build("half: { n: n / 2 for n in Int };\nc: half.x;");
-    let money = "Money: { cents: Int };\nscale: { m: m.cents * 2 for m in Money };\n";
+    does_not_build("half[n: Int]: n / 2;\nc: half[\"x\"];");
+    does_not_build("half[n: Int]: n / 2;\nc: half.x;");
+    let money = "Money: { cents: Int };\nscale[m: Money]: m.cents * 2;\n";
     shows(&format!("{money}v: scale[Money: {{ cents: 4 }}];"), "v", "8");
     shows(&format!("{money}v: scale[{{ dollars: 4 }}];"), "v", "None");
     // a struct with no rule has no member at a key that is not a name
@@ -71,9 +70,9 @@ fn two_rules_about_one_key_meet() {
 
 #[test]
 fn a_set_as_the_key_gives_the_set_of_members() {
-    assert_eq!(type_of("double: { n: n * 2 for n in Int };\nv: double[1 | 2 | 3];", "v"), "2 | 4 | 6");
+    assert_eq!(type_of("double[n: Int]: n * 2;\nv: double[1 | 2 | 3];", "v"), "2 | 4 | 6");
     // the keys outside the rule's give `None`
-    assert_eq!(type_of("half: { n: n / 2 for n in Int: % 2 == 0 };\nv: half[2 | 3];", "v"), "1 | None");
+    assert_eq!(type_of("half[n: Int: % 2 == 0]: n / 2;\nv: half[2 | 3];", "v"), "1 | None");
     // a set of names, each its field
     assert_eq!(type_of("p: { x: 1, y: 2 };\nv: p[\"x\" | \"y\"];", "v"), "1 | 2");
 }
@@ -81,7 +80,7 @@ fn a_set_as_the_key_gives_the_set_of_members() {
 #[test]
 fn members_are_kept_per_key() {
     // each member is worked out once: `fib[30]` reads every member below it, each once
-    let fib = "fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat };\n";
+    let fib = "fib[n: Nat]: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };\n";
     shows(&format!("{fib}v: fib[30];"), "v", "832040");
     shows(&format!("{fib}v: fib[90];"), "v", "2880067194370816120");
     // a key outside `Nat`
@@ -90,12 +89,12 @@ fn members_are_kept_per_key() {
 
 #[test]
 fn a_member_that_needs_itself_has_no_value() {
-    fails("loop: { n: loop[n] + 1 for n in Int };\nv: loop[3];", "v");
+    fails("loop[n: Int]: loop[n] + 1;\nv: loop[3];", "v");
 }
 
 #[test]
 fn a_rule_over_texts_is_read_by_name_as_before() {
-    let src = "Named: { k: { name: k } for k in Str };\nv: Named[\"a\"].name;\nw: Named.b.name;";
+    let src = "Named[k: Str]: { name: k };\nv: Named[\"a\"].name;\nw: Named.b.name;";
     shows(src, "v", "\"a\"");
     shows(src, "w", "\"b\"");
 }
@@ -112,13 +111,13 @@ fn lists_are_read_by_position_as_before() {
 
 #[test]
 fn a_rule_writes_no_field() {
-    shows("double: { n: n * 2 for n in Int };\nv: [k for k: _ in double].len;", "v", "0");
+    shows("double[n: Int]: n * 2;\nv: [k for k: _ in double].len;", "v", "0");
 }
 
 
 #[test]
 fn a_key_given_in_a_narrowed_struct() {
-    let src = "double: { n: n * 2 for n in Int };\nf: { n: Int32, d: double[n] };\nv: (f: { n: 21 }).d;";
+    let src = "double[n: Int]: n * 2;\nf: { n: Int32, d: double[n] };\nv: (f: { n: 21 }).d;";
     shows(src, "v", "42");
 }
 
@@ -126,11 +125,11 @@ fn a_key_given_in_a_narrowed_struct() {
 fn a_rule_reading_itself_at_a_set_of_keys_says_its_set() {
     // at a set of keys a rule that reads its own members is the set it says they are in, as
     // a field that combines with itself is; saying none is refused, with what to write
-    let fib = "fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat };\n";
+    let fib = "fib[n: Nat]: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };\n";
     let e = source(&format!("{fib}v: fib[Nat];")).evaluate().and_then(|p| p.show("v")).err().expect("no set said");
     assert_eq!(e.code, "E-RULE", "{e}");
     assert!(e.to_string().contains("UInt64: …"), "{e}");
-    let said = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+    let said = "fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } };\n";
     holds(&format!("{said}v: fib[Nat] is UInt64;"), "v");
     shows(&format!("{said}v: fib[90];"), "v", "2880067194370816120");
 }
@@ -139,8 +138,8 @@ fn a_rule_reading_itself_at_a_set_of_keys_says_its_set() {
 fn a_rule_reading_itself_in_a_later_arm_reads_its_own_keys() {
     // the `_` arm sees `n` without 0 and 1, so `n - 1` and `n - 2` are keys of the rule: the
     // rule written so is the rule that names the arm's part (`m`), at a set of keys and at one
-    let under = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
-    let named = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n";
+    let under = "fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 } };\n";
+    let named = "fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } };\n";
     for fib in [under, named] {
         holds(&format!("{fib}v: fib[Nat] is UInt64;"), "v");
         assert_eq!(type_of(&format!("{fib}v: fib[Nat];"), "v"), "UInt64");
@@ -156,7 +155,7 @@ fn a_rule_reading_itself_in_a_later_arm_reads_its_own_keys() {
 fn none_from_a_key_no_rule_is_about_is_named_where_an_operator_refuses_it() {
     // `h[n]` with `n` any `Int8` may be `None` (the odd keys): the refusal names the read
     // and the keys, not `None`'s missing `add`
-    let src = "h: { n: n / 2 for n in Int: % 2 == 0 };\nd: { n: Int8, r: h[n] + 1 };\nv: d.r;";
+    let src = "h[n: Int: % 2 == 0]: n / 2;\nd: { n: Int8, r: h[n] + 1 };\nv: d.r;";
     let e = source(src).evaluate().and_then(|p| p.show("v")).err().expect("`None + 1` refused");
     assert_eq!(e.code, "E-NO-FIELD", "{e}");
     assert!(e.message.contains("`h[n]` may be `None`, which `+` cannot work on"), "{e}");
@@ -167,7 +166,7 @@ fn none_from_a_key_no_rule_is_about_is_named_where_an_operator_refuses_it() {
     let e = source(src).evaluate().and_then(|p| p.show("v")).err().expect("`None + 1` refused");
     assert!(e.message.contains("`xs[n]` may be `None`"), "{e}");
     // narrowed by a `match`, the key is the rule's: it builds
-    let src = "h: { n: n / 2 for n in Int: % 2 == 0 };\nd: { n: Int8, r: match n { Int: % 2 == 0 => h[n] + 1, _ => 0 } };\nv: (d: { n: 8 }).r;";
+    let src = "h[n: Int: % 2 == 0]: n / 2;\nd: { n: Int8, r: match n { Int: % 2 == 0 => h[n] + 1, _ => 0 } };\nv: (d: { n: 8 }).r;";
     shows(src, "v", "5");
 }
 
@@ -176,7 +175,7 @@ fn none_from_a_key_no_rule_is_about_is_named_where_an_operator_refuses_it() {
 #[test]
 fn a_rule_keyed_by_lists_reads_itself_at_the_rest() {
     let product = "Numbers: [Int; _];\n\
-                   product: { xs: match xs { [] => 1, [x, ..rest] => x * product[rest] } for xs in Numbers };\n";
+                   product[xs: Numbers]: match xs { [] => 1, [x, ..rest] => x * product[rest] };\n";
     shows(&format!("{product}v: product[[1, 2, 3, 4]];"), "v", "24");
     shows(&format!("{product}v: product[[]];"), "v", "1");
     // the set written where the rule is
@@ -199,10 +198,10 @@ fn a_field_holding_a_set_of_lists_is_walked() {
 
 #[test]
 fn a_rule_keyed_by_structs_reads_their_fields() {
-    let area = "area: { p: p.w * p.h for p in { w: Int, h: Int } };\n";
+    let area = "area[p: { w: Int, h: Int }]: p.w * p.h;\n";
     shows(&format!("{area}v: area[{{ w: 3, h: 4 }}];"), "v", "12");
     let mul = "Quantity: { value: Number, unit: Str };\n\
-               mul: { p: Quantity: { value: p.left * p.right.value, unit: p.right.unit } for p in { left: Number, right: Quantity } };\n";
+               mul[p: { left: Number, right: Quantity }]: Quantity: { value: p.left * p.right.value, unit: p.right.unit };\n";
     shows(&format!("{mul}v: mul[{{ left: 2, right: Quantity: {{ value: 5, unit: \"m\" }} }}].value;"), "v", "10");
 }
 
@@ -277,11 +276,14 @@ fn a_list_key_taken_apart_in_the_rule() {
 fn a_walk_in_the_key_writes_a_member_for_each() {
     let people = "people: [{ name: \"ann\", age: 30 }, { name: \"bo\", age: 4 }];\n";
     shows(&format!("{people}by_name[p.name for p in people]: p.age;\nv: by_name.bo;"), "v", "4");
-    shows("prices: { tea: 3, cake: 5 };\ndoubled[k for [k, v] in prices]: v * 2;\nv: doubled.cake;", "v", "10");
+    shows("prices: { tea: 3, cake: 5 };\ndoubled[k for [k, v] in prices]: v * 2;\nout: doubled.cake;", "out", "10");
+    // a name of the pattern that exists around meets it (`v` here is the file's 10): only the
+    // pairs whose value is 10
+    shows("prices: { tea: 3, cake: 10 };\nv: 10;\nhit[k for [k, v] in prices]: true;\nout: [k for [k, _] in hit];", "out", "[\"cake\"]");
     // nested walks repeat `for`
     shows("parts: [[1, 2], [3]];\nflat: [m for part in parts for m in part];", "flat", "[1, 2, 3]");
     // a struct's fields walked as pairs, and a list of pairs taken apart
-    shows("point: { x: 1, y: 2 };\nv: [f\"{k}={v}\" for [k, v] in point];", "v", "[\"x=1\", \"y=2\"]");
+    shows("point: { x: 1, y: 2 };\nout: [f\"{k}={v}\" for [k, v] in point];", "out", "[\"x=1\", \"y=2\"]");
     shows("pairs: [[1, 2], [3, 4]];\nv: [a + b for [a, b] in pairs];", "v", "[3, 7]");
     // a bracket alone on the left still takes a list apart
     shows("[one, two]: [10, 20];\nv: one + two;", "v", "30");

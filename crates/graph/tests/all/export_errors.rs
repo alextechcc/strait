@@ -249,7 +249,7 @@ fn a_field_in_a_list_another_input_gives_is_a_condition_rust_tests() {
     // the list's members, the map's names, a range's ends (`door_checks.rs` runs the first two)
     for src in [
         "Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };\nPick.build.visible: true;",
-        "V: { users: { who: Str for who in Str }, selected: in [k for k: _ in users], shown: selected };\nV.build.visible: true;",
+        "V: { users[who: Str]: Str, selected: in [k for k: _ in users], shown: selected };\nV.build.visible: true;",
         "B: { n: UInt8, i: in 0..n, j: i + 1 };\nB.build.visible: true;",
     ] {
         assert_eq!(refusal(src), None, "{src}");
@@ -306,7 +306,7 @@ fn a_value_of_id() {
 fn a_rule_that_reads_itself_and_says_no_set_is_refused_with_help() {
     // read at a key from Rust, a rule that reads its own members is a `fn` that recurses,
     // whose answer's set is needed before the answer is worked out (OPEN_QUESTIONS 139)
-    let src = "fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat };\n\
+    let src = "fib[n: Nat]: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };\n\
                nth: { n: UInt8, number: fib[n] };\nnth.build.visible: true;";
     // (refused where the program is lowered, before any Rust is written)
     let e = graph_compiler::Source::tokens(src.parse().unwrap()).relative_to(None).lower().err().expect("refused");
@@ -314,7 +314,7 @@ fn a_rule_that_reads_itself_and_says_no_set_is_refused_with_help() {
     assert!(e.message.contains("`fib` reads its own members at keys not known when compiling"), "{e}");
     assert!(e.to_string().contains("UInt64: …"), "{e}");
     // with the set said, it builds
-    let said = "fib: { n: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } } for n in Nat };\n\
+    let said = "fib[n: Nat]: UInt64: match n { 0 => 0, 1 => 1, m => match fib[m - 1] + fib[m - 2] { s: UInt64 => s, _ => 0 } };\n\
                 nth: { n: UInt8, number: fib[n] };\nnth.build.visible: true;";
     assert_eq!(refusal(said), None);
 }

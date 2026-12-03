@@ -72,7 +72,7 @@ fn the_names_of_a_map_given_later_are_a_set() {
 #[test]
 fn in_takes_a_list_and_a_struct_is_not_one() {
     // the names of a map are walked out of it; `in users` is not its names
-    let why = refusal("users: { who: Str for who in Str };\nselected: in users;");
+    let why = refusal("users[who: Str]: Str;\nselected: in users;");
     assert!(why.starts_with("E-NOT-LIST"), "{why}");
     assert!(why.contains("in [k for k: _ in s]"), "{why}");
 }

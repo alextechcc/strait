@@ -791,7 +791,7 @@ fn doc_comments_attach_to_the_statement_or_field_after_them() {
         .iter()
         .map(|e| match e {
             Entry::Statement(s) => (s.left.to_string(), s.doc.clone()),
-            Entry::Copy { .. } => panic!("no copies"),
+            Entry::Copy { .. } | Entry::Rule(_) => panic!("no copies"),
         })
         .collect();
     assert_eq!(

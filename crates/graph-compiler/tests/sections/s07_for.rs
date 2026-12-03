@@ -116,7 +116,7 @@ fn a_struct_with_fields_called_first_and_len_is_walked_as_its_fields() {
     shows("s: { first: 1, len: 2, b: 3 };\nr: [k for k: _ in s];", "r", "[\"b\", \"first\", \"len\"]");
     shows("s: { first: 1, b: 2 };\nr: { k: v * 2 for k: v in s };", "r", "{ b: 4, first: 2 }");
     shows("first: 1;\nr: [k for k: _ in main];", "r", "[\"first\", \"r\"]");
-    shows("first: 1;\nP: { a: Int32 };\noperators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };\nr: (P: { a: 1 }) == (P: { a: 1 });", "r", "true");
+    shows("first: 1;\nP: { a: Int32 };\noperators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\nr: (P: { a: 1 }) == (P: { a: 1 });", "r", "true");
     // a struct given as a set, not known yet, is walked as its fields too
     shows("f: { s: { first: Int32, len: Int32 }, r: [k for k: _ in s] };\nr: f.r;", "r", "[\"first\", \"len\"]");
     // and walking one as a list is refused, whatever its fields are called

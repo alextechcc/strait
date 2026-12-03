@@ -496,7 +496,7 @@ fn s4_structs_are_types_and_interfaces() {
 /// Members at a key: a rule's member read with brackets (OPEN_QUESTIONS 139).
 #[test]
 fn s4_members_at_a_key() {
-    let double = "double: { n: n * 2 for n in Int };\n\na: double[4];   // 8\nb: double[-3];  // -6\n";
+    let double = "double[n: Int]: n * 2;\n\na: double[4];   // 8\nb: double[-3];  // -6\n";
     shows(double, "a", "8");
     shows(double, "b", "-6");
     let joined = "joined: {\n    key: (join: { parts: key.parts, by: key.by }).text\n    \
@@ -504,20 +504,20 @@ fn s4_members_at_a_key() {
                   dashed: joined[{ parts: [\"a\", \"b\", \"c\"], by: \"-\" }];  // \"a-b-c\"\n";
     shows(joined, "dashed", "\"a-b-c\"");
     let money = "Money: m: {\n    cents: Int,\n    \
-                 plus:  { other: Money: { cents: m.cents + other.cents } for other in Money },\n};\n\n\
+                 plus[other: Money]: Money: { cents: m.cents + other.cents },\n};\n\n\
                  a:     Money: { cents: 300 };\nb:     Money: { cents: 450 };\n\
                  total: a.plus[b];  // Money: { cents: 750 }\n";
     shows(&format!("{money}c: total.cents;"), "c", "750");
     holds(&format!("{money}ok: total is Money;"), "ok");
     shows(&format!("{money}c: a.plus[b].plus[a].cents;"), "c", "1050");
-    let half = "half: { n: n / 2 for n in Int: % 2 == 0 };\n\n\
+    let half = "half[n: Int: % 2 == 0]: n / 2;\n\n\
                 three: half[6];       // 3\nnone:  half[7];       // None\nsome:  half[7] ?? 0;  // 0\n";
     shows(half, "three", "3");
     shows(half, "none", "None");
     shows(half, "some", "0");
-    does_not_build("half: { n: n / 2 for n in Int: % 2 == 0 };\nv: half.x;");
-    does_not_build("half: { n: n / 2 for n in Int: % 2 == 0 };\nv: half[\"x\"];");
-    let fib = "fib: { n: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] } for n in Nat };\n\n\
+    does_not_build("half[n: Int: % 2 == 0]: n / 2;\nv: half.x;");
+    does_not_build("half[n: Int: % 2 == 0]: n / 2;\nv: half[\"x\"];");
+    let fib = "fib[n: Nat]: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };\n\n\
                big: fib[90];  // 2880067194370816120\n";
     shows(fib, "big", "2880067194370816120");
     // "In Rust": a rule that reads itself says the set of its members, and is a `fn` there
@@ -967,7 +967,7 @@ fn s8_names_that_mention_themselves() {
 #[test]
 fn s9_vec2() {
     let src = "Vec2: { x: Rational, y: Rational };\n\
-               operators.add: {\n    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }\n    for pair in { left: Vec2, right: Vec2 }\n};\n\
+               operators.add[pair: { left: Vec2, right: Vec2 }]: Vec2: {\n    x: pair.left.x + pair.right.x,\n    y: pair.left.y + pair.right.y,\n};\n\
                p: Vec2: { x: 1, y: 2 };\nq: p + p;                                // { x: 2, y: 4 }\n";
     shows(src, "q.x", "2");
     shows(src, "q.y", "4");
@@ -1010,8 +1010,8 @@ fn s9_ordered_by_fields() {
     // OPEN_QUESTIONS 7 and 144: a rule reading `equal_by_fields` and `ordered_by_fields`
     // compares the data fields
     let src = "Point: { x: Int32, y: Int32 };\n\
-               operators.eq:  { pair: equal_by_fields[pair] for pair in { left: Point, right: Point } };\n\
-               operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: Point, right: Point } };\n";
+               operators.eq[pair: { left: Point, right: Point }]: equal_by_fields[pair];\n\
+               operators.cmp[pair: { left: Point, right: Point }]: ordered_by_fields[pair];\n";
     builds(src);
     holds(
         &format!("{src}ok: (Point: {{ x: 1, y: 2 }}) == (Point: {{ x: 1, y: 2 }});"),
@@ -1528,14 +1528,15 @@ fn program_blocks(pages: &[&str]) -> Vec<String> {
                 .lines()
                 .find(|l| !l.trim().is_empty() && !l.trim().starts_with("//"))
                 .unwrap_or("");
-            // (a name, or a path from one: `operators.add: { … }`)
+            // (a name, or a path from one: `operators.add: { … }`, or a rule after either:
+            // `operators.add[pair: …]: …`)
             let name: String = first
                 .chars()
                 .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
                 .collect();
             // (a block that says it is not in the example is an illustration of the page)
             !name.is_empty()
-                && first[name.len()..].starts_with(':')
+                && (first[name.len()..].starts_with(':') || first[name.len()..].starts_with('['))
                 && !b.trim_start().starts_with("// not in the example")
         })
         .collect()

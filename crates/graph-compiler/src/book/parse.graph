@@ -910,8 +910,9 @@ parse_walk: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, clauses: L
             },
             [ParseToken: { text: "in" }, ..more] => match (parse_expr: { ts: more, cx }).value {
                 x: ParseFailure => x,
-                l: Parsed => (parse_walk_next: { body, braces, o, ts: l.rest, cx, clauses: [..^clauses,
-                    (parse_clause_of: { h: ^h.node, list: l.node, place: { lo: start.lo, hi: l.node.place.hi } }).value] }).value,
+                l: Parsed => (parse_walk_next: { body, braces, o, ts: l.rest, cx, clauses: [..^clauses, SyntaxClause: {
+                    pattern: (parse_pattern_of: { e: h.node }).value, list: l.node, fields: false, member: None,
+                    place: { lo: start.lo, hi: l.node.place.hi } }] }).value,
             },
             _ => (parse_failed_at: { ts: h.rest, message: match clauses {
                 [] => f"expected `in` after the pattern of `for`, found {(parse_describe: { ts: h.rest }).value}",
@@ -921,13 +922,6 @@ parse_walk: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, clauses: L
     },
     _ => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
 } };
-/// `p in list`, one part of a walk; `[k, v] in s` walks a struct's fields as `[name, value]`
-/// pairs, and a list's members taken apart so (OPEN_QUESTIONS 145).
-parse_clause_of: { h: ParseNode, list: ParseNode, place: SyntaxPlace,
-    pattern: ParseNode: (parse_pattern_of: { e: h }).value,
-    pair: Bool: match h { l: SyntaxList => match l.items { [_: SyntaxSpread, _] => false, [_, _: SyntaxSpread] => false, [_, _] => true, _ => false }, _ => false },
-    value: SyntaxClause: { pattern, list, fields: pair, member: match pair { true => pattern, false => None }, place },
-};
 parse_walk_next: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, clauses: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
     [ParseToken: { text: "," }, ..more] => (parse_walk: { body, braces, o, ts: more, clauses, cx }).value,
     // a walk inside a walk repeats `for`

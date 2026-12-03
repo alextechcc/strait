@@ -2,19 +2,28 @@
 
 Saying what every member of a struct is, whatever the members are called.
 
-A `for` in braces over a list writes a field for each member. Over a set of names that
-cannot be listed, such as `Str` or a regex, there is nothing to walk: it writes no field. It
-says what any field with such a name is. That is a **rule**:
+A field is written with its name, `title: "milk"`. A **rule** is written with its key as a
+pattern in brackets after the name it gives members to, `name[k: S]: T;` (OPEN_QUESTIONS 143
+and 145): it writes no field, and says what the member at any key the pattern fits is. Over
+names, it says what any field with such a name is:
 
 ```graph
-Ints_i: { k: Int for k in r".*_i" };            // any name ending _i is an Int
-Deep:   { k: (Int: > 5) | Deep for k in Str };  // every member, at any depth
-bigger: Deep: { a: 6, b: { c: 7 } };            // fine: 6, and a struct whose c is 7
+Ints_i[k: r".*_i"]: Int;              // any name ending _i is an Int
+Deep[k: Str]: (Int: > 5) | Deep;      // every member, at any depth
+bigger: Deep: { a: 6, b: { c: 7 } };  // fine: 6, and a struct whose c is 7
 ```
 
-`k` is each name the rule is about, and `T` (the field's value) may read it:
-`{ k: { name: k } for k in Str }` says every member's `name` is its own name. A rule may
-mention itself, as `Deep` does, to reach members at any depth.
+The key is a pattern, as in a `match` arm ([Taking apart](../data/taking-apart.md)): a new
+name ranges over its set, and `T` (the member's value) may read it: `Named[k: Str]: { name: k
+};` says every member's `name` is its own name. A struct key names its fields when they are
+new (`area[{ w: Number, h: Number }]: w * h;`), and a list key is taken apart by a `match`. A
+rule may mention itself, as `Deep` does, to reach members at any depth. Several statements
+about one name meet: a rule's set and what it is may be said apart (`fib[n: Nat]: UInt64;` and
+`fib[n: Nat]: match n { … };`), and two statements about one key must agree.
+
+A walk inside the brackets gives keys, one for each member walked: `by_name[p.name for p in
+people]: p.age;` and `doubled[k for [k, v] in prices]: v * 2;` write a member for each
+([Walking with for](README.md)).
 
 **`:` narrows the fields that are there.** `Deep: { a: 6, b: { c: 7 } }` has the fields `a`
 and `b`; each is also a `(Int: > 5) | Deep`. Names nobody gave are not fields: a running
@@ -41,19 +50,18 @@ set: `bigger.zzz` is `(Int: > 5) | Deep`, as `h` of `Room: { w: 10 }` is the set
 `h` is in. A rule over `Str` therefore does not catch a misspelt name; a rule over a regex
 leaves names outside it alone. To catch one, say there are no other names (`Closed`, below).
 
-A rule writes no field, so `for` does not walk it: `[k for k: _ in Deep]` is `[]`.
+A rule writes no field, so `for` does not walk it: `[k for [k, _] in Deep]` is `[]`.
 
-The field is written `k: T`, with `k` the name walked and one `in` part;
-anything else is refused (`E-RULE`), since there is nothing to walk. The names are any set
-of texts that cannot be listed: `Str`, a regex, or either narrowed, as in
-`{ k: never for k in Str: != "x": != "y" }`, a rule about every name but `x` and `y`.
+**The keys of a rule are any set**, not only names: numbers (`Int`, `Nat`), a struct set
+(`Money`), a set of lists (`[Int; _]`), tags. `double[n: Int]: n * 2;` has a member at every
+whole number, read with brackets, `double[4]`. The names are any set of texts, `Str`, a
+regex, or either narrowed, as in `N[k: Str: != "x": != "y"]: never;`, a rule about every name
+but `x` and `y`. Reading a rule's member at a key is [Members at a key](../data/members-at-a-key.md).
 
-**The keys of a rule are any set that is not walked**, not only names: numbers (`Int`,
-`Nat`), a struct set (`Money`), a set of lists (`[Int; _]`), tags. `{ n: n * 2 for n in Int }` has a member at every
-whole number, read with brackets, `double[4]`; a list, a range that ends and a set that can
-be listed (`in xs`) are still walked, and so is a field of the struct around that holds a set
-of lists: it is a list given later. Reading a rule's member at a key is
-[Members at a key](../data/members-at-a-key.md).
+The form before question 145, a `for` in braces over a set that is not walked (`{ k: T for k
+in Str }`), still reads as a rule while the repository is moved to the form above: a rule that
+reads the value its definition names (`Budget: b: { … }: { k: Int: <= b.limit for k in
+r".*_cost" }`) has no other form yet.
 
 **A rule that says a name is `never`** says no field has that name: a struct given one is
 empty, the error names the field where it is given, and reading the name is the usual
@@ -84,7 +92,7 @@ rule, given by Rust, is a map whose names arrive while the program runs, read wi
 ([Values that may be missing, maps and sets](../library/values-that-may-be-missing.md)):
 
 ```graph
-Prices: { k: Int32 for k in Str };
+Prices[k: Str]: Int32;
 inv: {
     prices: Prices,
     at:     Str,
