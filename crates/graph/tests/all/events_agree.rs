@@ -79,9 +79,6 @@ mod page_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/board.rs"]
 mod board_target;
-#[allow(dead_code)]
-#[path = "../../../graph-codegen/tests/targets/events/todomvc.rs"]
-mod todomvc_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -1072,13 +1069,13 @@ mod page {
     }
 
     /// The page a browser that connects builds from the commands it was sent (`cmds`) is the
-    /// page the evaluator shows now (`page.view`), after the same events.
+    /// page the evaluator shows now (`page.inner`), after the same events.
     pub(super) fn sent_is_the_page_now(ev: &mut super::Evaluated, cmds: &[Command], what: &str) {
         use graph_html::patch::{Dom, Node};
         let mut sent = Dom::page::<Node>(&[]);
         sent.apply(cmds);
         let p = ev.program().unwrap();
-        let h = p.eval_expr("page.view", &[]).unwrap_or_else(|e| panic!("{what}: page.view: {e}"));
+        let h = p.eval_expr("page.inner", &[]).unwrap_or_else(|e| panic!("{what}: page.inner: {e}"));
         let now = Dom::page(&graph_html::commands::nodes(p, &h).unwrap_or_else(|e| panic!("{what}: {e}")));
         assert_eq!(sent.settled(), now.settled(), "{what}: the page sent to a browser that connects is the page now");
     }
@@ -1175,16 +1172,21 @@ mod page {
 
 // ------------------------------------------------------------------ TodoMVC
 
-/// TodoMVC (`crates/graph-web/examples/todomvc.graph`): its list and its page. The elements
-/// send by their handler fields, which the browser's host does not route: events are handed in
-/// as Rust writes them (`In`), and the evaluator is handed the same into the same inputs.
+/// TodoMVC (`crates/graph-web/examples/todomvc.graph`): its list and its page. Its elements take
+/// the browser's events (the list the form's `Submit`, each tab, the theme box and each row's
+/// box, words, button, edit box and edit form their own), and a row's elements send the row its
+/// own kinds, which go to the nearest value around that takes them (OPEN_QUESTIONS 133).
+///
+/// Run two ways: the Rust `graph!` writes against the evaluator. The hand-written target of
+/// this program (`targets/events/todomvc.rs`) is of the program before question 133 (its
+/// elements sent by `onclick`-style fields) and waits to be written again for this one
+/// (TODO, "Components (133): what is left").
 mod todomvc {
     graph::graph! { include "../graph-web/examples/todomvc.graph"; }
-    use super::todomvc_target as target;
     use graph_html::patch::Command;
-    use graph_html::{BrowserApp, Connected, Step};
+    use graph_html::{Click, Connected, DblClick, KeyDown, Step, Submit, Target};
 
-    /// One event of the script, as each of the three is handed it.
+    /// One event of the script, as each of the two is handed it.
     #[derive(Clone, Copy)]
     enum E {
         New(&'static str),
@@ -1206,71 +1208,47 @@ mod todomvc {
         Destroy,
     }
 
+    fn click() -> Click {
+        Click { target: Target::default(), time_ms: 0 }
+    }
+
     fn generated(e: E) -> self::In {
-        use self::{EveryTodoEvent as V, TodoEvent as T, TodosEvent as L};
-        let filter = |f: &str| match f {
-            "all" => self::Filter::All,
-            "active" => self::Filter::Active,
-            _ => self::Filter::Completed,
-        };
+        use self::{EveryTodoEvent as V, TodoEvent as T, TodomvcAddedEditBoxEvent as B, TodosEvent as L};
+        let submitted = |w: &str| Submit { target: Target { value: w.into(), checked: false }, time_ms: 0 };
         match e {
-            E::New(w) => self::In::Todomvc(L::NewTodo(self::NewTodo { value: w.into() })),
-            E::Show(f) => self::In::Todomvc(L::ShowOnly(self::ShowOnly { filter: filter(f) })),
-            E::Theme => self::In::Todomvc(L::SwitchTheme),
-            E::Row(k, r) => self::In::TodomvcAdded(k, match r {
-                R::Toggle => T::Toggle,
-                R::Mark(d) => T::Mark(self::Mark { done: d }),
-                R::StartEdit => T::StartEdit,
-                R::SaveEdit(w) => T::SaveEdit(self::SaveEdit { value: w.into() }),
-                R::EditKey(w) => T::EditKey(self::EditKey { value: w.into() }),
-                R::Destroy => T::Destroy,
-            }),
+            E::New(w) => self::In::Todomvc(L::Submit(submitted(w))),
+            E::Show("all") => self::In::TodomvcAllTab(click()),
+            E::Show("active") => self::In::TodomvcActiveTab(click()),
+            E::Show(_) => self::In::TodomvcCompletedTab(click()),
+            E::Theme => self::In::TodomvcThemeBox(click()),
+            E::Row(k, R::Toggle) => self::In::TodomvcAddedDoneBox(k, click()),
+            E::Row(k, R::Mark(d)) => self::In::TodomvcAdded(k, T::Mark(self::Mark { done: d })),
+            E::Row(k, R::StartEdit) => self::In::TodomvcAddedWordsShown(k, DblClick { target: Target::default(), time_ms: 0 }),
+            E::Row(k, R::SaveEdit(w)) => self::In::TodomvcAddedEditForm(k, submitted(w)),
+            E::Row(k, R::EditKey(w)) => self::In::TodomvcAddedEditBox(k, B::KeyDown(KeyDown { key: w.into(), target: Target::default(), time_ms: 0 })),
+            E::Row(k, R::Destroy) => self::In::TodomvcAddedDestroy(k, click()),
             E::MarkAll(d) => self::In::EveryTodo(V::MarkAll(self::MarkAll { done: d })),
             E::Clear => self::In::EveryTodo(V::ClearCompleted),
             E::Connect => self::In::Connected(Connected {}),
         }
     }
 
-    fn written(e: E) -> target::In {
-        use target::{EveryTodoEvent as V, TodoEvent as T, TodosEvent as L};
-        let filter = |f: &str| match f {
-            "all" => target::Filter::All,
-            "active" => target::Filter::Active,
-            _ => target::Filter::Completed,
-        };
-        match e {
-            E::New(w) => target::In::Todomvc(L::NewTodo(target::NewTodo { value: w.into() })),
-            E::Show(f) => target::In::Todomvc(L::ShowOnly(target::ShowOnly { filter: filter(f) })),
-            E::Theme => target::In::Todomvc(L::SwitchTheme),
-            E::Row(k, r) => target::In::TodomvcAdded(k, match r {
-                R::Toggle => T::Toggle,
-                R::Mark(d) => T::Mark(target::Mark { done: d }),
-                R::StartEdit => T::StartEdit,
-                R::SaveEdit(w) => T::SaveEdit(target::SaveEdit { value: w.into() }),
-                R::EditKey(w) => T::EditKey(target::EditKey { value: w.into() }),
-                R::Destroy => T::Destroy,
-            }),
-            E::MarkAll(d) => target::In::EveryTodo(V::MarkAll(target::MarkAll { done: d })),
-            E::Clear => target::In::EveryTodo(V::ClearCompleted),
-            E::Connect => target::In::Connected(Connected {}),
-        }
-    }
-
     /// The input the evaluator is handed the event into, and the event as it writes it.
     fn text(e: E) -> (String, String) {
         let q = |s: &str| format!("{s:?}");
+        let browser = |kind: &str, fields: &str| format!("{kind}: {{ {fields}target: {{ value: \"\", checked: false }}, time_ms: 0 }}");
+        let typed = |kind: &str, w: &str| format!("{kind}: {{ target: {{ value: {}, checked: false }}, time_ms: 0 }}", q(w));
+        let row = |k: u64, part: &str| format!("todomvc → added → {k} → {part}");
         match e {
-            E::New(w) => ("todomvc".into(), format!("NewTodo: {{ value: {} }}", q(w))),
-            E::Show(f) => ("todomvc".into(), format!("ShowOnly: {{ filter: {} }}", q(f))),
-            E::Theme => ("todomvc".into(), "SwitchTheme".into()),
-            E::Row(k, r) => (format!("todomvc → added → {k}"), match r {
-                R::Toggle => "Toggle".into(),
-                R::Mark(d) => format!("Mark: {{ done: {d} }}"),
-                R::StartEdit => "StartEdit".into(),
-                R::SaveEdit(w) => format!("SaveEdit: {{ value: {} }}", q(w)),
-                R::EditKey(w) => format!("EditKey: {{ value: {} }}", q(w)),
-                R::Destroy => "Destroy".into(),
-            }),
+            E::New(w) => ("todomvc".into(), typed("Submit", w)),
+            E::Show(f) => (format!("todomvc → {f}_tab"), browser("Click", "")),
+            E::Theme => ("todomvc → theme_box".into(), browser("Click", "")),
+            E::Row(k, R::Toggle) => (row(k, "done_box"), browser("Click", "")),
+            E::Row(k, R::Mark(d)) => (format!("todomvc → added → {k}"), format!("Mark: {{ done: {d} }}")),
+            E::Row(k, R::StartEdit) => (row(k, "words_shown"), browser("DblClick", "")),
+            E::Row(k, R::SaveEdit(w)) => (row(k, "edit_form"), typed("Submit", w)),
+            E::Row(k, R::EditKey(w)) => (row(k, "edit_box"), browser("KeyDown", &format!("key: {}, ", q(w)))),
+            E::Row(k, R::Destroy) => (row(k, "destroy"), browser("Click", "")),
             E::MarkAll(d) => ("every_todo".into(), format!("MarkAll: {{ done: {d} }}")),
             E::Clear => ("every_todo".into(), "ClearCompleted".into()),
             E::Connect => ("connected".into(), "Connected: { conn: page.id }".into()),
@@ -1289,7 +1267,9 @@ mod todomvc {
             Row(1, StartEdit), Row(1, SaveEdit(" Walk the <cat> ")), Row(1, SaveEdit("Walk \"the\" cat")),
             Row(0, Toggle), Connect, Show("active"), Show("completed"), Row(0, Toggle), New("Read"), Show("all"),
             MarkAll(true), Show("active"), MarkAll(false), Theme, Row(0, Mark(true)), Row(5, Toggle), Connect,
-            Clear, New("Write"), Row(9, StartEdit), Row(9, SaveEdit("  ")), Row(1, Destroy), Row(1, Toggle),
+            // (a todo is keyed by the place of its `Submit` among the list's events, the
+            // filters' among them: "Write" is the ninth, 8)
+            Clear, New("Write"), Row(8, StartEdit), Row(8, SaveEdit("  ")), Row(1, Destroy), Row(1, Toggle),
             Show("completed"), New("Last"), Theme, Connect,
         ]
     }
@@ -1314,32 +1294,13 @@ mod todomvc {
         }};
     }
 
-    /// The generated app and the target: no `LISTEN`, the same page at the start, and for each
-    /// event the same commands and the same todos kept.
-    #[test]
-    fn the_generated_app_and_the_target_agree() {
-        assert_eq!(target::PROGRAM, include_str!("../../../graph-web/examples/todomvc.graph"));
-        assert_eq!(format!("{:?}", <self::App as BrowserApp<fn(self::Out)>>::LISTEN), format!("{:?}", <target::App as BrowserApp<fn(target::Out)>>::LISTEN));
-        let (mut g, mut t) = (self::App::new(), target::App::new());
-        let (mut gs, mut ts) = (Vec::new(), Vec::new());
-        g.start(&mut |_: &[Step], c| gs.push(c), &mut ());
-        t.start(&mut |_: &[Step], c| ts.push(c), &mut ());
-        assert_eq!(gs, ts, "the start");
-        for e in script() {
-            let (input, text) = text(e);
-            let gs: Vec<Command> = sent!(g, generated(e));
-            let ts: Vec<Command> = sent!(t, written(e));
-            same(&gs, &ts, &format!("{input} ← {text}"));
-            assert_eq!(format!("{g:?}"), format!("{t:?}"), "{input} ← {text}");
-        }
-    }
-
-    /// The three: the evaluator sends the browser the same commands, at the start and for each
+    /// The two: the evaluator sends the browser the same commands, at the start and for each
     /// event; a browser that connects is sent the page the evaluator shows now.
     #[test]
-    fn the_three_agree() {
+    fn the_generated_app_and_the_evaluator_agree() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../graph-web/examples");
-        let (mut ev, first) = super::Evaluated::with_files(target::PROGRAM, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
+        let program = include_str!("../../../graph-web/examples/todomvc.graph");
+        let (mut ev, first) = super::Evaluated::with_files(program, Some(dir), graph_compiler::book::include::Files::Read).unwrap_or_else(|e| panic!("{e}"));
         let mut g = self::App::new();
         let mut gs = Vec::new();
         g.start(&mut |_: &[Step], c| gs.push(c), &mut ());

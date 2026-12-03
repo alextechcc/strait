@@ -5277,6 +5277,28 @@ impl<'a> L<'a> {
     /// An event goes into input `i`: what is kept of it is updated, then each `EventMapping` over it
     /// sends (the program just after the event).
     fn deliver(&self, i: usize, ev: V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
+        // an event into a topic the rows step over is handled in a walk that changes every row:
+        // a field of it worked out from the program's values (`done: left > 0`) is worked out
+        // first, as it was when the event was sent
+        let ev = match ev {
+            V::Event(e) if self.row_ons.borrow().iter().any(|(_, _, t)| *t == i) => {
+                let mut e = EvV { kind: e.kind, fields: e.fields.clone(), whole: e.whole.clone(), to: e.to.clone() };
+                for (name, v) in e.fields.iter_mut() {
+                    if !matches!(v, V::Rust(_) | V::Cases(_)) {
+                        continue;
+                    }
+                    let ty = self.ty_of(v)?;
+                    let ts = self.to_rust(v, &ty)?;
+                    if mentions(&ts, "self") {
+                        let id = format_ident!("sent_{}", name);
+                        code.push(quote!(let #id = #ts;));
+                        *v = V::rust(quote!(#id), ty);
+                    }
+                }
+                V::Event(Rc::new(e))
+            }
+            other => other,
+        };
         let d = self.depth.get();
         if d > 150 {
             return not_built(format!("events into `{}` that cause each other", self.inputs.borrow()[i].name));
@@ -7251,7 +7273,9 @@ impl<'a> L<'a> {
             let n = format_ident!("{}", en.name);
             let vs = en.kinds.iter().map(|&k| {
                 let v = format_ident!("{}", self.m.kinds[k].name);
-                if self.m.kinds[k].fields.is_empty() { quote!(#v) } else { quote!(#v(#v)) }
+                // (a host's kind is the host crate's: `graph_html::FocusOut`)
+                let t = self.kind_path(k);
+                if self.m.kinds[k].fields.is_empty() { quote!(#v) } else { quote!(#v(#t)) }
             });
             let d = self.derives(self.copy(&Ty::Kinds(x)), self.eq(&Ty::Kinds(x)), false);
             let text = format!("`{}`: an event of one of these kinds.", en.kinds.iter().map(|&k| self.m.kinds[k].name).collect::<Vec<_>>().join(" | "));
@@ -7536,11 +7560,10 @@ impl<'a> L<'a> {
             if !kinds.iter().any(|&k| self.m.kinds[k].rust.is_some()) {
                 continue;
             }
-            if kinds.iter().any(|&k| self.m.kinds[k].rust.is_none()) {
-                return not_built("an element that takes both the browser's events and the program's own");
-            }
+            // (one that takes the program's own kinds too, `Todos: EventHandler: div: { events:
+            // [Submit | ShowOnly; _] }`, is handed the host's here, the program's by the program)
             let member = self.inputs.borrow()[i].member;
-            for &k in &kinds {
+            for &k in kinds.iter().filter(|&&k| self.m.kinds[k].rust.is_some()) {
                 let kname = self.m.kinds[k].name;
                 let only = narrowing_of(member, kname);
                 let mut fields: Vec<String> = self.host_fields.borrow().get(&k).map(|f| f.iter().cloned().collect()).unwrap_or_default();
@@ -7559,6 +7582,21 @@ impl<'a> L<'a> {
                 Ty::Kinds(x) if self.kind_enums.borrow()[*x].external.as_deref() == Some(host.events.as_str()) => {
                     let e = keyed(quote!(e));
                     arms.push(quote!(([#(#route_at),*], e) => In::#variant(#e)));
+                }
+                // some of the host's kinds (and perhaps the program's own), each into its variant of the
+                // thing's `enum`
+                Ty::Kinds(x) => {
+                    let en = format_ident!("{}", self.kind_enums.borrow()[*x].name);
+                    for &k in kinds.iter().filter(|&&k| self.m.kinds[k].rust.is_some()) {
+                        let v = format_ident!("{}", self.m.kinds[k].name);
+                        arms.push(if self.m.kinds[k].fields.is_empty() {
+                            let e = keyed(quote!(#en::#v));
+                            quote!(([#(#route_at),*], #events::#v) => In::#variant(#e))
+                        } else {
+                            let e = keyed(quote!(#en::#v(c)));
+                            quote!(([#(#route_at),*], #events::#v(c)) => In::#variant(#e))
+                        });
+                    }
                 }
                 Ty::Kind(k) => {
                     let v = format_ident!("{}", self.m.kinds[*k].name);

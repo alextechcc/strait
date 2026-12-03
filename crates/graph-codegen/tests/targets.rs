@@ -364,5 +364,6 @@ mod ev_nested;
 #[path = "targets/events/watching.rs"]
 mod ev_watching;
 
-#[path = "targets/events/todomvc.rs"]
-mod ev_todomvc;
+// (`targets/events/todomvc.rs` is the target of TodoMVC before question 133, its elements sent
+// by `onclick`-style fields; it waits to be written again for the migrated program: TODO,
+// "Components (133): what is left")

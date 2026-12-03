@@ -529,6 +529,9 @@ impl<'a> L<'a> {
                 let at = self.rows.borrow()[r].template.path.len();
                 if o.path.len() > at && o.path[..at] == self.rows.borrow()[r].template.path[..] {
                     vec![Piece::Lit(format!("{}.", o.path[..at].join("."))), Piece::Hole(quote!(k), Ty::Index), Piece::Lit(format!(".{}", o.path[at..].join(".")))]
+                } else if o.path[..] == self.rows.borrow()[r].template.path[..] {
+                    // (the row itself, an element that takes events: its key is its place)
+                    vec![Piece::Lit(format!("{}.", o.path.join("."))), Piece::Hole(quote!(k), Ty::Index)]
                 } else {
                     vec![Piece::Lit(o.path.join("."))]
                 }

@@ -1854,9 +1854,9 @@ fn the_state_chapters_page_runs() {
         Ok((a, out)) => (a, out.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
         Err(e) => panic!("{e}\n{src}"),
     };
-    // the page: sent whole at the start (the heading, then the button by its address), then
+    // the page: sent whole at the start (the heading, then the button with its address), then
     // one `TextChange` for a click the button takes itself
-    assert!(first.iter().any(|s| s.contains("Insertion") && s.contains("<h1>Clicks</h1>") && s.contains("id: clicks")), "{first:?}");
+    assert!(first.iter().any(|s| s.contains("Insertion") && s.contains("<h1>Clicks</h1>") && s.contains("address: clicks")), "{first:?}");
     assert_eq!(a.show("clicks.html").unwrap(), "\"<button hears>0 clicks</button>\"");
     let click: Vec<String> = a
         .handle("Click: { to: clicks, target: { value: \"\", checked: false }, time_ms: 0 }")

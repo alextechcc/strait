@@ -30,7 +30,7 @@
 //!   `step_to` names it.
 //! - **The rows (R1–R4)**: `todos.rows` is made one row per `Enter`, keyed by how many came
 //!   before it (`for [n, k] in title_box.events.reversed.enumerated`): a `BTreeMap<u64,
-//!   Row>`, the next key a `u64` count. A row is its title and `done`, a flipped `bool` (a
+//!   Row>`, the next key a `u64` count. A row is its words and `done`, a flipped `bool` (a
 //!   count read only as whether it is odd); `deleted` (`remove.events.len > 0`, a count read
 //!   only as whether it is above 0) is a flag that never goes back, read only by the walk of
 //!   the row and by `kept`'s test, which keeps the rows it is not set on: a row is dropped once
@@ -150,7 +150,7 @@ impl<F: FnMut(Out)> Outputs for F {
 /// A row that can still be shown.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Row {
-    pub title: String,
+    pub words: String,
     pub done: bool,
 }
 
@@ -170,7 +170,7 @@ fn row_html(k: u64, row: &Row) -> String {
     format!(
         "<li data-key=\"{k}\"><input{} data-at=\"todos.rows.{k}.done_box\" type=\"checkbox\">{}<button data-at=\"todos.rows.{k}.remove\">×</button></li>",
         if row.done { " checked" } else { "" },
-        Escaped(&row.title)
+        Escaped(&row.words)
     )
 }
 
@@ -203,7 +203,7 @@ impl App {
             In::TitleBox(k) => {
                 if k.key == "Enter" {
                     let n = self.todos_rows_made;
-                    self.todos_rows.insert(n, Row { title: k.target.value, done: false });
+                    self.todos_rows.insert(n, Row { words: k.target.value, done: false });
                     self.todos_rows_made += 1;
                     // the newest key is the greatest: the row goes in after every row there
                     let mut at = TODOS_ROWS.to_vec();
@@ -357,7 +357,7 @@ mod scenarios {
         let mut app = App::new();
         let (at, e) = reported(listen, r#"{"at":["title_box"],"type":"KeyDown","fields":{"key":"Enter","target.value":"tea"}}"#).unwrap();
         sent(&mut app, &at, e);
-        assert_eq!(app.todos_rows[&0].title, "tea");
+        assert_eq!(app.todos_rows[&0].words, "tea");
         let (at, e) = reported(listen, r#"{"at":["todos","rows",0,"done_box"],"type":"Change","fields":{}}"#).unwrap();
         sent(&mut app, &at, e);
         assert!(app.todos_rows[&0].done);
