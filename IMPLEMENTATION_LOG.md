@@ -8868,3 +8868,83 @@ text's box at desktop and phone width, a list of texts' rows) all pass, as do `p
 `incremental.mjs` (the steps the runner reports, `["result"]` for `["is-empty", "int",
 "result"]`) fail at the same places on a build of `book-implementation-wip` alone: not this
 branch's. The other browser suites and the full tiers were not run.
+
+## 2026-12-02 — The evaluator's cost: by design (branch `eval-speed`; DESIGN_OPTIMIZER §12)
+
+The designer: "the efficiency is still way way off what it needs to be." Twelve rounds of
+local fixes each found one cliff; this round measured the structure first and wrote the design
+(DESIGN_OPTIMIZER §12, "The evaluator's cost: by design"), then built the parts that pay
+without the rewrite. No definition's meaning changed and no library field is answered
+natively.
+
+**Diagnosis** (release `textbench` with frame pointers, `perf`, and counters of each kind of
+work added for the measurement and taken out again; numbers per token at 10,000 chars of the
+prelude, about 1,560 tokens): 3,070 steps, 290 structs made (120 braces, 100 meets of two
+structs, 67 fresh copies of a definition read as a set), 390 fields worked out and 690 found
+kept, 94 twin keys of which 3% are ever found again, 78 structs checked field by field, 650
+meets and 350 fits going the long way, 780 names looked up by spelling, 480 scopes pushed.
+**A step costs about 2,700 instructions** (56.8 G over 21.2 M steps at 30,000 chars); an
+interpreter spends 20–50 on a node. A use of a definition (`(D: { … }).f`) takes about 21–25
+steps where an interpreter takes about 6. So the gap is 4–5 times the steps times 50–100 times
+the cost of a step, with no function above 6% of the time and the C library a quarter of the
+cycles (allocation about 10%, `memcmp` of names about 8%). Memory is structs kept alive by the
+scopes and memos of the steps that made them (202 K alive at 30,000 chars, about 1.4 KB each;
+terms: 772): it grows with the work, not with the data. The suspicion (known lists checked
+by walking them) was half right: a list's check against `List` is kept since `folds-fix` (3 K
+made, 25.6 K found at 10,000 chars), but the spread `[..^toks, t]` was stepped as the walk it
+is short for at every token (`n²/2` member steps a statement, 5% of the instructions), and the
+general meets of known scalars and structs with their declared sets are 21% of all steps.
+
+**Built** (each measured alone first, on 30,000 chars at c2831329, user instructions):
+
+1. *A spread of known lists is its members in turn* (`listsets.rs`, `members_in_turn`): in the
+   plain way, every part one value or a list kept as its members (or a view of one) and every
+   member one value, the walk's value is the members side by side, made without stepping the
+   walk. 55.6 → 52.8 G.
+2. *Meets decided at once* (`Ev::meet`): anything with `_` is itself (every check of the long
+   way passes `_` by); a known scalar with `Nat`, `Int`, `Str`, `Rational` or a keyword set is
+   the long way's first `fits` check; a list kept as its members with `List` is itself; the
+   chars of a text with `[Str; _]` are themselves (`Ev::chars_in_any_texts`, shared with
+   `fits_list_forms`). 53.9 → 52.8 G for the first two; the last two measured with the rest.
+3. *The texts that begin with a text asked whether they are one text* (`Ev::fits`, a
+   `Regex` whose `begins` is known against a known text): some of them exactly when the text
+   begins with the prefix, never all; the lexer asks this of each symbol of `LexemeSymbol` for
+   each prefix. 52.7 → 52.2 G parsing, 29.0 → 28.4 G lexing 60,000 chars.
+4. Tried and dropped: a known text in a regex decided before `fits`' other checks (0.1%).
+
+**Measured after merging book-implementation-wip at f7f5790e** (`operators-c`, `operators-fix`;
+the prelude's text is now 304 statements), release, capped, "before" the same base without
+this branch's three source files:
+
+| | before | after |
+| --- | --- | --- |
+| `parse.graph` on the whole prelude | 28.1 s, 350 G instructions, 100.1 M steps, heap 1,826 MB, RSS 1,915 MB | 25.1 s, 302 G (−14%), 71.3 M steps (−29%), heap 1,603 MB, RSS 1,802 MB |
+| parse 30,000 chars | 5.53 s, 74.5 G | 5.25 s, 69.9 G (−6%) |
+| lex 60,000 chars (`lex.graph`, 14,017 tokens) | 2.00 s, 29.0 G | 1.93 s, 27.7 G (−4%) |
+| `cargo graph lint` of `x: 1 + 2;` | 7.2 ms, 83 M | 7.0 ms, 83 M |
+| the same with `include "html.graph"` | 112 ms, 1,430 M | 110 ms, 1,414 M |
+| `cargo graph lint` of TodoMVC (`graph-web/examples/todomvc.graph`) | 0.99 s, 13.83 G | 0.99 s, 13.74 G |
+
+Against the brief's targets (prelude under 1 s and 100 MB; html under 20 ms; TodoMVC under
+100 ms) none is reached, and no set of local fixes will reach them: DESIGN_OPTIMIZER §12.4
+plans the rewrite of the core step (names resolved once, structs with slots, expressions
+compiled once, one struct a use, facts by construction, checks and twins where they decide,
+an arena and known structs that let go of their scopes), with the expected gain and the risk
+of each, A to J.
+
+**The ceiling** (`parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`): the
+prelude's parse within 80 M steps (71.3 M now; the count is the same on every machine and
+build) and 60 s (the debug test reads it in 14.5 s).
+
+**For `operators-c` and `rules-d`**: this branch touches `Ev::meet`, `Ev::fits` (their quick
+paths at the top), `lists.rs` (`chars_in_any_texts`, out of `fits_list_forms`) and
+`listsets.rs` (`concat_walk`, `members_in_turn`); none of opfields.rs, rules.rs or the
+operators' reading.
+
+Tests run (after the merge, debug, capped): graph-compiler lib (67) and `sections` (834), the
+slow `parse_graph_reads_the_prelude_within_its_cost` (14.5 s), `parse_graph_reads_itself`
+(53 s), `parse_graph_coverage` (347 s), `tooling::slow::names_coverage` (152 s); graph `all`
+filtered `book_examples event optimizer` (177) and `rust` (180); graph-html with the slow
+ones (21 + 49; its three doc examples marked `ignore` do not compile under
+`--include-ignored`, as before); graph-codegen `targets` (132); cargo-graph `targets_compare
+examples` (64); graph-web `todomvc notebook inspect` (34). Not run: the full tiers.

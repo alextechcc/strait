@@ -282,7 +282,7 @@ mod slow {
     /// `parse.graph` that makes it cost more than the ceiling fails here; one that makes it
     /// cost less lowers the ceiling (IMPLEMENTATION_LOG, "The evaluator's cost: by design").
     /// Measured on branch `eval-speed`: 71.3 million steps (100.1 million before it); the time
-    /// ceiling is about four times the debug build's on an idle machine.
+    /// ceiling is about four times the debug test's 14.5 s.
     #[test]
     #[ignore = "slow: the full tier"]
     fn parse_graph_reads_the_prelude_within_its_cost() {
@@ -290,7 +290,7 @@ mod slow {
             return;
         }
         const MAX_STEPS: &str = "80000000";
-        const MAX_SECONDS: u64 = 240;
+        const MAX_SECONDS: u64 = 60;
         std::env::set_var("GRAPH_MAX_STEPS", MAX_STEPS);
         for (k, v) in [("GRAPH_MAX_TERMS", "40000000"), ("GRAPH_MAX_STRUCTS", "40000000")] {
             std::env::set_var(k, v);

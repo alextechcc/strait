@@ -1028,6 +1028,28 @@ one-line program: 50 → 7 ms release, 150 → 9 ms debug. Left:
 - **The rest of a cold compile** (tiny, release, 6.9 ms): unpacking the library 2–3 ms (half
   of it allocating the tree), the process and the evaluator's tables the rest.
 
+## The evaluator's cost: the rewrite of the core step (branch `eval-speed`, 2026-12-02)
+
+Measured and designed in DESIGN_OPTIMIZER §12: a step costs about 2,700 instructions and a use
+of a definition about 21–25 steps; the targets (the prelude's parse under 1 s and 100 MB,
+`include "html.graph"` under 20 ms, TodoMVC's lint under 100 ms) need both cut, which no local
+fix does. Built on `eval-speed`: spreads of known lists, meets with `_`, scalar sets, `List`
+and `[Str; _]` decided at once, prefix sets against one text (the prelude's parse 100.1 → 71.3
+M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
+
+1. Shapes and slots: names resolved once where written (A), structs with slot vectors (B),
+   interned field names (J).
+2. Expressions compiled to closures once a literal is used (G), falling back to `eval` where a
+   value is a set of many.
+3. One struct a use of a definition (C), facts by construction for declared sets (D), struct
+   checks and twin keys only where they decide something (E), the plain way's bookkeeping
+   decided once a request (F).
+4. An arena per request and known structs that let go of their scopes (I), numbers in `i64`
+   outside an `Rc` (H).
+
+Each stage lowers the ceiling of `parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`
+(80 M steps now).
+
 ## Texts and the evaluator's speed (branch `text-speed`, 2026-11-28) — what is left
 
 Built: texts as Rust `str` with `chars` as views, the six text structs as Rust's `str`

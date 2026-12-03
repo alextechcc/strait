@@ -831,11 +831,19 @@ evaluator's cost: by design"):
   (or a view of one) and every member one value (a scalar, a struct, a list of such), the walk
   the spread is short for gives each member as it is, so its value is those members side by
   side, made without stepping the walk. Otherwise the walk is worked out as before.
-- *Anything met with `_` is itself, and a known scalar met with a set of scalars is decided at
-  once* (`Ev::meet`): every check of the long way passes `_` by and its last arm gives the other
-  side; a number or text with `Nat`, `Int`, `Str` is the long way's `fits` first check.
+- *Anything met with `_` is itself, a known scalar met with a set of scalars, a list kept as
+  its members met with `List` and the chars of a text met with `[Str; _]` are decided at once*
+  (`Ev::meet`): every check of the long way passes `_` by and its last arm gives the other
+  side; a number or text with `Nat`, `Int`, `Str` is the long way's `fits` first check; the
+  last two are facts by construction (D) for the two sets every step of `parse.graph` meets.
 - *The texts that begin with a text asked whether they are one text* (`Ev::fits`): never all of
   them, some exactly when that text begins with the prefix (the lexer's `f"{p}{Str}" is
   LexemeSymbol`, asked of each symbol).
 - *A ceiling on the prelude's parse* (`slow::parse_graph_reads_the_prelude_within_its_cost`):
-  steps and seconds.
+  80 million steps and 60 s (the debug test: 14.5 s).
+
+Together (after merging `operators-c`): the whole prelude's parse 28.1 → 25.1 s release, 350 →
+302 G instructions, 100.1 → 71.3 M steps, heap 1.83 → 1.60 GB; lexing 60,000 chars 29.0 → 27.7
+G; TodoMVC's lint and `html.graph`'s check about 1% (their cost is the check of each
+definition and the lowering, §12.1's per-step cost, not these meets). As expected from §12.1:
+local fixes take the steps down and leave the cost of a step; the targets need §12.4.
