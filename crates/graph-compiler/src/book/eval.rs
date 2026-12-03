@@ -561,6 +561,10 @@ pub struct Ev {
     /// Each struct value needed so far that has a key, by its key, with the values the key
     /// names kept alive (`twins.rs`).
     pub twins: super::val::FastMap<super::twins::SKey, super::twins::Held>,
+    /// How often each definition's values were keyed and found again (`twins.rs`,
+    /// `TwinCount`), by its first literal; and whether each literal writes an `id`.
+    pub twin_counts: super::val::FastMap<usize, super::twins::TwinCount>,
+    pub lit_ids: super::val::FastMap<usize, bool>,
     /// What a struct set's statements say of one field, kept for the next value asked whether
     /// it is in the set, where they read nothing of the value (`fits_struct`): by the set, the
     /// field and the way to read; the set held weakly, so an entry answers only while it lives.
@@ -1089,6 +1093,8 @@ impl Ev {
             checking_structs: Vec::new(),
             made: Made::default(),
             twins: Default::default(),
+            twin_counts: Default::default(),
+            lit_ids: Default::default(),
             set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
             collect_nodes: 0,

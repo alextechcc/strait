@@ -151,6 +151,15 @@ impl Ev {
             return Ok(sv);
         }
         sv.keyed.set(true);
+        // (a definition whose values are rarely met again is keyed only now and then: a key
+        // only saves work, and a definition met again is keyed again from its next hit,
+        // `TwinCount`)
+        let def = self.twin_def(&sv);
+        if let Some(d) = def {
+            if !self.twin_counts.entry(d).or_default().keys() {
+                return Ok(sv);
+            }
+        }
         // (what the key reads is what the value is; the one who needs it reads its fields
         // after, and notes then what they read: `vol.rs`)
         self.vol_push();
@@ -181,6 +190,9 @@ impl Ev {
                 || t.memo.borrow().values().any(|s| matches!(s, Slot::Busy));
             let still = !busy && (!self.vol_on() || self.twin_still(&t, span));
             if still {
+                if let Some(d) = def {
+                    self.twin_counts.entry(d).or_default().hit();
+                }
                 let t = t.clone();
                 *sv.twin.borrow_mut() = Some(t.clone());
                 super::eval::profile_struct("TW-hit", &sv);
@@ -205,6 +217,46 @@ impl Ev {
         prune_dead(&mut self.twins, Held::alive, &mut mark);
         self.cache_marks[3] = mark;
         Ok(sv)
+    }
+
+    /// The definition whose keys `twin_counts` counts for `sv` (its first literal), when its
+    /// keys may be made only now and then: in the plain way of working out known values
+    /// (`tail_mode`), and for a struct none of whose literals writes an `id` (a value used
+    /// for its twin is that value's thing, `id_anchor`). `None`: always keyed.
+    fn twin_def(&mut self, sv: &StructV) -> Option<usize> {
+        if !self.tail_mode() || sv.place.borrow().is_some() {
+            return None;
+        }
+        let mut first = None;
+        for p in &sv.pieces {
+            if let Piece::Lit { lit, .. } = p {
+                if self.lit_writes_id(lit) {
+                    return None;
+                }
+                first.get_or_insert(lit.key);
+            }
+        }
+        first
+    }
+
+    /// Whether a literal writes `id` anywhere in it (kept by the literal).
+    fn lit_writes_id(&mut self, lit: &Lit) -> bool {
+        if let Some(&b) = self.lit_ids.get(&lit.key) {
+            return b;
+        }
+        let mut any = false;
+        let mut see = |e: &graph_syntax::book::Expr| any |= matches!(e.kind, graph_syntax::book::ExprKind::Id { .. });
+        for st in lit.stmts.iter().chain(lit.conds.iter()).chain(lit.whole.iter()) {
+            st.each_expr(&mut see);
+        }
+        for c in &lit.copies {
+            c.each(&mut see);
+        }
+        for r in &lit.rules {
+            r.each_expr(&mut see);
+        }
+        self.lit_ids.insert(lit.key, any);
+        any
     }
 
     fn struct_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<(SKey, Vec<V>)> {
@@ -471,5 +523,41 @@ impl SKey {
     /// How many value keys this key is made of (`GRAPH_ALIVE_REPORT`).
     pub fn weight(&self) -> usize {
         self.parts.len() + self.values.iter().map(VKey::weight).sum::<usize>()
+    }
+}
+
+/// How often the values of one definition were keyed and found again (`Ev::twin_counts`): a
+/// definition is keyed every time for its first `TWIN_TRIAL` keys and while at least one key
+/// in `TWIN_RATE` is found again; below that, one value in `TWIN_EVERY` is keyed, so that a
+/// definition whose values begin to be met again is found to be at its next hit.
+#[derive(Default)]
+pub struct TwinCount {
+    made: u32,
+    hits: u32,
+    skipped: u32,
+}
+
+const TWIN_TRIAL: u32 = 64;
+const TWIN_RATE: u32 = 32;
+const TWIN_EVERY: u32 = 16;
+
+impl TwinCount {
+    /// Whether the next value is keyed (counted when it is).
+    fn keys(&mut self) -> bool {
+        let keyed = self.made < TWIN_TRIAL || self.hits.saturating_mul(TWIN_RATE) >= self.made || self.skipped + 1 >= TWIN_EVERY;
+        if keyed {
+            self.made = self.made.saturating_add(1);
+            self.skipped = 0;
+        } else {
+            self.skipped += 1;
+        }
+        keyed
+    }
+    /// A value was found again: every value is keyed again until the rate falls.
+    fn hit(&mut self) {
+        self.hits = self.hits.saturating_add(1);
+        // (a definition found again after a long time without: counted from here, with room
+        // for as many keys again before its rate falls below `TWIN_RATE`)
+        self.made = self.made.min(self.hits.saturating_mul(TWIN_RATE / 2));
     }
 }
