@@ -226,6 +226,9 @@ pub struct Ev {
     /// place: the same set wherever it is worked out, so worked out once (`None`: it reads a
     /// name of the place it is written).
     pub same_sets: HashMap<usize, Option<V>>,
+    /// Sets written with names of the library and of the language, by where they are written
+    /// (`kept_set`); `None` for one that is not such a set.
+    pub kept_sets: FastMap<usize, Option<V>>,
     /// The literals of the library's `Cons` and `Empty`, what makes a struct a list, found once
     /// (`list_makers`).
     pub list_shape_keys: Option<Rc<Vec<usize>>>,
@@ -677,6 +680,31 @@ struct TailSet {
 
 /// A set made only of sets written out (no value not known, no choice, nothing worked out a
 /// member at a time): the same wherever it is made.
+/// Whether an expression is a set written only with names, literals, `_`, `never`, `|` and
+/// `[S; _]` (`Ev::kept_set`).
+pub(crate) fn set_form(e: &ast::Expr) -> bool {
+    use ast::ExprKind as K;
+    match &e.kind {
+        K::Name(_) | K::Any | K::Never | K::Bool(_) | K::Text(_) | K::Regex(_) | K::Repeat { .. } => true,
+        // (a number with a suffix is made by the maker the file it is written in sees)
+        K::Number(n) => n.suffix.is_none(),
+        K::Binary { op: ast::BinOp::Either, left, right, .. } => set_form(left) && set_form(right),
+        _ => false,
+    }
+}
+
+/// Whether a set may be kept and given again (`Ev::kept_set`): no term, nothing worked out a
+/// member at a time; a struct only where `refreshed` makes it new.
+fn keepable_set(v: &V) -> bool {
+    match v {
+        V::Never | V::Any | V::Ty(_) | V::Num(_) | V::Regex(_) => true,
+        V::Val(x) => !matches!(x, Value::Map(_)),
+        V::Cmp(_, x) => keepable_set(x),
+        V::Union(xs) => xs.iter().all(keepable_set),
+        _ => false,
+    }
+}
+
 fn pure_set(v: &V) -> bool {
     match v {
         V::Never | V::Any | V::Val(_) | V::Ty(_) | V::Num(_) | V::Regex(_) | V::Struct(_) | V::Rec(_) => true,
@@ -1087,6 +1115,7 @@ impl Ev {
             regex_cache: FastMap::default(),
             texts_as_written: false,
             same_sets: HashMap::default(),
+            kept_sets: FastMap::default(),
             list_shape_keys: None,
             tail_here: false,
             may_tail: false,
@@ -2666,12 +2695,70 @@ impl Ev {
             ast::ExprKind::Struct { entries } => {
                 self.make_struct(e, entries, env, Some(group.clone()))
             }
+            _ if set_form(e) => self.kept_set(e, env),
             _ => {
                 self.tail_here = tail;
                 self.eval(e, env)
             }
         }
     }
+
+    /// The value of `e`, a set written with names of the library and of the language,
+    /// literals, `|` and `[S; _]` (`set_form`): the same wherever it is written, so worked out
+    /// once where it is written and kept (as `[S; _]` is, `same_sets`), each use given that
+    /// value (a struct in it as a new value of the same definition, as reading the name gives
+    /// one, `top_ref`). Not kept while only sets are asked (`declare`), nor for tooling's
+    /// notes of what each name is (`uses`).
+    pub(crate) fn kept_set(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+        if self.declare != 0 || self.uses.is_some() || self.export_reads.is_some() || self.ins.is_some() {
+            return self.eval(e, env);
+        }
+        let key = e as *const ast::Expr as usize;
+        if let ast::ExprKind::Repeat { .. } = e.kind {
+            if let Some(Some(v)) = self.same_sets.get(&key) {
+                return Ok(v.clone());
+            }
+            return self.eval(e, env);
+        }
+        match self.kept_sets.get(&key) {
+            Some(Some(v)) => {
+                let v = v.clone();
+                // (a name's value as reading the name gives it, `top_ref`)
+                return Ok(match e.kind {
+                    ast::ExprKind::Name(_) => self.top_ref(v),
+                    _ => v,
+                });
+            }
+            Some(None) => return self.eval(e, env),
+            None => {}
+        }
+        let global = super::strict::free_names(e).iter().all(|n| {
+            let name = ast::Name { name: Sym::from(n.clone()), span: e.span };
+            let mut narrowed = None;
+            let m = self.meaning_narrowed(&name, env, 0, &mut narrowed);
+            narrowed.is_none()
+                && match m {
+                    Meaning::Def { i, .. } => self.defs[i].lib,
+                    // (a set of the language; not a value the host gives by name)
+                    Meaning::Outside => self.builtin(n).is_some(),
+                    _ => false,
+                }
+        });
+        let v = self.eval(e, env)?;
+        if self.keeps() {
+            // (a name's value as the name's definition holds it, given again through `top_ref`;
+            // any other set only when it holds no struct: a set holding structs is made anew
+            // each time, and its parts told apart by where they are kept, `is_every_list`)
+            let kept = (global && match e.kind {
+                ast::ExprKind::Name(_) => !matches!(v, V::Lazy(_) | V::Gen(..) | V::Map(_) | V::Listed(_)),
+                _ => keepable_set(&v),
+            })
+            .then(|| v.clone());
+            self.kept_sets.insert(key, kept);
+        }
+        Ok(v)
+    }
+
 
     /// `A: B` (section 3, "Combining"): `B` refines `A`. The value is what is in both; when
     /// both are structs, the value keeps which of its pieces came from which side, so that a

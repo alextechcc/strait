@@ -79,7 +79,7 @@ impl Ev {
         let P::Within { pattern, set } = &p.kind else {
             unreachable!("`within_set` is asked of a pattern `p: set`")
         };
-        let s = self.eval(set, env)?;
+        let s = if super::eval::set_form(set) { self.kept_set(set, env)? } else { self.eval(set, env)? };
         let mut s = self.as_pattern(s);
         let mut pattern: &ast::Pattern = pattern;
         let mut sets: Vec<&ast::Expr> = vec![set];
@@ -1477,6 +1477,9 @@ impl Ev {
                 }
             };
             return self.eval(&inner, env);
+        }
+        if super::eval::set_form(e) {
+            return self.kept_set(e, env);
         }
         self.eval(e, env)
     }
