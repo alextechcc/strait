@@ -11,6 +11,7 @@ const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });
 const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
 const page = await ctx.newPage();
+page.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());  // (leaving with unsaved changes: go)
 const errors = []; page.on("pageerror", e => errors.push(e.message));
 await page.goto(base + "/"); await page.waitForSelector(".cell .cm-content");
 await page.selectOption("#panels", "-reset"); await page.waitForTimeout(400);
@@ -60,6 +61,7 @@ check(errors.length === 0, `no errors ${JSON.stringify(errors)}`);
 // a phone: the panes are tabs of one group, and are not dragged
 const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
 const pp = await phone.newPage();
+pp.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());  // (leaving with unsaved changes: go)
 await pp.goto(base + "/"); await pp.waitForSelector(".cell .cm-content");
 check((await pp.locator("#work .dv-groupview").count()) === 1, "a phone has one group of tabs");
 await pp.locator("#work .dv-tab", { hasText: "Graph" }).first().click(); await pp.waitForTimeout(300);

@@ -37,15 +37,18 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   yet"); the tree-sitter grammar not run through the CLI.
 - [~] **One read, the member at a key** (139): `x.name` / `x[k]`; members given by a rule over
   any set of keys (`{ k: BODY for k in S }`); computations as members (`a.plus[b]`,
-  `text.replace[{ … }]`); operators as reads (`a + b` is `a.add[b]`); no `.value`
+  `text.replace[{ … }]`); operators as reads (option C: `a * b` is `operators.mul[{ left: a, right: b }]`); no `.value`
   convention. Evaluator first (members keyed by any set, kept per key), then the library
   and programs migrated. After 137. Branch `member-reads`: the evaluator built (rules over
   any set of keys, `x[k]` at any key, `None` for a key no rule is about, sets of keys, each
   rule's members kept per key; book page "Members at a key"; IMPLEMENTATION_LOG). Branch
   `member-reads-2`: a rule that reads itself at keys from Rust is a `fn` that recurses, given
-  the set the rule states (`rule_answers.rs`). Left: the operators as reads (waits on the
-  designer: question 139's three points for step 2), and the library's `(x: { … }).value`
-  reads (TODO, "Question 139: what is left").
+  the set the rule states (`rule_answers.rs`). Branch `operators-c`: the operators as reads,
+  one table per operator keyed by both sides, a library adding rules with a path statement
+  (`operators.mul: { … }`), which now narrows the name it starts at wherever it is written;
+  units, `Money`, `Vec2`, the families and `equal_by_fields` (146) rewritten. Left: the
+  library's `(x: { … }).value` reads, and the operators' `impl` for a pair Rust gives whole
+  (TODO, "Question 139: what is left").
 - [ ] **Defaults** (`Defaulted: { default }`, narrowed with `:`; a short operator later):
   components narrowed (`save: btn: { color: "primary" }`) instead of copied, no `is`
   conditions. To write up as its own question (138 on the f-string branch is taken).

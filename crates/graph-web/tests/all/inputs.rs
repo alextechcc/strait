@@ -262,6 +262,25 @@ fn a_text_typed_into_a_str_input_is_that_text() {
     assert_eq!(value_of(&t, "scale"), "2.5f64");
 }
 
+/// A text with new lines in it (the Inputs pane's text box takes Enter as a new line) is given
+/// as typed: `"a\nb"` is three characters, two lines.
+#[test]
+fn a_text_given_with_new_lines_is_that_text() {
+    let app = app();
+    let mut sid = None;
+    let program = r#"input: Str;
+n: input.len;
+lines: (split: { text: input, by: "\n" }).parts.len;"#;
+    let cells = json!([{ "id": "a", "code": program }]).to_string();
+    let r = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    let t = tree(&app, &mut sid, json!([["input", "a\nb", "Str"]]));
+    assert!(t["refused"].is_null(), "{}", t["refused"]);
+    assert_eq!(t["inputs"]["input"]["given"], "\"a\\nb\"");
+    assert_eq!(value_of(&t, "n"), "3");
+    assert_eq!(value_of(&t, "lines"), "2");
+}
+
 #[test]
 fn the_values_given_back_are_only_those_given() {
     let app = app();

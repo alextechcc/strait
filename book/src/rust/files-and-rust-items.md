@@ -6,8 +6,11 @@ How a program is split into files and uses Rust's items, and what Rust sees of i
 - `include "file";` makes a file's names usable here. The file is a scope of its own
   ([Where a name is looked for](../names/where-a-name-is-looked-for.md)): its names are looked for in itself, in the files it includes and in the
   library, never in the file that includes it. A statement here about one of its names
-  makes a new name, which hides the included one here only, so a program cannot add a piece
-  to an included definition; to extend one, make a new name: `MyQuantity: Quantity: { … }`.
+  makes a new name, which hides the included one here only; to extend one under a name of
+  your own, make a new name: `MyQuantity: Quantity: { … }`. A path is different: `a.b: X`
+  makes no name, so it is one more piece of the `a` it finds, an included one or the
+  prelude's, for the whole program ([Conditions](../set-operations/conditions.md)). That is how
+  a library adds rules to the prelude's operator tables: `operators.mul: { … }`.
 - `include "file" as geo;` makes the file's statements one struct named `geo`, so
   `geo.area` is its `area`. Its braces do not see the including file's names either.
 - `include ["shapes.graph", "shapes.tuning.graph"];` reads the files as one file: one scope

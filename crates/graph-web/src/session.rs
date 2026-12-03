@@ -160,6 +160,9 @@ pub struct App {
     pub(crate) jobs: std::sync::atomic::AtomicU64,
     /// Where the language's tools keep the library's outline (`tools.rs`).
     pub(crate) tools: crate::tools::Tools,
+    /// The notebooks folder the page opens and saves `.notebook` files in (`files.rs`);
+    /// `None`: none (the file routes say so).
+    pub(crate) notebooks: Option<Arc<crate::files::Notebooks>>,
 }
 
 /// A worker's answer (`{"ok": …}` or `{"error": …}`), from one that ended well (`ended_well`).
@@ -233,7 +236,14 @@ impl App {
             warm: Mutex::new(Vec::new()),
             jobs: std::sync::atomic::AtomicU64::new(0),
             tools: crate::tools::Tools::new(),
+            notebooks: None,
         }
+    }
+
+    /// The same app, opening and saving notebooks in this folder (`files.rs`).
+    pub fn with_notebooks(mut self, folder: crate::files::Notebooks) -> App {
+        self.notebooks = Some(Arc::new(folder));
+        self
     }
 
     /// The same app, building its runner cells in `dir`, within `limits`.

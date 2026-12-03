@@ -1,13 +1,13 @@
 # Literals
 
-Operators, texts with holes and numbers written out are all the same: a short way to
-narrow a definition with some data and read its `value`. Nothing in this page adds a way of
-using values. It says what each piece of notation is short for.
+Operators, texts with holes and numbers written out are all the same: a short way to read
+a definition with some data. Nothing in this page adds a way of using values. It says what
+each piece of notation is short for.
 
 | Written | Short for |
 | --- | --- |
-| `a * b` | `((a.mul \| b.mul): { left: a, right: b }).value` |
-| `-x` | `(x.neg: { of: x }).value` |
+| `a * b` | `operators.mul[{ left: a, right: b }]` |
+| `-x` | `operators.neg[{ of: x }]` |
 | `f"{n} of {total}"` | `Template: { template: "{} of {}", values: [n, total] }`, a `Str` |
 | `1.5` | `(numeral: { text: "1.5" }).value` |
 | `5km` | `(km: { text: "5" }).value`, `km` being the maker whose `suffix` is `"km"` |

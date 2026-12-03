@@ -1,20 +1,23 @@
-//! Operators read from fields (book section 9): `+ - * / %` read `add sub mul div rem` of the
-//! values on both sides, `==` reads `eq`, and `< <= > >=` read `cmp`. `a * b` is short for
-//! `((a.mul | b.mul): { left: a, right: b }).value`:
+//! Operators read from the prelude's tables (book section 9; OPEN_QUESTIONS 139, option C):
+//! `a * b` is `operators.mul[{ left: a, right: b }]`, the member of the table `mul` at the
+//! pair, and `-x` is `operators.neg[{ of: x }]`; `==` reads `operators.eq`, and `< <= > >=` read
+//! `operators.cmp`. A table is a struct of rules, each about a set of pairs; a file adds rules
+//! with a statement about the table (`operators.mul: { … }`, a piece of the prelude's
+//! `operators`, `eval.rs`, `compute_def`).
 //!
-//! - a side whose operator has no value for the pair (its `match` reaches `_ => never`, or
-//!   its answer is a struct with no value) is an empty part of the union, so it leaves nothing;
-//! - neither side has a value: `never`;
-//! - one side has a value: that value;
-//! - both sides have the same operator (two numbers, two quantities): it is one thing
-//!   (section 1), worked out once;
-//! - two different operators both have a value: either of them, `x | y`.
+//! - one rule about the pair: its member there;
+//! - two rules about it: both answer, so the answer is in both (they meet);
+//! - no rule: no value (`never`), the reason kept for the name's error;
+//! - a pair some of whose values a rule is about, decided as the program runs: that rule's
+//!   member where it is.
 //!
-//! Numbers, texts, Bools, lists and tags have some of these fields already (sections 9 and
-//! 10): the compiler provides them. A number's `mul` knows two numbers and has no value for
-//! any other pair, and so on. Their answers are worked out here directly, so arithmetic on
-//! numbers known while compiling is folded then. Reading such a field by name (`2.mul`)
-//! gives a struct that answers in the same way.
+//! The prelude's rules over two numbers, two values of one kind compared, and an id beside
+//! anything are the language's own: their answers cannot be written in terms of anything
+//! simpler, so they are worked out here directly, and arithmetic on numbers known while
+//! compiling is folded then. A rule a file adds about such a pair is met with that answer
+//! (`provided_and_added`). Floats known while compiling are answered by the prelude's rules over
+//! `FloatPair` as written; floats that arrive, by Rust's own arithmetic, which a test checks
+//! agrees with them (`floats.rs`).
 
 use super::eval::{err, unsupported, DefState, Ev, R};
 use super::ops::{may_be_non_number, set_nk, NK};
@@ -42,8 +45,6 @@ pub fn is_library_tag(name: &str) -> bool {
     NAMES.with(|n| n.iter().any(|x| x == name))
 }
 
-/// The operator fields (section 10: "the exception that is not one").
-pub const OP_FIELDS: [&str; 8] = ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp"];
 
 /// What kind of value a side of an operator is, for which fields it has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -178,56 +179,48 @@ impl Ev {
             Side::Tag => "an id",
             Side::List => "a list",
             Side::Fields => "a struct",
-            Side::Unknown => {
-                let _ = v;
-                "a value"
-            }
+            Side::Unknown => "a value",
         };
-        // what is written instead, for the habits of other languages
-        let instead = match (side, name) {
-            (Side::Text, "add") => ". Texts are put together in a text with holes, `f\"{a}{b}\"`, or with the library's `join` (section 10)",
-            (Side::Text, "mul") => ". A text written out several times is `(join: { parts: [s; 3], by: \"\" }).text` (section 10)",
-            (Side::List, "add") => ". Two lists one after the other are `[..xs, ..ys]` (section 4)",
-            (Side::Bool, "add" | "mul") => ". Bools are combined with `and`, `or` and `not` (section 2)",
-            (Side::Fields, "eq") => ". A struct has no `eq` until it gives one: narrow it with the library's `EqualByFields`, or ask `(same: { a, b }).value` (sections 9 and 10)",
-            (Side::Fields, "neg") => ". A struct has no `neg` until it gives one, `neg: { of: _, value: … }` (section 9)",
-            (Side::Fields, "cmp") => ". A struct has no `cmp` until it gives one: narrow it with the library's `OrderedByFields` (section 9)",
-            _ => "",
-        };
-        let sym = match name {
-            "add" => "+",
-            "sub" => "-",
-            "mul" => "*",
-            "div" => "/",
-            "rem" => "%",
-            "eq" => "==",
-            "cmp" => "<",
-            "neg" => "-",
-            _ => "",
-        };
+        let sym = op_symbol(name);
+        let sym = if name == "cmp" { "<" } else if name == "neg" { "-" } else { sym };
         let op = if sym.is_empty() { "this operator".to_string() } else { format!("`{sym}`") };
         // the value itself, when it is one that can be written
         let which = match self.short_value(v) {
-            Some(t) if side != Side::Unknown => format!("`{t}`, {what},"),
+            Some(t) if side != Side::Unknown => format!("`{t}`, {what}"),
             Some(t) => format!("`{t}`"),
             None => what.to_string(),
+        };
+        let about = if side != Side::Unknown && self.short_value(v).is_some() {
+            "is about it"
+        } else {
+            "is about every value of its set"
         };
         let e = super::Error::new(
             "E-NO-FIELD",
             span,
             if name == "neg" {
-                format!("a minus sign cannot stand before {which} since some value of its set has no field `neg`")
+                format!("a minus sign cannot stand before {which}: no rule of `operators.neg` {about}")
             } else {
-                format!("{op} cannot work on {which} since some value of its set has no field `{name}`")
+                format!("{op} cannot work on {which}: no rule of `operators.{name}` {about}")
             },
         )
         .with_because(if name == "neg" {
-            "a minus sign reads the field `neg` of the value after it (section 9)".to_string()
+            "a minus sign reads the member of `operators.neg` at the value after it (section 9)".to_string()
         } else {
-            format!("{op} reads the field `{name}` of its sides, and both must be known to have it (section 9)")
+            format!("{op} reads the member of `operators.{name}` at its two sides, and a rule must be about every pair they may be (section 9)")
         })
-        .with_help(lower_first(instead.trim_start_matches(". ")));
+        .with_help(instead_text(side, side, name));
         Err(e)
+    }
+
+    /// `{ of: x }`: the key of `operators.neg` (a struct, so that a text is never read as a
+    /// field's name, as `x["name"]` is)
+    fn of_key(&self, x: &V) -> V {
+        V::Struct(StructV::new(
+            vec![Piece::Given { name: "of".into(), val: x.clone() }],
+            None,
+            &self.made,
+        ))
     }
 
     /// `{ left: a, right: b }`
@@ -482,22 +475,15 @@ impl Ev {
         best.map(|(_, n)| n).unwrap_or_else(|| "this struct".into())
     }
 
-    /// The result of an operator neither side has a value for: `never`, with the reason kept
-    /// for the message of the name it is written in (`r` has no value: neither side's `mul`
-    /// has a value for [DegreesC, Kilometres] …).
-    fn no_side_answers(&mut self, name: &str, a: &V, b: &V, reasons: usize) -> V {
+    /// The result of an operator whose table has no member at its pair: `never`, with the
+    /// reason kept for the message of the name it is written in (`r` has no value:
+    /// `operators.mul` has no rule for [DegreesC, Kilometres] …). `covered`: a rule is about
+    /// the pair, and its member there has no value (the reasons say why).
+    fn no_rule_answers(&mut self, name: &str, a: &V, b: &V, reasons: usize, covered: bool) -> V {
         if self.lenient == 0 {
             let why: Vec<String> = self.why_none.drain(reasons..).collect();
             let pair = self.pair_text(a, b);
-            let sym = match name {
-                "add" => "+",
-                "sub" => "-",
-                "mul" => "*",
-                "div" => "/",
-                "rem" => "%",
-                "eq" => "==",
-                _ => "",
-            };
+            let sym = op_symbol(name);
             // two plain values (numbers, texts, Bools) are written as the operator works on
             // them; structs are named in the pair
             let written = match (sym, a, b) {
@@ -508,11 +494,23 @@ impl Ev {
                 },
                 _ => String::new(),
             };
-            let mut text = format!("{written}neither side's `{name}` has a value for {pair}");
-            // each side's reason is a step of why (`mod.rs`, `because_lines`)
+            let mut text = if covered {
+                format!("{written}`operators.{name}` has no value for {pair}")
+            } else {
+                format!("{written}`operators.{name}` has no rule for {pair}")
+            };
+            // each reason is a step of why (`mod.rs`, `because_lines`)
             for w in why {
                 text.push('\n');
                 text.push_str(&w);
+            }
+            if !covered {
+                let (sa, sb) = (self.side(a), self.side(b));
+                let instead = instead_text(sa, sb, name);
+                if !instead.is_empty() {
+                    text.push('\n');
+                    text.push_str(&instead);
+                }
             }
             self.never_why = Some(text);
         } else {
@@ -521,10 +519,203 @@ impl Ev {
         V::Never
     }
 
+    /// The prelude's table of an operator (`operators.add`, …, `operators.cmp`): a struct of
+    /// rules keyed by the operator's sides (OPEN_QUESTIONS 139, option C), with every rule a
+    /// file adds by a statement about it.
+    fn operator_table(&mut self, name: &str, span: Span) -> R<Rc<StructV>> {
+        let Some(i) = self.lib_by_name.get("operators").copied() else {
+            return err("E-INTERNAL", span, "the prelude has no `operators`".to_string());
+        };
+        let ops = self.name_value(i)?;
+        let t = self.get_field(ops, name, span)?;
+        match self.need(t, span)? {
+            V::Struct(sv) => Ok(sv),
+            _ => err("E-INTERNAL", span, format!("the prelude's `operators.{name}` is no table of rules")),
+        }
+    }
+
+    /// `a op b` for a pair the language does not answer itself: the member of the
+    /// operator's table at `{ left: a, right: b }`.
+    pub(crate) fn pair_answer(&mut self, name: &str, a: &V, b: &V, span: Span) -> R<V> {
+        let key = self.left_right(a, b);
+        self.table_answer(name, key, a, Some(b), span)
+    }
+
+    /// The member of the operator's table `name` at `key` (`{ left: a, right: b }`, or the
+    /// value itself for `neg`): what each rule about the key writes, met where two are about
+    /// it, as a field written twice is. A key no rule is about has no member: the operator has
+    /// no value there (`never`, with the reason kept for the name's error), as before an
+    /// operator no side answered. A key some of whose values a rule is about, decided as the
+    /// program runs, has that rule's member where it is.
+    pub(crate) fn table_answer(&mut self, name: &str, key: V, a: &V, b: Option<&V>, span: Span) -> R<V> {
+        let table = self.operator_table(name, span)?;
+        let reasons = self.why_none.len();
+        let reached = self.reached_never.take();
+        let mut full: Option<V> = None;
+        let mut parts: Option<V> = None;
+        let mut rules_about = Vec::new();
+        for i in 0..table.pieces.len() {
+            let Piece::Rule(r) = &table.pieces[i] else { continue };
+            let r = r.clone();
+            let fit = self.fits(&key, &r.names, span)?;
+            let t = match fit {
+                Fit::No => continue,
+                Fit::Yes => self.rule_at_key(&r, key.clone(), &table, span)?,
+                Fit::Partly => {
+                    let at = self.meet(key.clone(), r.names.clone(), span)?;
+                    self.rule_at_key(&r, at, &table, span)?
+                }
+                Fit::Test(c) => {
+                    let at = self.meet(key.clone(), r.names.clone(), span)?;
+                    let t = self.rule_at_key(&r, at, &table, span)?;
+                    super::eval::guard(c, t)
+                }
+            };
+            rules_about.push(r.span);
+            if fit == Fit::Yes {
+                full = Some(match full {
+                    None => t,
+                    Some(x) => self.meet(x, t, span)?,
+                });
+            } else {
+                parts = Some(match parts {
+                    None => t,
+                    Some(x) => self.either(x, t),
+                });
+            }
+        }
+        let here = std::mem::replace(&mut self.reached_never, reached);
+        let b = b.cloned().unwrap_or(V::Never);
+        let r = match (full, parts) {
+            (Some(x), Some(y)) => self.meet(x, y, span)?,
+            (Some(x), None) | (None, Some(x)) => x,
+            (None, None) => {
+                self.no_rule_hit = true;
+                return Ok(self.no_rule_answers(name, a, &b, reasons, false));
+            }
+        };
+        // a member that is a struct with no value (`trip + time`, whose `dims` would be two
+        // things at once) is no value
+        let why = match &r {
+            V::Struct(_) => self.empty_reason(&r),
+            _ => None,
+        };
+        if r.is_never() || why.is_some() {
+            if self.lenient == 0 {
+                let at = rules_about
+                    .iter()
+                    .map(|sp| format!("line {}", ast::line(*sp)))
+                    .collect::<Vec<_>>()
+                    .join(" and ");
+                self.why_none.push(match (here, why) {
+                    (_, Some(w)) => format!("its rule ({at}) gives a value that has none: {w}"),
+                    (Some(sp), None) => format!("its rule ({at}) reaches `_ => never` on line {}", ast::line(sp)),
+                    (None, None) => format!("its rule ({at}) has no value for it"),
+                });
+            }
+            return Ok(self.no_rule_answers(name, a, &b, reasons, true));
+        }
+        self.why_none.truncate(reasons);
+        // the answer as a struct of its own: what was worked out of it while asking whether
+        // it has a value (with less depth allowed, `strict.rs`) is not kept
+        if let V::Struct(sv) = &r {
+            let inst = sv.inst.get();
+            return Ok(V::Struct(StructV::new(sv.pieces.clone(), inst, &self.made)));
+        }
+        self.float_answer(r, span)
+    }
+
+    /// A pair the language answers itself (two numbers, two values of one kind compared, an id
+    /// beside anything) with the answer `provided`, met with the member of every rule a file
+    /// added to the table that is about the pair: two rules about one pair both answer
+    /// (OPEN_QUESTIONS 139, option C). The prelude's own rules are those answers, so they are
+    /// not asked again. Whether a rule may be about such a pair is asked once per rule and
+    /// kinds of sides.
+    pub(crate) fn provided_and_added(&mut self, name: &str, provided: V, a: &V, b: &V, span: Span) -> R<V> {
+        // a rule is added to a table only by a statement about it at the top of a file
+        // (`operators.add: { … }`): with none, the table holds the prelude's rules alone
+        if !self.table_has_added_rules(name) {
+            return Ok(provided);
+        }
+        let table = self.operator_table(name, span)?;
+        let (ka, kb) = (self.side(a), self.side(b));
+        let mut acc = provided;
+        for i in 0..table.pieces.len() {
+            let Piece::Rule(r) = &table.pieces[i] else { continue };
+            let r = r.clone();
+            if env_is_library(&r.env) {
+                continue;
+            }
+            let probe_key = (Rc::as_ptr(&r) as usize, ka as u8, kb as u8);
+            let may = match self.rules_on_provided.get(&probe_key) {
+                Some(m) => *m,
+                None => {
+                    let (Some(sa), Some(sb)) = (self.kind_set(ka), self.kind_set(kb)) else { continue };
+                    let probe = self.left_right(&sa, &sb);
+                    let m = self.fits(&probe, &r.names, span)? != Fit::No;
+                    self.rules_on_provided.insert(probe_key, m);
+                    m
+                }
+            };
+            if !may {
+                continue;
+            }
+            let key = self.left_right(a, b);
+            let t = match self.fits(&key, &r.names, span)? {
+                Fit::No => continue,
+                Fit::Yes => self.rule_at_key(&r, key, &table, span)?,
+                Fit::Partly => {
+                    let at = self.meet(key, r.names.clone(), span)?;
+                    self.rule_at_key(&r, at, &table, span)?
+                }
+                Fit::Test(c) => {
+                    let at = self.meet(key, r.names.clone(), span)?;
+                    let t = self.rule_at_key(&r, at, &table, span)?;
+                    super::eval::guard(c, t)
+                }
+            };
+            acc = self.meet(acc, t, span)?;
+        }
+        Ok(acc)
+    }
+
+    /// Whether a statement at the top of a file adds a rule to the prelude's table `name`: a
+    /// path from the prelude's `operators` through `name` (`operators.mul: { … }`). Found once.
+    fn table_has_added_rules(&mut self, name: &str) -> bool {
+        if self.added_tables.is_none() {
+            let mut found = std::collections::BTreeSet::new();
+            let ops = self.lib_by_name.get("operators").copied();
+            for ci in 0..self.conds.len() {
+                let c = self.conds[ci].clone();
+                let Some((root, fields)) = c.condition_path() else { continue };
+                let Some(f) = fields.first() else { continue };
+                if ops.is_some() && self.def_seen(&root.name, self.cond_scopes[ci]) == ops {
+                    found.insert(f.name.clone());
+                }
+            }
+            self.added_tables = Some(found);
+        }
+        self.added_tables.as_ref().is_some_and(|t| t.contains(name))
+    }
+
+    /// The set of every value of a kind of side, for asking whether a rule may be about it.
+    fn kind_set(&mut self, k: Side) -> Option<V> {
+        match k {
+            Side::Number => self.builtin("Number"),
+            Side::Text => self.builtin("Str"),
+            Side::Tag | Side::Bool => self.builtin("Id"),
+            Side::List => {
+                let i = self.lib_by_name.get("List").copied()?;
+                self.name_value(i).ok()
+            }
+            _ => None,
+        }
+    }
+
     // ------------------------------------------------------------------ -x
 
-    /// `-x` (section 9): short for `(x.neg: { of: x }).value`. A number's `neg` is provided,
-    /// as its other operators are: it is the number times -1.
+    /// `-x` (section 9): the member of the table `operators.neg` at `{ of: x }` (OPEN_QUESTIONS 139,
+    /// option C). The rule for a number is the language's own: the number times -1.
     pub fn negate(&mut self, v: V, span: Span) -> R<V> {
         let v = self.need(v, span)?;
         self.negate_v(v, span)
@@ -550,53 +741,19 @@ impl Ev {
                     self.negate_v(w, span)
                 }
             }
-            V::Struct(_) => self.neg_answer(&v, span),
+            V::Struct(_) => {
+                let key = self.of_key(&v);
+                self.table_answer("neg", key, &v, None, span)
+            }
             V::Val(ref x) if super::floats::value_fkind(x).is_some() => {
-                let r = self.neg_answer(&v, span)?;
-                self.float_answer(r, span)
+                let key = self.of_key(&v);
+                self.table_answer("neg", key, &v, None, span)
             }
             other => {
                 let minus_one = V::Val(Value::Num(std::rc::Rc::new(crate::value::rat(-1))));
                 self.arith(ast::BinOp::Mul, other, minus_one, span)
             }
         }
-    }
-
-    /// `(x.neg: { of: x }).value` for a struct, which gives the field itself.
-    fn neg_answer(&mut self, x: &V, span: Span) -> R<V> {
-        if let V::Struct(sv) = x {
-            if sv.has("neg") && !written_field(sv, "neg") {
-                return err(
-                    "E-NO-FIELD",
-                    span,
-                    "this struct's `neg` is data, a value it was given (a pair of a `for` in braces), so it is no operator: operators are read only from fields written in braces (section 10)".to_string(),
-                );
-            }
-        }
-        let f = match self.get_field(x.clone(), "neg", span) {
-            Err(e) if e.code == "E-NO-FIELD" => {
-                return self.no_op_field(x, Side::Fields, "neg", span)
-            }
-            other => other?,
-        };
-        let of = V::Struct(StructV::new(
-            vec![Piece::Given {
-                name: "of".into(),
-                val: x.clone(),
-            }],
-            None,
-            &self.made,
-        ));
-        let q = self.meet(f, of, span)?;
-        if q.is_never() {
-            return Ok(V::Never);
-        }
-        let v = self.get_field(q, "value", span)?;
-        if let V::Struct(sv) = &v {
-            let inst = sv.inst.get();
-            return Ok(V::Struct(StructV::new(sv.pieces.clone(), inst, &self.made)));
-        }
-        Ok(v)
     }
 
     // ------------------------------------------------------------------ + - * / %
@@ -679,15 +836,8 @@ impl Ev {
                 }
             }
             if self.known(&a) && self.known(&b) {
-                let side = if sa == Side::Float { a.clone() } else { b.clone() };
-                let reasons = self.why_none.len();
-                let r = self.field_answer(&side, name, &a, &b, span)?;
-                let r = self.float_answer(r, span)?;
-                if r.is_never() {
-                    return Ok(self.no_side_answers(name, &a, &b, reasons));
-                }
-                self.why_none.truncate(reasons);
-                return Ok(r);
+                // known floats: the table's rule over `FloatPair`, as the prelude writes it
+                return self.pair_answer(name, &a, &b, span);
             }
             return self.number_arith(op, a, b, span);
         }
@@ -711,6 +861,8 @@ impl Ev {
                 }
             }
             let r = self.number_arith(op, a.clone(), b.clone(), span)?;
+            // a rule a file adds for pairs of numbers answers too (`provided_and_added`)
+            let r = self.provided_and_added(name, r, &a, &b, span)?;
             if r.is_never() && !a.is_never() && !b.is_never() {
                 // say why two numbers have no answer: a division by zero, or two kinds of
                 // number that do not meet (section 2)
@@ -726,29 +878,29 @@ impl Ev {
                     return Ok(V::Never);
                 }
                 let reasons = self.why_none.len();
-                return Ok(self.no_side_answers(name, &a, &b, reasons));
+                return Ok(self.no_rule_answers(name, &a, &b, reasons, false));
             }
             return Ok(r);
         }
-        // both sides give the field with one definition (two quantities' `div`): the two
-        // answers have the same definition and the same `left` and `right`, so they are the
-        // same thing (section 1) and are worked out once, as for two numbers
-        let reasons = self.why_none.len();
-        let r = if sa == Side::Fields
-            && sb == Side::Fields
-            && self.same_field_definition(&a, &b, name, span)?
-        {
-            // one operator: `a.add | b.add` is that one
-            self.field_answer(&a, name, &a, &b, span)?
-        } else {
-            let x = self.arith_answer(&a, sa, name, &a, &b, span)?;
-            let y = self.arith_answer(&b, sb, name, &a, &b, span)?;
-            self.combine_answers(x, y, name, &a, &b)
-        };
-        if r.is_never() {
-            return Ok(self.no_side_answers(name, &a, &b, reasons));
+        // a value whose set is of no one kind (`_`): some value of it may be in no rule
+        for (v, s) in [(&a, sa), (&b, sb)] {
+            if s == Side::Unknown {
+                return self.no_op_field(v, s, name, span);
+            }
         }
-        self.why_none.truncate(reasons);
+        // every other pair: the member of the operator's table at it (OPEN_QUESTIONS 139, C)
+        self.no_rule_hit = false;
+        let r = self.pair_answer(name, &a, &b, span)?;
+        // a text, a Bool, an id or a list no rule is about cannot be a side at all: said
+        // where the operator is written, with what is written instead
+        if r.is_never() && self.no_rule_hit {
+            for (v, s) in [(&a, sa), (&b, sb)] {
+                if matches!(s, Side::Text | Side::Bool | Side::Tag | Side::List) {
+                    self.never_why = None;
+                    return self.no_op_field(v, s, name, span);
+                }
+            }
+        }
         Ok(r)
     }
 
@@ -775,26 +927,6 @@ impl Ev {
         let rest = V::union(alts[1..].to_vec());
         let y = self.res_in(*t, rest)?;
         Ok(Some((c, x, y)))
-    }
-
-    /// One side's answer to `{ left: a, right: b }` for an arithmetic field.
-    fn arith_answer(&mut self, side: &V, s: Side, name: &str, a: &V, b: &V, span: Span) -> R<V> {
-        match s {
-            // a number's field knows two numbers; here the pair is not two numbers, so it
-            // has no value
-            Side::Number => {
-                if self.lenient == 0 {
-                    self.why_none
-                        .push(format!("a number's `{name}` knows only two numbers"));
-                }
-                Ok(V::Never)
-            }
-            Side::Fields | Side::Float => {
-                let r = self.field_answer(side, name, a, b, span)?;
-                self.float_answer(r, span)
-            }
-            other => self.no_op_field(side, other, name, span),
-        }
     }
 
     // ------------------------------------------------------------------ comparisons
@@ -942,12 +1074,7 @@ impl Ev {
             }
         }
         for (v, s) in [(&a, sa), (&b, sb)] {
-            let has = match s {
-                Side::Unknown => false,
-                Side::Tag => !order,
-                _ => true,
-            };
-            if !has {
+            if s == Side::Unknown {
                 return self.no_op_field(v, s, name, span);
             }
         }
@@ -959,34 +1086,62 @@ impl Ev {
             // with a number, IEEE's with a float (`floats.rs`)
             return self.provided_same_kind(op, a, b, span);
         }
-        if sa != Side::Fields && sb != Side::Fields && !floats {
-            // fields the compiler provides on both sides
+        // the language's own rules (`SameKindPair`, and `IdPair` for `==`): two values of one
+        // kind, or an id beside anything, compared as the compiler compares them
+        let tag_side = matches!(sa, Side::Tag | Side::Bool) || matches!(sb, Side::Tag | Side::Bool);
+        let same_kind = sa == sb
+            || (matches!(sa, Side::Tag | Side::Bool) && matches!(sb, Side::Tag | Side::Bool));
+        let provided = !floats
+            && ((same_kind && sa != Side::Fields && !(order && sa == Side::Tag))
+                || (!order && tag_side));
+        if provided {
             let r = self.provided_compare(op, a.clone(), sa, b.clone(), sb, span)?;
+            // a rule a file adds for such pairs answers too (`provided_and_added`)
+            let r = match op {
+                ast::Compare::Eq => self.provided_and_added(name, r, &a, &b, span)?,
+                _ => r,
+            };
             if r.is_never() && !a.is_never() && !b.is_never() {
                 let reasons = self.why_none.len();
-                return Ok(self.no_side_answers(name, &a, &b, reasons));
+                return Ok(self.no_rule_answers(name, &a, &b, reasons, false));
             }
             return Ok(r);
         }
-        let reasons = self.why_none.len();
-        let ans = if floats {
-            // known floats: the float's `eq` or `cmp`, as the prelude writes it
-            let side = if sa == Side::Float { a.clone() } else { b.clone() };
-            self.field_answer(&side, name, &a, &b, span)?
-        } else if sa == Side::Fields
-            && sb == Side::Fields
-            && self.same_field_definition(&a, &b, name, span)?
-        {
-            self.field_answer(&a, name, &a, &b, span)?
-        } else {
-            let x = self.compare_answer(&a, sa, name, &a, &b, span)?;
-            let y = self.compare_answer(&b, sb, name, &a, &b, span)?;
-            self.combine_answers(x, y, name, &a, &b)
-        };
+        // every other pair (structs, known floats, two kinds): the member of the table
+        self.no_rule_hit = false;
+        let ans = self.pair_answer(name, &a, &b, span)?;
         if ans.is_never() {
-            return Ok(self.no_side_answers(name, &a, &b, reasons));
+            // a struct no rule is about cannot be compared at all, as before a rule says how:
+            // an error where it is compared (a pattern `== a` included), not an empty answer
+            let tag = |s: Side| s == Side::Tag;
+            if self.no_rule_hit
+                && (sa == Side::Fields || sb == Side::Fields || (order && (tag(sa) || tag(sb))))
+            {
+                let what = if sa == Side::Fields || (order && tag(sa)) { &a } else { &b };
+                let which = match self.short_value(what) {
+                    Some(t) if t.len() <= 40 => format!("`{t}`"),
+                    _ => self.kind_name(what),
+                };
+                let sym = match op {
+                    ast::Compare::Eq => "==",
+                    ast::Compare::Ne => "!=",
+                    ast::Compare::Lt => "<",
+                    ast::Compare::Le => "<=",
+                    ast::Compare::Gt => ">",
+                    _ => ">=",
+                };
+                let pair = self.pair_text(&a, &b);
+                self.never_why = None;
+                return Err(super::Error::new(
+                    "E-NO-FIELD",
+                    span,
+                    format!("`{sym}` cannot compare {which}: `operators.{name}` has no rule for {pair}"),
+                )
+                .with_because(format!("`{sym}` reads the member of `operators.{name}` at its two sides, and no rule is about a struct until a program writes one (section 9)"))
+                .with_help(instead_text(Side::Fields, Side::Fields, name)));
+            }
+            return Ok(V::Never);
         }
-        self.why_none.truncate(reasons);
         if !order {
             return if op == ast::Compare::Ne {
                 self.not(ans, span)
@@ -1020,18 +1175,6 @@ impl Ev {
         })
     }
 
-    /// One side's answer for `eq` or `cmp`, when the other side is a struct.
-    fn compare_answer(&mut self, side: &V, s: Side, name: &str, a: &V, b: &V, span: Span) -> R<V> {
-        match s {
-            Side::Fields | Side::Float => self.field_answer(side, name, a, b, span),
-            // a tag is equal only to itself, so a tag's `eq` knows every pair: a struct is
-            // not the tag
-            Side::Tag | Side::Bool if name == "eq" => Ok(V::Val(self.cx.bool_val(false))),
-            // the field the compiler gives knows only two values of its own kind
-            _ => Ok(V::Never),
-        }
-    }
-
     /// `a op b` where both sides have the field from the compiler. When both are of one kind,
     /// the two answers are one; otherwise neither has a value, but a tag's `eq`, which says a
     /// tag is equal only to itself.
@@ -1055,36 +1198,6 @@ impl Ev {
             ast::Compare::Ne if tag_side => Ok(V::Val(self.cx.bool_val(true))),
             // neither side has a value for the pair
             _ => Ok(V::Never),
-        }
-    }
-
-    // ------------------------------------------------------------------ fields read by name
-
-    /// `v.name` for an operator field of a value whose field the compiler provides: a
-    /// struct `{ left: _, right: _, value: … }` that answers as the operator does.
-    pub fn provided_op_field(&mut self, v: &V, name: &str, span: Span) -> R<V> {
-        let side = self.side(v);
-        // the library's struct of the operator fields of this kind (`prelude.graph`)
-        let kind = match side {
-            Side::Number => "number",
-            Side::Text => "text",
-            Side::Bool => "bool",
-            Side::List => "list",
-            Side::Tag => "id",
-            _ => "",
-        };
-        let set = match super::library::OPERATOR_FIELDS.iter().find(|(k, _, _)| *k == kind) {
-            Some((_, home, _)) => *home,
-            None => return self.no_op_field(v, side, name, span),
-        };
-        let Some(i) = self.lib_by_name.get(set).copied() else {
-            return err("E-INTERNAL", span, format!("the library has no `{set}`"));
-        };
-        let ops = self.name_value(i)?;
-        let ops = self.top_ref(ops);
-        match &ops {
-            V::Struct(sv) if sv.has(name) => self.get_field(ops, name, span),
-            _ => self.no_op_field(v, side, name, span),
         }
     }
 
@@ -1328,11 +1441,48 @@ pub(crate) fn written_field(sv: &StructV, f: &str) -> bool {
     })
 }
 
-/// `text` with its first letter small, for a help line that was a sentence of its own.
-fn lower_first(text: &str) -> String {
-    let mut c = text.chars();
-    match c.next() {
-        Some(f) => f.to_lowercase().chain(c).collect(),
-        None => String::new(),
+/// The symbol of an operator's table, for messages.
+fn op_symbol(name: &str) -> &'static str {
+    match name {
+        "add" => "+",
+        "sub" => "-",
+        "mul" => "*",
+        "div" => "/",
+        "rem" => "%",
+        "eq" => "==",
+        _ => "",
     }
+}
+
+/// What is written instead, for the habits of other languages, where a table has no rule
+/// for two values of these kinds.
+fn instead_text(sa: Side, sb: Side, name: &str) -> String {
+    let side = if sa == Side::Fields || sb == Side::Fields {
+        Side::Fields
+    } else if sa == Side::Text || sb == Side::Text {
+        Side::Text
+    } else if sa == Side::List || sb == Side::List {
+        Side::List
+    } else if sa == Side::Bool || sb == Side::Bool {
+        Side::Bool
+    } else {
+        sa
+    };
+    match (side, name) {
+        (Side::Text, "add") => "texts are put together in a text with holes, `f\"{a}{b}\"`, or with the library's `join` (section 10)",
+        (Side::Text, "mul") => "a text written out several times is `(join: { parts: [s; 3], by: \"\" }).text` (section 10)",
+        (Side::List, "add") => "two lists one after the other are `[..xs, ..ys]` (section 4)",
+        (Side::Bool, "add" | "mul") => "Bools are combined with `and`, `or` and `not` (section 2)",
+        (Side::Fields, "eq") => "a struct is compared where a rule of `operators.eq` is about it: `operators.eq: { pair: equal_by_fields[pair] for pair in { left: P, right: P } };`, or ask `(same: { a, b }).value` (sections 9 and 10)",
+        (Side::Fields, "cmp") => "a struct is ordered where a rule of `operators.cmp` is about it: `operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: P, right: P } };` (section 9)",
+        (Side::Fields, _) => return format!("a file gives an operator a meaning for its own sets with a rule of the operator's table: `operators.{name}: {{ pair: … for pair in {{ left: P, right: P }} }};` (section 9)"),
+        _ => "",
+    }
+    .to_string()
+}
+
+/// Whether a scope is the library's own: the prelude's rules of a table are the answers the
+/// language gives itself.
+fn env_is_library(env: &Env) -> bool {
+    env.root == Root::Library
 }

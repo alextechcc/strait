@@ -207,9 +207,6 @@ fn a_provided_field() {
     let v = at(&["\"abc\".len"], 0, "len", 0);
     assert_eq!(v["provided"]["on"], "text");
     assert_eq!(v["entry"]["give"], "a text");
-    // a number's `add` is written in the library
-    let v = at(&["2.add"], 0, "add", 0);
-    assert_eq!(v["places"][0]["of"], "number_operators");
     // a set of the language: a leaf
     let v = at(&["name: Str;"], 0, "Str", 0);
     assert_eq!(v["kind"], "set");

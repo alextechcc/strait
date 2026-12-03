@@ -967,9 +967,7 @@ fn s8_names_that_mention_themselves() {
 #[test]
 fn s9_vec2() {
     let src = "Vec2: { x: Rational, y: Rational };\n\
-               Vec2: { add: { left: _, right: _, value: match [left, right] {\n\
-                   [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },\n\
-                   _                    => never,\n} } };\n\
+               operators.add: {\n    pair: Vec2: { x: pair.left.x + pair.right.x, y: pair.left.y + pair.right.y }\n    for pair in { left: Vec2, right: Vec2 }\n};\n\
                p: Vec2: { x: 1, y: 2 };\nq: p + p;                                // { x: 2, y: 4 }\n";
     shows(src, "q.x", "2");
     shows(src, "q.y", "4");
@@ -1009,8 +1007,11 @@ fn s9_literals() {
 
 #[test]
 fn s9_ordered_by_fields() {
-    // OPEN_QUESTIONS 7, decided: `OrderedByFields` compares the data fields
-    let src = "Point: OrderedByFields: { x: Int32, y: Int32 };\n";
+    // OPEN_QUESTIONS 7 and 144: a rule reading `equal_by_fields` and `ordered_by_fields`
+    // compares the data fields
+    let src = "Point: { x: Int32, y: Int32 };\n\
+               operators.eq:  { pair: equal_by_fields[pair] for pair in { left: Point, right: Point } };\n\
+               operators.cmp: { pair: ordered_by_fields[pair] for pair in { left: Point, right: Point } };\n";
     builds(src);
     holds(
         &format!("{src}ok: (Point: {{ x: 1, y: 2 }}) == (Point: {{ x: 1, y: 2 }});"),
@@ -1527,9 +1528,10 @@ fn program_blocks(pages: &[&str]) -> Vec<String> {
                 .lines()
                 .find(|l| !l.trim().is_empty() && !l.trim().starts_with("//"))
                 .unwrap_or("");
+            // (a name, or a path from one: `operators.add: { … }`)
             let name: String = first
                 .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
                 .collect();
             // (a block that says it is not in the example is an illustration of the page)
             !name.is_empty()

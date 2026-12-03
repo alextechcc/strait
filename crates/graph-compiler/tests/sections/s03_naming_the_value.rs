@@ -96,15 +96,9 @@ Money: m: { cents: Int,
     display: f"{(m.cents / 100).floor}.{m.cents % 100:02} EUR",
     is_debt: m.cents < 0,
     owed: match m.is_debt { true => Money: { cents: 0 - m.cents }, false => m },
-    add: { left: _, right: _, value: match [left, right] {
-        [a: Money, b: Money] => Money: { cents: a.cents + b.cents },
-        _                      => never,
-    } },
-    eq: { left: _, right: _, value: match [left, right] {
-        [a: Money, b: Money] => a.cents == b.cents,
-        _                      => never,
-    } },
 };
+operators.add: { pair: Money: { cents: pair.left.cents + pair.right.cents } for pair in { left: Money, right: Money } };
+operators.eq:  { pair: pair.left.cents == pair.right.cents for pair in { left: Money, right: Money } };
 price: Money: { cents: 1250 };
 debt:  Money: { cents: -300 };
 "#;

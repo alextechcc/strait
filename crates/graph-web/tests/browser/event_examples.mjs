@@ -69,6 +69,7 @@ const EXAMPLES = [
 for (const [id, has, act] of EXAMPLES) {
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
   const page = await ctx.newPage();
+  page.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());  // (leaving with unsaved changes: go)
   const errors = [], answers = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("response", async r => { if (r.url().includes("/api/page_event")) { try { answers.push(await r.json()); } catch (e) {} } });

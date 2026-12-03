@@ -145,7 +145,7 @@ fn with_sensor(extra: &str) -> String {
 
 #[test]
 fn volts_and_kelvins_do_not_add() {
-    // neither side's `add` gives a value: the dims do not agree, so the sum is `never`, and
+    // the rule of `operators.add` gives no value: the dims do not agree, so the sum is `never`, and
     // reading it does not build
     let code = expand(&with_sensor(
         "bad: { v: Volts: { amount: F64 }, t: Quantity: { unit: kelvin, amount: F64 }, total: (v + t).amount };\nbad.build.visible: true;",

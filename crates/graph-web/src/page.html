@@ -20,9 +20,33 @@
   :root { color-scheme:light dark; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
   body { display:flex; flex-direction:column; }
-  .mono, pre, code, textarea, input.v, select.v { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13.5px; }
+  .mono, pre, code, textarea, input.v, select.v, textarea.v { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13.5px; }
   #top { display:flex; gap:8px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--line); background:var(--card); flex-wrap:wrap; }
   #top b { margin-right:6px; }
+  /* the notebook's file: its name (• while it has unsaved changes), Open…, Save, Save as…, New */
+  #filebar { display:flex; gap:6px; align-items:center; min-width:0; }
+  #fname { font-weight:600; max-width:22em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #fname.untitled { color:var(--muted); font-weight:normal; font-style:italic; }
+  #fdirty { color:var(--accent); font-weight:700; margin-left:-3px; }
+  #filedlg { position:fixed; inset:0; z-index:60; background:rgb(0 0 0 / .32); display:flex; align-items:flex-start; justify-content:center; padding:10vh 16px 16px; }
+  #filedlg[hidden], #filedlg .fdname[hidden], #filedlg #fdlist[hidden] { display:none; }
+  .fdbox { width:min(460px, 100%); max-height:min(76vh, 620px); display:flex; flex-direction:column; gap:8px; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 32px rgb(0 0 0 / .25); padding:12px 14px; }
+  .fdbox > header { display:flex; align-items:center; gap:8px; }
+  .fdbox h3 { margin:0; font-size:16px; flex:1; }
+  .fdbox #fdx { border:0; background:none; padding:2px 6px; }
+  .fdbox #fdmsg { margin:0; font-size:13px; overflow-wrap:anywhere; }
+  .fdbox #fdmsg.bad { color:var(--warn); }
+  .fdname { display:flex; align-items:center; gap:4px; }
+  .fdname input { flex:1; min-width:0; font:inherit; font-size:16px; padding:6px 8px; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:6px; }
+  .fdname .note { margin:0; font-size:13px; }
+  #fdlist { overflow:auto; display:flex; flex-direction:column; gap:2px; min-height:0; }
+  #fdlist button { display:flex; gap:10px; align-items:baseline; text-align:left; border-color:transparent; padding:7px 8px; }
+  #fdlist button:hover, #fdlist button:focus-visible { border-color:var(--accent); }
+  #fdlist button.cur { background:var(--sel); }
+  #fdlist .fdn { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #fdlist .fdt { color:var(--muted); font-size:12px; white-space:nowrap; }
+  .fdbtns { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+  .fdbtns button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
   button, select { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:6px; padding:4px 9px; cursor:pointer; }
   button:hover { border-color:var(--accent); }
   a { color:var(--accent); }
@@ -114,9 +138,9 @@
   .tree .row.hl { background:var(--sel); outline:1px solid var(--accent); }
   .tree .row.changed { animation:flash 1.2s; }
   .tree .tg { cursor:pointer; color:var(--muted); display:inline-block; width:14px; user-select:none; }
-  .tree input.v, .tree select.v { padding:0 4px; border:1px solid var(--line); border-radius:4px; background:var(--bg); color:var(--fg); min-width:4ch; }
-  .tree input.v.pick { border-style:dashed; }
-  .tree input.v.bad { border-color:var(--warn); }
+  .tree input.v, .tree select.v, .tree textarea.v { padding:0 4px; border:1px solid var(--line); border-radius:4px; background:var(--bg); color:var(--fg); min-width:4ch; }
+  .tree input.v.pick, .tree textarea.v.pick { border-style:dashed; }
+  .tree input.v.bad, .tree textarea.v.bad { border-color:var(--warn); }
   .tree .ingo { padding:0 6px; font-size:11px; border-radius:9px; color:var(--accent); margin-left:4px; vertical-align:1px; font-family:system-ui, sans-serif; }
   /* each cell's preview: the names it defines with their sets; in Runtime, the editors */
   /* the preview: what each name of the cell was worked out to, set off from the code */
@@ -149,25 +173,32 @@
   .inbox > .vlist, .inbox > .vstruct, .inbox > .vchoice { margin:2px 0 2px 16px; }
   .inbox .inset { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .inbox .inwhy { display:block; color:var(--warn); }
-  .inbox.refused input.v, .inbox.refused select.v, .inbox.doorrefused input.v, .inbox.doorrefused select.v { border-color:var(--warn); }
+  .inbox.refused input.v, .inbox.refused select.v, .inbox.doorrefused input.v, .inbox.doorrefused select.v, .inbox.refused textarea.v, .inbox.doorrefused textarea.v { border-color:var(--warn); }
   select.v.refused { border-color:var(--warn); }
-  .inbox.doorrefused input.v, .inbox.doorrefused select.v { box-shadow:0 0 0 1px var(--warn); }
-  .inbox.nottaken input.v, .inbox.nottaken select.v { border-color:var(--warn); }
+  .inbox.doorrefused input.v, .inbox.doorrefused select.v, .inbox.doorrefused textarea.v { box-shadow:0 0 0 1px var(--warn); }
+  .inbox.nottaken input.v, .inbox.nottaken select.v, .inbox.nottaken textarea.v { border-color:var(--warn); }
   /* an input a cell waits for, named in the cell: a tap goes to its editor */
   .waitin { font:inherit; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:var(--fg); background:none; border:0; border-bottom:1px dashed var(--muted); border-radius:0; padding:2px 1px; margin:0; min-height:0; cursor:pointer; }
   .waitwhy { overflow-wrap:anywhere; }
   .inbox.pending .inmeta::after { content:" …"; }
-  .pv input.v, .pv select.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
-  .pv input.vtext { width:min(100%, 22em); }
+  .pv input.v, .pv select.v, .pv textarea.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
+  .pv input.vtext, .pv textarea.vtext { width:min(100%, 22em); }
   /* a box with its marks: a text's double quotes, a character's single ones, a number's type */
   .vwrap { display:inline-flex; align-items:baseline; gap:1px; max-width:100%; }
+  /* a text's box (a textarea): Enter is a new line; as tall as its lines, up to 8, then it
+     scrolls; taller by hand (its corner). Lines are not wrapped: a line on the screen is one
+     of the text. The closing quote stands after the last line. */
+  textarea.vtext { resize:vertical; overflow:auto; white-space:pre; overflow-wrap:normal; line-height:1.35; vertical-align:top; display:inline-block; }
+  .vwrap:has(> textarea.v) { align-items:flex-start; }
+  .vwrap > textarea.v ~ .vq { align-self:flex-end; }
+  .ed .hint .inslot textarea.v { resize:none; overflow:hidden; }
   .vwrap > .vq { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:var(--muted); font-weight:600; user-select:none; }
   .vwrap > .vty { font:11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:var(--muted); margin-left:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:16em; }
-  .vwrap > input.v { min-width:0; }
+  .vwrap > input.v, .vwrap > textarea.v { min-width:0; }
   .pv input.vchar { width:3.2em; text-align:center; }
   .vname { color:var(--muted); font-size:12px; }
   /* an input not given: its editor shows where it would start, faded */
-  .inbox.unset input.v, .inbox.unset select.v, .inbox.unset .vbool, .inbox.unset .fixed { opacity:.55; }
+  .inbox.unset input.v, .inbox.unset select.v, .inbox.unset textarea.v, .inbox.unset .vbool, .inbox.unset .fixed { opacity:.55; }
   .inbox .ingive, .inbox .intake { margin-left:6px; padding:0 7px; font-size:12px; min-height:24px; }
   .pv input.vnum { width:min(100%, 12em); }
   .pv input:focus-visible, .pv select:focus-visible, .pv button:focus-visible, .pv .tg:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
@@ -264,8 +295,8 @@
   .ev-fields { min-width:0; }
   .ev-fields:empty { display:none; }
   .ev-fields > .vstruct { margin:0; padding:0; border:0; background:none; }
-  .ev-fields input.v, .ev-fields select.v { padding:3px 7px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); max-width:100%; }
-  .ev-fields input.vtext { width:16em; max-width:60vw; }
+  .ev-fields input.v, .ev-fields select.v, .ev-fields textarea.v { padding:3px 7px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); max-width:100%; }
+  .ev-fields input.vtext, .ev-fields textarea.vtext { width:16em; max-width:60vw; }
   .ev-fields input.vnum { width:8em; max-width:40vw; }
   .ev-nofields { margin:0; font-size:12.5px; }
   .ev-go { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
@@ -357,8 +388,8 @@
   .ap-in .inbox > .vlist, .ap-in .inbox > .vstruct, .ap-in .inbox > .vchoice, .ap-in .inbox > .vchips { flex:1 1 100%; margin:0; }
   .ap-in .inmeta:empty { display:none; }
   .ap-in .inmeta { font-size:12px; margin:0; }
-  .ap-in input.v, .ap-in select.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
-  .ap-in input.vtext { width:14em; max-width:55vw; }
+  .ap-in input.v, .ap-in select.v, .ap-in textarea.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
+  .ap-in input.vtext, .ap-in textarea.vtext { width:14em; max-width:55vw; }
   .ap-in input.vnum { width:8em; max-width:40vw; }
   .ap-n { background:none; border:0; padding:0; min-height:0; font:inherit; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13px; cursor:pointer; text-align:left; }
   .ap-n:hover, .ap-n:focus-visible { text-decoration:underline; color:var(--accent); background:none; }
@@ -413,10 +444,10 @@
   }
   .vdecided { display:inline-flex; gap:5px; align-items:baseline; padding:1px 6px; border:1px dashed var(--line); border-radius:5px; color:var(--muted); }
   .vdecided .vdv { color:var(--fg); }
-  .vbad > input.v, .vbad > select.v, .vbad input.v:first-of-type { border-color:var(--warn) !important; }
+  .vbad > input.v, .vbad > select.v, .vbad input.v:first-of-type, .vbad > textarea.v, .vbad textarea.v:first-of-type { border-color:var(--warn) !important; }
   .vwhy { display:block; flex-basis:100%; color:var(--warn); font:12px system-ui, sans-serif; }
   .inbox.checking .inmeta { color:var(--muted); }
-  .inbox.keptnow input.v, .inbox.keptnow select.v, .inbox.keptnow .vbool { opacity:.5; }
+  .inbox.keptnow input.v, .inbox.keptnow select.v, .inbox.keptnow .vbool, .inbox.keptnow textarea.v { opacity:.5; }
   .inbox .inwhy.innow { color:var(--muted); }
   .inchips { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; padding:2px 0; }
   .inchips .inhead { margin-right:2px; }
@@ -473,8 +504,8 @@
   .vrow { display:flex; align-items:center; gap:4px; min-width:0; padding:1px 2px; border-radius:6px; }
   .vrow:focus-within { background:color-mix(in srgb, var(--accent) 7%, transparent); }
   .vrow > .vnum-k { color:var(--muted); font:11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-width:1.3em; text-align:right; flex:none; }
-  .vrow > .vwrap, .vrow > .veither, .vrow > input.v, .vrow > select.v { flex:1 1 auto; min-width:0; }
-  .vrow > .vwrap > input.v { flex:1 1 auto; width:100%; }
+  .vrow > .vwrap, .vrow > .veither, .vrow > input.v, .vrow > select.v, .vrow > textarea.v { flex:1 1 auto; min-width:0; }
+  .vrow > .vwrap > input.v, .vrow > .vwrap > textarea.v { flex:1 1 auto; width:100%; }
   .vrow .vwrap > .vty { display:none; }
   .vrow > .vstruct, .vrow > .vchoice, .vrow > .vlist { flex:1 1 12em; min-width:0; }
   .vgrip { flex:none; width:18px; min-width:18px; min-height:24px; padding:0; border:0; background:none; color:var(--muted); cursor:grab; touch-action:none; font-size:13px; line-height:1; opacity:.55; border-radius:4px; }
@@ -486,13 +517,13 @@
   .vdel[hidden] { display:none; }
   .vrow.vnew > .vgrip, .vrow.vnew > .vdel { visibility:hidden; }
   .vrow.vnew > .vnum-k { opacity:.5; }
-  .vrow.vnew input.v { border-style:dashed !important; }
-  .vrow.vnew input.v:not(:focus)::placeholder { color:var(--muted); }
+  .vrow.vnew input.v, .vrow.vnew textarea.v { border-style:dashed !important; }
+  .vrow.vnew input.v:not(:focus)::placeholder, .vrow.vnew textarea.v:not(:focus)::placeholder { color:var(--muted); }
   .vrow.vnew.vfull { opacity:.55; }
   .vrow.vdragging { background:var(--sel); box-shadow:0 2px 8px rgba(0,0,0,.18); position:relative; z-index:2; }
   .vrow.vdragging > .vgrip { cursor:grabbing; }
   .vrow.vpicked { background:var(--sel); outline:1px dashed var(--accent); }
-  .vrow.vtwice input.v:first-of-type, .vrow.vtwice > .vwrap input.v { border-color:var(--warn) !important; }
+  .vrow.vtwice input.v:first-of-type, .vrow.vtwice > .vwrap input.v, .vrow.vtwice textarea.v:first-of-type, .vrow.vtwice > .vwrap textarea.v { border-color:var(--warn) !important; }
   .vfoot { display:flex; justify-content:flex-end; padding:0 30px 0 0; }
   .vfoot[hidden] { display:none; }
   .vcount { color:var(--muted); font:11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:nowrap; }
@@ -505,7 +536,7 @@
   .vtable .vrow > .vstruct > .vname, .vtable .vrow > .vstruct > .note { display:none; }
   .vtable .vfield { display:flex; flex-direction:column; min-width:0; gap:0; }
   .vtable .vfield > label { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-  .vtable .vfield .vwrap, .vtable .vfield > select.v, .vtable .vfield input.v { width:100%; min-width:0; }
+  .vtable .vfield .vwrap, .vtable .vfield > select.v, .vtable .vfield input.v, .vtable .vfield textarea.v { width:100%; min-width:0; }
   .vtable .vfield .vwrap > .vty { display:none; }
   /* a list of larger members: a card each */
   .vcards .vrows { gap:6px; }
@@ -585,15 +616,20 @@
   @media (max-width: 600px) {
     #top { gap:6px; padding:5px 8px; }
     #top b { display:none; }
-    #examples { flex:1 1 100%; min-width:0; }
+    /* the file's controls take the first line, the menus share the second */
+    #filebar { flex:1 1 100%; gap:5px; }
+    #filebar button { padding:4px 8px; }
+    #fname { flex:1; max-width:none; }
+    #examples { flex:1; min-width:0; }
     #panels { flex:1; min-width:0; }
+    #filedlg { padding:8px; }
     .rcode { white-space:pre-wrap; overflow-wrap:anywhere; }
   }
   @media (max-width: 900px) {
     .ctl { display:flex; position:static; justify-content:flex-end; }
     /* 16px keeps a phone from zooming in on focus; the highlighted copy under a cell's
        textarea is the same size, so the caret stays on the text it shows */
-    textarea, input.v, select.v, .ed .cm-scroller { font-size:16px; }
+    textarea, input.v, select.v, .ed .cm-scroller, textarea.v { font-size:16px; }
   }
   /* the selection: every use of the name or field at the caret (the compiler's resolution) */
   .occ { position:absolute; pointer-events:none; background:color-mix(in srgb, var(--accent) 16%, transparent); border-radius:3px; }
@@ -843,7 +879,7 @@
   /* an input's editor, in its hint (Runtime): above the text, as small as a line */
   .ed .hint .inslot { display:inline-flex; vertical-align:baseline; margin-right:.4em; }
   .ed .hint .inslot .inmeta { display:none; }
-  .ed .hint .inslot input.v, .ed .hint .inslot select.v { height:1.45em; padding:0 4px; font-size:12px; line-height:1.2; border-radius:4px; vertical-align:baseline; }
+  .ed .hint .inslot input.v, .ed .hint .inslot select.v, .ed .hint .inslot textarea.v { height:1.45em; padding:0 4px; font-size:12px; line-height:1.2; border-radius:4px; vertical-align:baseline; }
   .ed .hint .inslot .vrow, .ed .hint .inslot .veither { display:inline-flex; gap:3px; }
   .ed .hint:has(.inslot) { cursor:default; }
 </style>
@@ -851,19 +887,26 @@
 <body>
 <div id="top">
   <b>graph</b>
+  <span id="filebar" role="group" aria-label="the notebook's file"><span id="fname" class="untitled" title="this notebook has no file yet: Save gives it one">untitled</span><span id="fdirty" title="unsaved changes" hidden>•</span><button id="fopen" aria-haspopup="dialog" title="open a notebook of the notebooks folder">Open…</button><button id="fsave" title="save the notebook to its file (Ctrl+S)">Save</button><button id="fsaveas" aria-haspopup="dialog" title="save the notebook under another name (Ctrl+Shift+S)">Save as…</button><button id="reset" title="a new notebook: clear every cell and start again">New</button></span>
   <select id="examples"><option value="">Examples…</option></select>
-  <button id="reset" title="clear every cell and start again">new notebook</button>
   <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="rusttypes">Rust: Types</option><option value="rustimpls">Rust: Impls</option><option value="graph">Graph</option><option value="docs">Docs</option><option value="book">Book</option><option value="assistant">Assistant</option><option value="application">Application</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
   <a id="export" href="/api/export" download="session.graph" title="save every cell's statements as one .graph file">export .graph</a>
   <span class="note" id="status"></span>
 </div>
 <div id="work" aria-label="REPL panels"></div>
+<div id="filedlg" role="dialog" aria-modal="true" aria-labelledby="fdtitle" hidden><div class="fdbox">
+  <header><h3 id="fdtitle"></h3><button type="button" id="fdx" aria-label="close">✕</button></header>
+  <p id="fdmsg" class="note"></p>
+  <form id="fdform" class="fdname" hidden><input id="fdname" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="done"><span class="note" id="fdext">.notebook</span></form>
+  <div id="fdlist" role="listbox" aria-label="the notebooks" hidden></div>
+  <div class="fdbtns" id="fdbtns"></div>
+</div></div>
 <div id="parkedpanes" hidden></div>
 
 <template id="t-notebook"><div class="pane" data-id="notebook">
   <div class="tabrow"><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" class="inclib" hidden title="put every input back where it starts">reset inputs</button><button id="inclib" class="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button></div>
   <div class="body" id="cellsview"><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="runnerbox" class="rnstrip" role="status" aria-label="what the program exports"><span class="rs-title">application</span><span id="rnstrip" class="rs-text">…</span><button type="button" id="rnopen" class="tiny" title="what the program exports: its inputs to give and its outputs, and what runs it">Application ↗</button></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
-    <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32: >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
+    <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32: >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type. <b>Save</b> (Ctrl+S, ⌘S on a Mac) keeps the notebook as a <code>.notebook</code> file in the server's notebooks folder; <b>Open…</b> lists them.</p>
     <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel, or read the <a href="#book-README.md">Book</a>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Tab indents and Shift+Tab unindents; Esc leaves a cell's text (then Tab moves on), and a cell's <b>Format</b> lays its code out. Hover a name for its definition and value; right-click it for more. An input's control is under the cell that declares it; the <b>Application</b> tab (the strip at the top) shows what the program exports: its inputs and its outputs; the Rust that runs it is at the end of <b>Rust: Impls</b>.</p></div></div>
 </div></template>
 
@@ -878,7 +921,7 @@
       <div class="ev-compose" id="evcompose">
         <div class="ev-kinds" id="evkinds" role="radiogroup" aria-label="the kind of event to send"></div>
         <div class="ev-fields" id="evfields"></div>
-        <div class="ev-go"><button type="button" id="evsend" class="ev-send">Send</button><span class="note ev-why" id="evwhy" role="status" aria-live="polite"></span></div>
+        <div class="ev-go"><button type="button" id="evsend" class="ev-send" title="send the event (Ctrl+Enter, from any field; Enter in a text's box is a new line)">Send</button><span class="note ev-why" id="evwhy" role="status" aria-live="polite"></span></div>
       </div>
       <div class="ev-pagewrap" id="evpagewrap" hidden><div class="ev-pagehead"><span>The page</span><span class="note">as the events leave it: click it as in its cell</span></div><div class="pagebox ev-page-box" id="evpage"></div></div>
       <div class="ev-log" id="evlogbox" role="region" aria-label="the events sent, newest first, each with what the app emitted for it">
@@ -1333,7 +1376,7 @@ function rangeRects(ed, a, b) {
 // ---------------------------------------------------------------- the notebook
 // `cells` are the cells of the tab shown: the notebook's own (`mainCells`), or a file's
 let cells = [], mainCells = cells, results = {}, nextId = 1, running = 0, notebookTimer = null, runLatest = null;
-function queueNotebook() { clearTimeout(notebookTimer); notebookTimer = setTimeout(() => runAll(), 350); }
+function queueNotebook() { clearTimeout(notebookTimer); notebookTimer = setTimeout(() => runAll(), 350); fileMark(); }
 const newId = () => "c" + Date.now().toString(36) + (nextId++);
 function cellEl(c) {
   const md = c.type === "markdown";
@@ -1773,7 +1816,7 @@ const tabsJson = () => JSON.stringify(tabs.filter(t => !t.readonly).map(t => ({ 
 // the cells, tabs and questions of the last run the server answered
 let lastRun = null;
 async function runNotebook() {
-  runner.program = null; runner.out = null;
+  runner.program = null; runner.out = null; fileMark();
   const sent = cellsJson(mainCells), sentTabs = tabsJson();
   const asked = ++running;
   setBusy(1);
@@ -1803,6 +1846,7 @@ async function runNotebook() {
     const old = Object.fromEntries(mainCells.map(c => [c.id, c]));
     mainCells = r.cells.map(x => Object.assign(old[x.id] || {}, x));
     if (curTab < 0) { cells = mainCells; renderCells(); }
+    fileMark();
   }
   results = Object.fromEntries(r.results.map(x => [x.id, { ...x, base:x.output }]));
   defCache.clear(); docsFollow(); loadToolNotes();
@@ -1929,11 +1973,211 @@ function newNotebook() {
   $("status").textContent = "";
   rustWhole = null; rustFocus = null; for (const k of RUST_KINDS) rustPane(k).code.textContent = ""; steps = []; vizShown = ""; drawViz(true); $("vizinfo").textContent = "";
   renderCells(); addCell(0, "");
+  // (a new notebook has no file)
+  setFile(null);
   resetting = api("POST", "/api/reset", {}).catch(() => {}).then(() => { resetting = null; loadTree(); runnerRun(); });
   return resetting;
 }
-const keepCells = () => !edited || confirm("Clear the notebook? The cells you wrote will be gone (use “export as .graph” to keep them).");
+const keepCells = () => !isDirty() || confirm(file ? `Leave ${file.name}? Its changes since it was saved will be lost.` : "Clear the notebook? The cells you wrote are not saved (Save as… keeps them).");
 $("reset").onclick = () => { if (keepCells()) newNotebook(); };
+
+// ---- notebook files: the server's notebooks folder (`/api/files…`, `files.rs`). A notebook
+// has a file once it is opened or saved; its name is in the toolbar and the tab's title, with
+// a • while the notebook differs from what was opened or saved. Ctrl+S (⌘S) saves, asking for
+// a name in the page when it has none; a file changed on disk since it was opened is not
+// overwritten without asking. The browser keeps which file the notebook is (`graph.file`),
+// so that a reload knows it, and opens it again when the server has no cells for the page.
+// `?open=name.notebook` or `#open=name.notebook` in the address opens one.
+const FILE_KEY = "graph.file";
+let file = null, savedKey = null, saving = null;
+// what the file keeps of the notebook (its cells, as text; empty cells are not kept), and the
+// tabs written here, as a short key
+function notebookKey() {
+  const t = JSON.stringify([mainCells.filter(c => c.code.trim()).map(c => [c.type === "markdown" ? 1 : 0, c.code.trim()]),
+    tabs.filter(t => !t.readonly).map(t => [t.name, t.cells.map(c => c.code)])]);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36) + ":" + t.length;
+}
+const isDirty = () => savedKey !== null && notebookKey() !== savedKey;
+function fileMark() {
+  if (savedKey === null) return;
+  const dirty = isDirty(), n = $("fname");
+  // (the name without `.notebook`, as the title has it: room on a phone)
+  n.textContent = file ? file.name.replace(/\.notebook$/, "") : "untitled";
+  n.classList.toggle("untitled", !file);
+  n.title = file ? `${file.name}, in the notebooks folder` : "this notebook has no file yet: Save gives it one";
+  $("fdirty").hidden = !dirty;
+  document.title = (dirty ? "• " : "") + (file ? file.name.replace(/\.notebook$/, "") : "untitled") + " · graph notebook";
+}
+function rememberFile() { store.set(FILE_KEY, { name:file?.name || null, modified:file?.modified || null, saved:savedKey }); }
+// the notebook as it is now is its file's (or, with none, a notebook that has nothing to save)
+function setFile(f) { file = f; savedKey = notebookKey(); rememberFile(); fileMark(); }
+addEventListener("beforeunload", e => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+// The dialog of the file's controls, in the page (a phone's `prompt()` is not to be relied
+// on): a title, a line, a name to type (`name`) or a list of notebooks to pick (`list`), and
+// buttons. Resolves with `{ value, name }`, or null when closed.
+let fdClose = null;
+function fileDialog({ title, msg = "", bad = false, name = null, ext = true, list = null, filter = false, buttons = [] }) {
+  fdClose?.(null);
+  const dlg = $("filedlg"), form = $("fdform"), input = $("fdname"), lst = $("fdlist"), was = document.activeElement;
+  $("fdtitle").textContent = title;
+  $("fdmsg").textContent = msg; $("fdmsg").classList.toggle("bad", bad); $("fdmsg").hidden = !msg;
+  form.hidden = name === null && !filter; $("fdext").hidden = !ext || filter;
+  input.value = name ?? ""; input.placeholder = filter ? "find a notebook…" : "a name";
+  input.setAttribute("aria-label", filter ? "find a notebook" : "the notebook's name");
+  lst.hidden = !list;
+  return new Promise(resolve => {
+    const done = v => { if (fdClose !== done) return; fdClose = null; dlg.hidden = true; document.removeEventListener("keydown", keys, true); try { was?.focus?.({ preventScroll:true }); } catch (e) {} resolve(v); };
+    fdClose = done;
+    const primary = buttons.find(b => b.primary);
+    const drawList = () => {
+      if (!list) return;
+      const q = filter ? input.value.trim().toLowerCase() : "";
+      const shown = list.filter(f => !q || f.name.toLowerCase().includes(q));
+      lst.innerHTML = shown.length ? shown.map((f, k) => `<button type="button" role="option" data-k="${list.indexOf(f)}" class="${file?.name === f.name ? "cur" : ""}"><span class="fdn">${esc(f.name)}</span><span class="fdt">${esc(new Date(f.modified_ms).toLocaleString([], { dateStyle:"medium", timeStyle:"short" }))}</span></button>`).join("")
+        : `<p class="note">${list.length ? "none matches" : "none yet"}</p>`;
+      lst.querySelectorAll("button").forEach(b => b.onclick = () => done({ value:"open", name:list[+b.dataset.k].name }));
+    };
+    drawList();
+    input.oninput = drawList;
+    $("fdbtns").innerHTML = buttons.map((b, k) => `<button type="button" data-k="${k}" class="${b.primary ? "primary" : ""}">${esc(b.label)}</button>`).join("");
+    $("fdbtns").querySelectorAll("button").forEach(el => el.onclick = () => { const b = buttons[+el.dataset.k]; done(b.value ? { value:b.value, name:input.value } : null); });
+    form.onsubmit = e => { e.preventDefault(); if (filter) lst.querySelector("button")?.click(); else if (primary) done({ value:primary.value, name:input.value }); };
+    $("fdx").onclick = () => done(null);
+    dlg.onclick = e => { if (e.target === dlg) done(null); };
+    const keys = e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(null); } };
+    document.addEventListener("keydown", keys, true);
+    dlg.hidden = false;
+    // (focus where the hand goes next: the name, else the first notebook, else the first button)
+    const first = !form.hidden && (name !== null || matchMedia("(pointer: fine)").matches) ? input : lst.querySelector("button") || $("fdbtns").querySelector(".primary") || $("fdbtns").querySelector("button");
+    first?.focus({ preventScroll:true });
+    if (first === input && name) { const dot = input.value.length; input.setSelectionRange(0, dot); }
+  });
+}
+
+// Opens a notebook of the folder as the notebook's cells (asking first when this one has
+// changes not saved, unless `force`). The file is read before anything is cleared.
+async function openFile(name, { force = false } = {}) {
+  if (!/\.notebook$/.test(name)) name += ".notebook";
+  if (!force && !keepCells()) return false;
+  const mine = ++exampleRun;
+  let r;
+  try { r = await api("GET", "/api/files/open?name=" + encodeURIComponent(name)); }
+  catch (e) { r = { error:"the server could not be reached: " + e.message }; }
+  if (mine !== exampleRun) return false;
+  if (r.error) { $("status").textContent = `${name}: ${r.error}`; return false; }
+  if (mainCells.some(c => c.code.trim()) || tabs.some(t => !t.readonly)) await newNotebook();
+  else if (resetting) await resetting;
+  if (innerWidth <= 900) showTab("notebook");
+  tabs = (r.tabs || []).map(t => ({ name:t.name, cells:t.cells.map(code => ({ id:newId(), code })) }));
+  openTab(-1);
+  if (cells.length && !cells[cells.length - 1].code.trim()) cells.pop();
+  for (const c of r.notebook || []) cells.push(c.type === "markdown" ? { id:newId(), code:c.code, type:"markdown" } : { id:newId(), code:c.code });
+  if (!cells.length) cells.push({ id:newId(), code:"" });
+  renderCells();
+  edited = false; showWelcome();
+  setFile({ name:r.name, modified:r.modified });
+  $("status").textContent = "";
+  await runAll();
+  return true;
+}
+
+// Saves the notebook to its file (`name`: to that one instead). A file changed on disk since
+// it was opened, or a name taken, is asked about in the page. Gives the server's answer.
+async function saveTo(name, overwrite = false) {
+  const key = notebookKey();
+  const body = {
+    name, overwrite:overwrite ? "1" : "",
+    cells:JSON.stringify(mainCells.map(c => c.type === "markdown" ? { code:c.code, type:"markdown" } : { code:c.code })),
+    // (the version opened: none for a name this notebook has not)
+    modified:name === file?.name ? file.modified || "" : "",
+    tabs:JSON.stringify(tabs.filter(t => !t.readonly).map(t => t.name)),
+  };
+  const send = () => api("POST", "/api/files/save", body).catch(e => ({ error:"the server could not be reached: " + e.message }));
+  let r = await send();
+  // (a save names the page's session: a page that has run nothing yet runs once first)
+  if (r.code === "E-NO-SESSION") { await runAll(); r = await send(); }
+  if (r.conflict) {
+    const changed = r.conflict === "changed";
+    const a = await fileDialog(changed
+      ? { title:"Changed on disk", msg:`${name} changed on disk since it was opened here. Overwrite it with this notebook, or reload it from disk (the changes made here are lost)?`, buttons:[{ label:"Cancel" }, { label:"Reload from disk", value:"reload" }, { label:"Overwrite", value:"overwrite", primary:true }] }
+      : { title:"Replace it?", msg:`${name} is already in the notebooks folder. Replace it with this notebook?`, buttons:[{ label:"Cancel" }, { label:"Replace", value:"overwrite", primary:true }] });
+    if (a?.value === "overwrite") return saveTo(name, true);
+    if (a?.value === "reload") { await openFile(name, { force:true }); return { reloaded:true }; }
+    return { cancelled:true };
+  }
+  if (r.error) { $("status").textContent = `not saved: ${r.error}`; return r; }
+  file = { name:r.name, modified:r.modified }; savedKey = key; rememberFile(); fileMark();
+  const note = `saved ${r.name}` + (r.unsaved_tabs?.length ? ` (the tab${r.unsaved_tabs.length > 1 ? "s" : ""} ${r.unsaved_tabs.join(", ")} not: a file keeps the notebook's cells)` : "");
+  $("status").textContent = note;
+  setTimeout(() => { if ($("status").textContent === note) $("status").textContent = ""; }, 4000);
+  return r;
+}
+// one save at a time (Ctrl+S held down, or pressed while a save is out)
+const once = f => (...a) => saving || (saving = f(...a).finally(() => { saving = null; }));
+async function saveAs() {
+  let msg = "in the notebooks folder", bad = false, name = file ? file.name.replace(/\.notebook$/, "") : "";
+  for (;;) {
+    const a = await fileDialog({ title:"Save as", msg, bad, name, buttons:[{ label:"Cancel" }, { label:"Save", value:"save", primary:true }] });
+    if (!a) return null;
+    name = a.name.trim().replace(/\.notebook$/, "");
+    if (!name) { msg = "a name, such as trip"; bad = true; continue; }
+    const r = await saveTo(name + ".notebook");
+    // (a name the folder refuses: asked again, with why)
+    if (r.code === "E-FILE-REFUSED") { msg = r.error; bad = true; continue; }
+    return r;
+  }
+}
+const saveFile = once(async () => file ? saveTo(file.name) : saveAs()), saveAsFile = once(saveAs);
+async function openDialog() {
+  let r;
+  try { r = await api("GET", "/api/files"); } catch (e) { r = { error:"the server could not be reached: " + e.message }; }
+  if (r.error) { $("status").textContent = r.error; return; }
+  const files = r.files || [];
+  const a = await fileDialog({ title:"Open a notebook", msg:files.length ? `in ${r.dir}` : `No notebooks in ${r.dir} yet: Save as… puts one there.`, list:files, filter:files.length > 6, buttons:[{ label:"Cancel" }] });
+  if (a?.value === "open") openFile(a.name);
+}
+$("fopen").onclick = () => openDialog();
+$("fsave").onclick = () => saveFile();
+$("fsaveas").onclick = () => saveAsFile();
+// Ctrl+S (⌘S) saves, Ctrl+Shift+S saves as, wherever the focus is (not the browser's save)
+document.addEventListener("keydown", e => {
+  if (!(MAC ? e.metaKey : e.ctrlKey) || e.altKey || (e.key || "").toLowerCase() !== "s") return;
+  e.preventDefault(); e.stopPropagation();
+  if (!$("filedlg").hidden) return;
+  if (e.shiftKey) saveAsFile(); else saveFile();
+}, true);
+// `?open=name.notebook` or `#open=name.notebook`: read once, then taken out of the address (a
+// reload shows the notebook as it is then)
+function openFromAddress() {
+  const q = new URLSearchParams(location.search), h = /^#open=(.+)$/.exec(location.hash);
+  let name = q.get("open") || null;
+  if (!name && h) { try { name = decodeURIComponent(h[1]); } catch (e) { name = h[1]; } }
+  if (!name) return null;
+  q.delete("open");
+  try { history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + (h ? "" : location.hash)); } catch (e) {}
+  return name;
+}
+addEventListener("hashchange", () => { const n = openFromAddress(); if (n) openFile(n); });
+// At the start: the notebook the server has for this page (its session) is kept, with the file
+// the browser says it is; with none, the file last opened here is opened again. A link opens
+// its notebook (asking first when this one has changes not saved).
+async function fileStart() {
+  const kept = store.get(FILE_KEY, null), want = openFromAddress();
+  if (MAC) { $("fsave").title = "save the notebook to its file (⌘S)"; $("fsaveas").title = "save the notebook under another name (⌘⇧S)"; }
+  const has = mainCells.some(c => c.code.trim());
+  file = kept?.name ? { name:kept.name, modified:kept.modified } : null;
+  // (cells the browser knows nothing of are not saved anywhere)
+  savedKey = !has ? notebookKey() : kept && typeof kept.saved === "string" ? kept.saved : "";
+  fileMark();
+  if (want) { await openFile(want); return; }
+  if (!has && kept?.name && !await openFile(kept.name, { force:true })) {
+    $("status").textContent = `${kept.name} could not be opened again: ${$("status").textContent.replace(/^[^:]*: /, "")}`;
+    setFile(null);
+  }
+}
 
 // ---- completion inside cells (the lists agent's `/api/complete`): the line the caret is on
 let compAsked = 0, compTimer = null, comp = null;
@@ -2127,6 +2371,8 @@ $("examples").onchange = async () => {
   for (const c of r.notebook || r.cells.map(code => ({ code }))) cells.push(c.type === "markdown" ? { id:newId(), code:c.code, type:"markdown" } : { id:newId(), code:c.code });
   renderCells();
   edited = false; showWelcome();
+  // (an example has no file: Save as… gives it one)
+  setFile(null);
   await runAll();
 };
 
@@ -3980,7 +4226,8 @@ function drawEvents() {
     $("evundo").onclick = () => evDo(() => ev.src.undo());
     $("evreset").onclick = () => evDo(() => ev.src.reset());
     $("evkinds").onchange = e => { if (e.target.name === "evkind") evPick(+e.target.value); };
-    // Enter sends (in a list's row, Enter goes to the next row; Ctrl+Enter sends from anywhere)
+    // Enter sends (in a list's row, Enter goes to the next row; in a text's box, Enter is a new
+    // line of the text; Ctrl+Enter sends from anywhere)
     $("evcompose").addEventListener("keydown", e => {
       if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.altKey) return;
       const t = e.target, hard = e.ctrlKey || e.metaKey;
@@ -4484,6 +4731,15 @@ function plainNumber(t) {
   return m[1] + int + (frac ? "." + frac : "");
 }
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+// a text's box: a textarea, so that Enter is a new line of the text; one line tall at first, as
+// tall as its lines up to 8 (then it scrolls), and the hand can make it taller (its corner)
+const textBox = cls => {
+  const t = h("textarea", cls); t.rows = 1; t.wrap = "off"; t.spellcheck = false; t.autocapitalize = "off";
+  t.setAttribute("autocorrect", "off"); t.setAttribute("autocomplete", "off");
+  t.fit = () => { t.rows = Math.min(8, Math.max(1, t.value.split("\n").length)); };
+  t.addEventListener("input", t.fit);
+  return t;
+};
 const plainBox = (cls) => { const i = h("input", cls || "v"); i.spellcheck = false; i.autocapitalize = "off"; i.setAttribute("autocorrect", "off"); i.setAttribute("autocomplete", "off"); return i; };
 const typed = (inp, changed) => { inp.oninput = () => { clearTimeout(inp.t); inp.t = setTimeout(changed, 0); }; inp.onchange = () => { clearTimeout(inp.t); changed(); }; };
 // a whole number in JSON: a number when a browser keeps it exactly, else its digits as a text
@@ -4640,11 +4896,13 @@ function makeOf(ui, changed) {
         check:() => Array.from(inp.value).length === 1 ? null : `one character, not ${Array.from(inp.value).length}` };
     }
     case "str": {
-      // the quotes are drawn, not typed: every character typed is part of the text
-      const inp = plainBox("v vtext"); inp.type = "text"; typed(inp, changed);
+      // the quotes are drawn, not typed: every character typed is part of the text, a new
+      // line (Enter) too; it is taken as it is typed, as every other box's value
+      const inp = textBox("v vtext"); typed(inp, changed);
       const wrap = boxed(inp, '"', '"', "vquoted");
-      if (ui.pattern) { wrap.title = `a text that matches r"${ui.pattern}"`; inp.placeholder = ui.pattern; }
-      return { el:wrap, input:inp, get:() => inp.value, set:v => { inp.value = String(v ?? ""); },
+      inp.title = "the text, as typed: Enter is a new line of it";
+      if (ui.pattern) { wrap.title = inp.title = `a text that matches r"${ui.pattern}" (Enter is a new line of it)`; inp.placeholder = ui.pattern; }
+      return { el:wrap, input:inp, get:() => inp.value, set:v => { inp.value = String(v ?? ""); inp.fit(); },
         check:() => ui.pattern != null && !matches(ui.pattern, inp.value) ? `${quote(inp.value)} does not match r"${ui.pattern}"` : null };
     }
     case "option": {
@@ -4753,7 +5011,7 @@ function choicesOf(u) {
 }
 const resolved = u => u && u.kind === "ref" ? uiDefs[u.name] || u : u;
 // the boxes of an editor that take typing (not a pick or a tick)
-const textBoxes = el => [...el.querySelectorAll("input")].filter(i => i.type !== "checkbox" && i.type !== "radio");
+const textBoxes = el => [...el.querySelectorAll("input, textarea")].filter(i => i.type !== "checkbox" && i.type !== "radio");
 const focusables = el => [...el.querySelectorAll("input, select, textarea")].filter(i => !i.disabled);
 function makeList(ui, changed) {
   const isMap = ui.kind === "map", isSet = ui.kind === "set", what = isMap ? "pair" : "member";
@@ -4821,7 +5079,7 @@ function makeList(ui, changed) {
     if (phantom) {
       phantom.n.textContent = String(rows.length);
       phantom.line.classList.toggle("vfull", full);
-      phantom.line.querySelectorAll("input, select, button").forEach(x => { x.disabled = full; });
+      phantom.line.querySelectorAll("input, select, textarea, button").forEach(x => { x.disabled = full; });
       const first = textBoxes(phantom.line)[0];
       if (first) first.placeholder = full ? `at most ${max}` : isMap ? "add a name" : table ? "add a row" : "add a member";
       phantom.line.title = full ? `at most ${max} ${what}s` : `type to add a ${what}`;
@@ -4855,7 +5113,7 @@ function makeList(ui, changed) {
     const k = rows.indexOf(r); if (k < 0 || rows.length <= min) return;
     rows.splice(k, 1); if (picked === r) picked = null; redraw(); changed();
     const to = fromKey ? rows[k - 1] || rows[k] || phantom : rows[k] || phantom;
-    if (to) focusRow(to, fromKey ? 99 : 0); else wrap.querySelector("input, select")?.focus();
+    if (to) focusRow(to, fromKey ? 99 : 0); else wrap.querySelector("input, select, textarea")?.focus();
   };
   const moveRow = (r, d) => {
     const k = rows.indexOf(r), to = k + d;
@@ -4906,14 +5164,14 @@ function makeList(ui, changed) {
       if (next) focusRow(next, table ? at : 0);
       return;
     }
-    if (e.key === "Backspace" && t.tagName === "INPUT" && t.value === "" && !t.validity?.badInput) {
+    if (e.key === "Backspace" && (t.tagName === "INPUT" || t.tagName === "TEXTAREA") && t.value === "" && !t.validity?.badInput) {
       if (r.phantom) { const prev = rows[rows.length - 1]; if (prev) { e.preventDefault(); focusRow(prev, 99); } return; }
       if (textBoxes(r.line).every(b => b.value === "") && !fixedLen && rows.length > min) { e.preventDefault(); removeRow(r, true); }
     }
   };
   // several lines pasted: a member each (a table's: its fields split at tabs)
   const rowPaste = (r, e) => {
-    const t = e.target; if (t.tagName !== "INPUT" || t.closest(".vrow") !== r.line || isMap) return;
+    const t = e.target; if ((t.tagName !== "INPUT" && t.tagName !== "TEXTAREA") || t.closest(".vrow") !== r.line || isMap) return;
     const text = e.clipboardData?.getData("text/plain") ?? "";
     const lines = text.split(/\r?\n/).map(l => l.replace(/\s+$/, "")).filter(l => l.trim() !== "");
     if (lines.length < 2 && !(table && /\t/.test(text))) return;
@@ -6976,6 +7234,7 @@ else if (dock.getPanel("book")?.api.isVisible) loadBook();
   // into it, as it has its cells)
   renderCells(); loadTree(); runnerRun();
   if (rustShown()) loadRust();
+  fileStart();
 })();
 </script>
 </body>

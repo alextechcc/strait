@@ -2,104 +2,107 @@
 
 The [units case study](README.md) continued: the operators of `Quantity`, and `convert` and `close`.
 
-The operators are one more piece of `Quantity` ([Operators](../operators/README.md)):
+The operators are rules of the prelude's operator tables, one for each pair of sets they know
+([Operators](../operators/README.md)): each statement is one more piece of `operators`, so every
+`+` of a program that includes the library reads it.
 
 ```graph
-Quantity: {
-    add: {
-        left:  _,
-        right: _,
-        value: match [left, right] {
-            [a: Quantity, b: Quantity] => Quantity: {
-                ..a,
-                dims: a.dims: b.dims,  // a length and a time leave nothing
-                amount: a.amount + (
-                    b.amount * b.unit.scale + b.unit.offset - a.unit.offset
-                ) / a.unit.scale,
-            },
-            _ => never,
-        },
-    },
+// What `+`, `-`, `*`, `/`, `-x` and the comparisons mean for quantities: rules of the prelude's
+// operator tables, one for each pair of sets they know (OPEN_QUESTIONS 139, option C)
+operators.add: {
+    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
+        ..a,
+        dims: a.dims: b.dims,  // a length and a time leave nothing
+        amount: a.amount + (
+            b.amount * b.unit.scale + b.unit.offset - a.unit.offset
+        ) / a.unit.scale,
+    } }
+    for pair in { left: Quantity, right: Quantity }
+};
 
-    sub: {
-        left:  _,
-        right: _,
-        value: match [left, right] {
-            [a: Quantity, b: Quantity] => Quantity: {
-                ..a,
-                dims: a.dims: b.dims,
-                amount: a.amount - (
-                    b.amount * b.unit.scale + b.unit.offset - a.unit.offset
-                ) / a.unit.scale,
-            },
-            _ => never,
-        },
-    },
+operators.sub: {
+    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
+        ..a,
+        dims: a.dims: b.dims,
+        amount: a.amount - (
+            b.amount * b.unit.scale + b.unit.offset - a.unit.offset
+        ) / a.unit.scale,
+    } }
+    for pair in { left: Quantity, right: Quantity }
+};
 
-    mul: {
-        left:  _,
-        right: _,
-        value: match [left, right] {
-            [
-                a: Quantity: { unit: { offset: 0 } },
-                b: Quantity: { unit: { offset: 0 } },
-            ] => Quantity: {
-                unit: {
-                    dims:       { k: x + y for k: x in a.dims, k: y in b.dims },
-                    scale:      a.unit.scale * b.unit.scale,
-                    offset:     0,
-                    short_name: f"{a.unit.short_name}·{b.unit.short_name}",
-                },
-                amount: a.amount * b.amount,
-            },
-            [a: Quantity, n: Number | F64] => Quantity: { ..a, amount: a.amount * n },
-            [n: Number | F64, a: Quantity] => a * n,
-            _ => never,
+// two quantities whose units have no offset: 20 °C times 2 m has no meaning
+operators.mul: {
+    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
+        unit: {
+            dims:       { k: x + y for k: x in a.dims, k: y in b.dims },
+            scale:      a.unit.scale * b.unit.scale,
+            offset:     0,
+            short_name: f"{a.unit.short_name}·{b.unit.short_name}",
         },
-    },
+        amount: a.amount * b.amount,
+    } }
+    for pair in {
+        left:  Quantity: { unit: { offset: 0 } },
+        right: Quantity: { unit: { offset: 0 } },
+    }
+};
+// a number on either side scales the amount
+operators.mul: {
+    pair: Quantity: { ..pair.left, amount: pair.left.amount * pair.right }
+    for pair in { left: Quantity, right: Number | F64 }
+};
+operators.mul: {
+    pair: Quantity: { ..pair.right, amount: pair.right.amount * pair.left }
+    for pair in { left: Number | F64, right: Quantity }
+};
 
-    div: {
-        left:  _,
-        right: _,
-        value: match [left, right] {
-            [
-                a: Quantity: { unit: { offset: 0 } },
-                b: Quantity: { unit: { offset: 0 } },
-            ] => Quantity: {
-                unit: {
-                    dims:       { k: x - y for k: x in a.dims, k: y in b.dims },
-                    scale:      a.unit.scale / b.unit.scale,
-                    offset:     0,
-                    short_name: f"{a.unit.short_name}/{b.unit.short_name}",
-                },
-                amount: a.amount / b.amount,
-            },
-            [a: Quantity, n: Number | F64] => Quantity: { ..a, amount: a.amount / n },
-            _ => never,
+operators.div: {
+    pair: match [pair.left, pair.right] { [a, b] => Quantity: {
+        unit: {
+            dims:       { k: x - y for k: x in a.dims, k: y in b.dims },
+            scale:      a.unit.scale / b.unit.scale,
+            offset:     0,
+            short_name: f"{a.unit.short_name}/{b.unit.short_name}",
         },
-    },
+        amount: a.amount / b.amount,
+    } }
+    for pair in {
+        left:  Quantity: { unit: { offset: 0 } },
+        right: Quantity: { unit: { offset: 0 } },
+    }
+};
+operators.div: {
+    pair: Quantity: { ..pair.left, amount: pair.left.amount / pair.right }
+    for pair in { left: Quantity, right: Number | F64 }
+};
+// a number over a quantity: the opposite powers (`1 / trip` is per kilometre)
+operators.div: {
+    pair: match [pair.left, pair.right] { [n, b] => Quantity: {
+        unit: {
+            dims:       { k: 0 - y for k: y in b.dims },
+            scale:      1 / b.unit.scale,
+            offset:     0,
+            short_name: f"1/{b.unit.short_name}",
+        },
+        amount: n / b.amount,
+    } }
+    for pair in { left: Number | F64, right: Quantity: { unit: { offset: 0 } } }
+};
 
-    cmp: {
-        left:  _,
-        right: _,
-        value: match [left, right] {
-            [a: Quantity, b: Quantity] => match (a - b).amount {
-                < 0  => Less,
-                > 0  => Greater,
-                == 0 => Same,
-                _    => Unordered,
-            },
-            _ => never,
-        },
-    },
+operators.cmp: {
+    pair: match (pair.left - pair.right).amount {
+        < 0  => Less,
+        > 0  => Greater,
+        == 0 => Same,
+        _    => Unordered,
+    }
+    for pair in { left: Quantity, right: Quantity }
+};
 
-    neg: {
-        of: _,
-        value: match of {
-            a: Quantity => Quantity: { ..a, amount: -a.amount },
-            _           => never,
-        },
-    },
+operators.neg: {
+    one: Quantity: { ..one.of, amount: -one.of.amount }
+    for one in { of: Quantity }
 };
 
 convert: {
@@ -129,25 +132,27 @@ How each part works:
   once, so adding a length to a time leaves nothing.
 - **Multiplying and dividing** add or take away the powers, pairing them by name with
   the join of [Walking with for](../for/README.md), and multiply or divide the scales, so `km * km` is in `km·km`
-  and needs no converting. The arm takes only units with no offset: 20 °C times 2 m has
-  no meaning, so it reaches `_ => never`, the other side is a quantity too, and the result is
-  `never`. The check is where the inputs are taken apart, so
-  the product carries no condition, and `..` copies it like any other quantity.
-- **A number** on either side of `*`, or on the right of `/`, only scales the amount.
+  and needs no converting. The rule is about units with no offset only: 20 °C times 2 m has
+  no meaning, so no rule is about that pair, and it does not build. The check is in the
+  rule's keys, so the product carries no condition, and `..` copies it like any other
+  quantity.
+- **A number** on either side of `*`, or on the right of `/`, only scales the amount. A
+  number over a quantity, `1 / trip`, has the opposite powers: per kilometre.
 - **`convert`** gives the same quantity in another unit. Its result says `dims` twice,
   once from `from` and once, through `Quantity`, from the new unit, so the two must have
   the same dimensions.
-- **A minus sign** before a quantity reads `neg`: the same quantity with the opposite
-  amount.
+- **A minus sign** before a quantity reads `operators.neg` at `{ of: q }`: the same quantity
+  with the opposite amount.
 - **Comparing** subtracts, which brings both sides into one unit and checks their dims,
-  and looks at the sign. A quantity has no `eq`, so `==` does not build: amounts that
-  were converted are rarely exactly equal. `close` asks whether two quantities are within
+  and looks at the sign. No rule of `operators.eq` is about quantities, so `==` does not
+  build: amounts that were converted are rarely exactly equal. `close` asks whether two quantities are within
   a tolerance instead.
 
 **Which families quantities are in.** A quantity is in `Addable`, `Subtractable`,
-`Multipliable`, `Dividable`, `Negatable` and `Comparable`, and not in `Equatable`
-([Operators and their families](../operators/families.md)). The laws of a family are written
-with `==`, so a quantity must be given one before they can be tried. With an exact one,
+`Negatable` and `Comparable`, one whose unit has no offset in `Multipliable` and `Dividable`
+too, and none is in `Equatable` ([Operators and their families](../operators/families.md)).
+The laws of a family are written with `==`, so quantities must be given a rule of
+`operators.eq` before they can be tried. With an exact one,
 lengths keep every law of a `VectorSpace` over the exact numbers, whatever units the samples
 are in. Temperatures do not: `+` of a temperature in °C and one in K keeps no law of a
 group. That page shows both.

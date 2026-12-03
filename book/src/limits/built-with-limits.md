@@ -59,13 +59,15 @@ What is built, and how far it goes.
   compiler cannot see that the `rest` whose `max` it would read is not empty. A list in
   `List` that is given nothing (`xs: List`, or a field `xs: List`) builds, and its `len` is
   a whole number.
-- **The operator sets as the set of a field.** `x: Addable` (and `Subtractable`,
-  `Multipliable`, `Dividable`, `Modular`, `Negatable`) lets a struct use that operator on
-  `x` while `x` is any value of that set, once: some value of the answer's set may have no
-  operator. A field in `Equatable` or `Comparable`, compared while it is any value of that
-  set, does not build: a value that may be a number, a text, a Bool, a list or a struct is
-  not compared yet. `is Comparable` and the others, asked of a known value, are built
+- **The operator sets as the set of a field.** `x: Addable` (and the others) says that the
+  operator's table has an answer for `x` on both sides; an operator on `x` while `x` is any
+  value of that set does not build: the set is the values a rule is about, worked out by
+  asking the table of each value, and the compiler does not yet see which rules are about
+  every value of it. `is Addable` and the others, asked of a known value, are built
   ([Operators and their families](../operators/families.md)).
+- **A rule a file adds about pairs the language answers itself** (two numbers, two texts,
+  two Bools, two lists, an id beside anything) is met with the language's answer for `+ - * /
+  %` and `==` only; for `<` and the others the language's answer is the one read.
 - **A literal maker is found by the `suffix` written in its own braces**
   ([Literals](../operators/literals.md)), as a text: `{ ..Literal, suffix: "km", … }`. A
   maker that has its `suffix` only from a copy or a narrowing, or works it out, is not

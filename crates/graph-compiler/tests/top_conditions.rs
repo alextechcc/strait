@@ -103,20 +103,23 @@ fn dir() -> std::path::PathBuf {
 }
 
 #[test]
-fn across_files_a_condition_narrows_only_its_own_files_names() {
+fn across_files_a_condition_narrows_the_name_it_starts_at() {
     let d = dir();
     // a condition in an included file narrows that file's name, for every file that reads it
     let tuned = d.join("tuned.graph");
     std::fs::write(&tuned, format!("{FIB}fib.optim.memoize: true;\n")).unwrap();
     let src = format!("include {:?};\nx: fib.optim.memoize;\n", tuned.display().to_string());
     assert_eq!(show(&src, "x"), "true");
-    // the including file cannot add a piece to an included definition (book, "Files and
-    // Rust items"): its condition is checked, and `fib`'s `memoize` is not known to hold
+    // the including file adds a piece to the included definition, for the whole program, as
+    // a library adds a rule to the prelude's `operators.mul` (book, "Conditions"; OPEN_QUESTIONS
+    // 139, option C)
     let plain = d.join("plain.graph");
     std::fs::write(&plain, FIB).unwrap();
-    let src = format!("include {:?};\nfib.optim.memoize: true;\n", plain.display().to_string());
-    let e = error(&src);
-    assert!(e.contains("cannot see that the condition `fib.optim.memoize: true` holds"), "{e}");
+    let src = format!("include {:?};\nfib.optim.memoize: true;\nx: fib.optim.memoize;\n", plain.display().to_string());
+    assert_eq!(show(&src, "x"), "true");
+    // and one that leaves nothing does not build
+    let src = format!("include {:?};\nfib.optim.memoize: true;\nfib.optim.memoize: false;\nx: fib.optim.memoize;\n", plain.display().to_string());
+    assert!(compile(&src).is_err());
     // a condition that holds of an included name is checked and builds
     let set = d.join("set.graph");
     std::fs::write(&set, "fib: { optim: { memoize: true } };\n").unwrap();

@@ -353,6 +353,28 @@ pub fn library_tabs(name: &str) -> Option<Vec<(String, Vec<String>)>> {
     Some(out)
 }
 
+/// The tabs a notebook file opens beside its cells: each library it includes by name
+/// (`include "units.graph";`, as a notebook saved from an example has it), with the files that
+/// library includes, once.
+pub fn included_libraries(src: &str) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for line in src.lines() {
+        let Some(path) = line.trim_start().strip_prefix("include \"").and_then(|r| r.split_once('"')).map(|(p, _)| p) else {
+            continue;
+        };
+        let name = crate::file_name(path);
+        if !LIBRARIES.contains(&name) {
+            continue;
+        }
+        for (n, cells) in library_tabs(name).unwrap_or_default() {
+            if !out.iter().any(|(m, _)| *m == n) {
+                out.push((n, cells));
+            }
+        }
+    }
+    out
+}
+
 /// Each file `src` (in `dir`) includes, and each file those include, once, as tabs.
 fn walk(dir: &str, src: &str, out: &mut Vec<(String, Vec<String>)>) {
     for line in src.lines() {

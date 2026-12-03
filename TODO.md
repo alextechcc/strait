@@ -1273,14 +1273,22 @@ WALKTHROUGH.md.
   1] … }` works over sets and in Rust since `match-narrowing`: a later arm sees the name
   matched without what the arms above took; `None` reaching an operator from a member read
   now names the read and its keys.)
-- **Operators as reads** (`a + b` is `a.add[b]`, `a ?? b` is `a.or[b]`): the prelude's
-  `number_operators`, `text_operators`, `bool_operators`, `list_operators`, `id_operators`
-  and `float_operators` written as rules over the other side, `Operator` and the families
-  (`Addable` …) restated, the evaluator's operator dispatch (`opfields.rs`: "the other side
-  may answer") and the lowering moved to the member read, the units case study and the
-  book's `Money` (`add: { left, right, value }`) rewritten. Not mechanical: one branch.
-  **Waits on the designer** (OPEN_QUESTIONS 139, "Open, for phase 2 step 2"): which side
-  answers (option G reversed?), what a key no rule covers gives an operator, and `??`.
+- **Operators as reads: built (branch `operators-c`, OPEN_QUESTIONS 139 option C).** `a * b`
+  is `operators.mul[{ left: a, right: b }]`. Left:
+  - a rule read at a pair given whole by Rust (a struct value from Rust on either side) as one
+    `impl Mul<Rhs> for Lhs`: today a struct's operators are worked out when compiling and
+    inlined, as before; write a target first when a program needs it;
+  - the outline and the web REPL's docs list no operators of a kind (`OPERATOR_FIELDS` is
+    empty): they should show the tables' rules about a set (which rules of `operators.add`
+    are about `Quantity`);
+  - a rule a file adds about a pair the language answers itself is met with that answer for
+    `+ - * / %` and `==` only, not for `<` (`provided_and_added`);
+  - `x: Addable` as the set of a field an operator works on: the family is a set by its
+    `has`, and an operator on any value of it does not build (the compiler does not see which
+    rules are about every value of it);
+  - `:` and `|` still read a set's own `both` and `either` fields (DESIGN_TYPES §2): whether
+    they become tables too is not asked yet;
+  - `??` stays `otherwise` until every value can be given a member (139, point 3).
 - **The library's `(x: { … }).value` reads**, to become `x[{ … }]` or `x.op[…]` (and results
   named otherwise, `parts`, `text_after`, the member itself). Counted 2026-12-02 as
   `).value` occurrences: `graphlang.graph` 239, `parse.graph` 399, `tooling.graph` 347,
@@ -1330,3 +1338,22 @@ WALKTHROUGH.md.
 - A recursion through a narrowed struct (`(Product: { xs: rest }).value`) needs its `value`'s
   set stated (`value: Int: match …`) before `x * …` builds (`E-NO-FIELD … mul`).
 - No `product`, `distinct`/`dedup`, `take`, `sort_by` in the prelude.
+
+## The REPL's notebook files: what is left (branch `repl-files`, 2026-12-02)
+
+- **A tab of your own is not in the file.** A `.notebook` keeps the notebook's cells; a
+  library's tab opens again from its `include`, but a tab written in the page (`+ library`'s
+  own files, a `x.graph` tab) is lost on Save (the page says so). Keeping it wants a decision:
+  a file beside the notebook (`x.graph`, which `include "x.graph"` would then read from the
+  folder), or the tab inside the notebook's file.
+- **No rename, delete or folders** from the page: the folder is flat, and a notebook is
+  renamed or deleted on disk.
+- **Anyone who reaches the port reads and writes the folder.** A save must come from a page
+  with a session (a page of another site sends no cookie), but there is no sign-in: on a
+  network shared with others the REPL wants one, or to listen on a private address only.
+- **`tests/browser/files.mjs` and `text_inputs.mjs`** (and the textarea changes in the other
+  suites) are not in a tier: run by hand, as the other browser suites are. `application.mjs`
+  (line 257, the Events pane's `Samples` kind) and `incremental.mjs` (the steps the runner
+  reports for `PortParser`) already fail on `book-implementation-wip` (2026-12-02).
+- **A text's box in a cell's inline slot** stays one line tall (the hint it is in is one line
+  of the editor): a text of several lines is written in the Inputs pane or the Application tab.

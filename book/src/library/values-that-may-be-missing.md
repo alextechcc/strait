@@ -12,8 +12,7 @@ maybe: Int32 | None;
 
 A field of `None` is `None`, so `user.address.city` is `None` as soon as one step is, and
 `a ?? b` is `a`, or `b` where `a` is `None`. It is a narrowing of the prelude's `otherwise`
-with `a` and `b` as `left` and `right`, as `a + b` is a narrowing of `a.add`, and `b` is
-worked out only where it is read. A position past the end of a list is `None` too
+with `a` and `b` as `left` and `right`, and `b` is worked out only where it is read. A position past the end of a list is `None` too
 ([Lists](../data/lists.md)):
 
 ```graph

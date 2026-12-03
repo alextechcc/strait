@@ -11,7 +11,10 @@ definition. A name made in a scope hides any name of the same spelling outside i
 A file's scope sits inside the library's, wherever the file is included: its names are
 looked for in itself and in the files it includes, never in the file that includes it.
 `include "file";` makes the file's names usable here; a statement here about one of them
-makes a new name, which hides the included one here ([Rust](../rust/README.md)).
+makes a new name, which hides the included one here ([Rust](../rust/README.md)). A path is
+different: `a.b: X` makes no name, it narrows the name `a` found as any name is, so a file
+may add a piece to a name of a file it includes or of the prelude, for the whole program
+([Conditions](../set-operations/conditions.md)).
 
 - Inside braces, a name finds the nearest field of that spelling, the one being written
   included: in `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than

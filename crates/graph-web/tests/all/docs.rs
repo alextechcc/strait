@@ -171,7 +171,7 @@ fn the_library_grouped_as_types_and_operations() {
     for t in ["Int32", "Nat", "Rational", "Str", "Bool", "List", "Template", "Html"] {
         assert_eq!(group(t), "type", "{t}");
     }
-    for t in ["text_operators", "Equatable", "EqualByFields", "OrderedByFields", "Addable", "Comparable", "Ring"] {
+    for t in ["Equivalence", "Ring", "OrderedField"] {
         assert_eq!(group(t), "interface", "{t}");
     }
     for t in ["format", "join", "split", "same", "get", "insert", "order"] {
@@ -196,13 +196,9 @@ fn a_number_type_its_operations_and_operators() {
     }
     let abs = int["operations"].as_array().unwrap().iter().find(|x| x["field"] == "abs").unwrap();
     assert_eq!(abs["example"], "(2 - 5).abs");
-    let ops: Vec<&Value> = int["operators"].as_array().unwrap().iter().collect();
-    let add = ops.iter().find(|x| x["field"] == "add").unwrap();
-    assert_eq!(add["forms"][0], "a + b");
-    assert_eq!(o["items"][add["from"].as_u64().unwrap() as usize]["name"], "number_operators");
-    assert_eq!(o["items"][add["family"].as_u64().unwrap() as usize]["name"], "Addable");
-    let cmp = ops.iter().find(|x| x["field"] == "cmp").unwrap();
-    assert!(cmp["forms"].as_array().unwrap().iter().any(|f| f == "a < b"));
+    // a number has no operator fields: `a + b` reads the prelude's table `operators.add`
+    // (OPEN_QUESTIONS 139, option C), so none is listed as its own
+    assert!(int["operators"].as_array().unwrap().is_empty(), "{int:#}");
     // a list's fields are written in the library, each with its doc
     let list = item(&o, "List", "library");
     let sorted = list["operations"].as_array().unwrap().iter().find(|x| x["field"] == "sorted").unwrap();
@@ -211,19 +207,14 @@ fn a_number_type_its_operations_and_operators() {
 }
 
 #[test]
-fn text_operators_lists_what_has_it_and_what_narrows_by_it() {
-    let o = outline(&["P: { x: Int32, ..text_operators };", "Q: text_operators: { };"], None);
-    let t = item(&o, "text_operators", "library");
-    assert_eq!(t["group"], "interface");
-    assert!(names_of(&o, &t["has_it"]).contains(&"Str".to_string()), "{t:#}");
-    assert_eq!(names_of(&o, &t["copied_into"]), ["P"]);
-    assert_eq!(names_of(&o, &t["narrowed_by"]), ["Q"]);
+fn a_library_struct_lists_what_copies_and_narrows_it() {
+    let o = outline(&["P: { x: Int32, ..Span };", "Q: Span: { };"], None);
+    let t = item(&o, "Span", "library");
+    assert!(names_of(&o, &t["copied_into"]).contains(&"P".to_string()), "{t:#}");
+    assert!(names_of(&o, &t["narrowed_by"]).contains(&"Q".to_string()), "{t:#}");
     let p = item(&o, "P", "notebook");
     assert_eq!(p["cell"], "c0");
-    // a text's `<` is text_operators' `cmp`
     let s = item(&o, "Str", "library");
-    let cmp = s["operators"].as_array().unwrap().iter().find(|x| x["field"] == "cmp").unwrap();
-    assert_eq!(o["items"][cmp["from"].as_u64().unwrap() as usize]["name"], "text_operators");
     let ops: Vec<&str> = s["operations"].as_array().unwrap().iter().map(|x| x["field"].as_str().unwrap()).collect();
     for f in ["len", "upper", "chars", "trim"] {
         assert!(ops.contains(&f), "{ops:?}");
