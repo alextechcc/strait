@@ -9103,3 +9103,13 @@ statement's path, and the prelude's `(s: {}).self: s;`. The own name `r:` is gon
 
 **Not built** (TODO, "Question 149"): a member given to the structs of a set other than `{}` is
 no name in their braces; `self: X` with `X` not braces reads names around the braces.
+
+**Tests** (targeted, each capped, after merging `book-implementation-wip` at f5af5cd2):
+graph-syntax (all); graph-compiler lib (68) and `sections` (846), the slow
+`parse_graph_coverage` and `parse_graph_reads_itself` (`--test-threads=1`, 425 s); graph `all`
+and `rust` filtered `book_examples event optimizer rust fields_by_name` (193 + 136);
+graph-codegen (all, `targets` 132, every target byte-identical); cargo-graph `targets_compare`,
+`error_corpus` (rewritten with `UPDATE_ERRORS=1`: the case `self` is now `this`, checked),
+`examples`, `layout` (70); graph-html lib and `all` with the ignored ones (21 + 49; its
+doc-tests marked ignore do not compile, as before); graph-web `notebook` and `todomvc` (26).
+Not run: the full tiers.
