@@ -9375,3 +9375,82 @@ anywhere but a statement's left (`E-SYNTAX`, its help `x[[k for p in xs]]`), che
 whole tree once a file is read; `parse.graph` refuses one not followed by the statement's `:`
 (so a chain `a: x[k for p in xs]: Int`, which the Rust parser refuses, it reads; no program
 writes one). Error corpus: "walk in a key read as a value".
+
+## 154. Braces whose walk gives a name two values: `NotUnique`, or empty? (raised on branch `self-walk-unique`, 2026-12-03; open, for the designer)
+
+*What it is.* A walk after a name gives that name a member for each member walked, and when
+two members give one name different values the result is the tag `NotUnique`, not a struct
+(book, "Walking with for" and its page "Structs"):
+
+```graph
+m[k for [k, v] in [["a", 1], ["a", 2]]]: v;   // NotUnique
+rates[k for [k, v] in incoming]: v;           // incoming from Rust: a map, or NotUnique
+```
+
+Braces with no name write the same walk on `self`, `{ self[k for [k, v] in xs]: v }`, and
+"Walking with for" says they "write the struct they make as `self`", as if the two forms were
+one. They are not. Both parsers read `self[k for …]: v` as the statement `self: W`, `W` being
+the walk's value, and the page "The whole value: `self`" says what such a statement means:
+"`self: X` in braces narrows the whole value by `X`, as a chain `X: { … }` does", and "`{ self:
+3 }` says the struct is `3`, and is empty". Braces are a struct; `NotUnique` is an `id`, no
+struct. So:
+
+| Written | Pairs known while compiling, a name twice | Pairs from Rust, a name twice |
+| --- | --- | --- |
+| `m[k for [k, v] in xs]: v` | `NotUnique` | `NotUnique` (the set is "a map \| NotUnique") |
+| `{ self[k for [k, v] in xs]: v }` | empty: does not build | no value: those inputs are not in the struct's set (the set is "a map") |
+
+The second row is what the book's two pages give together, and the evaluator does exactly
+that (`E-NEVER` while compiling; "may have no value" from Rust). Two things went wrong because
+of it: the reactive page was written `match ({ self[who for …]: name }) { NotUnique => {}, … }`,
+whose `NotUnique` arm can never be taken (`old-forms-fix` gave it a named helper, `by_id`); and
+`left.rs` wrote the run-time test "no name has two values" as `not ({ self[…] } is NotUnique)`,
+which is never false (now written `[k for [k, _] in xs.distinct].is_unique`). A third is a bug
+whatever the answer, below.
+
+*What other languages do.* Python's `{k: v for k, v in xs}` and Rust's `collect` into a
+`HashMap` keep the last value; Clojure's `into {}` too. Haskell's `Map.fromListWith` takes a
+function to join two values; `Map.fromList` keeps the last. SQL's `PRIMARY KEY` refuses the
+second row (an error, not a value). None has two forms that differ only in whether the result
+is named.
+
+*Options.*
+- **(a) Keep both pages as they are: the anonymous walk is a struct or nothing.** `{ self[…]: v
+  }` with a repeated name does not build when it is seen, and a struct Rust runs refuses the
+  pairs that repeat one (book, Narrowing: "those givens are simply not in the struct's set").
+  A map that may be `NotUnique` is named (`by_id: { users, db[who for …]: name }`). "Walking
+  with for" says so. Cost: two forms that read alike and differ on the one case where it
+  matters; a `match` on `NotUnique` of the anonymous form is an arm that is never taken (it
+  could be refused, as an empty pattern is).
+- **(b) A walk on `self` gives the braces their members; it is not a statement `self: W`.**
+  Like a rule on `self` (`self[k: S]: T`, a rule over the struct's own keys), the walk is a
+  piece of the braces: the struct the braces make has a member for each pair, and when two
+  pairs give one name different values, the braces are `NotUnique`, the walk's rule. The
+  named form is then the same form, `m: { self[k for …]: v }`, as `m[k: S]: T` is `m: { [k: S]:
+  T }` already, so the two cannot differ. Beside other statements (`{ unit: "km", self[k for
+  …]: v }`) the members meet as a map and a struct of known fields meet today: a name given
+  two values is `NotUnique` ("Values that may be missing"). `{ self: 3 }` stays empty: a
+  statement about `self` still narrows. Cost: a walk on `self` is a piece of its own in the
+  evaluator (not a `self:` statement), and braces are a struct *or* `NotUnique`, which the
+  "self" page must say.
+- **(c) Braces are any value their statements fit.** `{}` is every value, not every struct,
+  so `{ self: X }` is `X` for any `X` (and `{ self: 3 }` is 3). The two forms agree because
+  nothing narrows to structs. Cost: it is the open TODO "whether a struct pattern should test
+  the members of any value" (`3` in `{ abs: _ }`), and it changes `(s: {}).self: s` (every value
+  would have `self`) and `data`'s walk of `{}`.
+
+*Recommendation:* (b). It is what "Walking with for" already says ("the struct they make"),
+it makes the two forms one by construction rather than by a rule about failures, and it keeps
+149's `{ self: 3 }`. Until it is decided: the anonymous form stays as the book's two pages
+give it (a), `page.graph` keeps `by_id`, and the prelude's `counts` (its names come from
+`distinct`, so never twice), `view.rs`'s and `graph-web`'s texts of inputs (written only with
+each name once) and the parsers' help are right under either answer.
+
+*Found while looking, a bug under every option.* A field whose value is a map only where its
+pairs are unique (`{ self[…] }` from Rust, a value with a test) lost that test on its way to
+the outputs: the reactive page in the self form compiled to Rust that kept one of the two names
+(`reactive_page::an_id_given_twice_with_two_names_leaves_nobody_known` failed) instead of
+refusing the users, as Narrowing says a struct Rust runs does. The lowering makes the test
+for an output whose own value carries it (`lower.rs`, `empty_tests`); where it is dropped on the
+way from `db` through `match` and `get` to `top` is not found yet. Under (b) the walk carries no
+such test, but any other value that has one may lose it the same way (TODO).

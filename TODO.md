@@ -1447,9 +1447,9 @@ struct can tell), and a walk in a key read as a value (OPEN_QUESTIONS 153). What
   `reactive_page` kept one of the names, branch `old-forms-fix`). A map that may be `NotUnique`
   is a named member (`by_id: { users, db[who for …]: name }`, read `(by_id: { users }).db`).
   Still in the `self` form, where no name comes twice or the text is only shown: the prelude's
-  `counts`, `view.rs`'s and `ui.rs`'s texts of inputs, `left.rs`'s text of `ToMap` and
-  `UniqueKeys` (whose `is NotUnique` the `self` form cannot be), and the parsers' help for a
-  walk in braces. What braces whose `self` is a failure are is a question for the designer.
+  `counts`, `view.rs`'s and `ui.rs`'s texts of inputs, `left.rs`'s text of `ToMap`, and the
+  parsers' help for a walk in braces (`UniqueKeys` is written with `distinct` now). What braces
+  whose `self` is a failure are: OPEN_QUESTIONS 154.
 - **The history files** (IMPLEMENTATION_LOG, DESIGN_ANALYSIS, NUMBERS_PROPOSAL, ROADMAP, the
   questions of OPEN_QUESTIONS before 145, the codegen targets' review notes) keep the forms they
   were written in.
@@ -1537,11 +1537,27 @@ Built: the list members `product`, `distinct`, `take[n]`, `drop[n]`, `count[x]`,
   build, at that place, whether or not anything reads it" (Narrowing), which the designer's
   direction may reverse: open, see the question raised with the designer.
 
-## `{ self[k for …]: v }` keeps one value when two members give one key (found 2026-12-03, `old-forms-fix`)
+## `{ self[k for …]: v }` keeps one value when two members give one key (found 2026-12-03, `old-forms-fix`; looked into on `self-walk-unique`)
 
-Decided (145, choice 5 (a)): two statements about one key must agree, or it does not build; a map
-that arrives with two values at one key is `NotUnique` (a `Failure`, 147). The anonymous form
-`{ self[k for p in xs]: v }` silently keeps one of them, so `left.rs`'s uniqueness check
-(`not ({ self[…] } is NotUnique)`) is wrong when a name comes twice. Fix the form to give
-`NotUnique` (as `name[k for …]: v` does), then put back the self form where `old-forms-fix`
-named a helper for it. No silent failure.
+Not a slip of the evaluator: the book's two pages give it. A walk on `self` is the statement
+`self: W`, and "`self: X` in braces narrows the whole value by `X`" (`{ self: 3 }` is empty), so
+braces whose walk gives a name two values are empty, not `NotUnique` (no build when seen; from
+Rust, those pairs are not in the struct's set). Whether the anonymous walk should give
+`NotUnique` as `name[k for …]: v` does is OPEN_QUESTIONS 154 (recommended (b): a walk on `self`
+gives the braces their members, so the named form is `name: { self[k for …]: v }` and the two
+cannot differ). Done meanwhile: `left.rs` writes the run-time test "no name has two values" as
+`[k for [k, _] in xs.distinct].is_unique` (it wrote `not ({ self[…] } is NotUnique)`, never
+false); the book's "Walking with for" says what the anonymous form gives; tests
+`s07_for::a_walk_in_braces_giving_a_name_two_values_has_no_value`,
+`s13_left::what_is_left_tests_that_no_name_has_two_values_as_the_language_does`. Still open:
+
+- **Waiting on 154:** `page.graph` keeps `by_id` (its book page too); with (b) the self form
+  goes back. The other users are right under either answer: the prelude's `counts` (names from
+  `distinct`), `view.rs`'s and `graph-web`'s `ui.rs` texts of inputs (each name once; `ui.rs`
+  refuses a name twice before writing), `left.rs`'s `ToMap` text (read only where the pairs are
+  unique), the parsers' help (the named form first).
+- **A value's test lost on the way to Rust (a bug under any answer).** The reactive page in the
+  self form compiled to Rust that kept one of two names for an id, where Narrowing says a struct
+  Rust runs refuses givens for which a field is empty. `lower.rs` makes the test for an output
+  whose own value carries it (`empty_tests`); where it is dropped between `db` (a map only where
+  the pairs are unique) and `top` (through `match` and `get`) is not found yet.

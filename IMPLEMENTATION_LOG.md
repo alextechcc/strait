@@ -9607,3 +9607,32 @@ Run (targeted, debug, capped, after merging `book-implementation-wip`): graph-co
 (69) and `sections` (854); graph `all` filtered `book_examples rust optimizer` (108);
 graph-codegen `targets` (132); cargo-graph `targets_compare error_corpus` (60); graph-web
 `notebook` (27). Not run: the full tiers.
+
+## 2026-12-03 — `{ self[k for …]: v }` and `NotUnique`: why the two forms differ (branch `self-walk-unique`; OPEN_QUESTIONS 154 raised)
+
+The task: make braces' walk on `self` give `NotUnique` when two members give one name different
+values, as `name[k for …]: v` does. What was found: the evaluator does what the book's two pages
+say together. Both parsers read `self[k for …]: v` as the statement `self: W`; "The whole value:
+`self`" says such a statement narrows the braces, a struct, by `W` (`{ self: 3 }` is empty); and
+`NotUnique` is an `id`, no struct. So with pairs known while compiling the braces are empty
+(`E-NEVER`), and with pairs from Rust their set is "a map" where the pairs are unique and nothing
+elsewhere (`make_struct_on`'s `whole` statements, met by `refine_named`; `map_of_pairs`'s choice
+with `NotUnique` met with `{}` keeps the map's side only). Making the braces `NotUnique` instead
+needs a meaning the book does not give, so it is written up for the designer (OPEN_QUESTIONS 154:
+(a) keep it, (b) a walk on `self` is a piece giving the braces their members, so the named form
+is `name: { self[k for …]: v }` and the two cannot differ — recommended, (c) braces are any value
+their statements fit). Nothing in the evaluator changed.
+
+Done without waiting on it: `left.rs` wrote the run-time test of `UniqueKeys` as `not ({ self[k
+for [k, v] in xs]: v } is NotUnique)`, which is never false; it is now `[k for [k, _] in
+xs.distinct].is_unique` (the names of the pairs, each pair once, are each there once). The
+prelude's `NotUnique` doc example was the old `{ k: v for … }`; it is the named walk. "Walking
+with for" and its "Structs" page say what the anonymous form gives. `page.graph` keeps `by_id`
+(the self form's `NotUnique` arm could never be taken). Found, a bug under any answer (TODO): a
+field whose value has a test (the map only where the pairs are unique) lost it on its way to the
+page's outputs, so its Rust kept one of two names instead of refusing the users.
+
+Tests: `s07_for::a_walk_in_braces_giving_a_name_two_values_has_no_value` (what the form gives
+now, both ways), `s13_left::what_is_left_tests_that_no_name_has_two_values_as_the_language_does`
+(the text, and that it reads back and agrees with the map for three lists of pairs). Generated
+Rust is untouched (no change reaches codegen).
