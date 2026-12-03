@@ -1217,7 +1217,7 @@ the start and end of the program a fifth; the allocator a seventh; twins, with t
 fields they have the interpreter work out, a fifth; the operators' general path (`binary_op` →
 `operator` → `operator_sides` → `arith_v`) a thirteenth; no other part above a tenth.
 
-A chain of reads in the tail of a field (`(Lex: { … }).value` at each token) is a Rust frame a
+A chain of reads in the tail of a field (the lexer's step at each token) is a Rust frame a
 use in the interpreter, where the evaluator keeps it flat (`tail_chain`): the same steps (a
 count down of 100,000: 1.30 M steps off, 1.20 M on), but about 3 KB of stack a use (its peak
 memory 175 → 459 MB); a use is given back to the evaluator past 200,000 nested uses.
