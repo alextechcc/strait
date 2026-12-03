@@ -1,0 +1,336 @@
+// ------------------------------------------------------------------ lists (prelude/lists.graph)
+
+// Every list and the fields every list has, more than one list side by side, runs of
+// messages, and values by key in order.
+
+// ------------------------------------------------------------------ lists (section 10)
+
+// Every list, with the fields every list has. A list's own fields are `first`, `rest` and
+// `len`; the others are written from them. A field of a list value other than its own is
+// read from the alternative of this definition the list is in.
+//
+// `List` mentions itself, and holds what can be built from it in finitely many steps (section
+// 8): every list ends, and its `len` is a whole number. An empty list has no `min` or `max`;
+// its `sum` is 0 (OPEN_QUESTIONS 42, decided (a)).
+//
+// A list is one of two shapes, each named (OPEN_QUESTIONS 6): `Empty` and `Cons`. `[]` is
+// short for `Empty`, and `[a, ..r]` for `Cons: { first: a, rest: r }`. `xs: Cons` says a list
+// is known not to be empty (what `first`, `min` and `max` need).
+/// The empty list, `[]`: its `len` is 0, its `sum` is 0, its `product` 1, and it has no
+/// `first`, `min` or `max`. Taking or dropping any number of members leaves it empty.
+///
+/// ```
+/// [] is Empty
+/// [].len
+/// [].sum
+/// [].take[3]
+/// ```
+Empty: { len: 0, sum: 0, product: 1, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [],
+    is_unique: true, distinct: [], counts: { m: 0 for m in [] },
+    take[_: Nat]: [], drop[_: Nat]: [], count[_: _]: 0, sorted_by[_: _]: [] };
+/// A list that is not empty: a `first` member and the `rest`. `xs: Cons` says a list is
+/// known not to be empty, which `first`, `min` and `max` need.
+///
+/// ```
+/// [4, 5, 6].first
+/// [4, 5, 6].rest
+/// [1] is Cons
+/// ```
+Cons:  { first: _, rest: List, len: rest.len + 1,
+        /// The members added up.
+        ///
+        /// ```
+        /// [4, 9, 1].sum
+        /// ```
+        sum: match len {
+            1 => first,
+            _ => first + rest.sum,
+        },
+        /// The least member, by `<=`.
+        ///
+        /// ```
+        /// [4, 9, 1].min
+        /// ```
+        min: match len {
+            1 => first,
+            _ => match first <= rest.min { true => first, false => rest.min },
+        },
+        /// The greatest member, by `>=`.
+        ///
+        /// ```
+        /// [4, 9, 1].max
+        /// ```
+        max: match len {
+            1 => first,
+            _ => match first >= rest.max { true => first, false => rest.max },
+        },
+        // position i of the reversed list is position len - 1 - i of this one
+        /// The members last to first.
+        ///
+        /// ```
+        /// [1, 2, 3].reversed
+        /// ```
+        reversed: match len {
+            _ => [match len - 1 - i { 0 => first, k => rest[k - 1] } for i in 0..len],
+        },
+        /// The members in the order their `cmp` gives, least first.
+        ///
+        /// ```
+        /// [3, 1, 2].sorted
+        /// ["bo", "al"].sorted
+        /// ```
+        sorted: match len {
+            _ => (insert: { x: first, into: rest.sorted }).value,
+        },
+        // each member with its position: `[[0, a], [1, b], …]`
+        /// Each member with its position, counting from 0.
+        ///
+        /// ```
+        /// ["cy", "ann"].enumerated
+        /// ```
+        enumerated: match len {
+            _ => [[i, match i { 0 => first, k => rest[k - 1] }] for i in 0..len],
+        },
+        // each member with the one after it: `[[a, b], [b, c], …]`, one fewer than `len`
+        /// Each member with the one after it: one pair fewer than there are members.
+        ///
+        /// ```
+        /// [b - a for [a, b] in [1, 4, 9].pairs]
+        /// ```
+        pairs: match len {
+            _ => [[match i { 0 => first, k => rest[k - 1] }, rest[i]] for i in 0..len - 1],
+        },
+        // no member of the rest is `==` to the first, and none of the rest is there twice
+        /// `true` when no two members are equal (`==`, so structs compare field by field).
+        ///
+        /// ```
+        /// [3, 1, 2].is_unique
+        /// ["a", "b", "a"].is_unique
+        /// ```
+        is_unique: match [m for m: == first in rest] {
+            [] => rest.is_unique,
+            _  => false,
+        },
+        /// The members multiplied together.
+        ///
+        /// ```
+        /// [3, 4, 5].product
+        /// ```
+        product: match len {
+            1 => first,
+            _ => first * rest.product,
+        },
+        // the first, then the rest's members each once, without the first
+        /// Each member once, where it first appears, in order (`==`, so structs compare field
+        /// by field).
+        ///
+        /// ```
+        /// [3, 4, 3, 5, 4].distinct
+        /// ```
+        distinct: match len {
+            _ => [first, ..[m for m: != first in rest.distinct]],
+        },
+        // by cases: none of a list, or its first and one fewer of the rest
+        /// The first `n` members, in order: all of them when there are fewer.
+        ///
+        /// ```
+        /// [5, 6, 7].take[2]
+        /// [5, 6, 7].take[9]
+        /// ```
+        take[0]: [],
+        take[n: Nat: > 0]: [first, ..rest.take[n - 1]],
+        /// The members after the first `n`, in order: none when there are fewer.
+        ///
+        /// ```
+        /// [5, 6, 7].drop[1]
+        /// [5, 6, 7].drop[9]
+        /// ```
+        drop[0]: [first, ..rest],
+        drop[n: Nat: > 0]: rest.drop[n - 1],
+        // by cases: the first is the value counted, or it is not
+        /// How many members are equal to `x` (`==`).
+        ///
+        /// ```
+        /// ["a", "b", "a"].count["a"]
+        /// [3, 4, 3].count[3]
+        /// ```
+        count[x: == first]: rest.count[x] + 1,
+        count[x: != first]: rest.count[x],
+        /// Each member once with how many times it is in the list: a struct whose names are the
+        /// members (each a text, or a whole number from 0, as any struct's names are).
+        ///
+        /// ```
+        /// ["a", "b", "a"].counts
+        /// ```
+        counts: match len {
+            _ => { m: count[m] for m in distinct },
+        },
+        // a key computation handed in is named first (`age[p: Person]: p.age;`), and read at
+        // each member
+        /// The members in the order of their members at `key`, least first: `key` is a rule
+        /// named first (`age[p: Person]: p.age; people.sorted_by[age]`). Members whose keys
+        /// are the same keep their order.
+        ///
+        /// ```
+        /// size[w: Str]: w.len;
+        /// ["ccc", "a", "bb", "d"].sorted_by[size]
+        /// ```
+        sorted_by[key: _]: (insert_by: { x: first, into: rest.sorted_by[key], key }).value,
+        /// The member whose member at `key` is least (the first of those, where several are).
+        ///
+        /// ```
+        /// size[w: Str]: w.len;
+        /// ["ccc", "a", "bb", "d"].min_by[size]
+        /// ```
+        min_by[key: _]: match rest {
+            [] => first,
+            _  => match rest.min_by[key] {
+                m => match key[first] <= key[m] { true => first, false => m },
+            },
+        },
+        /// The member whose member at `key` is greatest (the first of those, where several
+        /// are).
+        ///
+        /// ```
+        /// size[w: Str]: w.len;
+        /// ["ccc", "a", "bb", "d"].max_by[size]
+        /// ```
+        max_by[key: _]: match rest {
+            [] => first,
+            _  => match rest.max_by[key] {
+                m => match key[first] >= key[m] { true => first, false => m },
+            },
+        },
+        /// The list written as the language writes it.
+        repr: match len {
+            _ => (format: { text: "[{}]", with: [
+                    (join: { parts: [m.repr for m in [first, ..rest]], by: ", " }).text,
+                 ] }).value,
+        },
+      };
+/// Every list: `Empty` or `Cons`. `[T; n]` is a list of `n` members of `T`, `[T; _]` one of
+/// any length.
+///
+/// ```
+/// [1, 2] is List
+/// [1, 2, 3].len
+/// ```
+List: Empty | Cons;
+
+// `x` put into a sorted list before the first member it is not after. Two members that are
+// `Unordered` (a float that is not a number) leave nothing (section 10, `sorted`).
+/// `x` put into the sorted list `into`, before the first member it is not after: how
+/// `sorted` is written.
+///
+/// ```
+/// (insert: { x: 3, into: [1, 2, 4] }).value
+/// ```
+insert: { x: _, into: _, value: match into.len {
+    0 => [x],
+    _ => match x <= into.first {
+        true  => [x, ..into],
+        false => match into.first < x {
+            true  => [into.first, ..(insert: { x, into: ^into.rest }).value],
+            false => never,
+        },
+    },
+} };
+
+// `x` put into `into`, sorted by `key`, before the first member whose key is greater: how
+// `sorted_by` is written (stable: `x` comes before the members of `into` with its key).
+/// `x` put into `into`, a list sorted by `key`, before the first member whose member at `key`
+/// is greater than `x`'s: how `sorted_by` is written.
+///
+/// ```
+/// size[w: Str]: w.len;
+/// (insert_by: { x: "bb", into: ["a", "ccc"], key: size }).value
+/// ```
+insert_by: { x: _, into: _, key: _, value: match into {
+    [] => [x],
+    [y, ..more] => match key[x] <= key[y] {
+        true  => [x, ..into],
+        false => [y, ..(insert_by: { x, into: more, key }).value],
+    },
+} };
+
+// The store of every list, unless a program names another (section 10, "Stores"): its
+// `build.rust`, read by the Rust boundary (`lower.rs`). `_` is the members' store.
+List.build.rust: "graph_std::VecList<_>";
+
+// The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
+/// The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
+///
+/// ```
+/// (zip: { left: [1, 2, 3], right: ["a", "b"] }).value
+/// ```
+zip: { left: List, right: List,
+    value: [[left[i], right[i]] for i in 0..[left.len, right.len].min] };
+
+// ------------------------------------------------------------------ runs (section 8)
+
+// A run of messages folded into a state: `update` says what one message does to the state
+// it `was` (its `now`), `start` is where the run starts, and `now` is the state after every
+// message of `messages`, in order. `states` is how it is worked out, a list that reads itself
+// by position (section 8), not a field to rely on: each member is the one before it with one
+// more message folded in.
+//
+//     (run: { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now   // 1
+//
+// (A program on events keeps a state as a `Recurrence` instead, book "State"; `run` is read
+// by the web REPL's Messages runner until that runner runs a program's events.)
+run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
+    states: [start, ..[(update: { was: states[at], message: messages[at] }).now for at in 0..messages.len]],
+    now: states[messages.len] };
+
+// ------------------------------------------------------------------ values by key, in order
+
+// A struct is walked by its names (numbers first, then alphabetical), and two structs with
+// the same fields are one value, so the order things were added in cannot be kept in one.
+// `OrderedMap` keeps it in `pairs`: the order is part of the value.
+/// Values by key, in the order they were added. `at[k]` is the value for key `k`;
+/// `values[i]` is the one added i-th. Two pairs that give one key different values make
+/// `at` `NotUnique`; a key given twice with one value is in `keys` twice and in `at` once.
+///
+/// ```
+/// rows: OrderedMap: { pairs: [[n, f"row {n}"] for n in 0..3] };
+/// rows.values[2]
+/// rows.at[1]
+/// rows.keys
+/// ```
+OrderedMap: {
+    pairs:  [[_, _]; _],
+    keys:   [k for [k, _] in pairs],
+    values: [v for [_, v] in pairs],
+    at:     { k: v for [k, v] in pairs },
+};
+
+/// What changed between two lists: the members of `new` that are not in `old` (`added`),
+/// those of `old` that are not in `new` (`removed`), and those in both whose place among the
+/// members both keep changed (`moved`), each in the order of the list it is taken from.
+/// `moved` is what a walk from the front moves: where the kept members of `old` and of
+/// `new` first differ, the member `new` wants there is moved to it, and so on.
+///
+/// ```
+/// changes: ListChanges: { old: ["a", "b", "c", "d"], new: ["d", "a", "c", "e"] };
+/// [changes.added, changes.removed, changes.moved]
+/// ```
+ListChanges: { old: List, new: List,
+    added:    [one for m in new, one in match m is in old { true => [], false => [m] }],
+    removed:  [one for m in old, one in match m is in new { true => [], false => [m] }],
+    kept_old: [one for m in old, one in match m is in new { true => [m], false => [] }],
+    kept_new: [one for m in new, one in match m is in old { true => [m], false => [] }],
+    moved:    (list_moves: { cur: kept_old, want: kept_new }).moved,
+};
+
+/// The members moved, in order, to turn `cur` into `want` (the same members) walking from
+/// the front: where the first members differ, `want`'s first is moved there.
+list_moves: { cur: List, want: List, moved: match [cur, want] {
+    [[c, ..more_cur], [w, ..more_want]] => match c is in [w] {
+        true  => (list_moves: { cur: more_cur, want: more_want }).moved,
+        false => [w, ..(list_moves: {
+            cur:  [one for m in ^cur, one in match m is in [w] { true => [], false => [m] }],
+            want: more_want,
+        }).moved],
+    },
+    _ => [],
+} };

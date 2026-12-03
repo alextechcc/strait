@@ -310,7 +310,8 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 - The three points, recommended in DESIGN_OPTIMIZER.md section 2 and questions 110 to 112:
   a lint when a program reads `main` or `postlude`; libraries adding passes (question 47).
   (The `Sound` rule is gone, with no rule in its place: question 111, branch `types-1`.)
-- `events.graph` as an `include` of `graphlang.graph` once the library's files are split.
+- ~~`events.graph` as an `include` of `graphlang.graph` once the library's files are split.~~
+  Done (branch `prelude-split`): the root includes every file of the library.
 - ~~The postlude's next parts, in DESIGN_OPTIMIZER.md's order: the keep policy as a pass,
   the mode and pass switches, warnings from passes, `LRU`.~~ Built (`LRU` on
   `build-leftovers`; the rest on `optimizer-passes`, DESIGN_OPTIMIZER §10). Left there:
@@ -1381,7 +1382,9 @@ WALKTHROUGH.md.
   is a set of many lengths`.
 - A recursion through a narrowed struct (`(Product: { xs: rest }).value`) needs its `value`'s
   set stated (`value: Int: match …`) before `x * …` builds (`E-NO-FIELD … mul`).
-- No `product`, `distinct`/`dedup`, `take`, `sort_by` in the prelude.
+- ~~No `product`, `distinct`/`dedup`, `take`, `sort_by` in the prelude.~~ `product`, `distinct`,
+  `take`, `drop`, `count`, `counts` written (branch `prelude-split`); `sorted_by` left (below,
+  "The prelude's conveniences: what is left").
 
 ## The REPL's notebook files: what is left (branch `repl-files`, 2026-12-02)
 
@@ -1458,3 +1461,31 @@ and `otherwise` are gone (`??` is refused with `or` as the help). What is left:
   makes the pair walk read values only where they are used.
 - **The tree-sitter grammar and the language server** read `(s: {}).self` as any path;
   untested beyond the layout test and the tooling agreement.
+
+## The prelude's conveniences: what is left (branches `prelude-split` and `conveniences`, 2026-12-03)
+
+Built: the list members `product`, `distinct`, `take[n]`, `drop[n]`, `count[x]`, `counts`,
+`sorted_by[key]`, `min_by[key]`, `max_by[key]`; the text members `lines`, `split[by]`,
+`trimmed`, `number`; the day-1 program from its text (84 and 180). The three evaluator gaps
+`prelude-split` found are closed on `conveniences` (IMPLEMENTATION_LOG). Left:
+
+- **A struct pattern does not fit a text.** The brief's day-1 form `[n for { number: n:
+  UInt32 } in text.lines]` takes no line: the book says a number or a text fits no struct
+  pattern ("What a value already has": `3` is not in `{ abs: _ }`). The test and the book write
+  `[n for n: UInt32 in [line.number for line in text.lines]]`. Whether a struct pattern should
+  test the members of any value is a question for the designer.
+- **Two of each.** A text's provided `trim`, `int` and `f64` (`library.rs`, `text_field`) beside
+  the written `trimmed` and `number`: the provided ones could go once the Rust a program makes
+  for the written ones is as good (`str::trim`, `str::parse`, with agreement tests), and the
+  `take`/`drop`/`count` written by cases could be one rule each now that a rule reading its key
+  is a member.
+- `counts` is a struct, so its names are texts or whole numbers from 0: `[-2, 3].counts` does
+  not build. Its pairs are read through `data` (a walk lists `self`, OPEN_QUESTIONS 150).
+- A text whose `"x"` is a whole number's spelling, `x["3"]`, is read by a rule over numbers as
+  the number 3 (`rule_key_of_name` tries the number after the text); the reverse of the gap
+  closed on `conveniences`.
+- An error met in the library still says "line 2074 of the library", a line of the joined
+  text (`eval.rs`, the error's place in another file); a place (`inspect.rs`) and the web
+  REPL's cards name the file (`prelude/lists.graph`, `library::library_file_at`).
+- The members of a text and the `*_by` members for a text or list that arrives while the
+  program runs, and the day-1 program as a codegen target: not tried.

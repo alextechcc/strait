@@ -23,6 +23,7 @@
 
 use super::eval::{Ev, R};
 use super::val::*;
+use crate::value::Value;
 use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::collections::BTreeSet;
@@ -120,15 +121,34 @@ impl Ev {
     /// pattern's names standing for `sv` (and, for a longer path, a struct that has the rest of
     /// the path). Two such statements about one member meet.
     pub(crate) fn owner_member(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<Option<V>> {
+        self.owner_member_at(&V::Struct(sv.clone()), Rc::as_ptr(sv) as usize, f, span)
+    }
+
+    /// The member `f` such statements give a value that is no struct (a text, a number, a
+    /// list), as they give a struct's: `(t: Str).lines: …;` gives every text its `lines`. A
+    /// pattern over every struct (`(s: {}).self`) is about structs, so it gives nothing here.
+    pub(crate) fn owner_member_of_value(&mut self, v: &V, f: &str, span: Span) -> R<Option<V>> {
+        if !self.owners.names.contains(f) || matches!(v, V::Struct(_)) {
+            return Ok(None);
+        }
+        // (where the value is kept, while its pattern is asked: a text's characters)
+        let at = match v {
+            V::Val(Value::Str(s)) => s.as_ptr() as usize,
+            other => other as *const V as usize,
+        };
+        self.owner_member_at(v, at, f, span)
+    }
+
+    fn owner_member_at(&mut self, whole: &V, at: usize, f: &str, span: Span) -> R<Option<V>> {
         if !self.owners.names.contains(f) {
             return Ok(None);
         }
         let mut acc: Option<V> = None;
         for (i, r) in self.owners.rules.clone().into_iter().enumerate() {
-            if r.path[0] != f {
+            if r.path[0] != f || (r.every && !matches!(whole, V::Struct(_))) {
                 continue;
             }
-            let Some(m) = self.owner_binds(i, &r, sv, span)? else { continue };
+            let Some(m) = self.owner_binds(i, &r, whole, at, span)? else { continue };
             let env = push(&r.env, Frame::Local(m));
             let mut v = self.eval(&r.stmt.right, &env)?;
             for g in r.path[1..].iter().rev() {
@@ -142,23 +162,22 @@ impl Ev {
         Ok(acc)
     }
 
-    /// The names the rule's pattern makes for `sv`, when it fits `sv`.
-    fn owner_binds(&mut self, i: usize, r: &OwnerRule, sv: &Rc<StructV>, span: Span) -> R<Option<Locals>> {
-        let whole = V::Struct(sv.clone());
+    /// The names the rule's pattern makes for `whole` (kept at `at`), when it fits `whole`.
+    fn owner_binds(&mut self, i: usize, r: &OwnerRule, whole: &V, at: usize, span: Span) -> R<Option<Locals>> {
         let mut m = Locals::default();
         if r.every {
             if let Some(n) = &r.name {
-                m.insert(graph_syntax::book::Sym::new(&n), whole);
+                m.insert(graph_syntax::book::Sym::new(&n), whole.clone());
             }
             return Ok(Some(m));
         }
-        let key = (i, Rc::as_ptr(sv) as usize);
+        let key = (i, at);
         if self.owners.asking.contains(&key) {
             return Ok(None);
         }
         self.owners.asking.push(key);
         let mut out = Vec::new();
-        let fit = self.walk(&whole, &r.pattern, &r.env, &mut out, true);
+        let fit = self.walk(whole, &r.pattern, &r.env, &mut out, true);
         self.owners.asking.retain(|k| *k != key);
         let _ = span;
         if fit? != Fit::Yes {
@@ -179,7 +198,7 @@ impl Ev {
             return Ok(true);
         }
         for (i, r) in self.owners.rules.clone().into_iter().enumerate() {
-            if r.path[0] == f && self.owner_binds(i, &r, sv, span)?.is_some() {
+            if r.path[0] == f && self.owner_binds(i, &r, &V::Struct(sv.clone()), Rc::as_ptr(sv) as usize, span)?.is_some() {
                 return Ok(true);
             }
         }
@@ -193,7 +212,7 @@ impl Ev {
             if out.contains(&r.path[0]) {
                 continue;
             }
-            if r.every || self.owner_binds(i, &r, sv, span)?.is_some() {
+            if r.every || self.owner_binds(i, &r, &V::Struct(sv.clone()), Rc::as_ptr(sv) as usize, span)?.is_some() {
                 out.insert(r.path[0].clone());
             }
         }

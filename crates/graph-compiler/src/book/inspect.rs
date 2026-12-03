@@ -67,9 +67,9 @@ impl Default for Ask {
     }
 }
 
-/// Where a statement is written: a file (`""` for the program's own, else
-/// `graphlang.graph`, `events.graph`, an included file's name), its line in that file, and the
-/// definition it is in (`Room`, `Cons`, `Machine`).
+/// Where a statement is written: a file (`""` for the program's own, else a library file,
+/// `prelude/lists.graph`, `events.graph`, …, or an included file's name), its line in that
+/// file, and the definition it is in (`Room`, `Cons`, `Machine`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     pub file: String,
@@ -291,21 +291,6 @@ pub struct Step {
 const MAX_DEPTH: usize = 10;
 const MAX_NODES: usize = 6000;
 
-/// Which line of `LIBRARY_SOURCE` begins `events.graph`.
-fn graphlang_lines() -> usize {
-    include_str!("graphlang.graph").lines().count()
-}
-
-/// Which line of `LIBRARY_SOURCE` begins `parse.graph`.
-fn parse_graph_line() -> usize {
-    graphlang_lines() + include_str!("events.graph").lines().count()
-}
-
-/// Which line of `LIBRARY_SOURCE` begins `tooling.graph`.
-fn tooling_graph_line() -> usize {
-    parse_graph_line() + include_str!("parse.graph").lines().count()
-}
-
 thread_local! {
     /// The top-level statements of each text a place is in (by its address): (first line,
     /// last line, name).
@@ -340,18 +325,9 @@ impl Ev {
             InFile::Library => {
                 let src = super::library::LIBRARY_SOURCE;
                 let owner = tops_of(src).iter().find(|(a, b, _)| *a <= line && line <= *b).map(|x| x.2.clone());
-                let g = graphlang_lines();
-                let pg = parse_graph_line();
-                let tg = tooling_graph_line();
-                if line > tg {
-                    Place { file: "tooling.graph".into(), line: line - tg, owner }
-                } else if line > pg {
-                    Place { file: "parse.graph".into(), line: line - pg, owner }
-                } else if line > g {
-                    Place { file: "events.graph".into(), line: line - g, owner }
-                } else {
-                    Place { file: "graphlang.graph".into(), line, owner }
-                }
+                // (the library's files are read as one text: the file the line is in)
+                let (file, line) = super::library::library_file_at(line);
+                Place { file: file.into(), line, owner }
             }
             InFile::Scope(k) => {
                 let text = self.scope_texts.get(k).cloned().flatten();
@@ -1773,13 +1749,9 @@ fn merge_flow(flow: &mut Vec<FlowStep>) {
 
 /// The first line of the top-level statement a place is in: its owner's.
 fn tops_line(p: &Place) -> usize {
-    let g = graphlang_lines();
-    let (text, off) = match p.file.as_str() {
-        "graphlang.graph" => (super::library::LIBRARY_SOURCE, 0),
-        "events.graph" => (super::library::LIBRARY_SOURCE, g),
-        "parse.graph" => (super::library::LIBRARY_SOURCE, parse_graph_line()),
-        "tooling.graph" => (super::library::LIBRARY_SOURCE, tooling_graph_line()),
-        _ => return p.line,
+    let (text, off) = match super::library::library_file_start(&p.file) {
+        Some(off) => (super::library::LIBRARY_SOURCE, off),
+        None => return p.line,
     };
     tops_of(text)
         .iter()

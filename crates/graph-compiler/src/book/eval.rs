@@ -5879,6 +5879,11 @@ impl Ev {
         if let Some(x) = self.library_value_field(&v, name, span)? {
             return Ok(x);
         }
+        // a member a statement whose path begins with a pattern gives a value that is no
+        // struct, `(t: Str).lines: …` (`owners.rs`)
+        if let Some(x) = self.owner_member_of_value(&v, name, span)? {
+            return Ok(x);
+        }
         match v {
             // a set made with `in` from a list that ends: `len` counts its members (section 8)
             // a set made from a list keeps its members as data: a list of them, each once, in

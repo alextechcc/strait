@@ -1,11 +1,32 @@
 # The prelude
 
 Every program is compiled inside one file, `graphlang.graph`
-(`crates/graph-compiler/src/book/graphlang.graph`): the **prelude**, then the program, then
-the **postlude**. The prelude (the word is Rust's, for what every crate sees without naming
+(`crates/graph-compiler/src/book/graphlang.graph`): the **prelude**, the program and the
+**postlude**. The prelude (the word is Rust's, for what every crate sees without naming
 it) is what every program has. Its names are seen everywhere, and a name a program defines hides
 the prelude's name of the same spelling in that program only
 ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).
+
+`graphlang.graph` itself is short: it includes the files the library is written in, read
+with it as one file, so every program sees the names of all of them and a statement in any
+of them may read a name of any other. The prelude is in the folder `prelude/`, a file for
+each kind of value it is about:
+
+| File | What it holds |
+| --- | --- |
+| `prelude/sets.graph` | the ids (`None`, `Less`, …), `Failure` and `Err`, `Entity`, `Checked`, `Union` |
+| `prelude/numbers.graph` | the sets of numbers (`Int`, `Int32`, `Within`, …), Bools, the exact arithmetic the library writes, `numeral` and `Literal` |
+| `prelude/floats.graph` | Rust's floats, `F64` and `F32`, and their arithmetic (IEEE 754) |
+| `prelude/operators.graph` | what the operators mean (the tables `operators.add`, …), their families and laws, and their syntax |
+| `prelude/lists.graph` | `List` (`Empty`, `Cons`) and the fields every list has, `zip`, `run`, `OrderedMap`, `ListChanges` |
+| `prelude/text.graph` | `join`, `split`, `replace`, `starts_with`, `contains`, `format`; `Template` and `Html` |
+| `prelude/structs.graph` | `self`, `data`, `equal_by_fields`, `ordered_by_fields`, `Closed`, `same`, `get` |
+| `prelude/program.graph` | a program's text as data (`SyntaxFile`, `SyntaxStatement`, …) |
+
+Beside it are the postlude (`postlude.graph`), which includes the program where it reads it,
+the event system (`events.graph`), the parser
+written in the language (`parse.graph`) and the tools over a program's text
+(`tooling.graph`).
 
 The prelude is written in the language. What the compiler provides beside it (the fields of
 numbers and texts listed in [What a value already has](what-a-value-already-has.md)) is
@@ -22,7 +43,7 @@ each sized one), and `Checked`, the struct a type narrows to check its values
 ([Rules](../for/rules.md)).
 
 The program comes in as two files read as one, `main.graph` and its tuning file
-`tuning.graph`, one struct:
+`tuning.graph`, one struct, at the top of `postlude.graph`:
 
 ```text
 include ["main.graph", "tuning.graph"] as main;
@@ -47,14 +68,67 @@ makes](../rust/what-the-compiler-makes.md#how-a-definition-is-made-build)). A pa
 three parts are one library: none comes before another, and the postlude is worked out only
 when the generator reads it.
 
-This is the whole file, as the compiler reads it:
+This is `graphlang.graph`, as the compiler reads it:
 
 ```graph
 {{#include ../../../crates/graph-compiler/src/book/graphlang.graph}}
 ```
 
-The event system follows it, in a file of its own read with it as one library,
-`events.graph` ([State](../state/README.md)):
+`prelude/sets.graph`:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/prelude/sets.graph}}
+```
+
+`prelude/numbers.graph`:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/prelude/numbers.graph}}
+```
+
+`prelude/floats.graph`:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/prelude/floats.graph}}
+```
+
+`prelude/operators.graph`:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/prelude/operators.graph}}
+```
+
+`prelude/lists.graph`:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/prelude/lists.graph}}
+```
+
+`prelude/text.graph`:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/prelude/text.graph}}
+```
+
+`prelude/structs.graph`:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/prelude/structs.graph}}
+```
+
+`prelude/program.graph`:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/prelude/program.graph}}
+```
+
+The postlude, `postlude.graph`:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/postlude.graph}}
+```
+
+The event system, `events.graph` ([State](../state/README.md)):
 
 ```graph
 {{#include ../../../crates/graph-compiler/src/book/events.graph}}

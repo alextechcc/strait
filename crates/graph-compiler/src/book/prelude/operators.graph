@@ -1,0 +1,693 @@
+// ------------------------------------------------------------------ operators (prelude/operators.graph)
+
+// What the operators mean (the tables `operators.add`, …, read at a pair), the families
+// of values that have them and the laws they keep, and the operators' syntax, which the
+// parsers climb by.
+
+// ------------------------------------------------------------------ what the operators mean (section 9)
+
+// `a * b` is a read: the member of the table `operators.mul` at the pair `{ left: a, right: b }`
+// (OPEN_QUESTIONS 139, option C). Each operator has one table, a struct of rules keyed by both
+// sides, so neither side is favoured; the tables are fields of `operators` (below, beside how
+// each operator is written). A file adds rules for the pairs of sets it knows with a statement
+// about the table, `operators.mul: { p: … for p in { left: Number, right: Quantity } };`: one
+// more piece of `operators`, as any statement about a field is (book, "Conditions"). Two rules
+// about one pair both answer, so they must agree; a pair no rule is about does not build.
+//
+// The rules for two numbers, two texts, two Bools, two lists, and an id beside anything, are
+// the language's own: what they write (adding two numbers, comparing two texts) cannot be
+// written in terms of anything simpler, so `p.left * p.right` there is the arithmetic itself,
+// worked out by the compiler. The floats' rules are IEEE 754's, written above
+// (`float_answer`, `float_compared`).
+/// Two numbers: the pairs the language's own arithmetic is about.
+///
+/// ```
+/// ({ left: 2, right: 3 }) is NumberPair
+/// operators.mul[{ left: 2, right: 3 }]
+/// ```
+NumberPair: { left: Number, right: Number };
+/// The pairs a float's operators are about: a float beside a float or a number, either way
+/// round. An exact number beside a float becomes the nearest float of its kind first.
+FloatPair: { left: F64 | F32, right: F64 | F32 | Number } | { left: Number, right: F64 | F32 };
+/// The pairs `==` and `<` compare as the language does: two numbers, two texts, two Bools, two
+/// lists.
+SameKindPair: NumberPair | { left: Str, right: Str } | { left: Bool, right: Bool }
+            | { left: List, right: List };
+/// An id beside anything: an id is equal only to itself, so `==` knows every pair it is in.
+IdPair: { left: Id, right: _ } | { left: _, right: Id };
+
+// The id `cmp` answers, from `<`, `>` and `==` (a float that is not a number is none of
+// them: `Unordered`).
+/// Which of two values comes first: `Less`, `Same`, `Greater`, or `Unordered`.
+///
+/// ```
+/// (order: { a: 1, b: 2 }).value
+/// (order: { a: "b", b: "a" }).value
+/// ```
+order: { a: _, b: _, value: match a < b {
+    true => Less,
+    _    => match a > b { true => Greater, _ => match a == b { true => Same, _ => Unordered } },
+} };
+
+// ------------------------------------------------------------------ operator families
+
+// The sets below say which operators a value has, and what holds of them. Nothing here is
+// provided, and nothing is read by the compiler: `a + b` reads the table `operators.add` at
+// the pair, as it always does (section 9). These are names for what is already there.
+//
+// Two kinds of name:
+//
+// - One operator each, named for what a value in it is (`Addable`, `Subtractable`,
+//   `Multipliable`, `Dividable`, `Modular`, `Negatable`, `Equatable`, `Comparable`;
+//   Rust's traits `Add` … `PartialOrd`): the set of every value the operator's table has a
+//   member for with the value on both sides. Whether a value is in one is seen from the
+//   value alone: `p is Addable`.
+// - What holds of the operators of a whole set of values, under the name mathematics
+//   gives it (`AddMonoid`, `Ring`, `Field`, `TotalOrder`, …): a struct that says which
+//   values it is about (`has`), names the special ones (`zero`, `one`), lists some known
+//   ones to try (`samples`), and says which laws it promises (`laws`). `holds` tries
+//   every law on every three samples.
+
+// Each is a set by its `has` (book, "Either and both"): a value is in it when the table has
+// a member at the value on both sides, which a read of a pair no rule is about does not
+// (`None`, as any member no rule gives). The values the prelude's own rules are about
+// (`NumberPair`, `FloatPair`, `SameKindPair`, `IdPair`) are named first: they are in it
+// whatever they are, so a `has` asked of a value not known yet does not work out a float's
+// answer for a set of floats; the table is asked of every other kind of value.
+/// Everything `+` has an answer for with the value on both sides: numbers, floats, and a
+/// value whose set a rule of `operators.add` is about. As Rust's `Add`.
+///
+/// ```
+/// 3 is Addable
+/// "a" is Addable
+/// ```
+Addable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.add[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything `-` has an answer for with the value on both sides. As Rust's `Sub`.
+Subtractable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.sub[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything `*` has an answer for with the value on both sides. As Rust's `Mul`.
+Multipliable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.mul[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything `/` has an answer for with the value on both sides. As Rust's `Div`.
+Dividable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.div[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything `%` has an answer for with the value on both sides. As Rust's `Rem`.
+Modular: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.rem[{ left: v, right: v }] is None),
+    _                      => false,
+} } };
+/// Everything that may stand after a minus sign, `-x`: the values `x` where `operators.neg`
+/// has a member at `{ right: x }`. As Rust's `Neg`.
+///
+/// ```
+/// 3 is Negatable
+/// operators.neg[{ right: 3 }]
+/// ```
+Negatable: { has: { x: _, value: match x {
+    _: Number | F64 | F32  => true,
+    v: Str | Id | List | {} => not (operators.neg[{ right: v }] is None),
+    _                      => false,
+} } };
+/// Everything `==` and `!=` have an answer for with the value on both sides: numbers, texts,
+/// Bools, ids, lists, floats, and a value whose set a rule of `operators.eq` is about, however
+/// it is worked out (`equal_by_fields` is one way to say how). As Rust's `PartialEq`: the name
+/// promises nothing about the answers (a float that is not a number is not equal to itself).
+/// What is promised is an `Equivalence`.
+///
+/// ```
+/// "a" is Equatable
+/// ({ x: 1 }) is Equatable
+/// ```
+Equatable: { has: { x: _, value: match x {
+    _: Number | Str | Bool | Id | List | F64 | F32 => true,
+    v: {}                                         => not (operators.eq[{ left: v, right: v }] is None),
+    _                                             => false,
+} } };
+/// Everything `<`, `<=`, `>` and `>=` have an answer for with the value on both sides. As
+/// Rust's `PartialOrd`: `cmp` may answer `Unordered`. Where it never does is a `TotalOrder`.
+Comparable: { has: { x: _, value: match x {
+    _: Number | Str | Bool | List | F64 | F32 => true,
+    v: Id | {}                                => not (operators.cmp[{ left: v, right: v }] is None),
+    _                                         => false,
+} } };
+
+// The laws, by name. `law` is given a law's name, the structure it is asked about
+// (`over`) and three of its values, and its `value` is whether the law holds of those
+// three. A law of fewer values does not read the others. A name that is no law does not
+// hold.
+/// Whether the law named by `name` holds of the values `a`, `b` and `c` of the structure
+/// `over`. A structure lists the laws it promises by these names.
+///
+/// ```
+/// (law: { name: "add_commutative", over: rationals, a: 1, b: 2, c: 0 }).value
+/// (law: { name: "add_associative", over: rationals,
+///     a: 0.1f64, b: 0.2f64, c: 0.3f64 }).value
+/// ```
+law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
+    // ==
+    "eq_reflexive"         => a == a,
+    "eq_symmetric"         => (a == b) == (b == a),
+    "eq_transitive"        => not (a == b and b == c) or a == c,
+
+    // <=
+    "le_reflexive"         => a <= a,
+    "le_antisymmetric"     => not (a <= b and b <= a) or a == b,
+    "le_transitive"        => not (a <= b and b <= c) or a <= c,
+    "lt_strict"            => (a < b) == (a <= b and not (a == b)),
+    // no two values are `Unordered`
+    "le_total"             => a <= b or b <= a,
+
+    // +: `closed` is that the answer is one of the values again
+    "add_closed"           => (over.has: { x: a + b }).value,
+    "add_associative"      => (a + b) + c == a + (b + c),
+    "add_identity"         => a + over.zero == a and over.zero + a == a,
+    "add_commutative"      => a + b == b + a,
+
+    // - before a value and between two: every value has an opposite, `-a`, and taking
+    // away is adding the opposite
+    "neg_closed"           => (over.has: { x: -a }).value,
+    "neg_inverse"          => a + -a == over.zero and -a + a == over.zero,
+    "sub_closed"           => (over.has: { x: a - b }).value,
+    "sub_adds_opposite"    => a - b == a + -b,
+
+    // *
+    "mul_closed"           => (over.has: { x: a * b }).value,
+    "mul_associative"      => (a * b) * c == a * (b * c),
+    "mul_identity"         => a * over.one == a and over.one * a == a,
+    "mul_commutative"      => a * b == b * a,
+
+    // + and * together
+    "distributive"         =>
+        a * (b + c) == a * b + a * c and (a + b) * c == a * c + b * c,
+    "zero_annihilates"     => a * over.zero == over.zero and over.zero * a == over.zero,
+    "no_zero_divisors"     =>
+        not (a * b == over.zero) or a == over.zero or b == over.zero,
+
+    // / and %: asked only where the right side is not `zero`
+    "div_closed"           => match b == over.zero {
+        true  => true,
+        false => (over.has: { x: a / b }).value,
+    },
+    // dividing undoes multiplying
+    "div_inverse"          => match b == over.zero {
+        true  => true,
+        false => (a / b) * b == a,
+    },
+    "rem_closed"           => match b == over.zero {
+        true  => true,
+        false => (over.has: { x: a % b }).value,
+    },
+    // `a` less `a % b` is whole `b`s
+    "rem_divides"          => match b == over.zero {
+        true  => true,
+        false => (a - a % b) % b == over.zero,
+    },
+
+    // the order with + and *
+    "add_monotone"         => not (a <= b) or a + c <= b + c,
+    "mul_positive"         =>
+        not (over.zero <= a and over.zero <= b) or over.zero <= a * b,
+
+    // a scalar times a value: asked for every sample `k` and `l` of the scalars
+    "scale_closed"         => [
+        (over.has: { x: k * a }).value for k in over.scalars.samples
+    ] is [true; _],
+    "scale_distributes"    => [
+        k * (a + b) == k * a + k * b for k in over.scalars.samples
+    ] is [true; _],
+    "scalars_distribute"   => [
+        (k + l) * a == k * a + l * a for k in over.scalars.samples, l in over.scalars.samples
+    ] is [true; _],
+    "scale_associative"    => [
+        (k * l) * a == k * (l * a) for k in over.scalars.samples, l in over.scalars.samples
+    ] is [true; _],
+    "scale_identity"       => over.scalars.one * a == a,
+
+    // and, or, not (which are for Bools, section 2)
+    "lattice_commutative"  => (a and b) == (b and a) and (a or b) == (b or a),
+    "lattice_associative"  =>
+        ((a and b) and c) == (a and (b and c)) and ((a or b) or c) == (a or (b or c)),
+    "lattice_absorption"   => (a and (a or b)) == a and (a or (a and b)) == a,
+    // the order is the one `and` gives
+    "lattice_order"        => (a <= b) == ((a and b) == a),
+    "lattice_distributive" => (a and (b or c)) == ((a and b) or (a and c)),
+    "complement"           => (a and not a) == over.bottom and (a or not a) == over.top,
+
+    // `:` and `|` of sets that say how two of them combine (`both`, `either`): the sets made
+    // (`m_`, `n_`) are asked about the structure's `points`, the values tried for being in a
+    // set. `exact`: `a: b` holds what both hold, and `a | b` what either holds, nothing more
+    "both_idempotent" => match a: a { m_ => match a { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "both_commutative" => match a: b { m_ => match b: a { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "both_associative" => match (a: b): c { m_ => match a: (b: c) { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "both_exact" => match a: b { m_ =>
+        [(x is m_) == (x is a and x is b) for x in over.points] is [true; _] },
+    "either_idempotent" => match a | a { m_ => match a { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "either_commutative" => match a | b { m_ => match b | a { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "either_associative" => match (a | b) | c { m_ => match a | (b | c) { n_ =>
+        [(x is m_) == (x is n_) for x in over.points] is [true; _] } },
+    "either_exact" => match a | b { m_ =>
+        [(x is m_) == (x is a or x is b) for x in over.points] is [true; _] },
+
+    _ => false,
+} };
+
+// The structures. Each is a struct: `has` asks whether a value is one of those it is
+// about (`{ x: _, value: Bool }`; a set cannot be held in a field, since a field narrowed
+// to a set is a value of it not known yet), `samples` are known values to try, and `laws`
+// says which laws it promises, each by its name in `law`. `:` of two structures has the
+// laws of both, which is how each line below builds on the ones before it.
+
+// == and <
+/// Values whose `==` is an equivalence: every value equals itself, and equality goes both
+/// ways and through a third. As Rust's `Eq`.
+///
+/// ```
+/// (holds: { structure: texts }).value
+/// ```
+Equivalence: { has: { x: _, value: _ }, samples: List,
+    laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
+};
+/// An `Equivalence` whose `<=` is an order, though two values may be neither before nor
+/// after one another.
+PartialOrder: Equivalence: {
+    laws: { le_reflexive: true, le_antisymmetric: true, le_transitive: true,
+            lt_strict: true },
+};
+/// A `PartialOrder` in which every two values are in order: `cmp` never answers
+/// `Unordered`. As Rust's `Ord`; what `sorted` needs.
+TotalOrder: PartialOrder: { laws: { le_total: true } };
+
+// +
+/// Values that `+` keeps among themselves and groups freely:
+/// `(a + b) + c == a + (b + c)`.
+AddSemigroup: Equivalence: {
+    laws: { add_closed: true, add_associative: true },
+};
+/// An `AddSemigroup` with a `zero`, which changes nothing when added.
+AddMonoid: AddSemigroup: { zero: _, laws: { add_identity: true } };
+/// An `AddMonoid` in which every value has an opposite, `-a`, and `a - b` is `a + -b`.
+AddGroup: AddMonoid: {
+    laws: { neg_closed: true, neg_inverse: true, sub_closed: true,
+            sub_adds_opposite: true },
+};
+/// An `AddGroup` whose `+` does not mind the order: `a + b == b + a`. Vectors, and
+/// amounts of one kind.
+///
+/// ```
+/// (holds: { structure: AbelianGroup: { ..integers } }).value
+/// ```
+AbelianGroup: AddGroup: { laws: { add_commutative: true } };
+
+// *
+/// Values that `*` keeps among themselves and groups freely.
+MulSemigroup: Equivalence: {
+    laws: { mul_closed: true, mul_associative: true },
+};
+/// A `MulSemigroup` with a `one`, which changes nothing when multiplied by.
+MulMonoid: MulSemigroup: { one: _, laws: { mul_identity: true } };
+
+// + and *
+/// `+` with `zero` and `*` with `one`, where `+` does not mind the order, `*` goes
+/// through `+`, and `zero` times anything is `zero`. The whole numbers from 0 up.
+Semiring: AddMonoid: MulMonoid: {
+    laws: { add_commutative: true, distributive: true, zero_annihilates: true },
+};
+/// A `Semiring` with `-`: square matrices, the whole numbers.
+Ring: Semiring: AbelianGroup;
+/// A `Ring` whose `*` does not mind the order.
+CommutativeRing: Ring: { laws: { mul_commutative: true } };
+/// A `CommutativeRing` in which a product is `zero` only when one of its sides is.
+IntegralDomain: CommutativeRing: { laws: { no_zero_divisors: true } };
+/// An `IntegralDomain` with `%`: `a` less `a % b` is whole `b`s. (Mathematics also asks
+/// that the rest be smaller than `b` by some measure; that is not among the laws tried
+/// here.)
+EuclideanDomain: IntegralDomain: {
+    laws: { rem_closed: true, rem_divides: true },
+};
+/// An `IntegralDomain` with `/`, which undoes `*` for every value but `zero`. The exact
+/// numbers.
+///
+/// ```
+/// (holds: { structure: rationals }).value
+/// (holds: { structure: Field: { ..integers } }).broken
+/// ```
+Field: IntegralDomain: { laws: { div_closed: true, div_inverse: true } };
+/// A `Ring` in order, where adding the same to both sides keeps the order and the product
+/// of two values not below `zero` is not below `zero`.
+OrderedRing: Ring: TotalOrder: {
+    laws: { add_monotone: true, mul_positive: true },
+};
+/// A `Field` that is an `OrderedRing`.
+OrderedField: Field: OrderedRing;
+
+// a number times a value
+/// An `AbelianGroup` whose values a number of the ring `scalars` multiplies:
+/// `k * (a + b)` is `k * a + k * b`, and so on.
+Module: AbelianGroup: { scalars: Ring,
+    laws: { scale_closed: true, scale_distributes: true, scalars_distribute: true,
+            scale_associative: true, scale_identity: true },
+};
+/// A `Module` whose `scalars` are a `Field`: vectors, and amounts of one kind.
+VectorSpace: Module: { scalars: Field };
+
+// and, or, not
+/// A `PartialOrder` with `and` and `or`: the greatest value below two, and the least
+/// above.
+Lattice: PartialOrder: {
+    laws: { lattice_commutative: true, lattice_associative: true,
+            lattice_absorption: true, lattice_order: true },
+};
+/// A `Lattice` with a least value `bottom`, a greatest `top`, and `not`.
+///
+/// ```
+/// (holds: { structure: bools }).value
+/// ```
+BooleanAlgebra: Lattice: { bottom: _, top: _,
+    laws: { lattice_distributive: true, complement: true },
+};
+
+// :, |
+/// Sets that stand for the values their `has` lets in and say how two of them meet, `both`
+/// (`:`): idempotent, commutative, associative and exact (`a: b` holds what both hold). Pieces
+/// of a definition meet in any order and may repeat, so a type that writes its own `both`
+/// needs these. `points` are the values tried for being in a set; the `samples` must meet in
+/// a set that holds something (an empty one has no value to ask about).
+MeetSemilattice: { has: { x: _, value: _ }, samples: List, points: List,
+    laws: { both_idempotent: true, both_commutative: true, both_associative: true,
+            both_exact: true },
+};
+/// Sets that say how two of them join, `either` (`|`): idempotent, commutative, associative
+/// and exact (`a | b` holds what either holds, nothing more).
+JoinSemilattice: { has: { x: _, value: _ }, samples: List, points: List,
+    laws: { either_idempotent: true, either_commutative: true, either_associative: true,
+            either_exact: true },
+};
+/// Both: sets that meet and join, as Swift's `SetAlgebra`.
+///
+/// ```
+/// (holds: { structure: spans }).value
+/// ```
+SetAlgebra: MeetSemilattice: JoinSemilattice;
+
+/// Whether the laws of a structure hold of its `samples`: every law tried on every three
+/// of them. `tries` is each try with whether the law held, `[law, a, b, c, held]`;
+/// `failures` is what did not hold, each `[law, a, b, c]`, and `broken` the names of those
+/// laws, each once. It is a test on known values, not a proof.
+///
+/// ```
+/// (holds: { structure: integers }).value
+/// (holds: { structure: Field: { ..integers } }).broken
+/// ```
+holds: { structure: _,
+    // each try with whether the law held, and the tries where it did not
+    tries: [
+        [name, a, b, c, (law: { name, over: structure, a, b, c }).value]
+        for name in (data: { struct: structure.laws }).names, a in structure.samples, b in structure.samples, c in structure.samples
+    ],
+    failures: [[name, a, b, c] for [name, a, b, c, false] in tries],
+    broken: [name for (name: in [n for [n, _, _, _] in failures]): _ in structure.laws],
+    value: failures.len == 0,
+};
+
+// The structures of the prelude's own sets. A float is in none: its `+` does not group
+// freely (`(0.1 + 0.2) + 0.3` is not `0.1 + (0.2 + 0.3)`), and the float that is not a
+// number is not equal to itself, so floats are not even an `Equivalence`. They have the
+// operators (`Addable` … `Comparable`) and no laws. A sized set (`Int32`) is in none
+// either: arithmetic is exact, so the sum of two `Int32`s may be outside `Int32`.
+/// The exact numbers: an `OrderedField`, and a `EuclideanDomain` by `%`.
+///
+/// ```
+/// (holds: { structure: rationals }).value
+/// ```
+rationals: OrderedField: EuclideanDomain: {
+    has: { x: _, value: x is Rational }, zero: 0, one: 1,
+    samples: [-3, -0.5, 0, 1, 2.5],
+};
+/// The whole numbers: an `OrderedRing` and a `EuclideanDomain`. Not a `Field`: `1 / 2` is
+/// not whole.
+integers: OrderedRing: EuclideanDomain: {
+    has: { x: _, value: x is Int }, zero: 0, one: 1,
+    samples: [-7, -1, 0, 2, 5],
+};
+/// The whole numbers from 0 up: a `Semiring` in order. Not a `Ring`: `-2` is below 0.
+naturals: Semiring: TotalOrder: {
+    has: { x: _, value: x is Nat }, zero: 0, one: 1,
+    samples: [0, 1, 2, 7],
+};
+/// `true` and `false`: a `BooleanAlgebra`, in order (`false` before `true`).
+bools: BooleanAlgebra: TotalOrder: {
+    has: { x: _, value: x is Bool }, bottom: false, top: true,
+    samples: [false, true],
+};
+/// The spans of numbers (`Within`): a `SetAlgebra`, tried on spans that overlap and that have
+/// no end on a side; `spans_apart` tries joins of spans that touch and with a gap.
+spans: SetAlgebra: {
+    has:     { x: _, value: x is Within },
+    samples: [Within: { lo: 0, hi: 10 }, Within: { lo: Excluded: { at: 5 }, hi: None },
+              Within: { lo: None, hi: 7 }, Within: { lo: 3, hi: Excluded: { at: 8 } }],
+    points:  [-1, 0, 3, 5, 6, 7, 8, 10, 12],
+};
+/// Spans with gaps between them and spans that touch: a `JoinSemilattice`.
+spans_apart: JoinSemilattice: {
+    has:     { x: _, value: x is Within },
+    samples: [Within: { lo: 0, hi: 2 }, Within: { lo: Excluded: { at: 2 }, hi: 4 },
+              Within: { lo: 6, hi: 8 }, Within: { lo: 3, hi: Excluded: { at: 6 } }],
+    points:  [-1, 0, 2, 3, 4, 5, 6, 7, 8, 9],
+};
+/// The classes of remainders (`Congruent`): a `SetAlgebra`, tried on classes that hold one
+/// another and that meet by the Chinese remainder theorem.
+classes: SetAlgebra: {
+    has:     { x: _, value: x is Congruent },
+    samples: [Congruent: { m: 2, r: 0 }, Congruent: { m: 3, r: 1 }, Congruent: { m: 4, r: 0 },
+              Congruent: { m: 5, r: 2 }],
+    points:  [-4, -3, -2, -1, 0, 1, 2, 3, 4, 6, 7, 8, 12, 22],
+};
+/// Texts: in order, and no more. A text has no `add`: texts are put together with
+/// `f"{a}{b}"`.
+texts: TotalOrder: {
+    has: { x: _, value: x is Str },
+    samples: ["", "a", "ab", "b"],
+};
+
+// ------------------------------------------------------------------ the operators' syntax
+
+// How each operator is written: which text is an operator where, how tightly it binds and
+// which way a chain of one rank groups. Today the parser (Rust, `graph-syntax`) reads its own
+// copy of these tables, and a test checks the two agree entry for entry; a parser written in
+// the language will read these (decided 2026-11-25, DESIGN_TYPES §7).
+
+/// A chain of operators of one rank groups from the left: `a - b - c` is `(a - b) - c`, and
+/// a postfix operator repeats, `a.b.c`.
+LeftAssociative: id;
+/// A prefix operator may stand before another of its rank: `not not a`, `- -x`. Its
+/// operand is read at its own rank.
+RightAssociative: id;
+/// Not repeated: `a..b..c` is refused, as is `> > 0`. A prefix operator of this kind reads
+/// its operand one rank tighter, so a bound's operand is a range: `in 0..=9`.
+NonAssociative: id;
+
+/// The operators: how each is written, and what each means. `binary`, `prefix` and `postfix`
+/// are keyed by the operator's text, each entry a `Fixity`: the field it reads (`a + b` reads
+/// the table `add`, `-x` reads `neg`; `:` and `|` read a set's `both` and `either`; `None`
+/// where it reads none: `and` and `not` combine Bools, and `or` combines two Bools and reads
+/// the table `or` for any other value), its
+/// `rank` (higher binds tighter) and its `associativity`. `surround` is the brackets, each with
+/// what closes it, and `symbols` every symbol the lexer reads as one token, the longest one
+/// where characters could be read as several (`<=` is not `<` then `=`).
+///
+/// `add`, `sub`, `mul`, `div`, `rem`, `neg`, `eq` and `cmp` are what the operators mean: a
+/// table of rules each, keyed by both sides (OPEN_QUESTIONS 139, option C). `a * b` is
+/// `operators.mul[{ left: a, right: b }]`, `-x` is `operators.neg[{ right: x }]`, `a == b` is
+/// `operators.eq[{ left: a, right: b }]` (`!=` its `not`), and `a < b` is whether
+/// `operators.cmp[{ left: a, right: b }]` is `Less` (`<=`: `Less` or `Same`, …). A file adds a
+/// rule for the pairs of sets it knows with a statement about the table, which is one more
+/// piece of it: `operators.mul[pair: { left: Number, right: Quantity }]: …;`.
+/// Two rules about one pair both answer, so they must agree. A pair no rule is about has no
+/// member (`None`, read as `operators.mul[…]`), and an operator given it does not build.
+///
+/// ```
+/// operators.binary["+"].field
+/// operators.binary["*"].rank > operators.binary["+"].rank
+/// operators.binary[":"].rank < operators.binary["|"].rank
+/// operators.prefix["-"]
+/// operators.surround["["].close
+/// operators.add[{ left: 2, right: 3 }]
+/// operators.add[{ left: "a", right: "b" }]
+/// ```
+operators: {
+    /// How one operator is written: the field it reads, how tightly it binds and which way
+    /// a chain of one rank groups (as Haskell's `infixl 6 +`).
+    Fixity: {
+        field:         Str | None,
+        rank:          UInt8,
+        associativity: LeftAssociative | RightAssociative | NonAssociative,
+    },
+    /// The operators written between two values, loosest first. `:` and `|` read `both` and
+    /// `either` (DESIGN_TYPES §2); a comparison reads `eq` or `cmp`; `x is P` tests `x`
+    /// against the pattern `P`; `a..b` is a range, `a..=b` one that includes its end.
+    binary: {
+        text: Fixity: entry
+        for [text, entry] in [
+            [":", { field: "both", rank: 1, associativity: LeftAssociative }],
+            ["|", { field: "either", rank: 2, associativity: LeftAssociative }],
+            ["or", { field: "or", rank: 4, associativity: LeftAssociative }],
+            ["and", { field: None, rank: 5, associativity: LeftAssociative }],
+            ["==", { field: "eq", rank: 7, associativity: LeftAssociative }],
+            ["!=", { field: "eq", rank: 7, associativity: LeftAssociative }],
+            ["<", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+            ["<=", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+            [">", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+            [">=", { field: "cmp", rank: 7, associativity: LeftAssociative }],
+            ["is", { field: None, rank: 7, associativity: LeftAssociative }],
+            ["..", { field: None, rank: 8, associativity: NonAssociative }],
+            ["..=", { field: None, rank: 8, associativity: NonAssociative }],
+            ["+", { field: "add", rank: 9, associativity: LeftAssociative }],
+            ["-", { field: "sub", rank: 9, associativity: LeftAssociative }],
+            ["*", { field: "mul", rank: 10, associativity: LeftAssociative }],
+            ["/", { field: "div", rank: 10, associativity: LeftAssociative }],
+            ["%", { field: "rem", rank: 10, associativity: LeftAssociative }],
+        ]
+    },
+    /// The operators written before a value: `not`, the bounds (`> 0`, `in xs`: the set of
+    /// values the comparison is true of) and the minus sign.
+    prefix: {
+        text: Fixity: entry
+        for [text, entry] in [
+            ["not", { field: None, rank: 6, associativity: RightAssociative }],
+            ["==", { field: "eq", rank: 7, associativity: NonAssociative }],
+            ["!=", { field: "eq", rank: 7, associativity: NonAssociative }],
+            ["<", { field: "cmp", rank: 7, associativity: NonAssociative }],
+            ["<=", { field: "cmp", rank: 7, associativity: NonAssociative }],
+            [">", { field: "cmp", rank: 7, associativity: NonAssociative }],
+            [">=", { field: "cmp", rank: 7, associativity: NonAssociative }],
+            ["in", { field: None, rank: 7, associativity: NonAssociative }],
+            ["-", { field: "neg", rank: 11, associativity: RightAssociative }],
+        ]
+    },
+    /// The operators written after a value: a range with no end (`1..`), a field read
+    /// (`a.b`) and a member read (`xs[i]`, closed as `surround` says).
+    postfix: {
+        text: Fixity: entry
+        for [text, entry] in [
+            ["..", { field: None, rank: 8, associativity: NonAssociative }],
+            [".", { field: None, rank: 12, associativity: LeftAssociative }],
+            ["[", { field: None, rank: 12, associativity: LeftAssociative }],
+        ]
+    },
+    /// The brackets, each with what closes it: `( )` only groups, `[ ]` writes a list and
+    /// `{ }` a struct.
+    surround: {
+        open: { close }
+        for [open, close] in [["(", ")"], ["[", "]"], ["{", "}"]]
+    },
+    /// Every symbol the lexer reads as one token: the operators, the brackets, the fixed
+    /// punctuation, and the symbols the language has no place for, read whole so that each
+    /// is refused with what to write instead (`&`, `&&`, `||`, `??`, `->`, `+=`, …, `<<`, `>>`,
+    /// `::`).
+    symbols: [
+        // operators
+        ":",
+        "|",
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "..",
+        "..=",
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        ".",
+        // brackets
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        // punctuation
+        ";",
+        ",",
+        "=>",
+        "=",
+        "^",
+        // read whole only to be refused
+        "&",
+        "&&",
+        "||",
+        "??",
+        "->",
+        "+=",
+        "-=",
+        "*=",
+        "/=",
+        "%=",
+        "<<",
+        ">>",
+        "::",
+    ],
+
+    // What the operators mean, one table each: a rule for each set of pairs it knows. The
+    // rules over `NumberPair`, `SameKindPair` and `IdPair` are the language's own arithmetic
+    // and comparisons, which nothing simpler writes (so `pair.left + pair.right` there is
+    // the arithmetic itself); the rules over `FloatPair` are IEEE 754's (`float_answer`).
+    /// What `a + b` is: the member at `{ left: a, right: b }`.
+    add[pair: NumberPair]: pair.left + pair.right,
+    add[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "add" }).value,
+    /// What `a - b` is.
+    sub[pair: NumberPair]: pair.left - pair.right,
+    sub[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "sub" }).value,
+    /// What `a * b` is.
+    mul[pair: NumberPair]: pair.left * pair.right,
+    mul[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "mul" }).value,
+    /// What `a / b` is.
+    div[pair: NumberPair]: pair.left / pair.right,
+    div[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "div" }).value,
+    /// What `a % b` is.
+    rem[pair: NumberPair]: pair.left % pair.right,
+    rem[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "rem" }).value,
+    /// What `-x` is: the member at `{ right: x }`, named for its side of the sign
+    /// (a struct: no text is read as a field's name; a minus sign straight before a number is
+    /// part of it).
+    neg[one: { right: Number }]: 0 - one.right,
+    neg[one: { right: F64 | F32 }]: match one.right {
+        a: F64 => F64: { holds: (ieee_neg: { holds: a.holds }).value },
+        a      => F32: { holds: (ieee_neg: { holds: a.holds }).value },
+    },
+    /// What `a == b` is (`a != b` is `not (a == b)`): `true` or `false`.
+    eq[pair: SameKindPair | IdPair]: pair.left == pair.right,
+    // (`float_compared` has a field `pair`, which its braces would see: so `sides` here)
+    eq[sides: FloatPair]: (float_compared: { left: sides.left, right: sides.right }).eq,
+    /// Which of `a` and `b` comes first, for `<`, `<=`, `>` and `>=`: `Less`, `Same`,
+    /// `Greater` or `Unordered`.
+    cmp[pair: SameKindPair]: (order: { a: pair.left, b: pair.right }).value,
+    cmp[sides: FloatPair]: (float_compared: { left: sides.left, right: sides.right }).cmp,
+    /// What `a or b` is. Two Bools: whether either holds, the language's own `or`. A `Failure`
+    /// on the left (`None`, `Missing`, `Err`, …): the right, worked out only then, so `xs[0] or
+    /// 0` is the first member, or 0 for an empty list. Any other value: itself (OPEN_QUESTIONS
+    /// 147).
+    or[{ left: l, right: r }]: match l { b: Bool => b or r, Failure => r, v => v },
+};

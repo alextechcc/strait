@@ -2327,7 +2327,7 @@ function kindText(r) {
   if (r.kind === "keyword") return "a word of the language";
   if (r.kind === "set") return "a set of the language";
   if (r.here) return p.length > 1 ? `defined here and in ${p.length - 1} more` : "defined here";
-  const where = !first ? "" : first.where === "cell" ? ` in cell ${first.index + 1}` : first.where === "library" ? " in the library" : first.where === "loaded" ? " in " + first.file : "";
+  const where = !first ? "" : first.where === "cell" ? ` in cell ${first.index + 1}` : first.where === "library" ? " in the library" + (first.file ? ` (${first.file})` : "") : first.where === "loaded" ? " in " + first.file : "";
   if (r.kind === "field") return (r.provided && !p.length ? "a field the compiler provides" : "a field") + where;
   if (r.kind === "local") return "made by a pattern" + where;
   return "defined" + where;

@@ -149,7 +149,7 @@ fn every_field_and_its_flow() {
     let mut t = Book::new(&["t: Html: { template: \"{}\", values: [1] }"]);
     let lib = t.card("t", 0, &[]);
     let html = row(&lib, "html");
-    assert_eq!(html["at"]["file"], "graphlang.graph", "{lib:#}");
+    assert_eq!(html["at"]["file"], "prelude/text.graph", "{lib:#}");
     assert_eq!(html["at"]["struct"], "Html");
     assert!(steps(&lib).contains(&"Html".to_string()), "{lib:#}");
     // the doc comment of where it is defined; a definition's fields are their sets

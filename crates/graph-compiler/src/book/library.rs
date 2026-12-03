@@ -50,24 +50,39 @@ use proc_macro2::Span;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-/// The library's statements, in the book's notation: `graphlang.graph`, then the event
-/// system, `events.graph`, then the parser written in the language, `parse.graph`, then the
-/// tools over a program's text, `tooling.graph` (one library, read as one text).
-pub const LIBRARY_SOURCE: &str = concat!(
-    include_str!("graphlang.graph"),
-    include_str!("events.graph"),
-    include_str!("parse.graph"),
-    include_str!("tooling.graph")
-);
+// `LIBRARY_FILES` and `LIBRARY_SOURCE`: `graphlang.graph` and the files its `include [ … ];`
+// names (the prelude's files, `prelude/…`, the postlude, the event system `events.graph`, the
+// parser written in the language `parse.graph`, the tools over a program's text
+// `tooling.graph`), listed by `build.rs` from that `include`.
+include!(concat!(env!("OUT_DIR"), "/library_files.rs"));
 
-/// The library's files, each with its name, in the order `LIBRARY_SOURCE` joins them: what a
-/// tool shows a place of the library in (`tooling`).
-pub const LIBRARY_FILES: [(&str, &str); 4] = [
-    ("graphlang.graph", include_str!("graphlang.graph")),
-    ("events.graph", include_str!("events.graph")),
-    ("parse.graph", include_str!("parse.graph")),
-    ("tooling.graph", include_str!("tooling.graph")),
-];
+/// The library file a line of `LIBRARY_SOURCE` (counted from 1) is in, and the line in that
+/// file (counted from 1).
+pub fn library_file_at(line: usize) -> (&'static str, usize) {
+    let mut before = 0;
+    for (name, text) in LIBRARY_FILES {
+        let n = text.matches('\n').count();
+        if line <= before + n {
+            return (name, line - before);
+        }
+        before += n;
+    }
+    let (name, _) = LIBRARY_FILES[LIBRARY_FILES.len() - 1];
+    (name, line - before)
+}
+
+/// How many lines of `LIBRARY_SOURCE` come before the library file `name`: its line `k` is
+/// line `k` plus this of the whole. `None` for a name that is no file of the library.
+pub fn library_file_start(name: &str) -> Option<usize> {
+    let mut before = 0;
+    for (n, text) in LIBRARY_FILES {
+        if n == name {
+            return Some(before);
+        }
+        before += text.matches('\n').count();
+    }
+    None
+}
 
 /// `LIBRARY_SOURCE`'s tree, read when the compiler was built (`build.rs`): the bytes
 /// `graph_syntax::book::packed` writes (empty when the packer could not write it).
@@ -193,12 +208,21 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
             "enumerated",
             "pairs",
             "is_unique",
+            "product",
+            "distinct",
+            "take",
+            "drop",
+            "count",
+            "counts",
+            "sorted_by",
+            "min_by",
+            "max_by",
             "repr",
         ],
     ),
     (
         "text",
-        &["len", "trim", "upper", "lower", "chars", "int", "f64", "repr", "display"],
+        &["len", "trim", "upper", "lower", "chars", "int", "f64", "lines", "split", "trimmed", "number", "repr", "display"],
     ),
     ("bool", &["repr", "display"]),
     ("id", &["repr"]),
@@ -1737,13 +1761,16 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
     }
     Some(match (kind, n) {
         ("text", "length" | "size" | "count") => "the number of characters is the field `len`",
-        ("list" | "set" | "map", "length" | "size" | "count") => "the number of members is the field `len`",
+        ("list", "length" | "size") => "the number of members is the field `len` (and how many are equal to `x`, `xs.count[x]`)",
+        ("set" | "map", "length" | "size" | "count") => "the number of members is the field `len`",
         ("struct", "length" | "size" | "count" | "len") => "a struct has no `len`: `for` walks its fields, so `[k for k: _ in s].len` counts them (section 7)",
         ("list", "head") => "the first member of a list is its field `first`, and the others its `rest` (section 4)",
         ("list", "tail") => "the members after the first are the field `rest` (section 4)",
         ("list", "last") => "the last member is at position `len - 1`: `xs[xs.len - 1]`",
         ("list", "reverse") => "did you mean `reversed`?",
         ("list", "sort") => "did you mean `sorted`?",
+        ("list", "sortby" | "sortbykey" | "sortedby") => "sorting by a key is `xs.sorted_by[key]`, with `key` a rule named first (`age[p: Person]: p.age;`)",
+        ("list", "minby" | "minbykey" | "maxby" | "maxbykey") => "did you mean `min_by[key]` or `max_by[key]`?",
         ("list", "enumerate") => "did you mean `enumerated`?",
         ("list", "map" | "filter" | "each" | "foreach" | "flatmap" | "collect") => {
             "changing and choosing members is `for`: `[x * 2 for x in xs]`, `[x for x: > 1 in xs]` (section 7)"
@@ -1753,14 +1780,13 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         }
         ("list", "contains" | "includes" | "has" | "member") => "whether a value is a member is `x is in xs` (section 5)",
         ("list", "isempty" | "empty") => "whether a list is empty is `xs is []`, or `xs.len == 0`",
-        ("list", "unique" | "distinct" | "dedup" | "toset") => "the members of a list, each once, are `(in xs).members` (section 8)",
+        ("list", "unique" | "dedup" | "toset") => "the members of a list, each once, in order, are its field `distinct`",
         ("list", "join") => "texts are joined by the library's `join`: `(join: { parts: xs, by: \", \" }).text` (section 10)",
         ("list", "zip") => "two lists side by side are the library's `zip`: `(zip: { left: xs, right: ys }).value` (section 10)",
-        ("list", "product") => "a list has `sum`, `min` and `max`; a product is carried along the list: `ps: [1, ..[ps[i] * xs[i] for i in 0..xs.len]];` and `ps[xs.len]` (section 8)",
+        ("list", "skip") => "the members after the first `n` are `xs.drop[n]`",
         ("text", "uppercase" | "toupper" | "touppercase" | "upcase") => "did you mean `upper`?",
         ("text", "lowercase" | "tolower" | "tolowercase" | "downcase") => "did you mean `lower`?",
-        ("text", "strip" | "trimmed") => "did you mean `trim`?",
-        ("text", "split") => "a text is cut by the library's `split`: `(split: { text: s, by: \",\" }).parts` (section 10)",
+        ("text", "strip") => "did you mean `trimmed`?",
         ("text", "replace") => "the library's `replace` does this: `(replace: { text: s, this: \"a\", with: \"b\" }).text_after` (section 10)",
         ("text", "startswith" | "hasprefix") => "the library's `starts_with` asks this: `(starts_with: { text: s, this: \"ab\" }).value` (section 10)",
         ("text", "endswith" | "hassuffix") => "the library's `ends_with` asks this: `(ends_with: { text: s, this: \"ab\" }).value` (section 10)",
@@ -1768,7 +1794,8 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("text", "first" | "rest" | "head" | "tail" | "last" | "reversed" | "sorted" | "characters" | "bytes" | "codepoints") => {
             "a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)"
         }
-        ("text", "toint" | "parse" | "parseint" | "tonumber" | "number" | "integer") => "the number a text spells is its field `int` or `float`, which is the number or the id `NotANumber` (section 10)",
+        ("text", "toint" | "parse" | "parseint" | "tonumber" | "integer") => "the number a text spells is its member `number`, which is the number or `None`",
+        ("text", "splitlines") => "did you mean `lines`?",
         ("text", "isempty" | "empty") => "whether a text is empty is `s == \"\"`, or `s.len == 0`",
         ("number", "tofloat" | "asfloat" | "float" | "double" | "float32") => "the `F64` nearest a number (Rust's `f64`) is its field `f64`, and the `F32` its `f32` (section 2)",
         ("number", "int" | "toint" | "trunc" | "truncate" | "integer") => "a number is made whole by `floor`, `ceil` or `round` (section 10)",

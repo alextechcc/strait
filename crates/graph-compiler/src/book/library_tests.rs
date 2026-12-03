@@ -311,7 +311,7 @@ fn the_names_every_program_sees_are_frozen() {
         "Same", "Semiring", "Str", "Subtractable", "Id", "Template", "TotalOrder", "UInt16",
         "UInt32", "UInt64", "UInt8", "Union", "Unordered", "VectorSpace", "bools",
         "contains", "data", "ends_with", "esc", "every_struct", "format", "get", "holds",
-        "html_part", "html_text", "insert", "integers", "join", "law", "list_moves",
+        "html_part", "html_text", "insert", "insert_by", "integers", "join", "law", "list_moves",
         "naturals", "notation", "numeral", "numeral_digit",
         "numeral_fraction", "numeral_whole", "order", "rationals", "replace", "run", "same",
         "split", "split_from", "starts_with", "texts", "zip",

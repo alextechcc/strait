@@ -9274,3 +9274,98 @@ cheaper, not fewer).
 optimizer` (179) and `rust` (180); graph-html (21 + 33) with its slow ones (16); graph-codegen
 `targets` (132, every target byte-identical); cargo-graph `targets_compare examples` (64);
 graph-web `todomvc notebook inspect` (34). Not run: the full tiers.
+
+## 2026-12-03 — The prelude split into files, and the list members (branch `prelude-split`)
+
+The designer: "the prelude should have the conveniences. I think the prelude should be split
+up into different categories of stuff now that it's gotten large" (ROADMAP, the queued
+section).
+
+- **The split.** `graphlang.graph` (3,095 lines) is now 54 lines: its doc, and one `include [
+  … ];` of the library's files, read as one file (one scope): `prelude/sets.graph` (the ids,
+  `Failure`, `Entity`, `Checked`, `Union`), `prelude/numbers.graph` (the sets of numbers,
+  Bools, the exact arithmetic, `numeral`, `Literal`), `prelude/floats.graph` (`F64`, `F32`,
+  IEEE), `prelude/operators.graph` (the tables, families and laws, the operators' syntax),
+  `prelude/lists.graph` (`List`, `zip`, `run`, `OrderedMap`, `ListChanges`),
+  `prelude/text.graph` (`join`, `split`, `replace`, `starts_with`, …, `format`, `Template`,
+  `Html`), `prelude/structs.graph` (`self`, `data`, the comparisons, `Closed`, `same`, `get`),
+  `prelude/program.graph` (the program's text as data), `postlude.graph`, `events.graph`,
+  `parse.graph`, `tooling.graph`. Each file was cut from the old one by its section headings,
+  statement for statement; a heading begins each. `include ["main.graph", "tuning.graph"] as
+  main;` moved to the top of `postlude.graph`, which reads `main`: a file an `include` reads
+  does not see the names of the file that includes it, so the program comes in where it is
+  read, and the root says nothing but its `include`.
+- **One list of the files.** `build.rs` reads the root's `include` (with no `as`) and writes
+  `LIBRARY_FILES` and `LIBRARY_SOURCE` (`include!`d by `book::library`), then packs the joined
+  text as before (`the_packed_library_is_the_library_read` holds). `library_file_at` and
+  `library_file_start` tell a line of the joined text's file: `inspect.rs`'s places (they
+  named four files by hand), the web REPL's cards ("in the library (prelude/text.graph)"), the
+  language server's files (a prelude file is written in its folder beside the outline), the
+  book's prelude page (a table of the files, then each file). The evaluator was not changed:
+  it reads the joined text as one library, as it did (`load_library` passes over an `include`
+  that is not the program's).
+- **No meaning changes.** Generated Rust is byte-identical (graph-codegen `targets`); every
+  test that named `graphlang.graph` for a definition now names its file
+  (`prelude/numbers.graph` for `Int32`, `prelude/text.graph` for `join` and `Html`).
+- **`parse.graph` reading the prelude** is now a file at a time
+  (`parse_graph_reads_the_prelude_within_its_cost`, 15 million steps a file). Each file read
+  in a process of its own (`textbench`, debug build), peak resident memory: `graphlang.graph`
+  27 MB, `sets` 43 MB, `numbers` 217 MB, `floats` 199 MB, `operators` 211 MB, `lists` 73 MB,
+  `text` 64 MB, `structs` 51 MB, `program` 108 MB, `postlude.graph` 116 MB; about 17 s in all
+  (the prelude read whole peaked near the 3 GB cap).
+- **The list members** (`prelude/lists.graph`, in `Cons` and `Empty`): `product`, `distinct`
+  (the first, then the rest's `distinct` without it), `take[n]` and `drop[n]` (by cases, `take[0]`
+  and `take[n: Nat: > 0]`; `Empty`'s `take[_: Nat]: []`), `count[x]` (by cases, `x: == first` and
+  `x: != first`), `counts` (`{ m: count[m] for m in distinct }`). The by-cases form is what the
+  evaluator reads as a rule today: one statement whose member is no struct is read as a map
+  that arrives (TODO, "The prelude's conveniences: what is left"). `KIND_FIELDS`, the web
+  REPL's library list and the "did you mean" table know them; the book's "What a value already
+  has" shows them. The day-1 program from its numbers gives 84 and 180
+  (`s10_library::the_day_one_program_from_its_numbers`).
+- **Not built, waiting for the evaluator** (the branch kept to library loading and tooling):
+  the text members `lines`, `split[by]`, `trimmed`, `number` (no member of a text can be
+  written in the library), `sorted_by`, `min_by`, `max_by` (a rule reading its key in braces is
+  a map), and the day-1 program from its text (ignored test). TODO has the three evaluator
+  gaps, each with a program that shows it and the change that would close it.
+- Tests: graph-syntax; graph-compiler lib and `sections`, and the slow
+  `parse_graph_reads_the_prelude_within_its_cost` (309 statements, 14.8 s),
+  `parse_graph_reads_itself`, `names_coverage` and `parse_graph_coverage` (352 programs read
+  alike, none differ), one thread each; graph-codegen `targets` (byte-identical); graph `all`
+  filtered `book_examples library`, and `rust`; cargo-graph `targets_compare error_corpus
+  examples layout tree_sitter` (the corpus's one change is the new "did you mean" for
+  `length`); graph-web `notebook definition docs library inspect tools book`; graph-lsp;
+  graph-repl's completion.
+||||||| f99f05a7
+
+## 2026-12-03 — The prelude's conveniences: three evaluator gaps closed, the text and `*_by` members (branch `conveniences`)
+
+The three gaps `prelude-split` found (TODO, "The prelude's conveniences"), each closed in the
+read it was in, then the members that waited on them.
+
+- **A rule in braces: a map Rust gives, or a member worked out** (`rules.rs`,
+  `rule_map_sets`). Decided as a field is (`field_is_given`): what nothing decides is an input.
+  A rule whose value reads its key or a name given around it (a field of the braces, a member
+  walked, a name a pattern made; read by `meaning`, not by spelling) is worked out: a member
+  at each key. Otherwise its value is worked out with the key standing for every key: one value
+  known (`take[_: Nat]: []`) is that member; a set (`prices[k: Str]: F64`) is a map whose names
+  and values arrive, as before. Against the test `prelude-split` proposed ("uses its key name or
+  is one known value"), this one also takes a rule that reads a field and not its key
+  (`twice[n: Int]: cents * 2`) as worked out, where the other would make it a map that arrives
+  whenever `cents` is not known.
+- **Members of a value that is no struct** (`owners.rs`, and one read in `eval.rs`'s field
+  read after the library's fields): a statement whose path begins with a pattern gives the
+  member to every value the pattern fits, a text, a number or a list, as to a struct
+  (`owner_member_of_value`); a pattern over every struct (`(s: {}).self`) stays about structs.
+  No list of names: the prelude's `(text: Str).lines: …;` is what makes `lines` a text's.
+- **A whole number at a key is the number** (`named.rs`, `read_by_name`): of a struct with
+  rules and no field of that name, the member its rules give at the number, so a rule over any
+  value (`c[x: _]`) is read at `3`, not at `"3"`. (`rules_about`, used only there, is gone.)
+- **The members.** `prelude/text.graph`: `(text: Str).split[by]`, `lines` (as Rust's `lines`),
+  `trimmed` (as `trim`), `number` (digits, `.` digits, a `-` or `+`; `None` otherwise).
+  `prelude/lists.graph`: `sorted_by[key]` (stable, through `insert_by`), `min_by[key]`,
+  `max_by[key]` (the first of equal keys, as `min` and `max`), with `key` a rule named first.
+  `KIND_FIELDS`, the "did you mean" table, the web REPL's library list and the book ("What a
+  value already has") have them.
+- **The day-1 program from its text** gives 84 and 180 (`s10_library::the_day_one_program`, no
+  longer ignored), written `[n for n: UInt32 in [line.number for line in text.lines]]`: the
+  brief's `{ number: n: UInt32 }` fits no text, as the book says of a struct pattern (TODO).

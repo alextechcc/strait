@@ -736,3 +736,97 @@ fn an_ordered_map_from_pairs_that_arrive_is_read_with_get() {
     // a key that may be any text is not known to be one of the map's names
     does_not_build(&format!("{src}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, m => m[k] }} }};"));
 }
+
+// ---------------------------------------------------------------- the list members of the prelude
+
+#[test]
+fn the_list_members_product_distinct_take_drop_count_counts() {
+    let xs = "xs: [3, 4, 3, 5, 4];\n";
+    shows(&format!("{xs}v: xs.product;"), "v", "720");
+    shows("v: [].product;", "v", "1");
+    shows(&format!("{xs}v: xs.distinct;"), "v", "[3, 4, 5]");
+    shows("v: [\"b\", \"a\", \"b\"].distinct;", "v", "[\"b\", \"a\"]");
+    shows(&format!("{xs}v: xs.take[2];"), "v", "[3, 4]");
+    shows(&format!("{xs}v: xs.take[9];"), "v", "[3, 4, 3, 5, 4]");
+    shows(&format!("{xs}v: xs.take[0];"), "v", "[]");
+    shows(&format!("{xs}v: xs.drop[3];"), "v", "[5, 4]");
+    shows(&format!("{xs}v: xs.drop[9];"), "v", "[]");
+    shows("v: [].take[2];", "v", "[]");
+    shows(&format!("{xs}v: xs.count[3];"), "v", "2");
+    shows(&format!("{xs}v: xs.count[7];"), "v", "0");
+    shows("v: [\"a\", \"b\", \"a\"].count[\"a\"];", "v", "2");
+    shows("v: [\"a\", \"b\", \"a\"].counts;", "v", "{ a: 2, b: 1 }");
+    shows(&format!("{xs}v: (data: {{ struct: xs.counts }}).value;"), "v", "[[3, 2], [4, 2], [5, 1]]");
+}
+
+/// The day-1 program (TODO, "Found converting a Rust program by hand"), from its numbers on:
+/// the product of the three most frequent numbers, ties to the smaller, then of the three
+/// least frequent.
+const DAY_ONE: &str = "\
+counts: numbers.counts;
+pairs:  (data: { struct: counts }).value;
+part1:  [n for [_, n] in [[0 - c, n] for [n, c] in pairs].sorted.take[3]].product;
+part2:  [n for [_, n] in [[c, n] for [n, c] in pairs].sorted.take[3]].product;
+";
+
+#[test]
+fn the_day_one_program_from_its_numbers() {
+    let src = format!("numbers: [3, 4, 3, 5, 3, 4, 7, 7, 7, 9];\n{DAY_ONE}");
+    shows(&src, "part1", "84");
+    shows(&src, "part2", "180");
+}
+
+/// The whole day-1 program, from its text: the numbers among the lines (`"+7"` is 7, `"x"` and
+/// `"-2"` are no `UInt32`).
+#[test]
+fn the_day_one_program() {
+    let src = format!(
+        "text: \"3\\n4\\n3\\nx\\n5\\n3\\n4\\n-2\\n7\\n7\\n+7\\n9\\n\";\n\
+         numbers: [n for n: UInt32 in [line.number for line in text.lines]];\n{DAY_ONE}"
+    );
+    shows(&src, "part1", "84");
+    shows(&src, "part2", "180");
+}
+
+#[test]
+fn the_text_members_lines_split_trimmed_number() {
+    shows("v: \"one\\ntwo\\r\\n\\nthree\\n\".lines;", "v", "[\"one\", \"two\", \"\", \"three\"]");
+    shows("v: \"\".lines;", "v", "[]");
+    shows("v: \"\\n\".lines;", "v", "[\"\"]");
+    shows("v: \"a\".lines;", "v", "[\"a\"]");
+    shows("v: \"a,b,,c\".split[\",\"];", "v", "[\"a\", \"b\", \"\", \"c\"]");
+    shows("v: \"  two words \\n\".trimmed;", "v", "\"two words\"");
+    shows("v: \"   \".trimmed;", "v", "\"\"");
+    shows("v: \"x\".trimmed;", "v", "\"x\"");
+    shows("v: \"-12.5\".number;", "v", "-12.5");
+    shows("v: \"+7\".number;", "v", "7");
+    shows("v: \"seven\".number;", "v", "None");
+    shows("v: \"seven\".number or 0;", "v", "0");
+    // a member of a text is no field of the program's: a struct of the program may have its own
+    shows("s: { lines: 3 };\nv: s.lines;", "v", "3");
+}
+
+#[test]
+fn a_key_computation_is_named_first() {
+    let size = "size[w: Str]: w.len;\nws: [\"ccc\", \"a\", \"bb\", \"d\"];\n";
+    shows(&format!("{size}v: ws.sorted_by[size];"), "v", "[\"a\", \"d\", \"bb\", \"ccc\"]");
+    shows(&format!("{size}v: ws.min_by[size];"), "v", "\"a\"");
+    shows(&format!("{size}v: ws.max_by[size];"), "v", "\"ccc\"");
+    shows(&format!("{size}v: [].sorted_by[size];"), "v", "[]");
+    let people = "Person: { name: Str, age: Int };\nage[p: Person]: p.age;\n\
+                  people: [Person: { name: \"ann\", age: 40 }, Person: { name: \"bo\", age: 7 }];\n";
+    shows(&format!("{people}v: [p.name for p in people.sorted_by[age]];"), "v", "[\"bo\", \"ann\"]");
+    // a rule over numbers is read at numbers
+    shows("neg[n: Int]: 0 - n;\nv: [3, 1, 2].sorted_by[neg];", "v", "[3, 2, 1]");
+}
+
+#[test]
+fn a_rule_in_braces_is_a_member_or_a_map_that_arrives() {
+    // worked out from its key, or from a field: one member at each key
+    let money = "M: { cents: Int, twice[n: Int]: cents * n };\na: M: { cents: 3 };\n";
+    shows(&format!("{money}v: a.twice[2];"), "v", "6");
+    // one value at every key
+    shows("s: { k: 0, zero[_: Int]: 0, also[n: Int]: [] };\nv: [s.also[4], s.zero[2]];", "v", "[[], 0]");
+    // a whole number at a key is the number, not the text that spells it
+    shows("s: { items: [3, 4, 3], c[x: _]: [m for m: == x in items].len };\nv: s.c[3];", "v", "2");
+}

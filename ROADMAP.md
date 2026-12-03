@@ -371,7 +371,7 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
 - [ ] `no_std` with no allocator: anything that allocates can be refined.
 - [ ] Rust output written in graphlang from `build`.
 
-## Queued (coordinator, 2026-12-02): the prelude split into files, and its conveniences
+## The prelude split into files, and its conveniences (queued 2026-12-02; built, branches `prelude-split` and `conveniences`, 2026-12-03)
 
 The designer: "the prelude should have the conveniences. I think the prelude should be split up
 into different categories of stuff now that it's gotten large". Starts after `operators-c` and
@@ -394,3 +394,21 @@ into different categories of stuff now that it's gotten large". Starts after `op
   value: an OPEN_QUESTIONS entry.
 - Test: the day-1 program (TODO, "Found converting a Rust program by hand") written with them,
   also as a codegen target once its Rust form builds.
+
+**Built (branch `prelude-split`, 2026-12-03).** `graphlang.graph` is one `include [ … ];` of the
+library's files, read as one file: `prelude/sets.graph`, `numbers.graph`, `floats.graph`,
+`operators.graph`, `lists.graph`, `text.graph`, `structs.graph`, `program.graph`, then
+`postlude.graph` (which includes the program, `include ["main.graph", "tuning.graph"] as
+main;`, where it reads it), `events.graph`, `parse.graph`, `tooling.graph`. `build.rs` lists
+the files from that `include` (`LIBRARY_FILES`, `LIBRARY_SOURCE`), so it is the one list;
+places, go-to-definition, the language server's files, the web REPL's cards and the book's
+prelude page name each file. Generated Rust is byte-identical. The list members `product`,
+`distinct`, `take[n]`, `drop[n]`, `count[x]` and `counts` are written in `Cons` and `Empty`, and
+the day-1 program from its numbers gives 84 and 180.
+
+**Built (branch `conveniences`, 2026-12-03).** The three evaluator gaps closed: a rule in
+braces is a map that arrives only when nothing decides its value; a statement whose path
+begins with a pattern gives members to values that are no struct; a whole number at a key is
+the number. With them the text members `lines`, `split[by]`, `trimmed`, `number` and the list
+members `sorted_by[key]`, `min_by[key]`, `max_by[key]` (a key rule named first), and the day-1
+program from its text (84 and 180). Left: TODO, "The prelude's conveniences: what is left".

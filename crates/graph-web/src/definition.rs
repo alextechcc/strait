@@ -644,6 +644,8 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
                 let (source, from) = library_source(p.line);
                 places.push(json!({
                     "where": "library", "of": p.of, "line": p.line, "source": source,
+                    // (the library's file the line is in: its lines are counted in the whole)
+                    "file": graph_compiler::book::library::library_file_at(p.line).0,
                     "source_line": from,
                 }));
             }

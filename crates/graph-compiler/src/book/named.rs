@@ -43,11 +43,13 @@ impl Ev {
                 let Some(name) = super::forc::field_name_of(k) else {
                     return Ok(None);
                 };
-                // a number is no name written in the program: of a struct with rules, one
-                // that no field has and no rule is about is `None` (`rules.rs`)
+                // a number is no name written in the program: of a struct with rules, one that
+                // no field has is the key its rules are read at, the number itself (not the
+                // text that spells it, which a rule over texts would take), or `None` where no
+                // rule is about it (`rules.rs`)
                 if let V::Struct(sv) = b {
-                    if !sv.has(&name) && sv.pieces.iter().any(|p| matches!(p, Piece::Rule(_))) && !self.rules_about(sv, &name, span)? {
-                        return Ok(Some(self.none_value()));
+                    if !sv.has(&name) && sv.pieces.iter().any(|p| matches!(p, Piece::Rule(_))) {
+                        return Ok(Some(self.member_by_rules(sv, k.clone(), span)?));
                     }
                 }
                 Ok(Some(self.get_field(b.clone(), &name, span)?))

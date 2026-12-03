@@ -164,7 +164,7 @@ fn a_session() {
     c.send(&[request(6, "textDocument/definition", at(URI, 1, 12))]);
     let lib = c.answer(6);
     let uri = lib["result"][0]["uri"].as_str().unwrap_or_else(|| panic!("{lib}"));
-    assert!(uri.starts_with("file://") && uri.ends_with("/graphlang.graph"), "{lib}");
+    assert!(uri.starts_with("file://") && uri.ends_with("/prelude/numbers.graph"), "{lib}");
     let path = uri.trim_start_matches("file://");
     assert!(std::fs::read_to_string(path).is_ok_and(|t| t.contains("Int32: Int: Within")), "{path}");
 
