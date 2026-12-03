@@ -4642,12 +4642,19 @@ impl Ev {
         let fs = Sym::of(f);
         // (a field kept already, what most reads find: looked up first, by its keys as they
         // are kept, without making them; only a field the struct has is kept)
+        // (and where nothing is kept, whether it is being worked out, and under which key:
+        // looked at again below only when something may have been worked out since)
+        let mut first_busy: Option<usize> = None;
         let kept = {
             let memo = sv.memo.borrow();
             match memo.get_first_spelt(self.memo_prefix(), self.rust_prefix(), fs) {
                 Some((Slot::Done(v), i)) => Some((Ok(v.clone()), i)),
                 Some((Slot::Failed(e), i)) => Some((Err((**e).clone()), i)),
-                _ => None,
+                Some((Slot::Busy, i)) => {
+                    first_busy = Some(i);
+                    None
+                }
+                None => None,
             }
         };
         if let Some((r, i)) = kept {
@@ -4665,7 +4672,8 @@ impl Ev {
         // (a member a statement whose path begins with a pattern gives every value the pattern
         // fits, `self`, is a field of the struct, worked out and kept as its others are:
         // `field_statements`, `owners.rs`)
-        if !sv.has_sym(fs) && !self.owner_gives(sv, f, span)? {
+        let has = sv.has_sym(fs);
+        if !has && !self.owner_gives(sv, f, span)? {
             // a name no one gave, under a rule: what the rule says such a field is, not
             // known yet (section 7, "Rules"). A rule that says such a field is `never` says
             // there is none: the name is not a field, as without the rule. (Kept per name: a
@@ -4699,7 +4707,12 @@ impl Ev {
         // (the slot looked at is let go before anything is worked out: a field being worked
         // out, read again, works its statements out, which may fill other fields of `sv`)
         // (looked up without making the keys: most reads find the field kept)
-        let busy = {
+        let busy = if has && self.declare == 0 {
+            // (nothing was worked out since the look above: what it found, a field being
+            // worked out or none, is so still; a field kept for this way to read only says so
+            // to what reads it once it is kept, `mode_tests`)
+            first_busy.is_some()
+        } else {
             let memo = sv.memo.borrow();
             let (slot, own, rust) = match memo.get_first_spelt(self.memo_prefix(), self.rust_prefix(), fs) {
                 Some((x, 0)) => (Some(x), true, false),
