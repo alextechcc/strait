@@ -137,12 +137,17 @@ impl Ev {
         if same {
             return;
         }
-        self.interp_stats[3] += 1;
         let show = |ev: &mut Ev, r: &R<V>| match r {
             Ok(v) => ev.set_text(v, 0),
             Err(e) => format!("{}: {}", e.code, e.message),
         };
         let (a, b) = (show(self, general), show(self, mine));
+        // (the same value made of other pieces, a struct made by its definition's braces or
+        // by a copy: written out the same)
+        if a == b {
+            return;
+        }
+        self.interp_stats[3] += 1;
         let at = super::eval::quoted(e);
         panic!("the value interpreter disagrees with the evaluator on {at} (line {}): the evaluator gives {a}, the interpreter {b}", super::eval::line_of(e.span));
     }
