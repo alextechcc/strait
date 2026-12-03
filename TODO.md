@@ -1387,5 +1387,7 @@ default. To change: the evaluator's `get_field_of` answer for `None` (54's optio
 the prelude's `None: { k: None for k in Str }` and `otherwise`'s doc, the book page *Values that
 may be missing* and *Lists* ("read with `??`"), every program that reads through a maybe-`None`,
 and the error corpus (a new error naming the read and the `None` it may meet, with the `match`
-to write). `??` goes for `or` (147 (b), decided: `operators.or[{ left: None, right: d }]: d;` and
-`operators.or[{ left: v: != None: not Bool, right: _ }]: v;`), in the same branch.
+to write). `??` goes for `or`, which falls through on any `Failure` (147, decided): the prelude's `Failure` set
+(`None: Failure;`, `Err: Failure: { error: _ };`), `operators.or[{ left: Failure, right: d }]: d;`,
+`operators.or[{ left: v: not Failure: not Bool, right: _ }]: v;`, and a program's own kinds joining by
+statement. In the same branch.

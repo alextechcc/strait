@@ -8993,3 +8993,13 @@ from about 50 places.
 **Decided (designer, 2026-12-02): (b), "for now, but I may reopen that later".** `??` goes; a
 default is `x or d`, by the two `operators.or` rules beside the Bool one. Only `None` falls
 through. A direction, open to (a) later.
+
+**Extended (designer, 2026-12-02, after "imagine rust's Result type"): `or` falls through on any
+`Failure`, not only `None`** ("lets do or for now... I still may re-open that discussion"). The
+prelude has a set `Failure` that failure kinds join by a statement, never by their spelling:
+`None: Failure;`, `Err: Failure: { error: _ };`, and a program's own (`ParseError: Failure: {
+line: Int }`). The `or` rules: `operators.or[{ left: Failure, right: d }]: d;` and
+`operators.or[{ left: v: not Failure: not Bool, right: _ }]: v;`. Reading into a value that may
+be a `Failure` does not build until it is matched (the no-silent-absence rule, for every failure
+kind alike). `if let` is a `match` with one pattern and `_`; no new syntax. In Rust a `T |
+Failure kinds` value is an `Option` or a `Result`. Open to reopening.
