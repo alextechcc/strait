@@ -45,7 +45,7 @@ answer). Rust never reads the program's fields; it only carries out what it is s
 | state | `state`, the handler before this event, and `states`, before each; `Recurrence` for a value step by step over any list |
 | sending | `send`, what this step sends; `sent` is every event it sent, newest first |
 | watching | `Changed: { watched: value }` in an arm of `match event`: a step each time that value changed |
-| the page | `BrowserPage`: an `EventHandler` that watches each part of its view and sends what changed |
+| the page | `BrowserPage`: an `EventHandler` that watches each part of what it shows (its `inner`) and sends what changed |
 
 You write `match event` and `send`; you read `event`, `events`, `state`, `states` and `sent`. Both lists only grow at the
 front: nothing can drop or reorder an event. Nobody writes a global log, and only a value
@@ -68,7 +68,7 @@ The pages of this chapter:
 A run of events is a value too, so a test gives a handler its events by hand, newest
 first, and states the result ([Step by step](machines.md) tests a door that way).
 
-**Not built yet** ([Not built yet](../limits/not-built-yet.md)): elements of a page that hear
-the browser's events through what they take, `Host` declarations for a library's
-runtime, and the generated Rust's typed `In` and `Outputs` are being built separately; the
-page's handler fields (`onclick: Inc`) are today's way to hear a click.
+**Not built yet** ([Not built yet](../limits/not-built-yet.md)): `Host` declarations for a
+library's runtime, and the generated Rust's typed `In` and `Outputs`, are being built
+separately. An element of a page takes the browser's events as any handler takes events, by
+the kinds its `match event` names ([The page](the-page.md)).

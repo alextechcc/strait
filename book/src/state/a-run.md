@@ -12,7 +12,8 @@ A **run** is one handed-in event and everything it causes:
    watched ([Watching](watching.md)), and adds a `Changed` to the `events` of each handler
    whose value changed; those steps, and what they send, are handled the same way, and the
    values are looked at again.
-4. What is sent outside (to an `Entity` nobody handles, or with no `to`) is what
+4. What is sent outside (to an `Entity` nobody handles, or with no `to` and no handler
+   around the sender that takes it) is what
    `app.handle(e)` returns; the host sends its answers back into the input of whoever sent
    the request (`app.reply`).
 5. Events that keep causing events past the host's limit for one handed-in event stop the

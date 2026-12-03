@@ -16,7 +16,7 @@ Each command says where it acts, its `at`: the steps from the place the page is 
 down to one node, each step naming the node among its neighbours.
 
 - `{ key: k }` names an element by what it is known by: its `key`
-  (`li: { key: item.id, … }`), else its `id`.
+  (`li: { key: f"todo-{n}", … }`), else its `id`.
 - `{ place: n }` names any node by its place among its neighbours, 0 the first.
 
 The page itself is the first step, so `[{ place: 0 }, { place: 1 }]` is the second node
@@ -25,8 +25,9 @@ same kind and known by the same key or id, and an element with neither a `key` n
 known by its place: the third child is the third child. So a list whose rows have keys can
 be put in another order, and each row in the browser is moved, not written again: what was
 typed into it, its focus and its scrolling go with it. A row with no key that changes places
-is, to the page, a row whose words changed. `key` is for the page's own bookkeeping and is
-not written out as an attribute; `id` is an attribute like any other, which also names the
+is, to the page, a row whose words changed. `key` is page data the program makes from a
+handle it has (a todo's number, a product's code): what the page's diff matches a row by, not
+the value's identity. It is not written out as an attribute; `id` is an attribute like any other, which also names the
 element to the rest of the page. Keys need only differ among the children of one element;
 `id`s differ in the whole page, as HTML asks.
 
@@ -51,7 +52,7 @@ Command: Insertion | Removal | Move | TextChange | AttributeChange | FadeOut
 Patch:   { id, changes: [Command; _] };
 ```
 
-`Insertion` puts in an element, a text or any `Html` (`Shown` is what a `body` reads of
+`Insertion` puts in an element, a text or any `Html` (`Shown` is what an `inner` reads of
 one): its `at` is the element it goes in, then the place it takes there. `Move` takes the
 node at `at` out and puts it back at `place` among its neighbours: the node itself moves. An
 `AttributeChange`'s `name` is the attribute's as HTML writes it (`hx-post`), and its value
@@ -69,31 +70,31 @@ is the commands that turn the page `from` into the page `to`. From `[]`, no page
 
 ```graph
 // not in the example: what `Diff` gives
-first: (Diff: { from: [], to: p: { body: "Hi" } }).changes;
-// [Insertion: { at: [{ place: 0 }], html: p: { body: "Hi" } }]
+first: (Diff: { from: [], to: p: { inner: "Hi" } }).changes;
+// [Insertion: { at: [{ place: 0 }], html: p: { inner: "Hi" } }]
 
 clicked: (Diff: {
-    from: button: { body: ["Clicked ", 1] },
-    to:   button: { body: ["Clicked ", 2] },
+    from: button: { inner: ["Clicked ", 1] },
+    to:   button: { inner: ["Clicked ", 2] },
 }).changes;
 // [TextChange: { at: [{ place: 0 }, { place: 0 }], text: "Clicked 2" }]
 
 reordered: (Diff: {
-    from: ul: { body: [li: { key: 1, body: "a" }, li: { key: 2, body: "b" }] },
-    to:   ul: { body: [li: { key: 2, body: "b" }, li: { key: 1, body: "A" }] },
+    from: ul: { inner: [li: { key: 1, inner: "a" }, li: { key: 2, inner: "b" }] },
+    to:   ul: { inner: [li: { key: 2, inner: "b" }, li: { key: 1, inner: "A" }] },
 }).changes;
 // [Move: { at: [{ place: 0 }, { key: 2 }], place: 0 },
 //  TextChange: { at: [{ place: 0 }, { key: 1 }, { place: 0 }], text: "A" }]
 
 added: (Diff: {
-    from: ul: { body: [li: { body: "b" }, li: { body: "c" }] },
-    to:   ul: { body: [li: { body: "a" }, li: { body: "b" }, li: { body: "c" }] },
+    from: ul: { inner: [li: { inner: "b" }, li: { inner: "c" }] },
+    to:   ul: { inner: [li: { inner: "a" }, li: { inner: "b" }, li: { inner: "c" }] },
 }).changes;
-// [Insertion: { at: [{ place: 0 }, { place: 0 }], html: li: { body: "a" } }]
+// [Insertion: { at: [{ place: 0 }, { place: 0 }], html: li: { inner: "a" } }]
 ```
 
 It walks the two pages as a browser holds them: texts side by side are one text node, an
-empty text is none, a number is its text, and a component is its `view`. Inside each
+empty text is none, and a number is its text; a component is the element it narrows. Inside each
 element it first takes out every element known by a key that the new page does not have,
 then walks the children from the front: the node wanted at each place is the one there, or
 an element known by its key moved there, or it is put in (in place of the node there, when
@@ -113,11 +114,11 @@ whose elements are not taken apart.
 ## Each part asks for its own command
 
 Comparing the whole page after every event is slow, and a comparison cannot say
-"fade this row out". So, as Svelte and Solid do, each part of a view that can change asks
+"fade this row out". So, as Svelte and Solid do, each part of a page that can change asks
 for exactly the command it needs, given its value before (`old`) and now (`new`) and where
 it is (`at`):
 
-| A part of the view | The library piece | What it asks for |
+| A part of the page | The library piece | What it asks for |
 | --- | --- | --- |
 | a text (one text node) | `text_changes` | `TextChange`; `Insertion` or `Removal` when it was or is now empty |
 | an attribute (`checked: done`) | `attribute_change` | one `AttributeChange` when what HTML writes of it changed |
@@ -142,14 +143,14 @@ ticked: (attribute_change: {
 // [AttributeChange: { at: [{ place: 0 }], name: "checked", value: true }]
 
 was_rows: OrderedMap: { pairs: [
-    [1, li: { body: "milk" }],
-    [2, li: { body: "eggs" }],
-    [3, li: { body: "tea" }],
+    [1, li: { inner: "milk" }],
+    [2, li: { inner: "eggs" }],
+    [3, li: { inner: "tea" }],
 ] };
 now_rows: OrderedMap: { pairs: [
-    [3, li: { body: "tea" }],
-    [2, li: { body: "eggs" }],
-    [4, li: { body: "jam" }],
+    [3, li: { inner: "tea" }],
+    [2, li: { inner: "eggs" }],
+    [4, li: { inner: "jam" }],
 ] };
 rows_changed: (keyed_changes: {
     at:     [{ place: 0 }],
@@ -159,18 +160,18 @@ rows_changed: (keyed_changes: {
 }).changes;
 // [Removal: { at: [{ place: 0 }, { key: 1 }] },
 //  Move: { at: [{ place: 0 }, { key: 3 }], place: 0 },
-//  Insertion: { at: [{ place: 0 }, { place: 2 }], html: li: { key: 4, body: "jam" } }]
+//  Insertion: { at: [{ place: 0 }, { place: 2 }], html: li: { key: 4, inner: "jam" } }]
 ```
 
-A keyed list's rows are shown with their keys: `ul: { body: keyed_rows: { rows } }` gives each
-row the key it has in the map, so the page and the commands name each row the same way. In a
-`body` a `keyed_rows` is its rows, side by side; on a page that runs on events (`BrowserPage`,
+A keyed list's rows are shown with their keys: `ul: { inner: keyed_rows: { rows } }` gives each
+row the key it has in the map, so the page and the commands name each row the same way. In an
+`inner` a `keyed_rows` is its rows, side by side; on a page that runs on events (`BrowserPage`,
 [The page](../state/the-page.md)) it is one part, watched whole, which asks `keyed_changes`.
 `before` is how many other nodes come before the rows in their element. A row that stays and
 changed inside asks for its own commands, as any other part does. The first time a part is
 asked, `old` is `None` and it asks for nothing: the page's first `Insertion` put it in. A row
-that is a value with an identity (a `Component` with an id of its own) stays the same row,
-shown as its view known by the key, so a click on it goes to it.
+that is a value with an identity (an element that handles events, with an id of its own)
+stays the same row, known by the key, so a click on it goes to it.
 
 On a page, what is inside an element that holds elements each known by a key (or one text,
 or nothing) is watched as one part as well, and asks `inside_changes`, which is `Diff` over
@@ -201,16 +202,16 @@ in with the element's own:
 
 ```graph
 // not in the example: three rows and how each leaves
-plain:  li: { key: 1, body: "milk" };  // leaves with Removal
-fading: li: { key: 2, on_removed: FadeOut: { ms: 200 }, body: "eggs" };  // fades out
+plain:  li: { key: 1, inner: "milk" };  // leaves with Removal
+fading: li: { key: 2, on_removed: FadeOut: { ms: 200 }, inner: "eggs" };  // fades out
 styled: li: {
     key:        3,
     on_removed: [ClassAddition: { name: "fading" }, DelayedRemoval: { ms: 200 }],
-    body:       "tea",
+    inner:       "tea",
 };
 leaving: (Diff: {
-    from: ul: { body: [plain, fading, styled] },
-    to:   ul: { body: [plain] },
+    from: ul: { inner: [plain, fading, styled] },
+    to:   ul: { inner: [plain] },
 }).changes;
 // [FadeOut: { at: [{ place: 0 }, { key: 2 }], ms: 200 },
 //  ClassAddition: { at: [{ place: 0 }, { key: 3 }], name: "fading" },
@@ -223,7 +224,7 @@ its shape with a condition, `(match e { { on_removed: hook } => hook is Hook, _ 
 true`, where `Hook` is `Command | [Command; _]`, so `li: { on_removed: 3 }` does not build.
 (Whether it could instead declare `on_removed: Hook | None` is open question 95, [Waiting on
 an open question](../limits/waiting-on-an-open-question.md).) `on_removed` is not an
-attribute and is not written out, like `body` and `key`. It is not an event either, and
+attribute and is not written out, like `key`. It is not an event either, and
 nothing in the runtime knows of it: it is a field the library reads when an element leaves,
 in `Diff` and in a keyed list alike.
 
@@ -244,11 +245,11 @@ out. `graph_html::patch::diff` is `Diff` written again in Rust for a page held a
 (for Rust that `graph!` generates, whose `html` is read back as its tree); a test checks
 that the two give the same commands for many pairs of pages. It does not read `on_removed`.
 
-**Clicks.** An element's handler (`onclick: Toggle`) is written alone in the HTML (`<button
-onclick>`), so the browser knows the element listens; the event itself stays in the program.
-`graph-patch.js` reports a click by the element's path from the place the page is shown in, the
-same steps a command's `at` has, with the event's name and the element's value. The host
-(`graph_html::run`) finds the element in the page as it is now, reads its handler and hands the
-event in: to its `to`, else to the nearest value with an identity around the element (which
-must be an `EventHandler`), given what the element sends as `value` when the event has a
-`value` nothing gave ([The page](../state/the-page.md)).
+**Clicks.** No attribute of an element runs a script: an element that takes the browser's
+events is an `EventHandler` whose `match event` names them, and is written with its address
+(`data-at`), so the browser knows it listens. `graph-patch.js` reports an event by the path,
+from the place the page is shown in, of the nearest such element around where it happened
+(the same steps a command's `at` has), with the event's name and the value of the element it
+happened on. The host (`graph_html::run`) finds the element in the page as it is now and hands
+the library's event (`Click`, `KeyDown`, …) to the nearest value around it, the element itself
+first, that takes it ([The page](../state/the-page.md)).

@@ -34,7 +34,7 @@ let _ = write!(
 
 (Some local names are shortened. `CharMap` writes a text with each character the four
 `replace` steps of `esc` replace written as its replacement, from the table
-`HTML_REPLACEMENTS`.) That the page was written as structs with a `body`, and not as a text
+`HTML_REPLACEMENTS`.) That the page was written as structs with an `inner`, and not as a text
 with holes, has left nothing behind: the elements, their fields and the walk over them were
 all known, and what is left is the same `write!`.
 

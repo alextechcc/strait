@@ -2,7 +2,8 @@
 
 The world is the stateful place; the program describes what should change. Values outside the
 program are addressed like any value with an identity, by id: an `Entity` nobody handles is
-outside, and what is sent to it, or sent with no `to`, is what `app.handle(e)` returns. The
+outside, and what is sent to it, or sent with no `to` when no handler around the sender takes
+it, is what `app.handle(e)` returns. The
 library names the usual ones:
 
 ```graph

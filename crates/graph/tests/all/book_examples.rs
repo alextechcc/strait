@@ -1854,11 +1854,30 @@ fn the_state_chapters_page_runs() {
         Ok((a, out)) => (a, out.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
         Err(e) => panic!("{e}\n{src}"),
     };
-    // the page: sent whole at the start, then one `TextChange` for a click
-    assert!(first.iter().any(|s| s.contains("Insertion") && s.contains("0 clicks")), "{first:?}");
-    let click: Vec<String> = a.handle("Clicked: { to: clicks }").unwrap().iter().map(|s| s.to_string()).collect();
+    // the page: sent whole at the start (the heading, then the button by its address), then
+    // one `TextChange` for a click the button takes itself
+    assert!(first.iter().any(|s| s.contains("Insertion") && s.contains("<h1>Clicks</h1>") && s.contains("id: clicks")), "{first:?}");
+    assert_eq!(a.show("clicks.html").unwrap(), "\"<button hears>0 clicks</button>\"");
+    let click: Vec<String> = a
+        .handle("Click: { to: clicks, target: { value: \"\", checked: false }, time_ms: 0 }")
+        .unwrap()
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     assert!(click.len() == 1 && click[0].contains("TextChange") && click[0].contains("\"1 clicks\""), "{click:?}");
-    // (a keyed list on the page waits for its watch: TODO.md, "The page on the new runtime, left")
+    // a row: its box and its × each send an event with no `to`, which goes to the row around
+    // them; the box's `checked` is one `AttributeChange`
+    let click = "target: { value: \"\", checked: false }, time_ms: 0";
+    a.handle("Add: { to: todos, title: \"milk\" }").unwrap();
+    let k = a.show("todos.rows.keys[0]").unwrap();
+    let ticked: Vec<String> = a.handle(&format!("Click: {{ to: todos.rows.at[{k}].box, {click} }}")).unwrap().iter().map(|s| s.to_string()).collect();
+    assert!(ticked.len() == 1 && ticked[0].contains("AttributeChange") && ticked[0].contains("\"checked\""), "{ticked:?}");
+    assert_eq!(a.show(&format!("todos.rows.at[{k}].done")).unwrap(), "true");
+    a.handle(&format!("Click: {{ to: todos.rows.at[{k}].remove, {click} }}")).unwrap();
+    assert_eq!(a.show("todos.kept.keys").unwrap(), "[]");
+    // what is typed into a plain box goes to the value around it that takes `Input`
+    a.handle("Input: { to: greeting, target: { value: \"Ann\", checked: false }, time_ms: 0 }").unwrap();
+    assert_eq!(a.show("greeting.typed").unwrap(), "\"Ann\"");
 }
 
 #[test]
