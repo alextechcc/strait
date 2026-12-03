@@ -9313,6 +9313,11 @@ each computation, not a rename.
 *Recommendation:* (a), for the designer to confirm or change any one name (each is one
 name to change wherever it is written).
 
+**151 (B) reversed by the designer (2026-12-03): `or` skips its right side.** "of course or should
+skip its right side, the whole language should be lazy". `x or d` works out `d` only where `x`
+is a `Failure`, as `??` did. And the direction for the whole language: nothing is worked out
+unless it is read.
+
 ## 153. A walk in a key read as a value, `x[k for p in xs]` (raised finishing 145 on branch `old-forms`, 2026-12-03; recommendation (a) taken)
 
 *What it is.* Question 145 put walks inside brackets only. After a name on a statement's left,

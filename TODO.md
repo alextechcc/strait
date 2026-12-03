@@ -1510,3 +1510,12 @@ Built: the list members `product`, `distinct`, `take[n]`, `drop[n]`, `count[x]`,
   REPL's cards name the file (`prelude/lists.graph`, `library::library_file_at`).
 - The members of a text and the `*_by` members for a text or list that arrives while the
   program runs, and the day-1 program as a codegen target: not tried.
+
+## Laziness (designer, 2026-12-03: "the whole language should be lazy")
+
+- `or` works out its right side only where its left is a `Failure` (151 (B) reversed). Today the
+  pair `{ left, right }` is made with both, and a struct with a field that has no value is empty.
+- Audit what else is worked out without being read (the struct emptiness check of every field,
+  copies, walks) and list it against the book's rule "where one is empty, the program does not
+  build, at that place, whether or not anything reads it" (Narrowing), which the designer's
+  direction may reverse: open, see the question raised with the designer.
