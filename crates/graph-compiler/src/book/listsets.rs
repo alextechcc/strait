@@ -221,6 +221,12 @@ impl Ev {
         if f.clauses.len() != 2 {
             return self.eval(walk, env);
         }
+        // every part a list kept as its members, each member one value: the walk gives each
+        // member as it is, in turn (its pattern is a bare name and its body that name), so
+        // its value is those members side by side, worked out without stepping the walk
+        if let Some(items) = self.members_in_turn(&vs) {
+            return Ok(list_of(items));
+        }
         // the walk with its list of parts read from a name the program cannot write, kept
         // once for each `[…]` of the source (its place is the walk's own)
         const PARTS: &str = "\u{b7}parts";
@@ -263,6 +269,53 @@ impl Ev {
         names.insert(PARTS.to_string(), parts);
         let env2 = push(env, Frame::Local(names));
         self.eval(&reads, &env2)
+    }
+
+    /// The members of the parts of `[a, ..xs, b]` in turn, when the walk the spread is short
+    /// for would give exactly them: in the plain way of working out known values
+    /// (`tail_mode`), every part one value or a list kept as its members (or a view of one),
+    /// and every member one value that is not a term, a choice or a set held as a value (what
+    /// the walk's bare name gives back as it is). `None` otherwise: the walk is worked out.
+    fn members_in_turn(&self, vs: &[SeqPart]) -> Option<Vec<V>> {
+        if !self.tail_mode() {
+            return None;
+        }
+        fn plain(v: &V) -> bool {
+            match v {
+                V::Val(x) => !matches!(x, Value::Map(_)),
+                V::Struct(_) => true,
+                V::List(l) => l.tail.is_none() && l.items.iter().all(plain),
+                _ => false,
+            }
+        }
+        let mut n = 0;
+        for p in vs {
+            n += match p {
+                SeqPart::One(v) if plain(v) => 1,
+                SeqPart::Many(V::List(l)) if l.tail.is_none() && l.items.iter().all(plain) => l.items.len(),
+                SeqPart::Many(V::Gen(g, off)) => match &g.kind {
+                    GenKind::Of { list } if list.tail.is_none() && *off <= list.items.len() && list.items[*off..].iter().all(plain) => {
+                        list.items.len() - off
+                    }
+                    _ => return None,
+                },
+                _ => return None,
+            };
+        }
+        let mut out = Vec::with_capacity(n);
+        for p in vs {
+            match p {
+                SeqPart::One(v) => out.push(v.clone()),
+                SeqPart::Many(V::List(l)) => out.extend(l.items.iter().cloned()),
+                SeqPart::Many(V::Gen(g, off)) => {
+                    if let GenKind::Of { list } = &g.kind {
+                        out.extend(list.items[*off..].iter().cloned());
+                    }
+                }
+                _ => return None,
+            }
+        }
+        Some(out)
     }
 
     /// `[a, ..xs, b]` where some part is a list not known when compiling: the vectors of the

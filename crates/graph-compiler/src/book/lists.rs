@@ -1164,6 +1164,21 @@ impl Ev {
         self.checking_rests = false;
     }
 
+    /// Whether `v` is the chars of a text and `s` a set of lists of any length whose members
+    /// may be any text (`[Str; _]`): every member is a one-char text, so it is in it, without
+    /// a member looked at (`texts.rs`).
+    pub fn chars_in_any_texts(&mut self, v: &V, s: &V) -> R<bool> {
+        if let (Some(_), V::ListSet(ls)) = (super::texts::as_chars(v), s) {
+            let member_any = match &ls.member {
+                V::Any => true,
+                V::Ty(d) => matches!(**d, crate::value::Desc::Str | crate::value::Desc::Any),
+                _ => false,
+            };
+            return Ok(member_any && (matches!(ls.source, V::Any) || self.is_every_list(&ls.source)?));
+        }
+        Ok(false)
+    }
+
     /// Whether a list value fits a set, where the set is one this module knows how to ask:
     /// a set of lists made by `for` from a set, a struct set (the list seen as its struct),
     /// or a list shape when the value is worked out a member at a time. `None` otherwise.
@@ -1171,15 +1186,8 @@ impl Ev {
         // the chars of a text in a set of lists of any length whose members may be any text
         // (`[Str; _]`): every member is a one-char text, so it is in it, without a member
         // looked at (`texts.rs`)
-        if let (Some(_), V::ListSet(ls)) = (super::texts::as_chars(v), s) {
-            let member_any = match &ls.member {
-                V::Any => true,
-                V::Ty(d) => matches!(**d, crate::value::Desc::Str | crate::value::Desc::Any),
-                _ => false,
-            };
-            if member_any && (matches!(ls.source, V::Any) || self.is_every_list(&ls.source)?) {
-                return Ok(Some(Fit::Yes));
-            }
+        if self.chars_in_any_texts(v, s)? {
+            return Ok(Some(Fit::Yes));
         }
         if let Some(f) = self.fits_seq(v, s, span)? {
             return Ok(Some(f));
