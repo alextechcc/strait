@@ -2027,6 +2027,13 @@ impl Ev {
     /// the set's statement about it (worked out with this value's fields), and the set's
     /// conditions hold for it.
     fn fits_struct(&mut self, v: &Rc<StructV>, set: &Rc<StructV>, span: Span) -> R<Fit> {
+        // a value made with every piece of the set (`t: ParseToken` given a value made with
+        // `ParseToken: { … }`) is in it by how it was made: below, each field's statements,
+        // each rule and each condition of the set is one of its own, and holds for it
+        // (`pieces_not_in`, `has_condition_piece`), so nothing is worked out
+        if !set.pieces.is_empty() && set.pieces.iter().all(|p| own_piece(v, p)) {
+            return Ok(Fit::Yes);
+        }
         let key = (Rc::as_ptr(v) as usize, set.lit_keys());
         if self.assuming.contains(&key) {
             return Ok(Fit::Yes);
@@ -2782,5 +2789,19 @@ fn ends_written(v: &V) -> bool {
         },
         V::Choice(_, a, b) => ends_written(a) && ends_written(b),
         _ => false,
+    }
+}
+
+/// Whether `p`, a piece of a struct set, is one of `v`'s own: a literal `v` has from the same
+/// scope, leaving to a copy no field `p` does not (so that `opfields::has_piece_for` holds for
+/// each field `p` writes), or the same rule.
+fn own_piece(v: &StructV, p: &Piece) -> bool {
+    match p {
+        Piece::Lit { lit, skip, env, group, .. } => v.pieces.iter().any(|q| {
+            matches!(q, Piece::Lit { lit: l2, skip: s2, env: e2, group: g2, .. }
+                if l2.key == lit.key && Rc::ptr_eq(e2, env) && Rc::ptr_eq(g2, group) && (s2.is_empty() || s2.iter().all(|n| skip.contains(n))))
+        }),
+        Piece::Rule(r) => v.pieces.iter().any(|q| matches!(q, Piece::Rule(r2) if Rc::ptr_eq(r, r2))),
+        Piece::Given { .. } | Piece::Provided { .. } => false,
     }
 }
