@@ -830,7 +830,7 @@ impl Dec<'_> {
         if d.form() != Some("Name") {
             return Err(format!("a `Name` was expected, not {}", d.text()));
         }
-        Ok(Name { name: as_text(field(d, "name")?)?, span: self.place_of(d)? })
+        Ok(Name { name: crate::book::Sym::from(as_text(field(d, "name")?)?), span: self.place_of(d)? })
     }
     fn opt_name(&mut self, d: &Data) -> DR<Option<Name>> {
         match d {

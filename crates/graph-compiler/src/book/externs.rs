@@ -44,20 +44,20 @@ fn path_tokens(name: &ast::Name, path: &Option<ast::RustPath>) -> TokenStream {
 pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType]) -> R<()> {
     ev.externs.clear();
     for e in tys {
-        if ev.by_name.contains_key(&e.name.name) {
+        if ev.by_name.contains_key(e.name.name.as_str()) {
             continue; // a definition: its values are looked at through it (lower.rs)
         }
         let tokens = path_tokens(&e.name, &e.path);
         let id = ev.cx.extern_tys.len();
         let t = Rc::new(ExternTy {
             id,
-            name: e.name.name.clone(),
+            name: e.name.name.to_string(),
             path: tokens.to_string(),
             tokens,
         });
         ev.cx.extern_tys.push(t.clone());
         let d = Rc::new(Desc::Extern(t));
-        ev.externs.insert(e.name.name.clone(), Item::Ty(d));
+        ev.externs.insert(e.name.name.to_string(), Item::Ty(d));
     }
     let file = ev.file.clone();
     for e in fns {
@@ -74,7 +74,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
         let i = ev.cx.extern_fns.len();
         let tokens = path_tokens(&e.name, &e.path);
         ev.cx.extern_fns.push(ExternFn {
-            name: e.name.name.clone(),
+            name: e.name.name.to_string(),
             path: tokens.to_string(),
             tokens,
             inputs,
@@ -84,7 +84,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
         });
         // `{ of: [A, B], value: C }`, kept with the program's items
         let name = |n: &str| ast::Name {
-            name: n.to_string(),
+            name: graph_syntax::book::Sym::from(n.to_string()),
             span: sp,
         };
         let stmt = |n: &str, right: ast::Expr| {
@@ -118,7 +118,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
         };
         let lit = Rc::new(lit);
         ev.externs
-            .insert(e.name.name.clone(), Item::Fn(i, lit, out, in_sets));
+            .insert(e.name.name.to_string(), Item::Fn(i, lit, out, in_sets));
     }
     Ok(())
 }
@@ -246,7 +246,7 @@ pub fn refuse_defined_externs(program: &ast::Program) -> Result<(), super::Error
             match it {
                 ast::Item::Statement(st) => {
                     if let Some(n) = st.left.as_name() {
-                        out.insert(n.name.clone());
+                        out.insert(n.name.to_string());
                     }
                 }
                 ast::Item::Scope(sc) => names(&sc.items, out),
@@ -257,12 +257,12 @@ pub fn refuse_defined_externs(program: &ast::Program) -> Result<(), super::Error
     fn check(items: &[ast::Item], defined: &std::collections::BTreeSet<String>) -> Result<(), super::Error> {
         for it in items {
             match it {
-                ast::Item::ExternType(e) if defined.contains(&e.name.name) => {
+                ast::Item::ExternType(e) if defined.contains(e.name.name.as_str()) => {
                     let path = e
                         .path
                         .as_ref()
                         .map(|p| p.text.replace(" :: ", "::").replace(" <", "<").replace("< ", "<").replace(" >", ">").replace(" ,", ","))
-                        .unwrap_or_else(|| e.name.name.clone());
+                        .unwrap_or_else(|| e.name.name.to_string());
                     return Err(super::Error::new(
                         "E-EXPORT",
                         e.span,

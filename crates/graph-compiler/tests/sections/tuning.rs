@@ -174,7 +174,7 @@ fn a_build_that_is_not_settings_does_not_build() {
 /// settings), and as the tools that ask before compiling read them from the text.
 fn visible_both(src: &str) -> (Vec<String>, Vec<String>) {
     let c = Source::text(src).lower().unwrap_or_else(|e| panic!("{}", e.message));
-    let mut compiled: Vec<String> = c.items.exported.iter().map(|v| v.name.name.clone()).collect();
+    let mut compiled: Vec<String> = c.items.exported.iter().map(|v| v.name.name.to_string()).collect();
     let mut text = graph_compiler::book::settings::visible_in_text(&graph_syntax::book::parse_program_str(src).unwrap());
     compiled.sort();
     text.sort();

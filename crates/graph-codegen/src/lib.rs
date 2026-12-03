@@ -3798,7 +3798,7 @@ impl<'c> Gen<'c> {
                     let name = if lower != o.name && !ge.outputs.iter().any(|x| x.name == lower) {
                         lower
                     } else {
-                        o.name.clone()
+                        o.name.to_string()
                     };
                     known.push(KnownOut {
                         name,
@@ -3833,7 +3833,7 @@ impl<'c> Gen<'c> {
             .listed
             .iter()
             .filter_map(|l| {
-                runs(&l.shape, &run_index).map(|shape| graph_compiler::Listed { name: l.name.clone(), shape })
+                runs(&l.shape, &run_index).map(|shape| graph_compiler::Listed { name: l.name.to_string(), shape })
             })
             .collect();
         let ge = &run;
@@ -4000,7 +4000,7 @@ impl<'c> Gen<'c> {
                 || g.stores.values().any(|s| s.name == n)
         };
         let (mut name, set_name, site_span) = match &own {
-            Some(n) => (upper(&n.name), n.name.clone(), n.span),
+            Some(n) => (upper(&n.name), n.name.to_string(), n.span),
             None => (upper(hint), hint.to_string(), span),
         };
         if own.is_none() && taken(self, &name) {
@@ -4273,7 +4273,7 @@ impl<'c> Gen<'c> {
         self.out.guards_seen.clear();
         self.out.clause_lets.clear();
         self.refuse.refusals.clear();
-        self.refuse.owner = ge.name.clone();
+        self.refuse.owner = ge.name.to_string();
         self.out.whole.clear();
         let name = Ident::new(&ge.rust_name, ge.span);
         let inputs_name = Ident::new(&format!("{}Inputs", ge.rust_name), ge.span);
@@ -4299,11 +4299,11 @@ impl<'c> Gen<'c> {
             }
             format_ident!("{}", n)
         };
-        self.port_fields = ge.ports.iter().map(|p| fresh(p.name.clone())).collect();
+        self.port_fields = ge.ports.iter().map(|p| fresh(p.name.to_string())).collect();
         self.names.slot_names.clear();
         for (o, out) in ge.outputs.iter().enumerate() {
             if !self.names.slot_names.contains_key(&roots[o]) {
-                let n = fresh(out.name.clone());
+                let n = fresh(out.name.to_string());
                 self.names.slot_names.insert(roots[o], n);
             }
         }
@@ -5430,7 +5430,7 @@ impl<'c> Gen<'c> {
             let mut door_set = None;
             if let Some(tpl) = ge.doors.iter().find(|d| d.0 == i && !no_door.contains(&i)).map(|d| d.1) {
                 let site = self.cx.site(port.span);
-                let site = self.refusal(tpl, &[port.name.clone()], None, Some(&port.name), site);
+                let site = self.refusal(tpl, &[port.name.to_string()], None, Some(&port.name), site);
                 let (f, plain) = self.door_template(tpl)?;
                 door_memo |= !plain;
                 // the test reads the value as its plain fields
@@ -10824,7 +10824,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         .items
         .exported
         .iter()
-        .map(|e| e.name.name.clone())
+        .map(|e| e.name.name.to_string())
         .collect();
     let mut keyed: Vec<(book::ItemKey, TokenStream)> = Vec::new();
     let mut notes_item = quote!();
@@ -10930,7 +10930,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
                 keyed.push((book::ItemKey::Value(rust_name.clone()), item));
             }
             Export::Graph(ge) if exported.contains(&ge.name) => {
-                keyed.push((book::ItemKey::Value(ge.name.clone()), g.graph(ge)?))
+                keyed.push((book::ItemKey::Value(ge.name.to_string()), g.graph(ge)?))
             }
             Export::Graph(_) => {}
         }
@@ -10941,7 +10941,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
     }
     // an exported set of many values: its Rust type, named, and its test
     for st in &c.items.sets {
-        keyed.push((book::ItemKey::Value(st.name.clone()), g.set_item(st)?));
+        keyed.push((book::ItemKey::Value(st.name.to_string()), g.set_item(st)?));
     }
     // a name the program exports by its own `export` line asks for its Rust item: when it got
     // none, the reason it got none is an error (section 12), at the field or statement that is
@@ -10951,7 +10951,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         let n = &e.name.name;
         let made = keyed.iter().any(|(k, _)| match k {
             book::ItemKey::Value(v) => v == n,
-            book::ItemKey::Defines(ds) => ds.contains(n),
+            book::ItemKey::Defines(ds) => ds.iter().any(|q| *q == *n),
         }) || g.names.aliases.values().any(|(a, _)| a == n);
         if made {
             continue;
@@ -11223,8 +11223,8 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
 /// Rust through a field of an exported struct, is named for that field (`PortParserResult`),
 /// as `one`'s `x` is `OneX` (README, "Conventions" 2): what Rust reads names it.
 fn output_choice_names(c: &mut Compiled, exports: &[Export]) {
-    let exported: BTreeSet<String> = c.items.exported.iter().map(|e| e.name.name.clone()).collect();
-    let mut taken: BTreeSet<String> = c.items.stores.iter().map(|s| s.name.clone()).collect();
+    let exported: BTreeSet<String> = c.items.exported.iter().map(|e| e.name.name.to_string()).collect();
+    let mut taken: BTreeSet<String> = c.items.stores.iter().map(|s| s.name.to_string()).collect();
     for e in exports {
         let Export::Graph(ge) = e else { continue };
         if !exported.contains(&ge.name) {
@@ -11601,7 +11601,7 @@ fn plain_items(b: &graph_compiler::book::lower::BookItems) -> Vec<(book::ItemKey
             quote!()
         };
         out.push((
-            book::ItemKey::Defines(vec![t.name.clone()]),
+            book::ItemKey::Defines(vec![t.name.to_string()]),
             quote! {
                 /// The type of known values of the program (their fields as written).
                 #[derive(Clone, Copy, Debug, PartialEq, #eq)]
@@ -11625,7 +11625,7 @@ fn plain_items(b: &graph_compiler::book::lower::BookItems) -> Vec<(book::ItemKey
         let e: TokenStream = e.parse().unwrap();
         named.push((val(&c.value, b, None).to_string(), name.clone()));
         out.push((
-            book::ItemKey::Value(c.name.clone()),
+            book::ItemKey::Value(c.name.to_string()),
             quote! {
                 #[allow(non_upper_case_globals)]
                 pub const #name: #t = #e;

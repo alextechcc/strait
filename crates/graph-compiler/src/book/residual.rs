@@ -1973,7 +1973,7 @@ impl Ev {
                         for ((g, s), p) in given2.iter().zip(sets).zip(ps) {
                             let v = ev.view(p, s)?;
                             pieces.push(Piece::Given {
-                                name: g.clone(),
+                                name: graph_syntax::book::Sym::new(&g),
                                 val: v,
                             });
                         }

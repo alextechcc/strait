@@ -56,6 +56,8 @@ pub struct Owners {
     pub names: BTreeSet<String>,
     /// The members every struct has: names in the braces of every struct.
     pub every: BTreeSet<String>,
+    /// The same, kept once (set with `every`).
+    pub every_syms: Vec<Sym>,
     /// Of those, the members that are the struct itself.
     pub itself: BTreeSet<String>,
     /// The rules being asked of a struct (`owner_binds`), by the rule and the struct: a rule
@@ -68,6 +70,11 @@ impl Owners {
     pub fn every_has(&self, name: &str) -> bool {
         !self.every.is_empty() && self.every.contains(name)
     }
+    /// `every_has`, of a name kept once.
+    #[inline]
+    pub fn every_has_sym(&self, name: Sym) -> bool {
+        !self.every.is_empty() && self.every_syms.contains(&name)
+    }
 }
 
 impl Ev {
@@ -78,10 +85,10 @@ impl Ev {
         let pending = std::mem::take(&mut self.owners.pending);
         for (stmt, env) in pending {
             let Some((pattern, fields)) = stmt.owner_path() else { continue };
-            let path: Vec<String> = fields.iter().map(|n| n.name.clone()).collect();
+            let path: Vec<String> = fields.iter().map(|n| n.name.to_string()).collect();
             let (name, set) = match &pattern.kind {
                 ast::PatternKind::Within { pattern: inner, set } => match &inner.kind {
-                    ast::PatternKind::Name(n) => (Some(n.name.clone()), Some(set.clone())),
+                    ast::PatternKind::Name(n) => (Some(n.name.to_string()), Some(set.clone())),
                     ast::PatternKind::Any => (None, Some(set.clone())),
                     _ => (None, None),
                 },
@@ -93,10 +100,11 @@ impl Ev {
             let every = matches!(&set, Some(s) if matches!(&s.kind, ast::ExprKind::Struct { entries } if entries.is_empty()));
             let itself = every
                 && path.len() == 1
-                && matches!(&stmt.right.kind, ast::ExprKind::Name(n) if Some(&n.name) == name.as_ref());
+                && matches!(&stmt.right.kind, ast::ExprKind::Name(n) if name.as_deref().is_some_and(|x| n.name == x));
             self.owners.names.insert(path[0].clone());
             if every {
                 self.owners.every.insert(path[0].clone());
+                self.owners.every_syms.push(Sym::new(&path[0]));
             }
             if itself {
                 self.owners.itself.insert(path[0].clone());
@@ -124,7 +132,7 @@ impl Ev {
             let env = push(&r.env, Frame::Local(m));
             let mut v = self.eval(&r.stmt.right, &env)?;
             for g in r.path[1..].iter().rev() {
-                v = V::Struct(StructV::new(vec![Piece::Given { name: g.clone(), val: v }], None, &self.made));
+                v = V::Struct(StructV::new(vec![Piece::Given { name: graph_syntax::book::Sym::new(&g), val: v }], None, &self.made));
             }
             acc = Some(match acc {
                 None => v,
@@ -140,7 +148,7 @@ impl Ev {
         let mut m = Locals::default();
         if r.every {
             if let Some(n) = &r.name {
-                m.insert(n.clone(), whole);
+                m.insert(graph_syntax::book::Sym::new(&n), whole);
             }
             return Ok(Some(m));
         }

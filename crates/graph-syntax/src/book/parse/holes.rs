@@ -188,7 +188,7 @@ pub(super) fn template(prefix: Span, lit: &Literal) -> R<Expr> {
         }
     }
     for (name, span) in names {
-        with.push(mk(ExprKind::Name(Name { name, span }), span));
+        with.push(mk(ExprKind::Name(Name { name: crate::book::Sym::from(name), span }), span));
     }
     let mut bound = Vec::new();
     for e in &mut with {
@@ -386,13 +386,13 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
     use ExprKind as K;
     match &mut e.kind {
         K::Name(n) if is_field(&n.name) => {
-            if !bound.iter().any(|s| s.contains(&n.name)) {
+            if !bound.iter().any(|s| s.iter().any(|x| *x == n.name)) {
                 let name = n.clone();
                 e.kind = K::Outer { name, up: 1 };
             }
         }
         K::Outer { name, up } if is_field(&name.name) => {
-            let k = bound.iter().filter(|s| s.contains(&name.name)).count() as u32;
+            let k = bound.iter().filter(|s| s.iter().any(|x| *x == name.name)).count() as u32;
             if *up >= k {
                 *up += 1;
             }
@@ -459,7 +459,7 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
                 .iter()
                 .flat_map(|en| match en {
                     Entry::Statement(st) => match &st.left {
-                        Left::Pattern(p) => p.names().into_iter().map(|n| n.name.clone()).collect(),
+                        Left::Pattern(p) => p.names().into_iter().map(|n| n.name.to_string()).collect(),
                         _ => Vec::new(),
                     },
                     _ => Vec::new(),
@@ -480,7 +480,7 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
                     Entry::Copy { from, .. } => outward(from, bound),
                     Entry::Rule(r) => {
                         let r = std::rc::Rc::make_mut(r);
-                        bound.push(r.key.names().into_iter().map(|n| n.name.clone()).collect());
+                        bound.push(r.key.names().into_iter().map(|n| n.name.to_string()).collect());
                         outward_pattern(&mut r.key, bound);
                         outward(&mut r.value, bound);
                         bound.pop();
@@ -493,7 +493,7 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
             let names = f
                 .clauses
                 .iter()
-                .flat_map(|c| c.pattern.names().into_iter().map(|n| n.name.clone()))
+                .flat_map(|c| c.pattern.names().into_iter().map(|n| n.name.to_string()))
                 .collect();
             bound.push(names);
             outward(&mut f.body, bound);
@@ -510,7 +510,7 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
                     a.pattern
                         .names()
                         .into_iter()
-                        .map(|n| n.name.clone())
+                        .map(|n| n.name.to_string())
                         .collect(),
                 );
                 outward_pattern(&mut a.pattern, bound);

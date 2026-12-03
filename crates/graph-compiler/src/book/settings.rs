@@ -100,7 +100,7 @@ impl Ev {
         let c = self.conds[ci].clone();
         let (root, fields) = c.condition_path()?;
         let f = fields.first()?;
-        if !self.setting_fields().contains(&f.name) {
+        if !self.setting_fields().iter().any(|q| *q == f.name) {
             return None;
         }
         self.def_seen(&root.name, self.cond_scopes[ci])
@@ -143,11 +143,11 @@ impl Ev {
             let x = self.eval(&c.right, &file).and_then(|x| self.need(x, c.right.span));
             self.restore(saved);
             let mut piece = x?;
-            let at: Vec<String> = fields[1..].iter().map(|f| f.name.clone()).collect();
+            let at: Vec<String> = fields[1..].iter().map(|f| f.name.to_string()).collect();
             self.check_settings(i, &at, &piece, c.span)?;
             for g in fields[1..].iter().rev() {
                 piece = V::Struct(StructV::new(
-                    vec![Piece::Given { name: g.name.clone(), val: piece }],
+                    vec![Piece::Given { name: graph_syntax::book::Sym::new(&g.name), val: piece }],
                     None,
                     &self.made,
                 ));
@@ -319,7 +319,7 @@ impl Ev {
         let saved = self.save();
         let r = (|| {
             let p = self.eval(&e, &env)?;
-            let pieces: Vec<Piece> = given.into_iter().map(|(name, val)| Piece::Given { name, val }).collect();
+            let pieces: Vec<Piece> = given.into_iter().map(|(name, val)| Piece::Given { name: graph_syntax::book::Sym::from(name), val }).collect();
             let given = V::Struct(StructV::new(pieces, None, &self.made));
             let m = self.meet(p, given, span)?;
             let v = self.get_field(m, "value", span)?;
@@ -345,7 +345,7 @@ impl Ev {
             if !matches!(&visible, V::Val(v) if self.cx.as_bool(v) == Some(true)) {
                 continue;
             }
-            let name = ast::Name { name: self.defs[i].name.clone(), span: self.said_at(i) };
+            let name = ast::Name { name: graph_syntax::book::Sym::from(self.defs[i].name.clone()), span: self.said_at(i) };
             let path = self.rust_setting(i, span)?;
             out.push(Visible { name, path });
         }
@@ -466,7 +466,7 @@ pub fn settings_text<'a>(program: &'a ast::Program, setting: &str) -> Vec<(Strin
     fn has<'a>(e: &'a ast::Expr, props: &[String], setting: &str, having: &[(String, &'a ast::Expr)]) -> Option<&'a ast::Expr> {
         match &e.kind {
             ast::ExprKind::Struct { entries } => entries.iter().find_map(|en| match en {
-                ast::Entry::Statement(f) if f.left.as_name().is_some_and(|n| props.contains(&n.name)) => said(&f.right, setting),
+                ast::Entry::Statement(f) if f.left.as_name().is_some_and(|n| props.iter().any(|q| *q == n.name)) => said(&f.right, setting),
                 ast::Entry::Copy { from, .. } => has(from, props, setting, having),
                 _ => None,
             }),
@@ -495,12 +495,12 @@ pub fn settings_text<'a>(program: &'a ast::Program, setting: &str) -> Vec<(Strin
                             _ => None,
                         };
                         if let Some(v) = v {
-                            out.push(Said::Path(root.name.clone(), v));
+                            out.push(Said::Path(root.name.to_string(), v));
                         }
                     }
                     None => {
                         if let Some(n) = s.left.as_name() {
-                            out.push(Said::Def(n.name.clone(), &s.right));
+                            out.push(Said::Def(n.name.to_string(), &s.right));
                         }
                     }
                 },

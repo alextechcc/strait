@@ -437,7 +437,7 @@ impl Ev {
             self.busy_hits.clear();
         }
         if outer {
-            sv.memo.borrow_mut().retain(|k, _| k.trim_start_matches(['\u{1}', '\u{2}', '\u{3}', '\u{4}']) != f);
+            sv.memo.borrow_mut().retain(|k, _| !(k.prefix <= 4 && k.field == f));
             return None;
         }
         Some(r)
@@ -595,7 +595,7 @@ impl Ev {
                     }
                     key.push((lit.key, k));
                 }
-                Piece::Provided { name, .. } => key.push((0, vec![name.clone()])),
+                Piece::Provided { name, .. } => key.push((0, vec![name.to_string()])),
                 // a rule, the same object wherever it is held (the module's rule)
                 Piece::Rule(r) => key.push((Rc::as_ptr(r) as usize, vec!["\u{0}rule".into()])),
                 _ => return None,
@@ -936,7 +936,7 @@ fn place_names(env: &Env) -> BTreeSet<String> {
                 out.extend(every_struct().iter().cloned());
             }
             Frame::Refined(r) => out.extend(r.iter().cloned()),
-            Frame::Local(m) => out.extend(m.keys().cloned()),
+            Frame::Local(m) => out.extend(m.keys().map(|k| k.to_string())),
             Frame::Member { name, .. } => {
                 out.insert(name.clone());
             }
@@ -964,7 +964,7 @@ fn place_has_any(env: &Env, names: &BTreeSet<String>, own_refined: bool) -> bool
             // the fields of a value around, which is a place)
             Frame::Refined(_) if own_refined && first => false,
             Frame::Refined(r) => names.iter().any(|n| r.contains(n)),
-            Frame::Local(m) => names.iter().any(|n| m.contains_key(n)),
+            Frame::Local(m) => names.iter().any(|n| m.contains_key(&graph_syntax::book::Sym::of(n))),
             Frame::Member { name, .. } => names.contains(name),
             _ => false,
         };
@@ -1116,7 +1116,7 @@ pub(crate) fn every_struct() -> Rc<BTreeSet<String>> {
 /// member then keeps its outer meaning in them.
 fn copies_every<'a>(copies: impl IntoIterator<Item = &'a ast::Expr>) -> bool {
     let every = every_struct();
-    !every.is_empty() && copies.into_iter().any(|c| c.root_name().is_some_and(|n| every.contains(&n.name)))
+    !every.is_empty() && copies.into_iter().any(|c| c.root_name().is_some_and(|n| every.contains(n.name.as_str())))
 }
 
 impl<'a> Levels<'a> {

@@ -512,7 +512,7 @@ impl Parser {
                 }
                 self.pos += 1;
                 Ok(Name {
-                    name: s.strip_prefix("r#").unwrap_or(&s).to_string(),
+                    name: crate::book::Sym::from(s.strip_prefix("r#").unwrap_or(&s).to_string()),
                     span,
                 })
             }
@@ -544,7 +544,7 @@ impl Parser {
             let (name, span) = (i.to_string(), i.span());
             self.pos += 1;
             // (and the key of a rule after it, `or[…]`)
-            return self.climb_rest(mk(ExprKind::Name(Name { name, span }), span), operators::rank(":") + 1);
+            return self.climb_rest(mk(ExprKind::Name(Name { name: crate::book::Sym::from(name), span }), span), operators::rank(":") + 1);
         }
         self.head()
     }
@@ -832,14 +832,14 @@ impl Parser {
         let outer = self.shown.is_none();
         if outer {
             self.shown = Some(match &first.kind {
-                ExprKind::Name(n) => Some(n.name.clone()),
+                ExprKind::Name(n) => Some(n.name.to_string()),
                 _ => None,
             });
         }
         let field = self.top_field.clone();
         if self.depth == 1 {
             self.top_field = match &first.kind {
-                ExprKind::Name(n) => Some(n.name.clone()),
+                ExprKind::Name(n) => Some(n.name.to_string()),
                 _ => None,
             };
         }
@@ -1193,7 +1193,7 @@ impl Parser {
                 let span = i.span();
                 self.pos += 1;
                 Ok(Name {
-                    name: s.strip_prefix("r#").unwrap_or(&s).to_string(),
+                    name: crate::book::Sym::from(s.strip_prefix("r#").unwrap_or(&s).to_string()),
                     span,
                 })
             }
@@ -1204,7 +1204,7 @@ impl Parser {
                     return err(span, format!("expected a field name after `.`, found {}", self.describe()));
                 };
                 self.pos += 1;
-                Ok(Name { name, span })
+                Ok(Name { name: crate::book::Sym::from(name), span })
             }
             Some(TokenTree::Literal(l))
                 if l.to_string().starts_with(|c: char| c.is_ascii_digit()) =>
@@ -1857,7 +1857,7 @@ pub(crate) fn list_of_parts(parts: Vec<Part<Expr>>, span: Span) -> Expr {
 /// The names it makes cannot be written in a program, so they hide nothing.
 fn spread(parts: Vec<Expr>, span: Span) -> Expr {
     let name = |n: &str| Name {
-        name: n.to_string(),
+        name: crate::book::Sym::from(n.to_string()),
         span,
     };
     let (part, member) = ("·part", "·member");
@@ -2000,7 +2000,7 @@ fn pun(e: &Expr) -> Option<(Name, Expr)> {
 /// The field `id`, where a struct's own id is kept (`{ id }`).
 fn id_field(span: Span) -> Name {
     Name {
-        name: "id".to_string(),
+        name: crate::book::Sym::from("id".to_string()),
         span,
     }
 }
@@ -2018,7 +2018,7 @@ fn left_of(e: Expr) -> Left {
     // a quoted name, `"data-row": "4"`: the name with that text (`"title"` is `title`)
     if let ExprKind::Text(t) = e.kind {
         return Left::Pattern(Pattern {
-            kind: PatternKind::Name(Name { name: t, span: e.span }),
+            kind: PatternKind::Name(Name { name: crate::book::Sym::from(t), span: e.span }),
             span: e.span,
         });
     }
@@ -2077,7 +2077,7 @@ fn number_literal(s: &str, span: Span) -> R<Option<NumberLit>> {
     let suffix = match rest {
         "" => None,
         r if r.starts_with(|c: char| c.is_alphabetic() || c == '_') => Some(Name {
-            name: r.to_string(),
+            name: crate::book::Sym::from(r.to_string()),
             span,
         }),
         _ => return err(span, format!("`{s}` is not a number the language knows: {knows}")),

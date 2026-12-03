@@ -341,7 +341,7 @@ pub(crate) fn compile_program(
     // the Rust types that keep sets' values (`build.rust`): stores, as `extern` types are
     let export_lines = std::mem::take(&mut ev.visible);
     for (i, path) in ev.rust_settings()? {
-        let name = graph_syntax::book::Name { name: ev.defs[i].name.clone(), span: path.span };
+        let name = graph_syntax::book::Name { name: graph_syntax::book::Sym::from(ev.defs[i].name.clone()), span: path.span };
         externs.push((name, Some(path)));
     }
     ev.for_rust = true;
@@ -355,7 +355,7 @@ pub(crate) fn compile_program(
         struct_out_vals: vec![],
         known_sets: vec![],
         set_items: vec![],
-        exported: export_lines.iter().filter(|e| e.path.is_none()).map(|e| e.name.name.clone()).collect(),
+        exported: export_lines.iter().filter(|e| e.path.is_none()).map(|e| e.name.name.to_string()).collect(),
         exports: vec![],
         notes: vec![],
         output_spans: vec![],
@@ -363,7 +363,7 @@ pub(crate) fn compile_program(
         store_fields: vec![],
         ext: externs
             .iter()
-            .map(|(n, p)| (n.name.clone(), (n.span, p.clone())))
+            .map(|(n, p)| (n.name.to_string(), (n.span, p.clone())))
             .collect(),
         sym_paths: HashMap::new(),
         lib_ext: library_externs(),
@@ -1332,7 +1332,7 @@ impl Lower<'_> {
         let old = self.ev.cx.extern_tys[ty].clone();
         self.ev.cx.extern_tys[ty] = Rc::new(ExternTy {
             id: old.id,
-            name: old.name.clone(),
+            name: old.name.to_string(),
             path: tokens.to_string(),
             tokens,
         });
@@ -1447,7 +1447,7 @@ impl Lower<'_> {
         let fnames: Vec<String> = fields
             .iter()
             .filter(|f| f.store.is_none())
-            .map(|f| f.name.clone())
+            .map(|f| f.name.to_string())
             .collect();
         let s = self.new_store(upper_camel(&name), span, StoreKind::Struct { fields }, ext);
         self.in_module(s, i);
@@ -1632,7 +1632,7 @@ impl Lower<'_> {
             let mut written: BTreeSet<String> = (*lit.written).clone();
             let mut names: BTreeSet<String> = (**group.names.borrow()).clone();
             for n in &new {
-                let nm = ast::Name { name: n.clone(), span };
+                let nm = ast::Name { name: graph_syntax::book::Sym::from(n.clone()), span };
                 stmts.push(Rc::new(ast::Statement {
                     left: ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(nm.clone()), span }),
                     right: ast::Expr { kind: ast::ExprKind::Outer { name: nm, up: 1 }, span },
@@ -1643,6 +1643,7 @@ impl Lower<'_> {
                 names.insert(n.clone());
                 added.push(n.clone());
             }
+            let (stmts_kept, written_kept) = (stmts.clone(), written.clone());
             let lit = Rc::new(Lit {
                 key: lit.key,
                 stmts,
@@ -1654,8 +1655,10 @@ impl Lower<'_> {
                 line: lit.line,
                 // (the statements added, `n: ^n`, write no `id`)
                 place_id: std::cell::Cell::new(lit.place_id.get()),
+                shape: super::val::Shape::of(&stmts_kept),
+                syms: Rc::new(super::val::SymSet::of_names(written_kept.iter())),
             });
-            let new_group = Rc::new(Group { names: RefCell::new(Rc::new(names)), copied: RefCell::new(group.copied.borrow().clone()), kept_out: RefCell::new(group.kept_out.borrow().clone()), around: RefCell::new(group.around.borrow().clone()) });
+            let new_group = Rc::new(Group { syms: RefCell::new(Rc::new(super::val::SymSet::of_names(names.iter()))), names: RefCell::new(Rc::new(names)), copied: RefCell::new(group.copied.borrow().clone()), kept_out: RefCell::new(group.kept_out.borrow().clone()), around: RefCell::new(group.around.borrow().clone()) });
             let pieces: Vec<Piece> = sv
                 .pieces
                 .iter()
@@ -2040,7 +2043,7 @@ impl Lower<'_> {
                 };
                 inputs.push((path.clone(), kind));
             }
-            let outputs = listed.iter().map(|l| vec![l.name.clone()]).collect();
+            let outputs = listed.iter().map(|l| vec![l.name.to_string()]).collect();
             self.runners.push(RunnerInfo {
                 name: name.clone(),
                 rust_name: rust_name.clone(),
@@ -2470,7 +2473,7 @@ impl Lower<'_> {
                 StoreKind::Struct { fields } => {
                     let mut acc: Option<TermId> = None;
                     for f in fields.iter().filter(|f| f.store.is_none()) {
-                        let Some(set) = self.sets.fields.get(&(*s, f.name.clone())).cloned() else {
+                        let Some(set) = self.sets.fields.get(&(*s, f.name.to_string())).cloned() else {
                             continue;
                         };
                         let at = self
@@ -3201,7 +3204,7 @@ impl Lower<'_> {
         let StoreKind::Struct { fields } = &self.stores[s].kind else {
             return Ok(());
         };
-        let fnames: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
+        let fnames: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
         let mut vals = Vec::new();
         for f in fnames {
             let v = self.ev.field_for_rust(sv, &f, span)?;
@@ -3321,8 +3324,8 @@ impl Lower<'_> {
                     for st in &lit.stmts {
                         if let ast::Left::Pattern(pt) = &st.left {
                             for n in pt.names() {
-                                if !order.contains(&n.name) {
-                                    order.push(n.name.clone());
+                                if !order.iter().any(|q| *q == n.name) {
+                                    order.push(n.name.to_string());
                                 }
                             }
                         }
@@ -3402,13 +3405,13 @@ impl Lower<'_> {
             }
             let alias_of = match def.sources.as_slice() {
                 [super::eval::Source::Stmt(st)] => match &st.right.kind {
-                    ast::ExprKind::Name(n) if self.ev.by_name.contains_key(&n.name) => Some(n.name.clone()),
+                    ast::ExprKind::Name(n) if self.ev.by_name.contains_key(n.name.as_str()) => Some(n.name.to_string()),
                     _ => None,
                 },
                 _ => None,
             };
             values.push(V::Ty(desc.clone()));
-            out.push(NamedSet { name: def.name.clone(), span: def.span, desc, alias_of });
+            out.push(NamedSet { name: def.name.to_string(), span: def.span, desc, alias_of });
         }
         // the inputs and outputs in one of these sets: the first written as itself
         let mut order: Vec<usize> = (0..out.len()).collect();
@@ -3428,7 +3431,7 @@ impl Lower<'_> {
             .collect();
         // an output whose field the program writes in a named set (`now: Count: match …`)
         // is of that set
-        let names_of: Vec<String> = out.iter().map(|n| n.name.clone()).collect();
+        let names_of: Vec<String> = out.iter().map(|n| n.name.to_string()).collect();
         for e in &self.exports {
             let Export::Graph(g) = e else { continue };
             let Some(&di) = self.ev.by_name.get(&g.name) else { continue };
@@ -3443,12 +3446,12 @@ impl Lower<'_> {
                         x = left;
                     }
                     let ast::ExprKind::Name(n) = &x.kind else { continue };
-                    if !names_of.contains(&n.name) {
+                    if !names_of.iter().any(|q| *q == n.name) {
                         continue;
                     }
                     for f in pt.names() {
                         if let Some(k) = g.outputs.iter().position(|o| o.name == f.name) {
-                            set_of.push((g.rust_name.clone(), true, k, n.name.clone()));
+                            set_of.push((g.rust_name.clone(), true, k, n.name.to_string()));
                         }
                     }
                 }
@@ -3468,7 +3471,7 @@ impl Lower<'_> {
                             || (self.ev.includes(&dv, &values[n]).unwrap_or(false)
                                 && self.ev.includes(&values[n], &dv).unwrap_or(false));
                         if same {
-                            set_of.push((rust.clone(), is_out, k, out[n].name.clone()));
+                            set_of.push((rust.clone(), is_out, k, out[n].name.to_string()));
                             break;
                         }
                     }
@@ -3639,7 +3642,7 @@ impl Lower<'_> {
         let taken: BTreeSet<String> = self
             .stores
             .iter()
-            .map(|s| s.name.clone())
+            .map(|s| s.name.to_string())
             .chain(self.exports.iter().filter_map(|e| match e {
                 Export::Graph(g) => Some(g.rust_name.clone()),
                 _ => None,
@@ -3648,7 +3651,7 @@ impl Lower<'_> {
         let bad: BTreeSet<String> = types
             .iter()
             .filter(|t| taken.contains(&t.name))
-            .map(|t| t.name.clone())
+            .map(|t| t.name.to_string())
             .collect();
         if !bad.is_empty() {
             // the type of `v` (or of a field in it) whose name is taken
@@ -3866,8 +3869,8 @@ impl Lower<'_> {
                             for st in &lit.stmts {
                                 if let ast::Left::Pattern(pt) = &st.left {
                                     for n in pt.names() {
-                                        if !order.contains(&n.name) {
-                                            order.push(n.name.clone());
+                                        if !order.iter().any(|q| *q == n.name) {
+                                            order.push(n.name.to_string());
                                         }
                                     }
                                 }
@@ -5084,7 +5087,7 @@ impl Lower<'_> {
                     Some(er) => self.variant_name(&er.clone()),
                     None => "List".into(),
                 },
-                Some(s) => s.name.clone(),
+                Some(s) => s.name.to_string(),
                 None => upper_camel(&self.ev.cx.extern_tys[*id].name),
             },
         }
@@ -6405,7 +6408,7 @@ fn with_member(path: TokenStream, member: TokenStream) -> TokenStream {
 /// The names that are operands of `:` at the top of an expression.
 fn top_names(e: &ast::Expr) -> Vec<String> {
     match &e.kind {
-        ast::ExprKind::Name(n) => vec![n.name.clone()],
+        ast::ExprKind::Name(n) => vec![n.name.to_string()],
         ast::ExprKind::Binary {
             op: ast::BinOp::Both,
             left,
@@ -6536,7 +6539,7 @@ fn reads_outer(written: &str, f: &str) -> bool {
 pub(crate) fn expr_names(e: &ast::Expr, out: &mut Vec<String>) {
     use ast::ExprKind as K;
     match &e.kind {
-        K::Name(n) => out.push(n.name.clone()),
+        K::Name(n) => out.push(n.name.to_string()),
         K::Field { base, .. } => expr_names(base, out),
         K::Index { base, index } => {
             expr_names(base, out);

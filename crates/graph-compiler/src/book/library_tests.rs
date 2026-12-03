@@ -582,7 +582,7 @@ fn syntax_forms_agree_with_the_converter() {
                 alternatives(left, out);
                 alternatives(right, out);
             }
-            ExprKind::Name(n) => out.push(n.name.clone()),
+            ExprKind::Name(n) => out.push(n.name.to_string()),
             _ => out.push(format!("{e}")),
         }
     }
@@ -610,7 +610,7 @@ fn syntax_forms_agree_with_the_converter() {
                 let fields: Vec<String> = entries
                     .iter()
                     .filter_map(|en| match en {
-                        Entry::Statement(f) => f.left.as_name().map(|x| x.name.clone()),
+                        Entry::Statement(f) => f.left.as_name().map(|x| x.name.to_string()),
                         _ => None,
                     })
                     .collect();

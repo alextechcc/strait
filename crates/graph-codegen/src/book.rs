@@ -2685,7 +2685,7 @@ pub fn nav(b: &BookItems) -> TokenStream {
                 if let ast::Left::Pattern(p) = &st.left {
                     for nm in p.names() {
                         if !top.iter().any(|x: &String| *x == nm.name) {
-                            top.push(nm.name.clone());
+                            top.push(nm.name.to_string());
                             n.decl(&nm.name, nm.span);
                         }
                     }
@@ -2702,20 +2702,20 @@ pub fn nav(b: &BookItems) -> TokenStream {
                     .as_ref()
                     .map(|p| p.tokens.clone())
                     .unwrap_or_else(|| Ident::new(&e.name.name, e.name.span).into_token_stream());
-                n.rust_fns.insert(e.name.name.clone(), p.clone());
+                n.rust_fns.insert(e.name.name.to_string(), p.clone());
                 let q = nav::respan_last(&p, e.name.span);
                 n.outer.push(quote!(let _ = &#q;));
                 for x in e.inputs.iter().chain(std::iter::once(&e.output)) {
                     n.expr(x);
                 }
             }
-            ast::Item::ExternType(e) if !top.contains(&e.name.name) => {
+            ast::Item::ExternType(e) if !top.iter().any(|x: &String| *x == e.name.name) => {
                 let p = e
                     .path
                     .as_ref()
                     .map(|p| p.tokens.clone())
                     .unwrap_or_else(|| Ident::new(&e.name.name, e.name.span).into_token_stream());
-                n.rust_tys.insert(e.name.name.clone(), p);
+                n.rust_tys.insert(e.name.name.to_string(), p);
             }
             _ => {}
         }
@@ -2981,7 +2981,7 @@ pub fn program_docs(p: &graph_syntax::book::Program) -> BTreeMap<String, String>
                 _ => continue,
             };
             let d = rust_doc(doc);
-            out.entry(name)
+            out.entry(name.to_string())
                 .and_modify(|x| {
                     x.push_str("\n\n");
                     x.push_str(&d);
@@ -3124,7 +3124,7 @@ pub fn library_names() -> Vec<(String, String)> {
                     x.1.push('\n');
                     x.1.push_str(&text);
                 }
-                None => out.push((n.name.clone(), text)),
+                None => out.push((n.name.to_string(), text)),
             }
         }
     }

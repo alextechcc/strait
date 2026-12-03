@@ -67,7 +67,7 @@
 use super::eval::{DefState, Ev, IdKey, Source, R};
 use super::include::Files;
 use super::inputs::{given_list, InputId, Inputs, Past};
-use super::val::{Piece, StructV, V};
+use super::val::{Piece, StructV, Sym, V};
 use super::BookProgram;
 use crate::value::{Rat, TagDef, Value};
 use crate::Error;
@@ -259,7 +259,7 @@ impl Known {
             InputId::Topic(n) => n.clone(),
             InputId::Thing(t, f) => {
                 let thing = match t {
-                    Value::Tag(d, _) => d.name.clone(),
+                    Value::Tag(d, _) => d.name.to_string(),
                     _ => "?".into(),
                 };
                 // (named by the field too when the thing has more than one input)
@@ -528,7 +528,7 @@ impl App {
             return l.to_string();
         }
         let from = match &e.from {
-            Some(Value::Tag(t, _)) => t.name.clone(),
+            Some(Value::Tag(t, _)) => t.name.to_string(),
             _ => "host".to_string(),
         };
         let to = match &e.target {
@@ -1411,7 +1411,7 @@ impl Keep {
             for st in &lit.stmts {
                 let Some(n) = st.left.as_name() else { continue };
                 if let Some((b, _)) = member_read(&st.right) {
-                    copy_ones.insert((n.name.clone(), b));
+                    copy_ones.insert((n.name.to_string(), b));
                 }
             }
             for st in &lit.stmts {
@@ -1421,11 +1421,11 @@ impl Keep {
                 if !entries.iter().any(|e| matches!(e, ast::Entry::Copy { .. })) {
                     continue;
                 }
-                copies.insert(n.name.clone());
+                copies.insert(n.name.to_string());
                 for e in entries {
                     if let ast::Entry::Statement(s) = e {
                         if let Some(w) = s.left.as_name() {
-                            copy_writes.insert(w.name.clone());
+                            copy_writes.insert(w.name.to_string());
                         }
                     }
                 }
@@ -1433,21 +1433,21 @@ impl Keep {
         }
         let copy_ones: HashSet<String> = copy_ones.into_iter().filter(|(_, b)| copies.contains(b)).map(|(n, _)| n).collect();
         let is_copies = |e: &ast::Expr| match &e.kind {
-            ast::ExprKind::Name(n) => copies.contains(&n.name),
-            ast::ExprKind::Field { name, .. } => copies.contains(&name.name),
+            ast::ExprKind::Name(n) => copies.contains(n.name.as_str()),
+            ast::ExprKind::Field { name, .. } => copies.contains(name.name.as_str()),
             _ => false,
         };
         // one copy: a member of a list of copies (`states[k]`), or a field that is one
         // (`state`)
         let is_copy = |e: &ast::Expr| match &e.kind {
             ast::ExprKind::Index { base: h, .. } => is_copies(h),
-            ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } => copy_ones.contains(&n.name),
+            ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } => copy_ones.contains(n.name.as_str()),
             _ => false,
         };
         let mentions_copies = |e: &ast::Expr| {
             let mut found = false;
             e.each(&mut |x| match &x.kind {
-                ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } if copies.contains(&n.name) || copy_ones.contains(&n.name) => found = true,
+                ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } if copies.contains(n.name.as_str()) || copy_ones.contains(n.name.as_str()) => found = true,
                 _ => {}
             });
             found
@@ -1458,7 +1458,7 @@ impl Keep {
             // `states[k].f`, `state.f`
             ast::ExprKind::Field { base, name } => {
                 if is_copy(base) {
-                    read.insert(name.name.clone());
+                    read.insert(name.name.to_string());
                 }
             }
             // a walk of a history: what its patterns and its body read of each member
@@ -1466,13 +1466,13 @@ impl Keep {
                 for c in &fo.clauses {
                     for p in std::iter::once(&c.pattern).chain(c.member.iter()) {
                         if let ast::PatternKind::Struct { fields } = &p.kind {
-                            read.extend(fields.iter().map(|f| f.field.name.clone()));
+                            read.extend(fields.iter().map(|f| f.field.name.to_string()));
                         }
                     }
                 }
                 fo.body.each(&mut |b| {
                     if let ast::ExprKind::Field { name, .. } = &b.kind {
-                        read.insert(name.name.clone());
+                        read.insert(name.name.to_string());
                     }
                 });
             }
@@ -1482,7 +1482,7 @@ impl Keep {
                     let ast::Entry::Statement(st) = en else { continue };
                     if let ast::Left::Pattern(pat) = &st.left {
                         if mentions_copies(&st.right) {
-                            reads_copies.extend(pat.names().iter().map(|n| n.name.clone()));
+                            reads_copies.extend(pat.names().iter().map(|n| n.name.to_string()));
                         }
                     }
                 }
@@ -1500,7 +1500,7 @@ impl Keep {
         let mut named: HashMap<String, usize> = HashMap::new();
         let mut own: HashMap<String, usize> = HashMap::new();
         let mut count = |e: &ast::Expr| match &e.kind {
-            ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } => *named.entry(n.name.clone()).or_default() += 1,
+            ast::ExprKind::Name(n) | ast::ExprKind::Field { name: n, .. } => *named.entry(n.name.to_string()).or_default() += 1,
             ast::ExprKind::Struct { entries } => {
                 for en in entries {
                     let ast::Entry::Statement(st) = en else { continue };
@@ -1508,7 +1508,7 @@ impl Keep {
                     st.right.each(&mut |x| {
                         if let ast::ExprKind::Field { base, name } = &x.kind {
                             if name.name == f.name && is_copy(base) {
-                                *own.entry(f.name.clone()).or_default() += 1;
+                                *own.entry(f.name.to_string()).or_default() += 1;
                             }
                         }
                     });
@@ -1654,7 +1654,7 @@ fn kinds_of(ev: &mut Ev, member: &V) -> R<Option<Vec<String>>> {
         match ev.need(id, sp())? {
             V::Val(Value::Tag(d, _)) => {
                 if !out.contains(&d.name) {
-                    out.push(d.name.clone());
+                    out.push(d.name.to_string());
                 }
             }
             _ => return Ok(None),
@@ -1686,11 +1686,11 @@ fn program_kinds(ev: &Ev) -> (HashSet<String>, HashSet<String>, HashSet<String>)
                 makes_id(st)
             })
         {
-            kinds.insert(d.name.clone());
+            kinds.insert(d.name.to_string());
         }
     }
     let (never, live) = never_live(ev);
-    let mut walked: HashSet<String> = ev.defs[..ev.n_user].iter().map(|d| d.name.clone()).collect();
+    let mut walked: HashSet<String> = ev.defs[..ev.n_user].iter().map(|d| d.name.to_string()).collect();
     walked.retain(|n| !kinds.contains(n) && !never.contains(n));
     (kinds, walked, live)
 }
@@ -1738,7 +1738,7 @@ impl Data {
     /// The name an id is shown by (`front_door`, `shopping → rows → 0`, `Read`).
     pub fn id_name(&self) -> Option<String> {
         match self {
-            Data::Id(Value::Tag(t, _)) => Some(t.name.clone()),
+            Data::Id(Value::Tag(t, _)) => Some(t.name.to_string()),
             _ => None,
         }
     }
@@ -1819,7 +1819,7 @@ fn value_of_data(ev: &mut Ev, d: &Data) -> V {
 
 /// A struct of given fields, a value of the program as one written in it is.
 fn struct_of(ev: &mut Ev, fields: Vec<(String, V)>) -> V {
-    let pieces: Vec<Piece> = fields.into_iter().map(|(name, val)| Piece::Given { name, val }).collect();
+    let pieces: Vec<Piece> = fields.into_iter().map(|(name, val)| Piece::Given { name: graph_syntax::book::Sym::from(name), val }).collect();
     V::Struct(StructV::new(pieces, None, &ev.made))
 }
 
@@ -1872,7 +1872,7 @@ fn thing_target(ev: &mut Ev, id: &Value, v: &V, known: &mut Known, what: &str) -
                 return Ok(Target::Outside);
             }
             let name = match id {
-                Value::Tag(d, _) => d.name.clone(),
+                Value::Tag(d, _) => d.name.to_string(),
                 _ => "?".into(),
             };
             if handler {
@@ -1891,7 +1891,7 @@ fn thing_target(ev: &mut Ev, id: &Value, v: &V, known: &mut Known, what: &str) -
         [f] => Ok(Target::Input(InputId::Thing(id.clone(), f.clone()))),
         many => {
             let name = match id {
-                Value::Tag(d, _) => d.name.clone(),
+                Value::Tag(d, _) => d.name.to_string(),
                 _ => "?".into(),
             };
             let lists: Vec<String> = many.iter().map(|f| format!("`{name}.{f}`")).collect();
@@ -2114,14 +2114,14 @@ fn field_order(sv: &StructV) -> Vec<String> {
         sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, skip, .. } if lit.written.contains(n) && !skip.contains(n)))
     };
     // (the fields given a value that a literal writes, and no literal works out)
-    let given_at_lit: Vec<&String> = sv
+    let given_at_lit: Vec<&Sym> = sv
         .pieces
         .iter()
         .filter_map(|p| match p {
             Piece::Given { name, .. } | Piece::Provided { name, .. } => Some(name),
             _ => None,
         })
-        .filter(|n| !written_here(n) && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.written.contains(*n))))
+        .filter(|n| !written_here(n) && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.written.contains(n.as_str()))))
         .collect();
     for p in &sv.pieces {
         match p {
@@ -2129,16 +2129,16 @@ fn field_order(sv: &StructV) -> Vec<String> {
                 for st in &lit.stmts {
                     if let ast::Left::Pattern(pat) = &st.left {
                         for n in pat.names() {
-                            if (!skip.contains(&n.name) || given_at_lit.contains(&&n.name)) && all.contains(&n.name) && !out.contains(&n.name) {
-                                out.push(n.name.clone());
+                            if (!skip.contains(n.name.as_str()) || given_at_lit.iter().any(|q| **q == n.name)) && all.contains(n.name.as_str()) && !out.iter().any(|q| *q == n.name) {
+                                out.push(n.name.to_string());
                             }
                         }
                     }
                 }
             }
             Piece::Given { name, .. } | Piece::Provided { name, .. } => {
-                if all.contains(name) && !out.contains(name) && !given_at_lit.contains(&name) {
-                    out.push(name.clone());
+                if all.contains(name.as_str()) && !out.iter().any(|q| *q == *name) && !given_at_lit.contains(&name) {
+                    out.push(name.to_string());
                 }
             }
             Piece::Rule(_) => {}
@@ -2161,7 +2161,7 @@ fn field_order(sv: &StructV) -> Vec<String> {
 fn never_live(ev: &Ev) -> (HashSet<String>, HashSet<String>) {
     let mut refs: HashMap<String, HashSet<String>> = HashMap::new();
     for d in &ev.defs {
-        let names = refs.entry(d.name.clone()).or_default();
+        let names = refs.entry(d.name.to_string()).or_default();
         for s in &d.sources {
             let (Source::Stmt(st) | Source::Pat(st)) = s;
             names.extend(super::strict::stmt_free_names(st));
@@ -2179,7 +2179,7 @@ fn never_live(ev: &Ev) -> (HashSet<String>, HashSet<String>) {
         }
         live.extend(more);
     }
-    let never = ev.defs[..ev.n_user].iter().map(|d| d.name.clone()).filter(|n| !live.contains(n)).collect();
+    let never = ev.defs[..ev.n_user].iter().map(|d| d.name.to_string()).filter(|n| !live.contains(n)).collect();
     (never, live)
 }
 
@@ -2209,7 +2209,7 @@ pub(crate) fn narrowed_in(st: &ast::Statement, out: &mut HashSet<String>) {
         if let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &e.kind {
             for side in [left, right] {
                 if let ast::ExprKind::Name(n) = &side.kind {
-                    out.insert(n.name.clone());
+                    out.insert(n.name.to_string());
                 }
             }
         }
@@ -2306,7 +2306,7 @@ impl Reads {
                                 for en in entries {
                                     if let ast::Entry::Statement(s) = en {
                                         if let Some(n) = s.left.as_name() {
-                                            stmts.push((n.name.clone(), &s.right as *const ast::Expr));
+                                            stmts.push((n.name.to_string(), &s.right as *const ast::Expr));
                                         }
                                     }
                                 }
@@ -2359,7 +2359,7 @@ impl Reads {
                 }
                 let mut mentions = false;
                 right.each(&mut |e| match &e.kind {
-                    ast::ExprKind::Name(m) | ast::ExprKind::Outer { name: m, .. } if names.contains(&m.name) => mentions = true,
+                    ast::ExprKind::Name(m) | ast::ExprKind::Outer { name: m, .. } if names.contains(m.name.as_str()) => mentions = true,
                     _ => {}
                 });
                 if mentions {
@@ -2383,8 +2383,8 @@ impl Reads {
             }
         }
         let occurrence = |e: &ast::Expr| match &e.kind {
-            ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } => names.contains(&n.name),
-            ast::ExprKind::Field { name, .. } => names.contains(&name.name),
+            ast::ExprKind::Name(n) | ast::ExprKind::Outer { name: n, .. } => names.contains(n.name.as_str()),
+            ast::ExprKind::Field { name, .. } => names.contains(name.name.as_str()),
             _ => false,
         };
         let mut r = Reads { whole: HashSet::new(), depth: 0, every: false, handler, names: HashSet::new() };
@@ -2401,7 +2401,7 @@ impl Reads {
                         if let ast::ExprKind::Number(n) = &index.kind {
                             if let Ok(k) = n.text.parse::<usize>() {
                                 let from = match &base.kind {
-                                    ast::ExprKind::Name(b) | ast::ExprKind::Outer { name: b, .. } | ast::ExprKind::Field { name: b, .. } => first_ago.get(&b.name).copied().unwrap_or(0),
+                                    ast::ExprKind::Name(b) | ast::ExprKind::Outer { name: b, .. } | ast::ExprKind::Field { name: b, .. } => first_ago.get(b.name.as_str()).copied().unwrap_or(0),
                                     _ => 0,
                                 };
                                 bounded.insert(&**base as *const ast::Expr as usize, from + k + 1);
@@ -2412,15 +2412,15 @@ impl Reads {
                     ast::ExprKind::Slice { base, from, to: Some(to) } if occurrence(base) && from.as_ref().is_none_or(|f| number(f).is_some()) => {
                         if let Some(k) = number(to) {
                             let from = match &base.kind {
-                                ast::ExprKind::Name(b) | ast::ExprKind::Outer { name: b, .. } | ast::ExprKind::Field { name: b, .. } => first_ago.get(&b.name).copied().unwrap_or(0),
+                                ast::ExprKind::Name(b) | ast::ExprKind::Outer { name: b, .. } | ast::ExprKind::Field { name: b, .. } => first_ago.get(b.name.as_str()).copied().unwrap_or(0),
                                 _ => 0,
                             };
                             bounded.insert(&**base as *const ast::Expr as usize, from + k);
                         }
                     }
                     // a field that is one copy (`state`): as deep as that copy reads
-                    ast::ExprKind::Name(b) | ast::ExprKind::Outer { name: b, .. } | ast::ExprKind::Field { name: b, .. } if one_deep.contains_key(&b.name) => {
-                        bounded.insert(e as *const ast::Expr as usize, one_deep[&b.name]);
+                    ast::ExprKind::Name(b) | ast::ExprKind::Outer { name: b, .. } | ast::ExprKind::Field { name: b, .. } if one_deep.contains_key(b.name.as_str()) => {
+                        bounded.insert(e as *const ast::Expr as usize, one_deep[b.name.as_str()]);
                     }
                     ast::ExprKind::Match { subject, arms } if occurrence(subject) => {
                         let mut most = Some(0);
@@ -2517,7 +2517,7 @@ fn member_read(e: &ast::Expr) -> Option<(String, usize)> {
         ast::ExprKind::Index { base, index } => {
             if let (ast::ExprKind::Name(b), ast::ExprKind::Number(k)) = (&base.kind, &index.kind) {
                 if let Ok(k) = k.text.parse::<usize>() {
-                    found.push((b.name.clone(), k));
+                    found.push((b.name.to_string(), k));
                 }
             }
         }
@@ -2531,7 +2531,7 @@ fn member_read(e: &ast::Expr) -> Option<(String, usize)> {
             if let (ast::ExprKind::Name(b), ast::ExprKind::Number(k), true) = (&base.kind, &to.kind, from_zero) {
                 if let Ok(k) = k.text.parse::<usize>() {
                     if k > 0 {
-                        found.push((b.name.clone(), k - 1));
+                        found.push((b.name.to_string(), k - 1));
                     }
                 }
             }
@@ -2724,7 +2724,7 @@ impl Walker<'_> {
                         // an id made under this statement: a thing that lives here
                         V::Val(t @ Value::Tag(..)) if id_root(&t) == stmt => {
                             if let Value::Tag(d, _) = &t {
-                                path = d.name.clone();
+                                path = d.name.to_string();
                             }
                             thing = Some((t, v.clone()));
                         }
@@ -2740,7 +2740,7 @@ impl Walker<'_> {
                     }
                     // (what its address stands for, for a host: `BookProgram::thing_named`)
                     if let (Some((Value::Tag(d, _), _)), Some(ins)) = (&thing, ev.ins.as_mut()) {
-                        ins.things.insert(d.name.clone(), v.clone());
+                        ins.things.insert(d.name.to_string(), v.clone());
                     }
                 }
                 let place = sv.place.borrow().as_ref().map(|p| p.key);
@@ -2813,7 +2813,7 @@ impl Walker<'_> {
                             // it was
                             for s in [sv.clone(), canon] {
                                 let given = s.key_given();
-                                s.memo.borrow_mut().retain(|f, _| given.iter().any(|g| **g == **f));
+                                s.memo.borrow_mut().retain(|f, _| f.prefix == 0 && given.iter().any(|g| **g == *f.field));
                             }
                         }
                     }

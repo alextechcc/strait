@@ -71,7 +71,7 @@ pub fn file_docs(src: &str) -> Result<FileDocs, String> {
                 e.fields.extend(fields);
             }
             None => entries.push(DocEntry {
-                name,
+                name: name.to_string(),
                 kind,
                 line: first,
                 definition: written,
@@ -113,7 +113,7 @@ fn field_docs(e: &ast::Expr, text: &dyn Fn(usize, usize) -> String, all: bool) -
                     text(first, last).trim().to_string()
                 };
                 out.push(DocEntry {
-                    name: n.name.clone(),
+                    name: n.name.to_string(),
                     kind: "field",
                     line: first,
                     definition: written.trim_end_matches(',').to_string(),

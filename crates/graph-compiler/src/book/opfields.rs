@@ -35,7 +35,7 @@ pub fn is_library_tag(name: &str) -> bool {
                 .items
                 .iter()
                 .filter_map(|i| match i {
-                    graph_syntax::book::Item::Statement(s) => s.tag_name().map(|n| n.name.clone()),
+                    graph_syntax::book::Item::Statement(s) => s.tag_name().map(|n| n.name.to_string()),
                     _ => None,
                 })
                 .collect(),
@@ -434,7 +434,7 @@ impl Ev {
                     continue;
                 }
                 if best.as_ref().is_none_or(|(n, _)| dk.len() > *n) {
-                    best = Some((dk.len(), d.name.clone()));
+                    best = Some((dk.len(), d.name.to_string()));
                 }
             }
             return best.map(|(_, n)| n).unwrap_or_else(|| "a struct".into());
@@ -469,7 +469,7 @@ impl Ev {
                 continue;
             }
             if best.as_ref().is_none_or(|(n, _)| dk.len() < *n) {
-                best = Some((dk.len(), d.name.clone()));
+                best = Some((dk.len(), d.name.to_string()));
             }
         }
         best.map(|(_, n)| n).unwrap_or_else(|| "this struct".into())
@@ -690,7 +690,7 @@ impl Ev {
                 let Some((root, fields)) = c.condition_path() else { continue };
                 let Some(f) = fields.first() else { continue };
                 if ops.is_some() && self.def_seen(&root.name, self.cond_scopes[ci]) == ops {
-                    found.insert(f.name.clone());
+                    found.insert(f.name.to_string());
                 }
             }
             self.added_tables = Some(found);
@@ -1434,8 +1434,9 @@ pub fn pieces_not_in(v: &StructV, set: &StructV, f: &str) -> Option<Vec<Piece>> 
 /// Whether a field of a struct is written by a statement in braces (or copied with `..`), and
 /// not only a value given to it.
 pub(crate) fn written_field(sv: &StructV, f: &str) -> bool {
+    let fs = super::val::Sym::of(f);
     sv.pieces.iter().any(|p| match p {
-        Piece::Lit { lit, skip, .. } => lit.written.contains(f) && !skip.contains(f),
+        Piece::Lit { lit, skip, .. } => lit.shape.slot(fs).is_some() && (skip.is_empty() || !skip.contains(f)),
         Piece::Provided { name, .. } => name == f,
         Piece::Given { .. } | Piece::Rule(_) => false,
     })

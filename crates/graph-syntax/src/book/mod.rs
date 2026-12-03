@@ -10,6 +10,7 @@ pub mod operators;
 pub mod packed;
 pub mod parse;
 pub mod silence;
+pub mod sym;
 mod show;
 
 pub use ast::*;

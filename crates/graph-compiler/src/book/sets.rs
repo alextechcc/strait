@@ -905,7 +905,7 @@ impl Ev {
                         settle(&mut pieces[*k], &from_b);
                     }
                     for (name, val) in from_a.into_iter().chain(from_b) {
-                        pieces.push(Piece::Given { name, val });
+                        pieces.push(Piece::Given { name: graph_syntax::book::Sym::from(name), val });
                     }
                 }
                 let inst = a.inst.get().or(b.inst.get());
@@ -1908,26 +1908,25 @@ impl Ev {
                         group,
                         ..
                     } => {
-                        if skip.contains(f) || !lit.written.contains(f) {
+                        // (the statements about `f`, from the literal's shape, in order)
+                        let about = lit.shape.about(Sym::of(f));
+                        if about.is_empty() || (!skip.is_empty() && skip.contains(f)) {
                             continue;
                         }
                         let env2 = push_struct(&env, &group, &this);
                         let fg = Rc::new(Group::default());
-                        for st in &lit.stmts {
+                        for &i in about {
+                            let st = &lit.stmts[i as usize];
                             if let ast::Left::Pattern(ast::Pattern {
-                                kind: ast::PatternKind::Name(n),
+                                kind: ast::PatternKind::Name(_),
                                 ..
                             }) = &st.left
                             {
-                                if n.name == f {
-                                    let v = self.eval_def(&st.right, &env2, &fg)?;
-                                    acc.push(v);
-                                }
-                            } else if let ast::Left::Pattern(p) = &st.left {
-                                if p.makes(f) {
-                                    let v = self.pattern_piece(st, f, &env2, false)?;
-                                    acc.push(v);
-                                }
+                                let v = self.eval_def(&st.right, &env2, &fg)?;
+                                acc.push(v);
+                            } else if let ast::Left::Pattern(_) = &st.left {
+                                let v = self.pattern_piece(st, f, &env2, false)?;
+                                acc.push(v);
                             }
                         }
                     }
@@ -1997,23 +1996,21 @@ impl Ev {
         for p in pieces {
             match p {
                 Piece::Lit { lit, skip, group, .. } => {
-                    if skip.contains(f) || !lit.written.contains(f) {
+                    let about = lit.shape.about(Sym::of(f));
+                    if about.is_empty() || (!skip.is_empty() && skip.contains(f)) {
                         continue;
                     }
-                    for st in &lit.stmts {
+                    for &i in about {
+                        let st = &lit.stmts[i as usize];
                         match &st.left {
-                            ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(n), .. }) => {
-                                if n.name != f {
-                                    continue;
-                                }
+                            ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(_), .. }) => {
                                 let free = self.expr_free(&st.right);
                                 let names = group.names.borrow();
                                 if free.iter().any(|x| names.contains(x) || lit.written.contains(x) || v.has(x)) {
                                     return false;
                                 }
                             }
-                            ast::Left::Pattern(q) if q.makes(f) => return false,
-                            _ => {}
+                            _ => return false,
                         }
                     }
                 }

@@ -506,7 +506,7 @@ impl Reader<'_> {
         self.lit.subspan(a..a + len)
     }
     fn name(&mut self) -> Option<Name> {
-        Some(Name { name: self.s()?, span: self.sp()? })
+        Some(Name { name: crate::book::Sym::from(self.s()?), span: self.sp()? })
     }
     fn oname(&mut self) -> Option<Option<Name>> {
         Some(match self.n()? {

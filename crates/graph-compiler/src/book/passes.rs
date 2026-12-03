@@ -47,7 +47,7 @@ impl Ev {
         let saved = self.save();
         let r = (|| {
             let p = self.eval(&e, &env)?;
-            let pieces: Vec<Piece> = given.into_iter().map(|(name, val)| Piece::Given { name, val }).collect();
+            let pieces: Vec<Piece> = given.into_iter().map(|(name, val)| Piece::Given { name: graph_syntax::book::Sym::from(name), val }).collect();
             let given = V::Struct(StructV::new(pieces, None, &self.made));
             let m = self.meet(p, given, span)?;
             self.answer_of(part, m, span)

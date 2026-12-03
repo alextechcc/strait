@@ -126,7 +126,7 @@ pub(crate) fn value_path(question: &str) -> Option<String> {
     use graph_syntax::book::ExprKind;
     fn path(e: &graph_syntax::book::Expr) -> Option<String> {
         match &e.kind {
-            ExprKind::Name(n) => Some(n.name.clone()),
+            ExprKind::Name(n) => Some(n.name.to_string()),
             ExprKind::Field { base, name } => Some(format!("{}.{}", path(base)?, name.name)),
             _ => None,
         }
@@ -581,7 +581,7 @@ pub(crate) fn tree_job(
             if let Ok(e) = graph_syntax::book::parse_expr_str(asked) {
                 e.each(&mut |x: &graph_syntax::book::Expr| {
                     if let graph_syntax::book::ExprKind::Name(n) | graph_syntax::book::ExprKind::Outer { name: n, .. } = &x.kind {
-                        names.push(n.name.clone());
+                        names.push(n.name.to_string());
                     }
                 });
             }
@@ -633,7 +633,7 @@ pub(crate) fn tree_job(
                     match graph_syntax::book::parse_expr_str(asked) {
                         Ok(e) => e.each(&mut |x: &graph_syntax::book::Expr| {
                             if let graph_syntax::book::ExprKind::Name(n) | graph_syntax::book::ExprKind::Outer { name: n, .. } = &x.kind {
-                                uses_one |= from_inputs.contains(&n.name);
+                                uses_one |= from_inputs.contains(n.name.as_str());
                             }
                         }),
                         Err(_) => uses_one = true,
@@ -863,7 +863,7 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     fn mark_pattern(p: &ast::Pattern, m: &mut Marks, uses: &mut Vec<(String, Use)>) {
         match &p.kind {
             // a name a pattern tests against (`x is Teen`) is used as a set
-            PatternKind::Name(n) => uses.push((n.name.clone(), Use::Set)),
+            PatternKind::Name(n) => uses.push((n.name.to_string(), Use::Set)),
             PatternKind::Any => {}
             PatternKind::Within { pattern, set } => {
                 mark_pattern(pattern, m, uses);
@@ -945,7 +945,7 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                         _ => None,
                     })
                     .flat_map(|st| match &st.left {
-                        Left::Pattern(p) => p.names().into_iter().map(|n| n.name.clone()).collect(),
+                        Left::Pattern(p) => p.names().into_iter().map(|n| n.name.to_string()).collect(),
                         Left::Condition(_) => Vec::new(),
                     })
                     .collect(),
@@ -974,7 +974,7 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                 ExprKind::Name(n) if a_field(e, &n.name, 0) => {}
                 ExprKind::Outer { name: n, up } if a_field(e, &n.name, *up as usize) => {}
                 ExprKind::Name(n) | ExprKind::Outer { name: n, .. } => {
-                    uses.push((n.name.clone(), here))
+                    uses.push((n.name.to_string(), here))
                 }
                 ExprKind::Binary {
                     op: BinOp::Both | BinOp::Either,
@@ -1075,7 +1075,7 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     if let Ok(p) = ast::parse_program_str(src) {
         for it in &p.items {
             let ast::Item::Statement(st) = it else { continue };
-            let owner = st.left.as_name().map(|n| n.name.clone());
+            let owner = st.left.as_name().map(|n| n.name.to_string());
             if let Some(n) = &owner {
                 defined.push(n.clone());
             }
@@ -1145,7 +1145,7 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
             .collect();
         let next: HashSet<String> = defined
             .iter()
-            .filter(|n| all.iter().any(|(m, _, _)| m == *n) && !taken.contains(*n))
+            .filter(|n| all.iter().any(|(m, _, _)| m == *n) && !taken.contains(n.as_str()))
             .cloned()
             .collect();
         if next == defs {
@@ -1173,8 +1173,8 @@ pub(crate) fn written_once(src: &str) -> HashMap<String, String> {
     if let Ok(p) = graph_syntax::book::parse_program_str(src) {
         for s in p.statements() {
             if let Some(n) = s.left.as_name() {
-                let again = seen.contains_key(&n.name);
-                seen.insert(n.name.clone(), (!again).then(|| s.right.to_string()));
+                let again = seen.contains_key(n.name.as_str());
+                seen.insert(n.name.to_string(), (!again).then(|| s.right.to_string()));
             }
         }
     }
@@ -1195,8 +1195,8 @@ pub fn included_names(src: &str) -> Vec<String> {
             match it {
                 ast::Item::Statement(s) if inside => {
                     if let Some(n) = s.left.as_name() {
-                        if !out.contains(&n.name) {
-                            out.push(n.name.clone());
+                        if !out.iter().any(|q| *q == n.name) {
+                            out.push(n.name.to_string());
                         }
                     }
                 }
@@ -1225,8 +1225,8 @@ pub fn defined_names(src: &str) -> Vec<String> {
             for i in p.items {
                 if let graph_syntax::book::Item::Statement(s) = i {
                     if let Some(n) = s.left.as_name() {
-                        if !out.contains(&n.name) {
-                            out.push(n.name.clone());
+                        if !out.iter().any(|q| *q == n.name) {
+                            out.push(n.name.to_string());
                         }
                     }
                 }

@@ -640,7 +640,7 @@ impl<'a> L<'a> {
                 if f.clauses[0].member.is_some() {
                     return Ok(None);
                 }
-                Ok(Some(V::ListOp(Rc::new(ListOp::Retain { list: *c, var: var.name.clone(), clause: &f.clauses[1], body: &f.body, env: env.clone() }))))
+                Ok(Some(V::ListOp(Rc::new(ListOp::Retain { list: *c, var: var.name.to_string(), clause: &f.clauses[1], body: &f.body, env: env.clone() }))))
             }
             _ => Ok(None),
         }
@@ -659,10 +659,10 @@ impl<'a> L<'a> {
         // the first part's member: the event (narrowed to a kind, `w: Add`)
         let (var, member) = match (&c0.pattern.kind, &c0.member) {
             (ast::PatternKind::List { items, rest: None }, Some(m)) if c0.fields && items.len() == 2 => match &items[0].kind {
-                ast::PatternKind::Name(n) => (n.name.clone(), Some(m)),
+                ast::PatternKind::Name(n) => (n.name.to_string(), Some(m)),
                 _ => return not_built("a walk of an input whose member is a pattern"),
             },
-            (ast::PatternKind::Name(n), m) => (n.name.clone(), m.as_ref()),
+            (ast::PatternKind::Name(n), m) => (n.name.to_string(), m.as_ref()),
             _ => return not_built("a walk of an input whose member is a pattern"),
         };
         let mut env = g.env.clone();
@@ -699,7 +699,7 @@ impl<'a> L<'a> {
                 }
             },
         };
-        let env = env.locals(vec![(var, mine)]);
+        let env = env.locals(vec![(var.to_string(), mine)]);
         let mut out = Vec::new();
         match &f.clauses[1..] {
             [] => out.push(self.eval(&f.body, &env)?),
@@ -878,7 +878,7 @@ impl<'a> L<'a> {
         let ast::PatternKind::List { items, rest: Some(rest) } = &a.pattern.kind else { return Ok(None) };
         let ast::PatternKind::Name(rest) = &rest.kind else { return Ok(None) };
         let window: Vec<String> = items.iter().filter_map(|p| match &p.kind {
-            ast::PatternKind::Name(n) => Some(n.name.clone()),
+            ast::PatternKind::Name(n) => Some(n.name.to_string()),
             _ => None,
         }).collect();
         if window.len() != items.len() || window.len() < 2 {
@@ -904,7 +904,7 @@ impl<'a> L<'a> {
                 return None;
             }
             items.iter().map(|x| match &x.kind {
-                ast::ExprKind::Name(n) => Some(n.name.clone()),
+                ast::ExprKind::Name(n) => Some(n.name.to_string()),
                 _ => None,
             }).collect()
         };
@@ -970,7 +970,7 @@ impl<'a> L<'a> {
             _ => return Ok(None),
         };
         let V::KList(c) = self.field(o, &lf.name)? else { return Ok(None) };
-        let env = env.locals(vec![(rest.name.clone(), V::Set)]);
+        let env = env.locals(vec![(rest.name.to_string(), V::Set)]);
         Ok(Some(V::ListOp(Rc::new(ListOp::Walk { list: c, window, test, found, perm, env }))))
     }
 }

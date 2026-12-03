@@ -175,7 +175,7 @@ fn names_of(stmt: &str) -> Vec<String> {
                 .iter()
                 .flat_map(|i| match i {
                     ast::Item::Statement(st) => match &st.left {
-                        ast::Left::Pattern(p) => p.names().into_iter().map(|n| n.name.clone()).collect(),
+                        ast::Left::Pattern(p) => p.names().into_iter().map(|n| n.name.to_string()).collect(),
                         ast::Left::Condition(_) => vec![],
                     },
                     _ => vec![],

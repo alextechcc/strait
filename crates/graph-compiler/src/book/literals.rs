@@ -305,7 +305,7 @@ pub(crate) fn file_of(env: &Env) -> Option<usize> {
 fn made_by(maker: &str, text: &str, span: Span) -> ast::Expr {
     let mk = |kind| ast::Expr { kind, span };
     let name = |s: &str| ast::Name {
-        name: s.to_string(),
+        name: graph_syntax::book::Sym::from(s.to_string()),
         span,
     };
     let given = ast::Entry::statement(ast::Statement {

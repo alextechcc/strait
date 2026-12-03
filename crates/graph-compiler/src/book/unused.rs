@@ -7,7 +7,7 @@
 //! shown. Nothing is decided from how a name is spelt.
 
 use super::eval::Ev;
-use super::val::{memo_key_of, FastMap, FastSet, FxHasher, Lit, Piece, StructV, V};
+use super::val::{FastMap, FastSet, FxHasher, Lit, Piece, StructV, Sym, V};
 use super::Error;
 use graph_syntax::book as ast;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -17,8 +17,8 @@ use std::rc::Rc;
 pub struct Unused {
     /// (literal, field): a field some value made from that literal was read by the program.
     /// (by literal, then by name: noted at every read of a field by name, so looked up with
-    /// the name as it is, and a name kept only the first time, shared, `memo_key_of`)
-    pub reads: FastMap<usize, FastSet<Rc<str>>>,
+    /// the name kept once)
+    pub reads: FastMap<usize, FastSet<Sym>>,
     /// For a literal on the right of `A: B`: how `A` is written, and its fields (a field of
     /// `A` written in `B` narrows it; any other is added).
     pub refines: HashMap<usize, (String, BTreeSet<String>)>,
@@ -57,14 +57,8 @@ fn hash_lits(sv: &StructV, h: &mut FxHasher) -> bool {
 
 /// The literals a field read of `v` reads from.
 /// `f` of the literal `lit` noted as read.
-fn read_noted(reads: &mut FastMap<usize, FastSet<Rc<str>>>, lit: usize, f: &str) -> Rc<str> {
-    let names = reads.entry(lit).or_default();
-    if let Some(n) = names.get(f) {
-        return n.clone();
-    }
-    let n = memo_key_of(f);
-    names.insert(n.clone());
-    n
+fn read_noted(reads: &mut FastMap<usize, FastSet<Sym>>, lit: usize, f: Sym) {
+    reads.entry(lit).or_default().insert(f);
 }
 
 /// The entries of `Ev::noted_cache`.
@@ -89,7 +83,7 @@ fn structs_in(v: &V, out: &mut smallvec::SmallVec<[Rc<StructV>; 2]>, depth: u32)
 impl Ev {
     /// The names Rust sees (`build.visible`): what Rust reads.
     pub fn note_exports(&mut self, exports: &[super::settings::Visible]) {
-        self.unused.exported.extend(exports.iter().map(|x| x.name.name.clone()));
+        self.unused.exported.extend(exports.iter().map(|x| x.name.name.to_string()));
         self.unused.has_exports = !self.unused.exported.is_empty();
     }
 
@@ -104,18 +98,19 @@ impl Ev {
 
     /// The program read the field `f` of the struct `sv`.
     pub fn note_read_of(&mut self, sv: &Rc<StructV>, f: &str) {
+        let fs = Sym::of(f);
         for p in &sv.pieces {
             if let Piece::Lit { lit, skip, .. } = p {
                 // (a read noted already, asked again: the most common, kept in a small table by
                 // the literal and where the name is kept, the name checked; noting it again
                 // would change nothing)
-                let i = ((lit.key >> 3) ^ (f.as_ptr() as usize >> 3) ^ f.len().wrapping_mul(31)) % NOTED_CACHE;
-                if matches!(&self.noted_cache[i], (k, Some(n)) if *k == lit.key && **n == *f) {
+                let i = ((lit.key >> 3) ^ (fs.id() as usize).wrapping_mul(0x9e37_79b9)) % NOTED_CACHE;
+                if matches!(&self.noted_cache[i], (k, Some(n)) if *k == lit.key && *n == fs) {
                     continue;
                 }
-                if lit.written.contains(f) && !skip.contains(f) {
-                    let n = read_noted(&mut self.unused.reads, lit.key, f);
-                    self.noted_cache[i] = (lit.key, Some(n));
+                if lit.shape.slot(fs).is_some() && (skip.is_empty() || !skip.contains(f)) {
+                    read_noted(&mut self.unused.reads, lit.key, fs);
+                    self.noted_cache[i] = (lit.key, Some(fs));
                 }
             }
         }
@@ -147,8 +142,8 @@ impl Ev {
         for sv in svs {
             for p in &sv.pieces {
                 if let Piece::Lit { lit, skip, .. } = p {
-                    for f in lit.written.iter() {
-                        if !skip.contains(f) {
+                    for &f in lit.shape.names.iter() {
+                        if skip.is_empty() || !skip.contains(f.as_str()) {
                             read_noted(&mut self.unused.reads, lit.key, f);
                         }
                     }
@@ -245,13 +240,13 @@ impl Ev {
             for st in &lit.stmts {
                 let Some(n) = st.left.as_name() else { continue };
                 let f = &n.name;
-                let key = (lit.key, f.clone());
-                if u.reads.get(&lit.key).is_some_and(|r| r.contains(f.as_str())) || u.given.contains(&key) || !seen.insert(key) {
+                let key = (lit.key, f.to_string());
+                if u.reads.get(&lit.key).is_some_and(|r| r.contains(f)) || u.given.contains(&key) || !seen.insert(key) {
                     continue;
                 }
                 match Some(added) {
                     // a field of the left narrowed: the field is the left's
-                    Some((_, fa)) if fa.contains(f) => continue,
+                    Some((_, fa)) if fa.contains(f.as_str()) => continue,
                     Some((left, fa)) => {
                         let names: Vec<String> = fa.iter().cloned().collect();
                         let mut w = Error::new(
