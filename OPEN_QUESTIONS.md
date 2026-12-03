@@ -9187,7 +9187,7 @@ and nothing new is added. (c) is the shorthand to consider once `data` is rename
 the book (Walking with for, Members at a key, Reading a field by its name, Values that may be
 missing, Rules) and the tests read `data` where they read a struct as a map.
 
-## 151. How a kind joins `Failure` by a statement, and how `or`'s rule is written (raised building 147 on branch `no-silent-none`, 2026-12-03; recommendations taken)
+## 151. How a kind joins `Failure` by a statement, and how `or`'s rule is written (raised building 147 on branch `no-silent-none`, 2026-12-03; recommendations taken; (B) reversed by the designer and built, branch `lazy-or`)
 
 *What it is.* Question 147 decided a prelude set `Failure` that failure kinds join "by a
 statement, never by their spelling": `None: Failure;`, `Err: Failure: { error: _ };`, a
@@ -9317,6 +9317,23 @@ name to change wherever it is written).
 skip its right side, the whole language should be lazy". `x or d` works out `d` only where `x`
 is a `Failure`, as `??` did. And the direction for the whole language: nothing is worked out
 unless it is read.
+
+**Built (branch `lazy-or`, 2026-12-03).** The rule stays as written (`or[{ left: l, right: r
+}]: match l { b: Bool => b or r, Failure => r, v => v }`); what changed is how the evaluator
+reads a key. `a or b` with `a` no Bool makes the key with `b` as written, a field worked out
+in its scope where it is first read (`Piece::Later`); a rule whose key pattern takes a struct
+apart into new names (`{ left: l, right: r }`) gives each name the key's field, worked out
+where the name is read (`Frame::Member`, as a walk's member already was); and a key is in the
+pattern's shape when it has the fields, a field the pattern asks nothing of (`r`) not read
+(in a `match` arm too). So
+`r` is worked out only in the arms that read it: `2 or never` is `2`, `2 or x` takes the steps
+of `2 or 3` whatever `x` costs, `None or x` is `x`. A left that arrives (`Int32 | None`) reads
+`r` in its `Failure` arm, which Rust writes as `unwrap_or_else(|| …)` (`unwrap_or(…)` for a
+constant), as before. The rule change applies to every rule with such a key, not to `or` alone;
+only `or` makes a key with a side not worked out, since the other operators read both sides to
+decide whether the language answers them itself. Two Bools are the language's own `or` and
+still read both sides (TODO, "Laziness"). Whether an unread field that can never have a value
+still fails the build (the Narrowing page) is not touched: open with the designer.
 
 ## 153. A walk in a key read as a value, `x[k for p in xs]` (raised finishing 145 on branch `old-forms`, 2026-12-03; recommendation (a) taken)
 

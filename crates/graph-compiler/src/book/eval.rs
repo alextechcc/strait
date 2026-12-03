@@ -5283,6 +5283,16 @@ impl Ev {
     /// of the struct, not a new one each time. The last `BRACES_SCOPES` are kept, each in a
     /// place found from the struct, the braces and `env` (`braces_scopes`): a struct whose
     /// field's work went deep through many others finds its scope there still.
+    /// A field given as written (`Piece::Later`), worked out as where it was made: the rules
+    /// opened since (`rule_sets_open`) are not around it.
+    pub(crate) fn later_value(&mut self, expr: &AstRef<ast::Expr>, env: &Env, open: usize) -> R<V> {
+        let keep = open.min(self.rule_sets_open.len());
+        let since = self.rule_sets_open.split_off(keep);
+        let v = self.eval(expr.get(), env);
+        self.rule_sets_open.extend(since);
+        v
+    }
+
     fn braces_scope(&mut self, sv: &Rc<StructV>, env: &Env, group: &Rc<Group>) -> Env {
         let k = ((Rc::as_ptr(sv) as usize >> 4) ^ (Rc::as_ptr(group) as usize >> 3) ^ (Rc::as_ptr(env) as usize >> 5)).wrapping_mul(0x9e37_79b9) >> 7;
         let k = k % BRACES_SCOPES;
@@ -5436,9 +5446,9 @@ impl Ev {
                     }
                 }
                 // (a field given as written: worked out now, where it is read)
-                Piece::Later { name, expr, env } => {
+                Piece::Later { name, expr, env, open } => {
                     if name == f {
-                        let v = self.eval(expr.get(), env)?;
+                        let v = self.later_value(expr, env, *open)?;
                         if !said.is_empty() {
                             piece_said = Some(v.clone());
                         }

@@ -1513,8 +1513,17 @@ Built: the list members `product`, `distinct`, `take[n]`, `drop[n]`, `count[x]`,
 
 ## Laziness (designer, 2026-12-03: "the whole language should be lazy")
 
-- `or` works out its right side only where its left is a `Failure` (151 (B) reversed). Today the
-  pair `{ left, right }` is made with both, and a struct with a field that has no value is empty.
+- ~~`or` works out its right side only where its left is a `Failure` (151 (B) reversed).~~
+  Built (branch `lazy-or`): the key `{ left: a, right: b }` holds `b` as written
+  (`Piece::Later`), and a rule's struct key pattern names its fields without reading them
+  (`Frame::Member`), so `b` is worked out only where the rule reads `r`. What is left of it:
+  - Two Bools: `true or x` and `false and x` still work out `x` (the language's own `or` and
+    `and`); `x` with no value there still does not build.
+  - Only a rule's key is taken apart lazily: a `match` arm's struct pattern (`{ a: x, b: y }
+    => x`) and a statement's (`{ a, b }: s`) still read every field they name (`walk`).
+  - The other operators read both sides before choosing a table (the language answers two
+    numbers itself), so their keys are made with both worked out; only `or` builds a key with
+    a side `Later`.
 - Audit what else is worked out without being read (the struct emptiness check of every field,
   copies, walks) and list it against the book's rule "where one is empty, the program does not
   build, at that place, whether or not anything reads it" (Narrowing), which the designer's

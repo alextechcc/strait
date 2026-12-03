@@ -528,8 +528,11 @@ pub enum Piece {
     Given { name: Sym, val: V },
     /// A field given as what is written for it (`b` of `a or b`, in the key of an operator's
     /// table), worked out in `env`, the scope it is written in, where it is read and not
-    /// before (OPEN_QUESTIONS 151: nothing is worked out unless it is read).
-    Later { name: Sym, expr: AstRef<ast::Expr>, env: Env },
+    /// before (OPEN_QUESTIONS 151: nothing is worked out unless it is read). `open`: how many
+    /// rules were being worked out at a set of keys where it was made (`Ev::rule_sets_open`),
+    /// so that it is worked out as there: a rule that reads the field does not read itself
+    /// when the field's own text reads the same rule (`n or (ys[i] or -1)`).
+    Later { name: Sym, expr: AstRef<ast::Expr>, env: Env, open: usize },
     /// A field the library's provided part works out from the other fields of the same value
     /// (section 10: what cannot be said in the language, such as splitting a text).
     Provided {

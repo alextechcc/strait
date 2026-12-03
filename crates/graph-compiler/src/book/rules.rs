@@ -236,11 +236,10 @@ impl Ev {
     /// in the rule's keys.
     pub(crate) fn rule_at(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>) -> R<V> {
         let mut m = Locals::default();
-        let env = match (&r.whole, this) {
+        let mut env = match (&r.whole, this) {
             (Some(group), Some(this)) => push_struct(&r.env, &group, &this),
             _ => r.env.clone(),
         };
-        let mut env = env;
         if r.name.is_empty() {
             // a struct key taken apart into names (`{ left: l, right: r }`): each name is the
             // key's field, worked out where the name is read, as a walk's member is

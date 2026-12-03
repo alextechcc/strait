@@ -36,6 +36,13 @@ fn or_works_out_its_right_side_only_where_the_left_is_a_failure() {
     shows("xs: [1, 2];\na: xs[5] or xs[1] * 10;", "a", "20");
     // and a right side with no value is then no value
     does_not_build("a: None or never;");
+    // a right side that is an `or` itself, read where the left arrives: worked out as where it
+    // is written, not as the rule reading itself
+    let e = "E: { n: Int32 | None, xs: [Int32; _], i: Int32, v: n or (xs[i] or -1) };\n";
+    builds(e);
+    shows(&format!("{e}a: (E: {{ n: None, xs: [4], i: 0 }}).v;"), "a", "4");
+    shows(&format!("{e}a: (E: {{ n: None, xs: [4], i: 3 }}).v;"), "a", "-1");
+    shows(&format!("{e}a: (E: {{ n: 2, xs: [4], i: 0 }}).v;"), "a", "2");
 }
 
 #[test]

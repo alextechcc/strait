@@ -1952,9 +1952,9 @@ impl Ev {
                             acc.push(val);
                         }
                     }
-                    Piece::Later { name, expr, env } => {
+                    Piece::Later { name, expr, env, open } => {
                         if name == f {
-                            acc.push(self.eval(expr.get(), &env)?);
+                            acc.push(self.later_value(&expr, &env, open)?);
                         }
                     }
                     Piece::Provided { .. } => {}

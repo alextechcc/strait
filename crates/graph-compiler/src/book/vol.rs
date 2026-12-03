@@ -723,8 +723,8 @@ impl Ev {
                 }
                 (Piece::Given { name: n1, val: v1 }, Piece::Given { name: n2, val: v2 }) => n1 == n2 && self.same_kept(v1, v2, depth + 1),
                 (Piece::Provided { name: n1, op: o1 }, Piece::Provided { name: n2, op: o2 }) => n1 == n2 && o1 == o2,
-                (Piece::Later { name: n1, expr: x1, env: e1 }, Piece::Later { name: n2, expr: x2, env: e2 }) => {
-                    n1 == n2 && x1.0 == x2.0 && std::rc::Rc::ptr_eq(e1, e2)
+                (Piece::Later { name: n1, expr: x1, env: e1, open: o1 }, Piece::Later { name: n2, expr: x2, env: e2, open: o2 }) => {
+                    n1 == n2 && x1.0 == x2.0 && std::rc::Rc::ptr_eq(e1, e2) && o1 == o2
                 }
                 (Piece::Rule(r1), Piece::Rule(r2)) => std::rc::Rc::ptr_eq(r1, r2),
                 _ => false,

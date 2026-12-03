@@ -548,7 +548,12 @@ impl Ev {
         let key = V::Struct(StructV::new(
             vec![
                 Piece::Given { name: "left".into(), val: a.clone() },
-                Piece::Later { name: "right".into(), expr: AstRef(b as *const ast::Expr), env: env.clone() },
+                Piece::Later {
+                    name: "right".into(),
+                    expr: AstRef(b as *const ast::Expr),
+                    env: env.clone(),
+                    open: self.rule_sets_open.len(),
+                },
             ],
             None,
             &self.made,

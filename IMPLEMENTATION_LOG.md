@@ -9555,3 +9555,45 @@ is the notebook's program laid out anew); cargo-graph `targets_compare error_cor
 layout tree_sitter` (72) and `examples::slow::` (the page's refusal now at line 127, one line
 for `users: {};`); graph-web `notebook flow todomvc inspect web page_example` (66). Not run: the
 full tiers, and the tree-sitter CLI's own test (no CLI here).
+
+## 2026-12-03 — `or` works out its right side only where its left is a `Failure` (branch `lazy-or`; OPEN_QUESTIONS 151 (B) reversed)
+
+The designer: "of course or should skip its right side, the whole language should be lazy".
+Before, `x or d` made the key `{ left: x, right: d }` with `d` worked out, so `d` was worked
+out (and had to have a value) wherever `x` was no `Failure`. The prelude's rule is unchanged
+(`or[{ left: l, right: r }]: match l { b: Bool => b or r, Failure => r, v => v }`); the
+evaluator reads keys lazily:
+
+- **A field given as written** (`Piece::Later { name, expr, env }`, `val.rs`): worked out in
+  its scope the first time it is read (`field_statements`), kept in the struct's memo as any
+  field. `a or b` with `a` no Bool makes its key with `right` so (`opfields.rs`,
+  `pair_answer_later`); the message for a pair with no member reads it then (`right_side`).
+  The other pieces' places learned the piece (`collect`, `vol`, `twins`, copies, set pieces).
+- **A rule's struct key taken apart into names** (`{ left: l, right: r }`) gives each name the
+  key's field, worked out where the name is read (`Frame::Member`, as a walk's member already
+  was; `rules.rs`, `key_names`). Any other key or pattern is taken apart by `walk` as before.
+- **A struct in a pattern's shape** (`fits`, struct against `Rec`) is checked for the fields
+  the pattern names; a field the pattern asks nothing of (`_`, a new name) is not read. This
+  holds for `match` arms too (`{ a: _ } => …` no longer works out `a`); an arm that names a
+  field still reads it when taken apart (TODO, "Laziness").
+
+Not changed: two Bools (`true or x` still reads `x`); the other operators (both sides are
+read to decide whether the language answers them); the open question whether an unread field
+that can never have a value fails the build. Generated Rust is unchanged: a left that arrives
+reads `r` in its `Failure` arm, `unwrap_or_else(|| …)`, or `unwrap_or(…)` for a constant. The
+`positions` target gains `or_at: n or (ys[i] or -1)`, written by hand first,
+`self.inputs.n.unwrap_or_else(|| self.at())` (the right side is `at`'s, read as that field).
+A read of `or`'s table inside the right side of another `or` (`n or (ys[i] or -1)` with `n`
+arriving) is worked out as where it is written: a `Later` field keeps how many rules were
+open at a set of keys when it was made (`rule_sets_open`), so the outer rule is not taken to
+read itself (it was, `E-RULE`, before this was kept).
+
+**Tests**: `s04_events_core::or_works_out_its_right_side_only_where_the_left_is_a_failure`
+(`2 or never` is 2, `xs[0] or never` is 1, `None or never` does not build, a failure gives the
+right side, and the nested `n or (xs[i] or -1)` with each left given); the lib's `or_pays_nothing_for_a_right_side_it_does_not_read` (`2 or x` with `x` a
+count down of 20,202 steps takes 7,066, the steps of `2 or 3`; `None or x` pays for `x`).
+
+Run (targeted, debug, capped, after merging `book-implementation-wip`): graph-compiler lib
+(69) and `sections` (854); graph `all` filtered `book_examples rust optimizer` (108);
+graph-codegen `targets` (132); cargo-graph `targets_compare error_corpus` (60); graph-web
+`notebook` (27). Not run: the full tiers.
