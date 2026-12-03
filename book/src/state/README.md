@@ -44,7 +44,7 @@ answer). Rust never reads the program's fields; it only carries out what it is s
 | a channel | a **topic**: a list of events made at a statement, read by whoever reads it |
 | state | `state`, the handler before this event, and `states`, before each; `Recurrence` for a value step by step over any list |
 | sending | `send`, what this step sends; `sent` is every event it sent, newest first |
-| watching | `Changed: { of: value }` in an arm of `match event`: a step each time that value changed |
+| watching | `Changed: { watched: value }` in an arm of `match event`: a step each time that value changed |
 | the page | `BrowserPage`: an `EventHandler` that watches each part of its view and sends what changed |
 
 You write `match event` and `send`; you read `event`, `events`, `state`, `states` and `sent`. Both lists only grow at the

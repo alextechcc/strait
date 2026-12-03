@@ -144,12 +144,12 @@ fn a_bare_name_in_an_event_match_that_names_no_kind_does_not_build() {
 
 #[test]
 fn a_watch_is_named_by_its_arm() {
-    // `Changed: { of: … }` in an arm watches that value; the arm takes its changes
+    // `Changed: { watched: … }` in an arm watches that value; the arm takes its changes
     let src = r#"
 Bump: { id }; Big: { id };
 outside: Entity: { id };
 counter: EventHandler: { id, events: [Bump; _], count: events.len };
-big: EventHandler: { id, send: match event { Changed: { of: counter.count >= 2, new: true } => Big: { to: outside }, _ => None } };
+big: EventHandler: { id, send: match event { Changed: { watched: counter.count >= 2, new: true } => Big: { to: outside }, _ => None } };
 "#;
     let (mut a, first) = app(src);
     assert!(first.is_empty(), "{first:?}");
@@ -275,7 +275,7 @@ front_door: Door: { id };
 DoorMoved: { id, old: Closed | Open | None, new: Closed | Open };
 notices:   [DoorMoved; _];
 door_log:  EventHandler: { id,
-    send: match event { c: Changed: { of: front_door.status } => DoorMoved: { to: notices, old: c.old, new: c.new }, Init => None } };
+    send: match event { c: Changed: { watched: front_door.status } => DoorMoved: { to: notices, old: c.old, new: c.new }, Init => None } };
 "#;
     if let Err(e) = Source::text(src).lower() {
         panic!("{e}");
@@ -293,7 +293,7 @@ fn a_watchers_received_holds_the_changes_of_what_it_watches_when_compiled() {
     let src = r#"
 Warmer: { id };
 room: EventHandler: { id, events: [Warmer; _], temperature: 20 + [w for w: Warmer in events].len };
-temperatures: EventHandler: { id, events: [Changed: { of: room.temperature }; _] };
+temperatures: EventHandler: { id, events: [Changed: { watched: room.temperature }; _] };
 log:    [f"{c.old or \"nothing\"} to {c.new}" for c in temperatures.events];
 newest: [f"{c.old or \"nothing\"} to {c.new}" for c in temperatures.events[0..100]];
 "#;
@@ -490,8 +490,8 @@ StopTimer:  { id };
 
 garage: Door: { id };
 timer:  EventHandler: { id, send: match event {
-    Changed: { of: garage.status, new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
-    Changed: { of: garage.status, new: Closed } => StopTimer: { to: clock },
+    Changed: { watched: garage.status, new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
+    Changed: { watched: garage.status, new: Closed } => StopTimer: { to: clock },
     Tick                                        => None,
     _                                           => None,
 } };
@@ -520,15 +520,15 @@ TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
 alarm: EventHandler: { id, send: match event {
-    Changed: { of: room.value > 30, new: true }  => TooHot: { to: pager },
-    Changed: { of: room.value > 30, new: false } => Cooled: { to: pager },
+    Changed: { watched: room.value > 30, new: true }  => TooHot: { to: pager },
+    Changed: { watched: room.value > 30, new: false } => Cooled: { to: pager },
     _                                            => None,
 } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
 door_log:  EventHandler: { id, send: match event {
-    c: Changed: { of: front_door.status } => DoorMoved: { to: notices, old: c.old, new: c.new },
+    c: Changed: { watched: front_door.status } => DoorMoved: { to: notices, old: c.old, new: c.new },
     _                                     => None,
 } };
 log:       { moves: notices[0..100] };
@@ -694,8 +694,8 @@ fn a_change_into_true_sends_once_everything_is_handled() {
 Bump: { id }; Big: { id }; Small: { id };
 outside: Entity: { id };
 counter: EventHandler: { id, events: [Bump; _], count: events.len };
-big:   EventHandler: { id, send: match event { Changed: { of: counter.count >= 2, new: true } => Big: { to: outside }, _ => None } };
-small: EventHandler: { id, send: match event { Changed: { of: counter.count < 2, new: true } => Small: { to: outside }, _ => None } };
+big:   EventHandler: { id, send: match event { Changed: { watched: counter.count >= 2, new: true } => Big: { to: outside }, _ => None } };
+small: EventHandler: { id, send: match event { Changed: { watched: counter.count < 2, new: true } => Small: { to: outside }, _ => None } };
 "#;
     let (mut a, first) = app(src);
     // true when first looked at: sent at the start
@@ -714,7 +714,7 @@ outside: Entity: { id };
 counter: EventHandler: { id, events: [Bump; _], count: events.len };
 twice: EventHandler: { id, send: match event { Init => None, Go => [Bump: { to: counter }, Bump: { to: counter }] } };
 seen: EventHandler: { id, send: match event {
-    c: Changed: { of: counter.count } => Saw: { to: outside, old: c.old, new: c.new },
+    c: Changed: { watched: counter.count } => Saw: { to: outside, old: c.old, new: c.new },
     _                                 => None,
 } };
 "#;
@@ -916,7 +916,7 @@ counter: Counter: { id };
     assert_eq!(show(&mut a, "[counter.count, counter.plus.body]"), "[2, \"2\"]");
 }
 
-/// A page whose view is a thing, read through a definition that writes no `id` (`of: Shown`,
+/// A page whose view is a thing, read through a definition that writes no `id` (`view: Shown`,
 /// as `html.graph`'s `Diff` reads its `to`), sends a browser that connects the page as it is
 /// now: the list met with `Shown` is the list still, at its place, so its rows are its own,
 /// with what they heard. (Before, the meet took no place, its rows were made again with ids
@@ -938,11 +938,11 @@ List: EventHandler: {
     text:    f"{rows.len} rows, {ticks} ticks",
 };
 list: List: { id };
-shown: { of: Shown, text: of.text };
+shown: { view: Shown, text: view.text };
 Page: EventHandler: {
     view:    _,
     events:  [Add; _],
-    whole:   Whole: { text: (shown: { of: view }).text },
+    whole:   Whole: { text: (shown: { view }).text },
     send:    match event { Init => whole, _ => None },
     joined:  EventHandler: { events: connected, send: match event { Init => None, _ => whole } },
 };
@@ -954,7 +954,7 @@ page: Page: { id, view: list };
     handle_into(&mut a, "list", "Add");
     handle_into(&mut a, "list → rows → 0", "Tick");
     assert_eq!(show(&mut a, "list.text"), "\"2 rows, 1 ticks\"");
-    assert_eq!(show(&mut a, "[r.id for r in (shown: { of: list }).of.rows]"), "[list → rows → 0, list → rows → 1]");
+    assert_eq!(show(&mut a, "[r.id for r in (shown: { view: list }).view.rows]"), "[list → rows → 0, list → rows → 1]");
     let sent = handle_into(&mut a, "connected", "Connected: { conn: page.id }");
     assert_eq!(sent, vec!["Whole: { text: \"2 rows, 1 ticks\" }"]);
 }
@@ -1119,7 +1119,7 @@ Alarm:  { id, text: Str };
 alarms: [Alarm; _];
 hall:   Thermostat: { id };
 watch:  EventHandler: { id,
-    send: match event { Changed: { of: hall.reading > 30f64, new: true } => Alarm: { to: alarms, text: "hot" }, _ => None } };
+    send: match event { Changed: { watched: hall.reading > 30f64, new: true } => Alarm: { to: alarms, text: "hot" }, _ => None } };
 alarms: [];
 "#;
     let p = Source::text(src).evaluate().unwrap_or_else(|e| panic!("{e}"));

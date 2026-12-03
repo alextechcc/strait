@@ -1,9 +1,9 @@
 //! Target: a garage door that runs a timer while it is open (the events design of
-//! 2026-11-28: a handler hears a value's changes with `Changed: { of: … }`). Hand-written
+//! 2026-11-28: a handler hears a value's changes with `Changed: { watched: … }`). Hand-written
 //! first; the generator is to be changed to match.
 //!
-//! - **`Changed: { of: garage.status }` in `timer`'s arms**: the library's `Changed`
-//!   (`{ id, of, old, new }`) reaches `timer` whenever `garage.status` changes, once the event
+//! - **`Changed: { watched: garage.status }` in `timer`'s arms**: the library's `Changed`
+//!   (`{ id, watched, old, new }`) reaches `timer` whenever `garage.status` changes, once the event
 //!   that changed it has been handled. In Rust nothing is built: the value it had before the
 //!   event is a local (`was`: it changes only inside `handle`, so the value at the start is
 //!   the one last compared), compared in the one arm that can change it, and the change goes
@@ -40,8 +40,8 @@ StopTimer:  { id };
 timer: EventHandler: {
     id,
     send: match event {
-        Changed: { of: garage.status, new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
-        Changed: { of: garage.status, new: Closed } => StopTimer: { to: clock },
+        Changed: { watched: garage.status, new: Open }   => StartTimer: { to: clock, every_ms: 1000 },
+        Changed: { watched: garage.status, new: Closed } => StopTimer: { to: clock },
         Tick                                        => None,
         _                                           => None,
     },

@@ -33,16 +33,16 @@ fn text(src: &str, expr: &str) -> String {
 #[test]
 fn json_writes_data() {
     assert_eq!(
-        text("", "(json: { of: { name: \"Ann\", ages: [3, 4.5, 1 / 4], ok: true, inner: { type: \"t\" } } }).text"),
+        text("", "(json: { written: { name: \"Ann\", ages: [3, 4.5, 1 / 4], ok: true, inner: { type: \"t\" } } }).text"),
         r#"{"ages":[3,4.5,0.25],"inner":{"type":"t"},"name":"Ann","ok":true}"#
     );
     // a text is escaped as JSON asks, and `<` so that it can stand in a `<script>`
     assert_eq!(
-        text("", "(json: { of: [\"say \\\"hi\\\"\", \"a\\\\b\", \"two\\nlines\", \"</script>\"] }).text"),
+        text("", "(json: { written: [\"say \\\"hi\\\"\", \"a\\\\b\", \"two\\nlines\", \"</script>\"] }).text"),
         r#"["say \"hi\"","a\\b","two\nlines","LT/script>"]"#.replace("LT", &format!("{}u003c", '\\'))
     );
-    assert_eq!(text("", "(json: { of: [] }).text"), "[]");
-    assert_eq!(text("", "(json: { of: [Missing, 1.5f64] }).text"), "[null,1.5]");
+    assert_eq!(text("", "(json: { written: [] }).text"), "[]");
+    assert_eq!(text("", "(json: { written: [Missing, 1.5f64] }).text"), "[null,1.5]");
 }
 
 #[test]

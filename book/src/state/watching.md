@@ -4,18 +4,18 @@ What should hold for a while is declared as a plain value, and a handler that ca
 watches it. The library has one kind of event for that:
 
 ```graph
-Changed: { id, of: _, old: _, new: _ };
+Changed: { id, watched: _, old: _, new: _ };
 ```
 
-A handler watches a value by naming a `Changed` with `of` narrowed in an arm of its `match
-event`: `Changed: { of: room.value > 30, new: true } => …`. That is what it takes, as any kind
-an arm names is ([A value that handles events](receivers.md)). Once an event and everything it
-caused are handled ([A run](a-run.md)), the runtime looks at each value watched, and when it
-differs from what it was at the last look, it adds `Changed: { of, old, new }` to that
-handler's `events`: `old` is what the value was, `new` what it is. The first look is when the
-app is made (or when the handler is first met, a row made while the program runs), and there
-was nothing before it, so it has `old: None`. Which changes matter are the rest of the arms'
-patterns:
+A handler watches a value by naming a `Changed` with `watched` narrowed in an arm of its
+`match event`: `Changed: { watched: room.value > 30, new: true } => …`. That is what it
+takes, as any kind an arm names is ([A value that handles events](receivers.md)). Once an
+event and everything it caused are handled ([A run](a-run.md)), the runtime looks at each
+value watched, and when it differs from what it was at the last look, it adds `Changed: {
+watched, old, new }` to that handler's `events`: `old` is what the value was, `new` what
+it is. The first look is when the app is made (or when the handler is first met, a row
+made while the program runs), and there was nothing before it, so it has `old: None`.
+Which changes matter are the rest of the arms' patterns:
 
 ```graph
 TooHot: { id };
@@ -25,15 +25,17 @@ pager:  Entity: { id };
 alarm: EventHandler: {
     id,
     send: match event {
-        Changed: { of: room.value > 30, new: true } => TooHot: { to: pager },
-        Changed: { of: room.value > 30, new: false } => Cooled: { to: pager },
+        Changed: { watched: room.value > 30, new: true } => TooHot: { to: pager },
+        Changed: { watched: room.value > 30, new: false } => Cooled: { to: pager },
         _ => None,
     },
 };
 too_hot: EventHandler: {
     id,
     send: match event {
-        Changed: { of: room.value > 30, old: false, new: true } => TooHot: { to: pager },
+        Changed: { watched: room.value > 30, old: false, new: true } => TooHot: {
+            to: pager,
+        },
         _ => None,
     },
 };
@@ -43,7 +45,7 @@ notices:   [DoorMoved; _];
 door_log: EventHandler: {
     id,
     send: match event {
-        c: Changed: { of: front_door.status } => DoorMoved: {
+        c: Changed: { watched: front_door.status } => DoorMoved: {
             to:  notices,
             old: c.old,
             new: c.new,
@@ -60,28 +62,28 @@ at the start (`old` is `None` there). `door_log` writes every move of the front 
 topic, the first look too: a change from nothing to `Closed`.
 
 What a watcher's `event` may be is `Init` and the changes of the value it watches: a step's
-`Changed` has `of` and `new` in that value's set, and `old` in it or `None`. So `door_log`'s
+`Changed` has `watched` and `new` in that value's set, and `old` in it or `None`. So `door_log`'s
 two arms, one for the changes of the door's status and one for `Init`, cover its `event`, and
 `c.old` is a `Closed | Open | Locked | None`. A step's `Changed` is about the value as it was at
-that step, not as it is now, so in an arm the `of` of a watch says which value is watched and
+that step, not as it is now, so in an arm the `watched` of a watch says which value is watched and
 is no test of the change: the arm takes every change of that value, and tests the other fields
 it narrows (`new: true`). A handler that watches two values tells their changes apart by a
-field each watch narrows (`Changed: { of: a, which: "a" }`), which comes with each change;
-two watches told apart by nothing do not build (`E-EVENT-KIND`).
+field each watch narrows (`Changed: { watched: a, which: "a" }`), which comes with each
+change; two watches told apart by nothing do not build (`E-EVENT-KIND`).
 
 **This is all the runtime provides for watching: a step when a watched value
-changed.** It finds what is watched by structure, a `Changed` with `of` narrowed among the
-kinds a handler takes, never by names. Everything else (which changes matter, what is sent) is written
-in the program. A watcher has an input, so it needs an `id` of its own, as any handler that
-is sent events does.
+changed.** It finds what is watched by structure, a `Changed` with `watched` narrowed
+among the kinds a handler takes, never by names. Everything else (which changes matter,
+what is sent) is written in the program. A watcher has an input, so it needs an `id` of
+its own, as any handler that is sent events does.
 
 - **Once everything is handled.** Two events in one run that change a value and change it
   again make one `Changed`, from what it was before the run to what it is after; a value
   that changes and changes back makes none.
 - **Its own events and a value's changes together**: an arm for each, `Tick => …` beside
-  `Changed: { of: garage.status, new: Open } => …` ([The outside world](the-outside-world.md)).
+  `Changed: { watched: garage.status, new: Open } => …` ([The outside world](the-outside-world.md)).
 - **A watcher that reads its changes without matching them** (a log of every change) names
-  the watch as the set of its `events`: `events: [Changed: { of: room.value }; _]`.
+  the watch as the set of its `events`: `events: [Changed: { watched: room.value }; _]`.
 - **More of the change**: other fields the subscription narrows come with each `Changed`
   (the page watches each of its parts with an `at` saying where it is,
   [The page](the-page.md)).

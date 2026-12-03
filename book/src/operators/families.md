@@ -28,7 +28,7 @@ before.
 | `Multipliable` | `operators.mul` | `*` | `Mul` |
 | `Dividable` | `operators.div` | `/` | `Div` |
 | `Modular` | `operators.rem` | `%` | `Rem` |
-| `Negatable` | `operators.neg`, at `{ of: x }` | `-x` | `Neg` |
+| `Negatable` | `operators.neg`, at `{ right: x }` | `-x` | `Neg` |
 | `Equatable` | `operators.eq` | `==` `!=` | `PartialEq` |
 | `Comparable` | `operators.cmp` | `<` `<=` `>` `>=` | `PartialOrd` |
 
@@ -138,8 +138,8 @@ the law holds of them. `holds` tries every law of a structure on every three of 
 one: (law: { name: "add_commutative", over: integers, a: 1, b: 2, c: 0 }).value;
 // true
 
-all:  (holds: { of: integers }).value;   // true
-none: (holds: { of: integers }).broken;  // []
+all:  (holds: { structure: integers }).value;   // true
+none: (holds: { structure: integers }).broken;  // []
 ```
 
 `failures` lists what did not hold, each as `[law, a, b, c]`, and `broken` the names of
@@ -187,9 +187,9 @@ What a set is not can be asked the same way: narrow a copy to the family and see
 laws break.
 
 ```graph
-halves: (holds: { of: Field: { ..integers } }).broken;
+halves: (holds: { structure: Field: { ..integers } }).broken;
 // ["div_closed"]: 1 / 2 is not whole
-below: (holds: { of: Ring: { ..naturals } }).broken;
+below: (holds: { structure: Ring: { ..naturals } }).broken;
 // ["neg_closed", "sub_closed"]: -2 is below 0
 ```
 
@@ -209,7 +209,7 @@ This says three points plainly:
       one:     1f64,
       samples: [0.1f64, 0.2f64, 0.3f64],
   };
-  broken: (holds: { of: floats }).broken;
+  broken: (holds: { structure: floats }).broken;
   // ["add_associative", "distributive", "mul_associative"]
   ```
 
@@ -244,7 +244,7 @@ lengths: VectorSpace: {
     ],
 };
 
-lawful: (holds: { of: lengths }).value;  // true
+lawful: (holds: { structure: lengths }).value;  // true
 ```
 
 Lengths keep every law of a `VectorSpace` over the exact numbers, whatever units the
@@ -271,7 +271,7 @@ operators.sub[pair: Vec2Pair]: Vec2: {
     x: pair.left.x - pair.right.x,
     y: pair.left.y - pair.right.y,
 };
-operators.neg[one: { of: Vec2 }]: Vec2: { x: -one.of.x, y: -one.of.y };
+operators.neg[one: { right: Vec2 }]: Vec2: { x: -one.right.x, y: -one.right.y };
 operators.mul[pair: { left: Rational, right: Vec2 }]: Vec2: {
     x: pair.left * pair.right.x,
     y: pair.left * pair.right.y,
@@ -288,7 +288,7 @@ vectors: VectorSpace: {
     samples: [Vec2: { x: 1, y: 2 }, Vec2: { x: -3, y: 0.5 }, Vec2: { x: 0, y: 0 }],
 };
 
-lawful: true: (holds: { of: vectors }).value;
+lawful: true: (holds: { structure: vectors }).value;
 ```
 
 The last line makes the laws part of the program today: `true: false` is `never`, so a `Vec2`

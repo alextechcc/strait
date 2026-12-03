@@ -6,7 +6,7 @@ counter: Counter: { id };
 Milestone: { id, count: Int };
 pager:     Entity: { id };
 ten: EventHandler: { id,
-    send: match event { Changed: { of: counter.count >= 10, new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
+    send: match event { Changed: { watched: counter.count >= 10, new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
 title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
 Row: {

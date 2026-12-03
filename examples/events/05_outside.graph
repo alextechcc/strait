@@ -69,11 +69,11 @@ garage: Garage: { id };
 timer: EventHandler: Component: {
     id,
     send: match event {
-        Changed: { of: garage.status, new: Open } => StartTimer: {
+        Changed: { watched: garage.status, new: Open } => StartTimer: {
             to:       clock,
             every_ms: 1000,
         },
-        Changed: { of: garage.status, new: Closed } => StopTimer: { to: clock },
+        Changed: { watched: garage.status, new: Closed } => StopTimer: { to: clock },
         Tick => None,
         _ => None,
     },

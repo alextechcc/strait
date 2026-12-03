@@ -9,8 +9,8 @@ and whoever uses it matches. Such a value is usually an id, a value unique to wh
 Odd:  id;
 half: { n: Int, value: match n % 2 { 0 => (n / 2).floor, _ => Odd } };
 quarter: {
-    of:    Int,
-    value: match (half: { n: of }).value { Odd => Odd, h => (half: { n: h }).value },
+    n:     Int,
+    value: match (half: { n }).value { Odd => Odd, h => (half: { n: h }).value },
 };
 ```
 

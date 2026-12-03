@@ -75,8 +75,8 @@ fn rust_is_the_edge() {
         ""
     );
     assert_eq!(
-        r.line("(hypot: { of: [3f64, 4f64] }).value"),
-        "(hypot: { of: [3f64, 4f64] }).value, where hypot: a Rust function (crate::hypot), waiting for its Rust"
+        r.line("(hypot: { inputs: [3f64, 4f64] }).value"),
+        "(hypot: { inputs: [3f64, 4f64] }).value, where hypot: a Rust function (crate::hypot), waiting for its Rust"
     );
     // a value of a set whose store is your own Rust type waits for that Rust too
     assert_eq!(r.line("Reading: { x: Int32, y: Int32 };"), "");

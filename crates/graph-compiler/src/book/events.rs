@@ -27,10 +27,10 @@
 //!   thing (`quiet`, `at_most`, `in_groups_of`) leaves of it: the library says which. A thing
 //!   first met with nothing taken looks once (`event` is `Init`) and sends what `send`
 //!   is then: at the start, that is the program's first look.
-//! - **Watching**: a `Changed` with `of` narrowed, among the kinds a thing takes (its `match
-//!   event` names `c: Changed: { of: too_hot }`), is a value it watches. Once an event and everything it caused are handled, each value
+//! - **Watching**: a `Changed` with `watched` narrowed, among the kinds a thing takes (its `match
+//!   event` names `c: Changed: { watched: too_hot }`), is a value it watches. Once an event and everything it caused are handled, each value
 //!   watched that is not what it was at the last look (as plain data) goes to the thing as
-//!   `Changed: { of, old, new }` (with the other fields its `Changed` narrows), `old` `None`
+//!   `Changed: { watched, old, new }` (with the other fields its `Changed` narrows), `old` `None`
 //!   the first time. This is the one thing the runtime provides for watching, found by the
 //!   structure of what it takes, never by names.
 //! - **A thing one step ago**: each `EventHandler` (and `Recurrence`) reached from the
@@ -841,9 +841,9 @@ impl App {
         Ok(())
     }
 
-    /// Once everything is handled: each value a thing watches (a `Changed` with `of` narrowed
-    /// among the kinds it takes, `Changed: { of: room.temp }`) that is not what it was the last time it was looked
-    /// at sends `Changed: { of, old, new }` into that thing's `events` (`old` is `None` the
+    /// Once everything is handled: each value a thing watches (a `Changed` with `watched` narrowed
+    /// among the kinds it takes, `Changed: { watched: room.temp }`) that is not what it was the last time it was looked
+    /// at sends `Changed: { watched, old, new }` into that thing's `events` (`old` is `None` the
     /// first time).
     fn watch(&mut self) -> R<()> {
         let n = self.log.len();
@@ -1189,12 +1189,12 @@ pub(crate) fn alternatives(ev: &mut Ev, v: &V) -> R<Vec<V>> {
     })
 }
 
-/// Whether what a thing hears holds a `Changed` with `of` narrowed: a value it watches.
+/// Whether what a thing hears holds a `Changed` with `watched` narrowed: a value it watches.
 pub(crate) fn watches(ev: &mut Ev, hears: &V) -> R<bool> {
     let Some(changed) = library_kind(ev, "Changed") else { return Ok(false) };
     for alt in alternatives(ev, hears)? {
         let V::Struct(a) = &alt else { continue };
-        if !a.has("of") || !a.has("id") {
+        if !a.has("watched") || !a.has("id") {
             continue;
         }
         if let Ok(V::Val(t)) = one_field(ev, &alt, "id").and_then(|x| ev.need(x, sp())) {
@@ -1207,16 +1207,16 @@ pub(crate) fn watches(ev: &mut Ev, hears: &V) -> R<bool> {
 }
 
 /// What a thing hears, as the events its steps are about: each `Changed` it watches a value
-/// with (`Changed: { of: room.temp }`) is a `Changed` whose `of` and `new` are in that value's
+/// with (`Changed: { watched: room.temp }`) is a `Changed` whose `watched` and `new` are in that value's
 /// set, and whose `old` is too or is `None` (the first look), as the runtime makes them. A
 /// step's `Changed` is about the value as it was at that step, not as it is now, so it is not
-/// the `Changed` written, whose `of` is the value now.
+/// the `Changed` written, whose `watched` is the value now.
 pub(crate) fn heard_kinds(ev: &mut Ev, hears: &V) -> R<V> {
     let (Some(changed), Some(&i)) = (library_kind(ev, "Changed"), ev.lib_by_name.get("Changed")) else { return Ok(hears.clone()) };
     let mut out = Vec::new();
     for alt in alternatives(ev, hears)? {
         let watched = match &alt {
-            V::Struct(a) if a.has("of") && a.has("id") => {
+            V::Struct(a) if a.has("watched") && a.has("id") => {
                 matches!(one_field(ev, &alt, "id").and_then(|x| ev.need(x, sp())), Ok(V::Val(t)) if super::ops::same_value(&t, &changed))
             }
             _ => false,
@@ -1229,28 +1229,28 @@ pub(crate) fn heard_kinds(ev: &mut Ev, hears: &V) -> R<V> {
         // asked inside a copy of the thing one step ago, while a walk is built, it is not yet
         // the value)
         let ctx = ev.save();
-        let of = one_field(ev, &alt, "of").and_then(|x| ev.need(x, sp()));
+        let of = one_field(ev, &alt, "watched").and_then(|x| ev.need(x, sp()));
         ev.restore(ctx);
         let of = of?;
         let set = super::forc::set_of_member(&of);
         let none = ev.none_value();
-        let given = struct_of(ev, vec![("of".into(), set.clone()), ("old".into(), V::union(vec![set.clone(), none])), ("new".into(), set)]);
+        let given = struct_of(ev, vec![("watched".into(), set.clone()), ("old".into(), V::union(vec![set.clone(), none])), ("new".into(), set)]);
         let kind = ev.name_value(i)?;
         out.push(ev.meet(kind, given, sp())?);
     }
     Ok(V::union(out))
 }
 
-/// A watch written in a pattern (`c: Changed: { of: too_hot }`, `Changed: { of: hot, new: true
-/// }`), as the set of events its arm takes: the changes of that value. Its `of` names which
+/// A watch written in a pattern (`c: Changed: { watched: too_hot }`, `Changed: { watched: hot, new: true
+/// }`), as the set of events its arm takes: the changes of that value. Its `watched` names which
 /// value is watched (what the value takes, `hearing`) and is no test: a change is about the
 /// value as it was at its step, and the arm takes every change of it the runtime makes (the
 /// other fields it narrows, `new: true`, are tested). `None` when `s` is no watch: a struct
-/// with `of` narrowed that is a `Changed` (`changed`: the pattern before the sets reads the
+/// with `watched` narrowed that is a `Changed` (`changed`: the pattern before the sets reads the
 /// library's `Changed`, else `s` says it is one by its `id`).
 pub(crate) fn watch_in_pattern(ev: &mut Ev, s: &V, changed: bool) -> R<Option<V>> {
     let V::Struct(sv) = s else { return Ok(None) };
-    if !sv.has("of") {
+    if !sv.has("watched") {
         return Ok(None);
     }
     let Some(tag) = library_kind(ev, "Changed") else { return Ok(None) };
@@ -1260,7 +1260,7 @@ pub(crate) fn watch_in_pattern(ev: &mut Ev, s: &V, changed: bool) -> R<Option<V>
             return Ok(None);
         }
     }
-    // (the library's `Changed`, narrowed by what the watch itself narrows but `of`: the fields
+    // (the library's `Changed`, narrowed by what the watch itself narrows but `watched`: the fields
     // its own braces write, not those `Changed` leaves open)
     let Some(&i) = ev.lib_by_name.get("Changed") else { return Ok(None) };
     let kind = ev.name_value(i)?;
@@ -1278,13 +1278,13 @@ pub(crate) fn watch_in_pattern(ev: &mut Ev, s: &V, changed: bool) -> R<Option<V>
             _ => false,
         })
     };
-    // (an `of` the watch leaves as `Changed` has it is no watch)
-    if !written("of") {
+    // (a `watched` the watch leaves as `Changed` has it is no watch)
+    if !written("watched") {
         return Ok(None);
     }
     let mut fields = Vec::new();
     for f in field_order(sv) {
-        if f == "of" || f == "id" || !written(&f) {
+        if f == "watched" || f == "id" || !written(&f) {
             continue;
         }
         let x = one_field(ev, s, &f)?;
@@ -1310,7 +1310,7 @@ pub(crate) fn library_kind(ev: &mut Ev, name: &str) -> Option<Value> {
 }
 
 /// The `Changed`s the values watched send (`App::watch`): for each thing that handles events
-/// and has an input, each `Changed` among the kinds it takes whose `of` is a value, when that
+/// and has an input, each `Changed` among the kinds it takes whose `watched` is a value, when that
 /// value is not what it was the last time (`watched`; the first time, `old` is `None`).
 fn changes(
     ev: &mut Ev,
@@ -1332,21 +1332,21 @@ fn changes(
         let hears = ev.hearing(sv)?;
         for alt in alternatives(ev, &hears)? {
             let V::Struct(a) = &alt else { continue };
-            if !a.has("of") || !a.has("id") {
+            if !a.has("watched") || !a.has("id") {
                 continue;
             }
             match one_field(ev, &alt, "id").and_then(|x| ev.need(x, sp())) {
                 Ok(V::Val(t)) if super::ops::same_value(&t, &changed) => {}
                 _ => continue,
             }
-            // a value not narrowed (`of` left as any value) is no value to watch
-            let Ok(of) = one_field(ev, &alt, "of") else { continue };
+            // a value not narrowed (`watched` left as any value) is no value to watch
+            let Ok(of) = one_field(ev, &alt, "watched") else { continue };
             let Ok(new) = data_of(ev, of, 1) else { continue };
             // the other fields it is narrowed by say which watch it is (`at` of a page's
             // part), and go with what it hears
             let mut extra = Vec::new();
             for f in field_order(a) {
-                if ["id", "of", "old", "new"].contains(&f.as_str()) {
+                if ["id", "watched", "old", "new"].contains(&f.as_str()) {
                     continue;
                 }
                 let Ok(x) = one_field(ev, &alt, &f) else { continue };
@@ -1366,7 +1366,7 @@ fn changes(
             }
             let mut fields = vec![("id".to_string(), Data::Id(changed.clone()))];
             fields.extend(extra);
-            fields.push(("of".into(), new.clone()));
+            fields.push(("watched".into(), new.clone()));
             fields.push(("old".into(), old.unwrap_or_else(|| Data::Id(none.clone()))));
             fields.push(("new".into(), new));
             out.push(Entry { place: None, from: None, reply_to: None, event: Data::Struct(fields), target, line: None });
@@ -1805,7 +1805,7 @@ fn value_of_data(ev: &mut Ev, d: &Data) -> V {
             V::List(Rc::new(super::val::ListV { items, tail: None }))
         }
         Data::Struct(fs) => {
-            // (equal parts are one value: a `Changed`'s `of` and `new`)
+            // (equal parts are one value: a `Changed`'s `watched` and `new`)
             let mut fields: Vec<(String, V)> = Vec::with_capacity(fs.len());
             for (i, (n, x)) in fs.iter().enumerate() {
                 let same = fs[..i].iter().position(|(_, y)| y == x).map(|j| fields[j].1.clone());

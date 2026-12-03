@@ -21,7 +21,7 @@ A struct is walked only this way: `for p in point` does not build (`E-WALK`). Ov
 the same text `x: P` is the member `x` narrowed by `P`; a list of pairs is taken apart with
 `[a, b]`.
 
-A struct read as a map, its names and values, is its data: `(data: { of: point }).value` is
+A struct read as a map, its names and values, is its data: `(data: { struct: point }).value` is
 its `[name, value]` pairs but for what every struct has (`self`), what is notation (`repr`)
 and how it is built (`build`). A walk of the struct itself would give `self` too, and a
 struct written from it would say its `self` is something else, which no struct is. A `for`
@@ -29,7 +29,7 @@ in braces writes a field for each member, written as a field is, `name: value`; 
 before `:` is read, not written (without `for`, `{ k: … }` is the field called `k`):
 
 ```graph
-twice: { k: v * 2 for [k, v] in (data: { of: point }).value };  // { x: 6, y: 8 }
+twice: { k: v * 2 for [k, v] in (data: { struct: point }).value };  // { x: 6, y: 8 }
 ```
 
 A container of yours keeps what it holds in a list, an ordinary field. Walking the container

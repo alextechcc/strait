@@ -22,7 +22,7 @@
 //!   is the handed-in event there); what it sends goes where its
 //!   `to` says (N4): into an input, which is that input's arm written in place, or outside, an
 //!   `Out`; a `to` chosen at run time is a `match` on the `Entity`.
-//! - **The watches** (N7): a handler that hears `Changed: { of: v }` is handed the change at
+//! - **The watches** (N7): a handler that hears `Changed: { watched: v }` is handed the change at
 //!   the end of `handle`, when `v` worked out now is not what it was at the start of the run
 //!   (read from what is kept: nothing is stored for it).
 //! - **`new()`** does the first look with every value known when compiling, so what it sends
@@ -995,13 +995,13 @@ impl<'a> Model<'a> {
         parts
     }
 
-    /// Whether a part of what a handler takes is a narrowing of `Changed` (`Changed: { of: room.temp }`):
+    /// Whether a part of what a handler takes is a narrowing of `Changed` (`Changed: { watched: room.temp }`):
     /// what the program delivers to itself when a watched value changes, never handed in.
     fn is_changed(&self, e: &ast::Expr) -> bool {
         self.lit_changed != 0 && self.chain_has(e, self.lit_changed, false, 0)
     }
 
-    /// The values a handler watches: the `of` of each `Changed` among what it takes.
+    /// The values a handler watches: the `watched` of each `Changed` among what it takes.
     fn watched(&self, takes: &'a ast::Expr) -> Vec<&'a ast::Expr> {
         let mut parts = Vec::new();
         flatten_either(takes, &mut parts);
@@ -1013,9 +1013,9 @@ impl<'a> Model<'a> {
                 if let ast::ExprKind::Struct { entries } = &x.kind {
                     for en in entries {
                         if let ast::Entry::Statement(st) = en {
-                            // (a value watched in two arms, `Changed: { of: x, new: Open }` and
+                            // (a value watched in two arms, `Changed: { watched: x, new: Open }` and
                             // `… new: Closed`, is watched once)
-                            if st.left.as_name().is_some_and(|n| n.name == "of") && !out.iter().any(|o: &&ast::Expr| same_expr(o, &st.right)) {
+                            if st.left.as_name().is_some_and(|n| n.name == "watched") && !out.iter().any(|o: &&ast::Expr| same_expr(o, &st.right)) {
                                 out.push(&st.right);
                             }
                         }
@@ -1539,7 +1539,7 @@ struct Input<'a> {
     var: RefCell<Option<String>>,
     /// An event went into it at `Start`: it is never empty after.
     started: Cell<bool>,
-    /// The values whose changes its handler hears (`Changed: { of: … }` among what it takes).
+    /// The values whose changes its handler hears (`Changed: { watched: … }` among what it takes).
     watches: Vec<(&'a ast::Expr, Env<'a>)>,
     /// A thing made while running (`rows`): its input is the row's, by its key.
     rows: Option<usize>,
@@ -1671,7 +1671,7 @@ struct L<'a> {
     /// newest first; `event` the first).
     answering: RefCell<Vec<(usize, V<'a>)>>,
     /// The value watched whose change is being delivered (`watches`), innermost last: an
-    /// arm's `Changed: { of: v }` takes the change of that value, and only of it.
+    /// arm's `Changed: { watched: v }` takes the change of that value, and only of it.
     watching: RefCell<Vec<&'a ast::Expr>>,
     /// The inputs an event is being delivered into, outermost first: an event sent into one of
     /// them again goes around a cycle (`left` answers `right`, which answers `left`).
@@ -3306,9 +3306,9 @@ impl<'a> L<'a> {
                 for en in entries {
                     let ast::Entry::Statement(st) = en else { return not_built("this pattern on an event") };
                     let Some(f) = st.left.as_name() else { return not_built("this pattern on an event") };
-                    // `of` of a change being delivered: the arm names the value watched, and
-                    // takes the change of that value only (`of` is that value now)
-                    if f.name == "of" && Some(ev.kind) == self.m.changed && !ev.fields.iter().any(|(n, _)| n == "of") {
+                    // `watched` of a change being delivered: the arm names the value watched, and
+                    // takes the change of that value only (`watched` is that value now)
+                    if f.name == "watched" && Some(ev.kind) == self.m.changed && !ev.fields.iter().any(|(n, _)| n == "watched") {
                         let watched = self.watching.borrow().last().copied();
                         if let Some(w) = watched {
                             if same_expr(w, &st.right) {
@@ -3590,8 +3590,8 @@ impl<'a> L<'a> {
 
     /// Matches a value on arms: known when compiling, or a Rust `match`.
     fn eval_match(&self, s: V<'a>, arms: &'a [ast::Arm], env: &Env<'a>) -> R<V<'a>> {
-        // a match on a value a match chooses: each of its values matched (`match of { "" => "",
-        // _ => f" {of}" }` on `match left { 0 => "a", _ => "b" }`), chosen by the same `match`
+        // a match on a value a match chooses: each of its values matched (`match words { "" => "",
+        // _ => f" {words}" }` on `match left { 0 => "a", _ => "b" }`), chosen by the same `match`
         if let V::Cases(c) = &s {
             if c.arms.iter().all(|(_, v)| v.known()) {
                 let mut out = Vec::new();
@@ -6365,7 +6365,7 @@ impl<'a> L<'a> {
         out
     }
 
-    /// The values handlers watch (`Changed: { of: v }`), looked at once an event and all it
+    /// The values handlers watch (`Changed: { watched: v }`), looked at once an event and all it
     /// caused are handled: each worked out now and as it was at the start of `handle` (from what
     /// is kept: nothing is stored for it), and when they differ the change goes straight into
     /// the handler, one arm per value it can now be where that is a choice of a few. At the

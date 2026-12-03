@@ -73,18 +73,18 @@ intersection: {
     },
 };
 
-/// `of` minus `cut`, in up to four disjoint rectangles.
+/// `rect` minus `cut`, in up to four disjoint rectangles.
 subtract: {
-    of:  Rect,
-    cut: Rect,
-    pieces: match (intersection: { a: of, b: cut }).value {
-        None => [of],
+    rect: Rect,
+    cut:  Rect,
+    pieces: match (intersection: { a: rect, b: cut }).value {
+        None => [rect],
         hit: Rect => [
             piece for piece in [
-                { ..of, bottom: hit.top },
-                { ..of, top: hit.bottom },
-                { ..of, right: hit.left, top: hit.top, bottom: hit.bottom },
-                { ..of, left: hit.right, top: hit.top, bottom: hit.bottom },
+                { ..rect, bottom: hit.top },
+                { ..rect, top: hit.bottom },
+                { ..rect, right: hit.left, top: hit.top, bottom: hit.bottom },
+                { ..rect, left: hit.right, top: hit.top, bottom: hit.bottom },
             ],
             keep in match piece.left < piece.right and piece.top < piece.bottom {
                 true  => [piece],
@@ -101,7 +101,7 @@ uncovered: {
     pieces: List: match covered {
         [] => [area],
         [earlier, ..rest] => [
-            piece for remaining in (subtract: { of: area, cut: earlier }).pieces,
+            piece for remaining in (subtract: { rect: area, cut: earlier }).pieces,
             piece in (uncovered: { area: remaining, covered: rest }).pieces,
         ],
     },
@@ -258,7 +258,7 @@ Screen: EventHandler: {
     },
     send: match event {
         _: Repaint => whole,
-        change: Changed: { of: items } => match change.old {
+        change: Changed: { watched: items } => match change.old {
             None => whole,
             before: List => match (damage: {
                 before,

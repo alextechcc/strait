@@ -26,8 +26,8 @@ extern Alerts;
 
 //! ## Rust's work
 //!
-//! A Rust `fn` is used like any struct with a computed field: give it `of`, the list of
-//! what it takes, and read `value`.
+//! A Rust `fn` is used like any struct with a computed field: give it `inputs`, the list
+//! of what it takes, and read `value`.
 
 extern summarize: fn ([Order; _], Rates) => Totals;
 extern render_table: fn (Totals, Style) => Table;
@@ -44,8 +44,8 @@ report: {
     orders: [Order; _],
     rates:  Rates,
     style:  Style,
-    totals: (summarize: { of: [orders, rates] }).value,
-    table:  (render_table: { of: [totals, style] }).value,
-    alerts: (find_alerts: { of: [totals] }).value,
+    totals: (summarize: { inputs: [orders, rates] }).value,
+    table:  (render_table: { inputs: [totals, style] }).value,
+    alerts: (find_alerts: { inputs: [totals] }).value,
 };
 report.build.visible: true;

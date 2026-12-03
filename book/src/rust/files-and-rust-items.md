@@ -19,8 +19,8 @@ How a program is split into files and uses Rust's items, and what Rust sees of i
   file ([A tuning file](what-the-compiler-makes.md#a-tuning-file)), and how the root reads
   the program with its own.
 - `extern name: fn (A, B) => C = rust::path;` names a Rust function. In the language it
-  is a struct with one field to give, `of`, and one to read, `value`:
-  `(name: { of: [a, b] }).value`.
+  is a struct with one field to give, `inputs`, and one to read, `value`:
+  `(name: { inputs: [a, b] }).value`.
 - `extern Name = rust::Path;` names a Rust type that the program does not define. Its
   values can be carried and given to Rust, but not looked inside.
 - `name.build.visible: true;` makes a name of the program visible to Rust, and

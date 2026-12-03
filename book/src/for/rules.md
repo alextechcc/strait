@@ -22,7 +22,7 @@ about one name meet: a rule's set and what it is may be said apart (`fib[n: Nat]
 `fib[n: Nat]: match n { … };`), and two statements about one key must agree.
 
 A walk inside the brackets gives keys, one for each member walked: `by_name[p.name for p in
-people]: p.age;` and `doubled[k for [k, v] in (data: { of: prices }).value]: v * 2;` write a member for each
+people]: p.age;` and `doubled[k for [k, v] in (data: { struct: prices }).value]: v * 2;` write a member for each
 ([Walking with for](README.md)).
 
 **`:` narrows the fields that are there.** `Deep: { a: 6, b: { c: 7 } }` has the fields `a`

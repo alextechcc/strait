@@ -38,7 +38,7 @@ Init: { id };
 /// A thing that handles events. What it takes is said once, where it is used: the kinds the
 /// arms of its `match event`s name (`match event { Init => 0, Click => state.count + 1, Reset
 /// => 0 }` takes `Click` and `Reset`; a pattern that narrows a kind, `k: KeyDown: { key:
-/// "Enter" }`, takes only those; `c: Changed: { of: too_hot }` watches `too_hot`). A bare name
+/// "Enter" }`, takes only those; `c: Changed: { watched: too_hot }` watches `too_hot`). A bare name
 /// there is read, never made: one that names no kind of event does not build. A thing that
 /// reads its events without matching them says them as the set of its `events` instead
 /// (`events: [Click; _]`), and one that steps over another list narrows `events` to it
@@ -126,14 +126,14 @@ EventHandler: {
 
 // ---- watching a value
 
-/// A value that changed: the kind a thing takes to watch a value, by narrowing `of` in an arm
-/// of its `match event` (`c: Changed: { of: room.temp } => …`). The runtime looks at each
-/// value so watched once an event and everything it caused are handled, and when it is not
-/// what it was the last time it looked, it adds `Changed: { of, old, new }` to the `events` of
-/// the thing that watches it (`old` is `None` the first time it looks). Which changes matter
-/// are the arms' patterns (`match event { Changed: { of: too_hot, new: true } => TooHot, _ =>
-/// None }`).
-Changed: { id, of: _, old: _, new: _ };
+/// A value that changed: the kind a thing takes to watch a value, by narrowing `watched` in an arm
+/// of its `match event` (`c: Changed: { watched: room.temp } => …`). The runtime looks at
+/// each value so watched once an event and everything it caused are handled, and when it
+/// is not what it was the last time it looked, it adds `Changed: { watched, old, new }`
+/// to the `events` of the thing that watches it (`old` is `None` the first time it
+/// looks). Which changes matter are the arms' patterns (`match event { Changed: {
+/// watched: too_hot, new: true } => TooHot, _ => None }`).
+Changed: { id, watched: _, old: _, new: _ };
 
 // ---- rates: which members of a list pass, as lists of their own
 

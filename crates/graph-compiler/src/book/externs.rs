@@ -1,8 +1,8 @@
 //! `extern` items as the evaluator sees them (book section 12, "Files and Rust items").
 //!
-//! - `extern name: fn (A, B) => C = path;` is a struct with one field to give, `of`, and one
-//!   to read, `value`: `{ of: [A, B], value: C }`, whose `value` is the Rust function applied
-//!   to `of` as the program runs (`Term::Extern`). It is never worked out when compiling: the
+//! - `extern name: fn (A, B) => C = path;` is a struct with one field to give, `inputs`, and one
+//!   to read, `value`: `{ inputs: [A, B], value: C }`, whose `value` is the Rust function applied
+//!   to `inputs` as the program runs (`Term::Extern`). It is never worked out when compiling: the
 //!   compiler does not run Rust.
 //! - `extern Name;` or `extern Name = path;` for a name with no definition in the program: the
 //!   set of the values of that Rust type. They can be carried and given to Rust, but not looked
@@ -82,7 +82,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
             span: e.name.span,
             edge: None,
         });
-        // `{ of: [A, B], value: C }`, kept with the program's items
+        // `{ inputs: [A, B], value: C }`, kept with the program's items
         let name = |n: &str| ast::Name {
             name: graph_syntax::book::Sym::from(n.to_string()),
             span: sp,
@@ -102,7 +102,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
             kind: ast::ExprKind::Struct {
                 entries: vec![
                     stmt(
-                        "of",
+                        "inputs",
                         ast::Expr {
                             kind: ast::ExprKind::List {
                                 items: e.inputs.clone(),
@@ -149,7 +149,7 @@ impl Ev {
         }))
     }
 
-    /// The `value` of a Rust function's struct: the function applied to `of`, as the program
+    /// The `value` of a Rust function's struct: the function applied to `inputs`, as the program
     /// runs.
     pub fn extern_value(&mut self, i: usize, sv: &Rc<StructV>, span: Span) -> R<V> {
         let name = self.cx.extern_fns[i].name.clone();
@@ -160,14 +160,14 @@ impl Ev {
         let Some(out) = out else {
             return unsupported(span, "this `extern` function");
         };
-        let of = self.field(sv, "of", span)?;
+        let of = self.field(sv, "inputs", span)?;
         let of = self.need(of, span)?;
         let items = match &of {
             V::List(l) if l.tail.is_none() => l.items.clone(),
             _ => {
                 return unsupported(
                     span,
-                    "`of` of a Rust function that is not a list written out",
+                    "`inputs` of a Rust function that is not a list written out",
                 )
             }
         };

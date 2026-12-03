@@ -62,7 +62,7 @@ and outputs); nothing else is generated.
   (`Count::new(v)`); a condition over several inputs makes `new` and `update` return a
   `Result`. Kept fields are named in `next`, and `step()` moves to the next instant.
 - `extern name: fn (A, B) => C = path;` names a Rust function; in the language it is a
-  struct with `of` and `value`.
+  struct with `inputs` and `value`.
 
 What cannot be given a Rust item (an output with no Rust form, or one that may be empty) is
 left out, with the reason in the expansion's `__graph_notes`; a program that does not build

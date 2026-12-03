@@ -14,7 +14,8 @@ A set's name completes "x is …": `x is Int32`, `r is Range`, `t is Checked`, `
 So a set is named with a noun (`Range`, `Token`, `Element`) or with an adjective or past
 participle (`Checked`, `Stateful`, `Keyed`, `Shown`), never with a verb (`Check`,
 `Memoize`) or a preposition alone. A field is named for what it holds (`valid_if`, `count`,
-`rows`).
+`rows`, `base`, `watched`), never with a word that only says it is what the struct is about
+(`of`).
 
 ## Lines
 
@@ -62,7 +63,7 @@ participle (`Checked`, `Stateful`, `Keyed`, `Shown`), never with a verb (`Check`
 
   ```graph
   written: (join: {
-      parts: [(html_part: { of: one, at: place }).html for one in many],
+      parts: [(html_part: { part: one, at: place }).html for one in many],
       by:    ", ",
   }).text;
   ```

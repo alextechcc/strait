@@ -3,7 +3,7 @@
 //! `value` of that type; `json` writes any value as JSON.
 //!
 //! ```
-//! (json: { of: { a: 1, b: ["x", true] } }).text
+//! (json: { written: { a: 1, b: ["x", true] } }).text
 //! squares: { ..line_plot, x: [0, 1, 2], y: [0, 1, 4], title: "Squares" };
 //! squares.content_type
 //! ```
@@ -31,12 +31,13 @@ Markdown: { content_type: "text/markdown", value: Str };
 Svg:      { content_type: "image/svg+xml", value: Str };
 
 // ---- JSON ------------------------------------------------------------------------------
-// `(json: { of: v }).text` is `v` as JSON: a text, a number, a Bool, a list, or a struct
-// (its data fields, section 10, in the order of `fields`, each under its name as it is
-// spelt). An id is `null`. A number that is not whole is written as the float nearest to it.
+// `(json: { written: v }).text` is `v` as JSON: a text, a number, a Bool, a list, or a
+// struct (its data fields, section 10, in the order of `fields`, each under its name as
+// it is spelt). An id is `null`. A number that is not whole is written as the float
+// nearest to it.
 
-json_text: { of: Str,
-    back:    (replace: { text: of,      this: "\\", with: "\\\\" }).text_after,
+json_text: { words: Str,
+    back:    (replace: { text: words,   this: "\\", with: "\\\\" }).text_after,
     quote:   (replace: { text: back,    this: "\"", with: "\\\"" }).text_after,
     line:    (replace: { text: quote,   this: "\n", with: "\\n" }).text_after,
     tab:     (replace: { text: line,    this: "\t", with: "\\t" }).text_after,
@@ -47,28 +48,28 @@ json_text: { of: Str,
 
 json_pair: { key: Str, held: _,
     // (a quoted name may hold what a text escapes: `"say \"hi\""`)
-    text: f"{(json_text: { of: key }).text}:{(json: { of: held }).text}",
+    text: f"{(json_text: { words: key }).text}:{(json: { written: held }).text}",
 };
 json_list: { members: List,
     inside: (join: {
-        parts: [(json: { of: member }).text for member in members],
+        parts: [(json: { written: member }).text for member in members],
         by:    ",",
     }).text,
     text: f"[{inside}]",
 };
-json_struct: { of: {},
+json_struct: { record: {},
     inside: (join: {
         parts: [
-            (json_pair: { key, held }).text for [key, held] in (data: { of }).value
+            (json_pair: { key, held }).text for [key, held] in (data: { struct: record }).value
         ],
         by:    ",",
     }).text,
     text: f"{{{inside}}}",
 };
 
-json: { of: _,
-    text: match of {
-        words: Str      => (json_text: { of: words }).text,
+json: { written: _,
+    text: match written {
+        words: Str      => (json_text: { words }).text,
         flag: Bool      => f"{flag}",
         exact: Rational => match exact {
             whole: Int => f"{whole}",
@@ -77,7 +78,7 @@ json: { of: _,
         real: (F64 | F32) => f"{real}",
         members: List   => (json_list: { members }).text,
         rest => match rest {
-            record: {} => (json_struct: { of: record }).text,
+            record: {} => (json_struct: { record }).text,
             _           => "null",
         },
     },
@@ -94,12 +95,12 @@ json: { of: _,
 
 Plot: { spec: {},
     content_type: "application/vnd.vegalite.v5+json",
-    value:        (json: { of: spec }).text,
+    value:        (json: { written: spec }).text,
 };
 
 /// How Vega-Lite reads a list: numbers along a scale, texts as names.
-measure: { of: List,
-    type: match of is [Str; _] { true => "nominal", false => "quantitative" },
+measure: { column: List,
+    type: match column is [Str; _] { true => "nominal", false => "quantitative" },
 };
 
 /// `y` against `x`, two lists as long as each other: a line. Copy it and write the fields
@@ -130,12 +131,12 @@ line_plot: {
         ] },
         encoding: {
             // (`^x` is the list: inside `encoding`, `x` is its own field)
-            x: { field: "x", type: (measure: { of: ^x }).type, title: x_title },
-            y: { field: "y", type: (measure: { of: ^y }).type, title: y_title },
+            x: { field: "x", type: (measure: { column: ^x }).type, title: x_title },
+            y: { field: "y", type: (measure: { column: ^y }).type, title: y_title },
         },
     },
     content_type: "application/vnd.vegalite.v5+json",
-    value: (json: { of: spec }).text,
+    value: (json: { written: spec }).text,
 };
 /// The same with bars (`x` is usually names), and with a point for each pair.
 bar_plot:     { ..line_plot, mark: "bar" };
@@ -159,5 +160,5 @@ histogram: {
         },
     },
     content_type: "application/vnd.vegalite.v5+json",
-    value: (json: { of: spec }).text,
+    value: (json: { written: spec }).text,
 };

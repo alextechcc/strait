@@ -81,7 +81,7 @@ mod slow {
             html("", "input: { type: \"checkbox\", checked: true, disabled: false }"),
             "<input checked type=\"checkbox\">"
         );
-        assert_eq!(show("", "(attr_name: { of: \"aria_label\" }).name"), "\"aria-label\"");
+        assert_eq!(show("", "(attr_name: { field: \"aria_label\" }).name"), "\"aria-label\"");
     }
 
     #[test]
@@ -246,7 +246,7 @@ mod slow {
     #[ignore = "slow: the full tier"]
     fn esc_writes_what_the_rust_side_writes() {
         for text in ["plain", "a: b", "<b>bold</b>", "say \"hi\"", "&amp;", "1 < 2 > 0"] {
-            let out = show("", &format!("(esc: {{ of: {text:?} }}).html"));
+            let out = show("", &format!("(esc: {{ text: {text:?} }}).html"));
             let mut rust = String::new();
             graph_html::escape(text, &mut rust);
             assert_eq!(out, format!("{rust:?}"), "{text}");

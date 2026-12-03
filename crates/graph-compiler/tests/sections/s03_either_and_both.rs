@@ -131,16 +131,16 @@ fn the_braces_that_give_a_type_its_fields_are_data() {
 #[test]
 fn the_laws_of_sets_that_meet_and_join() {
     for s in ["spans", "spans_apart", "classes"] {
-        shows(&format!("r: (holds: {{ of: {s} }}).broken;"), "r", "[]");
+        shows(&format!("r: (holds: {{ structure: {s} }}).broken;"), "r", "[]");
     }
     // a `both` that keeps its left side is not commutative, nor exact
     let bad = "Bad: { lo: Rational, hi: Rational, has: { x: Rational, value: lo <= x and x <= hi },\n\
                both: { left: _, right: _, value: match [left, right] { [a: Bad, b: Bad] => a, _ => never } } };\n\
                bads: MeetSemilattice: { has: { x: _, value: x is Bad },\n\
                samples: [Bad: { lo: 0, hi: 5 }, Bad: { lo: 3, hi: 9 }], points: [0, 4, 8] };\n";
-    shows(&format!("{bad}r: (holds: {{ of: bads }}).broken;"), "r", "[\"both_commutative\", \"both_exact\"]");
+    shows(&format!("{bad}r: (holds: {{ structure: bads }}).broken;"), "r", "[\"both_commutative\", \"both_exact\"]");
     // as for the other families, a program that says so does not build
-    does_not_build(&format!("{bad}lawful: true: (holds: {{ of: bads }}).value;"));
+    does_not_build(&format!("{bad}lawful: true: (holds: {{ structure: bads }}).value;"));
 }
 
 /// `== S` holds the set `S` itself as one value (OPEN_QUESTIONS 1 (a)): a struct given it is

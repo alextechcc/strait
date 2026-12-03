@@ -389,8 +389,8 @@ mod rust_items {
         extern hypot: fn (F64, F64) => F64 = crate::book_rust::hypot;
         extern Token = crate::book_rust::Token;
         extern token_id: fn (Token) => Int32 = crate::book_rust::token_id;
-        tri: { a: F64, b: F64, c: (hypot: { of: [a, b] }).value };
-        held: { t: Token, same: t, id: (token_id: { of: [t] }).value };
+        tri: { a: F64, b: F64, c: (hypot: { inputs: [a, b] }).value };
+        held: { t: Token, same: t, id: (token_id: { inputs: [t] }).value };
         held.build.visible: true;
         tri.build.visible: true;
     }
@@ -611,7 +611,7 @@ mod edge {
     graph::graph! {
         extern evens: fn (Int32) => [Int32; _] = crate::book_rust::evens;
         extern total: fn ([Int32; _]) => Int64 = crate::book_rust::total;
-        e: { n: Int32, xs: (evens: { of: [n] }).value, k: xs.len, t: (total: { of: [xs] }).value };
+        e: { n: Int32, xs: (evens: { inputs: [n] }).value, k: xs.len, t: (total: { inputs: [xs] }).value };
         e.build.visible: true;
     }
 }

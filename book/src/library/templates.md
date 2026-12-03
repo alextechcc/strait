@@ -19,7 +19,7 @@ Html: {
         with: [
             match one {
                 number: Number | F64 | F32 => number,
-                _ => (html_part: { of: one }).html,
+                _ => (html_part: { part: one }).html,
             }
             for one in values
         ],

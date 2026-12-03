@@ -94,7 +94,7 @@ impl Ev {
             pattern = inner;
         }
         self.never_matches(pattern, &s, &sets, p, env, arm)?;
-        // a watch (`Changed: { of: too_hot }`): the changes of that value, `of` naming which
+        // a watch (`Changed: { watched: too_hot }`): the changes of that value, `watched` naming which
         let reads_changed = match &pattern.kind {
             P::Name(n) => may_be_watch(&s) && self.lib_by_name.get("Changed").is_some() && self.pattern_reads(&n.name, env)? && self.names_changed(n, env),
             _ => false,
@@ -135,7 +135,7 @@ impl Ev {
     }
 
     /// Whether the name `n`, read in a pattern, is the library's `Changed` (the kind a watch
-    /// is made of: `Changed: { of: too_hot }`).
+    /// is made of: `Changed: { watched: too_hot }`).
     fn names_changed(&mut self, n: &ast::Name, env: &Env) -> bool {
         let Some(&i) = self.lib_by_name.get("Changed") else { return false };
         let (Ok(a), Ok(b)) = (self.lookup(n, env), self.name_value(i)) else { return false };
@@ -2108,12 +2108,12 @@ impl Ev {
     }
 }
 
-/// Whether a set a pattern writes may be a watch (`Changed: { of: too_hot }`), or a list of
-/// them (`in parts`): a struct that has `of`. (Asked first, so that the patterns that are not
+/// Whether a set a pattern writes may be a watch (`Changed: { watched: too_hot }`), or a list of
+/// them (`in parts`): a struct that has `watched`. (Asked first, so that the patterns that are not
 /// pay nothing.)
 fn may_be_watch(v: &V) -> bool {
     match v {
-        V::Struct(sv) => sv.has("of"),
+        V::Struct(sv) => sv.has("watched"),
         V::Union(xs) => xs.iter().any(may_be_watch),
         V::Listed(l) => may_be_watch(&l.members) || matches!(l.members, V::Any),
         _ => false,

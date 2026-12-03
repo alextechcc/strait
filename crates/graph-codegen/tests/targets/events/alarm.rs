@@ -1,7 +1,7 @@
 //! Target: a room's alarm and a door's log, over values' changes (the events design of
 //! 2026-11-28). Hand-written first; the generator is to be changed to match.
 //!
-//! - **A handler that hears `Changed: { of: v }` stores nothing of `v`**: the value before
+//! - **A handler that hears `Changed: { watched: v }` stores nothing of `v`**: the value before
 //!   the event is worked out at the start of the arm that can change it (from what is kept:
 //!   `room.value` before the step, `front_door.status`), compared after, and the change goes
 //!   straight into the handler's update. `room.value > 30` and `room.value <= 30` are two
@@ -52,14 +52,14 @@ TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
 hot_alert: EventHandler: { id,
-    send: match event { Changed: { of: room.value > 30, new: true } => TooHot: { to: pager }, _ => None } };
+    send: match event { Changed: { watched: room.value > 30, new: true } => TooHot: { to: pager }, _ => None } };
 cooled:    EventHandler: { id,
-    send: match event { Changed: { of: room.value <= 30, new: true } => Cooled: { to: pager }, _ => None } };
+    send: match event { Changed: { watched: room.value <= 30, new: true } => Cooled: { to: pager }, _ => None } };
 
 DoorMoved: { id, old: Closed | Open | Locked | None, new: Closed | Open | Locked };
 notices:   [DoorMoved; _];
 door_log:  EventHandler: { id,
-    send: match event { c: Changed: { of: front_door.status } => DoorMoved: { to: notices, old: c.old, new: c.new }, Init => None } };
+    send: match event { c: Changed: { watched: front_door.status } => DoorMoved: { to: notices, old: c.old, new: c.new }, Init => None } };
 log:       { moves: notices[0..100] };
 "#;
 

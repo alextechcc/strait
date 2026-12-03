@@ -162,14 +162,14 @@ fn a_set_a_map_is_made_from_is_no_input() {
     assert_eq!(field(&input(&f, "comments")["ui"]["item"], "author")["pattern"], "u[0-9]+");
 }
 
-/// A pick of one of the ids a map has now (`selected: in (data: { of: users }).names`, the
+/// A pick of one of the ids a map has now (`selected: in (data: { struct: users }).names`, the
 /// reactive page's): before the users are given it is typed as an id; once they are, a
 /// dropdown of their ids that follows them; an id no longer among them is refused, not changed.
 #[test]
 fn a_pick_of_the_names_a_map_has_now_follows_the_map() {
     let app = app();
     let program = "UserId: Str: r\"u[0-9]+\";\nusers: { who: name for [who, name] in [[UserId, Str]; _] }: {};\n\
-                   selected: in (data: { of: users }).names;\ncomments: [{ author: in (data: { of: users }).names, words: Str }; _];\n\
+                   selected: in (data: { struct: users }).names;\ncomments: [{ author: in (data: { struct: users }).names, words: Str }; _];\n\
                    shown: (get: { from: users, at: selected }).value;\ncount: comments.len;\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
@@ -276,7 +276,7 @@ const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count
 /// A program on events (DESIGN_EVENTS.md): a thing that handles its `Add`s, a topic Rust
 /// hands readings into, a thing that watches a value (`Changed`) and sends to a topic of the
 /// program's own.
-const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { events: [Add; _], total: events.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, send: match event { c: Changed: { of: acc.total } => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
+const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { events: [Add; _], total: events.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, send: match event { c: Changed: { watched: acc.total } => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
 
 /// The Events pane's kinds come from the runtime's inputs: each kind with the input it goes
 /// into first (its `to`), and the kinds only the program sends to itself told apart.

@@ -143,12 +143,12 @@ measured: EventHandler: {
 limit_log: EventHandler: {
     id,
     send: match event {
-        Changed: { of: monitor.smooth > limit, new: true } => Log: {
+        Changed: { watched: monitor.smooth > limit, new: true } => Log: {
             to:      console,
             level:   "warn",
             message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
         },
-        Changed: { of: monitor.smooth > limit, new: false } => Log: {
+        Changed: { watched: monitor.smooth > limit, new: false } => Log: {
             to:      console,
             level:   "info",
             message: "pressure is below the limit",

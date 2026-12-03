@@ -1,6 +1,6 @@
 //! Operators read from the prelude's tables (book section 9; OPEN_QUESTIONS 139, option C):
 //! `a * b` is `operators.mul[{ left: a, right: b }]`, the member of the table `mul` at the
-//! pair, and `-x` is `operators.neg[{ of: x }]`; `==` reads `operators.eq`, and `< <= > >=` read
+//! pair, and `-x` is `operators.neg[{ right: x }]`; `==` reads `operators.eq`, and `< <= > >=` read
 //! `operators.cmp`. A table is a struct of rules, each about a set of pairs; a file adds rules
 //! with a statement about the table (`operators.mul: { … }`, a piece of the prelude's
 //! `operators`, `eval.rs`, `compute_def`).
@@ -213,11 +213,11 @@ impl Ev {
         Err(e)
     }
 
-    /// `{ of: x }`: the key of `operators.neg` (a struct, so that a text is never read as a
+    /// `{ right: x }`: the key of `operators.neg` (a struct, so that a text is never read as a
     /// field's name, as `x["name"]` is)
     fn of_key(&self, x: &V) -> V {
         V::Struct(StructV::new(
-            vec![Piece::Given { name: "of".into(), val: x.clone() }],
+            vec![Piece::Given { name: "right".into(), val: x.clone() }],
             None,
             &self.made,
         ))
@@ -714,7 +714,7 @@ impl Ev {
 
     // ------------------------------------------------------------------ -x
 
-    /// `-x` (section 9): the member of the table `operators.neg` at `{ of: x }` (OPEN_QUESTIONS 139,
+    /// `-x` (section 9): the member of the table `operators.neg` at `{ right: x }` (OPEN_QUESTIONS 139,
     /// option C). The rule for a number is the language's own: the number times -1.
     pub fn negate(&mut self, v: V, span: Span) -> R<V> {
         let v = self.need(v, span)?;

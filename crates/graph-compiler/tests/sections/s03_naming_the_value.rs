@@ -49,7 +49,7 @@ fn self_is_a_member_every_struct_has() {
     shows("v: every_struct;", "v", "[\"self\"]");
     shows("v: [k for [k, _] in {}];", "v", "[\"self\"]");
     // the data of a struct leaves it out
-    shows("v: (data: { of: { x: 1, y: 2 } }).value;", "v", "[[\"x\", 1], [\"y\", 2]]");
+    shows("v: (data: { struct: { x: 1, y: 2 } }).value;", "v", "[[\"x\", 1], [\"y\", 2]]");
     // said of a struct, it is the struct: `{ self: 3 }` is empty
     does_not_build("p: { self: 3 };");
     // outside every braces there is no `self`
@@ -67,8 +67,8 @@ fn self_is_the_same_value_however_it_is_reached() {
 #[test]
 fn self_is_given_to_another_struct() {
     // in the braces handed to `double`, `self` is that struct: the value around is `^self`
-    let src = "double: { of: { x: Int32 }, value: of.x * 2 };\n\
-               P: { x: Int32, twice: (double: { of: ^self }).value };\n";
+    let src = "double: { point: { x: Int32 }, value: point.x * 2 };\n\
+               P: { x: Int32, twice: (double: { point: ^self }).value };\n";
     shows(&format!("{src}v: (P: {{ x: 4 }}).twice;"), "v", "8");
     shows(&format!("{src}v: (P: {{ x: 5 }}).twice;"), "v", "10");
 }

@@ -91,12 +91,12 @@ hot: hall.reading > limit;
 watch_hot: EventHandler: {
     id,
     send: match event {
-        Changed: { of: hot, new: true } => Alarm: {
+        Changed: { watched: hot, new: true } => Alarm: {
             to:      alarms,
             text:    "too hot",
             celsius: hall.reading,
         },
-        Changed: { of: hot, new: false } => Alarm: {
+        Changed: { watched: hot, new: false } => Alarm: {
             to:      alarms,
             text:    "normal",
             celsius: hall.reading,

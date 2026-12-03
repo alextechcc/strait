@@ -38,8 +38,8 @@ operators.mul[pair: {
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
         dims: {
-            k: x + y for [k, x] in (data: { of: a.dims }).value,
-            [k, y] in (data: { of: b.dims }).value,
+            k: x + y for [k, x] in (data: { struct: a.dims }).value,
+            [k, y] in (data: { struct: b.dims }).value,
         },
         scale:      a.unit.scale * b.unit.scale,
         offset:     0,
@@ -63,8 +63,8 @@ operators.div[pair: {
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
         dims: {
-            k: x - y for [k, x] in (data: { of: a.dims }).value,
-            [k, y] in (data: { of: b.dims }).value,
+            k: x - y for [k, x] in (data: { struct: a.dims }).value,
+            [k, y] in (data: { struct: b.dims }).value,
         },
         scale:      a.unit.scale / b.unit.scale,
         offset:     0,
@@ -82,7 +82,7 @@ operators.div[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [n, b] => Quantity: {
     unit: {
-        dims:       { k: 0 - y for [k, y] in (data: { of: b.dims }).value },
+        dims:       { k: 0 - y for [k, y] in (data: { struct: b.dims }).value },
         scale:      1 / b.unit.scale,
         offset:     0,
         short_name: f"1/{b.unit.short_name}",
@@ -99,7 +99,10 @@ operators.cmp[pair: { left: Quantity, right: Quantity }]: match (
     _    => Unordered,
 };
 
-operators.neg[one: { of: Quantity }]: Quantity: { ..one.of, amount: -one.of.amount };
+operators.neg[one: { right: Quantity }]: Quantity: {
+    ..one.right,
+    amount: -one.right.amount,
+};
 
 convert: {
     from: Quantity,
@@ -137,7 +140,7 @@ How each part works:
 - **`convert`** gives the same quantity in another unit. Its result says `dims` twice,
   once from `from` and once, through `Quantity`, from the new unit, so the two must have
   the same dimensions.
-- **A minus sign** before a quantity reads `operators.neg` at `{ of: q }`: the same quantity
+- **A minus sign** before a quantity reads `operators.neg` at `{ right: q }`: the same quantity
   with the opposite amount.
 - **Comparing** subtracts, which brings both sides into one unit and checks their dims,
   and looks at the sign. No rule of `operators.eq` is about quantities, so `==` does not

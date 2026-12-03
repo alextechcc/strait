@@ -71,18 +71,18 @@ parse_next_size: {
     value: Nat: match found { 0 => 1, n => n },
 };
 
-/// The length of the last of `of`.
-parse_last_len: { of: [Str; _], value: Nat: match of {
+/// The length of the last of `lines`.
+parse_last_len: { lines: [Str; _], value: Nat: match lines {
     []          => 0,
     [only]      => only.len,
-    [_, ..more] => (parse_last_len: { of: more }).value,
+    [_, ..more] => (parse_last_len: { lines: more }).value,
 } };
 
 /// The position after `text` written from `pos`.
 parse_past: { pos: SyntaxPos, text: Str, lines: [Str; _]: (split: { text, by: "\n" }).parts,
     value: SyntaxPos: match lines {
         [only: Str] => { line: pos.line, col: pos.col + only.len },
-        _           => { line: pos.line + lines.len - 1, col: (parse_last_len: { of: lines }).value + 1 },
+        _           => { line: pos.line + lines.len - 1, col: (parse_last_len: { lines }).value + 1 },
     } };
 
 /// The line a `///` comment documents with: what follows `///`, less one space.
@@ -173,8 +173,8 @@ ParseFailure: Failure: { id, message: Str, lo: SyntaxPos, hi: SyntaxPos };
 parse_reserved: ["match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "id", "as",
            "fn", "any", "never", "if", "then", "else", "where", "impl", "static"];
 // (the tables' data: a walk of a struct lists what every struct has too, `self`)
-parse_binary_ops: (data: { of: operators.binary }).names;
-parse_prefix_ops: (data: { of: operators.prefix }).names;
+parse_binary_ops: (data: { struct: operators.binary }).names;
+parse_prefix_ops: (data: { struct: operators.prefix }).names;
 parse_rank_of_both: operators.binary[":"].rank;
 parse_rank_of_cmp:  operators.binary["=="].rank;
 parse_rank_of_range: operators.binary[".."].rank;
@@ -789,7 +789,7 @@ parse_out: { e: _, bound: List, value: match e {
     x: SyntaxPatternTest => { ..x, value: (parse_out: { e: x.value, bound }).value, pattern: (parse_out_pattern: { p: x.pattern, bound }).value },
     x: SyntaxOp => { ..x, left: (parse_out: { e: x.left, bound }).value, right: (parse_out: { e: x.right, bound }).value },
     x: SyntaxList => { ..x, items: (parse_out: { e: x.items, bound }).value },
-    x: SyntaxSpread => { ..x, of: (parse_out: { e: x.of, bound }).value },
+    x: SyntaxSpread => { ..x, list: (parse_out: { e: x.list, bound }).value },
     x: SyntaxRepeated => { ..x, group: (parse_out: { e: x.group, bound }).value, count: (parse_out: { e: x.count, bound }).value },
     x: SyntaxBraces => (parse_out_braces: { b: x, bound }).value,
     x: SyntaxWalk => (parse_out_walk: { w: x, inner: [..bound, [n for c in x.clauses, n in (parse_pattern_names: { p: c.pattern }).value]] }).value,
@@ -828,7 +828,7 @@ parse_out_pattern: { p: _, bound: List, value: match p {
     x: SyntaxName | SyntaxAnything => x,
     x: SyntaxNarrowed => { ..x, pattern: (parse_out_pattern: { p: x.pattern, bound }).value, set: (parse_out: { e: x.set, bound }).value },
     x: SyntaxListPattern => { ..x, items: [(parse_out_pattern: { p: i, bound }).value for i in x.items] },
-    x: SyntaxSpread => { ..x, of: (parse_out_pattern: { p: x.of, bound }).value },
+    x: SyntaxSpread => { ..x, list: (parse_out_pattern: { p: x.list, bound }).value },
     x: SyntaxStructPattern => { ..x, fields: [{ ..f, pattern: (parse_out_pattern: { p: f.pattern, bound }).value } for f in x.fields] },
     x => (parse_out: { e: x, bound }).value,
 } };
@@ -837,7 +837,7 @@ parse_pattern_names: { p: _, value: List: match p {
     x: SyntaxName => [x.name],
     x: SyntaxNarrowed => (parse_pattern_names: { p: x.pattern }).value,
     x: SyntaxListPattern => [n for i in x.items, n in (parse_pattern_names: { p: i }).value],
-    x: SyntaxSpread => (parse_pattern_names: { p: x.of }).value,
+    x: SyntaxSpread => (parse_pattern_names: { p: x.list }).value,
     x: SyntaxStructPattern => [n for f in x.fields, n in (parse_pattern_names: { p: f.pattern }).value],
     _ => [],
 } };
@@ -942,10 +942,10 @@ parse_list_body: { o: ParseToken, ts: List, parts: [_; _], cx: ParseContext, val
     },
     [d: { text: ".." }, ..more] => match more {
         [ParseToken: { text: "]" | "," | ";" }, ..] => (parse_list_next: { o, ts: more, cx,
-            parts: [..^parts, SyntaxSpread: { of: SyntaxAnything: { place: (parse_whole: { t: d }).value } }] }).value,
+            parts: [..^parts, SyntaxSpread: { list: SyntaxAnything: { place: (parse_whole: { t: d }).value } }] }).value,
         _ => match (parse_expr: { ts: more, cx }).value {
             x: ParseFailure => x,
-            p: Parsed => (parse_list_next: { o, ts: p.rest, cx, parts: [..^parts, SyntaxSpread: { of: p.node }] }).value,
+            p: Parsed => (parse_list_next: { o, ts: p.rest, cx, parts: [..^parts, SyntaxSpread: { list: p.node }] }).value,
         },
     },
     _ => match (parse_expr: { ts, cx }).value {
@@ -1245,7 +1245,7 @@ parse_pattern_of: { e: ParseNode, value: ParseNode: match (parse_takes_apart: { 
     },
 } };
 parse_pattern_item: { x: _, value: match x {
-    s: SyntaxSpread => SyntaxSpread: { of: (parse_pattern_of: { e: s.of }).value },
+    s: SyntaxSpread => SyntaxSpread: { list: (parse_pattern_of: { e: s.list }).value },
     y => (parse_pattern_of: { e: y }).value,
 } };
 /// `{ x }` as a pattern names the field `x` as `x`.
@@ -1286,7 +1286,7 @@ parse_rel_place: { p: SyntaxPlace, at: SyntaxPos, value: SyntaxPlace: { lo: (par
 parse_relative: { n: _, at: SyntaxPos, value: match n {
     None => None,
     xs: List => [(parse_relative: { n: x, at }).value for x in xs],
-    s: SyntaxSpread => { ..s, of: (parse_relative: { n: s.of, at }).value },
+    s: SyntaxSpread => { ..s, list: (parse_relative: { n: s.list, at }).value },
     s: SyntaxStatement => { ..s, at: (parse_rel: { p: s.at, at: ^^at }).value, left: (parse_relative: { n: s.left, at: s.at }).value,
                             right: (parse_relative: { n: s.right, at: s.at }).value, place: (parse_rel_place: { p: s.place, at: s.at }).value },
     x: ParseNode => (parse_relative_node: { n: x, at, place: (parse_rel_place: { p: x.place, at }).value }).value,

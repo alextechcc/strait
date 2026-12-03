@@ -9181,3 +9181,41 @@ reads into a `None`, and only `sent` is read, as `state.sent ?? []` did. The boo
 is updated to match. Tests: graph-web's two slow tests (`flow_speed`, `notebook`, one thread),
 `notebook flow todomvc`; graph-html; graph `all` filtered `event`; cargo-graph `layout examples
 targets_compare`; graph-codegen `targets` (byte-identical).
+
+## 2026-12-03 — Every field called `of` renamed for what it holds (branch `rename-of`; OPEN_QUESTIONS 152)
+
+The designer: `of` never says what a field holds. Each field called `of` now has a name of its
+own, chosen use by use, the same name where the role is the same (OPEN_QUESTIONS 152 has the
+whole table, for the designer to confirm): `power`'s `base`; `number` for the prelude's
+number computations (`floor_log`, `nearest`, `round`, `binary_of`, `number_f64`, …); `float`
+for a float's own fields (`float_repr`, `float_abs`, …); `holds` for the IEEE helpers
+(`ieee_neg`, `ieee_compared`, …, as `float_of`'s `holds`); `right` for `operators.neg`'s key
+(the side of the sign, as a pair's `left`/`right`); `structure` (`holds`, the laws); `struct`
+(`data`); `fields` (`Closed`); `list` (`SyntaxSpread`, and the tree-sitter field); `watched`
+(`Changed`); `inputs` (an `extern` function's struct); `part`, `markup`, `text` (`html_part`,
+`html_text`, `esc`); in `html.graph` `el`, `content`, `node`, `nodes`, `given`, `field`, `row`,
+`commands`, `choice`, `words`; in `notebook.graph` `written`, `words`, `record`, `column`.
+No computation was redesigned: each is still a narrowed struct read for its answer.
+
+- **Rust, names only**: the evaluator's watch code (`events.rs`, `takes.rs`, `matching.rs`'s
+  `may_be_watch`, `inputs.rs`'s help) and the generator's (`graph-codegen/src/events.rs`) read
+  `watched`; `externs.rs` builds `{ inputs: [A, B], value: C }`; a float step's given is
+  `holds` (`library.rs`); a value's own field is given as the field named for its kind
+  (`floats.rs`: `number` or `float`, the kinds `OWN_FIELDS` already names); `opfields.rs`'s
+  key of `operators.neg` is `{ right: x }`; the data parser writes `Spread`'s `list`.
+- **`^` that no longer hid anything**: where a call's field and the outer field had the same
+  name before (`(ieee_abs: { of: ^of.holds })`) and differ now (`{ holds: float.holds }`), the
+  `^` is dropped (`E-NAME`: nothing of that name is hidden); where the call's field shares the
+  outer's name (`(power: { base: ^base * ^base })`) it stays. A field given the value of the
+  name it is now called (`(attr_name: { of: field })`) is written short, `{ field }`.
+- Left alone: Rust's own identifiers named `of` (no field of the language) and the history
+  files (this log, DESIGN_ANALYSIS, NUMBERS_PROPOSAL, older proposals quoted in
+  OPEN_QUESTIONS).
+- Laid out again (`cargo graph fmt`): two book pages and `units.graph`, whose lines grew past
+  their width. Notebooks and their programs agree (`cargo graph program --check`); the
+  tree-sitter grammar's spread field is `list`, the committed grammar what the program prints.
+- Tests: graph-syntax; graph-compiler lib and `sections`, and the slow `parse_graph_coverage`
+  (one thread); graph `all` filtered `book_examples event rust optimizer` and `examples::`
+  (`state.out`'s changes say `watched`); graph-html; graph-codegen `targets` (byte-identical);
+  cargo-graph `targets_compare error_corpus examples layout tree_sitter` (the corpus needed no
+  update); graph-web `notebook todomvc flow inspect definition page_example`.

@@ -117,8 +117,8 @@ operators.mul[pair: {
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
         dims: {
-            k: x + y for [k, x] in (data: { of: a.dims }).value,
-            [k, y] in (data: { of: b.dims }).value,
+            k: x + y for [k, x] in (data: { struct: a.dims }).value,
+            [k, y] in (data: { struct: b.dims }).value,
         },
         scale:      a.unit.scale * b.unit.scale,
         offset:     0,
@@ -142,8 +142,8 @@ operators.div[pair: {
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
         dims: {
-            k: x - y for [k, x] in (data: { of: a.dims }).value,
-            [k, y] in (data: { of: b.dims }).value,
+            k: x - y for [k, x] in (data: { struct: a.dims }).value,
+            [k, y] in (data: { struct: b.dims }).value,
         },
         scale:      a.unit.scale / b.unit.scale,
         offset:     0,
@@ -161,7 +161,7 @@ operators.div[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [n, b] => Quantity: {
     unit: {
-        dims:       { k: 0 - y for [k, y] in (data: { of: b.dims }).value },
+        dims:       { k: 0 - y for [k, y] in (data: { struct: b.dims }).value },
         scale:      1 / b.unit.scale,
         offset:     0,
         short_name: f"1/{b.unit.short_name}",
@@ -178,7 +178,10 @@ operators.cmp[pair: { left: Quantity, right: Quantity }]: match (
     _    => Unordered,
 };
 
-operators.neg[one: { of: Quantity }]: Quantity: { ..one.of, amount: -one.of.amount };
+operators.neg[one: { right: Quantity }]: Quantity: {
+    ..one.right,
+    amount: -one.right.amount,
+};
 
 /// `from` written in the unit `to`, which must have the same dimensions.
 ///

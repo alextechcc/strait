@@ -2,7 +2,7 @@
 //! `events/watching.rs`, `events/page.rs`).
 //!
 //! A `BrowserPage` is an `EventHandler` that watches each part of its view (`parts`: a
-//! `Changed` with `of` narrowed for each text, attribute and keyed list) and sends the browser
+//! `Changed` with `watched` narrowed for each text, attribute and keyed list) and sends the browser
 //! the commands of each part that changed; it sends the whole page at its first look and to a
 //! browser that connects (`joined`, stepping over `connected`). It is found as the runtime
 //! finds it, by its literal in the library, and written as Rust from its view, worked out

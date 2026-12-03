@@ -319,7 +319,7 @@ half: { n: Int, value: match n % 2 {
     0 => (n / 2).floor,
     _ => Odd,
 } };
-quarter: { of: Int, value: match (half: { n: of }).value {
+quarter: { n: Int, value: match (half: { n }).value {
     == Odd => Odd,
     h      => (half: { n: h }).value,
 } };
@@ -342,16 +342,16 @@ fn half_of_an_odd_number_is_the_tag() {
 #[test]
 fn quarter_matches_the_failure() {
     shows(
-        &format!("{HALF}x: (quarter: {{ of: 8 }}).value;"),
+        &format!("{HALF}x: (quarter: {{ n: 8 }}).value;"),
         "x",
         "2",
     );
     holds(
-        &format!("{HALF}ok: (quarter: {{ of: 6 }}).value == Odd;"),
+        &format!("{HALF}ok: (quarter: {{ n: 6 }}).value == Odd;"),
         "ok",
     );
     holds(
-        &format!("{HALF}ok: (quarter: {{ of: 5 }}).value == Odd;"),
+        &format!("{HALF}ok: (quarter: {{ n: 5 }}).value == Odd;"),
         "ok",
     );
 }

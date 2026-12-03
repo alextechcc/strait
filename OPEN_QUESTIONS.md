@@ -1276,12 +1276,12 @@ over names, that a struct is narrowed by to say "these fields and no others".
 
 ```graph
 // prelude.graph
-Closed: { of: {}, names: [n for n: _ in of],
-    value: of: { k: match k { in names => _, _ => never } for k in Str },
+Closed: { fields: {}, names: [n for n: _ in fields],
+    value: fields: { k: match k { in names => _, _ => never } for k in Str },
 };
 
 // a program
-Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
+Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;
 p: Point: { x: 1, yy: 2 };
 ```
 
@@ -1293,7 +1293,7 @@ error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
   = help: did you mean `y`?
 ```
 
-The names are written once (read from `of` by a walk); the error is at the field where it
+The names are written once (read from `fields` by a walk); the error is at the field where it
 is given, in a list member (`ps[1]`), a component or a struct inside a struct alike. Book:
 [Saying a struct has no other fields](book/src/structs/saying-a-struct-has-no-other-fields.md).
 
@@ -1312,7 +1312,7 @@ kitchen: Room: { w: 3, h: 4 };                 // fine: 3 and 4 are Int32s
 hall:    Room: { w: "wide" };                  // `w` is an Int32, and "wide" is not one
 lab:     Room: { w: Int };                     // wider than what `Room` allows for `w`
 loft:    Room: { depth: 2 };                   // a field `Room` does not write
-Point:   (Closed: { of: { x: Int32, y: Int32 } }).value;
+Point:   (Closed: { fields: { x: Int32, y: Int32 } }).value;
 p:       Point: { x: 1, yy: 2 };               // a field a closed struct does not have
 
 Stateful: { last: Self | None };              // question 45
@@ -1431,7 +1431,7 @@ mentioning a field of the other side (`number_type: _`) is now refused, with the
 - **`..` with `:` (rule 5)** needs nothing of its own: the copied fields are pieces of the
   braces on the right, and are checked as the written ones are.
 - **`Closed` (rule 2)** works as before: an added field is refused where it is given, with
-  "did you mean". Its `of`/`.value` form cannot be made shorter by the direction: see
+  "did you mean". Its `fields`/`.value` form cannot be made shorter by the direction: see
   below.
 - **The one slip that is not refused**, a misspelt field added to an open struct (`k: Room:
   { widht: 3, h: 4 }`), gets a warning, `W-UNUSED`: "`widht` is added to `Room`, and
@@ -1463,14 +1463,14 @@ the book's `Rectangle` (`..Shape` and `number_type: _` no longer needed), the pr
 `replace`, and the tests that expected a contradiction on the right of `:` to give `never`
 (now `E-NARROW`) or a name of the left to be unseen.
 
-**Why `of` is a field of `Closed`, and not `Point: Closed: { x: Int32, y: Int32 }`.** The
+**Why `fields` is a field of `Closed`, and not `Point: Closed: { x: Int32, y: Int32 }`.** The
 shorter form would have `Closed` walk the value it narrows (`Closed: s: { k: never for k in …
 [n for n: _ in s] }`). That has a meaning, and the meaning is useless: a walk of the value
 sees the value after all narrowing (question 72), so in `p: Point: { x: 1, yy: 2 }` it
 finds `yy` among its fields, and the rule allows it. The direction of `:` does not change
 this: it orders what may be said about a field, not what fields the value has. Nothing inside a set can tell the
 fields of its definition from the fields given later. So the allowed names must be held
-apart from the value they are about: `of`, a field of its own, with `value` as the result,
+apart from the value they are about: `fields`, a field of its own, with `value` as the result,
 the way every prelude struct gives an answer (`(join: { … }).text`). A shorter form for
 closed structs waits for question 59 and for the proposed `shape` (types as data, second
 part), which can read the fields a definition writes.
@@ -2030,7 +2030,7 @@ Counter: Stateful: { clicks: [Inc; _], count: (last.count ?? 0) + clicks.len };
 Span: { lo: Int32, hi: Int32, type: lo <= hi };
 (shape: { of: Span }).value.conditions        // [the set of `{ lo, hi }` with lo <= hi]
 
-Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
+Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;
 (shape: { of: Point }).value.open              // false
 ```
 
@@ -3027,7 +3027,7 @@ Money: m: { cents: Int,
     owed:    match cents < 0 { true => Self: { cents: 0 - cents }, false => m },
 };
 
-described: d: { repr: (join: { parts: [f"{k}: {v.repr}" for [k, v] in (data: { of: d }).value],
+described: d: { repr: (join: { parts: [f"{k}: {v.repr}" for [k, v] in (data: { struct: d }).value],
                                by: ", " }).text };
 Point: { x: Int32, y: Int32, ..described };      // in the copy, `d` is the Point
 ```
@@ -3085,7 +3085,7 @@ The pattern that names a value, written on the right of a statement before the r
 ```
 Element: e: Html: { element: Str,
     text: "<{}{}>{}</{}>",
-    with: [element, (attrs_of: { of: e }).attrs,
+    with: [element, (attrs_of: { el: e }).attrs,
            [inside for ["body", inside] in e], element],
 };
 
@@ -3360,8 +3360,8 @@ names of mathematics (`Magma` for `Add`: no programmer looks for that); Lean's s
    the field `neg`,* short for `(x.neg & { of: x }).value`; the field is given one value,
    `of`, where the others are given `left` and `right`. Before, `-x` was `x * -1`, the one
    operator defined by another. Numbers have `neg` (provided, as their other operators:
-   `number_operators.neg`), `Neg: Numeric | { neg: { of: _, value: _ } }` is the set, and
-   `Quantity` gives one in `units.graph`. `AddGroup` now asks for it: its laws are
+   `number_operators.neg`), `Neg: Numeric | { neg: { right: _, value: _ } }` is the set,
+   and `Quantity` gives one in `units.graph`. `AddGroup` now asks for it: its laws are
    `neg_closed`, `neg_inverse` (`a + -a == zero`), `sub_closed` and `sub_adds_opposite`
    (`a - b == a + -b`). **What changes for programs:** a struct with `mul` and no `neg` no
    longer has a minus (`-v` does not build, and the message says to give `neg`); `v * -1`
@@ -5645,7 +5645,7 @@ kind's pattern off the value gave it back seen as a struct with only the fields 
 name, and is now compared as the value not known it is (a test as the program runs).
 (2) A page whose view shows a text of a thousand characters or more takes the evaluator past
 its budget (`E-TOO-BIG`): the prelude's `esc` (four `replace`s) costs more than the rest of
-the page on a text of two thousand (`(esc: { of: long }).html` alone is past the budget); a
+the page on a text of two thousand (`(esc: { text: long }).html` alone is past the budget); a
 text of two hundred is fine. TodoMVC's styles are given as finished HTML for that reason.
 (4) A handler that names a thing in its `to` (`onclick: Up: { to: board, which: n }` in a row
 of the board) makes every row's view hold the board, and working the page out compares it
@@ -5731,7 +5731,7 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
 
 1. **`to:`, not `in:`.** The proposal writes `(nearest: { of: x, in: binary64 })`. `in` is a
    word of the language (`in xs`), so a field cannot be named `in`. Built: `to:`
-   (`(nearest: { of: x, to: binary64 }).value`, `(ieee_add: { a, b, to })`). Other
+   (`(nearest: { number: x, to: binary64 }).value`, `(ieee_add: { a, b, to })`). Other
    languages: Python's `round(x, ndigits)`, Rust's `x as f32` name the target, not a set.
    Alternative: `format:` (but `format` is a library struct). Recommendation: keep `to:`.
 2. **`Float64` is written out, not read from a field.** The proposal writes `Float64:
@@ -5744,7 +5744,7 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
    `BFloat16` likewise. `Places` likewise holds only `places` and `scale`; `Cents` is
    written `Rational: * 100 % 1 == 0`. If question 95 is decided for reading 2, the
    proposal's form works as written.
-3. **`round`** is `(round: { of: x, to: Places: { places: 2 }, ties: TiesToEven }).value` (the
+3. **`round`** is `(round: { number: x, to: Places: { places: 2 }, ties: TiesToEven }).value` (the
    proposal writes `to: Cents`, a set, which a field cannot hold, point 2), with the ids
    `TiesToEven` and `TiesAwayFromZero`. A number's own `round` field (half away from zero) is
    unchanged.
@@ -5762,7 +5762,7 @@ proposal's sketches did not make. Each is small; each is listed with what was ch
    `float_display_text`, `float_repr_text`): worked out as written when what they are given is known, Rust's own when
    it arrives. Nothing about this depends on the name `F64`: it is the store line.
 5. **`binary`, `decimal`, `f64` and `f32` of a number are written in the prelude**
-   (`x.f64` is `(number_f64: { of: x }).value`, `x.binary` `(binary_of: { of: x }).value`):
+   (`x.f64` is `(number_f64: { number: x }).value`, `x.binary` `(binary_of: { number: x }).value`):
    question 68's option (a) for these four fields only, as the operators already are
    (`number_operators`). Each field is a struct of its own, not one `number_fields` with
    four fields: a struct's data fields are all worked out where it is needed (book, "A
@@ -6107,7 +6107,7 @@ members of a walk, may be worked out at once. A pass can find them and give an e
 strategy (tasks, parallel walks, SIMD) that the Rust generator follows.
 
 ```graph
-App: { xs: [Float64; _], ys: [Float64; _], a: (score: { of: xs }).value, b: (score: { of: ys }).value };
+App: { xs: [Float64; _], ys: [Float64; _], a: (score: { xs }).value, b: (score: { xs: ys }).value };
 App.build.parallel: Parallel;     // or Sequential; left alone, the pass chooses
 ```
 
@@ -7010,11 +7010,11 @@ fold reads; `Changed` is the kind made with its literal; the sets of values (`In
 `F64`) are the statements that write a set. A test spells all of these otherwise in a copy of
 `events.graph` and gets the same `App`. What is left is the roots those are read from, and the
 field names of the handler's protocol (`receive`, `received`, `send`, `steps`, `rate`, `rates`,
-`sent`, `history`; `Changed`'s `of`, `old`, `new`; an event's `to`).
+`sent`, `history`; `Changed`'s `watched`, `old`, `new`; an event's `to`).
 
 **Examples.** Renaming `TickRequest` in `events.graph` changes nothing in either. Renaming
 `Changed` to `Altered` makes both the evaluator and the generator stop seeing watches: a
-program's `receive: None | (Altered: { of: room.temp })` is then an ordinary kind nobody sends.
+program's `receive: None | (Altered: { watched: room.temp })` is then an ordinary kind nobody sends.
 
 **What other languages do.** Rust marks the definitions the compiler acts on with lang items
 (`#[lang = "add"]` on `core::ops::Add`): the compiler finds the trait by the mark, not by its
@@ -7244,7 +7244,7 @@ program then read a let-go row's `received` through a copy (`kept_agrees` failed
 
 ```
 // html.graph: a node kept as data (the page's watches remember these)
-plain_node: { of: _, node: match (shown_of: { of }).shown {
+plain_node: { content: _, node: match (shown_of: { content }).shown {
     el: { element: Str, on_removed: _ } => { ..(plain_element: { el }).node, on_removed: … },
     …
 } };
@@ -7363,8 +7363,8 @@ btn: Component: {
     view: button: attrs: {
         body,
         class: (classes: { base: "btn", more: [
-            (variant: { name: "btn", of: color }).class,
-            (variant: { name: "btn", of: size }).class,
+            (variant: { name: "btn", choice: color }).class,
+            (variant: { name: "btn", choice: size }).class,
             ^class,
         ] }).text,
     },
@@ -7426,8 +7426,8 @@ btn: Component: button: {
     color: "default", size: "md", more_classes: "",
     color is Color: true, size is Size: true,
     class: (classes: { base: "btn", more: [
-        (variant: { name: "btn", of: color }).class,
-        (variant: { name: "btn", of: size }).class,
+        (variant: { name: "btn", choice: color }).class,
+        (variant: { name: "btn", choice: size }).class,
         more_classes,
     ] }).text,
 };
@@ -7917,7 +7917,7 @@ book's State chapter. What a value takes is worked out from its text
   (`count: events.len`, a walk of `events`) says them as the set of its `events`, `events:
   [OnClick; _]`, which is then the one place (a `match event` it also writes uses kinds of
   it); a value that steps over another list takes what that list holds;
-- a watch is named in its arm, `c: Changed: { of: too_hot }`; there its `of` says which value
+- a watch is named in its arm, `c: Changed: { watched: too_hot }`; there its `watched` says which value
   is watched and is no test (the change is about the value as it was at its step), the other
   fields it narrows are tested (`new: true`); two watches in one value are told apart by a
   field each narrows, else `E-EVENT-KIND` (a rule for one field: question 142 recommends a kind
@@ -8212,7 +8212,7 @@ the clock, the files, the browser.
 
 ```graph
 alarm: EventHandler: {
-    on:    Changed: { of: too_hot },
+    on:    Changed: { watched: too_hot },
     sends: match latest {
         Changed: { new: true }  => TooHot,
         Changed: { new: false } => Cooled,
@@ -8510,7 +8510,7 @@ for `html.graph`'s attributes. (2) and (3) take their recommendations. How a rul
 question 143.
 
 **Built (branch `operators-c`, 2026-12-02): option C.** `a * b` is the member of the
-prelude's table at the pair, `operators.mul[{ left: a, right: b }]`; `-x` is `operators.neg[{ of: x }]` (a struct key, so that a text is never read as a field's name);
+prelude's table at the pair, `operators.mul[{ left: a, right: b }]`; `-x` is `operators.neg[{ right: x }]` (a struct key, so that a text is never read as a field's name);
 `==` reads `operators.eq`, `<` and the others `operators.cmp`. What the build decided where C
 did not say:
 
@@ -8623,7 +8623,7 @@ panel: match settings_open {
   effect and unsubscribes on unmount; reflex's `widgetHold` tears a replaced widget's
   subscriptions down. This is the same, with the program's structure deciding.
 
-## 142. What tells two watches apart: can an arm test a change's `of`? (raised 2026-12-02 on branch `events-cleanup`; recommendation (a) taken by the coordinator's brief; not built yet, see the end)
+## 142. What tells two watches apart: can an arm test a change's `watched`? (raised 2026-12-02 on branch `events-cleanup`; recommendation (a) taken by the coordinator's brief; not built yet, see the end)
 
 **What it is.** A handler watches a value by naming a `Changed` in an arm of its `match event`
 (question 134):
@@ -8632,33 +8632,33 @@ panel: match settings_open {
 hot:  hall.reading > limit;
 cold: hall.reading < 10f64;
 watch: EventHandler: { id, send: match event {
-    Changed: { of: hot, new: true }  => Alarm: { to: alarms, text: "too hot" },
-    Changed: { of: cold, new: true } => Alarm: { to: alarms, text: "too cold" },
+    Changed: { watched: hot, new: true }  => Alarm: { to: alarms, text: "too hot" },
+    Changed: { watched: cold, new: true } => Alarm: { to: alarms, text: "too cold" },
     _ => None,
 } };
 ```
 
 The runtime looks at `hot` and `cold` after each event, and when one is not what it was it adds
-`Changed: { of, old, new }` to `watch`'s `events`. The arm must take the changes of *its* value
-only. Today (branch `events-by-match`) an arm tests every field the watch writes **but `of`**:
-`of` says which value is watched and is no test. That is a rule for one field, which the
-language does not otherwise have. Testing `of` like any field was tried and fails twice:
+`Changed: { watched, old, new }` to `watch`'s `events`. The arm must take the changes of *its* value
+only. Today (branch `events-by-match`) an arm tests every field the watch writes **but `watched`**:
+`watched` says which value is watched and is no test. That is a rule for one field, which the
+language does not otherwise have. Testing `watched` like any field was tried and fails twice:
 
-- **A step seen again later.** A change's `of` is the value as it was at its step (`true`). A
+- **A step seen again later.** A change's `watched` is the value as it was at its step (`true`). A
   copy of the handler one step ago (`state`, `states[k]`) works its fields out again with that
-  old change, and `of: hot` is then compared with `hot` *now*: once `hot` has moved on, no arm
+  old change, and `watched: hot` is then compared with `hot` *now*: once `hot` has moved on, no arm
   fits the old step ("stale step" errors).
 - **When compiling.** With no event given (`cargo graph lint`, the generator), the compiler must
   see that the arm covers every change the handler takes. Both sides are "the value of `hot`",
   but values do not carry where they came from: `hot` read for the change and `hot` read in the
   arm are two unknowns of one set (`Closed | Open` and `Closed | Open`), and nothing says they
   are equal. Even made equal by construction (the change made from the watch's own braces, so
-  that its `of` is the watch's statement), the evaluator works one field out once per way of
+  that its `watched` is the watch's statement), the evaluator works one field out once per way of
   reading (plain, for Rust, sets only), and the two reads came out as two different choices of
   terms, so the test stayed one decided while running and the `match` did not cover.
 
 And by value alone two watches cannot be told apart at all: when `hot` and `cold` are both
-`false`, a change of `cold` *is* a `Changed` whose `of` equals `hot`. That is why two watches
+`false`, a change of `cold` *is* a `Changed` whose `watched` equals `hot`. That is why two watches
 today must each narrow a field of their own (`which: "a"`) or the program does not build
 (`E-EVENT-KIND`). The question is what the identity of a watch is, so that an arm can test it
 like any other field, soundly, both while running and while compiling.
@@ -8685,8 +8685,8 @@ a callback, a stream), never by comparing the watched values.
   change it watches for, and arms name it as they name any kind:
 
   ```graph
-  HotChanged:  Changed: { of: hall.reading > limit };
-  ColdChanged: Changed: { of: hall.reading < 10f64 };
+  HotChanged:  Changed: { watched: hall.reading > limit };
+  ColdChanged: Changed: { watched: hall.reading < 10f64 };
   watch: EventHandler: { id, send: match event {
       HotChanged: { new: true }  => Alarm: { to: alarms, text: "too hot" },
       ColdChanged: { new: true } => Alarm: { to: alarms, text: "too cold" },
@@ -8694,7 +8694,7 @@ a callback, a stream), never by comparing the watched values.
   } };
   ```
 
-  The runtime makes each change as a value of its kind (`HotChanged: { old, new }`), so its `of`
+  The runtime makes each change as a value of its kind (`HotChanged: { old, new }`), so its `watched`
   is the kind's own statement, a statement the change shares with the set, which holds for it
   as for any value made from a definition: nothing is compared by value. Two watches are two
   kinds, told apart as `Click` and `Input` are, while running and while compiling alike; the
@@ -8704,21 +8704,21 @@ a callback, a stream), never by comparing the watched values.
   (some 130 places in 38 files: the State chapter, the events notebooks, the programs on
   events, `html.graph`'s page, whose parts are one kind, `PartChanged`, told apart by their `at`
   as now); generated Rust changes (a variant per watch kind).
-- **(b) `of` holds the watched place: read, it is the value there now.** A change is a value of
-  its watch (`{ ..watch, old, new }`): its `of` is the watch's statement, read where the watch
+- **(b) `watched` holds the watched place: read, it is the value there now.** A change is a value of
+  its watch (`{ ..watch, old, new }`): its `watched` is the watch's statement, read where the watch
   is written, so it is always the watched value now, and `old`/`new` carry the step. Testing
-  `of: hot` is then testing `hot == hot`, true at every step, old ones too. Keeps the syntax
-  decided in question 134, and is what the generator does (its change has no `of`; the arm's is
+  `watched: hot` is then testing `hot == hot`, true at every step, old ones too. Keeps the syntax
+  decided in question 134, and is what the generator does (its change has no `watched`; the arm's is
   decided by which watch delivered it). Costs: two watches whose values can be equal are still
   told apart by nothing (the `which` field and `E-EVENT-KIND` stay); when compiling, the
   evaluator must know the two reads are one value, which it does not (above), so either every
   watch arm needs a `_` arm beside it, or the evaluator learns that a field read through the
   same statement of the same value is one value in every way of reading (a deep change to its
   memo, which keeps a field per way of reading).
-- **(c) Keep today's rule**: `of` names the value watched and is no test. Cheap; a special case
+- **(c) Keep today's rule**: `watched` names the value watched and is no test. Cheap; a special case
   for one field, which `CLAUDE.md` forbids.
-- **(d) A field of its own for every watch** (`Changed: { of: hot, which: "hot" }`), required
-  always, and `of` left out of the change. The name tells the watches apart; `of` stays a field
+- **(d) A field of its own for every watch** (`Changed: { watched: hot, which: "hot" }`), required
+  always, and `watched` left out of the change. The name tells the watches apart; `watched` stays a field
   the arm writes and does not test, so (c)'s special case stays.
 
 **Recommendation: (a).** It is the only option where which watch a change belongs to is decided
@@ -8734,8 +8734,8 @@ kind), which that branch had to keep byte-identical, rewrites every watch, and w
 takes"). Until then today's rule (c) stays, written where it is used (`matching.rs`,
 `within_set` and `pat_set`; `events::watch_in_pattern`). Tried on that branch and taken back:
 the compiling half of (b) in the evaluator (what a watcher takes made from the watch's braces,
-`events::heard_kinds`, and `of` tested like any field): `a_watcher_takes_its_changes_and_init_when_compiled`
-does not cover, `of` of the step and `of` of the arm being two choices of terms; reading the
+`events::heard_kinds`, and `watched` tested like any field): `a_watcher_takes_its_changes_and_init_when_compiled`
+does not cover, `watched` of the step and `watched` of the arm being two choices of terms; reading the
 watched value without the clean way of reading `heard_kinds` uses (`Ev::save`) made them one
 term there, and broke `the_tree_of_a_handler_writes_its_earlier_steps_self` (`hall.reading`
 read inside a copy one step ago).
@@ -9160,15 +9160,15 @@ Nix's `builtins.attrNames` lists every attribute (a set has no `self`; `rec` is 
 Each has one listing for "the map's entries" apart from whatever the object carries.
 
 *Options.*
-- **(a) A struct read as a map reads its data:** `(data: { of: point }).value` for the pairs,
+- **(a) A struct read as a map reads its data:** `(data: { struct: point }).value` for the pairs,
   `.names` for the names. No rule changes: `data` already leaves out what every struct has.
   Cost: longer to write, and a walk written the short way still meets `self` (loudly where it
   writes a struct, silently where it collects names).
 - **(b) Walks skip what every struct has.** Ruled out on 149's page: an exception to walking.
 - **(c) A member every struct has for its data,** given by 149's form (`(s: {}).entries: …`),
   so a map reads `point.entries`. Shorter, and the form allows it; but it is a second member
-  every struct has, which 149 did not decide, and it waits on the renaming of `data`'s `of`
-  (TODO, "Rename every field called `of`").
+  every struct has, which 149 did not decide, and it waited on the renaming of `data`'s `of`
+  (now `struct`, question 152).
 - **(d) A `for` in braces skips a member every struct has.** A rule about one member's name.
 
 *Recommendation:* (a), now: it is what 149 says (`data` is what follows a struct's values),
@@ -9233,3 +9233,72 @@ the library reads no statement on a path (`operators.or[…]: …;` at its top),
 as `add` over two numbers is the language's own sum. `b` is worked out when the pair is made
 (a struct with an empty field has no value), where `??`'s `b` was worked out only where it was
 read.
+
+## 152. A name for every field that was called `of` (raised by the designer, 2026-12-03; names chosen, for the designer to confirm; built, branch `rename-of`)
+
+*What it is.* `of` was the name of the one field many structs are given: the value a
+computation is about (`(power: { of: 2, n: 10 }).value`, `Changed: { of: too_hot }`,
+`(data: { of: point }).value`). It says nothing of what the field holds: a reader has to know
+the struct to know whether `of` is a base, a number, a float, an element or a watched value.
+The designer: a field is named for what it holds, never `of` or another word that only says
+"the thing this is about" (CLAUDE.md). Every field called `of` now has a name of its own,
+chosen use by use: one name wherever the role is the same, another where it differs. Nothing
+was redesigned: a computation that was `(name: { of: x }).value` is still a narrowed struct
+read for `value`, with its field renamed (none was turned into a rule).
+
+*What other languages do.* Named arguments carry the role (`Math.pow(base, exponent)`,
+Python's `round(number, ndigits)`, Swift's `round(_:toNearestOrAwayFromZero)`); a positional
+`self`/`x` is only used where the receiver is the whole point. A name like `of` or `arg`
+appears in none of their standard libraries.
+
+*The names* (how each was chosen):
+
+| Where | `of` was | Now | Why |
+|---|---|---|---|
+| prelude | `power: { of, n }` | `base` | `base` to the `n`; `floor_log`'s `base` is the same thing |
+| prelude | `floor_log`, `valuation`, `valuation_from`, `denominator`, `binary_of`, `binary_near`, `binary_scaled`, `binary_whole`, `binary_fraction`, `decimal_of`, `nearest`, `nearest_size`, `nearest_above`, `nearest_at`, `round`, `shortest`, `reads_as`, `shortest_digits`, `shortest_at`, `number_f64`, `number_f32`, `number_zero` | `number` | each holds the exact number it works on |
+| prelude | `float_display`, `float_repr`, `float_abs`, `float_floor`, `float_ceil`, `float_round`, `float_zero`, `float_f64`, `float_f32` | `float` | the `F64` or `F32` whose field it is |
+| prelude | `ieee_neg`, `ieee_abs`, `ieee_negative`, `ieee_whole`, `ieee_narrow`, `ieee_compared`, `float_display_text`, `float_repr_text` | `holds` | what a float holds (`F64`'s own `holds`, and `float_of`'s), a number or `MinusZero`, `Infinity`, … |
+| prelude, Rust | the own fields above (`library::OWN_FIELDS`) | `number` / `float` | given the field named for the value's kind, so `x.abs` is `(float_abs: { float: x }).value` |
+| prelude | `either_all: { of }` | `sets` | the list of sets joined with `\|` |
+| prelude, Rust | `operators.neg[{ of: x }]`, `neg[one: { of: Number }]` | `right` | the side of the sign `x` is written on, as `a * b` is `{ left: a, right: b }`: one scheme for every operator table |
+| prelude | `holds: { of }` (the laws checked on samples) | `structure` | the algebraic structure whose laws are tried (`integers`, `Field: { ..integers }`) |
+| prelude | `html_part: { of }` | `part` | a part of HTML: a text, a number, an `Html`, a list of them |
+| prelude | `html_text: { of }` | `markup` | an `Html` value (`html` is the field it gives) |
+| prelude | `esc: { of }` | `text` | the text escaped |
+| prelude | `data: { of }` | `struct` | the struct whose data is listed (`struct` is no reserved word) |
+| prelude | `Closed: { of }` | `fields` | the fields allowed, and no others: `(Closed: { fields: { x: Int32, y: Int32 } }).value` |
+| prelude, parsers, tree-sitter | `SyntaxSpread: { id, of }` (`..xs` in a list) | `list` | the list spread; `SyntaxClause`'s list walked is `list` too |
+| prelude (tooling) | `tool_field_use`'s own `of` | `base_defs` | the definitions of the name before the dot |
+| prelude (parse) | `parse_last_len: { of }` | `lines` | the lines whose last is measured |
+| events library, Rust | `Changed: { id, of, old, new }` | `watched` | the value watched (`c: Changed: { watched: too_hot }`) |
+| `extern` (Rust's functions) | `(f: { of: [a, b] }).value` | `inputs` | the list of what the function takes |
+| `html.graph` | `attr_name: { of }` | `field` | the field's name made an attribute's |
+| `html.graph` | `attr_value`, `attribute_value`, `plain_field` | `given` | the value given at that field (the walks already name it `given`) |
+| `html.graph` | `attributes_of`, `attrs_of`, `inside_of`, `inside_members` | `el` | the element, as `plain_element: { el }` already named it |
+| `html.graph` | `shown_of`, `nodes_of`, `plain_node`, `members_of` | `content` | what a `body` holds: a member, or a list of them |
+| `html.graph` | `plain_nodes`, `htmls` | `nodes` | the list of nodes |
+| `html.graph` | `known_by`, `node_html` | `node` | one node |
+| `html.graph` | `unplaced: { of }` | `commands` | a hook's commands (`hook` is the field it gives) |
+| `html.graph` | `keyed_row: { key, of }` | `row` | the row known by `key` |
+| `html.graph` | `variant: { name, of }` | `choice` | the variant chosen (`"primary"`, `"sm"`) |
+| `html.graph` | `spaced: { of }` | `words` | the class written with its space (`text` is the field it gives) |
+| `notebook.graph` | `json: { of }` | `written` | the value written as JSON |
+| `notebook.graph` | `json_text: { of }` | `words` | the text quoted (`text` is the field it gives) |
+| `notebook.graph` | `json_struct: { of }` | `record` | the struct written, as `json`'s arm names it |
+| `notebook.graph` | `measure: { of }` | `column` | one column of the plotted data |
+| `display.graph` | `subtract: { of, cut }` | `rect` | the rectangle cut from |
+| book, tests | `quarter`, `double`, a test's `nodes`, `shown`, `len_of` | `n`, `point`, `content`, `view`, `text` | each for what it holds (`quarter`'s `n` as `half`'s) |
+
+Left alone: Rust's own identifiers named `of` (the evaluator's `Narrowing`, `graph-ui`'s
+editors, codegen helpers), which are no field of the language, and the history files
+(IMPLEMENTATION_LOG, DESIGN_ANALYSIS, NUMBERS_PROPOSAL, older proposals quoted in this file),
+which record what was written then.
+
+*Options.* (a) These names. (b) One name for all (`value`, `x`): shorter to learn, but says no
+more than `of` did, and `value` is already the field read. (c) Turn each into a member of its
+value's kind (`x.abs`, `n.power[k]`): the decided syntax allows some, but it is a redesign of
+each computation, not a rename.
+
+*Recommendation:* (a), for the designer to confirm or change any one name (each is one
+name to change wherever it is written).

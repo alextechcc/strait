@@ -1003,7 +1003,7 @@ mod tests {
 
     #[test]
     fn a_programs_names_among_the_librarys() {
-        let src = "P: Checked: { x: Int32, y: Int32, valid_if: x < y };\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nBox: { ..Room, d: Int32 };\nT: Span: { };\nlen_of: { of: Str, n: of.len };\n";
+        let src = "P: Checked: { x: Int32, y: Int32, valid_if: x < y };\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nBox: { ..Room, d: Int32 };\nT: Span: { };\nlen_of: { text: Str, n: text.len };\n";
         let o = outline(src, Files::Refused).unwrap();
         let p = o.find("P", &File::Program).unwrap();
         let by = o.find("Checked", &File::Library).unwrap();

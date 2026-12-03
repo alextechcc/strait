@@ -345,7 +345,7 @@ impl Ev {
     /// [Click; _]`; a list it steps over, `events: alarms`, takes what that list holds, any
     /// event here), else the kinds the arms of its `match event`s name (`takes.rs`), `Init` left
     /// out: it is every handler's first event, never one it takes. The runtime finds the values
-    /// it watches in it (`Changed: { of: room.temp }`). A copy of it one step ago (`state`)
+    /// it watches in it (`Changed: { watched: room.temp }`). A copy of it one step ago (`state`)
     /// takes what the value takes (the arms of the pieces it copies; any event where the value
     /// says its `events`: the copy's steps are the value's own, already of those).
     pub(crate) fn hearing(&mut self, sv: &Rc<StructV>) -> R<V> {
@@ -418,7 +418,7 @@ impl Ev {
                 sets.push(s);
             }
         }
-        // (two values watched are told apart by a field of their own: a change's `of` is the
+        // (two values watched are told apart by a field of their own: a change's `watched` is the
         // value as it was, no test of which value it is)
         let mut watches: Vec<(String, Vec<String>, proc_macro2::Span)> = Vec::new();
         for (p, _) in &named {
@@ -430,8 +430,8 @@ impl Ev {
                     p.get().span,
                     format!("this arm watches `{of_text}`, and another watches `{first}`: their changes cannot be told apart"),
                 )
-                .with_because("a change's `of` is the value as it was at its step, not which value is watched")
-                .with_help("narrow a field of each watch to tell them apart (`Changed: { of: a, which: \"a\" }`)"));
+                .with_because("a change's `watched` is the value as it was at its step, not which value is watched")
+                .with_help("narrow a field of each watch to tell them apart (`Changed: { watched: a, which: \"a\" }`)"));
             }
             watches.push((of_text, others, p.get().span));
         }
@@ -587,7 +587,7 @@ impl Ev {
         };
         // (a value it watches is heard as any `Changed` of that value's set: a step's is about
         // the value as it was then, as for `event`; so the watch a thing writes in its own
-        // `events`, `[in parts; _]`, is not the set of what it took, whose `of` was the value
+        // `events`, `[in parts; _]`, is not the set of what it took, whose `watched` was the value
         // then)
         let watching = super::events::watches(self, &hears)?;
         let hears = if watching {

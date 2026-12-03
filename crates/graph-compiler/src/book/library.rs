@@ -215,8 +215,9 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
 pub const OPERATOR_FIELDS: &[(&str, &str, &[&str])] = &[];
 
 /// The fields of a value of a kind written in the library, beyond its operators, each by the
-/// library struct whose `value` it is, given the value as `of`: a number's `binary` is
-/// `(binary_of: { of: x }).value` (`floats.rs`). By kind, field and struct.
+/// library struct whose `value` it is, given the value as a field named for its kind (`number`,
+/// `float`): a number's `binary` is `(binary_of: { number: x }).value` (`floats.rs`). By kind,
+/// field and struct.
 pub const OWN_FIELDS: &[(&str, &str, &str)] = &[
     ("number", "binary", "binary_of"),
     ("number", "decimal", "decimal_of"),
@@ -263,7 +264,7 @@ pub enum ProvidedOp {
     /// `partial_cmp`, `-` and `format!` (`floats.rs`, `float_step`).
     FloatStep(FloatStep),
     /// The `value` of a Rust function named with `extern` (section 12): the function applied
-    /// to `of`, as the program runs (`externs.rs`).
+    /// to `inputs`, as the program runs (`externs.rs`).
     Extern(usize),
     /// The `value` of `program_of`: the program a file's statements, as data, mean
     /// (`SyntaxFile`'s `program`, `programs.rs`).
@@ -505,7 +506,7 @@ impl Ev {
             ProvidedOp::FloatStep(which) => {
                 let names: &[&str] = match which {
                     FloatStep::Eq | FloatStep::Cmp => &["a", "b"],
-                    _ => &["of"],
+                    _ => &["holds"],
                 };
                 let mut vals = Vec::new();
                 for n in names {

@@ -40,7 +40,7 @@
 //!   its key (`Removal` at `[..TODOS_ROWS, Key(k)]`); a row's `checked` is an
 //!   `AttributeChange` at its box's address in the row (`[..TODOS_ROWS, Key(k),
 //!   Key("todos.rows.{k}.done_box")]`), sent with no comparison (it flips with each `Change`).
-//! - **`Changed: { of: counter.count >= 10 }`** is compared in the one arm that changes the
+//! - **`Changed: { watched: counter.count >= 10 }`** is compared in the one arm that changes the
 //!   count, as in `alarm.rs`.
 //!
 //! Nothing reads an event's `place`, so no place is counted. (The rows are keyed by their
@@ -61,7 +61,7 @@ counter: Counter: { id };
 Milestone: { id, count: Int };
 pager:     Entity: { id };
 ten: EventHandler: { id,
-    send: match event { Changed: { of: counter.count >= 10, new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
+    send: match event { Changed: { watched: counter.count >= 10, new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
 title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
 Row: {

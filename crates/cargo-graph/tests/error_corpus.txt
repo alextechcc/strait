@@ -497,7 +497,7 @@ warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
 
 ## closed struct given another field
 
-Point: (Closed: { of: { x: Int32, y: Int32 } }).value;
+Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;
 p: Point: { x: 1, yy: 2 };
 
 error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name

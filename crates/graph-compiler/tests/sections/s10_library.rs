@@ -200,8 +200,8 @@ fn struct_fields_and_keys() {
         "ok",
     );
     shows(&format!("{src}n: [k for k: _ in point].len;"), "n", "3");
-    shows(&format!("{src}n: (data: {{ of: point }}).names.len;"), "n", "2");
-    shows(&format!("{src}v: [w for [_, w] in (data: {{ of: point }}).value][1];"), "v", "4");
+    shows(&format!("{src}n: (data: {{ struct: point }}).names.len;"), "n", "2");
+    shows(&format!("{src}v: [w for [_, w] in (data: {{ struct: point }}).value][1];"), "v", "4");
     holds(&format!("{src}ok: [k for k: _ in point][1] == .x;"), "ok");
 }
 
@@ -679,7 +679,7 @@ fn an_ordered_map_keeps_the_order_the_pairs_were_added_in() {
     let src = "m: OrderedMap: { pairs: [[\"pear\", 2], [\"apple\", 3], [\"fig\", 1]] };\n";
     shows(&format!("{src}v: m.keys;"), "v", "[\"pear\", \"apple\", \"fig\"]");
     shows(&format!("{src}v: m.values;"), "v", "[2, 3, 1]");
-    shows(&format!("{src}v: (data: {{ of: m.at }}).names;"), "v", "[\"apple\", \"fig\", \"pear\"]");
+    shows(&format!("{src}v: (data: {{ struct: m.at }}).names;"), "v", "[\"apple\", \"fig\", \"pear\"]");
     shows(&format!("{src}v: m.at.apple;"), "v", "3");
     shows(&format!("{src}v: m.at[\"fig\"];"), "v", "1");
     // the same entries in another order are another value
