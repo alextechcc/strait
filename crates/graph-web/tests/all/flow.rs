@@ -162,14 +162,14 @@ fn a_set_a_map_is_made_from_is_no_input() {
     assert_eq!(field(&input(&f, "comments")["ui"]["item"], "author")["pattern"], "u[0-9]+");
 }
 
-/// A pick of one of the ids a map has now (`selected: in [who for who: _ in users]`, the
+/// A pick of one of the ids a map has now (`selected: in (data: { of: users }).names`, the
 /// reactive page's): before the users are given it is typed as an id; once they are, a
 /// dropdown of their ids that follows them; an id no longer among them is refused, not changed.
 #[test]
 fn a_pick_of_the_names_a_map_has_now_follows_the_map() {
     let app = app();
     let program = "UserId: Str: r\"u[0-9]+\";\nusers: { who: name for [who, name] in [[UserId, Str]; _] }: {};\n\
-                   selected: in [who for who: _ in users];\ncomments: [{ author: in [who for who: _ in users], words: Str }; _];\n\
+                   selected: in (data: { of: users }).names;\ncomments: [{ author: in (data: { of: users }).names, words: Str }; _];\n\
                    shown: (get: { from: users, at: selected }).value;\ncount: comments.len;\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));

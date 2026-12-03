@@ -60,7 +60,7 @@ mod slow {
             let last = r.results.last().unwrap();
             assert!(last.error, "{given}");
             // the reason given is the id and the set, not the page that reads them
-            assert!(last.output.contains("\"u9\"") && last.output.contains("in [who for who: _ in users]"), "{}", last.output);
+            assert!(last.output.contains("\"u9\"") && last.output.contains("in (data: { of: users }).names"), "{}", last.output);
         }
     }
 

@@ -262,9 +262,9 @@ fn errors_reach_the_user_as_compile_errors() {
 /// now a map made with a `for` in braces (section 7), `.keys`, a range, a part of a list,
 /// and `get` (section 10). `dissoc` has no counterpart in the book.
 const SUMMARY: &str = "summary: { prices: { apple: Int32, pear: Int32 }, n: UInt8, extra: Str,
-    doubled: { k: p * 2 for k: p in prices },
-    total:   [v for _: v in doubled].sum,
-    names:   [k for k: _ in prices],
+    doubled: { k: p * 2 for [k, p] in (data: { of: prices }).value },
+    total:   [v for [_, v] in (data: { of: doubled }).value].sum,
+    names:   (data: { of: prices }).names,
 };";
 
 #[test]

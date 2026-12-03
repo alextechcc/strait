@@ -175,7 +175,7 @@ fn a_handler_and_its_history() {
     // a length is the set it is in, by name (below 2^63: `Int64: >= 0`)
     assert_eq!(val(&v, "pushes"), "Int64: >= 0", "{v:#}");
     // the library's step: the compiler's text where the outline has none
-    assert!(said(&v, "EventHandler", "states").unwrap().starts_with("[{ ..h"), "{v:#}");
+    assert!(said(&v, "EventHandler", "states").unwrap().starts_with("[{ ..self"), "{v:#}");
     assert_eq!(said(&v, "Door", "pushes").as_deref(), Some("events.len"));
     assert_eq!(row(&v, "events")["said"], json!([0, 1]));
     // the steps are a merged tree: each with the steps it narrows (the Flow view's edges)

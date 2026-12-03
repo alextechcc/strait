@@ -179,7 +179,7 @@ fn a_library_struct_and_its_field() {
     assert_eq!(p["where"], "library");
     assert_eq!(p["of"], "replace");
     assert!(
-        p["source"].as_str().unwrap().starts_with("replace: r: {"),
+        p["source"].as_str().unwrap().starts_with("replace: {"),
         "{p}"
     );
     assert_eq!(v["provided"]["of"], "replace");

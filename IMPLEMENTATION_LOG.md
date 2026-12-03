@@ -9113,3 +9113,15 @@ graph-codegen (all, `targets` 132, every target byte-identical); cargo-graph `ta
 `examples`, `layout` (70); graph-html lib and `all` with the ignored ones (21 + 49; its
 doc-tests marked ignore do not compile, as before); graph-web `notebook` and `todomvc` (26).
 Not run: the full tiers.
+
+## 2026-12-03 — After merging `self-rule`: six fast-tier failures (branch `self-fix`)
+
+A walk lists `self`, so what read a struct as a map now reads its `data` (OPEN_QUESTIONS 150
+(a); every place is written `(data: { of: x }).value` or `.names`, one form to change if (c)
+is chosen): the tree-sitter program's walks of the operator tables (the committed grammar is
+what it prints again), the REPL's page example (`selected: in (data: { of: users }).names`, so
+the pick editor offers the users' ids and no `self`), `features`' summary. Expectations: a walk
+of `App` lists `self` (`top_conditions`); `replace` and `EventHandler` are written without the
+own name (graph-web `definition`, `inspect`). Nothing hides `self` by its name.
+Tests: cargo-graph `tree_sitter`; graph-compiler `top_conditions`; graph `features`; graph-web
+`inspect`, `flow`, `definition`, `todomvc`, `notebook`, `page_example` (66).
