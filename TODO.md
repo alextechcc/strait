@@ -41,6 +41,14 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 10. **`Self` (72)**: decided 2026-11-25, not built.
 11. **htmx-demo on the new route.**
 
+### Done, to merge
+- **"Visible to Rust", not "exported" (117)** — branch `visible-words`: every error, REPL and
+  web panel, book page and reader's comment says "visible to Rust" / "Rust sees"
+  (`` `x` is visible to Rust (`x.build.visible: true`), but has no Rust form yet ``);
+  `E-EXPORT` split into `E-VISIBLE` and `E-EXTERN`. Left: developer comments in `eval.rs`,
+  `lower.rs`, `sets.rs`, `forc.rs` ("exported struct"), the JSON `exports` fields, the
+  compiler's `Export` types, and the runner cell's generated docs.
+
 ### Waiting on the designer
 - **Defaults (`Defaulted: { default }`)**: to write up as a question first.
 - **A struct pattern matching a value's members** (`[n for { number: n: UInt32 } in text.lines]`).

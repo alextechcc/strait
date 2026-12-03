@@ -11,7 +11,7 @@ fn a_program_rust_sees_nothing_of_is_shown_as_if_its_names_were_visible() {
     let src = "Point: { x: Int32, y: Int32 };\norigin: Point: { x: 0, y: 0 };\nMany: Int32 | Str;\n";
     let (whole, types, _impls) = rust_split(src, Files::Refused);
     assert!(whole.starts_with("// Rust sees nothing of this program"), "{whole}");
-    assert!(whole.contains("as if `Point` were visible"), "{whole}");
+    assert!(whole.contains("Below is its Rust as if `Point`") && whole.contains(" were visible."), "{whole}");
     assert!(types.contains("pub struct Point"), "{types}");
 }
 
