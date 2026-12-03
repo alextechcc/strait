@@ -384,6 +384,10 @@ pub struct Ev {
     /// arms being worked out say of lengths.
     pub arm_known: Vec<(TermId, bool)>,
     pub arm_lengths: Vec<(TermId, bool)>,
+    /// What `prove_in_arm` proved under the arms' facts alone, by the goal and those facts,
+    /// while the global facts are as many as `arm_proofs_at` (`matching.rs`).
+    pub arm_proofs: FastMap<(TermId, Vec<(TermId, bool)>), crate::facts::V3>,
+    pub arm_proofs_at: usize,
     pub arm_memo: Vec<(std::rc::Weak<StructV>, MKey)>,
     /// The fields of structs made only of literals, by the literals (`struct_fields`).
     pub fields_cache: FastMap<Vec<usize>, Rc<BTreeSet<String>>>,
@@ -1094,6 +1098,8 @@ impl Ev {
             made: Made::default(),
             twins: Default::default(),
             twin_counts: Default::default(),
+            arm_proofs: Default::default(),
+            arm_proofs_at: 0,
             lit_ids: Default::default(),
             set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,

@@ -1258,11 +1258,27 @@ impl Ev {
     /// Whether `goal` holds, with what the arms being worked out say of lengths known.
     pub(crate) fn prove_in_arm(&mut self, goal: crate::value::TermId) -> V3 {
         let m = self.cx.mark();
+        // (with no other local fact, the answer depends only on the global facts, which only
+        // grow, and on the arms' facts: kept while the global facts are the same, as the
+        // proofs `Cx::prove` keeps)
+        let kept = m == 0 && !self.arm_lengths.is_empty();
+        if kept {
+            if self.arm_proofs_at != self.cx.gfacts.len() {
+                self.arm_proofs.clear();
+                self.arm_proofs_at = self.cx.gfacts.len();
+            }
+            if let Some(&r) = self.arm_proofs.get(&(goal, self.arm_lengths.clone())) {
+                return r;
+            }
+        }
         for (t, truth) in self.arm_lengths.clone() {
             self.cx.learn(t, truth, false);
         }
         let r = self.cx.prove(goal);
         self.cx.reset(m);
+        if kept && self.arm_proofs_at == self.cx.gfacts.len() {
+            self.arm_proofs.insert((goal, self.arm_lengths.clone()), r);
+        }
         r
     }
 
