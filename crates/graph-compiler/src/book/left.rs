@@ -687,9 +687,8 @@ impl Writer<'_> {
             (Op::List(ListOp::Distinct), [_]) => format!("(in {}).members", a0[0]),
             (Op::List(ListOp::Contains), [_, _]) => paren(format!("{} is in {}", a0[1], a0[0])),
             (Op::List(ListOp::ToMap), [_]) => format!("{{ self[k for [k, v] in {}]: v }}", a0[0]),
-            (Op::List(ListOp::UniqueKeys), [_]) => {
-                format!("not ({{ self[k for [k, v] in {}]: v }} is NotUnique)", a0[0])
-            }
+            // (no name with two values: the names of the pairs, each pair once, are each once)
+            (Op::List(ListOp::UniqueKeys), [x]) => format!("[k for [k, _] in {x}.distinct].is_unique"),
             (Op::List(ListOp::Range), [_, _]) => format!("({}..{})", a0[0], a0[1]),
             (Op::List(ListOp::Slice), [x, _, _]) => format!("{x}[{}..{}]", a0[1], a0[2]),
             (Op::Format, [_, ..]) => format!(

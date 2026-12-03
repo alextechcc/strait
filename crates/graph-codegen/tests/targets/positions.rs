@@ -11,6 +11,7 @@
 //!     back:  ys[-2] or 0,
 //!     at:    ys[i] or -1,
 //!     or_n:  n or 7,
+//!     or_at: n or (ys[i] or -1),
 //! };
 //! Ends.build.visible: true;
 //! ```
@@ -19,6 +20,9 @@
 //! `unwrap_or`. A position known when compiling is what a Rust programmer writes for it:
 //! `first()`, `last()`, `get(k)`, and from the end `iter().rev().nth(k - 1)`. A position that
 //! arrives may count from either end, so it is `graph_std::at`, which says exactly that.
+//! `or` works out its right side only where its left is `None` (OPEN_QUESTIONS 151): a right
+//! side that is a constant is `unwrap_or`'s, one that costs something is `unwrap_or_else`'s
+//! (`or_at`'s right side is `at`, read as its field).
 
 use core::convert::Infallible;
 
@@ -44,6 +48,7 @@ mod ends {
         pub back: i32,
         pub at: i32,
         pub or_n: i32,
+        pub or_at: i32,
     }
 
     impl Ends {
@@ -74,6 +79,9 @@ mod ends {
         pub fn or_n(&self) -> i32 {
             self.inputs.n.unwrap_or(7)
         }
+        pub fn or_at(&self) -> i32 {
+            self.inputs.n.unwrap_or_else(|| self.at())
+        }
         /// `update(|i| i.ys = v)`.
         pub fn set_ys(&mut self, v: impl Into<graph_std::VecList<i32>>) {
             let v = v.into();
@@ -97,6 +105,7 @@ mod ends {
                 back: self.back(),
                 at: self.at(),
                 or_n: self.or_n(),
+                or_at: self.or_at(),
             }
         }
     }
@@ -119,6 +128,11 @@ fn positions_count_from_either_end_and_are_none_past_them() {
     assert_eq!((g.first(), g.last(), g.back()), (9, 9, 0));
     g.set_ys(Vec::new());
     assert_eq!((g.first(), g.last(), g.back()), (0, 0, 0));
+    assert_eq!(g.or_at(), -1);
+    g.set_ys(vec![4]);
+    g.set_i(0);
+    assert_eq!(g.or_at(), 4);
     g.set_n(3);
     assert_eq!(g.or_n(), 3);
+    assert_eq!(g.or_at(), 3);
 }

@@ -146,6 +146,21 @@ fn two_values_for_one_name_give_not_unique() {
 }
 
 #[test]
+fn a_walk_in_braces_giving_a_name_two_values_has_no_value() {
+    // the braces are a struct, and `self: X` narrows it by `X` (`{ self: 3 }` is empty): a
+    // walk on `self` whose pairs give a name two values is `NotUnique`, no struct, so the
+    // braces are empty, where `s[k for …]: v` is `NotUnique` (OPEN_QUESTIONS 155, open)
+    does_not_build("s: { self[k for [k, v] in [[.a, 1], [.a, 2]]]: v };");
+    shows("s: { self[k for [k, v] in [[.a, 1], [.a, 1], [.b, 2]]]: v };", "s", "{ a: 1, b: 2 }");
+    // from Rust, those pairs are not in the struct's set (Narrowing), never one of the values
+    let src = "s: { xs: [[Str, Str]; _], m: { self[k for [k, v] in xs]: v } };\n";
+    assert_eq!(type_of(src, "s.m"), "a map of Str to Str");
+    // (`r`, not `v`: a pattern's `v` would read a name `v` of the file)
+    does_not_build(&format!("{src}r: (s: {{ xs: [[\"a\", \"x\"], [\"a\", \"y\"]] }}).m;"));
+    shows(&format!("{src}r: (s: {{ xs: [[\"a\", \"x\"], [\"a\", \"x\"]] }}).m;"), "r", "{ a: \"x\" }");
+}
+
+#[test]
 fn walk_the_positions_to_have_them() {
     shows(
         &format!("{XS}numbered: [[i, xs[i]] for i in 0..xs.len];"),
@@ -217,3 +232,4 @@ Todos: EventHandler: {
 todos: Todos: { id };",
     );
 }
+

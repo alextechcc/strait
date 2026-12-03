@@ -15,7 +15,10 @@ how a range is walked: `for i in 0..5` is 0, 1, 2, 3, 4, and `for n in 0..` goes
 A struct's members are written after its name, as a [rule](rules.md)'s are: `name[k: S]: T`
 says the member at any key in the set `S` is a `T`, and `name[k for p in xs]: e` gives `name`
 a member for each member walked. Braces with no name of their own write the struct they make
-as `self`: `{ self[k for p in xs]: e }`. Walks inside one another repeat `for`: `[m for part
+as `self`: `{ self[k for p in xs]: e }`. That is a statement about `self`, which narrows the
+braces, a struct ([The whole value: `self`](../names/naming-the-value.md)): where two members
+give one name different values the braces are empty, not `NotUnique`, so a struct whose pairs
+may do that is given a name ([Structs](structs.md)). Walks inside one another repeat `for`: `[m for part
 in parts for m in part]`.
 
 The keys of a struct have no order, so any set that can be listed is walked there:

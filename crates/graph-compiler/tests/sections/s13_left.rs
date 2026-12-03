@@ -64,3 +64,25 @@ fn each_step_left_remembers_its_statement() {
     let ins: Vec<&str> = div.reads.iter().map(|r| steps[*r].text.as_str()).collect();
     assert_eq!(ins, ["distance.amount", "taken.amount"]);
 }
+
+#[test]
+fn what_is_left_tests_that_no_name_has_two_values_as_the_language_does() {
+    // the test a map from pairs that arrive is made with: the names of the pairs, each pair
+    // once, are each there once (not braces of a walk on `self`, which are never `NotUnique`,
+    // OPEN_QUESTIONS 155)
+    let src = "s: { xs: [[Str, Str]; _], m[k for [k, v] in xs]: v, n: match m { NotUnique => -1, f => 0 } };\n";
+    let left = crate::support::program(src).what_is_left("s.n").expect("written");
+    assert!(left.contains("[k for [k, _] in [[m[0], m[1]] for m in _.xs].distinct].is_unique"), "{left}");
+    assert!(!left.contains("is NotUnique"), "{left}");
+    // it is the language, and it says what the map says
+    for (xs, unique) in [
+        ("[[\"a\", \"x\"], [\"a\", \"y\"]]", "false"),
+        ("[[\"a\", \"x\"], [\"a\", \"x\"], [\"b\", \"y\"]]", "true"),
+        ("[]", "true"),
+    ] {
+        crate::support::shows(&format!("v: [k for [k, _] in {xs}.distinct].is_unique;"), "v", unique);
+        let n = if unique == "true" { "0" } else { "-1" };
+        // (`r`, not `v`: the walk's pattern `[k, v]` would read a name `v` of the file)
+        crate::support::shows(&format!("{src}r: (s: {{ xs: {xs} }}).n;"), "r", n);
+    }
+}

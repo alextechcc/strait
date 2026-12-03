@@ -9335,7 +9335,6 @@ section).
   examples layout tree_sitter` (the corpus's one change is the new "did you mean" for
   `length`); graph-web `notebook definition docs library inspect tools book`; graph-lsp;
   graph-repl's completion.
-||||||| f99f05a7
 
 ## 2026-12-03 — The prelude's conveniences: three evaluator gaps closed, the text and `*_by` members (branch `conveniences`)
 
@@ -9556,6 +9555,94 @@ layout tree_sitter` (72) and `examples::slow::` (the page's refusal now at line 
 for `users: {};`); graph-web `notebook flow todomvc inspect web page_example` (66). Not run: the
 full tiers, and the tree-sitter CLI's own test (no CLI here).
 
+**Fix (branch `old-forms-fix`).** `reactive_page`'s database had become `match ({ self[who for
+[who, name] in users]: name }) { NotUnique => {}, … }`, and braces whose `self` is the walk are
+no `NotUnique` when an id comes with two names: the Rust page kept one of them
+(`reactive_page::an_id_given_twice_with_two_names_leaves_nobody_known`). The map is now a
+named member, `by_id: { users: [[Str, Str]; _], db[who for [who, name] in users]: name };`
+read `(by_id: { users }).db` (named `db` so the cell keeps its name: the page's Rust is the
+target's again); a field of `page` itself would be exported, and a map that may be `NotUnique`
+has no Rust form there. The book page says the same. TODO lists the other `self`-form uses.
+Tests: graph `reactive_page target_rules rust` (57), graph-codegen `targets` (132),
+cargo-graph `targets_compare layout` (62).
+
+## 2026-12-03 — `or` works out its right side only where its left is a `Failure` (branch `lazy-or`; OPEN_QUESTIONS 151 (B) reversed)
+
+The designer: "of course or should skip its right side, the whole language should be lazy".
+Before, `x or d` made the key `{ left: x, right: d }` with `d` worked out, so `d` was worked
+out (and had to have a value) wherever `x` was no `Failure`. The prelude's rule is unchanged
+(`or[{ left: l, right: r }]: match l { b: Bool => b or r, Failure => r, v => v }`); the
+evaluator reads keys lazily:
+
+- **A field given as written** (`Piece::Later { name, expr, env }`, `val.rs`): worked out in
+  its scope the first time it is read (`field_statements`), kept in the struct's memo as any
+  field. `a or b` with `a` no Bool makes its key with `right` so (`opfields.rs`,
+  `pair_answer_later`); the message for a pair with no member reads it then (`right_side`).
+  The other pieces' places learned the piece (`collect`, `vol`, `twins`, copies, set pieces).
+- **A rule's struct key taken apart into names** (`{ left: l, right: r }`) gives each name the
+  key's field, worked out where the name is read (`Frame::Member`, as a walk's member already
+  was; `rules.rs`, `key_names`). Any other key or pattern is taken apart by `walk` as before.
+- **A struct in a pattern's shape** (`fits`, struct against `Rec`) is checked for the fields
+  the pattern names; a field the pattern asks nothing of (`_`, a new name) is not read. This
+  holds for `match` arms too (`{ a: _ } => …` no longer works out `a`); an arm that names a
+  field still reads it when taken apart (TODO, "Laziness").
+
+Not changed: two Bools (`true or x` still reads `x`); the other operators (both sides are
+read to decide whether the language answers them); the open question whether an unread field
+that can never have a value fails the build. Generated Rust is unchanged: a left that arrives
+reads `r` in its `Failure` arm, `unwrap_or_else(|| …)`, or `unwrap_or(…)` for a constant. The
+`positions` target gains `or_at: n or (ys[i] or -1)`, written by hand first,
+`self.inputs.n.unwrap_or_else(|| self.at())` (the right side is `at`'s, read as that field).
+A read of `or`'s table inside the right side of another `or` (`n or (ys[i] or -1)` with `n`
+arriving) is worked out as where it is written: a `Later` field keeps how many rules were
+open at a set of keys when it was made (`rule_sets_open`), so the outer rule is not taken to
+read itself (it was, `E-RULE`, before this was kept).
+
+**Tests**: `s04_events_core::or_works_out_its_right_side_only_where_the_left_is_a_failure`
+(`2 or never` is 2, `xs[0] or never` is 1, `None or never` does not build, a failure gives the
+right side, and the nested `n or (xs[i] or -1)` with each left given); the lib's `or_pays_nothing_for_a_right_side_it_does_not_read` (`2 or x` with `x` a
+count down of 20,202 steps takes 7,066, the steps of `2 or 3`; `None or x` pays for `x`).
+
+Run (targeted, debug, capped, after merging `book-implementation-wip`): graph-compiler lib
+(69) and `sections` (854); graph `all` filtered `book_examples rust optimizer` (108);
+graph-codegen `targets` (132); cargo-graph `targets_compare error_corpus` (60); graph-web
+`notebook` (27). Not run: the full tiers.
+
+## 2026-12-03 — `{ self[k for …]: v }` and `NotUnique`: why the two forms differ (branch `self-walk-unique`; OPEN_QUESTIONS 155 raised)
+
+The task: make braces' walk on `self` give `NotUnique` when two members give one name different
+values, as `name[k for …]: v` does. What was found: the evaluator does what the book's two pages
+say together. Both parsers read `self[k for …]: v` as the statement `self: W`; "The whole value:
+`self`" says such a statement narrows the braces, a struct, by `W` (`{ self: 3 }` is empty); and
+`NotUnique` is an `id`, no struct. So with pairs known while compiling the braces are empty
+(`E-NEVER`), and with pairs from Rust their set is "a map" where the pairs are unique and nothing
+elsewhere (`make_struct_on`'s `whole` statements, met by `refine_named`; `map_of_pairs`'s choice
+with `NotUnique` met with `{}` keeps the map's side only). Making the braces `NotUnique` instead
+needs a meaning the book does not give, so it is written up for the designer (OPEN_QUESTIONS 155:
+(a) keep it, (b) a walk on `self` is a piece giving the braces their members, so the named form
+is `name: { self[k for …]: v }` and the two cannot differ — recommended, (c) braces are any value
+their statements fit). Nothing in the evaluator changed.
+
+Done without waiting on it: `left.rs` wrote the run-time test of `UniqueKeys` as `not ({ self[k
+for [k, v] in xs]: v } is NotUnique)`, which is never false; it is now `[k for [k, _] in
+xs.distinct].is_unique` (the names of the pairs, each pair once, are each there once). The
+prelude's `NotUnique` doc example was the old `{ k: v for … }`; it is the named walk. "Walking
+with for" and its "Structs" page say what the anonymous form gives. `page.graph` keeps `by_id`
+(the self form's `NotUnique` arm could never be taken). Found, a bug under any answer (TODO): a
+field whose value has a test (the map only where the pairs are unique) lost it on its way to the
+page's outputs, so its Rust kept one of two names instead of refusing the users.
+
+Tests: `s07_for::a_walk_in_braces_giving_a_name_two_values_has_no_value` (what the form gives
+now, both ways), `s13_left::what_is_left_tests_that_no_name_has_two_values_as_the_language_does`
+(the text, and that it reads back and agrees with the map for three lists of pairs). Generated
+Rust is untouched (no change reaches codegen).
+
+Run (targeted, debug, capped): graph-compiler lib (69) and `sections` (856); graph `all`
+filtered `reactive_page target_rules rust book_examples` (124); graph-web `notebook flow
+page_example` (45); graph-codegen `targets` (132); cargo-graph `targets_compare` (58). Then
+merged `book-implementation-wip` (its question 154 came first: this one is 155). Not run: the
+full tiers.
+
 ## 2026-12-03 — The value interpreter, stages 1 and 2 (branch `value-interp`; DESIGN_OPTIMIZER §12.8, §12.9)
 
 The designer approved §12.8 ("yes continue the optimizer things"). Built its first two
@@ -9615,3 +9702,4 @@ a cancelled request and a spent budget compared (now not), twins making the inte
 the evaluator's (now none there), a struct written out the same compared by its pieces (now by
 what it is), and a count down of 100,000 given back half way (now nested to 200,000). Not run:
 the full tiers.
+||||||| 15d42b75

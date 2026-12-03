@@ -48,7 +48,8 @@ that way, since an operator is read only from a field written in braces
 
 Two members that give the same name and the same value give one field. When two give one
 name different values, the result is not a struct but `NotUnique`, so a walk after a name
-gives the struct or `NotUnique`. Where the compiler can see that no name gets two
+gives the struct or `NotUnique`. (Braces of no name, `{ self[k for p in xs]: v }`, are a
+struct: they are empty there, as `{ self: 3 }` is.) Where the compiler can see that no name gets two
 values, the result is known to be the struct, and `NotUnique` does not come into it.
 That is so when the names come straight from the fields of one struct, as in `twice`
 above and `cost` on [Walking with for](README.md), and when the compiler can see every member. Otherwise, as with

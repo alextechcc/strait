@@ -785,7 +785,7 @@ impl Ev {
                     s2.extend(names.iter().cloned());
                     pieces.push(Piece::Lit { lit: lit.clone(), skip: Rc::new(s2), env: env.clone(), group: group.clone(), copied: *copied });
                 }
-                Piece::Given { name, .. } | Piece::Provided { name, .. } if names.contains(name.as_str()) => {}
+                Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } if names.contains(name.as_str()) => {}
                 other => pieces.push(other.clone()),
             }
         }
