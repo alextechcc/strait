@@ -1186,7 +1186,7 @@ branches of the size of `eval-speed`; not started here.
   Nothing of the library is answered natively: the operators, `join`, the patterns are the
   evaluator's, as written.
 
-**What it gives.** Every targeted test passes in agreement mode (no read differs). Measured
+**What it gives.** Every targeted test passes with the switch on, and in agreement mode no read differs (two of the largest parses stop at the memory guard there, holding both sides' values). Measured
 (release, capped, instructions exact; book-implementation-wip at 15d42b75 merged, the
 interpreter off against on, the same binary):
 

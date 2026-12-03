@@ -9600,11 +9600,18 @@ where the cost is. No definition's meaning changed and no library field is answe
   `graph-web` (its REPL limits read resident memory). `html.graph` checked once and kept: not
   built (§12.9 says why).
 
-**Tests** (targeted, debug, each capped, in agreement mode, after merging book-implementation-wip
-at 15d42b75): graph-compiler lib (68) and `sections` (853); the slow
-`parse_graph_reads_the_prelude_within_its_cost`, `parse_graph_reads_itself`,
-`parse_graph_coverage`, `tooling::slow::names_coverage` and `speed::slow::`, each with one
-thread; graph `all` filtered `book_examples event events_agree rust optimizer` (194); graph-html
-(21 + 33) with its slow ones; graph-codegen `targets` (132); cargo-graph `targets_compare
-examples` (64); graph-web `todomvc notebook inspect flow web` (66). The same with the switch
-on. Not run: the full tiers.
+**Tests** (targeted, debug, each capped, after merging book-implementation-wip at 15d42b75).
+*With the switch on*, all pass: graph-compiler lib (68) and `sections` (853); the slow
+`parse_graph_reads_the_prelude_within_its_cost` (9.8 s), `parse_graph_reads_itself` (39 s),
+`parse_graph_coverage` (211 s), `tooling::slow::names_coverage` (104 s) and `speed::slow::` (3),
+each with one thread; graph `all` filtered `book_examples event events_agree rust optimizer`
+(194); graph-html (21 + 33) with its slow ones (16); graph-codegen `targets` (132, the Rust
+byte-identical); cargo-graph `targets_compare examples` (64); graph-web `todomvc notebook
+inspect flow web` (66). *In agreement mode* the same, and no read differs anywhere; but
+`parse_graph_reads_itself` and two of `parse_graph_coverage`'s 352 programs (`parse.graph` and
+`tooling.graph` read by `parse.graph`) stop at the 2,500 MB memory guard, since agreement holds
+both sides' values at once (the other 350 read alike). Found by the agreement runs and fixed:
+a cancelled request and a spent budget compared (now not), twins making the interpreter's side
+the evaluator's (now none there), a struct written out the same compared by its pieces (now by
+what it is), and a count down of 100,000 given back half way (now nested to 200,000). Not run:
+the full tiers.
