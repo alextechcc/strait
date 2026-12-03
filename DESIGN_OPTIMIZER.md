@@ -666,8 +666,8 @@ and no deep recursion.
   passed.
 
 **Over lists (branch `rules-d`, 2026-12-02, for question 144).** A rule keyed by lists that
-reads itself at its key's rest (`running: { xs: match xs { [] => …, [x, ..rest] => { before:
-running[rest], … } } for xs in [Int; _] }`) is a recurrence too, its keys counted by their
+reads itself at its key's rest (`running[xs: [Int; _]]: match xs { [] => …, [x, ..rest] => {
+before: running[rest], … } }`) is a recurrence too, its keys counted by their
 lengths from `[]`: the fact's `back` holds, for each read at a name a `match` on the key gives
 the rest after `c` members (`[x, ..rest]`: 1), or at `key[c..]`, that `c`, and `from` is `0`.
 The evaluator (`rules::rule_at_list`) works the members at the key's tails out from `[]` up,
