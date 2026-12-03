@@ -1073,8 +1073,8 @@ M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
    *Stages 1 and 2 built on branch `value-interp`* (§12.9, `interp.rs`): the switch
    (`GRAPH_INTERP=off|on|agree`, off by default), agreement runs (every targeted test agrees),
    and the plain cases on the evaluator's own values (a use still a `StructV` with its memo,
-   scopes, twin and check). Lexing −8%, a use of the count down −16%, but the whole prelude's
-   parse +10%: off by default. Left: the frame of slots itself (a use as a vector, names
+   scopes, twin and check). Lexing −12%, a use of the count down −22%, but the prelude's
+   parse +7%: off by default. Left: the frame of slots itself (a use as a vector, names
    resolved to slots where written, a `StructV` made only where a value leaves the frame) and
    stage (c) (f-strings, templates, the operators' tables), where the parse's field work is;
    both checked with this branch's agreement mode. `html.graph` checked once and kept: not

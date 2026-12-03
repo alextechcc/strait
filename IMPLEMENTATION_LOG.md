@@ -9578,13 +9578,15 @@ where the cost is. No definition's meaning changed and no library field is answe
   reads them (`fast_given`, called from `twin`); a field's value, error, naming and place made
   by the evaluator's own steps, factored out of `field_end` (`field_value_of`, `field_failed`,
   `field_named`); an error worded as the read writes it (`read_error`, factored out of the
-  field read) and told in the program's own text, as `eval` tells it. Before these, TodoMVC's
+  field read) and told in the program's own text, as `eval` tells it; a statement `S: e`
+  (`value: Nat: match …`) worked out by it as `eval_def_in` works it out (`fast_def`), so a
+  count down written so stays in the interpreter. Before these, TodoMVC's
   lint gave 18% of its reads back (values with terms, errors the check takes as undecided) and
   ran 40% slower.
-- **Measured** (DESIGN_OPTIMIZER §12.9 has the table): lexing 60,000 chars −8% instructions,
-  a use of the count down 32,000 → 26,900 instructions, the parse of the prelude's first 20,000
-  chars −3%, but the whole prelude's parse +10% (more structs made, the parse's field work in
-  the f-strings, templates and `join` it gives to `eval`); the lints within 1%. The switch stays
+- **Measured** (DESIGN_OPTIMIZER §12.9 has the table): lexing 60,000 chars −12% instructions
+  and −13% cycles (1.35 → 1.19 s), a use of the count down 33,000 → 25,600 instructions, but
+  the prelude's parse +7% (+13% on its first 20,000 chars: more structs made, and the parse's
+  field work in f-strings, templates and `join` it gives to `eval`); the lints within 1%. The switch stays
   off: this stage keeps the evaluator's representation of a use (a `StructV`, its memo, group
   and scopes, its twin and key), and only a frame of slots (§12.8 stage (a) proper, with stage
   (c)) takes the cost of a use down by the factor the targets need; a chain of reads in the tail

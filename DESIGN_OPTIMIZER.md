@@ -1173,7 +1173,8 @@ branches of the size of `eval-speed`; not started here.
   evaluator's order and inside the same checks (`checking`, `strict_memo`, `outer_field`'s
   notes); each field kept in the memo under the key `field_end` would keep it, with its value,
   error, naming and place made by the evaluator's own steps (`field_value_of`, `field_failed`,
-  `field_named`, factored out of `field_end`). Its expressions: names (a field of a struct it
+  `field_named`, factored out of `field_end`); a statement `S: e` as `eval_def_in` works it
+  out (`fast_def`). Its expressions: names (a field of a struct it
   works out read by it, any other through `lookup_meaning`), field reads, operators (the
   evaluator's `binary_op`), lists, `not`, `-`, and a `match` on one value (its arms tried in
   order, a literal against a scalar compared directly, other patterns walked by `walk`, the
@@ -1191,12 +1192,12 @@ interpreter off against on, the same binary):
 
 | | off | on |
 | --- | --- | --- |
-| the prelude's parse | 27.1 M steps, 75.1 G instructions, 40.2 G cycles, 7.5 s | 29.4 M steps, 82.6 G (+10%), 43.6 G cycles (+9%), 8.1 s |
-| the parse of its first 20,000 chars | 10.03 G | 9.71 G (−3%) |
-| lexing 60,000 chars | 5.57 M steps, 17.1 G, 7.04 G cycles, 1.35 s | 5.38 M steps, 15.7 G (−8%), 6.54 G cycles (−7%), 1.27 s |
-| a count down (`Loop`, 1,000 uses) | 32,000 instructions a use | 26,900 (−16%) |
+| the prelude's parse | 27.1 M steps, 75.2 G instructions, 40.9 G cycles, 7.7 s | 29.7 M steps, 80.5 G (+7%), 41.9 G cycles (+2%), 7.8 s |
+| the parse of its first 20,000 chars | 3.36 M steps, 10.23 G | 3.85 M steps, 11.59 G (+13%) |
+| lexing 60,000 chars | 5.57 M steps, 17.1 G, 6.99 G cycles, 1.35 s | 5.47 M steps, 15.0 G (−12%), 6.09 G cycles (−13%), 1.19 s |
+| a count down (`Loop`, 1,000 uses) | 33,000 instructions a use | 25,600 (−22%) |
 | `include "html.graph"` and `x: 1 + 2;` | 1,462 M | 1,452 M (−0.7%) |
-| TodoMVC's lint | 7.51 G | 7.45 G (−0.8%) |
+| TodoMVC's lint | 7.51 G, 0.58 s | 7.46 G (−0.7%), 0.57 s |
 | `x: 1 + 2;` | 98.9 M | 98.9 M |
 
 So the switch stays off. **Why so little**: this stage keeps the evaluator's representation —
@@ -1204,10 +1205,9 @@ a use is still a `StructV` with its memo, its `Group`, a `Refined` scope and a s
 for each piece, its twin looked for, its definition's key made (`mentions_place`), its field
 names asked (`struct_fields`), each field kept in a memo by key, each name looked up through
 the chain of scopes — and takes away only the bookkeeping of `field_begin`/`field_end` and of
-`eval`'s step around each expression. That is a sixth of a use (32,000 → 26,900 instructions),
-not the factor of 20 to 100 §12.8 estimates for a frame of slots. On the prelude's parse past
-its first 20,000 chars it costs more than it saves: more structs are made (414 K → 550 K on
-the whole prelude), most of the parse's field work is in definitions it gives to `eval` (the
+`eval`'s step around each expression. That is a fifth of a use (33,000 → 25,600 instructions),
+not the factor of 20 to 100 §12.8 estimates for a frame of slots. On the prelude's parse it costs
+more than it saves: more structs are made (414 K → 548 K on the whole prelude), most of the parse's field work is in definitions it gives to `eval` (the
 f-strings and templates, `join`, `format`: §12.8's stage (c)), and the count of fields worked
 out (`GRAPH_FIELD_PROFILE`) shows twin keys made for a definition of `parse.graph` (its line
 3623, 6,757 at 40,000 chars) that the evaluator, reaching those structs through `tail_chain`,
