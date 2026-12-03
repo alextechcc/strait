@@ -727,7 +727,12 @@ impl Ev {
                 }
             }
             V::List(l) => {
+                // (a list found to have a value for good: so it is still)
+                if l.known.get() & 4 != 0 {
+                    return Ok(State::Full);
+                }
                 let mut cond: Option<TermId> = None;
+                let mut lasting = true;
                 let l = l.clone();
                 for x in l.items.iter().chain(l.tail.iter()) {
                     // a set of lists after `..` (`[Int32, ..Ints]`) is not a value to ask
@@ -735,7 +740,7 @@ impl Ev {
                         continue;
                     }
                     match self.value_state(&x, span)? {
-                        State::Full => {}
+                        State::Full => lasting = lasting && has_value_for_good(x),
                         State::Empty(_) => {
                             return Ok(State::Empty("a member, or its rest, is empty".into()))
                         }
@@ -743,7 +748,12 @@ impl Ev {
                     }
                 }
                 match cond {
-                    None => State::Full,
+                    None => {
+                        if lasting {
+                            l.known.set(l.known.get() | 4);
+                        }
+                        State::Full
+                    }
                     Some(c) => State::Maybe(c),
                 }
             }
@@ -1359,3 +1369,16 @@ pub(crate) fn expr_uses(e: &ast::Expr, name: &str) -> bool {
     free.contains(name)
 }
 
+
+/// Whether a value found to have one (`value_state` gave `Full`) has one whatever is asked
+/// later: a value that is no struct, list or choice; a struct found to have a value
+/// (`struct_state`, kept, read from no log); a list found so (`ListV::known`). Not a struct
+/// taken as having one only while it is being checked.
+fn has_value_for_good(x: &V) -> bool {
+    match x {
+        V::Never | V::Guarded(..) | V::Choice(..) => false,
+        V::Struct(s) => matches!(&*s.state.borrow(), Some(Slot::Done(V::Any))) && !s.state_read_log(),
+        V::List(l) => l.known.get() & 4 != 0,
+        _ => true,
+    }
+}
