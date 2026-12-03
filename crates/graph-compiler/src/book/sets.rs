@@ -563,7 +563,6 @@ impl Ev {
     }
 
     /// `a: b`: what is in both (section 3).
-    #[track_caller]
     pub fn meet(&mut self, a: V, b: V, span: Span) -> R<V> {
         // what is met most, decided at once, as the long way decides it (everything goes the
         // long way while an export is read, whose values may be read from it; so does a value
@@ -607,7 +606,6 @@ impl Ev {
                 }
             }
         }
-        super::eval::step_prof_kind("meet", &a, &b);
         self.deep(span, |ev| ev.meet_inner(a, b, span))
     }
 
@@ -1240,7 +1238,6 @@ impl Ev {
     // ------------------------------------------------------------------ fits
 
     /// Whether the value `v` is known to be in the set `s`.
-    #[track_caller]
     pub fn fits(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
         // (what is asked most, decided at once, as the long way decides it: a value in
         // anything, in a set of scalars the language comes with, or the same value)
@@ -1278,7 +1275,6 @@ impl Ev {
             }
         }
         // a list is checked a step at a time, one step deeper for each member
-        super::eval::step_prof_kind("fits", v, s);
         self.deep(span, |ev| ev.fits_inner(v, s, span))
     }
 

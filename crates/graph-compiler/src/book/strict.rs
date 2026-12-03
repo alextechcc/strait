@@ -466,11 +466,6 @@ impl Ev {
             // (a field worked out without end is cut short here: going as deep as the
             // evaluator allows leaves a chain of values so long that letting go of it overflows
             // the stack)
-            if super::eval::step_prof_on() {
-                let kept = matches!(sv.memo.borrow().get_first_spelt(self.memo_prefix(), 0, Sym::of(f)), Some((Slot::Done(_), _)));
-                let line = sv.pieces.iter().find_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line), _ => None }).unwrap_or(0);
-                super::eval::STEP_SRC.with(|m| *m.borrow_mut().entry(format!("CHECK {} L{line}:{f}", if kept { "kept" } else { "WORK" })).or_insert(0) += 1);
-            }
             let saved = self.depth_limit;
             self.depth_limit = self
                 .depth_limit
