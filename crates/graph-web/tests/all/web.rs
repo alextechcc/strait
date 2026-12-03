@@ -467,7 +467,7 @@ fn completion_through_the_web() {
     assert_eq!(line(&app, &mut sid, "a: [1, 2, 3]"), "");
     let r = req(&app, &mut sid, "GET", "/api/complete?line=a.so&pos=4", &[]);
     assert_eq!(r["start"], 2);
-    assert_eq!(r["candidates"], serde_json::json!(["sorted"]));
+    assert_eq!(r["candidates"], serde_json::json!(["sorted", "sorted_by"]));
     // positions are counted in characters
     let r = req(
         &app,
