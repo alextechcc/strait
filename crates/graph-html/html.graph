@@ -53,24 +53,26 @@ Interaction: { name: Str, value: Str };
 // - `on_removed` is not written out either: it is the command (or list of commands) the page
 //   is sent when the element leaves, `Removal` when it has none (below).
 //
-// An element is a text of HTML with holes (an `Html`), written as one: `Html: f"…"`, its tags
-// with holes for its name, its attributes and what is inside it. `e` names the element being
-// defined, with every field it is given later (`e: { … }`, book/src/names/naming-the-value.md):
-// the attributes are read by walking it, and so is its `body`, which an element may not have.
-// An element of `Void`, with nothing inside and no closing tag, is a `VoidElement`: its text
-// has no closing tag. (An `f"…"` is a `Str`; `Html` narrowed by one takes its `template` and
-// `values`, and is markup, no `Str`.)
+// An element is a text of HTML with holes (an `Html`), written as one: `self: f"…"`, its tags
+// with holes for its name, its attributes and what is inside it. `self` is the element, with
+// every field it is given later (book/src/names/naming-the-value.md): the attributes are read
+// by walking it, and so is its `body`, which an element may not have. An element of `Void`,
+// with nothing inside and no closing tag, is a `VoidElement`: its text has no closing tag. (An
+// `f"…"` is a `Str`; `Html` narrowed by one takes its `template` and `values`, and is markup,
+// no `Str`.)
 
-Element: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>{[inside for \"body\": inside in e]}</{e.element}>": {
+Element: Html: {
     element: Str,
+    self: f"<{element}{(attrs_of: { of: ^self }).attrs}>{[inside for \"body\": inside in self]}</{element}>",
     // an `on_removed` it is given is a command or a list of them
-    (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
+    (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes;
 
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
-VoidElement: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>": {
+VoidElement: Html: {
     element: Str,
-    (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
+    self: f"<{element}{(attrs_of: { of: ^self }).attrs}>",
+    (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes;
 
 // the document
@@ -1478,7 +1480,7 @@ checkbox: Component: {
 
 /// A window over the page. It is opened by `id`: `onclick: "the_id.showModal()"` on a
 /// button; its own "Close" button closes it.
-modal: m: Component: {
+modal: Component: {
     id: "modal", title: "", body: [], actions: [], class: "", attrs: {},
     inside: div: { class: (classes: { base: "modal-box", more: [^class] }).text, body: [
         ..match title {
@@ -1492,8 +1494,8 @@ modal: m: Component: {
         ] },
     ] },
     // `id` is a word of the language (a value unique to where it is written), so the
-    // field `id` is read through the value's own name
-    view: dialog: attrs: { id: m.id, class: "modal", body: inside },
+    // field `id` is read through the modal itself, `self` one out of the dialog's braces
+    view: dialog: attrs: { id: ^self.id, class: "modal", body: inside },
 };
 
 /// One number with what it is and a note under it; `stats` is several side by side.

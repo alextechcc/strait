@@ -54,9 +54,9 @@ The fold is the library's `Recurrence`, a value over any list `steps`, newest fi
 `history[1]` the value one step ago, `history[-1]` the value before any step:
 
 ```graph
-Recurrence: s: {
+Recurrence: {
     steps:   List,
-    history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1],
+    history: [{ ..self, steps: ^steps[k..] } for k in 0..steps.len + 1],
 };
 ```
 

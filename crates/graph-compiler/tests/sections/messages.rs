@@ -86,7 +86,9 @@ fn another_languages_word_for_it() {
     says("a: String;", &["`Str`"]);
     says("a: i32;", &["`Int32`"]);
     says("a: double;", &["`F64`"]);
-    says("p: { w: 3, a: self.w };", &["a field is named directly", "`Room: r: { … }`"]);
+    // `self` builds inside braces; `this` is another language's word for it
+    says("p: { w: 3, a: this.w };", &["a field is named directly", "the whole value is `self`"]);
+    says("a: self;", &["E-NAME", "the whole value is `self`"]);
 }
 
 // ---------------------------------------------------------------- fields

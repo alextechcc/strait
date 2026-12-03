@@ -19,9 +19,9 @@ fn a_rule_over_numbers_gives_a_member_at_each() {
 #[test]
 fn the_money_example() {
     // the designer's worked example: a type-class field with an input is a rule on the value
-    let money = "Money: m: {\n\
+    let money = "Money: {\n\
                      cents: Int,\n\
-                     plus[other: Money]: Money: { cents: m.cents + other.cents },\n\
+                     plus[other: Money]: Money: { cents: ^cents + other.cents },\n\
                  };\n\
                  a: Money: { cents: 300 };\n\
                  b: Money: { cents: 450 };\n";
@@ -111,7 +111,8 @@ fn lists_are_read_by_position_as_before() {
 
 #[test]
 fn a_rule_writes_no_field() {
-    shows("double[n: Int]: n * 2;\nv: [k for k: _ in double].len;", "v", "0");
+    // (a walk lists only what every struct has, `self`)
+    shows("double[n: Int]: n * 2;\nv: [k for k: _ in double];", "v", "[\"self\"]");
 }
 
 
@@ -247,7 +248,7 @@ fn a_rule_is_written_after_its_name_with_its_key_a_pattern() {
     // a base case and the rest, over keys that do not overlap
     shows("g[0]: 1;\ng[n: Nat: >= 1]: n * g[n - 1];\nv: g[5];", "v", "120");
     // a field of a type, read on its values
-    let money = "Money: m: { cents: Int, plus[other: Money]: Money: { cents: m.cents + other.cents } };\n\
+    let money = "Money: { cents: Int, plus[other: Money]: Money: { cents: ^cents + other.cents } };\n\
                  a: Money: { cents: 300 };\nb: Money: { cents: 450 };\n";
     shows(&format!("{money}v: a.plus[b].cents;"), "v", "750");
 }
@@ -276,14 +277,15 @@ fn a_list_key_taken_apart_in_the_rule() {
 fn a_walk_in_the_key_writes_a_member_for_each() {
     let people = "people: [{ name: \"ann\", age: 30 }, { name: \"bo\", age: 4 }];\n";
     shows(&format!("{people}by_name[p.name for p in people]: p.age;\nv: by_name.bo;"), "v", "4");
-    shows("prices: { tea: 3, cake: 5 };\ndoubled[k for [k, v] in prices]: v * 2;\nout: doubled.cake;", "out", "10");
+    // (a struct read as a map: its data, which leaves out what every struct has, `self`)
+    shows("prices: { tea: 3, cake: 5 };\ndoubled[k for [k, v] in (data: { of: prices }).value]: v * 2;\nout: doubled.cake;", "out", "10");
     // a name of the pattern that exists around meets it (`v` here is the file's 10): only the
     // pairs whose value is 10
-    shows("prices: { tea: 3, cake: 10 };\nv: 10;\nhit[k for [k, v] in prices]: true;\nout: [k for [k, _] in hit];", "out", "[\"cake\"]");
+    shows("prices: { tea: 3, cake: 10 };\nv: 10;\nhit[k for [k, v] in (data: { of: prices }).value]: true;\nout: (data: { of: hit }).names;", "out", "[\"cake\"]");
     // nested walks repeat `for`
     shows("parts: [[1, 2], [3]];\nflat: [m for part in parts for m in part];", "flat", "[1, 2, 3]");
     // a struct's fields walked as pairs, and a list of pairs taken apart
-    shows("point: { x: 1, y: 2 };\nout: [f\"{k}={v}\" for [k, v] in point];", "out", "[\"x=1\", \"y=2\"]");
+    shows("point: { x: 1, y: 2 };\nout: [f\"{k}={v}\" for [k, v] in (data: { of: point }).value];", "out", "[\"x=1\", \"y=2\"]");
     shows("pairs: [[1, 2], [3, 4]];\nv: [a + b for [a, b] in pairs];", "v", "[3, 7]");
     // a bracket alone on the left still takes a list apart
     shows("[one, two]: [10, 20];\nv: one + two;", "v", "30");

@@ -79,9 +79,6 @@ pub enum Meaning {
     /// A field of the struct whose braces it is written in (or of another piece of the same
     /// definition): the field of `this`, the value being worked out.
     Field(Rc<StructV>),
-    /// The name a definition gives the value being defined (`e` of `e: { … }`), read
-    /// inside its braces: `this`, the whole value.
-    This(Rc<StructV>),
     /// The value of a member of a struct being walked (`v` of `for k: v in s`): a field,
     /// worked out when read.
     Member(Rc<StructV>, String),
@@ -93,14 +90,6 @@ pub enum Meaning {
     /// None of those: a set of the language, a Rust item, or nothing (or `^` naming further
     /// out than any).
     Outside,
-}
-
-/// The first operand of a chain of `:`s.
-fn leftmost(e: &ast::Expr) -> &ast::Expr {
-    match &e.kind {
-        ast::ExprKind::Binary { op: ast::BinOp::Both, left, .. } => leftmost(left),
-        _ => e,
-    }
 }
 
 /// The parts of the evaluator's state that belong to the place being worked out, saved and
@@ -221,9 +210,12 @@ pub struct Ev {
     pub expr_free: RefCell<HashMap<(usize, usize, usize), Rc<BTreeSet<String>>>>,
     /// `quoted` of each expression asked, by its address (`quoted_of`).
     pub quoted_memo: RefCell<HashMap<usize, Rc<str>>>,
-    /// For each chain looked at (by its place in the source): the name it gives the
-    /// value being defined, when it gives one (`value_name`).
-    pub value_names: HashMap<usize, Option<String>>,
+    /// The statements whose path begins with a pattern, and the members they give
+    /// (`owners.rs`, OPEN_QUESTIONS 149).
+    pub owners: super::owners::Owners,
+    /// Set while braces that are a piece of the struct around are worked out (`self: { … }`):
+    /// their rules read the struct's names (`make_struct`).
+    pub rules_beside: bool,
     /// `[S; n]` written with only names of files and of the library (`[Str; _]`), by its
     /// place: the same set wherever it is worked out, so worked out once (`None`: it reads a
     /// name of the place it is written).
@@ -969,7 +961,8 @@ impl Ev {
             stmt_free: RefCell::new(HashMap::default()),
             expr_free: RefCell::new(HashMap::default()),
             quoted_memo: RefCell::new(HashMap::default()),
-            value_names: HashMap::default(),
+            owners: Default::default(),
+            rules_beside: false,
             made_tags: std::collections::HashMap::new(),
             next_place: 0,
             lenient: 0,
@@ -1125,6 +1118,7 @@ impl Ev {
         ev.settle_scopes();
         ev.n_user = ev.defs.len();
         ev.load_library()?;
+        ev.settle_owners()?;
         Ok(ev)
     }
 
@@ -1149,6 +1143,12 @@ impl Ev {
                     }
                     let s = Rc::new(s);
                     match &s.left {
+                        // a path that begins with a pattern gives a member to every value the
+                        // pattern fits (`owners.rs`)
+                        ast::Left::Condition(_) if s.owner_path().is_some() => {
+                            let env = self.scope_envs[scope].clone();
+                            self.owners.pending.push((s.clone(), env));
+                        }
                         ast::Left::Condition(_) => {
                             self.conds.push(s.clone());
                             self.cond_scopes.push(scope);
@@ -1323,6 +1323,13 @@ impl Ev {
                 continue;
             }
             if let ast::Item::Statement(s) = item {
+                // a path that begins with a pattern gives a member to every value the pattern
+                // fits (`owners.rs`)
+                if s.owner_path().is_some() {
+                    let env = self.lib_env.clone();
+                    self.owners.pending.push((Rc::new(s.clone()), env));
+                    continue;
+                }
                 if let Some(n) = s.left.as_name() {
                     let s = Rc::new(s.clone());
                     let i = match self.lib_by_name.get(&n.name) {
@@ -2206,7 +2213,6 @@ impl Ev {
                 self.name_reads.pop();
                 return r;
             }
-            Meaning::This(this) => return Ok(V::Struct(this)),
             Meaning::Member(of, field) => return self.field(&of, &field, name.span),
             Meaning::Local(v) => return Ok(v),
             Meaning::Def { i, file } => {
@@ -2329,17 +2335,6 @@ impl Ev {
         if let Some(v) = self.extern_name(&name.name, name.span)? {
             return Ok(v);
         }
-        // the name a definition gives its value, read outside the braces that follow it
-        if self.value_names.values().any(|n| n.as_deref() == Some(name.name.as_str())) {
-            return err(
-                "E-NAME",
-                name.span,
-                format!(
-                    "`{0}` names the value being defined (`{0}: {{ … }}`), and is read only inside the braces that follow it",
-                    name.name
-                ),
-            );
-        }
         let e = Error::new(
             "E-NAME",
             name.span,
@@ -2389,8 +2384,8 @@ impl Ev {
             "filter" | "fold" | "reduce" | "foldl" | "foldr" => {
                 Some("changing and choosing members is `for` (section 7), and carrying a value along a list is a list that mentions itself (section 8)")
             }
-            "self" | "this" | "Self" => {
-                Some("inside braces a field is named directly, `area: w * h`, and so is a field of what is on the left of `:`; the whole value is named by a name of its own, `Room: r: { … }` (section 3)")
+            "this" | "Self" | "self" => {
+                Some("inside braces a field is named directly, `area: w * h`, and so is a field of what is on the left of `:`; the whole value is `self`, a member every struct has, written inside its braces (`^self` is the struct one out)")
             }
             _ => None,
         };
@@ -2458,12 +2453,12 @@ impl Ev {
                 }
                 Frame::Struct { group, this } => {
                     inner = Some((group, this));
-                    if group.names.borrow().contains(&name.name) {
+                    // (a member every struct has, `self`, is a name in any braces but those
+                    // that copy it, `{ ..self, … }`: `owners.rs`)
+                    if group.names.borrow().contains(&name.name)
+                        || (self.owners.every_has(&name.name) && !group.kept_out.borrow().iter().any(|k| *k == name.name))
+                    {
                         if skip == 0 {
-                            // the name the definition gives its value is the whole value
-                            if group.value_name.borrow().as_deref() == Some(name.name.as_str()) {
-                                return Meaning::This(this.clone());
-                            }
                             return Meaning::Field(this.clone());
                         }
                         skip -= 1;
@@ -2558,13 +2553,6 @@ impl Ev {
                 right,
                 ..
             } => {
-                // `e: { … }`: `e` names the value being defined (`value_name`)
-                if group.value_name.borrow().is_none() {
-                    if let Some(n) = self.value_name(e, env) {
-                        Rc::make_mut(&mut group.names.borrow_mut()).insert(n.clone());
-                        *group.value_name.borrow_mut() = Some(n);
-                    }
-                }
                 let a = self.eval_def(left, env, group)?;
                 let env_b = self.refined_env(&a, right, env)?;
                 // (`S: e` in the tail of a field: `e` is in the tail too, and when it leaves a
@@ -2583,40 +2571,6 @@ impl Ev {
             }
             ast::ExprKind::Struct { entries } => {
                 self.make_struct(e, entries, env, Some(group.clone()))
-            }
-            // a rule written in the definition reads the value by its name too
-            ast::ExprKind::StructFor(_) if group.value_name.borrow().is_some() => {
-                let v = self.eval(e, env)?;
-                let rule = match &v {
-                    V::Struct(sv) => super::rules::rule_only(sv),
-                    _ => None,
-                };
-                let Some(r) = rule else { return Ok(v) };
-                let name = group.value_name.borrow().clone().expect("just seen");
-                let whole = Rc::new(Group::default());
-                Rc::make_mut(&mut whole.names.borrow_mut()).insert(name.clone());
-                *whole.value_name.borrow_mut() = Some(name);
-                let rule = Rc::new(RuleV {
-                    names: r.names.clone(),
-                    key: r.key.clone(),
-                    name: r.name.clone(),
-                    value: r.value.clone(),
-                    env: r.env.clone(),
-                    span: r.span,
-                    owner: r.owner.clone(),
-                    whole: Some(whole),
-                    kept: Default::default(),
-                    keys_of_names: Default::default(),
-                    fold: Default::default(),
-                });
-                Ok(V::Struct(StructV::new(vec![Piece::Rule(rule)], None, &self.made)))
-            }
-            // the name itself, where it is given: the value is whatever the rest says it is
-            ast::ExprKind::Name(n)
-                if group.value_name.borrow().as_deref() == Some(n.name.as_str())
-                    && matches!(self.meaning(n, env, 0), Meaning::Outside) =>
-            {
-                Ok(V::Any)
             }
             _ => {
                 self.tail_here = tail;
@@ -2748,42 +2702,6 @@ impl Ev {
         Ok(push(env, Frame::Refined(names)))
     }
 
-    /// The name a definition gives the value it describes: in `e: { … }` (the pattern that
-    /// names a value, `x: Set`, written where a value is defined), the first name of the
-    /// `:`s when nothing of that spelling is in scope and what follows reads it. Inside the
-    /// braces that follow, the name is the whole value: every field it has, those that
-    /// narrowing adds later included. `None` when the first operand is anything else: a name
-    /// in scope is that name's set, and a name nothing reads is a name that is nowhere.
-    pub fn value_name(&mut self, e: &ast::Expr, env: &Env) -> Option<String> {
-        let key = e as *const ast::Expr as usize;
-        if let Some(found) = self.value_names.get(&key) {
-            return found.clone();
-        }
-        let found = (|| {
-            let ast::ExprKind::Name(name) = &leftmost(e).kind else {
-                return None;
-            };
-            let mut read = false;
-            let mut cur = e;
-            while let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &cur.kind {
-                read = read || super::strict::expr_uses(right, &name.name);
-                cur = left;
-            }
-            if !read || !matches!(self.meaning(name, env, 0), Meaning::Outside) {
-                return None;
-            }
-            if self.builtin(&name.name).is_some() {
-                return None;
-            }
-            if !matches!(self.extern_name(&name.name, name.span), Ok(None)) {
-                return None;
-            }
-            Some(name.name.clone())
-        })();
-        self.value_names.insert(key, found.clone());
-        found
-    }
-
     pub fn eval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
         self.enter(e.span)?;
         // (only this expression is in the tail of the field being worked out, `tail_here`:
@@ -2813,7 +2731,7 @@ impl Ev {
                         }
                         let other = match self.meaning(n, env, 1) {
                             Meaning::Outside => false,
-                            Meaning::Field(t) | Meaning::This(t) => !Rc::ptr_eq(&t, this),
+                            Meaning::Field(t) => !Rc::ptr_eq(&t, this),
                             _ => true,
                         };
                         if other {
@@ -2938,6 +2856,7 @@ impl Ev {
                     conds: vec![],
                     copies: vec![],
                     rules: vec![],
+                    whole: vec![],
                     written: Rc::new(["right".to_string()].into_iter().collect()),
                     line: line_of(e.span),
                     place_id: Default::default(),
@@ -3179,11 +3098,6 @@ impl Ev {
                 };
                 self.lookup(&n, env)
             }
-            // `e: { … }` written where no statement is: one definition, whose value `e` names
-            K::Binary { op: ast::BinOp::Both, .. } if self.value_name(e, env).is_some() => {
-                let group = Rc::new(Group::default());
-                self.eval_def(e, env, &group)
-            }
             K::Binary { op: ast::BinOp::Otherwise, left, right, .. } => self.eval_otherwise(e, left, right, env),
             K::Binary {
                 op, left, right, ..
@@ -3398,7 +3312,7 @@ impl Ev {
                 match &e.frame {
                     Frame::File | Frame::Scope(_) => return true,
                     Frame::Library => return false,
-                    Frame::Struct { group, .. } if group.names.borrow().contains(n) => {
+                    Frame::Struct { group, .. } if group.names.borrow().contains(n) || super::strict::every_struct().contains(n) => {
                         return false;
                     }
                     Frame::Refined(r) if r.contains(n) => return false,
@@ -3515,12 +3429,18 @@ impl Ev {
             conds: vec![],
             copies: vec![],
             rules: vec![],
+            whole: vec![],
             written: Rc::new(BTreeSet::new()),
             line: line_of(e.span),
             place_id: Default::default(),
         };
         for en in entries {
             match en {
+                // a statement about a member that is the struct itself (`self: X`) says it of
+                // the struct (`owners.rs`)
+                ast::Entry::Statement(s) if s.left.as_name().is_some_and(|n| self.owners.itself.contains(&n.name)) => {
+                    lit.whole.push(s.clone());
+                }
                 ast::Entry::Statement(s) => match &s.left {
                     ast::Left::Pattern(p) => {
                         let p = self.resolve_left(p, &own, &super::matching::Around::Env(env))?;
@@ -3583,17 +3503,11 @@ impl Ev {
     ) -> R<V> {
         let lit = self.lit(e, entries, env)?;
         let group = group.unwrap_or_default();
+        // (rules alone in braces that are a piece of the struct around, `self[k: …]: …`, read
+        // the struct's names, `whole`)
+        let rules_beside = std::mem::take(&mut self.rules_beside);
         // a field a struct writes meets what the sets it is in say of it (a list's `sum` is
         // `Cons`'s too), as any two statements do (OPEN_QUESTIONS 129): no name is kept back
-        if let Some(n) = group.value_name.borrow().as_ref() {
-            if lit.written.contains(n) {
-                return err(
-                    "E-NAME",
-                    e.span,
-                    format!("`{n}` names the value being defined (`{n}: …`), and is written as one of its fields too: one name means one thing in a scope"),
-                );
-            }
-        }
         {
             // (the literal's own names, shared, while no other piece adds to them)
             let mut names = group.names.borrow_mut();
@@ -3728,6 +3642,13 @@ impl Ev {
             // name written after `..`: that name keeps the meaning it has outside them, so
             // `{ ..before, total: before.total + 1 }` reads the value copied (OPEN_QUESTIONS 101)
             let root = c.root_name().map(|n| n.name.as_str());
+            // (and a member every struct has, written there, is not one of the copy's: `{
+            // ..self, … }` reads the value copied as `self`)
+            if let Some(r) = root {
+                if self.owners.every_has(r) && !group.kept_out.borrow().iter().any(|k| k == r) {
+                    group.kept_out.borrow_mut().push(r.to_string());
+                }
+            }
             for f in sv.fields() {
                 if Some(f.as_str()) == root && !lit.written.contains(&f) {
                     continue;
@@ -3741,7 +3662,7 @@ impl Ev {
         // rules alone are those rules
         let only_rules = !lit.rules.is_empty() && lit.stmts.is_empty() && lit.conds.is_empty() && lit.copies.is_empty();
         if !lit.rules.is_empty() {
-            let beside = !only_rules || group.value_name.borrow().is_some();
+            let beside = !only_rules || rules_beside;
             for r in lit.rules.clone() {
                 let whole = beside.then(|| group.clone());
                 let rule = self.rule_of(&r, env, whole)?;
@@ -3753,7 +3674,7 @@ impl Ev {
                 lit,
                 skip: Rc::new(BTreeSet::new()),
                 env: env.clone(),
-                group,
+                group: group.clone(),
                 copied: false,
             });
         }
@@ -3765,7 +3686,25 @@ impl Ev {
                 return Ok(was);
             }
         }
-        Ok(V::Struct(made))
+        if lit_rc.whole.is_empty() {
+            return Ok(V::Struct(made));
+        }
+        // what the braces say of a member that is the struct itself (`self: X`) they say of the
+        // struct: `X` is one more piece of it, its braces read inside these, with the same
+        // value (`Group::around`; `owners.rs`)
+        let mut v = V::Struct(made);
+        for st in &lit_rc.whole {
+            let inner = Rc::new(Group::default());
+            *inner.around.borrow_mut() = Some(group.clone());
+            self.rules_beside = matches!(st.right.kind, ast::ExprKind::Struct { .. });
+            let x = self.eval_def(&st.right, env, &inner);
+            self.rules_beside = false;
+            let x = x?;
+            let left = self.key_of(None, "`{ … }`");
+            let right = self.quoted_of(&st.right);
+            v = self.refine_named(v, x, st.span, |_| (left, right, false))?;
+        }
+        Ok(v)
     }
 
     /// The fields of `sv` that a copy of it (`{ ..sv, … }` writing `written`) has with the
@@ -3775,8 +3714,8 @@ impl Ev {
     /// of these too (none the copy writes). Only fields `sv` has worked out already and kept for
     /// every way to read (a value kept for every way but Rust's, read so, says so,
     /// `rust_tests`), and none when a piece has conditions or a rule that is not written at the
-    /// top or reads the value it is about, or a statement reads the
-    /// name the definition gives the whole value. The copy does not work them out again, and
+    /// top or reads the value it is about, or a statement reads a member every struct has
+    /// (`self`, the whole value). The copy does not work them out again, and
     /// does not keep the scopes of pieces whose every field is so (`collect.rs`).
     pub(crate) fn settled_fields(&mut self, sv: &Rc<StructV>, written: &BTreeSet<String>) -> Vec<(String, V)> {
         self.settled_fields_with(sv, &|n| written.contains(n), written)
@@ -3805,15 +3744,13 @@ impl Ev {
             return Vec::new();
         }
         let own = |n: &String| sv.has(n) || other(n);
-        let mut whole: Vec<String> = Vec::new();
+        // (the members every struct has, `self`: the copy's are its own, `owners.rs`)
+        let whole: Vec<String> = self.owners.every.iter().cloned().collect();
         // each field's statements, and whether a piece written in a place says something of it
         let mut stmts: BTreeMap<String, (Vec<Rc<ast::Statement>>, bool)> = BTreeMap::new();
         for p in &sv.pieces {
             match p {
-                Piece::Lit { lit, skip, group, env, .. } => {
-                    if let Some(n) = group.value_name.borrow().as_ref() {
-                        whole.push(n.clone());
-                    }
+                Piece::Lit { lit, skip, env, .. } => {
                     // (a definition written at the top is kept as it is: it is seen from a
                     // scope that never goes, and what it says is how a value of it is known;
                     // what its statements read is still what the field's value depends on)
@@ -4628,7 +4565,10 @@ impl Ev {
             }
             return r.map(Ok);
         }
-        if !sv.has(f) {
+        // (a member a statement whose path begins with a pattern gives every value the pattern
+        // fits, `self`, is a field of the struct, worked out and kept as its others are:
+        // `field_statements`, `owners.rs`)
+        if !sv.has(f) && !self.owner_gives(sv, f, span)? {
             // a name no one gave, under a rule: what the rule says such a field is, not
             // known yet (section 7, "Rules"). A rule that says such a field is `never` says
             // there is none: the name is not a field, as without the rule. (Kept per name: a
@@ -5086,7 +5026,7 @@ impl Ev {
         if let Some(e) = found {
             return e.clone();
         }
-        let e = push(env, Frame::Struct { group: group.clone(), this: sv.clone() });
+        let e = push_struct(&env, &group, &sv);
         if self.braces_scopes.len() < 4 {
             self.braces_scopes.push(e.clone());
         } else {
@@ -5169,7 +5109,7 @@ impl Ev {
                         continue;
                     }
                     let env2 = self.braces_scope(sv, env, group);
-                    // (the scope of braces the statement writes, `e: { … }`: made only for
+                    // (the scope of braces the statement writes, `X: { … }`: made only for
                     // a statement that writes braces, the same for this piece's statements)
                     let mut fg: Option<Rc<Group>> = None;
                     for st in &lit.stmts {
@@ -5262,11 +5202,18 @@ impl Ev {
                 if root.name != f {
                     continue;
                 }
-                let env2 = push(env, Frame::Struct { group: group.clone(), this: sv.clone() });
+                let env2 = push_struct(&env, &group, &sv);
                 let x = self.eval(&c.right, &env2)?;
                 if let Some(n) = self.narrow_by_path(acc.clone(), c, &fields, x)? {
                     acc = n;
                 }
+            }
+        }
+        // what a statement whose path begins with a pattern gives the struct of this name
+        // (`owners.rs`): met with what the struct says
+        if self.owners.names.contains(f) {
+            if let Some(o) = self.owner_member(sv, f, span)? {
+                acc = self.meet(acc, o, span)?;
             }
         }
         // the rules last: what was said of the field is then what a rule refuses
@@ -5522,13 +5469,7 @@ impl Ev {
                 if lit.conds.is_empty() {
                     continue;
                 }
-                let env2 = push(
-                    env,
-                    Frame::Struct {
-                        group: group.clone(),
-                        this: sv.clone(),
-                    },
-                );
+                let env2 = push_struct(&env, &group, &sv);
                 for c in &lit.conds {
                     if let ast::Left::Condition(l) = &c.left {
                         self.lenient += 1;

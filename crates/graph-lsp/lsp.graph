@@ -118,7 +118,6 @@ lsp_kind_words: { d: ToolDef, value: Str: match d.kind {
     ToolTopName     => "a name of the file",
     ToolFieldName   => "a field",
     ToolPatternName => "a name a pattern makes",
-    ToolValueName   => "the name of the value being defined",
     ToolLanguageSet => "a set of the language",
 } };
 

@@ -9043,3 +9043,63 @@ Tests (debug, capped, one at a time): the test alone; every `slow::` test of `se
 at a time (`parse_graph_coverage` 351 s, 336 programs alike; `parse_graph_reads_itself` 54 s;
 `parse_graph_reads_the_prelude_within_its_cost` 14.6 s; `names_coverage` 153 s; the two
 operator families, the library edge case and the three `speed::slow` tests); `sections` (834).
+
+## 2026-12-03 — `self` given by one statement of the prelude (branch `self-rule`; OPEN_QUESTIONS 149, 150)
+
+The designer's design page "Self as a Rule": one new form, a pattern at the start of a
+statement's path, and the prelude's `(s: {}).self: s;`. The own name `r:` is gone.
+
+- **The form** (`graph-syntax`, `parse.graph`). `(s: {}).self: s;` already read as a condition
+  whose path starts at `s: {}`; `Statement::owner_path` gives the pattern and the fields. A rule
+  may follow such a path (`(f: Failure).or[d: _]: d`): `rule_owner` / `parse_rule_owner` accept
+  it. The two parsers agree (`parse_graph::a_pattern_begins_a_statements_path`); the packed
+  library and the formatter needed nothing new (the tree is an ordinary condition).
+- **The evaluator** (`owners.rs`). Statements whose path begins with a pattern are collected
+  from every file and the library (not conditions any more) and read once (`settle_owners`):
+  a pattern over braces that say nothing fits every struct, decided where it is written, with
+  nothing worked out (evaluating `{}` while the evaluator was being made left a later compile
+  in the same REPL with a numeral it could not check); a member whose value is the pattern's
+  own name is the struct itself. The member is a field of each struct the pattern fits
+  (`owner_gives` in `field_begin`, met in `field_statements`, kept in the memo as any field);
+  walked (`walked_fields`: `struct_walk`, `fields_of`); a name in every braces for a member
+  every struct has (`Ev::meaning`, `pattern_reads`, the free-name analysis: `Levels.braces`,
+  `place_names`, `field_is_given`, `field_is_input`), but in braces that copy it, `{ ..self, …
+  }` (`Group::kept_out`). A statement about a member that is the struct itself is no field
+  (`Lit::whole`): `make_struct` meets the struct with what it says, worked out with the braces'
+  group (`self: f"…"` is a chain piece; `self[k: …]: …` a rule reading the braces' names,
+  `rules_beside`). `value_name`, `Meaning::This` and `Group::value_name` are gone; settled
+  copies treat a statement reading `self` as reading the whole value.
+- **The holes of an `f"…"` are no struct** (the page): the parsers write a text as braces
+  (`Template: { template, values }`), which have `self` as any braces do, so both write a
+  `self` in a hole with one `^` more, as they did `template`, `values` and `text` (`holes.rs`;
+  `parse.graph`'s `parse_outward` now walks the whole hole, with the names the scopes inside it
+  make, as `holes.rs` does). The Rust parser's list is `operators::EVERY_STRUCT`, checked
+  against the prelude's `every_struct` (`every_struct_agrees_with_the_parser`), as its operator
+  tables are. So the braces `self: f"…"` says of the element have a scope of their own, read
+  inside the element's (`Group::around`, `push_struct`; in the events generator a piece marked
+  `around`), and an event's braces count as a struct for `^self` there (`FrameKind::Hide`).
+- **Found and fixed**: `twice: (double: { of: ^self }).value` ran without end: `field_is_given`
+  took a field reading `^self` for one nothing decides, so a struct's key worked it out, which
+  made a new struct, whose key worked it out… (`self` is now a name of the struct there).
+- **The prelude**: `(s: {}).self: s;`, `every_struct: [k for [k, _] in {}]`, `data` leaving
+  those names out; `Union` with `self[k: …]: …`; `replace` reads `^^self.text` (inside `split`'s
+  braces inside `join`'s; the page's `^text` met `join`'s own `text`). `parse.graph`'s operator
+  lists, `holds` and `units.graph` read `data` where they read a struct as a map (question 150).
+- **Library and programs**: `EventHandler`, `Recurrence`, `Element`, `VoidElement` (`self:
+  f"<{element}{(attrs_of: { of: ^self }).attrs}>…"`: in the braces handed to `attrs_of`, `self`
+  is that struct), `modal` (`^self.id`), todomvc (`Mark: { to: ^^self }`).
+- **Tools**: `tooling.graph` gives every braces the members every struct has (an outline entry
+  of kind `ToolFieldName` with no place, from the statement over `{}`), keeps them out of the
+  braces that copy them, reads a file's own `(p: S).m: …` with `p` made; the value-name
+  machinery (`tool_value_name`, `ToolValueName`, `ToolClash`) is gone. The events generator
+  (`graph-codegen`) reads the members that are the struct itself from the library's statements
+  (`members_itself`) where it read the own name (`selves`).
+- **Book**: "Naming the value being defined" is "The whole value: `self`"; Members at a key,
+  Senders, Machines, Receivers, HTML as values, Families, Rules, Walking with for, Reading a
+  field by its name, Values that may be missing, the units chapter and the limits page.
+- **Rust**: unchanged; every codegen target byte-identical (todomvc's PROGRAM rewritten). A
+  struct field named `self` is no longer a field (every struct has `self`): the keyword test
+  uses `crate`.
+
+**Not built** (TODO, "Question 149"): a member given to the structs of a set other than `{}` is
+no name in their braces; `self: X` with `X` not braces reads names around the braces.

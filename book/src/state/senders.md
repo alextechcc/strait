@@ -52,9 +52,8 @@ panel: EventHandler: {
 ```
 
 **An event with no `to` goes outside.** To send to itself, a handler names itself. Inside a
-definition with several instances, the value being defined is named
-([Naming the value being defined](../names/naming-the-value.md)) and each instance sends to
-itself:
+definition with several instances, each instance sends to itself, the whole value the
+definition's braces describe ([The whole value: `self`](../names/naming-the-value.md)):
 
 ```graph
 Pressed: { id };
@@ -72,8 +71,8 @@ bell: EventHandler: {
 };
 loud: EventHandler: { id, send: match event { _: Pressed => Rang, _ => None } };
 
-Bell: b: EventHandler: { send: match event {
-    _: Pressed => Ding: { to: b },
+Bell: EventHandler: { send: match event {
+    _: Pressed => Ding: { to: ^self },
     _: Ding    => None,
     Init       => None,
 } };
@@ -81,6 +80,7 @@ front_bell: Bell: { id };
 back_bell:  Bell: { id };
 ```
 
+In `Ding`'s braces `self` is the `Ding`, so the bell is `^self` (a `match` arm is no struct).
 A press of `bell` sends the bell a `Ding`, which sends nothing, so it ends there; a press of
 `loud` sends `Rang` outside. A reply to an event sent outside goes back into the input of
 whoever sent the request ([The outside world](the-outside-world.md)).

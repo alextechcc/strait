@@ -22,7 +22,7 @@ about one name meet: a rule's set and what it is may be said apart (`fib[n: Nat]
 `fib[n: Nat]: match n { … };`), and two statements about one key must agree.
 
 A walk inside the brackets gives keys, one for each member walked: `by_name[p.name for p in
-people]: p.age;` and `doubled[k for [k, v] in prices]: v * 2;` write a member for each
+people]: p.age;` and `doubled[k for [k, v] in (data: { of: prices }).value]: v * 2;` write a member for each
 ([Walking with for](README.md)).
 
 **`:` narrows the fields that are there.** `Deep: { a: 6, b: { c: 7 } }` has the fields `a`
@@ -59,9 +59,10 @@ regex, or either narrowed, as in `N[k: Str: != "x": != "y"]: never;`, a rule abo
 but `x` and `y`. Reading a rule's member at a key is [Members at a key](../data/members-at-a-key.md).
 
 The form before question 145, a `for` in braces over a set that is not walked (`{ k: T for k
-in Str }`), still reads as a rule while the repository is moved to the form above: a rule that
-reads the value its definition names (`Budget: b: { … }: { k: Int: <= b.limit for k in
-r".*_cost" }`) has no other form yet.
+in Str }`), still reads as a rule while the repository is moved to the form above. A rule over
+a struct's own keys is written after `self`, in its braces, and reads their names:
+`Budget: { limit: Int, self[k: r".*_cost"]: Int: <= limit }` ([The whole value:
+`self`](../names/naming-the-value.md)).
 
 **A rule that says a name is `never`** says no field has that name: a struct given one is
 empty, the error names the field where it is given, and reading the name is the usual

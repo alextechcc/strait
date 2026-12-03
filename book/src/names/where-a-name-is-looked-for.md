@@ -35,9 +35,9 @@ may add a piece to a name of a file it includes or of the prelude, for the whole
   braces write.
 - To name one field of another struct, use a path: `Room.area` is the set of every room's
   area.
-- To name the value the braces describe, as a whole, give it a name in front of them:
-  `Room: r: { … }`. Inside, `r` is the one value being looked at, with every field it has
-  ([Naming the value being defined](naming-the-value.md)).
+- The value the braces describe, as a whole, is `self`, a member every struct has: inside
+  braces it is the one value being looked at, with every field it has, and `^self` is the
+  struct one out ([The whole value: `self`](naming-the-value.md)).
 
 ```graph
 box:   { v: Int32, r: v + 1 };

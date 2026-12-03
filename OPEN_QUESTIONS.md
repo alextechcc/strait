@@ -2976,7 +2976,11 @@ Yours: "Why isn't it just Html & everything." Built so:
 - **Examples write `page: main & { … }`**, never `Html & main & …`: an element is already
   `Html`. `Html` is written as a set where a field may hold any HTML (`content: Html`).
 
-## 72. Naming the value being defined: `Self` (decided 2026-11-25, not built yet), no `self`, and a name of one's own, `e: …` (built 2026-11-23)
+## 72. Naming the value being defined: `Self` (decided 2026-11-25, not built yet), no `self`, and a name of one's own, `e: …` (built 2026-11-23; `self` and the end of the own name: question 149)
+
+**Superseded in part by question 149 (built 2026-12-03):** every struct has a member `self`,
+given by the prelude's `(s: {}).self: s;`; the own name `e: { … }` and its rule are gone. `Self`,
+the set, stays as decided below.
 
 **What it is about.** A definition needs a name for the value it describes, and sometimes
 for the set it describes. Three things need one:
@@ -9068,7 +9072,7 @@ bracket alone on the left still takes a list apart. The rules are moved; struct 
 `for k: v` and comma-joined walks still read and are not moved yet (TODO, "Question 145: what
 is left", which also lists what the decision leaves unclear).
 
-## 149. `self` given by a rule of the prelude, and a pattern that begins a statement's path (raised by the designer, 2026-12-03; decided the same day)
+## 149. `self` given by a rule of the prelude, and a pattern that begins a statement's path (raised by the designer, 2026-12-03; decided the same day; built, branch `self-rule`)
 
 *What it is.* The designer's model of scopes: "in any scope (all scopes are structs) every value
 starts with all values as any value. Then you're narrowing Struct to be just what comes after
@@ -9094,3 +9098,60 @@ Rule" (https://claude.ai/artifact/8AbaaXtiZn3zx7EU8b21pH; copy in the job folder
 - The same form gives a struct a rule over its own keys (`self[k: …]: …`, the gap `rules-d`
   found) and gives every value of a set a member (`(f: Failure).or[d: _]: d;`), which reopens
   147 (a) as possible.
+
+**Built (branch `self-rule`, 2026-12-03).** The Rust parser and `parse.graph` read a pattern at
+the start of a statement's path, a rule after it too (`(f: Failure).or[d: _]: d`); the
+evaluator gives the member to every value the pattern fits (`owners.rs`): read from outside,
+walked, kept as a field, and, for a pattern over `{}`, a name in every braces, `^self` the
+struct one out and `{ ..self, … }` keeping its outer meaning. What braces say of a member that
+is the struct itself (`self: X`, `self[k: …]: …`) is a piece of the struct. The prelude states
+`(s: {}).self: s;`, `every_struct` walks `{}`, and `data` leaves those names out. The own name
+and its rule are gone; the 17 uses and the tests are rewritten; the book page is "The whole
+value: `self`". Generated Rust is byte-identical for every target (todomvc's `Mark: { to:
+^^self }` gives the Rust `todo` gave). Found while building: question 150 (a struct read as a
+map), and that a member given to the structs of a set other than `{}` is read and walked but
+is no name in their braces (TODO).
+
+## 150. A struct read as a map, now that a walk lists `self` (raised building 149 on branch `self-rule`, 2026-12-03; recommendation (a) taken)
+
+*What it is.* Question 149 decided that no walk skips `self`: `[k for k: _ in p]` lists it, as
+it lists every member, and "the loop would come only from something that follows every value,
+and those all read `data`". Building it found walks that follow no value deeply but still read
+every member, because they treat a struct as a map of its names and values:
+
+```graph
+twice:    { k: v * 2 for k: v in point };                    // writes `self: point * 2`
+cost:     { k: p * c for k: p in prices, k: c in counts };   // writes `self: …`
+doubled[k for [k, v] in prices]: v * 2;                      // a member at "self"
+selected: in [who for who: _ in users];                      // "self" is one of the users
+dims:     { k: x + y for k: x in a.dims, k: y in b.dims };   // units.graph
+parse_binary_ops: [k for k: _ in operators.binary];          // "self" became an operator
+```
+
+The first three write a struct whose `self` is not itself, which is empty: the program does
+not build, with an error at the field. The last three are worse: `"self"` silently becomes a
+name of the map, a user that may be selected, an operator the parser tries.
+
+*Other languages.* Python's `vars(obj)` lists the instance's own attributes, not `self` or
+methods. JavaScript's `Object.keys` lists own enumerable properties. Jsonnet's
+`std.objectFields` leaves out hidden fields (`::`), and `std.objectFieldsAll` lists them too.
+Nix's `builtins.attrNames` lists every attribute (a set has no `self`; `rec` is lexical).
+Each has one listing for "the map's entries" apart from whatever the object carries.
+
+*Options.*
+- **(a) A struct read as a map reads its data:** `(data: { of: point }).value` for the pairs,
+  `.names` for the names. No rule changes: `data` already leaves out what every struct has.
+  Cost: longer to write, and a walk written the short way still meets `self` (loudly where it
+  writes a struct, silently where it collects names).
+- **(b) Walks skip what every struct has.** Ruled out on 149's page: an exception to walking.
+- **(c) A member every struct has for its data,** given by 149's form (`(s: {}).entries: …`),
+  so a map reads `point.entries`. Shorter, and the form allows it; but it is a second member
+  every struct has, which 149 did not decide, and it waits on the renaming of `data`'s `of`
+  (TODO, "Rename every field called `of`").
+- **(d) A `for` in braces skips a member every struct has.** A rule about one member's name.
+
+*Recommendation:* (a), now: it is what 149 says (`data` is what follows a struct's values),
+and nothing new is added. (c) is the shorthand to consider once `data` is renamed. **Taken**
+(branch `self-rule`): the library (`parse.graph`'s operator lists, `holds`, `units.graph`),
+the book (Walking with for, Members at a key, Reading a field by its name, Values that may be
+missing, Rules) and the tests read `data` where they read a struct as a map.

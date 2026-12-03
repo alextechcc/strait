@@ -503,8 +503,7 @@ fn s4_members_at_a_key() {
                   for key in { parts: [Str; _], by: Str }\n};\n\n\
                   dashed: joined[{ parts: [\"a\", \"b\", \"c\"], by: \"-\" }];  // \"a-b-c\"\n";
     shows(joined, "dashed", "\"a-b-c\"");
-    let money = "Money: m: {\n    cents: Int,\n    \
-                 plus[other: Money]: Money: { cents: m.cents + other.cents },\n};\n\n\
+    let money = "Money: { cents: Int, plus[other: Money]: Money: { cents: ^cents + other.cents } };\n\n\
                  a:     Money: { cents: 300 };\nb:     Money: { cents: 450 };\n\
                  total: a.plus[b];  // Money: { cents: 750 }\n";
     shows(&format!("{money}c: total.cents;"), "c", "750");
@@ -867,9 +866,9 @@ fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs, b in xs]];
 grid: [[x, y] for x in 0..3, y in 0..2];
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost:   { k: p * c for k: p in prices, k: c in counts };
+cost:   { k: p * c for [k, p] in (data: { of: prices }).value, [k, c] in (data: { of: counts }).value };
 point:  { x: 3, y: 4 };
-twice: { k: v * 2 for k: v in point };     // { x: 6, y: 8 }
+twice: { k: v * 2 for [k, v] in (data: { of: point }).value };  // { x: 6, y: 8 }
 numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
 ";
 
@@ -1913,4 +1912,34 @@ fn s12_extern_store() {
     // here the definition alone gets a generated store
     let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };\nReading.build.visible: true;");
     assert!(code.contains("pub struct Reading"), "{code}");
+}
+
+/// Names, "The whole value: `self`": the page's blocks, as the page writes them.
+#[test]
+fn s3_the_whole_value_self() {
+    let blocks: Vec<String> = code_blocks(&page("names/naming-the-value.md"))
+        .into_iter()
+        .filter(|(info, _)| info == "graph")
+        .map(|(_, b)| b)
+        .collect();
+    let block = |marker: &str| -> String {
+        blocks.iter().find(|b| b.contains(marker)).unwrap_or_else(|| panic!("no block has {marker:?}")).clone()
+    };
+    let room = block("Room: {");
+    shows(&room, "size", "12");
+    shows(&room, "has", "[\"area\", \"floor\", \"h\", \"names\", \"self\", \"w\"]");
+    // the prelude's statement, as the page shows it
+    assert!(graph_compiler::book::library::LIBRARY_SOURCE.contains(block("(s: {}).self").trim()));
+    let doc = block("Doc: {");
+    shows(&doc, "label", "\"Notes\"");
+    shows(&doc, "to", "\"Notes\"");
+    let log = block("Log: {");
+    shows(&log, "one", "[2, 1]");
+    let budget = block("Budget: {");
+    let (fine, over) = budget.split_once("over:").expect("the budget that is over");
+    shows(&format!("{fine}v: trip.hotel_cost;"), "v", "80");
+    does_not_build(&format!("{fine}over:{over}"));
+    let money = block("Money: {");
+    shows(&money, "shown", "\"12.50 EUR\"");
+    shows(&money, "same", "true");
 }

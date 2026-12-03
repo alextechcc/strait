@@ -752,8 +752,9 @@ impl Ev {
                 )
             }
         }
-        // every field, given or computed, copied or from another piece, operators included
-        let names: Vec<String> = super::show::sorted_fields(own.fields()).into_iter().collect();
+        // every field, given or computed, copied or from another piece, and the members
+        // statements whose path begins with a pattern give it (`self`, `owners.rs`)
+        let names: Vec<String> = super::show::sorted_fields(self.walked_fields(&own, span)?).into_iter().collect();
         let mut out = Vec::new();
         for f in names {
             let k = field_name_value(&f);
@@ -1175,7 +1176,8 @@ impl Ev {
                     // it: `events` in the braces of `Todo: EventHandler: { … }` is
                     // `EventHandler`'s field, so a field reading it is worked out from it)
                     let group_names = group.names.borrow();
-                    let is_one = |n: &str| group_names.contains(n) || lit.written.contains(n) || sv.has(n);
+                    // (and a member every struct has, `self`, a name in any braces: `owners.rs`)
+                    let is_one = |n: &str| group_names.contains(n) || lit.written.contains(n) || sv.has(n) || self.owners.every_has(n);
                     for st in &lit.stmts {
                         match &st.left {
                             ast::Left::Pattern(ast::Pattern {

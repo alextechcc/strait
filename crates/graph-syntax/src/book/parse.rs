@@ -1961,13 +1961,21 @@ pub(crate) fn to_pattern(e: Expr) -> Pattern {
 }
 
 /// Whether `base` of `base[key]: value` is what a rule is written after: a name, or a path
-/// of fields from one (`a.b[k]: …`).
+/// of fields from one (`a.b[k]: …`) or from a pattern (`(f: Failure).or[d: _]: …`,
+/// OPEN_QUESTIONS 149).
 fn rule_owner(base: &Expr) -> bool {
     match &base.kind {
         ExprKind::Name(_) | ExprKind::Id { .. } => true,
-        ExprKind::Field { base, .. } => rule_owner(base),
+        ExprKind::Field { base, .. } => rule_owner(base) || path_pattern(base),
         _ => false,
     }
+}
+
+/// Whether `e`, at the start of a path on a statement's left, is a pattern: `s: {}` of
+/// `(s: {}).self: s;` (OPEN_QUESTIONS 149). Its names stand for each value of its set, as a
+/// rule key's do.
+pub(crate) fn path_pattern(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Binary { op: BinOp::Both, .. })
 }
 
 /// `{ w }` with `w` one word: the field `w`, and what the word means around the braces. A

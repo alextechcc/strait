@@ -145,6 +145,14 @@ fn rules_and_walks_in_keys() {
 }
 
 #[test]
+fn a_pattern_begins_a_statements_path() {
+    // OPEN_QUESTIONS 149: a pattern may begin the path on a statement's left, a rule after it
+    // too; and a rule over a struct's own keys, `self[k: …]: …`
+    agrees("(s: {}).self: s;\n(f: Failure).or[d: _]: d;\n(p: { x: Int }).a.b: p.x;\n");
+    agrees("Budget: { limit: Int32, self[k: r\".*_cost\"]: Int32: <= limit };\n");
+}
+
+#[test]
 fn quoted_names_and_words_before_a_colon() {
     agrees("a: { \"data-row\": 4, \"title\": 1, for: 2, match: 3, id: 4 };\n\"x-y\": 5;\nfor: 6;\nextern: 7;\n");
     agrees("b: a.\"data-row\" + a.for;\nc: .\"x-y\";\nd: { \"k\": v for v in xs };\ne: match p { { \"data-row\": r } => r, _ => 0 };\n");

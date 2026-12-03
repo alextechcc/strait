@@ -70,10 +70,10 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `display: f"{amount} {unit.short_name}"`.
 - **No field lists a struct's fields.** `for k: v in s` walks them, a name and a value
   for every field the struct is known to have: given or computed, copied or from
-  another piece. Names that are numbers come first, in order, then the others in alphabetical order.
+  another piece, and `self`, which every struct has ([The whole value: `self`](../names/naming-the-value.md)). Names that are numbers come first, in order, then the others in alphabetical order.
   The names alone are `[k for k: _ in s]`.
 - **Data and notation.** The fields named `repr` `display` `suffix` back the language's
-  notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. The library's
+  notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included, but what every struct has (`self`, the library's `every_struct`). The library's
   `data` gives the pairs a `for` walks that are data:
   `(data: { of: s }).value`. `same`, `equal_by_fields` and `ordered_by_fields` compare data, and the view writes it.
 - **Comparing a struct of yours.** `==` and `<` read the prelude's tables `operators.eq` and

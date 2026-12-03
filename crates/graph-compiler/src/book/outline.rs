@@ -201,8 +201,6 @@ struct Parts {
     narrows: Vec<usize>,
     copies: Vec<usize>,
     unites: Vec<usize>,
-    /// The name each right gives the value being defined (`e` of `e: Html: { … }`).
-    value_names: Vec<String>,
     is_tag: bool,
     /// Made by a pattern that takes a value apart, not by `name: …`.
     by_pattern: bool,
@@ -359,19 +357,16 @@ impl<'a> Outliner<'a> {
     fn read_parts(&mut self) {
         for i in 0..self.n_defs() {
             let d = self.ev.defs[i].clone();
-            let env = self.env_of(i);
             let mut p = Parts::default();
             for s in &d.sources {
                 match s {
                     Source::Stmt(st) if st.tag_name().is_some() => p.is_tag = true,
                     Source::Pat(_) => p.by_pattern = true,
                     Source::Stmt(st) => {
-                        let vn = self.ev.value_name(&st.right, &env);
                         let mut ops = Vec::new();
                         operands(&st.right, ast::BinOp::Both, &mut ops);
                         for op in ops {
                             match &op.kind {
-                                ast::ExprKind::Name(n) if Some(&n.name) == vn.as_ref() => {}
                                 ast::ExprKind::Name(n) => match self.resolve(i, &n.name) {
                                     Some(j) if j != i => p.narrows.push(j),
                                     _ => p.others.push(op.clone()),
@@ -408,9 +403,6 @@ impl<'a> Outliner<'a> {
                                 }
                                 _ => p.others.push(op.clone()),
                             }
-                        }
-                        if let Some(v) = vn {
-                            p.value_names.push(v);
                         }
                         p.rights.push(st.clone());
                     }
@@ -872,10 +864,9 @@ impl<'a> Outliner<'a> {
             let field_names: BTreeSet<String> = fields.iter().map(|f| f.name.clone()).collect();
             let mut mentions: Vec<usize> = Vec::new();
             let rights = p.rights.clone();
-            let value_names = p.value_names.clone();
             for st in &rights {
                 for n in free_names(&st.right) {
-                    if field_names.contains(&n) || value_names.contains(&n) || n == d.name {
+                    if field_names.contains(&n) || self.ev.owners.every_has(&n) || n == d.name {
                         continue;
                     }
                     if let Some(j) = self.resolve(i, &n) {

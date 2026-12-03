@@ -60,7 +60,7 @@ Destroy:   { id };
 //! Double-click the words to edit them: the row is then a form with one box, which keeps the
 //! words on Enter (the form is sent) or when it loses the focus, and forgets them on Escape.
 
-Todo: todo: EventHandler: Component: {
+Todo: EventHandler: Component: {
     added:  Str,
     events: [Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy; _],
     done: match event {
@@ -72,9 +72,10 @@ Todo: todo: EventHandler: Component: {
     answer: EventHandler: {
         events: every_todo,
         send: match event {
-            all: MarkAll => Mark: { to: todo, done: all.done },
+            // (in `Mark`'s braces `self` is the `Mark` and `^self` the `answer`: the todo is `^^self`)
+            all: MarkAll => Mark: { to: ^^self, done: all.done },
             _: ClearCompleted => match done {
-                true  => Destroy: { to: todo },
+                true  => Destroy: { to: ^^self },
                 false => None,
             },
             _ => None,

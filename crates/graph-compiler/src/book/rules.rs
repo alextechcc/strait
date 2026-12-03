@@ -239,13 +239,7 @@ impl Ev {
             m.insert(r.name.clone(), key);
         }
         let env = match (&r.whole, this) {
-            (Some(group), Some(this)) => push(
-                &r.env,
-                Frame::Struct {
-                    group: group.clone(),
-                    this: this.clone(),
-                },
-            ),
+            (Some(group), Some(this)) => push_struct(&r.env, &group, &this),
             _ => r.env.clone(),
         };
         let env2 = push(&env, Frame::Local(m));

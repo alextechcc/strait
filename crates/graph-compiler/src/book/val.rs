@@ -322,6 +322,9 @@ pub struct Lit {
     pub copies: Vec<ast::Expr>,
     /// `[key]: value`: the rules written in the braces.
     pub rules: Vec<Rc<ast::Rule>>,
+    /// Statements about a member that is the struct itself (`self: X`, OPEN_QUESTIONS 149,
+    /// `owners.rs`): each narrows the struct, as a piece of it read in the braces' scope.
+    pub whole: Vec<Rc<ast::Statement>>,
     /// The names its statements make.
     pub written: Rc<BTreeSet<String>>,
     pub line: usize,
@@ -335,14 +338,18 @@ pub struct Lit {
 pub struct Group {
     /// (shared with the literal that wrote them while no other piece adds to them)
     pub names: RefCell<Rc<BTreeSet<String>>>,
-    /// The name the definition gives the value being defined (`e` of `e: { … }`), when it
-    /// gives one: inside the braces it is `this`, the whole value (`eval.rs`, `value_name`).
-    /// It is among `names` too: it is a name of this scope.
-    pub value_name: RefCell<Option<String>>,
     /// The names that are names here only because `..` copied them (no piece writes them),
     /// each with the braces and the place of its `..` among their copies: read beside the copy
     /// where a name of the same spelling is outside the braces, they warn (`lint_copied_name`).
     pub copied: RefCell<BTreeMap<String, (Rc<Lit>, usize)>>,
+    /// The members every struct has (`self`, `owners.rs`) that are not names of these braces:
+    /// one written after `..` keeps its outer meaning in them (`{ ..self, … }`, OPEN_QUESTIONS
+    /// 101).
+    pub kept_out: RefCell<Vec<String>>,
+    /// The braces these braces are a piece of, when they are what braces say of a member that
+    /// is the struct itself (`self: f"…"`, `self[k: …]: …`, `owners.rs`): read inside those,
+    /// with the same value (`push_struct`).
+    pub around: RefCell<Option<Rc<Group>>>,
 }
 
 impl Default for Group {
@@ -352,8 +359,9 @@ impl Default for Group {
         thread_local!(static NONE: Rc<BTreeSet<String>> = Rc::new(BTreeSet::new()));
         Group {
             names: RefCell::new(NONE.with(|n| n.clone())),
-            value_name: RefCell::new(None),
             copied: RefCell::new(BTreeMap::new()),
+            kept_out: RefCell::new(Vec::new()),
+            around: RefCell::new(None),
         }
     }
 }
@@ -1119,6 +1127,17 @@ pub fn top_level(env: &Env) -> bool {
         cur = e.parent.as_ref();
     }
     true
+}
+
+/// The scope of the braces of `group` with `this` the value: inside the braces they are a
+/// piece of (`Group::around`), with the same value, when there are such.
+pub fn push_struct(env: &Env, group: &Rc<Group>, this: &Rc<StructV>) -> Env {
+    let around = group.around.borrow().clone();
+    let env = match around {
+        Some(a) => push_struct(env, &a, this),
+        None => env.clone(),
+    };
+    push(&env, Frame::Struct { group: group.clone(), this: this.clone() })
 }
 
 pub fn push(env: &Env, frame: Frame) -> Env {

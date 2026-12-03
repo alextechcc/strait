@@ -1649,12 +1649,13 @@ impl Lower<'_> {
                 conds: lit.conds.clone(),
                 copies: lit.copies.clone(),
                 rules: lit.rules.clone(),
+                whole: lit.whole.clone(),
                 written: Rc::new(written),
                 line: lit.line,
                 // (the statements added, `n: ^n`, write no `id`)
                 place_id: std::cell::Cell::new(lit.place_id.get()),
             });
-            let new_group = Rc::new(Group { names: RefCell::new(Rc::new(names)), value_name: RefCell::new(group.value_name.borrow().clone()), copied: RefCell::new(group.copied.borrow().clone()) });
+            let new_group = Rc::new(Group { names: RefCell::new(Rc::new(names)), copied: RefCell::new(group.copied.borrow().clone()), kept_out: RefCell::new(group.kept_out.borrow().clone()), around: RefCell::new(group.around.borrow().clone()) });
             let pieces: Vec<Piece> = sv
                 .pieces
                 .iter()

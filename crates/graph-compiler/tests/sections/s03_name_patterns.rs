@@ -80,7 +80,7 @@ fn a_name_nothing_says_anything_about_names_the_part() {
     shows("x: match [1, 2] { [a, b] => a + b };", "x", "3");
     shows("x: match ({ p: 7 }) { { p: q } => q };", "x", "7");
     shows("x: [n * 2 for n in [1, 2]];", "x", "[2, 4]");
-    shows("x: [k for k: _ in { a: 1, b: 2 }];", "x", "[\"a\", \"b\"]");
+    shows("x: [k for k: _ in { a: 1, b: 2 }];", "x", "[\"a\", \"b\", \"self\"]");
     holds("ok: 3 is n;", "ok");
 }
 
@@ -123,7 +123,7 @@ fn a_name_said_twice_in_one_pattern_asks_for_equal_parts() {
     shows("x: [a for [a, a] in [[1, 1], [1, 2], [3, 3]]];", "x", "[1, 3]");
     shows("x: match ({ p: 4, q: 4 }) { { p: v, q: v } => v, _ => 0 };", "x", "4");
     // two `in` parts: the second reads the first's name, and joins the walks
-    shows("x: [k for k: _ in { a: 1, b: 2 }, k: _ in { b: 3, c: 4 }];", "x", "[\"b\"]");
+    shows("x: [k for k: _ in { a: 1, b: 2 }, k: _ in { b: 3, c: 4 }];", "x", "[\"b\", \"self\"]");
 }
 
 #[test]

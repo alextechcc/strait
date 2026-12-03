@@ -842,11 +842,15 @@ struct Marks<'a> {
     /// Whether a struct's pieces are followed into their scopes only where a copy or a meet
     /// may read them again (`scopes_read`); `GRAPH_VOL_ALL_SCOPES` follows every scope.
     cut: bool,
+    /// The members every struct has (`self`, `owners.rs`): a statement that reads one reads
+    /// the whole value.
+    whole: Vec<String>,
 }
 
 impl<'a> Marks<'a> {
-    fn new(free: &'a std::cell::RefCell<FastMap<usize, std::rc::Rc<BTreeSet<String>>>>) -> Self {
+    fn new(free: &'a std::cell::RefCell<FastMap<usize, std::rc::Rc<BTreeSet<String>>>>, whole: Vec<String>) -> Self {
         Marks {
+            whole,
             structs: HashSet::new(),
             twinned: Vec::new(),
             others: HashSet::new(),
@@ -886,14 +890,7 @@ impl<'a> Marks<'a> {
             return None;
         }
         let memo = sv.memo.try_borrow().ok()?;
-        let mut whole: Vec<String> = Vec::new();
-        for p in &sv.pieces {
-            if let Piece::Lit { group, .. } = p {
-                if let Some(n) = group.value_name.borrow().as_ref() {
-                    whole.push(n.clone());
-                }
-            }
-        }
+        let whole = &self.whole;
         // the fields a copy may work out again
         let mut loose: HashSet<String> = HashSet::new();
         for p in &sv.pieces {
@@ -1094,7 +1091,7 @@ impl Ev {
 
     /// `vol_collect`, whatever was made since the last time.
     pub fn vol_collect_now(&mut self, roots: &[V]) {
-        let mut m = Marks::new(&self.stmt_free);
+        let mut m = Marks::new(&self.stmt_free, self.owners.every.iter().cloned().collect());
         // what the runtime holds besides what it gave the inputs (`roots`): the things its
         // last walk met, which it reads again for the next event, and the fields its values
         // had at their last steps

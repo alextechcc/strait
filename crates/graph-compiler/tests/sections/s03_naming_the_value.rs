@@ -1,101 +1,116 @@
-//! Naming the value being defined (book: Narrowing, combining and copying, "Naming the value
-//! being defined"; OPEN_QUESTIONS 72): `e: { … }` on the right of a statement names the
-//! whole value, every field it is given later included.
+//! The whole value: `self` (book: Names, "The whole value: `self`"; OPEN_QUESTIONS 149): every
+//! struct has a member `self`, the struct itself, given by one statement of the prelude,
+//! `(s: {}).self: s;`. Inside braces it is a name, every field the value is given later
+//! included; `^self` is the struct one out.
 
 use crate::support::*;
 
-const BOX: &str = "Box: b: { w: Int32, h: Int32, area: b.w * b.h };\n";
+const BOX: &str = "Box: { w: Int32, h: Int32, area: self.w * self.h };\n";
 
 #[test]
-fn the_name_reads_the_fields_of_the_value() {
+fn self_reads_the_fields_of_the_value() {
     shows(&format!("{BOX}v: (Box: {{ w: 2, h: 3 }}).area;"), "v", "6");
 }
 
 #[test]
-fn the_name_sees_what_narrowing_adds_later() {
+fn self_sees_what_narrowing_adds_later() {
     // `names` is written before anybody adds `colour`
-    let src = "Thing: t: { size: Int32, names: [k for k: _ in t] };\n\
+    let src = "Thing: { size: Int32, names: [k for k: _ in self] };\n\
                red: Thing: { size: 1, colour: \"red\" };\n";
-    shows(&format!("{src}v: red.names;"), "v", "[\"colour\", \"names\", \"size\"]");
-    shows(&format!("{src}v: Thing.names;"), "v", "[\"names\", \"size\"]");
-    shows(&format!("{src}v: (red: {{ weight: 3 }}).names;"), "v", "[\"colour\", \"names\", \"size\", \"weight\"]");
+    shows(&format!("{src}v: red.names;"), "v", "[\"colour\", \"names\", \"self\", \"size\"]");
+    shows(&format!("{src}v: Thing.names;"), "v", "[\"names\", \"self\", \"size\"]");
+    shows(&format!("{src}v: (red: {{ weight: 3 }}).names;"), "v", "[\"colour\", \"names\", \"self\", \"size\", \"weight\"]");
 }
 
 #[test]
 fn a_walk_reads_only_the_values_it_uses() {
-    // `given` walks the whole value, itself included, and keeps the members by their
-    // names: its own value is never read, so nothing needs itself
-    let src = "Thing: t: { size: Int32,\n\
-               given: [x for (k: != \"given\": != \"size\"): x in t] };\n\
+    // `given` walks the whole value, itself and `self` included, and keeps the members by
+    // their names: its own value is never read, so nothing needs itself
+    let src = "Thing: { size: Int32,\n\
+               given: [x for (k: != \"given\": != \"size\": != \"self\"): x in self] };\n\
                red: Thing: { size: 1, colour: \"red\", weight: 3 };\n";
     shows(&format!("{src}v: red.given;"), "v", "[\"red\", 3]");
 }
 
 #[test]
-fn a_field_that_needs_itself_through_the_name_has_no_value() {
+fn a_field_that_needs_itself_through_self_has_no_value() {
     // as `a: a + 1`
-    fails("P: p: { a: p.a + 1 };\nv: P.a;", "v");
-    fails("P: p: { a: p.b, b: p.a };\nv: P.a;", "v");
+    fails("P: { a: self.a + 1 };\nv: P.a;", "v");
+    fails("P: { a: self.b, b: self.a };\nv: P.a;", "v");
     // a walk that reads every value reads the field being worked out
-    fails("P: p: { x: 1, all: [w for _: w in p] };\nv: P.all;", "v");
+    fails("P: { x: 1, all: [w for _: w in self] };\nv: P.all;", "v");
 }
 
 #[test]
-fn a_name_in_scope_is_that_name_and_a_name_nobody_reads_is_nowhere() {
-    // `Base` is a name of the file: the usual `:`
-    shows("Base: { x: 1 };\nP: Base: { y: Base.x + 1 };\nv: P.y;", "v", "2");
-    // a misspelt set is still an error: nothing reads `Bas`
-    does_not_build("Base: { x: 1 };\nP: Bas: { y: 2 };");
+fn self_is_a_member_every_struct_has() {
+    // walked as any field, read from outside, and what every struct has
+    shows("P: { x: 1, ks: [k for k: _ in self] };\nv: P.ks;", "v", "[\"ks\", \"self\", \"x\"]");
+    shows("p: { x: 1 };\nv: p.self.x;", "v", "1");
+    shows("v: every_struct;", "v", "[\"self\"]");
+    shows("v: [k for [k, _] in {}];", "v", "[\"self\"]");
+    // the data of a struct leaves it out
+    shows("v: (data: { of: { x: 1, y: 2 } }).value;", "v", "[[\"x\", 1], [\"y\", 2]]");
+    // said of a struct, it is the struct: `{ self: 3 }` is empty
+    does_not_build("p: { self: 3 };");
+    // outside every braces there is no `self`
+    does_not_build("v: self;");
 }
 
 #[test]
-fn the_name_is_not_one_of_the_fields() {
-    does_not_build("P: p: { p: 1, q: p };");
-    shows("P: p: { x: 1, ks: [k for k: _ in p] };\nv: P.ks;", "v", "[\"ks\", \"x\"]");
-}
-
-#[test]
-fn the_name_is_the_same_value_however_it_is_reached() {
-    let src = "P: p: { x: Int32, me: p };\nq: P: { x: 4 };\n";
+fn self_is_the_same_value_however_it_is_reached() {
+    let src = "P: { x: Int32, me: self };\nq: P: { x: 4 };\n";
     shows(&format!("{src}v: q.me.x;"), "v", "4");
     shows(&format!("{src}v: q.me.me.x;"), "v", "4");
+    shows(&format!("{src}v: q.self.me.self.x;"), "v", "4");
 }
 
 #[test]
-fn the_name_is_given_to_another_struct() {
+fn self_is_given_to_another_struct() {
+    // in the braces handed to `double`, `self` is that struct: the value around is `^self`
     let src = "double: { of: { x: Int32 }, value: of.x * 2 };\n\
-               P: p: { x: Int32, twice: (double: { of: p }).value };\n";
+               P: { x: Int32, twice: (double: { of: ^self }).value };\n";
     shows(&format!("{src}v: (P: {{ x: 4 }}).twice;"), "v", "8");
     shows(&format!("{src}v: (P: {{ x: 5 }}).twice;"), "v", "10");
 }
 
 #[test]
-fn copying_names_the_copy() {
-    let src = "Thing: t: { size: 1, names: [k for k: _ in t] };\n\
+fn a_copy_has_its_own_self() {
+    let src = "Thing: { size: 1, names: [k for k: _ in self] };\n\
                other: { ..Thing, colour: \"red\" };\n";
-    shows(&format!("{src}v: other.names;"), "v", "[\"colour\", \"names\", \"size\"]");
+    shows(&format!("{src}v: other.names;"), "v", "[\"colour\", \"names\", \"self\", \"size\"]");
+}
+
+#[test]
+fn self_after_two_dots_is_the_value_copied() {
+    // `{ ..self, … }`: `self` keeps its outer meaning in those braces
+    let src = "Log: { events: List, before: { ..self, events: self.events[1..] } };\nl: Log: { events: [3, 2, 1] };\n";
+    shows(&format!("{src}v: l.before.events;"), "v", "[2, 1]");
+    shows(&format!("{src}v: l.before.before.events;"), "v", "[1]");
 }
 
 #[test]
 fn written_where_no_statement_is() {
-    shows("v: (m: { cents: 250, euros: m.cents / 100 }).euros;", "v", "2.5");
+    shows("v: ({ cents: 250, euros: self.cents / 100 }).euros;", "v", "2.5");
 }
 
 #[test]
-fn a_struct_inside_names_the_one_around_it() {
-    // inside the braces of `inner`, `o` is still the outer value
-    let src = "Outer: o: { n: Int32, inner: { twice: o.n * 2 } };\n";
+fn a_struct_inside_reaches_the_one_around_it() {
+    // inside the braces of `inner`, `self` is `inner`, and `^self` the outer value
+    let src = "Outer: { n: Int32, inner: { twice: ^self.n * 2, deep: { n: ^^self.n } } };\n";
     shows(&format!("{src}v: (Outer: {{ n: 4 }}).inner.twice;"), "v", "8");
+    shows(&format!("{src}v: (Outer: {{ n: 4 }}).inner.deep.n;"), "v", "4");
+    // a `match` arm and a list are no structs
+    let src = "P: { n: Int32, m: match n { 0 => [self], _ => [self, self] } };\n";
+    shows(&format!("{src}v: (P: {{ n: 1 }}).m[1].n;"), "v", "1");
 }
 
 /// "Everything is a struct" in small (T-types-as-data, Part 6): a value with one stored
-/// field, its other fields worked out from the value by its name, one of them the value
-/// itself.
+/// field, its other fields worked out from it, one of them the value itself.
 const MONEY: &str = r#"
-Money: m: { cents: Int,
-    display: f"{(m.cents / 100).floor}.{m.cents % 100:02} EUR",
-    is_debt: m.cents < 0,
-    owed: match m.is_debt { true => Money: { cents: 0 - m.cents }, false => m },
+Money: { cents: Int,
+    display: f"{(cents / 100).floor}.{cents % 100:02} EUR",
+    is_debt: cents < 0,
+    owed: match is_debt { true => Money: { cents: 0 - ^cents }, false => self },
 };
 operators.add[pair: { left: Money, right: Money }]: Money: { cents: pair.left.cents + pair.right.cents };
 operators.eq[pair: { left: Money, right: Money }]: pair.left.cents == pair.right.cents;
@@ -108,7 +123,7 @@ fn money_shows_itself_adds_and_gives_itself() {
     shows(&format!("{MONEY}out: f\"{{price}}\";"), "out", "\"12.50 EUR\"");
     shows(&format!("{MONEY}out: f\"{{price + debt}}\";"), "out", "\"9.50 EUR\"");
     shows(&format!("{MONEY}out: (price + price).cents;"), "out", "2500");
-    // `owed` of a price is the price itself: `m`, not a copy made from its fields
+    // `owed` of a price is the price itself: `self`, not a copy made from its fields
     shows(&format!("{MONEY}out: price.owed == price;"), "out", "true");
     shows(&format!("{MONEY}out: f\"{{debt.owed}}\";"), "out", "\"3.00 EUR\"");
     shows(&format!("{MONEY}out: debt.owed.owed.owed.cents;"), "out", "300");
@@ -118,16 +133,15 @@ fn money_shows_itself_adds_and_gives_itself() {
 #[ignore = "not built: the evaluator does not see that `doubled` never ends; the prelude's `Sound` rule made `[a: Money, b: Money]` work out every field of `m`, `doubled` among them, which found the cycle (TODO.md)"]
 fn a_value_that_holds_a_new_one_like_it_without_end_is_refused() {
     // every `Money` would hold a `doubled`, which holds a `doubled`, without end: nothing
-    // built in finitely many steps is that (as before the name: a struct with an empty
-    // field is empty)
-    let src = MONEY.replace("is_debt: m.cents < 0,", "is_debt: m.cents < 0, doubled: m + m,");
+    // built in finitely many steps is that (a struct with an empty field is empty)
+    let src = MONEY.replace("is_debt: cents < 0,", "is_debt: cents < 0, doubled: self + self,");
     does_not_build(&src);
 }
 
 #[test]
-fn a_rule_reads_the_value_by_its_name() {
+fn a_rule_over_the_values_own_keys() {
     // every member whose name ends `_cost` is at most the `limit` of the same value
-    let src = "Budget: b: { limit: Int }: { k: Int: <= b.limit for k in r\".*_cost\" };\n";
+    let src = "Budget: { limit: Int, self[k: r\".*_cost\"]: Int: <= limit };\n";
     shows(
         &format!("{src}trip: Budget: {{ limit: 100, hotel_cost: 80, food_cost: 30 }};\nout: trip.hotel_cost;"),
         "out",
@@ -139,35 +153,40 @@ fn a_rule_reads_the_value_by_its_name() {
 }
 
 #[test]
+fn what_braces_say_of_self_they_say_of_the_value() {
+    // `self: X` narrows the whole value by `X`
+    shows("P: { x: Int32, self: { y: x + 1 } };\nv: (P: { x: 2 }).y;", "v", "3");
+    does_not_build("P: { x: Int32, self: { x: 1 } };\nq: P: { x: 2 };");
+}
+
+#[test]
 fn a_piece_combined_in_sees_the_whole_value() {
     // a "derive" written in the language: `described` walks whatever it is combined with
-    let src = "described: d: { summary: (join: { parts: [f\"{k}\" for (k: != \"summary\"): _ in d], by: \", \" }).text };\n\
+    // (in the braces handed to `join`, the value around is `^self`)
+    let src = "described: { summary: (join: { parts: [f\"{k}\" for (k: != \"summary\": != \"self\"): _ in ^self], by: \", \" }).text };\n\
                Point: { x: Int32, y: Int32 }: described;\n";
     shows(&format!("{src}out: (Point: {{ x: 1, y: 2 }}).summary;"), "out", "\"x, y\"");
     // a field the definition reads by name is one it says the value has:
     // the definition is checked as it stands, like any value
-    does_not_build("Area: a: { area: a.w * a.h };");
-    let src = "Area: a: { w: Int32, h: Int32, area: a.w * a.h };\nRoom: { w: Int32, name: Str }: Area;\n";
+    does_not_build("Area: { area: self.w * self.h };");
+    let src = "Area: { w: Int32, h: Int32, area: self.w * self.h };\nRoom: { w: Int32, name: Str }: Area;\n";
     shows(&format!("{src}out: (Room: {{ w: 3, h: 4 }}).area;"), "out", "12");
 }
 
 #[test]
-fn the_name_read_outside_its_braces_says_so() {
-    let e = source("Up: n: Int: > n - 1;").evaluate().err().expect("refused").to_string();
-    assert!(e.contains("names the value being defined"), "{e}");
+fn self_outside_every_braces_is_nothing() {
+    let e = source("Up: Int: > self - 1;").evaluate().err().expect("refused").to_string();
+    assert!(e.contains("nothing called `self`"), "{e}");
 }
 
-/// `html.graph` (graph-html): its components name the value they define.
+/// `html.graph` (graph-html): its components read the value they define as `self`.
 const HTML: &str = include_str!("../../../graph-html/html.graph");
 
 #[test]
-fn a_field_read_by_the_name_from_inside_the_values_own_field() {
-    // `modal: m: Component: { …, view: dialog: attrs: { id: m.id, … } }`: `m.id` is read
-    // while `m`'s `html` is being worked out (its `view` is part of it). Met from inside its
-    // own field, `m` is taken as having a value there, unchecked. (`m.id` is the tail of the
-    // field `id`, so it goes on in a loop, `tail_chain`; the loop once worked `m`'s other
-    // fields out there, while `html` had none, and kept what that gave: `E-UNSUPPORTED`, a
-    // `format` of a list that is a set of many lists.)
+fn a_field_read_through_self_from_inside_the_values_own_field() {
+    // `modal: Component: { …, view: dialog: attrs: { id: ^self.id, … } }`: `^self.id` is
+    // read while the modal's `html` is being worked out (its `view` is part of it). Met from
+    // inside its own field, the modal is taken as having a value there, unchecked.
     let src = format!("{HTML}\nout: modal.html;");
     shows(
         &src,

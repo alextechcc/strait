@@ -334,7 +334,7 @@ impl Ev {
             _ => {}
         }
         // a struct one of whose fields is being worked out, met again from inside that field
-        // (the field reads the whole value by the name its definition gives it, `e: { … }`):
+        // (the field reads the whole value, `self`):
         // taken as not empty here, as one being checked is; whether it has a value is
         // decided where the field's work began, once the field is worked out
         if sv.memo.borrow().values().any(|s| matches!(s, Slot::Busy)) {
@@ -870,6 +870,8 @@ impl Ev {
                 }
                 let mut names = place_names(env);
                 names.extend(group.names.borrow().iter().cloned());
+                // (a member every struct has, `self`, is a name of the braces: `owners.rs`)
+                names.extend(self.owners.every.iter().cloned());
                 names.extend(lit.written.iter().cloned());
                 for st in &lit.stmts {
                     if let ast::Left::Pattern(ast::Pattern {
@@ -929,7 +931,10 @@ fn place_names(env: &Env) -> BTreeSet<String> {
     let mut cur = Some(env.clone());
     while let Some(e) = cur {
         match &e.frame {
-            Frame::Struct { group, .. } => out.extend(group.names.borrow().iter().cloned()),
+            Frame::Struct { group, .. } => {
+                out.extend(group.names.borrow().iter().cloned());
+                out.extend(every_struct().iter().cloned());
+            }
             Frame::Refined(r) => out.extend(r.iter().cloned()),
             Frame::Local(m) => out.extend(m.keys().cloned()),
             Frame::Member { name, .. } => {
@@ -951,7 +956,8 @@ fn place_has_any(env: &Env, names: &BTreeSet<String>, own_refined: bool) -> bool
         let found = match &e.frame {
             Frame::Struct { group, .. } => {
                 let g = group.names.borrow();
-                names.iter().any(|n| g.contains(n))
+                let every = every_struct();
+                names.iter().any(|n| g.contains(n) || every.contains(n))
             }
             // (the fields of `A` in `A: { … }`, just around the braces, are the value's own:
             // with `own_refined`, a name of them is not of the place. Further out, they are
@@ -1045,11 +1051,18 @@ impl Ev {
         }
         let mut free = BTreeSet::new();
         let bound: BTreeSet<String> = lit.written.iter().cloned().collect();
-        for st in lit.stmts.iter().chain(lit.conds.iter()) {
-            free_in_stmt(st, &bound, &mut free);
+        // (inside the literal's own braces: a member every struct has, `self`, is its own,
+        // unless it is copied, `{ ..self, … }`)
+        let braces = u32::from(!copies_every(&lit.copies));
+        for st in lit.stmts.iter().chain(lit.conds.iter()).chain(lit.whole.iter()) {
+            let mut levels = Levels::of(&bound);
+            levels.braces = braces;
+            free_in_stmt_at(st, &mut levels, &mut free);
         }
         for c in &lit.copies {
-            free_in(c, &bound, &mut free);
+            let mut levels = Levels::of(&bound);
+            levels.braces = braces;
+            free_at(c, &mut levels, &mut free);
         }
         let free = Rc::new(free);
         self.lit_free.borrow_mut().insert(lit.key, free.clone());
@@ -1076,14 +1089,47 @@ struct Levels<'a> {
     counts: FastMap<&'a str, u32>,
     /// The names of the scopes entered, one after another, and where each scope's begin.
     entered: Vec<&'a str>,
+    /// The members every struct has (`self`, `owners.rs`), which every braces make, and how
+    /// many braces are around.
+    every: Rc<BTreeSet<String>>,
+    braces: u32,
+}
+
+thread_local! {
+    /// The members every struct has, as the evaluator of this thread read them from the
+    /// statements whose path begins with a pattern (`Ev::settle_owners`): names every braces
+    /// make, for the names a text reads freely.
+    static EVERY_STRUCT: std::cell::RefCell<Rc<BTreeSet<String>>> = Default::default();
+}
+
+/// The members every struct has (`self`), for the names a text reads freely (`Levels`) and the
+/// names a place gives (`place_names`).
+pub(crate) fn set_every_struct(names: &BTreeSet<String>) {
+    EVERY_STRUCT.with(|e| *e.borrow_mut() = Rc::new(names.clone()));
+}
+
+pub(crate) fn every_struct() -> Rc<BTreeSet<String>> {
+    EVERY_STRUCT.with(|e| e.borrow().clone())
+}
+
+/// Whether braces with these copies copy a member every struct has (`{ ..self, … }`): the
+/// member then keeps its outer meaning in them.
+fn copies_every<'a>(copies: impl IntoIterator<Item = &'a ast::Expr>) -> bool {
+    let every = every_struct();
+    !every.is_empty() && copies.into_iter().any(|c| c.root_name().is_some_and(|n| every.contains(&n.name)))
 }
 
 impl<'a> Levels<'a> {
     fn of(bound: &'a BTreeSet<String>) -> Levels<'a> {
-        Levels { counts: bound.iter().map(|n| (n.as_str(), 1)).collect(), entered: Vec::new() }
+        Levels { counts: bound.iter().map(|n| (n.as_str(), 1)).collect(), entered: Vec::new(), every: every_struct(), braces: 0 }
     }
     fn get(&self, n: &str) -> u32 {
-        self.counts.get(n).copied().unwrap_or(0)
+        let own = self.counts.get(n).copied().unwrap_or(0);
+        if self.braces > 0 && self.every.contains(n) {
+            own + self.braces
+        } else {
+            own
+        }
     }
     /// A scope more, which makes `names` (each once); `leave` with what this gives.
     fn enter(&mut self, names: impl IntoIterator<Item = &'a str>) -> usize {
@@ -1209,6 +1255,11 @@ fn free_at<'a>(e: &'a ast::Expr, bound: &mut Levels<'a>, free: &mut BTreeSet<Str
                 }
             }
             let mark = bound.enter(names);
+            let own_every = !copies_every(entries.iter().filter_map(|en| match en {
+                ast::Entry::Copy { from, .. } => Some(from),
+                _ => None,
+            }));
+            bound.braces += u32::from(own_every);
             for en in entries {
                 match en {
                     ast::Entry::Statement(s) => free_in_stmt_at(s, bound, free),
@@ -1223,6 +1274,7 @@ fn free_at<'a>(e: &'a ast::Expr, bound: &mut Levels<'a>, free: &mut BTreeSet<Str
                     }
                 }
             }
+            bound.braces -= u32::from(own_every);
             bound.leave(mark);
         }
         K::ListFor(fo) | K::StructFor(fo) => {

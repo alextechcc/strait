@@ -1911,13 +1911,7 @@ impl Ev {
                         if skip.contains(f) || !lit.written.contains(f) {
                             continue;
                         }
-                        let env2 = push(
-                            &env,
-                            Frame::Struct {
-                                group,
-                                this: this.clone(),
-                            },
-                        );
+                        let env2 = push_struct(&env, &group, &this);
                         let fg = Rc::new(Group::default());
                         for st in &lit.stmts {
                             if let ast::Left::Pattern(ast::Pattern {
@@ -2116,13 +2110,7 @@ impl Ev {
                 {
                     for c in &lit.conds {
                         if let ast::Left::Condition(l) = &c.left {
-                            let env2 = push(
-                                &env,
-                                Frame::Struct {
-                                    group: group.clone(),
-                                    this: v.clone(),
-                                },
-                            );
+                            let env2 = push_struct(&env, &group, &v);
                             self.lenient += 1;
                             let a = self.eval(l, &env2).and_then(|a| self.need(a, l.span));
                             let b = a.and_then(|a| self.eval(&c.right, &env2).map(|b| (a, b)));

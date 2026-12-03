@@ -48,19 +48,20 @@ six: product[[1, 2, 3]];  // 6
 that list: `s: { names: [Str; _], seen[m for m in names]: None }` writes a field for each
 name it is given.)
 
-A member a type gives each of its values, with an input, is a rule written in the type. The
-name of the value ([Naming the value being defined](../names/naming-the-value.md)) reads
-the value the member is read from:
+A member a type gives each of its values, with an input, is a rule written in the type. Its
+value reads the value the member is read from, the braces' `cents` or the whole value
+([The whole value: `self`](../names/naming-the-value.md)):
 
 ```graph
-Money: m: { cents: Int, plus[other: Money]: Money: { cents: m.cents + other.cents } };
+Money: { cents: Int, plus[other: Money]: Money: { cents: ^cents + other.cents } };
 
 a:     Money: { cents: 300 };
 b:     Money: { cents: 450 };
 total: a.plus[b];  // Money: { cents: 750 }
 ```
 
-`a.plus` is the rule with `m` standing for `a`. `b` is a `Money`, so `a.plus[b]` is what the
+`a.plus` is the rule read from `a`, so `^cents` there is `a`'s (the inner `Money`'s own
+`cents` hides it). `b` is a `Money`, so `a.plus[b]` is what the
 rule writes with `other` standing for `b`: a `Money` of 750 cents, which has a `plus` of its
 own (`a.plus[b].plus[a]` is 1050 cents).
 

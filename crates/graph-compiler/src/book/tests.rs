@@ -411,7 +411,7 @@ fn ids_by_key_and_place() {
 #[test]
 fn a_copy_of_itself_keeps_its_ids() {
     let src = "R: { id: Id, k: Int32 };\n\
-               Counter: m: { n: Int32, rows: [R: { id: id[k], k } for k in 0..n], states: [{ ..m, n: j } for j in 0..n + 1] };\n\
+               Counter: { n: Int32, rows: [R: { id: id[k], k } for k in 0..n], states: [{ ..self, n: j } for j in 0..n + 1] };\n\
                c: Counter: { id, n: 2 };\n\
                d: Counter: { id, n: 2 };\n";
     let run = |x: &str| show(&format!("{src}x: {x};"), "x");

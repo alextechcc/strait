@@ -7,7 +7,8 @@
 //! precision `name$` becomes a position `N$` of a value put after the holes' values in
 //! `values`, as Rust's `format!` does with a named argument. The names in a hole are those of
 //! the place the text is written: a `template`, `values` or `text` there is not the field of
-//! the braces it is short for, so each such name is written with one `^` more.
+//! the braces it is short for, nor is `self` theirs (a hole is no struct), so each such name is
+//! written with one `^` more.
 
 use super::{join, mk, Parser, R, RESERVED};
 use crate::book::ast::*;
@@ -454,7 +455,7 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
             outward(count, bound);
         }
         K::Struct { entries } => {
-            let names = entries
+            let mut names: Vec<String> = entries
                 .iter()
                 .flat_map(|en| match en {
                     Entry::Statement(st) => match &st.left {
@@ -464,6 +465,14 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
                     _ => Vec::new(),
                 })
                 .collect();
+            // (braces have what every struct has, but a member written after `..` there,
+            // which keeps its outer meaning in them)
+            for k in crate::book::operators::EVERY_STRUCT {
+                let copied = entries.iter().any(|en| matches!(en, Entry::Copy { from, .. } if matches!(&from.kind, K::Name(n) if n.name == *k)));
+                if !copied {
+                    names.push(k.to_string());
+                }
+            }
             bound.push(names);
             for en in entries {
                 match en {
@@ -512,8 +521,10 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
     }
 }
 
+/// A name a hole writes outward: a field of the braces a text is short for, or a member every
+/// struct has, which those braces have too (`self`: a hole is no struct).
 fn is_field(name: &str) -> bool {
-    name == "template" || name == "values" || name == "text"
+    name == "template" || name == "values" || name == "text" || crate::book::operators::EVERY_STRUCT.contains(&name)
 }
 
 fn outward_statement(s: &mut Statement, bound: &mut Vec<Vec<String>>) {

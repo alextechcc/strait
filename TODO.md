@@ -1406,11 +1406,11 @@ WALKTHROUGH.md.
   in xs }` → `name[k for p in xs]: e`), `for k: v in s` (→ `for [k, v] in s`), walks joined by a
   comma (→ repeated `for`), rules over a set of lists (`for xs in [Int; _]`). Once moved, the
   old forms are refused with the new one in the help (as on `rules-d-syntax`).
-- **Rules with no `name[…]` form** (to ask the designer): a rule over the fields of the value a
-  definition names (`Budget: b: { limit: Int }: { k: Int: <= b.limit for k in r".*_cost" }`,
-  the prelude's `Union` and `Closed`), and one written in a chain after other sets (`r: { n: Int
-  for n in Int }: { … }`, which two statements `r[n: Int]: …` can say). A separate statement
-  `Budget[k: r".*_cost"]: …` cannot read `b`; with no nameless rule, braces cannot hold one.
+- **Rules with no `name[…]` form**: a rule over the struct's own keys is `self[k: …]: …` in its
+  braces since question 149 (`Budget`, the prelude's `Union`, built on `self-rule`). Left: the
+  prelude's `Closed` (`of: { k: … for k in Str }`, a rule over the keys of `of`, not of the
+  value itself), and one written in a chain after other sets (`r: { n: Int for n in Int }: { …
+  }`, which two statements `r[n: Int]: …` can say).
 - **A walk in a key read as a value** (`x[k for p in xs]` outside a statement's left) is read as
   the member at the list the walk makes; the page says such a key is one list only when written
   `x[[… for …]]`. Refuse it there?
@@ -1436,10 +1436,24 @@ value), `operators.neg[{ of }]`, `float_repr`, `ieee_compared`, `data: { of }`, 
 design's `after[{ of: Clicks, … }]`, and every other place `of:` appears in the library, the
 book, programs and tests.
 
-## Question 149: `self` by a prelude rule (decided 2026-12-03)
+## Question 149: `self` by a prelude rule — built (branch `self-rule`, 2026-12-03); what is left
 
-Build: the parser and `parse.graph` reading a pattern at the start of a statement's left path;
-the evaluator ranging its names over their set; the prelude's `(s: {}).self: s;`; `data` leaving
-out what every struct has (walking `{}`); `^self`; removing the own name `r:` (17 uses, listed
-on the page) and its parser rule; the book page "Naming the value" becoming "The whole value:
-`self`"; Rust `self`. Then the `Budget`/`Union` rules over own keys as `self[k: …]: …`.
+- **A member given to the structs of a set other than `{}`** (`(p: Point).norm: …`) is read
+  (`p.norm`) and walked, each struct asked whether the pattern fits it (`owners.rs`,
+  `owner_binds`); it is no name in those structs' braces (only a member every struct has is,
+  decided where the statement is written: its set is braces that say nothing). Not tried: a
+  rule after such a path (`(f: Failure).or[d: _]: d`, 147 (a)), which the parsers read.
+- **A struct read as a map** reads its `data` (OPEN_QUESTIONS 150, (a) taken): the programs
+  still written `[k for k: _ in users]` over a map given from Rust (`door_checks.rs`,
+  `target_rules.rs`, `dependent_in.rs`, `targets_compare.rs`'s `picks`, `graph-web`'s
+  `page.graph`) give `"self"` among the names once the map is a known struct. A map that
+  arrives from Rust is walked as its entries (no `self`); left as they are.
+- **`self: X` in braces** is worked out in the braces' scope where the braces are made: a part
+  of `X` that is not braces (`self: match element { … }`) reads the names around the braces,
+  not the struct's fields (an `f"…"` or braces in `X` read them, as chain pieces do).
+- **The walk `for [k, v] in s`** reads every value (a list of pairs), so from inside a struct it
+  meets the field being worked out (`names: [k for [k, _] in self]` misses `names`); `for k: _
+  in s` reads only what it uses. The book page uses `k: _` until question 145's conversion
+  makes the pair walk read values only where they are used.
+- **The tree-sitter grammar and the language server** read `(s: {}).self` as any path;
+  untested beyond the layout test and the tooling agreement.

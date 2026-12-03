@@ -78,11 +78,11 @@ Init: { id };
 /// ```
 /// (EventHandler: { events: [] }).sent
 /// ```
-EventHandler: h: {
+EventHandler: {
     events:   [Event; _],
     // the rate written, if any: each a list of the one value written, or none (a field not
     // written does not apply); one rate a thing, so two written fit no arm below
-    rates:    [[ms for "quiet": ms in h], [ms for "at_most": ms in h], [n for "in_groups_of": n in h]],
+    rates:    [[ms for "quiet": ms in self], [ms for "at_most": ms in self], [n for "in_groups_of": n in self]],
     rate:     match rates {
         [[], [], []]   => None,
         // (`^events`: a `Debounced` handles events too, with `events` of its own)
@@ -102,7 +102,7 @@ EventHandler: h: {
     // to that step, and to `Init` before any
     event:    Init | in steps[0..1],
     // (`send` is present only when written: a thing that sends nothing has none)
-    sent:     match [x for "send": x in h] {
+    sent:     match [x for "send": x in self] {
         []           => [],
         [many: List] => [..many, ..(state.sent ?? [])],
         [None]       => state.sent ?? [],
@@ -114,7 +114,7 @@ EventHandler: h: {
     // (one step ago it had taken one event fewer: `events` as it was then, when it steps on
     // every event it took; with a rate, what it took is kept whole)
     states:   [{
-        ..h,
+        ..self,
         steps:  ^steps[k + 1..],
         events: match rates { [[], [], []] => ^steps[k + 1..], _ => ^events },
     } for k in 0..steps.len],
@@ -216,7 +216,7 @@ Batched: {
 /// ```
 /// (Recurrence: { steps: [1, 2] }).history.len
 /// ```
-Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..steps.len + 1] };
+Recurrence: { steps: List, history: [{ ..self, steps: ^steps[k..] } for k in 0..steps.len + 1] };
 
 // ---- a library with a Rust side
 

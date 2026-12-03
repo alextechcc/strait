@@ -63,8 +63,8 @@ hand.
 cannot mean "these fields". `:` has a direction
 ([Combining](../set-operations/combining.md)), but what it orders is what may be said, not
 what the value is: `Point: { x: 1, yy: 2 }` is one value with three fields, and a walk of it
-finds `yy` among its own fields ([Naming the value being
-defined](../names/naming-the-value.md)), whichever braces wrote it. Nothing inside a set can
+finds `yy` among its own fields ([The whole value:
+`self`](../names/naming-the-value.md)), whichever braces wrote it. Nothing inside a set can
 tell the fields of its definition from those given later. The fields that are allowed have
 to be held apart from the value they are about, and that is `of`.
 

@@ -377,7 +377,7 @@ impl Ev {
         for (lit, env, group) in &pieces {
             // (the scope of its braces, made here: the few kept for the fields worked out one
             // after another, `braces_scope`, are theirs)
-            let env2 = push(env, Frame::Struct { group: group.clone(), this: sv.clone() });
+            let env2 = push_struct(&env, &group, &sv);
             let arms = self.event_arms_of(lit, &env2);
             for p in arms.iter() {
                 named.push((p.clone(), env2.clone()));
@@ -391,7 +391,7 @@ impl Ev {
                 // row of a kept program, takes what the value takes)
                 for (lit, env, group) in &pieces {
                     let Some(st) = lit.stmts.iter().find(|st| st.left.as_name().is_some_and(|n| n.name == "events")).cloned() else { continue };
-                    let env2 = push(env, Frame::Struct { group: group.clone(), this: sv.clone() });
+                    let env2 = push_struct(&env, &group, &sv);
                     return Ok(match self.eval(&st.right, &env2) {
                         Ok(V::ListSet(ls)) => self.members_of_set(&ls.member)?,
                         _ => V::Any,

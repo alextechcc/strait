@@ -174,16 +174,16 @@ error[E-NAME]: nothing called `null` is here
   = help: a value that may be missing is a set with `None` in it, `Int32 | None` (section 10)
 
 
-## self
+## this
 
-p: { w: 3, a: self.w };
+p: { w: 3, a: this.w };
 
-error[E-NAME]: nothing called `self` is here
+error[E-NAME]: nothing called `this` is here
  --> program.graph:1:15
   |
-1 | p: { w: 3, a: self.w };
+1 | p: { w: 3, a: this.w };
   |               ^^^^
-  = help: inside braces a field is named directly, `area: w * h`, and so is a field of what is on the left of `:`; the whole value is named by a name of its own, `Room: r: { … }` (section 3)
+  = help: inside braces a field is named directly, `area: w * h`, and so is a field of what is on the left of `:`; the whole value is `self`, a member every struct has, written inside its braces (`^self` is the struct one out)
 
 
 ## wrong field of a struct

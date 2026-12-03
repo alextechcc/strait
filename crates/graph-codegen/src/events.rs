@@ -210,6 +210,9 @@ struct Model<'a> {
     /// The library's names of sets of values, not values (`Str`, `Int32`, `Event`, `F64`):
     /// the language's own sets, and each library statement whose value writes a set (`sets`).
     sets: HashSet<&'a str>,
+    /// The members every struct has that are the struct itself (`self`, by the prelude's
+    /// `(s: {}).self: s;`, OPEN_QUESTIONS 149): read from the statements, never by spelling.
+    itself: HashSet<&'a str>,
     /// The program's own sets of texts (`Filter: in ["all", "active", "completed"]`), each its
     /// texts in the order written: a value of one is a generated `enum`.
     text_sets: Vec<(&'a str, Vec<String>)>,
@@ -578,6 +581,7 @@ impl<'a> Model<'a> {
             host_sets: HashMap::new(),
             rates: Vec::new(),
             sets: HashSet::new(),
+            itself: HashSet::new(),
             text_sets: Vec::new(),
             prelude_names: HashSet::new(),
             prelude_lits: HashSet::new(),
@@ -599,6 +603,7 @@ impl<'a> Model<'a> {
             narrowed_in(&st.right, &mut m.narrowed);
         }
         m.sets = library_sets(&lib_order);
+        m.itself = members_itself(&lib.items);
         // the program's own sets of texts, written with `in` (a set, not a value)
         for st in m.order.clone() {
             let Some(n) = st.left.as_name() else { continue };
@@ -1057,6 +1062,10 @@ struct Piece<'a> {
     env: Env<'a>,
     lit: usize,
     lib: bool,
+    /// Whether it is what braces say of a member that is the struct itself (`self: f"…"`):
+    /// read inside the braces that say it, with the same value (the evaluator's
+    /// `Group::around`).
+    around: bool,
 }
 
 /// A struct value: its literals, most particular first.
@@ -1074,9 +1083,9 @@ struct Obj<'a> {
     /// The fields that are objects, worked out once (an object is the same object however
     /// often it is read).
     memo: RefCell<HashMap<String, V<'a>>>,
-    /// The names its definition gives the value being defined (`todo` of `Todo: todo:
-    /// EventHandler: { … }`): each is the value itself.
-    selves: Vec<String>,
+    /// The members every struct has that are the struct itself (`Model::itself`): no field,
+    /// each the value itself.
+    itself: &'a HashSet<&'a str>,
 }
 
 impl<'a> Obj<'a> {
@@ -1087,6 +1096,9 @@ impl<'a> Obj<'a> {
     /// with the piece it is written in.
     fn entry(&self, name: &str) -> Option<(&'a ast::Expr, &Piece<'a>, bool)> {
         let mut set = None;
+        if self.itself.contains(name) {
+            return None;
+        }
         for p in &self.pieces {
             for en in p.entries {
                 if let ast::Entry::Statement(st) = en {
@@ -1112,7 +1124,7 @@ impl<'a> Obj<'a> {
             for en in p.entries {
                 if let ast::Entry::Statement(st) = en {
                     if let Some(n) = st.left.as_name() {
-                        if !out.contains(&n.name.as_str()) {
+                        if !out.contains(&n.name.as_str()) && !self.itself.contains(n.name.as_str()) {
                             out.push(n.name.as_str());
                         }
                     }
@@ -1125,6 +1137,34 @@ impl<'a> Obj<'a> {
         let parts: Vec<&str> = self.path.iter().zip(&self.named).filter(|(_, n)| **n).map(|(p, _)| p.as_str()).collect();
         parts.join("_")
     }
+    /// Whether `name`, a member every struct has, is the value itself in its braces: it is,
+    /// but in braces that copy it (`{ ..self, … }`), where it keeps its outer meaning.
+    fn is_itself(&self, name: &str) -> bool {
+        self.itself.contains(name)
+            && !self.pieces.first().is_some_and(|p| {
+                p.entries.iter().any(|en| matches!(en, ast::Entry::Copy { from, .. } if matches!(&from.kind, ast::ExprKind::Name(n) if n.name == name)))
+            })
+    }
+}
+
+/// The members every struct has that are the struct itself, from the library's statements
+/// whose path begins with a pattern over every struct (`(s: {}).self: s;`): those whose value
+/// is the pattern's own name.
+fn members_itself<'a>(items: &'a [ast::Item]) -> HashSet<&'a str> {
+    let mut out = HashSet::new();
+    let mut stmts = Vec::new();
+    statements(items, &mut stmts);
+    for st in stmts {
+        let Some((pattern, fields)) = st.owner_path() else { continue };
+        let [member] = fields.as_slice() else { continue };
+        let ast::PatternKind::Within { pattern: inner, set } = &pattern.kind else { continue };
+        let ast::PatternKind::Name(n) = &inner.kind else { continue };
+        let every = matches!(&set.kind, ast::ExprKind::Struct { entries } if entries.is_empty());
+        if every && matches!(&st.right.kind, ast::ExprKind::Name(r) if r.name == n.name) {
+            out.insert(member.name.as_str());
+        }
+    }
+    out
 }
 
 /// Whether an expression writes a set of values rather than one (`Str`, `[Event; _]`, `_`,
@@ -1684,8 +1724,6 @@ struct L<'a> {
     page_fns: RefCell<Vec<(Ident, TokenStream)>>,
     /// The elements (by their paths) whose inside is a part whose nodes come and go (`page`).
     region_paths: RefCell<BTreeSet<String>>,
-    /// The names given the value being defined, per struct being made (`make_obj`).
-    selves: RefCell<Vec<Vec<String>>>,
     /// A region's method is being written, which names the page's types by their last names.
     short_names: Cell<bool>,
     /// While the start of what a row keeps is worked out where it is made: the rows, and the
@@ -1888,7 +1926,6 @@ impl<'a> L<'a> {
             page_fns: RefCell::new(Vec::new()),
             page_methods: RefCell::new(Vec::new()),
             rows_written: RefCell::new(BTreeSet::new()),
-            selves: RefCell::new(Vec::new()),
             region_paths: RefCell::new(BTreeSet::new()),
             row_ons: RefCell::new(Vec::new()),
             making_start: RefCell::new(None),
@@ -2100,12 +2137,9 @@ impl<'a> L<'a> {
 
     fn make_obj(&self, e: &'a ast::Expr, env: &Env<'a>, path: Vec<String>, named: Vec<bool>) -> R<Rc<Obj<'a>>> {
         let mut pieces = Vec::new();
-        self.selves.borrow_mut().push(Vec::new());
-        let r = self.pieces(e, env, env.is_lib(), &mut pieces, 0);
-        let selves = self.selves.borrow_mut().pop().unwrap_or_default();
-        r?;
+        self.pieces(e, env, env.is_lib(), &mut pieces, 0)?;
         let own_id = pieces.iter().any(|p| own_id_entries(p.entries));
-        Ok(Rc::new(Obj { pieces, path, named, own_id, sets: &self.m.sets, memo: RefCell::new(HashMap::new()), selves }))
+        Ok(Rc::new(Obj { pieces, path, named, own_id, sets: &self.m.sets, memo: RefCell::new(HashMap::new()), itself: &self.m.itself }))
     }
 
     fn pieces(&self, e: &'a ast::Expr, env: &Env<'a>, lib: bool, out: &mut Vec<Piece<'a>>, depth: usize) -> R<()> {
@@ -2113,26 +2147,35 @@ impl<'a> L<'a> {
             return not_built("a definition made of itself");
         }
         match &e.kind {
-            ast::ExprKind::Struct { entries } => out.push(Piece { entries, env: env.clone(), lit: key(e), lib }),
+            ast::ExprKind::Struct { entries } => {
+                out.push(Piece { entries, env: env.clone(), lit: key(e), lib, around: false });
+                // what the braces say of a member that is the struct itself (`self: f"…"`) is
+                // one more piece of it, read in the braces' scope (`owners.rs`)
+                for en in entries.iter() {
+                    if let ast::Entry::Statement(st) = en {
+                        if st.left.as_name().is_some_and(|n| self.m.itself.contains(n.name.as_str())) {
+                            let from = out.len();
+                            self.pieces(&st.right, env, lib, out, depth + 1)?;
+                            for p in &mut out[from..] {
+                                p.around = true;
+                            }
+                        }
+                    }
+                }
+            }
             // an `f"…"` narrowed by a struct set (`Html: f"…"`): that set takes the template's
             // parts, its `template` and `values` (the evaluator's `templates.rs`)
             ast::ExprKind::Binary { op: ast::BinOp::Both, right, .. } if depth > 0 && is_fstring(e) => {
                 self.pieces(right, env, lib, out, depth + 1)?;
             }
             ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
-                // `s: { … }`: a name that names nothing names the value being defined; one that
-                // names a field around (`button: attrs: { … }`, a component's `attrs`) is that
+                // `attrs: { … }` with `attrs` a field around (a component's `attrs`): that
                 // struct, narrowed
                 if let ast::ExprKind::Name(n) = &left.kind {
-                    if self.m.defs(&n.name, lib).is_none() {
+                    if self.m.defs(&n.name, lib).is_none() && self.in_frames(&n.name, env) {
                         self.pieces(right, env, lib, out, depth + 1)?;
-                        if self.in_frames(&n.name, env) {
-                            if let V::Obj(x) = self.lookup(&n.name, 0, env)? {
-                                out.extend(x.pieces.iter().map(|p| Piece { entries: p.entries, env: p.env.clone(), lit: p.lit, lib: p.lib }));
-                            }
-                        } else if let Some(top) = self.selves.borrow_mut().last_mut() {
-                            // (the name of the value being defined)
-                            top.push(n.name.clone());
+                        if let V::Obj(x) = self.lookup(&n.name, 0, env)? {
+                            out.extend(x.pieces.iter().map(|p| Piece { entries: p.entries, env: p.env.clone(), lit: p.lit, lib: p.lib, around: p.around }));
                         }
                         return Ok(());
                     }
@@ -2148,7 +2191,7 @@ impl<'a> L<'a> {
                     // a struct a field around holds (`button: attrs: { … }`): its pieces
                     if self.in_frames(&n.name, env) {
                         if let V::Obj(x) = self.lookup(&n.name, 0, env)? {
-                            out.extend(x.pieces.iter().map(|p| Piece { entries: p.entries, env: p.env.clone(), lit: p.lit, lib: p.lib }));
+                            out.extend(x.pieces.iter().map(|p| Piece { entries: p.entries, env: p.env.clone(), lit: p.lit, lib: p.lib, around: p.around }));
                             return Ok(());
                         }
                     }
@@ -2260,7 +2303,10 @@ impl<'a> L<'a> {
             }
             return Ok(V::Set);
         }
-        let env = p.env.push(FrameKind::Obj(o.clone()));
+        let mut env = p.env.push(FrameKind::Obj(o.clone()));
+        if p.around {
+            env = env.push(FrameKind::Obj(o.clone()));
+        }
         // (a field written in the prelude: the names its patterns read are the prelude's)
         let outer_prelude = self.in_prelude.replace(self.m.prelude_lits.contains(&p.lit));
         let r = self.field_value(o, name, e, p.lib, env);
@@ -2415,8 +2461,8 @@ impl<'a> L<'a> {
                         }
                         up -= 1;
                     }
-                    // the name its definition gives the value being defined: the value
-                    if o.selves.iter().any(|x| x == name) && !o.has(name) {
+                    // a member every struct has that is the struct itself (`self`): the value
+                    if o.is_itself(name) {
                         if up == 0 {
                             return Ok(V::Obj(o.clone()));
                         }
@@ -3017,10 +3063,10 @@ impl<'a> L<'a> {
                                 path.push("value".into());
                                 named.push(true);
                             }
-                            let mut pieces = vec![Piece { entries, env: env.clone(), lit: key(*lit), lib: env.is_lib() }];
-                            pieces.extend(x.pieces.iter().map(|p| Piece { entries: p.entries, env: p.env.clone(), lit: p.lit, lib: p.lib }));
+                            let mut pieces = vec![Piece { entries, env: env.clone(), lit: key(*lit), lib: env.is_lib(), around: false }];
+                            pieces.extend(x.pieces.iter().map(|p| Piece { entries: p.entries, env: p.env.clone(), lit: p.lit, lib: p.lib, around: p.around }));
                             let own_id = pieces.iter().any(|p| own_id_entries(p.entries));
-                            return Ok(V::Obj(Rc::new(Obj { pieces, path, named, own_id, sets: &self.m.sets, memo: RefCell::new(HashMap::new()), selves: x.selves.clone() })));
+                            return Ok(V::Obj(Rc::new(Obj { pieces, path, named, own_id, sets: &self.m.sets, memo: RefCell::new(HashMap::new()), itself: x.itself })));
                         }
                     }
                 }
@@ -3031,10 +3077,13 @@ impl<'a> L<'a> {
         let mut routed: Option<Rc<RV>> = None;
         for l in lits.iter().rev() {
             let ast::ExprKind::Struct { entries } = &l.kind else { continue };
-            let names: Vec<String> = entries.iter().filter_map(|en| match en {
+            let mut names: Vec<String> = entries.iter().filter_map(|en| match en {
                 ast::Entry::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
                 _ => None,
             }).collect();
+            // (the event's braces have what every struct has, `self`: `^self` there is the
+            // struct around)
+            names.extend(self.m.itself.iter().map(|n| n.to_string()));
             let inner = env.push(FrameKind::Hide(names));
             for en in entries {
                 match en {
@@ -3428,7 +3477,7 @@ impl<'a> L<'a> {
         let mut f = &env.0;
         while let Some(fr) = f {
             let said = match &fr.kind {
-                FrameKind::Obj(o) => o.has(name),
+                FrameKind::Obj(o) => o.has(name) || o.is_itself(name),
                 FrameKind::Locals(bs) => bs.iter().any(|(n, _)| n == name),
                 FrameKind::Hide(ns) => ns.iter().any(|n| n == name),
                 FrameKind::Lib => false,
@@ -3445,7 +3494,7 @@ impl<'a> L<'a> {
         let mut f = &env.0;
         while let Some(fr) = f {
             let said = match &fr.kind {
-                FrameKind::Obj(o) => o.has(name),
+                FrameKind::Obj(o) => o.has(name) || o.is_itself(name),
                 FrameKind::Locals(bs) => bs.iter().any(|(n, _)| n == name),
                 FrameKind::Hide(ns) => ns.iter().any(|n| n == name),
                 FrameKind::Lib => false,

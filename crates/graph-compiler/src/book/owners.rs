@@ -1,0 +1,203 @@
+//! Members a statement gives every value of a set (OPEN_QUESTIONS 149): a pattern may begin the
+//! path on a statement's left, and the names it makes stand for each value of its set, as a
+//! rule key's do. `(s: {}).self: s;`, in the prelude, reads "for each struct `s`, its `self`
+//! is `s`": every struct has a member `self`, the struct itself.
+//!
+//! Such a member is a field like any other, for every value the pattern fits:
+//!
+//! - read from outside, `p.self` (`owner_member`, asked where a struct says nothing of the
+//!   field itself, and met with what it says where it does);
+//! - walked: `[k for [k, _] in p]` lists it (`walked_fields`), and so does a walk of a set
+//!   (`[k for [k, _] in {}]` is `["self"]`: what every struct has);
+//! - a name in the braces of every struct the set holds, whichever struct that is: a member
+//!   given to every struct (`every`) is a name in any braces, and `^self` is the struct one
+//!   out (`Ev::meaning`).
+//!
+//! A member that is the struct itself (`itself`: the statement's value is the pattern's own
+//! name) is the struct, so what braces say of it they say of the struct: `self: X` in braces
+//! narrows the struct by `X`, a piece of it read in the braces' scope (`make_struct`), and
+//! `self[k: …]: …` gives the struct a rule over its own keys.
+//!
+//! Nothing here knows a name: the members, which of them every struct has and which are the
+//! struct itself are read from the statements.
+
+use super::eval::{Ev, R};
+use super::val::*;
+use graph_syntax::book as ast;
+use proc_macro2::Span;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+/// A statement whose path begins with a pattern, `(p: S).a.b: value`.
+pub struct OwnerRule {
+    pub stmt: Rc<ast::Statement>,
+    /// `p: S`.
+    pub pattern: ast::Pattern,
+    /// The name the pattern gives the whole value, when it is a name narrowed by a set (`s` of
+    /// `s: {}`), or the name alone.
+    pub name: Option<String>,
+    /// The fields after the pattern: the first is the member given, those after it its
+    /// fields (`a`, then `b`).
+    pub path: Vec<String>,
+    /// The scope the statement is written in.
+    pub env: Env,
+    /// Whether the pattern fits every struct (its set holds every struct and its name says
+    /// nothing more), so it is asked of no struct.
+    pub every: bool,
+}
+
+/// The statements whose path begins with a pattern, and what follows from them.
+#[derive(Default)]
+pub struct Owners {
+    /// Each statement, with the scope it is written in, until `settle_owners` reads them.
+    pub pending: Vec<(Rc<ast::Statement>, Env)>,
+    pub rules: Vec<Rc<OwnerRule>>,
+    /// The first field of each rule's path: the names that may be members so given.
+    pub names: BTreeSet<String>,
+    /// The members every struct has: names in the braces of every struct.
+    pub every: BTreeSet<String>,
+    /// Of those, the members that are the struct itself.
+    pub itself: BTreeSet<String>,
+    /// The rules being asked of a struct (`owner_binds`), by the rule and the struct: a rule
+    /// asked again while it is asked of the same struct does not give its member there.
+    asking: Vec<(usize, usize)>,
+}
+
+impl Owners {
+    /// Whether `name` is a member every struct has, a name in every struct's braces.
+    pub fn every_has(&self, name: &str) -> bool {
+        !self.every.is_empty() && self.every.contains(name)
+    }
+}
+
+impl Ev {
+    /// Reads the statements whose path begins with a pattern: each one's pattern, whether it
+    /// fits every struct, and which members are the struct itself. Done once, after every
+    /// file is loaded and before anything is worked out.
+    pub(crate) fn settle_owners(&mut self) -> R<()> {
+        let pending = std::mem::take(&mut self.owners.pending);
+        for (stmt, env) in pending {
+            let Some((pattern, fields)) = stmt.owner_path() else { continue };
+            let path: Vec<String> = fields.iter().map(|n| n.name.clone()).collect();
+            let (name, set) = match &pattern.kind {
+                ast::PatternKind::Within { pattern: inner, set } => match &inner.kind {
+                    ast::PatternKind::Name(n) => (Some(n.name.clone()), Some(set.clone())),
+                    ast::PatternKind::Any => (None, Some(set.clone())),
+                    _ => (None, None),
+                },
+                _ => (None, None),
+            };
+            // (braces that say nothing, `{}`, are every struct: decided where they are written,
+            // with nothing worked out before the program is; a pattern over any other set is
+            // asked of each struct, `owner_binds`)
+            let every = matches!(&set, Some(s) if matches!(&s.kind, ast::ExprKind::Struct { entries } if entries.is_empty()));
+            let itself = every
+                && path.len() == 1
+                && matches!(&stmt.right.kind, ast::ExprKind::Name(n) if Some(&n.name) == name.as_ref());
+            self.owners.names.insert(path[0].clone());
+            if every {
+                self.owners.every.insert(path[0].clone());
+            }
+            if itself {
+                self.owners.itself.insert(path[0].clone());
+            }
+            self.owners.rules.push(Rc::new(OwnerRule { stmt, pattern, name, path, env, every }));
+        }
+        super::strict::set_every_struct(&self.owners.every);
+        Ok(())
+    }
+
+    /// The member `f` the statements whose path begins with a pattern give `sv`, when one of
+    /// them is about `f` and its pattern fits `sv`: what the statement says, worked out with the
+    /// pattern's names standing for `sv` (and, for a longer path, a struct that has the rest of
+    /// the path). Two such statements about one member meet.
+    pub(crate) fn owner_member(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<Option<V>> {
+        if !self.owners.names.contains(f) {
+            return Ok(None);
+        }
+        let mut acc: Option<V> = None;
+        for (i, r) in self.owners.rules.clone().into_iter().enumerate() {
+            if r.path[0] != f {
+                continue;
+            }
+            let Some(m) = self.owner_binds(i, &r, sv, span)? else { continue };
+            let env = push(&r.env, Frame::Local(m));
+            let mut v = self.eval(&r.stmt.right, &env)?;
+            for g in r.path[1..].iter().rev() {
+                v = V::Struct(StructV::new(vec![Piece::Given { name: g.clone(), val: v }], None, &self.made));
+            }
+            acc = Some(match acc {
+                None => v,
+                Some(a) => self.meet(a, v, span)?,
+            });
+        }
+        Ok(acc)
+    }
+
+    /// The names the rule's pattern makes for `sv`, when it fits `sv`.
+    fn owner_binds(&mut self, i: usize, r: &OwnerRule, sv: &Rc<StructV>, span: Span) -> R<Option<Locals>> {
+        let whole = V::Struct(sv.clone());
+        let mut m = Locals::default();
+        if r.every {
+            if let Some(n) = &r.name {
+                m.insert(n.clone(), whole);
+            }
+            return Ok(Some(m));
+        }
+        let key = (i, Rc::as_ptr(sv) as usize);
+        if self.owners.asking.contains(&key) {
+            return Ok(None);
+        }
+        self.owners.asking.push(key);
+        let mut out = Vec::new();
+        let fit = self.walk(&whole, &r.pattern, &r.env, &mut out, true);
+        self.owners.asking.retain(|k| *k != key);
+        let _ = span;
+        if fit? != Fit::Yes {
+            return Ok(None);
+        }
+        for (n, v) in out {
+            m.insert(n, v);
+        }
+        Ok(Some(m))
+    }
+
+    /// Whether a statement whose path begins with a pattern gives `sv` the member `f`.
+    pub(crate) fn owner_gives(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<bool> {
+        if !self.owners.names.contains(f) {
+            return Ok(false);
+        }
+        if self.owners.every.contains(f) {
+            return Ok(true);
+        }
+        for (i, r) in self.owners.rules.clone().into_iter().enumerate() {
+            if r.path[0] == f && self.owner_binds(i, &r, sv, span)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The members the statements whose path begins with a pattern give `sv`, by name.
+    pub(crate) fn owner_names(&mut self, sv: &Rc<StructV>, span: Span) -> R<BTreeSet<String>> {
+        let mut out = BTreeSet::new();
+        for (i, r) in self.owners.rules.clone().into_iter().enumerate() {
+            if out.contains(&r.path[0]) {
+                continue;
+            }
+            if r.every || self.owner_binds(i, &r, sv, span)?.is_some() {
+                out.insert(r.path[0].clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// The names a walk of `sv` gives: its fields, and the members such statements give it.
+    pub(crate) fn walked_fields(&mut self, sv: &Rc<StructV>, span: Span) -> R<std::collections::BTreeSet<String>> {
+        let mut fs = sv.fields();
+        if !self.owners.rules.is_empty() {
+            fs.extend(self.owner_names(sv, span)?);
+        }
+        Ok(fs)
+    }
+}

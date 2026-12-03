@@ -93,9 +93,10 @@ tags, with holes for its name, its attributes and what is inside it. (An `f"…"
 `Str`, and its own fields, an `input`'s `value` among them, are its attributes.)
 
 ```graph
-Element: e: Html: f"<{e.element}{(attrs_of: { of: e }).attrs}>{[inside for \"body\": inside in e]}</{e.element}>": {
+Element: Html: {
     element: Str,
-    (match e { { on_removed: hook } => hook is Hook, _ => true }): true,
+    self: f"<{element}{(attrs_of: { of: ^self }).attrs}>{[inside for \"body\": inside in self]}</{element}>",
+    (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes;
 
 NotAttr: in [
@@ -118,8 +119,10 @@ handler_fields: [
 attributes.) So an element's `html` is made from what is inside it, each child written as its own
 `html`: `greeting.html` is the whole page, and no part of it is written out by hand. The
 attributes are whatever fields a program gave the element, so its definition cannot name
-them. It names the element instead: `e` is the element being written out, with every field
-it was given later ([Naming the value being defined](../names/naming-the-value.md)), and `attrs_of` walks it. A walk reads
+them. It reads the element instead: `self` is the element being written out, with every field
+it was given later ([The whole value: `self`](../names/naming-the-value.md)), and `attrs_of` walks it (`^self` in the braces
+given to `attrs_of`, whose own `self` is that struct). What the braces say of `self` they say
+of the element: it is the text with holes. A walk reads
 the names, and a value only where it is used, so the element's own `values` and `html`, which
 are being worked out, are passed over by name and never read. Which names are not attributes
 is not a list kept by hand: `NotAttr` is the fields `Element` itself is written with (its

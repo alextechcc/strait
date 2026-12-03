@@ -867,7 +867,8 @@ impl Ev {
         // (whether the struct has a value is asked where it is held, and of each value
         // where the walk reads it: the names are known without working anything out)
         let sv = sv.clone();
-        let fields = super::show::sorted_fields(sv.fields()).into_iter().collect();
+        // (the members statements whose path begins with a pattern give it too, `self`)
+        let fields = super::show::sorted_fields(self.walked_fields(&sv, _span)?).into_iter().collect();
         Ok(Some((sv, fields)))
     }
 

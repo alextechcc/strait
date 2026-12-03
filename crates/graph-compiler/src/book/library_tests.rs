@@ -310,7 +310,7 @@ fn the_names_every_program_sees_are_frozen() {
         "OrderedMap", "OrderedRing", "Comparable", "PartialOrder", "Rational", "Modular", "Ring",
         "Same", "Semiring", "Str", "Subtractable", "Id", "Template", "TotalOrder", "UInt16",
         "UInt32", "UInt64", "UInt8", "Union", "Unordered", "VectorSpace", "bools",
-        "contains", "data", "ends_with", "esc", "format", "get", "holds",
+        "contains", "data", "ends_with", "esc", "every_struct", "format", "get", "holds",
         "html_part", "html_text", "insert", "integers", "join", "law", "list_moves",
         "naturals", "notation", "numeral", "numeral_digit",
         "numeral_fraction", "numeral_whole", "order", "otherwise", "rationals", "replace", "run", "same",
@@ -377,7 +377,7 @@ fn the_names_every_program_sees_are_frozen() {
         "parse_item_statement", "parse_statement_head",
         "parse_last_len", "parse_left_of", "parse_list_body", "parse_list_next", "parse_longest_in",
         "parse_match_rest", "parse_name", "parse_next_size", "parse_numeral", "parse_numeral_made",
-        "parse_operand", "parse_outer", "parse_outward", "parse_past", "parse_pattern_item",
+        "parse_operand", "parse_outer", "parse_outward", "parse_hole_name", "parse_bound_count", "parse_out", "parse_out_braces", "parse_out_entry", "parse_out_rule", "parse_out_left", "parse_out_walk", "parse_out_arm", "parse_out_pattern", "parse_pattern_names", "parse_past", "parse_pattern_item",
         "parse_pattern_of", "parse_prefix_ops", "parse_prefixed", "parse_prefixed_op",
         "parse_primary", "parse_rank_of_both", "parse_rank_of_cmp", "parse_rank_of_post",
         "parse_rank_of_range", "parse_raw_inner", "parse_rel", "parse_rel_place", "parse_relative",
@@ -395,33 +395,33 @@ fn the_names_every_program_sees_are_frozen() {
         // the tools over a program's text (`tooling.graph`, DESIGN_TYPES §8)
         "tool_about", "tool_arm", "tool_best", "tool_better", "tool_braces", "tool_chain",
         "tool_chain_parts", "tool_chain_right", "tool_check", "tool_checked", "tool_checks",
-        "tool_children", "tool_clash_diagnostic", "tool_clashes", "tool_closest", "tool_closure",
+        "tool_children", "tool_closest", "tool_closure",
         "tool_def_at", "tool_defined_at", "tool_definition", "tool_diagnostics", "tool_direct",
         "tool_distance", "tool_distance_cell", "tool_distance_row", "tool_distance_rows",
-        "tool_each_of", "tool_entry", "tool_entry_named", "tool_entry_parts", "tool_field_names",
+        "tool_each_of", "tool_entry", "tool_every_entries", "tool_owner_statement", "tool_path_pattern", "tool_pattern_node", "tool_entry_named", "tool_entry_parts", "tool_field_names",
         "tool_field_pattern", "tool_field_patterns", "tool_field_patterns_next", "tool_fields_of",
         "tool_frame_names", "tool_from_closure", "tool_from_of", "tool_halves", "tool_halves_at",
         "tool_holds", "tool_holds_list", "tool_if", "tool_in_file", "tool_in_frame", "tool_index",
         "tool_index_find", "tool_is_pattern", "tool_item", "tool_language", "tool_left_names",
-        "tool_left_read", "tool_left_tests", "tool_left_uses", "tool_leftmost", "tool_lookup",
-        "tool_made", "tool_made_too", "tool_mentions", "tool_merged", "tool_name_error",
+        "tool_left_read", "tool_left_tests", "tool_left_uses", "tool_lookup",
+        "tool_made", "tool_made_too", "tool_merged", "tool_name_error",
         "tool_names", "tool_names_of", "tool_near_one", "tool_once", "tool_other",
         "tool_other_word", "tool_outline", "tool_pattern", "tool_pattern_then", "tool_patterns",
         "tool_patterns_next", "tool_place_unless", "tool_placed_in", "tool_places_once",
         "tool_read", "tool_read_at", "tool_reads_def", "tool_references", "tool_right",
-        "tool_rights", "tool_rule", "tool_same_def", "tool_slip", "tool_slip_diagnostic", "tool_statement",
+        "tool_rule", "tool_same_def", "tool_slip", "tool_slip_diagnostic", "tool_statement",
         "tool_statement_holds", "tool_test_shape", "tool_tests", "tool_top_defs",
         "tool_top_statement", "tool_tops_read", "tool_unknown_diagnostic", "tool_use_of",
-        "tool_value_fields", "tool_value_fields_own", "tool_value_name", "tool_walk",
+        "tool_value_fields", "tool_value_fields_own", "tool_walk",
         "tool_walk_clause", "tool_walk_for", "tool_written", "tool_written_by",
-        "tool_written_name", "ToolChecked", "ToolClash", "ToolContext", "ToolDef", "ToolEntry",
+        "tool_written_name", "ToolChecked", "ToolContext", "ToolDef", "ToolEntry",
         "ToolFieldName", "ToolFile", "ToolIndex", "ToolLanguageSet", "ToolPatternName",
-        "ToolPlace", "ToolSlip", "ToolTopName", "ToolUnknown", "ToolUse", "ToolValueName",
+        "ToolPlace", "ToolSlip", "ToolTopName", "ToolUnknown", "ToolUse",
         // (branch `tooling-2`: the hover card, completion, the names of a file)
         "ToolCard", "ToolSymbol", "tool_balanced", "tool_before_comment", "tool_begins",
         "tool_card", "tool_card_field", "tool_comment_at", "tool_card_outside", "tool_card_top", "tool_completion",
         "tool_dedup", "tool_docs", "tool_fields_after", "tool_head", "tool_hover", "tool_line_part",
-        "tool_one_line", "tool_past", "tool_same_pos", "tool_set_named", "tool_sets",
+        "tool_one_line", "tool_past", "tool_same_pos", "tool_sets",
         "tool_statement_at", "tool_statement_named_at", "tool_symbol", "tool_symbols",
         "tool_uncommented", "tool_unwrapped", "tool_unwrapped_in",
         // (branch `repl-tooling`: a file's names kept with it, the fields read after a `.`)
@@ -509,6 +509,15 @@ fn a_list_with_no_repeat_is_a_condition_of_its_struct() {
     }
 }
 
+/// The members every struct has, as the parser writes them outward in a text's holes
+/// (`graph_syntax::book::operators::EVERY_STRUCT`), are the prelude's `every_struct`.
+#[test]
+fn every_struct_agrees_with_the_parser() {
+    let p = program("v: every_struct;");
+    let want: Vec<String> = graph_syntax::book::operators::EVERY_STRUCT.iter().map(|n| format!("{n:?}")).collect();
+    assert_eq!(show(&p, "v"), format!("[{}]", want.join(", ")));
+}
+
 /// The prelude's `operators` and the parser's own tables (`graph_syntax::book::operators`,
 /// which the parser climbs by) agree entry for entry, both ways: the same operators in each
 /// table, each with the same field, rank and associativity, the same brackets, and the same
@@ -519,7 +528,7 @@ fn operators_agree_with_the_parser() {
     use graph_syntax::book::operators as ops;
     let text = |t: &str| format!("{t:?}");
     for (table, rust) in [("binary", ops::BINARY), ("prefix", ops::PREFIX), ("postfix", ops::POSTFIX)] {
-        let mut src = format!("count: [k for k: _ in operators.{table}].len;\n");
+        let mut src = format!("count: (data: {{ of: operators.{table} }}).names.len;\n");
         for (i, f) in rust.iter().enumerate() {
             let at = format!("operators.{table}[{}]", text(f.text));
             src.push_str(&format!(
@@ -539,7 +548,7 @@ fn operators_agree_with_the_parser() {
             assert_eq!(show(&p, &format!("fixity{i}")), "true", "{what}");
         }
     }
-    let mut src = "count: [k for k: _ in operators.surround].len;\n".to_string();
+    let mut src = "count: (data: { of: operators.surround }).names.len;\n".to_string();
     for (i, (open, _)) in ops::SURROUND.iter().enumerate() {
         src.push_str(&format!("close{i}: operators.surround[{}].close;\n", text(open)));
     }

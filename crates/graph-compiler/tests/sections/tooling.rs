@@ -98,7 +98,8 @@ fn mine(text: &str) -> Result<Vec<((usize, usize), String, Meant)>, String> {
         let what = parts.next().unwrap().to_string();
         let mut here = BTreeSet::new();
         let mut elsewhere = false;
-        for pl in parts {
+        // (a field with no place, a member every struct has: `field` and nothing after it)
+        for pl in parts.filter(|p| !p.is_empty()) {
             let mut f = pl.rsplitn(3, ':');
             let col: usize = f.next().unwrap().parse().unwrap();
             let line: usize = f.next().unwrap().parse().unwrap();
@@ -235,21 +236,25 @@ fn names_of_files_and_braces() {
 fn names_of_patterns() {
     agrees("limit: 10;\nn: 12;\nx: match n { limit => 0, m: > 5 => m + limit, _ => 1 };\n");
     agrees("xs: [1, 2, 3];\nys: [x * 2 for x in xs];\nzs: [a + b for a in xs, b in ys];\n");
-    agrees("p: { x: 1, y: 2 };\nks: [k for k: _ in p];\nvs: [v for _: v in p];\n");
+    agrees("p: { x: 1, y: 2 };\nks: [k for k: _ in p];\nvs: [v for (_: != \"self\"): v in p];\n");
     agrees("pair: [1, 2];\n[one, two]: pair;\nt: one + two;\n");
     agrees("Odd: id;\nv: Int32 | Odd;\nw: match v { Odd => 0, n: Int32 => n };\n");
     // a name said twice in one pattern, or made in two `in` parts of one `for`, is one name
-    // with both places (units.graph's `{ k: x + y for k: x in a.dims, k: y in b.dims }`)
+    // with both places (units.graph's `{ k: x + y for [k, x] in …, [k, y] in … }`)
     agrees("xs: [[1, 1], [1, 2]];\nys: [a for [a, a] in xs];\n");
-    agrees("p: { x: 1 };\nq: { x: 2 };\nc: { k: v + w for k: v in p, k: w in q };\n");
-    let m = mine("p: { x: 1 };\nq: { x: 2 };\nc: { k: v + w for k: v in p, k: w in q };\n").unwrap();
+    agrees("p: { x: 1 };\nq: { x: 2 };\nc: { k: v + w for (k: != \"self\"): v in p, k: w in q };\n");
+    let m = mine("p: { x: 1 };\nq: { x: 2 };\nc: { k: v + w for (k: != \"self\"): v in p, k: w in q };\n").unwrap();
     let (_, _, k) = m.iter().find(|(at, n, _)| *at == (3, 6) && n == "k").expect("the body's `k`");
-    assert_eq!(k.here, [(3, 19), (3, 30)].into(), "{k:?}");
+    assert_eq!(k.here, [(3, 20), (3, 43)].into(), "{k:?}");
 }
 
 #[test]
-fn names_of_values_being_defined() {
-    agrees("Room: r: { w: Int32, h: Int32, area: r.w * r.h };\nk: Room: { w: 3, h: 4 };\na: k.area;\n");
+fn self_is_a_field_of_every_braces() {
+    // a member every struct has (the prelude's `(s: {}).self: s;`): a field with no place in
+    // the file, in every braces; `^self` the one around; in `{ ..self, … }` the value copied
+    agrees("Room: { w: Int32, h: Int32, area: self.w * self.h, inner: { up: ^self.w, me: self } };\nk: Room: { w: 3, h: 4 };\na: k.area;\n");
+    agrees("Log: { events: List, before: { ..self, events: self.events[1..] } };\n");
+    agrees("Budget: { limit: Int, self[k: r\".*_cost\"]: Int: <= limit };\n");
 }
 
 /// The book's example ("The program's text as data", "Reading names"): the names of a text
@@ -567,10 +572,10 @@ fn text_or_none(shown: &str) -> Option<String> {
 
 /// What `tool_hover` says of each name `text` writes at its top, asked at the place it is
 /// written, and the names the file's definitions give their values.
-fn my_cards(text: &str, names: &[(String, (usize, usize))]) -> Result<(Vec<Card>, Vec<String>), String> {
+fn my_cards(text: &str, names: &[(String, (usize, usize))]) -> Result<Vec<Card>, String> {
     let mut src = format!(
         "outside_: [ToolEntry; _]: {};\nfile_: ToolFile: {{ path: \"f.graph\", statements: {}, outside: outside_ }};\ntext_: {text:?};\n\
-         values_: [d.name for d: ToolDef: {{ kind: ToolValueName }} in (tool_names: {{ path: file_.path, statements: file_.statements, outside: outside_ }}).defs];\n",
+",
         library_outline(),
         statements(text, "f.graph")
     );
@@ -604,7 +609,7 @@ fn my_cards(text: &str, names: &[(String, (usize, usize))]) -> Result<(Vec<Card>
                 .collect(),
         });
     }
-    Ok((cards, texts_of(&show("values_")?)))
+    Ok(cards)
 }
 
 /// The words of `t` in order.
@@ -616,14 +621,13 @@ fn sorted_words(t: &str) -> Vec<String> {
 
 /// What the compiler's card (`inspect.rs`: `narrowed_names`, `definition_text`, the flow of
 /// the value) and the Docs view (`docs::file_docs`) say of each name.
-fn their_cards(text: &str, names: &[(String, (usize, usize))], values: &[String]) -> Result<Vec<Card>, String> {
+fn their_cards(text: &str, names: &[(String, (usize, usize))]) -> Result<Vec<Card>, String> {
     let p = graph_compiler::Source::text(text).files(Files::Refused).evaluate().map_err(|e| format!("does not build: {e}"))?;
     let docs = graph_compiler::book::docs::file_docs(text)?;
     Ok(names
         .iter()
         .map(|(n, _)| Card {
-            // (the name a definition gives its value is on its `:` chain, but no set)
-            sets: p.narrowed_names(n).into_iter().filter(|s| !values.contains(s)).collect(),
+            sets: p.narrowed_names(n),
             definition: p.definition_text(n),
             doc: docs.entries.iter().find(|e| e.name == *n).and_then(|e| e.doc.clone()),
             steps: p
@@ -648,8 +652,8 @@ fn their_cards(text: &str, names: &[(String, (usize, usize))], values: &[String]
 /// bracket), the card writes the text as written; it must then be the source's text.
 fn cards_agree(text: &str) -> Result<usize, String> {
     let names = top_names(text);
-    let (mine, values) = my_cards(text, &names)?;
-    let theirs = their_cards(text, &names, &values)?;
+    let mine = my_cards(text, &names)?;
+    let theirs = their_cards(text, &names)?;
     let written = rights_written(text);
     let bare = |t: &str| -> String { t.trim_end_matches('…').chars().filter(|c| !c.is_whitespace() && *c != '(' && *c != ')').collect() };
     let as_written = |n: &str, m: &Card, t: &Card| -> bool {
@@ -675,7 +679,7 @@ fn the_card_says_what_the_compilers_card_says() {
     let small = [
         "/// A room.\n///\n/// Two sides.\nRoom: { w: Int32, h: Int32, area: w * h };\n/// One more.\nRoom: { label: \"r\" };\nk: Room: { w: 3, h: 4 };\n",
         "Shape: { sides: Int32 };\nNamed: { name: Str };\nsq: Shape: Named: { sides: 4, name: \"square\" };\nhall: sq;\n",
-        "Room: r: { w: Int32, h: Int32, area: r.w * r.h };\n/// the long one\nlong: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];\n",
+        "Room: { w: Int32, h: Int32, area: self.w * self.h };\n/// the long one\nlong: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];\n",
         "x: (1 + 2);  // three\ny: (1 + 2) * (3 + 4);\nz: {\n    a: 1,   // one\n    b: \"//\",\n};\n",
         MERGED,
     ];
@@ -700,7 +704,7 @@ const MERGED: &str = "Shape: { sides: Int32 };\nNamed: { name: Str };\nAlias: Sh
 #[test]
 fn the_steps_are_a_merged_tree() {
     let names = top_names(MERGED);
-    let (cards, _) = my_cards(MERGED, &names).unwrap_or_else(|e| panic!("{e}"));
+    let cards = my_cards(MERGED, &names).unwrap_or_else(|e| panic!("{e}"));
     let at = |n: &str| &cards[names.iter().position(|(m, _)| m == n).unwrap()];
     let steps = |n: &str| at(n).steps.iter().map(|(s, _, f, k)| format!("{s} from {} narrows {}", f.join(" "), k.join(" "))).collect::<Vec<_>>();
     assert_eq!(steps("sq"), ["Shape from  narrows ", "Named from  narrows ", "sq from Alias Named narrows Named Shape"]);

@@ -28,4 +28,4 @@ m1: (measure: { shape: Circle: { r: 1f64 } }).twice;  // 6f64
 ```
 
 There are no methods. `area` is a field computed from its neighbours; a definition that
-needs the value as a whole gives it a name ([Naming the value being defined](../names/naming-the-value.md)).
+needs the value as a whole reads `self` ([The whole value: `self`](../names/naming-the-value.md)).

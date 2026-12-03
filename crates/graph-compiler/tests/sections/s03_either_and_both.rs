@@ -61,7 +61,7 @@ fn a_value_of_a_union_has_no_any_of() {
 
 #[test]
 fn union_is_in_the_prelude() {
-    shows("n: [k for k: _ in Union];", "n", "[\"any_of\", \"either\", \"has\", \"id\"]");
+    shows("n: [k for k: _ in Union];", "n", "[\"any_of\", \"either\", \"has\", \"id\", \"self\"]");
 }
 
 // ---------------------------------------------------------------- `has`: a struct that stands for a set

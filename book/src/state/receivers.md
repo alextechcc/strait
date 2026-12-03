@@ -32,10 +32,10 @@ time. The library keeps the rest, in pairs: one for this step, one for every ste
 ```graph
 // (its rates, `rates`, `rate` and `steps`, are on the next page)
 Init: { id };
-EventHandler: h: {
+EventHandler: {
     events: [Event; _],
     event:  Init | in steps[0..1],
-    sent: match [x for "send": x in h] {
+    sent: match [x for "send": x in self] {
         []           => [],
         [many: List] => [..many, ..(state.sent ?? [])],
         [None]       => state.sent ?? [],
@@ -43,7 +43,7 @@ EventHandler: h: {
     },
     states: [
         {
-            ..h,
+            ..self,
             steps:  ^steps[k + 1..],
             events: match rates { [[], [], []] => ^steps[k + 1..], _ => ^events },
         }

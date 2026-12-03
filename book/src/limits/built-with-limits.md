@@ -48,13 +48,14 @@ What is built, and how far it goes.
   such tests needs a `_` arm.
 - **A set that mentions itself with nowhere to start, but not alone** (`X: X: Int32`) is
   not seen to be `never`, so it builds; asking whether something is in it gives `false`.
-- **The name of the value being defined** ([Naming the value being defined](../names/naming-the-value.md)) is read only
-  inside braces that follow it: `Up: n: Int: > n - 1` is not built (a set of numbers that
-  mentions its own member). A walk that names the whole pair (`for pair in r`) reads every
-  value, the field being worked out among them, so from inside the value it has none; one
-  written `[k, v]` reads only the values it uses. Whether a first name is new depends on
-  what is in scope: a file that later defines a name of that spelling changes what
-  `name: { … }` means in that file (open question 72).
+- **`self`** ([The whole value: `self`](../names/naming-the-value.md)) is a member of structs only: a set of numbers
+  cannot name its own member (`Up: Int: > self - 1` does not build). A walk that names the
+  whole pair (`for pair in self`) reads every value, the field being worked out among them,
+  so from inside the value it has none; one written `k: v` reads only the values it uses
+  (one written `[k, v]` still reads every value, open question 145). A member every struct
+  has is a name in braces only when `{}`, braces that say nothing, is written as its set:
+  one given to the structs of another set is read as a field (`p.norm`) and walked, but is
+  not a name in their braces.
 - **A list in `List` given some of its fields** (`List: { first: 10 }`) does not build: the
   compiler cannot see that the `rest` whose `max` it would read is not empty. A list in
   `List` that is given nothing (`xs: List`, or a field `xs: List`) builds, and its `len` is

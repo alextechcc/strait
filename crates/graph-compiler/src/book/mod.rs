@@ -48,6 +48,7 @@ pub mod opfields;
 pub mod outline;
 pub mod passes;
 pub(crate) mod ops;
+pub(crate) mod owners;
 pub(crate) mod programs;
 pub(crate) mod regex;
 pub(crate) mod residual;
@@ -506,10 +507,7 @@ impl Ev {
                     }
                     for st in &lit.stmts {
                         if st.left.as_name().is_some_and(|n| n.name == name) {
-                            let env2 = val::push(
-                                env,
-                                val::Frame::Struct { group: group.clone(), this: sv.clone() },
-                            );
+                            let env2 = val::push_struct(&env, &group, &sv);
                             out.push((st.clone(), env2));
                         }
                     }
@@ -772,7 +770,7 @@ impl Ev {
                     continue;
                 }
                 if let graph_syntax::book::Left::Condition(l) = &c.left {
-                    let env2 = val::push(&env, val::Frame::Struct { group: group.clone(), this: sv.clone() });
+                    let env2 = val::push_struct(&env, &group, &sv);
                     let why = self.condition_why(l, &c.right, &env2);
                     return Error::new(
                         "E-NEVER",

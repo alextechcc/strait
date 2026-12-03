@@ -408,25 +408,26 @@ fn a_struct_with_only_conditions_refuses_what_the_evaluator_refuses() {
 
 // ---------------------------------------------------------------- names that are Rust's keywords
 
-const KEYWORDS: &str = "Field: v: { type: Str, for: Str, match: Int32, self: Int32,
-    label: f\"{type} for {v.for}\", total: v.match + self };";
+const KEYWORDS: &str = "Field: { type: Str, for: Str, match: Int32, crate: Int32,
+    label: f\"{type} for {self.for}\", total: self.match + crate };";
 
 mod keyword_names {
     graph::graph! {
-        Field: v: { type: Str, for: Str, match: Int32, self: Int32,
-            label: f "{type} for {v.for}", total: v.match + self };
+        Field: { type: Str, for: Str, match: Int32, crate: Int32,
+            label: f "{type} for {self.for}", total: self.match + crate };
         Field.build.visible: true;
     }
 }
 
 /// A program's name that is a keyword of Rust is written as Rust writes such a name: raw
-/// (`r#type`), or with a `_` after it where `r#` cannot be (`self_`); the program is never
-/// written around Rust's words (CLAUDE.md, "Generated Rust").
+/// (`r#type`), or with a `_` after it where `r#` cannot be (`crate_`); the program is never
+/// written around Rust's words (CLAUDE.md, "Generated Rust"). (`self` is no field a struct
+/// writes: every struct has it, the struct itself, and in Rust it is `self`.)
 #[test]
 fn a_name_that_is_a_rust_keyword_is_written_raw() {
     use keyword_names::*;
-    let g = Field::new(FieldInputs { r#type: "email".into(), r#for: "q".into(), r#match: 2, self_: 3 });
-    let src = format!("{KEYWORDS}\nr: Field: {{ type: \"email\", for: \"q\", match: 2, self: 3 }};");
+    let g = Field::new(FieldInputs { r#type: "email".into(), r#for: "q".into(), r#match: 2, crate_: 3 });
+    let src = format!("{KEYWORDS}\nr: Field: {{ type: \"email\", for: \"q\", match: 2, crate: 3 }};");
     assert_eq!(format!("{:?}", g.label().to_string()), support::value(&src, "r.label"));
     assert_eq!(g.total().to_string(), support::value(&src, "r.total"));
     assert_eq!(g.inputs().r#type, "email");

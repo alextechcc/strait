@@ -23,7 +23,7 @@
 - [Names and scope](names/README.md)
     - [Saying it in pieces](names/saying-it-in-pieces.md)
     - [Where a name is looked for](names/where-a-name-is-looked-for.md)
-    - [Naming the value being defined](names/naming-the-value.md)
+    - [The whole value: `self`](names/naming-the-value.md)
 - [Data structures](data/README.md)
     - [Lists](data/lists.md)
     - [Reading a field by its name](data/reading-a-field-by-its-name.md)

@@ -4,7 +4,8 @@ Walking the fields of a struct. The examples use `point` from [Structs say what 
 
 A struct is walked as its fields, written as a field is: `for k: v in point` walks each
 field the struct is known to have, `k` its name and `v` its value, given or computed, copied or from another piece,
-operators included. Names that are numbers come first, in order, then the others in
+operators included, and `self`, which every struct has ([The whole value:
+`self`](../names/naming-the-value.md)). Names that are numbers come first, in order, then the others in
 alphabetical order. Nothing is provided for this: walking is what `for` does to a struct, as
 it walks a list's members. The names are known without working anything out, and a
 member's value is worked out when the walk reads it: `[k for k: _ in point]` reads no
@@ -18,12 +19,17 @@ own is a field name as a value. The value a walk pairs with a name `k` is `s[k]`
 
 A struct is walked only this way: `for p in point` does not build (`E-WALK`). Over a list
 the same text `x: P` is the member `x` narrowed by `P`; a list of pairs is taken apart with
-`[a, b]`. A `for` in braces writes a field for each
-member, written as a field is, `name: value`; the name before `:` is read, not written
-(without `for`, `{ k: … }` is the field called `k`):
+`[a, b]`.
+
+A struct read as a map, its names and values, is its data: `(data: { of: point }).value` is
+its `[name, value]` pairs but for what every struct has (`self`), what is notation (`repr`)
+and how it is built (`build`). A walk of the struct itself would give `self` too, and a
+struct written from it would say its `self` is something else, which no struct is. A `for`
+in braces writes a field for each member, written as a field is, `name: value`; the name
+before `:` is read, not written (without `for`, `{ k: … }` is the field called `k`):
 
 ```graph
-twice: { k: v * 2 for k: v in point };  // { x: 6, y: 8 }
+twice: { k: v * 2 for [k, v] in (data: { of: point }).value };  // { x: 6, y: 8 }
 ```
 
 A container of yours keeps what it holds in a list, an ordinary field. Walking the container

@@ -735,6 +735,31 @@ impl Statement {
         }
     }
 
+    /// A condition whose left is a path that begins with a pattern (`(s: {}).self: s;`,
+    /// OPEN_QUESTIONS 149): the pattern, and the fields read after it in order. The names
+    /// the pattern makes stand for each value of its set, as a rule key's do, so the
+    /// statement gives the member at that path of every value the pattern fits.
+    pub fn owner_path(&self) -> Option<(Pattern, Vec<&Name>)> {
+        let Left::Condition(e) = &self.left else {
+            return None;
+        };
+        let mut fields = Vec::new();
+        let mut at = e;
+        loop {
+            match &at.kind {
+                ExprKind::Field { base, name } => {
+                    fields.push(name);
+                    at = base;
+                }
+                _ if !fields.is_empty() && super::parse::path_pattern(at) => {
+                    fields.reverse();
+                    return Some((super::parse::to_pattern(at.clone()), fields));
+                }
+                _ => return None,
+            }
+        }
+    }
+
     /// The name, when the statement is `Name: id`: it makes a value unique to that place,
     /// known by that name.
     pub fn tag_name(&self) -> Option<&Name> {

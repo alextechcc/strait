@@ -89,7 +89,7 @@ Binary:     { left: Number, right: Number };
 binary_ops: { k: v for [k, v] in [["+", "add"], ["*", "mul"]] };
 binary: {
     op: { ..Binary, value: ((left[f] | right[f]): { left, right }).value }
-    for op: f in binary_ops
+    for [op, f] in (data: { of: binary_ops }).value
 };
 three: (binary["+"]: { left: 1, right: 2 }).value;  // 3
 six:   (binary["*"]: { left: 2, right: 3 }).value;  // 6

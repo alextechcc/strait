@@ -142,7 +142,7 @@ impl<'a> L<'a> {
             *last = true;
         }
         let made = self.make_obj(row, &menv, path, named).ok()?;
-        let template = Rc::new(Obj { pieces: made.pieces.clone(), path: made.path.clone(), named: made.named.clone(), own_id: true, sets: made.sets, memo: RefCell::new(HashMap::new()), selves: made.selves.clone() });
+        let template = Rc::new(Obj { pieces: made.pieces.clone(), path: made.path.clone(), named: made.named.clone(), own_id: true, sets: made.sets, memo: RefCell::new(HashMap::new()), itself: made.itself });
         // the fields the program gives the row where it is made (`title: a.title`), but its id
         let mut given = Vec::new();
         if let Some(p) = template.pieces.first() {
@@ -186,7 +186,7 @@ impl<'a> L<'a> {
             *last = true;
         }
         let made = self.make_obj(row, &menv, o.path.clone(), named).ok()?;
-        let template = Rc::new(Obj { pieces: made.pieces.clone(), path: made.path.clone(), named: made.named.clone(), own_id: true, sets: made.sets, memo: RefCell::new(HashMap::new()), selves: made.selves.clone() });
+        let template = Rc::new(Obj { pieces: made.pieces.clone(), path: made.path.clone(), named: made.named.clone(), own_id: true, sets: made.sets, memo: RefCell::new(HashMap::new()), itself: made.itself });
         let mut given = Vec::new();
         if let Some(p) = template.pieces.first() {
             for en in p.entries {

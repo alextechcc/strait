@@ -172,8 +172,9 @@ ParseFailure: { id, message: Str, lo: SyntaxPos, hi: SyntaxPos };
 /// The words of the language, which are no names.
 parse_reserved: ["match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "id", "as",
            "fn", "any", "never", "if", "then", "else", "where", "impl", "static"];
-parse_binary_ops: [k for k: _ in operators.binary];
-parse_prefix_ops: [k for k: _ in operators.prefix];
+// (the tables' data: a walk of a struct lists what every struct has too, `self`)
+parse_binary_ops: (data: { of: operators.binary }).names;
+parse_prefix_ops: (data: { of: operators.prefix }).names;
 parse_rank_of_both: operators.binary[":"].rank;
 parse_rank_of_cmp:  operators.binary["=="].rank;
 parse_rank_of_range: operators.binary[".."].rank;
@@ -750,13 +751,89 @@ parse_hole_code: { code: Str, at: SyntaxPos, cx: ParseContext,
             },
         },
     } };
-/// A hole's value: a `template`, `values` or `text` written there finds what it finds where the text is
-/// written, not the field of the braces the hole is short for, so it is written with one `^`
-/// more (the name alone, as it stands as the hole's value; deeper ones are not read yet).
-parse_outward: { e: ParseNode, value: match e {
-    n: SyntaxName: { name: "template" | "values" | "text" } => SyntaxOuter: { name: n, up: 1, place: n.place },
-    o: SyntaxOuter: { name: { name: "template" | "values" | "text" } } => { ..o, up: o.up + 1 },
+/// A hole's value: a `template`, `values` or `text` written there, or a member every struct has
+/// (`self`: the holes of a text are no struct), finds what it finds where the text is written,
+/// not the field of the braces the hole is short for, so it is written with one `^` more. A
+/// name a scope inside the hole makes (braces, a walk, an arm, a rule's key) is that scope's.
+parse_outward: { e: ParseNode, value: (parse_out: { e, bound: [] }).value };
+/// The names `parse_outward` writes outward.
+parse_hole_name: in ["template", "values", "text", ..every_struct];
+/// How many of the scopes `bound` (the names each makes) make `name`.
+parse_bound_count: { name: Str, bound: List, value: Nat: [s for s in bound, k in match name is in s { true => [s], false => [] }].len };
+/// `e` (a node, a list of them, or `None`) with its names written outward, `bound` the names
+/// the scopes inside the hole around it make.
+parse_out: { e: _, bound: List, value: match e {
+    None => None,
+    xs: List => [(parse_out: { e: x, bound }).value for x in xs],
+    n: SyntaxName: { name: parse_hole_name } => match (parse_bound_count: { name: n.name, bound }).value {
+        0 => SyntaxOuter: { name: n, up: 1, place: n.place },
+        _ => n,
+    },
+    o: SyntaxOuter: { name: { name: parse_hole_name } } => match o.up >= (parse_bound_count: { name: o.name.name, bound }).value {
+        true  => { ..o, up: o.up + 1 },
+        false => o,
+    },
+    x: SyntaxField => { ..x, base: (parse_out: { e: x.base, bound }).value },
+    x: SyntaxIndex => { ..x, base: (parse_out: { e: x.base, bound }).value, index: (parse_out: { e: x.index, bound }).value },
+    x: SyntaxSlice => { ..x, base: (parse_out: { e: x.base, bound }).value, from: (parse_out: { e: x.from, bound }).value,
+                        to: (parse_out: { e: x.to, bound }).value },
+    x: SyntaxRange => { ..x, from: (parse_out: { e: x.from, bound }).value, to: (parse_out: { e: x.to, bound }).value },
+    x: SyntaxPrefixed => { ..x, operand: (parse_out: { e: x.operand, bound }).value },
+    x: SyntaxSection => { ..x, test: (parse_out: { e: x.test, bound }).value },
+    x: SyntaxPatternTest => { ..x, value: (parse_out: { e: x.value, bound }).value, pattern: (parse_out_pattern: { p: x.pattern, bound }).value },
+    x: SyntaxOp => { ..x, left: (parse_out: { e: x.left, bound }).value, right: (parse_out: { e: x.right, bound }).value },
+    x: SyntaxList => { ..x, items: (parse_out: { e: x.items, bound }).value },
+    x: SyntaxSpread => { ..x, of: (parse_out: { e: x.of, bound }).value },
+    x: SyntaxRepeated => { ..x, group: (parse_out: { e: x.group, bound }).value, count: (parse_out: { e: x.count, bound }).value },
+    x: SyntaxBraces => (parse_out_braces: { b: x, bound }).value,
+    x: SyntaxWalk => (parse_out_walk: { w: x, inner: [..bound, [n for c in x.clauses, n in (parse_pattern_names: { p: c.pattern }).value]] }).value,
+    x: SyntaxMatch => { ..x, subject: (parse_out: { e: x.subject, bound }).value,
+                        arms: [(parse_out_arm: { a, inner: [..bound, (parse_pattern_names: { p: a.pattern }).value] }).value for a in x.arms] },
     x => x,
+} };
+/// Braces in a hole: a scope that makes the names its statements write, and what every struct
+/// has, but a member written after `..` there (`{ ..self, … }`).
+parse_out_braces: { b: SyntaxBraces, bound: List,
+    copied: List: [c.from.name for c: SyntaxCopy: { from: SyntaxName } in b.entries],
+    made: List: [..[n for st: SyntaxStatement in b.entries, n in (parse_pattern_names: { p: st.left }).value],
+                 ..[k for k in every_struct, keep in match k is in copied { true => [], false => [k] }]],
+    inner: List: [..bound, made],
+    value: { ..b, entries: [(parse_out_entry: { en, inner }).value for en in b.entries] },
+};
+parse_out_entry: { en: _, inner: List, value: match en {
+    st: SyntaxStatement => { ..st, left: (parse_out_left: { l: st.left, bound: inner }).value, right: (parse_out: { e: st.right, bound: inner }).value },
+    c: SyntaxCopy => { ..c, from: (parse_out: { e: c.from, bound: inner }).value },
+    r: SyntaxRule => (parse_out_rule: { r, more: [..inner, (parse_pattern_names: { p: r.key }).value] }).value,
+    x => x,
+} };
+parse_out_rule: { r: SyntaxRule, more: List, value: { ..r, key: (parse_out_pattern: { p: r.key, bound: more }).value, value: (parse_out: { e: r.value, bound: more }).value } };
+/// A statement's left: a pattern (its sets), or a condition read whole.
+parse_out_left: { l: _, bound: List, value: match l {
+    _: SyntaxName | SyntaxAnything | SyntaxNarrowed | SyntaxListPattern | SyntaxStructPattern => (parse_out_pattern: { p: l, bound }).value,
+    x => (parse_out: { e: x, bound }).value,
+} };
+parse_out_walk: { w: SyntaxWalk, inner: List, value: { ..w,
+    body: (parse_out: { e: w.body, bound: inner }).value,
+    clauses: [{ ..c, pattern: (parse_out_pattern: { p: c.pattern, bound: inner }).value, list: (parse_out: { e: c.list, bound: inner }).value } for c in w.clauses],
+} };
+parse_out_arm: { a: SyntaxArm, inner: List, value: { ..a, pattern: (parse_out_pattern: { p: a.pattern, bound: inner }).value, result: (parse_out: { e: a.result, bound: inner }).value } };
+/// A pattern in a hole: the sets and tests in it are read outward; its names are its own.
+parse_out_pattern: { p: _, bound: List, value: match p {
+    x: SyntaxName | SyntaxAnything => x,
+    x: SyntaxNarrowed => { ..x, pattern: (parse_out_pattern: { p: x.pattern, bound }).value, set: (parse_out: { e: x.set, bound }).value },
+    x: SyntaxListPattern => { ..x, items: [(parse_out_pattern: { p: i, bound }).value for i in x.items] },
+    x: SyntaxSpread => { ..x, of: (parse_out_pattern: { p: x.of, bound }).value },
+    x: SyntaxStructPattern => { ..x, fields: [{ ..f, pattern: (parse_out_pattern: { p: f.pattern, bound }).value } for f in x.fields] },
+    x => (parse_out: { e: x, bound }).value,
+} };
+/// The names a pattern makes.
+parse_pattern_names: { p: _, value: List: match p {
+    x: SyntaxName => [x.name],
+    x: SyntaxNarrowed => (parse_pattern_names: { p: x.pattern }).value,
+    x: SyntaxListPattern => [n for i in x.items, n in (parse_pattern_names: { p: i }).value],
+    x: SyntaxSpread => (parse_pattern_names: { p: x.of }).value,
+    x: SyntaxStructPattern => [n for f in x.fields, n in (parse_pattern_names: { p: f.pattern }).value],
+    _ => [],
 } };
 /// What a text with holes is short for, every node added placed at `whole`.
 parse_template_node: { whole: SyntaxPlace, text: Str, holes: List,
@@ -1007,10 +1084,14 @@ parse_rule_of: { first: ParseNode, keyed: Bool, right: ParseNode, place: SyntaxP
                                                                      doc: None, after_name: true, place }], place },
     _ => right,
 } };
-/// Whether `base[key]: value` is a rule of `base`: a name, or a path of fields from one.
+/// Whether `base[key]: value` is a rule of `base`: a name, or a path of fields from one or
+/// from a pattern (`(f: Failure).or[d: _]: d`, OPEN_QUESTIONS 149).
 parse_rule_owner: { e: ParseNode, value: Bool: match e {
     _: SyntaxName | SyntaxIdentity => true,
-    f: SyntaxField => (parse_rule_owner: { e: f.base }).value,
+    f: SyntaxField => match f.base {
+        SyntaxOp: { op: ":" } => true,
+        b => (parse_rule_owner: { e: b }).value,
+    },
     _ => false,
 } };
 

@@ -22,14 +22,13 @@
 // ------------------------------------------------------------------ definitions and uses
 
 /// What kind of name a definition is: a name of a file (a statement at its top, `include
-/// … as`, `extern`), a field of braces (written in them, copied in with `..`, or a field of
-/// the left of the `:` they are on the right of), a name a pattern makes (a `match` arm's, a
-/// `for`'s), the name a definition gives the value it defines (`r` of `Room: r: { … }`), or
-/// one of the sets of the language, which no statement writes.
+/// … as`, `extern`), a field of braces (written in them, copied in with `..`, a field of the
+/// left of the `:` they are on the right of, or a member every struct has, `self`), a name a
+/// pattern makes (a `match` arm's, a `for`'s), or one of the sets of the language, which no
+/// statement writes.
 ToolTopName:     id;
 ToolFieldName:   id;
 ToolPatternName: id;
-ToolValueName:   id;
 ToolLanguageSet: id;
 
 /// A place in a file: the file's path, and the place in it (not counted from a statement).
@@ -38,7 +37,7 @@ ToolPlace: { path: Str, place: SyntaxPlace };
 /// A definition: its name, its kind, and the place of each name that writes it (one
 /// definition may be written in pieces, and a field in the braces of several definitions: a
 /// field of the left of `:` is the left's field too). A set of the language has no place.
-ToolDef: { id, name: Str, kind: ToolTopName | ToolFieldName | ToolPatternName | ToolValueName | ToolLanguageSet,
+ToolDef: { id, name: Str, kind: ToolTopName | ToolFieldName | ToolPatternName | ToolLanguageSet,
            places: [ToolPlace; _] };
 
 /// A name written where it is read: its spelling, how many `^`s are written before it, where
@@ -61,8 +60,9 @@ tool_language: [ToolDef: { name: "Number", kind: ToolLanguageSet, places: [] },
 /// Where the walk is: the file's path, the `at` of the statement it is in (in the file), the
 /// scopes around, the nearest first (each a list of `ToolDef`s, or the files around as a
 /// `ToolIndex`; the outermost is the sets of the language), the top names of the file with
-/// their fields (`entries`, `ToolEntry`s), and those of the files around (`outside`).
-ToolContext: { path: Str, at: SyntaxPos, frames: List, entries: List, outside: _ };
+/// their fields (`entries`, `ToolEntry`s), those of the files around (`outside`), and the
+/// members every struct has (`every`, `self`), names in every braces.
+ToolContext: { path: Str, at: SyntaxPos, frames: List, entries: List, outside: _, every: List };
 
 /// Entries kept in the order of their names, to find one by halves (the library has some
 /// eight hundred names, and every name a file reads that its own scopes do not make is looked
@@ -100,8 +100,9 @@ tool_entry_named: { wanted: Str, entries: List, outside: _, value: ToolEntry | N
 /// Of the scope `defs` (a list of definitions, or a `ToolIndex` of entries), the one named
 /// `wanted`, `None` when there is none.
 tool_in_frame: { defs: _, wanted: Str, value: ToolDef | None: match defs {
+    // (a member every struct has, in the outline too, is a name in braces only: `tool_braces`)
     x: ToolIndex => match (tool_index_find: { index: x, wanted }).value {
-        en: ToolEntry => en.def,
+        en: ToolEntry: { def: { kind: ToolTopName } } => en.def,
         _ => None,
     },
     xs: List => match [d for d: { name: == wanted } in xs] {
@@ -368,24 +369,6 @@ tool_chain_parts: { e: _, value: List: match e {
     x: SyntaxOp: { op: ":" } => [..(tool_chain_parts: { e: x.left }).value, ..(tool_chain_parts: { e: x.right }).value],
     x => [x],
 } };
-/// The first part of a chain of `:`s.
-tool_leftmost: { e: _, value: match e {
-    x: SyntaxOp: { op: ":" } => (tool_leftmost: { e: x.left }).value,
-    x => x,
-} };
-/// The right sides of each `:` of a chain.
-tool_rights: { e: _, value: List: match e {
-    x: SyntaxOp: { op: ":" } => [..(tool_rights: { e: x.left }).value, x.right],
-    _ => [],
-} };
-
-/// Whether the nodes `n` (a node, a list of them, or `None`) write the name `wanted`
-/// anywhere.
-tool_mentions: { n: _, wanted: Str, value: Bool: match n {
-    x: SyntaxName  => x.name == wanted,
-    x: SyntaxOuter => x.name.name == wanted,
-    _ => [c for c in (tool_children: { n }).value, t in (tool_if: { b: (tool_mentions: { n: c, wanted }).value }).value].len > 0,
-} };
 /// `[true]` when `b` holds, else `[]`.
 tool_if: { b: Bool, value: List: match b { true => [true], false => [] } };
 /// The nodes a node holds (a list holds its members).
@@ -420,46 +403,21 @@ tool_children: { n: _, value: List: match n {
     _                      => [],
 } };
 
-/// The name a chain of `:`s gives the value it defines (the book's "Naming the value being
-/// defined"): its first part, when that is a name nothing in scope says something about and
-/// the rest of the chain reads it; else `None`.
-tool_value_name: { e: _, cx: ToolContext, value: ToolDef | None: match [e, (tool_leftmost: { e }).value] {
-    [_: SyntaxOp: { op: ":" }, x: SyntaxName] => match (tool_lookup: { frames: cx.frames, wanted: x.name, skip: 0 }).value {
-        None => match (tool_mentions: { n: (tool_rights: { e }).value, wanted: x.name }).value {
-            true  => (tool_def_at: { written: x, kind: ToolValueName, cx }).value,
-            false => None,
-        },
-        _ => None,
-    },
-    _ => None,
-} };
-
-/// The right of a statement, or any chain of `:`s: when it names the value it defines, the
-/// braces of the chain share one scope with that name in it, `group` (with the fields the
-/// definition's other pieces write).
-tool_right: { e: _, cx: ToolContext, group: List, value: List: match (tool_value_name: { e, cx }).value {
-    None => (tool_chain: { e, cx, group, named: None }).value,
-    v    => [v, ..(tool_clashes: { v, e, cx }).value,
-                 ..(tool_chain: { e, cx, group: (tool_merged: { defs: [v, ..^group] }).value, named: v.name }).value],
-} };
-/// The braces of the chain `e` that write a field of the name `v` the chain gives its value.
-tool_clashes: { v: ToolDef, e: _, cx: ToolContext, value: List: [
-    ToolClash: { named: v, at: (tool_in_file: { p: b.place, cx }).value }
-    for b: SyntaxBraces in (tool_chain_parts: { e }).value, _ in [x for x: SyntaxStatement: { left: { name: == v.name } } in b.entries]
-] };
+/// The right of a statement, or any chain of `:`s: its braces share one scope, `group` (with
+/// the fields the definition's other pieces write).
+tool_right: { e: _, cx: ToolContext, group: List, value: List: (tool_chain: { e, cx, group }).value };
 /// A chain of `:`s: braces on the right of a `:` see the fields of what is on its left too.
-tool_chain: { e: _, cx: ToolContext, group: List, named: Str | None, value: List: match e {
+tool_chain: { e: _, cx: ToolContext, group: List, value: List: match e {
     x: SyntaxOp: { op: ":" } => [
-        ..(tool_chain: { e: x.left, cx, group, named }).value,
-        ..(tool_chain_right: { r: x.right, l: x.left, cx, group, named }).value,
+        ..(tool_chain: { e: x.left, cx, group }).value,
+        ..(tool_chain_right: { r: x.right, l: x.left, cx, group }).value,
     ],
     b: SyntaxBraces => (tool_braces: { b, cx, group, lefts: [] }).value,
-    x: SyntaxName: { name: == named } => [],
     x => (tool_walk: { n: x, cx }).value,
 } };
-tool_chain_right: { r: _, l: _, cx: ToolContext, group: List, named: Str | None, value: List: match r {
+tool_chain_right: { r: _, l: _, cx: ToolContext, group: List, value: List: match r {
     b: SyntaxBraces => (tool_braces: { b, cx, group, lefts: (tool_fields_of: { e: l, cx }).value }).value,
-    x => (tool_chain: { e: x, cx, group, named }).value,
+    x => (tool_chain: { e: x, cx, group }).value,
 } };
 
 /// The fields braces write: a statement whose left is a name writes it; a pattern writes
@@ -520,9 +478,19 @@ tool_braces: { b: SyntaxBraces, cx: ToolContext, group: List, lefts: List,
     stmts: List: [s for s: SyntaxStatement in b.entries],
     copies: List: [c for c: SyntaxCopy in b.entries],
     rules: List: [r for r: SyntaxRule in b.entries],
-    own: List: (tool_written: { stmts, cx, kind: ToolFieldName }).value,
+    // (a statement about a member every struct has, `self: X`, says it of the struct: no field
+    // is written)
+    every_names: List: [d.name for d in cx.every],
+    own: List: [d for d in (tool_written: { stmts, cx, kind: ToolFieldName }).value, keep in match d.name is in every_names { true => [], false => [d] }],
     copied: List: [f for c in copies, f in (tool_fields_of: { e: c.from, cx }).value],
-    frame: List: (tool_merged: { defs: [..own, ..group, ..copied, ..lefts] }).value,
+    // the members every struct has, but one written after `..` (`{ ..self, … }`), which keeps
+    // its outer meaning in these braces
+    kept_out: List: [c.from.name for c: SyntaxCopy: { from: SyntaxName } in copies],
+    every: List: [d for d in cx.every, keep in match d.name is in kept_out { true => [], false => [d] }],
+    // (a member every struct has is no field the braces write, nor one of the definition's
+    // other braces: `self: X` says it of the struct)
+    written: List: [d for d in [..own, ..group, ..copied, ..lefts], keep in match d.name is in every_names { true => [], false => [d] }],
+    frame: List: (tool_merged: { defs: [..written, ..every] }).value,
     inner: ToolContext: { ..cx, frames: [frame, ..cx.frames] },
     value: List: [
         ..[d for d: { name: in (tool_names_of: { defs: own }).value } in frame],
@@ -627,11 +595,18 @@ tool_entry_parts: { s: SyntaxStatement, cx: ToolContext,
 /// file that reads this one sees of it. `around` are the scopes around the file (a name of
 /// a pattern at its top that one of them says something about is read, not written).
 tool_outline: { path: Str, statements: List, around: List,
-    cx: ToolContext: { path, at: { line: 0, col: 0 }, frames: around, entries: [], outside: [] },
+    cx: ToolContext: { path, at: { line: 0, col: 0 }, frames: around, entries: [], outside: [], every: [] },
     own: List: [x.left.name for x: SyntaxStatement: { left: SyntaxName } in statements],
     defs: List: (tool_merged: { defs: [d for s in statements, d in (tool_top_defs: { s, cx, own }).value] }).value,
-    value: List: [(tool_entry: { d, statements, cx }).value for d in defs],
+    value: List: [..[(tool_entry: { d, statements, cx }).value for d in defs], ..(tool_every_entries: { statements }).value],
 };
+/// The members every struct has that the statements `statements` give: each a statement whose
+/// path begins with a pattern over `{}`, the set of all structs (`(s: {}).self: s;`), as an
+/// entry of a field with no place of its own.
+tool_every_entries: { statements: List, value: List: [
+    ToolEntry: { def: ToolDef: { name: x.left.name.name, kind: ToolFieldName, places: [] }, fields: [], from: [], tests: false, doc: x.doc, sets: [] }
+    for x: SyntaxStatement: { left: SyntaxField: { base: SyntaxOp: { op: ":", left: SyntaxName, right: SyntaxBraces: { entries: [] } } } } in statements
+] };
 
 /// A statement of a file at its top: what its left and its right read.
 tool_item: { s: _, cx: ToolContext, value: List: match s {
@@ -644,8 +619,32 @@ tool_top_statement: { s: SyntaxStatement, cx: ToolContext,
         x: SyntaxName => (tool_value_fields_own: { wanted: x.name, entries: cx.entries, outside: cx.outside }).value,
         _ => [],
     },
-    value: List: [..(tool_left_uses: { p: s.left, cx }).value, ..(tool_right: { e: s.right, cx, group }).value],
+    value: List: match (tool_path_pattern: { e: s.left }).value {
+        None => [..(tool_left_uses: { p: s.left, cx }).value, ..(tool_right: { e: s.right, cx, group }).value],
+        // a path that begins with a pattern (`(s: {}).self: s;`): the pattern's names stand for
+        // each value of its set, and the right reads them
+        p => (tool_owner_statement: { p, s, cx }).value,
+    },
 };
+/// The pattern a path on a statement's left begins with (`s: {}` of `(s: {}).self`), `None`
+/// for any other left.
+tool_path_pattern: { e: _, value: match e {
+    x: SyntaxField => match x.base {
+        b: SyntaxOp: { op: ":" } => b,
+        b => (tool_path_pattern: { e: b }).value,
+    },
+    _ => None,
+} };
+tool_owner_statement: { p: SyntaxOp, s: SyntaxStatement, cx: ToolContext,
+    pat: (tool_pattern: { p: (tool_pattern_node: { e: p }).value, cx, made: [] }).value,
+    seen: ToolContext: { ..cx, frames: [pat.made, ..cx.frames] },
+    value: List: [..pat.found, ..(tool_right: { e: s.right, cx: seen, group: [] }).value],
+};
+/// `a: b` read as the pattern it is at the start of a path: a name narrowed by a set.
+tool_pattern_node: { e: SyntaxOp, value: match e.left {
+    n: SyntaxName => SyntaxNarrowed: { pattern: n, set: e.right, place: e.place },
+    _ => e,
+} };
 /// The fields the braces of every statement of a name write (not those of its left).
 tool_value_fields_own: { wanted: Str, entries: List, outside: _, value: List: match (tool_entry_named: { wanted, entries, outside }).value {
     en: ToolEntry => en.fields,
@@ -661,7 +660,8 @@ tool_names: { path: Str, statements: List, outside: List,
     index: ToolIndex: (tool_index: { entries: outside }).value,
     around: List: [index, tool_language],
     entries: List: (tool_outline: { path, statements, around }).value,
-    cx: ToolContext: { path, at: { line: 0, col: 0 }, frames: [[e.def for e in ^entries], ..around], entries: ^entries, outside: index },
+    every: List: [en.def for en: { def: { kind: ToolFieldName } } in [..entries, ..outside]],
+    cx: ToolContext: { path, at: { line: 0, col: 0 }, frames: [[e.def for e: { def: { kind: ToolTopName } } in ^entries], ..around], entries: ^entries, outside: index, every: ^every },
     each: List: [(tool_item: { s, cx }).value for s in statements],
     found: List: [y for ys in each, y in ys],
     uses: [ToolUse; _]: [u for u: ToolUse in found],
@@ -721,8 +721,7 @@ tool_better: { a: List, b: _, value: match b {
 ///
 /// - `E-NAME`: a name nothing of that spelling is there for, with the name in scope one
 ///   slip from it as the edit (`totl` → `total`), or what the language calls the word of
-///   another language (`null`, `self`); a `^name` with nothing hidden; the name a definition
-///   gives its value read outside its braces, or also written as one of its fields.
+///   another language (`null`, `this`); a `^name` with nothing hidden.
 /// - `W-PATTERN-NEW-NAME`: an arm that is only a new name, which the arm never reads, one
 ///   slip from a name of an id or a set of the language (`Missign => 0` beside `Missing`).
 tool_diagnostics: { path: Str, statements: List, outside: [ToolEntry; _],
@@ -730,16 +729,14 @@ tool_diagnostics: { path: Str, statements: List, outside: [ToolEntry; _],
 };
 /// The diagnostics of what a walk of a file found (`tool_names`' `found`).
 tool_found_diagnostics: { found: List,
-    values: List: [d.name for d: ToolDef: { kind: ToolValueName } in found],
     value: [SyntaxDiagnostic; _]: [
-        ..[(tool_unknown_diagnostic: { k, values }).value for k: ToolUnknown in found],
-        ..[(tool_clash_diagnostic: { c }).value for c: ToolClash in found],
+        ..[(tool_unknown_diagnostic: { k }).value for k: ToolUnknown in found],
         ..[(tool_slip_diagnostic: { s }).value for s: ToolSlip in found],
     ],
 };
 
 /// The `E-NAME` of a name read that nothing is there for.
-tool_unknown_diagnostic: { k: ToolUnknown, values: List,
+tool_unknown_diagnostic: { k: ToolUnknown,
     n: Str: k.read.name,
     hats: Str: (join: { parts: ["^" for _ in 0..k.read.up], by: "" }).text,
     fewer: Str: match k.read.up { 0 => "", u => (join: { parts: ["^" for _ in 1..u], by: "" }).text },
@@ -749,10 +746,8 @@ tool_unknown_diagnostic: { k: ToolUnknown, values: List,
         [0, None] => (tool_closest: { wanted: n, names: [w for f in k.frames, w in (tool_frame_names: { f }).value] }).value,
         _ => None,
     },
-    value: SyntaxDiagnostic: match [k.read.up, n is in values] {
-        [0, true] => (tool_name_error: { at: k.read.place, help: None, fixes: [],
-            message: f"`{n}` names the value being defined (`{n}: {{ … }}`), and is read only inside the braces that follow it" }).value,
-        [0, false] => match [other, near] {
+    value: SyntaxDiagnostic: match k.read.up {
+        0 => match [other, near] {
             [o: Str, _] => (tool_name_error: { at: k.read.place, message: f"nothing called `{n}` is here", help: o, fixes: [] }).value,
             [_, c: Str] => (tool_name_error: { at: k.read.place, message: f"nothing called `{n}` is here", help: f"did you mean `{c}`?",
                 fixes: [SyntaxFix: { place: k.read.place, text: c, insert: false, remove_comma: false }] }).value,
@@ -793,15 +788,10 @@ tool_other_word: { word: Str, value: Str | None: match word {
     "print" | "println" | "echo" | "log" => "nothing is printed: a program says what its names are, and Rust reads what it exports (section 12)",
     "filter" | "fold" | "reduce" | "foldl" | "foldr" =>
         "changing and choosing members is `for` (section 7), and carrying a value along a list is a list that mentions itself (section 8)",
-    "self" | "this" | "Self" =>
-        "inside braces a field is named directly, `area: w * h`, and so is a field of what is on the left of `:`; the whole value is named by a name of its own, `Room: r: { … }` (section 3)",
+    "this" | "Self" | "self" =>
+        "inside braces a field is named directly, `area: w * h`, and so is a field of what is on the left of `:`; the whole value is `self`, a member every struct has, written inside its braces (`^self` is the struct one out)",
     _ => None,
 } };
-
-/// A definition that names its value with a name its braces write as a field too.
-ToolClash: { id, named: ToolDef, at: SyntaxPlace };
-tool_clash_diagnostic: { c: ToolClash, value: SyntaxDiagnostic: (tool_name_error: { at: c.at, help: None, fixes: [],
-    message: f"`{c.named.name}` names the value being defined (`{c.named.name}: …`), and is written as one of its fields too: one name means one thing in a scope" }).value };
 
 /// An arm that is only a new name, which the arm never reads, one slip from `near`, the name
 /// of an id or of a set.
@@ -932,7 +922,7 @@ tool_references: { file: ToolFile, def: ToolDef,
 /// and the places that write it; `tests`: whether its statements say it is an id or a set),
 /// its doc comment (the `///` lines of each statement that writes it, one after another), the
 /// names of the sets its statements narrow (`Thermostat` and `Receiver` of `hall: Thermostat:
-/// Receiver: { … }`, not the name the definition gives its value), its definition as written,
+/// Receiver: { … }`), its definition as written,
 /// on one line (the right of its first statement, its spaces and line ends one space, cut at
 /// 60 chars; `None` where no statement of the file gives it a right), and the steps its value
 /// is narrowed through, the most general first (`steps`, the card's flow view).
@@ -1210,17 +1200,11 @@ tool_docs: { ss: List, value: Str | None: match [t for s in ss, t: Str in [s.doc
 } };
 
 /// The names of sets the statements `ss` narrow, the definition of `name`: each name of the
-/// `:` chain on their right, but `name` itself and the name the definition gives its value
-/// (`r` of `Room: r: { … }`), a name said twice in a row once.
+/// `:` chain on their right but `name` itself, a name said twice in a row once.
 tool_sets: { ss: List, name: Str, cx: ToolContext,
-    all: List: [x.name for s in ss, x: SyntaxName in (tool_chain_parts: { e: s.right }).value, k in (tool_set_named: { x, s, name, cx }).value],
+    all: List: [x.name for s in ss, x: SyntaxName in (tool_chain_parts: { e: s.right }).value, k in match x.name == name { true => [], false => [x] }],
     value: List: (tool_dedup: { xs: all }).value,
 };
-tool_set_named: { x: SyntaxName, s: SyntaxStatement, name: Str, cx: ToolContext, value: List: match [x.name == name, (tool_value_name: { e: s.right, cx }).value] {
-    [true, _]                          => [],
-    [false, v: ToolDef: { name: == x.name }] => [],
-    _                                  => [x],
-} };
 /// `xs` with a member said twice in a row once.
 tool_dedup: { xs: List, value: List: match xs {
     [] => [],
@@ -1362,7 +1346,7 @@ tool_symbols: { file: ToolFile,
     value: [ToolSymbol; _]: [(tool_symbol: { s, path: file.path }).value for s: SyntaxStatement: { left: SyntaxName } in file.statements],
 };
 tool_symbol: { s: SyntaxStatement, path: Str,
-    cx: ToolContext: { path, at: s.at, frames: [], entries: [], outside: [] },
+    cx: ToolContext: { path, at: s.at, frames: [], entries: [], outside: [], every: [] },
     value: ToolSymbol: {
         name: s.left.name,
         tests: (tool_test_shape: { e: s.right }).value.len > 0,

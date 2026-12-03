@@ -319,19 +319,20 @@ These are open questions for the designer (`OPEN_QUESTIONS.md`, question 73).
 
 ## To come: the laws as a family's own check
 
-Decided, and waiting for a way to name the value being defined (`OPEN_QUESTIONS.md`, 72 and
-73). `holds` will then not be something a program asks for. The root of the families is
+Decided, and waiting on question 73 (`OPEN_QUESTIONS.md`); the whole value is `self`
+([The whole value: `self`](../names/naming-the-value.md)). `holds` will then not be something a program asks for. The root of the families is
 `Checked`, and its `valid_if` is whether its laws hold
 ([Conditions](../set-operations/conditions.md)):
 
 ```text
-Equivalence: s: Checked: { has: { x: _, value: _ }, samples: List,
+Equivalence: Checked: { has: { x: _, value: _ }, samples: List,
     laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
-    valid_if: (holds: { of: s }).value,
+    valid_if: holds[self],
 };
 ```
 
-`s` is the whole structure, with every law a family further down adds and every field a
+`self` is the whole structure (`holds` read at a key, as the rule it is to become: a key is
+not a struct, so `self` there is still the structure), with every law a family further down adds and every field a
 program gives. So narrowing with a family is the check: `vectors: VectorSpace: { … }`
 builds only when the laws of a `VectorSpace` hold of its samples, with no `lawful` line.
 `Field: { ..integers }` then does not build, and the error names the laws that broke

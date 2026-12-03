@@ -26,7 +26,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("unknown name", "height: 3;\narea: width * height;\n"),
     ("misspelt set", "a: Int23;\n"),
     ("another language's word", "a: null;\n"),
-    ("self", "p: { w: 3, a: self.w };\n"),
+    ("this", "p: { w: 3, a: this.w };\n"),
     // ---------------------------------------------------------------- fields
     ("wrong field of a struct", "point: { x: Int32, y: Int32 };\ndepth: point.z;\n"),
     ("misspelt field", "p: { width: 3, area: widht * 2 };\n"),
