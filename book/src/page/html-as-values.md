@@ -95,7 +95,7 @@ tags, with holes for its name, its attributes and what is inside it. (An `f"…"
 ```graph
 Element: Html: {
     element: Str,
-    self: f"<{element}{(attrs_of: { of: ^self }).attrs}>{[inside for \"body\": inside in self]}</{element}>",
+    self:    f"<{element}{(attrs_of: { of: ^self }).attrs}>{[inside for \"body\": inside in self]}</{element}>",
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes;
 

@@ -112,7 +112,7 @@ fn a_struct_whose_names_are_numbers_is_read_by_them() {
     shows(&format!("{NUMBERED} v: words[1];"), "v", "\"one\"");
     shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 2 }}).value;"), "v", "\"two\"");
     shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 7 }}).value;"), "v", "Missing");
-    shows(&format!("{NUMBERED} v: [k for k: _ in words];"), "v", "[0, 1, 2]");
+    shows(&format!("{NUMBERED} v: [k for k: _ in words];"), "v", "[0, 1, 2, \"self\"]");
     use numbered::*;
     for k in 0..3 {
         let s = Say::new(SayInputs { k: K::new(k).unwrap() });

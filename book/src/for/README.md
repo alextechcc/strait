@@ -86,6 +86,9 @@ the same in both. That joins two walks:
 ```graph
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost:   { k: p * c for [k, p] in (data: { of: prices }).value, [k, c] in (data: { of: counts }).value };
+cost: {
+    k: p * c for [k, p] in (data: { of: prices }).value,
+    [k, c] in (data: { of: counts }).value,
+};
 // { apple: 12, pear: 10 }
 ```

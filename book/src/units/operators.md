@@ -37,7 +37,10 @@ operators.mul[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
-        dims:       { k: x + y for [k, x] in (data: { of: a.dims }).value, [k, y] in (data: { of: b.dims }).value },
+        dims: {
+            k: x + y for [k, x] in (data: { of: a.dims }).value,
+            [k, y] in (data: { of: b.dims }).value,
+        },
         scale:      a.unit.scale * b.unit.scale,
         offset:     0,
         short_name: f"{a.unit.short_name}·{b.unit.short_name}",
@@ -59,7 +62,10 @@ operators.div[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
-        dims:       { k: x - y for [k, x] in (data: { of: a.dims }).value, [k, y] in (data: { of: b.dims }).value },
+        dims: {
+            k: x - y for [k, x] in (data: { of: a.dims }).value,
+            [k, y] in (data: { of: b.dims }).value,
+        },
         scale:      a.unit.scale / b.unit.scale,
         offset:     0,
         short_name: f"{a.unit.short_name}/{b.unit.short_name}",
