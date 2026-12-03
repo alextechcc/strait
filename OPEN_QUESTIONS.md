@@ -8989,3 +8989,7 @@ prelude cannot yet say. (b) The operator `or`, given rules for `None` beside its
 right: _ }]: v;`): `events.last or Init`, Python's `x or default` but only `None` falls
 through. *Recommendation:* (b): no new syntax, no member every value must have, and `??` goes
 from about 50 places.
+
+**Decided (designer, 2026-12-02): (b), "for now, but I may reopen that later".** `??` goes; a
+default is `x or d`, by the two `operators.or` rules beside the Bool one. Only `None` falls
+through. A direction, open to (a) later.
