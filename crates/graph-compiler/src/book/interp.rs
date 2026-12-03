@@ -45,7 +45,7 @@ const DEFAULT: Interp = Interp::Off;
 /// How deep the uses the interpreter works out may be nested before it gives the read back to
 /// the evaluator (which keeps a chain of reads in the tail of a field flat, `tail_chain`, and
 /// says where work goes too deep).
-const MAX_LEVEL: u32 = 50_000;
+const MAX_LEVEL: u32 = 200_000;
 
 /// The code of "not here": the interpreter gives the read back. Never told: caught at the
 /// nearest read of a use.
@@ -87,12 +87,26 @@ impl Ev {
         if self.interp == Interp::Agree && self.interp_depth == 0 {
             // (the evaluator's first: what it keeps is read by the interpreter after, never
             // the other way, so that each use the interpreter makes is worked out by it alone)
+            // (each on the budget the read began with: the evaluator's count is kept)
+            let before = self.budget.steps;
             self.interp = Interp::Off;
             let general = self.field_read(base, name, env, false);
             self.interp = Interp::Agree;
-            let mine = self.interp_entry(base, name, env);
-            self.interp_stats[2] += 1;
-            self.agree(e, &general, &mine);
+            let (after, spent) = (self.budget.steps, self.budget.spent.clone());
+            if spent.is_none() {
+                self.budget.steps = before;
+                self.interp_no_twins = true;
+                let mine = self.interp_entry(base, name, env);
+                self.interp_no_twins = false;
+                // (a request cancelled, or a budget spent, answers nothing to compare)
+                if self.budget.spent.is_none() {
+                    self.interp_stats[2] += 1;
+                    self.agree(e, &general, &mine);
+                }
+                self.budget.steps = after;
+                self.budget.spent = None;
+                self.budget.cancelled = false;
+            }
             return Some(general);
         }
         Some(self.interp_entry(base, name, env))
@@ -294,12 +308,28 @@ impl Ev {
         self.get_field(b, &name.name, name.span)
     }
 
+    /// The fields a use is given (its braces' own), worked out by the interpreter before its
+    /// twin's key reads them (`twin`): an error is kept in the field, as the evaluator keeps
+    /// it, and told where the field is read.
+    pub(crate) fn fast_given(&mut self, sv: &Rc<StructV>, span: Span) {
+        if !self.interp_here() || !self.fast_struct(sv) {
+            return;
+        }
+        let Some(Piece::Lit { lit, .. }) = sv.pieces.last() else { return };
+        let names = lit.shape.names.clone();
+        for n in names {
+            if matches!(self.fast_field(sv, n, span), Err(e) if e.code == BACK) {
+                return;
+            }
+        }
+    }
+
     /// `sv` where it is needed (`need_struct`): its twin, if one was needed before
     /// (`twins.rs`), checked to have a value (`fast_need`).
     fn fast_needed(&mut self, sv: Rc<StructV>, span: Span) -> R<Rc<StructV>> {
         let sv = self.twin(sv, span)?;
         if !self.fast_struct(&sv) {
-            return back("L296");
+            return back("its twin is not plain");
         }
         self.fast_need(&sv, span)?;
         Ok(sv)
@@ -312,7 +342,7 @@ impl Ev {
     pub(crate) fn fast_need(&mut self, sv: &Rc<StructV>, span: Span) -> R<()> {
         match &*sv.state.borrow() {
             Some(Slot::Busy) | Some(Slot::Done(V::Any)) => return Ok(()),
-            Some(_) => return back("L309"),
+            Some(_) => return back("found empty, or maybe"),
             None => {}
         }
         if sv.memo.borrow().values().any(|s| matches!(s, Slot::Busy)) {
@@ -321,7 +351,7 @@ impl Ev {
         let def_key = self.definition_key(sv);
         if let Some(k) = &def_key {
             if let Some(found) = self.strict_memo.get(k) {
-                return if found.is_none() { Ok(()) } else { back("L318") };
+                return if found.is_none() { Ok(()) } else { back("its definition is empty") };
             }
         }
         let mut keys: smallvec::SmallVec<[usize; 4]> = sv
@@ -553,7 +583,7 @@ impl Ev {
         }
         let acc = acc.unwrap_or(V::Any);
         if mid.is_some() && saying >= 2 && (acc.is_never() || !right_values) {
-            return back("L529");
+            return back("a `:` to check");
         }
         Ok(acc)
     }
@@ -718,7 +748,7 @@ impl Ev {
             other => return self.match_value(other, subject, arms, env, span, false),
         };
         if !matches!(sv, V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..)) {
-            return back("L707");
+            return back("a subject that is not one value");
         }
         // (which arms are only a new name, as the evaluator asks it of each: a name read is a
         // test)
@@ -767,16 +797,16 @@ impl Ev {
                     break;
                 }
                 Fit::No => continue,
-                _ => return back("L756"),
+                _ => return back("an arm decided as the program runs"),
             }
         }
-        let Some((y, binds)) = taken else { return back("L759") };
+        let Some((y, binds)) = taken else { return back("no arm fits") };
         // the arm taken is noted as taken where the evaluator notes it (`W-ARM-NEVER`)
         if self.in_own_file(env) {
             self.note_arm_taken(arms, span, y);
         }
         if !self.arm_known.is_empty() {
-            return back("L765");
+            return back("an arm with facts");
         }
         let arm = &arms[y];
         let env2 = if binds.is_empty() {

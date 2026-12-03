@@ -298,6 +298,9 @@ pub struct Ev {
     /// at the outermost only), and how deep its uses are nested.
     pub interp_depth: u32,
     pub interp_level: u32,
+    /// Whether twins are looked for (`twins.rs`): not on the interpreter's side of an
+    /// agreement run, whose values must be its own.
+    pub interp_no_twins: bool,
     /// Whether each literal is one the value interpreter works out (`plain_lit`), by its key.
     pub interp_lits: FastMap<usize, bool>,
     /// Whether the braces of each use the interpreter makes join its definition at once
@@ -1057,6 +1060,7 @@ impl Ev {
             interp: super::interp::Interp::from_env(),
             interp_depth: 0,
             interp_level: 0,
+            interp_no_twins: false,
             interp_lits: FastMap::default(),
             interp_joins: FastMap::default(),
             interp_stats: [0; 4],

@@ -4,7 +4,15 @@ version.workspace = true
 edition.workspace = true
 description = "cargo graph: errors, pictures, the expansion of a program, the REPL, and a program on events, in a terminal"
 
+[features]
+default = ["jemalloc"]
+# jemalloc for the binary in place of the system's allocator: the evaluator makes and lets go
+# of many small values, and jemalloc takes 7-12% fewer cycles for them (DESIGN_OPTIMIZER
+# §12.9). The library crates keep the allocator of whatever links them.
+jemalloc = ["dep:tikv-jemallocator"]
+
 [dependencies]
+tikv-jemallocator = { version = "0.6", optional = true }
 graph-codegen.workspace = true
 graph-compiler.workspace = true
 # `cargo graph lsp`: the language server

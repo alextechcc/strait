@@ -9555,3 +9555,50 @@ is the notebook's program laid out anew); cargo-graph `targets_compare error_cor
 layout tree_sitter` (72) and `examples::slow::` (the page's refusal now at line 127, one line
 for `users: {};`); graph-web `notebook flow todomvc inspect web page_example` (66). Not run: the
 full tiers, and the tree-sitter CLI's own test (no CLI here).
+
+## 2026-12-03 — The value interpreter, stages 1 and 2 (branch `value-interp`; DESIGN_OPTIMIZER §12.8, §12.9)
+
+The designer approved §12.8 ("yes continue the optimizer things"). Built its first two
+stages; the third (widening) only as far as twins and errors, since the second already showed
+where the cost is. No definition's meaning changed and no library field is answered natively.
+
+- **Stage 1, the switch and agreement** (`interp.rs`): `GRAPH_INTERP=off|on|agree`, off by
+  default. In agreement mode the outermost read of a use is worked out by the evaluator alone,
+  then by the interpreter on the budget the read began with, and a difference stops the
+  program with both answers. `GRAPH_BUDGET_REPORT` counts uses, reads given back, reads
+  compared and differences; `GRAPH_INTERP_WHY` says why a read was given back.
+- **Stage 2, the plain cases**, in the plain way only (`tail_mode`): a read `(D: { … }).f` made
+  (`iuse`, as `def_with_braces`), needed (its twin, its check field by field inside the same
+  checks as `struct_state`) and read (each field kept as `field_end` keeps it) by the
+  interpreter, for structs whose every piece is a literal of plain statements (`plain_lit`);
+  names, field reads, operators (`binary_op`), lists, `not`, `-` and a `match` on one value
+  worked out by it; everything else given to `eval` with the same expression and scope, and a
+  read it cannot finish given back to the evaluator at that read.
+- **Widened**: the fields a use is given worked out by the interpreter before its twin's key
+  reads them (`fast_given`, called from `twin`); a field's value, error, naming and place made
+  by the evaluator's own steps, factored out of `field_end` (`field_value_of`, `field_failed`,
+  `field_named`); an error worded as the read writes it (`read_error`, factored out of the
+  field read) and told in the program's own text, as `eval` tells it. Before these, TodoMVC's
+  lint gave 18% of its reads back (values with terms, errors the check takes as undecided) and
+  ran 40% slower.
+- **Measured** (DESIGN_OPTIMIZER §12.9 has the table): lexing 60,000 chars −8% instructions,
+  a use of the count down 32,000 → 26,900 instructions, the parse of the prelude's first 20,000
+  chars −3%, but the whole prelude's parse +10% (more structs made, the parse's field work in
+  the f-strings, templates and `join` it gives to `eval`); the lints within 1%. The switch stays
+  off: this stage keeps the evaluator's representation of a use (a `StructV`, its memo, group
+  and scopes, its twin and key), and only a frame of slots (§12.8 stage (a) proper, with stage
+  (c)) takes the cost of a use down by the factor the targets need.
+- **jemalloc for `cargo-graph`** (feature `jemalloc`, on by default; `tikv-jemallocator` 0.6): the
+  lints' cycles −9 to −11% (`html.graph`'s 605 → 552 M, TodoMVC's 3.33 → 2.95 G), instructions
+  −3%; builds within the cap. Not in
+  `graph-web` (its REPL limits read resident memory). `html.graph` checked once and kept: not
+  built (§12.9 says why).
+
+**Tests** (targeted, debug, each capped, in agreement mode, after merging book-implementation-wip
+at 15d42b75): graph-compiler lib (68) and `sections` (853); the slow
+`parse_graph_reads_the_prelude_within_its_cost`, `parse_graph_reads_itself`,
+`parse_graph_coverage`, `tooling::slow::names_coverage` and `speed::slow::`, each with one
+thread; graph `all` filtered `book_examples event events_agree rust optimizer` (194); graph-html
+(21 + 33) with its slow ones; graph-codegen `targets` (132); cargo-graph `targets_compare
+examples` (64); graph-web `todomvc notebook inspect flow web` (66). The same with the switch
+on. Not run: the full tiers.

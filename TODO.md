@@ -1070,6 +1070,18 @@ M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
    every test. The only change measured or estimated that reaches the parse's target (a use
    57,000 instructions now, a few hundred to 2,000 so); staged (a)–(d) there. For the lints,
    `html.graph` checked once and kept, as the library is.
+   *Stages 1 and 2 built on branch `value-interp`* (§12.9, `interp.rs`): the switch
+   (`GRAPH_INTERP=off|on|agree`, off by default), agreement runs (every targeted test agrees),
+   and the plain cases on the evaluator's own values (a use still a `StructV` with its memo,
+   scopes, twin and check). Lexing −8%, a use of the count down −16%, but the whole prelude's
+   parse +10%: off by default. Left: the frame of slots itself (a use as a vector, names
+   resolved to slots where written, a `StructV` made only where a value leaves the frame) and
+   stage (c) (f-strings, templates, the operators' tables), where the parse's field work is;
+   both checked with this branch's agreement mode. `html.graph` checked once and kept: not
+   built (what would be kept is run-time state, not the build's: §12.9).
+6. ~~A faster allocator for the binaries~~: jemalloc in `cargo-graph` (feature `jemalloc`, on by
+   default), the lints −9 to −11% cycles (§12.9). Not in `graph-web` (its limits read resident
+   memory): the designer's choice.
 
 Each stage lowers the ceiling of `parse_graph::slow::parse_graph_reads_the_prelude_within_its_cost`
 (a file at a time since the prelude was split: 9 M steps a file since branch `eval-core-3`,
