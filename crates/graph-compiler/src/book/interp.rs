@@ -93,7 +93,9 @@ impl Ev {
             let general = self.field_read(base, name, env, false);
             self.interp = Interp::Agree;
             let (after, spent) = (self.budget.steps, self.budget.spent.clone());
-            if spent.is_none() {
+            // (work that a newer request may cancel counts its steps toward the cancel: a second
+            // run would move where it comes, `cancel.rs`)
+            if spent.is_none() && !super::cancel::active() {
                 self.budget.steps = before;
                 self.interp_no_twins = true;
                 let mine = self.interp_entry(base, name, env);
@@ -592,9 +594,21 @@ impl Ev {
     /// by the evaluator, a set written with the library's names kept where it is written
     /// (`kept_set`), anything else by the interpreter.
     fn fast_statement(&mut self, st: &Rc<ast::Statement>, env: &Env, fg: &mut Option<Rc<Group>>) -> R<V> {
-        let e = &st.right;
+        self.fast_def(&st.right, env, st, fg)
+    }
+
+    /// `eval_def_in` of `e`, a part of the statement `st`: `S: e` as `S` and `e` met (`refine`),
+    /// `e` read in the scope `S` makes (`refined_env`), braces made by the evaluator in the
+    /// statement's group, a set written with the library's names kept where it is written.
+    fn fast_def(&mut self, e: &ast::Expr, env: &Env, st: &Rc<ast::Statement>, fg: &mut Option<Rc<Group>>) -> R<V> {
         match &e.kind {
-            ast::ExprKind::Binary { op: ast::BinOp::Both, .. } | ast::ExprKind::Struct { .. } | ast::ExprKind::StructFor(_) => {
+            ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
+                let a = self.fast_def(left, env, st, fg)?;
+                let env_b = self.refined_env(&a, right, env)?;
+                let b = self.fast_def(right, &env_b, st, fg)?;
+                self.refine(left, right, a, b, e.span)
+            }
+            ast::ExprKind::Struct { .. } => {
                 let g = fg.get_or_insert_with(|| Rc::new(Group::default())).clone();
                 self.eval_def_in(e, env, &g, Some(st))
             }
