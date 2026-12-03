@@ -2034,15 +2034,17 @@ impl Ev {
         if !set.pieces.is_empty() && set.pieces.iter().all(|p| own_piece(v, p)) {
             return Ok(Fit::Yes);
         }
-        let key = (Rc::as_ptr(v) as usize, set.lit_keys());
-        if self.assuming.contains(&key) {
-            return Ok(Fit::Yes);
-        }
+        // (a value missing a field of the set is not in it: asked first, before the key is
+        // made; a value being asked about already has every field, so the order is the same)
         let fields = self.struct_fields(set);
         for f in fields.iter() {
             if !v.has(f) {
                 return Ok(Fit::No);
             }
+        }
+        let key = (Rc::as_ptr(v) as usize, set.lit_keys());
+        if self.assuming.contains(&key) {
+            return Ok(Fit::Yes);
         }
         // The fields the value already holds (given to it, or worked out before) are
         // compared first: one that does not fit answers the question without the others
