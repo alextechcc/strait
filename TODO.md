@@ -1515,11 +1515,14 @@ one value read as a value (kept per key). Left, in this order:
 - **Programs, examples, `units.graph`, `display.graph`, `lex.graph`, the rest of the book**: the
   reads of what is left above, as each is done.
 - **`W-VALUE-READ`** (OPEN_QUESTIONS 157, taken): build it once the count is 0.
-- **graph-web `inspect::a_running_page_with_inputs_given` is on the edge**: the Inputs pane's
-  `/api/tree` job for Events 7 (`alarms` given `[]`) runs out of the worker's 1 GB in 16 s, on
-  `book-implementation-wip` too (b039a2b9; it passes there when a second worker answers, on
-  `no-value` both run out). The log of 2026-12-02 ("handler-fix") had it at 4.8 s: find what
-  grew since.
+- **The Inputs pane's tree job for Events 7 still has about a tenth of the worker's 1 GB to
+  spare** (`inputs-oom`, 2026-12-03): fixed in the view (a 1 GB worker now answers it; the
+  sequence the test runs fails at 900 MB of address space). What is left is the evaluator's:
+  `hall.reading` read in each arm of `watch_hot`'s `match event` (the `celsius` of an `Alarm`)
+  costs 170 ms (debug) each time, four times a job, hall worked out again under the arm's
+  facts; `page.send`'s `changes` (0.3–0.5 s) and `page.sent` (0.5 s). And the limit is one of
+  address space: an idle warm worker already holds 505 MB of it (its 256 MB stack, three
+  64 MB malloc arenas reserved, the debug binary), so a debug job has about 500 MB resident.
 - **A rule read at a struct key not known when compiling** goes the way of a rule that reads
   itself (`rules.rs`, `rule_at_key`): a computation that recursed through a narrowed struct over
   such a key worked symbolically (a struct that combines with itself); as a rule it must state
