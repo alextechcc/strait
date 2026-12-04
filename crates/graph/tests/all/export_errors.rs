@@ -199,14 +199,23 @@ fn a_visible_struct_whose_only_output_fails_names_the_field() {
     // attributes `[]`, its inner `[n]`) as a list of different kinds, which has no Rust type
     // yet (once it panicked naming the variant of `[]`, now `Empty`). The switch: its
     // `checked: false` narrowed with `done` leaves its text made from a list not known when
-    // compiling (`{ ..Checkbox, checked: done }.html` builds: `components.rs`)
-    for (src, says) in [
+    // compiling (`{ ..Checkbox, checked: done }.html` builds: `components.rs`). A program's
+    // `P` hides html.graph's `<p>` (book, "Where a name is looked for"): the field named is the
+    // program's, never the hidden `P`'s `values` (once it was)
+    for (name, src, says) in [
         (
+            "Listing",
             "include \"html.graph\";\nListing: { names: [Str; _], page: Ul: { inner: [Li: { inner: n } for n in names] } };\nListing.build.visible: true;",
             "the field `page`",
         ),
         (
+            "Listing",
             "include \"html.graph\";\nListing: { done: Bool, page: Switch: { checked: done } };\nListing.build.visible: true;",
+            "the field `page`",
+        ),
+        (
+            "P",
+            "include \"html.graph\";\nP: { done: Bool, page: Switch: { checked: done } };\nP.build.visible: true;",
             "the field `page`",
         ),
     ] {
@@ -221,7 +230,7 @@ fn a_visible_struct_whose_only_output_fails_names_the_field() {
                 .unwrap_or_else(|| panic!("builds:\n{src}")),
         };
         assert_eq!(e.code, "E-UNSUPPORTED", "{}", e.message);
-        assert!(e.message.contains("`Listing` is visible to Rust (`Listing.build.visible: true`), but has no Rust form yet"), "{}", e.message);
+        assert!(e.message.contains(&format!("`{name}` is visible to Rust (`{name}.build.visible: true`), but has no Rust form yet")), "{}", e.message);
         assert!(e.message.contains(says), "{}", e.message);
     }
 }

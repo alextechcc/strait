@@ -73,10 +73,6 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   html.graph checked alone, then a program including htmx.graph (`html_attributes.hx_get: {};`)
   may skip re-checking `attribute_names`/`is_attribute`. Write a test that narrows an html.graph
   name to empty through htmx.graph in one process after html.graph alone.
-- **A program's own name does not hide an included one in the generator** (found fixing 154's tests):
-  in graph's `--test rust` `export_errors`, a program struct named `P` (also html.graph's `<p>`
-  element) made the error name html.graph's `values` instead of the program's `page`; the book says
-  the program's name hides the included one. The test's struct was renamed `Listing`; the bug stays.
 - **`kept_agrees`' todos example lost its `page.inner.html` check** (154): compiled again it gives
   `E-UNSUPPORTED` (the keyed list's `format` is a set of lists) once a row's `events` come from what
   it takes; the same gap is ignored in `events_agree::page`.

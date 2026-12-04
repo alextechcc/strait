@@ -10279,3 +10279,24 @@ commits reverted too): `graph-web` `inspect::a_running_page_with_inputs_given` â
 behind `/api/tree` with the Inputs pane's values stops ("ran out of memory or stack, or
 failed"), every run, alone or not; `eval-compile` saw it fail once under eight threads. Not
 looked into here (TODO). Not run: the full tiers.
+
+## 2026-12-03 â€” A program's name hides an included one in the generator too (branch `name-hiding`)
+
+- **The bug** (TODO "Left over", found fixing 154's tests): `include "html.graph"; P: { done:
+  Bool, page: Switch: { checked: done } }; P.build.visible: true;` was refused naming
+  html.graph's field `values` (its `<p>`'s), not the program's `page`. The evaluator was right
+  (an included file's definition is one of its scope, and the program's `by_name` keeps its own
+  `P`), but the lowering took Rust's view by spelling: `Lower::exported` was a set of names, so
+  html.graph's `P` was lowered as an exported struct too, and its notes (`P.values`), runner and
+  items carried the name `P`, which the generator then read as the program's.
+- **The fix** (`book/lower.rs`, `book/settings.rs`): a `Visible` says which definition it is
+  (`def`), and `exported` is a set of definitions. A definition the program's own name hides
+  (`Lower::hidden`: its spelling in the program's file means another definition) gets no item
+  of the program's in step 4 (constants, known structs, structs Rust runs, set items) and no
+  note in step 1; only its store's fields, kept by the store, as before. No rule on names: it is
+  section 3's "a name made in a scope hides any name of the same spelling outside it".
+- **Tests**: `export_errors::a_visible_struct_whose_only_output_fails_names_the_field` has the
+  `P` case back (failed before: `values`); `target_rules::the_programs_struct_hides_an_included_one_of_its_name`
+  checks that the program's `P` beside html.graph's, built by `graph!`, gives what the evaluator
+  works out (`twice`, and its `page`'s HTML). Run: graph `rust` filtered `export_errors
+  module_paths` (22), graph `all` filtered `target_rules closed components` (38). Not run: the tiers.
