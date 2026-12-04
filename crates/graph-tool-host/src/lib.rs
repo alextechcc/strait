@@ -402,8 +402,8 @@ pub fn cancelled(e: &graph_compiler::Error) -> bool {
     is_cancelled(e)
 }
 
-/// A value of the program written as JSON: a struct an object (its fields in the order a
-/// `for` walks them), a list an array, a text a string, a number a number, `true` and
+/// A value of the program written as JSON: a struct an object (its fields, then its entries by
+/// key), a list an array, a text a string, a number a number, `true` and
 /// `false`, `None` `null`, another id its name.
 pub fn json_of(p: &BookProgram, h: &Handle, depth: usize) -> Result<Value, AskError> {
     if depth > 64 {
@@ -421,7 +421,12 @@ pub fn json_of(p: &BookProgram, h: &Handle, depth: usize) -> Result<Value, AskEr
             let mut m = Map::new();
             for n in names {
                 if let Some(f) = p.field_of(h, &n).map_err(err)? {
-                    m.insert(n, json_of(p, &f, depth + 1)?);
+                    // (an entry is keyed by its key, `changes[uri]`, OPEN_QUESTIONS 159)
+                    let key = match ast::entry_key(&n) {
+                        Some(ast::EntryKey::Text(t) | ast::EntryKey::Number(t)) => t.to_string(),
+                        None => n,
+                    };
+                    m.insert(key, json_of(p, &f, depth + 1)?);
                 }
             }
             Value::Object(m)

@@ -15,11 +15,6 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "log:      { latest: Readings, … };",
         "`…` stands for fields left out",
     ),
-    // library/values-that-may-be-missing.md: `…` stands for the rest of an arm.
-    (
-        "m             => …,",
-        "`…` stands for an arm's result left out",
-    ),
     // getting-started/doc-comments.md: an example inside a doc comment, all comments.
     ("/// kitchen: Room: { w: 3, h: 4 };", "only doc comments: an example as a doc writes it"),
     // left/a-repl.md: a REPL session, with prompts and answers.

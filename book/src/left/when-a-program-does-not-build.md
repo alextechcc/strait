@@ -123,15 +123,15 @@ with `E-NO-ENTRIES`, and the help names the field read or the walk that was like
 
 ```graph
 point: { x: 3, y: 4 };
-a: point["x"];
+a:     point["x"];
 ```
 
 ```text
 error[E-NO-ENTRIES]: brackets read a value's entries, and this struct has none
- --> shapes.graph:2:4
+ --> shapes.graph:2:8
   |
-2 | a: point["x"];
-  |    ^^^^^^^^^^
+2 | a:     point["x"];
+  |        ^^^^^^^^^^
   = because: a struct has only the entries it writes, with `name[k …]: v` or `self[…]: v`; its fields are not entries
   = help: read the field with `.`: `point.x`
 ```

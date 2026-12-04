@@ -40,9 +40,9 @@ struct given as a field. Reading a field that is not there is the usual error
 whose key is the struct it closes:
 
 ```graph
-Closed[shape: {}]: match [..[n for [n, _] in shape.fields], ..every_struct] {
-    names => shape: { fields[k: Str]: match k { in names => _, _ => never } },
-};
+Closed[shape: {}]: match [..[n for [n, _] in shape.fields], ..every_struct] { names => shape: { fields[
+    k: Str
+]: match k { in names => _, _ => never } } };
 ```
 
 `names` are the names of the fields `shape` writes, its computed fields included, walked

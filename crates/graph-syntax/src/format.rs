@@ -691,17 +691,25 @@ impl Out {
                         let next = nodes[i + 1..].iter().position(|n| matches!(n, Node::Group(_))).map_or(nodes.len(), |k| i + 1 + k);
                         flat_nodes(&nodes[i + 1..next]).map_or(0, |s| width(&s)) + 2
                     };
+                    // (a key in brackets straight after a name, `fields[k: Str]`, is one
+                    // pattern: no `,` after it, which the key does not take)
+                    let key = g.open == '['
+                        && g.seq.members.iter().filter(|m| !m.nodes.is_empty()).count() == 1
+                        && i > 0
+                        && matches!(&nodes[i - 1], Node::Atom(t) if t.text.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+                            && !matches!(t.text.as_str(), "in" | "match" | "is" | "for" | "and" | "or" | "not"));
                     match flat_group(g) {
                         Some(f) if self.col() + width(&f) + after <= self.width => self.text(&f),
-                        _ => self.group(g, indent, after),
+                        _ => self.group_with(g, indent, after, !key),
                     }
                 }
             }
         }
     }
 
-    /// A bracket that does not fit, opened at the end of the current line.
-    fn group(&mut self, g: &Group, indent: usize, after: usize) {
+    /// A bracket that does not fit, opened at the end of the current line, its members each
+    /// with a `,` after them when `commas` (and not in parentheses).
+    fn group_with(&mut self, g: &Group, indent: usize, after: usize, commas: bool) {
         let ms: Vec<&Member> = g.seq.members.iter().filter(|m| !m.nodes.is_empty()).collect();
         let plain = g.open_comment.is_none() && g.seq.dangling.is_empty();
         if plain && ms.len() == 1 && ms[0].lead.is_empty() && ms[0].trail.is_none() {
@@ -742,7 +750,7 @@ impl Out {
         if let Some(c) = &g.open_comment {
             self.cur.comment = Some(c.clone());
         }
-        self.members_with(&g.seq, indent + 4, false, g.open != '(');
+        self.members_with(&g.seq, indent + 4, false, commas && g.open != '(');
         self.newline(indent);
         self.text(&g.close.to_string());
     }

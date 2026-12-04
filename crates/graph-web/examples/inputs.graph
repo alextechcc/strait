@@ -50,10 +50,10 @@ Order: {
     // an empty list has no `sum` (OPEN_QUESTIONS 17): no lines, nothing
     pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
     // each line at its price; a name with no price costs nothing
-    cost: match [
-        one.qty * (prices[one.name] or 0)
-        for one in items
-    ] { [] => 0, cs => cs.sum },
+    cost: match [one.qty * (prices[one.name] or 0) for one in items] {
+        [] => 0,
+        cs => cs.sum,
+    },
     area: match shape { c: Circle => c.r * c.r * 3.14159, s: Square => s.side * s.side },
     post: match size {
         Large => match rush { true => "freight, express", false => "freight" },

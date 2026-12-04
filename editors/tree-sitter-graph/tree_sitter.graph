@@ -76,7 +76,7 @@ ts_shaped_postfix: [".", "["];
 ts_token: { lexer: List, kind: Str, def: (ts_definition: { statements: lexer, called: kind }).value,
     value: match def {
         r: { source: Str } => { kind, source: r.source,
-                                node: ts_lexeme_nodes.fields[^kind] or never },
+                                node: match [n for [== ^kind, n] in ts_lexeme_nodes.fields] { [n, ..] => n, [] => never } },
         _                  => { kind, source: None, node: None },
     } };
 

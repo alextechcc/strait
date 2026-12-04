@@ -89,7 +89,7 @@ fn a_path_to_a_field_the_struct_lacks_adds_it() {
     assert_eq!(show(&src, "y"), "3");
     // a path through `build` says how the name is made, not what its values are: a setting
     // of `App`, which narrows nothing (`settings.rs`)
-    let src = "App: { n: Int32, total: n * 2 };\nApp.build.memoize: Memoized;\nk: [f for [f, _] in App];\n";
+    let src = "App: { n: Int32, total: n * 2 };\nApp.build.memoize: Memoized;\nk: [f for [f, _] in App.fields];\n";
     assert_eq!(show(src, "k"), "[\"n\", \"total\"]");
     // no field is the compiler's (OPEN_QUESTIONS 131): `graph` is a name like any other, and
     // the path adds it

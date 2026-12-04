@@ -81,8 +81,8 @@ may be `NotUnique`:
 incoming: [[Str, F64]; _];           // given by Rust
 rates[k for [k, v] in incoming]: v;  // a map, or NotUnique
 use: match rates {
-    NotUnique => 0.0,  // a key came twice, with two values
-    m         => …,    // m is the map
+    NotUnique => 0.0,              // a key came twice, with two values
+    m         => m["usd"] or 0.0,  // m is the map
 };
 ```
 
@@ -141,9 +141,9 @@ given. The set is then the members the list has once they are:
 ```graph
 UserId: Str: r"u[0-9]+";
 users[who for [who, name] in [[UserId, Str]; _]]: name;  // an input from Rust
-selected: in [k for [k, _] in users];  // one of the users there are
-ids:      [Int32; _];                  // an input from Rust
-pick:     in ids;                      // one of its members
+selected: in [k for [k, _] in users];                    // one of the users there are
+ids:      [Int32; _];                                    // an input from Rust
+pick:     in ids;                                        // one of its members
 ```
 
 Before `users` is given, `selected` is a member of the list of the users' ids, which the

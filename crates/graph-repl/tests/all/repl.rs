@@ -226,7 +226,7 @@ fn defs_library_lists_the_library() {
         "structs:\n",
         "  split: { text, by, parts }: ",
         "  format: { text: Str, with: List, value: Str }",
-        "  get: ",
+        "  Map: { keys, values, len }: ",
         "  same: ",
         "  join: ",
         "ids:\n  None: ",
@@ -237,7 +237,7 @@ fn defs_library_lists_the_library() {
     ] {
         assert!(text.contains(want), "{want:?} in\n{text}");
     }
-    // nothing is provided for a struct: `for` walks it
+    // nothing is listed for a struct: its fields are walked through `s.fields`
     assert!(!text.contains("\nfields of a struct:"), "{text}");
     assert!(text.lines().all(|l| l.chars().count() < 200));
     // a prefix after `library`
