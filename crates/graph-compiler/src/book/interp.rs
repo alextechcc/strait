@@ -540,11 +540,14 @@ impl Ev {
         // (in the tail of a field's one statement, `work_field`: a read left to the field's
         // loop tells its error here once it is worked out, `tail_post`)
         let tail = std::mem::take(&mut self.itail);
-        self.spend_step(e.span)?;
+        // (a step, and a level deeper, as `eval` takes them: work that goes on without end
+        // stops at the evaluator's depth, `E-DEPTH`, not at the interpreter's own limit)
+        self.enter(e.span)?;
         let mut r = stacker::maybe_grow(256 * 1024, 4 * 1024 * 1024, || {
             self.itail = tail;
             self.ieval_inner(e, env)
         });
+        self.leave();
         if tail {
             if let Some(req) = self.itail_req.as_mut() {
                 req.spans.push(e.span);

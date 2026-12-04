@@ -1312,6 +1312,14 @@ against `on`; inputs as in §12.6):
 459 MB.) The targets are still far: the parse 6.5 s where the target is under 1 s, TodoMVC
 0.59 s where it is under 100 ms, a use 17,000 instructions where it is a few hundred to 2,000.
 
+**On by default.** Faster than the evaluator alone on every measure but `x: 1 + 2;`, where
+the two are the same within 0.01% (a program with no use of a definition to work out), and
+every targeted test passes with the switch on and in agreement mode, where no read differs
+(three runs reach the memory guard there, as on `value-interp`, by holding both sides' values:
+`parse_graph_reads_itself` and two of `parse_graph_coverage`'s 352 programs). So `GRAPH_INTERP`
+is on by default; `off` and `agree` stay, to compare. The ceiling test is left at 9 M steps a
+file: the steps fell 1.4%.
+
 **Where a use's 17,000 instructions go** (count downs with a field or an operation taken
 away): a use given one field and reading one `match`, 12,700; a second given field read with
 `^acc`, 2,800; `+ 1`, 1,700 (the operator's general path: `binary_op`, `operator`,

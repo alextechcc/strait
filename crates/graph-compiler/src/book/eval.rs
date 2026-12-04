@@ -1595,7 +1595,7 @@ impl Ev {
         r
     }
 
-    fn enter(&mut self, span: Span) -> R<()> {
+    pub(crate) fn enter(&mut self, span: Span) -> R<()> {
         self.spend(span)?;
         self.depth += 1;
         if self.depth > MAX_DEPTH.min(self.depth_limit) {
@@ -1692,7 +1692,7 @@ impl Ev {
         self.budget.spent.clone()
     }
 
-    fn leave(&mut self) {
+    pub(crate) fn leave(&mut self) {
         self.depth = self.depth.saturating_sub(1);
     }
 
