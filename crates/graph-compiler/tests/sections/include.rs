@@ -83,7 +83,7 @@ fn errors_never_quote_the_file() {
 fn a_file_narrowed_from_outside_is_checked_again() {
     let d = dir().join("narrowed");
     std::fs::create_dir_all(&d).unwrap();
-    std::fs::write(d.join("lib.graph"), "weights: { a: 1 };\ninfo: { total: [v + 1 for [_, v] in weights] };\n").unwrap();
+    std::fs::write(d.join("lib.graph"), "weights: { a: 1 };\ninfo: { total: [v + 1 for [_, v] in weights.fields] };\n").unwrap();
     std::fs::write(d.join("narrows.graph"), "include \"lib.graph\";\nweights.b: \"x\";\n").unwrap();
     let evaluate = |src: &str| {
         graph_compiler::Source::text(src)

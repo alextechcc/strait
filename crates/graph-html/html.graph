@@ -59,7 +59,8 @@ Interaction: { name: Str, value: Str };
 //   "eager"`). HTML's attributes named by a pattern are typed by a rule (`PatternAttributes`,
 //   below): `data_…` is a text, and `aria_…` what ARIA says it is (`aria_hidden: Bool`).
 //   A library adds its own to the table (`htmx.graph`: `hx_post`, `hx_swap`, …).
-// - Attributes no library knows go in `x_attrs`: `Button: { x_attrs: { "my-flag": true } }`.
+// - Attributes no library knows are entries of `x_attrs`, keyed by their names:
+//   `Button: { x_attrs["my-flag"]: true }`.
 // - Every other field is the element's own (a component's `color`, a row's `done`), which
 //   HTML never sees. Event handler attributes (`onclick`) are none of the table's: an element
 //   takes the browser's events its `match event` names, as any handler does (OPEN_QUESTIONS
@@ -80,14 +81,14 @@ Interaction: { name: Str, value: Str };
 // An element is a text of HTML with holes (an `Html`), written as one: `self: f"…"`, its tags
 // with holes for its name, its attributes and what is inside it. `self` is the element, with
 // every field it is given later (book/src/names/naming-the-value.md): the attributes are read
-// by walking it, and so is its `inner`, which an element may not have. An element of `Void`,
+// by walking its fields (`self.fields`), and so is its `inner`, which an element may not have. An element of `Void`,
 // with nothing inside and no closing tag, is a `VoidElement`: its text has no closing tag. (An
 // `f"…"` is a `Str`; `Html` narrowed by one takes its `template` and `values`, and is markup,
 // no `Str`.)
 
 Element: Html: {
     element: Str,
-    self: f"<{element}{(attrs_of: { el: ^self, element }).attrs}>{[inside for [\"inner\", inside] in self]}</{element}>",
+    self: f"<{element}{(attrs_of: { el: ^self, element }).attrs}>{[inside for [\"inner\", inside] in self.fields]}</{element}>",
     // an `on_removed` it is given is a command or a list of them
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes: GlobalAttributes: AddedAttributes;
@@ -383,9 +384,9 @@ html_attributes: {
     writingsuggestions: {},
 };
 
-/// The sets of the attributes every element has, a rule over their names that `Element` is
-/// narrowed by: one outside its set does not build.
-GlobalAttributes[k: "accesskey" | "autocapitalize" | "autocorrect" | "autofocus" | "class" | "contenteditable" | "customelementregistry" | "dir" | "draggable" | "enterkeyhint" | "headingoffset" | "headingreset" | "hidden" | "id" | "inert" | "inputmode" | "is" | "itemid" | "itemprop" | "itemref" | "itemscope" | "itemtype" | "lang" | "nonce" | "popover" | "role" | "slot" | "spellcheck" | "style" | "tabindex" | "title" | "translate" | "writingsuggestions"]: match k {
+/// The sets of the attributes every element has, a rule over their field names that `Element`
+/// is narrowed by: one outside its set does not build.
+GlobalAttributes: { fields[k: "accesskey" | "autocapitalize" | "autocorrect" | "autofocus" | "class" | "contenteditable" | "customelementregistry" | "dir" | "draggable" | "enterkeyhint" | "headingoffset" | "headingreset" | "hidden" | "id" | "inert" | "inputmode" | "is" | "itemid" | "itemprop" | "itemref" | "itemscope" | "itemtype" | "lang" | "nonce" | "popover" | "role" | "slot" | "spellcheck" | "style" | "tabindex" | "title" | "translate" | "writingsuggestions"]: match k {
     "accesskey"             => Tokens,
     "autocapitalize"        => "on" | "off" | "none" | "sentences" | "words" | "characters",
     "autocorrect"           => Bool | "on" | "off",
@@ -419,10 +420,10 @@ GlobalAttributes[k: "accesskey" | "autocapitalize" | "autocorrect" | "autofocus"
     "title"                 => Number | Str,
     "translate"             => Bool | "yes" | "no",
     "writingsuggestions"    => Bool | "true" | "false",
-};
+} };
 
 /// The sets of `a`'s own attributes.
-AAttributes[k: "download" | "href" | "hreflang" | "ping" | "referrerpolicy" | "rel" | "target" | "type"]: match k {
+AAttributes: { fields[k: "download" | "href" | "hreflang" | "ping" | "referrerpolicy" | "rel" | "target" | "type"]: match k {
     "download"       => Number | Str,
     "href"           => Str,
     "hreflang"       => Str,
@@ -431,17 +432,17 @@ AAttributes[k: "download" | "href" | "hreflang" | "ping" | "referrerpolicy" | "r
     "rel"            => Tokens,
     "target"         => Str,
     "type"           => Str,
-};
+} };
 A: AAttributes;
 
 /// The sets of `abbr`'s own attributes.
-AbbrAttributes[k: "title"]: match k {
+AbbrAttributes: { fields[k: "title"]: match k {
     "title" => Number | Str,
-};
+} };
 Abbr: AbbrAttributes;
 
 /// The sets of `audio`'s own attributes.
-AudioAttributes[k: "autoplay" | "controls" | "crossorigin" | "loading" | "loop" | "muted" | "preload" | "src"]: match k {
+AudioAttributes: { fields[k: "autoplay" | "controls" | "crossorigin" | "loading" | "loop" | "muted" | "preload" | "src"]: match k {
     "autoplay"    => Bool,
     "controls"    => Bool,
     "crossorigin" => Bool | "anonymous" | "use-credentials",
@@ -450,17 +451,17 @@ AudioAttributes[k: "autoplay" | "controls" | "crossorigin" | "loading" | "loop" 
     "muted"       => Bool,
     "preload"     => Bool | "none" | "metadata" | "auto",
     "src"         => Str,
-};
+} };
 Audio: AudioAttributes;
 
 /// The sets of `blockquote`'s own attributes.
-BlockquoteAttributes[k: "cite"]: match k {
+BlockquoteAttributes: { fields[k: "cite"]: match k {
     "cite" => Str,
-};
+} };
 Blockquote: BlockquoteAttributes;
 
 /// The sets of `button`'s own attributes.
-ButtonAttributes[k: "command" | "commandfor" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "name" | "popovertarget" | "popovertargetaction" | "type" | "value"]: match k {
+ButtonAttributes: { fields[k: "command" | "commandfor" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "name" | "popovertarget" | "popovertargetaction" | "type" | "value"]: match k {
     "command"             => Str,
     "commandfor"          => Str,
     "disabled"            => Bool,
@@ -475,40 +476,40 @@ ButtonAttributes[k: "command" | "commandfor" | "disabled" | "form" | "formaction
     "popovertargetaction" => "toggle" | "show" | "hide",
     "type"                => "submit" | "reset" | "button",
     "value"               => Number | Str,
-};
+} };
 Button: ButtonAttributes;
 
 /// The sets of `canvas`'s own attributes.
-CanvasAttributes[k: "height" | "width"]: match k {
+CanvasAttributes: { fields[k: "height" | "width"]: match k {
     "height" => Nat,
     "width"  => Nat,
-};
+} };
 Canvas: CanvasAttributes;
 
 /// The sets of `details`'s own attributes.
-DetailsAttributes[k: "name" | "open"]: match k {
+DetailsAttributes: { fields[k: "name" | "open"]: match k {
     "name" => Number | Str,
     "open" => Bool,
-};
+} };
 Details: DetailsAttributes;
 
 /// The sets of `dialog`'s own attributes.
-DialogAttributes[k: "closedby" | "open"]: match k {
+DialogAttributes: { fields[k: "closedby" | "open"]: match k {
     "closedby" => "any" | "closerequest" | "none",
     "open"     => Bool,
-};
+} };
 Dialog: DialogAttributes;
 
 /// The sets of `fieldset`'s own attributes.
-FieldsetAttributes[k: "disabled" | "form" | "name"]: match k {
+FieldsetAttributes: { fields[k: "disabled" | "form" | "name"]: match k {
     "disabled" => Bool,
     "form"     => Str,
     "name"     => Number | Str,
-};
+} };
 Fieldset: FieldsetAttributes;
 
 /// The sets of `form`'s own attributes.
-FormAttributes[k: "accept_charset" | "action" | "autocomplete" | "enctype" | "method" | "name" | "novalidate" | "target"]: match k {
+FormAttributes: { fields[k: "accept_charset" | "action" | "autocomplete" | "enctype" | "method" | "name" | "novalidate" | "target"]: match k {
     "accept_charset" => Str,
     "action"         => Str,
     "autocomplete"   => "on" | "off",
@@ -517,11 +518,11 @@ FormAttributes[k: "accept_charset" | "action" | "autocomplete" | "enctype" | "me
     "name"           => Number | Str,
     "novalidate"     => Bool,
     "target"         => Str,
-};
+} };
 Form: FormAttributes;
 
 /// The sets of `iframe`'s own attributes.
-IframeAttributes[k: "allow" | "allowfullscreen" | "height" | "loading" | "name" | "referrerpolicy" | "sandbox" | "src" | "srcdoc" | "width"]: match k {
+IframeAttributes: { fields[k: "allow" | "allowfullscreen" | "height" | "loading" | "name" | "referrerpolicy" | "sandbox" | "src" | "srcdoc" | "width"]: match k {
     "allow"           => Str,
     "allowfullscreen" => Bool,
     "height"          => Nat,
@@ -532,11 +533,11 @@ IframeAttributes[k: "allow" | "allowfullscreen" | "height" | "loading" | "name" 
     "src"             => Str,
     "srcdoc"          => Str,
     "width"           => Nat,
-};
+} };
 Iframe: IframeAttributes;
 
 /// The sets of `img`'s own attributes.
-ImgAttributes[k: "alt" | "controls" | "crossorigin" | "decoding" | "fetchpriority" | "height" | "ismap" | "loading" | "referrerpolicy" | "sizes" | "src" | "srcset" | "usemap" | "width"]: match k {
+ImgAttributes: { fields[k: "alt" | "controls" | "crossorigin" | "decoding" | "fetchpriority" | "height" | "ismap" | "loading" | "referrerpolicy" | "sizes" | "src" | "srcset" | "usemap" | "width"]: match k {
     "alt"            => Number | Str,
     "controls"       => Bool,
     "crossorigin"    => Bool | "anonymous" | "use-credentials",
@@ -551,11 +552,11 @@ ImgAttributes[k: "alt" | "controls" | "crossorigin" | "decoding" | "fetchpriorit
     "srcset"         => Str,
     "usemap"         => Str,
     "width"          => Nat,
-};
+} };
 Img: ImgAttributes;
 
 /// The sets of `input`'s own attributes.
-InputAttributes[k: "accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"]: match k {
+InputAttributes: { fields[k: "accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"]: match k {
     "accept"              => Str,
     "alpha"               => Bool,
     "alt"                 => Number | Str,
@@ -592,23 +593,23 @@ InputAttributes[k: "accept" | "alpha" | "alt" | "autocomplete" | "checked" | "co
     "type"                => Str,
     "value"               => Number | Str,
     "width"               => Nat,
-};
+} };
 Input: InputAttributes;
 
 /// The sets of `label`'s own attributes.
-LabelAttributes[k: "for"]: match k {
+LabelAttributes: { fields[k: "for"]: match k {
     "for" => Str,
-};
+} };
 Label: LabelAttributes;
 
 /// The sets of `li`'s own attributes.
-LiAttributes[k: "value"]: match k {
+LiAttributes: { fields[k: "value"]: match k {
     "value" => Int,
-};
+} };
 Li: LiAttributes;
 
 /// The sets of `link`'s own attributes.
-LinkAttributes[k: "as" | "blocking" | "color" | "crossorigin" | "disabled" | "fetchpriority" | "href" | "hreflang" | "imagesizes" | "imagesrcset" | "integrity" | "media" | "referrerpolicy" | "rel" | "sizes" | "title" | "type"]: match k {
+LinkAttributes: { fields[k: "as" | "blocking" | "color" | "crossorigin" | "disabled" | "fetchpriority" | "href" | "hreflang" | "imagesizes" | "imagesrcset" | "integrity" | "media" | "referrerpolicy" | "rel" | "sizes" | "title" | "type"]: match k {
     "as"             => Str,
     "blocking"       => Tokens,
     "color"          => Str,
@@ -626,77 +627,77 @@ LinkAttributes[k: "as" | "blocking" | "color" | "crossorigin" | "disabled" | "fe
     "sizes"          => Tokens,
     "title"          => Number | Str,
     "type"           => Str,
-};
+} };
 Link: LinkAttributes;
 
 /// The sets of `meta`'s own attributes.
-MetaAttributes[k: "charset" | "content" | "http_equiv" | "media" | "name"]: match k {
+MetaAttributes: { fields[k: "charset" | "content" | "http_equiv" | "media" | "name"]: match k {
     "charset"    => "utf-8",
     "content"    => Number | Str,
     "http_equiv" => "content-type" | "default-style" | "refresh" | "x-ua-compatible" | "content-security-policy",
     "media"      => Str,
     "name"       => Number | Str,
-};
+} };
 Meta: MetaAttributes;
 
 /// The sets of `meter`'s own attributes.
-MeterAttributes[k: "high" | "low" | "max" | "min" | "optimum" | "value"]: match k {
+MeterAttributes: { fields[k: "high" | "low" | "max" | "min" | "optimum" | "value"]: match k {
     "high"    => Number,
     "low"     => Number,
     "max"     => Number,
     "min"     => Number,
     "optimum" => Number,
     "value"   => Number,
-};
+} };
 Meter: MeterAttributes;
 
 /// The sets of `ol`'s own attributes.
-OlAttributes[k: "reversed" | "start" | "type"]: match k {
+OlAttributes: { fields[k: "reversed" | "start" | "type"]: match k {
     "reversed" => Bool,
     "start"    => Int,
     "type"     => "1" | "a" | "A" | "i" | "I",
-};
+} };
 Ol: OlAttributes;
 
 /// The sets of `optgroup`'s own attributes.
-OptgroupAttributes[k: "disabled" | "label"]: match k {
+OptgroupAttributes: { fields[k: "disabled" | "label"]: match k {
     "disabled" => Bool,
     "label"    => Number | Str,
-};
+} };
 Optgroup: OptgroupAttributes;
 
 /// The sets of `option`'s own attributes.
-OptionAttributes[k: "disabled" | "label" | "selected" | "value"]: match k {
+OptionAttributes: { fields[k: "disabled" | "label" | "selected" | "value"]: match k {
     "disabled" => Bool,
     "label"    => Number | Str,
     "selected" => Bool,
     "value"    => Number | Str,
-};
+} };
 Option: OptionAttributes;
 
 /// The sets of `output`'s own attributes.
-OutputAttributes[k: "for" | "form" | "name"]: match k {
+OutputAttributes: { fields[k: "for" | "form" | "name"]: match k {
     "for"  => Tokens,
     "form" => Str,
     "name" => Number | Str,
-};
+} };
 Output: OutputAttributes;
 
 /// The sets of `progress`'s own attributes.
-ProgressAttributes[k: "max" | "value"]: match k {
+ProgressAttributes: { fields[k: "max" | "value"]: match k {
     "max"   => Number,
     "value" => Number,
-};
+} };
 Progress: ProgressAttributes;
 
 /// The sets of `q`'s own attributes.
-QAttributes[k: "cite"]: match k {
+QAttributes: { fields[k: "cite"]: match k {
     "cite" => Str,
-};
+} };
 Q: QAttributes;
 
 /// The sets of `script`'s own attributes.
-ScriptAttributes[k: "async" | "blocking" | "crossorigin" | "defer" | "fetchpriority" | "integrity" | "nomodule" | "referrerpolicy" | "src" | "type"]: match k {
+ScriptAttributes: { fields[k: "async" | "blocking" | "crossorigin" | "defer" | "fetchpriority" | "integrity" | "nomodule" | "referrerpolicy" | "src" | "type"]: match k {
     "async"          => Bool,
     "blocking"       => Tokens,
     "crossorigin"    => Bool | "anonymous" | "use-credentials",
@@ -707,11 +708,11 @@ ScriptAttributes[k: "async" | "blocking" | "crossorigin" | "defer" | "fetchprior
     "referrerpolicy" => Str,
     "src"            => Str,
     "type"           => Str,
-};
+} };
 Script: ScriptAttributes;
 
 /// The sets of `select`'s own attributes.
-SelectAttributes[k: "autocomplete" | "disabled" | "form" | "multiple" | "name" | "required" | "size"]: match k {
+SelectAttributes: { fields[k: "autocomplete" | "disabled" | "form" | "multiple" | "name" | "required" | "size"]: match k {
     "autocomplete" => Str,
     "disabled"     => Bool,
     "form"         => Str,
@@ -719,11 +720,11 @@ SelectAttributes[k: "autocomplete" | "disabled" | "form" | "multiple" | "name" |
     "name"         => Number | Str,
     "required"     => Bool,
     "size"         => Nat,
-};
+} };
 Select: SelectAttributes;
 
 /// The sets of `source`'s own attributes.
-SourceAttributes[k: "height" | "media" | "sizes" | "src" | "srcset" | "type" | "width"]: match k {
+SourceAttributes: { fields[k: "height" | "media" | "sizes" | "src" | "srcset" | "type" | "width"]: match k {
     "height" => Nat,
     "media"  => Str,
     "sizes"  => Str,
@@ -731,27 +732,27 @@ SourceAttributes[k: "height" | "media" | "sizes" | "src" | "srcset" | "type" | "
     "srcset" => Str,
     "type"   => Str,
     "width"  => Nat,
-};
+} };
 Source: SourceAttributes;
 
 /// The sets of `style`'s own attributes.
-StyleAttributes[k: "blocking" | "media" | "title"]: match k {
+StyleAttributes: { fields[k: "blocking" | "media" | "title"]: match k {
     "blocking" => Tokens,
     "media"    => Str,
     "title"    => Number | Str,
-};
+} };
 Style: StyleAttributes;
 
 /// The sets of `td`'s own attributes.
-TdAttributes[k: "colspan" | "headers" | "rowspan"]: match k {
+TdAttributes: { fields[k: "colspan" | "headers" | "rowspan"]: match k {
     "colspan" => Nat,
     "headers" => Tokens,
     "rowspan" => Nat,
-};
+} };
 Td: TdAttributes;
 
 /// The sets of `template`'s own attributes.
-TemplateAttributes[k: "for" | "shadowrootclonable" | "shadowrootcustomelementregistry" | "shadowrootdelegatesfocus" | "shadowrootmode" | "shadowrootserializable" | "shadowrootslotassignment"]: match k {
+TemplateAttributes: { fields[k: "for" | "shadowrootclonable" | "shadowrootcustomelementregistry" | "shadowrootdelegatesfocus" | "shadowrootmode" | "shadowrootserializable" | "shadowrootslotassignment"]: match k {
     "for"                             => Number | Str,
     "shadowrootclonable"              => Bool,
     "shadowrootcustomelementregistry" => Bool,
@@ -759,11 +760,11 @@ TemplateAttributes[k: "for" | "shadowrootclonable" | "shadowrootcustomelementreg
     "shadowrootmode"                  => "open" | "closed",
     "shadowrootserializable"          => Bool,
     "shadowrootslotassignment"        => "named" | "manual",
-};
+} };
 HtmlTemplate: TemplateAttributes;
 
 /// The sets of `textarea`'s own attributes.
-TextareaAttributes[k: "autocomplete" | "cols" | "dirname" | "disabled" | "form" | "maxlength" | "minlength" | "name" | "placeholder" | "readonly" | "required" | "rows" | "wrap"]: match k {
+TextareaAttributes: { fields[k: "autocomplete" | "cols" | "dirname" | "disabled" | "form" | "maxlength" | "minlength" | "name" | "placeholder" | "readonly" | "required" | "rows" | "wrap"]: match k {
     "autocomplete" => Str,
     "cols"         => Nat,
     "dirname"      => Number | Str,
@@ -777,27 +778,27 @@ TextareaAttributes[k: "autocomplete" | "cols" | "dirname" | "disabled" | "form" 
     "required"     => Bool,
     "rows"         => Nat,
     "wrap"         => "soft" | "hard",
-};
+} };
 Textarea: TextareaAttributes;
 
 /// The sets of `th`'s own attributes.
-ThAttributes[k: "abbr" | "colspan" | "headers" | "rowspan" | "scope"]: match k {
+ThAttributes: { fields[k: "abbr" | "colspan" | "headers" | "rowspan" | "scope"]: match k {
     "abbr"    => Number | Str,
     "colspan" => Nat,
     "headers" => Tokens,
     "rowspan" => Nat,
     "scope"   => "row" | "col" | "rowgroup" | "colgroup",
-};
+} };
 Th: ThAttributes;
 
 /// The sets of `time`'s own attributes.
-TimeAttributes[k: "datetime"]: match k {
+TimeAttributes: { fields[k: "datetime"]: match k {
     "datetime" => Str,
-};
+} };
 Time: TimeAttributes;
 
 /// The sets of `video`'s own attributes.
-VideoAttributes[k: "autoplay" | "controls" | "crossorigin" | "height" | "loading" | "loop" | "muted" | "playsinline" | "poster" | "preload" | "src" | "width"]: match k {
+VideoAttributes: { fields[k: "autoplay" | "controls" | "crossorigin" | "height" | "loading" | "loop" | "muted" | "playsinline" | "poster" | "preload" | "src" | "width"]: match k {
     "autoplay"    => Bool,
     "controls"    => Bool,
     "crossorigin" => Bool | "anonymous" | "use-credentials",
@@ -810,7 +811,7 @@ VideoAttributes[k: "autoplay" | "controls" | "crossorigin" | "height" | "loading
     "preload"     => Bool | "none" | "metadata" | "auto",
     "src"         => Str,
     "width"       => Nat,
-};
+} };
 Video: VideoAttributes;
 
 /// The browser's events every HTML element can take (the standard's event handler content
@@ -833,9 +834,8 @@ html_events: [
 
 // ---- attributes ------------------------------------------------------------------------
 
-/// The names of the attributes the table knows (a library's among them): its members but what
-/// every struct has (its `self`).
-attribute_names: [k for [k, _] in html_attributes for keep in match k is in every_struct { true => [], false => [k] }];
+/// The names of the attributes the table knows (a library's among them): its fields.
+attribute_names: [k for [k, _] in html_attributes.fields];
 
 /// A field's name as an attribute's: `_` is `-` (`data_row` is `data-row`); a quoted name
 /// (`"data-row"`) as it is.
@@ -859,7 +859,7 @@ AriaNumber:   r"aria[_-]value(min|max|now)";
 /// the top level of an element and are typed: every `data_…` is a text, and every `aria_…` is
 /// in the set ARIA gives it, else a text. (One rule, its set chosen by the name: a field is
 /// asked about one regex, and only a name in it about the rest.)
-PatternAttributes[k: PatternName]: match k {
+PatternAttributes: { fields[k: PatternName]: match k {
     AriaBool            => Bool,
     AriaTristate        => Bool | "mixed",
     "aria_current"      => Bool | "page" | "step" | "location" | "date" | "time",
@@ -872,7 +872,7 @@ PatternAttributes[k: PatternName]: match k {
     AriaInt             => Int | Number,
     AriaNumber          => Number,
     _                   => Str | Number,
-};
+} };
 
 /// Whether the field `field` of an element of the kind `element` (its tag) is an attribute: one
 /// HTML's patterns name (`data_…`, `aria_…`), or one the table knows for every element or for
@@ -884,7 +884,7 @@ PatternAttributes[k: PatternName]: match k {
 /// ```
 is_attribute: { element: Str, field: Str, value: match field {
     PatternName                => true,
-    known: in attribute_names => match html_attributes[known] {
+    known: in attribute_names => match html_attributes.fields[known] {
         { on: tags } => element is in tags,
         _            => true,
     },
@@ -905,11 +905,11 @@ attribute_checked: { field: Str, given: _, value: match field {
 /// library says each with a statement about a field of it (`added_attributes.hx_swap: HxSwap;`,
 /// `htmx.graph`). None here.
 added_attributes: {};
-/// Their names: its members but what every struct has.
-added_attribute_names: [k for [k, _] in added_attributes for keep in match k is in every_struct { true => [], false => [k] }];
-/// The sets of the attributes libraries add, a rule over their names that `Element` is narrowed
-/// by, as HTML's own are by `GlobalAttributes`: one outside its set does not build.
-AddedAttributes[k: in added_attribute_names]: added_attributes[k];
+/// Their names: its fields.
+added_attribute_names: [k for [k, _] in added_attributes.fields];
+/// The sets of the attributes libraries add, a rule over their field names that `Element` is
+/// narrowed by, as HTML's own are by `GlobalAttributes`: one outside its set does not build.
+AddedAttributes: { fields[k: in added_attribute_names]: added_attributes.fields[k] };
 
 /// What HTML writes of an attribute named `name` (as HTML writes it) holding `given`, as
 /// `attributes_of` lists it: `[[name, true]]` for one written alone, `[[name, words]]` for a
@@ -962,12 +962,12 @@ checked_pair: { field: Str, held: _,
 
 /// The attributes of an element (`el`), each `[name, value]`: the name as HTML writes it
 /// (`attr_name`), the value a text or `true` for one written alone. First its fields that are
-/// attributes (`is_attribute`), in the order of their names; then those of its `x_attrs`,
-/// attributes no library knows, written as given. An element that hears events (an
+/// attributes (`is_attribute`), in the order of their names; then the entries of its
+/// `x_attrs`, attributes no library knows, written as given. An element that hears events (an
 /// `EventHandler`) is written `hears` where its `events` is, so the browser knows it listens.
 ///
 /// ```
-/// box: Input: { placeholder: "name", required: true, x_attrs: { "my-flag": "on" } };
+/// box: Input: { placeholder: "name", required: true, x_attrs["my-flag"]: "on" };
 /// (attributes_of: { el: box, element: box.element }).pairs
 /// ```
 attributes_of: { el: {}, element: Str,
@@ -975,7 +975,7 @@ attributes_of: { el: {}, element: Str,
     // out a member at a time, as `attrs_of` writes them)
     own: [
         pair
-        for [field, given] in el
+        for [field, given] in el.fields
         for pair in match [field == "events", (is_attribute: { element, field }).value] {
             [true, _] => [["hears", true]],
             [_, true] => (attribute_pair: { field, given }).pairs,
@@ -984,9 +984,8 @@ attributes_of: { el: {}, element: Str,
     ],
     more: [
         pair
-        for attrs_given: {} in [held for ["x_attrs", held] in el]
+        for attrs_given: {} in [held for ["x_attrs", held] in el.fields]
         for [field, given] in attrs_given
-        for keep in match field is in every_struct { true => [], false => [field] }
         for pair in (written_pair: { name: (attr_name: { field }).name, given }).pairs
     ],
     pairs: [..own, ..more],
@@ -999,7 +998,7 @@ attrs_of: { el: {}, element: Str,
     // made of two whose lengths are not known yet would be a set of many lists)
     own: [
         attr
-        for [field, given] in el
+        for [field, given] in el.fields
         for attr in match [field == "events", (is_attribute: { element, field }).value] {
             [true, _] => [Html: f" hears"],
             [_, true] => (attribute_pair: { field, given }).html,
@@ -1008,9 +1007,8 @@ attrs_of: { el: {}, element: Str,
     ],
     more: [
         attr
-        for attrs_given: {} in [held for ["x_attrs", held] in el]
+        for attrs_given: {} in [held for ["x_attrs", held] in el.fields]
         for [field, given] in attrs_given
-        for keep in match field is in every_struct { true => [], false => [field] }
         for attr in (written_pair: { name: (attr_name: { field }).name, given }).html
     ],
     attrs: [own, more],
@@ -1149,12 +1147,13 @@ plain_element: { el: { element: Str },
     // not a thing read at its place)
     shown: [
         [match [name, given] { ["id", _: Id] => "address", _ => name }, given]
-        for [name, given] in el
+        for [name, given] in el.fields
         for keep in match (shown_field: { element: el.element, name }).value { true => [name], false => [] }
     ],
-    fields[name for [name, held] in shown]: match name { "events" => [], _ => held },
     node: {
-        ..fields,
+        // (the fields shown, but those the node writes itself)
+        fields[name for [name, held] in shown for keep in match name { "inner" | "values" => [], _ => [name] }]:
+            match name { "events" => [], _ => held },
         inner:  [(plain_node: { content: one }).node for one in (inside_of: { el }).nodes],
         values: match el.element is Void {
             true  => [el.element, (attrs_of: { el, element: el.element }).attrs],
@@ -1182,14 +1181,14 @@ shown_field: { element: Str, name: Str, value: match name {
     _                                    => (is_attribute: { element, field: name }).value,
 } };
 /// The fields `Element` is written with: its own and `Html`'s.
-element_fields: [k for [k, _] in Element for keep in match k is in every_struct { true => [], false => [k] }];
+element_fields: [k for [k, _] in Element.fields];
 /// Plain nodes (`plain_node`) of the list `nodes`, as `plain` (a name apart from `nodes`,
 /// the list given).
 plain_nodes: { nodes: List,
     plain: [(plain_node: { content: one }).node for one in nodes] };
 
 /// What is inside an element, as nodes.
-inside_of: { el: {}, nodes: (nodes_of: { content: [inside for ["inner", inside] in el] }).nodes };
+inside_of: { el: {}, nodes: (nodes_of: { content: [inside for ["inner", inside] in el.fields] }).nodes };
 
 /// What an element is known by among its neighbours: its `key`, else its `id` (or, as a plain
 /// node keeps an identity, its `address`), else `None`.
@@ -1569,7 +1568,7 @@ node_parts: {
         el: { element: Str } => [
             ..[
                 Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }
-                for [field, given] in el
+                for [field, given] in el.fields
                 // (a field holding an identity, a handler's `id`, is no attribute: nothing is
                 // written of it, so nothing is watched)
                 for keep in match (is_attribute: { element: el.element, field }).value {
@@ -1579,9 +1578,8 @@ node_parts: {
             ],
             ..[
                 Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }
-                for attrs_given: {} in [held for ["x_attrs", held] in el]
+                for attrs_given: {} in [held for ["x_attrs", held] in el.fields]
                 for [field, given] in attrs_given
-                for keep in match field is in every_struct { true => [], false => [field] }
             ],
             ..(inside_parts: { at, members: (inside_members: { el }).members }).parts,
         ],
@@ -1597,7 +1595,7 @@ texts_only: { node: _, value: match node {
 
 /// What is inside an element as its parts are found: its nodes (`inside_of`), except that a
 /// keyed list (`KeyedRows`) is one member, not its rows.
-inside_members: { el: {}, members: (members_of: { content: [inside for ["inner", inside] in el] }).members };
+inside_members: { el: {}, members: (members_of: { content: [inside for ["inner", inside] in el.fields] }).members };
 /// What an `inner` holds, as `nodes_of` gives it, but with each keyed list kept whole.
 members_of: { content: _, members: match content {
     many: List             => (joined_texts: {
@@ -1904,7 +1902,7 @@ Frame: {
         false => [],
     },
     // (htmx's `hx-ext` is no attribute this library knows: `htmx.graph` adds it)
-    shown: Body: { x_attrs: { hx_ext: "morph" }, inner: content },
+    shown: Body: { x_attrs["hx-ext"]: "morph", inner: content },
     root: HtmlRoot: { lang, data_theme: theme, inner: [
         Head: { inner: [
             Meta: { charset: "utf-8" },

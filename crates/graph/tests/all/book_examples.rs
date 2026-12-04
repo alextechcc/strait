@@ -212,7 +212,7 @@ fn s3_conditions() {
     does_not_build("server: { port: Int32, log: { level: 0..=3, to: Str } };\nserver.log.level: 7;\n");
     // a path through `build` says how the name is made, not what its values are: it narrows
     // nothing (the name's settings, `settings.rs`)
-    shows("App: { n: Int32 };\nApp.build.memoize: Memoized;\nk: [f for [f, _] in App];\n", "k", "[\"n\"]");
+    shows("App: { n: Int32 };\nApp.build.memoize: Memoized;\nk: [f for [f, _] in App.fields];\n", "k", "[\"n\"]");
     let p = source("App: { n: Int32 };\nApp.build.memoize: Memoized;\n").evaluate().unwrap();
     assert_eq!(p.settings("App").unwrap(), "{ memoize: Memoized }");
     does_not_build("b: Int32;\nb + 1: 10;\n");
@@ -362,7 +362,7 @@ fn s10_failures_and_or() {
     let src = "ParseError: Failure: { line: Int };\n\
                bad:        ParseError: { line: 3 };\n\
                told:       bad is Failure;  // true\n\
-               port: (get: { from: { name: \"web\" }, at: \"port\" }).value or 8080;  // 8080: `Missing`\n\
+               port: { name: \"web\" }.fields[\"port\"] or 8080;       // 8080: no such field\n\
                wait: (Err: { error: \"offline\" }) or 0;                            // 0\n";
     shows(src, "told", "true");
     shows(src, "port", "8080");
@@ -534,7 +534,7 @@ fn s4_members_at_a_key() {
     shows(half, "none", "None");
     shows(half, "some", "0");
     does_not_build("half[n: Int: % 2 == 0]: n / 2;\nv: half.x;");
-    does_not_build("half[n: Int: % 2 == 0]: n / 2;\nv: half[\"x\"];");
+    shows("half[n: Int: % 2 == 0]: n / 2;\nv: half[\"x\"];", "v", "None");
     let fib = "fib[n: Nat]: match n { 0 => 0, 1 => 1, _ => fib[n - 1] + fib[n - 2] };\n\n\
                big: fib[90];  // 2880067194370816120\n";
     shows(fib, "big", "2880067194370816120");
@@ -883,11 +883,11 @@ kept:  [r for r: .id != gone in rows];
 ascending: [[a, b] for a in xs for b: > a in xs];
 fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs for b in xs]];
 grid: [[x, y] for x in 0..3 for y in 0..2];
-prices: { apple: 3, pear: 2 };
-counts: { apple: 4, pear: 5 };
+prices: { self[\"apple\"]: 3, self[\"pear\"]: 2 };
+counts: { self[\"apple\"]: 4, self[\"pear\"]: 5 };
 cost[k for [k, p] in prices for [k, c] in counts]: p * c;
 point:  { x: 3, y: 4 };
-twice[k for [k, v] in point]: v * 2;  // { x: 6, y: 8 }
+twice[k for [k, v] in point.fields]: v * 2;  // self[\"x\"]: 6, self[\"y\"]: 8
 numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
 ";
 
@@ -903,8 +903,8 @@ fn s7_for() {
     shows(FOR, "ascending", "[[1, 3], [1, 2], [2, 3]]");
     shows(FOR, "fours", "[[3, 1], [1, 3], [2, 2]]");
     shows(FOR, "grid.len", "6");
-    shows(FOR, "cost", "{ apple: 12, pear: 10 }");
-    shows(FOR, "twice", "{ x: 6, y: 8 }");
+    shows(FOR, "cost", "{ self[\"apple\"]: 12, self[\"pear\"]: 10 }");
+    shows(FOR, "twice", "{ self[\"x\"]: 6, self[\"y\"]: 8 }");
     shows(FOR, "numbered", "[[0, 3], [1, 1], [2, 2]]");
 }
 
@@ -1050,12 +1050,12 @@ fn s10_fields_a_value_has() {
                label: (format: { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\n\
                maybe: Int32 | None;\n\
                names: [\"ann\", \"bo\", \"ann\"];\n\
-               seen[name for name in names]: None;    // { ann: None, bo: None }\n";
+               seen[name for name in names]: None;    // { self[\"ann\"]: None, self[\"bo\"]: None }\n";
     shows(src, "shout", "\"TWO WORDS\"");
     shows(src, "low", "4");
     shows(src, "words", "[\"two\", \"words\"]");
     shows(src, "label", "\"2 of \\\"three\\\"\"");
-    shows(src, "seen", "{ ann: None, bo: None }");
+    shows(src, "seen", "{ self[\"ann\"]: None, self[\"bo\"]: None }");
     shows(
         &format!("{src}r: [1, \"x\"].repr;"),
         "r",
@@ -1139,12 +1139,12 @@ fn s10_sets_held_as_data() {
 fn s10_a_map_with_known_fields() {
     let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates[k for [k, v] in pairs]: v;\nm: { unit: \"km\" }: rates;\n";
     shows(
-        &format!("{src}r: (get: {{ from: m, at: \"unit\" }}).value;"),
+        &format!("{src}r: m.unit;"),
         "r",
         "\"km\"",
     );
     shows(
-        &format!("{src}r: (get: {{ from: m, at: \"b\" }}).value;"),
+        &format!("{src}r: m[\"b\"] or Missing;"),
         "r",
         "\"2\"",
     );
@@ -1215,7 +1215,7 @@ till: {
     first: match menu.values { [v, ..] => v, [] => 0 },
     price: match menu.at {
         NotUnique => -2,
-        found => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+        found => found[item] or -1,
     },
 };
 ";
@@ -1240,9 +1240,9 @@ fn s10_values_by_key_in_order() {
     let other = format!("{ROWS}back: OrderedMap: {{ pairs: [[2, \"row 2\"], [1, \"row 1\"], [0, \"row 0\"]] }};\n");
     shows(&format!("{other}v: (same: {{ a: rows, b: back }}).value;"), "v", "false");
     shows(&format!("{other}v: (same: {{ a: rows.at, b: back.at }}).value;"), "v", "true");
-    // a key `keys` is read through `at`
+    // a key `keys` is an entry of `at`
     let k = "m: OrderedMap: { pairs: [[\"keys\", 1]] };\n";
-    shows(&format!("{k}v: m.at.keys;"), "v", "1");
+    shows(&format!("{k}v: m.at[\"keys\"] or 0;"), "v", "1");
     shows(&format!("{k}v: m.keys;"), "v", "[\"keys\"]");
     // the pairs given while the program runs
     for (items, item, price, first) in [
@@ -1256,7 +1256,8 @@ fn s10_values_by_key_in_order() {
         shows(&format!("{at}p: run.price;"), "p", price);
         shows(&format!("{at}f: run.first;"), "f", first);
     }
-    does_not_build(&format!("{TILL}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, found => found[k] }} }};"));
+    // a key that may be none of the entries' is `None` there, given a default with `or`
+    builds(&format!("{TILL}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, found => found[k] or 0 }} }};"));
     // a position, known or arriving, is the value there or `None` (section 4, Lists)
     let t = format!("{TILL}t: {{ e: [[Str, Int32]; _], i: Int32, v: (OrderedMap: {{ pairs: e }}).values[i] or -1 }};\n");
     for (i, v) in [("0", "1"), ("1", "2"), ("2", "-1"), ("-1", "2"), ("-3", "-1")] {
@@ -1275,7 +1276,7 @@ mod till {
             first: match menu.values { [v, ..] => v, [] => 0 },
             price: match menu.at {
                 NotUnique => -2,
-                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+                found     => found[item] or -1,
             },
         };
         till.build.visible: true;

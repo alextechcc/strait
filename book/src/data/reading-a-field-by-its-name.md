@@ -1,110 +1,141 @@
 # Reading a field by its name
 
-Reading a field whose name is held in a value: `s[k]`.
+Reading a field whose name is held in a value: `s.fields[k]`.
 
-`s.x` reads the field `x`, a name written in the program. `s[k]` reads the field whose name
-is the value of `k`, a text, so the name can be worked out, walked or given by Rust:
+`s.x` reads the field `x`, a name written in the program. Brackets read something else: a
+value's **entries** ([Members at a key](members-at-a-key.md)), and a struct has only the
+entries it writes. Its fields are not among them: `point["x"]` is not `point.x`, just as
+`xs[0]` is not a field `0` of a list, and it does not build:
+
+```text
+point: { x: 3, y: 4 };
+a: point["x"];
+error[E-NO-ENTRIES]: brackets read a value's entries, and this struct has none
+  = because: a struct has only the entries it writes, with `name[k …]: v` or `self[…]: v`; its fields are not entries
+  = help: read the field with `.`: `point.x`
+```
+
+A name that is worked out, walked or given by Rust is read through **`fields`**, a member
+every struct has: the struct's fields seen as entries, keyed by their names. Brackets read it
+as they read any entries:
 
 ```graph
 point: { x: 3, y: 4 };
 which: "y";
-a:     point["x"];    // 3: the same as point.x
-b:     point[which];  // 4
+a:     point.fields["x"];       // 3: the same as point.x
+b:     point.fields[which];     // 4
+c:     point.fields["q"] or 0;  // 0: point has no field q
 ```
 
-It is the brackets of a list's position ([Lists](lists.md)) given a name instead of a number:
-**`x[k]` reads the member of `x` that `k` names.** A text names a field. A whole number names
-a position of a list, `rest` that many times and then `first`; a struct whose names are numbers
-(`s[i for [i, n] in pairs]: n`) is read by them the same way. A list is a struct, so it has
-both: `xs[0]` is `xs.first`, and `xs["len"]` is `xs.len`. Which one a number reads is what
-`for` already tells apart: a list is walked as its members in order, a struct as its fields by
-name ([Walking with for](../for/README.md)). Nothing here depends on how a name is spelt, and a
-name that cannot be written after `.`, such as `"+"`, is read the same way. A key that is
-no name (a struct, a number below 0 or with a fraction, a tag) reads the member a rule gives
-at it, or `None` ([Members at a key](members-at-a-key.md)).
+Nothing here depends on how a name is spelt, and a name that cannot be written after `.`, such
+as `"+"`, is read the same way. A key that is no name (a struct, a tag) is the name of no
+field.
+
+`fields` is the one member the core gives a struct (designer, 2026-12-03, "for now"): which
+fields a struct has cannot be said in the language itself. It leaves out what every struct
+has, `self` and `fields` itself: what `{}`, the set of all structs, has, not a rule about how
+those names are spelt. So `fields` is a name taken on every struct, as `self` is ([The whole
+value: `self`](../names/naming-the-value.md)).
 
 ## What it reads, for each kind of name
 
-| `k` is | `s[k]` is | In Rust |
+| `k` is | `s.fields[k]` is | In Rust |
 | --- | --- | --- |
-| a text known when compiling, `"x"` | exactly `s.x`, with the same errors | the field: `p.x` |
-| one of some names, `k: "x" \| "y"` | the field `k` names: `s.x` when `k` is `"x"`, … | a `match` on `k` |
-| any text, `k: Str` | the field `k` names, where `k` is known to be one `s` has | a `match` on `k` |
+| a text known when compiling, `"x"` | exactly `s.x` | the field: `p.x` |
+| one of some names, each a field of `s`, `k: "x" \| "y"` | the field `k` names: `s.x` when `k` is `"x"`, … | a `match` on `k` |
+| a name that may be none of the fields, `k: Str` | the field `k` names, or `None` where `s` has none | a `match` on `k` |
 
-**The field must be known to be there**, as for `s.x`. (A position of a list is different:
-past either end it is `None`, [Lists](lists.md).) Each
-name `k` may be is read as `.name` reads it, and each of those reads must build. So
-`s[k]` with `k: "x" | "q"` does not build when `s` has no `q`, and the error says why:
+**A name known to be one of the fields gives the field, never `None`.** `p.fields[k]` with `k:
+"x" | "y"`, in a `Point`, is `p.x` when `k` is `"x"` and `p.y` when it is `"y"`, and is read
+into like any field.
 
-```text
-f: { k: "x" | "q", v: point[k] };
-error[E-NO-FIELD]: nothing says `point` (a struct) has a field `q`
-  = because: the name may be `"q"`
-  = because: its fields are `x`, `y`
-  = help: did you mean `x`?
-```
-
-A name that may be any text, a text in `Str`, may be none of the fields, so it must be
-narrowed first, with a `match`:
+**A name that may be none of them may give `None`**, as an entry read at a key with no entry
+does, so it is matched, or given a default with `or`, before anything reads into it
+([Values that may be missing](../library/values-that-may-be-missing.md)):
 
 ```graph
-f: { k: Str, v: match k { n: ("x" | "y") => point[n], _ => 0 } };
+f: { k: Str, v: point.fields[k] or 0 };
+g: { k: "x" | "q", v: match k { n: ("x" | "y") => point.fields[n] + 1, _ => 0 } };
 ```
 
-To have an answer for a name that is not there instead, read it with the library's `get`,
-which gives the field or `Missing` ([Values that may be missing, maps and
-sets](../library/values-that-may-be-missing.md)). The two are one idea with two answers
-for "not there": `s[k]` says the name is there and is refused when that cannot be seen;
-`get` asks, and answers `Missing`. `(get: { from: s, at: k }).value` is `s[k]` where `s` has
-a field named `k`, and `Missing` where it has none.
+Written `point.fields[k] + 1` with `k: "x" | "q"`, the program does not build: the read may be
+`None` (the name may be `"q"`), which `+` cannot work on, and the help is to narrow `k` or give
+another value with `or`.
 
-**A map's names arrive while the program runs**, so a name in `Str` may always be none of
-them: `rates[k]` with `k: Str` does not build, and its help is `get`. A field a map has in
-every value of its set is read with brackets as with `.`: `({ unit: "km" }: rates)["unit"]`
-is `"km"`.
+**Static and dynamic agree.** What the compiler says `s.fields[k]` is, is what it is as the
+program runs: the union of the fields `k` may name, each chosen exactly when `k` is its name,
+and `None` for each name that is none of them. A struct narrowed by `Closed` and an open one
+are read the same way, because a value has the fields its set gives it and no others ([Saying
+a struct has no other fields](../structs/saying-a-struct-has-no-other-fields.md)).
 
-**Static and dynamic agree.** What the compiler says `s[k]` is, is what it is as the program
-runs: the union of the fields `k` may name, each chosen exactly when `k` is its name. A
-struct narrowed by `Closed` and an open one are read the same way, because a value has the
-fields its set gives it and no others ([Saying a struct has no other
-fields](../structs/saying-a-struct-has-no-other-fields.md)): reading a name that some value
-of its set does not have is refused in both.
+## Walking the fields
 
-## Choosing fields by a walk
+`s.fields` is walked as any value with entries is, as `[name, value]` pairs: the names that
+are numbers first, in order, then the others in alphabetical order ([Structs](../for/structs.md)):
 
-Since the name can be a walked value, a struct can be made by choosing another's fields by
-name:
+```graph
+names: [k for [k, _] in point.fields];      // ["x", "y"]
+total: [v for [_, v] in point.fields].sum;  // 7
+```
+
+A struct itself is not walked, since it has no entries unless it writes some: `for [k, v] in
+point` does not build (`E-NO-ENTRIES`), and its help is `for [k, v] in s.fields`.
+
+## Rules over field names
+
+A rule written after `fields`, in braces, is a rule over the braces' field names: `fields[k:
+S]: T` says every field whose name is in `S` is a `T` ([Rules](../for/rules.md)).
+
+```graph
+Budget: { limit: Int, fields[k: r".*_cost"]: Int: <= limit };
+
+trip: Budget: { limit: 100, hotel_cost: 80, food_cost: 30 };  // fine
+```
+
+That is how the prelude's `Closed` says a struct has no fields but its own ([Saying a struct
+has no other fields](../structs/saying-a-struct-has-no-other-fields.md)), and how the HTML
+library's `GlobalAttributes` says what each attribute every element takes is ([HTML as
+values](../page/html-as-values.md)). Written without `fields`, `Budget[k: …]: …` is a rule
+over `Budget`'s entries, and `self[k: …]: …` in braces one over the braces' entries: neither
+says anything of a field.
+
+## Fields written by a walk
+
+`fields[k for p in xs]: v` in braces writes a field for each member walked, so a struct can be
+made by choosing another's fields by name:
 
 ```graph
 Point: { x: Int32, y: Int32, z: Int32 };
-flat:  { p: Point, value[n for n in in ["x", "z"]]: p[n] };  // { x: …, z: … }
+p:     Point: { x: 1, y: 2, z: 3 };
+flat:  { fields[n for n in in ["x", "z"]]: p.fields[n] };  // { x: 1, z: 3 }
 ```
 
-And a table of names can say which field each entry reads. Here each operator of a small
-syntax table reads the field its row names (an operator is a field, `add` or `mul`, of the
-values on either side, [Operators](../operators/README.md)):
+`flat.x` is read with `.`, as any field. (A walk in a key whose values are whole sets, such as
+`fields[axis for axis in ["x", "y", "z"]]: F64`, is not built yet: write it as a rule over the
+names, `fields[k: "x" | "y" | "z"]: F64`; [Built, with limits](../limits/built-with-limits.md).)
+
+And a table of names can say which field each entry reads. Here each direction reads the field
+of `p` its row names:
 
 ```graph
-Binary: { left: Number, right: Number };
-binary_ops[k for [k, v] in [["+", "add"], ["*", "mul"]]]: v;
-binary[op for [op, f] in binary_ops]: {
-    ..Binary,
-    value: ((left[f] | right[f]): { left, right }).value,
-};
-three: (binary["+"]: { left: 1, right: 2 }).value;  // 3
-six:   (binary["*"]: { left: 2, right: 3 }).value;  // 6
+axes[k for [k, v] in [["across", "x"], ["up", "z"]]]: v;
+along[d for [d, f] in axes]: p.fields[f];
+
+up: along["up"] or 0;  // 3
 ```
 
-`binary` has the fields `"+"` and `"*"`, which only brackets can read.
+`axes` and `along` have entries, read with brackets; the names `axes` holds choose fields of
+`p`. Each `f` the walk gives is `"x"` or `"z"`, fields `p` has, so `p.fields[f]` is never
+`None`.
 
 ## In Rust
 
-A name known when compiling leaves nothing: `p["y"]` is `p.y`. A name chosen while the
+A name known when compiling leaves nothing: `p.fields["y"]` is `p.y`. A name chosen while the
 program runs, from some texts, is a `match` on the text:
 
 ```graph
 Point: { x: Int32, y: Int32, z: Int32 };
-pick:  { k: "x" | "y" | "z", p: Point, v: p[k] };
+pick:  { k: "x" | "y" | "z", p: Point, v: p.fields[k] };
 pick.build.visible: true;
 ```
 
@@ -118,8 +149,9 @@ pub fn v(&self) -> i32 {
 }
 ```
 
-A field chosen by a walk is a plain field of the struct Rust is given (`flat` above is a
-struct with `x` and `z`). A name that is a number is not a Rust name, so the field `0` of a
-known struct is `_0` in Rust, and `words[k]` with `k: 0 | 1 | 2` is a choice on `k`. A map from Rust is read with `get`, which is one `get` of its
-`HashMap`: `prices.get(&item).copied().unwrap_or(-1)` for
-`match (get: { from: prices, at: item }).value { Missing => -1, c => c }`.
+A field written by a walk is a plain field of the struct Rust is given (`flat` above is a
+struct with `x` and `z`).
+
+A map Rust gives is a value with entries, not fields, and is read with brackets: `prices[item]
+or -1` is one `get` of its `HashMap`, `prices.get(&item).copied().unwrap_or(-1)`
+([Values that may be missing, maps and sets](../library/values-that-may-be-missing.md)).

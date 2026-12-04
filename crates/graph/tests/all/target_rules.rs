@@ -474,7 +474,7 @@ mod one_pass {
         till: {
             price: match menu.at {
                 NotUnique => -2,
-                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+                found     => found[item] or -1,
             },
         };
         till.build.visible: true;
@@ -493,7 +493,7 @@ fn a_map_and_whether_its_names_are_unique_are_made_in_one_pass() {
         till: {
             price: match menu.at {
                 NotUnique => -2,
-                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+                found     => found[item] or -1,
             },
         }; till.build.visible: true;"#,
     );
@@ -702,7 +702,7 @@ mod field_names {
         till: {
             price: match menu.at {
                 NotUnique => -2,
-                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+                found     => found[item] or -1,
             },
         };
         till.build.visible: true;
@@ -722,7 +722,7 @@ fn a_step_is_named_for_the_field_it_is() {
         till: {
             price: match menu.at {
                 NotUnique => -2,
-                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+                found     => found[item] or -1,
             },
         }; till.build.visible: true;"#,
     );
@@ -748,7 +748,7 @@ mod slices {
         menu:  OrderedMap: { pairs: items };
         till: { price: match menu.at {
             NotUnique => -2,
-            found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+            found     => found[item] or -1,
         } };
         till.build.visible: true;
         Users: { ids: [Int32; _], ids.is_unique: true, count: ids.len };
@@ -766,7 +766,7 @@ fn a_step_takes_the_slice_and_a_store_walks_itself() {
         menu:  OrderedMap: { pairs: items };
         till: { price: match menu.at {
             NotUnique => -2,
-            found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+            found     => found[item] or -1,
         } };
         till.build.visible: true;
         Users: { ids: [Int32; _], ids.is_unique: true, count: ids.len }; Users.build.visible: true;"#,
@@ -1032,7 +1032,7 @@ mod priced {
         Priced: {
             prices: Prices,
             at: Str,
-            found: match (get: { from: prices, at }).value { Missing => -1, v => v },
+            found: prices[at] or -1,
         };
         Priced.build.visible: true;
     }
@@ -1043,7 +1043,7 @@ const PRICED: &str = r#"
     Priced: {
         prices: Prices,
         at: Str,
-        found: match (get: { from: prices, at }).value { Missing => -1, v => v },
+        found: prices[at] or -1,
     };
     Priced.build.visible: true;
 "#;

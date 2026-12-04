@@ -119,7 +119,7 @@ fn order_agrees_with_the_evaluator() {
                 Shape::Circle(c) => format!("Circle: {{ r: {} }}", graph::graph_std::text::repr_f64(c.r)),
                 Shape::Square(s) => format!("Square: {{ side: {} }}", graph::graph_std::text::repr_f64(s.side)),
             },
-            prices.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join(", "),
+            prices.iter().map(|(k, v)| format!("self[{k:?}]: {v}")).collect::<Vec<_>>().join(", "),
             items.iter().map(|(n, q)| format!("{{ name: {n:?}, qty: {q} }}")).collect::<Vec<_>>().join(", "),
         );
         let src = format!("{}{facts}", program("order"));

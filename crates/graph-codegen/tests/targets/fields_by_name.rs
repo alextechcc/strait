@@ -1,25 +1,25 @@
-//! Target for reading a field by its name (book, Data structures: "Reading a field by its
-//! name"):
+//! Target for reading a field by a name worked out and an entry of a map (book, Data
+//! structures: "Reading a field by its name"; OPEN_QUESTIONS 159):
 //!
 //! ```text
 //! Point:  { x: Int32, y: Int32, z: Int32 };
-//! Prices: { k: Int32 for k in Str };
+//! Prices[k: Str]: Int32;
 //! pick: {
 //!     k: "x" | "y" | "z",
 //!     p: Point,
-//!     v: p[k],
-//!     w: p["y"],
-//!     flat: { n: p[n] for n in in ["x", "z"] },
+//!     v: p.fields[k],
+//!     w: p.fields["y"],
+//!     flat: { fields[n for n in ["x", "z"]]: p.fields[n] },
 //!     prices: Prices,
 //!     item: Str,
-//!     price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
+//!     price: prices[item] or -1,
 //! };
 //! pick.build.visible: true;
 //! ```
 //!
 //! A name known when compiling is the field (`w` is `p.y`); a name chosen as the program
-//! runs from some texts is a `match` on the text; fields chosen by a walk are a plain struct
-//! of those fields. A map is read with `get`: one `HashMap::get`.
+//! runs from some texts is a `match` on the text; fields written by a walk are a plain struct
+//! of those fields. A map's entry is read with `or`: one `HashMap::get`.
 
 use core::cell::OnceCell;
 use core::convert::Infallible;

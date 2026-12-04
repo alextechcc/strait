@@ -1,13 +1,15 @@
 // ------------------------------------------------------------------ structs (prelude/structs.graph)
 
 // What every struct has (`self`), comparing structs, a struct that has only the
-// fields it says (`Closed`), and comparing and reading any two values (`same`, `get`).
+// fields it says (`Closed`), and comparing any two values (`same`).
 
-// A struct's members are walked with `for`, as a list's are: each is a `[name, value]`
-// pair, names that are numbers first, in order, then the others alphabetically, operators
-// included. Nothing is provided for it: `for [k, v] in s` is how a struct is read whole.
+// A struct has fields, read with `.`, and the entries it writes, read with brackets; the two
+// never meet (OPEN_QUESTIONS 159). `for [k, v] in s` walks its entries; its fields are walked
+// through `s.fields`, the struct's fields seen as entries, the one member the core gives every
+// struct: each a `[name, value]` pair, names that are numbers first, in order, then the others
+// alphabetically.
 //
-//     [k for [k, _] in { b: 2, a: 1 }]   gives ["a", "b"]
+//     [k for [k, _] in { b: 2, a: 1 }.fields]   gives ["a", "b"]
 
 // The names that back the language's notation (sections 9 and 10): the holes of `format`
 // and the suffix of a literal. A field of one of these names is behaviour; every other field
@@ -25,15 +27,15 @@ notation: in ["repr", "display", "suffix"];
 // Every struct has a member `self`, the struct itself (OPEN_QUESTIONS 149): the pattern `s:
 // {}` begins the path, and `s` stands for each struct, as a rule key's name stands for each
 // key. Inside a struct's braces `self` is a name, as its other fields are, and `^self` is the
-// struct one out. A walk leaves it out, with whatever else every struct has (OPEN_QUESTIONS
-// 150, revised): `for [k, v] in s` lists the members `s` has beyond those of `{}`, so a struct
-// read as a map is walked as it is, and what follows every value never meets `self`.
+// struct one out. `s.fields` leaves it out, with whatever else every struct has (`fields`
+// itself; OPEN_QUESTIONS 150, 159): it lists the fields `s` has beyond those of `{}`, so what
+// follows every value never meets `self`. No entry is a field, so no key reaches it.
 (s: {}).self: s;
 
 // What every struct has, written out: a walk of `{}` lists nothing (a walk leaves out what
 // every struct has), and a text with holes needs the names (the parsers write such a name in a
 // hole with one `^` more; a test checks the parser's list agrees with this one).
-/// The names of the members every struct has (`self`), which a walk leaves out.
+/// The names of the members every struct has (`self`), which `s.fields` leaves out.
 ///
 /// ```
 /// every_struct
@@ -42,8 +44,8 @@ every_struct: ["self"];
 
 // A struct is compared where a rule of `operators.eq` is about it (section 9). These two
 // say how, for a rule to read: their members at a pair of structs compare the structs' data
-// fields one by one, in the order a `for` walks them (OPEN_QUESTIONS 146). A walk lists every
-// member but what every struct has; data leaves out notation and `build` too, here.
+// fields one by one, in the order a `for` walks them (OPEN_QUESTIONS 146). `s.fields` lists
+// every field but what every struct has; data leaves out notation and `build` too, here.
 /// Whether two structs' data fields are equal, one by one, in the order a `for` walks them:
 /// the member at a pair, `{ left, right }`, for a rule of `operators.eq` to read.
 ///
@@ -54,8 +56,8 @@ every_struct: ["self"];
 /// (P: { x: 1, y: 2 }) is Equatable
 /// ```
 equal_by_fields[pair: { left: {}, right: {} }]:
-    [[k, v] for [k, v] in pair.left for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }]
-    == [[k, v] for [k, v] in pair.right for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }];
+    [[k, v] for [k, v] in pair.left.fields for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }]
+    == [[k, v] for [k, v] in pair.right.fields for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }];
 
 /// Which of two structs comes first, by their data fields one by one, in the order a `for`
 /// walks them: the first field that differs decides. The member at a pair, for a rule of
@@ -68,21 +70,21 @@ equal_by_fields[pair: { left: {}, right: {} }]:
 /// (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 })
 /// ```
 ordered_by_fields[pair: { left: {}, right: {} }]: order[{
-    a: [[k, v] for [k, v] in pair.left for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
-    b: [[k, v] for [k, v] in pair.right for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
+    a: [[k, v] for [k, v] in pair.left.fields for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
+    b: [[k, v] for [k, v] in pair.right.fields for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
 }];
 
 // A struct says what is known about its fields, and nothing about any others (book,
 // "Structs say what is known"). One that says all of its fields is narrowed by a rule over
-// every name: a field whose name is not one of its own is `never`, so it cannot be given.
-// The names are read from the struct given, so they are written once: the member at a
-// struct is it narrowed by a rule over every name. Nothing here is provided: a walk, a rule
-// over names and a `match`.
-/// The struct `fields` with no fields but its own: narrowed by a rule that a member whose
-/// name is not one of the names `fields` writes (computed ones too), nor what every struct has
-/// (`self`), is `never`. A field
-/// given that `fields` does not write is refused where it is given, with the nearest of those
-/// names; reading one is an error, as for any field that is not there.
+// every field name: a field whose name is not one of its own is `never`, so it cannot be
+// given. The names are read from the struct given, so they are written once: the member at a
+// struct is it narrowed by a rule over every field name. Nothing here is provided but
+// `fields`: a walk of the fields, a rule over field names and a `match`.
+/// The struct `shape` with no fields but its own: narrowed by a rule that a field whose name
+/// is not one of the names `shape` writes (computed ones too), nor what every struct has
+/// (`self`), is `never`. A field given that `shape` does not write is refused where it is
+/// given, with the nearest of those names; reading one is an error, as for any field that is
+/// not there.
 ///
 /// ```
 /// Point: Closed[{ x: Int32, y: Int32 }];
@@ -90,8 +92,8 @@ ordered_by_fields[pair: { left: {}, right: {} }]: order[{
 /// p.y
 /// ({ x: 1, y: 2, z: 3 }) is Point
 /// ```
-Closed[fields: {}]: match [..[n for [n, _] in fields], ..every_struct] {
-    names => fields: { self[k: Str]: match k { in names => _, _ => never } },
+Closed[shape: {}]: match [..[n for [n, _] in shape.fields], ..every_struct] {
+    names => shape: { fields[k: Str]: match k { in names => _, _ => never } },
 };
 
 // ------------------------------------------------------------------ more than one value
@@ -121,8 +123,8 @@ same: { a: _, b: _, value: match [a, b] {
     },
     other => match [a, b] {
         [_: {}, _: {}] => (same: {
-            a: [[k, v] for [k, v] in ^a for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
-            b: [[k, v] for [k, v] in ^b for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
+            a: [[k, v] for [k, v] in ^a.fields for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
+            b: [[k, v] for [k, v] in ^b.fields for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
         }).value,
         // an id is the same only as itself; two values of different kinds are not the same
         pair => match a {
@@ -130,16 +132,4 @@ same: { a: _, b: _, value: match [a, b] {
             one => a == b,
         },
     },
-} };
-
-// `get`: the field of `from` named `at`, or `Missing`.
-/// The field of `from` named `at`, or `Missing`.
-///
-/// ```
-/// (get: { from: { a: 1 }, at: "a" }).value
-/// (get: { from: { a: 1 }, at: "b" }).value
-/// ```
-get: { from: {}, at: _, value: match [p for [== at, p] in from] {
-    []        => Missing,
-    [v, ..]  => v,
 } };

@@ -178,7 +178,7 @@ postlude: {
     /// unless it says so.
     visible: {
         build: {},
-        value: match "visible" is in [k for [k, _] in build] {
+        value: match "visible" is in [k for [k, _] in build.fields] {
             true  => build.visible,
             false => false,
         },
@@ -187,7 +187,7 @@ postlude: {
     /// one; else `None`, and the compiler chooses.
     rust: {
         build: {},
-        value: match "rust" is in [k for [k, _] in build] {
+        value: match "rust" is in [k for [k, _] in build.fields] {
             true  => match build.rust { t: Str => t, _ => None },
             false => None,
         },
@@ -202,7 +202,7 @@ postlude: {
     /// is one value, so for it the pass chooses.)
     keeping: {
         build: {},
-        asked: match "memoize" is in [k for [k, _] in build] {
+        asked: match "memoize" is in [k for [k, _] in build.fields] {
             true  => match build.memoize { k: Memoized => k, k: Recomputed => k, _ => None },
             false => None,
         },
@@ -227,7 +227,7 @@ postlude: {
             <= 1 => Recomputed,
             _    => LRU: { capacity: 65536 },
         },
-        value: match "memoize" is in [k for [k, _] in build] {
+        value: match "memoize" is in [k for [k, _] in build.fields] {
             true  => match build.memoize { k: Memoization => k, _ => chosen },
             false => chosen,
         },
@@ -248,7 +248,7 @@ postlude: {
     folds: {
         build: {},
         reads: RuleReads,
-        said: match "memoize" is in [k for [k, _] in build] {
+        said: match "memoize" is in [k for [k, _] in build.fields] {
             true  => match build.memoize { _: Memoized => true, _: Recomputed => true, _: LRU => true, _ => false },
             false => false,
         },
@@ -303,7 +303,7 @@ postlude: {
         sums_floats: Bool,
         said: (switch: { name: "parallel" }).said,
         on: match said { false => false, _ => true },
-        asked: match "parallel" is in [k for [k, _] in build] {
+        asked: match "parallel" is in [k for [k, _] in build.fields] {
             true  => match build.parallel { p: Parallelism => p, _ => None },
             false => None,
         },
@@ -332,7 +332,7 @@ postlude: {
     /// The program's mode (`mode: Release;` among its statements, a `CompilerMode`), or
     /// `None` when it says none (or its own `mode` is something else): then each pass
     /// chooses, as in `Release`.
-    mode: match "mode" is in [k for [k, _] in main] {
+    mode: match "mode" is in [k for [k, _] in main.fields] {
         true  => match main.mode { m: CompilerMode => m, _ => None },
         false => None,
     },
@@ -344,9 +344,8 @@ postlude: {
     passes: ["kept", "parallel", "inlining", "folds"],
     /// The names the program's `passes` says that are no pass: a program that says one does
     /// not build (`E-SETTING`).
-    unknown_passes: match "passes" is in [k for [k, _] in main] {
-        // (a walk lists what every struct has too, `self`: no pass)
-        true  => [k for [k, false] in [[k, k is in passes or k is in every_struct] for [k, _] in main.passes]],
+    unknown_passes: match "passes" is in [k for [k, _] in main.fields] {
+        true  => [k for [k, false] in [[k, k is in passes] for [k, _] in main.passes.fields]],
         false => [],
     },
     /// What the program says of the pass `name`: `said`, its field of the program's `passes`
@@ -354,8 +353,9 @@ postlude: {
     /// says none; `on`, whether the pass takes what it may: what is said, else not in `Debug`.
     switch: {
         name: Str,
-        said: match "passes" is in [k for [k, _] in main] {
-            true  => (get: { from: main.passes, at: name }).value,
+        said: match "passes" is in [k for [k, _] in main.fields] {
+            // (a `match`, not `or`: a switch may be `false`, which `or` reads as a Bool)
+            true  => match main.passes.fields[name] { None => Missing, x => x },
             false => Missing,
         },
         on: match [said, postlude.mode] {
@@ -431,11 +431,11 @@ postlude: {
     /// keeping more steps would change what it is. The evaluator's runtime is the program's
     /// meaning, so `mode` and `passes` do not change it.
     past: {
-        fields: [PastField; _],
+        facts: [PastField; _],
         value: {
-            fields: [
-                ..[f.name for f: { copies: false, written: false, alone: false, read: true } in ^fields],
-                ..[f.name for f: { copies: false, written: false, alone: false, read: false, reads_copies: true } in ^fields],
+            kept: [
+                ..[f.name for f: { copies: false, written: false, alone: false, read: true } in facts],
+                ..[f.name for f: { copies: false, written: false, alone: false, read: false, reads_copies: true } in facts],
             ],
             steps: 2,
         },

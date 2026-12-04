@@ -20,8 +20,35 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 ### Queued (in this order)
 - **Build 159, phase 2:** lists as `{ len, self[i: Nat: < len]: _, first, rest: self[1..] }`;
   `Cons`/`Empty` go; slices are views. Page: https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe
-1. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
-   the reactive page.
+  What phase 1 (branch `entries`) found that phase 2 needs:
+  - entries are kept as members under names no field has (`["k"]`, `[3]`: `entries.rs`,
+    `graph_syntax::book::entry_key`); a list's positions are still `Cons`/`Empty`'s `rest`
+    chain, read by `index_held`'s list path. Rebuilt on entries, a list's `xs[i]` goes through
+    `read_entry` like any other value, and `struct_is_list` (which decides positions against
+    entries in `read_entry`, `walk_order`, `struct_walk`) goes.
+  - a walk of a list gives members, of anything else `[key, value]` pairs: `walk_order` splits
+    by `struct_is_list`; with lists on entries the split is "keys `0..len`, in order, the
+    members alone", which must be said once for both.
+  - `same` compares fields only (OPEN_QUESTIONS 161): a list on entries needs its entries
+    compared, so 161 has to be settled with it.
+  - an entry written by a walk is at a text or a number only; a struct or a tag as the key of
+    a walk-written entry is `E-UNSUPPORTED` (`eval_struct_for`). Rules take any key.
+  - a walk in a key whose values are sets (`fields[a for a in ["x", "y"]]: Int`) gives values
+    not known yet (symbols), not sets, so `P: { fields[…]: Int }; P: { x: 1 }` has no value;
+    the same was true of `self[…]` before 159. A rule over field names is the way meanwhile.
+  - a walk in a key inside braces (`{ src: p, fields[n for n in …]: src.fields[n] }`, and the
+    same with `self[…]`) is worked out in the scope around the braces, so its value does not
+    see the braces' own fields; `self: f"…"` does (`Group::around`). Not decided whether it
+    should; the book's examples read a name from outside.
+  - a rule read as a set of maps (`Prices[k: Str]: Int32`, a field `prices: Prices` nobody
+    gives) answers `prices["fig"]` with `Int32`, not `Int32 | None`: a rule writes an entry at
+    every key of its set, while the Rust a map from Rust lowers to answers `None`. The page's
+    "a set of maps is a rule" needs the two told apart; `db[who for [who, name] in [[Str,
+    Str]; _]]: name` (the maps a walk of pairs gives) is what the reactive page uses meanwhile.
+  - codegen: a struct whose entries reach Rust as fields (a record with `self[…]` entries and
+    values from Rust) names its members `["k"]`; only `x_attrs` (page.rs) decodes them so far.
+1. **The anonymous walk gives `NotUnique` (155, (b) taken)**: built on `entries` (the braces
+   are `NotUnique`); left: put the `self` form back in the reactive page.
 2. **The page compiled to Rust keeps one of two names for an id** (a silent failure; the
    "only where unique" test is lost between `db` and the outputs) — see "`{ self[k for …]: v }`".
 3. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's

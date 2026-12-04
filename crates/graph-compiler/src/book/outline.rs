@@ -997,7 +997,7 @@ mod tests {
         for t in ["Equivalence", "Ring", "OrderedField"] {
             assert_eq!(g(t), Group::Interface, "{t}");
         }
-        for t in ["join", "split", "format", "same", "get", "order", "inserted", "run", "replace"] {
+        for t in ["join", "split", "format", "same", "order", "inserted", "run", "replace"] {
             assert_eq!(g(t), Group::Operation, "{t}");
         }
         for t in ["None", "Less", "Missing"] {

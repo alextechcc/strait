@@ -7,7 +7,7 @@
 //! save.html
 //! ```
 //!
-//! Without this file the same attributes go in `x_attrs` (`x_attrs: { hx_post: "/save" }`),
+//! Without this file the same attributes go in `x_attrs` (`x_attrs["hx-post"]: "/save"`),
 //! where nothing checks them. `hx-on` is not added: it is a script run in the browser, and an
 //! element takes the browser's events its `match event` names (OPEN_QUESTIONS 133).
 

@@ -12,12 +12,12 @@
 //! ## The inputs
 //!
 //! Each says what it is, no more and no less. A user's id is a `UserId`; the users are a
-//! struct whose fields are the ids, each holding that user's name, and a struct has each
-//! field once, so no id can be there twice.
+//! value whose entries are at the ids, each holding that user's name, and a value has one
+//! entry at a key, so no id can be there twice.
 //!
 //! A comment's author and the user looked at are not any `UserId`: each is one of the ids
 //! there are. `[k for [k, _] in users]` is the list of the users' ids (a walk of `users`
-//! gives `self` too), and `in` that list is the set of its members (book: library, "A set that
+//! gives its entries, never a field), and `in` that list is the set of its members (book: library, "A set that
 //! depends on an input"). The set is known once `users` is given, and changes with it: an
 //! id nobody has is refused, naming the id and the set, and the editors offer the ids there
 //! are.
@@ -26,7 +26,7 @@
 UserId: Str: r"u[0-9]+";
 /// A user's name: not empty.
 UserName: Str: != "";
-/// Every user: a name by id (a field per id, so each id once).
+/// Every user: a name by id (an entry per id, so each id once).
 users[who for [who, name] in [[UserId, UserName]; _]]: name;
 users: {};
 /// Each comment: its author, one of the users' ids, and the words.
@@ -48,7 +48,8 @@ include "../../graph-html/html.graph";
 //! A user's name, looked up in the database by id. `db` is given once, near the top of the
 //! page; `user_id` is given where the name is shown. A component is the element it narrows
 //! (a `UserProfile` is a `Span`), so it goes wherever an element goes; its own fields (`db`,
-//! `user_id`) are no attributes HTML knows, and are never written out. `get` may find nothing, so an id
+//! `user_id`) are no attributes HTML knows, and are never written out. `db` may have no entry at
+//! the id, so an id
 //! nobody has is shown as it is, marked missing (here every id shown is one of the users'
 //! ids, but the component does not know where its `user_id` comes from).
 
@@ -56,7 +57,7 @@ include "../../graph-html/html.graph";
 UserProfile: Span: {
     db:      {},
     user_id: Str,
-    user:    (get: { from: db, at: user_id }).value,
+    user:    db[user_id] or Missing,
     shown:   match user { Missing => user_id, name => name },
     class:   match user { Missing => "user missing", _ => "user" },
     inner:   shown,

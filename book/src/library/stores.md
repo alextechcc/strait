@@ -45,7 +45,7 @@ The library's stores:
 | Set | Store | What is quick |
 | --- | --- | --- |
 | `List` | a `Vec` | `len`, `xs[i]`, parts of a list |
-| maps | a `HashMap` | `get`, and making one from pairs |
+| maps | a `HashMap` | `m[k]`, and making one from pairs |
 | sets made from a list | a `HashSet` | whether a value is in it, `len` |
 | `Str` | a `String` | a text as a list of characters, without copying |
 

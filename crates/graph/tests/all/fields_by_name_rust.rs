@@ -1,7 +1,7 @@
-//! A field read by its name (book: Data structures, "Reading a field by its name") in the
-//! Rust `graph!` writes: a name known when compiling is the field, a name chosen as the
-//! program runs a `match` on the text, fields chosen by a walk a plain struct; and the same
-//! answers as the evaluator. The hand-written target is
+//! A field read by a name worked out, `p.fields[k]` (book: Data structures, "Reading a field by
+//! its name"), in the Rust `graph!` writes: a name known when compiling is the field, a name
+//! chosen as the program runs a `match` on the text, fields written by a walk a plain struct;
+//! and the same answers as the evaluator. The hand-written target is
 //! `crates/graph-codegen/tests/targets/fields_by_name.rs`.
 
 use crate::book_support as book_support;
@@ -21,12 +21,12 @@ const PICK: &str = r#"
     pick: {
         k: "x" | "y" | "z",
         p: Point,
-        v: p[k],
-        w: p["y"],
-        flat[n for n in in ["x", "z"]]: p[n],
+        v: p.fields[k],
+        w: p.fields["y"],
+        flat: { fields[n for n in ["x", "z"]]: p.fields[n] },
         prices: Prices,
         item: Str,
-        price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
+        price: prices[item] or -1,
     };
 "#;
 
@@ -37,12 +37,12 @@ mod pick {
         pick: {
             k: "x" | "y" | "z",
             p: Point,
-            v: p[k],
-            w: p["y"],
-            flat[n for n in in ["x", "z"]]: p[n],
+            v: p.fields[k],
+            w: p.fields["y"],
+            flat: { fields[n for n in ["x", "z"]]: p.fields[n] },
             prices: Prices,
             item: Str,
-            price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
+            price: prices[item] or -1,
         };
         pick.build.visible: true;
     }
@@ -90,35 +90,35 @@ fn the_evaluator_and_rust_agree() {
     assert!(K::new("q".into()).is_err());
 }
 
-/// A struct whose names are numbers (book: "a struct whose names are numbers (`{ i: n for
-/// [i, n] in pairs }`) is read by them the same way"): shown, walked, read by `s[k]` and by
-/// `get`, in the evaluator and in Rust alike.
+/// A value whose entries are at numbers (`words[i for [i, w] in pairs]: w`): shown, walked,
+/// read by `s[k]` and by `s[k] or d`, in the evaluator and in Rust alike.
 const NUMBERED: &str = r#"
     words[i for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]]]: w;
-    say: { k: 0 | 1 | 2, word: words[k], got: (get: { from: words, at: k }).value, all: words };
+    say: { k: 0 | 1 | 2, word: words[k], got: words[k] or Missing, all: words };
 "#;
 
 mod numbered {
     graph::graph! {
         words[i for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]]]: w;
-        say: { k: 0 | 1 | 2, word: words[k], got: (get: { from: words, at: k }).value, all: words };
+        say: { k: 0 | 1 | 2, word: words[k], got: words[k] or Missing, all: words };
         say.build.visible: true;
     }
 }
 
 #[test]
 fn a_struct_whose_names_are_numbers_is_read_by_them() {
-    shows(NUMBERED, "words", "{ 0: \"zero\", 1: \"one\", 2: \"two\" }");
+    shows(NUMBERED, "words", "{ self[0]: \"zero\", self[1]: \"one\", self[2]: \"two\" }");
     shows(&format!("{NUMBERED} v: words[1];"), "v", "\"one\"");
-    shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 2 }}).value;"), "v", "\"two\"");
-    shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 7 }}).value;"), "v", "Missing");
+    shows(&format!("{NUMBERED} v: words[2] or Missing;"), "v", "\"two\"");
+    shows(&format!("{NUMBERED} v: words[7] or Missing;"), "v", "Missing");
     shows(&format!("{NUMBERED} v: [k for [k, _] in words];"), "v", "[0, 1, 2]");
     use numbered::*;
     for k in 0..3 {
         let s = Say::new(SayInputs { k: K::new(k).unwrap() });
         let want = value(&format!("{NUMBERED} v: words[{k}];"), "v");
         assert_eq!(format!("{:?}", s.word()), want, "{k}");
-        assert_eq!(s.got(), &SayGot::Value(want.trim_matches('"').to_string()));
+        // (`words[k]` with `k` one of its keys has no `None`: `or Missing` leaves the word)
+        assert_eq!(format!("{:?}", s.got()), want, "{k}");
         assert_eq!([s.all()._0, s.all()._1, s.all()._2], ["zero", "one", "two"]);
     }
 }

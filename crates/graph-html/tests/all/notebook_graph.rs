@@ -93,7 +93,7 @@ fn markdown_and_svg_say_their_type() {
     assert_eq!(show_in(NOTEBOOK, src, "[note.content_type, note.value]"), "[\"text/markdown\", \"**3** readings\"]");
     // a drawing made of the HTML library's elements
     let both = format!("{HTML}\n{NOTEBOOK}");
-    let src = "dot: SvgImage: { value: (Svg: { x_attrs: { viewBox: \"0 0 10 10\" }, inner: Circle: { x_attrs: { cx: 5, cy: 5, r: 4 } } }).html };";
+    let src = "dot: SvgImage: { value: (Svg: { x_attrs[\"viewBox\"]: \"0 0 10 10\", inner: Circle: { x_attrs[\"cx\"]: 5, x_attrs[\"cy\"]: 5, x_attrs[\"r\"]: 4 } }).html };";
     assert_eq!(
         show_in(&both, src, "[dot.content_type, dot.value]"),
         "[\"image/svg+xml\", \"<svg viewBox=\\\"0 0 10 10\\\"><circle cx=\\\"5\\\" cy=\\\"5\\\" r=\\\"4\\\"></circle></svg>\"]"
@@ -108,7 +108,7 @@ fn the_books_sign_in_card() {
     let src = "sign_in: { ..Card, heading: \"Sign in\", content: [\n\
                { ..TextInput, name: \"email\", words: \"Email\", kind: \"email\" },\n\
                { ..Alert, color: \"warning\", inner: \"Caps lock is on\" },\n\
-               ], actions: [{ ..Btn, color: \"primary\", inner: \"Go\", x_attrs: { hx_post: \"/login\" } }] };";
+               ], actions: [{ ..Btn, color: \"primary\", inner: \"Go\", x_attrs[\"hx_post\"]: \"/login\" }] };";
     let out = show_in(HTML, src, "sign_in.html");
     assert!(out.contains("card-title") && out.contains("alert alert-warning") && out.contains("hx-post=\\\"/login\\\""), "{out}");
 }

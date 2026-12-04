@@ -35,7 +35,7 @@ field is to Rust follows from the struct itself:
   constants of the struct that runs it (`Pace::SPEED_UNIT`), read with getters too, and a
   field Rust gave is not given back. What no listed field needs is not worked out: to read
   only `speed.amount`, list `amount: speed.amount` instead of `speed`.
-- **Sources** are fields with no fields known that are read with `get`: a lookup by name
+- **Sources** are fields with no entries known that are read with brackets: a lookup by key
   that Rust fills when asked, with `provide_…(…)`.
 
 ```graph
@@ -76,8 +76,8 @@ assert_eq!(g.to_outputs(), OutOutputs { a: 6, b: 9 });
 structs Rust sees that read the same `n` are two Rust structs, each with its own `n`; a
 struct type both output, or a type of a set both read, is written once for both.
 
-A source is asked for the names the program reads with `get`, and `get` gives `Missing`
-until Rust has provided that one.
+A source is asked for the keys the program reads with brackets, and a read gives `None`
+until Rust has provided that one, so it is given a default with `or` (`prices[item] or -1`).
 
 What a struct tests is what no single value can know: a condition over its inputs
 (`lo <= hi`), a computed field that would be empty for these inputs (`small: Int8: n`), or

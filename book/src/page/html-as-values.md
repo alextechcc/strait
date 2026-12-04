@@ -42,13 +42,13 @@ Br:   VoidElement: { element: "br" };
   attribute that is `true` is written alone (`disabled`), one that is `false` is left out,
   a number is written as it is, and a list of class names (`class: ["btn", "w-full"]`) with a
   space between each two (an empty one left out).
-- **The attributes HTML names by a pattern are a rule** ([Rules](../for/rules.md)):
-  `PatternAttributes` says every `data_…` field of an element is a text, and every `aria_…`
+- **The attributes HTML names by a pattern are a rule over field names** ([Rules](../for/rules.md)):
+  `PatternAttributes: { fields[k: PatternName]: … }` says every `data_…` field of an element is a text, and every `aria_…`
   field is in the set ARIA gives it (`aria_hidden: Bool`, `aria_live: "off" | "polite" |
   "assertive"`, `aria_level: Int`), else a text. An ARIA `Bool` is written as a text
   (`aria-hidden="true"`). A quoted name (`"data-row": "4"`) is written as it is spelt.
-- **Attributes no library knows go in `x_attrs`**: `Button: { x_attrs: { "my-flag": "on" } }`
-  is `<button my-flag="on">`. A library adds its own attributes to the table, so they stand at
+- **Attributes no library knows are entries of `x_attrs`**, keyed by their names: `Button: {
+  x_attrs["my-flag"]: "on" }` is `<button my-flag="on">`. A library adds its own attributes to the table, so they stand at
   the top level and are checked: with `include "htmx.graph";`, `Button: { hx_post: "/save" }`
   is `<button hx-post="/save">`, and `hx_swap: "morf"` does not build.
 - **No attribute runs a script.** HTML's event handler attributes (`onclick`, `oninput`) are
@@ -97,7 +97,7 @@ is_attribute: {
     field:   Str,
     value: match field {
         PatternName => true,
-        known: in attribute_names => match html_attributes[known] {
+        known: in attribute_names => match html_attributes.fields[known] {
             { on: tags } => element is in tags,
             _            => true,
         },
@@ -161,12 +161,13 @@ tags, with holes for its name, its attributes and what is inside it. (An `f"…"
 ```graph
 Element: Html: {
     element: Str,
-    self:    f"<{element}{(attrs_of: { el: ^self, element }).attrs}>{[inside for [\"inner\", inside] in self]}</{element}>",
+    self:    f"<{element}{(attrs_of: { el: ^self, element }).attrs}>{[inside for [\"inner\", inside] in self.fields]}</{element}>",
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes: GlobalAttributes: AddedAttributes;
 ```
 
-The three rules it is narrowed by give its attributes their sets: `PatternAttributes` those
+The three rules over field names it is narrowed by (each written `fields[k: …]: …`) give its
+attributes their sets: `PatternAttributes` those
 HTML names by a pattern, `GlobalAttributes` those of every element, and `AddedAttributes`
 those a library adds; an element with attributes of its own is narrowed by its rule as well
 (`Input: InputAttributes;`).
@@ -177,11 +178,12 @@ attributes.) So an element's `html` is made from what is inside it, each child w
 attributes are whatever fields a program gave the element, so its definition cannot name
 them. It reads the element instead: `self` is the element being written out, with every field
 it was given later ([The whole value: `self`](../names/naming-the-value.md)), and `attrs_of` walks it (`^self` in the braces
-given to `attrs_of`, whose own `self` is that struct). What the braces say of `self` they say
+given to `attrs_of`, whose own `self` is that struct), `for [field, given] in el.fields`. What the braces say of `self` they say
 of the element: it is the text with holes. A walk reads
 the names, and a value only where it is used, so the element's own `values` and `html`, which
 are being worked out, are passed over by name and never read. A field is written when
-`is_attribute` says so for the element's tag, then each field of its `x_attrs`; an element
+`is_attribute` says so for the element's tag, then each entry of its `x_attrs`, walked `for
+[name, given] in el.x_attrs`; an element
 that handles events is written `hears`, so the browser knows it listens. Each attribute is
 an `Html` too, ` name="value"`, its value escaped where it is put in its hole. `esc` is four
 `replace`s, written once in the library; it is the only place a text is escaped.

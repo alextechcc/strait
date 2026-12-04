@@ -56,7 +56,7 @@ fn the_names_of_a_map_given_later_are_a_set() {
     let p = evaluate(USERS).unwrap();
     // a member of the names, each a `UserId`
     assert_eq!(p.type_of("selected").unwrap(), "r\"u[0-9]+\"");
-    let given = format!("{USERS}users: {{ u1: \"Ann\", u2: \"Bo\" }};\n");
+    let given = format!("{USERS}users: {{ self[\"u1\"]: \"Ann\", self[\"u2\"]: \"Bo\" }};\n");
     let ok = format!("{given}selected: \"u2\";\ncomments: [{{ author: \"u1\", words: \"hi\" }}];");
     assert_eq!(show(&ok, "selected"), "\"u2\"");
     assert_eq!(show(&ok, "comments"), "[{ author: \"u1\", words: \"hi\" }]");
@@ -66,7 +66,7 @@ fn the_names_of_a_map_given_later_are_a_set() {
     let why = refusal(&format!("{given}comments: [{{ author: \"u9\", words: \"hi\" }}];"));
     assert!(why.contains("comments[0].author") && why.contains("`\"u9\"`"), "{why}");
     // a user taken away with the comment that names them
-    let fewer = format!("{USERS}users: {{ u2: \"Bo\" }};\nselected: \"u2\";\ncomments: [];");
+    let fewer = format!("{USERS}users: {{ self[\"u2\"]: \"Bo\" }};\nselected: \"u2\";\ncomments: [];");
     assert_eq!(show(&fewer, "selected"), "\"u2\"");
 }
 

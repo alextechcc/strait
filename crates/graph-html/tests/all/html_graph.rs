@@ -98,7 +98,7 @@ mod slow {
         assert_eq!(html("", "Label: { for: \"q\", inner: \"Find\" }"), "<label for=\"q\">Find</label>");
         assert_eq!(html("", "Form: { accept_charset: \"UTF-8\" }"), "<form accept-charset=\"UTF-8\"></form>");
         // a quoted name is written as it is; one no library knows goes in `x_attrs`
-        assert_eq!(html("", "Div: { \"data-row\": \"4\", x_attrs: { \"x_y\": \"z\" } }"), "<div data-row=\"4\" x-y=\"z\"></div>");
+        assert_eq!(html("", "Div: { \"data-row\": \"4\", x_attrs[\"x_y\"]: \"z\" }"), "<div data-row=\"4\" x-y=\"z\"></div>");
         // `true` is written alone, `false` is left out
         assert_eq!(
             html("", "Input: { type: \"checkbox\", checked: true, disabled: false }"),
@@ -115,7 +115,7 @@ mod slow {
         assert_eq!(html("", "P: { class: [] }"), "<p></p>");
         // what no library knows, written after the rest, as given
         assert_eq!(
-            html("", "Button: { type: \"button\", x_attrs: { \"my-flag\": true, data_x: 3 }, inner: \"Go\" }"),
+            html("", "Button: { type: \"button\", x_attrs[\"my-flag\"]: true, x_attrs[\"data_x\"]: 3, inner: \"Go\" }"),
             "<button type=\"button\" data-x=\"3\" my-flag>Go</button>"
         );
         // event handler attributes are none of the table's: no `onclick`
@@ -153,7 +153,7 @@ mod slow {
         assert!(program(&wrong).is_err(), "`hx_swap: \"morf\"` builds");
         // without it, `hx_post` is no attribute HTML knows: it goes in `x_attrs`
         assert_eq!(html("", "Button: { hx_post: \"/x\" }"), "<button></button>");
-        assert_eq!(html("", "Button: { x_attrs: { hx_post: \"/x\" } }"), "<button hx-post=\"/x\"></button>");
+        assert_eq!(html("", "Button: { x_attrs[\"hx_post\"]: \"/x\" }"), "<button hx-post=\"/x\"></button>");
     }
 
     /// A file checked clean once in a thread is not checked again in the same thread (`CHECKED`,
@@ -248,7 +248,7 @@ mod slow {
         );
         // the attributes HTML knows are written on the copy as on any element
         assert_eq!(
-            html("", "{ ..Btn, inner: \"Save\", id: \"save\", type: \"submit\", x_attrs: { hx_post: \"/save\" } }"),
+            html("", "{ ..Btn, inner: \"Save\", id: \"save\", type: \"submit\", x_attrs[\"hx_post\"]: \"/save\" }"),
             "<button class=\"btn\" id=\"save\" type=\"submit\" hx-post=\"/save\">Save</button>"
         );
         assert_eq!(html("", "{ ..Badge, color: \"accent\", inner: 3 }"), "<span class=\"badge badge-accent\">3</span>");

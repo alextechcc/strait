@@ -17,7 +17,7 @@ include "../../../graph-html/html.graph";
 UserProfile: Span: {
     db:      {},
     user_id: Str,
-    user:    (get: { from: db, at: user_id }).value,
+    user:    db[user_id] or Missing,
     shown:   match user { Missing => user_id, name => name },
     class:   match user { Missing => "user missing", _ => "user" },
     inner:   shown,

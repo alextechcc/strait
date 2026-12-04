@@ -1,10 +1,10 @@
-//! Rules (chapter "Walking with for", page "Rules"): a rule after its name over a set of names
-//! that cannot be listed writes no field, and says what any field with such a name is.
+//! Rules (chapter "Walking with for", page "Rules"): a rule over field names, `fields[k: S]: T`
+//! in braces, writes no field, and says what any field with such a name is (OPEN_QUESTIONS 159).
 
 use crate::support::*;
 
-const RULES: &str = "Ints_i[k: r\".*_i\"]: Int;\n\
-                     Deep[k: Str]: (Int: > 5) | Deep;\n";
+const RULES: &str = "Ints_i: { fields[k: r\".*_i\"]: Int };\n\
+                     Deep: { fields[k: Str]: (Int: > 5) | Deep };\n";
 
 #[test]
 fn and_narrows_the_fields_that_are_there() {
@@ -18,10 +18,10 @@ fn and_narrows_the_fields_that_are_there() {
 
 #[test]
 fn a_rule_writes_no_field() {
-    shows(&format!("{RULES}n: [k for [k, _] in Deep].len;"), "n", "0");
-    shows(&format!("{RULES}n: [k for [k, _] in (Deep: {{ a: 9 }})].len;"), "n", "1");
-    // a walk lists what every struct has, `self`
-    shows(&format!("{RULES}n: [k for [k, _] in Deep];"), "n", "[]");
+    shows(&format!("{RULES}n: [k for [k, _] in Deep.fields].len;"), "n", "0");
+    shows(&format!("{RULES}n: [k for [k, _] in (Deep: {{ a: 9 }}).fields].len;"), "n", "1");
+    // `.fields` leaves out what every struct has, `self`
+    shows(&format!("{RULES}n: [k for [k, _] in Deep.fields];"), "n", "[]");
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn a_field_a_rule_refuses_names_the_rule() {
     // at any depth, through the rule mentioning itself
     does_not_build(&format!("{RULES}d: Deep: {{ a: 6, b: {{ c: 1 }} }};"));
     // and on computed fields
-    does_not_build("Pos[k: Str]: > 0;\np: Pos: { a: 1, b: a - 2 };");
+    does_not_build("Pos: { fields[k: Str]: > 0 };\np: Pos: { a: 1, b: a - 2 };");
 }
 
 #[test]
@@ -84,17 +84,17 @@ fn a_rule_mixes_with_written_fields_and_copies() {
 #[test]
 fn what_a_rule_says_may_read_the_name() {
     shows(
-        "Named[k: Str]: { name: k };\nv: (Named: { a: { name: \"a\" } }).a.name;",
+        "Named: { fields[k: Str]: { name: k } };\nv: (Named: { a: { name: \"a\" } }).a.name;",
         "v",
         "\"a\"",
     );
-    does_not_build("Named[k: Str]: { name: k };\nv: Named: { a: { name: \"b\" } };");
+    does_not_build("Named: { fields[k: Str]: { name: k } };\nv: Named: { a: { name: \"b\" } };");
 }
 
 #[test]
 fn any_others_is_a_rule_that_says_nothing() {
     // question 49: `..` could be defined as a copy of this; recorded, not changed
-    holds("Open[k: Str]: _;\nok: ({ z: 1 }) is Open;", "ok");
+    holds("Open: { fields[k: Str]: _ };\nok: ({ z: 1 }) is Open;", "ok");
 }
 
 #[test]
@@ -103,15 +103,15 @@ fn a_rule_is_written_as_a_pair_of_the_name_walked() {
     assert_eq!(e.code, "E-RULE");
     let e = source("R[k for k: \"a\" in Str]: Int;").evaluate().err().expect("refused");
     assert_eq!(e.code, "E-RULE");
-    // over a set that can be listed, a walk after a name writes fields
-    shows("R[k for k in in [\"a\", \"b\"]]: 0;", "R", "{ a: 0, b: 0 }");
+    // over a set that can be listed, a walk after a name writes entries
+    shows("R[k for k in in [\"a\", \"b\"]]: 0;", "R", "{ self[\"a\"]: 0, self[\"b\"]: 0 }");
 }
 
 #[test]
 fn a_rule_used_for_every_value_deep() {
     // the shape of a rule over every member at any depth (the library's `type` rule will be
     // written this way): every member has `ok: true`, or is a struct of such members
-    let src = "Checked[k: Str]: { ok: true } | Checked;\n";
+    let src = "Checked: { fields[k: Str]: { ok: true } | Checked };\n";
     builds(&format!("{src}v: Checked: {{ a: {{ ok: true }}, b: {{ c: {{ ok: true }} }} }};"));
     // `:` gives fields (a struct says nothing of others, question 49): `{ c: 5 }` & `{ ok:
     // true }` is `{ c: 5, ok: true }`, so `:` refuses only a member that is no struct; `is`

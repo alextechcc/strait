@@ -592,6 +592,10 @@ impl<'a> L<'a> {
         let mut names = o.names();
         names.sort_unstable();
         for f in names {
+            // (its entries are no attributes: `x_attrs` holds those, below)
+            if graph_syntax::book::is_entry_member(f) {
+                continue;
+            }
             // an element that hears is written with its address
             if f == "events" {
                 if o.own_id {
@@ -612,9 +616,11 @@ impl<'a> L<'a> {
             let V::Obj(more) = self.field(o, "x_attrs")? else { return not_built("`x_attrs` that is no struct") };
             let mut names = more.names();
             names.sort_unstable();
+            // (its entries, each at the attribute's name: OPEN_QUESTIONS 159)
             for f in names {
+                let Some(graph_syntax::book::EntryKey::Text(name)) = graph_syntax::book::entry_key(f) else { continue };
                 if let Some(value) = self.attr_value(&more, f, self.field(&more, f)?)? {
-                    attrs.push((attr_name(f), value));
+                    attrs.push((attr_name(name), value));
                 }
             }
         }

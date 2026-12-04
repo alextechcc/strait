@@ -28,14 +28,14 @@ fn makes_rust(src: &str, name: &str) {
 
 // ---------------------------------------------------------------- sources
 
-/// Was a `Source` with `Pending`; now a source is a field with no fields known, read with
-/// `get`, which gives `Missing` until Rust has provided the name (section 12).
+/// Was a `Source` with `Pending`; now a source is a value with no entries known, read
+/// `http[page]`, which gives `None` until Rust has provided the key (section 12).
 #[test]
 #[ignore = "OPEN_QUESTIONS #11: what set a value read from a source lies in"]
 fn reading_the_world() {
     makes_rust(
-        "view: { http: {}, page: Str, value: Int32: match (get: { from: http, at: page }).value {
-            Missing => -1,
+        "view: { http: {}, page: Str, value: Int32: match http[page] {
+            None => -1,
             n: Int16 => n * 2,
             _ => -2,
         } };",
@@ -262,9 +262,9 @@ fn errors_reach_the_user_as_compile_errors() {
 /// now a map made with a walk after its name (section 7), `.keys`, a range, a part of a list,
 /// and `get` (section 10). `dissoc` has no counterpart in the book.
 const SUMMARY: &str = "summary: { prices: { apple: Int32, pear: Int32 }, n: UInt8, extra: Str,
-    doubled[k for [k, p] in prices]: p * 2,
+    doubled[k for [k, p] in prices.fields]: p * 2,
     total:   [v for [_, v] in doubled].sum,
-    names:   [k for [k, _] in prices],
+    names:   [k for [k, _] in prices.fields],
 };";
 
 #[test]
@@ -275,7 +275,7 @@ fn maps_and_ranges_while_compiling() {
     shows(&src, "s.total", "12");
     shows(&src, "s.names", "[\"apple\", \"pear\"]");
     let get = |at: &str| {
-        format!("prices: {{ apple: 1, pear: 5 }};\nfound: (get: {{ from: prices, at: \"{at}\" }}).value;")
+        format!("prices: {{ apple: 1, pear: 5 }};\nfound: prices.fields[\"{at}\"] or Missing;")
     };
     shows(&get("pear"), "found", "5");
     shows(&get("zz"), "found", "Missing");
@@ -284,7 +284,7 @@ fn maps_and_ranges_while_compiling() {
 #[test]
 fn get_with_a_name_given_later() {
     shows(
-        "s: { prices: { apple: Int32, pear: Int32 }, extra: Str, found: (get: { from: prices, at: extra }).value };\n\
+        "s: { prices: { apple: Int32, pear: Int32 }, extra: Str, found: prices.fields[extra] or Missing };\n\
          r: (s: { prices: { apple: 1, pear: 5 }, extra: \"pear\" }).found;",
         "r",
         "5",
@@ -313,7 +313,7 @@ fn run_time_maps_and_ranges() {
         "summary: { pairs: [[Str, Int32]; _], n: UInt8, extra: Str,
             prices[k for [k, v] in pairs]: v,
             idx: [i for i in 0..n],
-            found: match prices { NotUnique => -1, m => match (get: { from: m, at: extra }).value { Missing => -1, v => v } },
+            found: match prices { NotUnique => -1, m => m[extra] or -1 },
         };",
         "summary",
     );
@@ -478,7 +478,7 @@ fn a_mapped_function_reads_a_source() {
     makes_rust(
         "Price: Int32: >= 0;
         basket: { prices: {}, skus: [Str; _],
-            each: [match (get: { from: prices, at: sku }).value { Missing => 0, p: Price => p, _ => 0 } for sku in skus],
+            each: [match prices[sku] { None => 0, p: Price => p, _ => 0 } for sku in skus],
             value: each.sum,
         };",
         "basket",

@@ -117,13 +117,13 @@ pub const FORMS: &[(&str, &[(&str, Holds)])] = &[
     ("Copy", &[("from", V), ("place", P)]),
     ("Rule", &[("key", V), ("value", V), ("doc", V), ("after_name", V), ("place", P)]),
     ("Walk", &[("body", V), ("braces", V), ("clauses", V), ("place", P)]),
-    ("Clause", &[("pattern", V), ("list", V), ("fields", V), ("member", V), ("place", P)]),
+    ("Clause", &[("pattern", V), ("list", V), ("narrows", V), ("member", V), ("place", P)]),
     ("Match", &[("subject", V), ("arms", V), ("place", P)]),
     ("Arm", &[("pattern", V), ("result", V), ("place", P)]),
     ("Unparsed", &[("text", V), ("place", P)]),
     ("Narrowed", &[("pattern", V), ("set", V), ("place", P)]),
     ("ListPattern", &[("items", V), ("place", P)]),
-    ("StructPattern", &[("fields", V), ("place", P)]),
+    ("StructPattern", &[("field_patterns", V), ("place", P)]),
     ("FieldPattern", &[("field", V), ("pattern", V), ("place", P)]),
     ("Fix", &[("place", P), ("text", V), ("insert", V), ("remove_comma", V)]),
     ("Diagnostic", &[
@@ -344,7 +344,7 @@ impl Enc {
                         ))
                     })
                     .collect::<ER<_>>()?;
-                node("StructPattern", vec![("fields", Data::List(fs)), ("place", place)])
+                node("StructPattern", vec![("field_patterns", Data::List(fs)), ("place", place)])
             }
             PatternKind::Test(e) => {
                 if matches!(e.kind, ExprKind::Name(_) | ExprKind::Any) {
@@ -489,7 +489,7 @@ impl Enc {
                             vec![
                                 ("pattern", self.pattern(&c.pattern)?),
                                 ("list", self.expr(&c.list)?),
-                                ("fields", Data::Bool(c.fields)),
+                                ("narrows", Data::Bool(c.fields)),
                                 ("member", opt(c.member.as_ref(), |m| self.pattern(m))?),
                                 ("place", self.place(c.span)?),
                             ],
@@ -940,7 +940,7 @@ impl Dec<'_> {
             }
             Some("StructPattern") => {
                 let mut fields = Vec::new();
-                for f in as_list(field(d, "fields")?)? {
+                for f in as_list(field(d, "field_patterns")?)? {
                     fields.push(FieldPattern {
                         field: self.name(field(f, "field")?)?,
                         pattern: self.pattern(field(f, "pattern")?)?,
@@ -1073,7 +1073,7 @@ impl Dec<'_> {
                         pattern: self.pattern(field(c, "pattern")?)?,
                         list: self.expr(field(c, "list")?)?,
                         span: self.place_of(c)?,
-                        fields: as_bool(field(c, "fields")?)?,
+                        fields: as_bool(field(c, "narrows")?)?,
                         member,
                     });
                 }

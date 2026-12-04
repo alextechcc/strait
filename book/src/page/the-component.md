@@ -6,16 +6,19 @@ The [reactive page case study](README.md) continued: a component that shows a us
 UserProfile: Span: {
     db:      {},
     user_id: Str,
-    user:    (get: { from: db, at: user_id }).value,
+    user:    db[user_id] or Missing,
     shown:   match user { Missing => user_id, name => name },
     class:   match user { Missing => "user missing", _ => "user" },
     inner:   shown,
 };
 ```
 
-`UserProfile` waits for two values: a database `db`, a map from ids to names, and a
-`user_id`. It is the user's name in a `Span`. A name that is not in the database is
-`Missing` ([The library](../library/README.md)), and then the id is shown instead, marked so.
+`UserProfile` waits for two values: a database `db`, a map from ids to names (`{}` until it is
+given: braces that say nothing have no entry, and no field a key could be meant for, so a read
+of one is `None`), and a `user_id`. It is the user's name in a `Span`. The names are `db`'s entries, read with
+brackets: an id with no entry gives `None`, which `or` makes `Missing` ([Values that may be
+missing, maps and sets](../library/values-that-may-be-missing.md)), and then the id is shown
+instead, marked so.
 
 A **component** is the element it narrows: `UserProfile: Span: { … }` is a `Span`, one node
 of the page, with fields of its own. What the program holds is what the page shows: there is
@@ -37,4 +40,5 @@ their size `scale` (`size` is the width of an `Input` or a `Select`)
 
 A program that wants a custom element writes its tag as any element's is written,
 `TodoRow: Element: { element: "todo-row" }`; nothing works a tag out from a component's name.
-A custom element's own attributes are no attributes HTML knows, so they go in its `x_attrs`.
+A custom element's own attributes are no attributes HTML knows, so they are entries of its
+`x_attrs`, keyed by their names (`x_attrs["due-date"]: "friday"`).

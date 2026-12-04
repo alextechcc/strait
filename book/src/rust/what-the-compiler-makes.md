@@ -25,7 +25,7 @@ How a name Rust sees looks in Rust is the compiler's choice, unless you choose i
 | `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
 | `[A; _] \| [B; _]` | an `enum` of `Vec`s: one tag for the whole list |
 | `T \| None` | `Option<T>` |
-| a struct whose names arrive with it, like `Prices[k: Str]: Int32`, that the program only looks names up in | `HashMap<String, i32>`, named as the program names the set (`pub type Prices = HashMap<String, i32>;`) |
+| a value whose entries arrive with it, like `Prices[k: Str]: Int32`, that the program only reads at keys | `HashMap<String, i32>`, named as the program names the set (`pub type Prices = HashMap<String, i32>;`) |
 | a number worked out as the program runs | the narrowest of `i32`, `i64` and `i128` that holds every value it can have (`len` of `[T; <= 4]` is an `i32`, a sum of four `Int32`s an `i64`) |
 | `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each id |
 | a `Template` (`f"…"`) | the text it is, a `String` |
@@ -201,8 +201,8 @@ App.build.memoize: Memoized;  // later, by hand or by a profiler
 ```
 
 `build` is said to the compiler: it is not an output, and Rust has no getter for it. Nor is
-it data: `entries`, and so `==` by fields, and `{:?}` leave it out (a walk, `for [k, v] in s`,
-meets it, as any field it writes). A `build` that is not a struct of these settings, each in
+it data: `==` by fields and `{:?}` leave it out (a walk of the fields, `for [k, v] in
+s.fields`, meets it, as any field it writes). A `build` that is not a struct of these settings, each in
 its set, does not build, and the error names the setting:
 
 ```text

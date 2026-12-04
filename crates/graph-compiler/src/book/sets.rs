@@ -270,7 +270,7 @@ fn kmask(v: &V) -> u16 {
         V::Res(_, s) => kmask(s),
         // a struct that stands for a set (writes `has`) holds what its `has` lets in, too
         V::Struct(_) if super::setkinds::stands_for_a_set(v) => M_ALL,
-        V::Struct(_) => M_STRUCT,
+        V::Struct(_) | V::Fields(_) => M_STRUCT,
         // a struct pattern that names only `first`, `rest` and `len` may be a list (a list is
         // a struct, section 4)
         V::Rec(fs) => {

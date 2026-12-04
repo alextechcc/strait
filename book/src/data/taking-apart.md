@@ -27,7 +27,7 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 | `[p, ..]` | a list of one or more | what `p` names: `..` alone is any rest, `.._` ([Lists](lists.md#any-rest)) |
 | `[p, ..middle, q]` | a list of two or more, cut in one way only ([Again and again](again-and-again.md)) | what `p`, `middle` and `q` name |
 | `{ x: p, y: q }` | a struct that has `x` and `y` | what `p` and `q` name; a field whose pattern names nothing is named as the field, as in `{ y }` (`{ x: Int32 }` names `x`, an `Int32`) |
-| `k: v` after `for` | a field of a struct walked: `k` its name, `v` its value ([Structs](../for/structs.md)) | what `k` and `v` name |
+| `[k, v]` after `for`, over a value with keys | an entry walked: `k` its key, `v` its value; a struct's fields are walked as `s.fields` ([Structs](../for/structs.md)) | what `k` and `v` name |
 
 **One rule for every name in a pattern.** A name is *read* if anything in scope says
 something about it: a statement of the file or of an included file, a name of the library
@@ -107,8 +107,8 @@ The compiler also warns where a name is read that may well have been meant as a 
     = help: …; to name the part, choose a name nothing else has (`name_`, say); to test against the value on purpose, write `== name`
   ```
 
-  `v: [v for ["x", v] in point];` reads `v`, the name being worked out, and so is not the `[3]`
-  that `[w for ["x", w] in point]` is. Whether a name is meant is told by where it is defined
+  `v: [v for ["x", v] in point.fields];` reads `v`, the name being worked out, and so is not
+  the `[3]` that `[w for ["x", w] in point.fields]` is. Whether a name is meant is told by where it is defined
   and what its value is, never by how it is spelt.
 
 A value that does not fit the pattern leaves the names in it empty: `[one]: pair;` makes

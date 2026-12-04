@@ -21,8 +21,9 @@ fn for_walks_only_lists() {
         "v",
         "[10, 12]",
     );
-    // a struct is walked as its `[name, value]` pairs, not as the list it holds
-    shows(&format!("{bag}v: [k for [k, _] in b];"), "v", "[\"items\", \"members\"]");
+    // a struct's fields are walked as `[name, value]` pairs through `.fields`, not as the list
+    // it holds
+    shows(&format!("{bag}v: [k for [k, _] in b.fields];"), "v", "[\"items\", \"members\"]");
     // a text walks its characters, said
     does_not_build("v: [c for c in \"ab\"];");
     shows("v: [c for c in \"ab\".chars];", "v", "[\"a\", \"b\"]");
@@ -55,19 +56,19 @@ fn a_set_is_walked_through_its_members_field() {
 #[test]
 fn a_record_is_walked_as_its_pairs() {
     let point = "point: { x: 3, y: 4 };\n";
-    shows(&format!("{point}v: [k for [k, _] in point];"), "v", "[\"x\", \"y\"]");
-    shows(&format!("{point}v: [[k, w] for [k, w] in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
-    // a struct is walked as its fields, a name and a value each
-    let e = source(&format!("{point}v: [p for p in point];")).evaluate().err().expect("refused");
+    shows(&format!("{point}v: [k for [k, _] in point.fields];"), "v", "[\"x\", \"y\"]");
+    shows(&format!("{point}v: [[k, w] for [k, w] in point.fields];"), "v", "[[\"x\", 3], [\"y\", 4]]");
+    // its fields are walked as pairs, a name and a value each
+    let e = source(&format!("{point}v: [p for p in point.fields];")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-WALK");
     assert!(e.message.contains("`for [k, v] in s`"), "{}", e.message);
     // the pairs taken apart by a list pattern (OPEN_QUESTIONS 145)
-    shows(&format!("{point}v: [[k, w] for [k, w] in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
+    shows(&format!("{point}v: [[k, w] for [k, w] in point.fields];"), "v", "[[\"x\", 3], [\"y\", 4]]");
     // and a list as its members: there `x: P` is the member narrowed by `P`
     shows("xs: [1, 5, 9];\nv: [x for x: > 2 in xs];", "v", "[5, 9]");
     // and a struct can be made from what is walked
     shows(
-        &format!("{point}v[k for [k, w] in point]: w * 2;"),
+        &format!("{point}v: {{ fields[k for [k, w] in point.fields]: w * 2 }};"),
         "v",
         "{ x: 6, y: 8 }",
     );
@@ -77,12 +78,12 @@ fn a_record_is_walked_as_its_pairs() {
 fn fields_lists_everything() {
     // computed fields and operators too; not `graph` or `fields`
     shows(
-        "r: { w: 3, h: 4, area: w * h };\nv: [k for [k, _] in r];",
+        "r: { w: 3, h: 4, area: w * h };\nv: [k for [k, _] in r.fields];",
         "v",
         "[\"area\", \"h\", \"w\"]",
     );
     shows(
-        "q: { x: 1, add: { left: _, right: _, value: 0 } };\nv: [k for [k, _] in q];",
+        "q: { x: 1, add: { left: _, right: _, value: 0 } };\nv: [k for [k, _] in q.fields];",
         "v",
         "[\"add\", \"x\"]",
     );
@@ -94,19 +95,19 @@ fn fields_lists_everything() {
 fn data_leaves_out_notation_fields() {
     let q = "Q: { x: Int32, y: Int32, repr: \"q\" };\nq: Q: { x: 1, y: 2 };\n";
     shows(
-        &format!("{q}v: [[k, w] for [k, w] in q for keep in match k is notation or k is in postlude.properties {{ true => [], false => [k] }}];"),
+        &format!("{q}v: [[k, w] for [k, w] in q.fields for keep in match k is notation or k is in postlude.properties {{ true => [], false => [k] }}];"),
         "v",
         "[[\"x\", 1], [\"y\", 2]]",
     );
     // `members` and `items` are ordinary data
     shows(
-        "b: { items: [1], members: [1] };\nv: [k for [k, _] in b];",
+        "b: { items: [1], members: [1] };\nv: [k for [k, _] in b.fields];",
         "v",
         "[\"items\", \"members\"]",
     );
     // a field named as an operator is data: the operators are tables, not fields
     shows(
-        "q: { x: 1, add: 2 };\nv: [[k, w] for [k, w] in q];",
+        "q: { x: 1, add: 2 };\nv: [[k, w] for [k, w] in q.fields];",
         "v",
         "[[\"add\", 2], [\"x\", 1]]",
     );
@@ -163,18 +164,14 @@ fn map_key_add_is_not_an_operator() {
     // a name that comes as a pair is data, as every field is: `+` reads `operators.add`
     let m = "m[a for [a, b] in [[\"add\", 1]]]: b;\n";
     does_not_build(&format!("{m}r: m + m;"));
-    shows(&format!("{m}r: m.add;"), "r", "1");
-    shows(
-        &format!("{m}r: (get: {{ from: m, at: \"add\" }}).value;"),
-        "r",
-        "1",
-    );
+    does_not_build(&format!("{m}r: m.add;"));
+    shows(&format!("{m}r: m[\"add\"] or 0;"), "r", "1");
 }
 
 /// A walk after a name may give any name: none is kept back (OPEN_QUESTIONS 129, 131).
 #[test]
 fn a_pair_may_give_any_name() {
-    shows("m[k for [k, v] in [[\"graph\", 1]]]: v;\ngot: m.graph;", "got", "1");
+    shows("m[k for [k, v] in [[\"graph\", 1]]]: v;\ngot: m[\"graph\"] or 0;", "got", "1");
 }
 
 #[test]

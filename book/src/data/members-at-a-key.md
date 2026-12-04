@@ -1,16 +1,19 @@
 # Members at a key
 
-Reading a member that a rule gives: `x[k]` with any key.
+Reading a value's entries: `x[k]` with any key.
 
-There is one read: **the member of a value at a key.** `x.name` is that read with the key
-written as a name; `x[k]` is the same read with the key worked out, any value. `x["title"]`
-is `x.title`, and `xs[0]` is the first member of a list ([Lists](lists.md)).
+There are two reads, and they never meet. `x.name` reads a **field**, a name written in the
+program. `x[k]` reads an **entry**, at a key worked out, any value. `x["title"]` is not
+`x.title`, just as `xs[0]`, the first member of a list ([Lists](lists.md)), is no field of it.
+A value has only the entries it writes; a struct that writes none has none, and `point["x"]`
+does not build (`E-NO-ENTRIES`; its help is `point.x`). A field read by a name worked out is
+read through `fields` ([Reading a field by its name](reading-a-field-by-its-name.md)).
 
-A value's members are given one by one (`title: "milk"`), or by a rule over a set of keys,
-written with its key as a pattern in brackets after the name it gives members to,
-`name[k: S]: T;` ([Rules](../for/rules.md)): the definition looks like the read. A rule writes
-no member. It says what the member at any key in `S` is: reading `[x]` of it, with `x` in `S`,
-is `T` with `k` standing for `x`.
+A value's entries are written one by one (`close["("]: ")"` writes the entry at `"("`), or by a
+rule over a set of keys, written with its key as a pattern in brackets after the name it gives
+entries to, `name[k: S]: T;` ([Rules](../for/rules.md)): the definition looks like the read. A
+rule writes no entry. It says what the entry at any key in `S` is: reading `[x]` of it, with
+`x` in `S`, is `T` with `k` standing for `x`.
 
 ```graph
 double[n: Int]: n * 2;
@@ -19,8 +22,25 @@ a: double[4];   // 8
 b: double[-3];  // -6
 ```
 
-`double` holds no member, and has one at every whole number. A computation with an input is
-such a member: the input is the key.
+`double` holds no field, and has an entry at every whole number. A computation with an input
+is such an entry: the input is the key. Keys are texts or numbers, below 0 too (`neg[-2]`), and
+a rule also takes structs, lists and tags as keys ([Any set of keys](#any-set-of-keys)).
+
+Inside braces, `self[…]: v` writes the braces' own entries, and a walk in the key writes one
+for each member walked. A record may hold fields and entries side by side, and they never meet:
+
+```graph
+counts: [["pear", 2], ["fig", 1]];
+
+stock: {
+    owner: "Ann",                           // a field
+    self[item for [item, n] in counts]: n,  // entries, from data
+};
+
+who:   stock.owner;          // "Ann": the field
+pears: stock["pear"] or 0;   // 2
+named: stock["owner"] or 0;  // 0: no entry is at "owner"
+```
 
 ## Any set of keys
 
@@ -45,8 +65,8 @@ six: product[[1, 2, 3]];  // 6
 ```
 
 (A field of the struct around that holds a set of lists is a list given later, and is walked as
-that list: `s: { names: [Str; _], seen[m for m in names]: None }` writes a field for each
-name it is given.)
+that list: `s: { names: [Str; _], seen[m for m in names]: None }` writes an entry of `seen`
+for each name it is given.)
 
 A member a type gives each of its values, with an input, is a rule written in the type. Its
 value reads the value the member is read from, the braces' `cents` or the whole value
@@ -70,8 +90,9 @@ own (`a.plus[b].plus[a]` is 1050 cents).
 - **A key in the rule's set** gives what the rule writes, with its name standing for the key.
 - **Two rules about one key** both say something of its member: the member is in both
   sets, as a field written twice is ([Combining](../set-operations/combining.md)).
-- **A key no rule is about** gives `None`, as a position past the end of a list does, and
-  `or` gives another value in its place:
+- **A key with no entry**, one no rule is about and nothing writes, gives `None`, as a
+  position past the end of a list does, and `or` gives another value in its place, `m[k] or
+  d`:
 
   ```graph
   half[n: Int: % 2 == 0]: n / 2;
@@ -80,8 +101,8 @@ own (`a.plus[b].plus[a]` is 1050 cents).
   some:  half[7] or 0;  // 0
   ```
 
-  A name written in the program that nothing gives is still refused when compiling, as
-  `.name` is: `half.x` and `half["x"]` do not build.
+  A text is a key too: no rule of `half` is about `"x"`, so `half["x"]` is `None`. A
+  field is another matter: `half` has no field `x`, so `half.x` does not build.
 - **A set of keys** gives the set of the members at them: `double[1 | 2 | 3]` is
   `2 | 4 | 6`, and `half[2 | 3]` is `1 | None`.
 
@@ -161,11 +182,12 @@ any field (`r.before.total` is 9).
 
 ## Lists
 
-A list's members are at its positions, `rest` that many times and then `first`
+A list's entries are its positions, `rest` that many times and then `first`
 ([Lists](lists.md)): a list is made with `Cons` and `Empty`, not with a rule, and `xs[i]`
-reads it as before. A walk after a name over a list or a range that ends still writes one
-field for each member ([Walking with for](../for/structs.md)); a rule is a `for` over a
-set that is not walked.
+reads it as before. Its fields, `first`, `rest` and `len`, are read with `.`: `xs["len"]`
+does not build, and its help is `xs.len`. A walk after a name over a list or a range that ends
+writes one entry for each member ([Walking with for](../for/structs.md)); a rule is a `for`
+over a set that is not walked.
 
 ## In Rust
 

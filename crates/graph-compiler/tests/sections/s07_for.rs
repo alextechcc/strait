@@ -82,9 +82,9 @@ fn two_in_parts_give_every_combination() {
 fn name_in_two_in_parts_joins_two_walks() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, pear: 5 };\n\
-         cost[k for [k, p] in prices for [k, c] in counts]: p * c;",
+         cost[k for [k, p] in prices.fields for [k, c] in counts.fields]: p * c;",
         "cost",
-        "{ apple: 12, pear: 10 }",
+        "{ self[\"apple\"]: 12, self[\"pear\"]: 10 }",
     );
 }
 
@@ -92,40 +92,45 @@ fn name_in_two_in_parts_joins_two_walks() {
 fn join_keeps_only_names_in_both() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, kiwi: 5 };\n\
-         cost[k for [k, p] in prices for [k, c] in counts]: p * c;",
+         cost[k for [k, p] in prices.fields for [k, c] in counts.fields]: p * c;",
         "cost",
-        "{ apple: 12 }",
+        "{ self[\"apple\"]: 12 }",
     );
 }
 
 #[test]
 fn for_in_braces_walks_fields() {
     shows(
-        "point: { x: 3, y: 4 };\ntwice[k for [k, v] in point]: v * 2;",
+        "point: { x: 3, y: 4 };\ntwice: { fields[k for [k, v] in point.fields]: v * 2 };",
         "twice",
         "{ x: 6, y: 8 }",
     );
+    shows(
+        "point: { x: 3, y: 4 };\ntwice[k for [k, v] in point.fields]: v * 2;",
+        "twice",
+        "{ self[\"x\"]: 6, self[\"y\"]: 8 }",
+    );
 }
 
-// A struct is walked as its fields whatever they are called: one with fields called `first`
-// and `len` is no list (a list is a value of the library's `Empty` or `Cons`), and neither is
+// A struct's fields are walked (`.fields`) whatever they are called: one with fields called
+// `first` and `len` is no list (a list is a value of the library's `Empty` or `Cons`), and neither is
 // `main` of a program that names its own `first`, which the postlude's passes walk whenever
 // a field of the postlude is read (`data`, and so `==` by fields)
 #[test]
 fn a_struct_with_fields_called_first_and_len_is_walked_as_its_fields() {
-    shows("s: { first: 1, len: 2, b: 3 };\nr: [k for [k, _] in s];", "r", "[\"b\", \"first\", \"len\"]");
-    shows("s: { first: 1, b: 2 };\nr[k for [k, v] in s]: v * 2;", "r", "{ b: 4, first: 2 }");
-    shows("first: 1;\nr: [k for [k, _] in main];", "r", "[\"first\", \"r\"]");
+    shows("s: { first: 1, len: 2, b: 3 };\nr: [k for [k, _] in s.fields];", "r", "[\"b\", \"first\", \"len\"]");
+    shows("s: { first: 1, b: 2 };\nr: { fields[k for [k, v] in s.fields]: v * 2 };", "r", "{ b: 4, first: 2 }");
+    shows("first: 1;\nr: [k for [k, _] in main.fields];", "r", "[\"first\", \"r\"]");
     shows("first: 1;\nP: { a: Int32 };\noperators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\nr: (P: { a: 1 }) == (P: { a: 1 });", "r", "true");
     // a struct given as a set, not known yet, is walked as its fields too
-    shows("f: { s: { first: Int32, len: Int32 }, r: [k for [k, _] in s] };\nr: f.r;", "r", "[\"first\", \"len\"]");
+    shows("f: { s: { first: Int32, len: Int32 }, r: [k for [k, _] in s.fields] };\nr: f.r;", "r", "[\"first\", \"len\"]");
     // and walking one as a list is refused, whatever its fields are called
     does_not_build("s: { first: 1, rest: [], len: 1 };\nr: [x for x in s];");
 }
 
 #[test]
 fn field_name_as_a_value() {
-    shows("s[.x for _ in [0]]: 1;", "s", "{ x: 1 }");
+    shows("s[.x for _ in [0]]: 1;", "s", "{ self[\"x\"]: 1 }");
 }
 
 #[test]
@@ -133,7 +138,7 @@ fn two_pairs_with_one_name_and_one_value_give_one_field() {
     shows(
         "s[k for k in [.a, .a, .b]]: 1;",
         "s",
-        "{ a: 1, b: 1 }",
+        "{ self[\"a\"]: 1, self[\"b\"]: 1 }",
     );
 }
 
@@ -146,18 +151,17 @@ fn two_values_for_one_name_give_not_unique() {
 }
 
 #[test]
-fn a_walk_in_braces_giving_a_name_two_values_has_no_value() {
-    // the braces are a struct, and `self: X` narrows it by `X` (`{ self: 3 }` is empty): a
-    // walk on `self` whose pairs give a name two values is `NotUnique`, no struct, so the
-    // braces are empty, where `s[k for …]: v` is `NotUnique` (OPEN_QUESTIONS 155, open)
-    does_not_build("s: { self[k for [k, v] in [[.a, 1], [.a, 2]]]: v };");
-    shows("s: { self[k for [k, v] in [[.a, 1], [.a, 1], [.b, 2]]]: v };", "s", "{ a: 1, b: 2 }");
-    // from Rust, those pairs are not in the struct's set (Narrowing), never one of the values
+fn a_walk_in_braces_giving_a_key_two_values_is_not_unique() {
+    // `self[…]: v` writes the braces' entries; a key given two values makes the braces
+    // `NotUnique`, as `s[k for …]: v` is (OPEN_QUESTIONS 155 (b), 159)
+    holds("s: { self[k for [k, v] in [[.a, 1], [.a, 2]]]: v };\nok: s == NotUnique;", "ok");
+    shows("s: { self[k for [k, v] in [[.a, 1], [.a, 1], [.b, 2]]]: v };", "s", "{ self[\"a\"]: 1, self[\"b\"]: 2 }");
+    // from Rust: the map, or `NotUnique` where a key comes with two values
     let src = "s: { xs: [[Str, Str]; _], m: { self[k for [k, v] in xs]: v } };\n";
     assert_eq!(type_of(src, "s.m"), "a map of Str to Str");
     // (`r`, not `v`: a pattern's `v` would read a name `v` of the file)
-    does_not_build(&format!("{src}r: (s: {{ xs: [[\"a\", \"x\"], [\"a\", \"y\"]] }}).m;"));
-    shows(&format!("{src}r: (s: {{ xs: [[\"a\", \"x\"], [\"a\", \"x\"]] }}).m;"), "r", "{ a: \"x\" }");
+    shows(&format!("{src}r: (s: {{ xs: [[\"a\", \"x\"], [\"a\", \"y\"]] }}).m;"), "r", "NotUnique");
+    shows(&format!("{src}r: (s: {{ xs: [[\"a\", \"x\"], [\"a\", \"x\"]] }}).m;"), "r", "{ self[\"a\"]: \"x\" }");
 }
 
 #[test]
@@ -191,7 +195,9 @@ fn list_of_any_number_of_int32s() {
 fn for_walks_lists_and_structs() {
     does_not_build("xs: [x for x in 5];");
     // a struct is walked as its `[name, value]` pairs
-    shows("point: { x: 3, y: 4 };\nxs: [v for [_, v] in point];", "xs", "[3, 4]");
+    shows("point: { x: 3, y: 4 };\nxs: [v for [_, v] in point.fields];", "xs", "[3, 4]");
+    // a struct with no entries is not walked: its fields are
+    does_not_build("point: { x: 3, y: 4 };\nxs: [v for [_, v] in point];");
 }
 
 #[test]

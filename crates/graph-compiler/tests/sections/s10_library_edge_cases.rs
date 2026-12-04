@@ -83,7 +83,7 @@ fn fields_of_a_struct_with_no_value_do_not_build() {
         "k",
     );
     shows(
-        "p: { x: 1, y: 2 };\nnames: [k for [k, _] in p];",
+        "p: { x: 1, y: 2 };\nnames: [k for [k, _] in p.fields];",
         "names",
         "[\"x\", \"y\"]",
     );
@@ -242,9 +242,9 @@ fn a_definition_takes_pairs_apart_from_a_set_of_lists() {
 }
 
 #[test]
-fn get_with_a_name_that_is_any_of_a_set() {
-    let g = "G: { m: { x: 1, y: \"a\" }, at: Str, v: (get: { from: m, at }).value };\n";
-    assert_eq!(type_of(g, "G.v"), "1 | \"a\" | Missing");
+fn a_field_read_by_a_name_that_is_any_of_a_set() {
+    let g = "G: { m: { x: 1, y: \"a\" }, at: Str, v: m.fields[at] or Missing };\n";
+    assert_eq!(type_of(g, "G.v"), "Missing | 1 | \"a\"");
     shows(&format!("{g}r: (G: {{ at: \"y\" }}).v;"), "r", "\"a\"");
     shows(&format!("{g}r: (G: {{ at: \"z\" }}).v;"), "r", "Missing");
 }
@@ -254,24 +254,24 @@ fn get_with_a_name_that_is_any_of_a_set() {
 #[test]
 fn a_field_that_holds_a_map_takes_a_given_map() {
     let src = "Rates[k for [k, v] in [[Str, F64]; _]]: v;\n\
-               s: { m: Rates: {}, eur: (get: { from: m, at: \"eur\" }).value };\n";
+               s: { m: Rates: {}, eur: m[\"eur\"] or Missing };\n";
     builds(src);
     shows(
-        &format!("{src}r: (s: {{ m: {{ eur: 1.5f64 }} }}).eur;"),
+        &format!("{src}r: (s: {{ m: {{ self[\"eur\"]: 1.5f64 }} }}).eur;"),
         "r",
         "1.5f64",
     );
     shows(
-        &format!("{src}r: (s: {{ m: {{ usd: 2.0f64 }} }}).eur;"),
+        &format!("{src}r: (s: {{ m: {{ self[\"usd\"]: 2.0f64 }} }}).eur;"),
         "r",
         "Missing",
     );
-    does_not_build(&format!("{src}bad: s: {{ m: {{ eur: \"x\" }} }};"));
+    does_not_build(&format!("{src}bad: s: {{ m: {{ self[\"eur\"]: \"x\" }} }};"));
     // pairs that may give one name twice: `NotUnique` is among what it may be
     let t = "Rates[k for [k, v] in [[Str, F64]; _]]: v;\n\
              t: { m: Rates, n: match m { NotUnique => 0, x => 1 } };\n";
     shows(
-        &format!("{t}u: (t: {{ m: {{ a: 1.0f64 }} }}).n;"),
+        &format!("{t}u: (t: {{ m: {{ self[\"a\"]: 1.0f64 }} }}).n;"),
         "u",
         "1",
     );
@@ -288,7 +288,7 @@ fn a_map_from_the_members_of_a_set_of_texts() {
     shows(
         &format!("{s}t: (s: {{ names: [\"a\", \"b\", \"a\"] }}).seen;"),
         "t",
-        "{ a: None, b: None }",
+        "{ self[\"a\"]: None, self[\"b\"]: None }",
     );
     // a name walked in a set of lists is some member, in the members' set
     assert_eq!(
@@ -402,5 +402,5 @@ fn the_past_pass_keeps_what_its_facts_name() {
         format!("{{ name: \"{name}\", copies: {copies}, written: false, read: {read}, alone: false, reads_copies: {reads_copies} }}")
     };
     let facts = [f("x", false, true, false), f("y", false, false, true), f("z", true, true, false)].join(", ");
-    shows(&format!("r: (postlude.past: {{ fields: [{facts}] }}).value;"), "r", "{ fields: [\"x\", \"y\"], steps: 2 }");
+    shows(&format!("r: (postlude.past: {{ facts: [{facts}] }}).value;"), "r", "{ kept: [\"x\", \"y\"], steps: 2 }");
 }

@@ -369,9 +369,11 @@ fn a_name_of_a_map_another_input_gives_is_tested_as_the_evaluator_tests_it() {
                 let map: std::collections::HashMap<String, String> = users.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect();
                 let cs: Vec<Comment> = authors.iter().map(|a| Comment { author: (*a).into(), words: "hi".into() }).collect();
                 let rust = Viewer::new(ViewerInputs { users: map, selected: selected.into(), comments: cs.into() });
-                let written_users: Vec<String> = users.iter().map(|(k, v)| format!("{k}: {v:?}")).collect();
+                let written_users: Vec<String> = users.iter().map(|(k, v)| format!("self[{k:?}]: {v:?}")).collect();
                 let written_cs: Vec<String> = authors.iter().map(|a| format!("{{ author: {a:?}, words: \"hi\" }}")).collect();
-                let given = format!("users: {{ {} }}, selected: {selected:?}, comments: [{}]", written_users.join(", "), written_cs.join(", "));
+                // (no users: a map with no entries, braces whose walk gives none)
+                let written_map = if users.is_empty() { "{ self[k for [k, v] in []]: v }".to_string() } else { format!("{{ {} }}", written_users.join(", ")) };
+                let given = format!("users: {written_map}, selected: {selected:?}, comments: [{}]", written_cs.join(", "));
                 let lang = evaluator_gives("Viewer", &given, "shown");
                 assert_eq!(rust.is_ok(), lang.is_ok(), "Viewer {given}: {lang:?}");
                 let has = |k: &str| users.iter().any(|(u, _)| *u == k);

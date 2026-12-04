@@ -136,7 +136,7 @@ impl Graph {
 
     fn value(&mut self, v: &V) {
         match v {
-            V::Struct(s) => self.edge(s, Node::Struct(Rc::as_ptr(s)), false),
+            V::Struct(s) | V::Fields(s) => self.edge(s, Node::Struct(Rc::as_ptr(s)), false),
             V::List(l) => self.edge(l, Node::List(Rc::as_ptr(l)), false),
             V::Gen(g, _) => self.edge(g, Node::Gen(Rc::as_ptr(g)), false),
             V::Res(_, x) | V::Guarded(_, x) | V::Cmp(_, x) | V::Held(x) => self.edge(x, Node::One(Rc::as_ptr(x)), false),

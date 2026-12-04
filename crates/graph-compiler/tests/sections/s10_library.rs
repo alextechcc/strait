@@ -196,13 +196,13 @@ fn struct_fields_and_keys() {
     let src = "point: { x: 3, y: 4 };\n";
     // (`keys` is gone, Q7)
     holds(
-        &format!("{src}ok: [k for [k, _] in point] == [.x, .y];"),
+        &format!("{src}ok: [k for [k, _] in point.fields] == [.x, .y];"),
         "ok",
     );
-    shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "2");
-    shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "2");
-    shows(&format!("{src}v: [w for [_, w] in point][1];"), "v", "4");
-    holds(&format!("{src}ok: [k for [k, _] in point][0] == .x;"), "ok");
+    shows(&format!("{src}n: [k for [k, _] in point.fields].len;"), "n", "2");
+    shows(&format!("{src}n: [k for [k, _] in point.fields].len;"), "n", "2");
+    shows(&format!("{src}v: [w for [_, w] in point.fields][1];"), "v", "4");
+    holds(&format!("{src}ok: [k for [k, _] in point.fields][0] == .x;"), "ok");
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn fields_put_number_names_first_then_alphabetical() {
 fn fields_of_a_struct_with_computed_fields() {
     // OPEN_QUESTIONS 7, decided: `fields` lists every field, computed ones too
     holds(
-        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room] == [.area, .h, .w];",
+        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room.fields] == [.area, .h, .w];",
         "ok",
     );
 }
@@ -461,18 +461,18 @@ fn equal_by_fields_and_ordered_by_fields_give_eq_and_cmp() {
 const PRICES: &str = "prices: { apple: 3, pear: 2 };\n";
 
 #[test]
-fn get_reads_a_field_by_name() {
+fn fields_reads_a_field_by_name() {
     shows(
-        &format!("{PRICES}x: (get: {{ from: prices, at: .apple }}).value;"),
+        &format!("{PRICES}x: prices.fields[.apple] or Missing;"),
         "x",
         "3",
     );
 }
 
 #[test]
-fn get_of_a_missing_name_is_missing() {
+fn a_missing_name_is_given_its_default() {
     holds(
-        &format!("{PRICES}ok: (get: {{ from: prices, at: .kiwi }}).value == Missing;"),
+        &format!("{PRICES}ok: (prices.fields[.kiwi] or Missing) == Missing;"),
         "ok",
     );
 }
@@ -539,7 +539,7 @@ fn library_tags_are_distinct() {
 #[test]
 fn map_from_pairs_the_compiler_can_see() {
     shows(
-        "m[k for [k, v] in [[.a, 1], [.b, 2]]]: v;\nx: (get: { from: m, at: .b }).value;",
+        "m[k for [k, v] in [[.a, 1], [.b, 2]]]: v;\nx: m[.b] or Missing;",
         "x",
         "2",
     );
@@ -612,7 +612,7 @@ fn in_keys_is_the_set_of_names() {
 
 #[test]
 fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
-    let src = "s: { incoming: [[Str, F64]; _],\n     rates[k for [k, v] in incoming]: v,\n     use: match rates { NotUnique => 0.0f64, m => match (get: { from: m, at: \"usd\" }).value { Missing => 0.0f64, x => x } } };\n";
+    let src = "s: { incoming: [[Str, F64]; _],\n     rates[k for [k, v] in incoming]: v,\n     use: match rates { NotUnique => 0.0f64, m => m[\"usd\"] or 0.0f64 } };\n";
     let t = type_of(src, "s.rates");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
     // (`incoming` nobody narrows is its set, OPEN_QUESTIONS 95: each arm takes its part, #123)
@@ -620,9 +620,9 @@ fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
 }
 
 #[test]
-fn get_with_a_name_in_str_on_a_struct_of_one_value() {
-    let src = "prices: { apple: 3, pear: 2 };\ns: { k: Str, p: (get: { from: prices, at: k }).value };\n";
-    assert_eq!(type_of(src, "s.p"), "3 | 2 | Missing");
+fn a_field_by_a_name_in_str_on_a_struct_of_one_value() {
+    let src = "prices: { apple: 3, pear: 2 };\ns: { k: Str, p: prices.fields[k] or Missing };\n";
+    assert_eq!(type_of(src, "s.p"), "Missing | 3 | 2");
 }
 
 #[test]
@@ -669,18 +669,18 @@ fn an_ordered_map_reads_by_position_and_by_key() {
         "v",
         "[[0, \"row 0\"], [1, \"row 1\"], [2, \"row 2\"]]",
     );
-    shows(&format!("{ROWS}v: (get: {{ from: rows.at, at: 2 }}).value;"), "v", "\"row 2\"");
-    shows(&format!("{ROWS}v: (get: {{ from: rows.at, at: 7 }}).value;"), "v", "Missing");
+    shows(&format!("{ROWS}v: rows.at[2] or Missing;"), "v", "\"row 2\"");
+    shows(&format!("{ROWS}v: rows.at[7] or Missing;"), "v", "Missing");
 }
 
 #[test]
 fn an_ordered_map_keeps_the_order_the_pairs_were_added_in() {
-    // a struct is walked by its names; the ordered map's `keys` and `values` by `pairs`
+    // entries are walked by their keys; the ordered map's `keys` and `values` by `pairs`
     let src = "m: OrderedMap: { pairs: [[\"pear\", 2], [\"apple\", 3], [\"fig\", 1]] };\n";
     shows(&format!("{src}v: m.keys;"), "v", "[\"pear\", \"apple\", \"fig\"]");
     shows(&format!("{src}v: m.values;"), "v", "[2, 3, 1]");
     shows(&format!("{src}v: [k for [k, _] in m.at];"), "v", "[\"apple\", \"fig\", \"pear\"]");
-    shows(&format!("{src}v: m.at.apple;"), "v", "3");
+    shows(&format!("{src}v: m.at[\"apple\"] or 0;"), "v", "3");
     shows(&format!("{src}v: m.at[\"fig\"];"), "v", "1");
     // the same entries in another order are another value
     let both = format!("{src}n: OrderedMap: {{ pairs: [[\"apple\", 3], [\"fig\", 1], [\"pear\", 2]] }};\n");
@@ -696,16 +696,16 @@ fn an_ordered_map_with_two_values_for_one_key_has_at_not_unique() {
     shows(&format!("{src}v: m.at;"), "v", "NotUnique");
     shows(&format!("{src}v: m.keys;"), "v", "[\"a\", \"b\", \"a\"]");
     shows(&format!("{src}v: m.values[2];"), "v", "2");
-    // one name given twice with one value is one field
+    // one key given twice with one value is one entry
     let once = "m: OrderedMap: { pairs: [[\"a\", 1], [\"b\", 3], [\"a\", 1]] };\n";
-    shows(&format!("{once}v: m.at;"), "v", "{ a: 1, b: 3 }");
+    shows(&format!("{once}v: m.at;"), "v", "{ self[\"a\"]: 1, self[\"b\"]: 3 }");
     shows(&format!("{once}v: m.keys.len;"), "v", "3");
 }
 
 #[test]
 fn an_ordered_map_reads_only_what_is_there() {
-    // a key it does not have does not build; a position past the end is `None`
-    does_not_build(&format!("{ROWS}v: rows.at[5];"));
+    // a key it does not have is `None`, and so is a position past the end
+    shows(&format!("{ROWS}v: rows.at[5];"), "v", "None");
     shows(&format!("{ROWS}v: rows.values[3];"), "v", "None");
     // its members are pairs
     fails("m: OrderedMap: { pairs: [1, 2] };", "m");
@@ -714,8 +714,8 @@ fn an_ordered_map_reads_only_what_is_there() {
 }
 
 #[test]
-fn an_ordered_map_from_pairs_that_arrive_is_read_with_get() {
-    let src = "s: { pairs: [[Str, Int32]; _], key: Str,\n     m: OrderedMap: { pairs },\n     price: match m.at { NotUnique => -2, found => match (get: { from: found, at: key }).value { Missing => -1, c => c } } };\n";
+fn an_ordered_map_from_pairs_that_arrive_is_read_with_or() {
+    let src = "s: { pairs: [[Str, Int32]; _], key: Str,\n     m: OrderedMap: { pairs },\n     price: match m.at { NotUnique => -2, found => found[key] or -1 } };\n";
     let t = type_of(src, "s.m.at");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
     // (`entries` nobody narrows is its set, OPEN_QUESTIONS 95: each arm takes its part, #123;
@@ -733,8 +733,8 @@ fn an_ordered_map_from_pairs_that_arrive_is_read_with_get() {
             price,
         );
     }
-    // a key that may be any text is not known to be one of the map's names
-    does_not_build(&format!("{src}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, m => m[k] }} }};"));
+    // a key that may be any text may have no entry: `None` there, given a default with `or`
+    builds(&format!("{src}t: {{ e: [[Str, Int32]; _], k: Str, v: match (OrderedMap: {{ pairs: e }}).at {{ NotUnique => 0, m => m[k] or 0 }} }};"));
 }
 
 // ---------------------------------------------------------------- the list members of the prelude

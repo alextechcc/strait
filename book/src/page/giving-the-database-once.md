@@ -27,10 +27,11 @@ page: {
 page.build.visible: true;
 ```
 
-The users become a map, `by_id`'s `db`, a member for each pair ([Walking with
+The users become a map, `by_id`'s `db`, an entry for each pair ([Walking with
 for](../for/README.md)); `db` is no field of `page` itself, which Rust reads whole. Their ids
 arrive with the program running, so two pairs may give one id two names; then the result is `NotUnique`,
-and the page treats nobody as known (`{}` has no fields, so `get` gives `Missing`).
+and the page treats nobody as known: its `db` is then `{}`, braces that say nothing: no entry at any
+key, so `db[user_id]` is `None`, which `UserProfile` makes `Missing`.
 
 `profile` is `UserProfile` with its `db` given. It is still waiting for a `user_id`: it is a
 struct with a field to give, which is what `UserProfile` was, with one field fewer. Nothing

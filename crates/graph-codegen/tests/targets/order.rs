@@ -53,10 +53,7 @@ Order: {
     label: f"{code} x{count}",
     pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
     cost: match [
-        one.qty * match (get: { from: prices, at: one.name }).value {
-            Missing => 0,
-            p       => p,
-        }
+        one.qty * (prices[one.name] or 0)
         for one in items
     ] { [] => 0, cs => cs.sum },
     area: match shape { c: Circle => c.r * c.r * 3.14159, s: Square => s.side * s.side },
@@ -396,7 +393,7 @@ mod scenarios {
                 Shape::Circle(c) => format!("Circle: {{ r: {} }}", graph_std::text::repr_f64(c.r)),
                 Shape::Square(s) => format!("Square: {{ side: {} }}", graph_std::text::repr_f64(s.side)),
             };
-            let prices: Vec<String> = self.prices.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+            let prices: Vec<String> = self.prices.iter().map(|(k, v)| format!("self[{k:?}]: {v}")).collect();
             let items: Vec<String> = self.items.iter().map(|(n, q)| format!("{{ name: {n:?}, qty: {q} }}")).collect();
             format!(
                 "number: {};\ncode: {:?};\nnote: {note};\nsize: {size};\nshape: {shape};\nprices: {{ {} }};\nrush: {};\nitems: [{}];\n",

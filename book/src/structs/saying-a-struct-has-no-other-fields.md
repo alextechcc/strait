@@ -36,37 +36,38 @@ struct given as a field. Reading a field that is not there is the usual error
 
 ## What `Closed` is
 
-`Closed` is written in the [prelude](../library/prelude.md), with a [rule](../for/rules.md):
+`Closed` is written in the [prelude](../library/prelude.md), as a [rule](../for/rules.md)
+whose key is the struct it closes:
 
 ```graph
-Closed: {
-    fields: {},
-    names:  [n for [n, _] in fields],
-    value:  fields,
-    value[k: Str]: match k { in names => _, _ => never },
+Closed[shape: {}]: match [..[n for [n, _] in shape.fields], ..every_struct] {
+    names => shape: { fields[k: Str]: match k { in names => _, _ => never } },
 };
 ```
 
-`names` are the names `fields` writes, its computed fields included. `value` is `fields`, and
-two statements about one field both hold: the second narrows it by a rule about every name: a member whose name is one of `names` may be anything else
-`fields` says, and any other member is `never`. A field that is `never` has no value, so a
-struct given one is empty, and the rule is named in the error. A rule that says a name is
-`never` also says there is no field of that name: reading it is an error, as for any field
-that is not there.
+`names` are the names of the fields `shape` writes, its computed fields included, walked
+through `shape.fields` ([Reading a field by its name](../data/reading-a-field-by-its-name.md)),
+and the names every struct has (`every_struct`, `self`). The member at `shape` is `shape`
+narrowed by a rule over every field name, written after `fields` in braces: a field whose name
+is one of `names` may be anything else `shape` says, and any other field is `never`. A field
+that is `never` has no value, so a struct given one is empty, and the rule is named in the
+error. A rule that says a name is `never` also says there is no field of that name: reading it
+is an error, as for any field that is not there.
 
-Nothing new is in the core: structs stay open, and `Closed` is a definition any program
-could have written. A rule's names may be any set of texts that cannot be listed, `Str`
-narrowed as well: `Point[k: Str: != "x": != "y"]: never` is the same rule written by hand.
+Nothing new is in the core beyond `fields` itself: structs stay open, and `Closed` is a
+definition any program could have written. A rule's names may be any set of texts that cannot
+be listed, `Str` narrowed as well: `Point: { x: Int32, y: Int32, fields[k: Str: != "x": !=
+"y"]: never }` is the same rule written by hand.
 
-**Why `fields` is a field of its own.** It would be shorter to narrow by `Closed`
-directly, `Point: Closed: { x: Int32, y: Int32 }`, with `Closed` walking the value it
-narrows. That cannot mean "these fields". `:` has a direction
+**Why the struct is a key.** It would be shorter to narrow by `Closed` directly, `Point:
+Closed: { x: Int32, y: Int32 }`, with `Closed` walking the fields of the value it narrows.
+That cannot mean "these fields". `:` has a direction
 ([Combining](../set-operations/combining.md)), but what it orders is what may be said, not
-what the value is: `Point: { x: 1, yy: 2 }` is one value with three fields, and a walk of it
-finds `yy` among its own fields ([The whole value:
-`self`](../names/naming-the-value.md)), whichever braces wrote it. Nothing inside a set can
-tell the fields of its definition from those given later. The fields that are allowed have
-to be held apart from the value they are about, and that is `fields`.
+what the value is: `Point: { x: 1, yy: 2 }` is one value with three fields, and a walk of its
+`fields` finds `yy` among them ([The whole value: `self`](../names/naming-the-value.md)),
+whichever braces wrote it. Nothing inside a set can tell the fields of its definition from
+those given later. The fields that are allowed have to be held apart from the value they are
+about, and that is the key, `Closed[{ x: Int32, y: Int32 }]`.
 
 ## Adding fields
 

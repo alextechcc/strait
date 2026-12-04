@@ -276,7 +276,6 @@ pub enum ProvidedOp {
     Replace,
     Format,
     Same,
-    Get,
     /// The `value` of `starts_with`, `ends_with` and `contains`: where `this` is, by `At`.
     TextTest(At),
     /// The `value` of `ieee`: IEEE 754's `+ - * / %` of what two floats hold. Written in
@@ -325,7 +324,6 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "format" => &[("value", ProvidedOp::Format)],
         "Template" => &[("text", ProvidedOp::Format)],
         "same" => &[("value", ProvidedOp::Same)],
-        "get" => &[("value", ProvidedOp::Get)],
         "starts_with" => &[("value", ProvidedOp::TextTest(At::Start))],
         "ends_with" => &[("value", ProvidedOp::TextTest(At::End))],
         "contains" => &[("value", ProvidedOp::TextTest(At::Anywhere))],
@@ -582,13 +580,6 @@ impl Ev {
                     Fit::Test(c) => self.bool_res(c),
                     _ => return unsupported(span, "this test of a text that is a set of many texts"),
                 }
-            }
-            ProvidedOp::Get => {
-                let (f, a) = (get(self, "from")?, get(self, "at")?);
-                if self.known(&f) && self.known(&a) {
-                    return Ok(None);
-                }
-                self.map_get(&f, &a, span)?
             }
         }))
     }
@@ -1763,7 +1754,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("text", "length" | "size" | "count") => "the number of characters is the field `len`",
         ("list", "length" | "size") => "the number of members is the field `len` (and how many are equal to `x`, `xs.count[x]`)",
         ("set" | "map", "length" | "size" | "count") => "the number of members is the field `len`",
-        ("struct", "length" | "size" | "count" | "len") => "a struct has no `len`: `for` walks its fields, so `[k for [k, _] in s].len` counts them (section 7)",
+        ("struct", "length" | "size" | "count" | "len") => "a struct has no `len`: `[k for [k, _] in s.fields].len` counts its fields, and `Map` gives a value with entries a `len` (section 7)",
         ("list", "head") => "the first member of a list is its field `first`, and the others its `rest` (section 4)",
         ("list", "tail") => "the members after the first are the field `rest` (section 4)",
         ("list", "last") => "the last member is at position `len - 1`: `xs[xs.len - 1]`",
@@ -1803,10 +1794,10 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
             "the library has no such field: a number has `abs`, `floor`, `ceil`, `round`, `binary`, `decimal`, `f64` and `f32` (section 10). A Rust function can be named with `extern` (section 12)"
         }
         ("number", "neg" | "negate") => "the number with the other sign is `-x`",
-        ("struct" | "map", "keys" | "names") => "the names of a struct's data are `[k for [k, _] in s]` (section 10)",
-        ("struct" | "map", "values") => "the values of a struct's data are `[v for [_, v] in s]` (section 10)",
-        ("struct" | "map", "items" | "pairs" | "fields" | "data") => "a struct's `[name, value]` pairs are its member `entries` (section 10)",
-        ("struct" | "map", "get") => "a field whose name is a set of many names is read with the library's `get`: `(get: { from: s, at: name }).value` (section 10)",
+        ("struct" | "map", "keys" | "names") => "the names of a struct's fields are `[k for [k, _] in s.fields]`, the keys of its entries `[k for [k, _] in s]`, and `Map` gives a value with entries its `keys` (section 10)",
+        ("struct" | "map", "values") => "the values of a struct's fields are `[v for [_, v] in s.fields]`, of its entries `[v for [_, v] in s]` (section 10)",
+        ("struct" | "map", "items" | "pairs" | "data") => "a struct's fields as `[name, value]` pairs are `[[k, v] for [k, v] in s.fields]`, its entries `[[k, v] for [k, v] in s]` (section 10)",
+        ("struct" | "map", "get") => "an entry is read with brackets, `m[k] or d`, and a field by a name worked out with `s.fields[k] or d` (OPEN_QUESTIONS 159)",
         _ => return None,
     })
 }

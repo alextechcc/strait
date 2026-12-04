@@ -136,13 +136,13 @@ lsp_card_text: { c: ToolCard,
     // and that step's name (`lsp_fields`)
     rows: List: [match r[1] { t: Str => f"{r[0]}: {t}  // {r[2]}", _ => f"{r[0]}  // {r[2]}" } for r in (lsp_fields: { c }).value],
     listed: Str: (join: { parts: rows, by: "\n" }).text,
-    fields: Str: match rows {
+    field_lines: Str: match rows {
         [] => "",
         _  => f"\n\n```strait\n{listed}\n```",
     },
     value: Str: match c.doc {
-        t: Str => f"{head}\n\n*{what}*{fields}\n\n---\n\n{t}",
-        _      => f"{head}\n\n*{what}*{fields}",
+        t: Str => f"{head}\n\n*{what}*{field_lines}\n\n---\n\n{t}",
+        _      => f"{head}\n\n*{what}*{field_lines}",
     },
 };
 
@@ -205,10 +205,10 @@ lsp_completion: { file: ToolFile, text: Str, at: SyntaxPos,
 lsp_symbols: { file: ToolFile, value: [(lsp_symbol: { y }).value for y in (tool_symbols: { file }).value] };
 lsp_symbol: { y: ToolSymbol, value: {
     name: y.name,
-    kind: match [y.tests, y.fields] { [true, _] => 5, [false, []] => 13, _ => 23 },   // Class, Variable, Struct
+    kind: match [y.tests, y.field_defs] { [true, _] => 5, [false, []] => 13, _ => 23 },   // Class, Variable, Struct
     range: (lsp_range: { p: y.place }).value,
     selectionRange: (lsp_range: { p: y.at }).value,
-    children: [x for f in y.fields for x in (lsp_field_symbol: { f }).value],
+    children: [x for f in y.field_defs for x in (lsp_field_symbol: { f }).value],
 } };
 lsp_field_symbol: { f: ToolDef, value: List: match f.places {
     [q, ..] => [{
