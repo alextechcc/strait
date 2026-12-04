@@ -1714,6 +1714,24 @@ struct L<'a> {
     /// The inputs an event is being delivered into, outermost first: an event sent into one of
     /// them again goes around a cycle (`left` answers `right`, which answers `left`).
     delivering: RefCell<Vec<usize>>,
+    /// The events sent to things inside that wait for the run's earlier events (all the
+    /// answers to one event come before any answer to those answers): a frame per delivery
+    /// that handles them once its own event is handled, each event with the inputs it was
+    /// delivered through; `None`, code written in a block of its own (an arm chosen at run
+    /// time), where events are delivered where they are sent.
+    pending: RefCell<Vec<Option<std::collections::VecDeque<(usize, V<'a>, Vec<usize>, usize)>>>>,
+    /// How many events a frame has bound to locals (`sent_…`), for their names.
+    sent_locals: Cell<usize>,
+    /// Whole numbers worked out at run time by `+`, `-` or `*` (by their Rust), with the
+    /// operation and its operands: the exact value, which a `match` on the sets it may leave
+    /// works out with Rust's checked operation.
+    exact: RefCell<HashMap<String, (ast::BinOp, V<'a>, V<'a>)>>,
+    /// How deep the code being written is in blocks run only on a condition (an arm chosen at
+    /// run time, a change of a value watched), counted from the arm of `handle`.
+    cond_depth: Cell<usize>,
+    /// The kept counts the arm being written steps whatever happens (`self.n += 1;` outside
+    /// any condition): each is not what it was at the start of the run.
+    stepped: RefCell<BTreeSet<usize>>,
     /// The inputs on a cycle: an event sent into one from another's arm waits in the run's
     /// queue, handled after the event before it, in the log's order (README rule H10).
     cyclic: RefCell<BTreeSet<usize>>,
@@ -1817,6 +1835,10 @@ const MAX_FIELD_DEPTH: usize = 1000;
 /// How deep deliveries straight into a thing inside may nest (a chain of things each sending
 /// to the next); a cycle is found long before, so past it something else has gone wrong.
 const MAX_DELIVERY_DEPTH: usize = 64;
+
+/// How many times the watches may look again after one run before the program is taken to be
+/// one whose watches keep changing what they watch.
+const MAX_LOOKS: usize = 16;
 
 /// The token the generator writes where an event joins the run's queue (`__graph_queue(In::Left
 /// (…));`), replaced in `write` by the queue's own form: `next = Some(…)` when no arm adds more
@@ -1941,6 +1963,11 @@ impl<'a> L<'a> {
             answering: RefCell::new(Vec::new()),
             watching: RefCell::new(Vec::new()),
             delivering: RefCell::new(Vec::new()),
+            pending: RefCell::new(Vec::new()),
+            sent_locals: Cell::new(0),
+            exact: RefCell::new(HashMap::new()),
+            cond_depth: Cell::new(0),
+            stepped: RefCell::new(BTreeSet::new()),
             cyclic: RefCell::new(BTreeSet::new()),
             in_looks: Cell::new(false),
             page: RefCell::new(None),
@@ -2355,6 +2382,20 @@ impl<'a> L<'a> {
     /// `field_inner` once the expression is found: `e`, written in a piece of the library or
     /// not (`lib`), read in `env`.
     fn field_value(&self, o: &Rc<Obj<'a>>, name: &str, e: &'a ast::Expr, lib: bool, env: Env<'a>) -> R<V<'a>> {
+        // a value kept as each event arrives, read in the arm after it was stepped: what is kept
+        // (worked out once, `self.total`, not again from the event)
+        if let (Moment::Arm { .. }, false) = (self.moment(), self.statics_on()) {
+            let k = self.kept_of.borrow().get(&(key(e), key(&**o))).copied();
+            if let Some(k) = k {
+                let plain = {
+                    let kb = self.kept.borrow();
+                    !kb[k].derived && kb[k].parts.is_none() && kb[k].part_of.is_none() && matches!(kb[k].form, Form::Newest(..))
+                };
+                if plain && self.assigned.borrow().contains(&k) && self.kept_row(k).is_none() {
+                    return self.at(Moment::Now, || self.read_kept(k));
+                }
+            }
+        }
         // (a format's or a template's own fields are no part of a name)
         let named = !lib && !o.lits().any(|l| l == self.m.lit_format || l == self.m.lit_template);
         if self.makes_obj(e, lib) {
@@ -2371,7 +2412,20 @@ impl<'a> L<'a> {
             return Ok(v);
         }
         self.naming.borrow_mut().push((name.to_string(), named));
+        // (while the app is made, a value that reads what is kept is no constant of the
+        // instance: it is what is kept at that moment)
+        let outer = self.statics_on().then(|| self.reads.borrow_mut().replace(BTreeSet::new()));
         let v = self.eval(e, &env);
+        let reads_kept = match outer {
+            Some(outer) => {
+                let read = std::mem::replace(&mut *self.reads.borrow_mut(), outer).unwrap_or_default();
+                if let Some(r) = self.reads.borrow_mut().as_mut() {
+                    r.extend(read.iter().copied());
+                }
+                !read.is_empty()
+            }
+            None => false,
+        };
         // the newest members of an input, kept as they are (`moves: notices[0..100]`)
         let v = match v {
             Ok(V::Window(i, n)) => match self.moment() {
@@ -2382,7 +2436,9 @@ impl<'a> L<'a> {
         };
         self.naming.borrow_mut().pop();
         // a number an instance gives is a constant named for its field
-        if o.path.len() == 1 && named {
+        // (a field kept as events arrive is no constant either, at the start)
+        let kept_field = self.kept_of.borrow().contains_key(&(key(e), key(&**o)));
+        if o.path.len() == 1 && named && !reads_kept && !kept_field {
             return v.map(|v| self.named_number(o, name, v));
         }
         v
@@ -2756,6 +2812,47 @@ impl<'a> L<'a> {
         }
     }
 
+    /// A `match` on a whole number worked out at run time by `+`, `-` or `*`, whose first arm
+    /// takes the values of a set of whole numbers Rust has a type for and whose other arm takes
+    /// the rest (`match state.total + a.step { t: Int64 => t, _ => 0 }`): the sum is exact, so
+    /// it is Rust's checked operation in that type, `None` where the exact value leaves it.
+    fn match_exact(&self, s: &V<'a>, arms: &'a [ast::Arm], env: &Env<'a>) -> R<Option<V<'a>>> {
+        let V::Rust(r) = s else { return Ok(None) };
+        let Some((op, a, b)) = self.exact.borrow().get(&r.ts.to_string()).cloned() else { return Ok(None) };
+        let [first, rest] = arms else { return Ok(None) };
+        if !matches!(rest.pattern.kind, ast::PatternKind::Any) {
+            return Ok(None);
+        }
+        let (name, set) = match &first.pattern.kind {
+            ast::PatternKind::Within { pattern, set } => match &pattern.kind {
+                ast::PatternKind::Name(n) => (Some(n.name.to_string()), set),
+                ast::PatternKind::Any => (None, set),
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        let ty = match self.set_ty(set, env, "") {
+            Ok(t @ (Ty::I32 | Ty::I64)) => t,
+            _ => return Ok(None),
+        };
+        let x = self.operand(&a, &ty, 9, false)?;
+        let y = self.to_rust(&b, &ty)?;
+        let method = match op {
+            ast::BinOp::Add => format_ident!("checked_add"),
+            ast::BinOp::Sub => format_ident!("checked_sub"),
+            _ => format_ident!("checked_mul"),
+        };
+        let bound = format_ident!("{}", name.clone().unwrap_or_else(|| "n".into()));
+        let binds = match &name {
+            Some(n) => vec![(n.clone(), V::rust(quote!(#bound), ty.clone()))],
+            None => Vec::new(),
+        };
+        let fits = self.eval(&first.result, &env.locals(binds))?;
+        let other = self.eval(&rest.result, env)?;
+        let pat = if name.is_some() { quote!(Some(#bound)) } else { quote!(Some(_)) };
+        Ok(Some(V::Cases(Rc::new(Cases { scrut: quote!(#x.#method(#y)), arms: vec![(pat, fits), (quote!(None), other)], bind: None }))))
+    }
+
     fn logic(&self, op: ast::BinOp, a: V<'a>, b: V<'a>) -> R<V<'a>> {
         let and = op == ast::BinOp::And;
         match (&a, &b) {
@@ -2852,6 +2949,10 @@ impl<'a> L<'a> {
                     let host = self.m.kinds[k].rust.is_some().then_some(k);
                     self.part_field(&r, host, name, set, name)
                 }
+                // the id of an event of one of some kinds that carry nothing else: which kind it
+                // is, and the `enum` of those kinds says just that (`e.id` of `[e.id for e in
+                // events]`)
+                Ty::Kinds(x) if name == "id" && self.kind_enums.borrow()[*x].kinds.iter().all(|&k| self.m.kinds[k].fields.is_empty()) => Ok(V::Rust(r.clone())),
                 Ty::Part { kind, path, def } => {
                     let (kind, full) = (*kind, format!("{path}.{name}"));
                     let Some(set) = self.struct_field_set(def, name) else {
@@ -2938,6 +3039,11 @@ impl<'a> L<'a> {
         }
         if name == "to" {
             return ev.to.clone().ok_or(()).or_else(|_| not_built("the `to` of an event that has none"));
+        }
+        // the id of an event of a kind that carries nothing else: the kind, as the event of it
+        // with nothing given is written (`e.id` of a `Note` is `Note`)
+        if name == "id" && self.m.kinds[ev.kind].fields.is_empty() && ev.whole.is_none() {
+            return Ok(V::Kind(ev.kind));
         }
         if let Some(w) = &ev.whole {
             return self.get_field(V::Rust(w.clone()), name);
@@ -3245,7 +3351,11 @@ impl<'a> L<'a> {
         };
         let (x, y) = (self.operand(&a, &ty, prec(op), false)?, self.operand(&b, &ty, prec(op), true)?);
         let o = arith_op(op);
-        Ok(V::rust(quote!(#x #o #y), ty))
+        let ts = quote!(#x #o #y);
+        if matches!(ty, Ty::I32 | Ty::I64) && matches!(op, B::Add | B::Sub | B::Mul) {
+            self.exact.borrow_mut().insert(ts.to_string(), (op, a, b));
+        }
+        Ok(V::rust(ts, ty))
     }
 
     /// An operand of an operator of precedence `p`, in parentheses where it binds less tightly.
@@ -3630,6 +3740,9 @@ impl<'a> L<'a> {
 
     /// Matches a value on arms: known when compiling, or a Rust `match`.
     fn eval_match(&self, s: V<'a>, arms: &'a [ast::Arm], env: &Env<'a>) -> R<V<'a>> {
+        if let Some(v) = self.match_exact(&s, arms, env)? {
+            return Ok(v);
+        }
         // a match on a value a match chooses: each of its values matched (`match words { "" => "",
         // _ => f" {words}" }` on `match left { 0 => "a", _ => "b" }`), chosen by the same `match`
         if let V::Cases(c) = &s {
@@ -4414,7 +4527,8 @@ impl<'a> L<'a> {
                         n = self.def_name(p.lit);
                     }
                 }
-                n.unwrap_or_else(|| camel(&o.path.join("_")))
+                // (a type's name: `rec`'s kinds are `RecEvent`)
+                n.map(|n| camel(&n)).unwrap_or_else(|| camel(&o.path.join("_")))
             }
             None => camel(&self.inputs.borrow()[i].name),
         };
@@ -5239,6 +5353,15 @@ fn compare_op(c: ast::Compare) -> TokenStream {
     }
 }
 
+/// A path the program writes (`b.count`) as one name (`b_count`).
+fn path_name(e: &ast::Expr) -> Option<String> {
+    match &e.kind {
+        ast::ExprKind::Name(n) => Some(n.name.to_string()),
+        ast::ExprKind::Field { base, name } => Some(format!("{}_{}", path_name(base)?, name.name)),
+        _ => None,
+    }
+}
+
 fn describe_expr(e: &ast::Expr) -> String {
     let s = format!("{:?}", e.kind);
     s.chars().take(60).collect()
@@ -5315,8 +5438,103 @@ impl<'a> L<'a> {
     }
 
     /// An event goes into input `i`: what is kept of it is updated, then each `EventMapping` over it
-    /// sends (the program just after the event).
+    /// sends (the program just after the event). All the answers to one event come before any
+    /// answer to those answers, as the evaluator's run handles them: an event sent to a thing
+    /// inside while another is delivered waits in the frame of the delivery that began the run
+    /// (its fields that read the program worked out where it is sent), and the frame handles
+    /// what waits, in the order sent, once its own event is handled.
     fn deliver(&self, i: usize, ev: V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
+        let nested = !self.delivering.borrow().is_empty();
+        if nested {
+            if matches!(self.pending.borrow().last(), Some(Some(_))) && self.can_wait(&ev) {
+                let chain = self.delivering.borrow().clone();
+                let at = code.len();
+                if let Some(Some(q)) = self.pending.borrow_mut().last_mut() {
+                    q.push_back((i, ev, chain, at));
+                }
+                return Ok(());
+            }
+            return self.deliver_now(i, ev, code);
+        }
+        self.pending.borrow_mut().push(Some(std::collections::VecDeque::new()));
+        self.sent_locals.set(0);
+        let r = (|| -> R<()> {
+            self.deliver_now(i, ev, code)?;
+            loop {
+                let next = match self.pending.borrow_mut().last_mut() {
+                    Some(Some(q)) => q.pop_front(),
+                    _ => None,
+                };
+                let Some((j, e, chain, at)) = next else { return Ok(()) };
+                let e = self.as_sent(e, at, code)?;
+                let outer = std::mem::replace(&mut *self.delivering.borrow_mut(), chain);
+                let r = self.deliver_now(j, e, code);
+                *self.delivering.borrow_mut() = outer;
+                r?;
+            }
+        })();
+        self.pending.borrow_mut().pop();
+        r
+    }
+
+    /// Whether an event sent to a thing inside can wait for the run's earlier events: not a copy
+    /// of an event worked out at run time that reads the program.
+    fn can_wait(&self, ev: &V<'a>) -> bool {
+        match ev {
+            V::Kind(_) => true,
+            V::Event(e) => !e.whole.as_ref().is_some_and(|w| mentions(&w.ts, "self")),
+            V::Rust(r) => !mentions(&r.ts, "self"),
+            _ => false,
+        }
+    }
+
+    /// An event that waited, as it was when it was sent (at `at` in `code`): a field that reads
+    /// what the code written since changes is worked out where it was sent (`let sent_n = …;`).
+    fn as_sent(&self, ev: V<'a>, at: usize, code: &mut Vec<TokenStream>) -> R<V<'a>> {
+        let V::Event(e) = ev else { return Ok(ev) };
+        if self.statics_on() {
+            return Ok(V::Event(e));
+        }
+        let mut e = EvV { kind: e.kind, fields: e.fields.clone(), whole: e.whole.clone(), to: e.to.clone() };
+        for (name, v) in e.fields.iter_mut() {
+            if !matches!(v, V::Rust(_) | V::Cases(_)) {
+                continue;
+            }
+            let ty = self.ty_of(v)?;
+            let ts = self.to_rust(v, &ty)?;
+            // (what it reads of the program, and whether the code since mentions it)
+            let mut read = Vec::new();
+            let toks: Vec<TokenTree> = ts.clone().into_iter().collect();
+            for w in toks.windows(3) {
+                if let [TokenTree::Ident(a), TokenTree::Punct(d), TokenTree::Ident(f)] = w {
+                    if a == "self" && d.as_char() == '.' {
+                        read.push(f.to_string());
+                    }
+                }
+            }
+            let since: TokenStream = code[at..].iter().cloned().collect();
+            if !read.iter().any(|f| mentions(&since, f)) {
+                continue;
+            }
+            let n = self.sent_locals.get();
+            self.sent_locals.set(n + 1);
+            let id = if n == 0 { format_ident!("sent_{}", name) } else { format_ident!("sent_{}_{}", name, n + 1) };
+            code.insert(at, quote!(let #id = #ts;));
+            // (what waits after it was sent later, further on)
+            if let Some(Some(q)) = self.pending.borrow_mut().last_mut() {
+                for item in q.iter_mut() {
+                    if item.3 >= at {
+                        item.3 += 1;
+                    }
+                }
+            }
+            *v = V::rust(quote!(#id), ty);
+        }
+        Ok(V::Event(Rc::new(e)))
+    }
+
+    /// `deliver`, now: the event is handled where it is written.
+    fn deliver_now(&self, i: usize, ev: V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
         // an event into a topic the rows step over is handled in a walk that changes every row:
         // a field of it worked out from the program's values (`done: left > 0`) is worked out
         // first, as it was when the event was sent
@@ -5447,7 +5665,7 @@ impl<'a> L<'a> {
             let map = ident(&name);
             let mut body = Vec::new();
             let send = self.at(Moment::Arm { input: i, ev: ev.clone() }, || self.field(&o, "send"))?;
-            self.emit(send, &Some(template), &mut body)?;
+            self.in_block(|| self.emit(send, &Some(template), &mut body))?;
             if body.is_empty() {
                 continue;
             }
@@ -5579,7 +5797,7 @@ impl<'a> L<'a> {
                 let ms = self.to_rust(&ms, &Ty::I64)?;
                 let mut sub = Vec::new();
                 sub.push(quote!(self.#last = Some(#t);));
-                self.send_with(o, &near, V::List(Rc::new(vec![ev.clone()])), at, &mut sub)?;
+                self.in_block(|| self.send_with(o, &near, V::List(Rc::new(vec![ev.clone()])), at, &mut sub))?;
                 code.push(quote! {
                     if self.#last.is_none_or(|t| #t - t >= #ms) {
                         #(#sub)*
@@ -5599,7 +5817,7 @@ impl<'a> L<'a> {
                 }).collect();
                 let mut sub = Vec::new();
                 sub.push(quote!(self.#len = 0;));
-                self.send_with(o, &near, V::List(Rc::new(group)), at, &mut sub)?;
+                self.in_block(|| self.send_with(o, &near, V::List(Rc::new(group)), at, &mut sub))?;
                 code.push(quote! {
                     self.#buf[self.#len] = #x;
                     self.#len += 1;
@@ -5699,6 +5917,10 @@ impl<'a> L<'a> {
                             };
                             self.statics.borrow_mut().as_mut().unwrap()[k] = next;
                         } else {
+                            // (a count stepped whatever happens is not what it was)
+                            if by != 0 && !flip && !once && self.cond_depth.get() == 0 {
+                                self.stepped.borrow_mut().insert(k);
+                            }
                             code.push(step);
                         }
                     }
@@ -5877,21 +6099,50 @@ impl<'a> L<'a> {
             V::Kind(k) => self.send(&EvV { kind: k, fields: Vec::new(), whole: None, to: None }, near, code),
             V::Event(e) => self.send(&e, near, code),
             V::Routed(r, to) => self.route(V::Rust(r), None, *to, near, code),
+            // several events, sent in the order written
+            V::List(xs) => {
+                for x in xs.iter() {
+                    self.emit(x.clone(), near, code)?;
+                }
+                Ok(())
+            }
             V::Cases(c) => {
                 if self.statics_on() {
                     return not_built("an event chosen at run time while the app is made");
                 }
+                // (each arm a block of its own: what it sends is delivered there)
                 let mut arms = Vec::new();
-                for (p, x) in c.arms.iter() {
-                    let mut sub = Vec::new();
-                    self.emit(x.clone(), near, &mut sub)?;
-                    arms.push((p.clone(), sub));
-                }
+                let r = self.in_block(|| {
+                    for (p, x) in c.arms.iter() {
+                        let mut sub = Vec::new();
+                        self.emit(x.clone(), near, &mut sub)?;
+                        arms.push((p.clone(), sub));
+                    }
+                    Ok(())
+                });
+                r?;
                 code.push(match_code(&c.scrut, arms));
                 Ok(())
             }
             other => not_built(format!("sending {}", other.describe())),
         }
+    }
+
+    /// Code written in a block of its own (an arm chosen at run time, a walk of the rows): an
+    /// event sent there to a thing inside is delivered where it is sent.
+    fn in_block<T>(&self, f: impl FnOnce() -> R<T>) -> R<T> {
+        self.pending.borrow_mut().push(None);
+        let r = self.on_condition(f);
+        self.pending.borrow_mut().pop();
+        r
+    }
+
+    /// Code written in a block run only on a condition.
+    fn on_condition<T>(&self, f: impl FnOnce() -> R<T>) -> R<T> {
+        self.cond_depth.set(self.cond_depth.get() + 1);
+        let r = f();
+        self.cond_depth.set(self.cond_depth.get() - 1);
+        r
     }
 
     fn send(&self, e: &EvV<'a>, near: &Option<Rc<Obj<'a>>>, code: &mut Vec<TokenStream>) -> R<()> {
@@ -5981,7 +6232,7 @@ impl<'a> L<'a> {
                 for (name, input) in things {
                     if let Some(j) = input {
                         let mut sub = Vec::new();
-                        self.deliver(j, ev.clone(), &mut sub)?;
+                        self.in_block(|| self.deliver(j, ev.clone(), &mut sub))?;
                         let v = format_ident!("{}", camel(&name));
                         arms.push((quote!(Entity::#v), sub));
                     }
@@ -6277,6 +6528,7 @@ impl<'a> L<'a> {
             self.assigned.borrow_mut().clear();
             self.prelude.borrow_mut().clear();
             self.arm_snaps.borrow_mut().clear();
+            self.stepped.borrow_mut().clear();
             *self.arm_was.borrow_mut() = None;
             self.rows_written.borrow_mut().clear();
             let mut code = Vec::new();
@@ -6464,6 +6716,12 @@ impl<'a> L<'a> {
     /// is kept: nothing is stored for it), and when they differ the change goes straight into
     /// the handler, one arm per value it can now be where that is a choice of a few. At the
     /// first look (`new()`), `old` is `None`.
+    ///
+    /// The watches look again, as the evaluator's run does, until a look changes nothing: what
+    /// the changes of one look cause may change what a watch watches (a watch's handler sends
+    /// to a thing another watch reads), so the watches whose values that can change look again,
+    /// in a round of their own. Every watch of a round looks before any change of it is
+    /// handled.
     fn watches(&self, written: Option<&BTreeSet<usize>>) -> R<Vec<TokenStream>> {
         let Some(changed) = self.m.changed else { return Ok(Vec::new()) };
         let ws: Vec<(usize, &'a ast::Expr, Env<'a>)> =
@@ -6472,99 +6730,244 @@ impl<'a> L<'a> {
         self.assigned.borrow_mut().clear();
         self.prelude.borrow_mut().clear();
         let base = self.watching.borrow().len();
-        for (i, x, env) in ws {
-            self.watching.borrow_mut().truncate(base);
-            self.watching.borrow_mut().push(x);
-            // in an arm, only the values it can change are looked at
-            let outer = self.reads.borrow_mut().replace(BTreeSet::new());
-            let new = self.at(Moment::Now, || self.eval(x, &env));
-            let read = std::mem::replace(&mut *self.reads.borrow_mut(), outer).unwrap_or_default();
-            let new = new?;
-            if written.is_some_and(|w| read.is_disjoint(w)) {
-                continue;
-            }
-            let ty = self.ty_of(&new)?;
-            if self.statics_on() {
-                // the first look: every value known
-                let ev = EvV { kind: changed, fields: vec![("new".into(), new), ("old".into(), V::NoneV)], whole: None, to: None };
-                self.deliver(i, V::Event(Rc::new(ev)), &mut code)?;
-                continue;
-            }
-            let prev = self.snapshot_mode.replace(true);
-            let old = self.at(Moment::Before, || self.eval(x, &env));
-            self.snapshot_mode.set(prev);
-            let old = old?;
-            if new.known() && old.known() {
-                continue;
-            }
-            let new_ts = self.to_rust(&new, &ty)?;
-            let old_ts = self.to_rust(&old, &ty)?;
-            // an operand that is itself a comparison is put in parentheses
-            let (new_op, old_op) = (operand_of(&new_ts), operand_of(&old_ts));
-            // after the first look there was a value before: `old` is that value, of the
-            // value's own type (it is `None` only at the first look, which `start` makes)
-            let old_v = old.clone();
-            // the change as one event, its `new` worked out at run time, where the handler can
-            // take it so; else one arm per value it can be, where that is a few
-            {
-                let ev = EvV { kind: changed, fields: vec![("new".into(), V::rust(new_ts.clone(), ty.clone())), ("old".into(), old_v.clone())], whole: None, to: None };
-                let mut sub = Vec::new();
-                if self.deliver(i, V::Event(Rc::new(ev)), &mut sub).is_ok() {
-                    if !sub.is_empty() {
-                        code.push(quote!(if #new_op != #old_op { #(#sub)* }));
-                    }
-                    continue;
+        let r = if self.statics_on() { self.first_looks(changed, &ws, &mut code) } else { self.looks(changed, &ws, written, &mut code) };
+        self.watching.borrow_mut().truncate(base);
+        r?;
+        Ok(self.with_prelude(code))
+    }
+
+    /// The value watch `x` watches, now, with the kept values it reads.
+    fn watched_now(&self, x: &'a ast::Expr, env: &Env<'a>) -> R<(V<'a>, BTreeSet<usize>)> {
+        let outer = self.reads.borrow_mut().replace(BTreeSet::new());
+        let new = self.at(Moment::Now, || self.eval(x, env));
+        let read = std::mem::replace(&mut *self.reads.borrow_mut(), outer).unwrap_or_default();
+        Ok((new?, read))
+    }
+
+    /// The first looks, every value known (`new()`): each watch sees its value, `old` `None`;
+    /// then the watches look again, each change from what it saw last, until none changed.
+    fn first_looks(&self, changed: usize, ws: &[(usize, &'a ast::Expr, Env<'a>)], code: &mut Vec<TokenStream>) -> R<()> {
+        let base = self.watching.borrow().len();
+        let mut seen: Vec<Option<V<'a>>> = vec![None; ws.len()];
+        for _round in 0..MAX_LOOKS {
+            // every watch looks before any change is handled
+            let mut news = Vec::new();
+            for (n, (_, x, env)) in ws.iter().enumerate() {
+                self.watching.borrow_mut().truncate(base);
+                self.watching.borrow_mut().push(x);
+                let (new, _) = self.watched_now(x, env)?;
+                let same = match &seen[n] {
+                    None => false,
+                    Some(old) => match static_compare(ast::Compare::Eq, old, &new) {
+                        Some(b) => b,
+                        None => return not_built("a value watched that is not known while the app is made"),
+                    },
+                };
+                if !same {
+                    news.push((n, new));
                 }
             }
-            let values: Option<Vec<(TokenStream, V<'a>)>> = match &ty {
-                Ty::Bool => Some(vec![(quote!(true), V::Bool(true)), (quote!(false), V::Bool(false))]),
-                Ty::Tags(set) => Some(set.iter().map(|&t| (self.tag_path(set, t), V::Tag(t))).collect()),
-                _ => None,
-            };
-            let body = match values {
-                Some(vs) => {
-                    let mut arms = Vec::new();
-                    for (pat, v) in vs {
-                        // a `Bool` that changed was the other value before
-                        let old_v = match (&ty, &v) {
-                            (Ty::Bool, V::Bool(b)) => V::Bool(!b),
-                            _ => old_v.clone(),
-                        };
-                        let ev = EvV { kind: changed, fields: vec![("new".into(), v), ("old".into(), old_v)], whole: None, to: None };
-                        let mut sub = Vec::new();
-                        self.deliver(i, V::Event(Rc::new(ev)), &mut sub)?;
-                        if !sub.is_empty() {
-                            arms.push((pat, sub));
+            if news.is_empty() {
+                return Ok(());
+            }
+            for (n, new) in news {
+                let (i, x, _) = &ws[n];
+                self.watching.borrow_mut().truncate(base);
+                self.watching.borrow_mut().push(x);
+                let old = seen[n].clone().unwrap_or(V::NoneV);
+                let ev = EvV { kind: changed, fields: vec![("new".into(), new.clone()), ("old".into(), old)], whole: None, to: None };
+                self.deliver(*i, V::Event(Rc::new(ev)), code)?;
+                seen[n] = Some(new);
+            }
+        }
+        not_built("watches whose changes keep changing what they watch while the app is made")
+    }
+
+    /// The looks of a run (`written`: the kept values the run wrote; `None`, every watch looks):
+    /// each watch whose value the run can have changed, compared with that value at the start of
+    /// the run; then those whose value the changes can have changed, until a round writes
+    /// nothing.
+    fn looks(&self, changed: usize, ws: &[(usize, &'a ast::Expr, Env<'a>)], written: Option<&BTreeSet<usize>>, code: &mut Vec<TokenStream>) -> R<()> {
+        let base = self.watching.borrow().len();
+        let mut looked = vec![false; ws.len()];
+        let mut changes: Option<BTreeSet<usize>> = written.cloned();
+        for _round in 0..MAX_LOOKS {
+            let outer = self.writes.borrow_mut().replace(BTreeSet::new());
+            let r = (|| -> R<()> {
+                // the watches of this round: in an arm, only those whose values it can change
+                let mut round = Vec::new();
+                for (n, (_, x, env)) in ws.iter().enumerate() {
+                    self.watching.borrow_mut().truncate(base);
+                    self.watching.borrow_mut().push(x);
+                    let (new, read) = self.watched_now(x, env)?;
+                    if changes.as_ref().is_some_and(|w| read.is_disjoint(w)) {
+                        continue;
+                    }
+                    if looked[n] {
+                        return not_built("a value watched that what its own change caused changes again");
+                    }
+                    looked[n] = true;
+                    round.push((n, new, read, false));
+                }
+                // each looks before any change of the round is handled: a value a change
+                // handled before it can change is worked out first (`let b_count_now = …;`)
+                let at = code.len();
+                let mut lets = 0;
+                for r in 0..round.len() {
+                    let (n, new, read) = (round[r].0, round[r].1.clone(), round[r].2.clone());
+                    let (i, x, env) = &ws[n];
+                    self.watching.borrow_mut().truncate(base);
+                    self.watching.borrow_mut().push(x);
+                    self.look(changed, *i, x, env, new, &read, code)?;
+                    let wrote = self.writes.borrow().clone().unwrap_or_default();
+                    for later in round.iter_mut().skip(r + 1) {
+                        if later.3 || later.2.is_disjoint(&wrote) {
+                            continue;
                         }
+                        let ty = self.ty_of(&later.1)?;
+                        let ts = self.to_rust(&later.1, &ty)?;
+                        let name = path_name(ws[later.0].1).unwrap_or_else(|| format!("watched_{}", later.0));
+                        let id = format_ident!("{}_now", name);
+                        code.insert(at + lets, quote!(let #id = #ts;));
+                        lets += 1;
+                        later.1 = V::rust(quote!(#id), ty);
+                        later.3 = true;
                     }
-                    if arms.is_empty() {
-                        continue;
-                    }
-                    // a `Bool` that matters one way: it became that
-                    if let (Ty::Bool, [(p, sub)]) = (&ty, arms.as_slice()) {
-                        let became = if p.to_string() == "true" { quote!(#new_op && !#old_op) } else { quote!(!#new_op && #old_op) };
-                        code.push(quote!(if #became { #(#sub)* }));
-                        continue;
-                    }
-                    if arms.len() < match &ty { Ty::Bool => 2, Ty::Tags(set) => set.len(), _ => 0 } {
-                        arms.push((quote!(_), Vec::new()));
-                    }
-                    vec![match_code(&new_ts, arms)]
                 }
-                None => {
-                    let ev = EvV { kind: changed, fields: vec![("new".into(), new.clone()), ("old".into(), old_v)], whole: None, to: None };
+                Ok(())
+            })();
+            let wrote = std::mem::replace(&mut *self.writes.borrow_mut(), outer).unwrap_or_default();
+            if let Some(w) = self.writes.borrow_mut().as_mut() {
+                w.extend(wrote.iter().copied());
+            }
+            r?;
+            // (every watch looked: what is kept and sent is found, which is all a look at every
+            // watch is written for)
+            if wrote.is_empty() || written.is_none() {
+                return Ok(());
+            }
+            changes = Some(wrote);
+        }
+        not_built("watches whose changes keep changing what they watch")
+    }
+
+    /// One watch's look in a run: its value `new` compared with what it was at the start of
+    /// the run, and its change handed to its handler.
+    fn look(&self, changed: usize, i: usize, x: &'a ast::Expr, env: &Env<'a>, new: V<'a>, read: &BTreeSet<usize>, code: &mut Vec<TokenStream>) -> R<()> {
+        // what a change of the value does is done only when it changed
+        self.on_condition(|| self.look_in(changed, i, x, env, new, read, code))
+    }
+
+    fn look_in(&self, changed: usize, i: usize, x: &'a ast::Expr, env: &Env<'a>, new: V<'a>, read: &BTreeSet<usize>, code: &mut Vec<TokenStream>) -> R<()> {
+        let ty = self.ty_of(&new)?;
+        let prelude_len = self.prelude.borrow().len();
+        let prev = self.snapshot_mode.replace(true);
+        let old = self.at(Moment::Before, || self.eval(x, &env));
+        self.snapshot_mode.set(prev);
+        let old = old?;
+        if new.known() && old.known() {
+            return Ok(());
+        }
+        let new_ts = self.to_rust(&new, &ty)?;
+        let old_ts = self.to_rust(&old, &ty)?;
+        // a count the arm stepped whatever happened changed: its change is handled with no test
+        // (done as the arm's own code is, on no condition)
+        if let [k] = read.iter().copied().collect::<Vec<_>>().as_slice() {
+            if self.stepped.borrow().contains(k) && new_ts.to_string() == self.kept_place(*k).to_string() && !old.known() {
+                let ev = EvV { kind: changed, fields: vec![("new".into(), new.clone()), ("old".into(), old.clone())], whole: None, to: None };
+                let depth = self.cond_depth.replace(self.cond_depth.get() - 1);
+                let from = code.len();
+                let r = self.deliver(i, V::Event(Rc::new(ev)), code);
+                self.cond_depth.set(depth);
+                // (the value at the start of the run, unread, is not kept for it)
+                let all: TokenStream = code[from..].iter().cloned().collect();
+                if !mentions(&all, &old_ts.to_string()) {
+                    self.prelude.borrow_mut().truncate(prelude_len);
+                }
+                return r;
+            }
+        }
+        // an operand that is itself a comparison is put in parentheses
+        let (new_op, old_op) = (operand_of(&new_ts), operand_of(&old_ts));
+        // after the first look there was a value before: `old` is that value, of the
+        // value's own type (it is `None` only at the first look, which `start` makes)
+        let old_v = old.clone();
+        // the change as one event, its `new` worked out at run time, where the handler can
+        // take it so; else one arm per value it can be, where that is a few
+        {
+            let ev = EvV { kind: changed, fields: vec![("new".into(), V::rust(new_ts.clone(), ty.clone())), ("old".into(), old_v.clone())], whole: None, to: None };
+            let mut sub = Vec::new();
+            if self.deliver(i, V::Event(Rc::new(ev)), &mut sub).is_ok() {
+                if !sub.is_empty() {
+                    code.push(quote!(if #new_op != #old_op { #(#sub)* }));
+                }
+                return Ok(());
+            }
+        }
+        let values: Option<Vec<(TokenStream, V<'a>)>> = match &ty {
+            Ty::Bool => Some(vec![(quote!(true), V::Bool(true)), (quote!(false), V::Bool(false))]),
+            Ty::Tags(set) => Some(set.iter().map(|&t| (self.tag_path(set, t), V::Tag(t))).collect()),
+            _ => None,
+        };
+        let body = match values {
+            Some(vs) => {
+                let mut arms = Vec::new();
+                for (pat, v) in vs {
+                    // a `Bool` that changed was the other value before
+                    let old_v = match (&ty, &v) {
+                        (Ty::Bool, V::Bool(b)) => V::Bool(!b),
+                        _ => old_v.clone(),
+                    };
+                    let ev = EvV { kind: changed, fields: vec![("new".into(), v), ("old".into(), old_v)], whole: None, to: None };
                     let mut sub = Vec::new();
                     self.deliver(i, V::Event(Rc::new(ev)), &mut sub)?;
-                    sub
+                    if !sub.is_empty() {
+                        arms.push((pat, sub));
+                    }
                 }
-            };
-            if body.is_empty() {
+                if arms.is_empty() {
+                    return Ok(());
+                }
+                // a `Bool` that matters one way: it became that
+                if let (Ty::Bool, [(p, sub)]) = (&ty, arms.as_slice()) {
+                    let became = if p.to_string() == "true" { quote!(#new_op && !#old_op) } else { quote!(!#new_op && #old_op) };
+                    code.push(quote!(if #became { #(#sub)* }));
+                    return Ok(());
+                }
+                if arms.len() < match &ty { Ty::Bool => 2, Ty::Tags(set) => set.len(), _ => 0 } {
+                    arms.push((quote!(_), Vec::new()));
+                }
+                vec![match_code(&new_ts, arms)]
+            }
+            None => {
+                let ev = EvV { kind: changed, fields: vec![("new".into(), new.clone()), ("old".into(), old_v)], whole: None, to: None };
+                let mut sub = Vec::new();
+                self.deliver(i, V::Event(Rc::new(ev)), &mut sub)?;
+                sub
+            }
+        };
+        if body.is_empty() {
+            return Ok(());
+        }
+        code.push(quote!(if #new_op != #old_op { #(#body)* }));
+        Ok(())
+    }
+
+    /// What each handler sends at its first look (its `event` `Init`), in the order written:
+    /// sent before any watch looks, as the evaluator's first look does.
+    fn init_sends(&self) -> R<()> {
+        let ons: Vec<(Rc<Obj<'a>>, Option<Rc<Obj<'a>>>)> = self.ons.borrow().iter().map(|o| (o.obj.clone(), o.near.clone())).collect();
+        for (o, near) in ons {
+            // (a page's first look is the page whole, `page_first`; a handler with a rate takes
+            // no step until its rate passes an event)
+            if !self.is_handler(&o) || self.is_page(&o) || self.rate_of(&o)?.is_some() || !o.has("send") {
                 continue;
             }
-            code.push(quote!(if #new_op != #old_op { #(#body)* }));
+            let send = self.at(Moment::Init, || self.field(&o, "send"))?;
+            let mut code = Vec::new();
+            self.emit(send, &near, &mut code)?;
         }
-        self.watching.borrow_mut().truncate(base);
-        Ok(self.with_prelude(code))
+        Ok(())
     }
 
     /// `new()`: the first look, with every value known.
@@ -6575,6 +6978,7 @@ impl<'a> L<'a> {
         let r = (|| -> R<()> {
             // the page's first look sends it whole; the others' first looks then change parts of it
             self.page_first(true)?;
+            self.init_sends()?;
             self.watches(None)?;
             self.page_first(false)?;
             Ok(())
@@ -7830,7 +8234,7 @@ fn arm_code(p: &TokenStream, body: &[TokenStream]) -> TokenStream {
             // `self.x += 1;` is `self.x += 1,` (but a method of a field, `self.rows.insert(…)`,
             // may give a value, which an arm does not)
             // (a `Vec`'s steps in place give nothing: `self.items.retain(…)` is an arm's value)
-            let gives_nothing = matches!(&t[..], [TokenTree::Ident(s), TokenTree::Punct(d1), TokenTree::Ident(_), TokenTree::Punct(d2), TokenTree::Ident(m), TokenTree::Group(g), TokenTree::Punct(_)] if s == "self" && d1.as_char() == '.' && d2.as_char() == '.' && g.delimiter() == Delimiter::Parenthesis && matches!(m.to_string().as_str(), "push" | "retain" | "swap" | "clear"));
+            let gives_nothing = matches!(&t[..], [TokenTree::Ident(s), TokenTree::Punct(d1), TokenTree::Ident(_), TokenTree::Punct(d2), TokenTree::Ident(m), TokenTree::Group(g), TokenTree::Punct(_)] if s == "self" && d1.as_char() == '.' && d2.as_char() == '.' && g.delimiter() == Delimiter::Parenthesis && matches!(m.to_string().as_str(), "push" | "push_front" | "push_back" | "retain" | "swap" | "clear"));
             let of_a_field = !gives_nothing && t.len() > 5 && matches!((&t[0], &t[1], &t[2], &t[3], &t[4]), (TokenTree::Ident(s), TokenTree::Punct(d1), TokenTree::Ident(_), TokenTree::Punct(d2), TokenTree::Ident(_)) if s == "self" && d1.as_char() == '.' && d2.as_char() == '.');
             if s.ends_with(';') && !of_a_field && !s.starts_with("if ") && !s.starts_with("let ") && !s.starts_with("match ") && t.iter().filter(|x| matches!(x, TokenTree::Punct(p) if p.as_char() == ';')).count() == 1 {
                 let inner: TokenStream = t[..t.len() - 1].iter().cloned().collect();

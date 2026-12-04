@@ -1,11 +1,14 @@
 //! Target: the sensor's monitor on events (book: "Case study: a sensor";
-//! `crates/graph/examples/sensor/sensor.graph`, which includes the units library). Hand-written
-//! first; the generator is to be changed to match.
+//! `crates/graph/examples/sensor/sensor.graph`, which includes the units library), on the
+//! events design of 2026-11-28 (`EventHandler`, `Changed`, `In` by path, `Outputs`).
+//! Hand-written first; the generator is to be changed to match (it does not write this program
+//! yet: `targets_compare::events_monitor_against_its_target` says what it waits for).
 //!
-//! Rust hands in one window of raw counts at a time (`Samples` to the channel `"adc"`); the
-//! monitor, a `Machine` with no id, steps on it and sends the step's pressures to `display`;
-//! `alarm` watches whether the smoothed pressure is above the limit and sends a `Log` line to
-//! `console` at each crossing.
+//! Rust hands in one window of raw counts at a time (`Samples` into the topic `adc`); the
+//! monitor, a `Recurrence` over the mean of each window that has counts, steps on it, and
+//! `measured`, which steps over `adc`, sends the step's pressures to `display`; `limit_log`
+//! watches whether the smoothed pressure is above the limit and sends a `Log` line to
+//! `console` at each change, its first look included.
 //!
 //! - **Everything about units is gone.** The `match`es that chose `sub` and `div`, the powers,
 //!   the scales and the checks were all known: what is left of `pressure` for one window is
@@ -13,18 +16,17 @@
 //!   gain of channel 0 times the volts per count is one literal (1.0021 × 3.3 / 4096, worked
 //!   out exactly and made a float once).
 //! - **The window is kept as the program says**: a pool of eight `u16`s
-//!   (`Window.build.rust: "graph_std::PoolVec<u16, 8>"; Window.build.visible: true;`), lent to the step and summed where it is
-//!   kept, in a `u32` that cannot overflow (checked when compiling).
-//! - **The state** is the three fields taken apart from the step's one `match`: a `Copy`
-//!   struct with a `const INIT` (`Init`'s arm) and a `step` on the one kind it steps on, given
-//!   that kind's field. An empty window changes nothing (the program's `[] => before`). The
-//!   pressure is worked out once in the step and read by the two fields after it.
-//! - **The alarm's watch** remembers a plain `bool`: its first look is at `Start`, where the
-//!   pressure is the start's 50 kPa and the answer (old `None`) sends nothing, so it is done
-//!   when compiling and `new()` sends nothing. A `HighChanged` handed in by Rust is answered
-//!   as the watch's own is.
-//! - `Out` borrows the levels, which are known (`Cow<'static, str>`); a message with a
-//!   number in it is made with `format!`.
+//!   (`Window.build.rust: "graph_std::PoolVec<u16, 8>"; Window.build.visible: true;`), lent to
+//!   the step and summed where it is kept, in a `u32` that cannot overflow (checked when
+//!   compiling).
+//! - **The state** is the monitor's three fields: a `Copy` struct with a `const INIT` (its `[]`
+//!   arms) and a `step` given the window. A window with no counts has no mean, so the monitor
+//!   does not step; `measured` still sends what it is (it steps over every window).
+//! - **The watch** remembers nothing: after every event it has seen the smoothed pressure as it
+//!   is, so whether it was above the limit at the start of `handle` is what it compares with.
+//!   Its first look (`old` `None`, 50 kPa, not above 80) is `start`'s `Log`.
+//! - `Log`'s texts: the level always one of two known texts, the message known or made with
+//!   `format!` (`Cow<'static, str>`).
 //!
 //! This is the expansion as a notebook's runner has it (`graph_codegen::interface`): the types
 //! a caller writes values of derive `::graph_ui::Interface`, so the Events runner cell
@@ -39,8 +41,32 @@ pub const WINDOW_LEN: usize = 8;
 // the sum of a full window of `u16`s fits a `u32`
 const _: () = assert!(WINDOW_LEN as u64 * u16::MAX as u64 <= u32::MAX as u64);
 
-/// What the monitor keeps: the newest window's pressure, smoothed, and how fast it changes.
+/// `limit`.
+const LIMIT: f64 = 80.0;
+
+/// `Samples`.
+#[derive(Clone, Debug, PartialEq, ::graph_ui::Interface)]
+pub struct Samples {
+    pub counts: Window,
+}
+
+/// `Measured`.
 #[derive(Clone, Copy, Debug, PartialEq, ::graph_ui::Interface)]
+pub struct Measured {
+    pub pressure: f64,
+    pub smooth: f64,
+    pub rate: f64,
+}
+
+/// `Log`.
+#[derive(Clone, Debug, PartialEq, ::graph_ui::Interface)]
+pub struct Log {
+    pub level: Cow<'static, str>,
+    pub message: Cow<'static, str>,
+}
+
+/// What the monitor keeps: the newest window's pressure, smoothed, and how fast it changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MonitorState {
     pub pressure: f64,
     pub smooth: f64,
@@ -48,10 +74,10 @@ pub struct MonitorState {
 }
 
 impl MonitorState {
-    /// The start: `Init`'s arm.
+    /// The start: the `[]` arms.
     pub const INIT: Self = Self { pressure: 50.0, smooth: 50.0, rate: 0.0 };
 
-    /// One step, on a window of counts.
+    /// One step, on a window of counts; a window with none has no mean, and is no step.
     #[must_use]
     pub fn step(self, counts: &Window) -> Self {
         if counts.is_empty() {
@@ -63,83 +89,76 @@ impl MonitorState {
     }
 }
 
-/// The things an event can be handed to, and the channels.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, ::graph_ui::Interface)]
-pub enum To {
-    Alarm,
-    /// A channel: the monitor hears `"adc"`.
-    Topic(String),
-}
-
-/// An event handed in.
+/// An event handed in, by the path of what takes it.
 #[derive(Clone, Debug, PartialEq, ::graph_ui::Interface)]
 pub enum In {
-    Samples { to: To, counts: Window },
-    Measured { to: To, pressure: f64, smooth: f64, rate: f64 },
-    Log { to: To, level: String, message: String },
-    HighChanged { to: To, old: Option<bool>, new: bool },
+    /// A window into the topic `adc`.
+    Adc(Samples),
 }
 
-/// An event the program sends outside.
+/// What the program sends to its outside things: one method per kind.
+pub trait Outputs {
+    /// `Measured: { to: display, … }`, from `measured`.
+    fn measured(&mut self, e: Measured);
+    /// `Log: { to: console, … }`, from `limit_log`.
+    fn log(&mut self, e: Log);
+}
+
+/// Every event sent outside, as one value.
 #[derive(Clone, Debug, PartialEq, ::graph_ui::Interface)]
 pub enum Out {
-    /// To `display`.
-    Measured { pressure: f64, smooth: f64, rate: f64 },
-    /// To `console`.
-    Log { level: Cow<'static, str>, message: Cow<'static, str> },
+    Measured(Measured),
+    Log(Log),
 }
 
-/// The program running: the monitor's state, and what the alarm's watch last saw.
-#[derive(Clone, Debug)]
+impl<F: FnMut(Out)> Outputs for F {
+    fn measured(&mut self, e: Measured) {
+        self(Out::Measured(e));
+    }
+    fn log(&mut self, e: Log) {
+        self(Out::Log(e));
+    }
+}
+
+/// The program running: the monitor's state.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct App {
     monitor: MonitorState,
-    /// `alarm.watch`: whether the smoothed pressure was above the limit when it last looked.
-    alarm_watch: bool,
 }
 
 impl App {
-    /// The program before any event: the watch's first look sees 50 kPa, not above the
-    /// limit, and sends nothing.
+    /// The program before any event.
     #[must_use]
     pub const fn new() -> Self {
-        Self { monitor: MonitorState::INIT, alarm_watch: false }
+        Self { monitor: MonitorState::INIT }
     }
 
-    /// Hands in one event and handles what it causes; what goes outside goes to `out` (the
-    /// events design of 2026-11-28: callbacks, nothing collected).
-    pub fn handle(&mut self, event: In, out: &mut impl FnMut(Out)) {
-        match event {
-            In::Samples { to: To::Topic(topic), counts } if topic == "adc" => {
-                self.monitor = self.monitor.step(&counts);
-                let MonitorState { pressure, smooth, rate } = self.monitor;
-                out(Out::Measured { pressure, smooth, rate });
-            }
-            In::HighChanged { to: To::Alarm, old, new } => self.alarm(old, new, out),
-            _ => {}
-        }
-        // the watch, after the run
-        let high = self.monitor.smooth > 80.0;
-        if high != self.alarm_watch {
-            let old = std::mem::replace(&mut self.alarm_watch, high);
-            self.alarm(Some(old), high, out);
-        }
+    /// Sends what the program sends before any event: `limit_log`'s first look, 50 kPa, not
+    /// above the limit.
+    pub fn start(&mut self, out: &mut impl Outputs) {
+        out.log(BELOW);
     }
 
-    /// What `alarm` sends for a `HighChanged`.
-    fn alarm(&self, old: Option<bool>, new: bool, out: &mut impl FnMut(Out)) {
-        match (old, new) {
-            (Some(false), true) => out(Out::Log {
-                level: Cow::Borrowed("warn"),
-                message: Cow::Owned(format!("pressure {:.1} kPa is above 80 kPa", self.monitor.smooth)),
-            }),
-            (Some(true), false) => out(Out::Log {
-                level: Cow::Borrowed("info"),
-                message: Cow::Borrowed("pressure is back below the limit"),
-            }),
-            _ => {}
+    /// Hands in one event and handles what it causes; what goes outside goes to `out`.
+    pub fn handle(&mut self, e: In, out: &mut impl Outputs) {
+        let In::Adc(s) = e;
+        let high = self.monitor.smooth > LIMIT;
+        self.monitor = self.monitor.step(&s.counts);
+        let MonitorState { pressure, smooth, rate } = self.monitor;
+        out.measured(Measured { pressure, smooth, rate });
+        // `limit_log` sees `monitor.smooth > limit` change
+        if (smooth > LIMIT) != high {
+            out.log(if smooth > LIMIT {
+                Log { level: Cow::Borrowed("warn"), message: Cow::Owned(format!("pressure {smooth:.1} kPa is above 80 kPa")) }
+            } else {
+                BELOW
+            });
         }
     }
 }
+
+/// What `limit_log` sends as the smoothed pressure is not above the limit.
+const BELOW: Log = Log { level: Cow::Borrowed("info"), message: Cow::Borrowed("pressure is below the limit") };
 
 #[cfg(test)]
 mod scenarios {
@@ -154,10 +173,10 @@ mod scenarios {
     fn texts(out: &[Out]) -> Vec<String> {
         out.iter()
             .map(|o| match o {
-                Out::Measured { pressure, smooth, rate } => format!(
+                Out::Measured(Measured { pressure, smooth, rate }) => format!(
                     "Measured: {{ to: display, pressure: {pressure}f64, smooth: {smooth}f64, rate: {rate}f64 }}"
                 ),
-                Out::Log { level, message } => format!("Log: {{ to: console, level: {level:?}, message: {message:?} }}"),
+                Out::Log(Log { level, message }) => format!("Log: {{ to: console, level: {level:?}, message: {message:?} }}"),
             })
             .collect()
     }
@@ -166,22 +185,18 @@ mod scenarios {
         out.iter().map(|s| s.to_string()).collect()
     }
 
-    /// The Rust and the evaluator agree, window by window, an empty one and a handed-in
-    /// `HighChanged` included.
+    /// The Rust and the evaluator agree, window by window, an empty one included, across the
+    /// limit both ways.
     #[test]
-    #[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
     fn the_app_and_the_evaluator_agree() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../graph/examples/sensor");
         let source = std::fs::read_to_string(dir.join("sensor.graph")).unwrap();
         let (mut ev, first) = Evaluated::with_files(&source, Some(dir), graph_compiler::book::include::Files::Read)
             .unwrap_or_else(|e| panic!("{e}"));
         let mut app = App::new();
-        assert_eq!(Vec::<String>::new(), evaluated(&first));
-        let handle = |app: &mut App, e: In| {
-            let mut out = Vec::new();
-            app.handle(e, &mut |o| out.push(o));
-            out
-        };
+        let mut start = Vec::new();
+        app.start(&mut |o| start.push(o));
+        assert_eq!(texts(&start), evaluated(&first));
         let windows: [&[u16]; 12] = [
             &[2110, 2114, 2109],
             &[3900, 3910, 3895, 3905],
@@ -196,15 +211,15 @@ mod scenarios {
             &[1495],
             &[1500, 1505, 1498],
         ];
+        let mut logs = 0;
         for w in windows {
-            let text = format!("Samples: {{ to: \"adc\", counts: {w:?} }}");
-            let a = texts(&handle(&mut app, In::Samples { to: To::Topic("adc".into()), counts: window(w) }));
-            let b = evaluated(&ev.handle(&text).unwrap_or_else(|e| panic!("{text}: {e}")));
-            assert_eq!(a, b, "{text}");
+            let text = format!("Samples: {{ counts: {w:?} }}");
+            let mut out = Vec::new();
+            app.handle(In::Adc(Samples { counts: window(w) }), &mut |o| out.push(o));
+            logs += out.iter().filter(|o| matches!(o, Out::Log(_))).count();
+            let b = evaluated(&ev.handle_into("adc", &text).unwrap_or_else(|e| panic!("{text}: {e}")));
+            assert_eq!(texts(&out), b, "{text}");
         }
-        let a = texts(&handle(&mut app, In::HighChanged { to: To::Alarm, old: Some(true), new: false }));
-        let b = evaluated(&ev.handle("HighChanged: { to: alarm, old: true, new: false }").unwrap());
-        assert_eq!(a, b);
-        assert_eq!(a, vec!["Log: { to: console, level: \"info\", message: \"pressure is back below the limit\" }"]);
+        assert!(logs >= 2, "the windows cross the limit both ways");
     }
 }

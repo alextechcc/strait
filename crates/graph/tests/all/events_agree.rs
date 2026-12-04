@@ -79,6 +79,15 @@ mod page_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/events/board.rs"]
 mod board_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/order.rs"]
+mod order_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/mirror.rs"]
+mod mirror_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/scale_counter.rs"]
+mod scale_counter_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -1315,6 +1324,105 @@ mod todomvc {
                 super::page::sent_is_the_page_now(&mut ev, &evs, &format!("{input} ← {text}"));
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------ answers in the log's order
+
+mod order {
+    use super::*;
+    graph::graph! { include "tests/programs/events/order.graph"; }
+    use super::order_target as target;
+
+    /// `rec` takes the answers to a `Go` in the log's order (`Note`, then `echo`'s `Pong`),
+    /// and anything handed to it.
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/order.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App), handled!(self::App)),
+            target: (made!(target::App), handled!(target::App)),
+            said: |o| match *o {},
+            shown: |a| vec![("rec.lines", format!("{:?}", a.rec_lines))],
+            same_fields: true,
+        };
+        macro_rules! step {
+            ($input:literal, $gen:expr, $target:expr, $text:literal) => {
+                Step { gen: $gen, target: $target, input: $input, text: $text.into() }
+            };
+        }
+        three.run(vec![
+            step!("starter", self::In::Starter(self::Go), target::In::Starter(target::Go), "Go"),
+            step!("rec", self::In::Rec(self::RecEvent::Ping), target::In::Rec(target::RecEvent::Ping), "Ping"),
+            step!("echo", self::In::Echo(self::Ping), target::In::Echo(target::Ping), "Ping"),
+            step!("starter", self::In::Starter(self::Go), target::In::Starter(target::Go), "Go"),
+            step!("rec", self::In::Rec(self::RecEvent::Note), target::In::Rec(target::RecEvent::Note), "Note"),
+        ]);
+    }
+}
+
+// ------------------------------------------------------------------ watches that look again
+
+mod mirror {
+    use super::*;
+    graph::graph! { include "tests/programs/events/mirror.graph"; }
+    use super::mirror_target as target;
+
+    /// `mirror`'s `Increment` changes what `shower` watches: the watches look again, at the
+    /// start and after each event.
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/mirror.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App, start), handled!(self::App)),
+            target: (made!(target::App, start), handled!(target::App)),
+            said: |o| match o {
+                self::Out::Show(s) => format!("Show: {{ to: display, n: {} }}", s.n),
+            },
+            shown: |a| vec![("a.count", a.a_count.to_string()), ("b.count", a.b_count.to_string())],
+            same_fields: true,
+        };
+        let a = || Step { gen: self::In::A(self::Increment), target: target::In::A(target::Increment), input: "a", text: "Increment".into() };
+        let b = || Step { gen: self::In::B(self::Increment), target: target::In::B(target::Increment), input: "b", text: "Increment".into() };
+        three.run(vec![a(), b(), a(), a(), b()]);
+    }
+}
+
+// ------------------------------------------------------------------ a plain struct beside a handler
+
+mod scale_counter {
+    use super::*;
+    graph::graph! { include "tests/programs/events/scale_counter.graph"; }
+    use super::scale_counter_target as target;
+
+    /// `acc`'s totals, the start's and past `Int64`'s included (the generated app's total set
+    /// by hand near the end, as the target's is: a run of steps that long is no test).
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/scale_counter.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App, start), handled!(self::App)),
+            target: (made!(target::App, start), handled!(target::App)),
+            said: |o| match o {
+                self::Out::Total(t) => format!("Total: {{ to: display, total: {}, big: {} }}", t.total, t.big),
+            },
+            shown: |a| vec![("acc.total", a.acc_total.to_string())],
+            same_fields: true,
+        };
+        let steps = [2, 4, -7, i32::MAX, i32::MAX, i32::MIN, 1]
+            .into_iter()
+            .map(|n| Step { gen: self::In::Acc(self::Add { step: n }), target: target::In::Acc(target::Add { step: n }), input: "acc", text: format!("Add: {{ step: {n} }}") })
+            .collect();
+        three.run(steps);
+        // past `Int64`, the total is 0
+        let mut g = self::App::new();
+        g.acc_total = i64::MAX - 1;
+        let mut sent = Vec::new();
+        g.handle(self::In::Acc(self::Add { step: 5 }), &mut |o| sent.push(o));
+        assert_eq!(sent, [self::Out::Total(self::Total { total: 0, big: false })]);
     }
 }
 

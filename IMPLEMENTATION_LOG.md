@@ -10455,3 +10455,60 @@ run: the full tiers, the slow tests, the browser suites.
   two_values_is_not_unique` now expects `a map of Str to Str | NotUnique` for pairs from Rust.
   Run: graph `all` (310), graph-compiler `sections` (864), `top_conditions`, `--lib`, graph-web
   `all` (159), cargo-graph `targets_compare::page_against_its_target`. Codegen not touched.
+
+## 2026-12-04 — The Rust of the earlier event programs, on `EventHandler` (branch `event-rust`; TODO queue item 4)
+
+- **What was ignored**: five `targets_compare` tests whose programs were on the earlier pieces
+  (`Receiver`, `Sender`, `Machine`): `order`, `mirror`, `scale_counter`'s `acc`, the sensor's
+  monitor, and the web sensor's pool.
+- **Programs written again** on the current design (`event: Init | …`, `state`, `send`,
+  `Changed`), doing what they did: `order` (`starter` answers `Go` with `[Ping: { to: echo },
+  Note: { to: rec }]`, `echo` answers `Ping` with `Pong`, `rec` keeps `[e.id for e in events]`,
+  `// silence: W-KEEPS-ALL`), `mirror` (`mirror` watches `a.count` and sends `b` an
+  `Increment`, `shower` watches `b.count` and shows `c.new`), `acc` (`total: match event { Init
+  => 0, a: Add => match state.total + a.step { t: Int64 => t, _ => 0 } }`, `send: Total: {
+  to: display, total, big }`). Files in `crates/graph/tests/programs/events/`; the sensor was
+  already on the current design (`sensor.graph`).
+- **Targets written again** on the design's interface (`In` by path, `Outputs`, `start`):
+  `events/order.rs`, `events/mirror.rs` (moved from `events_order.rs`, `events_mirror.rs`),
+  `scale_counter.rs`, `events_monitor.rs` (the runner cell's; its scenario against the evaluator
+  un-ignored and passing; the runner test hands in `{"Adc": {"counts": …}}`).
+- **Generator** (`events.rs`), by general rules:
+  - *Breadth first.* An event sent to a thing inside while another is delivered waits in the
+    frame of the delivery that began the run, and is delivered once that event is handled,
+    in the order sent (`deliver`, `as_sent`); a field that reads what the code written since
+    changes is worked out where it was sent (`let sent_n = …;`). In a block run on a condition
+    (an arm chosen at run time, a walk of rows, a rate's test, a `match` on an `Entity`) events
+    are still delivered where they are sent (`in_block`): what that leaves out of order is not
+    known to any program yet. Before, `rec` took `Pong` before `Note`.
+  - *A list of events* is sent in written order (`emit`); `e.id` of a kind that carries nothing
+    else is the kind.
+  - *The watches look again* until a look changes nothing (`first_looks` in `new()`, `looks` in
+    an arm): every watch of a round looks before any of its changes is handled (a value a
+    change handled before it can change is bound first, `let b_count_now = …;`); then the
+    watches whose values the round wrote look again. A watch looked at twice in one run is
+    `not built`. Before, `shower` never saw `mirror`'s `Increment`, and `start` showed 1 once.
+  - *A count stepped on no condition has changed*: its watch's change is handled with no test
+    (README H6, now built).
+  - *What a handler sends at `Init`* is sent by `start` (`init_sends`), before the watches'
+    first looks, as the evaluator's first look does (rated handlers and pages excepted). It was
+    not sent at all.
+  - *`match a + b { t: Int64 => t, _ => d }`* on a whole number worked out at run time is Rust's
+    checked operation in that set's type (`match_exact`); the kept `total` is then an `i64`, not
+    the `i32` the assumed start gave it.
+  - *A kept value read in its arm after it was stepped* is what is kept (`self.acc_total`), not
+    worked out again from the event; a value kept, or read from what is kept, is no constant of
+    the instance at the start (`B_COUNT`, `TOTAL` were).
+  - The kinds' `enum` is named for its owner in UpperCamel (`rec`'s is `RecEvent`); an arm of
+    one `push_front` is written alone.
+- **Left ignored, precisely**: `events_monitor_against_its_target` and
+  `a_bounded_list_with_no_store_is_a_pool`. The events generator does not write an event field
+  of a named list set (`Samples: { counts: Window }`), a walk of a topic kept by a struct
+  pattern (`means`), the units library's quantities folded (`(channel: …).pressure.amount` is
+  a set to it), or `Monitor`, a `Recurrence` over that walk, which 144 (a) replaces by a rule
+  over lists (TODO queue item 5). No design question: the program is on the current design.
+- **Tests**: `events_agree::{order, mirror, scale_counter}` (new, three ways);
+  `targets_compare::{events_order, events_mirror, scale_counter}` un-ignored (ceilings 1.03,
+  1.00, 1.06). Run: cargo-graph `all` (81), graph-codegen `targets` (137) and `--lib`, graph
+  `all` (318). Every other event target's generated Rust stays within its ceiling and agrees
+  with the evaluator (events_agree).

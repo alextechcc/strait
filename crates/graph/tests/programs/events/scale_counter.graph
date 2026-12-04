@@ -1,0 +1,15 @@
+scale: { a: F64, b: F64, double: a * 2.0, triple: b * 3.0 };
+scale.build.visible: true;
+
+Add:     { id, step: Int32 };
+Total:   { id, total: Int64, big: Bool };
+display: Entity: { id };
+Acc: EventHandler: {
+    total: match event {
+        Init   => 0,
+        a: Add => match state.total + a.step { t: Int64 => t, _ => 0 },
+    },
+    big:  total > 5,
+    send: Total: { to: display, total, big },
+};
+acc: Acc: { id };
