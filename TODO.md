@@ -18,12 +18,16 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **The `.value` migration (139, CLAUDE.md rule)** — branch `no-value`: every
   `(name: { … }).value` (~1,300) to a member read or a rule; `x.entries` (150 (c)); `counts` as
   `[value, count]` pairs; a warning for new ones.
-- **Evaluator speed after the frames (DESIGN_OPTIMIZER §12.11)** — branch `eval-compile`:
-  operators chosen by their sides' kinds, provided text fields (`join`, templates) in the
-  interpreter, the prover's whole numbers without a gcd, unions deduplicated by a table. The
-  parse −4%, TodoMVC's lint −26% (1.30 → 1.04 s), `html.graph` −20% (114 → 99 ms), a use
-  18,450 → 16,960 instructions. Targets: prelude parse < 1 s (6.5 s), TodoMVC lint < 100 ms,
-  `html.graph` + tiny < 20 ms, a use < 2,000 instructions.
+- **Evaluator speed: the lints after components, and memory (DESIGN_OPTIMIZER §12.12)** —
+  branch `eval-memory`: the components rewrite's lint cost found (`is_attribute` read
+  `html_attributes` at every name it knows, a chain of choices narrowed and read
+  quadratically; every read of a definition by its name worked its fields out again for a
+  twin key; the attribute rules themselves 2%), the collector's graph by numbers and young
+  collections. `html.graph` + tiny 3.41 → 2.11 G instructions (219 → 165 ms; the bench's copy
+  had been the file before components), TodoMVC's lint 12.94 → 11.41 G (1.00 → 0.96 s), the
+  prelude's parse 63.2 → 58.5 G, 34.5 → 29.0 G cycles (6.4 → 5.3 s, peak 616 → 507 MB). Targets
+  still far: parse < 1 s, TodoMVC < 100 ms, `html.graph` + tiny < 20 ms, a use < 2,000
+  instructions (17,000).
 
 ### Queued (in this order)
 1. **Capitalized HTML elements and `event: Init | …` declarations (154)** — after components.
@@ -1174,6 +1178,18 @@ M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
    the twin key's name checks by a table. Left: expressions compiled once a layout (a use is
    still two dozen general steps, none above a tenth), a cheaper collector (an eighth of the
    parse), and for the lints the set reasoner's general work, flat in every profile.
+   *The lints after components, and the collector, on branch `eval-memory`* (§12.12): what
+   `components` cost found by taking parts of `html.graph` out (the attribute rules 2%;
+   `is_attribute`'s `html_attributes[known]` at the set of every name a chain of ~180 choices,
+   narrowed and read quadratically; a definition read by its name worked out its every field
+   again for each copy's twin key). Built: a choice narrowed asks each side once, a choice's
+   alternatives not asked again for failures, choice names looked for only under their
+   conditions, a definition's own fields found to be values once, the collector's graph by
+   numbers, young collections (three in four), the generator's trace switch read once.
+   `html.graph` −38%, TodoMVC −12%, the parse −7.4% instructions and −16% cycles. Left: the
+   check of an included library's every definition in every program (two thirds of
+   `html.graph`'s cost: kept once, or a design question), `is_attribute` as a rule over the
+   field's name (for `no-value`), and for the parse what §12.11 says.
 6. ~~A faster allocator for the binaries~~: jemalloc in `cargo-graph` (feature `jemalloc`, on by
    default), the lints −9 to −11% cycles (§12.9). Not in `graph-web` (its limits read resident
    memory): the designer's choice.
