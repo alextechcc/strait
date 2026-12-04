@@ -10036,6 +10036,10 @@ a list of values of one piece), which hold no struct and no scope and so no cycl
 (`plain_data`): `lists.graph` 20.4 M → 2.29 M steps (2.26 M before the branch), `numbers.graph`
 9.3 M → 5.89 M (5.53 M before). Test: `book::tests::slow::a_statements_cost_does_not_grow_with_what_is_before_it`
 (the rules read after `lists.graph` cost less than three times what they cost alone).
+After the merge that turned the value interpreter on (`interp.rs`), the test failed again (1.46 M
+more after the file, 0.21 M alone; with `GRAPH_INTERP=0` it passed): a frame the collector
+finds unreached (`UseFrame::forget`) let go of every slot. It now keeps the slots that are plain
+data, as a struct's memo does (one filter, `collect::plain_data`): the test and the ceiling pass.
 
 **Tests** (targeted, debug, capped): graph-syntax (54); graph-compiler lib (69) and `sections`
 (856); the slow `parse_graph_coverage`, `parse_graph_reads_itself`, `names_coverage` (pass) and
@@ -10051,3 +10055,12 @@ new test among them), `sections` 856 and the slow `parse_graph_coverage`,
 run had `run::what_is_typed_is_the_events_target_value` fail, "not a struct of inner"; it passed
 alone twice and in three more runs of the whole suite); codegen `targets` 133; cargo-graph 72;
 graph-web 82; graph-lsp 1.
+
+After the walk revision and the frame fix (targeted, debug, capped): graph-syntax 54;
+graph-compiler lib slow 5, `sections` 856, the slow four (the ceiling among them); graph 217;
+graph-html 55; codegen 133 (Rust byte-identical); cargo-graph 72; graph-lsp 1; graph-web 81 of
+82: `inspect::a_running_page_with_inputs_given` fails, the Inputs pane's `/api/tree` job for
+Events 7 running out of the worker's 1 GB (16 s). On `book-implementation-wip` (b039a2b9) the
+same job runs out too (16 s, "memory allocation failed") and the test passes only because a
+second worker answers: not this branch's, but on the edge (TODO).
+
