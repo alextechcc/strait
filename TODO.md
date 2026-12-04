@@ -13,8 +13,6 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **Build 159, phase 2 (lists on entries)** — branch `lists-entries`: `List: { len, self[i: Nat:
   < len]: _, first, rest: self[1..] }`, Cons/Empty go, slices as views, list equality by entries
   (with 161).
-- **`fields[…]` beside written fields in the event runtime** — branch `fields-drop`: fix in the
-  core, put html.graph's `plain_element` back.
 - Deployed ca0b0d1a (2026-12-04): 159 phase 1, 154, eval-memory, name-hiding, checked-key.
 
 ### Queued (in this order)
