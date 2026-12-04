@@ -2140,12 +2140,20 @@ impl<'c> Gen<'c> {
                 self.template(tpl)?;
                 let f = self.tpl_ident(tpl);
                 let params = self.cx.templates[tpl].params.clone();
+                let rr = diag(self.cx.repr_of(&self.cx.templates[tpl].result.clone(), self.span))?;
+                // (a fold, inside its own loop: its key is not made, `back1` stands for the ask)
+                let own_fold = matches!(keep, graph_compiler::Answers::Folded { .. }) && cx.tpl == Some(tpl);
                 let mut parts = Vec::new();
-                for (j, a) in args.iter().enumerate().take(params.len()) {
+                for (j, a) in args.iter().enumerate().take(if own_fold { 0 } else { params.len() }) {
                     let pr = diag(self.cx.repr_of(&params[j], self.span))?;
+                    // (a list a fold over its tails is given: lent as a slice of where it is)
+                    if let (graph_compiler::Answers::Folded { .. }, Repr::Vector(_)) = (keep, &pr) {
+                        let x = self.expr_ref(*a, cx)?;
+                        parts.push(quote!((#x).as_slice()));
+                        continue;
+                    }
                     parts.push(self.expr_as(*a, &pr, cx)?);
                 }
-                let rr = diag(self.cx.repr_of(&self.cx.templates[tpl].result.clone(), self.span))?;
                 // (one that marks the givens it works on (`asking`): given its marks inside
                 // itself, where an answer that needs itself is passed on with `?`; asked
                 // afresh elsewhere, its `Result` the output's)
@@ -3376,6 +3384,13 @@ impl<'c> Gen<'c> {
             if *t == body {
                 continue;
             }
+            // (a fold over a list's tails: the rest of its key is only ever the key its own
+            // member one key back is asked at, which the loop keeps: never made)
+            if matches!(answered, Some(graph_compiler::Answers::Folded { .. }))
+                && matches!(&self.cx.terms[*t as usize], Term::Field(x, Value::Kw(f)) if &**f == "rest" && matches!(self.cx.terms[*x as usize], Term::Param(y, 0) if y == tpl))
+            {
+                continue;
+            }
             let (v, tr) = (self.tpls.tpl_locals[t].clone(), self.repr(*t)?);
             if !guard_is_true(&p.guards[t]) {
                 self.tpls.tpl_slot_opt.insert(*t);
@@ -3554,6 +3569,41 @@ impl<'c> Gen<'c> {
             let kt = self.ty(&kr);
             let at = if post::ident_count(body.clone(), "at") == 0 { format_ident!("at") } else { format_ident!("at_") };
             let p0 = format_ident!("p0");
+            // a rule keyed by lists: its keys counted by their lengths, so the loop is over the
+            // tails of the list asked, shortest (`[]`) first, each the key of one member
+            if let Repr::Vector(el) = &kr {
+                if window != 1 || from != 0 {
+                    return bug("a fold over lists whose window is not one member");
+                }
+                let et = self.ty(el);
+                let g = given.first().cloned().unwrap_or_else(|| at.to_string());
+                let doc = format!(" {asked} at `{g}`: worked out for each tail of `{g}` from `[]` up, each from the member at the tail one shorter, which is all that is kept (`back1`).");
+                // a `match` on the list whose first arm is `[]`: that arm the start, and the
+                // other a step given each member, oldest first
+                if let Some((base, step)) = self.list_fold_arms(tpl, &rr)? {
+                    return Ok(self.out.helpers.push(quote! {
+                        #[doc = #doc]
+                        fn #name(#at: &[#et]) -> #rty {
+                            let mut back1 = #base;
+                            for &x in #at.iter().rev() {
+                                back1 = #step;
+                            }
+                            back1
+                        }
+                    }));
+                }
+                return Ok(self.out.helpers.push(quote! {
+                    #[doc = #doc]
+                    fn #name(#at: &[#et]) -> #rty {
+                        let mut back1 = #zero;
+                        for k in (0..=#at.len()).rev() {
+                            let #p0 = &#at[k..];
+                            back1 = #work;
+                        }
+                        back1
+                    }
+                }));
+            }
             let start = Literal::i128_unsuffixed(from);
             let backs: Vec<Ident> = (1..=window).map(|i| format_ident!("back{}", i)).collect();
             let g = given.first().cloned().unwrap_or_else(|| "p0".into());
@@ -3713,6 +3763,82 @@ impl<'c> Gen<'c> {
             n
         };
         Ok((post::ident_count(work.clone(), &name) <= asks).then_some((sig, work)))
+    }
+
+    /// A fold over a list's tails (`postlude.folds` of a rule over lists) whose work is a
+    /// choice on whether its key is `[]`: the member at `[]` and the step, as Rust, the step
+    /// reading the key's first member as `x` and nothing else of the key (its member at the
+    /// rest is `back1`). `None` for any other work, written as a loop over the tails.
+    fn list_fold_arms(&mut self, tpl: usize, rr: &Repr) -> G<Option<(TokenStream, TokenStream)>> {
+        let Some(body) = self.cx.templates[tpl].body else { return Ok(None) };
+        let strip = |cx: &graph_compiler::Cx, mut t: TermId| {
+            while let Term::Cast(x) = cx.terms[t as usize] {
+                t = x;
+            }
+            t
+        };
+        let key = |cx: &graph_compiler::Cx, t: TermId| matches!(cx.terms[strip(cx, t) as usize], Term::Param(y, 0) if y == tpl);
+        let Term::Select(c, a, b) = self.cx.terms[strip(self.cx, body) as usize].clone() else { return Ok(None) };
+        // (`len <= 0`, `len == 0`, `len < 1`: the key is `[]`)
+        let empty = match &self.cx.terms[strip(self.cx, c) as usize] {
+            Term::Prim(op @ (Op::Le | Op::Eq | Op::Lt), xs) if xs.len() == 2 => {
+                let len = matches!(&self.cx.terms[strip(self.cx, xs[0]) as usize], Term::Prim(Op::Len, l) if l.len() == 1 && key(self.cx, l[0]));
+                let n = match &self.cx.terms[strip(self.cx, xs[1]) as usize] {
+                    Term::Const(Value::Num(r)) if r.is_integer() => num_traits::ToPrimitive::to_i64(&r.to_integer()),
+                    _ => None,
+                };
+                len && matches!((op, n), (Op::Le | Op::Eq, Some(0)) | (Op::Lt, Some(1)))
+            }
+            _ => false,
+        };
+        if !empty {
+            return Ok(None);
+        }
+        let empty_plan = Plan {
+            order: vec![],
+            slots: BTreeSet::new(),
+            guards: BTreeMap::new(),
+            reads_ports: BTreeMap::new(),
+            reads_slots: BTreeMap::new(),
+            level: BTreeMap::new(),
+            cyclic: false,
+        };
+        let ports: Vec<Port> = Vec::new();
+        let cx = Ctx { plan: &empty_plan, tpl: Some(tpl), leaves: &[], ports: &ports, locals: false };
+        self.out.clause_lets.clear();
+        let base = self.expr_as(a, rr, &cx)?;
+        let step = self.expr_as(b, rr, &cx)?;
+        if !self.out.clause_lets.is_empty() {
+            self.out.clause_lets.clear();
+            return Ok(None);
+        }
+        // the key's first member, as the step reads it, is the loop's `x`
+        let mut firsts = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![b];
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            if let Term::Field(x, k) = &self.cx.terms[t as usize] {
+                if key(self.cx, *x) && k.as_num().is_some_and(|n| num_traits::Zero::is_zero(n)) {
+                    firsts.insert(t);
+                    continue;
+                }
+            }
+            stack.extend(self.cx.terms[t as usize].children());
+        }
+        let mut text = step.to_string();
+        for f in firsts {
+            let read = self.expr(f, &cx, false)?.to_string();
+            text = text.replace(&read, "x");
+        }
+        self.out.clause_lets.clear();
+        let Ok(step) = text.parse::<TokenStream>() else { return Ok(None) };
+        if post::ident_count(step.clone(), "p0") > 0 || post::ident_count(base.clone(), "p0") > 0 {
+            return Ok(None);
+        }
+        Ok(Some((base, step)))
     }
 
     /// The Rust type of a template's table of answers, the expression that makes an empty
@@ -9418,15 +9544,19 @@ impl<'c> Gen<'c> {
     /// How the answers of a template that asks for its own are kept, when it can be written
     /// as a `fn` that recurses, as a Rust programmer writes one: it asks for no other
     /// template's answers, walks nothing that does, reads nothing from around it, and its
-    /// givens are numbers or Bools (a table's key is `Copy`, `Hash` and `Eq`).
+    /// givens are numbers or Bools (a table's key is `Copy`, `Hash` and `Eq`), or, for a fold
+    /// over a list's tails (which keeps no table), a list of such members.
     fn answerable(&mut self, tpl: usize) -> Option<graph_compiler::Answers> {
         let keep = self.cx.answers.get(&tpl)?.2;
         if !self.cx.templates[tpl].captured.is_empty() {
             return None;
         }
+        // (a fold over a list's tails keeps no table: its key is the list, lent as a slice)
+        let folded = matches!(keep, graph_compiler::Answers::Folded { .. });
         for d in self.cx.templates[tpl].params.clone() {
             let r = self.cx.repr_of(&d, self.span).ok()?;
-            if !matches!(r, Repr::Int(_) | Repr::Bool) {
+            let list = folded && matches!(&r, Repr::Vector(e) if self.is_copy(e));
+            if !matches!(r, Repr::Int(_) | Repr::Bool) && !list {
                 return None;
             }
         }
@@ -9456,7 +9586,7 @@ impl<'c> Gen<'c> {
     /// value) is, at every ask, the given less a positive number, or at every ask the given and
     /// a positive number, so no chain is longer than the type has values and no ask comes back
     /// to givens being worked out (book, "Not built yet": seeing that a struct that combines
-    /// with itself ends).
+    /// with itself ends); or a list that is, at every ask, its rest.
     pub(crate) fn asks_end(&mut self, tpl: usize) -> bool {
         let params = self.cx.templates[tpl].params.clone();
         let mut asks: Vec<Vec<TermId>> = Vec::new();
@@ -9474,6 +9604,11 @@ impl<'c> Gen<'c> {
             stack.extend(self.cx.terms[x as usize].children());
         }
         (0..params.len()).any(|j| {
+            // (a list asked again at its rest only: shorter at every ask, so no chain is
+            // longer than the list)
+            if matches!(self.cx.repr_of(&params[j], self.span), Ok(Repr::Vector(_))) {
+                return !asks.is_empty() && asks.iter().all(|a| a.get(j).is_some_and(|&t| self.cx.asked_back(tpl, t) == Some(1) && j == 0));
+            }
             if !matches!(self.cx.repr_of(&params[j], self.span), Ok(Repr::Int(_))) {
                 return false;
             }

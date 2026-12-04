@@ -761,7 +761,7 @@ mod search {
             },
             shown: |a| {
                 vec![
-                    ("follow.rate.fold.last", a.follow_last.map_or("None".into(), |t| t.to_string())),
+                    ("follow.rate.last[follow.rate.list]", a.follow_last.map_or("None".into(), |t| t.to_string())),
                     ("readings.len % 3", a.batched_len.to_string()),
                 ]
             },
@@ -1002,7 +1002,7 @@ mod board {
         format!("[{}]", rows.join(", "))
     }
 
-    /// The board, three ways: the `Recurrence`'s order is the rows in order, stepped in place by
+    /// The board, three ways: `arranged[moves].order` is the rows in order, stepped in place by
     /// each move (an `Add` with words a new row last, `Up` a swap, `Delete` a row taken out);
     /// each row hears its own `Toggle` by its key (`board → items → k`); `made`, the rows' words
     /// (`said[k]`, kept in the row), whether each is done, and the viewers are the same.
@@ -1686,7 +1686,7 @@ mod evaluated {
             points.extend(r.step("pointer", &format!("Moved: {{ x: {x}, y: {x}, time_ms: {t} }}")));
         }
         assert_eq!(points, ["Point: { to: screen, x: 1, y: 1 }", "Point: { to: screen, x: 4, y: 4 }", "Point: { to: screen, x: 6, y: 6 }"]);
-        assert_eq!(r.show("follow.rate.fold.last"), "101");
+        assert_eq!(r.show("follow.rate.last[follow.rate.list]"), "101");
         let mut totals = Vec::new();
         for c in [1, 2, 6, 4] {
             totals.extend(r.step("readings", &format!("Reading: {{ celsius: {c} }}")));

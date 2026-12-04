@@ -932,7 +932,7 @@ line typed is an event handed in:
 | --- | --- |
 | [`01_inputs`](events/01_inputs.notebook) | things that handle events: a counter, a button for another thing; a topic and a log of its newest hundred |
 | [`02_on`](events/02_on.notebook) | `send`: one event to another thing, one back to itself by naming itself, stepping over another thing's list, choosing where by matching |
-| [`03_series`](events/03_series.notebook) | a value step by step: a door with `state`, two doors, a smoothed reading over a topic (`Recurrence`) |
+| [`03_series`](events/03_series.notebook) | a value step by step: a door with `state`, two doors, a smoothed reading over a topic (a rule read at its rest) |
 | [`04_watching`](events/04_watching.notebook) | `Changed`: an alarm as a value becomes true, every change into a topic |
 | [`05_outside`](events/05_outside.notebook) | a file read and its answer, a timer that watches a door and runs while it is open |
 | [`06_rows`](events/06_rows.notebook) | a form of three boxes; rows keyed by place, `OrderedMap`, a row that fades out |
@@ -1088,30 +1088,34 @@ It has four parts.
 
    A raw count of 2111 is about 49.8 kPa.
 
-4. **The monitor**, a `Recurrence` over the mean of each window Rust hands in:
+4. **The monitor**, a rule over lists of means that reads itself at the rest of its key, read
+   at the mean of each window Rust hands in:
 
    ```
    adc:   [Samples; _];                  // Rust hands each window in here
    means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
-   Monitor: Recurrence: {
-       steps:    [F64; _],
-       pressure: match steps { [] => 50f64, [mean, ..] => (channel: { … }).pressure.amount },
-       smooth:   match steps { [] => 50f64, [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25 },
-       rate:     match steps { [] => 0f64,  [_, ..] => pressure - history[1].pressure },
+   monitor[steps: [F64; _]]: { pressure: F64, smooth: F64, rate: F64 }: match steps {
+       []             => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
+       [mean, ..rest] => {
+           before:   monitor[rest],
+           pressure: (channel: { … }).pressure.amount,
+           smooth:   before.smooth + (pressure - before.smooth) * 0.25,
+           rate:     pressure - before.pressure,
+       },
    };
-   monitor: Monitor: { steps: means };
+   now: monitor[means];
 
    measured:  EventHandler: { events: adc, send: match event { Init => None, _ => Measured: { to: display, … } } };
    limit_log: EventHandler: { id, send: match event {
-       Changed: { watched: monitor.smooth > limit, new: true }  => Log: { … "warn" … },
-       Changed: { watched: monitor.smooth > limit, new: false } => Log: { … "info" … },
+       Changed: { watched: now.smooth > limit, new: true }  => Log: { … "warn" … },
+       Changed: { watched: now.smooth > limit, new: false } => Log: { … "info" … },
        _                       => None,
    } };
    ```
 
-   `history[1]` is the monitor one window ago. An empty window has no mean, so it is left out
-   of `means` and changes nothing. `measured` steps over `adc` and answers each window;
+   `monitor[rest]` is the monitor one mean earlier. An empty window has no mean, so it is left
+   out of `means` and changes nothing. `measured` steps over `adc` and answers each window;
    `limit_log` watches the comparison and hears a `Changed` each time it changes, so each
    crossing is reported once.
 

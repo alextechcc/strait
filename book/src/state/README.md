@@ -43,7 +43,7 @@ answer). Rust never reads the program's fields; it only carries out what it is s
 | --- | --- |
 | taking events | an `EventHandler` takes the kinds its `match event` names (or the set it narrows `event` to, `event: Init | OnClick`); `event` is this step's event (`Init` at the start), and `events` its **input**, every event it took, newest first |
 | a channel | a **topic**: a list of events made at a statement, read by whoever reads it |
-| state | `state`, the handler before this event, and `states`, before each; `Recurrence` for a value step by step over any list |
+| state | `state`, the handler before this event, and `states`, before each; a rule over lists read at its rest (`f[rest]`) for a value step by step over any list |
 | sending | `send`, what this step sends; `sent` is every event it sent, newest first |
 | watching | `Changed: { watched: value }` in an arm of `match event`: a step each time that value changed |
 | the page | `BrowserPage`: an `EventHandler` that watches each part of what it shows (its `inner`) and sends what changed |
@@ -58,7 +58,7 @@ The pages of this chapter:
 - [Sending: `send`](senders.md): what a step sends, where it goes, and rates.
 - [Rows in a list](things-in-a-list.md): rows that each handle their own events.
 - [Step by step: `state`](machines.md): a value defined from its own earlier values (a
-  door), and `Recurrence` over any list (a filter).
+  door), and a rule over any list that reads itself at its rest (a filter).
 - [Watching: `Changed`](watching.md): a step each time a value changed.
 - [A run](a-run.md): one event handed in and everything it causes, in order.
 - [The outside world](the-outside-world.md): files, the clock and clients: values outside the

@@ -2,8 +2,9 @@
 //! target `events/board.rs`).
 //!
 //! - **A kept struct is kept as its fields** (R7). A value a `match` on an input's newest
-//!   member gives (a `Recurrence`'s `state: match steps { [] => { order: [0, 1, 2], made: 3 },
-//!   [m, ..] => (step: { before: history[1].state, move: m }).after }`) that is a struct is
+//!   member gives (a rule over lists read at an input, `arranged[steps]: match steps { [] => {
+//!   order: [0, 1, 2], made: 3 }, [m, ..rest] => (step: { before: arranged[rest], move: m
+//!   }).after }`) that is a struct (of more than numbers: `events.rs`, `StateTy`) is
 //!   one kept value per field (`board_made`, `board_items`). The arm that steps it works the
 //!   step out once, then writes each field where it changes: a `match` the step chooses by is
 //!   one `match` around the fields' steps, and a field the step gives as it was is not
@@ -298,6 +299,8 @@ impl<'a> L<'a> {
             }
             V::Obj(o) => self.field(o, f),
             V::Rec(fs) => fs.iter().find(|(n, _)| n == f).map(|(_, x)| x.clone()).ok_or(()).or_else(|_| not_built(format!("a struct with no field `{f}`"))),
+            // (a rule's member kept as a struct of its own, as it is kept)
+            V::Rust(r) if matches!(r.ty, Ty::State(_)) => self.get_field(v.clone(), f),
             other => not_built(format!("the field `{f}` of {}", other.describe())),
         }
     }

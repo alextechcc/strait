@@ -61,6 +61,8 @@ mod answers_itself;
 mod rule_answers;
 #[path = "targets/rule_folds.rs"]
 mod rule_folds;
+#[path = "targets/rule_list_folds.rs"]
+mod rule_list_folds;
 #[path = "targets/members.rs"]
 mod members;
 
@@ -289,7 +291,7 @@ mod trip;
 
 
 // ---- the event targets of the design as rewritten on 2026-11-27 (inputs, topics, `EventMapping`,
-// `Recurrence`, `EventOnChange`, the keep policy): `targets/events/`, README "Targets for the new
+// `EventOnChange`, the keep policy): `targets/events/`, README "Targets for the new
 // design". They replace the `events_*` targets above that are marked so there.
 
 #[path = "targets/events/counter.rs"]

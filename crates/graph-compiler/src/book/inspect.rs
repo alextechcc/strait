@@ -1260,11 +1260,9 @@ pub(crate) fn read_at(ev: &mut Ev, path: &str) -> R<V> {
     Ok(v)
 }
 
-/// Where a value's history comes from: a `Series` (its `history`, newest first, and its
-/// `steps`, newest first), an `EventHandler` (itself and its `states`) or a `Machine` (its `states` and `steps`, oldest first). One place,
-/// so that `Series` replaces `Machine` here alone.
+/// Where a value's history comes from: an `EventHandler` (itself and its `states`) or a
+/// `Machine` (its `states` and `steps`, oldest first).
 enum HistorySource {
-    Series,
     /// An `EventHandler`: the value itself, then its `states`, newest first.
     Handler,
     Machine,
@@ -1273,7 +1271,6 @@ enum HistorySource {
 impl HistorySource {
     fn path_of(&self, path: &str, k: usize) -> String {
         match self {
-            HistorySource::Series => format!("{path}.history[{k}]"),
             HistorySource::Handler if k == 0 => path.to_string(),
             HistorySource::Handler => format!("{path}.states[{}]", k - 1),
             // `states` oldest first: the `k`th from the end
@@ -1291,18 +1288,12 @@ impl Ev {
 
     fn history_source(&mut self, v: &V) -> R<Option<HistorySource>> {
         let V::Struct(sv) = v else { return Ok(None) };
-        // made with the library's `Recurrence` (`steps` and `history`, newest first, `history`
-        // one longer: the value before any step) or `EventHandler` (`steps` and `states`, as
-        // long: the value before each step)
-        for (name, src) in [("EventHandler", HistorySource::Handler), ("Recurrence", HistorySource::Series)] {
-            if let Some(k) = super::events::library_literal(self, name) {
-                if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == k)) {
-                    return Ok(Some(src));
-                }
+        // made with the library's `EventHandler` (`steps` and `states`, as long: the value
+        // before each step)
+        if let Some(k) = super::events::library_literal(self, "EventHandler") {
+            if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.key == k)) {
+                return Ok(Some(HistorySource::Handler));
             }
-        }
-        if self.lib_by_name.contains_key("Series") && self.fits_library(v, "Series") {
-            return Ok(Some(HistorySource::Series));
         }
         if self.fits_library(v, "Machine") {
             return Ok(Some(HistorySource::Machine));
@@ -1317,7 +1308,6 @@ impl Ev {
         let Some(src) = self.history_source(v)? else { return Ok(None) };
         let steps = self.get_field(v.clone(), "steps", sp)?;
         let (values, newest_first) = match src {
-            HistorySource::Series => (self.get_field(v.clone(), "history", sp)?, true),
             HistorySource::Handler => (self.get_field(v.clone(), "states", sp)?, true),
             HistorySource::Machine => (self.get_field(v.clone(), "states", sp)?, false),
         };
@@ -1332,8 +1322,8 @@ impl Ev {
             steps.reverse();
             values.reverse();
         }
-        // (the value before any step: a handler's first event is `Init`; a `Recurrence`'s
-        // has none, `None`)
+        // (the value before any step: a handler's first event is `Init`; a `Machine`'s has
+        // none, `None`)
         if values.len() == steps.len() + 1 {
             let first = if matches!(src, HistorySource::Handler) { self.init_value() } else { self.none_value() };
             steps.push(first);

@@ -47,43 +47,41 @@ A field may also take apart `steps`, what the handler steps over (its `events`, 
 rate leaves of it), with a base case for each list of steps too short to go on:
 `count: match steps { [] => 0, [c, ..] => state.count + c.n }`.
 
-## `Recurrence`: step by step over any list
+## Step by step over any list: a rule read at its rest
 
-The fold is the library's `Recurrence`, a value over any list `steps`, newest first. Its
-`history` is the value after each step, newest first: `history[0]` is the value itself,
-`history[1]` the value one step ago, `history[-1]` the value before any step:
-
-```graph
-Recurrence: {
-    steps:   List,
-    history: [{ ..self, steps: ^steps[k..] } for k in 0..steps.len + 1],
-};
-```
-
-A `Recurrence` takes no events: it is a value of the list it is given (a topic, a filtered
-list, a list written by hand in a test, payments read from a file). A filter over a sensor's
-readings is one, over the topic Rust hands them into:
+A value step by step over any list, not only the events a handler took, is a rule over lists
+that reads itself at the rest of its key ([A recurrence in a loop](../data/members-at-a-key.md#a-recurrence-in-a-loop)):
+its member at `[]` is where it starts, and its member at `[r, ..rest]` follows from its member
+at `rest`, the list one member shorter. It takes no events: it is read at whatever list it is
+given (a topic, a filtered list, a list written by hand in a test, payments read from a file).
+A filter over a sensor's readings is one, read at the topic Rust hands them into:
 
 ```graph
 Reading: { id, value: F64 };
-ExpFilter: Recurrence: {
+ExpFilter: {
     smoothing: Rational: >= 0: <= 1,
     initial:   F64,
-    value: match steps {
-        []      => initial,
-        [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
+    smoothed[readings: [Reading; _]]: F64: match readings {
+        []          => initial,
+        [r, ..rest] => smoothed[rest] * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2, initial: 20f64 };
+filter:  ExpFilter: { smoothing: 0.2, initial: 20f64 };
+room:    filter.smoothed[kitchen];
 
-check_filter: (ExpFilter: {
-    smoothing: 0.2,
-    initial:   0f64,
-    steps:     [Reading: { value: 1f64 }, Reading: { value: 1f64 }],
-}).value;
+check_filter: (ExpFilter: { smoothing: 0.2, initial: 0f64 }).smoothed[[
+    Reading: { value: 1f64 },
+    Reading: { value: 1f64 },
+]];
 check_filter: 0.9600000000000001f64;
 ```
+
+`smoothed` is a rule written inside the filter's braces, so it reads the filter's own
+`smoothing` and `initial`; `filter.smoothed[kitchen]` is its member at the readings so far,
+and `filter.smoothed[kitchen[1..]]` the same one reading earlier. In Rust the member is kept
+as each reading arrives and stepped by it, never worked out again from the start ([In
+Rust](in-rust.md)).
 
 The readings and the value are `F64`s, Rust's `f64`; the smoothing factor is an exact number
 (`0.2`), and so is `1 - smoothing`, and each meets an `F64` as its nearest `F64`, as `x * 0.2`
@@ -108,7 +106,7 @@ what a field reads of a growing list says how much that is:
 | --- | --- |
 | `events.len` | a count |
 | `event`, `[e, ..]`, `[b, a, ..]` | the newest event, the newest two |
-| `state`, `states[1]` (a `Recurrence`'s `history[1]`, `history[2]`) | one, two earlier values |
+| `state`, `states[1]`; a rule over the list read at its rest (`f[rest]`) | one, two earlier values; the rule's member one member back |
 | `[t for t: Toggle in events].len % 2 == 1` | one `bool`, flipped |
 | `events is [.., Delete, ..]` | one `bool`, set once |
 | `notices[0..100]` | the newest hundred |

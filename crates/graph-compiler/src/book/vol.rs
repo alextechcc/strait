@@ -604,7 +604,7 @@ impl Ev {
         let Some(sig) = env_sig(env) else { return none };
         // (a struct around that reads an input or a topic itself is made of the same pieces
         // in another round and holds other steps: what the walk made of its fields is not
-        // what it makes now, `Recurrence`' `history`)
+        // what it makes now, a handler's `states`)
         if reads_root_around(env) {
             return none;
         }

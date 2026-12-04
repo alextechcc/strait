@@ -300,7 +300,8 @@ zip[{ left: List, right: List }]: [[left[i], right[i]] for i in 0..[left.len, ri
 //
 //     (run: { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now   // 1
 //
-// (A program on events keeps a state as a `Recurrence` instead, book "State"; `run` is read
+// (A program on events keeps a state as a rule over its list read at the list's rest instead,
+// book "State"; `run` is read
 // by the web REPL's Messages runner until that runner runs a program's events.)
 run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
     states: [start, ..[(update: { was: states[at], message: messages[at] }).now for at in 0..messages.len]],

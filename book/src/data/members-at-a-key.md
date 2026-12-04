@@ -246,6 +246,40 @@ No table, no recursion: read at a key of 65 535 (an `n` that is a `UInt16`), `fi
 many steps of a loop, and two numbers held. The members it keeps are numbers or Bools, which locals hold; a
 recurrence of other members, and a rule that is no recurrence, is a `fn` that recurses.
 
+A rule over lists that reads itself at the rest of its key, read at a list Rust gives, is the
+same loop over the list's tails, from `[]` up: the member at `[]` first, then a step for each
+member of the list from its oldest (the list is newest first, so from its end), each step from
+the member before it. The rest of the key is never made, since nothing but the member the loop
+keeps is read at it:
+
+```graph
+total[xs: [F64; _]]: F64: match xs { [] => 0f64, [x, ..rest] => total[rest] + x };
+
+summed: { xs: [F64; _], sum: total[xs] };
+```
+
+```rust
+fn total(xs: &[f64]) -> f64 {
+    let mut back1 = 0f64;
+    for &x in xs.iter().rev() {
+        back1 = back1 + x;
+    }
+    back1
+}
+```
+
+Read at a list that grows as events arrive (a topic, or a walk of one), such a rule is one value
+the program keeps, stepped by each new member and never worked out again from the start
+([State: In Rust](../state/in-rust.md)). A member that is a struct of numbers, Bools and ids is
+then a `Copy` struct named for the rule, whose `INIT` is the member at `[]` and whose `step` is
+the member at one more member, from the member at the rest (`self`); what the step names the
+member at the rest (`before`) is no field of it. The sensor's monitor is one ([What it compiles
+to](../sensor/what-it-compiles-to.md)).
+
+As for every rule that reads itself at keys not known when compiling, a rule over lists read at
+a list that arrives while the program runs says the set of its members first (`total[xs: [F64;
+_]]: F64: …`, `monitor[steps: [F64; _]]: { pressure: F64, smooth: F64, rate: F64 }: …`).
+
 How such a `fn` keeps its answers is the setting of the definition that holds the rule
 ([What the compiler makes](../rust/what-the-compiler-makes.md)):
 

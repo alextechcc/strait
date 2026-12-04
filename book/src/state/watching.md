@@ -8,7 +8,7 @@ Changed: { id, watched: _, old: _, new: _ };
 ```
 
 A handler watches a value by naming a `Changed` with `watched` narrowed in an arm of its
-`match event`: `Changed: { watched: room.value > 30, new: true } => …`. That is what it
+`match event`: `Changed: { watched: room > 30, new: true } => …`. That is what it
 takes, as any kind an arm names is ([A value that handles events](receivers.md)). Once an
 event and everything it caused are handled ([A run](a-run.md)), the runtime looks at each
 value watched, and when it differs from what it was at the last look, it adds `Changed: {
@@ -25,17 +25,15 @@ pager:  Entity: { id };
 alarm: EventHandler: {
     id,
     send: match event {
-        Changed: { watched: room.value > 30, new: true } => TooHot: { to: pager },
-        Changed: { watched: room.value > 30, new: false } => Cooled: { to: pager },
+        Changed: { watched: room > 30, new: true } => TooHot: { to: pager },
+        Changed: { watched: room > 30, new: false } => Cooled: { to: pager },
         _ => None,
     },
 };
 too_hot: EventHandler: {
     id,
     send: match event {
-        Changed: { watched: room.value > 30, old: false, new: true } => TooHot: {
-            to: pager,
-        },
+        Changed: { watched: room > 30, old: false, new: true } => TooHot: { to: pager },
         _ => None,
     },
 };
@@ -55,7 +53,7 @@ door_log: EventHandler: {
 };
 ```
 
-`room.value > 30` is a plain value and knows nothing about sending; the handlers watch it.
+`room > 30` is a plain value and knows nothing about sending; the handlers watch it.
 `alarm` sends at the start, where the room is not hot: the first look is a change from
 nothing to `false`. `too_hot` sends only as the value goes from `false` to `true`, so nothing
 at the start (`old` is `None` there). `door_log` writes every move of the front door into a
@@ -83,7 +81,7 @@ its own, as any handler that is sent events does.
 - **Its own events and a value's changes together**: an arm for each, `Tick => …` beside
   `Changed: { watched: garage.status, new: Open } => …` ([The outside world](the-outside-world.md)).
 - **A watcher that reads its changes without matching them** (a log of every change) names
-  the watch by narrowing `event`: `event: Init | (Changed: { watched: room.value })`.
+  the watch by narrowing `event`: `event: Init | (Changed: { watched: room })`.
 - **More of the change**: other fields the subscription narrows come with each `Changed`
   (the page watches each of its parts with an `at` saying where it is,
   [The page](the-page.md)).

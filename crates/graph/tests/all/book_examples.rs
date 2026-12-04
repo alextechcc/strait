@@ -1668,7 +1668,7 @@ fn every_page_of_the_summary_is_there_and_its_blocks_say_their_language() {
 }
 
 /// The program a page of the State chapter makes: its `graph` blocks, in order, but for those
-/// that only repeat the library's definitions (`EventMapping`, `Recurrence`, …), which the library
+/// that only repeat the library's definitions (`EventMapping`, `EventHandler`, …), which the library
 /// already has.
 fn state_program(paths: &[&str]) -> String {
     let lib = graph_syntax::book::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE).unwrap();
@@ -1802,7 +1802,7 @@ fn the_state_chapter_runs() {
     assert_eq!(a.show("front_door.state.status").unwrap(), "Open");
     assert_eq!(a.show("front_door.states[-1].status").unwrap(), "Closed");
     handle(&mut a, "Reading: { to: kitchen, value: 30f64 }");
-    assert_eq!(a.show("room.value").unwrap(), "28f64");
+    assert_eq!(a.show("room").unwrap(), "28f64");
     assert_eq!(a.show("check_filter").unwrap(), "0.9600000000000001f64");
     // watching values, over the series of the page before it
     let (mut a, first) = start(&["state/machines.md", "state/watching.md"]);

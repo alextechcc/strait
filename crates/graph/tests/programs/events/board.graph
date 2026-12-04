@@ -44,23 +44,19 @@ order_step: {
     },
 };
 
-Board: Recurrence: {
-    steps: [Add | Up | Delete; _],
-    state: match steps {
-        []      => { order: [0, 1, 2], made: 3 },
-        [m, ..] => (order_step: { before: history[1].state, move: m }).after,
-    },
-    order: state.order,
-    made:  state.made,
+arranged[steps: [Add | Up | Delete; _]]: { order: [Nat; _], made: Nat }: match steps {
+    []          => { order: [0, 1, 2], made: 3 },
+    [m, ..rest] => (order_step: { before: arranged[rest], move: m }).after,
 };
 
-board: Board: {
-    id,
-    steps: moves,
+board: {
+    state: arranged[moves],
+    order: state.order,
+    made:  state.made,
     said: [
         ..first_words,
         ..[
-            w.value.trim for w: Add in steps.reversed
+            w.value.trim for w: Add in moves.reversed
             for keep in match w.value.trim { "" => [], _ => [w] },
         ],
     ],

@@ -234,6 +234,9 @@ impl Cx {
             _ => None,
         };
         let back = match &self.terms[strip(at) as usize] {
+            // (a list key's `rest`: the list one member shorter, one key back, its keys counted
+            // by their lengths)
+            Term::Field(x, Value::Kw(f)) if given(*x) && &**f == "rest" => Some(1),
             Term::Prim(Op::Sub, a) if a.len() == 2 && given(a[0]) => whole(a[1]),
             Term::Prim(Op::Add, a) if a.len() == 2 && given(a[0]) => whole(a[1]).map(|c| -c),
             Term::Prim(Op::Add, a) if a.len() == 2 && given(a[1]) => whole(a[0]).map(|c| -c),
@@ -292,10 +295,14 @@ impl Cx {
     }
 
     /// The least of a set of whole numbers that holds every whole number from it on, up to its
-    /// greatest if it has one (`Nat`: 0; `UInt8`: 0); `None` for any other set.
+    /// greatest if it has one (`Nat`: 0; `UInt8`: 0), and 0 for every list of some members
+    /// (`[F64; _]`, its keys counted by their lengths); `None` for any other set.
     pub fn whole_from(d: &Desc) -> Option<i128> {
         use num_traits::ToPrimitive;
         match d {
+            // (a set of lists with any members after the ones it names: its keys counted by
+            // their lengths, every length from that of `[]` on)
+            Desc::VecT(fixed, Some(_)) if fixed.is_empty() => Some(0),
             Desc::Range { lo: Some(l), whole: true, .. } if l.is_integer() => l.to_integer().to_i128(),
             _ => None,
         }

@@ -10756,3 +10756,67 @@ no value at `r[{ order: [5, 6] }]` (TODO, left over). `moved`'s key field is `ke
 **Tests** (debug, capped): htmx-demo, all 7 with `--include-ignored` (2.2 s), clippy clean; the
 server run on a spare port: the page, the first snapshot over `/changes` (then the count of
 browsers watching, one `TextChange`), and a click on ↑ sent as one `Move`. Not run: other crates (none touched).
+## 2026-12-04 — `Recurrence` goes: the Rust of a rule over lists read at its rest (branch `recurrence-rust`; OPEN_QUESTIONS 144, TODO queue items 4 and 5)
+
+A fold over a list is a rule keyed by the list that reads itself at its tail (`monitor[rest]`
+with `[mean, ..rest]` the key taken apart). The evaluator already folded such a rule over its
+key's tails (`rules-d`); this branch gives it its Rust and removes `Recurrence`.
+
+- **From Rust** (`targets/rule_list_folds.rs`, hand-written first): `postlude.folds` takes a list
+  key's `rest` as one key back (`Cx::asked_back`: `Field(key, .rest)` is 1) and a set of lists'
+  keys as counted from 0 (`Cx::whole_from`), so `total[xs: [F64; _]]: F64: …` is `Folded { from:
+  0, window: 1 }`. The generator writes it as a loop over the slice's tails, never making the
+  rest: `fn total(xs: &[f64]) -> f64 { let mut back1 = 0f64; for &x in xs.iter().rev() { back1 =
+  back1 + x; } back1 }` (`list_fold_arms`: the work a choice on `[]`, the step reading only the
+  key's first member, which is `x`; any other work is the same loop with `p0 = &xs[k..]`). The
+  call lends the list (`self.inputs.xs.as_slice()`); inside its own loop the fold's ask is
+  `back1`, its key never made; such a template is answerable (its key a list of `Copy` members)
+  and its asks end (the key is shorter at each).
+- **On events** (`events.rs`): a rule's member read at a list that grows (`now: monitor[means]`;
+  `rule_read`, the set it says stripped) is the rule's `match` on that list, kept as any `match`
+  on an input's newest member; `[x, ..rest]` binds `rest` to the list one member back
+  (`V::Rest`), and the rule read there is its member as kept before the event. A member that is a
+  struct of numbers, Bools and ids is a `Copy` struct named for the rule (`StateTy`): `INIT` is
+  the member at `[]`, `step(self, mean)` the arm for one more member with `self` the member at
+  the rest, a field another reads worked out once (`let pressure = …;`); the arm writes
+  `self.now = self.now.step(mean)`, and reads `self.now` after. Other members are kept as their
+  fields, as before (the board's `arranged`, R7).
+- **The sensor's other gaps**: an event field of a named list set is a pool (`Ty::Pool`, `pub
+  type Window = ::graph_std::PoolVec<u16, WINDOW_LEN>` where the set is not visible to Rust); a
+  walk kept by a struct pattern on its member's list field (`!counts.is_empty()`); a pool's
+  `sum` in a `u32` when the most it can hold fits one, its `len`, and `.f64` of both; exact
+  numbers stay exact until they meet an `F64` (`1.0021 * (3.3 / 4096)` one literal); a struct
+  operand of `+ - * /` is the rule of the operator's table (`operators.sub[pair: …]`) whose key
+  the pair fits (`operator_rule`, `pair_fits`, `value_in`), and a struct an operator works out,
+  narrowed (`Pressure: (…)`), takes its pieces; known texts and numbers in a `format!`'s plain
+  holes are written into its text (`inline_known`). The step is exactly the target's:
+  `((mean - 12.0) * 0.00080735595703125 - 0.2) / 0.03`.
+- **The library and the programs**: `Recurrence` is gone from `events.graph`; `Throttled` holds
+  a rule `last[steps]: Int64 | None`, the time of the newest that passed, and `passed` walks
+  the list asking it one member on (a rule whose members were the list of those that passed
+  says its members' set `[Event; _]`, every kind, and its check grew past the budget); the
+  generator finds `at_most` by a rule over the list in the rate's definition, by the field its
+  step reads; `Monitor` is `monitor[steps]` and `now:
+  monitor[means]` (both sensors, the book, the walkthrough), `Board` is `arranged[steps]` (the
+  test program, its target, the htmx demo; the board has no `id`, which made it a kind of event),
+  `ExpFilter` holds `smoothed[readings]` (the State chapter, the sections' test), `Smoothed` is
+  `smoothed[readings]` (Events 3). Each says its members' set, as every rule that reads itself
+  at keys not known when compiling must (139).
+- **The evaluator**: a rule over lists that reads itself at its rest, read at a set of lists (an
+  input not given yet), is the member of the set it says, as the step of its `fn` (`rule_at_key`):
+  written out first, a struct member's fields read the rule again only after the read is done,
+  without end (E-TOO-BIG). Where that set has no Rust type (a struct with a field more than it
+  says), it is a member of the set all the same (`rule_reads_itself`): its Rust is the
+  generator's. A list read through a list pattern finds its members' set in a choice of lists, a
+  known list and a list known whole (`res_member_set`).
+- **The runtime**: `Recurrence`'s pasts, `LiveRecurrence`, `HistorySource::Series` and the
+  generator's `lit_recurrence` are gone; a handler's `states` keep their pasts (`finding` is the
+  handler's literal now).
+- **Left** (TODO, "Question 144: what is left"): a struct-member rule over lists read from Rust;
+  a fold of window 2; `before` read from outside on events; the htmx demo's board runs but its
+  check says `E-NO-FIELD` `first`.
+- **Tests** (debug, capped, after merging `book-implementation-wip` 6ceabaa2): the workspace's
+  fast tier (2,105 passed) and slow tier (`--ignored slow::`, 101 passed), none failing.
+  `targets_compare::{events_monitor_against_its_target, a_bounded_list_with_no_store_is_a_pool}`
+  un-ignored; `rule_list_folds_against_its_target` new (its target's scenario agrees with the
+  evaluator over 2,000 members).

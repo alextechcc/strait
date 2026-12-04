@@ -318,7 +318,6 @@ fn tagged_against_its_target() {
 }
 
 #[test]
-#[ignore = "waits for the events generator (TODO queue item 5 and \"The sensor's Rust\"): the program is on the current design and its target is written again on it (it agrees with the evaluator), but `events.rs` does not yet write an event field of a named list set (`Samples: { counts: Window }`, \"the set of `counts`\"), a walk of a topic kept by a struct pattern (`means`, `s: { counts: [_, ..] }`), the units library's quantities folded (`(channel: …).pressure.amount` is a set to it), or `Monitor`, a `Recurrence` over that walk, which question 144 (a) makes a rule over lists whose Rust is item 5"]
 fn events_monitor_against_its_target() {
     check_code(
         "events_monitor",
@@ -334,11 +333,15 @@ fn events_monitor_against_its_target() {
                 "counts.as_slice().iter().copied().map(u32::from).sum::<u32>()",
                 // units folded: one literal for the gain times the volts per count
                 "0.00080735595703125",
-                // the pressure worked out once in the step, read by the fields after it
+                // the rule's member a struct of its own: its member at `[]`, and its step from
+                // the member at the rest (`self`), the pressure worked out once in it
+                "const INIT: Self = Self { pressure: 50.0, smooth: 50.0, rate: 0.0",
+                "fn step(self, mean: f64) -> Self {",
                 "let pressure =",
                 "smooth: self.smooth + (pressure - self.smooth) * 0.25,",
-                // a window with no counts is no step
-                "if counts.is_empty() { return self; }",
+                // a window with no counts is no step: `means` leaves it out
+                "counts.is_empty() {",
+                "self.now = self.now.step(",
                 // the watch's first look, sent by `start`
                 "pub fn start(&mut self, out: &mut impl Outputs) {",
             ],
@@ -350,7 +353,6 @@ fn events_monitor_against_its_target() {
 /// The web sensor gives its window no store (`Window: [UInt16; <= 8]` alone): the program on
 /// events keeps it in a pool of as many as the set holds at most.
 #[test]
-#[ignore = "waits for the events generator (TODO queue item 5 and \"The sensor's Rust\"): the program is on the current design and its target is written again on it (it agrees with the evaluator), but `events.rs` does not yet write an event field of a named list set (`Samples: { counts: Window }`, \"the set of `counts`\"), a walk of a topic kept by a struct pattern (`means`, `s: { counts: [_, ..] }`), the units library's quantities folded (`(channel: …).pressure.amount` is a set to it), or `Monitor`, a `Recurrence` over that walk, which question 144 (a) makes a rule over lists whose Rust is item 5"]
 fn a_bounded_list_with_no_store_is_a_pool() {
     let path = format!("{}/../graph-web/examples/sensor.graph", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&path).expect(&path);
@@ -958,6 +960,29 @@ fn rule_folds_against_its_target() {
 }
 
 #[test]
+fn rule_list_folds_against_its_target() {
+    // a rule over lists that reads itself at its rest, read at a list from Rust: one loop over
+    // the slice from its oldest member, the member at `[]` first, the rest never made
+    // (`postlude.folds`, OPEN_QUESTIONS 144)
+    let program = event_program("rule_list_folds");
+    let code = expand_text(&program);
+    check_with(
+        "rule_list_folds",
+        &code,
+        1.3,
+        &[
+            "fn total(xs: &[f64]) -> f64 {",
+            "for &x in xs.iter().rev() {",
+            "back1 = back1 + x;",
+            "fn smoothed(xs: &[f64]) -> f64 {",
+            "total(self.inputs.xs.as_slice())",
+            "smoothed(self.inputs.xs.as_slice())",
+        ],
+    );
+    assert!(!code.contains("HashMap") && !code.contains("to_vec") && !code.contains("[1..]"), "{code}");
+}
+
+#[test]
 fn answers_itself_against_its_target() {
     // a definition whose asks are not seen to end marks the givens it works on, and an ask of
     // givens marked is `Err`: a `Result` out, no stack overflow, no settled `TemplateMemo`
@@ -1351,7 +1376,7 @@ fn ev_page_against_its_target() {
 
 #[test]
 fn ev_board_against_its_target() {
-    // rows made from a kept list's members (R7–R10): the `Recurrence`'s struct kept as its
+    // rows made from a kept list's members (R7–R10): the rule's member at `moves` kept as its
     // fields, its list the rows in order, stepped in place (`push`, `retain`, a walk that names
     // itself as `position` and `swap`), `said[k]` kept in the row it made (proved to be the
     // `Add`'s words), one arm per kind of the topic

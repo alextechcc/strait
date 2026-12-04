@@ -10,14 +10,16 @@ the volts per count and the gain are multiplied together when compiling. What is
 division on `f64`s, in the monitor's step:
 
 ```rust
-/// What `monitor` keeps: its value one window ago is all its step reads.
-pub struct Monitor { pub pressure: f64, pub smooth: f64, pub rate: f64 }
+/// `monitor`'s member at a list, as it is kept: what it is at the list's tail one member
+/// shorter is all its step reads.
+struct Monitor { pressure: f64, smooth: f64, rate: f64 }
 
 impl Monitor {
-    pub const START: Self = Monitor { pressure: 50.0, smooth: 50.0, rate: 0.0 };
+    /// `monitor` at `[]`.
+    const INIT: Self = Self { pressure: 50.0, smooth: 50.0, rate: 0.0 };
 
-    /// The monitor after one more mean, from the monitor one window ago.
-    pub fn step(self, mean: f64) -> Self {
+    /// `monitor` at one more member, `mean`, from its member at the rest (`self`).
+    fn step(self, mean: f64) -> Self {
         let pressure = ((mean - 12.0) * 0.00080735595703125 - 0.2) / 0.03;
         Monitor {
             pressure,
@@ -29,11 +31,14 @@ impl Monitor {
 ```
 
 (`0.00080735595703125` is 1.0021 × 3.3 / 4096, worked out exactly and then made a float
-once.) `means` is never a list in Rust: it is read only by the monitor's fold, so each window
-that has counts is its mean, summed where it is kept, in a `u32`, and stepped at once; an
-empty window steps nothing. The `App` keeps the monitor and whether the smoothed pressure was
-above the limit at the last look, which is all `limit_log`'s watch needs; an event in is an
-`In`, and what the program sends outside an `Out`:
+once.) The rule's member is a struct named for it, `Monitor`: its member at `[]` is `INIT`, and
+its member at one more mean is `step`, from its member at the rest, `self`. `before` is no
+field of it: the step reads it as `self`. `means` is never a list in Rust: it is read only by
+`now`, so each window that has counts is its mean, summed where it is kept, in a `u32`, and
+`now` is stepped by it at once (`self.now = self.now.step(mean)`); an empty window steps
+nothing. The `App` keeps `now`, and nothing for `limit_log`'s watch: whether the smoothed
+pressure is above the limit is read before the step and after it. An event in is an `In`, and
+what the program sends outside an `Out`:
 
 ```rust
 pub enum In {

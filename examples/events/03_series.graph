@@ -5,8 +5,8 @@
 //! A thing that handles events is also a value step by step: `state` is the thing before
 //! this event, so a field can be worked out from what it was. `event` is the event of the
 //! step, and `Init` at the start, which is where the start value goes. A value step by step
-//! over any list, not only the events a thing took, is a `Recurrence`. (Book: State, "A thing
-//! that handles events" and "Recurrence".)
+//! over any list, not only the events a thing took, is a rule over lists that reads itself at
+//! the list's rest. (Book: State, "Step by step"; Members at a key, "A recurrence in a loop".)
 
 include "../../crates/graph-html/html.graph";
 
@@ -49,8 +49,8 @@ check: Locked;
 //!
 //! ## Two doors
 //!
-//! Each door is a thing of its own, so each hears its own events. `history[1]` is the door
-//! one step ago, and `history[-1]` the door before any step.
+//! Each door is a thing of its own, so each hears its own events. `state` is the door one
+//! step ago, and `states[-1]` the door before any step.
 
 front_door: Door: { id };
 back_door:  Door: { id };
@@ -58,25 +58,25 @@ back_door:  Door: { id };
 //! ## A smoothed reading
 //!
 //! A filter folds readings into one value: each new reading moves it a fifth of the way. It
-//! is a plain `Recurrence`: give it its `steps` and write the match, with a base case for no
-//! steps, `[]`, and a case for the newest step, `[r, ..]`, which reads `history[1]`, the
-//! value one step ago.
+//! is a rule over lists of readings, newest first, that reads itself at the rest of its key:
+//! a base case for no readings, `[]`, and a case for the newest, `[r, ..rest]`, which reads
+//! `smoothed[rest]`, the value one reading earlier.
 
 Reading: { id, value: F64 };
 
-Smoothed: Recurrence: {
-    steps: [Reading; _],
-    value: match steps { [] => 20f64, [r, ..] => history[1].value * 0.8 + r.value * 0.2 },
+smoothed[readings: [Reading; _]]: F64: match readings {
+    []          => 20f64,
+    [r, ..rest] => smoothed[rest] * 0.8 + r.value * 0.2,
 };
 
-check_filter: (Smoothed: { steps: [Reading: { value: 25f64 }] }).value;
+check_filter: smoothed[[Reading: { value: 25f64 }]];
 check_filter: 21f64;
 
-//! A `Recurrence` folds over whatever list it is given: `kitchen` is a topic, and `room`
-//! reads it as its steps. It takes no events itself: the readings go to the topic.
+//! The rule is read at whatever list it is given: `kitchen` is a topic, and `room` is the
+//! rule's member at it. It takes no events itself: the readings go to the topic.
 
 kitchen: [Reading; _];
-room:    Smoothed: { steps: kitchen };
+room:    smoothed[kitchen];
 
 //! ## On a page
 //!

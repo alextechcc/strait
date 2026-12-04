@@ -111,9 +111,8 @@ EventHandler: {
         [None]       => [x for s in states[0..1] for x in s.sent],
         [one]        => [one, ..[x for s in states[0..1] for x in s.sent]],
     },
-    // a value step by step over `steps`, as a `Recurrence` is: `states[k]` is the thing `k + 1`
-    // steps ago (written here rather than narrowing `Recurrence`: walked for its rate above,
-    // a narrowing of it is not built yet, TODO "a walk of a Recurrence's narrowing")
+    // a value step by step over `steps`: `states[k]` is the thing `k + 1` steps ago, the same
+    // thing given the list `steps` without its newest `k + 1` members
     // (one step ago it had taken one event fewer: `events` as it was then, when it steps on
     // every event it took; with a rate, what it took is kept whole)
     states:   [{
@@ -179,19 +178,24 @@ newest_before: { list: List, place: Nat, event: match list[0] {
 Throttled: {
     list:   [Event; _],
     ms:     Int64,
-    // a step at a time: whether the newest member passes, and the time of the newest that
-    // passed (`None` before any)
-    fold:   Recurrence: { id: id[0], steps: list,
-        passes: match steps {
-            []      => false,
-            [e, ..] => match history[1].last { None => true, t => e.time_ms - t >= ms },
-        },
-        last:   match steps {
-            []      => None,
-            [e, ..] => match passes { true => e.time_ms, false => history[1].last },
+    // at each list of events, newest first: the time of the newest that passed (`None`
+    // before any), from the same one member back (`last[rest]`)
+    last[steps: [Event; _]]: Int64 | None: match steps {
+        []          => None,
+        [e, ..rest] => match last[rest] {
+            None => e.time_ms,
+            t    => match e.time_ms - t >= ms { true => e.time_ms, false => t },
         },
     },
-    passed: [h.steps[0] for h: { passes: true } in fold.history],
+    // a member passes when `ms` have gone by since the newest that passed before it
+    passed: [
+        e
+        for [k, e] in list.enumerated
+        for keep in match last[list[k + 1..]] {
+            None => [e],
+            t    => match e.time_ms - t >= ms { true => [e], false => [] },
+        }
+    ],
 };
 
 /// The members of `list` in groups of `size`, newest first, each group newest first: only
@@ -206,20 +210,6 @@ Batched: {
     groups: [list[list.len % size + k * size .. list.len % size + (k + 1) * size]
              for k in 0..(list.len - list.len % size) / size],
 };
-
-// ---- state: a value defined step by step, and its history
-
-/// A value over `steps` (newest first), defined from its earlier steps: a `match` on `steps`
-/// with a base case for each pattern that needs one (`[]`) and a case for the newest step,
-/// reading back as many steps as it needs. `history` is this value after each step, newest
-/// first: `history[0]` is this value, `history[1]` the value one step ago (this value given
-/// its steps but the newest), `history[-1]` the value before any step. A thing the runtime
-/// runs is, one step ago, as it was then.
-///
-/// ```
-/// (Recurrence: { steps: [1, 2] }).history.len
-/// ```
-Recurrence: { steps: List, history: [{ ..self, steps: ^steps[k..] } for k in 0..steps.len + 1] };
 
 // ---- a library with a Rust side
 
