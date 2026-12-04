@@ -72,7 +72,31 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
    `Board`, `Throttled`, `ExpFilter`.
 6. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
 7. **`Self` (72)**: decided 2026-11-25, not built.
-10. **htmx-demo on the new route.**
+10. **htmx-demo on the new route** — partly done (branch `htmx-route`, IMPLEMENTATION_LOG
+    2026-12-04): the board is a rule over the list of moves read at `rest` (144's form, no
+    `Recurrence`), `moved` a rule, no `(name: { … }).value`; the host carries out what the
+    program asks of the world (`World`). It still runs on the evaluator's runtime
+    (`graph_html::run::Running`): start 0.3 s, an event 0.1–0.3 s in debug, but the start is
+    still one `Changed` per part of the page (28, handled in one round; 102.8 (b)). What is left
+    for a generated page app (`graph!` + `graph_html::serve`), each a generator gap met by
+    `graph!` on `board.graph` (hand-write the board page's target first):
+    - a first page whose keyed rows are not empty at the start (`page_first`: "a page whose
+      first look is worked out at run time"; the board starts with three rows): send
+      `page_html()` at the start;
+    - rows kept as a `Vec` in the order of a fold's list (R10) on a page: `page_html` walks them
+      as `(&k, row)` pairs (a type error), and no `Insertion`/`Move`/`Removal` is sent when a
+      move adds, moves or deletes a row;
+    - an element's `send` to a topic (`Up: { to: moves, which: n }`) inlined into the row's arm:
+      `which` becomes `row.n` inside a closure over `row` (`position(|row| row.n == row.n)`,
+      `retain(|row| row.n != row.n)`), and the row stays borrowed while the rows change;
+    - the texts a step changes (`f"{left} of {all}"`) compared with themselves after the step,
+      not with their values before it;
+    - the board as a rule over lists (waits on `recurrence-rust`); and before it, the
+      lowering's cost: `cargo graph lint board.graph` is `E-TOO-BIG` after 17 s (the page worked
+      out over every `Board` the rule's stated set holds; the board without its page lints in
+      0.3 s);
+    - the count of browsers watching: `serve` hands in nothing but the browser's events
+      (OPEN_QUESTIONS 166).
 
 ### Waiting on the designer
 - **158, printing as operator tables**: proposed by the coordinator, not decided; WIP on branch
@@ -101,6 +125,11 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **`hovercard.mjs`: two phone checks of a tap on `hall` fail** (seen after 154; not checked against
   the base).
 - Errors in the library name a line of the joined text, not the file.
+- **A rule's key field named as a library rule is not the key's field** (found on `htmx-route`):
+  in `r[{ order: [Int; _] }]: match order { … }`, `order` in the value is the prelude's rule
+  `order[{ a, b }]`, so `r[{ order: [5, 6] }]` has no value (`E-NEVER` against `5`; at run time
+  `E-MANY-VALUES`); renamed `keys`, it works. A key's own names should come first (book, "Where a
+  name is looked for").
 - `x["3"]` read as the number 3 by a rule over numbers; `[-2, 3].counts` does not build.
 - The old built-in `trim`, `int`, `f64` beside the written `trimmed`, `number`.
 - A chain `a: x[k for p in xs]: Int` read by `parse.graph`, refused by the Rust parser.
@@ -128,7 +157,8 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **A notebook's page** answers what a program asks at its first look, but does not keep those
   answers as handed in: a page started again asks again (fine for its tabs, which do not
   change while it runs).
-- **htmx-demo** hands nothing it is sent outside to a world (`Out::Other` is dropped).
+- ~~**htmx-demo** hands nothing it is sent outside to a world~~ Done (branch `htmx-route`):
+  its host carries out each request with `World` and hands the answers back.
 - Found on the way, not about the world: a handler whose arms name only `Init` and `_`, with no
   `event:` (`asker: EventHandler: { id, send: match event { Init => X, _ => None } }`), does not
   start ("a list of events whose length is a set of many lengths"); `"a" + "b"` in a handler's
@@ -326,7 +356,7 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   thing's `received`; then `events_agree`'s knob case runs on it too.
 - **The hosts that run the evaluator** (`cargo graph run`, `graph_html::run`, htmx-demo, the
   REPL's page runtime) on the runtime's new API; htmx-demo could instead be a generated page
-  app on `graph_html::serve`.
+  app on `graph_html::serve` (what that needs: "htmx-demo on the new route", queued item 10).
 
 ## Found closing the generated-Rust gaps of the events design (branch `ev-rust`, 2026-11-28)
 
@@ -630,7 +660,7 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   ("waits for the new design's lowering") until it lowers inputs, `EventMapping` and `Recurrence` against
   the new targets (`crates/graph-codegen/tests/targets/events/README.md`).
 - **The hosts** are on the new design (2026-11-27, branch `ev2-hosts`): `graph_html::run`,
-  `cargo graph run`, `htmx-demo` (its board a `Recurrence` over the topic `moves`), the web
+  `cargo graph run`, `htmx-demo` (its board a rule over the list of moves since `htmx-route`), the web
   REPL's pages and its Events pane. **The examples** (`examples/events`,
   `crates/graph/examples/state`, the web examples, TodoMVC) **and the book's other chapters**
   (the sensor, Copying, Taking apart) still write the earlier pieces: their tests are ignored
@@ -638,8 +668,9 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   `todomvc.rs`, the REPL's runner forms, the browser suites `event_examples`, `todomvc`, the
   TodoMVC parts of `application` and `pages`).
 - **A page's start costs an event per part** (`htmx-demo`: 28 s to start in a debug build,
-  7 s a click): each `EventOnChange` on a part looks first with `old: None`, one event each into the
-  page, each a round of the kept program. A piece of `html.graph`'s own whose first look sends
+  7 s a click, then; 2026-12-04: 0.3 s to start and 0.1–0.3 s an event, the 28 first looks
+  handled in one round by `look_many`, but still one `Changed` each): each watch on a part
+  looks first with `old: None`, one event each into the page. A piece of `html.graph`'s own whose first look sends
   nothing (OPEN_QUESTIONS 102.8 (b)) was tried and is past the evaluator's budget as a
   definition (its `same` over values that are sets of many); the htmx-demo tests are in the slow tier.
 - **The hosts** (the web REPL, `htmx-demo`, `cargo graph run`) still run the earlier pieces
@@ -685,7 +716,7 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   "reads 31°" waits on it.
 - **`event_examples.mjs`**: `ev-on`'s check now follows the example (one `Ding` a press);
   `ev-series` showed an id with `{m.new}` (an id has no `display`: now `{m.new:?}`), and its
-  page updates. The browser checks were not run on ev2-fix. `htmx-demo`'s slow tests not run.
+  page updates. The browser checks were not run on ev2-fix. `htmx-demo`'s slow tests not run (run and passing on `htmx-route`, 2026-12-04).
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
 - **Speed**: a newest-first input is a new list each event, so a walk of it that only grew

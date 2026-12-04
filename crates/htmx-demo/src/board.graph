@@ -3,9 +3,9 @@
 // The program runs on events (book, "State: events in, events out"): the server hands it each
 // event a browser reports and sends every browser the commands that change the page. Each
 // item's buttons take their own clicks (each an `EventHandler`): the item reads how often
-// its box was clicked, and the others send the board's moves; the board keeps the order of
-// the items, a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`). Rust hands in
-// one more event, into the topic `watching`: how many browsers are watching.
+// its box was clicked, and the others send the board's moves; the board is a rule over the
+// list of moves read at the topic `moves` (`Add`, `Up` and `Delete`). Rust hands in one more
+// event, into the topic `watching`: how many browsers are watching.
 
 include "../../graph-html/html.graph";
 
@@ -19,8 +19,8 @@ include "../../graph-html/html.graph";
 // takes it, the item.
 
 Add:    { id, value: Str };
-Up:     { id, which: Int32 };
-Delete: { id, which: Int32 };
+Up:     { id, which: Nat };
+Delete: { id, which: Nat };
 Toggle: { id };
 /// What changes the order of the board, newest first.
 moves: [Add | Up | Delete; _];
@@ -28,18 +28,15 @@ moves: [Add | Up | Delete; _];
 Watching: { id, now: Int32 };
 watching: [Watching; _];
 
-// The order with `which` swapped with the one before it; the same order when it is first,
-// or not there. A struct that combines with itself, each time with a shorter list.
-moved: {
-    order: [Int32; _],
-    which: Int32,
-    list: [Int32; _]: match order {
-        [first, second, ..later] => match second == which {
-            true  => [second, first, ..later],
-            false => [first, ..(moved: { order: [second, ..later], which }).list],
-        },
-        short => short,
+// The items' numbers in order (`keys`) with `which` swapped with the one before it; the same
+// order when it is first, or not there: a rule keyed by the numbers and `which`, reading
+// itself at fewer numbers.
+moved[{ keys: [Nat; _], which: Nat }]: [Nat; _]: match keys {
+    [first, second, ..later] => match second == which {
+        true  => [second, first, ..later],
+        false => [first, ..moved[{ keys: [second, ..later], which }]],
     },
+    short => short,
 };
 
 // ---- one item --------------------------------------------------------------------------
@@ -51,7 +48,7 @@ moved: {
 
 Item: EventHandler: Li: {
     event: Init | Toggle,
-    n:     Int32,
+    n:     Nat,
     words: Str,
     toggle: Button: EventHandler: {
         id,
@@ -96,60 +93,54 @@ Item: EventHandler: Li: {
 };
 
 // ---- the board -------------------------------------------------------------------------
-// Its order is a `Recurrence` over the moves: an `Add` with words puts a new item last, `Up`
-// moves one up, `Delete` takes one out. The kind holds that logic (a history can be given to
-// it by hand, below); the board, the one thing of that kind, adds its items and its view.
-// Item `n`'s words are the first three's, then each `Add`'s.
+// The board after some moves (newest first) is a rule keyed by the list of moves, reading
+// itself at the moves before the newest (`rest`): with none, the first three items in order;
+// after one more, what that move makes of the board before it. An `Add` with words puts a new
+// item last, `Up` moves one up, `Delete` takes one out. Item `n`'s words are `said[n]`: the
+// first three's, then each `Add`'s with words, so `said.len` is the number of the next item.
+// The board the page shows is this rule read at the topic `moves` (a history can be given to
+// it by hand, below).
 
 first_words: ["Write the page as structs", "Run it on events", "Open it in two windows"];
 
-/// The order after one more move.
-order_step: {
-    before: { order: [Int32; _], made: Int32 },
-    move:   Add | Up | Delete,
-    after: match move {
-        adding: Add => match adding.value.trim {
-            ""    => before,
-            typed => { order: [..before.order, before.made], made: before.made + 1 },
-        },
-        moving: Up => {
-            order: (moved: { order: before.order, which: moving.which }).list,
-            made:  before.made,
-        },
-        gone: Delete => {
-            order: [
+/// A board: the items' numbers in order, and each item's words by its number. (An item's
+/// number is a whole number from 0, as a key of a map is; the rule below says its members are
+/// boards, as a rule that reads itself says its members' set.)
+Board: { order: [Nat; _], said: [Str; _] };
+
+board_after[steps: [Add | Up | Delete; _]]: Board: match steps {
+    [] => { order: [0, 1, 2], said: first_words },
+    [move, ..rest] => {
+        before: board_after[rest],
+        order: match move {
+            adding: Add => match adding.value.trim {
+                ""    => before.order,
+                _     => [..before.order, before.said.len],
+            },
+            moving: Up   => moved[{ keys: before.order, which: moving.which }],
+            gone: Delete => [
                 k
                 for k in before.order
                 for keep in match k == gone.which { true => [], false => [k] }
             ],
-            made: before.made,
+        },
+        said: match move {
+            adding: Add => match adding.value.trim {
+                ""    => before.said,
+                typed => [..before.said, typed],
+            },
+            _ => before.said,
         },
     },
 };
 
-Board: Recurrence: {
-    steps: [Add | Up | Delete; _],
-    state: match steps {
-        []      => { order: [0, 1, 2], made: 3 },
-        [m, ..] => (order_step: { before: history[1].state, move: m }).after,
-    },
-    order: state.order,
-};
-
-board: Board: {
-    steps: moves,
+board: {
+    now:  board_after[moves],
     // (not `words`: inside `Item`'s braces that is the item's own field)
-    said: [
-        ..first_words,
-        ..[
-            w.value.trim
-            for w: Add in steps.reversed
-            for keep in match w.value.trim { "" => [], _ => [w] }
-        ],
-    ],
+    said: now.said,
     items: OrderedMap: { pairs: [
         [k, Item: { id: id[k], n: k, words: said[k] }]
-        for k in order
+        for k in now.order
     ] },
     left: [one for one: { done: false } in items.values].len,
     all:  items.values.len,
@@ -176,8 +167,8 @@ board: Board: {
     },
 };
 
-// What the board shows: a `Div` that reads the board (the board itself, a value step by step
-// over the moves, keeps its earlier steps, which no element needs to hold).
+// What the board shows: a `Div` that reads the board (the board's `now` holds the board one
+// move ago, its `before`, which no element needs to hold).
 shown_board: Div: {
     left:  board.left,
     all:   board.all,
@@ -239,10 +230,10 @@ page: BrowserPage: {
 
 // a history by hand, worked out when compiling (newest first): an item added, the third
 // moved up, the first deleted, and an empty `Add` that changes nothing
-check: (Board: { steps: [
+check: board_after[[
     Add:    { value: "  " },
     Delete: { which: 0 },
     Up:     { which: 2 },
     Add:    { value: "  Buy milk " },
-] }).order;
+]].order;
 check: [2, 1, 3];

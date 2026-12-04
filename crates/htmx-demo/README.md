@@ -25,8 +25,8 @@ What to click:
 
 | File | What it is |
 | --- | --- |
-| `src/board.graph` | The program, in the graph language: HTML elements and daisyUI components written as structs; each item a thing of its own (it takes the `Toggle` its first button sends); the board, whose order is a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`); and the page, a `BrowserPage`. A `check` at its end gives the board a history by hand when compiling. |
-| `src/main.rs` | The host: the program on events (`graph_html::run::Running`), a route for events, a stream of changes, the assets. |
+| `src/board.graph` | The program, in the graph language: HTML elements and daisyUI components written as structs; each item a thing of its own (it takes the `Toggle` its first button sends); the board, a rule over the list of moves (`board_after[steps]`, reading itself at the moves before the newest), read at the topic `moves` (`Add`, `Up` and `Delete`); and the page, a `BrowserPage`. A `check` at its end reads the rule at a history written by hand, when compiling. |
+| `src/main.rs` | The host: the program on the evaluator's event runtime (`graph_html::run::Running`) with the outside world it may ask (`World`: the files beside it, the environment), a route for events, a stream of changes, the assets. |
 | `src/tests.rs` | The routes asked as a browser asks them. |
 
 The page is not a template with holes and nobody escapes anything: `Span: { inner: words }`
@@ -46,7 +46,7 @@ the nearest thing around it (the element itself first) that takes it:
 ```rust
 async fn event(State(server): State<Server>, Form(posted): Form<Posted>) -> (StatusCode, String) {
     let e = BrowserEvent::from_json_path(&posted.at, &posted.name, posted.value)?;
-    … run.event_for("page", &e) … run.handle(&text) …
+    … p.run.events_for("page", &e) … p.run.handle_first_taken(texts) … p.carry_out(out) …
 ```
 
 What comes back for `browser` is the commands that change the page; every open browser is
@@ -58,9 +58,11 @@ How many browsers are watching is the one event Rust hands in of its own
 
 The program runs on the language's evaluator, on a thread of its own
 (`graph_html::run::OnThread`; the evaluator is not `Send`). It keeps the program for the
-whole run, its inputs growing in it, and an event takes a few seconds in a debug build (each
-part of the page is watched, and looks at the end of each run); the generated `App` of a
-program on events is to replace it.
+whole run, its inputs growing in it. In a debug build the start takes about 0.3 s and an event
+0.1 to 0.3 s: each part of the page is watched, and at the start each takes its first look
+(one `Changed` each, 28, handled in one round). The generated `App` of a page program
+(`graph!`, served by `graph_html::serve`) is to replace it once the generator writes this one
+(the repository's TODO, "htmx-demo on the new route").
 
 Everything the page loads is served by the application from the copies in
 `crates/graph-html/vendor` (daisyUI, Tailwind's browser build, htmx, idiomorph); nothing is

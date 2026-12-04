@@ -10701,3 +10701,58 @@ run twice each, alternating) 18.5 s and 18.6 s before, 18.7 s and 18.1 s after.
 **Tests** (debug, capped): graph-compiler `sections` (866, one added) and `--lib` (70), the
 slow `sections` (`--ignored slow::`, 10), graph `all` (318), all passing. Not run: the other
 crates, the browser suites.
+
+## 2026-12-04 — htmx-demo on the current design (branch `htmx-route`; TODO queue item 10)
+
+**The program** (`crates/htmx-demo/src/board.graph`). The board is no `Recurrence`: it is a
+rule over the list of moves that reads itself at the moves before the newest (OPEN_QUESTIONS
+144's form), `board_after[steps: [Add | Up | Delete; _]]`, `[]` the first three items in order,
+`[move, ..rest]` what `move` makes of `before: board_after[rest]`; the board the page shows is
+`board_after[moves]`, read at the topic. The items' words (`said`) are folded with the order
+(each `Add` with words adds its trimmed words), so the walk of `steps.reversed` and `made` are
+gone (`said.len` is the next item's number). The rule says its members are `Board`s (`{ order:
+[Nat; _], said: [Str; _] }`), as a rule that reads itself must (book, "Members at a key"):
+without it the Rust lowering refuses `before.said.len`. An item's number is a `Nat`, not an
+`Int32` (`n`, `Up`'s and `Delete`'s `which`): it is a key of the board's `OrderedMap`, and a map's
+keys are texts or whole numbers from 0 (`E-NOT-PAIR` otherwise, met by the lowering). `moved` is
+a rule keyed by a struct, `moved[{ keys, which }]`, and no `(name: { … }).value` is left; the
+`check` reads the rule at a history written by hand. The elements were already capitalized, the items take `event: Init |
+Toggle`, and each button takes its own clicks with `send: match event { Click => … }`. The page
+is as it was, so its commands and paths are the same.
+
+**The host** (`main.rs`). Still the evaluator's event runtime (`graph_html::run::Running` on
+`OnThread`), now with the outside world: what the program sends outside that is a request to
+`files`, `env` or `args` is carried out by `graph_compiler::book::world::World` (the files
+beside the program, the environment, as `cargo graph run`), each answer handed back with
+`reply`, and what those send carried out the same way (`Program::carry_out`; TODO's "htmx-demo
+hands nothing it is sent outside to a world"). The board asks for nothing, so this is not
+exercised by its tests.
+
+**Why not a generated page app yet.** `graph!` on `board.graph` was tried: it stops at "a page
+whose first look is worked out at run time" (the board starts with three rows); with that
+stepped over by hand (sending `page_html()` at the start) it writes an `App` that does not
+compile and is wrong where it does: the rows kept as a `Vec` (R10) are walked as pairs on the
+page, no row is put in, moved or taken out on the page when a move changes the rows, an element's
+`send` to a topic is inlined with `which` turned into `row.n` inside a closure over `row`, and
+the texts a step changes are compared with themselves. Each is a generator change that needs
+the board page's target hand-written first, and the rule over lists waits on `recurrence-rust`;
+`serve` also hands in no count of browsers (OPEN_QUESTIONS 166, raised). TODO item 10 lists them.
+
+**The start.** 0.3 s in a debug build (it was 28 s when the TODO note was written); an event
+0.1–0.3 s, growing slowly with the moves. The start is still one `Changed` per part of the page
+(28: the head's attributes among them), handled in one round by `look_many`: the first look of a
+watch is an event as the design has it (OPEN_QUESTIONS 102.8, (b) not decided), and goes only
+in the generated app.
+
+**`cargo graph lint`** (the Rust lowering, which this program does not run on) gives
+`E-TOO-BIG` on `board.graph` after 17 s (past 20 000 000 steps, in the library): the page worked
+out over every `Board` of the set the rule states. The `Recurrence` version linted in under a
+second, the board alone (no page) in 0.3 s. TODO item 10.
+
+**Found.** A rule's key field named as a library rule is not the key's field:
+`r[{ order: [Int; _] }]: match order { … }` reads the prelude's `order[{ a, b }]`, so the rule has
+no value at `r[{ order: [5, 6] }]` (TODO, left over). `moved`'s key field is `keys`.
+
+**Tests** (debug, capped): htmx-demo, all 7 with `--include-ignored` (2.2 s), clippy clean; the
+server run on a spare port: the page, the first snapshot over `/changes` (then the count of
+browsers watching, one `TextChange`), and a click on ↑ sent as one `Move`. Not run: other crates (none touched).
