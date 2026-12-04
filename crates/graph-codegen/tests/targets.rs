@@ -63,6 +63,9 @@ mod rule_answers;
 mod rule_folds;
 #[path = "targets/rule_list_folds.rs"]
 mod rule_list_folds;
+
+#[path = "targets/rule_list_window.rs"]
+mod rule_list_window;
 #[path = "targets/members.rs"]
 mod members;
 
@@ -371,3 +374,6 @@ mod ev_mirror;
 
 #[path = "targets/events/lines.rs"]
 mod ev_lines;
+
+#[path = "targets/events/text.rs"]
+mod ev_text;

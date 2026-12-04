@@ -3384,10 +3384,13 @@ impl<'c> Gen<'c> {
             if *t == body {
                 continue;
             }
-            // (a fold over a list's tails: the rest of its key is only ever the key its own
-            // member one key back is asked at, which the loop keeps: never made)
+            // (a fold over a list's tails: a tail of its key, `rest` or `xs[2..]`, is only ever
+            // the key its own member a few keys back is asked at, which the loop keeps: never
+            // made)
             if matches!(answered, Some(graph_compiler::Answers::Folded { .. }))
-                && matches!(&self.cx.terms[*t as usize], Term::Field(x, Value::Kw(f)) if &**f == "rest" && matches!(self.cx.terms[*x as usize], Term::Param(y, 0) if y == tpl))
+                && (matches!(&self.cx.terms[*t as usize], Term::Field(_, Value::Kw(f)) if &**f == "rest")
+                    || matches!(&self.cx.terms[*t as usize], Term::Prim(Op::List(graph_compiler::value::ListOp::Slice), _)))
+                && self.cx.asked_back(tpl, *t).is_some()
             {
                 continue;
             }
@@ -3572,11 +3575,34 @@ impl<'c> Gen<'c> {
             // a rule keyed by lists: its keys counted by their lengths, so the loop is over the
             // tails of the list asked, shortest (`[]`) first, each the key of one member
             if let Repr::Vector(el) = &kr {
-                if window != 1 || from != 0 {
-                    return bug("a fold over lists whose window is not one member");
+                if window == 0 || from != 0 {
+                    return bug("a fold over lists that is not counted from `[]`");
                 }
                 let et = self.ty(el);
                 let g = given.first().cloned().unwrap_or_else(|| at.to_string());
+                if window > 1 {
+                    // the members at the tails a few members shorter, kept in locals (`back1`
+                    // the member at the tail one shorter, …): each tail's member worked out
+                    // from them
+                    let backs: Vec<Ident> = (1..=window).map(|i| format_ident!("back{}", i)).collect();
+                    let kept = backs.iter().enumerate().map(|(i, b)| format!("`{b}` the member at the tail {} shorter", i + 1)).collect::<Vec<_>>().join(", ");
+                    let doc = format!(" {asked} at `{g}`: worked out for each tail of `{g}` from `[]` up, each from the {window} members before it, which are all that is kept ({kept}).");
+                    let zeros = backs.iter().map(|_| zero.clone());
+                    let shifted = &backs[..window - 1];
+                    let back1 = &backs[0];
+                    return Ok(self.out.helpers.push(quote! {
+                        #[doc = #doc]
+                        fn #name(#at: &[#et]) -> #rty {
+                            let (#(mut #backs),*) = (#(#zeros),*);
+                            for k in (0..=#at.len()).rev() {
+                                let #p0 = &#at[k..];
+                                let v = #work;
+                                (#(#backs),*) = (v, #(#shifted),*);
+                            }
+                            #back1
+                        }
+                    }));
+                }
                 let doc = format!(" {asked} at `{g}`: worked out for each tail of `{g}` from `[]` up, each from the member at the tail one shorter, which is all that is kept (`back1`).");
                 // a `match` on the list whose first arm is `[]`: that arm the start, and the
                 // other a step given each member, oldest first
@@ -9604,10 +9630,10 @@ impl<'c> Gen<'c> {
             stack.extend(self.cx.terms[x as usize].children());
         }
         (0..params.len()).any(|j| {
-            // (a list asked again at its rest only: shorter at every ask, so no chain is
-            // longer than the list)
+            // (a list asked again at its tails only, `rest` or `xs[2..]`: shorter at every
+            // ask, so no chain is longer than the list)
             if matches!(self.cx.repr_of(&params[j], self.span), Ok(Repr::Vector(_))) {
-                return !asks.is_empty() && asks.iter().all(|a| a.get(j).is_some_and(|&t| self.cx.asked_back(tpl, t) == Some(1) && j == 0));
+                return !asks.is_empty() && asks.iter().all(|a| a.get(j).is_some_and(|&t| self.cx.asked_back(tpl, t).is_some() && j == 0));
             }
             if !matches!(self.cx.repr_of(&params[j], self.span), Ok(Repr::Int(_))) {
                 return false;

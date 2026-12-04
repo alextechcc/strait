@@ -233,10 +233,40 @@ impl Cx {
             Term::Const(Value::Num(r)) if r.is_integer() => r.to_integer().to_i128(),
             _ => None,
         };
+        // (a list key's tail: its `rest`, the list one member shorter, is one key back, its keys
+        // counted by their lengths; `rest.rest` and `xs[2..]` two)
+        let tail = |t: TermId| -> Option<i128> {
+            let (mut t, mut back) = (strip(t), 0i128);
+            loop {
+                if given(t) {
+                    return Some(back);
+                }
+                match &self.terms[t as usize] {
+                    Term::Field(x, Value::Kw(f)) if &**f == "rest" => {
+                        back += 1;
+                        t = strip(*x);
+                    }
+                    Term::Prim(Op::List(crate::value::ListOp::Slice), a) if a.len() == 3 => {
+                        // (to the list's end: its `len`, or its `len` less nothing)
+                        let end = match &self.terms[strip(a[2]) as usize] {
+                            Term::Prim(Op::Len, l) => l.len() == 1 && strip(l[0]) == strip(a[0]),
+                            Term::Prim(Op::Sub, s) if s.len() == 2 && whole(s[1]) == Some(0) => {
+                                matches!(&self.terms[strip(s[0]) as usize], Term::Prim(Op::Len, l) if l.len() == 1 && strip(l[0]) == strip(a[0]))
+                            }
+                            _ => false,
+                        };
+                        if !end {
+                            return None;
+                        }
+                        back += whole(a[1])?;
+                        t = strip(a[0]);
+                    }
+                    _ => return None,
+                }
+            }
+        };
         let back = match &self.terms[strip(at) as usize] {
-            // (a list key's `rest`: the list one member shorter, one key back, its keys counted
-            // by their lengths)
-            Term::Field(x, Value::Kw(f)) if given(*x) && &**f == "rest" => Some(1),
+            Term::Field(..) | Term::Prim(Op::List(_), _) => tail(at),
             Term::Prim(Op::Sub, a) if a.len() == 2 && given(a[0]) => whole(a[1]),
             Term::Prim(Op::Add, a) if a.len() == 2 && given(a[0]) => whole(a[1]).map(|c| -c),
             Term::Prim(Op::Add, a) if a.len() == 2 && given(a[1]) => whole(a[0]).map(|c| -c),
