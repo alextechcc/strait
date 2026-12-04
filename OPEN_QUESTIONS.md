@@ -10403,4 +10403,48 @@ it comes back with nothing taken (every value gone forgets, rows included). **Re
 on (its `written`, `open` and `reason`), not to the value that wrote. An event carries no
 `from` a program can read, so the writer cannot be answered without one. **Recommendation:**
 keep it; a writer reads `out.written` or `out.reason`.
-||||||| 3c758f31
+
+## 166. How does a page program know that a browser left? (raised moving htmx-demo onto the current runtime, 2026-12-04; open, for the designer)
+
+**What it is.** A page program hears a browser arrive: the host hands a `Connected` into
+`html.graph`'s topic `connected`, and `BrowserPage` sends that browser the page. Nothing tells
+the program that a browser went away (a tab closed, a laptop asleep). The htmx demo shows
+"Watching: 2", how many browsers have the page open, and gets it by a topic of its own that its
+hand-written host fills (`Watching: { now: 2 }` into `watching`, counted in Rust as server-sent
+event streams open and close). A generated page app (`graph!`, served by `graph_html::serve`)
+has no such host: `serve` hands the program the browser's events and `Connected` only, so the
+demo cannot move there with its count, and no page program can say "who is here" in the
+language.
+
+```graph
+// what the demo writes today, the count made in Rust
+Watching: { id, now: Int32 };
+watching: [Watching; _];
+viewers:  { now: match watching { [w, ..] => w.now, [] => 0 } };
+
+// with the browser's leaving handed in by the host (option (a) below)
+viewers: { now: [c for c: Connected in connected].len - [d for d: Disconnected in connected].len };
+```
+
+*Other languages.* Phoenix LiveView's `Presence` sends a diff of joins and leaves per topic,
+and a LiveView's `terminate` runs when its socket closes; Elm has no server side; a Rust
+WebSocket server (axum) sees a stream end and drops its state.
+
+*Options.*
+- (a) **A kind for leaving**: `html.graph` gains `Disconnected: { id, conn: Id }`, handed into
+  `connected` by the host when the stream of the browser `conn` ends; the program counts or
+  matches them as any events. Symmetric with `Connected`; `serve` and every browser host send it.
+- (b) **A browser is a held value** (question 165 B, the outside world): a `Connected` is a
+  value the host holds, and its going is that value's `closing`. Fits 165, but a browser is not
+  opened by the program, so there is nothing of the program's to hold it.
+- (c) **The program's own topic, filled by Rust** (as the demo does): `serve_with` gains a way
+  for the user's Rust to hand in events of the program's own kinds (a channel the loop reads
+  between requests). Nothing in the language changes; every program that wants a count writes
+  the counting in Rust.
+
+*Consequences.* (a) changes `html.graph` and every browser host (the REPL's pages too), and a
+program reading `connected` must say how long it keeps it (a count keeps two numbers). (c) keeps
+the knowledge of the connection in Rust, against "do as much as possible in the language".
+
+*Recommendation:* (a), with (c) as well for events a page program's host hands in that are not
+the browser's (a clock, a message queue).
