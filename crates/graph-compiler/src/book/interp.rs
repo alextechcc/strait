@@ -1100,6 +1100,7 @@ thread_local! {
         twin: std::cell::RefCell::new(None),
         keyed: std::cell::Cell::new(false),
         keyless: std::cell::Cell::new(false),
+        has_key: std::cell::Cell::new(false),
         forgotten: std::cell::Cell::new(false),
         refines: std::cell::RefCell::new(Vec::new()),
         place: std::cell::RefCell::new(None),
