@@ -192,10 +192,11 @@ Video: Element: { element: "video" };
 Audio: Element: { element: "audio" };
 Iframe: Element: { element: "iframe" };
 Canvas: Element: { element: "canvas" };
-// drawing (SVG); `SvgText` is SVG's `text`, `SvgTitle` its `title`, `SvgPath` its `path`
+// drawing (SVG); `SvgText` is SVG's `text`, `SvgTitle` its `title`, `SvgPath` its `path`,
+// `SvgLine` its `line` (`Line` is a file's line, `events.graph`)
 Svg: Element: { element: "svg" };
 G: Element: { element: "g" };
-Line: Element: { element: "line" };
+SvgLine: Element: { element: "line" };
 Rect: Element: { element: "rect" };
 Circle: Element: { element: "circle" };
 Ellipse: Element: { element: "ellipse" };

@@ -237,10 +237,183 @@ Recurrence: { steps: List, history: [{ ..self, steps: ^steps[k..] } for k in 0..
 /// ```
 Host: Entity: { rust: Str, things: _, events: _, commands: _ };
 
-// ---- the outside world: things that live outside the program, addressed like any thing
+// ---- the outside world: a request out, a stream of events back (OPEN_QUESTIONS 140, 141)
+//
+// Nothing from outside is read freely: no member read opens a file or reads the environment.
+// A value asks, by sending a request to a value that lives outside the program (`files`,
+// `env`, `args`, `clock`), and the answers come back to it, the value that asked, as events
+// it takes like any other: a stream ending in success or `Failed`. A value that holds
+// something open (a file written to, a watched variable) is an `EventHandler` with an
+// identity: it asks when it is made (its `Init`), and when it stops being part of the program
+// the runtime sends its `closing`.
 
-/// The files of the computer the program runs on: `Read`, `Write`.
-files: Entity: { id };
+/// The files of the computer the program runs on. A value asks with `files.read[{ path }]`
+/// (the text in `Chunk`s), `files.read_lines[{ path }]` (one `Line` each) or
+/// `files.write[{ path, text }]`; a file held open is an `OpenFile`.
+files: Entity: {
+    id,
+    // a file's text: `Opened: { size }`, a `Chunk: { text }` for each part of it, in order,
+    // then `Ended`; or `Failed: { reason }` at any point
+    read[request: { path: Str }]: ReadFile: { to: files, path: request.path },
+    // a file's lines: `Opened: { size }`, a `Line: { text }` for each line (without its
+    // end), in order, then `Ended`; or `Failed: { reason }` at any point
+    read_lines[request: { path: Str }]: ReadLines: { to: files, path: request.path },
+    // a file written whole (made, or its text replaced): `Written`, or `Failed`
+    write[request: { path: Str, text: Str }]: WriteFile: { to: files, path: request.path, text: request.text },
+};
+
+/// The request `files.read` makes.
+ReadFile: { id, path: Str };
+/// The request `files.read_lines` makes.
+ReadLines: { id, path: Str };
+/// The request `files.write` makes.
+WriteFile: { id, path: Str, text: Str };
+
+/// A file was opened: its size in bytes, as the host found it.
+Opened: { id, size: Int64 };
+/// The next part of a file's text.
+Chunk: { id, text: Str };
+/// The next line of a file, without its end.
+Line: { id, text: Str };
+/// The last answer to a read: nothing more comes.
+Ended: { id };
+/// A write was done.
+Written: { id };
+/// A request could not be carried out: why, and what the host's system said (for a person to
+/// read; `""` when it said nothing). Nothing more comes for it.
+Failed: { id, reason: NotFound | Denied | Missing | IoError, message: Str };
+/// No file at the path.
+NotFound: id;
+/// The program may not read or write the file.
+Denied: id;
+/// Any other failure of the system: `message` says which.
+IoError: id;
+
+/// What a fold of the answers is while it waits for them.
+Waiting: id;
+/// What a fold of the answers is once everything came: what it holds is all of it.
+Loaded: id;
+
+/// A file's whole text, asked for when the value is made: `text` is what has come so far,
+/// `status` is `Waiting`, then `Loaded` (`text` is the whole file) or `Missing` (`reason`
+/// says why).
+///
+/// ```
+/// (FileText: { path: "a.txt", events: [Ended, Chunk: { text: "b" }, Chunk: { text: "a" }, Opened: { size: 2 }] }).text
+/// ```
+FileText: EventHandler: {
+    path:   Str,
+    event:  Init | Opened | Chunk | Ended | Failed,
+    send:   match event { Init => ReadFile: { to: files, path }, _ => None },
+    text:   match event { Init => "", c: Chunk => f"{state.text}{c.text}", _ => state.text },
+    status: match event {
+        Init      => Waiting,
+        Ended     => Loaded,
+        _: Failed => Missing,
+        _         => state.status,
+    },
+    reason: match event { f: Failed => f.reason, Init => None, _ => state.reason },
+};
+
+/// A file's lines, asked for when the value is made: `lines`, newest first as `events` is
+/// (`lines.reversed` is the file's order), `count` how many have come (a count reads no line,
+/// so it keeps none), `status` as `FileText`'s.
+///
+/// ```
+/// (FileLines: { path: "a.txt", events: [Ended, Line: { text: "b" }, Line: { text: "a" }] }).count
+/// ```
+FileLines: EventHandler: {
+    path:   Str,
+    event:  Init | Opened | Line | Ended | Failed,
+    send:   match event { Init => ReadLines: { to: files, path }, _ => None },
+    lines:  [l.text for l: Line in events],
+    count:  [l for l: Line in events].len,
+    status: match event {
+        Init      => Waiting,
+        Ended     => Loaded,
+        _: Failed => Missing,
+        _         => state.status,
+    },
+    reason: match event { f: Failed => f.reason, Init => None, _ => state.reason },
+};
+
+/// How a file held open is written: added to the end (`Append`), or its text replaced
+/// (`Replace`).
+Append: id;
+Replace: id;
+
+/// A file held open while the value is part of the program (a log appended to): opened when
+/// it is made (`OpenRequest`), closed when it stops being part of the program (its
+/// `closing`), or earlier by a `Close` sent to it. A value writes to it by sending it
+/// `Write: { to: log, text }`; `open` says whether it is open, `written` how many writes were
+/// done, `reason` why the newest failed (`None`: none failed).
+///
+/// ```
+/// (OpenFile: { path: "a.log", mode: Append, events: [Written, Opened: { size: 0 }] }).written
+/// ```
+OpenFile: EventHandler: {
+    path:    Str,
+    mode:    Append | Replace,
+    event:   Init | Opened | Written | Failed | Write | Close,
+    send:    match event {
+        Init     => OpenRequest: { to: files, path, mode },
+        w: Write => Write: { to: files, text: w.text },
+        Close    => Close: { to: files },
+        _        => None,
+    },
+    closing: Close: { to: files },
+    open:    match event { Init => false, Opened => true, Close => false, _ => state.open },
+    written: [w for w: Written in events].len,
+    reason:  match event { f: Failed => f.reason, Init => None, _ => state.reason },
+};
+/// The request an `OpenFile` sends as it is made: answered `Opened` or `Failed`.
+OpenRequest: { id, path: Str, mode: Append | Replace };
+/// Text to write to a file held open: sent to an `OpenFile`, which sends it on to `files`;
+/// answered `Written` or `Failed`.
+Write: { id, text: Str };
+/// Ends what the sender holds open: sent to an `OpenFile`, which closes its file, or sent
+/// for a value by the runtime as its `closing`.
+Close: { id };
+
+/// The environment the program runs in. `env.get[{ name }]` asks for a variable once
+/// (`Found: { value }`, or `Failed: { reason: Missing }`); an `EnvWatch` follows it while
+/// the value is part of the program.
+env: Entity: {
+    id,
+    get[request: { name: Str }]: EnvGet: { to: env, name: request.name },
+};
+/// The request `env.get` makes.
+EnvGet: { id, name: Str };
+/// A variable's value, as the environment has it now.
+Found: { id, value: Str };
+
+/// An environment variable followed while the value is part of the program: subscribed to
+/// when it is made (`WatchEnv`), and each time the variable changes, its value comes again;
+/// unsubscribed when it stops being part of the program. `value` is `Waiting` before the
+/// first answer, then the variable's value, or `Missing` while it is not set.
+///
+/// ```
+/// (EnvWatch: { name: "HOME", events: [Found: { value: "/root" }] }).value
+/// ```
+EnvWatch: EventHandler: {
+    name:    Str,
+    event:   Init | Found | Failed,
+    send:    match event { Init => WatchEnv: { to: env, name }, _ => None },
+    closing: Close: { to: env },
+    value:   match event { Init => Waiting, f: Found => f.value, _: Failed => Missing },
+};
+/// The request an `EnvWatch` sends as it is made: answered with the variable now (`Found`
+/// or `Failed: { reason: Missing }`), and again each time it changes, until a `Close`.
+WatchEnv: { id, name: Str };
+
+/// The arguments the program was started with: `args.get` asks for them, answered
+/// `Arguments: { list }`.
+args: Entity: { id, get: ArgsGet: { to: args } };
+/// The request `args.get` makes.
+ArgsGet: { id };
+/// The arguments, in the order given (not the program's own name).
+Arguments: { id, list: [Str; _] };
+
 /// The clock: `StartTimer`, `StopTimer`, `TickRequest`; `Tick`s go back to whoever asked.
 clock: Entity: { id };
 /// What the clock sends back to whoever asked it: for `TickRequest`, once.

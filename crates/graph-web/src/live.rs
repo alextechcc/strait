@@ -29,6 +29,7 @@ use super::*;
 use graph_html::patch::{Command, CommandsJson};
 use graph_html::run::{BrowserEvent, Out, Running};
 use graph_compiler::book::events::Sent;
+use graph_compiler::book::world::{Access, World};
 use std::io::BufRead;
 
 /// The page's side, served at `/live.js`.
@@ -130,6 +131,14 @@ pub struct PageRun {
     timers: Vec<(usize, usize)>,
     /// The `TickRequest`s waiting, at most one per sender.
     afters: Vec<(usize, usize)>,
+    /// What the program asks of the world (`graph_compiler::book::world`): a notebook reads
+    /// its own tabs and the libraries, writes nothing, and has no environment.
+    world: World,
+}
+
+/// The world a notebook's page runs in: its files are the notebook's tabs and the libraries.
+fn notebook_world() -> World {
+    World::new(Access::Texts { read: Box::new(|p| crate::file_text(p).map(str::to_string)) }, Vec::new())
 }
 
 impl PageRun {
@@ -137,13 +146,15 @@ impl PageRun {
     /// for as long as `budget` allows. Gives it, and how many of `handed` were left out (an
     /// event that no longer fits the program, or past the budget).
     pub fn start(src: &str, root: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
-        let (run, _first) = Running::new(src, None, crate::files())?;
-        PageRun::on(run, root, handed, budget)
+        let (run, first) = Running::new(src, None, crate::files())?;
+        PageRun::on(run, first, root, handed, budget)
     }
 
-    /// `start`, on a program started already (nothing handed in but `Start`).
-    pub fn on(run: Running, root: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
-        let mut p = PageRun { run, root: root.to_string(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new(), afters: Vec::new() };
+    /// `start`, on a program started already (nothing handed in), which sent `first` at its
+    /// first look: what it asks of the world there is answered.
+    pub fn on(run: Running, first: Vec<Out>, root: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
+        let mut p = PageRun { run, root: root.to_string(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new(), afters: Vec::new(), world: notebook_world() };
+        p.answer_first(first);
         // (a program on events with no page: `root` is empty, and it shows nothing)
         if !root.is_empty() {
             p.page_id = p.run.show(&format!("{root}.id")).map_err(|e| format!("`{root}` is not a page that runs on events: {e}"))?;
@@ -154,9 +165,36 @@ impl PageRun {
     /// The program `src` started and the events `handed` handed in again, as a page's are,
     /// for what reads its values after them (the hover card): no page need be named.
     pub fn replay(src: &str, handed: &[Handed], budget: Duration) -> Result<(PageRun, usize), String> {
-        let (run, _first) = Running::new(src, None, crate::files())?;
-        let p = PageRun { run, root: String::new(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new(), afters: Vec::new() };
+        let (run, first) = Running::new(src, None, crate::files())?;
+        let mut p = PageRun { run, root: String::new(), page_id: String::new(), handed: Vec::new(), sent: Vec::new(), timers: Vec::new(), afters: Vec::new(), world: notebook_world() };
+        p.answer_first(first);
         p.hand_in_again(handed, budget)
+    }
+
+    /// Answers what the program asked of the world at its first look (a file read as a
+    /// value is made), and what those answers ask in turn; nothing else it sent then (a page,
+    /// a timer) is carried out here. The answers are not kept as handed in: starting again
+    /// asks again.
+    fn answer_first(&mut self, first: Vec<Out>) {
+        let mut todo: std::collections::VecDeque<Sent> = first
+            .into_iter()
+            .filter_map(|o| match o {
+                Out::Other(s) => Some(s),
+                Out::Patch { .. } => None,
+            })
+            .collect();
+        while let Some(s) = todo.pop_front() {
+            let Some(answers) = self.world.answer(&s) else { continue };
+            for a in answers {
+                match self.run.reply(&s, &a) {
+                    Ok(more) => todo.extend(more.into_iter().filter_map(|o| match o {
+                        Out::Other(s) => Some(s),
+                        Out::Patch { .. } => None,
+                    })),
+                    Err(_) => break,
+                }
+            }
+        }
     }
 
     /// The program after every event handed in so far.
@@ -323,18 +361,20 @@ impl PageRun {
             a.sent.push(format!("{from} → {s}"));
             let i = self.sent[k].len();
             self.sent[k].push(s.clone());
-            match (s.kind().as_str(), s.to().as_str()) {
-                ("Read", "files") => {
-                    let path = s.field("path").and_then(|p| p.as_text()).unwrap_or("").to_string();
-                    let answer = match crate::file_text(&path) {
-                        Some(text) => format!("ReadCompleted: {{ request, contents: {text:?} }}"),
-                        None => format!("ReadFailed: {{ request, error: {:?} }}", format!("no file `{path}` here: the files a notebook can read are its tabs and the libraries")),
-                    };
+            // (what the library's values ask of the world: each answer handed back in order)
+            if let Some(answers) = self.world.answer(&s) {
+                for answer in answers {
                     match self.run.reply(&s, &answer) {
                         Ok(more) => todo.extend(more),
-                        Err(e) => a.sent.push(format!("(the host could not answer: {e})")),
+                        Err(e) => {
+                            a.sent.push(format!("(the host could not answer: {e})"));
+                            break;
+                        }
                     }
                 }
+                continue;
+            }
+            match (s.kind().as_str(), s.to().as_str()) {
                 ("StartTimer", "clock") => {
                     let gone: Vec<(usize, usize)> = self.timers.iter().copied().filter(|&(j, n)| self.sent[j][n].from == s.from).collect();
                     self.timers.retain(|t| !gone.contains(t));
