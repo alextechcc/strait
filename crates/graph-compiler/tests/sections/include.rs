@@ -73,3 +73,38 @@ fn errors_never_quote_the_file() {
     );
     assert!(e.contains("not text"), "{e}");
 }
+
+/// An included file checked clean is not checked again in the same thread (`CHECKED`), but a
+/// statement of another file can narrow what it holds: `weights.b: "x";` gives `lib.graph`'s
+/// `weights` a member that its `info.total` cannot add 1 to. That program is refused whether or
+/// not `lib.graph` was checked alone first in the same thread, and whether the narrowing is
+/// written in the program or in a file it includes (strict checks, OPEN_QUESTIONS 151 and 160).
+#[test]
+fn a_file_narrowed_from_outside_is_checked_again() {
+    let d = dir().join("narrowed");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("lib.graph"), "weights: { a: 1 };\ninfo: { total: [v + 1 for [_, v] in weights] };\n").unwrap();
+    std::fs::write(d.join("narrows.graph"), "include \"lib.graph\";\nweights.b: \"x\";\n").unwrap();
+    let evaluate = |src: &str| {
+        graph_compiler::Source::text(src)
+            .relative_to(Some(d.clone()))
+            .evaluate()
+            .map(|_| ())
+            .map_err(|e| format!("{}: {}", e.code, e.message))
+    };
+    for src in ["include \"lib.graph\";\nweights.b: \"x\";\n", "include \"narrows.graph\";\ny: 1;\n"] {
+        // each in a thread of its own, so that nothing was checked in it before
+        let alone = std::thread::scope(|s| s.spawn(|| evaluate(src)).join().unwrap());
+        let after = std::thread::scope(|s| {
+            s.spawn(|| {
+                evaluate("include \"lib.graph\";\nx: 1 + 2;\n").unwrap_or_else(|e| panic!("{e}"));
+                evaluate(src)
+            })
+            .join()
+            .unwrap()
+        });
+        let e = alone.clone().expect_err(src);
+        assert!(e.contains("`+` cannot work on `\"x\"`"), "{e}");
+        assert_eq!(after, alone, "lib.graph checked alone first changes the answer: {src}");
+    }
+}

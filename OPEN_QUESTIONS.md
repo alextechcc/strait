@@ -10116,7 +10116,7 @@ program, as a generic's instantiation can in Rust.
   - Speed: a program that narrows no library name pays nothing for the library's check. A
     program that includes htmx.graph pays for its slice of html.graph.
   - REPL: its first round is free under (c2). A cell that narrows a library name re-checks only
-    that name's slice, correctly; today's per-file key may not notice the narrowing at all (see
+    that name's slice, correctly; today's per-file key re-checks the whole narrowed file (see
     below).
   - Self-hosting: keeping a check is memoizing a computation that depends only on its inputs,
     `check` of a file in its context. That is what `build: { memoize }` already says about any
@@ -10144,10 +10144,10 @@ Do not take (b): it is 151's rejected option in another form, and it needs a rul
 on where a file comes from. Take (d) along with (c). The rest of the gap to 20 ms (about 55 ms)
 is the evaluator's cost (§12.8), whichever is chosen.
 
-*Found while looking, to check whatever is decided.* `CHECKED`'s key for a file is its text,
-its names and what it includes. A path statement from another file that narrows one of its
-names (htmx.graph's `html_attributes.hx_get: {};`) is not part of html.graph's key. So in a
-process that has already checked html.graph alone, a program that includes htmx.graph may skip
-re-checking html.graph definitions that read the narrowed names (`attribute_names`,
-`is_attribute`). The path statements themselves are still checked as conditions; whether that
-covers every definition that reads them has not been verified.
+*Found while looking, since fixed (branch `checked-key`).* `CHECKED`'s key for a file was its
+text, its names and what it includes, so a path statement from another file that narrows one of
+its names was not part of it, and a definition reading the narrowed name below its top level was
+skipped in a process that had checked the file alone (the htmx case itself was caught, by the
+program's statement checked as a condition). The key now also holds every file outside it whose
+statements narrow what it holds; a file the program's own file narrows has no key and is checked
+every time. That is (c1) at the grain of files, not definitions.
