@@ -9842,6 +9842,11 @@ three are written:
   `[key, value]` pairs), never its fields.
 - **Maps** are records with entries; there is no separate map kind.
 
+**What `self[…]` means (designer's words, the same day):** "self[] which essentially says -
+iteration and the [] operator on self use this, like an iterator." A value's `self[…]` statements
+are the one place that says what `for … in x` walks and what `x[k]` reads, as `Index` and
+`IntoIterator` together are in Rust, or `__getitem__` was Python's first iteration protocol.
+
 **Still open after that** (the designer has not answered them):
 - The form that reaches fields by a worked-out name, walks them, and writes rules over field
   names (page: `s.*`; or a hand-written `match`). Until there is one, `Closed`, html.graph's
