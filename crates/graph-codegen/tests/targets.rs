@@ -105,6 +105,9 @@ mod slices;
 #[path = "targets/reversed.rs"]
 mod reversed;
 
+#[path = "targets/list_fields.rs"]
+mod list_fields;
+
 /// The generator derives `Interface` for the same types as the target does by hand.
 #[test]
 fn derives_match_the_generator() {

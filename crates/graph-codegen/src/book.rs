@@ -1108,6 +1108,10 @@ impl Gen<'_> {
         let (gs, xe, ty) = (gs(), self.expr_ref(x, cx)?, self.ty(r));
         let xr = self.repr(x)?;
         if self.default_list_repr(&xr) {
+            // (floats from the last, as `first + rest.sum` adds them)
+            if matches!(r, Repr::F64 | Repr::F32) {
+                return Ok(quote!((#xe).iter().rev().map(|__v| *__v as #ty).sum::<#ty>()));
+            }
             return Ok(quote!((#xe).iter().map(|__v| *__v as #ty).sum::<#ty>()));
         }
         // a pool of at most `N` numbers: summed in the narrowest type that holds any such

@@ -56,6 +56,7 @@ pub(crate) mod residual;
 pub(crate) mod rules;
 pub(crate) mod sections;
 pub(crate) mod sets;
+pub(crate) mod steps;
 pub mod takes;
 pub(crate) mod setkinds;
 pub mod settings;

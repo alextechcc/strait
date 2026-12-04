@@ -7105,7 +7105,7 @@ gone. (Question 131, the same day: `graph` is gone too, so no name is refused.)
 
 ---
 
-## 130. Should an empty list know what it is a list of? (raised 2026-12-01 on branch `sum-zero-fix`; built as recommended for now: (a))
+## 130. Should an empty list know what it is a list of? (raised 2026-12-01 on branch `sum-zero-fix`; built as recommended for now: (a); reopened 2026-12-04, see the end)
 
 **What it is.** The sum of a list that may be empty must be the zero of its members' set
 (question 42, amended): `xs: [F64; _]` sums to an `F64`, `-(0f64)` when `xs` is empty, as Rust's
@@ -7147,6 +7147,40 @@ asks for (type classes chosen by the type). Python's `sum([])` is the integer `0
 **Recommendation: (a)** now, since it gives the Rust a programmer would write and changes no
 value; (b) is the principled form if the empty list's set is needed elsewhere (a `min` with a
 default, the `repr` of an empty list of a struct's).
+
+**Reopened for the designer (branch `list-fields-2`, 2026-12-04): (a) cannot follow from the
+written definition.** The fields of a list given later are now worked out from `List`'s
+written definition, and the Rust a `Vec` has is taken only where the definition's own work is
+that step's (`steps.rs`). (a) is the one place left where the evaluator departs from the text:
+`sum_from_members_zero` puts the members' `zero` in place of `List`'s `0 => 0`, picked by the
+field's name. Making it follow from the text needs `List` to read "the members' `zero`" when
+the list is empty, and an empty list has no member to read it from: `[]` is one value in every
+set of lists, so the only thing that knows `F64` is the set the list is *known by*, which no
+statement can read (DESIGN_TYPES §1: no separate description of a value). It is also not
+static = dynamic: the same empty list sums to `0` known (`Floats: { xs: [] }`) and to
+`-(0f64)` given from Rust (the agreement test, `graph`'s `list_fields_rust`, now states both).
+
+`product` shows the rule is not about `sum` alone: `[F64; _].product` is, as written, `1 |
+F64` (an enum in Rust, one alternative the exact `1`, the other an `f64`), where Rust's
+`product::<f64>()` starts from `1.0`. (a) would need a second rule by name ("the members'
+`one`").
+
+The ways out:
+
+- **(b)**, the empty list carries its members' set: `List` then writes `0 => zero` with a
+  field the empty list of each set has, and both rules are text.
+- **(c)**, no special start: `[F64; _].sum` is `0 | F64` as written, and a program that wants
+  an `F64` says `match xs { [] => -(0f64), _ => xs.sum }`. The Rust of `0 | F64` is an enum
+  until it is matched.
+- **(d) a `zero` the list's set gives**: a set of lists may give its lists a field by what
+  its members are, `(xs: [F64; _]).zero: -(0f64)` (a member given to the structs of a set,
+  question 149), and `List` writes `0 => zero` with `List: { zero: 0 }`. But `[]` is in
+  `[F64; _]` and in `[Int32; _]`, so `[].zero` would be two values: the same wall as (a),
+  moved into the prelude.
+
+**Recommendation: (b)**, the principled form: it is what Rust's `Vec<T>` does, and the only
+one under which `sum` and `product` are their text. Until the designer chooses, (a) stays as
+built, by the field's name (TODO, "Lists given later").
 
 ---
 

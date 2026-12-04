@@ -863,6 +863,33 @@ fn slices_against_their_target() {
     );
 }
 
+/// Fields `List` writes of a list given by Rust: `rest` lent and summed, a sum of floats from
+/// the last member, the least and greatest of a list known not to be empty
+/// (`targets/list_fields.rs`).
+#[test]
+fn list_fields_against_their_target() {
+    let code = expand_text(&event_program("list_fields"));
+    check_with(
+        "list_fields",
+        &code,
+        LIST_FIELDS,
+        &[
+            // `rest` lent, to the list's end
+            "pub fn rest(&self) -> &[i32] {",
+            "as usize..] }",
+            // floats summed from the last, as `first + rest.sum` adds them
+            ".iter().rev().map(",
+            // the first of the least and of the greatest, from the last
+            ".reduce(|kept, x| if x <= kept { x } else { kept })",
+            ".reduce(|kept, x| if x >= kept { x } else { kept })",
+        ],
+    );
+    // (a part of a list made for a step that reads it is a run-time vector made from a
+    // `Vec`, which has no `from_vec`)
+    assert!(!code.contains("Vector::from_vec"), "{code}");
+}
+const LIST_FIELDS: f64 = 1.60;
+
 /// A list given by Rust, last to first (`targets/reversed.rs`).
 const REVERSED_FORMS: &str = r#"
 Back: { xs: [Int32; _], back: xs.reversed, up: [x for x: > 0 in xs.reversed], n: back.len };

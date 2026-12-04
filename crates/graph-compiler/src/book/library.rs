@@ -1043,9 +1043,11 @@ impl Ev {
                 list_of(out)
             }
             "sum" => {
-                let mut acc = items[0].clone();
-                for x in items.into_iter().skip(1) {
-                    acc = self.arith(ast::BinOp::Add, acc, x, span)?;
+                // `first + rest.sum`: from the last member, each added before the sum of those
+                // after it (for floats the order is the value: `[1f64, 1e16, -1e16]` is `1`)
+                let mut acc = items[items.len() - 1].clone();
+                for x in items.into_iter().rev().skip(1) {
+                    acc = self.arith(ast::BinOp::Add, x, acc, span)?;
                 }
                 acc
             }

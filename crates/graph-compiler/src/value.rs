@@ -132,7 +132,14 @@ pub enum TextOp {
 /// What the library does with lists as the program runs, beyond what the language says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ListOp {
+    /// The members added up, from the last: the library's `sum`, `first + rest.sum`.
     Sum,
+    /// The members multiplied together, from the last: `product`.
+    Product,
+    /// The first of the least members of a list known not to be empty, by `<=`: `min`.
+    Min,
+    /// The first of the greatest members of a list known not to be empty, by `>=`: `max`.
+    Max,
     Sort,
     /// The members last to first: the library's `reversed`.
     Reversed,

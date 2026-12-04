@@ -6,8 +6,10 @@
 //! - walking a list that arrives while the program runs (`[x * 2 for x in xs]`) is a
 //!   `Term::Each` (`Map`, and `Filter` for members left out) whose body is a `Template`
 //!   worked out once for a member not known (`Term::Param`);
-//! - `len`, `sum`, `min`, `max`, `sorted` and positions of such a list are `Op::Len`,
-//!   `Op::List(Sum)`, a `Fold`, `Op::List(Sort)` and `Op::Index`;
+//! - `len` and positions of such a list are `Op::Len` and `Op::Index`; any other field of
+//!   `List` (`lists.graph`) is worked out from its written definition, one that reads itself a
+//!   `Template` over the list's tails, read as a step of the list's store (`Op::List(Sum)`, …)
+//!   where its work is that step's (`steps.rs`);
 //! - a struct that combines with itself on values not known (`(fact: { n: k }).value`) is a
 //!   `Template` whose parameters are the struct's given fields, used with `Term::Call`;
 //! - the library's provided fields of values not known are `Op::Text(…)`, `Op::Format`,
@@ -21,6 +23,10 @@ use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::collections::HashMap;
 use std::rc::Rc;
+
+/// (`list_field_template_over`: a tail the template is read again at may be shorter than the
+/// lists it was made for)
+const NOT_EVERY_TAIL: &str = "a tail shorter than the lists the template is about";
 
 /// A walk of a list that arrives while the program runs, `[e for p in xs]`, whose members
 /// are structs with no run-time form: what is needed to work a member out where the list is
@@ -1120,6 +1126,19 @@ impl Ev {
             return match self.list_field_frames[i].stand_in.clone() {
                 StandIn::SoFar(so_far) => self.built_so_far(so_far).map(Some),
                 StandIn::Answer(tpl, set) => {
+                    // (a tail that may be shorter than the template's list is taken to be is
+                    // no list the template is about)
+                    if let Some(least) = self.list_field_frames[i].least.clone() {
+                        // (`least <= len`, with what the arms around know: `rest` in `min`'s
+                        // last arm, where `len` is neither 0 nor 1)
+                        let lt = self.cx.len_term(t);
+                        let c = self.cx.const_term(Value::Num(Rc::new(least)));
+                        let b = self.cx.d_bool.clone();
+                        let goal = self.cx.term(Term::Prim(Op::Le, vec![c, lt]), b);
+                        if !matches!(self.prove_in_arm(goal), crate::facts::V3::Yes) {
+                            self.list_field_frames[i].fits = false;
+                        }
+                    }
                     let mut args = vec![t];
                     if !self.cx.building.contains(&tpl) {
                         args.extend(self.cx.templates[tpl].captured.clone());
@@ -1130,29 +1149,28 @@ impl Ev {
                 }
             };
         }
-        let op = match name {
-            "sum" => Some(ListOp::Sum),
+        // (TODO, "Lists given later": four fields whose written work no store step is read
+        // from yet, the template of `sorted` not being made and the others not read as a walk
+        // of the list: their set is the written definition's, their step the store's)
+        let named = match name {
             "sorted" => Some(ListOp::Sort),
             "reversed" => Some(ListOp::Reversed),
             "enumerated" => Some(ListOp::Enumerated),
             "pairs" => Some(ListOp::Pairs),
-            "is_unique" if plain_desc_of_members(&md) => Some(ListOp::IsUnique),
             _ => None,
         };
-        // (the set of a field the store has a step for, of a list of a set, where nothing
-        // around says more of it: found once for the set, whichever list of it is read)
-        let op_key = match (op, self.arm_lengths.is_empty() && self.cx.mark() == 0) {
-            (Some(_), true) => Some((name.to_string(), format!("{md}"), self.set_text(s, 0))),
-            _ => None,
-        };
-        if let (Some(op), Some(k)) = (op, &op_key) {
-            if let Some(set) = self.list_op_sets.get(k).cloned() {
+        // (the set and the store's step of a field of a list of a set, where nothing around
+        // says more of it: found once for the set, whichever list of it is read)
+        let op_key = (self.arm_lengths.is_empty() && self.cx.mark() == 0)
+            .then(|| (name.to_string(), format!("{md}"), self.set_text(s, 0)));
+        if let Some(k) = &op_key {
+            if let Some((set, op)) = self.list_op_sets.get(k).cloned() {
                 let d = self.to_desc(&set);
                 let t1 = self.cx.term(Term::Prim(Op::List(op), vec![t]), d);
                 return self.view(t1, set).map(Some);
             }
         }
-        let (set, once) = self.list_field_set(t, s, &member, name, op.is_none(), span)?;
+        let (set, once) = self.list_field_set(t, s, &member, name, span)?;
         let set = self.absorbed(set)?;
         // a list known only by its set, `[M; _]`, that is empty sums to `M`'s `zero`
         // (OPEN_QUESTIONS 130 (a), the book's "What a value already has"): `List`'s `0` for a
@@ -1163,12 +1181,9 @@ impl Ev {
         if set.is_never() {
             return err("E-NO-FIELD", span, format!("`{name}` has no value for any list this list may be"));
         }
-        // the step the list's store has for it as the program runs, where it does what the
-        // written definition does (`graph-codegen`, with tests that the two agree): the set
-        // is the written definition's
-        if let Some(op) = op {
+        if let Some(op) = named {
             if let Some(k) = op_key {
-                self.list_op_sets.insert(k, set.clone());
+                self.list_op_sets.insert(k, (set.clone(), op));
             }
             let d = self.to_desc(&set);
             let t1 = self.cx.term(Term::Prim(Op::List(op), vec![t]), d);
@@ -1181,7 +1196,29 @@ impl Ev {
         }
         // any other field: a template of the written definition over a list of these members,
         // asked again at the list's tails
-        self.list_field_template(t, s, &member, name, set, span).map(Some)
+        let v = self.list_field_template(t, s, &member, name, set.clone(), span)?;
+        // whose work may be a step the list's store has as the program runs, which the Rust
+        // made writes as a Rust programmer would (`steps.rs`; `graph`'s `list_fields_rust`
+        // checks that the two agree). (A list of structs is not unique by Rust's `==`, which
+        // is not known to be their `eq`.)
+        let step = match &v {
+            V::Res(c, _) => match self.cx.terms[*c as usize] {
+                Term::Call(tpl, _) => self.store_step(tpl).filter(|op| *op != ListOp::IsUnique || plain_desc_of_members(&md)),
+                _ => None,
+            },
+            _ => None,
+        };
+        // (TODO, "Lists given later": `is_unique` of a list of lists, whose written work the
+        // evaluator gets wrong, `[m for m: == first in rest]` of pairs given later taken to keep
+        // nothing, takes the store's step by name, as before)
+        let step = step.or_else(|| (name == "is_unique" && plain_desc_of_members(&md)).then_some(ListOp::IsUnique));
+        let Some(op) = step else { return Ok(Some(v)) };
+        if let Some(k) = op_key {
+            self.list_op_sets.insert(k, (set.clone(), op));
+        }
+        let d = self.to_desc(&set);
+        let t1 = self.cx.term(Term::Prim(Op::List(op), vec![t]), d);
+        self.view(t1, set).map(Some)
     }
 
     /// The set of `sum` of a list known only by its set, whose members are in `member`: the
@@ -1382,12 +1419,12 @@ impl Ev {
     /// members are every list of them.
     ///
     /// With the set, the value its statements give when the field does not read itself.
-    ///
-    /// With `probe` (a field the store has no step for), a field that reads itself is first
-    /// made a template over its tails, standing for any value there: one that cannot be made
-    /// so (`distinct`) is not built, before its set is looked for.
-    fn list_field_set(&mut self, t: TermId, s: &V, member: &V, name: &str, probe: bool, span: Span) -> R<(V, Option<V>)> {
+    /// (The template of a field that reads itself is made after, standing for this set at the
+    /// tails: made standing for any value, `first + rest.sum` has no `+`.)
+    fn list_field_set(&mut self, t: TermId, s: &V, member: &V, name: &str, span: Span) -> R<(V, Option<V>)> {
         const ROUNDS: usize = 12;
+        // (the round after which a bound that still moves, by no one step, is let go)
+        const WIDEN: usize = 5;
         let md = self.to_desc(member);
         // the most members the list may have (its store's `len`, and what its set says)
         let len = self.res_len(t, s, span)?;
@@ -1446,9 +1483,6 @@ impl Ev {
                 again.shorter
             }
         };
-        if probe {
-            self.list_field_template(t, s, member, name, V::Any, span)?;
-        }
         let tails_key = (name.to_string(), format!("{md}"), tails_text, again_shorter);
         let tail_list = V::Res(t, Rc::new(tails));
         let mut so_far = V::Never;
@@ -1513,6 +1547,22 @@ impl Ev {
             };
             moves.push(step.clone());
             so_far = next;
+            // a bound that still moves after a few rounds, by no one step (`product`, `hi^n`):
+            // it moves without end over lists as long as they may be, so the numbers past it
+            // are taken in (each round after that one member more finds nothing new)
+            if round >= WIDEN && shorter {
+                if let (Some((l0, h0)), Some((l1, h1))) = (&before, &after) {
+                    let moved = |a: &Option<crate::value::Rat>, b: &Option<crate::value::Rat>| a != b;
+                    let fixed = matches!(&step, Some((dl, dh)) if moves.len() >= 2 && moves[moves.len() - 2].as_ref() == Some(&(dl.clone(), dh.clone())));
+                    if !fixed && (moved(l0, l1) || moved(h0, h1)) {
+                        let lo = if moved(l0, l1) { None } else { l1.clone() };
+                        let hi = if moved(h0, h1) { None } else { h1.clone() };
+                        let whole = is_whole_set(&self.to_desc(&so_far));
+                        so_far = V::Ty(range(lo, hi, whole));
+                        continue;
+                    }
+                }
+            }
             let k = moves.len();
             if let (true, Some(n), Some((dl, dh)), Some(Some(prev))) = (shorter, &most, &step, k.checked_sub(2).and_then(|i| moves.get(i))) {
                 if (dl.is_some() || dh.is_some()) && (dl, dh) == (&prev.0, &prev.1) {
@@ -1579,6 +1629,8 @@ impl Ev {
             stand_in: StandIn::SoFar(so_far),
             shorter: true,
             read_again: false,
+            least: None,
+            fits: true,
         });
         // (worked out as the field of this list alone: a field of `List` being worked out for
         // another list around it, `sum` of a list written out whose rest is given later, is
@@ -1598,7 +1650,14 @@ impl Ev {
         let md = self.to_desc(member);
         // (one template for a field, a set of members and an answer's set, whichever list of
         // them it is read of: made once, or found not to be made once)
-        let key = (name.to_string(), format!("{md}"), self.set_text(&set, 0));
+        // (and the least `len` the list is said to have: `list_field_template_made`)
+        let len = self.res_len(t, s, span)?;
+        let len = self.plain_set(len);
+        let least = match &*self.to_desc(&len) {
+            Desc::Range { lo: Some(l), .. } if *l > rat(0) => Some(l.clone()),
+            _ => None,
+        };
+        let key = (name.to_string(), format!("{md}"), format!("{} {least:?}", self.set_text(&set, 0)));
         if let Some(made) = self.list_field_tpls.get(&key).cloned() {
             match made {
                 Ok(tpl) if tpl < self.cx.templates.len() && self.cx.templates[tpl].body.is_some() => {
@@ -1617,7 +1676,7 @@ impl Ev {
                 Ok(_) => {}
             }
         }
-        let r = self.list_field_template_made(t, s, member, name, set, span);
+        let r = self.list_field_template_made(t, member, name, set, least, span);
         let made = match &r {
             Ok(V::Res(c, _)) => match &self.cx.terms[*c as usize] {
                 Term::Call(tpl, _) => Some(Ok(*tpl)),
@@ -1632,12 +1691,32 @@ impl Ev {
         r
     }
 
-    fn list_field_template_made(&mut self, t: TermId, s: &V, member: &V, name: &str, set: V, span: Span) -> R<V> {
+    /// The template is about the lists at least `least` long, as long as this one is said to
+    /// be (`NonEmpty`'s `min`, whose arm for `[]` gives `never`), where every tail it is read
+    /// again at is one; else about every list of the members.
+    fn list_field_template_made(&mut self, t: TermId, member: &V, name: &str, set: V, least: Option<crate::value::Rat>, span: Span) -> R<V> {
+        if least.is_some() {
+            match self.list_field_template_over(t, member, name, set.clone(), least, span) {
+                Ok(v) => return Ok(v),
+                Err(e) if e.message == NOT_EVERY_TAIL => {}
+                Err(e) => return Err(e),
+            }
+        }
+        self.list_field_template_over(t, member, name, set, None, span)
+    }
+
+    fn list_field_template_over(&mut self, t: TermId, member: &V, name: &str, set: V, least: Option<crate::value::Rat>, span: Span) -> R<V> {
         let md = self.to_desc(member);
         let ld = self.cx.term_desc[t as usize].clone();
         let rd = self.to_desc(&set);
         let every = self.lists_of(member.clone())?;
-        let _ = s;
+        let lists = match &least {
+            Some(l) => {
+                let len = self.len_set(V::Ty(range(Some(l.clone()), None, true)));
+                V::Inter(Rc::new(vec![every, len]))
+            }
+            None => every,
+        };
         let name2 = name.to_string();
         let set2 = set.clone();
         let built = self.build_template(
@@ -1645,10 +1724,20 @@ impl Ev {
             vec![ld],
             Some(rd.clone()),
             move |ev, tpl, ps| {
-                let list = V::Res(ps[0], Rc::new(every));
+                let list = V::Res(ps[0], Rc::new(lists));
                 let Some(view) = ev.list_written_view(&list, span)? else {
                     return unsupported(span, "this field of a list as the program runs");
                 };
+                // (what the lists it is about say of their `len`, known as an arm's facts are:
+                // `rest` of a list of at least 1 member is cut at 1)
+                let arms = ev.arm_lengths.len();
+                if let Some(l) = &least {
+                    let lt = ev.cx.len_term(ps[0]);
+                    let c = ev.cx.const_term(Value::Num(Rc::new(l.clone())));
+                    let b = ev.cx.d_bool.clone();
+                    let at_least = ev.cx.term(Term::Prim(Op::Le, vec![c, lt]), b);
+                    ev.arm_lengths.push((at_least, true));
+                }
                 ev.list_field_frames.push(ListFieldFrame {
                     name: name2.clone(),
                     member: md,
@@ -1656,13 +1745,24 @@ impl Ev {
                     stand_in: StandIn::Answer(tpl, set2),
                     shorter: true,
                     read_again: false,
+                    least,
+                    fits: true,
                 });
                 let r = ev.field(&view, &name2, span);
-                ev.list_field_frames.pop();
+                let frame = ev.list_field_frames.pop().expect("pushed above");
+                ev.arm_lengths.truncate(arms);
+                if !frame.fits {
+                    return Err(super::Error::new("E-UNSUPPORTED", span, NOT_EVERY_TAIL));
+                }
                 r
             },
             span,
         );
+        if let Err(e) = &built {
+            if e.message == NOT_EVERY_TAIL {
+                return Err(e.clone());
+            }
+        }
         // (worked out over any list of the members, the empty one too, as the template is
         // asked at each tail: where that has no run-time form, not built)
         let (tpl, _) = match built {
@@ -2971,6 +3071,10 @@ pub struct ListFieldFrame {
     pub shorter: bool,
     /// Whether it was read again at all.
     pub read_again: bool,
+    /// The least `len` the template's list is taken to have (`NonEmpty`'s 1), which every
+    /// tail it is read again at must have too (`fits`).
+    pub least: Option<crate::value::Rat>,
+    pub fits: bool,
 }
 
 #[derive(Clone)]

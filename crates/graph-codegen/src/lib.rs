@@ -2027,7 +2027,10 @@ impl<'c> Gen<'c> {
                 let xe = self.expr_ref(args[0], cx)?;
                 let (f, z) = (self.expr(args[1], cx, false)?, self.expr(args[2], cx, false)?);
                 let ty = self.ty(&r);
-                Ok(quote!(<#ty>::from_vec((#xe).as_slice()[#f as usize..#z as usize].to_vec())))
+                // (made as the store the part is kept in: the list's own store has `from_vec`, a
+                // run-time vector is made from a `Vec`)
+                let made = if matches!(r, Repr::Vector(_)) { quote!(from) } else { quote!(from_vec) };
+                Ok(quote!(<#ty>::#made((#xe).as_slice()[#f as usize..#z as usize].to_vec())))
             }
             Term::Prim(Op::Len, args) if self.list_store(args[0]) => self.list_len(args[0], &r, cx),
             Term::Prim(Op::List(graph_compiler::value::ListOp::Sum), args)
@@ -2806,6 +2809,11 @@ impl<'c> Gen<'c> {
                     self.par_walk = outer;
                     if let Some((lets, src, owned)) = inner? {
                         let v = if owned { quote!(__v) } else { quote!(*__v) };
+                        // (floats added in the order `List`'s `sum` adds them, `first +
+                        // rest.sum`: from the last; IEEE's `+` does not mind which side is
+                        // which, so a sum from the end is that order, unless the struct lets
+                        // the order go, `build.parallel`)
+                        let src = if float && par.is_none() { quote!(#src.rev()) } else { src };
                         let walk = quote!(#src.map(|__v| #v as #tt).sum::<#tt>());
                         if par.is_some() {
                             return Ok(quote!({
@@ -2819,7 +2827,9 @@ impl<'c> Gen<'c> {
                 }
                 // each list input as a run-time vector, with the type of its elements
                 let mut xs = Vec::new();
-                for (i, t) in a.iter().enumerate() {
+                // (a part's ends are positions, not lists)
+                let lists = if op == L::Slice { &a[..1] } else { &a[..] };
+                for (i, t) in lists.iter().enumerate() {
                     let el = match &reprs[i] {
                         Repr::Vector(e) => (**e).clone(),
                         Repr::Tuple(rs) if !rs.is_empty() && rs.iter().all(|x| x == &rs[0]) => {
@@ -2833,9 +2843,11 @@ impl<'c> Gen<'c> {
                     ));
                 }
                 let (x, el) = &xs[0];
+                // (floats by `<` as `sorted` compares them, so `-0.0` and `0.0` keep their order;
+                // a list of floats is sorted only where none may be NaN, section 10)
                 let by = |el: &Repr| {
                     if matches!(el, Repr::F64 | Repr::F32) {
-                        quote!(|a, b| a.total_cmp(b))
+                        quote!(|a, b| a.partial_cmp(b).expect("no member is NaN"))
                     } else {
                         quote!(|a, b| a.cmp(b))
                     }
@@ -2931,7 +2943,36 @@ impl<'c> Gen<'c> {
                         &reprs_vec(el),
                         r,
                     )?,
+                    // (floats from the last, as `first + rest.sum` adds them)
+                    L::Sum if matches!(r, Repr::F64 | Repr::F32) => quote!(#x.iter().rev().map(|v| *v as #tt).sum::<#tt>()),
                     L::Sum => quote!(#x.iter().map(|v| *v as #tt).sum::<#tt>()),
+                    // the members multiplied, each as the product's type
+                    L::Product => {
+                        let x = &self.list_read_where_it_is(a[0], &reprs[0], el, x, cx)?;
+                        let m = self.coerce(quote!(*__v), el, r)?;
+                        if matches!(r, Repr::F64 | Repr::F32) {
+                            quote!(#x.iter().rev().map(|__v| #m).product::<#tt>())
+                        } else {
+                            quote!(#x.iter().map(|__v| #m).product::<#tt>())
+                        }
+                    }
+                    // the first of the least (or greatest) members of a list known not to be
+                    // empty: whole numbers as Rust's `min` (the first of the least) and `max`
+                    // (the last of the greatest, the same number); any other number as
+                    // written, `first` against the least of the rest, from the last
+                    L::Min | L::Max => {
+                        let x = &self.list_read_where_it_is(a[0], &reprs[0], el, x, cx)?;
+                        let pick = if op == L::Min { quote!(<=) } else { quote!(>=) };
+                        let m = match el {
+                            Repr::Int(_) if op == L::Min => quote!(*#x.iter().min().expect("a list known not to be empty")),
+                            Repr::Int(_) => quote!(*#x.iter().max().expect("a list known not to be empty")),
+                            _ => {
+                                let take = if self.is_copy(el) { quote!(.copied()) } else { quote!(.cloned()) };
+                                quote!(#x.iter().rev() #take .reduce(|__kept, __x| if __x #pick __kept { __x } else { __kept }).expect("a list known not to be empty"))
+                            }
+                        };
+                        self.coerce(m, el, r)?
+                    }
                     // each member with its position, or with the one after it, or beside the
                     // member of another list: one walk, into a list of pairs
                     L::Enumerated | L::Pairs => {
@@ -2960,11 +3001,7 @@ impl<'c> Gen<'c> {
                     // the members last to first, as a Rust programmer copies a list reversed
                     // (a walk of it, `walk_iter`, reads it from the end instead)
                     L::Reversed => {
-                        let v = match &reprs[0] {
-                            Repr::Vector(_) => self.expr_ref(a[0], cx)?,
-                            other if self.list_elem_repr(other).as_ref() == Some(el) => self.expr_ref(a[0], cx)?,
-                            _ => x.clone(),
-                        };
+                        let v = self.list_read_where_it_is(a[0], &reprs[0], el, x, cx)?;
                         self.coerce(
                             quote!(#rt::Vector::from((#v).iter().rev().cloned().collect::<::std::vec::Vec<_>>())),
                             &reprs_vec(el),
@@ -3799,6 +3836,16 @@ impl<'c> Gen<'c> {
             n
         };
         Ok((post::ident_count(work.clone(), &name) <= asks).then_some((sig, work)))
+    }
+
+    /// A list a step only reads, read where it is kept (a `Vec` Rust gave, or a store whose
+    /// members are `el`): not copied member by member first. `made` where it is neither.
+    fn list_read_where_it_is(&mut self, t: TermId, tr: &Repr, el: &Repr, made: &TokenStream, cx: &Ctx) -> G<TokenStream> {
+        Ok(match tr {
+            Repr::Vector(_) => self.expr_ref(t, cx)?,
+            other if self.list_elem_repr(other).as_ref() == Some(el) => self.expr_ref(t, cx)?,
+            _ => made.clone(),
+        })
     }
 
     /// A fold over a list's tails (`postlude.folds` of a rule over lists) whose work is a

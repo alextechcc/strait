@@ -101,6 +101,9 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   does not: a sum starts from the `zero` of what is added, `0` for exact numbers, `-(0f64)`
   for `F64`s and `-(0f32)` for `F32`s (IEEE's `-0 + x` is `x` for every float, `-0` included;
   each kind's `zero` is written in the library, and a struct may give its own). A list with members adds them and no `zero`: `[2.5f64].sum` is the `F64` itself.
+  The members are added as `first + rest.sum` writes it, the last first, which for floats is
+  part of the value: `[1f64, 10_000_000_000_000_000f64, -10_000_000_000_000_000f64].sum` is
+  `1f64` (from the front it would be `0f64`), and the Rust made adds them in that order too.
   A list that may be empty is a list of the members its set says, `xs: [F64; _]` or a walk
   whose members are `F64`s, and an empty one sums to their `zero`: `xs.sum` is an `F64`,
   `-(0f64)` when `xs` is empty, as Rust's `iter().sum::<f64>()` is. The empty list written alone,
