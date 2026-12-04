@@ -56,6 +56,10 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   value) — after `no-value` merges.
 
 ### Waiting on the designer
+- **159, the form that reaches fields by a worked-out name** (`s.*` proposed): blocks building 159
+  (`Closed`, html attribute rules, `point[which]`, walks of a record's fields). Decided so far: brackets
+  read entries; a record has only the entries it writes (`self[…]`); lists (entries at `0..len`),
+  iterables (`for` walks entries) and maps are all written that way.
 - **Defaults (`Defaulted: { default }`)**: to write up as a question first.
 - **A struct pattern matching a value's members** (`[n for { number: n: UInt32 } in text.lines]`).
 - **Names chosen in 152** (the `of` renames) — to confirm.
