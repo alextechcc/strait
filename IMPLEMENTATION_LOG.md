@@ -9955,3 +9955,71 @@ not run again after the merge.
   page no longer watches each handler's `id` (the output's line
   `Changed: { …, field: "id", watched: false, … }` is gone), so fewer `Changed`s take places
   before each `Submit`. The new keys are right; the file is regenerated.
+
+## 2026-12-03 — Operators by their sides' kinds, provided fields in the interpreter, the lints' arithmetic (branch `eval-compile`; DESIGN_OPTIMIZER §12.11)
+
+What `eval-frames` left: expressions compiled once a layout, stage (c) (f-strings and
+templates), and the lints' cost. Each change measured alone (release, capped, instructions
+exact) and kept only as a win; no definition's meaning changed, no library field answered
+natively that was not before, the generated Rust byte-identical (`targets`).
+
+- **A profiler for this machine**: `perf` takes no call chains here (`perf_event_paranoid` 2),
+  so `ec-tools/sampler.py` runs the program under `gdb`, stops it with a `SIGINT` from a
+  process outside every few milliseconds and writes its stack; `fold.py`, `region.py`
+  (the innermost of chosen functions), `parent.py` and `child.py` count them. Every run
+  capped as the others.
+- **An operator chosen by its sides' kinds** (`ivals_op`, first in `binary_op`): two exact
+  numbers for `+ - * / %`, two numbers or texts compared, two ids for `==`/`!=` go to
+  `arith_vals`/`compare_vals` at once, the general path where a file adds a rule to the
+  table or the answer is no value. A use 18,450 → 16,950 instructions.
+- **The prover's whole numbers without a gcd** (`facts.rs`, `radd`/`rsub`/`rmul`/`rdiv`;
+  `rat_floor`/`rat_ceil` of a whole number): `num-rational` reduces each answer by a gcd, and
+  `num-bigint`'s binary gcd of `2^63 - 1` and 1 is a shift and a subtraction a bit. Found with
+  `gdb` breakpoints on `biguint_shr2` (5% of `html.graph`'s lint by `perf`'s flat profile):
+  `sized_iv` at every start, `lin_iv`, `learn`, `add_bound`. TodoMVC −18% then −5%,
+  `html.graph` −11% then −4%.
+- **Provided text fields in the interpreter**: `fast_struct` takes a `Piece::Provided` of the
+  texts' fields (`join`, `split`, `replace`, `format`, `Template`, the text tests), asked
+  first in `fast_statements` as in `field_statements`, never a tail read. `GRAPH_INTERP_WHY`
+  now names each read given to the evaluator and why (`INTERP-GENERAL-READ`): 52,800 of
+  `join`'s `text` in the parse of 20,000 chars before, none after. The parse −2.6%, lexing
+  −3.4%. A first build overflowed the stack: the `sed` that made `GRAPH_INTERP_WHY` read once
+  also rewrote the reading itself.
+- **A field that needs itself still explained**: `sections`'
+  `a_name_that_finds_the_field_being_written_has_no_value` lost its "`text` here needs `parts`"
+  once `join` and `split` were the interpreter's: the evaluator finds where such a read was
+  asked from on its stack of names read (`name_reads`, `note_self_read`), which `iname` did
+  not push. It does now, as `lookup_meaning`.
+- **A union's repeated values by a table** past 16 alternatives (`V::union`, `UnionKey` equal
+  where `same_value` is): `html.graph` −5%, TodoMVC −4%.
+- Small: `reads_no_scope` (the collector) by the names kept once, no text made a name; the
+  copied-name lint skipped in the library's text (where it never warns).
+- **Not kept**: a frame's slots in a `SmallVec` (a use −1.8%, lexing +0.7%); the twin key's
+  given names in a table and `field_is_given` by the literal's shape (no change on
+  `html.graph`: the sampler's share there is biased toward where `gdb` stops).
+- **Not built**: expressions compiled once a layout. The count down's profile has no step
+  above a tenth of a use (the frame and its two scopes, three allocations for a number, the
+  check of three fields, the twin's sample); compiling names and literals takes away a few
+  of two dozen. The parse's profile: the collector an eighth (about 1 s of 6.5; 300 ns a node),
+  letting values go a tenth, the set reasoner's patterns a tenth.
+
+**Measured** (release, the branch's start against its end, interpreter on; DESIGN_OPTIMIZER
+§12.11 has the table): the prelude's parse 65.6 → 62.7 G instructions (−4.4%; cycles −0.2%,
+6.55 → 6.52 s; steps +1.6%, so the ceiling stays at 9 M a file), lexing 60,000 chars 14.2 →
+13.4 G (−5.7%, 1.11 → 1.05 s), a use of the count down 18,450 → 16,960, `include
+"html.graph"` and `x: 1 + 2;` 1,455 → 1,161 M (−20%, 114 → 99 ms), TodoMVC's lint 17.62 →
+13.02 G (−26%, 1.30 → 1.04 s), `x: 1 + 2;` 99.0 → 96.5 M. `tooling::slow::names_coverage`
+103 → 31 s. Targets not reached: the parse 6.5 s (under 1 s), TodoMVC 1.04 s (under 100 ms),
+`html.graph` 99 ms (under 20 ms), a use 16,960 (under 2,000).
+
+**Tests** (targeted, debug, each capped). *On* (the default): graph-compiler lib (69) and
+`sections` (856; after the `name_reads` fix), the slow `parse_graph_reads_the_prelude_within_its_cost`
+(7.8 s), `parse_graph_reads_itself` (32 s), `parse_graph_coverage` (187 s), `names_coverage`
+(31 s) and `speed::slow::` (3), each one thread; graph `all` filtered (191); graph-html (21 +
+34) with its slow ones (18); graph-codegen `targets` (133, the Rust byte-identical);
+cargo-graph `targets_compare examples` (64); graph-web `todomvc notebook inspect flow web`
+(66; `inspect::a_running_page_with_inputs_given` failed once under eight threads and passed
+alone and on the next run). *In agreement mode* the same pass and no read differs; as before,
+`parse_graph_reads_itself` and, of `parse_graph_coverage`'s 353 programs, `parse.graph` and
+`tooling.graph` stop at the 2,500 MB memory guard holding both sides' values, and now
+`html.graph` too (larger since `components`); the other 350 read alike. Not run: the full tiers.
