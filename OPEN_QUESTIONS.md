@@ -9928,3 +9928,226 @@ Point3: { fields[axis for axis in ["x", "y", "z"]]: F64 };      // fields writte
    entries, and how one with keys like `-2` or a struct is written.
 5. What this leaves of 150's stopgap (walks omit `self`), 155 (NotUnique), 156 (reserved names)
    and 158 (printing as tables).
+
+## 160. An included library's check: made in every program, made once and kept, or skipped where unused? (raised by branch `eval-memory`, 2026-12-03; DESIGN_OPTIMIZER §12.12; open, for the designer)
+
+*What it is.* Question 151 decided **lazy work, strict checks**: nothing is worked out unless
+it is read, but a field that can never have a value is a build error whether or not anything
+reads it (book, "Everything is lazy": "Every value is checked, not just the ones that are
+reached"). The compiler does this by checking every name of the program and of every file it
+includes (`check_names`, `check_one` in `book/mod.rs`): each is worked out far enough to see
+that it is not empty.
+
+For a library that is most of the cost. `include "html.graph";` and `x: 1 + 2;` take 165 ms to
+check, where the target is under 20 ms. About two thirds of it (some 110 ms) is checking
+html.graph's own ~290 definitions (`html_attributes`, `is_attribute`, `attrs_of`, `variant`,
+`keyed_row`, `keyed_changes`, the element kinds `Button`, `Input`, `Table`, …), none of which
+this program reads, and the same check is done again in every program that includes the file.
+html.graph's text is the same each time, so in most programs the answer is the same each time.
+
+Getting near 20 ms needs one of two changes:
+
+- the library's check is **made once and kept**, and each program reuses the answer; or
+- the definitions of an included library that a program **does not use are not checked**.
+
+Neither is enough alone: with no library check at all, about 55 ms of other work is left (the
+reading, the lowering, the evaluator's general cost, §12.8). But without one of them the target
+cannot be reached. The question is which of the two is allowed under "strict checks".
+
+*What exists today.* A per-thread record, `CHECKED` (`book/mod.rs`), already keeps the answer for
+an included file within one process. The key (`Ev::scope_key`) is the file's text, the names it
+makes and the files it includes. In another program in the same process that includes the same
+file, its names are not checked again. The answer is kept only if the check said nothing: a file
+that gave a warning is checked each time, so the warning is said again. This helps the web REPL,
+the language server and the test binaries. It does not help `cargo graph lint`, which checks one
+program and exits, and that is where the 165 ms was measured. The prelude is already outside
+every program's check: `check_names` walks only the program and its included files (`n_user`),
+and the library is loaded after them.
+
+*Examples.*
+
+1. **A slip in the library.** Say html.graph's author writes `variant` with a field that can
+   never have a value:
+
+   ```graph
+   variant: { name: Str, choice: Str,
+       class: name + 1,          // a text plus a number: no value, for any name
+   };
+   ```
+
+   Under strict checks this is an `E-NEVER` at `variant`, whatever reads it. If unused
+   definitions are skipped, a static page that writes no styled button builds without
+   complaint. A second program that writes `Button: { look: "outline", … }` reads `variant`
+   and fails with an error inside html.graph. That program's author did not write the error,
+   and it appeared when they changed one field of their own program.
+
+2. **A library changed by the file that includes it.** A path statement adds a piece to a name
+   of another file "for the whole program" (book, "Where a name is looked for"). htmx.graph
+   includes html.graph and does exactly this:
+
+   ```graph
+   html_attributes.hx_get:   {};
+   added_attributes.hx_get:  Str;
+   ```
+
+   In a program that includes htmx.graph, html.graph's `html_attributes` and `added_attributes`
+   hold more than they do in html.graph alone. So do the definitions that read them:
+   `attribute_names`, `added_attribute_names`, `AddedAttributes`, `is_attribute`, and `Element`,
+   which `AddedAttributes` narrows. An answer kept from checking html.graph alone does not
+   cover those definitions in this program. If the program adds `added_attributes.hx_get:
+   Int32;`, the field meets `Str` and is empty, so `added_attributes` has a field that can
+   never have a value. Strict checks refuse this program even if it writes no element. Skipping
+   unused definitions builds it, because nothing reads `added_attributes`. `variant`,
+   `keyed_row` and `keyed_changes` read none of the narrowed names, so the same program
+   changes nothing about them.
+
+3. **A tiny program.** `include "html.graph"; x: 1 + 2;` reads no definition of html.graph.
+   Skipping unused definitions makes its check cost nothing. A kept answer makes it cost
+   nothing too, because no statement of the program narrows an html.graph name.
+
+*What other languages do.*
+
+- **Rust.** A crate is checked in full once, when it is compiled. Every item is type-checked
+  and borrow-checked, used or not; dead code only gives a warning. Its interface (`.rmeta`,
+  `.rlib`) is kept in `target/`, and crates that depend on it read the interface without
+  checking its bodies again. `std` comes already compiled with the toolchain. Generic code is
+  also checked once, but a few errors appear only when the code is instantiated with a
+  dependent's types ("post-monomorphization errors"). This is the closest analogue to example
+  2: a library definition whose meaning depends on what the program says. Cargo hides a
+  dependency's warnings (`--cap-lints allow`), so they reach the library's author, not its
+  users.
+- **TypeScript.** A library ships `.d.ts` declaration files, so its bodies are never checked
+  again. `skipLibCheck: true` also skips checking the `.d.ts` files themselves, and it is widely
+  turned on for speed. It is the one common opt-out here, and it has a known cost: two
+  conflicting `@types` versions, or a declaration broken by a newer compiler, pass silently
+  until a program uses the broken part, and then the error points into `node_modules`.
+  Incremental builds keep answers in `.tsbuildinfo`.
+- **Haskell (GHC).** Compiling a module writes a `.hi` interface (types, exports, unfoldings),
+  and importers read only that file. GHC decides when to recompile from fingerprints of each
+  entity a module uses: a module is checked again only when something it actually uses has
+  changed. That is per-definition invalidation. Installed packages, `base` among them, come
+  compiled.
+- **OCaml.** A `.cmi` is the compiled interface; importers check against it. Each `.cmi`
+  carries a digest, and a stale one is refused ("inconsistent assumptions over interface"),
+  never used silently. dune can also share a cache of results across builds.
+- **Elm.** Each package version is compiled once into `~/.elm/…/artifacts.dat` (typed
+  interfaces and code) and shared by every project on the machine; a project's own modules are
+  kept in `elm-stuff/`. Every module is type-checked in full. Elm removes dead code only from
+  the JavaScript it writes, never from what it checks.
+
+Common ground: each of these checks a library **in full, once**, keeps an interface, and checks
+it again only when something it depends on changes. Removing unused code is a code-generation
+step, never a checking step. The only exception, `skipLibCheck`, is opt-in and is known for
+hiding errors until a user reaches them. What is particular to this language is example 2: a
+program can narrow a library's names, so whether a library checks cleanly can depend on the
+program, as a generic's instantiation can in Rust.
+
+*Options.*
+
+- **(a) Check every included definition in every program (today).** This is strict, and the
+  answer never depends on anything earlier. Errors: a library slip is reported in every program
+  that includes the library, at the `include` that brought it in (`check_one` moves the place
+  there). The REPL pays the whole library on its first round and then uses `CHECKED`. Speed:
+  about 110 ms of the 165 ms stays, so the 20 ms target is out of reach. Self-hosting: nothing
+  to add. The cost is only "fixed" by the evaluator becoming 5 to 8 times cheaper (§12.8), which
+  is needed anyway but is far off.
+
+- **(b) Skip the definitions of an included file that the program does not use.** "Used" means
+  reached from the program's names by reads, through the rules that narrow what it reaches
+  (`GlobalAttributes` and `AddedAttributes` narrow `Element`), through its exports, and through
+  whatever the postlude's passes read through `main`.
+  - **This weakens "strict checks".** A library definition that can never have a value builds
+    in every program that does not read it (example 1), and so does one emptied by the
+    program's own narrowing (example 2). It is 151's laziness (b), the option the designer
+    turned down, applied to libraries only.
+  - It needs a rule that treats a file differently depending on where it comes from: the
+    program's own file is checked whole and an included one only where it is read. CLAUDE.md
+    says "There is no special module rule" and "No special-case rules".
+  - Whether a program builds would depend on what it reads. Adding one read can surface an
+    error in code the user never wrote, as with `skipLibCheck`.
+  - Variant (b2): the library is also checked in full on its own (its tests, its author's
+    lint), so only example 2 is lost. That is narrower, but it is still a weakening, and it is
+    the case where the user, not the library's author, caused the error.
+  - Speed: proportional to what is used, so near zero for a tiny program; a real page reaches
+    the rendering core and the element kinds it writes.
+  - REPL: a card's library error appears and disappears as the cell's reads change.
+  - Self-hosting: a reachability pass over `file.program`. Because it changes which programs
+    build, it is a rule of the language, not a pass: passes may change cost, never meaning (§4).
+
+- **(c) Check each library once, keep the answer, and check again in a program only what the
+  program changes.** A library's check is made with nothing outside it but the prelude, and its
+  answer is kept per definition (it said nothing, or what it said). In each program, a
+  definition is checked again only if it is in the slice the program changes:
+  - the names that statements from outside the file narrow (`html_attributes`,
+    `added_attributes` in example 2);
+  - every definition that reads one of them, transitively (`attribute_names`, `is_attribute`,
+    `AddedAttributes`, `Element`, …);
+  - anything a rule of an enclosing file states about what it holds at any depth, if such a
+    rule can reach an included file's definitions.
+
+  The rest keep the kept answer and are worked out only where read.
+  - **This does not weaken "strict checks"**, as long as the slice is found completely: each
+    program gets exactly the answer (a) gives, so an agreement test can compare (c) with (a)
+    on every program in the repository, as CLAUDE.md asks of every shortcut.
+  - The kept answer must be keyed by everything that went into it: the library's text, the
+    texts of what it includes, and the prelude (or the compiler's version). A mismatch means
+    checking again, never reusing silently (OCaml's digests).
+  - Errors: a slip of the library alone is reported once, at the library's statement, to
+    whoever checks the library first. A program that includes a broken library fails at the
+    `include` with the library's error, as Cargo stops on "could not compile `dep`". An error
+    caused by the program's own narrowing (example 2) is reported at the library definition,
+    with the statements that emptied it as the reason (the program's `added_attributes.hx_get:
+    Int32;` beside `htmx.graph:30`). Sub-choice: a library's
+    warnings go to its author, not to every program (Cargo's `--cap-lints`), instead of today's
+    "checked again each time, to say it again".
+  - Where the answer is kept is a second, smaller choice:
+    - **(c1) per process:** what `CHECKED` does now, made per definition with the slice. This
+      helps the REPL, the language server and the tests, but not `cargo graph lint`.
+    - **(c2) when the library is built:** for the libraries that ship with the compiler (the
+      prelude, html.graph, htmx.graph, the events library). Either a crate's build checks
+      them, or a fast-tier test checks each one in full and the compiler trusts a shipped
+      text only when its hash matches the tested one. This is how `cold-speed` already reads
+      the library's tree when the compiler is built, and how `std` ships with rustc. It counts
+      as compiling from zero, because nothing depends on an earlier run of the user's.
+    - **(c3) on disk, keyed by the library's text,** for a user's own libraries (like
+      `target/` or `~/.elm`). The ROADMAP records the designer's direction that compiling
+      from zero must be fast and that "caching earlier results does not count", so (c3) can be
+      a convenience but cannot meet the target.
+  - Speed: a program that narrows no library name pays nothing for the library's check. A
+    program that includes htmx.graph pays for its slice of html.graph.
+  - REPL: its first round is free under (c2). A cell that narrows a library name re-checks only
+    that name's slice, correctly; today's per-file key may not notice the narrowing at all (see
+    below).
+  - Self-hosting: keeping a check is memoizing a computation that depends only on its inputs,
+    `check` of a file in its context. That is what `build: { memoize }` already says about any
+    value (§5): it changes how the answer is reached, not what it is. The slice is the
+    "what each definition reads" relation that `file.program` and `tooling.graph`'s references
+    already compute. Only (c3) needs the language to read and write files (question 140's
+    outside world).
+
+- **(d) The prelude made explicit too.** Whatever is chosen, the prelude already sits under
+  (c2) or (b2) by default: no program checks it. Its strictness rests on whatever checks it
+  whole, and this question should name that place (a fast-tier test that every prelude name
+  has a value, or the build).
+
+*Which options weaken "strict checks":* (b) and (b2) do: a field that can never have a value
+builds when nothing reads it. (a), (c) in all three placings and (d) do not. (c) weakens
+strictness only if its slice is found wrong, and the agreement test against (a) is what guards
+that.
+
+*Recommendation:* (c), kept per process (c1, extending today's `CHECKED` from per file to per
+definition with the slice) and when the library is built (c2) for the libraries that ship with
+the compiler. Add an agreement test that (c) gives (a)'s errors on every program in the
+repository, including one that narrows an html.graph name to empty, as in example 2. Send a
+library's warnings to its own check, not to every user. Leave (c3) for later, as a convenience.
+Do not take (b): it is 151's rejected option in another form, and it needs a rule that depends
+on where a file comes from. Take (d) along with (c). The rest of the gap to 20 ms (about 55 ms)
+is the evaluator's cost (§12.8), whichever is chosen.
+
+*Found while looking, to check whatever is decided.* `CHECKED`'s key for a file is its text,
+its names and what it includes. A path statement from another file that narrows one of its
+names (htmx.graph's `html_attributes.hx_get: {};`) is not part of html.graph's key. So in a
+process that has already checked html.graph alone, a program that includes htmx.graph may skip
+re-checking html.graph definitions that read the narrowed names (`attribute_names`,
+`is_attribute`). The path statements themselves are still checked as conditions; whether that
+covers every definition that reads them has not been verified.

@@ -56,6 +56,9 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   value) — after `no-value` merges.
 
 ### Waiting on the designer
+- **160: an included library's check** — every program (today), once and kept per definition
+  with the slice a program narrows ((c), recommended), or skipped where unused ((b), weakens strict
+  checks). The way to html.graph + tiny under 20 ms.
 - **Defaults (`Defaulted: { default }`)**: to write up as a question first.
 - **A struct pattern matching a value's members** (`[n for { number: n: UInt32 } in text.lines]`).
 - **Names chosen in 152** (the `of` renames) — to confirm.
@@ -66,6 +69,10 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   No silent absence; `or` over `Failure` (147). No field named `of`. No new `.value`.
 
 ### Left over (known gaps, no branch yet)
+- **`CHECKED`'s key may miss a narrowing from another file** (found writing 160, not verified):
+  html.graph checked alone, then a program including htmx.graph (`html_attributes.hx_get: {};`)
+  may skip re-checking `attribute_names`/`is_attribute`. Write a test that narrows an html.graph
+  name to empty through htmx.graph in one process after html.graph alone.
 - **A program's own name does not hide an included one in the generator** (found fixing 154's tests):
   in graph's `--test rust` `export_errors`, a program struct named `P` (also html.graph's `<p>`
   element) made the error name html.graph's `values` instead of the program's `page`; the book says
