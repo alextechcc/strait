@@ -16,6 +16,9 @@ means. Read the pages you touch before changing anything.
   `for [name, value] in s.fields` walks a struct's fields, `s.fields[k]` reads one by a worked-out
   name, and `fields[k: S]: T` in braces is a rule over field names. `for … in s` and `s[k]` read
   the entries a value writes with `self[…]`, never its fields.
+  **A second exception (designer, 2026-12-04, question 136 A):** `#here`, the one compile-time
+  value (`#here.path`, `#here.line`, `#here.file`): facts about where it is written. `#Name: S`
+  marks a kind and is short for `Name: { tag: #here.path }: S`; `#` is never part of a name.
 - Number types are patterns written in the prelude (`Int: Rational & % 1 == 0;`), not
   structs with a `value` field.
 - Anything else the compiler would "just know" (text splitting and joining, `format`,

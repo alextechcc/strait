@@ -14,6 +14,8 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   the `.value` migration finished, fold Rust, 144's Rust half, 140/141, htmx-demo.
 
 ### Queued (in this order)
+- **136 A: `#Name:` kinds and `#here`** — the parser, the evaluator, codegen; every `{ id }` kind and
+  `X: id;` to `#X:`; the book's Identity page. `id` for values and rows stays until 136 B/C.
 - **Build 159, phase 2:** built on branch `lists-entries` (IMPLEMENTATION_LOG "Lists on
   entries"): `List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..], … }`,
   `NonEmpty: List: { len: > 0 }`, `Cons`/`Empty` gone, `rest` a view; questions 163 (a record
@@ -117,7 +119,7 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   IMPLEMENTATION_LOG, 2026-12-04.
 
 ### Waiting on the designer
-- **Kinds and tags (136 A)** — design page https://claude.ai/artifact/8it4tdLBo1Jfi8cm65CrrR
+- ~~**Kinds and tags (136 A)**~~ decided 2026-12-04 (`#Name:`, `#here`); building. Design page https://claude.ai/artifact/8it4tdLBo1Jfi8cm65CrrR
   (file `tags-design.html`): seven designs on ten examples; recommends (g) tags are data (`Tagged: { tag: Str }`,
   `Event: Tagged`, `Enum` tags each member by its key; one-offs `Quit: { tag: "Quit" }`). 136 B/C parked.
   All decisions: https://claude.ai/artifact/1dLk5LRcEZnPjEbti8Fwna

@@ -8312,6 +8312,41 @@ asks one word of the program where a kind is meant (`Event:`), which reads bette
 ("Bump is an event"). (b) is what "like Haskell's `data`" would mean taken literally, and it
 makes every set of the language nominal.
 
+
+**Decided (designer, 2026-12-04), after the page "Kinds and Tags"
+(https://claude.ai/artifact/8it4tdLBo1Jfi8cm65CrrR) and a long conversation:**
+
+- **`#Name: S` marks a statement as a kind.** It is short for `Name: { tag: #here.path }: S`: the
+  values carry a field `tag` whose value is the statement's path. `#` marks the statement and is
+  not part of the name: uses read `Name`, `TodoEvent.Add`.
+- **`#here` is the one compile-time value**, with fields `path`, `line`, `file` (Swift's `#file`,
+  `#line`; one reserved word instead of three). Inside braces, `#here.path` is the path of the
+  definition whose braces it is written in (`Name: { tag: #here.path }` gives `"Name"`, not
+  `"Name.tag"`), so the sugar and the hand-written form agree.
+- **A group is a standard nested struct** whose elements are marked one by one; tagged and plain
+  fields may sit together; the group itself is no kind ("an event isn't a struct of events"):
+
+```graph
+#Quit: {};                         // tag "Quit"
+TodoEvent: {
+    #Add:    { title: Str },       // tag "TodoEvent.Add"
+    #Toggle: {},                   // tag "TodoEvent.Toggle"
+    count:   Int32,                // a plain field beside them
+};
+Other: TodoEvent;                  // an alias: keeps every tag
+TickAll: TodoEvent.Toggle: { all: Bool };   // a refinement: keeps Toggle's tag (no #)
+```
+
+- Kinds are apart by path (`TodoEvent.Add` and `ChatEvent.Add` never meet); the tag is ordinary
+  data (a text), so `==`, `is`, `match` and printing are unchanged; Rust as today (an enum, tags
+  constants never stored).
+- **Replaces `{ id }` for kinds.** `id` for particular values and rows (`id[k]`, `Id`, `Entity`)
+  stays until 136 B and C (parked) and DESIGN_EVENTS 10.5 decide places.
+- Designs weighed and not taken: every definition a kind; the holder tags by key; keywords;
+  `Enum`/`Tagged` group rules (a prelude rule cannot see the group's own name); `tag X { … }`
+  group syntax (the designer: "it should be a standard nested struct with a way to tag each
+  element"); `path[self]` (equal values share every path).
+
 ### B. Which places take events?
 
 **What it is.** With `id`, only a value with one identity took events: `Counter` (a definition)
