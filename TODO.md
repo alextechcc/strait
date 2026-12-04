@@ -119,6 +119,9 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   No silent absence; `or` over `Failure` (147). No field named `of`. No new `.value`.
 
 ### Left over (known gaps, no branch yet)
+- **graph-html `run::a_click_goes_to_the_nearest_thing_around_the_element_that_takes_it` failed
+  once** in the tiers at 1aeccedd (`Running::new` returned an error, run.rs:15); it passed alone and
+  in three full runs of graph-html on 8 threads. Watch for it; capture the message if it returns.
 - **`kept_agrees`' todos example lost its `page.inner.html` check** (154): compiled again it gives
   `E-UNSUPPORTED` (the keyed list's `format` is a set of lists) once a row's `events` come from what
   it takes; the same gap is ignored in `events_agree::page`.
