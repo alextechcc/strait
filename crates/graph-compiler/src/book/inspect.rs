@@ -342,8 +342,8 @@ impl Ev {
     /// write it, the last (the one that narrows it most).
     fn writer_of(&self, sv: &StructV, f: &str) -> Option<(Rc<ast::Statement>, InFile)> {
         self.writer_in(sv, f, false).or_else(|| {
-            // a field whose value is given beside a statement that writes it (a list's
-            // `first`, `rest` and `len` beside `Cons`): that statement is where it is written
+            // a field whose value is given beside a statement that writes it (a list's `len`
+            // beside `List`): that statement is where it is written
             if sv.pieces.iter().any(|p| matches!(p, Piece::Given { name, .. } if name == f)) {
                 self.writer_in(sv, f, true)
             } else {

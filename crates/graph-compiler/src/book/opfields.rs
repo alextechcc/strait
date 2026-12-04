@@ -1059,50 +1059,19 @@ impl Ev {
         }
     }
 
-    /// A struct that names the library's list shapes at each level (`Cons & { first: 10,
-    /// rest: Empty }`) is a list (section 10, OPEN_QUESTIONS 6): it compares as the list it
-    /// is the same as. The list kept with its members side by side; `None` for any other
-    /// value, or a list whose end is not known.
+    /// A record the library's `List` made (`List: { len: 2, self[0]: 10, self[1]: 20 }`) is
+    /// a list (OPEN_QUESTIONS 159): it compares as the list it is the same as, its entries
+    /// position by position. The list kept with its members side by side; `None` for any
+    /// other value, or a list whose length or members are not one value.
     pub(crate) fn written_list(&mut self, v: &V, span: Span) -> R<Option<V>> {
         let V::Struct(sv) = v else { return Ok(None) };
-        // (a struct `Empty` or `Cons` did not make is no list, whatever its fields are called;
-        // one that gives its own `eq` or `cmp` answers with them)
-        if sv.has("eq") || sv.has("cmp") || !self.struct_is_list(sv)? {
+        // (a struct `List` did not make is no list, whatever its fields are called; one that
+        // gives its own `eq` or `cmp` answers with them)
+        if sv.has("eq") || sv.has("cmp") {
             return Ok(None);
         }
-        let shape = |ev: &mut Self, name: &str| -> R<Option<V>> {
-            match ev.lib_by_name.get(name).copied() {
-                Some(i) => Ok(Some(ev.name_value(i)?)),
-                None => Ok(None),
-            }
-        };
-        let (Some(cons), Some(empty)) = (shape(self, "Cons")?, shape(self, "Empty")?) else {
-            return Ok(None);
-        };
-        let mut items = Vec::new();
-        let mut cur = v.clone();
-        loop {
-            match &cur {
-                V::Struct(_) => {
-                    if self.fits(&cur, &empty, span)? == Fit::Yes {
-                        break;
-                    }
-                    if self.fits(&cur, &cons, span)? != Fit::Yes {
-                        return Ok(None);
-                    }
-                    items.push(self.get_field(cur.clone(), "first", span)?);
-                    cur = self.get_field(cur, "rest", span)?;
-                }
-                other => match self.list_items(other, span)? {
-                    Some(more) => {
-                        items.extend(more);
-                        break;
-                    }
-                    None => return Ok(None),
-                },
-            }
-        }
-        Ok(Some(V::List(Rc::new(ListV { items, tail: None, known: Default::default() }))))
+        let sv = sv.clone();
+        self.struct_list_value(&sv, span)
     }
 
     fn comparison_sides(&mut self, op: ast::Compare, a: V, b: V, span: Span) -> R<V> {

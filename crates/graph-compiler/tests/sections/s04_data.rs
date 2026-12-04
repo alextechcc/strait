@@ -34,7 +34,7 @@ fn empty_list_has_len_zero() {
 #[test]
 fn list_is_the_struct_it_is_short_for() {
     holds(
-        &format!("{PAIR}ok: pair == (Cons: {{ first: 10, rest: Cons: {{ first: 20, rest: Empty }} }});"),
+        &format!("{PAIR}ok: pair == (List: {{ len: 2, self[0]: 10, self[1]: 20 }});"),
         "ok",
     );
 }
@@ -99,8 +99,8 @@ fn a_position_below_zero_counts_from_the_end() {
     shows("ys: [3, 4];\nxs: [1, 2, ..ys];\nb: xs[3];", "b", "4");
     shows("ys: [3, 4];\nxs: [1, 2, ..ys];\nc: xs[4];", "c", "None");
     // a list written as a struct
-    shows("x: (Cons: { first: 1, rest: Empty })[1];", "x", "None");
-    shows("x: (Cons: { first: 1, rest: Empty })[-1];", "x", "1");
+    shows("x: (List: { len: 1, self[0]: 1 })[1];", "x", "None");
+    shows("x: (List: { len: 1, self[0]: 1 })[-1];", "x", "1");
 }
 
 #[test]

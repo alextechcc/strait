@@ -161,11 +161,10 @@ fn text_fields_of_a_text_narrowed_by_a_regex() {
 // (OPEN_QUESTIONS 6). Giving `len: 2` leaves the list [10, 20].
 #[test]
 fn list_and_a_struct_written_out() {
-    assert_eq!(
-        type_of("a: List: { first: 10, rest: [20] };", "a.len"),
-        "0 | 2"
-    );
-    let src = "b: List: { first: 10, rest: [20], len: 2 };\n";
+    // a list holds its `len` and its entries (OPEN_QUESTIONS 159): `first` and `rest` are
+    // written from them, so a record that gives them and no entries says two things of them
+    does_not_build("a: List: { first: 10, rest: [20] };");
+    let src = "b: List: { len: 2, self[0]: 10, self[1]: 20 };\n";
     shows(src, "b.len", "2");
     shows(src, "b.sum", "30");
     shows(src, "b.repr", "\"[10, 20]\"");

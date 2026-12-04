@@ -544,7 +544,10 @@ impl Ev {
         let (Some(ca), Some(cb)) = (self.list_set_class(a)?, self.list_set_class(b)?) else {
             return Ok(None);
         };
-        if !(ca.seq || cb.seq || ca.recursive || cb.recursive) {
+        // (and every list of a walk over a set of lists, `[_; _]` or the library's `List` read
+        // as one, against list patterns: `[]` and `[_, .._]` together hold every list)
+        let walked_in_shapes = ca.walked && !cb.len_only;
+        if !(ca.seq || cb.seq || ca.recursive || cb.recursive || walked_in_shapes) {
             return Ok(None);
         }
         Ok(Some(self.includes_by_automaton(a, b, span)? == Seen::Yes))
@@ -619,7 +622,7 @@ impl Ev {
                     c.len_only = true;
                     return Ok(true);
                 }
-                // any other struct is a set of lists when `Empty` or `Cons` made it, whatever
+                // any other struct is a set of lists when `List` made it, whatever
                 // its fields are called: its fields are not gathered otherwise
                 if !self.struct_is_list(sv)? {
                     return Ok(false);
@@ -1010,7 +1013,7 @@ struct Class {
     recursive: bool,
     /// Only `{ len: n }`.
     len_only: bool,
-    /// The library's `List`, `Empty` or `Cons`, or such a struct.
+    /// The library's `List`, or such a struct.
     struct_lists: bool,
     /// Made by walking a set of lists (`[T; _]`): kept so for its Rust form.
     walked: bool,
@@ -1036,16 +1039,16 @@ fn mentions_name_last(v: &V) -> bool {
 }
 
 /// Whether `v`, written after `..` in brackets, is a set of lists rather than one list.
-/// `makers` are the literals of the library's `Empty` and `Cons` (`Ev::list_makers`).
+/// `makers` are the literals of the library's `List` (`Ev::list_makers`).
 pub fn is_set_of_lists(v: &V, makers: &[usize]) -> bool {
     let made = |x: &V| matches!(x, V::Struct(sv) if super::forc::made_by(sv, makers));
     match v {
         V::ListSet(_) | V::Seq(_) | V::Rec(_) | V::Any => true,
-        // more than one list: some alternative a list (`List`, `Empty | Cons`)
+        // more than one list: some alternative a list
         V::Union(xs) => xs.iter().any(|x| is_set_of_lists(x, makers) || matches!(x, V::List(_)) || made(x)),
         V::Inter(xs) => xs.iter().any(|x| is_set_of_lists(x, makers)),
         // a struct that says only what `len` is (`{ len: <= 3 }`), what narrows lists; any
-        // other struct is read as the one value it is (a list when `Empty` or `Cons` made it,
+        // other struct is read as the one value it is (a list when `List` made it,
         // whatever its fields are called)
         V::Struct(sv) => sv.only_field("len"),
         V::List(l) => {

@@ -510,8 +510,14 @@ impl Ev {
         let is_struct = match src {
             V::Struct(sv) => !self.struct_is_list(sv)?,
             V::Map(_) | V::Fields(_) => true,
-            // a value that arrives: a struct or a map when it is not a list
-            V::Res(_, set) => self.res_member_set(set).is_none(),
+            // a value that arrives: a struct or a map when it is not a list (a record the
+            // library's `List` made is one)
+            V::Res(_, set) => {
+                // (and a value that may be anything, `_`, may be a list)
+                !matches!(&**set, V::Any)
+                    && self.res_member_set(set).is_none()
+                    && !matches!(&**set, V::Struct(s) if self.struct_is_list(s)?)
+            }
             _ => false,
         };
         let known_struct = is_struct && !matches!(src, V::Res(..));
@@ -545,24 +551,24 @@ impl Ev {
         Ok(())
     }
 
-    /// Whether a struct value is a list: made with the library's `Empty` or `Cons` (`List:
-    /// Empty | Cons`), what a list is. What its fields are called says nothing: a program
-    /// may name its own `first` or `len`, and `main`, the struct of its names, is then still
-    /// walked as its fields (`[k for [k, _] in main]`, the postlude's passes).
+    /// Whether a struct value is a list: made with the library's `List` (a record whose
+    /// entries are at `0..len`, OPEN_QUESTIONS 159), what a list is. What its fields are called
+    /// says nothing: a program may name its own `first` or `len`, and `main`, the struct of
+    /// its names, is then still walked as its entries.
     pub(crate) fn struct_is_list(&mut self, sv: &StructV) -> R<bool> {
         let makers = self.list_makers()?;
         Ok(made_by(sv, &makers))
     }
 
-    /// The literals of the library's `Empty` and `Cons`, what every list is made with (`List:
-    /// Empty | Cons`): found once both have a value, and kept (`list_shape_keys`).
+    /// The literal of the library's `List`, what every list is made with: found once it has a
+    /// value, and kept (`list_shape_keys`).
     pub(crate) fn list_makers(&mut self) -> R<Rc<Vec<usize>>> {
         if let Some(k) = &self.list_shape_keys {
             return Ok(k.clone());
         }
         let mut keys = Vec::new();
         let mut all = true;
-        for name in ["Empty", "Cons"] {
+        for name in ["List"] {
             let Some(i) = self.lib_by_name.get(name).copied() else { continue };
             // (one being worked out has made no value yet: asking would count as reading a
             // name being worked out, and leave a walk around it waiting; a struct made with
@@ -583,7 +589,7 @@ impl Ev {
     }
 
     /// Whether `v` may be a set of lists: not a value or set known to be something else (a
-    /// number, a text, a struct not made with `Empty` or `Cons`). `_` may be.
+    /// number, a text, a struct not made with `List`). `_` may be.
     pub(crate) fn maybe_lists(&mut self, v: &V) -> R<bool> {
         Ok(match v {
             V::Val(_) | V::Ty(_) | V::Cmp(..) | V::Num(_) | V::Regex(_) => false,
@@ -621,6 +627,14 @@ impl Ev {
             V::Struct(sv) if !self.struct_is_list(sv)? => {
                 let sv = sv.clone();
                 self.entries_of(&sv, span)
+            }
+            // a record `List` made is walked as the list it is: its members, in position order
+            V::Struct(sv) => {
+                let sv = sv.clone();
+                match self.struct_list_value(&sv, span)? {
+                    Some(l) => Ok(l),
+                    None => Ok(src),
+                }
             }
             // `s.fields`: its fields, each a `[name, value]` pair, names in order (numbers
             // first, then the others alphabetically)
@@ -724,8 +738,7 @@ impl Ev {
         src: V,
         span: Span,
     ) -> R<V> {
-        // (a struct is a list when `Empty` or `Cons` made it, not by what its fields are
-        // called)
+        // (a struct is a list when `List` made it, not by what its fields are called)
         let not_list = |ev: &mut Self, a: &V| -> R<bool> {
             Ok(match a {
                 V::Val(_) | V::Ty(_) | V::Cmp(..) => true,

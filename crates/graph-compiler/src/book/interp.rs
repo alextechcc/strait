@@ -259,7 +259,7 @@ impl Ev {
     /// evaluator works out in more ways than its statements say (an `id` and its places, a
     /// thing's `event` and `events`, a set's `has`, `len`, `repr`, `display`, a member a
     /// statement whose path begins with a pattern gives), and that is not one of the library's
-    /// lists (`Cons`, `Empty`).
+    /// lists (`List`).
     fn plain_lit(&mut self, lit: &Lit) -> bool {
         if let Some(&b) = self.interp_lits.get(&lit.key) {
             return b;

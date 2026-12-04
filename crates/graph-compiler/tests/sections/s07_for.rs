@@ -113,7 +113,7 @@ fn for_in_braces_walks_fields() {
 }
 
 // A struct's fields are walked (`.fields`) whatever they are called: one with fields called
-// `first` and `len` is no list (a list is a value of the library's `Empty` or `Cons`), and neither is
+// `first` and `len` is no list (a list is a value of the library's `List`), and neither is
 // `main` of a program that names its own `first`, which the postlude's passes walk whenever
 // a field of the postlude is read (`data`, and so `==` by fields)
 #[test]

@@ -1667,19 +1667,6 @@ fn every_page_of_the_summary_is_there_and_its_blocks_say_their_language() {
     assert!(graph_blocks > 100, "only {graph_blocks} graph blocks");
 }
 
-/// The `graph` blocks of a page that contain one of `markers`, in the page's order.
-fn marked_blocks(path: &str, markers: &[&str]) -> Vec<String> {
-    let blocks: Vec<String> = code_blocks(&page(path))
-        .into_iter()
-        .filter(|(info, b)| info == "graph" && markers.iter().any(|m| b.contains(m)))
-        .map(|(_, b)| b)
-        .collect();
-    for m in markers {
-        assert!(blocks.iter().any(|b| b.contains(m)), "{path}: no block has {m:?}");
-    }
-    blocks
-}
-
 /// The program a page of the State chapter makes: its `graph` blocks, in order, but for those
 /// that only repeat the library's definitions (`EventMapping`, `Recurrence`, …), which the library
 /// already has.

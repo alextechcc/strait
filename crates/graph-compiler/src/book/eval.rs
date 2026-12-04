@@ -233,7 +233,7 @@ pub struct Ev {
     /// (`kept_set`); `None` for one that is not such a set. (Each with the statement it is
     /// part of, held so that the expression stays where it is: a key is an address.)
     pub kept_sets: FastMap<usize, (Rc<ast::Statement>, Option<V>)>,
-    /// The literals of the library's `Cons` and `Empty`, what makes a struct a list, found once
+    /// The literal of the library's `List`, what makes a struct a list, found once
     /// (`list_makers`).
     pub list_shape_keys: Option<Rc<Vec<usize>>>,
     /// The ids `id` and `id[k]` made, by the place each is written, and for `id[k]` the key
@@ -3877,7 +3877,7 @@ impl Ev {
         // the struct's names, `whole`)
         let rules_beside = std::mem::take(&mut self.rules_beside);
         // a field a struct writes meets what the sets it is in say of it (a list's `sum` is
-        // `Cons`'s too), as any two statements do (OPEN_QUESTIONS 129): no name is kept back
+        // `List`'s too), as any two statements do (OPEN_QUESTIONS 129): no name is kept back
         {
             // (the literal's own names, shared, while no other piece adds to them)
             let empty = group.names.borrow().is_empty();
@@ -4422,6 +4422,14 @@ impl Ev {
                 let d = self.to_desc(&V::Struct(sv.clone()));
                 let t = self.origin_term(&o, d);
                 self.view(t, V::Struct(sv))?
+            }
+            // a narrowing of the library's `List` (`List`, `NonEmpty`, `List: { len: 3 }`): a
+            // list kept by the list store, as any set of lists is (below)
+            V::Struct(sv) if sv.inst.get().is_none() && self.struct_is_list(&sv)? && !matches!(self.as_list_set(V::Struct(sv.clone()))?, V::Struct(_)) => {
+                let s = self.as_list_set(V::Struct(sv))?;
+                let d = self.to_desc(&s);
+                let t = self.origin_term(&o, d);
+                self.view(t, s)?
             }
             V::Struct(sv) => {
                 if sv.inst.get().is_some() {
@@ -6274,6 +6282,19 @@ impl Ev {
                 return Ok(x);
             }
         }
+        // a record the library's `List` made is the list it is (`[a, b]` is short for `List:
+        // { len: 2, self[0]: a, self[1]: b }`): its fields are those of the list kept as its
+        // members
+        // (what it holds, its `len` and its entries, is read from the record itself)
+        let holds = name == "len" || name == "self" || graph_syntax::book::is_entry_member(name);
+        if let (V::Struct(sv), false) = (&v, holds) {
+            let sv = sv.clone();
+            if self.struct_is_plain_list(&sv)? {
+                if let Some(l) = self.struct_list_value(&sv, span)? {
+                    return self.get_field(l, name, span);
+                }
+            }
+        }
         // a template is a `Str`: it has a text's fields besides its own (`templates.rs`)
         if let V::Struct(sv) = &v {
             if !sv.has(name) && super::templates::is_template(sv) {
@@ -6443,23 +6464,6 @@ impl Ev {
                     return Ok(V::Val(Value::int(l.items.len() as i64)));
                 }
                 self.list_len(&V::List(l.clone()), span)
-            }
-            "first" => match l.items.first() {
-                Some(x) => Ok(x.clone()),
-                None => match &l.tail {
-                    Some(t) => self.get_field(t.clone(), "first", span),
-                    None => err("E-NO-FIELD", span, "the empty list has no `first`"),
-                },
-            },
-            "rest" => {
-                if l.items.is_empty() {
-                    match &l.tail {
-                        Some(t) => self.get_field(t.clone(), "rest", span),
-                        None => err("E-NO-FIELD", span, "the empty list has no `rest`"),
-                    }
-                } else {
-                    Ok(self.list_rest(l))
-                }
             }
             _ => match self.library_list_field(&V::List(l.clone()), name, span)? {
                 Some(v) => Ok(v),

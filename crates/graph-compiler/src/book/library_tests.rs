@@ -2,8 +2,9 @@
 //! (section 10: "A store may answer a field more quickly than its definition … the store must
 //! give the same answer").
 //!
-//! - A list's `len` is the store's answer (the length of the `Vec`); its meaning is
-//!   `len: rest.len + 1` and `len: 0`. Checked at every position of several lists.
+//! - A list's `len` and its entries are the store's (the length of the `Vec`, the member
+//!   kept at a position); `first: self[0]` and `rest: self[1..]` are written from them.
+//!   Checked at every position of several lists.
 //! - `split`, `join`, `replace`, `sum` and `sorted` of values that arrive while the program
 //!   runs are answered by Rust (the runtime's `text::split`, `str::replace`, an iterator's
 //!   sum, a sort). Their meaning is the written definition, worked out here for known values
@@ -30,10 +31,12 @@ fn text_list(xs: &[String]) -> String {
     format!("[{}]", parts.join(", "))
 }
 
-/// `len: rest.len + 1` (and `len: 0`) of the library's `List`, worked out for the list seen
-/// as its struct, against the store's length, at every position.
+/// `first: self[0]` and `rest: self[1..]` of the library's `List` (OPEN_QUESTIONS 159), worked
+/// out as written for the list seen as its record, against what its store keeps, at every
+/// position: `first` is the member there (or `None` past the end), `rest` the members after
+/// it, and its `len` one fewer.
 #[test]
-fn written_len_agrees_with_the_store() {
+fn written_first_and_rest_agree_with_the_store() {
     for src in [
         "xs: [];",
         "xs: [7];",
@@ -48,39 +51,52 @@ fn written_len_agrees_with_the_store() {
         let xs = ev.name_value(i).unwrap();
         let sp = Span::call_site();
         let n = ev.list_count(&xs, sp).unwrap();
-        let li = ev.lib_by_name["List"];
-        let V::Union(alts) = ev.name_value(li).unwrap() else {
-            panic!("List is two alternatives")
-        };
-        let V::Struct(empty) = ev.name_value(ev.lib_by_name["Empty"]).unwrap() else {
-            panic!("Empty is a struct")
-        };
-        let empty_keys = empty.lit_keys();
+        let items = ev.list_items(&xs, sp).unwrap().expect("a list that ends");
         let mut cur = xs.clone();
         for k in 0..=n {
-            let own = ev.list_as_struct(&cur, sp).unwrap();
-            // (`Empty` at the end, `Cons` before it: told by the literal that makes it)
-            let alt = alts
-                .iter()
-                .find_map(|a| match a {
-                    V::Struct(sv) if (sv.lit_keys() == empty_keys) == (k == n) => Some(sv.clone()),
-                    _ => None,
-                })
-                .unwrap();
-            let written = ev.statements_for(&alt, &own, "len").unwrap();
-            let store = ev.list_count(&cur, sp).unwrap();
-            match written {
+            let first = ev.get_field(cur.clone(), "first", sp).unwrap();
+            let want = match items.get(k) {
+                Some(x) => x.clone(),
+                None => ev.none_value(),
+            };
+            let (a, b) = (ev.show_value(&first, sp).unwrap(), ev.show_value(&want, sp).unwrap());
+            assert_eq!(a, b, "{src}: `first` at position {k}");
+            match ev.get_field(cur.clone(), "len", sp).unwrap() {
                 V::Val(Value::Num(r)) => {
-                    assert_eq!(r, std::rc::Rc::new(crate::value::rat(store as i64)), "{src}: at position {k}")
+                    assert_eq!(r, std::rc::Rc::new(crate::value::rat((n - k) as i64)), "{src}: at position {k}")
                 }
-                _ => panic!("{src}: the written len at position {k} is not one number"),
+                _ => panic!("{src}: the len at position {k} is not one number"),
             }
-            assert_eq!(store, n - k);
-            if k < n {
-                cur = ev.get_field(cur, "rest", sp).unwrap();
-            }
+            let rest = ev.get_field(cur.clone(), "rest", sp).unwrap();
+            assert_eq!(ev.list_count(&rest, sp).unwrap(), (n - k).saturating_sub(1), "{src}: `rest` at position {k}");
+            cur = rest;
         }
     }
+}
+
+/// `rest` (`self[1..]`) of a long list is a view of its members, not a copy, and the same
+/// value each time it is read: a field that reads itself at `rest` walks the list once
+/// (OPEN_QUESTIONS 159, 144).
+#[test]
+fn rest_of_a_long_list_is_a_view() {
+    let program = graph_syntax::book::parse_program_str("xs: [n for n in 0..200];").unwrap();
+    let mut ev = Ev::new(&program).unwrap();
+    let i = ev.by_name["xs"];
+    let xs = ev.name_value(i).unwrap();
+    let sp = Span::call_site();
+    let xs = match ev.list_items(&xs, sp).unwrap() {
+        Some(items) => super::lists::list_of(items),
+        None => panic!("a list that ends"),
+    };
+    let r1 = ev.get_field(xs.clone(), "rest", sp).unwrap();
+    let r2 = ev.get_field(xs.clone(), "rest", sp).unwrap();
+    let (V::Gen(g1, o1), V::Gen(g2, o2)) = (&r1, &r2) else {
+        panic!("the rest of a long list is a view of its members")
+    };
+    assert!(std::rc::Rc::ptr_eq(g1, g2) && o1 == o2 && *o1 == 1);
+    let r3 = ev.get_field(r1.clone(), "rest", sp).unwrap();
+    let V::Gen(g3, o3) = &r3 else { panic!("a view's rest is a view") };
+    assert!(std::rc::Rc::ptr_eq(g1, g3) && *o3 == 2);
 }
 
 /// `split`, `join` and `replace` as written, against the runtime's text functions.
@@ -302,10 +318,10 @@ fn store_answers_of_list_fields_agree_with_the_written_ones() {
 fn the_names_every_program_sees_are_frozen() {
     const NAMES: &[&str] = &[
         "AbelianGroup", "Addable", "AddGroup", "AddMonoid", "AddSemigroup", "Bool",
-        "BooleanAlgebra", "Checked", "CommutativeRing", "Cons", "Dividable", "Empty", "Equivalence",
+        "BooleanAlgebra", "Checked", "CommutativeRing", "Dividable", "Equivalence",
         "Entity", "Equatable", "EuclideanDomain", "Field", "Float32", "Float64", "Greater", "Html", "Int", "Int16",
         "Int32", "Int64", "Int8", "IntegralDomain", "Lattice", "Less", "List", "ListChanges", "Literal",
-        "Map", "Missing", "Failure", "Err", "Module", "Multipliable", "MulMonoid", "MulSemigroup", "Nat", "Negatable", "None",
+        "Map", "Missing", "Failure", "Err", "Module", "Multipliable", "MulMonoid", "MulSemigroup", "Nat", "Negatable", "NonEmpty", "None",
         "NotANumber", "NotUnique", "Closed", "OrderedField",
         "OrderedMap", "OrderedRing", "Comparable", "PartialOrder", "Rational", "Modular", "Ring",
         "Same", "Semiring", "Str", "Subtractable", "Id", "Template", "TotalOrder", "UInt16",
@@ -457,7 +473,7 @@ fn the_names_every_program_sees_are_frozen() {
     );
 }
 
-/// `is_unique` as written in `List` (`Cons`: no member of the rest is `==` to the first, and
+/// `is_unique` as written in `List` (no member of the rest is `==` to the first, and
 /// the rest is unique): `==` is the language's, so numbers compare by value, lists member by
 /// member, and structs by the rules of `operators.eq` (`equal_by_fields`: field by field).
 #[test]

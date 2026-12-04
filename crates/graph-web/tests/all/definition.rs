@@ -188,10 +188,10 @@ fn a_library_struct_and_its_field() {
     assert_eq!(v["kind"], "name");
     assert_eq!(v["places"][0]["where"], "library");
     assert_eq!(v["entry"]["name"], "replace");
-    // a list's `sum` is written in the library's `Cons` (and `Empty`'s, `0`)
+    // a list's `sum` is written in the library's `List`
     let v = at(&["[1, 2].sum"], 0, "sum", 0);
     let ofs: Vec<&str> = v["places"].as_array().unwrap().iter().filter_map(|p| p["of"].as_str()).collect();
-    assert!(ofs.contains(&"Cons") && ofs.contains(&"Empty"), "{ofs:?}");
+    assert!(ofs.contains(&"List"), "{ofs:?}");
     assert_eq!(v["entry"]["name"], "sum, min, max");
 }
 

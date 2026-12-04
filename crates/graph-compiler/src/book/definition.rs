@@ -895,7 +895,7 @@ impl Ev {
         let (kind, _) = self.value_shape(base);
         let homes: Vec<&str> = match (kind, super::library::operator_home(kind, f)) {
             (_, Some(h)) => vec![h],
-            ("list", None) => vec!["Empty", "Cons"],
+            ("list", None) => vec!["List"],
             _ => vec![],
         };
         let lib = library_program();

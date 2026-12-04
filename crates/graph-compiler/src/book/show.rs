@@ -505,6 +505,7 @@ impl Ev {
             {
                 "Self".into()
             }
+            V::Struct(_) if matches!(self.every_list(v), Ok(Some(_))) => "List".into(),
             V::Struct(sv) => {
                 // the hover card's set: a struct of the kind of one it is written inside is
                 // `Self` (a value that holds itself, an `EventHandler`'s `states`), and a
@@ -557,7 +558,6 @@ impl Ev {
                 }
                 format!("[{}]", parts.join(", "))
             }
-            V::Union(_) if matches!(self.every_list(v), Ok(Some(_))) => "List".into(),
             V::Union(_) | V::Choice(..) | V::Guarded(..) => {
                 let mut leaves = Vec::new();
                 collect_leaves(v, &mut leaves);
