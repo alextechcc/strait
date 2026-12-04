@@ -19,7 +19,7 @@
 // page draws it. Any value without the two fields is shown as text, as the REPL writes it.
 
 //     note:    Markdown: { value: f"**{count}** readings, the largest {top}" };
-//     drawing: SvgImage: { value: (Svg: { x_attrs: { viewBox: "0 0 10 10" }, inner: … }).html };
+//     drawing: SvgImage: { value: (Svg: { x_attrs["viewBox"]: "0 0 10 10", inner: … }).html };
 
 /// Markdown text, shown rendered.
 ///
@@ -61,7 +61,7 @@ json_struct: { record: {},
     inside: (join: {
         parts: [
             (json_pair: { key, held }).text
-            for [key, held] in record
+            for [key, held] in record.fields
             for keep in match key is notation or key is in postlude.properties { true => [], false => [key] }
         ],
         by:    ",",
