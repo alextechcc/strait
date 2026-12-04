@@ -674,6 +674,22 @@ loud: EventHandler: { id, send: match event { _: Go => Again, _ => None } };
     assert_eq!(handle(&mut a, "Go: { to: loud }"), vec!["Again"]);
 }
 
+/// An event sent outside is written with its fields where they are written: those a walk
+/// gives (`fields[k for …]: v`) where the walk is, among the fields written beside it.
+#[test]
+fn the_fields_a_walk_writes_are_sent_where_the_walk_is_written() {
+    let src = r#"
+Go: { id }; Note: { id, body: _ };
+loud: EventHandler: { id, send: match event {
+    _: Go => Note: { body: { z: 0, fields[k for k in ["a", "b"]]: 1, c: 2 } },
+    _     => None,
+} };
+"#;
+    let (mut a, _) = app(src);
+    assert_eq!(handle(&mut a, "Go: { to: loud }"), vec!["Note: { body: { z: 0, a: 1, b: 1, c: 2 } }"]);
+    agree(src, &[H("Go: { to: loud }"), H("Go: { to: loud }")], &["loud.events.len"]);
+}
+
 #[test]
 fn places_count_the_events_that_go_inside() {
     let (mut a, _) = app(VIEWER);

@@ -43,10 +43,6 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
     every key of its set, while the Rust a map from Rust lowers to answers `None`. The page's
     "a set of maps is a rule" needs the two told apart; `db[who for [who, name] in [[Str,
     Str]; _]]: name` (the maps a walk of pairs gives) is what the reactive page uses meanwhile.
-  - `fields[…]` beside written fields in braces (`node: { fields[n for …]: …, inner: … }`)
-    loses the fields it writes when worked out by the event runtime (the `state` example's
-    plain nodes came out with `inner` and `values` only); outside it they are there. html.graph's
-    `plain_element` writes them in braces of their own and copies them (`..browser`) meanwhile.
   - codegen: a struct whose entries reach Rust as fields (a record with `self[…]` entries and
     values from Rust) names its members `["k"]`; only `x_attrs` (page.rs) decodes them so far.
 1. **The anonymous walk gives `NotUnique` (155, (b) taken)**: built on `entries` (the braces
