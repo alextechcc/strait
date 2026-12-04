@@ -884,12 +884,12 @@ PatternAttributes: { fields[k: PatternName]: match k {
 /// is_attribute[{ element: "input", field: "placeholder" }]
 /// ```
 is_attribute[{ element, field }]: match field {
-    PatternName                => true,
+    PatternName => true,
     known: in attribute_names => match html_attributes.fields[known] {
         { on: tags } => element is in tags,
         _            => true,
     },
-    _                          => false,
+    _ => false,
 };
 
 /// `given`, the value of the attribute `field`, as it is written: an ARIA `Bool` is a text

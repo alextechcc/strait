@@ -94,12 +94,12 @@ element or on this one.
 
 ```graph
 is_attribute[{ element, field }]: match field {
-    PatternName                => true,
+    PatternName => true,
     known: in attribute_names => match html_attributes.fields[known] {
         { on: tags } => element is in tags,
         _            => true,
     },
-    _                          => false,
+    _ => false,
 };
 ```
 

@@ -338,7 +338,7 @@ tree_sitter: {
         f"[{ts_scm_list[{ words: operator_symbols }]}] @operator",
         f"[{ts_scm_list[{ words: brackets }]}] @punctuation.bracket",
         f"[{ts_scm_list[{ words: [\";\", \",\", \"=>\"] }]}] @punctuation.delimiter",
-        f"(hole {(ts_scm: { text: \"{\" }).value} @punctuation.special {(ts_scm: { text: operators.surround[\"{\"].close }).value} @punctuation.special)",
+        f"(hole {ts_scm[{ text: \"{\" }]} @punctuation.special {ts_scm[{ text: operators.surround[\"{\"].close }]} @punctuation.special)",
         "",
     ],
     /// `queries/highlights.scm`.

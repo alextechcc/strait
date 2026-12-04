@@ -10948,3 +10948,63 @@ Each target hand-written first (`crates/graph-codegen/tests/targets/`), compared
   `graph!`, 20 000 members). Full binaries (debug, capped): graph-codegen `targets` 144 passed,
   cargo-graph `all` 90 passed, graph `all` 328 passed, graph-compiler (lib 73, `sections` 868,
   `top_conditions` 7), none failing.
+
+## 2026-12-04 — No `.value`, stage 2: the old form gone, `W-VALUE-READ` (branch `no-value-2`; OPEN_QUESTIONS 139, 156, 157, 167, 168)
+
+**What was done.** No library file, program, example, notebook or book page writes `(name: {
+… }).value` any more (about 929 lines before; left: CLAUDE.md's rule, the history files, the
+codegen targets' notes, and `filter.graph`'s event handler, whose `value` is its state). OPEN_QUESTIONS
+168 has the table of names; 167 the one design point found (a rule's key tests, a narrowed
+struct narrowed).
+
+- **The tool files** (`parse.graph`, `tooling.graph`, `lsp.graph`, `tree_sitter.graph`,
+  `repl_tools.graph`, 311 definitions): converted again by the script of stage 1 (fixed: an
+  input written `f: operators.Fixity` is an input), each rule keyed by its names only (167),
+  steps as braces taken apart by a `match`. Three key names that were library names renamed
+  (a key's name visible around was read as a test; `key-scope`, merged after, makes a key's
+  field names always new). Callers in Rust (`format!` texts with `{{`) rewritten by a second
+  script.
+- **The provided computations as rules**: `format`, `same`, `starts_with`, `ends_with`,
+  `contains`, `ieee`, `ieee_eq`, `ieee_cmp`, `ieee_neg`, `program_of`, `program_errors`
+  (`library::provided_rule`, set on the definition's rules, `RuleV::provided`, answered in
+  `rule_at`, so a rule read again over sets is seen as before); the text tests are also members
+  of every text (`"main.rs".ends_with[".rs"]`). A Rust function (`extern`) is a rule read at its
+  inputs, `total[[orders, 5]]`. The generator reads `format[{ … }]` and `same[{ … }]` at their
+  keys (`graph-codegen/src/events.rs`, `index`).
+- **Numerals**: `number_written[text]` and the steps as rules; the maker `numeral` works its
+  value out itself (168: a literal inside `+`'s work would otherwise read its own member).
+- **The postlude**: `folded[{ build, reads }]` and `answers_keeping[{ build, calls }]`, the work
+  `folds`, `answers` and `members` share; the pass protocol unchanged.
+- **`html.graph`**: its eleven computations as rules; `text_among`'s `texts` is `among`.
+- **The book, examples, notebooks, `units.graph`, `display.graph`, the lexers, the error-set
+  example, `port_parser`** (a forked agent): rules or members, the prose of "a struct that
+  combines with itself" and of the Rust pages rewritten for rules.
+- **`W-VALUE-READ`** (157, `lints.rs`): see 157.
+
+**Found in the evaluator, changed** (`rules.rs`, `interp.rs`, `eval.rs`, `val.rs`,
+`externs.rs`):
+
+- *A struct key is worked out where it is read* when each of its fields is one value at its top
+  (`fields_one_value`), as a narrowed struct's field is: the deep `known` walk worked out every
+  field of every struct a key held (a parser's tree at each step), and went quadratic.
+- *A rule keeps its members at struct keys while their keys are held* (`kept_structs` holds the
+  key weakly, entries whose key is gone dropped as the table doubles): it kept every step of a
+  parser, 2.5 GB reading `parse.graph`.
+- *A rule's key layout is found once* (`RuleV::key_layout`; `pattern_reads` walked the scopes
+  at every read), and a struct key that writes the names `{ a, b }` asks fits nothing.
+- *The value interpreter reads `R[{ a: x, b: y }]` as a use* (`irule_read`, from `ieval` and
+  from `eval`'s index read): the rule as a definition whose fields are the key's names, its
+  steps (`match ({ … }) { { names } => … }`) and what it writes (`RuleV::as_use`), narrowed with
+  the key's braces, so a frame of slots, a chain of reads in a field's tail a loop, and the
+  collector's frames, as for the narrowed struct. Before it the prelude's parse was 21% more
+  instructions than at the base; after it, fewer.
+- *A struct key holding a value given later is not worked out to see whether it is one value*
+  (`or`'s right stays unread).
+
+**Measured** (release, capped; the base f28da53a built apart, `nv2/bin-before`):
+
+MEASURE_TABLE
+
+**Tests** (targeted, debug, capped, after merging `book-implementation-wip`):
+
+TEST_RESULTS
