@@ -9832,15 +9832,21 @@ stock.owner;      // the field
 stock["owner"];   // the data at "owner", if any: never the field
 ```
 
-**Still open after that** (the page's points 2 to 5 and two follow-ups; the designer has not
-answered them):
-- What `for` walks (page: entries).
+**And (designer, the same day): "for lists, iterables, maps".** The `self[…]` rule is how all
+three are written:
+- **Lists** are records whose entries are at `0..len`, in place of `Cons`/`Empty`:
+  `List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] }`. `[a, b]` is short
+  for `{ len: 2, self[0]: a, self[1]: b }`; `[x, ..rest]` stays as a pattern (len at least 1, `x` at
+  0, `rest` the slice); a slice must be a view, not a copy.
+- **Iterables:** `for` walks a value's entries (a list's in position order, any other's as
+  `[key, value]` pairs), never its fields.
+- **Maps** are records with entries; there is no separate map kind.
+
+**Still open after that** (the designer has not answered them):
 - The form that reaches fields by a worked-out name, walks them, and writes rules over field
   names (page: `s.*`; or a hand-written `match`). Until there is one, `Closed`, html.graph's
   attribute rules, `point[which]` and walks of a record's fields have no form.
 - Whether `Map` is a prelude set giving `keys`, `values` and `len` to a value with entries.
-- Lists as a record whose entries are at `0..len` (`List: { len: Nat, self[i: Nat: < len]: _,
-  first, rest: self[1..] }`) instead of `Cons`/`Empty` (raised by the designer, not yet decided).
 - 150, 155, 156 and 158, as the page sets out.
 
 **The original open points:**
