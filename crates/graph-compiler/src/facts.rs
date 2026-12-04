@@ -3,7 +3,7 @@
 
 use crate::cx::*;
 use crate::value::*;
-use num_traits::{Signed, Zero};
+use num_traits::{One, Signed, Zero};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,8 +88,8 @@ impl Iv {
     }
     pub fn add(&self, o: &Iv) -> Iv {
         Iv {
-            lo: self.lo.as_ref().zip(o.lo.as_ref()).map(|(a, b)| a + b),
-            hi: self.hi.as_ref().zip(o.hi.as_ref()).map(|(a, b)| a + b),
+            lo: self.lo.as_ref().zip(o.lo.as_ref()).map(|(a, b)| radd(a, b)),
+            hi: self.hi.as_ref().zip(o.hi.as_ref()).map(|(a, b)| radd(a, b)),
         }
     }
     pub fn neg(&self) -> Iv {
@@ -103,8 +103,8 @@ impl Iv {
             return Iv::point(&Rat::zero());
         }
         let s = Iv {
-            lo: self.lo.as_ref().map(|x| x * k),
-            hi: self.hi.as_ref().map(|x| x * k),
+            lo: self.lo.as_ref().map(|x| rmul(x, k)),
+            hi: self.hi.as_ref().map(|x| rmul(x, k)),
         };
         if k.is_negative() {
             Iv { lo: s.hi, hi: s.lo }
@@ -205,18 +205,62 @@ impl Iv {
     }
 }
 
+// ---------------------------------------------------------------- whole numbers, without a gcd
+
+/// `a + b`, the same number as `num-rational` gives: two whole numbers added as integers. (A
+/// `Ratio`'s `+` reduces its answer by the gcd of numerator and denominator, and the gcd of a
+/// sized set's bound and 1 (`2^63 - 1`) takes `num-bigint`'s binary gcd a shift and a
+/// subtraction per bit: the bounds of the prover's intervals were a tenth of a lint.)
+#[inline]
+pub(crate) fn radd(a: &Rat, b: &Rat) -> Rat {
+    if a.is_integer() && b.is_integer() {
+        Rat::from_integer(a.numer() + b.numer())
+    } else {
+        a + b
+    }
+}
+
+/// `a - b` (`radd`).
+#[inline]
+pub(crate) fn rsub(a: &Rat, b: &Rat) -> Rat {
+    if a.is_integer() && b.is_integer() {
+        Rat::from_integer(a.numer() - b.numer())
+    } else {
+        a - b
+    }
+}
+
+/// `a / b` (`radd`): a whole number divided by 1 or -1 as itself.
+#[inline]
+pub(crate) fn rdiv(a: &Rat, b: &Rat) -> Rat {
+    if a.is_integer() && b.is_integer() && b.numer().magnitude().is_one() {
+        return if b.is_negative() { -a } else { a.clone() };
+    }
+    a / b
+}
+
+/// `a * b` (`radd`).
+#[inline]
+pub(crate) fn rmul(a: &Rat, b: &Rat) -> Rat {
+    if a.is_integer() && b.is_integer() {
+        Rat::from_integer(a.numer() * b.numer())
+    } else {
+        a * b
+    }
+}
+
 pub type Lin = (BTreeMap<TermId, Rat>, Rat);
 
 fn lin_add(a: &Lin, b: &Lin, k: &Rat) -> Lin {
     let mut m = a.0.clone();
     for (t, c) in &b.0 {
         let e = m.entry(*t).or_insert_with(Rat::zero);
-        *e += c * k;
+        *e = radd(e, &rmul(c, k));
         if e.is_zero() {
             m.remove(t);
         }
     }
-    (m, &a.1 + &b.1 * k)
+    (m, radd(&a.1, &rmul(&b.1, k)))
 }
 
 type Atom = Option<TermId>;
@@ -326,7 +370,7 @@ impl Cx {
             let mut changed = false;
             for (from, to, c, s) in &edges {
                 if let Some((d, ds)) = dist.get(from).cloned() {
-                    let nd = (&d + *c, ds || *s);
+                    let nd = (radd(&d, c), ds || *s);
                     let better = match dist.get(to) {
                         None => true,
                         Some((od, os)) => nd.0 < *od || (nd.0 == *od && nd.1 && !*os),
@@ -437,7 +481,7 @@ impl Cx {
             b.map(|(c, strict)| {
                 if w {
                     if strict {
-                        rat_ceil(&c) - rat(1)
+                        rsub(&rat_ceil(&c), &rat(1))
                     } else {
                         rat_floor(&c)
                     }
@@ -495,7 +539,7 @@ impl Cx {
                     // |rem| < |divisor| and |rem| <= |dividend|, signed as the dividend (for
                     // whole numbers, |rem| <= |divisor| - 1)
                     let whole = self.whole(a[0], local) && self.whole(a[1], local);
-                    let below = |m: Rat| if whole { m - rat(1) } else { m };
+                    let below = |m: Rat| if whole { rsub(&m, &rat(1)) } else { m };
                     let m = match (n.abs_max(), d.abs_max().map(below)) {
                         (Some(a), Some(b)) => Some(a.min(b)),
                         (a, b) => a.or(b),
@@ -536,12 +580,12 @@ impl Cx {
                     }
                     _ => Iv {
                         lo: Some(Rat::zero()),
-                        hi: Some(pow2(63) - rat(1)),
+                        hi: Some(rsub(&pow2(63), &rat(1))),
                     },
                 },
                 Op::TextLen => Iv {
                     lo: Some(Rat::zero()),
-                    hi: Some(pow2(63) - rat(1)),
+                    hi: Some(rsub(&pow2(63), &rat(1))),
                 },
                 _ => Iv::all(),
             },
@@ -583,16 +627,16 @@ impl Cx {
         match (it.next(), it.next(), it.next()) {
             (Some((t, c)), None, _) => {
                 if c.is_positive() {
-                    Some((Some(*t), None, &l.1 / c))
+                    Some((Some(*t), None, rdiv(&l.1, c)))
                 } else {
-                    Some((None, Some(*t), &l.1 / -c))
+                    Some((None, Some(*t), rdiv(&l.1, &-c)))
                 }
             }
-            (Some((t1, c1)), Some((t2, c2)), None) if (c1 + c2).is_zero() => {
+            (Some((t1, c1)), Some((t2, c2)), None) if radd(c1, c2).is_zero() => {
                 if c1.is_positive() {
-                    Some((Some(*t1), Some(*t2), &l.1 / c1))
+                    Some((Some(*t1), Some(*t2), rdiv(&l.1, c1)))
                 } else {
-                    Some((Some(*t2), Some(*t1), &l.1 / c2))
+                    Some((Some(*t2), Some(*t1), rdiv(&l.1, c2)))
                 }
             }
             _ => None,
@@ -613,7 +657,7 @@ impl Cx {
         let mut strict = strict;
         if self.atom_whole(x, true) && self.atom_whole(y, true) {
             c = if strict {
-                rat_ceil(&c) - rat(1)
+                rsub(&rat_ceil(&c), &rat(1))
             } else {
                 rat_floor(&c)
             };
@@ -621,7 +665,7 @@ impl Cx {
         }
         // contradiction: a path x -> y (bounding y - x) that closes a negative cycle
         if let Some((d, ds)) = self.upper(y, x, true) {
-            let total = &d + &c;
+            let total = radd(&d, &c);
             if total.is_negative() || (total.is_zero() && (ds || strict)) {
                 self.push_fact(Fact::Contra, global);
             }
@@ -800,14 +844,14 @@ impl Cx {
         if let Some((x, y, k)) = Self::diff_form(l) {
             // l / pos = x - y + k
             if let Some((b, s)) = self.upper(x, y, true) {
-                let cand = (&b + &k, s);
+                let cand = (radd(&b, &k), s);
                 if better_u(&u, cand.clone()) {
                     u = Some(cand);
                 }
             }
             if let Some((b, s)) = self.upper(y, x, true) {
                 // y - x <= b  ⇒  x - y + k >= k - b
-                let cand = (&k - &b, s);
+                let cand = (rsub(&k, &b), s);
                 let better = match &lo {
                     None => true,
                     Some((c, cs)) => cand.0 > *c || (cand.0 == *c && cand.1 && !*cs),
@@ -832,7 +876,7 @@ impl Cx {
                     continue;
                 }
                 for (j, (y, cy)) in atoms.iter().enumerate() {
-                    if i == j || !(cx + cy).is_zero() {
+                    if i == j || !radd(cx, cy).is_zero() {
                         continue;
                     }
                     let mut rest = l.clone();
@@ -840,14 +884,14 @@ impl Cx {
                     rest.0.remove(y);
                     let riv = self.lin_iv(&rest, true);
                     if let (Some((b, s)), Some(rh)) = (self.upper(Some(*x), Some(*y), true), riv.hi.clone()) {
-                        let cand = (cx * &b + rh, s);
+                        let cand = (radd(&rmul(cx, &b), &rh), s);
                         if better_u(&u, cand.clone()) {
                             u = Some(cand);
                         }
                     }
                     if let (Some((b, s)), Some(rl)) = (self.upper(Some(*y), Some(*x), true), riv.lo.clone()) {
                         // y - x <= b  ⇒  c * (x - y) >= -c * b
-                        let cand = (rl - cx * &b, s);
+                        let cand = (rsub(&rl, &rmul(cx, &b)), s);
                         let better = match &lo {
                             None => true,
                             Some((c, cs)) => cand.0 > *c || (cand.0 == *c && cand.1 && !*cs),
@@ -864,7 +908,7 @@ impl Cx {
             u = u.map(|(c, s)| {
                 (
                     if s {
-                        rat_ceil(&c) - rat(1)
+                        rsub(&rat_ceil(&c), &rat(1))
                     } else {
                         rat_floor(&c)
                     },
@@ -874,7 +918,7 @@ impl Cx {
             lo = lo.map(|(c, s)| {
                 (
                     if s {
-                        rat_floor(&c) + rat(1)
+                        radd(&rat_floor(&c), &rat(1))
                     } else {
                         rat_ceil(&c)
                     },
@@ -888,8 +932,8 @@ impl Cx {
                 let forbidden: Vec<Rat> = self
                     .facts(true)
                     .filter_map(|f| match f {
-                        Fact::Apart(ax, ay, c) if *ax == x && *ay == y => Some(c + &k),
-                        Fact::Apart(ax, ay, c) if *ax == y && *ay == x => Some(&k - c),
+                        Fact::Apart(ax, ay, c) if *ax == x && *ay == y => Some(radd(c, &k)),
+                        Fact::Apart(ax, ay, c) if *ax == y && *ay == x => Some(rsub(&k, c)),
                         _ => None,
                     })
                     .collect();
@@ -1209,12 +1253,12 @@ pub fn sized_iv(bits: u32, signed: bool) -> Iv {
     if signed {
         Iv {
             lo: Some(-pow2(bits - 1)),
-            hi: Some(pow2(bits - 1) - rat(1)),
+            hi: Some(rsub(&pow2(bits - 1), &rat(1))),
         }
     } else {
         Iv {
             lo: Some(rat(0)),
-            hi: Some(pow2(bits) - rat(1)),
+            hi: Some(rsub(&pow2(bits), &rat(1))),
         }
     }
 }

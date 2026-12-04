@@ -545,9 +545,16 @@ impl fmt::Display for Desc {
 }
 
 pub fn rat_floor(r: &Rat) -> Rat {
+    // (a whole number is its own floor: `num-rational` divides it by 1)
+    if r.is_integer() {
+        return r.clone();
+    }
     r.floor()
 }
 pub fn rat_ceil(r: &Rat) -> Rat {
+    if r.is_integer() {
+        return r.clone();
+    }
     r.ceil()
 }
 pub fn rat_trunc(r: &Rat) -> Rat {

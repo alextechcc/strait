@@ -572,7 +572,7 @@ pub struct Ev {
     /// The names being read that found a field, innermost last (`lookup_held`): where a
     /// field read while it is being worked out was asked from (`self_reads`). Each is
     /// borrowed for as long as it is here.
-    name_reads: Vec<*const ast::Name>,
+    pub(crate) name_reads: Vec<*const ast::Name>,
     /// How many `outer_field`s are being worked out (the outermost lets `busy_hits` go).
     pub outer_depth: usize,
     /// The fields being worked out, outermost first (`field_begin` to `field_end`): whether a
@@ -3004,6 +3004,10 @@ impl Ev {
     /// the same spelling is outside the braces: the reader may take it for that one. (The
     /// name after `..` itself keeps its outer meaning, OPEN_QUESTIONS 101.)
     pub(crate) fn lint_copied_name(&mut self, n: &ast::Name, env: &Env) {
+        // (a name the library writes is never the program's own text, where alone this warns)
+        if in_library(env) && !graph_syntax::in_macro() {
+            return;
+        }
         // (the scopes looked through without holding them: a name is read very often)
         let mut cur: Option<&Env> = Some(env);
         while let Some(e) = cur {
@@ -3467,6 +3471,12 @@ impl Ev {
         b: V,
         env: &Env,
     ) -> R<V> {
+        // (two known values of one kind the language answers itself: chosen by their kinds)
+        if let (V::Val(x), V::Val(y)) = (&a, &b) {
+            if let Some(v) = self.ivals_op(*op, x, y) {
+                return Ok(v);
+            }
+        }
         let sides = [(left, a.clone()), (right, b.clone())];
         let r = match op {
             ast::BinOp::Both => self.refine(left, right, a, b, e.span),

@@ -290,7 +290,12 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   default. Left: expressions compiled once a layout (names to slots, literals made once,
   operators chosen by their sides' kinds) and stage (c) (f-strings and templates, where the
   parse's field work is still the evaluator's); the targets are 6 to 10 times away (TODO.md,
-  "The evaluator's cost: the rewrite of the core step").
+  "The evaluator's cost: the rewrite of the core step"). On branch `eval-compile` (§12.11):
+  operators chosen by their sides' kinds, provided text fields (`join`, templates) in the
+  interpreter, the prover's whole numbers without a gcd, unions deduplicated by a table: the
+  prelude's parse −4.4% instructions (6.5 s), lexing −5.7%, `html.graph` −20% (99 ms),
+  TodoMVC's lint −26% (1.04 s), a use 16,960 instructions. Left: expressions compiled once a
+  layout and a cheaper collector.
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,

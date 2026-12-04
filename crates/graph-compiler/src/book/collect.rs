@@ -303,8 +303,9 @@ pub(crate) fn reads_no_scope(sv: &StructV) -> bool {
                 if !lit.conds.is_empty() && !checked {
                     return false;
                 }
-                for n in lit.written.iter() {
-                    if !skip.contains(n) && !kept(&memo, n) {
+                // (by the names kept once: no name spelt out or looked up again)
+                for n in lit.syms.iter() {
+                    if !kept_sym(&memo, n) && (skip.is_empty() || !skip.contains(n.as_str())) {
                         return false;
                     }
                 }
@@ -325,8 +326,13 @@ pub(crate) fn reads_no_scope(sv: &StructV) -> bool {
 /// way), under the key of every way but Rust's (`rust_prefix`), or under the plain way's own
 /// (`memo_key`). (Read in another way, it is worked out again: a memo only saves work.)
 fn kept(memo: &Memo, f: &str) -> bool {
-    let done = |k: &str| matches!(memo.get(k), Some(Slot::Done(_)));
-    done(f) || done(&format!("\u{6}{f}"))
+    kept_sym(memo, Sym::of(f))
+}
+
+/// `kept`, of a name kept once.
+fn kept_sym(memo: &Memo, f: Sym) -> bool {
+    let done = |k: MKey| matches!(memo.get_key(k), Some(Slot::Done(_)));
+    done(MKey::plain(f)) || done(MKey::new(6, f))
 }
 
 impl Ev {

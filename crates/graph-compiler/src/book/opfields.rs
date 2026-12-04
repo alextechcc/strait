@@ -68,7 +68,7 @@ pub enum Side {
     Unknown,
 }
 
-fn arith_field(op: ast::BinOp) -> &'static str {
+pub(crate) fn arith_field(op: ast::BinOp) -> &'static str {
     match op {
         ast::BinOp::Add => "add",
         ast::BinOp::Sub => "sub",
@@ -742,7 +742,7 @@ impl Ev {
 
     /// Whether a statement at the top of a file adds a rule to the prelude's table `name`: a
     /// path from the prelude's `operators` through `name` (`operators.mul: { … }`). Found once.
-    fn table_has_added_rules(&mut self, name: &str) -> bool {
+    pub(crate) fn table_has_added_rules(&mut self, name: &str) -> bool {
         if self.added_tables.is_none() {
             let mut found = std::collections::BTreeSet::new();
             let ops = self.lib_by_name.get("operators").copied();

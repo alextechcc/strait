@@ -208,7 +208,7 @@ impl Ev {
         }
     }
 
-    fn arith_vals(&mut self, op: ast::BinOp, x: &Value, y: &Value) -> V {
+    pub(crate) fn arith_vals(&mut self, op: ast::BinOp, x: &Value, y: &Value) -> V {
         use ast::BinOp::*;
         match (x, y) {
             // two whole numbers that fit Rust's `i64` (every sized set's values, whose
@@ -486,7 +486,7 @@ impl Ev {
         }
     }
 
-    fn compare_vals(&mut self, op: ast::Compare, x: &Value, y: &Value) -> V {
+    pub(crate) fn compare_vals(&mut self, op: ast::Compare, x: &Value, y: &Value) -> V {
         use ast::Compare::*;
         let b = |ev: &Ev, k: bool| V::Val(ev.cx.bool_val(k));
         let is_tag = |v: &Value| matches!(v, Value::Tag(..));
