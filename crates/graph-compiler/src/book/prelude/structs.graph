@@ -42,7 +42,8 @@ every_struct: ["self"];
 
 // A struct is compared where a rule of `operators.eq` is about it (section 9). These two
 // say how, for a rule to read: their members at a pair of structs compare the structs' data
-// fields one by one, in the order a `for` walks them (OPEN_QUESTIONS 146).
+// fields one by one, in the order a `for` walks them (OPEN_QUESTIONS 146). A walk lists every
+// member but what every struct has; data leaves out notation and `build` too, here.
 /// Whether two structs' data fields are equal, one by one, in the order a `for` walks them:
 /// the member at a pair, `{ left, right }`, for a rule of `operators.eq` to read.
 ///
@@ -52,7 +53,9 @@ every_struct: ["self"];
 /// (P: { x: 1, y: 2 }) == (P: { x: 1, y: 2 })
 /// (P: { x: 1, y: 2 }) is Equatable
 /// ```
-equal_by_fields[pair: { left: {}, right: {} }]: [[k, v] for [k, v] in pair.left] == [[k, v] for [k, v] in pair.right];
+equal_by_fields[pair: { left: {}, right: {} }]:
+    [[k, v] for [k, v] in pair.left for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }]
+    == [[k, v] for [k, v] in pair.right for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }];
 
 /// Which of two structs comes first, by their data fields one by one, in the order a `for`
 /// walks them: the first field that differs decides. The member at a pair, for a rule of
@@ -64,7 +67,10 @@ equal_by_fields[pair: { left: {}, right: {} }]: [[k, v] for [k, v] in pair.left]
 /// operators.cmp[pair: { left: P, right: P }]: ordered_by_fields[pair];
 /// (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 })
 /// ```
-ordered_by_fields[pair: { left: {}, right: {} }]: order[{ a: [[k, v] for [k, v] in pair.left], b: [[k, v] for [k, v] in pair.right] }];
+ordered_by_fields[pair: { left: {}, right: {} }]: order[{
+    a: [[k, v] for [k, v] in pair.left for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
+    b: [[k, v] for [k, v] in pair.right for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
+}];
 
 // A struct says what is known about its fields, and nothing about any others (book,
 // "Structs say what is known"). One that says all of its fields is narrowed by a rule over
@@ -113,7 +119,10 @@ same: { a: _, b: _, value: match [a, b] {
         },
     },
     other => match [a, b] {
-        [_: {}, _: {}] => (same: { a: [[k, v] for [k, v] in ^a], b: [[k, v] for [k, v] in ^b] }).value,
+        [_: {}, _: {}] => (same: {
+            a: [[k, v] for [k, v] in ^a for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
+            b: [[k, v] for [k, v] in ^b for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
+        }).value,
         // an id is the same only as itself; two values of different kinds are not the same
         pair => match a {
             _: (Number | F64 | F32 | Str | Bool | {}) => false,

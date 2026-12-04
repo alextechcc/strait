@@ -74,9 +74,9 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   another piece, but not `self`, which every struct has ([The whole value: `self`](../names/naming-the-value.md)): a walk lists what a struct has beyond what `{}` has. Names that are numbers come first, in order, then the others in alphabetical order.
   The names alone are `[k for [k, _] in s]`.
 - **Data and notation.** The fields named `repr` `display` `suffix` back the language's
-  notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included.
-  `same`, `equal_by_fields` and `ordered_by_fields` compare what a walk gives, and the view
-  writes it.
+  notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. A
+  walk lists notation and `build` too; `same`, `equal_by_fields` and `ordered_by_fields` leave
+  them out and compare the data, and the view writes it.
 - **Comparing a struct of yours.** `==` and `<` read the prelude's tables `operators.eq` and
   `operators.cmp` at the pair, and no rule of them is about a struct of yours until you add
   one. `equal_by_fields` and `ordered_by_fields` are the members such a rule reads to compare

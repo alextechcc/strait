@@ -60,7 +60,9 @@ json_list: { members: List,
 json_struct: { record: {},
     inside: (join: {
         parts: [
-            (json_pair: { key, held }).text for [key, held] in record
+            (json_pair: { key, held }).text
+            for [key, held] in record
+            for keep in match key is notation or key is in postlude.properties { true => [], false => [key] }
         ],
         by:    ",",
     }).text,
