@@ -10,26 +10,16 @@ OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued
 order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
 
 ### Running
-- **Components (133)** — branch `components`: merge the main branch, fix the `watching.graph`
-  lint hang and the page keyed-watch bug, the book's `Element` block, `wrap` examples, browser
-  suites (hovercard, application), elements watching their own `id`, the stray `Default` struct,
-  hand-write TodoMVC's Rust target, one name for a page's content. Then the decisions list goes
-  to the designer.
-- **The `.value` migration (139, CLAUDE.md rule)** — branch `no-value`: every
-  `(name: { … }).value` (~1,300) to a member read or a rule; `x.entries` (150 (c)); `counts` as
-  `[value, count]` pairs; a warning for new ones.
-- **Evaluator speed after the frames (DESIGN_OPTIMIZER §12.11)** — branch `eval-compile`:
-  operators chosen by their sides' kinds, provided text fields (`join`, templates) in the
-  interpreter, the prover's whole numbers without a gcd, unions deduplicated by a table. The
-  parse −4%, TodoMVC's lint −26% (1.30 → 1.04 s), `html.graph` −20% (114 → 99 ms), a use
-  18,450 → 16,960 instructions. Targets: prelude parse < 1 s (6.5 s), TodoMVC lint < 100 ms,
-  `html.graph` + tiny < 20 ms, a use < 2,000 instructions.
+- **Build 159, phase 1 (entries and fields)** — branch `entries`: brackets and `for` read
+  entries, `self[…]` writes them, `fields` (core-provided), `get` goes, `Map` set, 155 (b).
+  Phase 2 (lists as entries at `0..len`, Cons/Empty go) queued after it.
+- **Capitalized elements and `event:` declarations (154)** — branch `caps-events`.
+- **Lint cost after components; evaluator memory** — branch `eval-memory`.
+- Merged: `components`, `no-value`, `inputs-oom` (6ce3990b); tiers running, then deploy.
 
 ### Queued (in this order)
-- **Build 159 (entries and fields)**, after the running jobs: brackets and `for` read entries;
-  `self[…]` writes them; lists as entries at `0..len` (Cons/Empty go, slices are views); `fields`
-  (core-provided) for walks, reads by name and rules over field names; `get` goes; ~375 places and
-  the book ("Reading a field by its name" rewritten). Page: https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe
+- **Build 159, phase 2:** lists as `{ len, self[i: Nat: < len]: _, first, rest: self[1..] }`;
+  `Cons`/`Empty` go; slices are views. Page: https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe
 1. **Capitalized HTML elements and `event: Init | …` declarations (154)** — after components.
 2. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
    the reactive page.
