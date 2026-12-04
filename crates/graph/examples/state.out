@@ -14,22 +14,22 @@
 == todos
     page → browser: [{"command":"Insertion","at":[{"place":0}],"html":"\u003cdiv data-at=\"todos\">\u003cform>\u003cinput name=\"title\" placeholder=\"What needs doing?\">\u003c/form>\u003cul>\u003c/ul>\u003cp>0 left\u003c/p>\u003c/div>"}]
   submit Submit: { to: page.inner, target: { value: "milk", checked: false }, time_ms: 0 }
-    page → browser: [{"command":"Insertion","at":[{"key":"todos"},{"place":1},{"place":0}],"html":"\u003cli data-key=\"4\">\u003cinput data-at=\"todos.rows.4.box\" type=\"checkbox\">\u003cspan>milk\u003c/span>\u003cbutton data-at=\"todos.rows.4.remove\">×\u003c/button>\u003c/li>"}]
+    page → browser: [{"command":"Insertion","at":[{"key":"todos"},{"place":1},{"place":0}],"html":"\u003cli data-key=\"3\">\u003cinput data-at=\"todos.rows.3.box\" type=\"checkbox\">\u003cspan>milk\u003c/span>\u003cbutton data-at=\"todos.rows.3.remove\">×\u003c/button>\u003c/li>"}]
     page → browser: [{"command":"TextChange","at":[{"key":"todos"},{"place":2},{"place":0}],"text":"1 left"}]
   submit Submit: { to: page.inner, target: { value: "eggs", checked: false }, time_ms: 0 }
-    page → browser: [{"command":"Insertion","at":[{"key":"todos"},{"place":1},{"place":1}],"html":"\u003cli data-key=\"15\">\u003cinput data-at=\"todos.rows.15.box\" type=\"checkbox\">\u003cspan>eggs\u003c/span>\u003cbutton data-at=\"todos.rows.15.remove\">×\u003c/button>\u003c/li>"}]
+    page → browser: [{"command":"Insertion","at":[{"key":"todos"},{"place":1},{"place":1}],"html":"\u003cli data-key=\"11\">\u003cinput data-at=\"todos.rows.11.box\" type=\"checkbox\">\u003cspan>eggs\u003c/span>\u003cbutton data-at=\"todos.rows.11.remove\">×\u003c/button>\u003c/li>"}]
     page → browser: [{"command":"TextChange","at":[{"key":"todos"},{"place":2},{"place":0}],"text":"2 left"}]
   submit Submit: { to: page.inner, target: { value: "tea", checked: false }, time_ms: 0 }
-    page → browser: [{"command":"Insertion","at":[{"key":"todos"},{"place":1},{"place":2}],"html":"\u003cli data-key=\"26\">\u003cinput data-at=\"todos.rows.26.box\" type=\"checkbox\">\u003cspan>tea\u003c/span>\u003cbutton data-at=\"todos.rows.26.remove\">×\u003c/button>\u003c/li>"}]
+    page → browser: [{"command":"Insertion","at":[{"key":"todos"},{"place":1},{"place":2}],"html":"\u003cli data-key=\"19\">\u003cinput data-at=\"todos.rows.19.box\" type=\"checkbox\">\u003cspan>tea\u003c/span>\u003cbutton data-at=\"todos.rows.19.remove\">×\u003c/button>\u003c/li>"}]
     page → browser: [{"command":"TextChange","at":[{"key":"todos"},{"place":2},{"place":0}],"text":"3 left"}]
-  todos.rows.keys = [4, 15, 26]
+  todos.rows.keys = [3, 11, 19]
   click Click: { to: page.inner.inner[1].inner.shown[1].inner[0], target: { value: "", checked: false }, time_ms: 0 }
-    page → browser: [{"command":"AttributeChange","at":[{"key":"todos"},{"place":1},{"key":"15"},{"key":"todos.rows.15.box"}],"name":"checked","value":true}]
+    page → browser: [{"command":"AttributeChange","at":[{"key":"todos"},{"place":1},{"key":"11"},{"key":"todos.rows.11.box"}],"name":"checked","value":true}]
     page → browser: [{"command":"TextChange","at":[{"key":"todos"},{"place":2},{"place":0}],"text":"2 left"}]
   click Click: { to: page.inner.inner[1].inner.shown[0].inner[2], target: { value: "", checked: false }, time_ms: 0 }
-    page → browser: [{"command":"FadeOut","at":[{"key":"todos"},{"place":1},{"key":"4"}],"ms":200}]
+    page → browser: [{"command":"FadeOut","at":[{"key":"todos"},{"place":1},{"key":"3"}],"ms":200}]
     page → browser: [{"command":"TextChange","at":[{"key":"todos"},{"place":2},{"place":0}],"text":"1 left"}]
-  page: <div data-at="todos"><form><input name="title" placeholder="What needs doing?"></form><ul><li data-key="15"><input checked data-at="todos.rows.15.box" type="checkbox"><span>eggs</span><button data-at="todos.rows.15.remove">×</button></li><li data-key="26"><input data-at="todos.rows.26.box" type="checkbox"><span>tea</span><button data-at="todos.rows.26.remove">×</button></li></ul><p>1 left</p></div>
+  page: <div data-at="todos"><form><input name="title" placeholder="What needs doing?"></form><ul><li data-key="11"><input checked data-at="todos.rows.11.box" type="checkbox"><span>eggs</span><button data-at="todos.rows.11.remove">×</button></li><li data-key="19"><input data-at="todos.rows.19.box" type="checkbox"><span>tea</span><button data-at="todos.rows.19.remove">×</button></li></ul><p>1 left</p></div>
 == viewer
     page → browser: [{"command":"Insertion","at":[{"place":0}],"html":"\u003cdiv data-at=\"viewer\">\u003cform>\u003cinput name=\"path\" placeholder=\"a file\">\u003c/form>\u003cpre>\u003c/pre>\u003c/div>"}]
   submit Submit: { to: page.inner, target: { value: "note.txt", checked: false }, time_ms: 0 }
@@ -39,7 +39,6 @@
     page → browser: [{"command":"TextChange","at":[{"key":"viewer"},{"place":1},{"place":0}],"text":"hello"}]
   log:
     page → Patch: { to: browser, changes: … }
-    host → Changed: { to: page, at: [{ key: viewer }], part: "attribute", field: "id", watched: false, old: None, new: false }
     host → Changed: { to: page, at: [{ key: viewer }, { place: 0 }], part: "inside", watched: [{ content_type: "text/html", display: "<input name=\"path\" placeholder=\"a file\">", element: "input", html: "<input name=\"path\" placeholder=\"a file\">", n…, old: None, new: [{ content_type: "text/html", display: "<input name=\"path\" placeholder=\"a file\">", element: "input", html: "<input name=\"path\" placeholder=\"a file\">", n… }
     host → Changed: { to: page, at: [{ key: viewer }, { place: 1 }], part: "inside", watched: [], old: None, new: [] }
     host → Submit: { to: viewer, target: { value: "note.txt", checked: false }, time_ms: 0 }

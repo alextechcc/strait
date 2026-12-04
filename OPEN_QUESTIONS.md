@@ -9642,12 +9642,23 @@ for an output whose own value carries it (`lower.rs`, `empty_tests`); where it i
 way from `db` through `match` and `get` to `top` is not found yet. Under (b) the walk carries no
 such test, but any other value that has one may lose it the same way (TODO).
 
+**156, decided by the designer (2026-12-03): (a), members every struct has reserve their names**
+("ya its reserved, a"). `self` and `entries` are taken on every struct; a struct's own field of
+that name meets the prelude's member and, disagreeing, does not build. Keep the set small.
+
+**150 and 156, revised by the designer (2026-12-03): a walk of a struct omits `self`, for now.**
+"we could just simply omit it for now and come up with a justification for it." A walk lists a
+struct's own members, those beyond what every struct has (`{}`), so a struct read as a map is
+walked directly (`for [n, c] in counts`) and `entries` is not needed: it goes. `self` stays
+readable by name and is the only reserved name (156). The justification is open: the
+candidate is "a walk lists what a struct has beyond what every struct has", defined by `{}`,
+not by a name.
 ## 156. Names chosen during the `.value` migration (raised on branch `no-value`, 2026-12-03; built as below, for the designer to confirm any name)
 
 *What it is.* Question 139 decided one read, the member at a key, with computations as members
 given by a rule, and "no `.value`": a computation that was a struct narrowed with its inputs and
 read for its answer (`(power: { base: 2, n: 10 }).value`) is now a member of its type where it has
-a natural owner (149's form, `(s: {}).entries: …`), or otherwise a rule read with `[ ]` (`power[{ base: 2, n: 10 }]`).
+a natural owner (149's form, `(s: Str).split[by: Str]: …`, or a member written in a type's braces), or otherwise a rule read with `[ ]` (`power[{ base: 2, n: 10 }]`).
 A computation keeps its name where the name says what it holds; it is renamed where it did not
 (a verb such as `insert`), or where it now holds something else.
 
@@ -9679,8 +9690,8 @@ a `where`-like form is wanted later; nothing here needs one.
 
 | Old | New | Why |
 |---|---|---|
-| `(data: { struct: s }).value` | `s.entries` | 150 (c): a member every struct has, `(s: {}).entries: …`; `data` goes |
-| `(data: { struct: s }).names` | `[k for [k, _] in s.entries]` | the names of the entries; no second member every struct has |
+| `(data: { struct: s }).value` | a walk of `s`, `[[k, v] for [k, v] in s]` | 150, revised by the designer: a walk leaves out what every struct has (`self`), so a struct read as a map is walked as it is; `data` goes (an `entries` member every struct had was built first, then dropped) |
+| `(data: { struct: s }).names` | `[k for [k, _] in s]` | the same |
 | `(Closed: { fields: S }).value` | `Closed[S]` | a rule whose member is a set ("p is `Closed[{ x: Int32 }]`"); `Closed` completes "x is …" |
 | `(zip: { left: xs, right: ys }).value` | `zip[{ left: xs, right: ys }]` | a rule: written as a member of `Cons` (`xs.zip[ys]`, on `first` and `rest`) it gave no member to a list that arrives while the program runs, which the range it is written with does |
 | `xs.counts` (a struct keyed by the members) | `xs.counts` (a list of `[member, count]`, in the order the members first appear) | the brief; any member, `-2` included |
@@ -9702,14 +9713,12 @@ a `where`-like form is wanted later; nothing here needs one.
 | `(shortest: { number, to }).text`, `(decimal_text: …).text`, `(decimal_place: …).text`, `(split_from: …).parts`, `(list_moves: …).moved` | `shortest[{ number, to }]`, … | the result field is the member itself (139) |
 | `(shortest_at: { … }).reads_back`, `.choice` | `shortest_at[{ … }]`, a struct `{ reads_back, choice }` | two answers of one piece of work: a struct member, read as data |
 
-*A member every struct has takes its name from every struct.* `entries` meets with any field of
-that name, so a struct that wrote one would be empty (as a struct that wrote `self` would be). The
-library's own were renamed: `SyntaxBraces`'s `entries` is `statements` (as `SyntaxFile`'s; the
-data form `Braces` too, `graph_syntax::book::data`), and `tooling.graph`'s `entries` (a file's
-`ToolEntry`s) are `file_entries`. The parser's list of the members every struct has
-(`EVERY_STRUCT`) is `["entries", "self"]`. *For the designer:* any later member every struct has
-takes a name from every program the same way; such names are best few, and checked against the
-library before they are added.
+*Names renamed on the way and kept.* While `entries` was a member every struct had, the fields
+of that name were renamed: `SyntaxBraces`'s `entries` is `statements` (as `SyntaxFile`'s; the data
+form `Braces` too, `graph_syntax::book::data`), and `tooling.graph`'s `entries` (a file's
+`ToolEntry`s) are `file_entries`. Each reads as well as the old one, so they stay. A walk leaves
+out what every struct has; `every_struct` is written out (`["self"]`), since a walk of `{}` now
+lists nothing, and the parser's `EVERY_STRUCT` agrees with it.
 
 *Not migrated on this branch, and why* (TODO, "Question 156: what is left"):
 
@@ -9744,10 +9753,10 @@ library before they are added.
 *Found and changed in the evaluator* (each small, in `rules.rs`, `twins.rs`, `opfields.rs`,
 `setkinds.rs`, `eval.rs`): a struct key of one value is a key as a number is, its member kept per
 key (`kept_structs`; it went the way of a set of keys before, and a rule reading itself there was
-refused); a type's `has`, `both` and `either` are read at the value or the pair; a rule over a
-struct's keys is not about `entries`, a member every struct has, as `entries` is not about the
-members every struct has (so a map, `Prices[k: Str]: Int32`, has its `entries`). *For the
-designer:* the last is the one rule the change needed beyond naming.
+refused); a type's `has`, `both` and `either` are read at the value or the pair; a walk leaves
+out the members every struct has (`owners.rs`, `walked_fields`, the designer's revision of 150);
+and a struct the collector forgets keeps the fields that hold plain data (`collect.rs`, so that a
+lexer step read again does not work its text out again from the start: the ceiling).
 
 ## 157. Is `(name: { … }).value` refused once nothing writes it? (raised on branch `no-value`, 2026-12-03; recommendation taken, to build when the count reaches 0)
 
