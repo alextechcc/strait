@@ -23,12 +23,12 @@ host shows its `inner` in, so every path on the page starts there.
 ```graph
 include "html.graph";
 
-Clicks: EventHandler: button: {
+Clicks: EventHandler: Button: {
     count: match event { Init => 0, Click => state.count + 1 },
     inner: f"{count} clicks",
 };
 clicks: Clicks: { id };
-page:   BrowserPage: { id, inner: [h1: { inner: "Clicks" }, clicks] };
+page:   BrowserPage: { id, inner: [H1: { inner: "Clicks" }, clicks] };
 ```
 
 ```text
@@ -43,7 +43,7 @@ sends at its first look; a click changes one text, so the browser is sent one `T
 
 ## A list of rows, an attribute, and how a row leaves
 
-A keyed list is written as a member of an `inner`, `ul: { inner: keyed_rows: { rows } }`, and
+A keyed list is written as a member of an `inner`, `Ul: { inner: KeyedRows: { rows } }`, and
 watched as one part: a row added is one `Insertion` of the row with its key, a row gone
 leaves by its `on_removed`, a moved row is moved. The texts and attributes inside each row
 are watched by the row's key, so a row put in or taken out changes nothing about the others:
@@ -52,33 +52,33 @@ are watched by the row's key, so a row put in or taken out changes nothing about
 Add:    { id, title: Str };
 Toggle: { id };
 Delete: { id };
-Row: EventHandler: li: {
+Row: EventHandler: Li: {
     words:   Str,
-    events:  [Toggle | Delete; _],
+    event:   Init | Toggle | Delete,
     done:    [t for t: Toggle in events].len % 2 == 1,
     deleted: events is [.., _: Delete, ..],
-    box: input: EventHandler: {
+    box: Input: EventHandler: {
         id,
         type:    "checkbox",
         checked: done,
         send:    match event { Click => Toggle, Init => None },
     },
-    remove: button: EventHandler: {
+    remove: Button: EventHandler: {
         id,
         send:  match event { Click => Delete, Init => None },
         inner: "x",
     },
     on_removed: FadeOut: { ms: 200 },
-    inner:      [box, span: { inner: words }, remove],
+    inner:      [box, Span: { inner: words }, remove],
 };
-Todos: EventHandler: ul: {
-    events: [Add; _],
+Todos: EventHandler: Ul: {
+    event: Init | Add,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], words: added.title }]
         for added in events.reversed
     ] },
     kept:  OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
-    inner: keyed_rows: { rows: kept },
+    inner: KeyedRows: { rows: kept },
 };
 todos:      Todos: { id };
 todos_page: BrowserPage: { id, inner: todos };
@@ -90,9 +90,9 @@ app.handle(Click → row k's box) → [Patch: { changes: [AttributeChange: { at:
 app.handle(Click → row k's ×)   → [Patch: { changes: [FadeOut: { at: […, { key: k }], ms: 200 }] }]
 ```
 
-A row is the `li` it shows. Its box and its × are buttons that handle events: each takes its
+A row is the `Li` it shows. Its box and its × are buttons that handle events: each takes its
 own clicks and sends one event of the program's own, with no `to`, which goes to the nearest
-value around it that takes it: the row, whose `events` says it takes `Toggle` and `Delete`.
+value around it that takes it: the row, whose `event` says it takes `Toggle` and `Delete`.
 The row is known by `k`, the place of its `Add`. (Places count every event that went inside,
 the `Changed`s the page hears among them, so on a page `k` is seldom 0.) A `Toggle` changes
 one attribute, `checked`, so the browser is sent one `AttributeChange`. A `Delete` takes the
@@ -100,19 +100,15 @@ row out of `kept`, and the row leaves as its `on_removed` says: it fades out ove
 instead of going at once. A row with no `on_removed` leaves with `Removal`. Its `words` are
 its own field: named `title`, they would be written out as every element's tooltip.
 
-(`added`, not `a`: with `html.graph` included, `a` is its link element, and a name something
-says something about is read in a pattern, [Taking apart](../data/taking-apart.md); the
-compiler warns, `W-PATTERN-READS`.)
-
 ## Clicks
 
 The browser's events are made by the browser, outside the program, as the events Rust hands
 in are: no field of an element makes one. The library's kinds of browser event are `Click`,
-`DblClick`, `Input`, `Change`, `KeyDown`, `Submit` and `FocusOut`, each with the element's
+`DblClick`, `InputEvent`, `Change`, `KeyDown`, `Submit` and `FocusOut`, each with the element's
 `target` and the event's `time_ms`. An element takes them as any handler takes kinds: it is
 an `EventHandler`, and they are the kinds its `match event` names (`saved: match event { Init
 => "", k: KeyDown: { key: "Enter" } => k.target.value }`), or, when it reads its events
-without matching them, those its `events` says (`events: [Click; _]`). An `id` alone makes
+without matching them, those it narrows `event` to (`event: Init | Click`). An `id` alone makes
 nothing hear: it is identity only. Such an element is written with its address, so the
 browser knows it listens.
 
@@ -125,15 +121,15 @@ element inside needs to handle anything:
 ```graph
 include "html.graph";
 
-Greeting: EventHandler: p: {
-    typed: match event { typing: Input => typing.target.value, Init => "" },
-    inner: [input: { value: typed }, f"Hello, {typed}"],
+Greeting: EventHandler: P: {
+    typed: match event { typing: InputEvent => typing.target.value, Init => "" },
+    inner: [Input: { value: typed }, f"Hello, {typed}"],
 };
 greeting: Greeting: { id };
 ```
 
-The box is a plain `input`; what is typed into it goes to the `p` around it, which takes
-`Input`. Three ways reach a value that cares about a click, and none of them makes an event
+The box is a plain `Input`; what is typed into it goes to the `P` around it, which takes
+`InputEvent`. Three ways reach a value that cares about a click, and none of them makes an event
 only to take it again:
 
 - **it takes it itself**: the element the click is on, or a value around it, names `Click`

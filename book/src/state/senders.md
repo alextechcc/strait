@@ -44,7 +44,7 @@ A handler that sends to another names it, as a button's handler names a counter:
 OnClick:   { id };
 Increment: { id };
 
-score: EventHandler: { id, events: [Increment; _], points: events.len };
+score: EventHandler: { id, event: Init | Increment, points: events.len };
 panel: EventHandler: {
     id,
     send: match event { _: OnClick => Increment: { to: score }, _ => None },

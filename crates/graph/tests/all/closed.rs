@@ -78,9 +78,9 @@ fn the_evaluator_and_rust_agree() {
 mod badge {
     graph::graph! {
         include "../graph-html/html.graph";
-        Badge: Closed[span: { label: Str, class: "badge", inner: label }];
-        card: { label: Str, page: (div: { inner: [Badge: { label }] }).html };
-        card.build.visible: true;
+        Badge: Closed[Span: { label: Str, class: "badge", inner: label }];
+        profile: { label: Str, page: (Div: { inner: [Badge: { label }] }).html };
+        profile.build.visible: true;
     }
 }
 
@@ -89,11 +89,11 @@ fn a_component_narrowed_by_closed_writes_what_the_evaluator_writes() {
     let html = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph-html/html.graph");
     let src = format!(
         "include {html:?};\n\
-         Badge: Closed[span: {{ label: Str, class: \"badge\", inner: label }}];\n\
-         card: {{ label: Str, page: (div: {{ inner: [Badge: {{ label }}] }}).html }};\n\
-         v: (card: {{ label: \"a<b\" }}).page;"
+         Badge: Closed[Span: {{ label: Str, class: \"badge\", inner: label }}];\n\
+         profile: {{ label: Str, page: (Div: {{ inner: [Badge: {{ label }}] }}).html }};\n\
+         v: (profile: {{ label: \"a<b\" }}).page;"
     );
     let want = value(&src, "v");
-    let c = badge::Card::new(badge::CardInputs { label: "a<b".into() });
+    let c = badge::Profile::new(badge::ProfileInputs { label: "a<b".into() });
     assert_eq!(format!("{:?}", c.page()), want);
 }

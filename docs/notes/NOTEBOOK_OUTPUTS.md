@@ -33,7 +33,7 @@ One rule, and it is the value's own to say (book section 10, "What a value is sh
 Today the notebook finds an `Html` by asking whether the value is in the library's `Html`
 (`template_preview` in `graph-compiler/src/book/view.rs`). That is the same rule for one
 type: `Html` is `Template & { content_type: "text/html" }`. Reading `content_type` instead
-makes `Markdown`, `Svg` and plots work with no code for each. A plain `Template` (no
+makes `Markdown`, `SvgImage` and plots work with no code for each. A plain `Template` (no
 `content_type`) keeps what it has today: its finished text, shown as text.
 
 ### The types
@@ -42,7 +42,7 @@ makes `Markdown`, `Svg` and plots work with no code for each. A plain `Template`
 | --- | --- | --- | --- |
 | `text/html` | `Html & t"…"`; `(render & { of: element }).html`; `{ ..document, … }.html` | an HTML fragment (or a whole document, from `document`) | a page, in a sandboxed frame (section 3) |
 | `text/markdown` | `Markdown & { value: f"…" }` | Markdown (CommonMark) | formatted text |
-| `image/svg+xml` | `Svg & { value: … }` | one `<svg>` element | an image: `<img src="data:image/svg+xml;utf8,…">` (so no script in it runs) |
+| `image/svg+xml` | `SvgImage: { value: … }` | one `<svg>` element | an image: `<img src="data:image/svg+xml;utf8,…">` (so no script in it runs) |
 | `application/vnd.vegalite.v5+json` | `{ ..line_plot, … }`, `bar_plot`, `scatter_plot`, `histogram`; anything with `Plot`'s fields | a Vega-Lite 5 spec, as JSON **text** | a chart (section 4) |
 | any other | a struct of the user's with the two fields | that type's text | not drawn: the `text/plain` entry is shown, with the type named beside it |
 
@@ -52,7 +52,7 @@ bundle can be written into an `.ipynb` output (`output_type: "execute_result"`, 
 unchanged, with one difference to mind: Jupyter keeps the Vega-Lite entry as a JSON object,
 and here `value` is the JSON as a text. Parse it before writing an `.ipynb`.
 
-`Markdown`, `Svg`, `Plot`, the plots and `json` are in `crates/graph-html/notebook.graph`;
+`Markdown`, `SvgImage`, `Plot`, the plots and `json` are in `crates/graph-html/notebook.graph`;
 the elements, the components and `document` in `crates/graph-html/html.graph`. A notebook
 should make both includable, as it does `html.graph` today (`FILES` in
 `graph-web/src/lib.rs`): `crates/graph-html/notebook.graph` is new and has to be added.

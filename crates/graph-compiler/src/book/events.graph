@@ -40,9 +40,10 @@ Init: { id };
 /// => 0 }` takes `Click` and `Reset`; a pattern that narrows a kind, `k: KeyDown: { key:
 /// "Enter" }`, takes only those; `c: Changed: { watched: too_hot }` watches `too_hot`). A bare name
 /// there is read, never made: one that names no kind of event does not build. A thing that
-/// reads its events without matching them says them as the set of its `events` instead
-/// (`events: [Click; _]`), and one that steps over another list narrows `events` to it
-/// (`events: alarms`): it takes what that list holds. When it sends anything, it writes
+/// reads its events without matching them says them by narrowing `event` instead (`event: Init
+/// | Click`): it takes that set without `Init`, and an arm of its `match event` names some of
+/// it. One that steps over another list narrows `events` to it (`events: alarms`): it takes
+/// what that list holds. When it sends anything, it writes
 /// `send`: what this step sends (an event, `None`, or a list of events). The library keeps
 /// the rest, in pairs, one for this step and one for every step so far:
 ///
@@ -98,7 +99,7 @@ EventHandler: {
         [[], [], [_]] => rate.groups,
     },
     // this step's event: `Init`, or the newest of its steps, whose members are the kinds it
-    // takes (those its arms name, or its `events` says); the runtime narrows it at each step
+    // takes (those its arms name, or the set it narrows `event` to); the runtime narrows it at each step
     // to that step, and to `Init` before any
     event:    Init | in steps[0..1],
     // (`send` is present only when written: a thing that sends nothing has none)
@@ -151,7 +152,7 @@ Debounced: EventHandler: {
     list:    [Event; _],
     ms:      Int64,
     // what it hears: the clock's answers
-    events:  [Tick; _],
+    event:   Init | Tick,
     // (a `TickRequest` for each new member: its answer goes back to this, the nearest thing
     // around)
     wake:    EventHandler: { events: list, send: match event { Init => None, _ => TickRequest: { to: clock, ms: ^ms } } },

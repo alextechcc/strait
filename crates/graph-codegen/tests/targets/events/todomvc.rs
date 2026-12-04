@@ -37,7 +37,7 @@ pub const PROGRAM: &str = r###"// Generated from `todomvc.notebook` by `cargo gr
 //! browser's events (`Click`, `Submit`, `KeyDown`, …) happen at an element and go to the
 //! nearest value around it on the page that takes them (the element itself first), as the
 //! browser's own events pass up to the elements around. A value takes the kinds its `match
-//! event` names (or the set of its `events` says): it is an `EventHandler`, a value step by
+//! event` names (or the set its `event` is narrowed to): it is an `EventHandler`, a value step by
 //! step over what it took. Where a value makes an event of the program's own, it is with
 //! `send`, and an event sent with no `to` goes, likewise, to the nearest value around the
 //! sender that takes it. The notebook runs the program and hands it each event the page
@@ -47,8 +47,8 @@ pub const PROGRAM: &str = r###"// Generated from `todomvc.notebook` by `cargo gr
 //!
 //! ## The HTML library
 //!
-//! Elements are structs (`li: { class: "…", inner: … }`), daisyUI's components too
-//! (`{ ..btn, look: "ghost" }`): a component is the element it narrows, and its own fields
+//! Elements are structs (`Li: { class: "…", inner: … }`), daisyUI's components too
+//! (`{ ..Btn, look: "ghost" }`): a component is the element it narrows, and its own fields
 //! (`look`, a todo's `done`) are never written into the page. It is in a tab of its own.
 
 include "../../graph-html/html.graph";
@@ -85,21 +85,21 @@ Destroy:   { id };
 //! words are the newest ones saved, and it is being edited after a double-click until the words
 //! are saved or Escape is pressed. Words saved empty delete it, for good, as `Destroy` does. It
 //! reads its events by walking them as well as by matching `event`, so it says the kinds it
-//! takes once, as the set of its `events`.
+//! takes once, by narrowing `event`.
 //!
 //! Its box, its words and its delete button each take the browser's event on themselves and
 //! send the todo the program's own (`done_box`, `words_shown`, `destroy`; not `title`, which is
 //! an attribute HTML knows for every element: a field of the todo named so would be written
 //! as its tooltip). They are written with
-//! daisyUI's classes, not as copies of its components (`{ ..checkbox, … }`): a copy takes the
+//! daisyUI's classes, not as copies of its components (`{ ..Checkbox, … }`): a copy takes the
 //! events of what it copies, so its own `match event` would take nothing. Double-click the words to
 //! edit them: the row is then a form with one box (`edit_form`, `edit_box`), which keeps the
 //! words on Enter (the form's `Submit`) or when it loses the focus (`FocusOut`), and forgets
 //! them on Escape (`KeyDown`).
 
-Todo: EventHandler: li: {
+Todo: EventHandler: Li: {
     added:  Str,
-    events: [Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy; _],
+    event: Init | Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy,
     done: match event {
         Init      => false,
         _: Toggle => not state.done,
@@ -133,7 +133,7 @@ Todo: EventHandler: li: {
     ].len > 0,
 
     // its elements: each takes the browser's event and sends the todo its own
-    done_box: input: EventHandler: {
+    done_box: Input: EventHandler: {
         id,
         key:        "done",
         type:       "checkbox",
@@ -142,7 +142,7 @@ Todo: EventHandler: li: {
         aria_label: "Done",
         send:       match event { Click => Toggle, _ => None },
     },
-    words_shown: EventHandler: span: {
+    words_shown: EventHandler: Span: {
         id,
         key:   "title",
         class: "list-col-grow tm-title",
@@ -150,7 +150,7 @@ Todo: EventHandler: li: {
         inner: words,
         send:  match event { DblClick => StartEdit, _ => None },
     },
-    destroy: button: EventHandler: {
+    destroy: Button: EventHandler: {
         id,
         class:      "btn btn-ghost btn-sm btn-square tm-destroy",
         key:        "destroy",
@@ -158,7 +158,7 @@ Todo: EventHandler: li: {
         inner:      "✕",
         send:       match event { Click => Destroy, _ => None },
     },
-    edit_box: EventHandler: input: {
+    edit_box: EventHandler: Input: {
         id,
         key:          "box",
         class:        "input input-primary tm-edit-box",
@@ -173,7 +173,7 @@ Todo: EventHandler: li: {
             _           => None,
         },
     },
-    edit_form: EventHandler: form: {
+    edit_form: EventHandler: Form: {
         id,
         key:   "edit",
         class: "list-col-grow",
@@ -219,7 +219,7 @@ check: [["Walk the cat", false, false]];
 
 /// One of the filters: a tab, open when it is the one shown. A click on it sends the list a
 /// `ShowOnly`, with no `to`: the list is the nearest thing around the tab that takes it.
-FilterTab: EventHandler: button: {
+FilterTab: EventHandler: Button: {
     words:  Str,
     filter: Filter,
     open:   Bool,
@@ -261,20 +261,20 @@ tm_style: [
 
 //! ## The list
 //!
-//! The list takes the todos typed and the filters (the set of its `events`, which it walks):
+//! The list takes the todos typed and the filters (the set it narrows `event` to; it walks its `events`):
 //! the entry form's `Submit` (the browser's, with what was typed as `target.value`: the list is
 //! the nearest thing around the form that takes it, so no event of the program's own is made
 //! for it), and each tab's `ShowOnly`. Each `Submit` with words makes a todo, keyed by where its
 //! event is among the events the list heard (`k`, which never changes), in the order they were
 //! added; words are trimmed, and empty words add nothing. A deleted todo is left out. Which
 //! todos are shown is the newest `ShowOnly`'s. The theme is dark after an odd number of clicks
-//! on its switch, which counts them itself (`events: [Click; _]`): the list reads the count.
+//! on its switch, which counts them itself (`event: Init | Click`): the list reads the count.
 //! A part of the page that comes and goes has a `key` (`"empty"`, `"foot"`, `"spacer"`): the
 //! page then follows what is inside its element as one part, by key (book, "Changing the page
 //! in place").
 
-Todos: EventHandler: div: {
-    events: [Submit | ShowOnly; _],
+Todos: EventHandler: Div: {
+    event: Init | Submit | ShowOnly,
     added: OrderedMap: { pairs: [
         [k, Todo: { id: id[k], added: n.target.value.trim }]
         for [k, n: Submit] in events.reversed.enumerated
@@ -295,7 +295,7 @@ Todos: EventHandler: div: {
     } },
 
     // "toggle all": all done, unless all are done already
-    toggle_all: button: EventHandler: {
+    toggle_all: Button: EventHandler: {
         id,
         class: ["btn", "join-item", "tm-all", match left { 0 => "btn-success", _ => "" }],
         inner: "✓",
@@ -311,12 +311,12 @@ Todos: EventHandler: div: {
 
     // the box a new todo is typed in, with "toggle all" before it (only when there are todos)
     // and "Add" after it
-    entry: form: {
+    entry: Form: {
         key:   "new",
         class: "join tm-entry",
         inner: [
             ..match todos.values.len { 0 => [], _ => [toggle_all] },
-            input: {
+            Input: {
                 class:        "input join-item tm-new",
                 name:         "title",
                 placeholder:  "What needs to be done?",
@@ -324,14 +324,14 @@ Todos: EventHandler: div: {
                 autofocus:    true,
                 autocomplete: "off",
             },
-            { ..btn, color: "primary", more_classes: ["join-item"], inner: "Add" },
+            { ..Btn, color: "primary", more_classes: ["join-item"], inner: "Add" },
         ],
     },
 
-    rows: ul: { id: "todo-list", class: "list", inner: keyed_rows: { rows: visible } },
+    rows: Ul: { id: "todo-list", class: "list", inner: KeyedRows: { rows: visible } },
 
     counter: {
-        ..badge,
+        ..Badge,
         look:  "soft",
         color: "primary",
         id:    "todo-count",
@@ -352,14 +352,14 @@ Todos: EventHandler: div: {
         filter: "completed",
         open:   ^filter == "completed",
     },
-    filters: div: {
+    filters: Div: {
         key:   "filters",
         role:  "tablist",
         class: "tabs tabs-box tabs-sm",
         inner: [all_tab, active_tab, completed_tab],
     },
 
-    clear_completed: button: EventHandler: {
+    clear_completed: Button: EventHandler: {
         id,
         class: "btn btn-ghost btn-sm",
         key:   "clear",
@@ -367,22 +367,22 @@ Todos: EventHandler: div: {
         send:  match event { Click => ClearCompleted: { to: every_todo }, _ => None },
     },
     clear: match completed {
-        0 => span: { key: "spacer", class: "tm-spacer", inner: "" },
+        0 => Span: { key: "spacer", class: "tm-spacer", inner: "" },
         _ => clear_completed,
     },
 
-    theme_box: input: EventHandler: {
+    theme_box: Input: EventHandler: {
         id,
-        events:     [Click; _],
+        event:      Init | Click,
         type:       "checkbox",
         class:      "toggle toggle-sm",
         checked:    theme == "dark",
         key:        "theme",
         aria_label: "Dark theme",
     },
-    theme_switch: label: {
+    theme_switch: Label: {
         class: "tm-theme",
-        inner: [span: { inner: "☀" }, theme_box, span: { inner: "☾" }],
+        inner: [Span: { inner: "☀" }, theme_box, Span: { inner: "☾" }],
     },
 
     class:      "tm",
@@ -390,28 +390,28 @@ Todos: EventHandler: div: {
     inner: [
         // (finished HTML, not a text: the styles need no escaping, and escaping a long
         // text is slow in the evaluator)
-        style: { inner: {
+        Style: { inner: {
             content_type: "text/html",
             html:         (join: { parts: tm_style, by: "\n" }).text,
         } },
-        header: {
+        Header: {
             class: "tm-head",
-            inner: [h1: { class: "tm-h1", inner: "todos" }, theme_switch],
+            inner: [H1: { class: "tm-h1", inner: "todos" }, theme_switch],
         },
         {
-            ..card,
+            ..Card,
             more_classes: ["tm-card"],
             content: [
                 entry,
                 ..match todos.values.len {
-                    0 => [p: {
+                    0 => [P: {
                         key:   "empty",
                         class: "tm-empty",
                         inner: "Nothing to do yet.",
                     }],
                     _ => [
                         rows,
-                        div: {
+                        Div: {
                             key:   "foot",
                             class: "tm-foot",
                             inner: [counter, filters, clear],
@@ -420,7 +420,7 @@ Todos: EventHandler: div: {
                 },
             ],
         },
-        p: { class: "tm-info", inner: "Double-click a todo to edit it." },
+        P: { class: "tm-info", inner: "Double-click a todo to edit it." },
     ],
 };
 

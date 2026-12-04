@@ -13,30 +13,34 @@ include "../../../graph-html/html.graph";
 
 //! ## A row
 //!
-//! A row is the `li` it shows. Its box and its delete button each take their own clicks and
-//! count them (`events: [Click; _]`); the row reads them: it is done when its box was ticked
+//! A row is the `Li` it shows. Its box and its delete button each take their own clicks and
+//! count them (`event: Init | Click`); the row reads them: it is done when its box was ticked
 //! an odd number of times, and deleted once its button was pressed. It fades out as it leaves
 //! the page. (Its words are `words`: `title` is an attribute every element has.)
 
-Row: li: {
+Row: Li: {
     words: Str,
-    box: input: EventHandler: { id, type: "checkbox", checked: done, events: [Click; _] },
-    remove: button: EventHandler: { id, events: [Click; _], inner: "×" },
-    done: box.events.len % 2 == 1,
-    deleted: remove.events.len > 0,
+    box: Input: EventHandler: {
+        id,
+        type:    "checkbox",
+        checked: done,
+        event:   Init | Click,
+    },
+    remove:     Button: EventHandler: { id, event: Init | Click, inner: "×" },
+    done:       box.events.len % 2 == 1,
+    deleted:    remove.events.len > 0,
     on_removed: FadeOut: { ms: 200 },
-    inner: [box, span: { inner: words }, remove],
+    inner:      [box, Span: { inner: words }, remove],
 };
 
 //! ## The list
 //!
 //! The list takes the form's `Submit`, the browser's event: the list is the nearest thing
 //! around the form that takes it, and what was typed is its `target.value`. A row is keyed by
-//! the place of its `Submit`, which never changes. (`added`, not `a`: with the HTML library,
-//! `a` is the link element, and a name in a pattern stands for its value.)
+//! the place of its `Submit`, which never changes.
 
-Todos: EventHandler: div: {
-    events: [Submit; _],
+Todos: EventHandler: Div: {
+    event: Init | Submit,
     rows: OrderedMap: { pairs: [
         [added.place, Row: { id: id[added.place], words: added.target.value }]
         for added in events.reversed
@@ -44,9 +48,9 @@ Todos: EventHandler: div: {
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,
     inner: [
-        form: { inner: input: { name: "title", placeholder: "What needs doing?" } },
-        ul:   { inner: keyed_rows: { rows: kept } },
-        p:    { inner: f"{left} left" },
+        Form: { inner: Input: { name: "title", placeholder: "What needs doing?" } },
+        Ul:   { inner: KeyedRows: { rows: kept } },
+        P:    { inner: f"{left} left" },
     ],
 };
 

@@ -1,4 +1,4 @@
-//! What a notebook shows besides text: `Markdown`, `Svg` and plots (`line_plot`,
+//! What a notebook shows besides text: `Markdown`, `SvgImage` and plots (`line_plot`,
 //! `bar_plot`, `scatter_plot`, `histogram`), each a value with a `content_type` and a
 //! `value` of that type; `json` writes any value as JSON.
 //!
@@ -14,12 +14,12 @@
 // A value says how it is shown with two fields: `content_type`, a MIME type, and `value`,
 // the text of that type. The library's `Html` says its type the same way ("text/html"), its
 // text in `html` (an element's `value` is one of its attributes). This file adds
-// the others a notebook shows: `Markdown`, `Svg`, and `Plot`, a chart written as data.
+// the others a notebook shows: `Markdown`, `SvgImage`, and `Plot`, a chart written as data.
 // Nothing here draws anything: a chart is a Vega-Lite spec, a struct, and the notebook's
 // page draws it. Any value without the two fields is shown as text, as the REPL writes it.
 
 //     note:    Markdown: { value: f"**{count}** readings, the largest {top}" };
-//     drawing: Svg: { value: (svg: { x_attrs: { viewBox: "0 0 10 10" }, inner: … }).html };
+//     drawing: SvgImage: { value: (Svg: { x_attrs: { viewBox: "0 0 10 10" }, inner: … }).html };
 
 /// Markdown text, shown rendered.
 ///
@@ -27,8 +27,8 @@
 /// (Markdown: { value: "**bold**" }).content_type
 /// ```
 Markdown: { content_type: "text/markdown", value: Str };
-/// An SVG drawing, shown as an image.
-Svg:      { content_type: "image/svg+xml", value: Str };
+/// An SVG drawing, shown as an image (its text: `Svg` is the HTML library's element).
+SvgImage: { content_type: "image/svg+xml", value: Str };
 
 // ---- JSON ------------------------------------------------------------------------------
 // `(json: { written: v }).text` is `v` as JSON: a text, a number, a Bool, a list, or a
@@ -109,14 +109,14 @@ measure: { column: List,
 /// that differ:
 ///
 /// ```
-/// p: { ..line_plot, x: [1, 2], y: [3, 4], mark: "bar" };
+/// P: { ..line_plot, x: [1, 2], y: [3, 4], mark: "bar" };
 /// p.spec.mark
 /// ```
 ///
 /// Lists of two lengths do not build:
 ///
 /// ```refused
-/// p: { ..line_plot, x: [1, 2, 3], y: [3, 4] }.value;
+/// P: { ..line_plot, x: [1, 2, 3], y: [3, 4] }.value;
 /// ```
 ///
 /// Also: `mark` is how each pair is

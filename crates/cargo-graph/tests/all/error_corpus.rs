@@ -77,6 +77,9 @@ const CORPUS: &[(&str, &str)] = &[
     ("match on a known value, no arm", "v: match 5 { 0 => 1, 1 => 2 };\n"),
     ("event match with a misspelt kind", "Click: { id };\nReset: { id };\nClicks: EventHandler: { count: match event { Init => 0, Click => state.count + 1, Rest => 0 } };\nclicks: Clicks: { id };\n"),
     ("event match on a name that is no kind", "limit: 3;\nClick: { id };\nClicks: EventHandler: { count: match event { Init => 0, Click => state.count + 1, limit => 0 } };\nclicks: Clicks: { id };\n"),
+    ("what a value takes said as the set of its events (the old form)", "OnClick: { id };\nCounter: EventHandler: { events: [OnClick; _], count: events.len };\ncounter: Counter: { id };\n"),
+    ("event narrowed without Init", "OnClick: { id };\nCounter: EventHandler: { event: OnClick, count: events.len };\ncounter: Counter: { id };\n"),
+    ("event match arm outside the set event is narrowed to", "OnClick: { id };\nReset: { id };\nCounter: EventHandler: { event: Init | OnClick, count: match event { Init => 0, Reset => 0, _ => state.count + 1 } };\ncounter: Counter: { id };\n"),
     // ---------------------------------------------------------------- lists
     ("pattern that fits in several ways", "[..a, ..b]: [1, 2, 3];\n"),
     ("length of an endless list", "naturals: 0..;\nn: naturals.len;\n"),
@@ -108,7 +111,7 @@ const CORPUS: &[(&str, &str)] = &[
     // ---------------------------------------------------------------- the HTML library
     (
         "an attribute outside the set HTML gives it",
-        "include \"html.graph\";\nbox: input: { type: \"checkbox\", checked: \"yes\" };\n",
+        "include \"html.graph\";\nbox: Input: { type: \"checkbox\", checked: \"yes\" };\n",
     ),
     // ---------------------------------------------------------------- Rust
     ("visible to Rust: an input with no size", "s: {\n  x: Int, y: x + 1 };\ns.build.visible: true;\n"),

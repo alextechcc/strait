@@ -73,7 +73,7 @@ enum Node {
         body: Body,
     },
     Text(Vec<Piece>),
-    /// A keyed list (`keyed_rows`) of things made while running (`rows`): each row's view,
+    /// A keyed list (`KeyedRows`) of things made while running (`rows`): each row's view,
     /// known by its key (`k`), none before any event; with `test`, only the rows it holds for
     /// (read as `row`), a test chosen at run time (`match filter { … }`).
     Rows { r: usize, row: Vec<Node>, empty: bool, test: Option<TokenStream> },
@@ -372,7 +372,7 @@ impl<'a> L<'a> {
                     self.nodes_of(x, not_attr, out, depth + 1)?;
                 }
             }
-            // a keyed list (`keyed_rows`), as the host reads one: its rows
+            // a keyed list (`KeyedRows`), as the host reads one: its rows
             V::Obj(o) if o.has("rows") && o.has("shown") => out.push(self.keyed_rows(o, not_attr, depth)?),
             V::Obj(o) if o.has("element") => out.push(self.element(o, not_attr, depth)?),
             // finished HTML, written as it is

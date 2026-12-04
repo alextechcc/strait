@@ -13,30 +13,30 @@ include "../../../graph-html/html.graph";
 
 //! ## The events, and the counter
 //!
-//! A counter is the `div` it shows. Each of its buttons takes its own clicks and sends the
+//! A counter is the `Div` it shows. Each of its buttons takes its own clicks and sends the
 //! counter an event of the program's own, with no `to`: an event with no `to` goes to the
 //! nearest thing around the one that sent it that takes it, the counter it is in.
 
 Inc:   { id };
 Reset: { id };
 
-Counter: EventHandler: div: {
+Counter: EventHandler: Div: {
     count: match event {
         _: Inc       => [state.count + 1, 999].min,
         Reset | Init => 0,  // a reset, or no event yet
     },
-    plus: button: EventHandler: {
+    plus: Button: EventHandler: {
         id,
         inner: "+1",
         send:  match event { Click => Inc, _ => None },
     },
-    reset: button: EventHandler: {
+    reset: Button: EventHandler: {
         id,
         inner: "reset",
         send:  match event { Click => Reset, _ => None },
     },
     class: "counter",
-    inner: [span: { inner: f"{count}" }, plus, reset],
+    inner: [Span: { inner: f"{count}" }, plus, reset],
 };
 
 //! ## Two counters, and the page
@@ -46,7 +46,7 @@ Counter: EventHandler: div: {
 
 apples: Counter: { id };
 pears:  Counter: { id };
-page:   BrowserPage: { id, inner: div: { id: "app", inner: [apples, pears] } };
+page:   BrowserPage: { id, inner: Div: { id: "app", inner: [apples, pears] } };
 
 //! ## Steps by hand
 //!

@@ -2,7 +2,7 @@
 
 The [reactive page case study](README.md) continued: the page Rust runs. `UserProfile` is from [The component](the-component.md); `banner`, `sidebar` and `comment_list` are on [Passing it down](passing-it-down.md).
 
-The page is a struct Rust runs, holding the page's `main` element in its field `shown`. Rust
+The page is a struct Rust runs, holding the page's `Main` element in its field `shown`. Rust
 gives it the users, as pairs of an id and a name, the comments, as pairs of an author's id and
 the words, and the id of the user being looked at:
 
@@ -22,7 +22,7 @@ page: {
     top:   banner: { show_user: profile, current: selected },
     side:  sidebar: { show_user: profile, current: selected },
     talk:  comment_list: { show_user: profile, items: comments },
-    shown: main: { inner: [top, div: { class: "body", inner: [side, talk] }] },
+    shown: Main: { inner: [top, Div: { class: "body", inner: [side, talk] }] },
 };
 page.build.visible: true;
 ```
@@ -38,7 +38,7 @@ is worked out yet. Giving fields with `:` a few at a time is the `Room: { w: 10 
 again, here used to make a component that knows its database.
 
 Each part is a component with the page's `profile` given to it. The whole page is one more
-element, `shown`: a `main` with the banner in it and a `div` holding the other two parts. Its
+element, `shown`: a `Main` with the banner in it and a `Div` holding the other two parts. Its
 `html` is the page written out, each part written once, as its own `html`
 ([HTML as values](html-as-values.md)): `page.shown.html` is the whole page, and `page.top.html`
 the banner alone. (The page is a plain struct holding its element, not the element itself, so

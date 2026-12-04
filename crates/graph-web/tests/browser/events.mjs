@@ -31,27 +31,27 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 
 const PROGRAM = `include "html.graph";
 
-Counter: EventHandler: button: {
-    events: [Click; _],
-    count:  events.len,
-    inner:  f"{count} clicks",
+Counter: EventHandler: Button: {
+    event: Init | Click,
+    count: events.len,
+    inner: f"{count} clicks",
 };
 counter: Counter: { id };
 
-Row: li: {
+Row: Li: {
     words:      Str,
-    del:        button: EventHandler: { id, events: [Click; _], class: "del", inner: "x" },
+    del:        Button: EventHandler: { id, event: Init | Click, class: "del", inner: "x" },
     deleted:    del.events.len > 0,
     on_removed: FadeOut: { ms: 400 },
-    inner:      [span: { inner: words }, input: { class: "note" }, del],
+    inner:      [Span: { inner: words }, Input: { class: "note" }, del],
 };
-Todos: EventHandler: div: {
-    events: [Submit; _],
+Todos: EventHandler: Div: {
+    event: Init | Submit,
     rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], words: added.target.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     inner: [
-        form: { inner: input: { name: "title", id: "title" } },
-        ul: { id: "rows", inner: keyed_rows: { rows: kept } },
+        Form: { inner: Input: { name: "title", id: "title" } },
+        Ul: { id: "rows", inner: KeyedRows: { rows: kept } },
     ],
 };
 todos: Todos: { id };

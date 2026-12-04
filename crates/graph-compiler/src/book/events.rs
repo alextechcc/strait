@@ -1990,7 +1990,7 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
         fs.retain(|(n, d)| n != "to" || matches!(d, Data::Struct(_)));
     }
     // what the input takes: an event outside its set is refused (for a thing that handles
-    // events, outside the kinds it takes: those its `match event` names, or its `events` says)
+    // events, outside the kinds it takes: those its `match event` names, or the set it narrows `event` to)
     if let Target::Input(i) = &target {
         let takes = match &to_thing {
             Some(t) => match ev.hearing(t) {
@@ -2029,7 +2029,7 @@ fn entry_of(ev: &mut Ev, v: V, from: Option<(Value, V)>, target: Option<Target>,
 
 /// The nearest thing around the thing `from` (by its id's path: `todomvc → filters → all` is
 /// inside `todomvc → filters`, then `todomvc`) that takes the event `v` (the kinds its `match
-/// event`s name, or its `events` says): where an event `from` sends with no `to` goes, with the
+/// event`s name, or the set it narrows `event` to): where an event `from` sends with no `to` goes, with the
 /// input it goes into. `None` when no thing around it takes it.
 fn nearest_taker(ev: &mut Ev, from: &Value, v: &V, known: &mut Known, what: &str) -> R<Option<(Rc<StructV>, Target)>> {
     let Value::Tag(d, _) = from else { return Ok(None) };

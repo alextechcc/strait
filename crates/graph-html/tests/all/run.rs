@@ -56,16 +56,16 @@ fn report(run: &mut Running, page: &mut Dom, e: BrowserEvent) -> (String, Vec<Co
 
 const COUNTER: &str = r#"
 Increment: { id };
-Counter: EventHandler: button: { events: [Click | Increment; _], count: events.len, inner: f"{count}" };
+Counter: EventHandler: Button: { event: Init | Click | Increment, count: events.len, inner: f"{count}" };
 counter: Counter: { id };
-panel: EventHandler: button: { id, send: match event { Click => Increment: { to: counter }, Init => None }, inner: "+1" };
-Field: EventHandler: p: {
-    events: [Input; _],
+panel: EventHandler: Button: { id, send: match event { Click => Increment: { to: counter }, Init => None }, inner: "+1" };
+Field: EventHandler: P: {
+    event: Init | InputEvent,
     typed:  match events { [] => "", [t, ..] => t.target.value },
-    inner:  [input: { value: typed }, f"<{typed}>"],
+    inner:  [Input: { value: typed }, f"<{typed}>"],
 };
 name: Field: { id };
-page: BrowserPage: { id, inner: div: { inner: [counter, panel, name] } };
+page: BrowserPage: { id, inner: Div: { inner: [counter, panel, name] } };
 "#;
 
 /// The step to an element that takes events: its address (`data-at`).
@@ -94,9 +94,9 @@ fn a_click_goes_to_the_nearest_thing_around_the_element_that_takes_it() {
 #[test]
 fn what_is_typed_is_the_events_target_value() {
     let (mut run, mut page) = start(COUNTER);
-    // typed into the box inside the field: the field around it takes the `Input`
+    // typed into the box inside the field: the field around it takes the `InputEvent`
     let (text, _, _) = report(&mut run, &mut page, BrowserEvent::input(at(&[Step::Place(0), key("name"), Step::Place(0)]), "Ann \"A\""));
-    assert!(text.starts_with("Input: { to: page.inner.inner[2], target: { value: \"Ann \\\"A\\\"\""), "{text}");
+    assert!(text.starts_with("InputEvent: { to: page.inner.inner[2], target: { value: \"Ann \\\"A\\\"\""), "{text}");
     assert_eq!(run.show("name.typed").unwrap(), "\"Ann \\\"A\\\"\"");
 }
 
@@ -116,24 +116,24 @@ const TODOS: &str = r#"
 Toggle: { id };
 Delete: { id };
 
-Row: EventHandler: li: {
-    events:     [Toggle | Delete; _],
+Row: EventHandler: Li: {
+    event:      Init | Toggle | Delete,
     words:      Str,
     done:       [t for t: Toggle in events].len % 2 == 1,
     deleted:    events is [.., _: Delete, ..],
     on_removed: FadeOut: { ms: 200 },
-    box:        input: EventHandler: { id, type: "checkbox", checked: done, send: match event { Click => Toggle, Init => None } },
-    remove:     button: EventHandler: { id, send: match event { Click => Delete, Init => None }, inner: "x" },
-    inner:      [box, span: { inner: words }, remove],
+    box:        Input: EventHandler: { id, type: "checkbox", checked: done, send: match event { Click => Toggle, Init => None } },
+    remove:     Button: EventHandler: { id, send: match event { Click => Delete, Init => None }, inner: "x" },
+    inner:      [box, Span: { inner: words }, remove],
 };
-Todos: EventHandler: div: {
-    events: [Submit; _],
+Todos: EventHandler: Div: {
+    event: Init | Submit,
     // (not `a`: with html.graph, `a` is the link element, and a pattern naming it tests for it)
     rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], words: added.target.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     inner: [
-        form: { inner: input: { name: "title" } },
-        ul: { inner: keyed_rows: { rows: kept } },
+        Form: { inner: Input: { name: "title" } },
+        Ul: { inner: KeyedRows: { rows: kept } },
     ],
 };
 todos: Todos: { id };
@@ -202,11 +202,11 @@ fn the_page_html_is_the_inner_with_its_keys() {
 fn an_element_that_is_an_event_handler_hears_the_browser() {
     let (mut run, mut page) = start(
         r#"
-plus: button: EventHandler: { id, events: [Click; _], inner: "+" };
+plus: Button: EventHandler: { id, event: Init | Click, inner: "+" };
 counter: { count: plus.events.len };
-title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
+title_box: Input: EventHandler: { id, event: Init | (KeyDown: { key: "Enter" }) };
 named: [k.target.value for k in title_box.events][0] or "untitled";
-page: BrowserPage: { id, inner: div: { inner: [plus, span: { inner: f"{counter.count}" }, title_box] } };
+page: BrowserPage: { id, inner: Div: { inner: [plus, Span: { inner: f"{counter.count}" }, title_box] } };
 "#,
     );
     let (text, cs, _) = report(&mut run, &mut page, BrowserEvent::click(at(&[Step::Place(0), key("plus")])));

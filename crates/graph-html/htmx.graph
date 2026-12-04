@@ -3,7 +3,7 @@
 //! level of any element, each checked against its set as `placeholder` is:
 //!
 //! ```
-//! save: button: { hx_post: "/save", hx_target: "#list", hx_swap: "outerHTML", inner: "Save" };
+//! save: Button: { hx_post: "/save", hx_target: "#list", hx_swap: "outerHTML", inner: "Save" };
 //! save.html
 //! ```
 //!
@@ -15,7 +15,7 @@ include "html.graph";
 
 /// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
 /// element that is there into the new one, keeping what did not change (and so the caret, the
-/// focus and the scrolling); it needs the `morph` extension, which `document` loads.
+/// focus and the scrolling); it needs the `morph` extension, which `Document` loads.
 HxSwap: in [
     "innerHTML", "outerHTML", "textContent", "beforebegin", "afterbegin", "beforeend",
     "afterend", "delete", "none", "morph", "morph:innerHTML", "morph:outerHTML",

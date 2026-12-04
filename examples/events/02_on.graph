@@ -16,14 +16,14 @@ include "../../crates/graph-html/html.graph";
 
 Point: { id };
 
-score: EventHandler: h2: {
+score: EventHandler: H2: {
     id,
-    events: [Point; _],
+    event:  Init | Point,
     points: events.len,
     inner:  f"{points} points",
 };
 
-bonus: EventHandler: button: {
+bonus: EventHandler: Button: {
     id,
     send:  match event { Click => Point: { to: score }, _ => None },
     inner: "+1 point",
@@ -37,7 +37,7 @@ bonus: EventHandler: button: {
 
 Ding: { id };
 
-bell: EventHandler: button: {
+bell: EventHandler: Button: {
     id,
     send: match event {
         Click => Ding: { to: bell },
@@ -58,14 +58,14 @@ bell: EventHandler: button: {
 Up:   { id };
 Down: { id };
 
-panel: EventHandler: div: {
+panel: EventHandler: Div: {
     id,
-    up: EventHandler: button: {
+    up: EventHandler: Button: {
         id,
         send:  match event { Click => Up, _ => None },
         inner: "up",
     },
-    down: EventHandler: button: {
+    down: EventHandler: Button: {
         id,
         send:  match event { Click => Down, _ => None },
         inner: "down",
@@ -99,10 +99,10 @@ Order:     { id, dish: Str };
 Complaint: { id, text: Str };
 inbox:     [Order | Complaint; _];
 
-Tray: EventHandler: p: {
-    name:   Str,
-    events: [Order | Complaint; _],
-    inner:  f"{name}: {events.len}",
+Tray: EventHandler: P: {
+    name:  Str,
+    event: Init | Order | Complaint,
+    inner: f"{name}: {events.len}",
 };
 kitchen: Tray: { id, name: "kitchen" };
 manager: Tray: { id, name: "manager" };
@@ -116,13 +116,13 @@ desk: EventHandler: {
     },
 };
 
-orders: div: {
-    soup: EventHandler: button: {
+orders: Div: {
+    soup: EventHandler: Button: {
         id,
         send:  match event { Click => Order: { to: inbox, dish: "soup" }, _ => None },
         inner: "order soup",
     },
-    cold: EventHandler: button: {
+    cold: EventHandler: Button: {
         id,
         send:  match event { Click => Complaint: { to: inbox, text: "cold" }, _ => None },
         inner: "complain",

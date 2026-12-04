@@ -43,31 +43,31 @@ moved: {
 };
 
 // ---- one item --------------------------------------------------------------------------
-// An item is the `li` it shows, a thing that handles events: done when it was toggled an odd
+// An item is the `Li` it shows, a thing that handles events: done when it was toggled an odd
 // number of times. Its buttons take their own clicks: the first sends the item a `Toggle`,
 // the two others send the board's moves. Its box for a note stays as it is when the item moves
 // (the browser moves the element itself). The row is known on the page by its key in the
-// board's map (`keyed_rows`).
+// board's map (`KeyedRows`).
 
-Item: EventHandler: li: {
-    events: [Toggle; _],
-    n:      Int32,
-    words:  Str,
-    toggle: button: EventHandler: {
+Item: EventHandler: Li: {
+    event: Init | Toggle,
+    n:     Int32,
+    words: Str,
+    toggle: Button: EventHandler: {
         id,
         class: "btn btn-sm btn-ghost",
         title: "Done or not",
         inner: match done { true => "☑", false => "☐" },
         send:  match event { Click => Toggle, _ => None },
     },
-    up: button: EventHandler: {
+    up: Button: EventHandler: {
         id,
         class: "btn btn-sm",
         title: "Move up",
         inner: "↑",
         send:  match event { Click => Up: { to: moves, which: n }, _ => None },
     },
-    remove: button: EventHandler: {
+    remove: Button: EventHandler: {
         id,
         class: "btn btn-sm btn-error btn-soft",
         title: "Delete",
@@ -78,7 +78,7 @@ Item: EventHandler: li: {
     class: "list-row items-center",
     inner: [
         toggle,
-        span: {
+        Span: {
             class: match done {
                 true  => "list-col-grow line-through opacity-50",
                 false => "list-col-grow",
@@ -86,7 +86,7 @@ Item: EventHandler: li: {
             inner: words,
         },
         {
-            ..text_input,
+            ..TextInput,
             scale:       "sm",
             placeholder: "a note (stays put when the row moves)",
         },
@@ -155,7 +155,7 @@ board: Board: {
     all:  items.values.len,
     // the form that adds an item: it takes the browser's `Submit` and sends the words typed,
     // as `Add`'s `value`
-    adder: form: EventHandler: {
+    adder: Form: EventHandler: {
         id,
         key:   "add",
         class: "join w-full",
@@ -164,21 +164,21 @@ board: Board: {
             _              => None,
         },
         inner: [
-            input: {
+            Input: {
                 class:       "input join-item grow",
                 name:        "words",
                 placeholder: "Something to do",
                 required:    true,
                 autofocus:   true,
             },
-            { ..btn, color: "primary", more_classes: ["join-item"], inner: "Add" },
+            { ..Btn, color: "primary", more_classes: ["join-item"], inner: "Add" },
         ],
     },
 };
 
-// What the board shows: a `div` that reads the board (the board itself, a value step by step
+// What the board shows: a `Div` that reads the board (the board itself, a value step by step
 // over the moves, keeps its earlier steps, which no element needs to hold).
-shown_board: div: {
+shown_board: Div: {
     left:  board.left,
     all:   board.all,
     id:    "board",
@@ -186,14 +186,14 @@ shown_board: div: {
     inner: [
         // the numbers at the top
         {
-            ..stats,
+            ..Stats,
             more_classes: ["w-full"],
             id:           "summary",
             inner: [
-                { ..stat, heading: "To do", amount: f"{left} of {all}" },
-                { ..stat, heading: "Done", amount: all - left },
+                { ..Stat, heading: "To do", amount: f"{left} of {all}" },
+                { ..Stat, heading: "Done", amount: all - left },
                 {
-                    ..stat,
+                    ..Stat,
                     heading: "Watching",
                     amount:  viewers.now,
                     note:    "browsers with this page open",
@@ -201,10 +201,10 @@ shown_board: div: {
             ],
         },
         board.adder,
-        ul: {
+        Ul: {
             id:    "items",
             class: "list bg-base-100 rounded-box shadow-sm",
-            inner: keyed_rows: { rows: board.items },
+            inner: KeyedRows: { rows: board.items },
         },
     ],
 };
@@ -218,18 +218,18 @@ viewers: { now: match watching { [w, ..] => w.now, [] => 0 } };
 page: BrowserPage: {
     id,
     inner: {
-        ..frame,
+        ..Frame,
         title: "To do",
-        content: main: {
+        content: Main: {
             class: "max-w-2xl mx-auto p-6 flex flex-col gap-4",
             inner: [
-                h1: { class: "text-3xl font-bold", inner: "To do" },
+                H1: { class: "text-3xl font-bold", inner: "To do" },
                 shown_board,
-                p: {
+                P: {
                     class: "text-sm opacity-60",
                     inner: "Open this page twice: what one does, the other sees.",
                 },
-                script: {
+                Script: {
                     inner: Html: f"GraphPatch.listen('/changes'); GraphPatch.events('/event');",
                 },
             ],

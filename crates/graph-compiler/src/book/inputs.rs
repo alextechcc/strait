@@ -284,7 +284,7 @@ impl Ev {
                 } else {
                     match self.hearing(sv) {
                         Ok(h) => Some(h),
-                        Err(e) if e.code == "E-EVENT-KIND" => return Err(e),
+                        Err(e) if e.code == "E-EVENT-KIND" || e.code == "E-EVENTS-LIST" => return Err(e),
                         Err(_) => None,
                     }
                 };
@@ -383,8 +383,15 @@ impl Ev {
                 named.push((p.clone(), env2.clone()));
             }
         }
-        // the value says its `events` itself: that set's members (a copy's own `events` is its
-        // steps as they were, of what the value takes already)
+        // the old form, the set of its `events` (`events: [Click; _]`), is refused: a value
+        // says what it takes by narrowing `event` (OPEN_QUESTIONS 154)
+        for (lit, _, _) in &pieces {
+            if let Some(st) = lit.stmts.iter().find(|st| st.left.as_name().is_some_and(|n| n.name == "events") && super::takes::list_set(&st.right).is_some()) {
+                return Err(events_list_error(st));
+            }
+        }
+        // the value steps over another list (`events: alarms`): that list's members (a copy's
+        // own `events` is its steps as they were, of what the value takes already)
         if pieces.iter().any(|(lit, _, _)| lit.written.contains("events")) {
             if copy {
                 // (what the value copied says, read where it says it: a copy given later, a
@@ -412,11 +419,50 @@ impl Ev {
                 _ => V::Any,
             });
         }
+        // what it says it takes by narrowing `event` (`event: Init | Toggle | Mark`): that set,
+        // which holds `Init` (its event at the start); the kinds its arms name are in it
+        let init = super::events::library_kind(self, "Init");
+        let mut said: Option<(V, String)> = None;
+        for (lit, env, group) in &pieces {
+            for st in lit.stmts.iter().filter(|st| st.left.as_name().is_some_and(|n| n.name == "event")) {
+                let env2 = push_struct(&env, &group, &sv);
+                self.raw_watches += 1;
+                let v = self.eval(&st.right, &env2);
+                self.raw_watches -= 1;
+                let v = v?;
+                let mut starts = false;
+                for alt in super::events::alternatives(self, &v)? {
+                    starts |= self.is_event_kind(&alt, &init);
+                }
+                if !starts {
+                    return Err(super::Error::new("E-EVENT-KIND", st.right.span, format!("`event: {}` leaves out `Init`, the event of every handler at its start", plain_text(&st.right)))
+                        .with_because("a value's `event` is `Init` before anything has happened to it (book, \"A value that handles events\")")
+                        .with_help(format!("write `event: Init | {}`", plain_text(&st.right))));
+                }
+                said = Some(match said {
+                    None => (v, plain_text(&st.right)),
+                    Some((s, t)) => (self.meet(s, v, Span::call_site())?, t),
+                });
+            }
+        }
         let mut sets = Vec::new();
         for (p, env2) in &named {
             if let Some(s) = self.kinds_named(p.get(), env2)? {
+                if let Some((all, text)) = &said {
+                    self.lenient += 1;
+                    let m = self.meet(s.clone(), all.clone(), p.get().span);
+                    self.lenient -= 1;
+                    if matches!(m, Ok(V::Never)) {
+                        return Err(super::Error::new("E-EVENT-KIND", p.get().span, format!("`{}` is no event this value takes: its `event` is `{text}`", p.get()))
+                            .with_because("what a value takes is the set its `event` is narrowed to, and an arm of its `match event` names some of it (book, \"A value that handles events\")")
+                            .with_help("add the kind to the set of `event`, or take the arm out"));
+                    }
+                }
                 sets.push(s);
             }
+        }
+        if let Some((all, _)) = said {
+            sets = vec![all];
         }
         // (two values watched are told apart by a field of their own: a change's `watched` is the
         // value as it was, no test of which value it is)
@@ -436,22 +482,70 @@ impl Ev {
             watches.push((of_text, others, p.get().span));
         }
         // (`Init` is every handler's first event, never one it takes)
-        let init = super::events::library_kind(self, "Init");
         let mut out = Vec::new();
         for s in sets {
             for alt in super::events::alternatives(self, &s)? {
-                let first = match (&init, &alt) {
-                    (Some(t), V::Struct(a)) if a.has("id") => {
-                        matches!(super::events::one_field(self, &alt, "id").and_then(|x| self.need(x, Span::call_site())), Ok(V::Val(i)) if super::ops::same_value(&i, t))
-                    }
-                    _ => false,
-                };
-                if !first {
+                if !self.is_event_kind(&alt, &init) {
                     out.push(alt);
                 }
             }
         }
         Ok(V::union(out))
+    }
+
+    /// The set the pieces of `sv` narrow `event` to, without `Init` (`event: Init | Click` is
+    /// `Click`), when one of them writes it: what the value takes, read where it is written
+    /// with no arm asked (for a copy, what the value it copies takes).
+    pub(crate) fn event_said(&mut self, sv: &Rc<StructV>) -> R<Option<V>> {
+        let handler = self.handler_key.flatten();
+        let pieces: Vec<(Rc<Lit>, Env, Rc<Group>)> = sv
+            .pieces
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Lit { lit, env, group, .. } if Some(lit.key) != handler && lit.written.contains("event") => Some((lit.clone(), env.clone(), group.clone())),
+                _ => None,
+            })
+            .collect();
+        if pieces.is_empty() {
+            return Ok(None);
+        }
+        let init = super::events::library_kind(self, "Init");
+        let mut out = Vec::new();
+        for (lit, env, group) in &pieces {
+            for st in lit.stmts.iter().filter(|st| st.left.as_name().is_some_and(|n| n.name == "event")) {
+                // (in the braces' scope; where that cannot be made here, a copy of a value
+                // not worked out yet, in the scope around them, where the kinds are)
+                let env2 = push_struct(env, group, sv);
+                let mut v = Err(super::Error::new("E-NEVER", Span::call_site(), ""));
+                for scope in [&env2, env] {
+                    let ctx = self.save();
+                    self.raw_watches += 1;
+                    v = self.eval(&st.right, scope);
+                    self.raw_watches -= 1;
+                    self.restore(ctx);
+                    if v.is_ok() {
+                        break;
+                    }
+                }
+                let Ok(v) = v else { return Ok(None) };
+                for alt in super::events::alternatives(self, &v)? {
+                    if !self.is_event_kind(&alt, &init) {
+                        out.push(alt);
+                    }
+                }
+            }
+        }
+        Ok(Some(V::union(out)))
+    }
+
+    /// Whether `alt`, one kind of event, is the kind whose id is `kind` (`Init`'s).
+    fn is_event_kind(&mut self, alt: &V, kind: &Option<Value>) -> bool {
+        match (kind, alt) {
+            (Some(t), V::Struct(a)) if a.has("id") => {
+                matches!(super::events::one_field(self, alt, "id").and_then(|x| self.need(x, Span::call_site())), Ok(V::Val(i)) if super::ops::same_value(&i, t))
+            }
+            _ => false,
+        }
     }
 
     /// A set of events as its members: a set made of a list (`in parts`) is the union of the
@@ -575,15 +669,33 @@ impl Ev {
             return Ok(said);
         }
         // (a copy of it, one step ago, takes what it takes: what its arms name is not asked
-        // again)
+        // again; the set it narrows `event` to, written in a piece it copies, is read again,
+        // as the set of its `events` was: a copy of a struct that holds it, a row copied with
+        // its key, takes what it takes)
         if sv.pieces.iter().any(|p| matches!(p, Piece::Lit { copied: true, .. })) {
-            return Ok(said);
+            return match (self.event_said(sv)?, &said) {
+                (Some(kinds), _) => {
+                    let taken = self.lists_of(kinds)?;
+                    self.meet(said, taken, Span::call_site())
+                }
+                _ => Ok(said),
+            };
         }
         let hears = match self.hearing(sv) {
             Ok(h) => h,
             // (an arm that names no kind is the program's mistake, wherever it is asked)
-            Err(e) if e.code == "E-EVENT-KIND" => return Err(e),
-            Err(_) => return Ok(said),
+            Err(e) if e.code == "E-EVENT-KIND" || e.code == "E-EVENTS-LIST" => return Err(e),
+            // (not worked out here: the set it narrows `event` to, when it writes one, as the
+            // set of its `events` was read where nothing else could be)
+            Err(_) => {
+                return match (self.event_said(sv)?, &said) {
+                    (Some(kinds), _) => {
+                    let taken = self.lists_of(kinds)?;
+                    self.meet(said, taken, Span::call_site())
+                }
+                    _ => Ok(said),
+                };
+            }
         };
         // (a value it watches is heard as any `Changed` of that value's set: a step's is about
         // the value as it was then, as for `event`; so the watch a thing writes in its own
@@ -802,5 +914,35 @@ impl Ev {
             ins.held.insert(Rc::as_ptr(&was) as usize, Rc::downgrade(&was));
         }
         Ok(Some(V::Struct(was)))
+    }
+}
+
+/// The old way of saying what a value takes, the set of its `events` (`events: [Click; _]`),
+/// refused with the new one (OPEN_QUESTIONS 154): `event` narrowed to `Init` and the kinds.
+fn events_list_error(st: &ast::Statement) -> super::Error {
+    let item = super::takes::list_set(&st.right).expect("a set of lists");
+    let mut parts = Vec::new();
+    super::takes::either_parts(item, &mut parts);
+    let kinds: Vec<String> = parts
+        .iter()
+        .map(|p| match &p.kind {
+            ast::ExprKind::Binary { op: ast::BinOp::Both, .. } => {
+                let t = p.to_string();
+                if t.starts_with('(') { t } else { format!("({t})") }
+            }
+            _ => p.to_string(),
+        })
+        .collect();
+    super::Error::new("E-EVENTS-LIST", st.right.span, "a value says the events it takes by narrowing `event`, not by the set of its `events`")
+        .with_because("`events` is the list of what it took; what it takes is the set of `event` without `Init` (book, \"A value that handles events\")")
+        .with_help(format!("write `event: Init | {}`", kinds.join(" | ")))
+}
+
+/// An expression as written, without the parentheses `Display` puts around a whole operator.
+fn plain_text(e: &ast::Expr) -> String {
+    let t = e.to_string();
+    match (&e.kind, t.strip_prefix('(').and_then(|x| x.strip_suffix(')'))) {
+        (ast::ExprKind::Binary { .. }, Some(inner)) => inner.to_string(),
+        _ => t,
     }
 }

@@ -14,14 +14,14 @@ const HTML: &str = include_str!("../../html.graph");
 // the panel is a button that sends the counter an `Increment` at each of its clicks
 const PAGE: &str = r#"
 Increment: { id };
-Counter: EventHandler: button: { events: [Click | Increment; _], count: events.len, disabled: count >= 3, inner: f"{count}" };
+Counter: EventHandler: Button: { event: Init | Click | Increment, count: events.len, disabled: count >= 3, inner: f"{count}" };
 counter: Counter: { id };
-panel: EventHandler: button: { id, send: match event { Click => Increment: { to: counter }, Init => None }, inner: "+1" };
+panel: EventHandler: Button: { id, send: match event { Click => Increment: { to: counter }, Init => None }, inner: "+1" };
 Load: { id, path: Str };
 Read: { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
-Viewer: EventHandler: pre: {
-    events:  [Load | ReadCompleted; _],
+Viewer: EventHandler: Pre: {
+    event:   Init | Load | ReadCompleted,
     send:    match event { l: Load => Read: { to: files, path: l.path }, _ => None },
     inner:   match event {
         l: Load          => f"loading {l.path}",
@@ -30,7 +30,7 @@ Viewer: EventHandler: pre: {
     },
 };
 viewer: Viewer: { id };
-page: BrowserPage: { id, inner: div: { inner: [counter, panel, viewer] } };
+page: BrowserPage: { id, inner: Div: { inner: [counter, panel, viewer] } };
 "#;
 
 /// The page as the program shows it now.
@@ -108,10 +108,10 @@ fn case_11_the_page_sends_what_changed() {
 // by its address (`data-at`), watched as one part (`inside_parts`, by keys)
 const COUNTERS_PAGE: &str = r#"
 Inc: { id };
-Counter: EventHandler: button: { events: [Inc; _], count: events.len, inner: f"{count}" };
+Counter: EventHandler: Button: { event: Init | Inc, count: events.len, inner: f"{count}" };
 apples: Counter: { id };
 pears:  Counter: { id };
-page: BrowserPage: { id, inner: div: { inner: [apples, pears] } };
+page: BrowserPage: { id, inner: Div: { inner: [apples, pears] } };
 "#;
 
 /// A click on a counter is one `TextChange` of its text, the first click too, when both
@@ -139,30 +139,30 @@ const TODO_PAGE: &str = r#"
 Add: { id, words: Str };
 Toggle: { id };
 Delete: { id };
-Row: EventHandler: li: {
-    events:  [Toggle | Delete; _],
+Row: EventHandler: Li: {
+    event:   Init | Toggle | Delete,
     words:   Str,
     done:    [t for t: Toggle in events].len % 2 == 1,
     deleted: events is [.., Delete, ..],
     on_removed: FadeOut: { ms: 200 },
     inner: [
-        input: { type: "checkbox", checked: done },
-        span: { inner: words },
-        button: { inner: "x" },
+        Input: { type: "checkbox", checked: done },
+        Span: { inner: words },
+        Button: { inner: "x" },
     ],
 };
-Todos: EventHandler: div: {
-    events:  [Add; _],
+Todos: EventHandler: Div: {
+    event:   Init | Add,
     rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], words: added.words }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,
     inner: [
-        h1: { inner: f"{left} left" },
-        ul: { inner: [li: { class: "head", inner: "To do" }, keyed_rows: { rows: kept }] },
+        H1: { inner: f"{left} left" },
+        Ul: { inner: [Li: { class: "head", inner: "To do" }, KeyedRows: { rows: kept }] },
     ],
 };
 todos: Todos: { id };
-page: BrowserPage: { id, inner: div: { inner: [todos] } };
+page: BrowserPage: { id, inner: Div: { inner: [todos] } };
 "#;
 
 /// The commands of each `Patch` sent, all together.
@@ -251,13 +251,13 @@ fn a_keyed_list_on_the_page_is_changed_row_by_row() {
 
 // a component holding things (its two buttons) inside the page's `div`
 const ROOM_PAGE: &str = r#"
-room: p: {
-    warmer:      button: EventHandler: { id, events: [Click; _], inner: "warmer" },
-    cooler:      button: EventHandler: { id, events: [Click; _], inner: "cooler" },
+room: P: {
+    warmer:      Button: EventHandler: { id, event: Init | Click, inner: "warmer" },
+    cooler:      Button: EventHandler: { id, event: Init | Click, inner: "cooler" },
     temperature: 20 + warmer.events.len - cooler.events.len,
     inner:       [f"{temperature}° ", warmer, cooler],
 };
-page: BrowserPage: { id, inner: div: { inner: [room] } };
+page: BrowserPage: { id, inner: Div: { inner: [room] } };
 "#;
 
 /// A browser that connects is sent the page as it is now, also when a component in the page's

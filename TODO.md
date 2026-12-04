@@ -10,45 +10,40 @@ OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued
 order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
 
 ### Running
-- **Components (133)** — branch `components`: merge the main branch, fix the `watching.graph`
-  lint hang and the page keyed-watch bug, the book's `Element` block, `wrap` examples, browser
-  suites (hovercard, application), elements watching their own `id`, the stray `Default` struct,
-  hand-write TodoMVC's Rust target, one name for a page's content. Then the decisions list goes
-  to the designer.
-- **The `.value` migration (139, CLAUDE.md rule)** — branch `no-value`: every
-  `(name: { … }).value` (~1,300) to a member read or a rule; `x.entries` (150 (c)); `counts` as
-  `[value, count]` pairs; a warning for new ones.
-- **Evaluator speed after the frames (DESIGN_OPTIMIZER §12.11)** — branch `eval-compile`:
-  operators chosen by their sides' kinds, provided text fields (`join`, templates) in the
-  interpreter, the prover's whole numbers without a gcd, unions deduplicated by a table. The
-  parse −4%, TodoMVC's lint −26% (1.30 → 1.04 s), `html.graph` −20% (114 → 99 ms), a use
-  18,450 → 16,960 instructions. Targets: prelude parse < 1 s (6.5 s), TodoMVC lint < 100 ms,
-  `html.graph` + tiny < 20 ms, a use < 2,000 instructions.
+- **Build 159, phase 1 (entries and fields)** — branch `entries`: brackets and `for` read
+  entries, `self[…]` writes them, `fields` (core-provided), `get` goes, `Map` set, 155 (b).
+  Phase 2 (lists as entries at `0..len`, Cons/Empty go) queued after it.
+- **Lint cost after components; evaluator memory** — branch `eval-memory`.
+- Merged: `caps-events` (154, 07534f0e); tiers running, then deploy. Deployed 37e8bcf (no-value, inputs-oom).
 
 ### Queued (in this order)
-- **Build 159 (entries and fields)**, after the running jobs: brackets and `for` read entries;
-  `self[…]` writes them; lists as entries at `0..len` (Cons/Empty go, slices are views); `fields`
-  (core-provided) for walks, reads by name and rules over field names; `get` goes; ~375 places and
-  the book ("Reading a field by its name" rewritten). Page: https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe
-1. **Capitalized HTML elements and `event: Init | …` declarations (154)** — after components.
-2. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
+- **Build 159, phase 2:** lists as `{ len, self[i: Nat: < len]: _, first, rest: self[1..] }`;
+  `Cons`/`Empty` go; slices are views. Page: https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe
+1. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
    the reactive page.
-3. **The page compiled to Rust keeps one of two names for an id** (a silent failure; the
+2. **The page compiled to Rust keeps one of two names for an id** (a silent failure; the
    "only where unique" test is lost between `db` and the outputs) — see "`{ self[k for …]: v }`".
-4. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
+3. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
    members (waiting), `.keys`/`sorted_by` on pairs.
-5. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
-6. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
+4. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
+5. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
    `Failed` streams, env and args asked for, files held open as values with identity.
-7. **Rust for event programs in the current design**: six `targets_compare` tests ignored as
+6. **Rust for event programs in the current design**: six `targets_compare` tests ignored as
    "waiting on lowering for the new event design".
-8. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
+7. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
    `Board`, `Throttled`, `ExpFilter`.
-9. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
-10. **`Self` (72)**: decided 2026-11-25, not built.
-11. **htmx-demo on the new route.**
+8. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
+9. **`Self` (72)**: decided 2026-11-25, not built.
+10. **htmx-demo on the new route.**
 
 ### Done, to merge
+- **Capitalized HTML elements and `event: Init | …` (154)** — branch `caps-events`: every
+  element and component of `html.graph` capitalized (`Div`, `Li`, `Btn`, …) and every use
+  moved; the collisions resolved (`HtmlRoot`, `HtmlTemplate`, `SvgPath`, `Switch`, the event
+  `InputEvent`, `notebook.graph`'s `SvgImage`; `Span` hides the prelude's); a value says what
+  it takes by narrowing `event` (`event: Init | Toggle | Mark`), the old `events: [K; _]`
+  refused (`E-EVENTS-LIST`), an arm outside the set or a set without `Init` refused
+  (`E-EVENT-KIND`). OPEN_QUESTIONS 154, "Built".
 - **"Visible to Rust", not "exported" (117)** — branch `visible-words`: every error, REPL and
   web panel, book page and reader's comment says "visible to Rust" / "Rust sees"
   (`` `x` is visible to Rust (`x.build.visible: true`), but has no Rust form yet ``);
@@ -70,6 +65,11 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   No silent absence; `or` over `Failure` (147). No field named `of`. No new `.value`.
 
 ### Left over (known gaps, no branch yet)
+- **`kept_agrees`' todos example lost its `page.inner.html` check** (154): compiled again it gives
+  `E-UNSUPPORTED` (the keyed list's `format` is a set of lists) once a row's `events` come from what
+  it takes; the same gap is ignored in `events_agree::page`.
+- **`hovercard.mjs`: two phone checks of a tap on `hall` fail** (seen after 154; not checked against
+  the base).
 - Errors in the library name a line of the joined text, not the file.
 - `x["3"]` read as the number 3 by a rule over numbers; `[-2, 3].counts` does not build.
 - The old built-in `trim`, `int`, `f64` beside the written `trimmed`, `number`.

@@ -37,7 +37,7 @@ fn show(app: &mut App, expr: &str) -> String {
     app.show(expr).unwrap_or_else(|e| panic!("{expr}: {e}"))
 }
 
-/// A browser's event (`html.graph`'s `Click`, `Input`, `Submit`, …) as the host hands it in:
+/// A browser's event (`html.graph`'s `Click`, `InputEvent`, `Submit`, …) as the host hands it in:
 /// to the element `to`, with what was typed.
 fn browser(kind: &str, to: &str, typed: &str) -> String {
     format!("{kind}: {{ to: {to}, target: {{ value: {typed:?}, checked: false }}, time_ms: 0 }}")
@@ -149,9 +149,9 @@ fn events_4_watching_values() {
 #[test]
 fn events_6_a_form_of_three_boxes() {
     let (mut a, _) = start("examples/events/06_rows.graph");
-    handle(&mut a, &browser("Input", "name", "Ann"));
-    handle(&mut a, &browser("Input", "email", "ann@example.org"));
-    handle(&mut a, &browser("Input", "city", "Oslo"));
+    handle(&mut a, &browser("InputEvent", "name", "Ann"));
+    handle(&mut a, &browser("InputEvent", "email", "ann@example.org"));
+    handle(&mut a, &browser("InputEvent", "city", "Oslo"));
     assert_eq!(show(&mut a, "contact.html"), r#""<p>Ann &lt;ann@example.org&gt; lives in Oslo</p>""#);
 }
 
@@ -193,7 +193,7 @@ fn events_8_rates_a_search_that_waits_a_trail_and_groups() {
     // the search box: a `TickRequest` per letter, the clock's `Tick` sends the newest text once
     let mut after = None;
     for t in ["a", "ap"] {
-        let out = a.handle_into("search_box", &format!("Input: {{ target: {{ value: {t:?}, checked: false }}, time_ms: 0 }}")).unwrap();
+        let out = a.handle_into("search_box", &format!("InputEvent: {{ target: {{ value: {t:?}, checked: false }}, time_ms: 0 }}")).unwrap();
         assert_eq!(not_page(&texts(&out)), vec!["TickRequest: { to: clock, ms: 300 }"]);
         after = out.into_iter().find(|s| s.kind() == "TickRequest");
     }
