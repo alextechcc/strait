@@ -343,6 +343,11 @@ impl Ev {
             return Ok(V::Never);
         }
         if !has_entries(sv) {
+            // braces that say nothing, `{}`, have no entry at any key, and no field a key could
+            // have been meant for: `None`, as any key with no entry (OPEN_QUESTIONS 161)
+            if sv.fields().is_empty() && !sv.pieces.iter().any(|p| matches!(p, Piece::Rule(_))) {
+                return Ok(self.none_value());
+            }
             return Err(self.no_entries_error(sv, k, span));
         }
         let b = V::Struct(sv.clone());

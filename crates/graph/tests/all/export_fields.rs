@@ -328,7 +328,7 @@ fn implied_inputs_of_every_shape_agree_with_the_evaluator() {
         });
         let list = samples.iter().map(u16::to_string).collect::<Vec<_>>().join(", ");
         let field = if kind == "circle" { "r" } else { "side" };
-        let map = prices.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join(", ");
+        let map = prices.iter().map(|(k, v)| format!("self[{k:?}]: {v}")).collect::<Vec<_>>().join(", ");
         let src = format!(
             "{SHAPES}\nsamples: [{list}];\nlevel: {level};\nshape: {{ kind: \"{kind}\", {field}: {size} }};\nprices: {{ {map} }};\ncode: \"{code}\";"
         );

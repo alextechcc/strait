@@ -9972,3 +9972,32 @@ language does not state.
 **Recommendation.** (a) for now, the conservative one: nothing is added, and the gap is written
 down (book, "Built, with limits"). Revisit with phase 2, when lists are rebuilt on entries and
 `same` must compare a list's entries anyway: (b) or (c) then has a second user.
+
+## 161. `{}` read at a key: `None`, or "does not build"? (raised building 159 on branch `entries`, 2026-12-03; recommendation (a) taken for now)
+
+**What it is.** 159 decided that a struct that writes no entries has none, and that
+`point["x"]` does not build, its help naming `point.x`: the error catches a field read with
+brackets. A component that is given a map later declares the field as braces that say
+nothing, `db: {}` (the reactive page's `UserProfile`, `db[user_id] or Missing`), and is checked
+before it is given one. Under the rule as written, `db[user_id]` does not build there.
+
+```graph
+UserProfile: Span: { db: {}, user_id: Str, user: db[user_id] or Missing, … };
+```
+
+**Other languages.** TypeScript's `{}` type has no index signature: `db[k]` is an error until
+`db: Record<string, string>`. Python's `{}` is an empty dict and `d.get(k)` is `None`.
+
+**Options.**
+- (a) `{}` (no field, no entry, nothing said) is read at any key as `None`: the error is the
+  help for a field read with brackets, and braces with no field leave nothing to confuse. A
+  map given later replaces it.
+- (b) The rule as written: the field is declared as a set of maps, `db[who for [who, name] in
+  [[Str, Str]; _]]: name` (what a walk of pairs gives). It builds in the evaluator, but the
+  Rust for the reactive page does not yet lower a read of such a field met with a map from Rust
+  (`E-UNSUPPORTED`, "a position that is a set of many positions").
+- (c) A prelude set for "any value with entries", read `None` at every key until given.
+
+**Recommendation.** (a) for now: it keeps the reactive page and its Rust as they were, and
+reads the same as any key with no entry. (b) or (c) once a set of maps is told apart from a
+rule (TODO, "Build 159, phase 2").

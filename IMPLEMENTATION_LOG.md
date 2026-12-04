@@ -10222,3 +10222,50 @@ ignored (7). Browser suites on port 8851: `events`, `todomvc`, `event_examples` 
 `hovercard` passes but its two phone checks of a tap on `hall` (not checked against the base).
 Not run: the full tiers.
 
+
+## 2026-12-03 — Entries and fields, phase 1 (branch `entries`; OPEN_QUESTIONS 159, 155 (b), 160, 161)
+
+Brackets read a value's entries and `.` its fields; the two never meet (159, the designer's
+decisions; the design page "Entries and Fields" where 159 is silent). Merged
+`book-implementation-wip` (caps-events, 07534f0e) part way, before html.graph and the programs.
+
+- **The evaluator** (`book/entries.rs`, new): a struct keeps its entries beside its fields,
+  each under a member name no field has (`["tea"]`, `[3]`; `graph_syntax::book::entry_key`),
+  so memos, copies and meets keep entries as they keep fields; the spelling is bookkeeping and
+  never a name of the language. A rule says which it is about (`RuleV::fields`): `name[k: S]:
+  T`, `self[…]` and walks in a key write entries; `fields[…]` in braces writes fields or a rule
+  over field names (`entries_as_fields`). `x[k]` is `read_entry`: a struct's entry at `k`, its
+  rules', or `None`; a key that is a set or arrives, the entry each names (a `match` in Rust);
+  `E-NO-ENTRIES` for a struct that writes none (help: `point.x`), for a text key on a list
+  (help: `xs.len`). `for` walks entries: a list its members, anything else `[key, value]` pairs
+  in key order (numbers, then texts); a struct with no entries does not build (help:
+  `.fields`), nor a rule over keys that cannot be listed (`E-WALK`). `s.fields` is `V::Fields`,
+  the one member the core gives (CLAUDE.md's exception): read (`field_at`, `None` for a name
+  that may be none of the fields) and walked (`fields_of`), leaving out what `{}` has. Entries
+  print after the fields as `self[key]: v`. An entry written with a literal key whose value
+  reads no name is kept by its key (`Piece::Later`), as a walk keeps them; a walk's key may be
+  any number now (`neg[-2]`). Braces whose walk gives a key two values are `NotUnique` (155
+  (b), built). `{}` read at a key is `None` (161 (a)). `named.rs` (139's read by name) and the
+  evaluator's own `get` (`ProvidedOp::Get`, `map_get`) are gone; maps from Rust read with
+  `map_at` and meet literal maps by their keys.
+- **The prelude**: `get` goes; `Map` (`keys`, `values`, `len`, written in the language);
+  `Closed[shape: {}]` through `shape.fields` and `fields[k: Str]`; `equal_by_fields`,
+  `ordered_by_fields`, `same`, `Union`'s rule, the laws, the postlude's settings and passes,
+  `EventHandler`'s rates and `send`, through `.fields`. `fields` is reserved, so data fields
+  called `fields` are renamed for what they hold: `SyntaxClause.narrows`,
+  `SyntaxStructPattern.field_patterns`, `ToolEntry`/`ToolSymbol.field_defs`, the postlude's
+  `past: { facts } → { kept, steps }` (and the Rust that reads them: `data.rs`, `events.rs`,
+  `graph-web/tools.rs`).
+- **html.graph**: the 36 attribute rules are `X: { fields[k: …]: … }`; an element's fields are
+  walked through `el.fields`; `x_attrs` holds entries (`x_attrs["my-flag"]: "on"`), and
+  `page.rs` (codegen) decodes their keys; `plain_element` writes the shown fields with
+  `fields[…]` in the node's braces.
+- **Programs, tests, book**: every `get`, walk of a record, rule over field names, map written
+  as a record, and `x_attrs` literal moved over (units' `Dims` is built with `fields[…]`); the
+  book's "Reading a field by its name" rewritten, "Members at a key", "Lists", "Walking with
+  for", the library, page and units pages and the limits updated (a subagent, checked against
+  the evaluator); the error corpus has five new entries. Codegen: `plain_field` names an entry
+  by its key (`_0`), the `fields_by_name` and `ordered_map` targets' sources say `p.fields[k]`
+  and `prices[item] or -1` (their Rust is unchanged).
+- **Questions**: 160 (library code over any struct sees fields only; (a) taken), 161 (`{}` read
+  at a key; (a) taken). Not taken: 158 (printing as tables). Phase 2 notes in TODO.

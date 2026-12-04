@@ -4,7 +4,7 @@ The [reactive page case study](README.md) continued: a component that shows a us
 
 ```graph
 UserProfile: Span: {
-    db[who for [who, name] in [[Str, Str]; _]]: name,
+    db:      {},
     user_id: Str,
     user:    db[user_id] or Missing,
     shown:   match user { Missing => user_id, name => name },
@@ -13,9 +13,9 @@ UserProfile: Span: {
 };
 ```
 
-`UserProfile` waits for two values: a database `db`, a map from ids to names (any value the
-pairs of ids and names give, `db[who for [who, name] in [[Str, Str]; _]]: name`), and a
-`user_id`. It is the user's name in a `Span`. The names are `db`'s entries, read with
+`UserProfile` waits for two values: a database `db`, a map from ids to names (`{}` until it is
+given: braces that say nothing have no entry, and no field a key could be meant for, so a read
+of one is `None`), and a `user_id`. It is the user's name in a `Span`. The names are `db`'s entries, read with
 brackets: an id with no entry gives `None`, which `or` makes `Missing` ([Values that may be
 missing, maps and sets](../library/values-that-may-be-missing.md)), and then the id is shown
 instead, marked so.

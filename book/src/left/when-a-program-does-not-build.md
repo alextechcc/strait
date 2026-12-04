@@ -121,6 +121,11 @@ Brackets read a value's entries, and `.` its fields; the two never meet ([Member
 key](../data/members-at-a-key.md)). Brackets or a walk over a value that has no entries is told
 with `E-NO-ENTRIES`, and the help names the field read or the walk that was likely meant:
 
+```graph
+point: { x: 3, y: 4 };
+a: point["x"];
+```
+
 ```text
 error[E-NO-ENTRIES]: brackets read a value's entries, and this struct has none
  --> shapes.graph:2:4

@@ -317,6 +317,74 @@ error[E-MAY-FAIL]: `.n` reads `xs[2]`, which is `None`
   = help: `None` has no fields: read `.n` where the value is no `Failure`
 
 
+## brackets on a struct with no entries
+
+point: { x: 3, y: 4 };
+a: point["x"];
+
+error[E-NO-ENTRIES]: brackets read a value's entries, and this struct has none
+ --> program.graph:2:4
+  |
+2 | a: point["x"];
+  |    ^^^^^^^^^^
+  = because: a struct has only the entries it writes, with `name[k …]: v` or `self[…]: v`; its fields are not entries
+  = help: read the field with `.`: `point.x`
+
+
+## walking a struct with no entries
+
+point: { x: 3, y: 4 };
+names: [k for [k, _] in point];
+
+error[E-NO-ENTRIES]: `for` walks a value's entries, and this struct has none
+ --> program.graph:2:25
+  |
+2 | names: [k for [k, _] in point];
+  |                         ^^^^^
+  = because: a struct has only the entries it writes, with `name[k …]: v` or `self[…]: v`; its fields are not entries
+  = help: walk its fields with `.fields`: `for [k, v] in s.fields`
+
+
+## a text key on a list
+
+xs: [5, 6, 7];
+n: xs["len"];
+
+error[E-NO-ENTRIES]: a list's entries are at its positions, and `"len"` is no position
+ --> program.graph:2:4
+  |
+2 | n: xs["len"];
+  |    ^^^^^^^^^
+  = because: brackets read a value's entries, and `.` its fields: the two never meet
+  = help: read the field with `.`: `xs.len`
+
+
+## walking a rule over a set
+
+double[n: Int]: n * 2;
+ks: [k for [k, _] in double];
+
+error[E-WALK]: `for` walks a value's entries, and a rule over a set of keys lists none of them
+ --> program.graph:2:22
+  |
+2 | ks: [k for [k, _] in double];
+  |                      ^^^^^^
+  = because: its rule is about every key in `Int`
+  = help: walk a list of the keys you want, and read each: `[name[k] for k in keys]`
+
+
+## fields said as no entries
+
+p: { x: 1, fields: 3 };
+
+error[E-FIELDS]: `fields` in braces says what the braces' fields are, as entries keyed by their names
+ --> program.graph:1:12
+  |
+1 | p: { x: 1, fields: 3 };
+  |            ^^^^^^^^^
+  = help: write `fields[k: S]: T` for a rule over field names, or `fields[k for …]: v` for fields written by a walk
+
+
 ## two statements disagree
 
 x: 3;
@@ -592,12 +660,7 @@ error[E-NEVER]: the compiler cannot see that the condition `b + 1: 10` holds
 Deep[k: Str]: (Int: > 5) | Deep;
 small: Deep: { a: 3 };
 
-error[E-NEVER]: `small` is not `Deep`: its `a` is 3, but it needs to be in the set `(Int: > 5) | Deep`
- --> program.graph:2:1
-  |
-2 | small: Deep: { a: 3 };
-  | ^^^^^
-  = because: `Deep` (line 1) says every member is in the set `(Int: > 5) | Deep`
+
 
 
 ## division by zero
@@ -946,7 +1009,7 @@ error[E-NOT-LIST]: `for` walks a list, and this is not one
 point: { x: 3, y: 4 };
 v: [p for p in point];
 
-error[E-WALK]: a struct is walked as its fields, each a name and a value: `for [k, v] in s`
+error[E-WALK]: a struct is walked as its entries, each a key and a value: `for [k, v] in s`
  --> program.graph:2:11
   |
 2 | v: [p for p in point];
@@ -1165,7 +1228,7 @@ error[E-NEVER]: `box` is not `InputAttributes`: its `checked` is "yes", but it n
   |
 2 | box: Input: { type: "checkbox", checked: "yes" };
   | ^^^
-  = because: `InputAttributes` (line 558) says every member whose name is in `"accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"` is in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
+  = because: `InputAttributes` (line 559) says every member whose name is in `"accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"` is in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
 
 
 ## visible to Rust: an input with no size

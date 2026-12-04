@@ -1,7 +1,7 @@
-//! A field read by its name (book: Data structures, "Reading a field by its name") in the
-//! Rust `graph!` writes: a name known when compiling is the field, a name chosen as the
-//! program runs a `match` on the text, fields chosen by a walk a plain struct; and the same
-//! answers as the evaluator. The hand-written target is
+//! A field read by a name worked out, `p.fields[k]` (book: Data structures, "Reading a field by
+//! its name"), in the Rust `graph!` writes: a name known when compiling is the field, a name
+//! chosen as the program runs a `match` on the text, fields written by a walk a plain struct;
+//! and the same answers as the evaluator. The hand-written target is
 //! `crates/graph-codegen/tests/targets/fields_by_name.rs`.
 
 use crate::book_support as book_support;
@@ -21,9 +21,9 @@ const PICK: &str = r#"
     pick: {
         k: "x" | "y" | "z",
         p: Point,
-        v: p[k],
-        w: p["y"],
-        flat[n for n in in ["x", "z"]]: p[n],
+        v: p.fields[k],
+        w: p.fields["y"],
+        flat: { fields[n for n in ["x", "z"]]: p.fields[n] },
         prices: Prices,
         item: Str,
         price: prices[item] or -1,
@@ -37,9 +37,9 @@ mod pick {
         pick: {
             k: "x" | "y" | "z",
             p: Point,
-            v: p[k],
-            w: p["y"],
-            flat[n for n in in ["x", "z"]]: p[n],
+            v: p.fields[k],
+            w: p.fields["y"],
+            flat: { fields[n for n in ["x", "z"]]: p.fields[n] },
             prices: Prices,
             item: Str,
             price: prices[item] or -1,
@@ -117,7 +117,8 @@ fn a_struct_whose_names_are_numbers_is_read_by_them() {
         let s = Say::new(SayInputs { k: K::new(k).unwrap() });
         let want = value(&format!("{NUMBERED} v: words[{k}];"), "v");
         assert_eq!(format!("{:?}", s.word()), want, "{k}");
-        assert_eq!(s.got(), &SayGot::Value(want.trim_matches('"').to_string()));
+        // (`words[k]` with `k` one of its keys has no `None`: `or Missing` leaves the word)
+        assert_eq!(format!("{:?}", s.got()), want, "{k}");
         assert_eq!([s.all()._0, s.all()._1, s.all()._2], ["zero", "one", "two"]);
     }
 }

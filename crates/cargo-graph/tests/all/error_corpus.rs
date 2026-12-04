@@ -66,7 +66,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("top-level condition false", "limit: 10;\nused: 12;\nused <= limit: true;\n"),
     ("condition on a path leaves nothing", "Rect: { w: Int32, h: Int32, area: w * h };\nr: Rect: { w: 3, h: 4 };\nr.area: 13;\n"),
     ("condition that cannot be seen to hold", "b: Int32;\nb + 1: 10;\n"),
-    ("a rule refuses a field", "Deep[k: Str]: (Int: > 5) | Deep;\nsmall: Deep: { a: 3 };\n"),
+    ("a rule refuses a field", "Deep: { fields[k: Str]: (Int: > 5) | Deep };\nsmall: Deep: { a: 3 };\n"),
     ("division by zero", "a: 5 / 0;\n"),
     ("result outside Int32", "a: Int32: 2000000000;\nb: Int32: a + a;\n"),
     ("pattern that does not fit", "limit: 10;\n[limit, x]: [11, 2];\n"),

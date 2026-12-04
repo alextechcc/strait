@@ -393,7 +393,7 @@ mod scenarios {
                 Shape::Circle(c) => format!("Circle: {{ r: {} }}", graph_std::text::repr_f64(c.r)),
                 Shape::Square(s) => format!("Square: {{ side: {} }}", graph_std::text::repr_f64(s.side)),
             };
-            let prices: Vec<String> = self.prices.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+            let prices: Vec<String> = self.prices.iter().map(|(k, v)| format!("self[{k:?}]: {v}")).collect();
             let items: Vec<String> = self.items.iter().map(|(n, q)| format!("{{ name: {n:?}, qty: {q} }}")).collect();
             format!(
                 "number: {};\ncode: {:?};\nnote: {note};\nsize: {size};\nshape: {shape};\nprices: {{ {} }};\nrush: {};\nitems: [{}];\n",

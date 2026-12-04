@@ -262,9 +262,9 @@ fn errors_reach_the_user_as_compile_errors() {
 /// now a map made with a walk after its name (section 7), `.keys`, a range, a part of a list,
 /// and `get` (section 10). `dissoc` has no counterpart in the book.
 const SUMMARY: &str = "summary: { prices: { apple: Int32, pear: Int32 }, n: UInt8, extra: Str,
-    doubled[k for [k, p] in prices]: p * 2,
+    doubled[k for [k, p] in prices.fields]: p * 2,
     total:   [v for [_, v] in doubled].sum,
-    names:   [k for [k, _] in prices],
+    names:   [k for [k, _] in prices.fields],
 };";
 
 #[test]

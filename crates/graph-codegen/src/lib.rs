@@ -11459,6 +11459,16 @@ fn plain_ty(t: &graph_compiler::book::lower::PlainTy) -> TokenStream {
 /// The Rust name of a plain type's field: in snake case (`a` for `A`) unless another field
 /// of the type has that name.
 fn plain_field(fields: &[(String, graph_compiler::book::lower::PlainTy)], f: &str) -> Ident {
+    // an entry kept in a plain type, `["u1"]` or `[0]` (OPEN_QUESTIONS 159), is named by its
+    // key as a field of that name would be
+    let key;
+    let f = match graph_syntax::book::entry_key(f) {
+        Some(graph_syntax::book::EntryKey::Text(t)) | Some(graph_syntax::book::EntryKey::Number(t)) => {
+            key = t.to_string();
+            key.as_str()
+        }
+        None => f,
+    };
     // a name that is a number (`s[i for [i, n] in pairs]: n`) is not a Rust name: `_0`,
     // with more `_` while another field has that name
     if f.chars().all(|c| c.is_ascii_digit()) && !f.is_empty() {

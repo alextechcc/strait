@@ -354,7 +354,8 @@ postlude: {
     switch: {
         name: Str,
         said: match "passes" is in [k for [k, _] in main.fields] {
-            true  => main.passes.fields[name] or Missing,
+            // (a `match`, not `or`: a switch may be `false`, which `or` reads as a Bool)
+            true  => match main.passes.fields[name] { None => Missing, x => x },
             false => Missing,
         },
         on: match [said, postlude.mode] {

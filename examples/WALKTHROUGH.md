@@ -1185,7 +1185,7 @@ out again; the heading is not.
 The larger page has one idea of its own: **give something once, and pass the result down.**
 
 ```
-UserProfile: Component: { db[who for [who, name] in [[Str, Str]; _]]: name, user_id: Str,
+UserProfile: Component: { db: {}, user_id: Str,
     user:  db[user_id] or Missing,
     shown: match user { Missing => user_id, name => name },
     …

@@ -56,7 +56,7 @@ fn a_map_from_enumerated_names() {
     shows(
         "names: [\"bo\", \"ann\"];\nplace[name for [i, name] in names.enumerated]: i;",
         "place",
-        "{ ann: 1, bo: 0 }",
+        "{ self[\"ann\"]: 1, self[\"bo\"]: 0 }",
     );
 }
 

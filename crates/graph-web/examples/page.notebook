@@ -54,7 +54,7 @@ include "../../graph-html/html.graph";
 
 /// A user's name, by id, from `db`.
 UserProfile: Span: {
-    db[who for [who, name] in [[Str, Str]; _]]: name,
+    db:      {},
     user_id: Str,
     user:    db[user_id] or Missing,
     shown:   match user { Missing => user_id, name => name },
