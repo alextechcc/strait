@@ -657,10 +657,15 @@ error[E-NEVER]: the compiler cannot see that the condition `b + 1: 10` holds
 
 ## a rule refuses a field
 
-Deep[k: Str]: (Int: > 5) | Deep;
+Deep: { fields[k: Str]: (Int: > 5) | Deep };
 small: Deep: { a: 3 };
 
-
+error[E-NEVER]: `small` is not `Deep`: its `a` is 3, but it needs to be in the set `(Int: > 5) | Deep`
+ --> program.graph:2:1
+  |
+2 | small: Deep: { a: 3 };
+  | ^^^^^
+  = because: `Deep` (line 1) says every member is in the set `(Int: > 5) | Deep`
 
 
 ## division by zero
