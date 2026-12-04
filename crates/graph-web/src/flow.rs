@@ -486,8 +486,8 @@ fn text_hash(t: &str) -> u64 {
     h.finish()
 }
 
-/// The `flow` job. `src` is the program; `exported` the program with the `export` lines its
-/// runner adds (the structs Rust runs); `given` the values given so far
+/// The `flow` job. `src` is the program; `exported` the program with the `build.visible` lines
+/// its runner adds (the structs Rust runs); `given` the values given so far
 /// (`[[path, value, kind]]`, `kind` `"ui"` for a value in its editor's JSON form, else a
 /// value written in the language); `cells` the notebook's cells, to say which declares each
 /// input.
@@ -616,7 +616,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
         values.extend(these);
     }
     let input_names: Vec<String> = inputs.iter().map(|(n, ..)| n.clone()).collect();
-    // what the program exports, in its order, each with the fields it lists (the Application
+    // the structs Rust sees, in the program's order, each with the fields it lists (the Application
     // tab is these, whether or not Rust can run them yet)
     let mut exports: Vec<Value> = Vec::new();
     if let Ok(prog) = ast::parse_program_str(src) {

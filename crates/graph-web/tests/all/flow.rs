@@ -242,7 +242,7 @@ fn the_flow_names_what_the_program_exports() {
     let f = flow(&app, &mut sid, json!([]));
     // its inputs: those it lists (`m`), and those its fields read (`n`, through `foo.a`)
     assert_eq!(f["exports"], json!([{ "name": "Out", "fields": ["a", "b", "m"], "inputs": ["n", "m"] }]), "{}", f["exports"]);
-    // a program with no `export` line exports nothing
+    // a program with no `build.visible` line: Rust sees nothing
     let mut sid = notebook(&app, "n: Int32;\nq: { n, twice: n * 2 };\n");
     let f = flow(&app, &mut sid, json!([]));
     assert_eq!(f["exports"], json!([]), "{}", f["exports"]);
@@ -446,8 +446,8 @@ fn a_list_with_a_repeat_is_refused_with_its_condition() {
 }
 
 /// The notebook of `tests/browser/events.mjs`: a counter and a to-do list on a page, things on
-/// `EventHandler`s, no list of events written: the pane offers `Clicked` and `Add`, each into
-/// the thing that hears it first.
+/// `EventHandler`s that take the browser's events, no list of events written by the page: the
+/// pane offers `Click` and `Submit`, each into the thing that hears it first.
 #[test]
 fn a_page_of_things_offers_the_kinds_its_things_hear() {
     let app = app();
@@ -455,39 +455,35 @@ fn a_page_of_things_offers_the_kinds_its_things_hear() {
     let f = flow(&app, &mut sid, json!([]));
     let kinds = f["events"]["kinds"].as_array().unwrap_or_else(|| panic!("{f}"));
     let kind = |n: &str| kinds.iter().find(|k| k["name"] == n).unwrap_or_else(|| panic!("no kind {n}: {}", f["events"]));
-    assert_eq!((kind("Clicked")["inside"].as_bool(), kind("Add")["inside"].as_bool()), (Some(false), Some(false)), "{}", f["events"]);
-    assert_eq!((kind("Clicked")["start"]["to"].as_str(), kind("Add")["start"]["to"].as_str()), (Some("counter"), Some("todos")), "{}", f["events"]);
+    assert_eq!((kind("Click")["start"]["to"].as_str(), kind("Submit")["start"]["to"].as_str()), (Some("counter"), Some("todos")), "{}", f["events"]);
 }
 
 const PAGE_OF_THINGS: &str = r#"include "html.graph";
 
-Clicked: { id };
-Counter: EventHandler: Component: {
-    count:   match event { Init => 0, Clicked => state.count + 1 },
-    view:    button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
+Counter: EventHandler: button: {
+    events: [Click; _],
+    count:  events.len,
+    class:  "count",
+    inner:  f"{count} clicks",
 };
 counter: Counter: { id };
 
-Add:    { id, value: Str };
-Delete: { id };
-Row: EventHandler: Component: {
-    title:   Str,
-    deleted: match event { Init => false, Delete => true },
-    view:    li: { on_removed: FadeOut: { ms: 400 }, body: [
-        span: { body: title },
-        input: { class: "note" },
-        button: { class: "del", onclick: Delete, body: "x" },
-    ] },
+Row: li: {
+    words:      Str,
+    del:        button: EventHandler: { id, events: [Click; _], class: "del", inner: "x" },
+    deleted:    del.events.len > 0,
+    on_removed: FadeOut: { ms: 400 },
+    inner:      [span: { inner: words }, input: { class: "note" }, del],
 };
-Todos: EventHandler: Component: {
-    events: [Add; _],
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in events.reversed] },
+Todos: EventHandler: div: {
+    events: [Submit; _],
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], words: added.target.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
-    view: div: { body: [
-        form: { onsubmit: Add, body: input: { name: "title", id: "title" } },
-        ul: { id: "rows", body: keyed_rows: { rows: kept } },
-    ] },
+    inner: [
+        form: { inner: input: { name: "title", id: "title" } },
+        ul: { id: "rows", inner: keyed_rows: { rows: kept } },
+    ],
 };
 todos: Todos: { id };
 
-page: BrowserPage: { id, view: div: { body: [counter, todos] } };"#;
+page: BrowserPage: { id, inner: [counter, todos] };"#;

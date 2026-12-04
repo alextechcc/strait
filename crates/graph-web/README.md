@@ -51,17 +51,17 @@ the cells; the **Rust · Graph** panel (beside the notebook: the Rust above, the
 below, a divider between them that is dragged or moved with the arrow keys and kept; on a
 phone a Rust | Graph switch) shows the name's Rust and centres it in the graph, lighting
 what it reads and what reads it and dimming the rest, without a new layout. Esc clears it;
-with nothing selected the Rust is the whole expansion. A program that exports nothing is
-shown as if it exported each of its names that has a Rust form, a comment first saying so
-and naming each name that has none with the compiler's reason
-(`graph_repl::repl::rust_as_exported`). When what the program exports has no Rust form
+with nothing selected the Rust is the whole expansion. A program Rust sees nothing of (no
+`name.build.visible: true;`) is shown as if each of its names that has a Rust form were
+visible, a comment first saying so and naming each name that has none with the compiler's
+reason (`graph_repl::repl::rust_as_if_visible`). When a name Rust sees has no Rust form
 (the lowering refuses a construct it does not build yet), both panes say so with the
 compiler's message (Rust: Impls says it once: its runner section is left out then; the
 Application tab's link says "no Rust yet"): the values the notebook shows are then the
 evaluator's.
 
 **View Rust implementation** (`/api/rust_for?name=…`): the Rust `graph!` writes for one name
-as if the program exported it (the program with `name.build.visible: true;` added, through the same code
+as if the program made it visible (the program with `name.build.visible: true;` added, through the same code
 generator as `cargo graph expand`): the items about it (its struct, its `impl`s, its
 `Inputs`/`Outputs`) and every item of the expansion they name, followed in turn; or the
 compiler's reason it has no Rust form. A crumb goes to the whole expansion with its items
@@ -269,7 +269,7 @@ nothing reads `step`, and so are TodoMVC's `Id`, `Filter`, `Theme` and `Message`
 is kept in the browser
 (`graph.flow.inputs`, by path, with the set it was given for). Every editor of it is a view
 of that value: the **control at the cell that declares it** (under the cell's code), and its
-row in the **Application** tab (when an export lists it). Editing one sets the others (not the one being written in). A cell
+row in the **Application** tab (when a struct Rust sees lists it). Editing one sets the others (not the one being written in). A cell
 that only reads an input has a small read-only chip (`id = 7`) that goes to its control.
 
 **An editor cannot give a value outside the set.** Each editor is drawn from the input's
@@ -286,18 +286,18 @@ last good value stays in use. A refusal is painted on every view of the input, a
 matching a pattern) is not given until a value of it is typed.
 
 **The strip and the Application tab.** At the top of the notebook a one-line strip says
-what the program exports and how many inputs it has ("Thermostat · 3 inputs", "Sensor ·
-steps · step 11 · 4 inputs", "exports nothing · 1 input"), and whether its Rust does not
+the names Rust sees and how many inputs the program has ("Thermostat · 3 inputs", "Sensor ·
+steps · step 11 · 4 inputs", "Rust sees nothing · 1 input"), and whether its Rust does not
 build; **Application ↗** opens the tab (closed at first; the Panels menu opens it too).
 
-The tab is the program's exports (`flow` gives them, `exports`: each name Rust sees,
+The tab is the structs Rust sees (`flow` gives them, as `exports`: each name Rust sees,
 the fields it lists and the inputs it reads), one section each, named as in the program (`Thermostat: { … };
-Thermostat.build.visible: true;` is a section "Thermostat"). No export: the tab says how to make one (`App.build.visible: true;` after `App:
+Thermostat.build.visible: true;` is a section "Thermostat"). When Rust sees nothing, the tab says how to make a struct visible (`App.build.visible: true;` after `App:
 { n, total: … };`).
 
-- **Inputs:** exactly the export's inputs: its own fields nothing decides and the inputs of
-  the program its fields read (as lowering says them, the struct's inputs; for an export
-  with no Rust form yet, `exports[].inputs`: the inputs of the program its steps read), in
+- **Inputs:** exactly the visible struct's inputs: its own fields nothing decides and the inputs of
+  the program its fields read (as lowering says them, the struct's inputs; for a visible
+  struct with no Rust form yet, `exports[].inputs`: the inputs of the program its steps read), in
   the program's order. The inputs and the outputs are one form: a column of names, as wide
   as the longest name, and right beside each name its control or its value (a narrow pane:
   under it). An input's name is a button that goes to its control at its cell, with its
@@ -305,7 +305,7 @@ Thermostat.build.visible: true;` is a section "Thermostat"). No export: the tab 
   one store, so the two stay in step. A kept input (Steps, Messages) is marked "↺ kept"
   after its control, explained in its tooltip; after the first step it is read-only and
   says what it is now, there too. A cell's controls are laid out the same way.
-- **Outputs:** the fields the export lists that are worked out (a kept field given back is
+- **Outputs:** the fields the visible struct lists that are worked out (a kept field given back is
   its input's row). Each is shown as a cell shows a value, with the same code (`drawResult`,
   `outputViews`, `graphOutputs.renderers`) and its tab bar (Pretty/Compact, Page/Source/
   Graph, …); an `Html` is the live page (a page on events is clicked in its cell: the
@@ -324,12 +324,12 @@ Thermostat.build.visible: true;` is a section "Thermostat"). No export: the tab 
   step 11").
 - **What the runner takes besides** (shown only when there is something): a parameter of
   the Rust that runs the program that is no input of the program (a Custom cell's own; a
-  field of a struct the runner runs for a program that exports nothing, as the room's
+  field of a struct the runner runs for a program Rust sees nothing of, as the room's
   `wide.h`) is a row of its own, "The runner also takes", labelled whose it is. A struct's
   field that is an input of the program (`page.name` of the plain page, `page: { name, … }`,
   is `name`; `flow::input_at` follows it) is that input: `structs[].inputs[].input` says
   which, and the parameter `run` takes for it is given that input's value (`paramInput`).
-- **What a run gave**, under the exports and outside the Rust: a refusal at a door, a panic,
+- **What a run gave**, under the structs Rust sees and outside the Rust: a refusal at a door, a panic,
   what it keeps (`state`), the cells a run filled, what it printed. Where the last run of
   the Rust gave an output another plain value (a number, a text, a truth value, a tag) than
   the notebook's answer with the same values, the output says so under its value ("the Rust
@@ -343,13 +343,13 @@ Thermostat.build.visible: true;` is a section "Thermostat"). No export: the tab 
   Rust**, and, when the generated Rust a Custom one was made from changed, the change and
   **Take the generated one**. Picking a kind (in the Application tab's top bar) puts a
   Custom cell aside, to restore. A page on events whose runner is not generated yet says so
-  there, in one line. When it does not build, the export's header says "doesn't build: …"
+  there, in one line. When it does not build, the visible struct's header says "doesn't build: …"
   (one line; "no Rust form yet: …" when the compiler cannot write it yet).
 
 **How long it takes.** `/api/flow` is asked on every edit; it is one worker job
 (`flow_job`) that compiles each program text once (the program alone, with the values
 given, with the other inputs given for a set said with them), asks every probe of a widget
-(`(widget) is (set)`) of one base in one program, and lowers the exported program for the
+(`(widget) is (set)`) of one base in one program, and lowers the program with its `build.visible` lines for the
 structs Rust runs. What stays while the program does (the structs Rust runs, what each
 output reads, the probes answered) comes back as `known`, which the server keeps and gives
 the next job of the same program: an edit of a value costs about one compile (TodoMVC
@@ -376,7 +376,7 @@ Step, ×10, every so many ms ▸/❚❚, the last 20 steps in a table, Reset; a 
 where it starts until the first step, then read-only, showing what it is now. **Messages**
 (a struct in the prelude's `run.update`): a composer for the message (its variant, then its
 fields), Send, Undo, the messages sent with replay to here (reset, then each again),
-Reset; the model is the export's output `now`; a runner built again is given its model back
+Reset; the model is the visible struct's output `now`; a runner built again is given its model back
 (`restore`).
 
 ## The runner cell
@@ -401,9 +401,9 @@ prints is its log ("what the run printed"), never taken for its answer. **reset 
 **What it can name.** `use notebook::*;` brings what the cells make visible (book, "Rust"): the
 Rust `graph!` writes for them, with `Interface` derived for the types a caller writes
 values of (every `…Inputs` and `…Outputs`, the enums and tags:
-`graph_codegen::interface`). A program that exports nothing gets a `build.visible` line for each
-of its names that is a struct Rust runs; the cell's header says which ("exported for it:
-`thermo.build.visible: true;`"). Hovering the header says why a struct has no Rust form yet.
+`graph_codegen::interface`). A program Rust sees nothing of gets a `build.visible` line for each
+of its names that is a struct Rust runs; the cell's header says which
+(`thermo.build.visible: true;`). Hovering the header says why a struct has no Rust form yet.
 
 **The generated cell.** A notebook that has not written the cell has one generated from
 its program (`graph_repl::runner`): `run` takes one parameter for each input of the structs

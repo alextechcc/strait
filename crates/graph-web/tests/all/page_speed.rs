@@ -86,7 +86,7 @@ mod slow {
         let mut given_cells = cells.clone();
         given_cells.push(json!({
             "id": "ask",
-            "code": format!("users: {users};\ncomments: {comments};\nselected: \"u1\";\npage.view"),
+            "code": format!("users: {users};\ncomments: {comments};\nselected: \"u1\";\npage.shown"),
         }));
         let body = format!("cells={}", enc(&Value::Array(given_cells).to_string()));
         let (r, took) = req(&app, &mut None, "POST", "/api/notebook", &body);
@@ -139,7 +139,7 @@ mod slow {
         assert!(r.get("error").is_none(), "{r}");
         let rust = r["rust"].as_str().unwrap();
         assert!(
-            rust.contains("pub struct Page") || rust.contains("`Page` is exported, but has no Rust form yet"),
+            rust.contains("pub struct Page") || rust.contains("`Page` is visible to Rust (`Page.build.visible: true`), but has no Rust form yet"),
             "{r}"
         );
         assert!(took < budget, "the Rust pane took {took:?}");

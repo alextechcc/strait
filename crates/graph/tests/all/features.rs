@@ -241,11 +241,11 @@ fn errors_reach_the_user_as_compile_errors() {
     // are given (rule 4), and `new` returns a `Result`
     let out = expand("f: { a: Int32, b: Int32, value: Int32: a + b };\nf.build.visible: true;");
     assert!(out.contains("Result < Self , Refusal >"), "{out}");
-    // an `Int` with no size the compiler can show has no Rust form: `f` is exported by its
-    // own line, so that is an error, not a note (section 12)
+    // an `Int` with no size the compiler can show has no Rust form: `f` is visible to Rust by
+    // its own line, so that is an error, not a note (section 12)
     let out = expand("f: { x: Int32, value: x * x * x * x * x };\nf.build.visible: true;");
     assert!(
-        out.contains("compile_error") && out.contains("E-UNBOUNDED: `f` is exported"),
+        out.contains("compile_error") && out.contains("E-UNBOUNDED: `f` is visible to Rust"),
         "{out}"
     );
     // a program that does not build is a compile error

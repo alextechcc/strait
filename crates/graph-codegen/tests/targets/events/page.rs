@@ -30,7 +30,7 @@
 //!   `step_to` names it.
 //! - **The rows (R1–R4)**: `todos.rows` is made one row per `Enter`, keyed by how many came
 //!   before it (`for [n, k] in title_box.events.reversed.enumerated`): a `BTreeMap<u64,
-//!   Row>`, the next key a `u64` count. A row is its title and `done`, a flipped `bool` (a
+//!   Row>`, the next key a `u64` count. A row is its words and `done`, a flipped `bool` (a
 //!   count read only as whether it is odd); `deleted` (`remove.events.len > 0`, a count read
 //!   only as whether it is above 0) is a flag that never goes back, read only by the walk of
 //!   the row and by `kept`'s test, which keeps the rows it is not set on: a row is dropped once
@@ -55,7 +55,7 @@ use std::collections::BTreeMap;
 /// The program this is the target of (`crates/graph/tests/programs/events/page.graph`).
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-Counter: { plus: button: EventHandler: { id, events: [Click; _], body: f"{count}" }, count: plus.events.len };
+Counter: { plus: button: EventHandler: { id, events: [Click; _], inner: f"{count}" }, count: plus.events.len };
 counter: Counter: { id };
 
 Milestone: { id, count: Int };
@@ -64,21 +64,21 @@ ten: EventHandler: { id,
     send: match event { Changed: { watched: counter.count >= 10, new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
 title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
-Row: {
-    title:    Str,
+Row: li: {
+    words:    Str,
     done_box: input: EventHandler: { id, type: "checkbox", checked: done, events: [Change; _] },
-    remove:   button: EventHandler: { id, events: [Click; _], body: "×" },
+    remove:   button: EventHandler: { id, events: [Click; _], inner: "×" },
     done:     done_box.events.len % 2 == 1,
     deleted:  remove.events.len > 0,
-    view:     li: { body: [done_box, title, remove] },
+    inner:    [done_box, words, remove],
 };
-todos: {
-    rows:  OrderedMap: { pairs: [[n, Row: { id: id[n], title: k.target.value }] for [n, k] in title_box.events.reversed.enumerated] },
+todos: ul: {
+    rows:  OrderedMap: { pairs: [[n, Row: { id: id[n], words: k.target.value }] for [n, k] in title_box.events.reversed.enumerated] },
     kept:  OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
-    view:  ul: { body: keyed_rows: { rows: kept } },
+    inner: keyed_rows: { rows: kept },
 };
 
-page: BrowserPage: { id, view: div: { body: [counter.plus, title_box, todos.view] } };
+page: BrowserPage: { id, inner: div: { inner: [counter.plus, title_box, todos] } };
 "#;
 
 /// `connected` (`html.graph`'s list of the browsers that open the page), along a path.
@@ -150,7 +150,7 @@ impl<F: FnMut(Out)> Outputs for F {
 /// A row that can still be shown.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Row {
-    pub title: String,
+    pub words: String,
     pub done: bool,
 }
 
@@ -170,7 +170,7 @@ fn row_html(k: u64, row: &Row) -> String {
     format!(
         "<li data-key=\"{k}\"><input{} data-at=\"todos.rows.{k}.done_box\" type=\"checkbox\">{}<button data-at=\"todos.rows.{k}.remove\">×</button></li>",
         if row.done { " checked" } else { "" },
-        Escaped(&row.title)
+        Escaped(&row.words)
     )
 }
 
@@ -203,7 +203,7 @@ impl App {
             In::TitleBox(k) => {
                 if k.key == "Enter" {
                     let n = self.todos_rows_made;
-                    self.todos_rows.insert(n, Row { title: k.target.value, done: false });
+                    self.todos_rows.insert(n, Row { words: k.target.value, done: false });
                     self.todos_rows_made += 1;
                     // the newest key is the greatest: the row goes in after every row there
                     let mut at = TODOS_ROWS.to_vec();
@@ -357,7 +357,7 @@ mod scenarios {
         let mut app = App::new();
         let (at, e) = reported(listen, r#"{"at":["title_box"],"type":"KeyDown","fields":{"key":"Enter","target.value":"tea"}}"#).unwrap();
         sent(&mut app, &at, e);
-        assert_eq!(app.todos_rows[&0].title, "tea");
+        assert_eq!(app.todos_rows[&0].words, "tea");
         let (at, e) = reported(listen, r#"{"at":["todos","rows",0,"done_box"],"type":"Change","fields":{}}"#).unwrap();
         sent(&mut app, &at, e);
         assert!(app.todos_rows[&0].done);

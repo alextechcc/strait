@@ -44,7 +44,7 @@ parse_port: {
 //! ## Try it in the Application tab
 //!
 //! `port_text` is left as any text, so its value comes from the editable input control.
-//! `PortParser` exports the raw result: a number or an error with its payload. Try `8080`,
+//! `PortParser` gives Rust the raw result: a number or an error with its payload. Try `8080`,
 //! empty text, `hello`, `70000`, and `-1`. The fixed examples below are separate checks;
 //! they do not bind this input.
 

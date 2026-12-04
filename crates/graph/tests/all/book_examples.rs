@@ -1151,7 +1151,7 @@ fn s10_a_map_with_known_fields() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set"]
+#[ignore = "`wrap` is not in the library (book: limits/waiting-on-an-open-question.md): question 1 gave its `into` (`== Int32`), but its form as a member read or a rule (question 139, no `.value`) is not decided (TODO, \"wrap and saturate\")"]
 fn s10_wrap() {
     shows(
         "sum32: (wrap: { n: 2000000000 + 2000000000, into: Int32 }).value;",
@@ -1340,7 +1340,7 @@ fn s12_scale() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #11: counter's `total` is an `Int`, and whether `clicks` is reset after each settle"]
+#[ignore = "`wrap` is not in the library (as `s10_wrap`), and OPEN_QUESTIONS 11: counter's `total` is an `Int`, and whether `clicks` is reset after each settle"]
 fn s12_counter() {
     let code = expand(
         "counter: {
@@ -1854,11 +1854,30 @@ fn the_state_chapters_page_runs() {
         Ok((a, out)) => (a, out.iter().map(|s| s.to_string()).collect::<Vec<_>>()),
         Err(e) => panic!("{e}\n{src}"),
     };
-    // the page: sent whole at the start, then one `TextChange` for a click
-    assert!(first.iter().any(|s| s.contains("Insertion") && s.contains("0 clicks")), "{first:?}");
-    let click: Vec<String> = a.handle("Clicked: { to: clicks }").unwrap().iter().map(|s| s.to_string()).collect();
+    // the page: sent whole at the start (the heading, then the button with its address), then
+    // one `TextChange` for a click the button takes itself
+    assert!(first.iter().any(|s| s.contains("Insertion") && s.contains("<h1>Clicks</h1>") && s.contains("address: clicks")), "{first:?}");
+    assert_eq!(a.show("clicks.html").unwrap(), "\"<button hears>0 clicks</button>\"");
+    let click: Vec<String> = a
+        .handle("Click: { to: clicks, target: { value: \"\", checked: false }, time_ms: 0 }")
+        .unwrap()
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     assert!(click.len() == 1 && click[0].contains("TextChange") && click[0].contains("\"1 clicks\""), "{click:?}");
-    // (a keyed list on the page waits for its watch: TODO.md, "The page on the new runtime, left")
+    // a row: its box and its × each send an event with no `to`, which goes to the row around
+    // them; the box's `checked` is one `AttributeChange`
+    let click = "target: { value: \"\", checked: false }, time_ms: 0";
+    a.handle("Add: { to: todos, title: \"milk\" }").unwrap();
+    let k = a.show("todos.rows.keys[0]").unwrap();
+    let ticked: Vec<String> = a.handle(&format!("Click: {{ to: todos.rows.at[{k}].box, {click} }}")).unwrap().iter().map(|s| s.to_string()).collect();
+    assert!(ticked.len() == 1 && ticked[0].contains("AttributeChange") && ticked[0].contains("\"checked\""), "{ticked:?}");
+    assert_eq!(a.show(&format!("todos.rows.at[{k}].done")).unwrap(), "true");
+    a.handle(&format!("Click: {{ to: todos.rows.at[{k}].remove, {click} }}")).unwrap();
+    assert_eq!(a.show("todos.kept.keys").unwrap(), "[]");
+    // what is typed into a plain box goes to the value around it that takes `Input`
+    a.handle("Input: { to: greeting, target: { value: \"Ann\", checked: false }, time_ms: 0 }").unwrap();
+    assert_eq!(a.show("greeting.typed").unwrap(), "\"Ann\"");
 }
 
 #[test]
@@ -1887,7 +1906,7 @@ fn s14_the_sensor_is_the_example_and_builds() {
     let pages = chapter("sensor");
     let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
     files_are_blocks(&pages, &[include_str!("../../examples/sensor/sensor.graph")]);
-    // through the Rust boundary, which reads its `export` lines as `graph!` does
+    // through the Rust boundary, which reads its `build.visible` lines as `graph!` does
     if let Err(d) =
         graph_compiler::Source::text("include \"examples/sensor/sensor.graph\";").lower()
     {
@@ -1909,7 +1928,7 @@ fn s15_the_reactive_page_is_the_example_and_builds() {
             graph_compiler::book::library::LIBRARY_SOURCE,
         ],
     );
-    // through the Rust boundary, which reads its `export` lines as `graph!` does
+    // through the Rust boundary, which reads its `build.visible` lines as `graph!` does
     if let Err(d) =
         graph_compiler::Source::text("include \"examples/reactive_page/page.graph\";").lower()
     {
@@ -1927,7 +1946,7 @@ fn expand(src: &str) -> String {
 
 #[test]
 fn s12_extern_store() {
-    // `export Reading = crate::Reading;` with a store of the user's own is in book_rust.rs;
+    // `Reading.build.rust: "crate::Reading";` with a store of the user's own is in book_rust.rs;
     // here the definition alone gets a generated store
     let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };\nReading.build.visible: true;");
     assert!(code.contains("pub struct Reading"), "{code}");

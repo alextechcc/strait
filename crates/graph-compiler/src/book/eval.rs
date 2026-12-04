@@ -2488,7 +2488,7 @@ impl Ev {
             }
             "len" | "length" | "size" => Some("the length of a list or a text is its field `len`: `xs.len`"),
             "print" | "println" | "echo" | "log" => {
-                Some("nothing is printed: a program says what its names are, and Rust reads what it exports (section 12)")
+                Some("nothing is printed: a program says what its names are, and Rust reads the names it sees (`name.build.visible: true;`, section 12)")
             }
             "filter" | "fold" | "reduce" | "foldl" | "foldr" => {
                 Some("changing and choosing members is `for` (section 7), and carrying a value along a list is a list that mentions itself (section 8)")

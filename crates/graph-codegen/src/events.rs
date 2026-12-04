@@ -47,7 +47,7 @@ use graph_syntax::book as ast;
 use proc_macro2::{Delimiter, Group, Ident, Literal, Span, TokenStream, TokenTree};
 use quote::{format_ident, quote};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 mod lists;
@@ -5277,6 +5277,28 @@ impl<'a> L<'a> {
     /// An event goes into input `i`: what is kept of it is updated, then each `EventMapping` over it
     /// sends (the program just after the event).
     fn deliver(&self, i: usize, ev: V<'a>, code: &mut Vec<TokenStream>) -> R<()> {
+        // an event into a topic the rows step over is handled in a walk that changes every row:
+        // a field of it worked out from the program's values (`done: left > 0`) is worked out
+        // first, as it was when the event was sent
+        let ev = match ev {
+            V::Event(e) if self.row_ons.borrow().iter().any(|(_, _, t)| *t == i) => {
+                let mut e = EvV { kind: e.kind, fields: e.fields.clone(), whole: e.whole.clone(), to: e.to.clone() };
+                for (name, v) in e.fields.iter_mut() {
+                    if !matches!(v, V::Rust(_) | V::Cases(_)) {
+                        continue;
+                    }
+                    let ty = self.ty_of(v)?;
+                    let ts = self.to_rust(v, &ty)?;
+                    if mentions(&ts, "self") {
+                        let id = format_ident!("sent_{}", name);
+                        code.push(quote!(let #id = #ts;));
+                        *v = V::rust(quote!(#id), ty);
+                    }
+                }
+                V::Event(Rc::new(e))
+            }
+            other => other,
+        };
         let d = self.depth.get();
         if d > 150 {
             return not_built(format!("events into `{}` that cause each other", self.inputs.borrow()[i].name));
@@ -5838,11 +5860,43 @@ impl<'a> L<'a> {
         match to {
             None => {
                 let Some(n) = near else { return not_built("an event with no `to` and no thing around it") };
-                let i = self.only_input(n)?;
+                // the nearest thing around the one that sent it that takes it (OPEN_QUESTIONS
+                // 133: as the browser's events go to the nearest around the element)
+                let i = match self.taker_around(n, e.kind)? {
+                    Some(i) => i,
+                    None => self.only_input(n)?,
+                };
                 self.deliver(i, V::Event(Rc::new(plain)), code)
             }
             Some(to) => self.route(V::Event(Rc::new(plain)), Some(e), to, near, code),
         }
+    }
+
+    /// The input of the nearest thing around `thing` (a thing whose path is the start of its
+    /// path, the longest first) that takes events of the kind `k`.
+    fn taker_around(&self, thing: &Rc<Obj<'a>>, k: usize) -> R<Option<usize>> {
+        for len in (1..thing.path.len()).rev() {
+            let around = &thing.path[..len];
+            let ins: Vec<usize> = self
+                .inputs
+                .borrow()
+                .iter()
+                .enumerate()
+                .filter(|(_, x)| x.owner.as_ref().is_some_and(|o| o.path == around))
+                .map(|(n, _)| n)
+                .collect();
+            for i in ins {
+                let takes = match self.member_ty(i)? {
+                    Ty::Kind(x) => x == k,
+                    Ty::Kinds(x) => self.kind_enums.borrow()[x].kinds.contains(&k),
+                    _ => false,
+                };
+                if takes {
+                    return Ok(Some(i));
+                }
+            }
+        }
+        Ok(None)
     }
 
     fn only_input(&self, thing: &Rc<Obj<'a>>) -> R<usize> {
@@ -7219,7 +7273,9 @@ impl<'a> L<'a> {
             let n = format_ident!("{}", en.name);
             let vs = en.kinds.iter().map(|&k| {
                 let v = format_ident!("{}", self.m.kinds[k].name);
-                if self.m.kinds[k].fields.is_empty() { quote!(#v) } else { quote!(#v(#v)) }
+                // (a host's kind is the host crate's: `graph_html::FocusOut`)
+                let t = self.kind_path(k);
+                if self.m.kinds[k].fields.is_empty() { quote!(#v) } else { quote!(#v(#t)) }
             });
             let d = self.derives(self.copy(&Ty::Kinds(x)), self.eq(&Ty::Kinds(x)), false);
             let text = format!("`{}`: an event of one of these kinds.", en.kinds.iter().map(|&k| self.m.kinds[k].name).collect::<Vec<_>>().join(" | "));
@@ -7499,8 +7555,15 @@ impl<'a> L<'a> {
                 Ty::Kinds(x) => self.kind_enums.borrow()[*x].kinds.clone(),
                 _ => return not_built("a host's thing that hears this"),
             };
+            // (an element that takes only the program's own kinds, `alerts: EventHandler: p: {
+            // events: [TooHot; _] }`, takes nothing from the host: they come from the program)
+            if !kinds.iter().any(|&k| self.m.kinds[k].rust.is_some()) {
+                continue;
+            }
+            // (one that takes the program's own kinds too, `Todos: EventHandler: div: { events:
+            // [Submit | ShowOnly; _] }`, is handed the host's here, the program's by the program)
             let member = self.inputs.borrow()[i].member;
-            for &k in &kinds {
+            for &k in kinds.iter().filter(|&&k| self.m.kinds[k].rust.is_some()) {
                 let kname = self.m.kinds[k].name;
                 let only = narrowing_of(member, kname);
                 let mut fields: Vec<String> = self.host_fields.borrow().get(&k).map(|f| f.iter().cloned().collect()).unwrap_or_default();
@@ -7519,6 +7582,21 @@ impl<'a> L<'a> {
                 Ty::Kinds(x) if self.kind_enums.borrow()[*x].external.as_deref() == Some(host.events.as_str()) => {
                     let e = keyed(quote!(e));
                     arms.push(quote!(([#(#route_at),*], e) => In::#variant(#e)));
+                }
+                // some of the host's kinds (and perhaps the program's own), each into its variant of the
+                // thing's `enum`
+                Ty::Kinds(x) => {
+                    let en = format_ident!("{}", self.kind_enums.borrow()[*x].name);
+                    for &k in kinds.iter().filter(|&&k| self.m.kinds[k].rust.is_some()) {
+                        let v = format_ident!("{}", self.m.kinds[k].name);
+                        arms.push(if self.m.kinds[k].fields.is_empty() {
+                            let e = keyed(quote!(#en::#v));
+                            quote!(([#(#route_at),*], #events::#v) => In::#variant(#e))
+                        } else {
+                            let e = keyed(quote!(#en::#v(c)));
+                            quote!(([#(#route_at),*], #events::#v(c)) => In::#variant(#e))
+                        });
+                    }
                 }
                 Ty::Kind(k) => {
                     let v = format_ident!("{}", self.m.kinds[*k].name);

@@ -78,7 +78,7 @@ mod ticked {
         include "../graph-html/html.graph";
         tick: { done: Bool,
             page:  (input: { type: "checkbox", checked: done }).html,
-            boxed: { ..checkbox, checked: done }.view.html,
+            boxed: { ..checkbox, checked: done }.html,
         };
         tick.build.visible: true;
     }

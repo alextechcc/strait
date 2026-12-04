@@ -157,7 +157,8 @@ async fn changes(State(server): State<Server>) -> Sse<impl Stream<Item = Result<
     // listening starts before the snapshot, so no change falls between the two
     let later = server.changes.subscribe();
     server.watching(1).await;
-    let snapshot = server.with_run(|run| run.page_html("board")).await.unwrap_or_default();
+    // (the board's element, as a page whose `inner` it is writes it)
+    let snapshot = server.with_run(|run| run.page_html("{ inner: shown_board }")).await.unwrap_or_default();
     let snapshot = MessagesJson(&[Message::html("#board", snapshot)]).to_string();
     let watcher = Watcher(server.clone());
     let event = |json: String| Ok(SseEvent::default().event("graph-patch").data(json));

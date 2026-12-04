@@ -166,7 +166,7 @@ fn cells_run_together_and_only_expressions_answer() {
     // the notebook is kept with the session
     let s = req(&app, &mut sid, "GET", "/api/notebook", &[]);
     assert_eq!(s["cells"].as_array().unwrap().len(), 2);
-    // and its program is exported as a file
+    // and its program is saved as one file (`/api/export`)
     let e = call(&app, &mut sid, "GET", "/api/export", &[]);
     assert_eq!(e.body.trim(), "c: 3;");
     assert!(String::from_utf8_lossy(&e.to_bytes())

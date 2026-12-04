@@ -14,57 +14,68 @@ include "../../crates/graph-html/html.graph";
 
 //! ## A counter
 //!
-//! `OnClick` is a kind of event with nothing in it but its id. A counter takes `OnClick` and
-//! `Increment`, and its count is how many events it has taken: `events.len`. It matches none
-//! of them, so the set of its `events` says which they are: `[OnClick | Increment; _]`.
-//! Its button's click has no `to`, so the page hands it to the nearest thing around the
-//! button: this counter.
+//! A counter is the button it shows: `Counter: EventHandler: button: { … }` is a button that
+//! handles events. It takes the browser's `Click`s on itself and `Increment`, a kind of event
+//! of the program's own with nothing in it but its id, and its count is how many events it has
+//! taken: `events.len`. It matches none of them, so the set of its `events` says which they
+//! are: `[Click | Increment; _]`. Its own `words` and `count` are no attributes HTML knows,
+//! so they are never written into the page: only its `inner` is. (A field of its own named
+//! like an attribute a button has, `name`, would be written: a component's own fields take
+//! other names.)
 
-OnClick:   { id };
 Increment: { id };
 
-Counter: EventHandler: Component: {
-    name:   Str,
-    events: [OnClick | Increment; _],
+Counter: EventHandler: button: {
+    words:  Str,
+    events: [Click | Increment; _],
     count:  events.len,
-    view:   button: { onclick: OnClick, body: f"{name}: {count}" },
+    inner:  f"{words}: {count}",
 };
 
 //! A counter on its own, given by hand the events it took (nothing yet), as it is shown before
 //! any click:
 
-one_counter: Counter: { name: "one", events: [] };
+one_counter: Counter: { words: "one", events: [] };
 
 //! `{ id }` makes each counter a thing of its own: the runtime adds each event sent to it to
 //! its own `events`.
 
-apples: Counter: { id, name: "apples" };
-pears:  Counter: { id, name: "pears" };
+apples: Counter: { id, words: "apples" };
+pears:  Counter: { id, words: "pears" };
 
 //! ## A button for another thing
 //!
-//! A button can say where its event goes, in its `to`. This button has no logic around it:
-//! its `Increment` goes to the apples. Only a thing that handles events takes events: `to:
-//! apples` works because a counter is an `EventHandler`.
+//! A button that takes its own clicks can send an event of the program's own for each, with
+//! `send`, the one way a value makes an event; the event says where it goes, in its `to`. This
+//! button's `Increment` goes to the apples. Only a thing that handles events takes events:
+//! `to: apples` works because a counter is an `EventHandler`.
 
-more_apples: Component: { view: button: {
-    onclick: Increment: { to: apples },
-    body:    "+1 apple",
-} };
+more_apples: EventHandler: button: {
+    id,
+    send:  match event { Click => Increment: { to: apples }, _ => None },
+    inner: "+1 apple",
+};
 
 //! ## A topic, and a log of it
 //!
 //! A list of events made at a statement, that nothing narrows, is a **topic**: anything can
-//! send to it (`to: notices`), and anything can read it. The log shows the newest hundred:
-//! newest first, that is a slice from the front, `notices[0..100]`.
+//! send to it (`to: notices`), and anything can read it. Each of the log's buttons sends a
+//! `Notice` with its words at each click. The log shows the newest hundred: newest first,
+//! that is a slice from the front, `notices[0..100]`.
 
 Notice:  { id, text: Str };
 notices: [Notice; _];
 
-log: Component: { view: div: { body: [
-    button: { onclick: Notice: { to: notices, text: "hello" }, body: "say hello" },
-    button: { onclick: Notice: { to: notices, text: "bye" }, body: "say bye" },
-    ul:     { body: [li: { body: n.text } for n in notices[0..100]] },
-] } };
+Say: EventHandler: button: {
+    words: Str,
+    send:  match event { Click => Notice: { to: notices, text: words }, _ => None },
+    inner: f"say {words}",
+};
 
-page: BrowserPage: { id, view: div: { body: [apples, pears, more_apples, log] } };
+log: div: {
+    hello: Say: { id, words: "hello" },
+    bye:   Say: { id, words: "bye" },
+    inner: [hello, bye, ul: { inner: [li: { inner: n.text } for n in notices[0..100]] }],
+};
+
+page: BrowserPage: { id, inner: [apples, pears, more_apples, log] };

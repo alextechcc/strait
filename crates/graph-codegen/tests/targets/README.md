@@ -18,7 +18,7 @@ dev-dependencies (structure round S2).
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `pace.rs` | `units_book/pace.graph` (`export pace;`) | 84 | 80 |
+| `pace.rs` | `units_book/pace.graph` (`pace.build.visible: true;`) | 84 | 80 |
 | `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 103 | 97 |
 | `monitor.rs` | `sensor/sensor.graph` | 322 | 285 |
 | `page.rs` | `reactive_page/page.graph` (2026-11-23, `Html` one set) | 255 | 238 |
@@ -28,7 +28,7 @@ dev-dependencies (structure round S2).
 | `lists.rs` | `tagged` (a tuple), `pairs` (a `Vec` of groups), `shapes` (sets made of parts tested as the program runs) | 340 | 277 |
 | `choices.rs` | `one`, `maybe` (a choice of values of different Rust types), `flags` (`[A \| B; _]`), `column` (`[A; _] \| [B; _]`) | 430 | 362 |
 | `shares.rs` | `THIRD` (a `const` `Ratio<i32>`), `split` (`cents / people`, a `Ratio<i32>`), `scaled` (`Rational & >= 0`, a `BigRational` tested at the door) | 246 | 222 |
-| `counter.rs` | the counter's `update` (book, State: "Reducers"), `export step;` | — | — |
+| `counter.rs` | the counter's `update` (book, State: "Reducers"), `step.build.visible: true;` | — | — |
 
 (The numbers below are the history of these targets. Since ev-rustapp-3 (2026-11-27) there
 are no kept fields: `monitor.rs` is `events_monitor.rs`, the sensor as a program on events,
@@ -39,7 +39,7 @@ associated `const` per known struct of the plain types `Unit`, `Dims` and `Calib
 getters. Generated against target: `pace` 170 against 161, `monitor` 398 against 358 (a doc
 of several lines, `/** … */` as `prettyplease` writes it, is not counted).
 
-Exports list their outputs and inputs (the designer, 2026-11-24; OPEN_QUESTIONS 78): what Rust
+Structs Rust sees list their outputs and inputs (the designer, 2026-11-24; OPEN_QUESTIONS 78): what Rust
 reads is exactly the fields a struct lists that the program works out, and a field that holds
 a struct is one output of a struct type, not one output per leaf. `pace` gives `speed`, a
 `Quantity { amount }` (161 → 165 lines); `price` gives `t`, a `Tax { tax }` (111 → 115);
@@ -115,7 +115,7 @@ the map.
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),
 each over one of the targets above, which the test crate includes as the module `notebook`.
-The plain cell keeps each exported struct from one run to the next (made with `new` at the
+The plain cell keeps each struct Rust sees from one run to the next (made with `new` at the
 first run), gives it a run's inputs in one `update` (tested once; refused, nothing changes),
 reads its outputs through its getters, and says which cells the run filled (`ran`, when a
 struct has cells): `plain.rs` (over `thermostat_ui.rs`: no cells, no `ran`), `plain_extra.rs`
@@ -205,9 +205,9 @@ hold a value without running a getter (what a runner reports as a run's work,
    `Missing` is an `Option`. No `…Parts` struct that repeats the store; no `…Look` struct when every field is a
    `Copy` value: then the value is its own look, like a number's (`type IncLook<'a> = Inc;`).
 10. **A `Store` impl only where something needs it.** `Event` has one because `PoolVec`
-    asks its members to be stores. `Step`, `Inc` and `Dbl` have none: exporting a type does
+    asks its members to be stores. `Step`, `Inc` and `Dbl` have none: making a type visible does
     not put it in a store, and a program that keeps steps in a pool names the pool
-    (`export Steps = graph_std::PoolVec<Step, 4>;`), which then asks for the impl. `page`'s `Node`, `Open`, `Text`, `Close` and `Attr` have none:
+    (`Steps.build.rust: "graph_std::PoolVec<Step, 4>";`), which then asks for the impl. `page`'s `Node`, `Open`, `Text`, `Close` and `Attr` have none:
     nothing uses one. No `FromKnown` impl unless a known value of the type is built.
 11. **Borrow, don't clone.** Texts in values are `Cow<'static, str>`, borrowed when known
     (`"warn"`, `"span"`, `"user missing"`). Escaping is a `Display` wrapper that writes
@@ -284,8 +284,8 @@ Codegen loop 6 (2026-11-27) added three more:
    no hashing of values). (A program that walks a map Rust gives, in key order as the
    language walks one, would get a `BTreeMap`: no target has one yet.)
 6. **A choice of structs delegates a field every alternative has (`Step::kind()`) when the
-   program exports the choice by name, or when the expansion reads that field of it**; a choice
-   that is only the type of an input (`order`'s `Shape`) has none. Why: `export Step;` says
+   program makes the choice visible by name, or when the expansion reads that field of it**; a choice
+   that is only the type of an input (`order`'s `Shape`) has none. Why: `Step.build.visible: true;` says
    the choice's fields are its API, as `run`'s `step.result` reads one; Rust that builds a
    `Shape` to give it in can `match` it, and a public method nothing asks for is code to keep
    for nobody (pay for what you use).
@@ -329,7 +329,7 @@ mod monitor {
 
 ### Paths the program writes, inside the module (decided in TARGETS_ROUND_A3.md)
 
-The program's `extern` and `export … = path` lines are written relative to where `graph!`
+The program's `extern` lines and `build.rust` paths are written relative to where `graph!`
 is invoked, and the items that use them are now one module deeper. So:
 
 - **`self::` and `super::` paths are rewritten by the depth of the module they land in.**
@@ -433,7 +433,7 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/knob.rs` | the same for a device library (`knob::DeviceApp`): nothing about HTML is special |
 | `events/readout.rs` | `graph-embedded-gui`'s current readout: `Str \| None` an `Option<String>`; `Changed`'s `old` in `handle` the value before (no `Option`: `match c.old { None => …, old: Int32 => … }` is its second arm); `Draw` to the display through `Outputs` |
 | `events/rally.rs` | two things that answer each other: a cycle of events is a run-time queue (`next: Option<In>`), counted against `limit`; `handle` gives a `Cascade` past it (H10) |
-| `events/todomvc.rs` | TodoMVC (T1–T6, branch `todomvc-rust`): `Filter: in […]` an `enum`; the todos made by one kind of the list's events where a second part gives the event (`[k, n: NewTodo] in events.reversed.enumerated, keep in …`), keyed by the events the list heard (`todomvc_heard`); each todo's values named for its fields, `words` starting as the given `added` (not stored); the topic every todo answers one walk of the map (`values_mut`, a `retain` where a todo drops itself); the card's body a part whose nodes come and go, compared from what it is worked out from as it was (`BodyWas`, `body_changes`) in `Diff`'s order; `LISTEN` empty (its elements send by handler fields); generated (2.12; 1.28 on branch `todomvc-tight`, T7–T9) |
+| `events/todomvc.rs` | TodoMVC as question 133 made it (written again 2026-12-03): its elements take the browser's events (`In::TodomvcAddedDoneBox(k, Click)`, `LISTEN` names each) and send the value around them its own kinds; the target hands each element's event to the method of what takes the kind it sends (`todo`, `todos`, `every_todo`); the todos a `BTreeMap<u64, Todo>`, `Filter` an `enum`, the card's body one part compared from `InnerWas` in `Diff`'s order, "toggle all"'s class list a choice of two texts (`toggle_all_class`); generated (2.01: README, "An element's event is the kind it sends") |
 | `events/board.rs` | the htmx board (R7–R10): topics by name (`In::Moves(MovesEvent)`, one arm per kind), a row made while running by its key (`In::BoardItems(k, Toggle)`), the `Recurrence`'s struct kept as its fields, its list the rows in order (`Vec<Item>`) stepped in place (`push`, `retain`, a struct that names itself as `position` and `swap`), `said[k]` kept in the row it made; generated (branch `board-rows`) |
 | `events/watching.rs` | a page lowered (P1–P5): `impl BrowserApp`, `start` the page (`FIRST_PAGE`) and the first look, each part's command to the browser's sink at a `const` path, `page_html` for a browser that connects; two counts read only as their difference one `i64`; generated |
 | `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
@@ -1766,7 +1766,7 @@ The rules (each with a test in `crates/graph/tests/target_rules.rs`, "codegen lo
    i32>;`, the input's field and setter of that type. **A setter takes a map as it is** (no
    `impl Into`), and **a choice of tags alone is `Copy`**, given by value (`set_size(v:
    Size)`; `book.rs`): `order`, `fields_by_name`, `picks`, `counter`, `thermostat_ui`.
-2. **A choice's delegating method is public only when the program exports the choice by
+2. **A choice's delegating method is public only when the program makes the choice visible by
    name** (`book.rs`, `choice_field_fns`); else it is private, and **a private method nothing
    names is not written** (`tidy`, `drop_unused_methods`, an `impl` left empty with it):
    `order`'s `Shape::kind()` (8 lines) is gone, `step_run`'s `Step::kind()` stays.
@@ -2009,3 +2009,21 @@ all of these otherwise in a copy of `events.graph` and gets the same `App`, spel
 
 A rule that reads itself and says no set for its members is refused where it is read at a key
 not known when compiling: the set of its answer is needed before the answer is worked out.
+
+## An element's event is the kind it sends (components, question 133, 2026-12-03)
+
+With no `onclick`, an element takes the browser's event and sends the value around it a kind of
+the program's own (`send: match event { Click => Toggle, _ => None }`), which goes to the
+nearest value around that takes it. The TodoMVC target hands such an event to the method of
+what takes the kind (`In::TodomvcAddedDoneBox(k, _) => self.todo(k, TodoEvent::Toggle,
+browser)`): one method each for the todo, the list and the topic every todo answers. The
+generator writes each element's arm with the kind's effect in it (`row.done = !row.done` and
+the page's changes, again in each arm), most of the generated TodoMVC's lines over the target's
+(2.01) beside `prettyplease`'s layout. To build: an arm of an element whose `send` gives one
+kind for its event is the arm of that kind, called with the kind made from the event's fields.
+
+A list of class names known but for one `match`'s choice of known texts (`["btn", "tm-all",
+match left { 0 => "btn-success", _ => "" }]`) is that choice of the joined names (T5, as a
+format of such values is): `toggle_all_class(left)` in the target, compared by which it chooses
+(`(left == 0) != (was_left == 0)`); built (`events/page.rs`, `tokens_choice`).
+

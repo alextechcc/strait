@@ -1,6 +1,6 @@
-//! Section 12: a name the program exports by its own `export` line asks for its Rust item.
-//! When it can get none, that is a compile error at the field or statement that is the
-//! reason; what the program does not export may be left out, with a note.
+//! Section 12: a name the program makes visible to Rust (`name.build.visible: true;`) asks
+//! for its Rust item. When it can get none, that is a compile error at the field or
+//! statement that is the reason; what Rust does not see may be left out, with a note.
 
 /// The error the program is, with where it points (line, column from 0), or `None` when it
 /// builds.
@@ -34,7 +34,7 @@ fn an_input_with_no_size() {
         "s: {\n  x: Int, y: x + 1 };\ns.build.visible: true;",
         "E-UNBOUNDED",
         (2, 2),
-        &["`s` is exported, but has no Rust form: ", "the input `x`", "`Int"],
+        &["`s` is visible to Rust (`s.build.visible: true`), but has no Rust form: ", "the input `x`", "`Int"],
     );
 }
 
@@ -46,7 +46,7 @@ fn a_stored_field_with_no_rust_form() {
         "S: { b: Int32,\n  a: Int32 | Str };\nS.build.visible: true;",
         "E-UNSUPPORTED",
         (2, 2),
-        &["`S` is exported, but has no Rust form yet: ", "its field `a`", "Str | Int"],
+        &["`S` is visible to Rust (`S.build.visible: true`), but has no Rust form yet: ", "its field `a`", "Str | Int"],
     );
     expect(
         "S: { b: Int32,\n  x: Int };\nS.build.visible: true;",
@@ -63,7 +63,7 @@ fn a_field_that_is_a_struct_or_a_value() {
         "E-UNSUPPORTED",
         (3, 2),
         &[
-            "`s` is exported, but has no Rust form yet: ",
+            "`s` is visible to Rust (`s.build.visible: true`), but has no Rust form yet: ",
             "the field `a: (Inc | Str)`",
             "a run-time choice of structs and other values",
         ],
@@ -76,7 +76,7 @@ fn an_exact_number_beyond_128_bits_that_is_not_whole() {
     // in `const` code
     expect(
         "r: 1 / 340282366920938463463374607431768211457;\nr.build.visible: true;",
-        "E-EXPORT",
+        "E-VISIBLE",
         (1, 0),
         &["more than 128 bits", "no `const` Rust form"],
     );
@@ -88,7 +88,7 @@ fn a_tag() {
         "Fast: id;\nFast.build.visible: true;",
         "E-UNSUPPORTED",
         (1, 0),
-        &["`Fast` is exported", "an id has no Rust item of its own yet"],
+        &["`Fast` is visible to Rust", "an id has no Rust item of its own yet"],
     );
 }
 
@@ -98,7 +98,7 @@ fn a_choice_of_structs_that_are_not_named() {
         "C: { a: Int32 } | { b: Str };\nC.build.visible: true;",
         "E-UNSUPPORTED",
         (1, 0),
-        &["`C` is exported", "not each a named definition"],
+        &["`C` is visible to Rust", "not each a named definition"],
     );
 }
 
@@ -108,7 +108,7 @@ fn a_set_of_numbers_that_are_not_whole() {
         "h: in [1 / 2, 1 / 3];\nh.build.visible: true;",
         "E-UNSUPPORTED",
         (1, 0),
-        &["`h` is exported", "not whole numbers or texts"],
+        &["`h` is visible to Rust", "not whole numbers or texts"],
     );
 }
 
@@ -118,13 +118,13 @@ fn a_set_of_many_values() {
         "Big: Int: > 0;\nBig.build.visible: true;",
         "E-UNSUPPORTED",
         (1, 0),
-        &["`Big` is exported", "a set of many values has a Rust item only when its members have one sized Rust type"],
+        &["`Big` is visible to Rust", "a set of many values has a Rust item only when its members have one sized Rust type"],
     );
 }
 
 #[test]
-fn what_is_not_exported_is_left_out_and_the_rest_builds() {
-    // none of these is exported, and nothing exported needs them: no error
+fn what_rust_does_not_see_is_left_out_and_the_rest_builds() {
+    // Rust sees none of these, and nothing it sees needs them: no error
     let src = "Inc: { kind: \"inc\", n: Int32 };
         S: { b: Int32, a: Int32 | Str };
         T: { b: Int32, x: Int };
@@ -152,7 +152,7 @@ mod left_out {
 }
 
 #[test]
-fn what_is_not_exported_builds_in_rust() {
+fn what_rust_does_not_see_builds_in_rust() {
     assert_eq!(left_out::k, 3);
     let g = left_out::Run::new(left_out::RunInputs { p_b: 4 });
     assert_eq!(g.q(), 5);
@@ -165,7 +165,7 @@ fn a_known_struct_whose_type_name_is_taken() {
         "P: { x: Int32 };\na: P: { x: 1 };\nb: { x: 2, y: 3 };\nb.build.visible: true;",
         "E-UNSUPPORTED",
         (3, 0),
-        &["`b` is exported, but has no Rust form yet: ", "`P`, which is another item's name"],
+        &["`b` is visible to Rust (`b.build.visible: true`), but has no Rust form yet: ", "`P`, which is another item's name"],
     );
 }
 
@@ -187,22 +187,22 @@ fn a_field_that_needs_itself_in_an_arm_is_refused_not_built_as_a_door() {
     ] {
         let (code, message) = refusal(src).unwrap_or_else(|| panic!("builds:\n{src}"));
         assert_eq!(code, "E-UNSUPPORTED", "{message}");
-        assert!(message.contains("is exported, but has no Rust form yet"), "{message}");
+        assert!(message.contains("is visible to Rust (`") && message.contains("`), but has no Rust form yet"), "{message}");
         assert!(message.contains("the field `n` of a struct") && message.contains("needs itself"), "{message}");
     }
 }
 
 #[test]
-fn an_export_whose_only_output_fails_names_the_field() {
+fn a_visible_struct_whose_only_output_fails_names_the_field() {
     // the page is the only output; it has no Rust form, and saying nothing is not an answer.
     // The `ul`: each `li` made from a name Rust gives keeps its parts (`with`: its name, its
-    // attributes `[]`, its body `[n]`) as a list of different kinds, which has no Rust type
+    // attributes `[]`, its inner `[n]`) as a list of different kinds, which has no Rust type
     // yet (once it panicked naming the variant of `[]`, now `Empty`). The toggle: its
     // `checked: false` narrowed with `done` leaves its text made from a list not known when
-    // compiling (`{ ..toggle, checked: done }.view.html` builds: `components.rs`)
+    // compiling (`{ ..toggle, checked: done }.html` builds: `components.rs`)
     for (src, says) in [
         (
-            "include \"html.graph\";\nP: { names: [Str; _], page: ul: { body: [li: { body: n } for n in names] } };\nP.build.visible: true;",
+            "include \"html.graph\";\nP: { names: [Str; _], page: ul: { inner: [li: { inner: n } for n in names] } };\nP.build.visible: true;",
             "the field `page`",
         ),
         (
@@ -221,7 +221,7 @@ fn an_export_whose_only_output_fails_names_the_field() {
                 .unwrap_or_else(|| panic!("builds:\n{src}")),
         };
         assert_eq!(e.code, "E-UNSUPPORTED", "{}", e.message);
-        assert!(e.message.contains("`P` is exported, but has no Rust form yet"), "{}", e.message);
+        assert!(e.message.contains("`P` is visible to Rust (`P.build.visible: true`), but has no Rust form yet"), "{}", e.message);
         assert!(e.message.contains(says), "{}", e.message);
     }
 }

@@ -1109,13 +1109,26 @@ error[E-NEVER]: `x.n` has no value: it is worked out from itself, `n - 1`, with 
   = help: give `n` a value that does not need `n`, or a struct input it is worked out from
 
 
-## export of an input with no size
+## an attribute outside the set HTML gives it
+
+include "html.graph";
+box: input: { type: "checkbox", checked: "yes" };
+
+error[E-NEVER]: `box` is not `InputAttributes`: its `checked` is "yes", but it needs to be in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
+ --> program.graph:2:1
+  |
+2 | box: input: { type: "checkbox", checked: "yes" };
+  | ^^^
+  = because: `InputAttributes` (line 551) says every member whose name is in `"accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"` is in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
+
+
+## visible to Rust: an input with no size
 
 s: {
   x: Int, y: x + 1 };
 s.build.visible: true;
 
-error[E-UNBOUNDED]: `s` is exported, but has no Rust form: the input `x` is in `Int`, which has no Rust form
+error[E-UNBOUNDED]: `s` is visible to Rust (`s.build.visible: true`), but has no Rust form: the input `x` is in `Int`, which has no Rust form
  --> program.graph:2:3
   |
 2 |   x: Int, y: x + 1 };
@@ -1124,7 +1137,7 @@ error[E-UNBOUNDED]: `s` is exported, but has no Rust form: the input `x` is in `
   = help: say a sized set for it, such as `x: Int32`
 
 
-## export of a name not defined
+## visible to Rust: a name not defined
 
 nothing.build.visible: true;
 
@@ -1135,7 +1148,7 @@ error[E-NAME]: nothing called `nothing` is here
   | ^^^^^^^
 
 
-## export written
+## `export` written
 
 x: 1;
 export x;
@@ -1148,12 +1161,12 @@ error[E-SYNTAX]: `export` is not part of the language: Rust sees a name whose `b
   = help: write `x.build.visible: true;`
 
 
-## export of a set of many values
+## visible to Rust: a set of many values
 
 Big: Int: > 0;
 Big.build.visible: true;
 
-error[E-UNSUPPORTED]: `Big` is exported, but has no Rust form yet: a set of many values has a Rust item only when its members have one sized Rust type, a number, a Bool or a text (this one is used where it is named)
+error[E-UNSUPPORTED]: `Big` is visible to Rust (`Big.build.visible: true`), but has no Rust form yet: a set of many values has a Rust item only when its members have one sized Rust type, a number, a Bool or a text (this one is used where it is named)
  --> program.graph:1:1
   |
 1 | Big: Int: > 0;

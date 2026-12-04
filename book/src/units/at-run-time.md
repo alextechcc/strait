@@ -14,7 +14,7 @@ pace: {
 pace.build.visible: true;
 ```
 
-Exported to Rust ([Rust](../rust/README.md)), `pace` takes two `f64`s, `distance.amount` and
+Visible to Rust ([Rust](../rust/README.md)), `pace` takes two `f64`s, `distance.amount` and
 `taken.amount`, the fields it lists that nothing decides, and gives `speed`, the field it
 works out, as a `Quantity` that holds only its amount: the amount is one division. The unit of
 `speed`, km/h, and its dimensions are known to the compiler: they are constants

@@ -46,7 +46,7 @@ view: page.html
 
 //! ## The application
 //!
-//! Exported, the page is an application: what a host of it wants is the page and its title.
+//! Visible to Rust, the page is an application: what a host of it wants is the page and its title.
 //! Its inputs are the two names they read, so the **Application** tab has the two inputs,
 //! the page and its title.
 

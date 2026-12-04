@@ -42,14 +42,14 @@ fn main() {
     let (a, b) = (inputs("u1"), inputs("u2"));
     let whole = nanos(|| {
         let page = Page::new(b.clone());
-        page.view().len()
+        page.shown().len()
     });
-    let whole_bytes = Page::new(b.clone()).view().len();
+    let whole_bytes = Page::new(b.clone()).shown().len();
 
     // 2. only what reads `selected` is forgotten and worked out again when it is read; the
     //    header and the sidebar are sent as HTML
     let mut page = Page::new(a.clone());
-    page.view();
+    page.shown();
     let mut flip = false;
     let parts = nanos(|| {
         flip = !flip;
@@ -61,7 +61,7 @@ fn main() {
     // 3. the same, and the header and the sidebar read back as their trees and compared
     //    with what they were: the commands are what is sent
     let mut page = Page::new(a.clone());
-    page.view();
+    page.shown();
     let mut before = (parse(page.top()), parse(page.side()));
     let mut flip = false;
     let mut ops_bytes = 0;
@@ -94,7 +94,7 @@ fn main() {
         n += 1;
         users[999].1 = format!("Renamed {n}");
         page.set_users(VecList::from(users.clone()));
-        page.view().len()
+        page.shown().len()
     });
 
     println!("the reactive page, 1000 users, 200 comments; another user selected\n");

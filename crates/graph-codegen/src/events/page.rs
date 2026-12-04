@@ -147,7 +147,75 @@ fn attr_name(field: &str) -> String {
 
 /// `html.graph`'s `AriaName`: an ARIA attribute, whose `Bool` is written as a text.
 fn aria(field: &str) -> bool {
-    field.starts_with("aria_")
+    field.starts_with("aria_") || field.starts_with("aria-")
+}
+
+/// `html.graph`'s table of the attributes HTML knows (`html_attributes`), as the program has
+/// it: each name, with the elements it is on (`None` for every element).
+pub(super) struct Attrs {
+    names: BTreeMap<String, Option<Vec<String>>>,
+}
+
+impl Attrs {
+    /// `html.graph`'s `is_attribute`: whether the field `field` of an element of the kind
+    /// `tag` is an attribute: one HTML's patterns name (`PatternName`, `data_…`, `aria_…`), or
+    /// one the table knows for every element or for this one.
+    fn is_attr(&self, tag: &str, field: &str) -> bool {
+        let pattern = ["data_", "data-", "aria_", "aria-"].iter().any(|p| field.starts_with(p));
+        pattern
+            || match self.names.get(field) {
+                Some(None) => true,
+                Some(Some(tags)) => tags.iter().any(|t| t == tag),
+                None => false,
+            }
+    }
+}
+
+/// A list of class names, each a known text or one `match`'s choice of known texts (the same
+/// `match` for each, flattened as `flat_cases` does), as that choice of the names joined with a
+/// space between each two, the empty ones left out (`html.graph`'s `spaced_tokens`).
+fn tokens_choice<'a>(items: &[V<'a>]) -> Option<Cases<'a>> {
+    let flat: Vec<V<'a>> = items
+        .iter()
+        .map(|v| match v {
+            V::Cases(c) => flat_cases(Cases { scrut: c.scrut.clone(), arms: c.arms.clone(), bind: c.bind.clone() }),
+            other => other.clone(),
+        })
+        .collect();
+    let mut chosen = flat.iter().filter_map(|v| match v {
+        V::Cases(c) => Some(c.clone()),
+        _ => None,
+    });
+    let first = chosen.next()?;
+    let scrut = first.scrut.to_string();
+    let texts = |c: &Cases<'a>| c.arms.iter().all(|(_, x)| matches!(x, V::Text(_)));
+    if !texts(&first) || !chosen.all(|c| c.scrut.to_string() == scrut && c.arms.len() == first.arms.len() && texts(&c)) {
+        return None;
+    }
+    if !flat.iter().all(|v| matches!(v, V::Text(_) | V::Cases(_))) {
+        return None;
+    }
+    let arms = first
+        .arms
+        .iter()
+        .enumerate()
+        .map(|(n, (p, _))| {
+            let words: Vec<&str> = flat
+                .iter()
+                .filter_map(|v| match v {
+                    V::Text(t) => Some(t.as_ref()),
+                    V::Cases(c) => match &c.arms[n].1 {
+                        V::Text(t) => Some(t.as_ref()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .filter(|t| !t.is_empty())
+                .collect();
+            (p.clone(), V::Text(words.join(" ").into()))
+        })
+        .collect();
+    Some(Cases { scrut: first.scrut.clone(), arms, bind: first.bind.clone() })
 }
 
 /// `html.graph`'s `Void`.
@@ -233,30 +301,36 @@ impl<'a> L<'a> {
         self.m.lit_page != 0 && o.lits().any(|l| l == self.m.lit_page)
     }
 
-    /// The fields of an element that are no attributes (`html.graph`'s `NotAttr`): those of
-    /// `Element` and of `EventHandler`, those a handler has only when written, `body`, `key`
-    /// and `on_removed`.
-    fn not_attr(&self) -> BTreeSet<String> {
-        let mut out: BTreeSet<String> = ["send", "body", "key", "on_removed", "id"].iter().map(|s| s.to_string()).collect();
-        // (the rates, read from `EventHandler`'s `rates`)
-        out.extend(self.m.rates.iter().map(|r| r.field.to_string()));
-        for def in ["Element", "EventHandler"] {
-            if let Some((sts, is_lib)) = self.m.defs(def, true) {
-                let env = if is_lib { Env::lib() } else { Env::default() };
-                if let Ok(o) = self.make_obj(&sts[0].right, &env, vec![def.to_string()], vec![false]) {
-                    out.extend(o.names().into_iter().map(str::to_string));
-                }
+    /// `html.graph`'s table of the attributes HTML knows (`html_attributes`), read from the
+    /// program as the library writes it.
+    fn not_attr(&self) -> R<Attrs> {
+        let mut names = BTreeMap::new();
+        if let Some((sts, is_lib)) = self.m.defs("html_attributes", true) {
+            let env = if is_lib { Env::lib() } else { Env::default() };
+            let table = self.make_obj(&sts[0].right, &env, vec!["html_attributes".to_string()], vec![false])?;
+            for name in table.names() {
+                let on = match self.field(&table, name)? {
+                    V::Obj(entry) if entry.has("on") => match self.field(&entry, "on")? {
+                        V::List(tags) => Some(tags.iter().filter_map(|t| match t {
+                            V::Text(t) => Some(t.to_string()),
+                            _ => None,
+                        }).collect()),
+                        _ => return not_built("an attribute of the table whose elements are no list of texts"),
+                    },
+                    _ => None,
+                };
+                names.insert(name.to_string(), on);
             }
         }
-        out
+        Ok(Attrs { names })
     }
 
     /// The view of the page at moment `m`, as nodes.
     fn page_view(&self, m: Moment<'a>) -> R<Vec<Node>> {
         let page = self.page.borrow().as_ref().map(|p| p.obj.clone()).unwrap();
-        let not_attr = self.not_attr();
+        let not_attr = self.not_attr()?;
         self.at(m, || {
-            let v = self.field(&page, "view")?;
+            let v = self.field(&page, "inner")?;
             let mut out = Vec::new();
             self.nodes_of(&v, &not_attr, &mut out, 0)?;
             Ok(out)
@@ -265,7 +339,7 @@ impl<'a> L<'a> {
 
     /// The nodes of a value a `body` holds (`html.graph`'s `nodes_of`): texts side by side
     /// are one, an empty text is none.
-    fn nodes_of(&self, v: &V<'a>, not_attr: &BTreeSet<String>, out: &mut Vec<Node>, depth: usize) -> R<()> {
+    fn nodes_of(&self, v: &V<'a>, not_attr: &Attrs, out: &mut Vec<Node>, depth: usize) -> R<()> {
         if depth > 64 {
             return not_built("a page nested deeper than 64");
         }
@@ -301,10 +375,6 @@ impl<'a> L<'a> {
             // a keyed list (`keyed_rows`), as the host reads one: its rows
             V::Obj(o) if o.has("rows") && o.has("shown") => out.push(self.keyed_rows(o, not_attr, depth)?),
             V::Obj(o) if o.has("element") => out.push(self.element(o, not_attr, depth)?),
-            V::Obj(o) if o.has("view") => {
-                let view = self.field(o, "view")?;
-                self.nodes_of(&view, not_attr, out, depth + 1)?;
-            }
             // finished HTML, written as it is
             V::Obj(o) if o.has("html") && o.has("content_type") => match self.field(o, "html")? {
                 V::Text(t) => out.push(Node::Html(t.to_string())),
@@ -319,7 +389,7 @@ impl<'a> L<'a> {
     /// key of a row (`k`), and `row` for the row. Every row there is shown: the test that keeps
     /// some (`[pair for pair: [_, { deleted: false }] in rows.pairs]`) fits every row the map
     /// holds (a row whose flag is set is dropped, `find_drops`).
-    fn keyed_rows(&self, o: &Rc<Obj<'a>>, not_attr: &BTreeSet<String>, depth: usize) -> R<Node> {
+    fn keyed_rows(&self, o: &Rc<Obj<'a>>, not_attr: &Attrs, depth: usize) -> R<Node> {
         let V::Obj(map) = self.field(o, "rows")? else { return not_built("a keyed list whose rows are no map") };
         let (r, test, shown) = match self.field(&map, "pairs")? {
             V::Rows(r, test) => (r, test, None),
@@ -351,15 +421,15 @@ impl<'a> L<'a> {
         }
         let empty = matches!(self.moment(), Moment::Init);
         let outer = self.page_row.replace(Some(r));
-        let view = self.field(&template, "view");
+        // (the row is the element it narrows)
         let mut row = Vec::new();
-        let r2 = view.and_then(|v| self.nodes_of(&v, not_attr, &mut row, depth + 1));
+        let r2 = self.nodes_of(&V::Obj(template.clone()), not_attr, &mut row, depth + 1);
         self.page_row.set(outer);
         r2?;
         // the row's view is known by the row's key
         match row.as_mut_slice() {
             [Node::El { key, .. }] => *key = Some(vec![Piece::Hole(quote!(k), Ty::Index)]),
-            _ => return not_built("a row whose view is no one element"),
+            _ => return not_built("a row that is no one element"),
         }
         Ok(Node::Rows { r, row, empty, test: shown })
     }
@@ -498,7 +568,7 @@ impl<'a> L<'a> {
     }
 
     /// An element, as the browser's host writes it.
-    fn element(&self, o: &Rc<Obj<'a>>, not_attr: &BTreeSet<String>, depth: usize) -> R<Node> {
+    fn element(&self, o: &Rc<Obj<'a>>, not_attr: &Attrs, depth: usize) -> R<Node> {
         let V::Text(tag) = self.field(o, "element")? else { return not_built("an element whose kind is worked out at run time") };
         // (in a row, the path of its id holds the row's key: `todos.rows.11.done_box`)
         let address = match self.page_row.get() {
@@ -506,6 +576,9 @@ impl<'a> L<'a> {
                 let at = self.rows.borrow()[r].template.path.len();
                 if o.path.len() > at && o.path[..at] == self.rows.borrow()[r].template.path[..] {
                     vec![Piece::Lit(format!("{}.", o.path[..at].join("."))), Piece::Hole(quote!(k), Ty::Index), Piece::Lit(format!(".{}", o.path[at..].join(".")))]
+                } else if o.path[..] == self.rows.borrow()[r].template.path[..] {
+                    // (the row itself, an element that takes events: its key is its place)
+                    vec![Piece::Lit(format!("{}.", o.path.join("."))), Piece::Hole(quote!(k), Ty::Index)]
                 } else {
                     vec![Piece::Lit(o.path.join("."))]
                 }
@@ -513,8 +586,9 @@ impl<'a> L<'a> {
             None => vec![Piece::Lit(o.path.join("."))],
         };
         let mut attrs = Vec::new();
-        // (in the order of their names, as `html.graph`'s walk of the element's fields; an
-        // element that hears is written with its address where `events` is)
+        // (in the order of their names, as `html.graph`'s walk of the element's fields: the
+        // attributes the table names for it (`is_attribute`); an element that hears is
+        // written with its address where `events` is; then those of its `x_attrs`)
         let mut names = o.names();
         names.sort_unstable();
         for f in names {
@@ -525,25 +599,24 @@ impl<'a> L<'a> {
                 }
                 continue;
             }
-            // (an `id` that is a text is an attribute, as the host writes it, and what the element
-            // is known by; an `id` of the language is its address)
-            if not_attr.contains(f) && !(f == "id" && !o.own_id && matches!(self.field(o, f), Ok(V::Text(_)))) {
+            // (an `id` of the language is the value's identity, written as its address: no
+            // attribute)
+            if !not_attr.is_attr(&tag, f) || f == "id" && o.own_id {
                 continue;
             }
-            let value = match self.field(o, f)? {
-                // (ARIA's `true` and `false` are texts: `aria-hidden="true"`)
-                V::Bool(b) if aria(f) => Attr::Text(vec![Piece::Lit(b.to_string())]),
-                V::Bool(true) | V::Kind(_) | V::Event(_) => Attr::On,
-                V::Bool(false) => continue,
-                V::Text(t) => Attr::Text(vec![Piece::Lit(t.to_string())]),
-                V::Int(n, _) => Attr::Text(vec![Piece::Lit(n.to_string())]),
-                v @ (V::Rust(_) | V::Cases(_)) => match self.ty_of(&v)? {
-                    Ty::Bool => Attr::Flag(self.to_rust(&v, &Ty::Bool)?),
-                    _ => Attr::Text(self.row_choice(o, f, self.text_pieces(&v)?)?),
-                },
-                _ => continue,
-            };
-            attrs.push((attr_name(f), value));
+            if let Some(value) = self.attr_value(o, f, self.field(o, f)?)? {
+                attrs.push((attr_name(f), value));
+            }
+        }
+        if o.has("x_attrs") {
+            let V::Obj(more) = self.field(o, "x_attrs")? else { return not_built("`x_attrs` that is no struct") };
+            let mut names = more.names();
+            names.sort_unstable();
+            for f in names {
+                if let Some(value) = self.attr_value(&more, f, self.field(&more, f)?)? {
+                    attrs.push((attr_name(f), value));
+                }
+            }
         }
         let key = if o.has("key") {
             match self.field(o, "key")? {
@@ -565,8 +638,8 @@ impl<'a> L<'a> {
             // (what is inside a part whose nodes come and go is compared from what it reads as it
             // was, `region_fn`: not worked out as it was here)
             Body::Nodes(Vec::new())
-        } else if o.has("body") {
-            let b = self.field(o, "body")?;
+        } else if o.has("inner") {
+            let b = self.field(o, "inner")?;
             let mut nodes = Vec::new();
             self.nodes_of(&b, not_attr, &mut nodes, depth + 1)?;
             if region(&nodes) {
@@ -581,6 +654,69 @@ impl<'a> L<'a> {
             Body::Text(Vec::new())
         };
         Ok(Node::El { tag: tag.to_string(), key, name: name_of(o), attrs, body })
+    }
+
+    /// What HTML writes of the attribute `f` of `o` holding `v` (`html.graph`'s
+    /// `written_pair`): written alone, a text, a flag chosen at run time, or nothing.
+    fn attr_value(&self, o: &Rc<Obj<'a>>, f: &str, v: V<'a>) -> R<Option<Attr>> {
+        Ok(Some(match v {
+            // (ARIA's `true` and `false` are texts: `aria-hidden="true"`)
+            V::Bool(b) if aria(f) => Attr::Text(vec![Piece::Lit(b.to_string())]),
+            V::Bool(true) => Attr::On,
+            V::Bool(false) => return Ok(None),
+            V::Text(t) => Attr::Text(vec![Piece::Lit(t.to_string())]),
+            V::Int(n, _) => Attr::Text(vec![Piece::Lit(n.to_string())]),
+            // a list of class names known but for one `match`'s choice of known texts: the
+            // texts it chooses between, each joined (`["btn", "tm-all", match left { 0 =>
+            // "btn-success", _ => "" }]` is `match left { 0 => "btn tm-all btn-success", _ =>
+            // "btn tm-all" }`), as a format of such values is (T5)
+            V::List(items) if tokens_choice(&items).is_some() => {
+                let v = V::Cases(Rc::new(tokens_choice(&items).unwrap()));
+                Attr::Text(self.row_choice(o, f, self.text_pieces(&v)?)?)
+            }
+            // a list of class names: with a space between each two, the empty ones left out
+            V::List(items) => {
+                let mut words = Vec::new();
+                let mut later = false;
+                for x in items.iter() {
+                    match x {
+                        V::Text(t) if t.is_empty() => {}
+                        V::Text(t) => words.push(quote!(#t)),
+                        v => {
+                            later = true;
+                            let ts = self.to_rust(v, &Ty::Str)?;
+                            words.push(quote!(&#ts));
+                        }
+                    }
+                }
+                if words.is_empty() {
+                    return Ok(None);
+                }
+                if !later {
+                    let known: Vec<String> = items.iter().filter_map(|x| match x {
+                        V::Text(t) if !t.is_empty() => Some(t.to_string()),
+                        _ => None,
+                    }).collect();
+                    Attr::Text(vec![Piece::Lit(known.join(" "))])
+                } else {
+                    // (some worked out at run time: written with a space between each two, the
+                    // empty ones left out, as `html.graph`'s `spaced_tokens`)
+                    let n = words.len();
+                    Attr::Text(vec![Piece::Hole(
+                        quote!({
+                            let words: [&str; #n] = [#(#words),*];
+                            words.iter().copied().filter(|w| !w.is_empty()).collect::<::std::vec::Vec<&str>>().join(" ")
+                        }),
+                        Ty::Str,
+                    )])
+                }
+            }
+            v @ (V::Rust(_) | V::Cases(_)) => match self.ty_of(&v)? {
+                Ty::Bool => Attr::Flag(self.to_rust(&v, &Ty::Bool)?),
+                _ => Attr::Text(self.row_choice(o, f, self.text_pieces(&v)?)?),
+            },
+            _ => return Ok(None),
+        }))
     }
 
     // ------------------------------------------------------------ the page as HTML

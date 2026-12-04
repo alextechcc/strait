@@ -19,7 +19,7 @@ fn the_reactive_page_renders_in_the_notebook() {
         .collect();
     cells.push(Cell {
         id: "ask".into(),
-        code: "users: { u1: \"Ann\", u2: \"Bo\" };\ncomments: [{ author: \"u2\", words: \"Nice <b>page</b>!\" }, { author: \"u1\", words: \"Who?\" }];\nselected: \"u1\";\npage.view"
+        code: "users: { u1: \"Ann\", u2: \"Bo\" };\ncomments: [{ author: \"u2\", words: \"Nice <b>page</b>!\" }, { author: \"u1\", words: \"Who?\" }];\nselected: \"u1\";\npage.shown"
             .into(),
     });
     let r = run("", cells);
@@ -32,7 +32,7 @@ fn the_reactive_page_renders_in_the_notebook() {
         "{}",
         last.output
     );
-    let html = last.html.as_deref().expect("`page.view` previews");
+    let html = last.html.as_deref().expect("`page.shown` previews");
     assert!(html.contains("<li><span class=\"user\">Ann</span>Who?</li>"), "{html}");
     assert!(html.contains("<li><span class=\"user\">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li>"), "{html}");
     // every cell of the example builds, `page` itself included
@@ -55,7 +55,7 @@ mod slow {
                 .enumerate()
                 .map(|(i, code)| Cell { id: format!("c{i}"), code })
                 .collect();
-            cells.push(Cell { id: "ask".into(), code: format!("users: {{ u1: \"Ann\", u2: \"Bo\" }};\n{given}\npage.view") });
+            cells.push(Cell { id: "ask".into(), code: format!("users: {{ u1: \"Ann\", u2: \"Bo\" }};\n{given}\npage.shown") });
             let r = run("", cells);
             let last = r.results.last().unwrap();
             assert!(last.error, "{given}");
@@ -67,11 +67,11 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn the_page_and_each_view_preview_as_html_with_names_escaped() {
-        let page = ask("page.view");
+        let page = ask("page.shown");
         let html = page
             .html
             .as_deref()
-            .expect("`page.view` is an element, so `Html`, and it previews");
+            .expect("`page.shown` is an element, so `Html`, and it previews");
         assert!(
             html.starts_with("<main><header>Signed in as <span class=\"user\">"),
             "{html}"

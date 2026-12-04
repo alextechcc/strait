@@ -215,14 +215,14 @@ fn an_added_field_that_is_read_is_not_warned_about() {
     // read by a walk
     let w = warnings(&format!("{ROOM}k: Room: {{ depth: 3, w: 1, h: 4 }};\nSize: {{ x: Int32, t: [n for [n, _] in k].len + x }}; Size.build.visible: true;"));
     assert!(!w.iter().any(|w| w.contains("W-UNUSED")), "{w:?}");
-    // held by an export: Rust reads it
+    // held by a struct Rust sees: Rust reads it
     let w = warnings(&format!("{ROOM}Size: {{ x: Int32, r: Room: {{ depth: x, w: 1, h: 4 }} }}; Size.build.visible: true;"));
     assert!(!w.iter().any(|w| w.contains("W-UNUSED")), "{w:?}");
 }
 
 #[test]
 fn what_is_not_measured() {
-    // a file that exports nothing is a set of names to ask about: nothing is measured
+    // a file Rust sees nothing of is a set of names to ask about: nothing is measured
     assert!(warnings(&format!("{ROOM}k: Room: {{ widht: 3, h: 4 }};\nrate: 20;")).iter().all(|w| !w.contains("W-UNUSED")));
     // a top-level name is shown or asked about in the notebook, where the compiler does not
     // see it

@@ -36,7 +36,7 @@ it is then is sent at the handler's first look ([A run](a-run.md)).
 | a handler (an `EventHandler` with an input of its own) | into its `events`, in the same run |
 | a topic (`notices`) | into the topic |
 | a value outside the program (an `Entity` nobody handles: `files`, `clock`, `browser`, `pager`, a client) | outside: `app.handle(e)` returns it |
-| nothing (no `to`) | outside, to the host |
+| nothing (no `to`) | into the nearest handler around the sender that takes it; with none, outside, to the host |
 
 A handler that sends to another names it, as a button's handler names a counter:
 
@@ -51,7 +51,12 @@ panel: EventHandler: {
 };
 ```
 
-**An event with no `to` goes outside.** To send to itself, a handler names itself. Inside a
+**An event with no `to` goes to the nearest handler around the one that sent it that takes
+it**, as the browser's events go to the nearest around the element they happen on ([The
+page](the-page.md)): a button inside a row sends `Toggle`, and the row, which takes `Toggle`,
+has it. "Around" is where the sender is made: the row's box is made inside the row. With no
+handler around that takes it, it goes outside, to the host. To send to itself, a handler
+names itself. Inside a
 definition with several instances, each instance sends to itself, the whole value the
 definition's braces describe ([The whole value: `self`](../names/naming-the-value.md)):
 

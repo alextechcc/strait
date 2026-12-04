@@ -7296,7 +7296,7 @@ The two counters, 1,000 clicks: RSS 557 → 143 MB, heap after each collection +
 
 ---
 
-## 133. A component: one `view`, or an element whose `body` is its children? (raised 2026-12-01 by the designer; decided by the designer the same day: a component is a literal web component, see the end)
+## 133. A component: one `view`, or an element whose `body` is its children? (raised 2026-12-01 by the designer; decided by the designer the same day: a component is a literal web component; the open parts settled while building and built, branch `components`, see the end)
 
 **The designer's words.** "I don't like the way the html library works with view. Shouldn't it
 be like a list of children, and the children are normal Component. Is view like, one, or
@@ -7742,6 +7742,173 @@ Before building: a design pass writes the exact shape (the tag, `children` vs `b
 `attrs`/`class` on plain elements too, `BrowserPage`, keys, events and identity under the
 identity/events page) into DESIGN_EVENTS and the book, with the four examples, then the
 migration of the ~254 `view:` lines.
+
+### Settled while building (branch `components`, 2026-12-03)
+
+The designer asked the build to settle the open parts itself and report afterwards. Each is the
+simplest honest choice under CLAUDE.md; each can be reopened.
+
+**1. How a click inside a component reaches the value that cares about it.**
+
+*What it is.* With no `onclick`, an element takes the browser's events its `match event` names
+(question 134). A button that should bump a counter elsewhere, a todo row ticked by its box, a
+form whose words go into a list: something must carry the event from the element to the value
+that cares, without the simple cases making an event only to take it again (the designer's
+worry).
+
+*The rule, one for every event.* An event goes to its `to` when it has one. With none, it goes
+to **the nearest value around the place it was made whose `match event` takes it**, and when
+none does, out of the program to Rust (136 C's rule, which this extends). The browser makes its
+events at the element it reports, so a click goes to the element itself if it takes clicks,
+else to the nearest value around it on the page that does (this part was built already, for
+the library's kinds). A value makes its own events only with `send`, and an event it sends
+with no `to` goes, likewise, to the nearest value around it (in the program's nesting: the
+path) that takes it. There is one way to make an event of the program's (`send`), and one way
+an event finds its taker.
+
+*What other languages and frameworks do.* The DOM: an event bubbles from its target through
+the elements around it, and the nearest listener handles it; a custom element tells its parent
+something by dispatching a `CustomEvent` with `bubbles: true` (this rule, for both kinds of
+event). Elm and React write the event on the element (`onClick Bump`, `onClick={…}`), the
+`onclick` the designer ruled out. Svelte's `createEventDispatcher` and Vue's `emit` send a
+component's own event to its parent only (one level, not the nearest that takes it).
+
+*Options weighed.* (a) **Bubbling, as above** (chosen). (b) Only the element itself takes its
+events, and everything else reads its fields: no event made, but a todo row ticked by its box
+*or* by "mark all" steps on events from two places in order, which reading cannot say, and a
+component used inside another cannot reach its holder. (c) Keep `to` only: a component written
+once (a filter tab) cannot name the value it is used in. (d) The browser event carries the
+clicked element's key and the holder tells its buttons apart by it (`Click: { key: "destroy" }`):
+DOM event delegation, but it makes page data an address.
+
+*The three examples.*
+
+```graph
+// A counter. Before: an event made only to be taken again.
+Bump: { id };
+counter: EventHandler: Component: { id, events: [Bump; _], count: events.len,
+    view: div: { body: [span: { body: f"{count}" }, button: { onclick: Bump, body: "+1" }] } };
+// Now: the click itself, taken by the button, and read where it is wanted.
+counter: div: {
+    plus:  button: EventHandler: { id, events: [Click; _], inner: "+1" },
+    count: plus.events.len,
+    inner: [span: { inner: f"{count}" }, plus],
+};
+// (or, when only one element inside can be clicked, the counter takes the click as it
+// passes up: `counter: EventHandler: div: { id, count: match event { Init => 0, Click =>
+// state.count + 1 }, inner: [span: { inner: f"{count}" }, button: { inner: "+1" }] }`)
+
+// A todo row. Before: `input: { onclick: Toggle }` and `button: { onclick: Delete }`.
+// Now: the box and the button take their clicks and send the row's own kinds, with no `to`:
+// they go to the nearest value around that takes them, the row (which "mark all" also tells
+// what to do, so it steps on the events in order).
+Row: EventHandler: li: {
+    events:  [Toggle | Delete; _],
+    words:   Str,
+    done:    [t for t: Toggle in events].len % 2 == 1,
+    box:     input: EventHandler: { id, type: "checkbox", checked: done,
+                 send: match event { Click => Toggle, Init => None } },
+    remove:  button: EventHandler: { id, send: match event { Click => Delete, Init => None }, inner: "×" },
+    inner:   [box, span: { inner: words }, remove],
+};
+
+// A form. Before: `form: { onsubmit: Add, … }` and an `Add` kind given the value typed.
+// Now: the list takes the browser's `Submit` as it passes up from the form: no kind made.
+Todos: EventHandler: div: {
+    events: [Submit; _],
+    rows:   OrderedMap: { pairs: [[typed.place, Row: { id: id[typed.place], words: typed.target.value }]
+                for typed in events.reversed] },
+    inner:  [form: { inner: input: { name: "words" } }, ul: { inner: keyed_rows: { rows } }],
+};
+```
+
+*Built:* the runtime (`events.rs`, `nearest_taker`), the generator (`events.rs`, `taker_around`),
+the host and `graph-patch.js` (an element that takes events is written `data-at`; the browser
+reports the nearest such element around the target, and the host the nearest that takes it).
+
+**2. A component is the element it narrows; a custom element only when its tag is written.**
+
+`Row: li: { … }` is an `li`; nothing works a tag out from a name (a rule over spelling). A
+program that wants a custom element writes its tag, `TodoRow: Element: { element: "todo-row" }`
+(HTML requires a `-` in such a name), and writes the attributes it gives it in `x_attrs` (or a
+library adds them to the table with `on: ["todo-row"]`). *Why not a custom element per component
+(`<todo-row>` around the `li`):* a node per component in every path, HTML's content rules broken
+(`ul` holds `li`; a table's parser moves an unknown element out), daisyUI's child selectors
+(`.menu > li`) not matching, and a `<save-button>` with no `<button>` inside not focusable.
+*Other frameworks:* React, Vue, Svelte and Elm render a component as the elements it returns,
+no wrapper; Lit and Stencil components are custom elements by definition (`customElements.define`
+with a hyphenated name).
+
+**3. The table of attributes, from the WHATWG standard.**
+
+*Source:* the WHATWG HTML standard's index ("List of attributes", "List of event handler
+content attributes"), which gives each attribute's elements and the kind of its value; MDN's
+browser-compat-data was weighed and not taken (it lists deprecated and browser-only attributes
+and gives no value kinds), and W3C's webref has no attribute index. Two small rows come from
+other standards, written by hand with their source: `role` (ARIA in HTML) and the `focusin` /
+`focusout` events (UI Events), which the WHATWG index leaves out.
+
+*How:* `tools/html_standard.py` extracts the two tables from a saved copy of the index into
+`crates/graph-html/standard/*.tsv` (committed, with where and when they were read);
+`cargo graph html-attributes` writes `html.graph`'s generated section from them
+(`html_attributes`: each name with its elements, `on`, none for every element, and its set;
+`html_events`), mapping the standard's words to sets: "Boolean attribute" `Bool`, keywords
+their texts (with "the empty string", `true` too), integers `Nat`/`Int`, floats `Number`, token
+sets `Tokens` (`Str | [Str; _]`, so `class: ["btn", "w-full"]`), "Text" `Str | Number`, the
+rest `Str`. An attribute listed for several elements is one entry. Event handler content
+attributes are not in the table. *Test:* `cargo-graph`'s `html_attributes` (the committed
+section is what the snapshot gives, `--check`, as the tree-sitter grammar is checked; the
+library's browser kinds are events the standard gives every HTML element). A library adds rows
+with a statement about a field of the table (`html_attributes.hx_post: { set: Str };`,
+`htmx.graph`). SVG's attributes are not in it (SVG 2's index lists few: its geometry is CSS):
+an SVG element's attributes go in `x_attrs` (TODO).
+
+**4. Row keys: `key`, page data the diff matches on.**
+
+*How a program writes it:* `key: f"todo-{n}"` on the element, made from a handle the program
+has; a keyed list made from an `OrderedMap` (`keyed_rows: { rows }`) gives each row the map's
+key. The host writes it `data-key`, and `graph-patch.js` and the diff find the element by it
+among its neighbours. *A departure from the direction "use HTML's `id`"*, with reasons: until
+question 136 removes `id` from the language, a row that takes events needs `id` as its identity,
+so the same field cannot be its HTML id; HTML's `id` must be unique on the whole page and is
+shared with CSS, `label for` and anchors, where a key need only be unique among its neighbours
+(React, Vue and Svelte each have a `key` apart from `id` for this reason). An element that
+takes events is also known by its address (`data-at`, the path of its identity). Once 136
+removes `id`, whether `key` becomes HTML's `id` is a rename (TODO).
+
+**5. Identity by path (136 A/B) where components are made in lists.**
+
+A component made in a list is at its place in the list: a row made by a `for` at
+`todos.rows[n]`, one written in a literal list at `filters.inner[0]`; its parts below it
+(`todos.rows[n].box`). Its `key` is page data and no part of its identity. The definition
+(`Row`) is used only to make others and takes no events (136 B); each value made takes its own.
+Until 136 is built, a list member that takes events writes `id[k]` with a key `k` that stays
+with it (the book's Identity page), and a part of a component is a named field with `{ id }`
+(`box: input: EventHandler: { id, … }`). With 136, both go and nothing else changes: the path
+is already the identity the host addresses (`data-at="todos.rows.4.box"`).
+
+**Also settled.** `class` and the other token sets take a list of texts; classes added to a
+daisyUI component go in `more_classes`; a component's own field is never named like an
+attribute its element has (`heading` for `card`'s, `stat`'s and `modal`'s title, `content` for
+what a `card` or `modal` holds, `scale` for daisyUI's size, since `size` is an `input`'s and a
+`select`'s width; a row's words are `words`); a `modal` is opened with HTML's invoker commands
+(`command: "show-modal", commandfor: "…"`), no script; `BrowserPage` is no element (its `inner`
+is shown in the place the host gives it, and may be a list); `frame` and `document` take what
+they show in `content` and write their `html` element as `root`; `x_attrs` holds attributes no
+library knows, written after the rest, as given.
+
+
+**Also settled, finishing the branch (2026-12-03).** *One name for what a page shows:* the
+page notebook called its `main` element `root` and the reactive page `shown`; both now say
+`shown`, what the field holds (the page as shown), since `root` is already the name
+`frame` and `document` give their `html` element. *A field that holds an identity is no
+attribute*: not written (as before) and not watched either (a page watched every handler's
+`id` as an attribute that never changes).
+
+**Built** (branch `components`, 2026-12-03, merged with `book-implementation-wip`): every part
+above, in `html.graph`, the evaluator's runtime, the host, `graph-patch.js`, the Rust generator,
+the book, the examples and notebooks, and the TodoMVC target written again. What is left is in
+TODO, "Components (133): what is left".
 
 ## 134. One way to make events: elements take the browser's events through `on`, or make the program's own through `on…`? (raised 2026-12-01 by the design pass of question 133; DESIGN_EVENTS.md section 10; decided 2026-12-02: option 3, a value takes the kinds its `match event` names; built, see the end)
 

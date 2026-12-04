@@ -117,7 +117,7 @@ pub const EXAMPLES: &[Example] = &[
     },
     Example {
         id: "rust",
-        title: "Tour 10: export to Rust, scale and the counter (section 12)",
+        title: "Tour 10: what Rust sees, scale and the counter (section 12)",
         source: RUST,
         dir: TOUR,
     },

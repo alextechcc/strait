@@ -82,8 +82,8 @@ cargo run -q -p cargo-graph -- repl examples/tour/01_hello.notebook
 
 After `cargo install --path crates/cargo-graph` the same is `cargo graph repl <file>`, which
 is how the examples write it. `cargo graph lint <file>` prints a program's errors (nothing
-when it builds), `cargo graph expand <file>` the Rust written for its exports, and
-`cargo graph dot <file>` a Graphviz picture of each exported struct. In a browser, the web
+when it builds), `cargo graph expand <file>` the Rust written for the names Rust sees, and
+`cargo graph dot <file>` a Graphviz picture of each struct Rust sees. In a browser, the web
 REPL (below) has every example in its Examples menu.
 
 Start with **the tour**, [`examples/tour/`](examples/tour/): eleven small notebooks, one idea

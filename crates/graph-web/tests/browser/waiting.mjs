@@ -107,7 +107,7 @@ for (const [label, options] of kinds) {
     check(await idle(), `${label} ${id}: loads`);
     const inputs = await page.evaluate(async () => ((await (await fetch("/api/flow?given=[]")).json()).inputs || []).map(i => i.path).sort());
     let s = await state();
-    // (the pane may have more: what an exported struct takes, which `run` gives it)
+    // (the pane may have more: what a visible struct takes, which `run` gives it)
     check(inputs.every(n => s.rows.includes(n)), `${label} ${id}: each input of the program has an editor (${s.rows}; the program's: ${inputs})`);
     const runs = await page.evaluate(async () => { const r = await (await fetch("/api/runner", { method:"POST", body:"" })).json(); return r.describe ? r.describe.inputs.map(i => i[0]) : null; });
     check(s.rows.every(n => inputs.includes(n) || runs?.includes(n)), `${label} ${id}: and only this notebook's inputs (${s.rows}; run's: ${runs})`);

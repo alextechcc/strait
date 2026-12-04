@@ -179,14 +179,15 @@ fn self_outside_every_braces_is_nothing() {
     assert!(e.contains("nothing called `self`"), "{e}");
 }
 
-/// `html.graph` (graph-html): its components read the value they define as `self`.
+/// `html.graph` (graph-html): an element's text of HTML reads the element it is the text of as
+/// `self` (`self: f"<{element}…>"`, its attributes read by walking `^self`).
 const HTML: &str = include_str!("../../../graph-html/html.graph");
 
 #[test]
 fn a_field_read_through_self_from_inside_the_values_own_field() {
-    // `modal: Component: { …, view: dialog: attrs: { id: ^self.id, … } }`: `^self.id` is
-    // read while the modal's `html` is being worked out (its `view` is part of it). Met from
-    // inside its own field, the modal is taken as having a value there, unchecked.
+    // `modal: dialog: { id: "modal", … }`: its `html` walks the modal for its attributes while
+    // its `self` is being worked out. Met from inside its own field, the modal is taken as
+    // having a value there, unchecked.
     let src = format!("{HTML}\nout: modal.html;");
     shows(
         &src,

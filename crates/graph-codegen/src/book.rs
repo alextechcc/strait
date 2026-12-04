@@ -2560,9 +2560,9 @@ impl Gen<'_> {
     }
 }
 
-/// What a generated item is, for writing only what is exported and what that needs: a
-/// constant or a struct Rust runs, by its name in the program (written when exported), or a
-/// type, by the Rust names (or path) it defines (written when exported or named by something
+/// What a generated item is, for writing only what Rust sees and what that needs: a
+/// constant or a struct Rust runs, by its name in the program (written when visible), or a
+/// type, by the Rust names (or path) it defines (written when visible or named by something
 /// written).
 /// A type path with its last literal argument replaced (`PoolVec<u16, 8>` → `PoolVec<u16,
 /// N>`).

@@ -7,33 +7,37 @@
 //! show all, the active or the completed ones, and clear the completed ones.
 //!
 //! The page is a program that runs on events (book, "State: events in, events out"): its
-//! elements are data (structs from the HTML library), and an **event** for each thing that
-//! can happen. The list is a thing that hears the todos typed, and each todo is a thing of
-//! its own that hears its own clicks: each is an `EventHandler`, a value step by step over
-//! what it heard. The notebook runs the program and hands it each event the page reports, so the page
-//! can be clicked; what comes back is the commands that change the page where it changed. Its
-//! look is daisyUI's: a `card`, an `input` joined to buttons, `checkbox`es, `tabs`, a `badge`,
-//! and a `toggle` for the light and dark themes.
+//! elements are data (structs from the HTML library), and what happens is **events**. The
+//! browser's events (`Click`, `Submit`, `KeyDown`, …) happen at an element and go to the
+//! nearest value around it on the page that takes them (the element itself first), as the
+//! browser's own events pass up to the elements around. A value takes the kinds its `match
+//! event` names (or the set of its `events` says): it is an `EventHandler`, a value step by
+//! step over what it took. Where a value makes an event of the program's own, it is with
+//! `send`, and an event sent with no `to` goes, likewise, to the nearest value around the
+//! sender that takes it. The notebook runs the program and hands it each event the page
+//! reports, so the page can be clicked; what comes back is the commands that change the page
+//! where it changed. Its look is daisyUI's: a `card`, an `input` joined to buttons,
+//! `checkbox`es, `tabs`, a `badge`, and a `toggle` for the light and dark themes.
 //!
 //! ## The HTML library
 //!
-//! Elements are structs (`li: { class: "…", body: … }`), daisyUI's components too
-//! (`{ ..btn, look: "ghost" }`). It is in a tab of its own.
+//! Elements are structs (`li: { class: "…", inner: … }`), daisyUI's components too
+//! (`{ ..btn, look: "ghost" }`): a component is the element it narrows, and its own fields
+//! (`look`, a todo's `done`) are never written into the page. It is in a tab of its own.
 
 include "../../graph-html/html.graph";
 
 //! ## The events
 //!
-//! Each carries the id of its kind (`id`). An event a button holds goes to the nearest thing
-//! around it that handles events: a todo's to that todo, the others to the list. An event with a `value: Str`
-//! waits for what the element sends: the words typed (a form sent, a box left) or the key
-//! pressed. `MarkAll` and `ClearCompleted` go to every todo at once, through the topic
-//! `every_todo`; `MarkAll` says whether they are all to be done.
+//! The program's own kinds, each carrying the id of its kind (`id`). A todo's elements send
+//! it what happened to them (`Toggle`, `StartEdit`, `SaveEdit` with the words, `EditKey` with
+//! the key, `Destroy`), with no `to`: the nearest thing around them that takes them is the
+//! todo. A filter's tab sends `ShowOnly`, which the list takes. `MarkAll` and
+//! `ClearCompleted` go to every todo at once, through the topic `every_todo`; `MarkAll` says
+//! whether they are all to be done.
 
-Filter:      in ["all", "active", "completed"];
-NewTodo:     { id, value: Str };
-ShowOnly:    { id, filter: Filter };
-SwitchTheme: { id };
+Filter:   in ["all", "active", "completed"];
+ShowOnly: { id, filter: Filter };
 
 MarkAll:        { id, done: Bool };
 ClearCompleted: { id };
@@ -48,19 +52,26 @@ Destroy:   { id };
 
 //! ## A todo
 //!
-//! A todo is done after an odd number of ticks, or as the newest `Mark` says: an
-//! `EventHandler`, each step reading the value one step ago (`state`). When every todo
-//! is asked something (`every_todo`), it answers itself (`answer`, which steps over that
-//! topic): a `Mark`, or `Destroy` when it is done and the completed ones are cleared. Its words are the newest ones saved, and it is
-//! being edited after a double-click until the words are saved or Escape is pressed. Words
-//! saved empty delete it, for good, as `Destroy` does. It reads its events by walking them
-//! as well as by matching `event`, so it says the kinds it takes once, as the set of its
-//! `events`.
+//! A todo is the `li` it shows. It is done after an odd number of ticks, or as the newest
+//! `Mark` says: an `EventHandler`, each step reading the value one step ago (`state`). When
+//! every todo is asked something (`every_todo`), it answers itself (`answer`, which steps over
+//! that topic): a `Mark`, or `Destroy` when it is done and the completed ones are cleared. Its
+//! words are the newest ones saved, and it is being edited after a double-click until the words
+//! are saved or Escape is pressed. Words saved empty delete it, for good, as `Destroy` does. It
+//! reads its events by walking them as well as by matching `event`, so it says the kinds it
+//! takes once, as the set of its `events`.
 //!
-//! Double-click the words to edit them: the row is then a form with one box, which keeps the
-//! words on Enter (the form is sent) or when it loses the focus, and forgets them on Escape.
+//! Its box, its words and its delete button each take the browser's event on themselves and
+//! send the todo the program's own (`done_box`, `words_shown`, `destroy`; not `title`, which is
+//! an attribute HTML knows for every element: a field of the todo named so would be written
+//! as its tooltip). They are written with
+//! daisyUI's classes, not as copies of its components (`{ ..checkbox, … }`): a copy takes the
+//! events of what it copies, so its own `match event` would take nothing. Double-click the words to
+//! edit them: the row is then a form with one box (`edit_form`, `edit_box`), which keeps the
+//! words on Enter (the form's `Submit`) or when it loses the focus (`FocusOut`), and forgets
+//! them on Escape (`KeyDown`).
 
-Todo: EventHandler: Component: {
+Todo: EventHandler: li: {
     added:  Str,
     events: [Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy; _],
     done: match event {
@@ -94,54 +105,69 @@ Todo: EventHandler: Component: {
         for saved: SaveEdit in events
         for keep in match saved.value.trim { "" => [saved], _ => [] }
     ].len > 0,
-    view: li: {
-        class: match editing {
-            true => "list-row tm-row tm-editing",
-            false => match done {
-                true  => "list-row tm-row tm-done",
-                false => "list-row tm-row",
-            },
+
+    // its elements: each takes the browser's event and sends the todo its own
+    done_box: input: EventHandler: {
+        id,
+        key:        "done",
+        type:       "checkbox",
+        class:      "checkbox",
+        checked:    done,
+        aria_label: "Done",
+        send:       match event { Click => Toggle, _ => None },
+    },
+    words_shown: EventHandler: span: {
+        id,
+        key:   "title",
+        class: "list-col-grow tm-title",
+        title: "Double-click to edit",
+        inner: words,
+        send:  match event { DblClick => StartEdit, _ => None },
+    },
+    destroy: button: EventHandler: {
+        id,
+        class:      "btn btn-ghost btn-sm btn-square tm-destroy",
+        key:        "destroy",
+        aria_label: "Delete",
+        inner:      "✕",
+        send:       match event { Click => Destroy, _ => None },
+    },
+    edit_box: EventHandler: input: {
+        id,
+        key:          "box",
+        class:        "input input-primary tm-edit-box",
+        name:         "title",
+        value:        words,
+        aria_label:   "Edit the todo",
+        autofocus:    true,
+        autocomplete: "off",
+        send: match event {
+            k: KeyDown  => EditKey: { value: k.key },
+            f: FocusOut => SaveEdit: { value: f.target.value },
+            _           => None,
         },
-        body: match editing {
-            true => [form: {
-                key:      "edit",
-                class:    "list-col-grow",
-                onsubmit: SaveEdit,
-                body: input: {
-                    key:          "box",
-                    class:        "input input-primary tm-edit-box",
-                    name:         "title",
-                    value:        words,
-                    aria_label:   "Edit the todo",
-                    autofocus:    true,
-                    autocomplete: "off",
-                    onkeydown:    EditKey,
-                    onfocusout:   SaveEdit,
-                },
-            }],
-            false => [
-                {
-                    ..checkbox,
-                    checked: done,
-                    attrs:   { key: "done", aria_label: "Done", onclick: Toggle },
-                },
-                span: {
-                    key:        "title",
-                    class:      "list-col-grow tm-title",
-                    title:      "Double-click to edit",
-                    body:       words,
-                    ondblclick: StartEdit,
-                },
-                {
-                    ..btn,
-                    look:  "ghost",
-                    size:  "sm",
-                    class: "btn-square tm-destroy",
-                    body:  "✕",
-                    attrs: { key: "destroy", aria_label: "Delete", onclick: Destroy },
-                },
-            ],
+    },
+    edit_form: EventHandler: form: {
+        id,
+        key:   "edit",
+        class: "list-col-grow",
+        inner: edit_box,
+        send: match event {
+            posted: Submit => SaveEdit: { value: posted.target.value },
+            _              => None,
         },
+    },
+
+    class: match editing {
+        true => "list-row tm-row tm-editing",
+        false => match done {
+            true  => "list-row tm-row tm-done",
+            false => "list-row tm-row",
+        },
+    },
+    inner: match editing {
+        true  => [edit_form],
+        false => [done_box, words_shown, destroy],
     },
 };
 
@@ -162,21 +188,21 @@ check: [
         ],
     }]
 ];
+
 check: [["Walk the cat", false, false]];
 
-/// One of the filters: a tab, open when it is the one shown.
-filter_tab: Component: {
+/// One of the filters: a tab, open when it is the one shown. A click on it sends the list a
+/// `ShowOnly`, with no `to`: the list is the nearest thing around the tab that takes it.
+FilterTab: EventHandler: button: {
     words:  Str,
     filter: Filter,
     open:   Bool,
-    view: button: {
-        key:     filter,
-        role:    "tab",
-        type:    "button",
-        class:   match open { true => "tab tab-active", false => "tab" },
-        body:    words,
-        onclick: ShowOnly: { filter },
-    },
+    key:    filter,
+    role:   "tab",
+    type:   "button",
+    class:  match open { true => "tab tab-active", false => "tab" },
+    inner:  words,
+    send:   match event { Click => ShowOnly: { filter }, _ => None },
 };
 
 //! The page's own styles: the layout around daisyUI's components, written with daisyUI's
@@ -209,21 +235,24 @@ tm_style: [
 
 //! ## The list
 //!
-//! The list takes the todos typed, the filters and the theme's switches (the set of its
-//! `events`, which it walks): each `NewTodo` with words makes a todo, keyed by where
-//! its event is among the events the list heard (`k`, which never changes), in the order they
-//! were added; words are trimmed, and empty words add nothing. A deleted todo is left out.
-//! Which todos are shown is the newest `ShowOnly`'s; the theme is dark after an odd number of
-//! switches. A part of the view that comes and goes has a `key` (`"empty"`, `"foot"`,
-//! `"spacer"`): the page then follows what is inside its element as one part, by key (book,
-//! "Changing the page in place").
+//! The list takes the todos typed and the filters (the set of its `events`, which it walks):
+//! the entry form's `Submit` (the browser's, with what was typed as `target.value`: the list is
+//! the nearest thing around the form that takes it, so no event of the program's own is made
+//! for it), and each tab's `ShowOnly`. Each `Submit` with words makes a todo, keyed by where its
+//! event is among the events the list heard (`k`, which never changes), in the order they were
+//! added; words are trimmed, and empty words add nothing. A deleted todo is left out. Which
+//! todos are shown is the newest `ShowOnly`'s. The theme is dark after an odd number of clicks
+//! on its switch, which counts them itself (`events: [Click; _]`): the list reads the count.
+//! A part of the page that comes and goes has a `key` (`"empty"`, `"foot"`, `"spacer"`): the
+//! page then follows what is inside its element as one part, by key (book, "Changing the page
+//! in place").
 
-Todos: EventHandler: Component: {
-    events: [NewTodo | ShowOnly | SwitchTheme; _],
+Todos: EventHandler: div: {
+    events: [Submit | ShowOnly; _],
     added: OrderedMap: { pairs: [
-        [k, Todo: { id: id[k], added: n.value.trim }]
-        for [k, n: NewTodo] in events.reversed.enumerated
-        for keep in match n.value.trim { "" => [], _ => [n] }
+        [k, Todo: { id: id[k], added: n.target.value.trim }]
+        for [k, n: Submit] in events.reversed.enumerated
+        for keep in match n.target.value.trim { "" => [], _ => [n] }
     ] },
     todos: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in added.pairs] },
     left: [t for t: { done: false } in todos.values].len,
@@ -232,42 +261,35 @@ Todos: EventHandler: Component: {
         [show, ..] => show.filter,
         []         => "all",
     },
-    theme: match [flip for flip: SwitchTheme in events].len % 2 {
-        0 => "light",
-        _ => "dark",
-    },
+    theme: match theme_box.events.len % 2 { 0 => "light", _ => "dark" },
     visible: OrderedMap: { pairs: match filter {
         "active"    => [pair for pair: [_, { done: false }] in todos.pairs],
         "completed" => [pair for pair: [_, { done: true }] in todos.pairs],
         _           => todos.pairs,
     } },
 
-    // the box a new todo is typed in, with "toggle all" before it and "Add" after it
+    // "toggle all": all done, unless all are done already
+    toggle_all: button: EventHandler: {
+        id,
+        class: ["btn", "join-item", "tm-all", match left { 0 => "btn-success", _ => "" }],
+        inner: "✓",
+        key: "toggle-all",
+        type: "button",
+        title: "Mark all as complete",
+        aria_label: "Mark all as complete",
+        send: match event {
+            Click => MarkAll: { to: every_todo, done: left > 0 },
+            _     => None,
+        },
+    },
+
+    // the box a new todo is typed in, with "toggle all" before it (only when there are todos)
+    // and "Add" after it
     entry: form: {
-        key:      "new",
-        class:    "join tm-entry",
-        onsubmit: NewTodo,
-        body: [
-            // ("toggle all" is there only when there are todos: all done, unless all are
-            // done already)
-            ..match todos.values.len {
-                0 => [],
-                _ => [{
-                    ..btn,
-                    class: match left {
-                        0 => "join-item tm-all btn-success",
-                        _ => "join-item tm-all",
-                    },
-                    body: "✓",
-                    attrs: {
-                        key:        "toggle-all",
-                        type:       "button",
-                        title:      "Mark all as complete",
-                        aria_label: "Mark all as complete",
-                        onclick:    MarkAll: { to: every_todo, done: left > 0 },
-                    },
-                }],
-            },
+        key:   "new",
+        class: "join tm-entry",
+        inner: [
+            ..match todos.values.len { 0 => [], _ => [toggle_all] },
             input: {
                 class:        "input join-item tm-new",
                 name:         "title",
@@ -276,108 +298,112 @@ Todos: EventHandler: Component: {
                 autofocus:    true,
                 autocomplete: "off",
             },
-            { ..btn, color: "primary", class: "join-item", body: "Add" },
+            { ..btn, color: "primary", more_classes: ["join-item"], inner: "Add" },
         ],
     },
 
-    rows: ul: { id: "todo-list", class: "list", body: keyed_rows: { rows: visible } },
+    rows: ul: { id: "todo-list", class: "list", inner: keyed_rows: { rows: visible } },
 
     counter: {
         ..badge,
         look:  "soft",
         color: "primary",
-        attrs: { id: "todo-count" },
-        body:  f"{left} {match left { 1 => \"item\", _ => \"items\" }} left",
+        id:    "todo-count",
+        inner: f"{left} {match left { 1 => \"item\", _ => \"items\" }} left",
     },
 
+    // the filters' tabs, each a thing of its own (the field it is made at, `todomvc → all_tab`)
+    all_tab: FilterTab: { id, words: "All", filter: "all", open: ^filter == "all" },
+    active_tab: FilterTab: {
+        id,
+        words:  "Active",
+        filter: "active",
+        open:   ^filter == "active",
+    },
+    completed_tab: FilterTab: {
+        id,
+        words:  "Completed",
+        filter: "completed",
+        open:   ^filter == "completed",
+    },
     filters: div: {
         key:   "filters",
         role:  "tablist",
         class: "tabs tabs-box tabs-sm",
-        body: [
-            filter_tab: { words: "All", filter: "all", open: ^filter == "all" },
-            filter_tab: { words: "Active", filter: "active", open: ^filter == "active" },
-            filter_tab: {
-                words:  "Completed",
-                filter: "completed",
-                open:   ^filter == "completed",
-            },
-        ],
+        inner: [all_tab, active_tab, completed_tab],
     },
 
+    clear_completed: button: EventHandler: {
+        id,
+        class: "btn btn-ghost btn-sm",
+        key:   "clear",
+        inner: f"Clear completed ({completed})",
+        send:  match event { Click => ClearCompleted: { to: every_todo }, _ => None },
+    },
     clear: match completed {
-        0 => span: { key: "spacer", class: "tm-spacer", body: "" },
-        _ => {
-            ..btn,
-            look:  "ghost",
-            size:  "sm",
-            body:  f"Clear completed ({completed})",
-            attrs: { key: "clear", onclick: ClearCompleted: { to: every_todo } },
-        },
+        0 => span: { key: "spacer", class: "tm-spacer", inner: "" },
+        _ => clear_completed,
     },
 
+    theme_box: input: EventHandler: {
+        id,
+        events:     [Click; _],
+        type:       "checkbox",
+        class:      "toggle toggle-sm",
+        checked:    theme == "dark",
+        key:        "theme",
+        aria_label: "Dark theme",
+    },
     theme_switch: label: {
         class: "tm-theme",
-        body: [
-            span: { body: "☀" },
-            {
-                ..toggle,
-                size:    "sm",
-                checked: theme == "dark",
-                attrs:   { key: "theme", aria_label: "Dark theme", onclick: SwitchTheme },
-            },
-            span: { body: "☾" },
-        ],
+        inner: [span: { inner: "☀" }, theme_box, span: { inner: "☾" }],
     },
 
-    view: div: {
-        id:         "todoapp",
-        class:      "tm",
-        data_theme: theme,
-        body: [
-            // (finished HTML, not a text: the styles need no escaping, and escaping a long
-            // text is slow in the evaluator)
-            style: { body: {
-                content_type: "text/html",
-                html:         (join: { parts: tm_style, by: "\n" }).text,
-            } },
-            header: {
-                class: "tm-head",
-                body:  [h1: { class: "tm-h1", body: "todos" }, theme_switch],
-            },
-            {
-                ..card,
-                class: "tm-card",
-                body: [
-                    entry,
-                    ..match todos.values.len {
-                        0 => [p: {
-                            key:   "empty",
-                            class: "tm-empty",
-                            body:  "Nothing to do yet.",
-                        }],
-                        _ => [
-                            rows,
-                            div: {
-                                key:   "foot",
-                                class: "tm-foot",
-                                body:  [counter, filters, clear],
-                            },
-                        ],
-                    },
-                ],
-            },
-            p: { class: "tm-info", body: "Double-click a todo to edit it." },
-        ],
-    },
+    class:      "tm",
+    data_theme: theme,
+    inner: [
+        // (finished HTML, not a text: the styles need no escaping, and escaping a long
+        // text is slow in the evaluator)
+        style: { inner: {
+            content_type: "text/html",
+            html:         (join: { parts: tm_style, by: "\n" }).text,
+        } },
+        header: {
+            class: "tm-head",
+            inner: [h1: { class: "tm-h1", inner: "todos" }, theme_switch],
+        },
+        {
+            ..card,
+            more_classes: ["tm-card"],
+            content: [
+                entry,
+                ..match todos.values.len {
+                    0 => [p: {
+                        key:   "empty",
+                        class: "tm-empty",
+                        inner: "Nothing to do yet.",
+                    }],
+                    _ => [
+                        rows,
+                        div: {
+                            key:   "foot",
+                            class: "tm-foot",
+                            inner: [counter, filters, clear],
+                        },
+                    ],
+                },
+            ],
+        },
+        p: { class: "tm-info", inner: "Double-click a todo to edit it." },
+    ],
 };
 
 //! ## The page
 //!
 //! The list is a thing (it has an id of its own), and the page shows it. Click it: each
-//! click sends the program an event, the thing it reaches takes its next step, and the page
-//! is sent what changed.
+//! click goes to the nearest thing around the element that takes it, that thing takes its
+//! next step, and the page is sent what changed.
 
 todomvc: Todos: { id };
 
-page: BrowserPage: { id, view: todomvc };
+page: BrowserPage: { id, inner: todomvc };

@@ -3,6 +3,71 @@
 Work that is decided and waiting to be built. Open design questions go in
 `OPEN_QUESTIONS.md`; this file is for what we already know we want.
 
+## Status board (kept current by the coordinator; newest state, 2026-12-03)
+
+Everything being tracked, in one place. Details are in the sections below and in the
+OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued** (next, in
+order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
+
+### Running
+- **Components (133)** — branch `components`: merge the main branch, fix the `watching.graph`
+  lint hang and the page keyed-watch bug, the book's `Element` block, `wrap` examples, browser
+  suites (hovercard, application), elements watching their own `id`, the stray `Default` struct,
+  hand-write TodoMVC's Rust target, one name for a page's content. Then the decisions list goes
+  to the designer.
+- **The `.value` migration (139, CLAUDE.md rule)** — branch `no-value`: every
+  `(name: { … }).value` (~1,300) to a member read or a rule; `x.entries` (150 (c)); `counts` as
+  `[value, count]` pairs; a warning for new ones.
+- **Evaluator frames of slots and tail chains (DESIGN_OPTIMIZER §12.8–12.9)** — branch
+  `eval-frames`; the value interpreter (`GRAPH_INTERP`) on by default only when faster
+  everywhere. Targets: prelude parse < 1 s, TodoMVC lint < 100 ms, `html.graph` + tiny < 20 ms.
+
+### Queued (in this order)
+1. **Capitalized HTML elements and `event: Init | …` declarations (154)** — after components.
+2. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
+   the reactive page.
+3. **The page compiled to Rust keeps one of two names for an id** (a silent failure; the
+   "only where unique" test is lost between `db` and the outputs) — see "`{ self[k for …]: v }`".
+4. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
+   members (waiting), `.keys`/`sorted_by` on pairs.
+5. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
+6. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
+   `Failed` streams, env and args asked for, files held open as values with identity.
+7. **Rust for event programs in the current design**: six `targets_compare` tests ignored as
+   "waiting on lowering for the new event design".
+8. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
+   `Board`, `Throttled`, `ExpFilter`.
+9. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
+10. **`Self` (72)**: decided 2026-11-25, not built.
+11. **htmx-demo on the new route.**
+
+### Done, to merge
+- **"Visible to Rust", not "exported" (117)** — branch `visible-words`: every error, REPL and
+  web panel, book page and reader's comment says "visible to Rust" / "Rust sees"
+  (`` `x` is visible to Rust (`x.build.visible: true`), but has no Rust form yet ``);
+  `E-EXPORT` split into `E-VISIBLE` and `E-EXTERN`. Left: developer comments in `eval.rs`,
+  `lower.rs`, `sets.rs`, `forc.rs` ("exported struct"), the JSON `exports` fields, the
+  compiler's `Export` types, and the runner cell's generated docs.
+
+### Waiting on the designer
+- **Defaults (`Defaulted: { default }`)**: to write up as a question first.
+- **A struct pattern matching a value's members** (`[n for { number: n: UInt32 } in text.lines]`).
+- **Names chosen in 152** (the `of` renames) — to confirm.
+- **jemalloc in the REPL server** (it is in `cargo graph` by default).
+
+### Decided, recorded, nothing to build
+- Laziness: (a) lazy work, strict checks (151 end). Event handlers stay as they are (147 end).
+  No silent absence; `or` over `Failure` (147). No field named `of`. No new `.value`.
+
+### Left over (known gaps, no branch yet)
+- Errors in the library name a line of the joined text, not the file.
+- `x["3"]` read as the number 3 by a rule over numbers; `[-2, 3].counts` does not build.
+- The old built-in `trim`, `int`, `f64` beside the written `trimmed`, `number`.
+- A chain `a: x[k for p in xs]: Int` read by `parse.graph`, refused by the Rust parser.
+- `or`'s Bool rule still works out both sides (`true or x`).
+- The tree-sitter grammar is unchecked by its CLI (no CLI on this machine).
+- A `Failure` struct among alternatives: the cost of the check on programs with many unions.
+
 ## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
 
 - **What a value takes (branch `events-by-match`, OPEN_QUESTIONS 134):** below, `receive` is
@@ -1295,6 +1360,64 @@ WALKTHROUGH.md.
 - **graph-web's syntax walks know `f"…"` by its form** (`Template: { … }`: `values.rs`'s roles,
   `definition.rs`'s field places), as the events lowering does (`is_fstring`): a text, whose
   holes are read.
+
+## Components (133): what is left (branch `components`, 2026-12-03)
+
+- **The evaluator's page of plain rows on a browser that connects**
+  (`events_agree::page::the_three_agree`, ignored with this reason; crates/graph/tests/programs/events/page.graph): the
+  row typed now agrees (a keyed watch's value, a list made a member at a time, is read a member
+  at a time, `data_of`), but at `Connected` the page's `whole` fails with `E-UNSUPPORTED`:
+  "`format` with a list that is a set of many lists". `todos.html` (the `ul` holding
+  `keyed_rows`) is a `format` whose list is a `V::Gen` (made a member at a time), which `need`
+  makes the set it is in; each row's own `html` works. Reading it a member at a time in
+  `format` (as `data_of` now does) ran out of memory on the next `KeyDown`: what `need` should
+  make of a `Gen` that ends is the open part.
+- **An element's event is the kind it sends, in the generator** (targets README, same title):
+  the TodoMVC target hands an element's event to the method of what takes the kind it sends
+  (`self.todo(k, TodoEvent::Toggle, browser)`); the generator writes the kind's effect again in
+  each element's arm. Generated TodoMVC is 2.01 of its target's lines (1.28 before 133).
+- **A watch whose value is no plain data is passed over in silence** (`events.rs`, `changes`:
+  `let Ok(new) = data_of(…) else { continue }`): that is how the keyed watch above sent nothing.
+  A watch narrowed to a value that cannot be data should be an error that says so.
+- **`html_attributes` is lowered as a struct of the program** for every program that includes
+  `html.graph` (each entry a known struct type, `Abbr`, `Accept`, …, then dropped as unused):
+  wasted work in every lowering.
+- **Browser suites left failing**: `hovercard.mjs`'s phone part (a tap on `hall` in Events 7
+  shows no ⓘ, and tapping it times out), and `application.mjs`'s TodoMVC part (it fills the
+  `Submit` form's `.vfield[data-f="value"]`, which is now inside `target`; the locator times
+  out). Everything before them in each suite passes.
+- **`wrap` and `saturate`** (book: limits/waiting-on-an-open-question.md;
+  `book_examples::s10_wrap`, `s12_counter`): question 1 gave their `into` (`into: == Int32`),
+  but their form with no `.value` (a member read, `n.wrapped[== Int32]`, or a rule) is a design
+  question; the book's library table still lists `(wrap: { … }).value`.
+- **SVG's attributes** are in no table: an SVG element's go in `x_attrs` (SVG 2's attribute
+  index lists few; its geometry is CSS properties). A `svg.graph` adding them, as `htmx.graph`
+  adds htmx's, from the SVG standard.
+- **`key` and HTML's `id`**: once question 136 removes `id` from the language, decide whether a
+  row's `key` becomes HTML's `id` (the designer's direction) or stays a key among neighbours.
+- **Typing errors read as the rule**: `x: input: { checked: "yes" }` says "`x` is not
+  `InputAttributes`: its `checked` is \"yes\", but it needs to be in the set `match k { … }`";
+  better: "`checked` of an `input` is a `Bool`". And a copy of a component given a wrong
+  attribute (`{ ..toggle, size: "md" }`) runs out of memory instead of being refused.
+- **A component's own field named like an attribute of its element** is refused by its type
+  or written: a lint saying "`name` is an attribute of `button`: name it otherwise" (the
+  design's lint) is not built.
+- **An element that takes both the browser's events and the program's own** (`Counter:
+  EventHandler: button: { events: [Click | Increment; _] }`) runs on the evaluator; the Rust
+  generator refuses it (`not built`).
+- **Every element an `EventHandler`** (the 2026-11-30 direction) is not taken: an element that
+  takes events narrows `EventHandler` and, until 136, has an `id`.
+- **A copy of a component made a handler** (`EventHandler: { ..btn, id, send: match event {
+  Click => X, _ => None } }`) takes nothing: `hearing` reads only a copy's copied pieces (so
+  that `state`'s copies take what the value takes). The programs write a plain element with
+  daisyUI's classes instead.
+- **A topic named inside an element of a plain struct** (`shown_board: div: { adder: form:
+  EventHandler: { send: … Add: { to: moves } } }`) is read as its value, `to: []`, and nothing
+  arrives; inside a `Recurrence`'s value the same form works.
+- **`send: match event { Click => X, Init => None }`** on an element fails lint (`E-MATCH`: the
+  event may be more than `Click | Init`); `_ => None` builds.
+- **A list of class names worked out at run time** in generated Rust is joined at run time
+  (`[&str; N]` filtered and joined); a target for it, hand-written first, is not.
 
 ## Names cleanup: what is left (branch `names-cleanup`, OPEN_QUESTIONS 133 "Names")
 

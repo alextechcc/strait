@@ -1,4 +1,4 @@
-//! `Interface` (crate graph-ui) for what an exported struct takes and gives: the types of
+//! `Interface` (crate graph-ui) for what a struct Rust sees takes and gives: the types of
 //! its inputs and outputs get `#[derive(::graph_ui::Interface)]`, so that a program that
 //! drives the struct from outside (the notebook's runner) can draw an editor for each input
 //! and show each output. Asked for, never written by default: only a crate that depends on

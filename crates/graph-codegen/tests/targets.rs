@@ -182,7 +182,7 @@ mod runner_cells {
         same(runner::cell(None, &r, &Facts::default(), &[], ""), include_str!("targets/runners/plain.rs"));
     }
 
-    /// An input no exported struct takes is a parameter all the same, named once with
+    /// An input no struct Rust sees takes is a parameter all the same, named once with
     /// nothing around it (`let _ = (&users);` would warn of its parentheses).
     #[test]
     fn the_plain_cell_with_an_extra_input_matches_its_target() {

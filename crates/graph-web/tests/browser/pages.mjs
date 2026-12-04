@@ -7,9 +7,9 @@
 // It checks that
 // - the plain page (`plain-page`): typing a name into the page's own form in the cell gives
 //   the input `name` (its control at its cell, its row in the Application tab) and the
-//   outputs follow (the page in the cell and in the tab, the export's `title`); a count typed
+//   outputs follow (the page in the cell and in the tab, the visible struct's `title`); a count typed
 //   into the page in the tab does the same for `count`;
-// - its export's inputs are `name` and `count`, nothing more: no `page.name`, `page_name`
+// - its visible struct's inputs are `name` and `count`, nothing more: no `page.name`, `page_name`
 //   or `page_count` anywhere, and the runner takes nothing besides the program's inputs;
 // - TodoMVC: a todo added and ticked in its page, the Application tab's (a page on events);
 // - the runner's Rust section holds no input control and no output value; nothing throws.
@@ -47,7 +47,7 @@ const rustHoldsNoValues = page => page.evaluate(() => {
   const tabRow = p => page.locator(`#apexports .row.inp[data-p="${p}"]`);
   const title = () => page.locator('#apexports .ap-out[data-o="title"] .ap-val').innerText().catch(() => "");
   check(await until(async () => await cellFrame().locator("input[name=name]").count() === 1 && await tabFrame().locator("input[name=name]").count() === 1, 240000), "plain page: the page is shown in its cell and in the tab");
-  check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["name","count"]'), `plain page: its export's inputs are name and count (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
+  check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["name","count"]'), `plain page: its visible struct's inputs are name and count (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
   const all = await page.locator("#apbody .row.inp, #cells .row.inp").evaluateAll(rs => rs.map(r => r.dataset.p));
   check(all.every(p => !/^page[._]/.test(p)) && (await page.locator("#aprunner").isHidden()), `plain page: no page.name, page_name or page_count anywhere, and the runner takes nothing more (${all})`);
 
@@ -58,7 +58,7 @@ const rustHoldsNoValues = page => page.evaluate(() => {
   check(await until(async () => await tabRow("name").locator(":is(input, textarea).vtext").inputValue() === "Zed"), "plain page: and its row in the Application tab");
   check(await until(async () => /Hello, Zed!/.test(await cellFrame().locator("h1").innerText())), "plain page: the cell's page follows");
   check(await until(async () => /Hello, Zed!/.test(await tabFrame().locator("h1").innerText())), "plain page: the tab's page follows");
-  check(await until(async () => /Hello, Zed!/.test(await title())), `plain page: the export's title follows (${await title()})`);
+  check(await until(async () => /Hello, Zed!/.test(await title())), `plain page: the visible struct's title follows (${await title()})`);
 
   // typed into the page in the tab
   const count = tabFrame().locator("input[name=count]");
@@ -83,7 +83,7 @@ const rustHoldsNoValues = page => page.evaluate(() => {
   await page.selectOption("#examples", "todomvc");
   await page.click("#rnopen");
   const cellFrame = () => page.frameLocator("#evpage iframe.page");
-  check(await until(async () => await cellFrame().locator("#todoapp").count() === 1, 240000), "todomvc: the page is shown in the Application tab");
+  check(await until(async () => await cellFrame().locator(".tm").count() === 1, 240000), "todomvc: the page is shown in the Application tab");
   const add = async (frame, words) => { const box = frame().locator("form input:not([type=checkbox])").first(); await box.fill(words); await box.press("Enter"); };
   await add(cellFrame, "Milk");
   check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText())), "todomvc: a todo added in the page");

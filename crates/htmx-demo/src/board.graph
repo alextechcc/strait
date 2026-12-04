@@ -2,20 +2,21 @@
 //
 // The program runs on events (book, "State: events in, events out"): the server hands it each
 // event a browser reports and sends every browser the commands that change the page. Each
-// item is a thing that handles events (an `EventHandler`: it hears its own `Toggle`); the
-// board keeps the order of the items, a `Recurrence` over the topic `moves` (`Add`, `Up` and
-// `Delete`). Rust hands in one more
-// event, into the topic `watching`: how many browsers are watching.
+// item's buttons take their own clicks (each an `EventHandler`): the item reads how often
+// its box was clicked, and the others send the board's moves; the board keeps the order of
+// the items, a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`). Rust hands in
+// one more event, into the topic `watching`: how many browsers are watching.
 
 include "../../graph-html/html.graph";
 
 // ---- the events ------------------------------------------------------------------------
-// `Add` is sent by the form: the words typed are its `value`. `Up` and `Delete` name the item
-// by its number (`which`); they and `Add` go to the topic `moves`, which the board's order is
-// worked out from. (A topic, not `to: board`: an item's view that held the board would hold
-// the whole board, items and all, in each of its buttons.) `Toggle` goes to the item clicked:
-// it has no `to`, so the page hands it to the nearest thing around its button that handles
-// events: the item.
+// `Add` is sent by the form, for the browser's `Submit` it takes: the words typed are its
+// `value`. `Up` and `Delete` are sent by an item's buttons, for their clicks, and name the
+// item by its number (`which`); they and `Add` go to the topic `moves`, which the board's
+// order is worked out from. (A topic, not `to: board`: an item that held the board would
+// hold the whole board, items and all, in each of its buttons.) `Toggle` is sent by an
+// item's first button with no `to`: it goes to the nearest thing around the button that
+// takes it, the item.
 
 Add:    { id, value: Str };
 Up:     { id, which: Int32 };
@@ -42,50 +43,56 @@ moved: {
 };
 
 // ---- one item --------------------------------------------------------------------------
-// A thing that handles events: done when it was toggled an odd number of times. Its box for
-// a note stays as it is when the item moves (the browser moves the element itself).
+// An item is the `li` it shows, a thing that handles events: done when it was toggled an odd
+// number of times. Its buttons take their own clicks: the first sends the item a `Toggle`,
+// the two others send the board's moves. Its box for a note stays as it is when the item moves
+// (the browser moves the element itself). The row is known on the page by its key in the
+// board's map (`keyed_rows`).
 
-Item: EventHandler: Component: {
+Item: EventHandler: li: {
     events: [Toggle; _],
     n:      Int32,
     words:  Str,
-    done:   events.len % 2 == 1,
-    view: li: {
-        id:    f"item-{n}",
-        class: "list-row items-center",
-        body: [
-            button: {
-                class:   "btn btn-sm btn-ghost",
-                title:   "Done or not",
-                body:    match done { true => "☑", false => "☐" },
-                onclick: Toggle,
-            },
-            span: {
-                class: match done {
-                    true  => "list-col-grow line-through opacity-50",
-                    false => "list-col-grow",
-                },
-                body: words,
-            },
-            {
-                ..text_input,
-                size:        "sm",
-                placeholder: "a note (stays put when the row moves)",
-            },
-            button: {
-                class:   "btn btn-sm",
-                title:   "Move up",
-                body:    "↑",
-                onclick: Up: { to: moves, which: n },
-            },
-            button: {
-                class:   "btn btn-sm btn-error btn-soft",
-                title:   "Delete",
-                body:    "✕",
-                onclick: Delete: { to: moves, which: n },
-            },
-        ],
+    toggle: button: EventHandler: {
+        id,
+        class: "btn btn-sm btn-ghost",
+        title: "Done or not",
+        inner: match done { true => "☑", false => "☐" },
+        send:  match event { Click => Toggle, _ => None },
     },
+    up: button: EventHandler: {
+        id,
+        class: "btn btn-sm",
+        title: "Move up",
+        inner: "↑",
+        send:  match event { Click => Up: { to: moves, which: n }, _ => None },
+    },
+    remove: button: EventHandler: {
+        id,
+        class: "btn btn-sm btn-error btn-soft",
+        title: "Delete",
+        inner: "✕",
+        send:  match event { Click => Delete: { to: moves, which: n }, _ => None },
+    },
+    done:  events.len % 2 == 1,
+    class: "list-row items-center",
+    inner: [
+        toggle,
+        span: {
+            class: match done {
+                true  => "list-col-grow line-through opacity-50",
+                false => "list-col-grow",
+            },
+            inner: words,
+        },
+        {
+            ..text_input,
+            scale:       "sm",
+            placeholder: "a note (stays put when the row moves)",
+        },
+        up,
+        remove,
+    ],
 };
 
 // ---- the board -------------------------------------------------------------------------
@@ -129,8 +136,7 @@ Board: Recurrence: {
     order: state.order,
 };
 
-board: Board: Component: {
-    id,
+board: Board: {
     steps: moves,
     // (not `words`: inside `Item`'s braces that is the item's own field)
     said: [
@@ -147,49 +153,60 @@ board: Board: Component: {
     ] },
     left: [one for one: { done: false } in items.values].len,
     all:  items.values.len,
-    view: div: {
-        id:    "board",
-        class: "flex flex-col gap-4",
-        body: [
-            // the numbers at the top
-            {
-                ..stats,
-                class: "w-full",
-                attrs: { id: "summary" },
-                body: [
-                    { ..stat, title: "To do", value: f"{left} of {all}" },
-                    { ..stat, title: "Done", value: all - left },
-                    {
-                        ..stat,
-                        title: "Watching",
-                        value: viewers.now,
-                        desc:  "browsers with this page open",
-                    },
-                ],
+    // the form that adds an item: it takes the browser's `Submit` and sends the words typed,
+    // as `Add`'s `value`
+    adder: form: EventHandler: {
+        id,
+        key:   "add",
+        class: "join w-full",
+        send: match event {
+            posted: Submit => Add: { to: moves, value: posted.target.value },
+            _              => None,
+        },
+        inner: [
+            input: {
+                class:       "input join-item grow",
+                name:        "words",
+                placeholder: "Something to do",
+                required:    true,
+                autofocus:   true,
             },
-            // the form that adds an item: it sends the words typed, as `Add`'s `value`
-            form: {
-                key:      "add",
-                class:    "join w-full",
-                onsubmit: Add: { to: moves },
-                body: [
-                    {
-                        ..text_input,
-                        name:        "words",
-                        placeholder: "Something to do",
-                        class:       "join-item grow",
-                        attrs:       { required: true, autofocus: true },
-                    },
-                    { ..btn, color: "primary", class: "join-item", body: "Add" },
-                ],
-            },
-            ul: {
-                id:    "items",
-                class: "list bg-base-100 rounded-box shadow-sm",
-                body:  keyed_rows: { rows: items },
-            },
+            { ..btn, color: "primary", more_classes: ["join-item"], inner: "Add" },
         ],
     },
+};
+
+// What the board shows: a `div` that reads the board (the board itself, a value step by step
+// over the moves, keeps its earlier steps, which no element needs to hold).
+shown_board: div: {
+    left:  board.left,
+    all:   board.all,
+    id:    "board",
+    class: "flex flex-col gap-4",
+    inner: [
+        // the numbers at the top
+        {
+            ..stats,
+            more_classes: ["w-full"],
+            id:           "summary",
+            inner: [
+                { ..stat, heading: "To do", amount: f"{left} of {all}" },
+                { ..stat, heading: "Done", amount: all - left },
+                {
+                    ..stat,
+                    heading: "Watching",
+                    amount:  viewers.now,
+                    note:    "browsers with this page open",
+                },
+            ],
+        },
+        board.adder,
+        ul: {
+            id:    "items",
+            class: "list bg-base-100 rounded-box shadow-sm",
+            inner: keyed_rows: { rows: board.items },
+        },
+    ],
 };
 
 // How many browsers are watching: the newest count the server handed in.
@@ -200,24 +217,24 @@ viewers: { now: match watching { [w, ..] => w.now, [] => 0 } };
 
 page: BrowserPage: {
     id,
-    view: {
+    inner: {
         ..frame,
         title: "To do",
-        body: main: {
+        content: main: {
             class: "max-w-2xl mx-auto p-6 flex flex-col gap-4",
-            body: [
-                h1: { class: "text-3xl font-bold", body: "To do" },
-                board,
+            inner: [
+                h1: { class: "text-3xl font-bold", inner: "To do" },
+                shown_board,
                 p: {
                     class: "text-sm opacity-60",
-                    body:  "Open this page twice: what one does, the other sees.",
+                    inner: "Open this page twice: what one does, the other sees.",
                 },
                 script: {
-                    body: Html: f"GraphPatch.listen('/changes'); GraphPatch.events('/event');",
+                    inner: Html: f"GraphPatch.listen('/changes'); GraphPatch.events('/event');",
                 },
             ],
         },
-    }.view,
+    }.root,
 };
 
 // a history by hand, worked out when compiling (newest first): an item added, the third

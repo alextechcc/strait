@@ -40,7 +40,7 @@ const REFUSED: &[(&str, &str, usize)] = &[
     ("examples/refused/two_ways.graph", "E-PATTERN", 18),
     // not built yet: the users, a map given by pairs whose ids are `UserId`s (a regex) and
     // names `UserName`s, would be tested entry by entry at the door (book/src/limits)
-    ("crates/graph-web/examples/page.graph", "E-UNSUPPORTED", 127),
+    ("crates/graph-web/examples/page.graph", "E-UNSUPPORTED", 128),
     ("examples/refused/unknown_name.graph", "E-NAME", 15),
 ];
 
@@ -203,7 +203,7 @@ fn every_notebook_has_its_program_beside_it() {
 }
 
 #[test]
-fn report_exports_what_expand_prints() {
+fn report_is_visible_and_expand_prints_it() {
     // `report.build.visible: true;`: `expand` writes the type that runs it
     let out = Command::new(env!("CARGO_BIN_EXE_cargo-graph"))
         .arg("expand")
@@ -276,7 +276,7 @@ fn todomvc_is_checked_with_no_event() {
             panic!("`{path}` with no event: {e}");
         }
     }
-    for path in ["todomvc.left", "todomvc.todos", "todomvc.added", "todomvc.view"] {
+    for path in ["todomvc.left", "todomvc.todos", "todomvc.added", "todomvc.html"] {
         if let Err(e) = p.type_of(path) {
             assert!(!e.to_string().contains("reversed"), "`{path}` with no event: {e}");
         }

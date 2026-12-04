@@ -722,7 +722,7 @@ impl App {
             }
         }
         s.markdown = markdown;
-        // the questions the Application tab asks (each output of an export), answered as
+        // the questions the Application tab asks (each output of a struct Rust sees), answered as
         // cells of their own after the others and kept apart from them
         let asked = asks_of(asks);
         if let Some(a) = cells.as_array_mut() {
@@ -899,7 +899,7 @@ impl App {
         }
     }
 
-    /// The Rust of one name, as if the program exported it: the items about it and those
+    /// The Rust of one name, as if the program made it visible to Rust: the items about it and those
     /// they use (`focused`), the whole expansion (`whole`), and the Rust names of its own
     /// items (`items`); or `error`, the compiler's reason it has no Rust form. Made in a
     /// worker like any compile, and kept for the program it was made from.

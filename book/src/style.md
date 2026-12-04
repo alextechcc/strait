@@ -51,10 +51,10 @@ participle (`Checked`, `Stateful`, `Keyed`, `Shown`), never with a verb (`Check`
   closes the bracket alone at the indentation of the line that opened it:
 
   ```graph
-  banner: Component: {
+  banner: header: {
       show_user: UserProfile,
       current:   Str,
-      view:      header: { body: ["Signed in as ", show_user: { user_id: current }] },
+      inner:     ["Signed in as ", show_user: { user_id: current }],
   };
   ```
 

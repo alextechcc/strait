@@ -1,5 +1,5 @@
 //! "View Rust implementation" (`GET /api/rust_for?name=…`): the Rust `graph!` writes for one
-//! name, as if the program exported it, made by the same code generator; the items about
+//! name, as if the program made it visible to Rust, made by the same code generator; the items about
 //! the name and those they use, and the whole expansion; or the compiler's reason.
 
 use graph_web::{App, Limits, Request};
@@ -28,7 +28,7 @@ fn with_cells(cells: &[&str]) -> (App, Option<String>) {
 }
 
 #[test]
-fn a_struct_not_exported_gets_its_rust() {
+fn a_struct_not_visible_gets_its_rust() {
     let (app, mut sid) = with_cells(&["Room: { w: Int32, h: Int32, area: w * h };", "other: { n: Int32, twice: n * 2 };"]);
     let v = call(&app, &mut sid, "GET", "/api/rust_for", "name=Room", String::new());
     let focused = v["focused"].as_str().unwrap_or_else(|| panic!("{v:#}"));
@@ -61,7 +61,7 @@ fn a_set_gets_its_type_and_its_test_and_where_structs_read_it() {
     assert!(focused.contains("pub struct Count(i32);"), "{focused}");
     assert!(focused.contains("pub const fn new(v: i32)"), "{focused}");
     assert!(focused.replace(' ', "").contains("matches!(v,0..=99)"), "{focused}");
-    // `q` reads it: its inputs and its door, as if exported
+    // `q` reads it: its inputs and its door, as if visible
     assert_eq!(v["used_by"], json!(["q.c"]), "{v:#}");
     let uses = v["uses"].as_str().unwrap();
     assert!(uses.contains("mod q") && uses.contains("pub struct QInputs"), "{uses}");
