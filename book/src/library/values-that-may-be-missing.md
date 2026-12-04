@@ -124,8 +124,8 @@ UserId: Str: r"u[0-9]+";
 users[who for [who, name] in [[UserId, Str]; _]]: name;  // an input from Rust
 users:    {};
 selected: in [k for [k, _] in users];  // one of the users there are
-ids:      [Int32; _];                          // an input from Rust
-pick:     in ids;                              // one of its members
+ids:      [Int32; _];                  // an input from Rust
+pick:     in ids;                      // one of its members
 ```
 
 Before `users` is given, `selected` is a member of the list of the users' ids, which the
