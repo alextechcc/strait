@@ -1,8 +1,9 @@
 // Generated from `06_rows.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # Events 6 of 8: a form, and rows of their own
 //!
-//! Each field of a form is a thing that handles its own events, and so is each row of a
-//! to-do list: a click on a row's box goes to that row alone. A row made in a `for` is given
+//! Each field of a form is a thing that handles its own events, and so is the box and the
+//! button of each row of a to-do list: a click on a row's box goes to that box alone, and the
+//! row reads it. A row made in a `for` is given
 //! its id from a key that stays with it, `id[k]`; an event's `place`, where it is in the
 //! whole run, never changes, so it is a good key. (Book: State, "Rows in a list" and "The
 //! page".)
@@ -11,76 +12,66 @@ include "../../crates/graph-html/html.graph";
 
 //! ## A form of three fields
 //!
-//! A box shows what was typed into it last. The browser gives `Typed` what the box holds as
-//! its `value`. The contact line reads the three boxes.
+//! A box is an `input` that takes the browser's `Input` on itself: what was typed into it last
+//! is the newest one's `target.value`. No event of the program's own is made. Its
+//! `placeholder` is HTML's own attribute, given where each box is made. The contact line reads
+//! the three boxes.
 
-Typed: { id, value: Str };
-
-TextBox: EventHandler: Component: {
-    hint:  Str,
-    typed: match event { t: Typed => t.value, Init => "" },
-    view:  input: { oninput: Typed, placeholder: hint, value: typed },
+TextBox: EventHandler: input: {
+    typed: match event { t: Input => t.target.value, Init => "" },
+    value: typed,
 };
-name:  TextBox: { id, hint: "name" };
-email: TextBox: { id, hint: "email" };
-city:  TextBox: { id, hint: "city" };
+name:  TextBox: { id, placeholder: "name" };
+email: TextBox: { id, placeholder: "email" };
+city:  TextBox: { id, placeholder: "city" };
 
-contact: Component: { view: p: {
-    body: f"{name.typed} <{email.typed}> lives in {city.typed}",
-} };
+contact: p: { inner: f"{name.typed} <{email.typed}> lives in {city.typed}" };
 
 //! ## A row
 //!
-//! A row is done when it was ticked an odd number of times, and deleted once it is sent a
-//! `Delete`. Its box is ticked by an attribute, `checked: done`, so a tick sends the browser
-//! one `AttributeChange`. It fades out as it leaves the page: its `on_removed`.
+//! A row is the `li` it shows. Its box and its delete button each take their own clicks and
+//! count them (`events: [Click; _]`); the row reads them: it is done when its box was ticked
+//! an odd number of times, and deleted once its button was pressed. No event of the program's
+//! own is made. The box is ticked by an attribute, `checked: done`, so a tick sends the
+//! browser one `AttributeChange`. The row fades out as it leaves the page: its `on_removed`.
+//! Its words are `words`, not `title`: `title` is an attribute every element has (a tooltip),
+//! and a row's own field named so would be written into the page.
 
-Add:    { id, value: Str };
-Toggle: { id };
-Delete: { id };
-
-Row: EventHandler: Component: {
-    title:   Str,
-    events:  [Toggle | Delete; _],
-    done:    [t for t: Toggle in events].len % 2 == 1,
-    deleted: events is [.., _: Delete, ..],
-    view: li: {
-        on_removed: FadeOut: { ms: 200 },
-        body: [
-            input:  { type: "checkbox", checked: done, onclick: Toggle },
-            span:   { body: title },
-            button: { onclick: Delete, body: "×" },
-        ],
-    },
+Row: li: {
+    words: Str,
+    box: input: EventHandler: { id, type: "checkbox", checked: done, events: [Click; _] },
+    remove: button: EventHandler: { id, events: [Click; _], inner: "×" },
+    done: box.events.len % 2 == 1,
+    deleted: remove.events.len > 0,
+    on_removed: FadeOut: { ms: 200 },
+    inner: [box, span: { inner: words }, remove],
 };
 
-//! One row on its own, given by hand the events it took (nothing yet), as it is shown:
+//! One row on its own, as it is shown before any click:
 
-one_row: Row: { title: "milk", events: [] };
+one_row: Row: { words: "milk" };
 
 //! ## The list
 //!
-//! The form sends `Add` with the words typed. Each `Add` makes a row keyed by its place;
+//! The list takes the form's `Submit` (the nearest thing around the form that takes it),
+//! with the words typed as `target.value`. Each makes a row keyed by its place;
 //! `events.reversed` puts the rows in the order they were added. A deleted row is left out
 //! of what is shown. (`added`, not `a`: with the HTML library, `a` is the link element.)
 
-Todos: EventHandler: Component: {
-    events: [Add; _],
+Todos: EventHandler: div: {
+    events: [Submit; _],
     rows: OrderedMap: { pairs: [
-        [added.place, Row: { id: id[added.place], title: added.value }]
+        [added.place, Row: { id: id[added.place], words: added.target.value }]
         for added in events.reversed
     ] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     left: [r for r: { done: false } in kept.values].len,
-    view: div: { body: [
-        form: {
-            onsubmit: Add,
-            body:     input: { name: "title", placeholder: "What needs doing?" },
-        },
-        ul: { body: keyed_rows: { rows: kept } },
-        p:  { body: f"{left} left" },
-    ] },
+    inner: [
+        form: { inner: input: { name: "title", placeholder: "What needs doing?" } },
+        ul:   { inner: keyed_rows: { rows: kept } },
+        p:    { inner: f"{left} left" },
+    ],
 };
 todos: Todos: { id };
 
-page: BrowserPage: { id, view: div: { body: [name, email, city, contact, todos] } };
+page: BrowserPage: { id, inner: [name, email, city, contact, todos] };

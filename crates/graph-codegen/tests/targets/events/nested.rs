@@ -16,10 +16,10 @@
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-Counter: {
-    plus:  button: EventHandler: { id, events: [Click; _], body: "+" },
+Counter: div: {
+    plus:  button: EventHandler: { id, events: [Click; _], inner: "+" },
     count: plus.events.len,
-    view:  div: { body: [plus, f"{count}"] },
+    inner: [plus, f"{count}"],
 };
 counter: Counter: { id };
 entry: {

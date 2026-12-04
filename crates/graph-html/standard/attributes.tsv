@@ -1,0 +1,187 @@
+# From the WHATWG HTML standard's index, "List of attributes" (read 2026-12-03):
+# https://html.spec.whatwg.org/multipage/indices.html
+# Written by tools/html_standard.py; html.graph's table is generated from it by
+# `cargo graph html-attributes`.
+# attribute	elements	value
+abbr	th	Text*
+accept	input	Set of comma-separated tokens* consisting of valid MIME type strings with no parameters or audio/*, video/*, or image/*
+accept-charset	form	ASCII case-insensitive match for "UTF-8"
+accesskey	HTML elements	Ordered set of unique space-separated tokens, none of which are identical to another, each consisting of one code point in length
+action	form	Valid non-empty URL potentially surrounded by spaces
+allow	iframe	Serialized permissions policy
+allowfullscreen	iframe	Boolean attribute
+alpha	input	Boolean attribute
+alt	area; img; input	Text*
+as	link	Preload destination, for rel="preload"; module preload destination, for rel="modulepreload"
+async	script	Boolean attribute
+autocapitalize	HTML elements	"on"; "off"; "none"; "sentences"; "words"; "characters"
+autocomplete	form	"on"; "off"
+autocomplete	input; select; textarea	Autofill field name and related tokens*
+autocorrect	HTML elements	"on"; "off"; the empty string
+autofocus	HTML elements	Boolean attribute
+autoplay	audio; video	Boolean attribute
+blocking	link; script; style	Unordered set of unique space-separated tokens*
+charset	meta	"utf-8"
+checked	input	Boolean attribute
+cite	blockquote; del; ins; q	Valid URL potentially surrounded by spaces
+class	HTML elements	Set of space-separated tokens
+closedby	dialog	"any"; "closerequest"; "none";
+color	link	CSS <color>
+colorspace	input	"limited-srgb"; "display-p3"
+cols	textarea	Valid non-negative integer greater than zero
+colspan	td; th	Valid non-negative integer greater than zero
+command	button	"toggle-popover"; "show-popover"; "hide-popover"; "close"; "request-close"; "show-modal"; a custom command keyword
+commandfor	button	ID*
+content	meta	Text*
+contenteditable	HTML elements	"true"; "false"; "plaintext-only"; the empty string
+controls	audio; video img;	Boolean attribute
+coords	area	Valid list of floating-point numbers*
+crossorigin	audio; img; link; script; video	"anonymous"; "use-credentials"; the empty string
+customelementregistry	HTML elements	Boolean attribute
+data	object	Valid non-empty URL potentially surrounded by spaces
+datetime	del; ins	Valid date string with optional time
+datetime	time	Valid month string, valid date string, valid yearless date string, valid time string, valid local date and time string, valid time-zone offset string, valid global date and time string, valid week string, valid non-negative integer, or valid duration string
+decoding	img	"sync"; "async"; "auto"
+default	track	Boolean attribute
+defer	script	Boolean attribute
+dir	HTML elements	"ltr"; "rtl"; "auto"
+dir	bdo	"ltr"; "rtl"
+dirname	input; textarea	Text*
+disabled	button; input; optgroup; option; select; textarea; form-associated custom elements	Boolean attribute
+disabled	fieldset	Boolean attribute
+disabled	link	Boolean attribute
+download	a; area	Text
+draggable	HTML elements	"true"; "false"
+enctype	form	"application/x-www-form-urlencoded"; "multipart/form-data"; "text/plain"
+enterkeyhint	HTML elements	"enter"; "done"; "go"; "next"; "previous"; "search"; "send"
+fetchpriority	img; link; script	"auto"; "high"; "low"
+for	label	ID*
+for	output	Unordered set of unique space-separated tokens consisting of IDs*
+for	template	Text
+form	button; fieldset; input; object; output; select; textarea; form-associated custom elements	ID*
+formaction	button; input	Valid non-empty URL potentially surrounded by spaces
+formenctype	button; input	"application/x-www-form-urlencoded"; "multipart/form-data"; "text/plain"
+formmethod	button; input	"get"; "post"; "dialog"
+formnovalidate	button; input	Boolean attribute
+formtarget	button; input	Valid navigable target name or keyword
+headers	td; th	Unordered set of unique space-separated tokens consisting of IDs*
+headingoffset	HTML elements	Valid non-negative integer between 0 and 8
+headingreset	HTML elements	Boolean attribute
+height	canvas; embed; iframe; img; input; object; source (in picture); video	Valid non-negative integer
+hidden	HTML elements	"until-found"; "hidden"; the empty string
+high	meter	Valid floating-point number*
+href	a; area	Valid URL potentially surrounded by spaces
+href	link	Valid non-empty URL potentially surrounded by spaces
+href	base	Valid URL potentially surrounded by spaces
+hreflang	a; link	Valid BCP 47 language tag
+http-equiv	meta	"content-type"; "default-style"; "refresh"; "x-ua-compatible"; "content-security-policy"
+id	HTML elements	Text*
+imagesizes	link	Valid source size list
+imagesrcset	link	Comma-separated list of image candidate strings
+inert	HTML elements	Boolean attribute
+inputmode	HTML elements	"none"; "text"; "tel"; "email"; "url"; "numeric"; "decimal"; "search"
+integrity	link; script	Text
+is	HTML elements	Valid custom element name of a defined customized built-in element
+ismap	img	Boolean attribute
+itemid	HTML elements	Valid URL potentially surrounded by spaces
+itemprop	HTML elements	Unordered set of unique space-separated tokens consisting of valid absolute URLs, defined property names, or text*
+itemref	HTML elements	Unordered set of unique space-separated tokens consisting of IDs*
+itemscope	HTML elements	Boolean attribute
+itemtype	HTML elements	Unordered set of unique space-separated tokens consisting of valid absolute URLs*
+kind	track	"subtitles"; "captions"; "descriptions"; "chapters"; "metadata"
+label	optgroup; option; track	Text
+lang	HTML elements	Valid BCP 47 language tag or the empty string
+list	input	ID*
+loading	iframe; img; audio; video	"lazy"; "eager"
+loop	audio; video	Boolean attribute
+low	meter	Valid floating-point number*
+max	input	Varies*
+max	meter; progress	Valid floating-point number*
+maxlength	input; textarea	Valid non-negative integer
+media	link; meta; source; style	Valid media query list
+method	form	"get"; "post"; "dialog"
+min	input	Varies*
+min	meter	Valid floating-point number*
+minlength	input; textarea	Valid non-negative integer
+multiple	input; select	Boolean attribute
+muted	audio; video	Boolean attribute
+name	button; fieldset; input; output; select; textarea; form-associated custom elements	Text*
+name	details	Text*
+name	form	Text*
+name	iframe; object	Valid navigable target name or keyword
+name	map	Text*
+name	meta	Text*
+name	slot	Text
+nomodule	script	Boolean attribute
+nonce	HTML elements	Text
+novalidate	form	Boolean attribute
+open	details	Boolean attribute
+open	dialog	Boolean attribute
+optimum	meter	Valid floating-point number*
+pattern	input	Regular expression matching the JavaScript Pattern production
+ping	a; area	Set of space-separated tokens consisting of valid non-empty URLs
+placeholder	input; textarea	Text*
+playsinline	video	Boolean attribute
+popover	HTML elements	"auto"; "manual"; "hint"; the empty string
+popovertarget	button; input	ID*
+popovertargetaction	button; input	"toggle"; "show"; "hide"
+poster	video	Valid non-empty URL potentially surrounded by spaces
+preload	audio; video	"none"; "metadata"; "auto"; the empty string
+readonly	input; textarea	Boolean attribute
+readonly	form-associated custom elements	Boolean attribute
+referrerpolicy	a; area; iframe; img; link; script	Referrer policy
+rel	a; area	Unordered set of unique space-separated tokens*
+rel	link	Unordered set of unique space-separated tokens*
+required	input; select; textarea	Boolean attribute
+reversed	ol	Boolean attribute
+rows	textarea	Valid non-negative integer greater than zero
+rowspan	td; th	Valid non-negative integer
+sandbox	iframe	Unordered set of unique space-separated tokens, ASCII case-insensitive, consisting of "allow-downloads""allow-forms""allow-modals""allow-orientation-lock""allow-pointer-lock""allow-popups""allow-popups-to-escape-sandbox""allow-presentation""allow-same-origin""allow-scripts""allow-top-navigation""allow-top-navigation-by-user-activation""allow-top-navigation-to-custom-protocols"
+scope	th	"row"; "col"; "rowgroup"; "colgroup"
+selected	option	Boolean attribute
+shadowrootclonable	template	Boolean attribute
+shadowrootcustomelementregistry	template	Boolean attribute
+shadowrootdelegatesfocus	template	Boolean attribute
+shadowrootmode	template	"open"; "closed"
+shadowrootserializable	template	Boolean attribute
+shadowrootslotassignment	template	"named"; "manual"
+shape	area	"circle"; "default"; "poly"; "rect"
+size	input; select	Valid non-negative integer greater than zero
+sizes	link	Unordered set of unique space-separated tokens, ASCII case-insensitive, consisting of sizes*
+sizes	img; source	Valid source size list
+slot	HTML elements	Text
+span	col; colgroup	Valid non-negative integer greater than zero
+spellcheck	HTML elements	"true"; "false"; the empty string
+src	audio; embed; iframe; img; input; script; source (in video or audio); track; video	Valid non-empty URL potentially surrounded by spaces
+srcdoc	iframe	The source of an iframe srcdoc document*
+srclang	track	Valid BCP 47 language tag
+srcset	img; source	Comma-separated list of image candidate strings
+start	ol	Valid integer
+step	input	Valid floating-point number greater than zero, or "any"
+style	HTML elements	CSS declarations*
+switch	input	Boolean attribute
+tabindex	HTML elements	Valid integer
+target	a; area	Valid navigable target name or keyword
+target	base	Valid navigable target name or keyword
+target	form	Valid navigable target name or keyword
+title	HTML elements	Text
+title	abbr; dfn	Text
+title	input	Text
+title	link	Text
+title	link; style	Text
+translate	HTML elements	"yes"; "no"; the empty string
+type	a; link	Valid MIME type string
+type	button	"submit"; "reset"; "button"
+type	embed; object; source	Valid MIME type string
+type	input	input type keyword
+type	ol	"1"; "a"; "A"; "i"; "I"
+type	script	"module"; "importmap"; "speculationrules"; a valid MIME type string that is not a JavaScript MIME type essence match
+usemap	img	Valid hash-name reference*
+value	button; option	Text
+value	data	Text*
+value	input	Varies*
+value	li	Valid integer
+value	meter; progress	Valid floating-point number
+width	canvas; embed; iframe; img; input; object; source (in picture); video	Valid non-negative integer
+wrap	textarea	"soft"; "hard"
+writingsuggestions	HTML elements	"true"; "false"; the empty string

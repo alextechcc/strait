@@ -3,6 +3,7 @@
 //! (`cargo graph tree-sitter`). The slow checks are in `slow` modules (the full tier: README,
 //! "Tests").
 mod error_corpus;
+mod html_attributes;
 mod examples;
 mod layout;
 mod run;

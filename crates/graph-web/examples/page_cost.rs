@@ -1,7 +1,7 @@
 //! What the reactive page costs in the evaluator, when everything is known: the notebook's
 //! page (`page.graph`) or the book's (`crates/graph/examples/reactive_page/
 //! page.graph`), given three users and two comments, one of them 166 characters long, asked
-//! for `page.view` (the page's top element, shown as its `html`). Prints the time and the
+//! for `page.shown` (the page's top element, shown as its `html`). Prints the time and the
 //! peak memory of the process.
 //!
 //! `cargo run --release -p graph-web --example page_cost -- notebook` (or `book`).
@@ -31,7 +31,7 @@ fn main() {
     let users = r#"[["u1", "Ann"], ["u2", "Bo"], ["u3", "Cy"]]"#;
     let comments = format!(r#"[["u2", "{LONG}"], ["u9", "Who? <b>bold</b> & more"]]"#);
     code.push(format!(
-        "p: page: {{ users: {users}, comments: {comments}, selected: \"u1\" }};\np.view.html"
+        "p: page: {{ users: {users}, comments: {comments}, selected: \"u1\" }};\np.root.html"
     ));
     let cells = code
         .into_iter()

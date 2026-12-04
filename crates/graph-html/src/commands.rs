@@ -99,9 +99,9 @@ fn path(program: &BookProgram, at: &Handle) -> R<Vec<Step>> {
         .collect()
 }
 
-/// What a `body` holds, as nodes: an element (with its key), a component as its `view` (known
-/// by the component's `key` when it has one), a keyed list (`keyed_rows`) as its rows, a text,
-/// a number, finished HTML, or a list of these (`html.graph`'s `nodes_of`).
+/// What an `inner` holds, as nodes: an element (with its key; a component is the element it
+/// narrows), a keyed list (`keyed_rows`) as its rows, a text, a number, finished HTML, or a
+/// list of these (`html.graph`'s `nodes_of`).
 pub fn nodes(program: &BookProgram, h: &Handle) -> R<Vec<Node>> {
     let mut out = Vec::new();
     walk(program, h, None, &mut out)?;
@@ -116,14 +116,7 @@ fn walk(program: &BookProgram, h: &Handle, key: Option<String>, out: &mut Vec<No
                 walk(program, x, None, out)?;
             }
         }
-        Look::Struct(fields) if fields.iter().any(|f| f == "element") => out.push(element(program, h, &fields, key)?),
-        Look::Struct(fields) if fields.iter().any(|f| f == "view") => {
-            let key = match key {
-                Some(k) => Some(k),
-                None => known(program, h, "key")?,
-            };
-            walk(program, &field(program, h, "view")?, key, out)?
-        }
+        Look::Struct(fields) if fields.iter().any(|f| f == "element") => out.push(element(program, h, key)?),
         // a keyed list (`keyed_rows`, no component): its rows, each with its key
         Look::Struct(fields) if fields.iter().any(|f| f == "rows") && fields.iter().any(|f| f == "shown") => {
             walk(program, &field(program, h, "shown")?, None, out)?
@@ -172,54 +165,67 @@ fn known(program: &BookProgram, h: &Handle, name: &str) -> R<Option<String>> {
     })
 }
 
-/// Whether `h` is an event: a struct with the id of its kind.
-pub(crate) fn is_event(program: &BookProgram, h: &Handle) -> R<bool> {
-    Ok(match program.field_of(h, "id").map_err(|e| e.to_string())? {
-        Some(id) => matches!(look(program, &id)?, Look::Tag(_)),
-        None => false,
-    })
-}
-
-fn element(program: &BookProgram, h: &Handle, fields: &[String], given_key: Option<String>) -> R<Node> {
+/// An element, its attributes as `html.graph`'s `attributes_of` gives them (the fields the
+/// table of HTML's attributes names for it, then its `x_attrs`): asked of the program, so that
+/// what the browser is sent is what the language writes. An element that hears events is
+/// written with its address where `attributes_of` writes `hears` (`data-at="counter.plus"`,
+/// the path of its id), which the page script names it by and which is also what it is
+/// known by (its key).
+fn element(program: &BookProgram, h: &Handle, given_key: Option<String>) -> R<Node> {
     let text_of = |name: &str| known(program, h, name);
     let kind = text_of("element")?.ok_or("an element's `element` is a text")?;
     let key = match given_key {
         Some(k) => k,
         None => match text_of("key")? {
             Some(k) => k,
-            None => text_of("id")?.unwrap_or_default(),
+            None => text_of("id")?.or(text_of("address")?).unwrap_or_default(),
         },
     };
     let mut attrs = Vec::new();
-    for f in fields {
-        // an element that hears events (an `EventHandler`) is written with its address, the
-        // path of its id (`data-at="counter.plus"`), which the page script names it by and
-        // which is also what it is known by (its key); its own fields are no attributes
-        // (`html.graph`'s `NotAttr`)
-        if f == "events" {
-            if let Some(at) = text_of("id")? {
-                attrs.push(Attr::new("data-at", at));
+    // (its own attributes, then those of its `x_attrs`: two lists, each worked out a member at
+    // a time)
+    let mut pairs = Vec::new();
+    for part in ["own", "more"] {
+        let h = program.eval_expr(&format!("(attributes_of: {{ el, element: el.element }}).{part}"), &[("el", h)]).map_err(|e| e.to_string())?;
+        match look(program, &h)? {
+            Look::List(xs) => pairs.extend(xs),
+            other => {
+                let what = match other {
+                    Look::NotKnown => "a set of many values".to_string(),
+                    Look::Struct(fs) => format!("a struct of {}", fs.join(", ")),
+                    Look::Other(t) => t,
+                    _ => "a value of another kind".to_string(),
+                };
+                return Err(format!("an element's `attributes_of` is a list of pairs, not {what}"));
             }
-            continue;
         }
-        if NOT_ATTR.contains(&f.as_str()) || HANDLER_FIELDS.contains(&f.as_str()) {
-            continue;
-        }
-        let value = field(program, h, f)?;
-        match look(program, &value)? {
-            // (ARIA's `true` and `false` are texts: `aria-hidden="true"`, `html.graph`'s `attr_value`)
-            Look::Bool(b) if f.starts_with("aria_") => attrs.push(Attr::new(attr_name(f), b.to_string())),
-            Look::Bool(true) => attrs.push(Attr::alone(attr_name(f))),
-            Look::Text(t) | Look::Number(t) => attrs.push(Attr::new(attr_name(f), t)),
-            // a handler: written alone, so the browser knows the element listens
-            Look::Struct(_) if is_event(program, &value)? => attrs.push(Attr::alone(attr_name(f))),
-            _ => {}
+    }
+    for pair in &pairs {
+        let Look::List(two) = look(program, pair)? else {
+            return Err("an attribute is a pair `[name, value]`".into());
+        };
+        let [name, value] = two.as_slice() else {
+            return Err("an attribute is a pair `[name, value]`".into());
+        };
+        let Look::Text(name) = look(program, name)? else {
+            return Err("an attribute's name is a text".into());
+        };
+        match (name.as_str(), look(program, value)?) {
+            // (a plain node keeps an identity as its `address`)
+            ("hears", _) => {
+                if let Some(at) = text_of("id")?.or(text_of("address")?) {
+                    attrs.push(Attr::new("data-at", at));
+                }
+            }
+            (_, Look::Bool(true)) => attrs.push(Attr::alone(name)),
+            (_, Look::Text(t) | Look::Number(t)) => attrs.push(Attr::new(name, t)),
+            _ => return Err(format!("the attribute `{name}` is a text or `true`")),
         }
     }
     let mut children = Vec::new();
     if !VOID.contains(&kind.as_str()) {
-        if let Some(body) = program.field_of(h, "body").map_err(|e| e.to_string())? {
-            walk(program, &body, None, &mut children)?;
+        if let Some(inner) = program.field_of(h, "inner").map_err(|e| e.to_string())? {
+            walk(program, &inner, None, &mut children)?;
         }
     }
     Ok(Node::El { kind: Cow::Owned(kind), key: Cow::Owned(key), attrs, children })
@@ -233,21 +239,9 @@ fn field(program: &BookProgram, h: &Handle, name: &str) -> R<Handle> {
     program.field_of(h, name).map_err(|e| e.to_string())?.ok_or_else(|| format!("no field `{name}`"))
 }
 
-/// The fields of an element that are not attributes: `html.graph`'s `NotAttr`.
-pub(crate) const NOT_ATTR: &[&str] = &["element", "body", "key", "on_removed", "content_type", "template", "values", "html", "display"];
-
-/// The fields of an `EventHandler` (and those it has only when written), which an element
-/// that hears has and are no attributes: `html.graph`'s `NotAttr`.
-pub(crate) const HANDLER_FIELDS: &[&str] = &["event", "events", "rates", "rate", "steps", "sent", "state", "states", "send", "quiet", "at_most", "in_groups_of"];
-
 /// What a browser knows a thing by: the path of its id, its steps joined by `.` (the id
 /// `todos → rows → 4 → done_box` is `todos.rows.4.done_box`), as an element that hears is
 /// written (`data-at`) and as a command's path names an element known by its id.
 pub fn address(id: &str) -> String {
     id.split(" → ").collect::<Vec<_>>().join(".")
-}
-
-/// `html.graph`'s `attr_name`: `_` is `-`.
-pub(crate) fn attr_name(field: &str) -> String {
-    field.replace('_', "-")
 }

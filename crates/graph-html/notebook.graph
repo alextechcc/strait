@@ -19,7 +19,7 @@
 // page draws it. Any value without the two fields is shown as text, as the REPL writes it.
 
 //     note:    Markdown: { value: f"**{count}** readings, the largest {top}" };
-//     drawing: Svg: { value: (svg: { viewBox: "0 0 10 10", body: … }).html };
+//     drawing: Svg: { value: (svg: { x_attrs: { viewBox: "0 0 10 10" }, inner: … }).html };
 
 /// Markdown text, shown rendered.
 ///

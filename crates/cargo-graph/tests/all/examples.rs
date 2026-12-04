@@ -40,7 +40,7 @@ const REFUSED: &[(&str, &str, usize)] = &[
     ("examples/refused/two_ways.graph", "E-PATTERN", 18),
     // not built yet: the users, a map given by pairs whose ids are `UserId`s (a regex) and
     // names `UserName`s, would be tested entry by entry at the door (book/src/limits)
-    ("crates/graph-web/examples/page.graph", "E-UNSUPPORTED", 127),
+    ("crates/graph-web/examples/page.graph", "E-UNSUPPORTED", 128),
     ("examples/refused/unknown_name.graph", "E-NAME", 15),
 ];
 
@@ -276,7 +276,7 @@ fn todomvc_is_checked_with_no_event() {
             panic!("`{path}` with no event: {e}");
         }
     }
-    for path in ["todomvc.left", "todomvc.todos", "todomvc.added", "todomvc.view"] {
+    for path in ["todomvc.left", "todomvc.todos", "todomvc.added", "todomvc.html"] {
         if let Err(e) = p.type_of(path) {
             assert!(!e.to_string().contains("reversed"), "`{path}` with no event: {e}");
         }

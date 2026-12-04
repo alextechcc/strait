@@ -86,7 +86,7 @@ mod slow {
         let mut given_cells = cells.clone();
         given_cells.push(json!({
             "id": "ask",
-            "code": format!("users: {users};\ncomments: {comments};\nselected: \"u1\";\npage.view"),
+            "code": format!("users: {users};\ncomments: {comments};\nselected: \"u1\";\npage.shown"),
         }));
         let body = format!("cells={}", enc(&Value::Array(given_cells).to_string()));
         let (r, took) = req(&app, &mut None, "POST", "/api/notebook", &body);

@@ -10,63 +10,61 @@ include "../../crates/graph-html/html.graph";
 
 //! ## A file read
 //!
-//! Type a file's name (`html.graph`, the tab beside this notebook) and press Enter: the form
-//! sends `Load`, given what was typed as its `value`, to the viewer around it. The viewer
-//! answers each `Load` with a `Read` for `files`, and the answer comes back to the viewer.
-//! Until it does, the event of its newest step is the `Load`: the viewer is waiting.
+//! Type a file's name (`html.graph`, the tab beside this notebook) and press Enter: the
+//! browser's `Submit` happens at the form and goes to the nearest thing around it that takes
+//! it, the viewer, with what was typed as `target.value`. No event of the program's own is
+//! made for it. The viewer answers each `Submit` with a `Read` for `files`, and the answer
+//! comes back to the viewer. Until it does, the event of its newest step is the `Submit`: the
+//! viewer is waiting.
 
-Load:          { id, value: Str };
 Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
-viewer: EventHandler: Component: {
+viewer: EventHandler: div: {
     id,
-    send: match event { l: Load => Read: { to: files, path: l.value }, _ => None },
+    send: match event {
+        posted: Submit => Read: { to: files, path: posted.target.value },
+        _              => None,
+    },
     shown: match event {
-        l: Load          => f"loading {l.value}",
+        posted: Submit   => f"loading {posted.target.value}",
         r: ReadCompleted => f"{r.request.path} has {r.contents.len} characters",
         f: ReadFailed    => f"could not read it: {f.error}",
         Init             => "",
     },
-    view: div: { body: [
-        form: { onsubmit: Load, body: input: { name: "path", placeholder: "a file" } },
-        pre:  { body: shown },
-    ] },
+    inner: [
+        form: { inner: input: { name: "path", placeholder: "a file" } },
+        pre:  { inner: shown },
+    ],
 };
 
 //! ## A timer while a door is open
 //!
-//! A garage door opens and closes as the door of Events 3. While it is open, the timer asks
+//! A garage door opens and closes as the door of Events 3, at each click on its button: the
+//! garage is the paragraph around the button, and takes the button's `Click`, the nearest
+//! thing around it that does. While it is open, the timer asks
 //! the clock for a `Tick` each second: it watches the door's state, and sends `StartTimer` as
 //! it opens and `StopTimer` as it closes, so nothing is cancelled by hand. The ticks come back
 //! to the timer, which asked, and it counts them: its `match event` names them, and the
-//! changes of the garage's status.
+//! changes of the garage's status. The page shows its count in a paragraph that reads it.
 
-Push:       { id };
 Tick:       { id };
 StartTimer: { id, every_ms: Int64 };
 StopTimer:  { id };
 Closed:     id;
 Open:       id;
 
-Garage: EventHandler: Component: {
+Garage: EventHandler: p: {
     status: match event {
-        Init => Closed,
-        e: Push => match [state.status, e] {
-            [Closed, Push] => Open,
-            [Open, Push]   => Closed,
-            [was, _]       => was,
-        },
+        Init  => Closed,
+        Click => match state.status { Closed => Open, Open => Closed },
     },
-    view: p: { body: [
-        button: { onclick: Push, body: "push" },
-        f" the garage is {status:?}",
-    ] },
+    inner: [button: { inner: "push" }, f" the garage is {status:?}"],
 };
 garage: Garage: { id };
 
-timer: EventHandler: Component: {
+timer: EventHandler: {
     id,
     send: match event {
         Changed: { watched: garage.status, new: Open } => StartTimer: {
@@ -78,7 +76,9 @@ timer: EventHandler: Component: {
         _ => None,
     },
     seconds: [t for t: Tick in events].len,
-    view:    p: { body: f"open for {seconds} s in all" },
 };
 
-page: BrowserPage: { id, view: div: { body: [viewer, garage, timer] } };
+page: BrowserPage: {
+    id,
+    inner: [viewer, garage, p: { inner: f"open for {timer.seconds} s in all" }],
+};

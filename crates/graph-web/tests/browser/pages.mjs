@@ -83,7 +83,7 @@ const rustHoldsNoValues = page => page.evaluate(() => {
   await page.selectOption("#examples", "todomvc");
   await page.click("#rnopen");
   const cellFrame = () => page.frameLocator("#evpage iframe.page");
-  check(await until(async () => await cellFrame().locator("#todoapp").count() === 1, 240000), "todomvc: the page is shown in the Application tab");
+  check(await until(async () => await cellFrame().locator(".tm").count() === 1, 240000), "todomvc: the page is shown in the Application tab");
   const add = async (frame, words) => { const box = frame().locator("form input:not([type=checkbox])").first(); await box.fill(words); await box.press("Enter"); };
   await add(cellFrame, "Milk");
   check(await until(async () => /Milk/.test(await cellFrame().locator("#todo-list").innerText())), "todomvc: a todo added in the page");

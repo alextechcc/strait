@@ -1,10 +1,11 @@
 // Pages on events, clicked in a cell's output (`live.rs`).
 //
 // A cell's page is shown in a frame. When the page runs on events (`html.graph`'s
-// `BrowserPage`), its elements with handlers are written with the handler's name alone
-// (`<button onclick>`). This listens to those events in the frame, reads each as
-// `graph-patch.js` reads it (`GraphPatch.events`: the element's path from the frame's body,
-// the event's name, its value), posts it to `/api/page_event` with the cell's id, and carries
+// `BrowserPage`), its elements that take events (`EventHandler`s) are written with their
+// address (`data-at`, or `hears` in a page's own text). This listens to the browser's events
+// in the frame, reads each as `graph-patch.js` reads it (`GraphPatch.events`: the path of the
+// nearest element around that takes events, from the frame's body, the event's name, its
+// value), posts it to `/api/page_event` with the cell's id, and carries
 // out the commands it answers (`GraphPatch.apply`) on the frame's body: the page changes
 // where it changed, a row that leaves fades out, and what was typed stays. The log (the
 // page's Graph view) is kept with the cell's result. A timer the program started (a
@@ -14,8 +15,8 @@
   "use strict";
   var HANDLERS = ["click", "dblclick", "input", "change", "submit", "keydown", "focusout"];
   // (an element that hears events, an `EventHandler`, is written with its address, `data-at`,
-  // or `hears` in a page's own text)
-  var LISTENS = HANDLERS.map(function (n) { return "[on" + n + "]"; }).concat(["[data-at]", "[hears]"]).join(",");
+  // or `hears` in a page's own text; an event passes up to the nearest one around)
+  var LISTENS = "[data-at], [hears]";
   // the timers running, by cell: { "k,i": interval }
   var timers = {};
 
@@ -48,6 +49,8 @@
   function answered(frame, id, answer) {
     if (answer.error) { console.warn("page:", answer.error); told(frame, answer.error); return; }
     told(frame, "");
+    // (an event nothing on the page takes, a focus leaving a button, was dropped: no change)
+    if (answer.dropped) return;
     var doc = frame.contentDocument;
     if (doc && doc.body && answer.changes && answer.changes.length) {
       var before = window.GraphPatch.autofocused(doc);
@@ -143,9 +146,9 @@
   function pressed(doc) {
     ["click", "submit", "change"].forEach(function (name) {
       doc.addEventListener(name, function (event) {
-        var el = event.target.closest && event.target.closest("[on" + name + "], [data-at], [hears]");
+        var el = event.target.closest && event.target.closest(LISTENS);
         if (!el || el.graphLeaving) return;
-        if (name === "submit") el = el.querySelector("button, input[type=submit]") || el;
+        if (name === "submit") el = (event.target.querySelector && event.target.querySelector("button, input[type=submit]")) || el;
         el.setAttribute("data-graph-busy", "");
         el.setAttribute("aria-busy", "true");
         // (an event the page could not place is sent nowhere: it does not stay waiting)
@@ -158,7 +161,8 @@
   // for the listener above to read.
   function submits(doc) {
     var send = function (form, event) {
-      if (!form || !form.hasAttribute("onsubmit")) return;
+      // (a form the page hears: it, or an element around it, takes events)
+      if (!form || !form.closest(LISTENS)) return;
       event.preventDefault();
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     };

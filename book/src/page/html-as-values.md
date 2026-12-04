@@ -3,12 +3,12 @@
 The [reactive page case study](README.md), first part: the HTML library's elements.
 
 A page is written as it is in HTML. The HTML library (`crates/graph-html/html.graph`) has
-one struct for each element, and nothing else is needed to write one down: its attributes
-are its fields, and what is inside it is its field `body`.
+one struct for each element, and nothing else is needed to write one down: the attributes
+HTML knows for it are its fields, and what is inside it is its field `inner`.
 
 ```graph
 // not in the example: the library's own first example
-greeting: p: { class: "lead", body: h1: { body: f"Hello {name}" } };
+greeting: p: { class: "lead", inner: h1: { inner: f"Hello {name}" } };
 ```
 
 `greeting` is `<p class="lead"><h1>Hello Ann</h1></p>`, as a value: a struct with three fields,
@@ -21,28 +21,94 @@ span: Element: { element: "span" };
 br:   VoidElement: { element: "br" };
 ```
 
-- **`body` is what is inside**: a text, a number, an `Html` (an element, a component
-  ([The component](the-component.md)), or a text of HTML), or a list of these. A list is written as any
-  list is, so a list of rows is a walk: `ul: { body: [li: { body: w } for w in words] }`.
-  Anything else in a `body` (a `Bool`, an id, a struct that is not `Html`) does not build.
-- **Every other field is an attribute.** Its name is the attribute's with `_` for `-`, so
-  `hx_post` is `hx-post` and `data_id` is `data-id`. A word of the language is a name before
+- **`inner` is what is inside**: a text, a number, an `Html` (an element, a component
+  ([The component](the-component.md)), or a text of HTML), or a list of these; lists inside
+  are flattened, so `inner: "Save"` and `inner: ["Save"]` are one page. A list of rows is a
+  walk: `ul: { inner: [li: { inner: w } for w in words] }`. Anything else in an `inner` (a
+  `Bool`, an id, a struct that is not `Html`) does not build. (`body` is the `<body>` element
+  only.)
+- **A field is an attribute when HTML knows it for that element.** The library holds the
+  standard's table of attributes (below): `class`, `id`, `title`, `hidden` and the other
+  global ones on every element, and each element's own (`href` on an `a`, `placeholder` on an
+  `input`, `checked` on an `input`). A field the table names for the element is written as
+  that attribute, and its value must be in the set the table gives it: `tabindex: 2` builds,
+  `tabindex: "two"` does not, nor `loading: "soon"` on an `img` (`"lazy" | "eager"`).
+- **Every other field is the element's own**, and HTML never sees it: a component's `color`,
+  a row's `done` ([The component](the-component.md)). There is nothing to leak.
+- **Names.** An attribute's field is its name with `_` for `-`, so `accept_charset` is
+  `accept-charset` and `aria_label` is `aria-label`. A word of the language is a name before
   `:` like any other ([Basic syntax](../getting-started/basic-syntax.md#names)), so
   `label: { for: "q" }` and `input: { type: "checkbox" }` are written as HTML writes them. An
   attribute that is `true` is written alone (`disabled`), one that is `false` is left out,
-  and a number is written as it is.
-- **The attributes HTML names by a pattern are rules** ([Rules](../for/rules.md)):
+  a number is written as it is, and a list of class names (`class: ["btn", "w-full"]`) with a
+  space between each two (an empty one left out).
+- **The attributes HTML names by a pattern are a rule** ([Rules](../for/rules.md)):
   `PatternAttributes` says every `data_…` field of an element is a text, and every `aria_…`
   field is in the set ARIA gives it (`aria_hidden: Bool`, `aria_live: "off" | "polite" |
   "assertive"`, `aria_level: Int`), else a text. An ARIA `Bool` is written as a text
-  (`aria-hidden="true"`). A quoted name (`"data-row": "4"`) is written as it is spelt, with no
-  rule about it.
+  (`aria-hidden="true"`). A quoted name (`"data-row": "4"`) is written as it is spelt.
+- **Attributes no library knows go in `x_attrs`**: `button: { x_attrs: { "my-flag": "on" } }`
+  is `<button my-flag="on">`. A library adds its own attributes to the table, so they stand at
+  the top level and are checked: with `include "htmx.graph";`, `button: { hx_post: "/save" }`
+  is `<button hx-post="/save">`, and `hx_swap: "morf"` does not build.
+- **No attribute runs a script.** HTML's event handler attributes (`onclick`, `oninput`) are
+  not in the table: an element takes the browser's events by naming them in its
+  `match event`, as any value that handles events does ([The page](../state/the-page.md)).
 - **Nobody escapes anything.** A text is escaped where it is written out, whether it is
   inside an element or the value of an attribute, so a name a user typed is safe wherever
   it is put. An `Html` is put in as it is, so nothing is escaped twice.
-- **`key` says which element this is** among its neighbours when the page changes ([Changing the page in place](changing-the-page-in-place.md)).
-  It is not written out, and neither is `on_removed`, what the element is sent when it
-  leaves the page (`Removal` when it has none).
+- **`key` says which element this is** among its neighbours when the page changes
+  ([Changing the page in place](changing-the-page-in-place.md)), made by the program from
+  a handle it has (`key: f"todo-{n}"`): what the page's diff matches, not the value's
+  identity. It is not written into the HTML, and neither is `on_removed`, what the element is
+  sent when it leaves the page (`Removal` when it has none).
+
+## Bold, italic and direct HTML
+
+Bold and italic are elements like any other: `p: { inner: ["Made with ", i: { inner: "care"
+}] }` is `<p>Made with <i>care</i></p>`. A text of HTML written by hand, `Html: f"<i>{word}</i>"`,
+is also an `Html` and goes in an `inner` as it is, its holes escaped; it is for markup a
+program already trusts (a fragment a server sent, a snippet of a document). It is not how a
+page is built: an element is a value whose attributes are checked and whose parts the page
+can change one by one, and a text of HTML is one piece the page can only replace whole.
+
+## The table of attributes
+
+The attributes the library knows are a table generated from the WHATWG HTML standard's index
+of attributes (`crates/graph-html/standard/`, written into `html.graph` by `cargo graph
+html-attributes`, which a test runs to check the file is what the standard gives). Each row
+says which elements the attribute is on (none: every element) and the set of its values:
+
+```graph
+// not in the example: three rows of the library's table
+html_attributes: {
+    class:    { set: Tokens },
+    href:     { on: ["a", "area", "base", "link"], set: Str },
+    tabindex: { set: Int },
+};
+```
+
+`is_attribute` is the test a field passes to be written out: a name of HTML's patterns, or
+a name of the table that is on every element or on this one.
+
+```graph
+is_attribute: {
+    element: Str,
+    field:   Str,
+    value: match field {
+        PatternName => true,
+        known: in attribute_names => match html_attributes[known] {
+            { on: tags } => element is in tags,
+            _            => true,
+        },
+        _ => false,
+    },
+};
+```
+
+A library adds a row with a statement about a field of the table, wherever it is written:
+`htmx.graph` says `html_attributes.hx_post: { set: Str };`, and so on for each of htmx's
+attributes.
 
 ## Every element is `Html`
 
@@ -86,34 +152,24 @@ html_text: { markup: { content_type: "text/html", html: Str }, html: markup.html
 
 A hole is filled as HTML fills it: a text escaped, a number written, an `Html` put in as its
 `html` (read by `html_text`, which a `Bool`, an id or a struct of another `content_type`
-does not fit, so such a value in a hole or a `body` does not build), a list each of its
+does not fit, so such a value in a hole or an `inner` does not build), a list each of its
 members side by side. An element is such a text with holes, written as one: its
 tags, with holes for its name, its attributes and what is inside it. (An `f"…"` is a `Str`;
 `Html` narrowed by one takes its `template` and `values`, so an element is markup, not a
-`Str`, and its own fields, an `input`'s `value` among them, are its attributes.)
+`Str`.)
 
 ```graph
 Element: Html: {
     element: Str,
-    self:    f"<{element}{(attrs_of: { el: ^self }).attrs}>{[inside for [\"body\", inside] in self]}</{element}>",
+    self:    f"<{element}{(attrs_of: { el: ^self, element }).attrs}>{[inside for [\"inner\", inside] in self]}</{element}>",
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
-}: PatternAttributes;
-
-NotAttr: in [
-    ..[field for [field, _] in Element],
-    ..handler_fields,
-    "body",
-    "key",
-    "on_removed",
-];
-handler_fields: [
-    ..[field for [field, _] in EventHandler],
-    "send",
-    "quiet",
-    "at_most",
-    "in_groups_of",
-];
+}: PatternAttributes: GlobalAttributes: AddedAttributes;
 ```
+
+The three rules it is narrowed by give its attributes their sets: `PatternAttributes` those
+HTML names by a pattern, `GlobalAttributes` those of every element, and `AddedAttributes`
+those a library adds; an element with attributes of its own is narrowed by its rule as well
+(`input: InputAttributes;`).
 
 (An element with nothing inside, such as `br`, is a `VoidElement`: `"<{}{}>"`, its name and its
 attributes.) So an element's `html` is made from what is inside it, each child written as its own
@@ -124,10 +180,9 @@ it was given later ([The whole value: `self`](../names/naming-the-value.md)), an
 given to `attrs_of`, whose own `self` is that struct). What the braces say of `self` they say
 of the element: it is the text with holes. A walk reads
 the names, and a value only where it is used, so the element's own `values` and `html`, which
-are being worked out, are passed over by name and never read. Which names are not attributes
-is not a list kept by hand: `NotAttr` is the fields `Element` itself is written with (its
-own and `Html`'s), the fields of an `EventHandler` (an element that hears events is one, and
-is written `hears` instead), and `body`, `key` and `on_removed`. A field somebody added is an attribute. Each attribute is
+are being worked out, are passed over by name and never read. A field is written when
+`is_attribute` says so for the element's tag, then each field of its `x_attrs`; an element
+that handles events is written `hears`, so the browser knows it listens. Each attribute is
 an `Html` too, ` name="value"`, its value escaped where it is put in its hole. `esc` is four
 `replace`s, written once in the library; it is the only place a text is escaped.
 

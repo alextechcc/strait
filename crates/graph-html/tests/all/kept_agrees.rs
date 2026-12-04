@@ -51,29 +51,31 @@ mod slow {
     #[ignore = "slow: the full tier"]
     fn todomvc_kept_agrees_with_compiling_again() {
         // (each todo is a thing of its own, at its key in `added`, which only grows: a
-        // row's events are sent to it there; `MarkAll` and `ClearCompleted` go to every todo
-        // through the topic `every_todo`, and each todo answers itself)
+        // row's events are sent to it there, as its elements send them; the list takes the
+        // form's `Submit`, the browser's; `MarkAll` and `ClearCompleted` go to every todo
+        // through the topic `every_todo`, and each todo answers itself; the theme's switch
+        // takes its own `Click`s)
         let first = "todomvc.added.values[0]";
         let second = "todomvc.added.values[1]";
         let third = "todomvc.added.values[2]";
         let mut kept = agree(
             "crates/graph-web/examples/todomvc.graph",
             &[
-                "NewTodo: { to: todomvc, value: \" Buy milk \" }",
-                "NewTodo: { to: todomvc, value: \"Walk the dog\" }",
+                "Submit: { to: todomvc, target: { value: \" Buy milk \", checked: false }, time_ms: 0 }",
+                "Submit: { to: todomvc, target: { value: \"Walk the dog\", checked: false }, time_ms: 0 }",
                 &format!("Toggle: {{ to: {first} }}"),
                 &format!("StartEdit: {{ to: {second} }}"),
                 &format!("EditKey: {{ to: {second}, value: \"Escape\" }}"),
                 &format!("StartEdit: {{ to: {second} }}"),
                 &format!("SaveEdit: {{ to: {second}, value: \"Walk the cat\" }}"),
                 "ShowOnly: { to: todomvc, filter: \"active\" }",
-                "NewTodo: { to: todomvc, value: \"   \" }",
+                "Submit: { to: todomvc, target: { value: \"   \", checked: false }, time_ms: 0 }",
                 "MarkAll: { to: every_todo, done: true }",
-                "SwitchTheme: { to: todomvc }",
+                "Click: { to: todomvc.theme_box, target: { value: \"\", checked: true }, time_ms: 0 }",
                 "ShowOnly: { to: todomvc, filter: \"all\" }",
                 &format!("Toggle: {{ to: {second} }}"),
                 "ClearCompleted: { to: every_todo }",
-                "NewTodo: { to: todomvc, value: \"Read\" }",
+                "Submit: { to: todomvc, target: { value: \"Read\", checked: false }, time_ms: 0 }",
                 &format!("Destroy: {{ to: {third} }}"),
             ],
             &[
@@ -83,7 +85,7 @@ mod slow {
                 "todomvc.theme",
                 "todomvc.left",
                 "todomvc.completed",
-                "todomvc.view.html",
+                "todomvc.html",
             ],
         );
         // the milk ticked, all marked done, the cat ticked back, the done ones cleared, and
@@ -97,18 +99,21 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn the_todos_example_kept_agrees_with_compiling_again() {
-        // (rows are keyed by the place of their `Add`: 4 and 14 here: the page's `Changed`s go inside too)
+        // (rows are keyed by the place of their `Submit`: 3 and 11 here: the page's `Changed`s
+        // go inside too; a row's box and button each take their own clicks)
+        let click = |to: &str| format!("Click: {{ to: {to}, target: {{ value: \"\", checked: false }}, time_ms: 0 }}");
+        let submit = |words: &str| format!("Submit: {{ to: todos, target: {{ value: {words:?}, checked: false }}, time_ms: 0 }}");
         agree(
             "crates/graph/examples/state/todos.graph",
             &[
-                "Add: { to: todos, value: \"milk\" }",
-                "Add: { to: todos, value: \"eggs\" }",
-                "Toggle: { to: todos.rows.at[14] }",
-                "Delete: { to: todos.rows.at[4] }",
-                "Add: { to: todos, value: \"tea\" }",
-                "Toggle: { to: todos.rows.at[14] }",
+                &submit("milk"),
+                &submit("eggs"),
+                &click("todos.rows.at[11].box"),
+                &click("todos.rows.at[3].remove"),
+                &submit("tea"),
+                &click("todos.rows.at[11].box"),
             ],
-            &["todos.left", "[r.done for r in todos.rows.values]", "todos.rows.keys", "page.view.view.html"],
+            &["todos.left", "[r.done for r in todos.rows.values]", "todos.rows.keys", "page.inner.html"],
         );
     }
 }
@@ -118,7 +123,7 @@ fn the_counter_example_kept_agrees_with_compiling_again() {
     agree(
         "crates/graph/examples/state/counter.graph",
         &["Inc: { to: apples }", "Inc: { to: pears }", "Inc: { to: apples }", "Reset: { to: apples }", "Inc: { to: apples }"],
-        &["apples.count", "pears.count", "apples.state.count", "page.view.html"],
+        &["apples.count", "pears.count", "apples.state.count", "page.inner.html"],
     );
 }
 
@@ -128,19 +133,18 @@ fn the_page_cases_kept_agree_with_compiling_again() {
     let html = root().join("crates/graph-html/html.graph");
     let page = format!(
         r#"include "{}";
-OnClick: {{ id }};
 Increment: {{ id }};
-Counter: EventHandler: Component: {{ events: [OnClick | Increment; _], count: events.len, view: button: {{ onclick: OnClick, disabled: count >= 2, body: f"{{count}}" }} }};
+Counter: EventHandler: button: {{ events: [Click | Increment; _], count: events.len, disabled: count >= 2, inner: f"{{count}}" }};
 counter: Counter: {{ id }};
 Load: {{ id, path: Str }};
 Read: {{ id, path: Str }};
-Viewer: EventHandler: Component: {{
+Viewer: EventHandler: pre: {{
     events:  [Load; _],
     send:    match event {{ l: Load => Read: {{ to: files, path: l.path }}, _ => None }},
-    view:    pre: {{ body: match event {{ l: Load => f"loading {{l.path}}", _ => "" }} }},
+    inner:   match event {{ l: Load => f"loading {{l.path}}", _ => "" }},
 }};
 viewer: Viewer: {{ id }};
-page: BrowserPage: {{ id, view: div: {{ body: [counter, viewer] }} }};
+page: BrowserPage: {{ id, inner: div: {{ inner: [counter, viewer] }} }};
 "#,
         html.display()
     );
@@ -148,26 +152,31 @@ page: BrowserPage: {{ id, view: div: {{ body: [counter, viewer] }} }};
         "case 11",
         &page,
         None,
-        &["Increment: { to: counter }", "OnClick: { to: counter }", "Load: { to: viewer, path: \"a.txt\" }", "OnClick: { to: counter }"],
-        &["counter.count", "page.view.html"],
+        &[
+            "Increment: { to: counter }",
+            "Click: { to: counter, target: { value: \"\", checked: false }, time_ms: 0 }",
+            "Load: { to: viewer, path: \"a.txt\" }",
+            "Click: { to: counter, target: { value: \"\", checked: false }, time_ms: 0 }",
+        ],
+        &["counter.count", "page.inner.html"],
     );
     let todos = format!(
         r#"include "{}";
-Add: {{ id, title: Str }};
+Add: {{ id, words: Str }};
 Toggle: {{ id }};
-Row: EventHandler: Component: {{
-    events:  [Toggle; _],
-    title: Str,
-    done:  events.len % 2 == 1,
-    view:  li: {{ body: [input: {{ type: "checkbox", checked: done, onclick: Toggle }}, span: {{ body: title }}] }},
+Row: EventHandler: li: {{
+    events: [Toggle; _],
+    words:  Str,
+    done:   events.len % 2 == 1,
+    inner:  [input: {{ type: "checkbox", checked: done }}, span: {{ inner: words }}],
 }};
-Todos: EventHandler: Component: {{
-    events:  [Add; _],
-    rows:  OrderedMap: {{ pairs: [[added.place, Row: {{ id: id[added.place], title: added.title }}] for added in events.reversed] }},
-    view:  ul: {{ body: keyed_rows: {{ rows }} }},
+Todos: EventHandler: ul: {{
+    events: [Add; _],
+    rows:   OrderedMap: {{ pairs: [[added.place, Row: {{ id: id[added.place], words: added.words }}] for added in events.reversed] }},
+    inner:  keyed_rows: {{ rows }},
 }};
 todos: Todos: {{ id }};
-page: BrowserPage: {{ id, view: div: {{ body: [todos] }} }};
+page: BrowserPage: {{ id, inner: div: {{ inner: [todos] }} }};
 "#,
         html.display()
     );
@@ -175,10 +184,10 @@ page: BrowserPage: {{ id, view: div: {{ body: [todos] }} }};
         "keyed rows",
         &todos,
         None,
-        &["Add: { to: todos, title: \"milk\" }", "Add: { to: todos, title: \"eggs\" }", "Toggle: { to: todos.rows.values[1] }", "Add: { to: todos, title: \"tea\" }"],
-        // (not `page.view.html`: read from the program compiled again, reading a field of the
+        &["Add: { to: todos, words: \"milk\" }", "Add: { to: todos, words: \"eggs\" }", "Toggle: { to: todos.rows.values[1] }", "Add: { to: todos, words: \"tea\" }"],
+        // (not `page.inner.html`: read from the program compiled again, reading a field of the
         // page works every field of it out first, its whole `history` with it, each step's
         // page again; the kept program has it, and the patches sent are compared)
-        &["[r.done for r in todos.rows.values]", "todos.view.html"],
+        &["[r.done for r in todos.rows.values]", "todos.html"],
     );
 }

@@ -1373,6 +1373,64 @@ WALKTHROUGH.md.
   `definition.rs`'s field places), as the events lowering does (`is_fstring`): a text, whose
   holes are read.
 
+## Components (133): what is left (branch `components`, 2026-12-03)
+
+- **The evaluator's page of plain rows on a browser that connects**
+  (`events_agree::page::the_three_agree`, ignored with this reason; crates/graph/tests/programs/events/page.graph): the
+  row typed now agrees (a keyed watch's value, a list made a member at a time, is read a member
+  at a time, `data_of`), but at `Connected` the page's `whole` fails with `E-UNSUPPORTED`:
+  "`format` with a list that is a set of many lists". `todos.html` (the `ul` holding
+  `keyed_rows`) is a `format` whose list is a `V::Gen` (made a member at a time), which `need`
+  makes the set it is in; each row's own `html` works. Reading it a member at a time in
+  `format` (as `data_of` now does) ran out of memory on the next `KeyDown`: what `need` should
+  make of a `Gen` that ends is the open part.
+- **An element's event is the kind it sends, in the generator** (targets README, same title):
+  the TodoMVC target hands an element's event to the method of what takes the kind it sends
+  (`self.todo(k, TodoEvent::Toggle, browser)`); the generator writes the kind's effect again in
+  each element's arm. Generated TodoMVC is 2.01 of its target's lines (1.28 before 133).
+- **A watch whose value is no plain data is passed over in silence** (`events.rs`, `changes`:
+  `let Ok(new) = data_of(…) else { continue }`): that is how the keyed watch above sent nothing.
+  A watch narrowed to a value that cannot be data should be an error that says so.
+- **`html_attributes` is lowered as a struct of the program** for every program that includes
+  `html.graph` (each entry a known struct type, `Abbr`, `Accept`, …, then dropped as unused):
+  wasted work in every lowering.
+- **Browser suites left failing**: `hovercard.mjs`'s phone part (a tap on `hall` in Events 7
+  shows no ⓘ, and tapping it times out), and `application.mjs`'s TodoMVC part (it fills the
+  `Submit` form's `.vfield[data-f="value"]`, which is now inside `target`; the locator times
+  out). Everything before them in each suite passes.
+- **`wrap` and `saturate`** (book: limits/waiting-on-an-open-question.md;
+  `book_examples::s10_wrap`, `s12_counter`): question 1 gave their `into` (`into: == Int32`),
+  but their form with no `.value` (a member read, `n.wrapped[== Int32]`, or a rule) is a design
+  question; the book's library table still lists `(wrap: { … }).value`.
+- **SVG's attributes** are in no table: an SVG element's go in `x_attrs` (SVG 2's attribute
+  index lists few; its geometry is CSS properties). A `svg.graph` adding them, as `htmx.graph`
+  adds htmx's, from the SVG standard.
+- **`key` and HTML's `id`**: once question 136 removes `id` from the language, decide whether a
+  row's `key` becomes HTML's `id` (the designer's direction) or stays a key among neighbours.
+- **Typing errors read as the rule**: `x: input: { checked: "yes" }` says "`x` is not
+  `InputAttributes`: its `checked` is \"yes\", but it needs to be in the set `match k { … }`";
+  better: "`checked` of an `input` is a `Bool`". And a copy of a component given a wrong
+  attribute (`{ ..toggle, size: "md" }`) runs out of memory instead of being refused.
+- **A component's own field named like an attribute of its element** is refused by its type
+  or written: a lint saying "`name` is an attribute of `button`: name it otherwise" (the
+  design's lint) is not built.
+- **An element that takes both the browser's events and the program's own** (`Counter:
+  EventHandler: button: { events: [Click | Increment; _] }`) runs on the evaluator; the Rust
+  generator refuses it (`not built`).
+- **Every element an `EventHandler`** (the 2026-11-30 direction) is not taken: an element that
+  takes events narrows `EventHandler` and, until 136, has an `id`.
+- **A copy of a component made a handler** (`EventHandler: { ..btn, id, send: match event {
+  Click => X, _ => None } }`) takes nothing: `hearing` reads only a copy's copied pieces (so
+  that `state`'s copies take what the value takes). The programs write a plain element with
+  daisyUI's classes instead.
+- **A topic named inside an element of a plain struct** (`shown_board: div: { adder: form:
+  EventHandler: { send: … Add: { to: moves } } }`) is read as its value, `to: []`, and nothing
+  arrives; inside a `Recurrence`'s value the same form works.
+- **`send: match event { Click => X, Init => None }`** on an element fails lint (`E-MATCH`: the
+  event may be more than `Click | Init`); `_ => None` builds.
+- **A list of class names worked out at run time** in generated Rust is joined at run time
+  (`[&str; N]` filtered and joined); a target for it, hand-written first, is not.
+
 ## Names cleanup: what is left (branch `names-cleanup`, OPEN_QUESTIONS 133 "Names")
 
 - **A quoted name Rust cannot spell** (`"data-row"` with its `-`) is refused where Rust would

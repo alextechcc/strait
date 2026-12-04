@@ -51,33 +51,41 @@ pub fn run() -> String {
     let (mut run, first) = Running::from_file(example("counter")).unwrap_or_else(|e| panic!("counter: {e}"));
     written(&mut out, &first);
     // apples: +1, +1, reset, +1; pears: +1
-    let apples = |n: u32| BrowserEvent::click(at(&[Step::Key("app".into()), Step::Place(0), Step::Place(n)]));
-    for n in [1, 1, 2, 1] {
-        click(&mut out, &mut run, apples(n));
+    // (a button that takes events is known by its address, `data-at`)
+    let button = |counter: &str, which: &str| {
+        BrowserEvent::click(at(&[Step::Key("app".into()), Step::Key(counter.into()), Step::Key(format!("{counter}.{which}"))]))
+    };
+    for which in ["plus", "plus", "reset", "plus"] {
+        click(&mut out, &mut run, button("apples", which));
     }
-    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Key("app".into()), Step::Place(1), Step::Place(1)])));
+    click(&mut out, &mut run, button("pears", "plus"));
     writeln!(out, "  apples.count = {}, pears.count = {}", run.show("apples.count").unwrap(), run.show("pears.count").unwrap()).unwrap();
 
     writeln!(out, "== todos").unwrap();
     let (mut run, first) = Running::from_file(example("todos")).unwrap_or_else(|e| panic!("todos: {e}"));
     written(&mut out, &first);
-    let submit = |v: &str| BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some(v.into()), time_ms: None };
+    // (a submit is reported for the nearest element around the form that takes events: the
+    // list, known by its address)
+    let submit = |v: &str| BrowserEvent { at: at(&[Step::Key("todos".into())]), name: "submit".into(), value: Some(v.into()), time_ms: None };
     for title in ["milk", "eggs", "tea"] {
         click(&mut out, &mut run, submit(title));
     }
     // the second row toggled, then the first deleted: it fades out (a row's key is the place
-    // of its `Add` in the whole run)
+    // of its `Submit` in the whole run; its box and button are known by their addresses)
     let keys = run.show("todos.rows.keys").unwrap();
     let keys: Vec<String> = keys.trim_matches(['[', ']']).split(',').map(|k| k.trim().to_string()).collect();
     writeln!(out, "  todos.rows.keys = [{}]", keys.join(", ")).unwrap();
-    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key(keys[1].clone()), Step::Place(0)])));
-    click(&mut out, &mut run, BrowserEvent::click(at(&[Step::Place(0), Step::Place(1), Step::Key(keys[0].clone()), Step::Place(2)])));
+    let row = |k: &str, which: &str| {
+        BrowserEvent::click(at(&[Step::Key("todos".into()), Step::Place(1), Step::Key(k.into()), Step::Key(format!("todos.rows.{k}.{which}"))]))
+    };
+    click(&mut out, &mut run, row(&keys[1], "box"));
+    click(&mut out, &mut run, row(&keys[0], "remove"));
     writeln!(out, "  page: {}", run.page_html("page").unwrap()).unwrap();
 
     writeln!(out, "== viewer").unwrap();
     let (mut run, first) = Running::from_file(example("viewer")).unwrap_or_else(|e| panic!("viewer: {e}"));
     written(&mut out, &first);
-    let open = BrowserEvent { at: at(&[Step::Place(0), Step::Place(0)]), name: "submit".into(), value: Some("note.txt".into()), time_ms: None };
+    let open = BrowserEvent { at: at(&[Step::Key("viewer".into())]), name: "submit".into(), value: Some("note.txt".into()), time_ms: None };
     let sent = click(&mut out, &mut run, open);
     // the host reads the file and answers whoever sent the `Read`
     for o in &sent {

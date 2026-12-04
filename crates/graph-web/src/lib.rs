@@ -104,6 +104,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../../graph-html/html.graph"),
     ),
     (
+        "crates/graph-html/htmx.graph",
+        include_str!("../../graph-html/htmx.graph"),
+    ),
+    (
         "crates/graph-html/notebook.graph",
         include_str!("../../graph-html/notebook.graph"),
     ),

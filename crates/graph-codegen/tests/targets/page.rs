@@ -13,10 +13,10 @@
 //! - `db`: from each id to its place in the users list, so a name is stored once;
 //! - `top`, `side`: the selected user's class and name;
 //! - `talk`: the comments, each with its author's class and name;
-//! - `view`: the page's top element, `top`, `side` and `talk` put together.
+//! - `shown`: the page's top element, `top`, `side` and `talk` put together.
 //!
 //! `update` forgets only what reads what changed: another user selected forgets `top` and
-//! `side`, other comments `talk`, and both `view`. New users are not enough by themselves: if
+//! `side`, other comments `talk`, and both `shown`. New users are not enough by themselves: if
 //! the map was worked out, the new one is too, and it asks one lookup for the selected user
 //! and one per comment author whether the new map answers differently. Renaming a user nobody
 //! shows forgets nothing.
@@ -126,7 +126,7 @@ mod page {
         pub side: String,
         pub talk: String,
         pub top: String,
-        pub view: String,
+        pub shown: String,
     }
 
     #[derive(Clone, Debug)]
@@ -136,7 +136,7 @@ mod page {
         top: OnceCell<String>,
         side: OnceCell<String>,
         talk: OnceCell<String>,
-        view: OnceCell<String>,
+        shown: OnceCell<String>,
     }
 
     // How many times each step was worked out on this thread, for the tests.
@@ -164,7 +164,7 @@ mod page {
                 top: OnceCell::new(),
                 side: OnceCell::new(),
                 talk: OnceCell::new(),
-                view: OnceCell::new(),
+                shown: OnceCell::new(),
             }
         }
 
@@ -203,7 +203,7 @@ mod page {
                 self.talk.take();
             }
             if who || talk {
-                self.view.take();
+                self.shown.take();
             }
         }
 
@@ -274,9 +274,9 @@ mod page {
             })
         }
 
-        /// `view`'s `html`: its parts, in one `String` of the length it will have.
-        pub fn view(&self) -> &str {
-            self.view.get_or_init(|| {
+        /// `shown`'s `html`: its parts, in one `String` of the length it will have.
+        pub fn shown(&self) -> &str {
+            self.shown.get_or_init(|| {
                 #[cfg(test)]
                 ran(&VIEW_RUNS);
                 ["<main>", self.top(), "<div class=\"body\">", self.side(), self.talk(), "</div></main>"].concat()
@@ -290,12 +290,12 @@ mod page {
                 side: self.side().to_owned(),
                 talk: self.talk().to_owned(),
                 top: self.top().to_owned(),
-                view: self.view().to_owned(),
+                shown: self.shown().to_owned(),
             }
         }
     }
 
-    graph_runtime::impl_graph!(Page, PageInputs, PageOutputs, Infallible, ok, cells [db, top, side, talk, view]);
+    graph_runtime::impl_graph!(Page, PageInputs, PageOutputs, Infallible, ok, cells [db, top, side, talk, shown]);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -315,7 +315,7 @@ fn page() -> Page {
     })
 }
 
-/// How many times each step was worked out on this thread: `(db, top, side, talk, view)`.
+/// How many times each step was worked out on this thread: `(db, top, side, talk, shown)`.
 fn runs() -> (u32, u32, u32, u32, u32) {
     use page::{DB_RUNS, SIDE_RUNS, TALK_RUNS, TOP_RUNS, VIEW_RUNS};
     let n = |k: &'static std::thread::LocalKey<Cell<u32>>| k.with(Cell::get);
@@ -337,14 +337,14 @@ fn the_page_shows_each_user_by_name() {
          <li><span class=\"user\">Ann</span>Thanks.</li>\
          <li><span class=\"user missing\">u9</span>Who am I?</li></ul>"
     );
-    assert!(p.view().starts_with("<main><header>"));
+    assert!(p.shown().starts_with("<main><header>"));
     assert_eq!(
-        p.view(),
+        p.shown(),
         format!("<main>{}<div class=\"body\">{}{}</div></main>", p.top(), p.side(), p.talk())
     );
 }
 
-/// Reading one part works out only the steps it reads; `view` reads them all.
+/// Reading one part works out only the steps it reads; `shown` reads them all.
 #[test]
 fn reading_a_part_works_out_only_its_steps() {
     let p = page();
@@ -353,8 +353,8 @@ fn reading_a_part_works_out_only_its_steps() {
     assert_eq!(runs(), (1, 1, 0, 0, 0), "`top` reads the map and the selected user");
     p.talk();
     assert_eq!(runs(), (1, 1, 0, 1, 0), "the map is worked out once");
-    p.view();
-    assert_eq!(runs(), (1, 1, 1, 1, 1), "`view` works out `side`, the one part not yet read");
+    p.shown();
+    assert_eq!(runs(), (1, 1, 1, 1, 1), "`shown` works out `side`, the one part not yet read");
     let _ = p.to_outputs();
     assert_eq!(runs(), (1, 1, 1, 1, 1));
 }
@@ -420,8 +420,8 @@ fn a_name_is_escaped_where_it_is_written() {
 #[test]
 fn an_output_is_lent_by_the_page() {
     let p = page();
-    let (top, view): (&str, &str) = (p.top(), p.view());
-    assert!(view.starts_with("<main>") && view.contains(top));
+    let (top, shown): (&str, &str) = (p.top(), p.shown());
+    assert!(shown.starts_with("<main>") && shown.contains(top));
 }
 
 #[test]

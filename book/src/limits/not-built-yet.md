@@ -12,7 +12,7 @@ What Rust does not see is left out of the Rust items.
   by `App::new()`, places counted two at a time); moving them to `EventHandler`, `send` and
   `Changed` is not done yet. Before that move, the generator wrote the `App` of the counter,
   the log, the doors, the filter, the form, the viewer, the HTTP endpoint, the timer, the
-  alarm, the router and the tour's counter; not the page (a view needs `html.graph`'s
+  alarm, the router and the tour's counter; not the page (it needs `html.graph`'s
   elements), handlers made while the program runs (the todo list's rows), and a list pattern
   on some members of an input (the sensor's `means`).
 - **The design's Rust interface, and hosts declared as data** ([In Rust](../state/in-rust.md)):
@@ -20,24 +20,18 @@ What Rust does not see is left out of the Rust items.
   trait with one method per kind (no `Vec`), and a library's runtime declared as a `Host`
   (`browser: Host: { rust: …, things: …, events: …, commands: … }`) whose trait the
   generator implements. Being built separately.
-- **Elements that hear the browser's events themselves** ([The page](../state/the-page.md)):
-  an element narrowed by `EventHandler`, taking the browser's kinds
-  (`title_box: input: EventHandler: { id, events: [Change; _] }`), are being
-  built separately. Today a page hears the browser through its elements' handler fields
-  (`onclick: Inc`), which the host hands to the event's `to` or to the nearest value with an
-  identity around the element.
 - **Rates on the evaluator: `quiet`** ([Sending: `send`](../state/senders.md)): a handler
   with `quiet` written sends no `TickRequest` to the clock on the evaluator's runtime yet,
   so it never takes its step; `at_most` and `in_groups_of` run.
 - **Watching only what can change, and forgetting a row that left** ([The
   page](../state/the-page.md)): `BrowserPage` watches every text, attribute and
-  keyed list of its view with a `Changed`, where the compiler could say which of them can change at all; and
+  keyed list of what it shows with a `Changed`, where the compiler could say which of them can change at all; and
   the runtime keeps what each watch last saw even after the row it was in left, so a key used
   again meets its old row's memory.
 - **Elements that come and go without a key** ([The
   page](../state/the-page.md)): a watch is known by its place among the page's parts, so an element that
   comes and goes among neighbours that have no key (a `match` that shows a `p` or a `ul`)
-  shifts the parts after it, and the browser's page is no longer the view. Until the
+  shifts the parts after it, and the browser's page is no longer what the program shows. Until the
   compiler says where such parts are, give elements that come and go a `key`: what is inside
   their element is then followed as one part, by key (TodoMVC's `"empty"` and `"foot"`).
 - **A program on events that is fast to run** ([In Rust](../state/in-rust.md)): the runtime
@@ -79,13 +73,13 @@ What Rust does not see is left out of the Rust items.
 - **A part of a list that may be there or not, in a struct Rust runs**
   (`[..match shown { true => [x], false => [] }, y]` with `shown` given by Rust): the output
   has no Rust form. So in the HTML library an attribute that is a `Bool` given by Rust
-  (`checked: done`), a component's part that is left out when empty (`card`'s `title`) given
+  (`checked: done`), a component's part that is left out when empty (`card`'s `heading`) given
   by Rust, and a component's variant given by Rust (`color: match online { … }`) do not
   build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
   the notebook, all of them build.
 - **Each part of a page asking for its own commands, in Rust** ([Changing the page in
   place](../page/changing-the-page-in-place.md)): on the evaluator, `BrowserPage` watches each
-  part of its view with a `Changed` and sends what each asks for. Rust that `graph!` generates
+  part of what it shows with a `Changed` and sends what each asks for. Rust that `graph!` generates
   gives an output's `html`, read back as its tree and compared with `graph_html::patch::diff`,
   which does not read `on_removed`; the compiler giving the commands itself is not wanted now
   (open question 66).
