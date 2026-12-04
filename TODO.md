@@ -109,6 +109,10 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   IMPLEMENTATION_LOG, 2026-12-04.
 
 ### Waiting on the designer
+- **145, a detail to confirm** (branch `key-scope`, 2026-12-04): a struct in a rule's key now always
+  names its fields, hiding an outer name of that spelling (`moved[{ order, which }]` reads its own
+  `order`, not the prelude's). The book used to say "names its fields when they are new". Match arms
+  unchanged. `book/src/for/rules.md` says the new reading.
 - **158, printing as operator tables**: proposed by the coordinator, not decided; WIP on branch
   `print-tables` (81c0f78b), on hold.
 - **160** (an included library's check: (c) recommended), **163** (a record is a list only with
