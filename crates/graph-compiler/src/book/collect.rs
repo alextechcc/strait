@@ -30,6 +30,18 @@
 //! Only in the plain way of working out values (not for a program kept for a run of events,
 //! which keeps its own, `vol.rs`), and only every time four times as many structs were made as
 //! were alive after the last time: the work is in proportion to what was made.
+//!
+//! **Only what was made since.** Most collections look only at the structs made since the last
+//! one, and at what those reach short of a struct made before (which is not looked into: what
+//! it holds is held from outside what was visited, so in use). A cycle among new structs is let
+//! go of as before; one that passes through an older struct waits for a collection that looks
+//! at every struct alive, one in four. (A parser's tree grows the whole time: each collection
+//! visited all of it again.)
+//!
+//! The graph is kept by numbers: each node met is numbered once (its address looked up once),
+//! and its edges are kept as it is visited, so that finding what the roots reach is a walk over
+//! the numbers, an edge to a scope marked so that a node whose scopes are read no more leaves it
+//! out.
 
 use super::eval::Ev;
 use super::val::*;
@@ -387,9 +399,6 @@ impl Ev {
 
     /// Empties the memos of the structs nothing in use reaches (the module's comment).
     pub(crate) fn collect_now(&mut self) {
-        if collect_old() {
-            return self.collect_now_old();
-        }
         let t0 = std::time::Instant::now();
         // (most collections look only at the structs made since the last one, and what they
         // reach short of the structs made before: a cycle that holds one of those is let go of
@@ -479,335 +488,6 @@ impl Ev {
 }
 
 
-/// The collector before its graph was kept by numbers (`GRAPH_COLLECT_OLD=1`), to compare.
-mod old {
-    use super::*;
-    use super::super::eval::Ev;
-/// A node of the graph of values: an `Rc` allocation, by what it holds.
-#[derive(Clone, Copy)]
-pub(super) enum NodeOld {
-    Struct(*const StructV),
-    Env(*const EnvNode),
-    List(*const ListV),
-    Gen(*const Gen),
-    One(*const V),
-    Many(*const Vec<V>),
-    Rec(*const Vec<(String, V)>),
-    Listed(*const ListedV),
-    ListSet(*const ListSetV),
-    Map(*const super::super::maps::MapV),
-    Sect(*const super::super::sections::SectV),
-    Seq(*const SeqV),
-    Rule(*const RuleV),
-    /// A use the value interpreter works out as a frame of slots (`interp.rs`).
-    Frame(*const super::super::interp::UseFrame),
-}
-
-struct Info {
-    node: NodeOld,
-    /// How many `Rc`s hold it.
-    strong: usize,
-    /// How many of those are held by what was visited.
-    inside: usize,
-    /// Reached from a root.
-    used: bool,
-}
-
-#[derive(Default)]
-struct Graph {
-    nodes: FastMap<usize, Info>,
-    todo: Vec<usize>,
-}
-
-impl Graph {
-    /// An edge to the `Rc` `rc`: counted once more as held inside.
-    fn edge<T>(&mut self, rc: &Rc<T>, node: NodeOld) {
-        let k = Rc::as_ptr(rc) as *const u8 as usize;
-        match self.nodes.get_mut(&k) {
-            Some(i) => i.inside += 1,
-            None => {
-                self.nodes.insert(k, Info { node, strong: Rc::strong_count(rc), inside: 1, used: false });
-                self.todo.push(k);
-            }
-        }
-    }
-
-    fn value(&mut self, v: &V) {
-        match v {
-            V::Struct(s) => self.edge(s, NodeOld::Struct(Rc::as_ptr(s))),
-            V::List(l) => self.edge(l, NodeOld::List(Rc::as_ptr(l))),
-            V::Gen(g, _) => self.edge(g, NodeOld::Gen(Rc::as_ptr(g))),
-            V::Res(_, x) | V::Guarded(_, x) | V::Cmp(_, x) | V::Held(x) => self.edge(x, NodeOld::One(Rc::as_ptr(x))),
-            V::Choice(_, a, b) => {
-                self.edge(a, NodeOld::One(Rc::as_ptr(a)));
-                self.edge(b, NodeOld::One(Rc::as_ptr(b)));
-            }
-            V::Union(xs) | V::Inter(xs) => self.edge(xs, NodeOld::Many(Rc::as_ptr(xs))),
-            V::Rec(fs) => self.edge(fs, NodeOld::Rec(Rc::as_ptr(fs))),
-            V::Listed(l) => self.edge(l, NodeOld::Listed(Rc::as_ptr(l))),
-            V::ListSet(l) => self.edge(l, NodeOld::ListSet(Rc::as_ptr(l))),
-            V::Map(m) => self.edge(m, NodeOld::Map(Rc::as_ptr(m))),
-            V::Sect(s) => self.edge(s, NodeOld::Sect(Rc::as_ptr(s))),
-            V::Seq(s) => self.edge(s, NodeOld::Seq(Rc::as_ptr(s))),
-            V::Never | V::Any | V::Val(_) | V::Ty(_) | V::Num(_) | V::Lazy(_) | V::Regex(_) => {}
-        }
-    }
-
-    fn env(&mut self, e: &Env) {
-        self.edge(e, NodeOld::Env(Rc::as_ptr(e)));
-    }
-
-    /// The edges out of `n`. With `weak_scopes`, the scopes of a struct that never reads them
-    /// again (and of a walk worked out whole) are left out. A memo borrowed now (being changed
-    /// by the work under way) is not looked into: what it holds is then held from outside.
-    ///
-    /// SAFETY (of the dereferences): every node was reached through an `Rc` from a struct held
-    /// alive for the whole collection, and nothing is changed or let go of until it ends.
-    fn edges(&mut self, n: NodeOld, weak_scopes: bool) {
-        unsafe {
-            match n {
-                NodeOld::Struct(p) => {
-                    let sv = &*p;
-                    let weak = weak_scopes && reads_no_scope(sv);
-                    for piece in &sv.pieces {
-                        match piece {
-                            Piece::Lit { env, .. } => {
-                                if !weak {
-                                    self.env(env);
-                                }
-                            }
-                            Piece::Given { val, .. } => self.value(val),
-                            Piece::Later { env, .. } => self.env(env),
-                            Piece::Rule(r) => self.edge(r, NodeOld::Rule(Rc::as_ptr(r))),
-                            Piece::Provided { .. } => {}
-                        }
-                    }
-                    if let Ok(memo) = sv.memo.try_borrow() {
-                        for s in memo.values() {
-                            if let Slot::Done(x) = s {
-                                self.value(x);
-                            }
-                        }
-                    }
-                    if let Ok(st) = sv.state.try_borrow() {
-                        if let Some(Slot::Done(x)) = &*st {
-                            self.value(x);
-                        }
-                    }
-                    if let Ok(t) = sv.twin.try_borrow() {
-                        if let Some(t) = &*t {
-                            self.edge(t, NodeOld::Struct(Rc::as_ptr(t)));
-                        }
-                    }
-                }
-                NodeOld::Env(p) => {
-                    let e = &*p;
-                    match &e.frame {
-                        Frame::Struct { this, .. } => self.edge(this, NodeOld::Struct(Rc::as_ptr(this))),
-                        Frame::Slots { fr, .. } => self.edge(fr, NodeOld::Frame(Rc::as_ptr(fr))),
-                        Frame::Local(m) => {
-                            for v in m.values() {
-                                self.value(v);
-                            }
-                        }
-                        Frame::Member { of, .. } => self.edge(of, NodeOld::Struct(Rc::as_ptr(of))),
-                        Frame::Narrowed(n) => {
-                            for v in n.of.iter().chain([&n.value]) {
-                                self.value(v);
-                            }
-                        }
-                        Frame::File | Frame::Scope(_) | Frame::Library | Frame::Refined(_) => {}
-                    }
-                    if let Some(parent) = &e.parent {
-                        self.env(parent);
-                    }
-                }
-                NodeOld::List(p) => {
-                    let l = &*p;
-                    for x in &l.items {
-                        self.value(x);
-                    }
-                    if let Some(t) = &l.tail {
-                        self.value(t);
-                    }
-                }
-                NodeOld::Gen(p) => {
-                    let g = &*p;
-                    if let Ok(memo) = g.memo.try_borrow() {
-                        for x in memo.iter() {
-                            self.value(x);
-                        }
-                    }
-                    match &g.kind {
-                        GenKind::For { env, source, .. } => {
-                            if !(weak_scopes && g.ended.get() && !g.busy.get()) {
-                                self.env(env);
-                            }
-                            self.value(source);
-                        }
-                        GenKind::Of { list } => self.edge(list, NodeOld::List(Rc::as_ptr(list))),
-                        GenKind::Count { .. } | GenKind::Chars(_) => {}
-                    }
-                }
-                NodeOld::One(p) => self.value(&*p),
-                NodeOld::Many(p) => {
-                    for x in (*p).iter() {
-                        self.value(x);
-                    }
-                }
-                NodeOld::Rec(p) => {
-                    for (_, x) in (*p).iter() {
-                        self.value(x);
-                    }
-                }
-                NodeOld::Listed(p) => {
-                    self.value(&(*p).list);
-                    self.value(&(*p).members);
-                }
-                NodeOld::ListSet(p) => {
-                    self.value(&(*p).source);
-                    self.value(&(*p).member);
-                }
-                NodeOld::Map(p) => {
-                    let m = &*p;
-                    self.value(&m.key);
-                    self.value(&m.value);
-                    for (_, x) in &m.known {
-                        self.value(x);
-                    }
-                }
-                NodeOld::Sect(p) => self.env(&(*p).env),
-                NodeOld::Seq(p) => {
-                    for part in &(*p).parts {
-                        match part {
-                            SeqPart::One(x) | SeqPart::Many(x) => self.value(x),
-                            SeqPart::Rep { group, count } => {
-                                self.value(group);
-                                self.value(count);
-                            }
-                        }
-                    }
-                }
-                NodeOld::Rule(p) => {
-                    self.env(&(*p).env);
-                    self.value(&(*p).names);
-                }
-                NodeOld::Frame(p) => {
-                    let fr = &*p;
-                    self.edge(&fr.d, NodeOld::Struct(Rc::as_ptr(&fr.d)));
-                    if let Ok(sv) = fr.sv.try_borrow() {
-                        if let Some(s) = &*sv {
-                            self.edge(s, NodeOld::Struct(Rc::as_ptr(s)));
-                        }
-                    }
-                    // (with `weak_scopes`, a frame whose every field is worked out reads its
-                    // scope no more, as a struct's: `reads_no_scope`)
-                    let mut all_done = true;
-                    match fr.slots.try_borrow() {
-                        Ok(slots) => {
-                            for s in slots.iter() {
-                                match s {
-                                    super::super::interp::FSlot::Done(v) => self.value(v),
-                                    super::super::interp::FSlot::Failed(_) => {}
-                                    _ => all_done = false,
-                                }
-                            }
-                        }
-                        Err(_) => all_done = false,
-                    }
-                    if !(weak_scopes && all_done) {
-                        if let Piece::Lit { env, .. } = &fr.braces {
-                            self.env(env);
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-    impl Ev {
-    pub(crate) fn collect_now_old(&mut self) {
-        let t0 = std::time::Instant::now();
-        let all = self.made.hold_alive();
-        let mut g = Graph::default();
-        g.nodes.reserve(self.collect_nodes.max(all.len()));
-        // every struct alive is a node, held once more by `all`
-        for sv in &all {
-            let k = Rc::as_ptr(sv) as usize;
-            g.nodes.insert(k, Info { node: NodeOld::Struct(Rc::as_ptr(sv)), strong: Rc::strong_count(sv) - 1, inside: 0, used: false });
-            g.todo.push(k);
-        }
-        while let Some(k) = g.todo.pop() {
-            let n = g.nodes[&k].node;
-            g.edges(n, false);
-        }
-        // the roots: held more often than what was visited holds them
-        let roots: Vec<usize> = g.nodes.iter().filter(|(_, i)| i.strong > i.inside).map(|(k, _)| *k).collect();
-        // what the roots reach, scopes nothing reads again left out
-        let mut reach = Graph::default();
-        let mut stack = roots;
-        while let Some(k) = stack.pop() {
-            let Some(info) = g.nodes.get_mut(&k) else { continue };
-            if info.used {
-                continue;
-            }
-            info.used = true;
-            let n = info.node;
-            reach.todo.clear();
-            reach.nodes.clear();
-            reach.edges(n, true);
-            stack.extend(reach.nodes.keys().copied());
-        }
-        let gone: Vec<Rc<StructV>> =
-            all.iter().filter(|sv| !g.nodes.get(&(Rc::as_ptr(sv) as usize)).is_some_and(|i| i.used)).cloned().collect();
-        // the frames of slots nothing in use reaches let go of what their slots hold (as a
-        // struct's memo is emptied: worked out again if read)
-        // SAFETY: each was reached through an `Rc` held by a struct of `all`, alive until `all`
-        // is let go of; each is held here by an `Rc` of its own before that
-        let frames: Vec<Rc<super::super::interp::UseFrame>> = g
-            .nodes
-            .values()
-            .filter_map(|i| match i.node {
-                NodeOld::Frame(p) if !i.used => unsafe {
-                    Rc::increment_strong_count(p);
-                    Some(Rc::from_raw(p))
-                },
-                _ => None,
-            })
-            .collect();
-        let (nodes, n_gone) = (g.nodes.len(), gone.len());
-        self.collect_nodes = nodes;
-        drop(g);
-        drop(all);
-        forget_some(gone);
-        for fr in &frames {
-            fr.forget();
-        }
-        drop(frames);
-        // (what was let go of is given back to the system, which is what the memory guard
-        // and the system's own limits count)
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        if n_gone > 0 {
-            // SAFETY: glibc's `malloc_trim` only gives free memory back
-            unsafe {
-                libc::malloc_trim(0);
-            }
-        }
-        self.collect_at = self.made.mark() + (self.made.alive() as u64 * collect_every() / 100).max(COLLECT_MIN);
-        if report_on() {
-            eprintln!(
-                "COLLECT {nodes} nodes, {n_gone} structs forgotten, {} alive after, {} ms",
-                self.made.alive(),
-                t0.elapsed().as_millis()
-            );
-        }
-    }
-
-    }
-}
-
 /// One collection in this many looks at every struct alive; the others at those made since the
 /// last collection (`GRAPH_COLLECT_YOUNG=0`: every one looks at all, to compare).
 const COLLECT_FULL: u32 = 4;
@@ -828,12 +508,6 @@ pub(crate) const COLLECT_MIN: u64 = 50_000;
 fn collect_every() -> u64 {
     thread_local!(static EVERY: u64 = std::env::var("GRAPH_COLLECT_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(400));
     EVERY.with(|n| *n)
-}
-
-/// (`GRAPH_COLLECT_OLD=1`: the collector before its graph was kept by numbers, to compare)
-fn collect_old() -> bool {
-    thread_local!(static ON: bool = std::env::var("GRAPH_COLLECT_OLD").is_ok_and(|v| v == "1"));
-    ON.with(|b| *b)
 }
 
 /// Whether the collector runs (`GRAPH_COLLECT=0` turns it off, to compare).
