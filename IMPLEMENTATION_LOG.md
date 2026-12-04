@@ -10569,5 +10569,13 @@ NonEmpty: List: { len: > 0 };
   field to give), the docs and "go to definition" find a list's fields in `List`, the web
   library's entry names `List, NonEmpty`. Book: Lists (data and library), Members at a key,
   What a value already has, the prelude table, the limits.
+- **Cost**: a list checked against a narrowing of `List` no longer checks each of its rests
+  first (`fits_rests_first` is for other struct sets): `parse.graph` on `operators.graph`, the
+  slow tier's largest file, 6.9 million steps (7.1 million before; 14.8 million before this
+  was found).
 - **Also**: TODO lines that called values "not known yet" say what set they are; the unused
-  `marked_blocks` (book_examples.rs) is gone.
+  `marked_blocks` (book_examples.rs) is gone. Merged `book-implementation-wip` (3c758f31).
+
+**Tests** (debug, capped, after the merge): the workspace's fast tier (every test binary),
+and its slow tier (`--ignored slow::`, 101), all passing (2,092 fast, 101 slow). Not run: the browser suites
+(`docs.mjs` was updated for `List`).
