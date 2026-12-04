@@ -48,8 +48,16 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 2. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
 3. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
    `Failed` streams, env and args asked for, files held open as values with identity.
-4. **Rust for event programs in the current design**: six `targets_compare` tests ignored as
-   "waiting on lowering for the new event design".
+4. **The sensor's Rust** (what is left of "Rust for event programs in the current design";
+   `order`, `mirror` and `acc` are done, branch `event-rust`): `events_monitor_against_its_target`
+   and `a_bounded_list_with_no_store_is_a_pool` stay ignored. The sensor is on the current design
+   and its target is written again on it (`events_monitor.rs`, agreeing with the evaluator), but
+   the events generator (`events.rs`) does not write: an event field of a named list set
+   (`Samples: { counts: Window }`, a pool of 8, "the set of `counts`"); a walk of a topic kept by
+   a struct pattern (`means`, `s: { counts: [_, ..] }`, with `.sum`, `.len`, `.f64`); the units
+   library's quantities folded (`(channel: …).pressure.amount` is a set to it); `f"{x:.1}"`; and
+   `Monitor`, a `Recurrence` over that walk, which 144 (a) makes a rule over lists (item 5): best
+   done with item 5, so the monitor is written once, as a rule.
 5. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
    `Board`, `Throttled`, `ExpFilter`.
 6. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
@@ -57,6 +65,11 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 10. **htmx-demo on the new route.**
 
 ### Done, to merge
+- **Rust for the earlier event programs (queue item 4)** — branch `event-rust`: `order`, `mirror`
+  and `acc` written on `EventHandler`, their targets written again and generated (answers
+  breadth first, watches that look again, `Init`'s sends in `start`, `checked_add` for a `match`
+  on an exact sum); `events_monitor.rs` written again (not generated: item 4 now). IMPLEMENTATION_LOG,
+  2026-12-04.
 - **Capitalized HTML elements and `event: Init | …` (154)** — branch `caps-events`: every
   element and component of `html.graph` capitalized (`Div`, `Li`, `Btn`, …) and every use
   moved; the collisions resolved (`HtmlRoot`, `HtmlTemplate`, `SvgPath`, `Switch`, the event

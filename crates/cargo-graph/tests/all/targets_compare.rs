@@ -318,14 +318,14 @@ fn tagged_against_its_target() {
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
+#[ignore = "waits for the events generator (TODO queue item 5 and \"The sensor's Rust\"): the program is on the current design and its target is written again on it (it agrees with the evaluator), but `events.rs` does not yet write an event field of a named list set (`Samples: { counts: Window }`, \"the set of `counts`\"), a walk of a topic kept by a struct pattern (`means`, `s: { counts: [_, ..] }`), the units library's quantities folded (`(channel: …).pressure.amount` is a set to it), or `Monitor`, a `Recurrence` over that walk, which question 144 (a) makes a rule over lists whose Rust is item 5"]
 fn events_monitor_against_its_target() {
     check_code(
         "events_monitor",
         &example("sensor", "sensor.graph"),
         EVENTS_MONITOR,
         &[
-            EARLIER_APP,
+            APP,
             &[
                 // the program's name for its pool, its size a named constant
                 "pub type Window = graph_std::PoolVec<u16, WINDOW_LEN>;",
@@ -337,8 +337,10 @@ fn events_monitor_against_its_target() {
                 // the pressure worked out once in the step, read by the fields after it
                 "let pressure =",
                 "smooth: self.smooth + (pressure - self.smooth) * 0.25,",
-                // an empty window changes nothing
-                "if counts.is_empty() { self } else {",
+                // a window with no counts is no step
+                "if counts.is_empty() { return self; }",
+                // the watch's first look, sent by `start`
+                "pub fn start(&mut self, out: &mut impl Outputs) {",
             ],
         ]
         .concat(),
@@ -348,7 +350,7 @@ fn events_monitor_against_its_target() {
 /// The web sensor gives its window no store (`Window: [UInt16; <= 8]` alone): the program on
 /// events keeps it in a pool of as many as the set holds at most.
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
+#[ignore = "waits for the events generator (TODO queue item 5 and \"The sensor's Rust\"): the program is on the current design and its target is written again on it (it agrees with the evaluator), but `events.rs` does not yet write an event field of a named list set (`Samples: { counts: Window }`, \"the set of `counts`\"), a walk of a topic kept by a struct pattern (`means`, `s: { counts: [_, ..] }`), the units library's quantities folded (`(channel: …).pressure.amount` is a set to it), or `Monitor`, a `Recurrence` over that walk, which question 144 (a) makes a rule over lists whose Rust is item 5"]
 fn a_bounded_list_with_no_store_is_a_pool() {
     let path = format!("{}/../graph-web/examples/sensor.graph", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&path).expect(&path);
@@ -367,7 +369,7 @@ fn a_bounded_list_with_no_store_is_a_pool() {
     assert!(!code.contains("compile_error"), "{code}");
     assert!(has(&code, "pub type Window = ::graph_std::PoolVec<u16, WINDOW_LEN>;"), "{code}");
     assert!(has(&code, "pub const WINDOW_LEN: usize = 8;"), "{code}");
-    assert!(has(&code, "Samples { to: To, counts: Window }"), "{code}");
+    assert!(has(&code, "pub struct Samples { pub counts: Window, }"), "{code}");
 }
 
 #[test]
@@ -539,8 +541,9 @@ const PAGE: f64 = 0.85;
 // … }` of no use, `html.graph`'s table's entry for `default`, kept because `#[derive(Default)]`
 // named it; back to 0.96 once an attribute's names were no uses of an item, `item_uses`)
 const CARD: f64 = 0.96;
-// (codegen loop 5: counted without its `PROGRAM`; ev-rustapp-4: `acc_step(total, step)`)
-const SCALE_COUNTER: f64 = 1.05;
+// (codegen loop 5: counted without its `PROGRAM`; event-rust: `acc` on `EventHandler`, its step
+// written in its arm)
+const SCALE_COUNTER: f64 = 1.06;
 const CLAMP_CEILING: f64 = 1.19;
 const LISTS: f64 = 1.09;
 const CHOICES: f64 = 1.07;
@@ -1001,20 +1004,6 @@ fn expand_text(src: &str) -> String {
     prettyplease::unparse(&syn::parse2::<syn::File>(ts).expect("Rust"))
 }
 
-/// What every `App` of the earlier pieces has (`To`, the receivers).
-const EARLIER_APP: &[&str] = &[
-    "pub enum To {",
-    "pub enum In {",
-    "pub enum Out {",
-    "pub fn new() -> (Self, Vec<Out>)",
-    "pub fn handle(&mut self, event: In) ->",
-];
-
-fn check_app(name: &str, ceiling: f64, wanted: &[&str]) {
-    let code = expand_text(&event_program(name));
-    check_code(name, &code, ceiling, &[EARLIER_APP, wanted].concat());
-}
-
 /// What every `App` has (the events design of 2026-11-28): an `In` variant by path, the
 /// `Outputs` trait (one method per kind sent outside), `new()` the program before any event,
 /// `handle` one event with its callbacks.
@@ -1449,11 +1438,11 @@ fn ev_todomvc_against_its_target() {
     );
 }
 
-// ev-rustapp-4: a step on one kind given its fields, the watch's memory plain, the alarm's
-// handling one method; the log's order worked out when compiling (no queue); the watches
-// looking again in place; a queue with nothing at the start in `handle` alone
+// event-rust (2026-12-04): `order` and `mirror` on `EventHandler` (`targets/events/`): the log's
+// order worked out when compiling, the watches looking again in place; `events_monitor`'s
+// ceiling is the earlier generator's, kept for when it is written again
 const EVENTS_MONITOR: f64 = 1.34;
-const EVENTS_ORDER: f64 = 1.02;
+const EVENTS_ORDER: f64 = 1.03;
 const EVENTS_MIRROR: f64 = 1.00;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
