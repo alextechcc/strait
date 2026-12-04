@@ -407,6 +407,9 @@ impl Gen<'_> {
                 // (a plain type is its own shape: its field is read where it is, which `const`
                 // code may do; a trait's method it may not)
                 let read = if info.plain {
+                    // (a value lent only to read its field, `(&self.trend()).rate`: read where it
+                    // is, `self.trend().rate`)
+                    let look = unlent(&look).unwrap_or(look);
                     quote!(#look.#f)
                 } else {
                     let lk = self.look_ty(&info.name);
@@ -762,7 +765,8 @@ impl Gen<'_> {
                 .and_then(|d| self.cx.repr_of(d, self.span).ok());
             if let Some(fr) = fr.filter(|fr| plain && *fr != Repr::Str) {
                 let ex = self.expr_as(*e, &fr, cx)?;
-                inits.push(quote!(#f: #ex));
+                // (a local of the field's name: the field's shorthand)
+                inits.push(if ex.to_string() == f.to_string() { quote!(#f) } else { quote!(#f: #ex) });
                 continue;
             }
             let ex = self.expr(*e, cx, false)?;
@@ -3422,4 +3426,27 @@ impl Gen<'_> {
         }
         Ok(quote!(match #xe { ::core::option::Option::Some(__x) => #some, ::core::option::Option::None => #de }))
     }
+}
+
+/// `(&x)` where `x` is a path of fields and calls (`self.trend()`): `x`, whose field is read as
+/// well where it is (`None` for anything else).
+fn unlent(e: &TokenStream) -> Option<TokenStream> {
+    use proc_macro2::{Delimiter, TokenTree};
+    let ts: Vec<TokenTree> = e.clone().into_iter().collect();
+    let [TokenTree::Group(g)] = ts.as_slice() else { return None };
+    if g.delimiter() != Delimiter::Parenthesis {
+        return None;
+    }
+    let inner: Vec<TokenTree> = g.stream().into_iter().collect();
+    let (TokenTree::Punct(amp), rest) = inner.split_first()? else { return None };
+    if amp.as_char() != '&' || rest.is_empty() {
+        return None;
+    }
+    let chain = rest.iter().all(|t| match t {
+        TokenTree::Ident(i) => i != "mut",
+        TokenTree::Punct(p) => matches!(p.as_char(), '.' | ':'),
+        TokenTree::Group(g) => g.delimiter() != Delimiter::Brace,
+        TokenTree::Literal(_) => false,
+    });
+    chain.then(|| rest.iter().cloned().collect())
 }

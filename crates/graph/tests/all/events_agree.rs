@@ -92,6 +92,9 @@ mod scale_counter_target;
 #[path = "../../../graph-codegen/tests/targets/events/lines.rs"]
 mod lines_target;
 
+#[path = "../../../graph-codegen/tests/targets/events/text.rs"]
+mod text_target;
+
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
 macro_rules! made {
@@ -523,39 +526,60 @@ mod lines {
 mod text {
     use super::*;
     graph::graph! { include "tests/programs/events/text.graph"; }
+    use super::text_target as target;
 
     /// The library's `FileText` adds each chunk to the text it had one step ago (`f"{state.text}
-    /// {c.text}"`, read in an arm after `Init`): the generated `App` and the evaluator agree
-    /// chunk by chunk, and on a read that fails. (No hand-written target yet: TODO, "The outside
-    /// world".)
+    /// {c.text}"`, read in an arm after `Init`): the generated `App`, its hand-written target
+    /// (`push_str` on the kept `String`) and the evaluator agree chunk by chunk, and on a read
+    /// that fails.
     #[test]
-    fn the_generated_app_and_the_evaluator_agree() {
-        let program = include_str!("../programs/events/text.graph");
-        for answers in [
-            vec!["Opened: { size: 5 }", "Chunk: { text: \"ab\" }", "Chunk: { text: \"c\" }", "Chunk: { text: \"de\" }", "Ended"],
-            vec!["Chunk: { text: \"ab\" }", "Failed: { reason: Denied, message: \"no\" }"],
-        ] {
-            let (mut ev, first) = Evaluated::new(program).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!(texts(&first), vec!["ReadFile: { to: files, path: \"settings.toml\" }"]);
-            let mut g = self::App::new();
-            let mut asked = Vec::new();
-            g.start(&mut |o: self::Out| asked.push(o));
-            assert_eq!(asked, vec![self::Out::ReadFile(self::ReadFile { path: "settings.toml".into() })]);
-            for a in answers {
-                assert!(ev.reply(&first[0], a).unwrap_or_else(|e| panic!("{a}: {e}")).is_empty());
-                let e = match a {
-                    "Ended" => self::FileTextEvent::Ended,
-                    _ if a.starts_with("Opened") => self::FileTextEvent::Opened(self::Opened { size: 5 }),
-                    _ if a.starts_with("Failed") => self::FileTextEvent::Failed(self::Failed { reason: self::Reason::Denied, message: "no".into() }),
-                    _ => self::FileTextEvent::Chunk(self::Chunk { text: a.split('"').nth(1).unwrap().into() }),
-                };
-                g.handle(self::In::Settings(e), &mut |o: self::Out| panic!("{a} sent {o:?}"));
-                assert_eq!(ev.show("settings.text").unwrap(), format!("{:?}", g.settings_text), "after {a}");
-                assert_eq!(ev.show("settings.status").unwrap(), format!("{:?}", g.settings_status), "after {a}");
-                let reason = g.settings_reason.map_or("None".to_string(), |r| format!("{r:?}"));
-                assert_eq!(ev.show("settings.reason").unwrap(), reason, "after {a}");
-            }
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/text.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App, start), handled!(self::App)),
+            target: (made!(target::App, start), handled!(target::App)),
+            said: |o| match o {
+                self::Out::ReadFile(r) => format!("ReadFile: {{ to: files, path: {:?} }}", r.path),
+            },
+            shown: |a| {
+                vec![
+                    ("settings.text", format!("{:?}", a.settings_text)),
+                    ("settings.status", format!("{:?}", a.settings_status)),
+                    ("settings.reason", a.settings_reason.map_or("None".to_string(), |r| format!("{r:?}"))),
+                ]
+            },
+            same_fields: true,
+        };
+        macro_rules! step {
+            ($gen:expr, $target:expr, $text:expr) => {
+                Step { gen: self::In::Settings($gen), target: target::In::Settings($target), input: "settings", text: $text.into() }
+            };
         }
+        let chunk = |t: &str| {
+            step!(
+                self::FileTextEvent::Chunk(self::Chunk { text: t.into() }),
+                target::FileTextEvent::Chunk(target::Chunk { text: t.into() }),
+                format!("Chunk: {{ text: {t:?} }}")
+            )
+        };
+        three.run(vec![
+            step!(self::FileTextEvent::Opened(self::Opened { size: 5 }), target::FileTextEvent::Opened(target::Opened { size: 5 }), "Opened: { size: 5 }"),
+            chunk("ab"),
+            chunk("c"),
+            chunk("{d}\""),
+            chunk(""),
+            step!(self::FileTextEvent::Ended, target::FileTextEvent::Ended, "Ended"),
+        ]);
+        // a read that fails keeps what came
+        three.run(vec![
+            chunk("ab"),
+            step!(
+                self::FileTextEvent::Failed(self::Failed { reason: self::Reason::Denied, message: "no".into() }),
+                target::FileTextEvent::Failed(target::Failed { reason: target::Reason::Denied, message: "no".into() }),
+                "Failed: { reason: Denied, message: \"no\" }"
+            ),
+        ]);
     }
 }
 

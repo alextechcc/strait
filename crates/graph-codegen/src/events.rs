@@ -6007,6 +6007,34 @@ fn fill_binding_named(p: TokenStream, id: &Ident) -> TokenStream {
         .collect()
 }
 
+/// A kept text given the text it was with more after it (`f"{state.text}{c.text}"`, a
+/// `format!` whose first hole is the place and starts its text): the rest added in place, as
+/// a Rust programmer writes it (`self.text.push_str(&c.text);`), with no copy of what came
+/// before. `None` for any other value.
+fn appended(at: &TokenStream, v: &V<'_>) -> Option<TokenStream> {
+    let V::Rust(r) = v else { return None };
+    let (text, args) = &**r.fmt.as_ref()?;
+    let rest = text.strip_prefix("{}")?;
+    let ((first, _), more) = args.split_first()?;
+    if first.to_string() != at.to_string() || r.ty != Ty::Str {
+        return None;
+    }
+    let plain = !rest.replace("{{", "").replace("}}", "").contains(['{', '}']);
+    Some(match more {
+        [] if plain => {
+            let lit = Literal::string(&rest.replace("{{", "{").replace("}}", "}"));
+            quote!(#at.push_str(#lit);)
+        }
+        [(x, Ty::Str)] if rest == "{}" => quote!(#at.push_str(&#x);),
+        [(x, Ty::StrRef)] if rest == "{}" => quote!(#at.push_str(#x);),
+        _ => {
+            let lit = Literal::string(rest);
+            let xs = more.iter().map(|(x, _)| x);
+            quote!(#at.push_str(&format!(#lit, #(#xs),*));)
+        }
+    })
+}
+
 fn strip_binding(p: &TokenStream) -> TokenStream {
     fill_binding(p.clone(), &Ident::new("_", sp()))
 }
@@ -6874,16 +6902,18 @@ impl<'a> L<'a> {
                         _ if same(&v) => {}
                         // (a value a test of the event chooses, as it was where the test fails:
                         // written where it holds)
-                        V::Cases(c) if c.arms.iter().any(|(_, x)| same(x)) && c.arms.iter().all(|(p, _)| matches!(p.to_string().as_str(), "true" | "false")) => {
+                        // (or a value that is no `Copy`, which the other arms would clone: a
+                        // `String` kept as it is, or added to in place)
+                        V::Cases(c) if c.arms.iter().any(|(_, x)| same(x)) && (!self.copy(&ty) || c.arms.iter().all(|(p, _)| matches!(p.to_string().as_str(), "true" | "false"))) => {
                             let mut arms = Vec::new();
                             for (p, x) in &c.arms {
-                                let body = if same(x) {
-                                    Vec::new()
+                                let (p, body) = if same(x) {
+                                    (unbound(&strip_binding(p)), Vec::new())
                                 } else {
-                                    let x = self.to_rust(x, &ty)?;
-                                    vec![quote!(#at = #x;)]
+                                    let w = self.to_rust(x, &ty)?;
+                                    (strip_binding(p), vec![appended(&at, x).unwrap_or_else(|| quote!(#at = #w;))])
                                 };
-                                arms.push((strip_binding(p), body));
+                                arms.push((p, body));
                             }
                             let m = match_code(&c.scrut, arms);
                             if !m.is_empty() {

@@ -451,6 +451,26 @@ fn events_lines_against_its_target() {
 }
 
 #[test]
+fn events_text_against_its_target() {
+    // the library's `FileText` (OPEN_QUESTIONS 140): each chunk added to the kept `String` in
+    // place, an answer that is no chunk leaving it as it is (no `format!`, no clone)
+    check_events(
+        "text",
+        EVENTS_TEXT,
+        &[
+            "Settings(FileTextEvent),",
+            "fn read_file(&mut self, e: ReadFile);",
+            "settings_text: String,",
+            "settings_text: String::new(),",
+            "self.settings_text.push_str(&c.text);",
+            "out.read_file(ReadFile {",
+        ],
+    );
+    let code = expand_text(&event_program("events/text"));
+    assert!(!code.contains("format!") && !code.contains("settings_text.clone()"), "{code}");
+}
+
+#[test]
 fn events_mirror_against_its_target() {
     // the watches look again; the first looks in `start`; a count stepped in an arm changed
     check_events(
@@ -983,6 +1003,59 @@ fn rule_list_folds_against_its_target() {
 }
 
 #[test]
+fn rule_list_window_against_its_target() {
+    // a rule over lists that reads itself at its rest and at `xs[2..]`, read at a list from
+    // Rust: one loop over the slice's tails from `[]` up, the two members before each kept in
+    // locals, no tail made (`postlude.folds` with a window of two, OPEN_QUESTIONS 144)
+    let program = event_program("rule_list_window");
+    let code = expand_text(&program);
+    // (the target's `match xs[k..]` on slice patterns is a chain of tests of the tail's `len`
+    // and a read of its first member, as in every template's work)
+    check_with(
+        "rule_list_window",
+        &code,
+        1.1,
+        &[
+            "fn filtered(xs: &[f64]) -> f64 {",
+            "let (mut back1, mut back2) =",
+            "for k in (0..=xs.len()).rev() {",
+            "(back1, back2) = (v, back1);",
+            "back1 * 1.5 - back2 * 0.7",
+            "filtered(self.inputs.xs.as_slice())",
+        ],
+    );
+    assert!(!code.contains("HashMap") && !code.contains("to_vec") && !code.contains("[1..]") && !code.contains("[2..]"), "{code}");
+}
+
+#[test]
+fn rule_list_struct_against_its_target() {
+    // a rule over lists whose members are structs, read at a list from Rust: one loop over the
+    // slice from its oldest member, the member kept a struct of the set the rule says (its
+    // `before` the member the loop keeps), a field read twice a local; the member read twice
+    // by the struct kept in a cell (OPEN_QUESTIONS 144)
+    let program = event_program("rule_list_struct");
+    let code = expand_text(&program);
+    check_with(
+        "rule_list_struct",
+        &code,
+        // (`prettyplease` lays the struct values over several lines, and `update` compares
+        // the inputs before forgetting the member, where the target forgets it)
+        1.2,
+        &[
+            "pub struct Trend { pub rate: f64, pub smooth: f64, }",
+            "fn trend(xs: &[f64]) -> Trend {",
+            "for &x in xs.iter().rev() {",
+            "let smooth = back1.smooth * 0.8 + x * 0.2;",
+            "back1 = Trend { rate: smooth - back1.smooth, smooth, };",
+            "trend: ::core::cell::OnceCell<Trend>,",
+            "*self.trend.get_or_init(|| trend(self.inputs.xs.as_slice()))",
+            "self.trend().rate",
+        ],
+    );
+    assert!(!code.contains("HashMap") && !code.contains("to_vec") && !code.contains("before"), "{code}");
+}
+
+#[test]
 fn answers_itself_against_its_target() {
     // a definition whose asks are not seen to end marks the givens it works on, and an ask of
     // givens marked is `Err`: a `Result` out, no stack overflow, no settled `TemplateMemo`
@@ -1488,6 +1561,8 @@ const EVENTS_MONITOR: f64 = 1.34;
 const EVENTS_ORDER: f64 = 1.03;
 const EVENTS_MIRROR: f64 = 1.00;
 const EVENTS_LINES: f64 = 1.30;
+// rust-folds (2026-12-04): `FileText`, its chunks added in place
+const EVENTS_TEXT: f64 = 1.15;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it

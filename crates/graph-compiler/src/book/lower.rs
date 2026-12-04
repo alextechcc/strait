@@ -381,6 +381,7 @@ pub(crate) fn compile_program(
         implied_pending: vec![],
         properties: vec![],
         float_order: vec![],
+        fixing_calls: BTreeSet::new(),
     };
     lw.properties = postlude_properties(lw.ev)?;
     let r = lw.run();
@@ -612,7 +613,14 @@ fn postlude_answers(ev: &mut Ev) -> Result<(), Error> {
                     _ => None,
                 };
                 let rd = ev.cx.templates[tpl].result.clone();
-                let by_value = matches!(ev.cx.repr_of(&rd, span), Ok(crate::graph::Repr::Int(_) | crate::graph::Repr::F64 | crate::graph::Repr::F32 | crate::graph::Repr::Bool));
+                // (and a struct kept by a store, the member of a rule over lists: a loop keeps
+                // it as a local, as it keeps a number)
+                let over_lists = matches!(ev.cx.templates[tpl].params.as_slice(), [d] if matches!(**d, Desc::VecT(..)));
+                let by_value = match ev.cx.repr_of(&rd, span) {
+                    Ok(crate::graph::Repr::Int(_) | crate::graph::Repr::F64 | crate::graph::Repr::F32 | crate::graph::Repr::Bool) => true,
+                    Ok(crate::graph::Repr::Extern(_)) => over_lists && matches!(*rd, Desc::Extern(_)),
+                    _ => false,
+                };
                 let reads = rule_reads_text(&back, other, from);
                 given_facts.push(("reads".to_string(), ev.fact_value(&reads, span)?));
                 given_facts.push(("by_value".to_string(), ev.fact_value(if by_value { "true" } else { "false" }, span)?));
@@ -853,6 +861,9 @@ struct Lower<'a> {
     properties: Vec<String>,
     /// `W-FLOAT-ORDER`: a sum of floats over a walk a struct runs at once.
     float_order: Vec<Error>,
+    /// The templates of rules whose members are structs, made in their stores
+    /// (`fix_call_template`).
+    fixing_calls: BTreeSet<usize>,
 }
 
 /// The Rust types the library names for its sets (`List.build.rust: "graph_std::VecList<_>";`).
@@ -4458,6 +4469,11 @@ impl Lower<'_> {
             // a walk that makes structs: each made in its store
             self.fix_record_template(*tpl, span);
         }
+        // a rule whose members are structs (a fold over lists of a struct, OPEN_QUESTIONS
+        // 144): each member made in its store, and the template's result the store's set
+        if let Term::Call(tpl, _) = &term {
+            self.fix_call_template(*tpl, span);
+        }
         // a struct value made while running: made in the store of its definition
         if let Some(r) = self.record_into_store(t, &term, &nk) {
             return Ok(r);
@@ -4550,6 +4566,18 @@ impl Lower<'_> {
             out.push((Value::kw(&f.name), t));
         }
         let d = self.store_desc(s);
+        // (each field read from one value of the same store, field for field: that value, as
+        // it is, not made again; a rule's member read whole, `now: trend[xs]`)
+        let whole = |cx: &crate::Cx, t: TermId, f: &Value| match &cx.terms[t as usize] {
+            Term::Field(x, g) if g == f && cx.term_desc[*x as usize] == d => Some(*x),
+            _ => None,
+        };
+        let same: Vec<Option<TermId>> = out.iter().map(|(f, t)| whole(&self.ev.cx, *t, f)).collect();
+        if let Some(Some(x)) = same.first() {
+            if !out.is_empty() && same.iter().all(|y| *y == Some(*x)) {
+                return Some(*x);
+            }
+        }
         let r = self.ev.cx.term(Term::MkRecord(out), d);
         self.ev.record_defs.insert(r, keys);
         Some(r)
@@ -4568,6 +4596,38 @@ impl Lower<'_> {
             let d = self.ev.cx.term_desc[nb as usize].clone();
             self.ev.cx.templates[tpl].result = d;
         }
+    }
+
+    /// The template of a rule whose members are structs, asked by a `Call`: its members made
+    /// in their store, and its result that store's set, which its own asks (`before`) are read
+    /// at too (so worked out twice: the second time with the result known).
+    fn fix_call_template(&mut self, tpl: usize, span: Span) {
+        if matches!(*self.ev.cx.templates[tpl].result, Desc::Extern(_)) || !self.fixing_calls.insert(tpl) {
+            return;
+        }
+        let Some(body) = self.ev.cx.templates[tpl].body else {
+            return;
+        };
+        let nb = self.rerecord(body, &mut HashMap::new(), span);
+        let d = self.ev.cx.term_desc[nb as usize].clone();
+        if !matches!(*d, Desc::Extern(_)) {
+            return;
+        }
+        self.ev.cx.templates[tpl].result = d;
+        let nb = self.rerecord(body, &mut HashMap::new(), span);
+        self.ev.cx.templates[tpl].body = Some(nb);
+        // (a member known when compiling, the one at `[]`, is written where it is read: it is
+        // no value from around the rule)
+        fn known(cx: &crate::Cx, t: TermId) -> bool {
+            match &cx.terms[t as usize] {
+                Term::Const(_) => true,
+                Term::MkRecord(es) => es.iter().all(|(_, x)| known(cx, *x)),
+                Term::Cast(x) => known(cx, *x),
+                _ => false,
+            }
+        }
+        let captured = self.ev.cx.captured(tpl, nb).into_iter().filter(|c| !known(&self.ev.cx, *c)).collect();
+        self.ev.cx.templates[tpl].captured = captured;
     }
 
     fn rerecord(&mut self, t: TermId, memo: &mut HashMap<TermId, TermId>, span: Span) -> TermId {
@@ -4835,6 +4895,8 @@ impl Lower<'_> {
             // `Option` from Rust
             Term::Extern(i, _) if self.ev.cx.extern_fns[*i].edge.is_some() => desc,
             Term::Extern(i, _) => self.ev.cx.extern_fns[*i].result.clone(),
+            // a rule's member kept by a store (`fix_call_template`): of the store's set
+            Term::Call(tpl, _) if matches!(*self.ev.cx.templates[*tpl].result, Desc::Extern(_)) => self.ev.cx.templates[*tpl].result.clone(),
             Term::Each(crate::cx::EachKind::Map, tpl, _) => {
                 let r = self.ev.cx.templates[*tpl].result.clone();
                 if matches!(*r, Desc::Extern(_)) {

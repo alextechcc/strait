@@ -1,0 +1,9 @@
+/// Readings, newest first, through a second-order filter: each output reads the two before it.
+filtered[xs: [F64; _]]: F64: match xs {
+    []          => 0f64,
+    [x]         => x,
+    [x, ..rest] => x + filtered[rest] * 1.5 - filtered[xs[2..]] * 0.7,
+};
+/// A list's readings filtered.
+summary: { xs: [F64; _], out: filtered[xs] };
+summary.build.visible: true;

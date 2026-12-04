@@ -4577,8 +4577,22 @@ impl Ev {
                     );
                 }
                 let tail = match &l.tail {
-                    Some(tl) => {
+                    // (after one member: the list's `rest`)
+                    Some(tl) if l.items.len() == 1 => {
                         Some(self.make_member(tl.clone(), Origin::Field(t, Value::kw("rest")))?)
+                    }
+                    // (after more: the part of the list from there to its end, `xs[2..]`,
+                    // never its `rest`, which is one member shorter only)
+                    Some(tl) => {
+                        let from = self.cx.const_term(Value::int(l.items.len() as i64));
+                        let len = self.cx.len_term(t);
+                        let tl = match self.every_list(tl)? {
+                            Some(ls) => ls,
+                            None => tl.clone(),
+                        };
+                        let d = self.to_desc(&tl);
+                        let m = self.cx.term(Term::Prim(crate::cx::Op::List(crate::value::ListOp::Slice), vec![t, from, len]), d);
+                        Some(self.view(m, tl)?)
                     }
                     None => None,
                 };
