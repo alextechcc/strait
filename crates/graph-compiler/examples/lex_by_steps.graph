@@ -24,7 +24,7 @@ Begins: [
 // from the first `n` chars on; `best` is the longest found so far (0: none). (The kind is
 // given by its place: a field given a set is narrowed to it, `set: Word` would make the
 // struct a set of structs, one for each word.)
-longest[{ cs, k, n, best }]: match n > cs.len {
+longest[{ cs, k, n, best }]: Nat: match n > cs.len {
     true => best,
     false => match (join: { parts: cs[..n], by: "" }).text {
         p: Lexeme.any_of[k] => longest[{ cs, k, n: ^n + 1, best: ^n }],
@@ -34,7 +34,7 @@ longest[{ cs, k, n, best }]: match n > cs.len {
 };
 
 // The largest of `ns`, or `best` if larger.
-most[{ ns, best }]: match ns {
+most[{ ns, best }]: Nat: match ns {
     [] => best,
     [n, ..more] => most[{ ns: more, best: match n > ^best { true => n, false => ^best } }],
 };

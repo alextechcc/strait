@@ -144,7 +144,7 @@ float_compared[{ left, right }]: match [left, right] {
 // IEEE 754's operations on what a float holds (a number of the format, or one of the four
 // values that are not numbers), for the format `to`.
 /// IEEE 754's `op` (`"add"`, `"sub"`, `"mul"`, `"div"`, `"rem"`) of what two floats hold.
-ieee[{ op: Str, a, b, to: BinaryFloats }]: match op {
+ieee[{ op, a, b, to }]: match op {
     "add" => ieee_add[{ a, b, to }],
     "sub" => ieee_add[{ a, b: ieee_neg[{ holds: ^b }], to }],
     "mul" => ieee_mul[{ a, b, to }],
