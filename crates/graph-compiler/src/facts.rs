@@ -88,8 +88,8 @@ impl Iv {
     }
     pub fn add(&self, o: &Iv) -> Iv {
         Iv {
-            lo: self.lo.as_ref().zip(o.lo.as_ref()).map(|(a, b)| a + b),
-            hi: self.hi.as_ref().zip(o.hi.as_ref()).map(|(a, b)| a + b),
+            lo: self.lo.as_ref().zip(o.lo.as_ref()).map(|(a, b)| radd(a, b)),
+            hi: self.hi.as_ref().zip(o.hi.as_ref()).map(|(a, b)| radd(a, b)),
         }
     }
     pub fn neg(&self) -> Iv {
@@ -103,8 +103,8 @@ impl Iv {
             return Iv::point(&Rat::zero());
         }
         let s = Iv {
-            lo: self.lo.as_ref().map(|x| x * k),
-            hi: self.hi.as_ref().map(|x| x * k),
+            lo: self.lo.as_ref().map(|x| rmul(x, k)),
+            hi: self.hi.as_ref().map(|x| rmul(x, k)),
         };
         if k.is_negative() {
             Iv { lo: s.hi, hi: s.lo }
@@ -205,18 +205,53 @@ impl Iv {
     }
 }
 
+// ---------------------------------------------------------------- whole numbers, without a gcd
+
+/// `a + b`, the same number as `num-rational` gives: two whole numbers added as integers. (A
+/// `Ratio`'s `+` reduces its answer by the gcd of numerator and denominator, and the gcd of a
+/// sized set's bound and 1 (`2^63 - 1`) takes `num-bigint`'s binary gcd a shift and a
+/// subtraction per bit: the bounds of the prover's intervals were a tenth of a lint.)
+#[inline]
+pub(crate) fn radd(a: &Rat, b: &Rat) -> Rat {
+    if a.is_integer() && b.is_integer() {
+        Rat::from_integer(a.numer() + b.numer())
+    } else {
+        a + b
+    }
+}
+
+/// `a - b` (`radd`).
+#[inline]
+pub(crate) fn rsub(a: &Rat, b: &Rat) -> Rat {
+    if a.is_integer() && b.is_integer() {
+        Rat::from_integer(a.numer() - b.numer())
+    } else {
+        a - b
+    }
+}
+
+/// `a * b` (`radd`).
+#[inline]
+pub(crate) fn rmul(a: &Rat, b: &Rat) -> Rat {
+    if a.is_integer() && b.is_integer() {
+        Rat::from_integer(a.numer() * b.numer())
+    } else {
+        a * b
+    }
+}
+
 pub type Lin = (BTreeMap<TermId, Rat>, Rat);
 
 fn lin_add(a: &Lin, b: &Lin, k: &Rat) -> Lin {
     let mut m = a.0.clone();
     for (t, c) in &b.0 {
         let e = m.entry(*t).or_insert_with(Rat::zero);
-        *e += c * k;
+        *e = radd(e, &rmul(c, k));
         if e.is_zero() {
             m.remove(t);
         }
     }
-    (m, &a.1 + &b.1 * k)
+    (m, radd(&a.1, &rmul(&b.1, k)))
 }
 
 type Atom = Option<TermId>;
@@ -437,7 +472,7 @@ impl Cx {
             b.map(|(c, strict)| {
                 if w {
                     if strict {
-                        rat_ceil(&c) - rat(1)
+                        rsub(&rat_ceil(&c), &rat(1))
                     } else {
                         rat_floor(&c)
                     }
@@ -495,7 +530,7 @@ impl Cx {
                     // |rem| < |divisor| and |rem| <= |dividend|, signed as the dividend (for
                     // whole numbers, |rem| <= |divisor| - 1)
                     let whole = self.whole(a[0], local) && self.whole(a[1], local);
-                    let below = |m: Rat| if whole { m - rat(1) } else { m };
+                    let below = |m: Rat| if whole { rsub(&m, &rat(1)) } else { m };
                     let m = match (n.abs_max(), d.abs_max().map(below)) {
                         (Some(a), Some(b)) => Some(a.min(b)),
                         (a, b) => a.or(b),
@@ -613,7 +648,7 @@ impl Cx {
         let mut strict = strict;
         if self.atom_whole(x, true) && self.atom_whole(y, true) {
             c = if strict {
-                rat_ceil(&c) - rat(1)
+                rsub(&rat_ceil(&c), &rat(1))
             } else {
                 rat_floor(&c)
             };
@@ -621,7 +656,7 @@ impl Cx {
         }
         // contradiction: a path x -> y (bounding y - x) that closes a negative cycle
         if let Some((d, ds)) = self.upper(y, x, true) {
-            let total = &d + &c;
+            let total = radd(&d, &c);
             if total.is_negative() || (total.is_zero() && (ds || strict)) {
                 self.push_fact(Fact::Contra, global);
             }
@@ -800,14 +835,14 @@ impl Cx {
         if let Some((x, y, k)) = Self::diff_form(l) {
             // l / pos = x - y + k
             if let Some((b, s)) = self.upper(x, y, true) {
-                let cand = (&b + &k, s);
+                let cand = (radd(&b, &k), s);
                 if better_u(&u, cand.clone()) {
                     u = Some(cand);
                 }
             }
             if let Some((b, s)) = self.upper(y, x, true) {
                 // y - x <= b  ⇒  x - y + k >= k - b
-                let cand = (&k - &b, s);
+                let cand = (rsub(&k, &b), s);
                 let better = match &lo {
                     None => true,
                     Some((c, cs)) => cand.0 > *c || (cand.0 == *c && cand.1 && !*cs),
@@ -864,7 +899,7 @@ impl Cx {
             u = u.map(|(c, s)| {
                 (
                     if s {
-                        rat_ceil(&c) - rat(1)
+                        rsub(&rat_ceil(&c), &rat(1))
                     } else {
                         rat_floor(&c)
                     },
@@ -1209,12 +1244,12 @@ pub fn sized_iv(bits: u32, signed: bool) -> Iv {
     if signed {
         Iv {
             lo: Some(-pow2(bits - 1)),
-            hi: Some(pow2(bits - 1) - rat(1)),
+            hi: Some(rsub(&pow2(bits - 1), &rat(1))),
         }
     } else {
         Iv {
             lo: Some(rat(0)),
-            hi: Some(pow2(bits) - rat(1)),
+            hi: Some(rsub(&pow2(bits), &rat(1))),
         }
     }
 }
