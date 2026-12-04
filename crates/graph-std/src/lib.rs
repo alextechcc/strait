@@ -121,7 +121,7 @@ pub mod tag {
 ///   this is a value holding each stored field's own look; for a choice, which alternative
 ///   it is and a look at it; for a list, a [`ListView`]; for a number, the number.
 /// - [`make`](Store::make): a value from its parts, owned. For a struct, its given fields;
-///   for a list, [`ListParts`]: `{ len: 0 }` or `{ first: x, rest: r }`.
+///   for a list, [`ListParts`]: `[]` or `[first, ..rest]`.
 /// - [`from_look`](Store::from_look): a value copied in from a look at a value of the same
 ///   set, whichever store keeps that one. This is how a value moved from a field of one set
 ///   to a field of another is copied (book: "copied from one store to the other").

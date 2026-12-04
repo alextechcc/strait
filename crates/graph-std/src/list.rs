@@ -1,81 +1,70 @@
 //! The stores of `List`.
 //!
 //! ```text
-//! Empty: { len: 0 };
-//! Cons:  { first: _, rest: List, len: rest.len + 1 };
-//! List:  Empty | Cons;
+//! List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] };
 //! ```
 //!
-//! What this definition lets you look at is which of the two shapes a list is, and, for the
-//! second, its `first` and its `rest`. That is [`ListView::split`]. Everything else, `len`,
-//! `xs[i]` and parts of a list, is defined from it, and has a default here that walks
-//! `rest`. A store may answer them faster, and must give the same answers.
+//! A list is a record whose entries are at its positions (OPEN_QUESTIONS 159): what this
+//! definition lets you look at is its `len` and the member at each position below it, and
+//! the part of it from a position on (`self[1..]`, its `rest`). Those are
+//! [`ListView::len`], [`ListView::get`] and [`ListView::skip`]. Everything else, `first`
+//! and `rest` together ([`ListView::split`]), walking the members and parts of a list, is
+//! defined from them and has a default here. A store may answer those faster, and must give
+//! the same answers.
 
 use crate::Store;
 
-/// The parts of a list, for making one: `{ len: 0 }` or `{ first: x, rest: r }`.
+/// The parts of a list, for making one: the empty list `[]` (`{ len: 0 }`), or a member
+/// before a list, `[first, ..rest]`.
 ///
 /// `R` is the store that keeps the rest, which is the list's own store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListParts<M, R> {
-    /// `{ len: 0 }`
+    /// `[]`: `{ len: 0 }`
     Empty,
-    /// `{ first: first, rest: rest }`
+    /// `[first, ..rest]`
     Cons { first: M, rest: R },
 }
 
-/// A look at a list, borrowed from its store. Nothing is copied to make one, and `rest` is
-/// another view of the same kind.
+/// A look at a list, borrowed from its store. Nothing is copied to make one, and a part of
+/// it (`skip`) is another view of the same kind.
 ///
-/// Only [`split`](ListView::split) is required. The other methods are the fields the
-/// definition derives from it, with defaults that walk `rest`; a view may answer them faster.
-/// A field that would walk forever on a list that does not end (`len`) does so here too: the
-/// definition needs the list to end for it.
+/// [`len`](ListView::len), [`get`](ListView::get) and [`skip`](ListView::skip) are required:
+/// they are what the definition holds, its length, its entries and a part of it. The other
+/// methods are the fields the definition writes from them, with defaults; a view may answer
+/// them faster. A view has a member at every position below its `len` and at no other
+/// (no holes).
 pub trait ListView: Copy + Sized {
     /// A look at one member: the member store's [`Store::Look`].
     type Item;
 
-    /// Which shape the list is: `None` for `{ len: 0 }`, and `first` and `rest` otherwise.
-    fn split(self) -> Option<(Self::Item, Self)>;
+    /// `len`: how many members the list has.
+    fn len(self) -> usize;
+
+    /// `xs[i]`: the entry at position `i`, a member when `i < len`, else `None`.
+    fn get(self, i: usize) -> Option<Self::Item>;
+
+    /// `xs[n..]`: the members from position `n` on, seen without copying. `None` when the
+    /// list has fewer than `n` members.
+    fn skip(self, n: usize) -> Option<Self>;
+
+    /// `first` and `rest` (`self[0]` and `self[1..]`): `None` for `{ len: 0 }`.
+    fn split(self) -> Option<(Self::Item, Self)> {
+        Some((self.get(0)?, self.skip(1)?))
+    }
 
     /// Whether the list is `{ len: 0 }`.
     fn is_empty(self) -> bool {
-        self.split().is_none()
-    }
-
-    /// `len`: `0` for the empty list, else `rest.len + 1`.
-    fn len(self) -> usize {
-        let mut n = 0;
-        let mut v = self;
-        while let Some((_, rest)) = v.split() {
-            n += 1;
-            v = rest;
-        }
-        n
-    }
-
-    /// `xs[i]`: `rest` `i` times, then `first`. `None` when the list has no position `i`.
-    fn get(self, i: usize) -> Option<Self::Item> {
-        self.skip(i)?.split().map(|(first, _)| first)
-    }
-
-    /// `xs[n..]`: `rest` `n` times. `None` when the list has fewer than `n` members.
-    fn skip(self, n: usize) -> Option<Self> {
-        let mut v = self;
-        for _ in 0..n {
-            v = v.split()?.1;
-        }
-        Some(v)
+        self.len() == 0
     }
 
     /// `xs[from..to]`: the members at positions `from` up to, not including, `to`, seen
     /// without copying. `None` when `from > to` or the list has fewer than `to` members.
     fn slice(self, from: usize, to: usize) -> Option<Slice<Self>> {
-        if from > to {
+        if from > to || to > self.len() {
             return None;
         }
         let v = self.skip(from)?;
-        v.skip(to - from)?;
         Some(Slice { view: v, len: to - from })
     }
 
@@ -109,14 +98,6 @@ pub struct Slice<V> {
 impl<V: ListView> ListView for Slice<V> {
     type Item = V::Item;
 
-    fn split(self) -> Option<(V::Item, Self)> {
-        if self.len == 0 {
-            return None;
-        }
-        let (first, rest) = self.view.split()?;
-        Some((first, Slice { view: rest, len: self.len - 1 }))
-    }
-
     fn len(self) -> usize {
         self.len
     }
@@ -137,7 +118,7 @@ impl<V: ListView> ListView for Slice<V> {
     }
 }
 
-/// Members kept side by side, seen as a list: `first` is the member at the front, and
+/// Members kept side by side, seen as a list: the entry at `i` is the member kept there, and
 /// `rest` the same members one position on. `len`, `xs[i]` and parts of a list are one step.
 ///
 /// This is the view of [`VecList`](crate::VecList) and [`PoolVec`](crate::PoolVec), and of
@@ -213,10 +194,10 @@ pub trait ListStore: Store {
     /// Look at the list.
     fn view(&self) -> Self::View<'_>;
 
-    /// `{ len: 0 }`.
+    /// `[]`, `{ len: 0 }`.
     fn empty() -> Self;
 
-    /// `{ first: first, rest: rest }`.
+    /// `[first, ..rest]`: `first` at position 0, and the members of `rest` after it.
     fn cons(first: Self::Member, rest: Self) -> Self;
 
     /// The list of these members in order. Defined as `cons` from the back; a store may
@@ -230,7 +211,8 @@ pub trait ListStore: Store {
     }
 
     /// Copy a list in from a view of any list store whose members are kept the same way.
-    /// Defined from `split`, `empty` and `cons`, one `cons` per member, each a nested step;
+    /// Defined from `split` (`first` and `rest`), `empty` and `cons`, one `cons` per member,
+    /// each a nested step;
     /// a store should do it faster, and without nesting for long lists.
     fn from_view<'v, V>(view: V) -> Self
     where
@@ -243,7 +225,7 @@ pub trait ListStore: Store {
         }
     }
 
-    /// `make` for a list store: `{ len: 0 }` is `empty`, the other shape is `cons`.
+    /// `make` for a list store: `[]` is `empty`, `[first, ..rest]` is `cons`.
     fn make_list(parts: ListParts<Self::Member, Self>) -> Self {
         match parts {
             ListParts::Empty => Self::empty(),

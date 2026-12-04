@@ -40,19 +40,21 @@ an enum of the alternatives' stores.
 
 ### `ListStore` and `ListView`: the stores of `List`
 
-`Empty: { len: 0 }; Cons: { first: _, rest: List, len: rest.len + 1 }; List: Empty | Cons;`
+`List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] };` (a record whose
+entries are at `0..len`, OPEN_QUESTIONS 159)
 
 A list is looked at through a **view**, a `Copy` value borrowed from the store:
 
 ```rust
 pub trait ListView: Copy {
     type Item;                                        // the member store's Look
-    fn split(self) -> Option<(Self::Item, Self)>;     // which shape; first and rest
-    // fast fields, each with a default derived from `split` (requirement c):
+    // what the definition holds:
+    fn len(self) -> usize;                            // len
+    fn get(self, i: usize) -> Option<Self::Item>;     // xs[i]: the entry at i, or None
+    fn skip(self, n: usize) -> Option<Self>;          // xs[n..]: a view, no copy
+    // what it writes from them, each with a default (requirement c):
+    fn split(self) -> Option<(Self::Item, Self)>;     // first and rest: self[0], self[1..]
     fn is_empty(self) -> bool;
-    fn len(self) -> usize;                            // walk rest until empty
-    fn get(self, i: usize) -> Option<Self::Item>;     // xs[i]: rest i times, then first
-    fn skip(self, n: usize) -> Option<Self>;          // xs[n..]: rest n times
     fn slice(self, from: usize, to: usize) -> Option<Slice<Self>>;   // xs[from..to]
     fn iter(self) -> ListIter<Self>;
 }
@@ -62,8 +64,8 @@ pub trait ListStore: Store {
     type View<'a>: ListView<Item = <Self::Member as Store>::Look<'a>> where Self: 'a;
     const CAPACITY: usize = usize::MAX;
     fn view(&self) -> Self::View<'_>;
-    fn empty() -> Self;                               // { len: 0 }
-    fn cons(first: Self::Member, rest: Self) -> Self; // { first: x, rest: r }
+    fn empty() -> Self;                               // [], { len: 0 }
+    fn cons(first: Self::Member, rest: Self) -> Self; // [first, ..rest]
     fn from_members(..) -> Self;      // default: cons from the back
     fn from_view(view: V) -> Self;    // copy in from ANY list view; default: split + cons
     fn make_list(parts: ListParts<Member, Self>) -> Self;
@@ -73,11 +75,12 @@ pub trait ListStore: Store {
 `rest` is a view of the same kind, so walking a list copies nothing (`SliceView` is one
 position on in the same slice; `StrView` one character on in the same text). `xs[a..b]` is
 `Slice<V>`, a view of the first `b - a` members of `xs[a..]`; it hands `get`, `len` and `skip`
-to the inner view, so a quick view stays quick. A store that gives only `split`, `empty` and
-`cons` (the `Chain` store in `tests/lists.rs`) gets every other field from the defaults.
+to the inner view, so a quick view stays quick. A store that gives only `len`, `get`, `skip`,
+`empty` and `cons` (the `Chain` store in `tests/lists.rs`) gets every other field from the
+defaults.
 
 A list store's `Look` is its `View`, and its `Parts` is `ListParts<Member, Self>`
-(`Empty | Cons { first, rest }`). Two list stores have different views, so lists are copied
+(`Empty | Cons { first, rest }`: `[]` and `[first, ..rest]`). Two list stores have different views, so lists are copied
 with `copy_list::<A, B>(&a)` = `B::from_view(a.view())`, generic over both stores. This is
 not a rule for lists: any set that mentions itself has a look that mentions its own store
 (see "Unclear" 6).
