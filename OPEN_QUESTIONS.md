@@ -9641,3 +9641,7 @@ refusing the users, as Narrowing says a struct Rust runs does. The lowering make
 for an output whose own value carries it (`lower.rs`, `empty_tests`); where it is dropped on the
 way from `db` through `match` and `get` to `top` is not found yet. Under (b) the walk carries no
 such test, but any other value that has one may lose it the same way (TODO).
+
+**156, decided by the designer (2026-12-03): (a), members every struct has reserve their names**
+("ya its reserved, a"). `self` and `entries` are taken on every struct; a struct's own field of
+that name meets the prelude's member and, disagreeing, does not build. Keep the set small.
