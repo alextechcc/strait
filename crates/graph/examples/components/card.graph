@@ -4,7 +4,7 @@
 //! ```
 //! me: profile_card: { name: "Ada", unread: 2, online: true };
 //! me.view.heading
-//! (contains: { text: me.view.html, this: "<p class=\"font-bold\">Ada</p>" }).value
+//! me.view.html.contains["<p class=\"font-bold\">Ada</p>"]
 //! ```
 
 include "../../../graph-html/html.graph";

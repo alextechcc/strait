@@ -100,6 +100,9 @@ impl Ev {
             keys_of_names: Default::default(),
             fold: Default::default(),
             key_reads_braces: false,
+            provided: Default::default(),
+            key_layout: Default::default(),
+            as_use: Default::default(),
         });
         Ok(Some(V::Struct(StructV::new(
             vec![Piece::Rule(rule)],
@@ -175,6 +178,9 @@ impl Ev {
             keys_of_names: Default::default(),
             fold: Default::default(),
             key_reads_braces,
+            provided: Default::default(),
+            key_layout: Default::default(),
+            as_use: Default::default(),
         }))
     }
 
@@ -292,6 +298,22 @@ impl Ev {
     /// (`k` of `name[k: S]: T`) standing for `key`. The caller has seen that `key` is
     /// in the rule's keys.
     pub(crate) fn rule_at(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>) -> R<V> {
+        // a rule the provided part answers: its member at a struct of its inputs, as the
+        // provided field of such a struct was; `None` there leaves it to what the rule writes.
+        // (Here, inside what `rule_at_key` keeps and how it sees a rule read again over sets.)
+        if let Some(op) = r.provided.get() {
+            let span = r.span;
+            if let super::library::ProvidedOp::Extern(i) = op {
+                // (a Rust function's rule is read at the list of its inputs, `total[[orders, 5]]`)
+                let given = StructV::new(vec![Piece::Given { name: graph_syntax::book::Sym::from("inputs".to_string()), val: key }], None, &self.made);
+                return self.extern_value(i, &given, span);
+            }
+            if let V::Struct(ks) = &key {
+                if let Some(v) = self.provided_answer(op, ks, span)? {
+                    return Ok(v);
+                }
+            }
+        }
         let mut m = Locals::default();
         let mut env = match (&r.whole, this) {
             (Some(group), Some(this)) => push_struct(&r.env, &group, &this),
@@ -308,7 +330,7 @@ impl Ev {
                     self.note_read(&key, &field);
                     env = push(&env, Frame::Member { name, of: sv.clone(), field });
                 }
-                return self.eval(r.value.get(), &env);
+                return self.interp_expr(r.value.get(), &env);
             }
             // the key taken apart by its pattern, as an arm takes its value (seeing the names of
             // the struct it is written in, when its key reads them)
@@ -325,7 +347,7 @@ impl Ev {
             m.insert(graph_syntax::book::Sym::new(&r.name), key);
         }
         let env2 = push(&env, Frame::Local(m));
-        self.eval(r.value.get(), &env2)
+        self.interp_expr(r.value.get(), &env2)
     }
 
     /// For a struct key and a rule whose key pattern takes a struct apart into new names, one
@@ -333,16 +355,28 @@ impl Ev {
     /// or pattern, taken apart by `walk`.
     fn key_names(&mut self, key: &V, r: &Rc<RuleV>) -> R<Option<Vec<(String, String)>>> {
         let V::Struct(sv) = key else { return Ok(None) };
+        // (what the pattern makes is the same at every key: found once for the rule)
+        if r.key_layout.get().is_none() {
+            let layout = self.key_layout(r)?;
+            let _ = r.key_layout.set(layout);
+        }
+        let Some(Some(layout)) = r.key_layout.get() else { return Ok(None) };
+        if !layout.iter().all(|(_, f)| sv.has(f)) {
+            return Ok(None);
+        }
+        Ok(Some(layout.clone()))
+    }
+
+    /// The names a rule's key pattern makes, each with the field it takes (`key_names`), when
+    /// it takes a struct apart into new names; `None` for any other pattern.
+    pub(crate) fn key_layout(&mut self, r: &Rc<RuleV>) -> R<Option<Vec<(String, String)>>> {
         let ast::PatternKind::Struct { fields } = &r.key.get().kind else { return Ok(None) };
         let mut out: Vec<(String, String)> = Vec::with_capacity(fields.len());
         for fp in fields {
             let ast::PatternKind::Name(n) = &fp.pattern.kind else { return Ok(None) };
             // (a name something around says something about is a test, and a name written
             // twice asks the two parts to be equal: both read the field, so `walk` takes them)
-            if !sv.has(&fp.field.name)
-                || out.iter().any(|(m, _)| *m == n.name.as_str())
-                || self.pattern_reads(&n.name, &r.env)?
-            {
+            if out.iter().any(|(m, _)| *m == n.name.as_str()) || self.pattern_reads(&n.name, &r.env)? {
                 return Ok(None);
             }
             out.push((n.name.to_string(), fp.field.name.to_string()));
@@ -456,7 +490,17 @@ impl Ev {
                 });
                 continue;
             }
-            let t = match self.fits(key, &r.names, span)? {
+            // (a struct key with every field of a pattern that names them, `{ a, b }`: one of
+            // the rule's keys, without asking the set)
+            let quick = match (key, &r.names) {
+                (V::Struct(ks), V::Rec(fs)) if fs.iter().all(|(n, s)| matches!(s, V::Any) && ks.has(n)) => Some(Fit::Yes),
+                _ => None,
+            };
+            let fit = match quick {
+                Some(f) => f,
+                None => self.fits(key, &r.names, span)?,
+            };
+            let t = match fit {
                 Fit::Yes => self.rule_at_key(&r, key.clone(), sv, span)?,
                 Fit::No => continue,
                 // some keys of a set are the rule's: their members, and `None` for the others
@@ -496,14 +540,29 @@ impl Ev {
         // }]`) is a key like a number: its member is what the rule writes for it, as a narrowed
         // struct's field is (no set of keys, so no `fn` that recurses)
         if let V::Struct(s) = &key {
-            if self.declare == 0 {
+            // (in the plain way of working out values, a key is kept by its twin only where its
+            // definition's values are keyed, as a narrowed struct is: `twin_counts`; a key that
+            // is not is worked out where it is read, below, as the narrowed struct's field was)
+            if self.declare == 0 && self.residual == 0 && self.over_set == 0 {
+                let t = self.twin(s.clone(), span)?;
+                if !Rc::ptr_eq(&t, s) || t.has_key.get() {
+                    return self.rule_at_struct_kept(r, t, sv, span);
+                }
+            } else if self.declare == 0 {
                 if let Some(t) = self.struct_key_twin(s, span) {
                     return self.rule_at_struct_kept(r, t, sv, span);
                 }
+            }
+            if self.declare == 0 {
                 // (one value too long to keep by, a parser's list of tokens: worked out each
-                // time it is read; a field given later, `or`'s right, is no value yet)
+                // time it is read; a field given later, `or`'s right, is no value yet). Outside
+                // a choice made as the program runs and a walk over a set, a key whose fields are
+                // each one value at their top (a struct or a list there taken as one, not looked
+                // into) is worked out where it is read, as a narrowed struct's field is: `known`
+                // works out every field of every struct the key holds, a parser's whole tree at
+                // each step.
                 let later = s.pieces.iter().any(|p| matches!(p, Piece::Later { .. }));
-                if !later && self.known(&key) {
+                if !later && ((self.residual == 0 && self.over_set == 0 && self.fields_one_value(s)) || self.known(&key)) {
                     return self.rule_at(r, key, Some(sv));
                 }
             }
@@ -554,6 +613,29 @@ impl Ev {
         Ok(v)
     }
 
+    /// Whether each field of the struct `s` is one value at its top: a value, or a struct or a
+    /// list (not looked into, as a narrowed struct's given is not). A set there (`[Int32; _]`
+    /// met with a set that mentions itself) is not.
+    fn fields_one_value(&mut self, s: &Rc<StructV>) -> bool {
+        for f in s.fields() {
+            self.lenient += 1;
+            let x = self.field(s, &f, Span::call_site());
+            self.lenient -= 1;
+            let x = match x {
+                Ok(V::Lazy(i)) => match self.resolve_lazy(i) {
+                    Ok(Some(v)) => v,
+                    _ => return false,
+                },
+                Ok(x) => x,
+                Err(_) => return false,
+            };
+            if !matches!(x, V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..)) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The struct a struct given as a key is, when it is one value: the one made before with
     /// the same key (`twins.rs`). `None` for a set of many structs.
     fn struct_key_twin(&mut self, s: &Rc<StructV>, span: Span) -> Option<Rc<StructV>> {
@@ -568,7 +650,15 @@ impl Ev {
             return self.rule_at(r, V::Struct(key), Some(sv));
         }
         let mk = (self.memo_prefix(), Rc::as_ptr(&key) as usize);
+        // (the members whose keys nothing holds any more let go of, once the table doubled)
+        {
+            let mut kept = r.kept_structs.borrow_mut();
+            if kept.len() >= 1024 && kept.len().is_power_of_two() {
+                kept.retain(|_, (k, _)| k.strong_count() > 0);
+            }
+        }
         match r.kept_structs.borrow().get(&mk) {
+            Some((k, _)) if k.strong_count() == 0 => {}
             Some((_, Slot::Done(v))) => return Ok(v.clone()),
             Some((_, Slot::Failed(e))) => return Err((**e).clone()),
             Some((_, Slot::Busy)) => {
@@ -580,13 +670,13 @@ impl Ev {
             }
             None => {}
         }
-        r.kept_structs.borrow_mut().insert(mk, (key.clone(), Slot::Busy));
+        r.kept_structs.borrow_mut().insert(mk, (Rc::downgrade(&key), Slot::Busy));
         let v = self.rule_at(r, V::Struct(key.clone()), Some(sv));
         let slot = match &v {
             Ok(v) => Slot::Done(v.clone()),
             Err(e) => Slot::Failed(Box::new(e.clone())),
         };
-        r.kept_structs.borrow_mut().insert(mk, (key, slot));
+        r.kept_structs.borrow_mut().insert(mk, (Rc::downgrade(&key), slot));
         v
     }
 

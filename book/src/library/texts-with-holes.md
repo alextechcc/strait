@@ -8,9 +8,9 @@ A format text with its values written in the holes reads better, as `f"…"` ([B
 n:     3;
 total: 12;
 w:     6;
-label: f"{n} of {total}";                                       // "3 of 12"
-same:  (format: { text: "{} of {}", with: [n, total] }).value;  // the same text
-cell:  f"[{n * 100 / total:>w$}%]";                             // "[    25%]"
+label: f"{n} of {total}";                               // "3 of 12"
+same:  format[{ text: "{} of {}", with: [n, total] }];  // the same text
+cell:  f"[{n * 100 / total:>w$}%]";                     // "[    25%]"
 ```
 
 `f"…"` is short for the library's `Template` given its parts: `f"{n} of {total}"` is

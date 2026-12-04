@@ -516,7 +516,7 @@ fn types_come_in_any_order() {
 mod rust_functions {
     graph::graph! {
         extern first_n: fn (Int32) => [Int32; _] = crate::features::first_n;
-        count: { k: Int32, value: (first_n: { inputs: [k] }).value.len };
+        count: { k: Int32, value: first_n[[k]].len };
         count.build.visible: true;
     }
 }
@@ -548,11 +548,11 @@ fn structs_over_structs() {
 
 // ---------------------------------------------------------------- formatting
 
-/// Was `{ of: […], ..format }.is`; now `(format: { text, with }).value` (section 10).
+/// Was `{ of: […], ..format }.is`; now `format[{ text, with }]` (section 10).
 #[test]
 fn format_is_a_library_struct() {
     shows(
-        "t: (format: { text: \"{}-{:>4}|{:.3}|{{{1}}}|{:05}\", with: [\"a\", 12, 5 / 18, 7] }).value;",
+        "t: format[{ text: \"{}-{:>4}|{:.3}|{{{1}}}|{:05}\", with: [\"a\", 12, 5 / 18, 7] }];",
         "t",
         &format!("{:?}", format!("{}-{:>4}|0.278|{{{1}}}|{:05}", "a", 12, 7)),
     );
@@ -562,7 +562,7 @@ fn format_is_a_library_struct() {
 #[ignore = "not built: `format`'s sign with zero padding (`{:+05}` of 7 is `+0007` in Rust)"]
 fn format_sign_and_zero_padding() {
     shows(
-        "t: (format: { text: \"{:+05}\", with: [7] }).value;",
+        "t: format[{ text: \"{:+05}\", with: [7] }];",
         "t",
         "\"+0007\"",
     );
@@ -572,9 +572,9 @@ fn format_sign_and_zero_padding() {
 fn format_at_run_time() {
     makes_rust(
         "report: { name: Str, n: Int32, x: F64, ok: Bool,
-            line:  (format: { text: \"{} has {:03} items at {:.2} ({}), {}\", with: [name, n, x, \"each\", ok] }).value,
-            plain: (format: { text: \"{} {}\", with: [x, 1.5] }).value,
-            again: (format: { text: \"{0}{0}\", with: [n] }).value,
+            line:  format[{ text: \"{} has {:03} items at {:.2} ({}), {}\", with: [name, n, x, \"each\", ok] }],
+            plain: format[{ text: \"{} {}\", with: [x, 1.5] }],
+            again: format[{ text: \"{0}{0}\", with: [n] }],
         };",
         "report",
     );
@@ -585,26 +585,26 @@ fn format_at_run_time() {
 #[test]
 fn a_wrong_format_does_not_build() {
     let bad = |src: &str| does_not_build(src);
-    bad("t: (format: { text: \"{} {}\", with: [1] }).value;");
-    bad("v: [1, 2];\nt: (format: { text: \"{}\", with: [v] }).value;");
+    bad("t: format[{ text: \"{} {}\", with: [1] }];");
+    bad("v: [1, 2];\nt: format[{ text: \"{}\", with: [v] }];");
 }
 
 #[test]
 #[ignore = "not built: `format` refusing a value its text does not use, as Rust's `format!` does"]
 fn format_with_a_value_too_many() {
-    does_not_build("t: (format: { text: \"{}\", with: [1, 2] }).value;");
+    does_not_build("t: format[{ text: \"{}\", with: [1, 2] }];");
 }
 
 #[test]
 #[ignore = "unclear: section 10 gives `{}`, `{:?}`, width, alignment and precision; whether other Rust forms such as `{:x}` are refused"]
 fn format_hex_is_refused() {
-    does_not_build("t: (format: { text: \"{:x}\", with: [1] }).value;");
+    does_not_build("t: format[{ text: \"{:x}\", with: [1] }];");
 }
 
 #[test]
 #[ignore = "unclear: whether `{}` of an exact number that is not whole (`1 / 3`) is refused (section 10 says `{}` is for text, numbers and Bools)"]
 fn format_of_a_third() {
-    does_not_build("t: (format: { text: \"{}\", with: [1 / 3] }).value;");
+    does_not_build("t: format[{ text: \"{}\", with: [1 / 3] }];");
 }
 
 // ---------------------------------------------------------------- go-to-definition

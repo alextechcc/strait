@@ -672,16 +672,16 @@ operators: {
     /// part of it).
     neg[one: { right: Number }]: 0 - one.right,
     neg[one: { right: F64 | F32 }]: match one.right {
-        a: F64 => F64: { holds: (ieee_neg: { holds: a.holds }).value },
-        a      => F32: { holds: (ieee_neg: { holds: a.holds }).value },
+        a: F64 => F64: { holds: ieee_neg[{ holds: a.holds }] },
+        a      => F32: { holds: ieee_neg[{ holds: a.holds }] },
     },
     /// What `a == b` is (`a != b` is `not (a == b)`): `true` or `false`.
     eq[pair: SameKindPair | IdPair]: pair.left == pair.right,
-    eq[sides: FloatPair]: match float_compared[sides] { [l, r] => (ieee_eq: { a: l, b: r }).value },
+    eq[sides: FloatPair]: match float_compared[sides] { [l, r] => ieee_eq[{ a: l, b: r }] },
     /// Which of `a` and `b` comes first, for `<`, `<=`, `>` and `>=`: `Less`, `Same`,
     /// `Greater` or `Unordered`.
     cmp[pair: SameKindPair]: order[{ a: pair.left, b: pair.right }],
-    cmp[sides: FloatPair]: match float_compared[sides] { [l, r] => (ieee_cmp: { a: l, b: r }).value },
+    cmp[sides: FloatPair]: match float_compared[sides] { [l, r] => ieee_cmp[{ a: l, b: r }] },
     /// What `a or b` is. Two Bools: whether either holds, the language's own `or`. A `Failure`
     /// on the left (`None`, `Missing`, `Err`, …): the right, worked out only then, so `xs[0] or
     /// 0` is the first member, or 0 for an empty list. Any other value: itself (OPEN_QUESTIONS

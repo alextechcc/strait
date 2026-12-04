@@ -63,24 +63,21 @@ read a member at a time: `[1, ..[p * 2 for p in powers]]`. `zs: [Int32, ..zs]` i
 lists (its first member is the set `Int32`), and builds no list in finitely many steps, so it
 is `never`, and does not build.
 
-**A struct** may combine with itself. Each computed field must then say what set it is
-in:
+**A rule** may read its own members ([Members at a key](../data/members-at-a-key.md)). It
+then says the set its members are in:
 
 ```graph
-fact: {
-    n:     Nat,
-    value: Int: match n { 0 | 1 => 1, m: > 1 => m * (fact: { n: m - 1 }).value },
-};
-f5: (fact: { n: 5 }).value;  // 120
+fact[n: Nat]: Int: match n { 0 | 1 => 1, m: > 1 => m * fact[m - 1] };
+f5: fact[5];  // 120
 ```
 
 Use this where what is repeated is not a walk along a list: a tree, or a search.
 
-A struct that combines with itself, like `fact`, has a value only if the combining ends.
-When what it is given is known, the compiler works it out, and does not build if it cannot
-finish. When what it is given arrives while the program runs, the compiler must see that it
-ends: each time the struct combines with itself, it is given a part of a value it was given
-(a member, a `rest`, a field) or a whole number that is smaller and has a lower bound. A
+A rule that reads its own members, like `fact`, has a member at a key only if the reading
+ends. When the key is known, the compiler works the member out, and does not build if it
+cannot finish. When the key arrives while the program runs, the compiler must see that it
+ends: each time the rule reads itself, it is read at a part of its key (a member, a `rest`, a
+field) or at a whole number that is smaller and has a lower bound. A
 search that might not end is given a number of steps it may take, and an id for running
 out. Repeating without end is Rust's part: Rust reads a struct's outputs as often as it likes
 ([Rust](../rust/README.md)).

@@ -40,8 +40,8 @@ F64: { id, holds: Float64 | MinusZero | Infinity | MinusInfinity | NotANumber };
 /// 0.1f32.f64
 /// ```
 F32: { id, holds: Float32 | MinusZero | Infinity | MinusInfinity | NotANumber };
-// The fields of a float beside what it holds and its operators: `x.abs` is
-// `(float_abs: { float: x }).value`, as a number's `f64` is `number_f64`. (Kept apart from the
+// The fields of a float beside what it holds and its operators: `x.abs` is what `float_abs`
+// gives for `x` (its `float`), as a number's `f64` is `number_f64`'s. (Kept apart from the
 // struct, each in a struct of its own, so that a float does not work them all out to be a
 // value: a struct's data fields are worked out where the struct is needed, and a float made
 // by `+` is not written out as text unless it is shown.)
@@ -120,8 +120,8 @@ f32: { ..Literal, suffix: "f32", value: number.f32 };
 /// and `right`: IEEE 754's (`ieee`), once an exact number has become the nearest value of the
 /// float's kind (two roundings, as Rust's `x * 0.2`) and an `F32` beside an `F64` an `F64`.
 float_answer[{ left, right, op: Str }]: match [left, right] {
-    [x: F64, y: F64]    => F64: { holds: (ieee: { op, a: x.holds, b: y.holds, to: binary64 }).value },
-    [x: F32, y: F32]    => F32: { holds: (ieee: { op, a: x.holds, b: y.holds, to: binary32 }).value },
+    [x: F64, y: F64]    => F64: { holds: ieee[{ op, a: x.holds, b: y.holds, to: binary64 }] },
+    [x: F32, y: F32]    => F32: { holds: ieee[{ op, a: x.holds, b: y.holds, to: binary32 }] },
     [x: F64, y: F32]    => float_answer[{ left: x, right: y.f64, op }],
     [x: F32, y: F64]    => float_answer[{ left: x.f64, right: y, op }],
     [x: F64, n: Number] => float_answer[{ left: x, right: n.f64, op }],
@@ -144,14 +144,14 @@ float_compared[{ left, right }]: match [left, right] {
 // IEEE 754's operations on what a float holds (a number of the format, or one of the four
 // values that are not numbers), for the format `to`.
 /// IEEE 754's `op` (`"add"`, `"sub"`, `"mul"`, `"div"`, `"rem"`) of what two floats hold.
-ieee: { op: Str, a: _, b: _, to: BinaryFloats, value: match op {
+ieee[{ op, a, b, to }]: match op {
     "add" => ieee_add[{ a, b, to }],
-    "sub" => ieee_add[{ a, b: (ieee_neg: { holds: ^b }).value, to }],
+    "sub" => ieee_add[{ a, b: ieee_neg[{ holds: ^b }], to }],
     "mul" => ieee_mul[{ a, b, to }],
     "div" => ieee_div[{ a, b, to }],
     "rem" => ieee_rem[{ a, b }],
     _     => never,
-} };
+};
 /// The sum: the exact sum put to its nearest member; NaN with anything is NaN, the two
 /// infinities together NaN, an infinity with a number that infinity, -0 + -0 is -0.
 ///
@@ -214,14 +214,14 @@ ieee_rem[{ a, b }]: match [a, b] {
     [x, y]                         => ieee_signed[{ negative: x < 0, size: (x % y).abs }],
 };
 /// The value with the other sign.
-ieee_neg: { holds: _, value: match holds {
+ieee_neg[{ holds }]: match holds {
     NotANumber    => NotANumber,
     Infinity      => MinusInfinity,
     MinusInfinity => Infinity,
     MinusZero     => 0,
     0             => MinusZero,
     x             => 0 - x,
-} };
+};
 /// The value without its sign.
 ieee_abs[h: _]: match h {
     MinusZero     => 0,
@@ -263,16 +263,16 @@ ieee_narrow[{ holds: h, to: BinaryFloats }]: match h {
 ieee_compared[h: _]: match h { MinusZero => 0, x => x };
 /// IEEE's `==`: NaN equals nothing, itself included; -0 equals 0; numbers are compared
 /// exactly.
-ieee_eq: { a: _, b: _, value: match [ieee_compared[a], ieee_compared[b]] {
+ieee_eq[{ a, b }]: match [ieee_compared[a], ieee_compared[b]] {
     [NotANumber, _]                => false,
     [_, NotANumber]                => false,
     [Infinity, Infinity]           => true,
     [MinusInfinity, MinusInfinity] => true,
     [x: Number, y: Number]         => x == y,
     _                              => false,
-} };
+};
 /// IEEE's order: `Unordered` with NaN, the infinities at the ends, numbers exactly.
-ieee_cmp: { a: _, b: _, value: match [ieee_compared[a], ieee_compared[b]] {
+ieee_cmp[{ a, b }]: match [ieee_compared[a], ieee_compared[b]] {
     [NotANumber, _]                => Unordered,
     [_, NotANumber]                => Unordered,
     [Infinity, Infinity]           => Same,
@@ -282,7 +282,7 @@ ieee_cmp: { a: _, b: _, value: match [ieee_compared[a], ieee_compared[b]] {
     [MinusInfinity, _]             => Less,
     [_, MinusInfinity]             => Greater,
     [x, y]                         => order[{ a: x, b: y }],
-} };
+};
 
 /// A float's `display`: the shortest decimal that reads back as the value (Rust's `{}`).
 ///

@@ -137,7 +137,7 @@ fn units_are_written_as_they_are_said() {
     holds(&format!("{src}ok: speed.amount == 2.65 and speed.unit.short_name == \"km/h\";"), "ok");
     // the same quantity as the long way
     holds(
-        &format!("{src}ok: (same: {{ a: long, b: Kilometres: {{ amount: 12.5 }} }}).value;"),
+        &format!("{src}ok: same[{{ a: long, b: Kilometres: {{ amount: 12.5 }} }}];"),
         "ok",
     );
     holds(&format!("{src}ok: (90s).unit.short_name == \"s\";"), "ok");

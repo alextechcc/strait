@@ -619,8 +619,11 @@ pub struct RuleV {
     /// and meets of a struct that hold the rule share it.
     pub kept: RefCell<FastMap<(u8, Value), Slot>>,
     /// The same for keys that are structs of one value (`power[{ base: 2, n: 10 }]`), by the
-    /// struct made before with the same key (`twins.rs`), held so that it stays that struct.
-    pub kept_structs: RefCell<FastMap<(u8, usize), (Rc<StructV>, Slot)>>,
+    /// struct made before with the same key (`twins.rs`). The key is held weakly, as a narrowed
+    /// struct's memo lives as long as the struct: a member is kept while something else holds
+    /// its key (a parser's steps, each read once, are let go of with their keys), and the
+    /// address stays the key's while the entry is there.
+    pub kept_structs: RefCell<FastMap<(u8, usize), (std::rc::Weak<StructV>, Slot)>>,
     /// Whether each field name asked about is one of its keys, and as which key
     /// (`rules.rs`, `rule_key_of_name`): decided once per name, since its keys do not change.
     pub keys_of_names: RefCell<FastMap<Rc<str>, Option<V>>>,
@@ -633,6 +636,18 @@ pub struct RuleV {
     /// len]`, the library's `List`): its keys are then asked of each struct the braces make,
     /// where the key is taken apart (`rules.rs`, `rule_at`), and `names` is every key.
     pub key_reads_braces: bool,
+    /// The answer the provided part gives the rule's member at a key (`library.rs`,
+    /// `provided_rule`): set on the rules of a library definition the provided part answers
+    /// (`format[{ text, with }]`, `same[{ a, b }]`), as a provided field is a field's.
+    pub provided: std::cell::Cell<Option<super::library::ProvidedOp>>,
+    /// For a key pattern that takes a struct apart into new names, one a field (`{ left: l,
+    /// right: r }`), each name with its field, found once (`rules.rs`, `key_names`); `None`
+    /// inside for any other pattern.
+    pub key_layout: std::cell::OnceCell<Option<Vec<(String, String)>>>,
+    /// The rule as a definition whose one field is what it writes (`interp.rs`, `irule_read`):
+    /// its member at a struct key that writes the names its pattern makes is that field of the
+    /// definition narrowed with the key's braces, worked out as any use is. Made once.
+    pub as_use: std::cell::OnceCell<Option<(Rc<StructV>, Rc<graph_syntax::book::Name>)>>,
 }
 
 pub enum Slot {

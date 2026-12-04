@@ -11,7 +11,7 @@
 //! - `{ of: here, ..Mismatch }.is` (a failure tag carrying a value) is now a plain tag
 //!   `Mismatch`; reading `.value` of a conversion that is `Mismatch` reads a field a tag does
 //!   not have, so it does not build (was E-NOT-APPLICABLE).
-//! - `{ of: [a, b], ..same }.is` is now `(same: { a: a, b: b }).value`.
+//! - `{ of: [a, b], ..same }.is` is now `same[{ a: a, b: b }]`.
 
 fn expand(src: &str) -> String {
     graph_codegen::expand(
@@ -71,7 +71,7 @@ Len: in [m, km];
 AnyUnit: in [m, km, s];
 Quantity: { value: F64, unit: AnyUnit };
 Mismatch: id;
-to: { q: Quantity, u: Unit, value: match (same: { a: q.unit.dim, b: u.dim }).value {
+to: { q: Quantity, u: Unit, value: match same[{ a: q.unit.dim, b: u.dim }] {
     true => Quantity: { value: q.value * (q.unit.scale / u.scale), unit: u },
     _    => Mismatch,
 } };";

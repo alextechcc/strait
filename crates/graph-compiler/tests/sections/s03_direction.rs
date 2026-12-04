@@ -149,12 +149,12 @@ fn the_fields_of_the_left_are_names_in_the_braces() {
 fn a_field_of_the_left_hides_a_name_outside_and_hat_reaches_it() {
     shows("n: 100;\nBase: { n: Int32 };\nC: Base: { m: n + 1 };\nv: (C: { n: 1 }).m;", "v", "2");
     shows("n: 100;\nBase: { n: Int32 };\nC: Base: { m: ^n + 1 };\nv: (C: { n: 1 }).m;", "v", "101");
-    // inside the braces of a computation, its own field hides the outer one
+    // inside braces, their own field hides the outer one
     shows(
-        "A: { value: Int32, shown: (format: { text: \"{}\", with: [^value] }).value };\n\
-         v: (A: { value: 7 }).shown;",
+        "A: { value: Int32, next: { value: ^value + 1 } };\n\
+         v: (A: { value: 7 }).next.value;",
         "v",
-        "\"7\"",
+        "8",
     );
 }
 

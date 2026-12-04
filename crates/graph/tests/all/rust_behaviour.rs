@@ -158,11 +158,11 @@ fn a_pool_needs_no_length_test() {
 mod text_tests {
     graph::graph! {
         file: { name: Str,
-            hidden: (starts_with: { text: name, this: "." }).value,
-            rust:   (ends_with: { text: name, this: ".rs" }).value,
-            test:   (contains: { text: name, this: "_test" }).value,
-            plus:   (contains: { text: name, this: "a+b" }).value,
-            kind:   match (ends_with: { text: name, this: ".graph" }).value {
+            hidden: name.starts_with["."],
+            rust:   name.ends_with[".rs"],
+            test:   name.contains["_test"],
+            plus:   name.contains["a+b"],
+            kind:   match name.ends_with[".graph"] {
                 true  => "program",
                 false => "other",
             },

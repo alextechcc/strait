@@ -53,11 +53,11 @@ fn struct_has_no_repr_or_display_until_it_gives_them() {
 
 #[test]
 fn struct_giving_display() {
-    let p = "P: { x: Int32, display: (format: { text: \"P{}\", with: [x] }).value };\n";
+    let p = "P: { x: Int32, display: format[{ text: \"P{}\", with: [x] }] };\n";
     holds(&format!("{p}ok: (P: {{ x: 3 }}).display == \"P3\";"), "ok");
     holds(
         &format!(
-            "{p}ok: (format: {{ text: \"<{{}}>\", with: [P: {{ x: 3 }}] }}).value == \"<P3>\";"
+            "{p}ok: format[{{ text: \"<{{}}>\", with: [P: {{ x: 3 }}] }}] == \"<P3>\";"
         ),
         "ok",
     );
@@ -66,12 +66,12 @@ fn struct_giving_display() {
 #[test]
 fn format_of_a_struct_without_display_does_not_build() {
     fails(
-        "p: { x: 1 };\ns: (format: { text: \"{}\", with: [p] }).value;",
+        "p: { x: 1 };\ns: format[{ text: \"{}\", with: [p] }];",
         "s",
     );
     // `{:?}` of a struct without its own `repr` writes the library's view (section 10)
     shows(
-        "p: { x: 1 };\ns: (format: { text: \"{:?}\", with: [p] }).value;",
+        "p: { x: 1 };\ns: format[{ text: \"{:?}\", with: [p] }];",
         "s",
         "\"{ x: 1 }\"",
     );
@@ -322,7 +322,7 @@ fn split_text() {
 fn starts_with_ends_with_and_contains() {
     let v = |what: &str, text: &str, this: &str| {
         value(
-            &format!("x: ({what}: {{ text: {text:?}, this: {this:?} }}).value;"),
+            &format!("x: {text:?}.{what}[{this:?}];\ny: {what}[{{ text: {text:?}, this: {this:?} }}] == x;"),
             "x",
         )
     };
@@ -350,9 +350,9 @@ fn text_tests_agree_with_rust() {
         for this in texts {
             let src = format!(
                 "t: {text:?}; p: {this:?};\n\
-                 s: (starts_with: {{ text: t, this: p }}).value;\n\
-                 e: (ends_with: {{ text: t, this: p }}).value;\n\
-                 c: (contains: {{ text: t, this: p }}).value;"
+                 s: t.starts_with[p];\n\
+                 e: t.ends_with[p];\n\
+                 c: t.contains[p];"
             );
             let p = program(&src);
             let got = [p.show("s").unwrap(), p.show("e").unwrap(), p.show("c").unwrap()];
@@ -371,9 +371,9 @@ fn text_tests_agree_with_rust() {
 #[test]
 fn text_tests_of_a_text_in_str() {
     let src = "q: { name: Str,\n\
-               dot: (starts_with: { text: name, this: \".\" }).value,\n\
-               rs: (ends_with: { text: name, this: \".rs\" }).value,\n\
-               x: (contains: { text: name, this: \"x\" }).value };\n\
+               dot: name.starts_with[\".\"],\n\
+               rs: name.ends_with[\".rs\"],\n\
+               x: name.contains[\"x\"] };\n\
                r: q: { name: \".x.rs\" };\n\
                s: q: { name: \"main.c\" };";
     builds(src);
@@ -405,20 +405,20 @@ fn replace_in_text() {
 fn format_follows_rust() {
     // `2 of "three"`: `{}` writes 2's display, `{:?}` the text's repr: 12 characters.
     shows(
-        "label: (format: { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\nn: label.len;",
+        "label: format[{ text: \"{} of {:?}\", with: [2, \"three\"] }];\nn: label.len;",
         "n",
         "12",
     );
     holds(
-        "ok: (format: { text: \"{} and {}\", with: [1, true] }).value == \"1 and true\";",
+        "ok: format[{ text: \"{} and {}\", with: [1, true] }] == \"1 and true\";",
         "ok",
     );
     holds(
-        "ok: (format: { text: \"{:>4}\", with: [7] }).value == \"   7\";",
+        "ok: format[{ text: \"{:>4}\", with: [7] }] == \"   7\";",
         "ok",
     );
     holds(
-        "ok: (format: { text: \"{}\", with: [\"hi\"] }).value == \"hi\";",
+        "ok: format[{ text: \"{}\", with: [\"hi\"] }] == \"hi\";",
         "ok",
     );
 }
@@ -426,12 +426,12 @@ fn format_follows_rust() {
 #[test]
 fn same_compares_field_by_field() {
     shows(
-        "x: (same: { a: { x: 1, y: 2 }, b: { x: 1, y: 2 } }).value;",
+        "x: same[{ a: { x: 1, y: 2 }, b: { x: 1, y: 2 } }];",
         "x",
         "true",
     );
     shows(
-        "x: (same: { a: { x: 1, y: 2 }, b: { x: 1, y: 3 } }).value;",
+        "x: same[{ a: { x: 1, y: 2 }, b: { x: 1, y: 3 } }];",
         "x",
         "false",
     );
@@ -685,9 +685,9 @@ fn an_ordered_map_keeps_the_order_the_pairs_were_added_in() {
     shows(&format!("{src}v: m.at[\"fig\"];"), "v", "1");
     // the same entries in another order are another value
     let both = format!("{src}n: OrderedMap: {{ pairs: [[\"apple\", 3], [\"fig\", 1], [\"pear\", 2]] }};\n");
-    shows(&format!("{both}v: (same: {{ a: m, b: n }}).value;"), "v", "false");
-    shows(&format!("{both}v: (same: {{ a: m.at, b: n.at }}).value;"), "v", "true");
-    shows(&format!("{both}v: (same: {{ a: m, b: m }}).value;"), "v", "true");
+    shows(&format!("{both}v: same[{{ a: m, b: n }}];"), "v", "false");
+    shows(&format!("{both}v: same[{{ a: m.at, b: n.at }}];"), "v", "true");
+    shows(&format!("{both}v: same[{{ a: m, b: m }}];"), "v", "true");
 }
 
 #[test]

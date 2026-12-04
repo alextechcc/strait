@@ -17,38 +17,29 @@ Lexeme:  Space | Comment | Word | Number | Quoted | Symbol;
 // The length of the longest prefix of `cs` in the set `set`, looking from the first `n` chars
 // on; `best` is the longest found so far (0: none). The walk stops where no text that begins
 // with the prefix is in the set (OPEN_QUESTIONS 127).
-longest_in: {
-    cs:   [Str; _],
-    set:  _,
-    n:    Nat,
-    best: Nat,
-    value: Nat: match n > cs.len {
-        true => best,
-        false => match (join: { parts: cs[..n], by: "" }).text {
-            p: set => (longest_in: { cs, set: == ^set, n: ^n + 1, best: ^n }).value,
-            p => match true is (f"{p}{Str}" is set) {
-                true  => (longest_in: { cs, set: == ^set, n: ^n + 1, best }).value,
-                false => best,
-            },
+longest_in[{ cs, set, n, best }]: Nat: match n > cs.len {
+    true => best,
+    false => match (join: { parts: cs[..n], by: "" }).text {
+        p: set => longest_in[{ cs, set: == ^set, n: ^n + 1, best: ^n }],
+        p => match true is (f"{p}{Str}" is set) {
+            true  => longest_in[{ cs, set: == ^set, n: ^n + 1, best }],
+            false => best,
         },
     },
 };
 
 // The length of the next token: the longest match wins; a char no kind begins with is a
 // token of its own (the parser's `E-PARSE`).
-next: {
-    cs:    [Str; _],
-    found: [(longest_in: { cs, set: == k, n: 1, best: 0 }).value for k in Lexeme.any_of].max,
-    size:  Nat: match found { 0 => 1, n => n },
+next_size[{ cs }]: Nat: match [longest_in[{ cs, set: == k, n: 1, best: 0 }] for k in Lexeme.any_of].max {
+    0 => 1,
+    n => n,
 };
 
-// How many tokens `cs` is.
-Lex: {
-    cs:    [Str; _],
-    count: Nat,
-    left:  cs[(next: { cs }).size..],
-    value: match cs { [] => count, _ => (Lex: { cs: ^left, count: ^count + 1 }).value },
+// How many tokens `cs` is, after `count` of them.
+token_count[{ cs, count }]: Nat: match cs {
+    [] => count,
+    _  => match cs[next_size[{ cs }]..] { left => token_count[{ cs: left, count: ^count + 1 }] },
 };
 
 input:  Str;  // the text lexed; the bench narrows it
-tokens: (Lex: { cs: input.chars, count: 0 }).value;
+tokens: token_count[{ cs: input.chars, count: 0 }];

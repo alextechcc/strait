@@ -34,20 +34,17 @@ word:  minus.word
 //! something wide (any `Int32`) becomes something narrower (an `Int8`).
 
 /// A number pressed into an `Int8`: kept when it fits, else the nearest end.
-clamp: {
-    n: Int32,
-    value: Int8: match n {
-        m: Int8 => m,
-        > 127   => 127,
-        _       => -128,
-    },
+clamp[n: Int32]: Int8: match n {
+    m: Int8 => m,
+    > 127   => 127,
+    _       => -128,
 };
 
-loud: (clamp: { n: 300 }).value;
+loud: clamp[300];
 loud: 127
 
 //! ```
-//! (clamp: { n: 5 }).value
+//! clamp[5]
 //! ```
 //!
 //! ## When something goes wrong
@@ -58,9 +55,9 @@ loud: 127
 Odd: id;
 
 /// Half of a number, or `Odd` when it has no whole half.
-half: { n: Int, value: match n % 2 { 0 => n / 2, _ => Odd } };
+half[n: Int]: match n % 2 { 0 => n / 2, _ => Odd };
 
 //! ```
-//! (half: { n: 10 }).value
-//! (half: { n: 7 }).value
+//! half[10]
+//! half[7]
 //! ```

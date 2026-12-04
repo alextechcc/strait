@@ -270,7 +270,7 @@ fn a_compile_that_aborts_kills_only_its_process() {
         let out = line(
             &app,
             &mut sid,
-            "(format: { text: \"{:3000000000}\", with: [1] }).value",
+            "format[{ text: \"{:3000000000}\", with: [1] }]",
         );
         assert!(out.starts_with("error"), "{out}");
     }

@@ -41,8 +41,8 @@ pub const PROGRAM: &str = r#"trip: {
     outside:   DegreesC: { amount: F64 },
     whole:     distance + walk,
     longer:    walk < distance,
-    in_metres: (convert: { from: whole, to: metre }).value.amount,
-    in_kelvin: (convert: { from: outside, to: kelvin }).value.amount,
+    in_metres: convert[{ from: whole, to: metre }].amount,
+    in_kelvin: convert[{ from: outside, to: kelvin }].amount,
 };
 trip.build.visible: true;
 "#;

@@ -103,33 +103,33 @@ Closed[shape: {}]: match [..[n for [n, _] in shape.fields], ..every_struct] {
 /// member, structs by their data fields, an id only as itself.
 ///
 /// ```
-/// (same: { a: { x: 1 }, b: { x: 1 } }).value
-/// (same: { a: [1, 2], b: [1] }).value
+/// same[{ a: { x: 1 }, b: { x: 1 } }]
+/// same[{ a: [1, 2], b: [1] }]
 /// ```
-same: { a: _, b: _, value: match [a, b] {
+same[{ a, b }]: Bool: match [a, b] {
     [_: Number, _: Number]   => a == b,
     // two floats of one kind are the same when they hold the same (NaN is NaN, -0 is not 0)
-    [x: F64, y: F64]         => (same: { a: x.holds, b: y.holds }).value,
-    [x: F32, y: F32]         => (same: { a: x.holds, b: y.holds }).value,
+    [x: F64, y: F64]         => same[{ a: x.holds, b: y.holds }],
+    [x: F32, y: F32]         => same[{ a: x.holds, b: y.holds }],
     [_: Str, _: Str]         => a == b,
     [_: Bool, _: Bool]       => a == b,
     [_: List, _: List]       => match a.len == b.len {
         false => false,
         true  => match a.len {
             0 => true,
-            _ => (same: { a: ^a.first, b: ^b.first }).value
-                 and (same: { a: ^a.rest, b: ^b.rest }).value,
+            _ => same[{ a: ^a.first, b: ^b.first }]
+                 and same[{ a: ^a.rest, b: ^b.rest }],
         },
     },
     other => match [a, b] {
-        [_: {}, _: {}] => (same: {
+        [_: {}, _: {}] => same[{
             a: [[k, v] for [k, v] in ^a.fields for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
             b: [[k, v] for [k, v] in ^b.fields for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }],
-        }).value,
+        }],
         // an id is the same only as itself; two values of different kinds are not the same
         pair => match a {
             _: (Number | F64 | F32 | Str | Bool | {}) => false,
             one => a == b,
         },
     },
-} };
+};

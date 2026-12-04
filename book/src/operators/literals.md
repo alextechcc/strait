@@ -9,25 +9,27 @@ each piece of notation is short for.
 | `a * b` | `operators.mul[{ left: a, right: b }]` |
 | `-x` | `operators.neg[{ right: x }]` |
 | `f"{n} of {total}"` | `Template: { template: "{} of {}", values: [n, total] }`, a `Str` |
-| `1.5` | `(numeral: { text: "1.5" }).value` |
-| `5km` | `(km: { text: "5" }).value`, `km` being the maker whose `suffix` is `"km"` |
+| `1.5` | the maker `numeral` given `text: "1.5"`, its `value` read: `number_written["1.5"]` |
+| `5km` | the maker `km` given `text: "5"`, its `value` read, `km` being the maker whose `suffix` is `"km"` |
 
 The data is what was written, as plain values: the two sides of an operator, the text and
-the values of the holes, the digits of a number. The definition it narrows is written in
+the values of the holes, the digits of a number. The definition it reads is written in
 the language, in the [prelude](../library/prelude.md) or in a program, so what a piece of
 notation means can always be read.
 
 ## A number written out
 
-`1.5` is the library's `numeral` given the text `"1.5"`. `numeral` is written in the prelude:
-it reads the digits one at a time, a `.` starts the fraction, a `_` between digits is
-skipped, and a minus sign written straight before the digits is part of the text
-(`-128` is `(numeral: { text: "-128" }).value`).
+`1.5` is the library's maker `numeral` given the text `"1.5"`, its `value` read. That value
+is the number the text writes, the prelude's rule `number_written`, read at the text: it reads
+the digits one at a time, a `.` starts the fraction, a `_` between digits is skipped, and a
+minus sign written straight before the digits is part of the text (`-128` is
+`number_written["-128"]`). Narrowing a maker with the text and reading its `value` is the
+language's own sugar, a protocol between it and a maker: a program never writes it.
 
 ```graph
 a:    1_609.344;
-b:    (numeral: { text: "1_609.344" }).value;  // the same exact number
-same: a == b;                                  // true
+b:    number_written["1_609.344"];  // the same exact number
+same: a == b;                       // true
 ```
 
 A number written out always means the library's `numeral`, the library's own numbers
@@ -49,7 +51,7 @@ write `suffix: "…"`. The prelude's `Literal` is the shape to copy: it works ou
 the exact number the digits spell:
 
 ```graph
-Literal: { suffix: Str, text: Str, number: (numeral: { text }).value, value: _ };
+Literal: { suffix: Str, text: Str, number: number_written[text], value: _ };
 ```
 
 So a maker copies it ([Copying](../set-operations/copying.md)) and says its suffix and
@@ -60,13 +62,13 @@ percent: { ..Literal, suffix: "pct", value: number / 100 };
 rate:    12pct;  // 3 / 25
 ```
 
-`12pct` is `(percent: { text: "12" }).value`. The maker's name says nothing about which
+`12pct` is the value of `percent` given `text: "12"`. The maker's name says nothing about which
 suffix it has: only the field does. `suffix` is a name of notation, as `add` is
 ([What a value already has](../library/what-a-value-already-has.md)): a field of that
 name is behaviour, not data.
 
 The prelude's own makers are `f64` and `f32`, so that Rust's floats are written as Rust
-writes them: `0.2f64` is `(f64: { text: "0.2" }).value`, the `F64` nearest one fifth
+writes them: `0.2f64` is the value of `f64` given `text: "0.2"`, the `F64` nearest one fifth
 ([Numbers, text and Bools](../getting-started/numbers-text-and-bools.md)):
 
 ```graph

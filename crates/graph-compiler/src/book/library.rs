@@ -240,7 +240,7 @@ pub const OPERATOR_FIELDS: &[(&str, &str, &[&str])] = &[];
 
 /// The fields of a value of a kind written in the library, beyond its operators, each by the
 /// library struct whose `value` it is, given the value as a field named for its kind (`number`,
-/// `float`): a number's `binary` is `(binary_of: { number: x }).value` (`floats.rs`). By kind,
+/// `float`): a number's `binary` is `binary_of`'s `value` given the number (`floats.rs`). By kind,
 /// field and struct.
 pub const OWN_FIELDS: &[(&str, &str, &str)] = &[
     ("number", "binary", "binary_of"),
@@ -325,22 +325,32 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "split" => &[("parts", ProvidedOp::Split)],
         "join" => &[("text", ProvidedOp::Join)],
         "replace" => &[("text_after", ProvidedOp::Replace)],
-        "format" => &[("value", ProvidedOp::Format)],
         "Template" => &[("text", ProvidedOp::Format)],
-        "same" => &[("value", ProvidedOp::Same)],
-        "starts_with" => &[("value", ProvidedOp::TextTest(At::Start))],
-        "ends_with" => &[("value", ProvidedOp::TextTest(At::End))],
-        "contains" => &[("value", ProvidedOp::TextTest(At::Anywhere))],
-        "ieee" => &[("value", ProvidedOp::Ieee)],
-        "ieee_eq" => &[("value", ProvidedOp::FloatStep(FloatStep::Eq))],
-        "ieee_cmp" => &[("value", ProvidedOp::FloatStep(FloatStep::Cmp))],
-        "ieee_neg" => &[("value", ProvidedOp::FloatStep(FloatStep::Neg))],
         "float_display_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Display))],
         "float_repr_text" => &[("text", ProvidedOp::FloatStep(FloatStep::Repr))],
-        "program_of" => &[("value", ProvidedOp::Program)],
-        "program_errors" => &[("value", ProvidedOp::ProgramErrors)],
         _ => &[],
     }
+}
+
+/// The provided answer of the rules of a library definition, by the definition's name: its
+/// member at a key (a struct of the inputs, `format[{ text, with }]`) is worked out as the
+/// provided field of a struct with those fields was (`provided_answer`, the key read as that
+/// struct), or by the rule's written definition where that answers `None`.
+pub fn provided_rule(name: &str) -> Option<ProvidedOp> {
+    Some(match name {
+        "format" => ProvidedOp::Format,
+        "same" => ProvidedOp::Same,
+        "starts_with" => ProvidedOp::TextTest(At::Start),
+        "ends_with" => ProvidedOp::TextTest(At::End),
+        "contains" => ProvidedOp::TextTest(At::Anywhere),
+        "ieee" => ProvidedOp::Ieee,
+        "ieee_eq" => ProvidedOp::FloatStep(FloatStep::Eq),
+        "ieee_cmp" => ProvidedOp::FloatStep(FloatStep::Cmp),
+        "ieee_neg" => ProvidedOp::FloatStep(FloatStep::Neg),
+        "program_of" => ProvidedOp::Program,
+        "program_errors" => ProvidedOp::ProgramErrors,
+        _ => return None,
+    })
 }
 
 fn text(s: impl Into<String>) -> V {
@@ -1811,9 +1821,9 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("text", "lowercase" | "tolower" | "tolowercase" | "downcase") => "did you mean `lower`?",
         ("text", "strip") => "did you mean `trimmed`?",
         ("text", "replace") => "the library's `replace` does this: `(replace: { text: s, this: \"a\", with: \"b\" }).text_after` (section 10)",
-        ("text", "startswith" | "hasprefix") => "the library's `starts_with` asks this: `(starts_with: { text: s, this: \"ab\" }).value` (section 10)",
-        ("text", "endswith" | "hassuffix") => "the library's `ends_with` asks this: `(ends_with: { text: s, this: \"ab\" }).value` (section 10)",
-        ("text", "contains" | "includes" | "has") => "the library's `contains` asks this: `(contains: { text: s, this: \"ab\" }).value` (section 10)",
+        ("text", "startswith" | "hasprefix") => "a text's `starts_with` asks this: `s.starts_with[\"ab\"]` (section 10)",
+        ("text", "endswith" | "hassuffix") => "a text's `ends_with` asks this: `s.ends_with[\"ab\"]` (section 10)",
+        ("text", "contains" | "includes" | "has") => "a text's `contains` asks this: `s.contains[\"ab\"]` (section 10)",
         ("text", "first" | "rest" | "head" | "tail" | "last" | "reversed" | "sorted" | "characters" | "bytes" | "codepoints") => {
             "a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)"
         }

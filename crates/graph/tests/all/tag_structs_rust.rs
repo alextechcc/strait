@@ -13,7 +13,7 @@ mod tagged {
         word: { e: Ev, value: match e {
             OnClick  => "click",
             // `f"key {k.key}"`, written long: Rust's tokens have no `f"…"`
-            k: OnKey => (format: { text: "key {}", with: [k.key] }).value,
+            k: OnKey => format[{ text: "key {}", with: [k.key] }],
             _        => "other",
         } };
         word.build.visible: true;

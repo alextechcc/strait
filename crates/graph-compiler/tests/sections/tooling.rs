@@ -324,7 +324,7 @@ struct Told {
 /// What `tool_diagnostics` says of `text`.
 fn diagnostics(text: &str) -> Result<Vec<Told>, String> {
     let src = format!(
-        "outside_: [ToolEntry; _]: {};\ntold_: (tool_diagnostics: {{ path: \"program.graph\", statements: {}, outside: outside_ }}).value;\n\
+        "outside_: [ToolEntry; _]: {};\ntold_: tool_diagnostics[{{ path: \"program.graph\", statements: {}, outside: outside_ }}];\n\
          lines_: [f\"{{d.code}}\\t{{d.place.lo.line}}\\t{{d.place.lo.col}}\\t{{d.message}}\\t{{d.help or \\\"\\\"}}\" for d in told_];\n\
          report_: (join: {{ parts: lines_, by: \"\\n\" }}).text;\n",
         library_outline(),
@@ -449,7 +449,7 @@ fn an_edit_checks_again_only_what_it_touched() {
     let after = "w: 3;\nh: 5;\narea: w * h;\nlabel: \"room\";\n";
     let checks = |name: &str, text: &str| {
         format!(
-            "{name}_: (tool_checks: {{ file: {{ path: \"f.graph\", statements: {}, outside: [] }} }}).value;\n\
+            "{name}_: tool_checks[{{ file: ToolFile: {{ path: \"f.graph\", statements: {}, outside: [] }} }}];\n\
              e{name}_: [c.check.errors for c in {name}_];\n",
             statements(text, "f.graph")
         )
@@ -473,7 +473,7 @@ fn an_edit_checks_again_only_what_it_touched() {
 fn a_check_says_what_building_says() {
     let text = "x: 3;\nx: 4;\ny: z + 1;\nok: 1;\n";
     let src = format!(
-        "c_: (tool_checks: {{ file: {{ path: \"f.graph\", statements: {}, outside: [] }} }}).value;\n\
+        "c_: tool_checks[{{ file: ToolFile: {{ path: \"f.graph\", statements: {}, outside: [] }} }}];\n\
          told_: [[f\"{{d.code}} {{d.place.lo.line}}:{{d.place.lo.col}}\" for d in c.check.errors] for c in c_];\n",
         statements(text, "f.graph")
     );
@@ -490,15 +490,15 @@ fn a_check_says_what_building_says() {
 fn definition_and_references() {
     let text = "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { w: 3, h: 4 };\nn: k.area + 1;\nm: k;\n";
     let src = format!(
-        "file_: {{ path: \"f.graph\", statements: {}, outside: [] }};\n\
-         at_k_: (tool_definition: {{ file: file_, at: {{ line: 3, col: 4 }} }}).value;\n\
+        "file_: ToolFile: {{ path: \"f.graph\", statements: {}, outside: [] }};\n\
+         at_k_: tool_definition[{{ file: file_, at: {{ line: 3, col: 4 }} }}];\n\
          k_: at_k_.places[0].place.lo;\n\
          refs_: (tool_references: {{ file: file_, def: at_k_ }}).reads;\n\
          reads_: [r.lo for r in refs_];\n\
          defs_: [r.lo for r in (tool_references: {{ file: file_, def: at_k_ }}).defines];\n\
-         at_w_: (tool_definition: {{ file: file_, at: {{ line: 1, col: 35 }} }}).value;\n\
+         at_w_: tool_definition[{{ file: file_, at: {{ line: 1, col: 35 }} }}];\n\
          w_: [p.place.lo for p in at_w_.places];\n\
-         none_: (tool_definition: {{ file: file_, at: {{ line: 1, col: 42 }} }}).value;\n",
+         none_: tool_definition[{{ file: file_, at: {{ line: 1, col: 42 }} }}];\n",
         statements(text, "f.graph")
     );
     let p = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
@@ -581,7 +581,7 @@ fn my_cards(text: &str, names: &[(String, (usize, usize))]) -> Result<Vec<Card>,
     );
     for (k, (_, (line, col))) in names.iter().enumerate() {
         src.push_str(&format!(
-            "card{k}_: (tool_hover: {{ file: file_, text: text_, at: {{ line: {line}, col: {col} }} }}).value;\n\
+            "card{k}_: tool_hover[{{ file: file_, text: text_, at: {{ line: {line}, col: {col} }} }}];\n\
              sets{k}_: card{k}_.sets;\ndefinition{k}_: card{k}_.definition;\ndoc{k}_: card{k}_.doc;\n\
              steps{k}_: [st.name for st in card{k}_.steps];\n\
              said{k}_: [(join: {{ parts: [x.name for x in st.said], by: \" \" }}).text for st in card{k}_.steps];\n\
@@ -730,11 +730,11 @@ fn cards_of_fields_and_of_the_library() {
     let text = "Room: {\n    /// how wide\n    w: Int32,\n    h: Int32,\n    area: w * h,\n};\nn: (join: { parts: [\"a\"], by: \"\" }).text;\n";
     let src = format!(
         "file_: ToolFile: {{ path: \"f.graph\", statements: {}, outside: {} }};\ntext_: {text:?};\n\
-         w_: (tool_hover: {{ file: file_, text: text_, at: {{ line: 5, col: 11 }} }}).value;\n\
+         w_: tool_hover[{{ file: file_, text: text_, at: {{ line: 5, col: 11 }} }}];\n\
          wdoc_: w_.doc;\nwdef_: w_.definition;\nwkind_: w_.def.kind;\n\
-         j_: (tool_hover: {{ file: file_, text: text_, at: {{ line: 7, col: 6 }} }}).value;\n\
+         j_: tool_hover[{{ file: file_, text: text_, at: {{ line: 7, col: 6 }} }}];\n\
          jname_: j_.name;\njdoc_: j_.doc;\njplace_: j_.def.places[0].path;\n\
-         i_: (tool_hover: {{ file: file_, text: text_, at: {{ line: 3, col: 9 }} }}).value;\n\
+         i_: tool_hover[{{ file: file_, text: text_, at: {{ line: 3, col: 9 }} }}];\n\
          ikind_: i_.def.kind;\nitests_: i_.tests;\n",
         statements(text, "f.graph"),
         library_outline()
@@ -756,12 +756,12 @@ fn completion_and_symbols() {
     let text = "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { w: 3, h: 4 };\ntotal: k.area;\nn: tot + k.a;\n";
     let src = format!(
         "file_: ToolFile: {{ path: \"f.graph\", statements: {}, outside: {} }};\ntext_: {text:?};\n\
-         after_dot_: [d.name for d in (tool_completion: {{ file: file_, text: text_, at: {{ line: 4, col: 13 }} }}).value];\n\
-         begun_: [d.name for d in (tool_completion: {{ file: file_, text: text_, at: {{ line: 4, col: 7 }} }}).value];\n\
-         none_: (tool_completion: {{ file: file_, text: text_, at: {{ line: 4, col: 4 }} }}).value;\n\
-         int_: [d.name for d in (tool_completion: {{ file: file_, text: \"x: Int3\", at: {{ line: 1, col: 8 }} }}).value];\n\
-         symbols_: [[y.name, y.tests, [f.name for f in y.field_defs]] for y in (tool_symbols: {{ file: file_ }}).value];\n\
-         room_: (tool_symbols: {{ file: file_ }}).value[0].place;\n",
+         after_dot_: [d.name for d in tool_completion[{{ file: file_, text: text_, at: {{ line: 4, col: 13 }} }}]];\n\
+         begun_: [d.name for d in tool_completion[{{ file: file_, text: text_, at: {{ line: 4, col: 7 }} }}]];\n\
+         none_: tool_completion[{{ file: file_, text: text_, at: {{ line: 4, col: 4 }} }}];\n\
+         int_: [d.name for d in tool_completion[{{ file: file_, text: \"x: Int3\", at: {{ line: 1, col: 8 }} }}]];\n\
+         symbols_: [[y.name, y.tests, [f.name for f in y.field_defs]] for y in tool_symbols[{{ file: file_ }}]];\n\
+         room_: tool_symbols[{{ file: file_ }}][0].place;\n",
         statements(text, "f.graph"),
         library_outline()
     );

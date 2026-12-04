@@ -10,7 +10,7 @@ mod texty {
             line:  Str,
             n:     Int32,
             shout: line.trim.upper,
-            label: (format: { text: "{} has {:>3}", with: [shout, n] }).value,
+            label: format[{ text: "{} has {:>3}", with: [shout, n] }],
             half:  (n / 2).floor,
             up:    (n / 2).ceil,
             parts: (split: { text: line, by: "," }).parts,

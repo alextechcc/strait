@@ -1590,46 +1590,43 @@ WALKTHROUGH.md.
   `n.name == "Template"`), a spelling read in the tooling. Find it by what made it, as the
   evaluator does (found merging `fstring-template`, 2026-12-02).
 
-## Question 156: what is left of the `.value` migration (branch `no-value`, 2026-12-03)
+## Questions 156, 157, 167, 168: what is left of the `.value` migration (branch `no-value-2`, 2026-12-04)
 
-Done on `no-value`: the prelude's computations that are written in the language and read by
-nothing in Rust (numbers, floats, operators, lists, sets, the program's places), `data` gone (a walk
-leaves out what every struct has, so a struct read as a map is walked as it is: 150 revised),
-`Closed`, `has`/`both`/`either` as rules (OPEN_QUESTIONS 156 has the table), and a struct key of
-one value read as a value (kept per key). Left, in this order:
+Done: no library file, program, example, notebook or book page writes `(name: { … }).value`
+(OPEN_QUESTIONS 168 has the table; history files and Rust test sources excepted), and
+`W-VALUE-READ` (157) says so where a program does. Left:
 
-- **`parse.graph`, `tooling.graph`, `lsp.graph`, `tree_sitter.graph`, `repl_tools.graph`**
-  (about 670 reads): converted by script on `no-value` (each definition a rule, its steps
-  braces taken apart by a `match`; scripts and the converted files in the job folder,
-  `nv-scripts/`), then held back: a rule read at a struct key that is one value but has no
-  key in `twins.rs` (a list longer than `KEY_LIST_PLAIN_MAX`, a parser's characters) or holds a
-  value given later goes the way of a set of keys (`rules.rs`, `rule_at_key`), so a rule that
-  reads itself there asks for its set (`E-RULE`) or answers with it (`E-MANY-VALUES`), where the
-  narrowed struct worked its value out. The evaluator must tell one value from a set of keys as
-  a narrowed struct does (worked out where read, a set only where a field is one): a change to
-  the core, with `value-interp`. Then convert again and measure the ceiling.
-
-- **The provided computations** (`join`, `split`, `replace`, `format`, `same`, `get`,
-  `starts_with`, `ends_with`, `contains`, `ieee`, `ieee_eq`, `ieee_cmp`, `ieee_neg`,
-  `float_display_text`, `float_repr_text`, `program_of`, `program_errors`): give a rule's member
-  its provided answer (`library::provided_fields` is by a definition's name and field today), and
-  the generator's `lit_format`/`lit_same` (`graph-codegen/src/events.rs`) a rule read; hand-write
-  any target the names change first. Then the members: `parts.joined[by]`, `text.split[by]`
-  (already a member, over `split`), `text.replaced[{ this, with }]`, `text.starts_with[this]`, …
-- **A number's and a float's own fields** (`library::OWN_FIELDS`): `(number: Number).binary: …`,
-  `(float: F64 | F32).abs: …`, and the table goes (`floats.rs`, `own_written_field_of`).
-- **Literal makers** (`numeral`, `Literal`, `f64`, `f32`, a program's `km`): a design of their
-  own (a maker as a rule with its `suffix`); `numeral`'s steps stay narrowed structs until then,
-  since a literal read while a definition's set is declared reaches a rule that reads itself
-  at keys that are a set of many (`E-RULE`).
-- **The postlude's passes** (`folds`, `answers`: `passes.rs`, `settings.rs` read `value`) and
-  `run`'s `update` (`now`).
-- **HTML** (`esc`, `html_part`, `html_text`, `html.graph`, the pages, `notebook.graph`), after
-  `components` (133) merges: `esc`'s `replace` chain is what the generator writes as a
-  `CharMap`, so check its `const` names stay.
-- **Programs, examples, `units.graph`, `display.graph`, `lex.graph`, the rest of the book**: the
-  reads of what is left above, as each is done.
-- **`W-VALUE-READ`** (OPEN_QUESTIONS 157, taken): build it once the count is 0.
+- **A typed rule key tests, it does not narrow** (OPEN_QUESTIONS 167): the tool files and
+  `html.graph` key their rules by names only. If the designer wants a key that narrows, convert
+  the keys back to their sets.
+- **A struct key walked by a typed pattern sometimes did not fit where each field fit**, from one
+  run to the next (seen converting `parse.graph` with typed keys: `parse_list_body` at a key
+  holding a `SyntaxSpread`, about one run in three; `rules.rs`, `rule_at`, `walk` of the key).
+  Not understood: something kept by an address while what it names is let go (`twins.rs`'s
+  keys hold some values by address; `sets.rs`'s `assuming`). Typed keys elsewhere (the prelude's
+  `split_from`, `nearest_at`, a program's `fib[n: Nat]`) may meet it.
+- **A literal read while the same literal is worked out needs itself**: `number_written[text]`
+  keeps its member per text, so a literal worked out inside the work of `+` (a program that adds
+  a rule to `operators.add` makes `+` need the whole `operators` struct, whose `binary` ranks are
+  literals) would read its own member; the maker `numeral` works its value out itself for that
+  reason. `numeral_whole[{ digits, so_far }]` is kept by its twin where its keys are keyed (twin
+  counts): the same can happen there. The cleaner fix: reading a table rule should not need the
+  whole struct that holds the table.
+- **The value interpreter reads a rule as a use only for keys written `{ a, b }`** (`interp.rs`,
+  `irule_read`): a typed key, a key whose names are not its fields, a rule beside fields, a
+  provided rule, or a key that is no braces written where it is read go to the evaluator
+  (slower, no tail loop). The steps of a rule as fields of the use only for `match ({ … }) { {
+  names } => … }` with one arm.
+- **A number's and a float's own fields** (`library::OWN_FIELDS`, `binary_of` …): the compiler
+  narrows those structs with the value and reads `value` itself (a protocol, not written); as
+  149's members (`(number: Number).binary: …`) the table goes.
+- **Literal makers as rules** (OPEN_QUESTIONS 168): `km: { suffix: "km", self[text: Str]: … }`,
+  read at the digits; the sugar in `literals.rs` and the book's "Literals" with it.
+- **Passes as rules**: the compiler narrows a pass with what it asks and reads its `value`
+  (`passes.rs`, `settings.rs`); `answers_keeping` and `folded` are the rules two passes share.
+- **`format` as a member of every text** (168, for the designer).
+- **An event handler's `value` read where the handler is narrowed** (`filter.graph`): no warning
+  (its state); a name for the handler changes the Rust the target compares.
 - **The Inputs pane's tree job for Events 7 still has about a tenth of the worker's 1 GB to
   spare** (`inputs-oom`, 2026-12-03): fixed in the view (a 1 GB worker now answers it; the
   sequence the test runs fails at 900 MB of address space). What is left is the evaluator's:
@@ -1638,12 +1635,6 @@ one value read as a value (kept per key). Left, in this order:
   facts; `page.send`'s `changes` (0.3–0.5 s) and `page.sent` (0.5 s). And the limit is one of
   address space: an idle warm worker already holds 505 MB of it (its 256 MB stack, three
   64 MB malloc arenas reserved, the debug binary), so a debug job has about 500 MB resident.
-- **A rule read at a struct key that is a set of many structs when compiling** goes the way of a rule that reads
-  itself (`rules.rs`, `rule_at_key`): a computation that recursed through a narrowed struct over
-  such a key worked symbolically (a struct that combines with itself); as a rule it must state
-  the set of its members (`split_from[…]: [Str; _]`, `inserted[…]: List`), and where it does,
-  that set is the member while compiling. The same struct key of one value is now a key like a
-  number (kept per key, `kept_structs`).
 - **Why a walk leaves out `self`**: the designer's "omit it for now" (150, revised) is built as
   "a walk lists what a struct has beyond what `{}` has" (`owners.rs`, `walked_fields`); the
   justification is open. `every_struct` is written out (`["self"]`), since a walk of `{}` lists
@@ -1675,8 +1666,8 @@ one value read as a value (kept per key). Left, in this order:
   - `:` and `|` still read a set's own `both` and `either` fields (DESIGN_TYPES §2): whether
     they become tables too is not asked yet;
   - `??` stays `otherwise` until every value can be given a member (139, point 3).
-- **The library's `(x: { … }).value` reads**: under way on branch `no-value` ("Question 156:
-  what is left", above).
+- **The library's `(x: { … }).value` reads**: done on branch `no-value-2` ("Questions 156, 157,
+  167, 168", above).
 - **A struct key is not kept** (`joined[{ parts, by }]` is worked out again on each read):
   a member is kept by key only for a number, a text, a tag or another value of one piece.
   Keeping by a struct key needs the struct's sameness (`twins.rs`) as the key.

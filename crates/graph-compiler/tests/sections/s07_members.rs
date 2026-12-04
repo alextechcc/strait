@@ -113,7 +113,7 @@ fn data_leaves_out_notation_fields() {
     );
     // `same` and `ordered_by_fields` compare the data
     shows(
-        &format!("{q}v: (same: {{ a: q, b: {{ x: 1, y: 2 }} }}).value;"),
+        &format!("{q}v: same[{{ a: q, b: {{ x: 1, y: 2 }} }}];"),
         "v",
         "true",
     );

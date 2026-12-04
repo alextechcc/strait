@@ -513,11 +513,7 @@ impl Writer<'_> {
             }
             Term::Extern(i, args) => {
                 let a: Vec<String> = args.iter().map(|x| self.term(*x, 0)).collect();
-                format!(
-                    "({}: {{ inputs: [{}] }}).value",
-                    self.ev.cx.extern_fns[i].name,
-                    a.join(", ")
-                )
+                format!("{}[[{}]]", self.ev.cx.extern_fns[i].name, a.join(", "))
             }
             Term::Param(tpl, i) => match self.params.get(&(tpl, i)) {
                 Some(n) => n.clone(),
@@ -532,7 +528,7 @@ impl Writer<'_> {
                 format!("({} is {{ {k}: _ }})", self.term(x, 9))
             }
             Term::Same(a, b) => format!(
-                "(same: {{ a: {}, b: {} }}).value",
+                "same[{{ a: {}, b: {} }}]",
                 self.term(a, 0),
                 self.term(b, 0)
             ),
@@ -693,7 +689,7 @@ impl Writer<'_> {
             (Op::List(ListOp::Range), [_, _]) => format!("({}..{})", a0[0], a0[1]),
             (Op::List(ListOp::Slice), [x, _, _]) => format!("{x}[{}..{}]", a0[1], a0[2]),
             (Op::Format, [_, ..]) => format!(
-                "(format: {{ text: {}, with: [{}] }}).value",
+                "format[{{ text: {}, with: [{}] }}]",
                 a0[0],
                 a0[1..].join(", ")
             ),

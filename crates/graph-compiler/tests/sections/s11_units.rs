@@ -66,7 +66,7 @@ fn speed_dims_are_the_same_as_written_out() {
     holds(
         &with(
             "speed: trip / time;\n\
-             ok: (same: { a: speed.dims, b: { ..no_dims, m: 1, s: -1 } }).value;",
+             ok: same[{ a: speed.dims, b: { ..no_dims, m: 1, s: -1 } }];",
         ),
         "ok",
     );
@@ -135,13 +135,13 @@ fn number_on_the_right_scales_too() {
     );
 }
 
-// metres: (convert: { from: trip, to: metre }).value;   // 12500 m
+// metres: convert[{ from: trip, to: metre }];   // 12500 m
 
 #[test]
 fn metres_is_twelve_thousand_five_hundred_m() {
     holds(
         &with(
-            "metres: (convert: { from: trip, to: metre }).value;\n\
+            "metres: convert[{ from: trip, to: metre }];\n\
              ok: metres.amount == 12500 and metres.unit.short_name == \"m\" and metres.dims.m == 1;",
         ),
         "ok",
@@ -153,7 +153,7 @@ fn convert_temperature_uses_the_offset() {
     // Not one of the section's results, but what `convert` says: 20 °C is 293.15 K.
     holds(
         &with(
-            "k: (convert: { from: DegreesC: { amount: 20 }, to: kelvin }).value;\n\
+            "k: convert[{ from: DegreesC: { amount: 20 }, to: kelvin }];\n\
              ok: k.amount == 293.15;",
         ),
         "ok",
@@ -174,14 +174,14 @@ fn comparing_quantities_in_other_orders() {
     shows(&with("r: trip <= trip;"), "r", "true");
 }
 
-// near: (close: { a: trip, b: metres, within: Metres: { amount: 1 } }).value;   // true
+// near: close[{ a: trip, b: metres, within: Metres: { amount: 1 } }];   // true
 
 #[test]
 fn near_is_true() {
     shows(
         &with(
-            "metres: (convert: { from: trip, to: metre }).value;\n\
-             near:   (close: { a: trip, b: metres,\n                   within: Metres: { amount: 1 } }).value;",
+            "metres: convert[{ from: trip, to: metre }];\n\
+             near:   close[{ a: trip, b: metres,\n                   within: Metres: { amount: 1 } }];",
         ),
         "near",
         "true",
@@ -222,7 +222,7 @@ fn length_in_hours_is_never() {
 #[test]
 fn convert_length_to_hours_is_never() {
     fails(
-        &with("bad: (convert: { from: trip, to: hour }).value;"),
+        &with("bad: convert[{ from: trip, to: hour }];"),
         "bad",
     );
 }
@@ -231,7 +231,7 @@ fn convert_length_to_hours_is_never() {
 fn quantities_have_no_eq() {
     // "trip == metres does not build at all: a quantity has no eq."
     does_not_build(&with(
-        "metres: (convert: { from: trip, to: metre }).value;\nbad: trip == metres;",
+        "metres: convert[{ from: trip, to: metre }];\nbad: trip == metres;",
     ));
 }
 

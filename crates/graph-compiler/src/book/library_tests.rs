@@ -182,9 +182,9 @@ fn texts_agree_with_the_written_definitions() {
              ps: (split: {{ text: t, by: b }}).parts;\n\
              jn: (join: {{ parts: ps, by: \"+\" }}).text;\n\
              rp: (replace: {{ text: t, this: b, with: \"_\" }}).text_after;\n\
-             sw: (starts_with: {{ text: t, this: b }}).value;\n\
-             ew: (ends_with: {{ text: t, this: b }}).value;\n\
-             ct: (contains: {{ text: t, this: b }}).value;\n\
+             sw: t.starts_with[b];\n\
+             ew: t.ends_with[b];\n\
+             ct: t.contains[b];\n\
              cs: t.chars;\n\
              n: t.chars.len;\n\
              mid: t.chars[1..3];\n\
@@ -329,7 +329,7 @@ fn the_names_every_program_sees_are_frozen() {
         "broken_laws", "contains", "ends_with", "esc", "every_struct", "format",
         "html_part", "html_text", "inserted", "inserted_by", "integers", "join", "law",
         "law_failures", "law_tries", "laws_hold", "list_moves",
-        "naturals", "notation", "numeral", "numeral_digit",
+        "naturals", "notation", "number_written", "numeral", "numeral_digit",
         "numeral_fraction", "numeral_whole", "order", "rationals", "replace", "run", "same",
         "split", "split_from", "starts_with", "texts", "zip",
         // what the operators mean: the pairs the prelude's rules are about, and the members a

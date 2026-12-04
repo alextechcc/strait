@@ -169,6 +169,7 @@ mistake. `cargo graph lint` and `graph!` print them after the errors, in the sam
 | `W-SILENCE-UNUSED` | a `// silence:` comment that silences nothing | [below](#silencing-a-warning) |
 | `W-TUNING-MEANING` | a statement of the program's tuning file that narrows something other than a setting (`build`) | [A tuning file](../rust/what-the-compiler-makes.md#a-tuning-file) |
 | `W-UNUSED` | a field added with `:` that nothing reads | below |
+| `W-VALUE-READ` | a definition narrowed in place with its inputs and read for its `value`, where a rule read at its inputs is meant | [Members at a key](../data/members-at-a-key.md) |
 
 **A field added that nothing reads** (`W-UNUSED`). A field added on the right of `:` to a
 struct of the program (`k: Room: { … }`, where `Room` has no field of that name) that

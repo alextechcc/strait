@@ -51,37 +51,38 @@ replace: { text: Str, this: Str, with: Str,
     text_after: (join: { parts: (split: { text: ^^self.text, by: this }).parts, by: with }).text };
 
 // Whether `text` begins with `this`, ends with it, or has it anywhere in it, as Rust's
-// `starts_with`, `ends_with` and `contains`. The empty text is at the start, at the end and
-// inside of every text. `contains` is `split`: a text cut at `this` is in more than one part
-// exactly when `this` is in it.
+// `starts_with`, `ends_with` and `contains`: rules read at the text and what is looked for,
+// and members of every text (`"graph".starts_with["gr"]`, below). The empty text is at the
+// start, at the end and inside of every text. `contains` is `split`: a text cut at `this` is
+// in more than one part exactly when `this` is in it.
 /// Whether `text` begins with `this`.
 ///
 /// ```
-/// (starts_with: { text: "graph", this: "gr" }).value
+/// starts_with[{ text: "graph", this: "gr" }]
 /// ```
-starts_with: { text: Str, this: Str, value: match this.len <= text.len {
+starts_with[{ text, this }]: Bool: match this.len <= text.len {
     true  => text.chars[..this.len] == this.chars,
     false => false,
-} };
+};
 /// Whether `text` ends with `this`.
 ///
 /// ```
-/// (ends_with: { text: "graph", this: "ph" }).value
+/// ends_with[{ text: "graph", this: "ph" }]
 /// ```
-ends_with: { text: Str, this: Str, value: match this.len <= text.len {
+ends_with[{ text, this }]: Bool: match this.len <= text.len {
     true  => text.chars[text.len - this.len..] == this.chars,
     false => false,
-} };
+};
 /// Whether `this` is anywhere in `text` (the empty text is in every text).
 ///
 /// ```
-/// (contains: { text: "graph", this: "ra" }).value
-/// (contains: { text: "graph", this: "x" }).value
+/// contains[{ text: "graph", this: "ra" }]
+/// contains[{ text: "graph", this: "x" }]
 /// ```
-contains: { text: Str, this: Str, value: match this {
+contains[{ text, this }]: Bool: match this {
     "" => true,
     _  => (split: { text, by: this }).parts.len > 1,
-} };
+};
 
 // `format` is provided: it is Rust's `format!`, and writing text from numbers is not
 // something the language can state.
@@ -89,9 +90,9 @@ contains: { text: Str, this: Str, value: match this {
 /// value's `display`, `{:?}` its `repr`.
 ///
 /// ```
-/// (format: { text: "{} of {:?}", with: [2, "three"] }).value
+/// format[{ text: "{} of {:?}", with: [2, "three"] }]
 /// ```
-format: { text: Str, with: List, value: Str };
+format[{ text, with }]: Str;
 
 // ---- the members of every text, given by statements whose path begins with a pattern over
 // `Str` (OPEN_QUESTIONS 149): `text` stands for each text, as `s` does for each struct in `(s:
@@ -103,6 +104,18 @@ format: { text: Str, with: List, value: Str };
 /// "a,b,,c".split[","]
 /// ```
 (text: Str).split[by: Str]: (split: { text, by }).parts;
+
+/// Whether the text begins with `this`, ends with it, or has it anywhere in it (`starts_with`,
+/// `ends_with`, `contains`).
+///
+/// ```
+/// "graph".starts_with["gr"]
+/// "main.rs".ends_with[".rs"]
+/// "graph".contains["ra"]
+/// ```
+(text: Str).starts_with[this: Str]: starts_with[{ text, this }];
+(text: Str).ends_with[this: Str]: ends_with[{ text, this }];
+(text: Str).contains[this: Str]: contains[{ text, this }];
 
 /// The lines of the text, as Rust's `lines`: cut at each `"\n"`, a `"\r"` that ends a line
 /// taken off, and no line after a `"\n"` that ends the text (so `""` has none).
@@ -150,8 +163,8 @@ format: { text: Str, with: List, value: Str };
 /// "seven".number or 0
 /// ```
 (text: Str).number: match text {
-    r"-?[0-9]+(\.[0-9]+)?"  => (numeral: { text }).value,
-    r"\+[0-9]+(\.[0-9]+)?" => (numeral: { text: (join: { parts: ^^text.chars[1..], by: "" }).text }).value,
+    r"-?[0-9]+(\.[0-9]+)?"  => number_written[text],
+    r"\+[0-9]+(\.[0-9]+)?" => number_written[(join: { parts: ^text.chars[1..], by: "" }).text],
     _                       => None,
 };
 
@@ -193,10 +206,10 @@ Template: { template: Str, values: List, text: Str };
 /// (Html: f"<p>{part} {x:.1}</p>").html
 /// ```
 Html: { content_type: "text/html", template: Str, values: List,
-    html: (format: { text: template, with: [
+    html: format[{ text: template, with: [
         match one { number: Number | F64 | F32 => number, _ => (html_part: { part: one }).html }
         for one in values
-    ] }).value,
+    ] }],
     display: html };
 
 /// What a part of HTML writes: a text escaped (`esc`), a number as `f"{…}"` writes it, an

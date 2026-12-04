@@ -75,8 +75,8 @@ fn rust_is_the_edge() {
         ""
     );
     assert_eq!(
-        r.line("(hypot: { inputs: [3f64, 4f64] }).value"),
-        "(hypot: { inputs: [3f64, 4f64] }).value, where hypot: a Rust function (crate::hypot), waiting for its Rust"
+        r.line("hypot[[3f64, 4f64]]"),
+        "hypot[[3f64, 4f64]], where hypot: a Rust function (crate::hypot), waiting for its Rust"
     );
     // a value of a set whose store is your own Rust type waits for that Rust too
     assert_eq!(r.line("Reading: { x: Int32, y: Int32 };"), "");
@@ -225,7 +225,7 @@ fn defs_library_lists_the_library() {
         "lists:\n  List: ",
         "structs:\n",
         "  split: { text, by, parts }: ",
-        "  format: { text: Str, with: List, value: Str }",
+        "  format: format[{ text, with }]: Str",
         "  Map: { keys, values, len }: ",
         "  same: ",
         "  join: ",
@@ -266,7 +266,7 @@ fn a_struct_name_is_answered_quickly() {
     let units = units();
     let mut r = repl(&units);
     let t = std::time::Instant::now();
-    for n in ["Quantity", "Length", "convert", "close", "pace"] {
+    for n in ["Quantity", "Length", "Unit", "Temperature", "pace"] {
         let a = r.line(n);
         assert!(
             a.starts_with(&format!("{n}: {{")) || a.contains(&format!("\n{n}: {{")),

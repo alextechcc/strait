@@ -14,7 +14,7 @@ Html: {
     content_type: "text/html",
     template:     Str,
     values:       List,
-    html: (format: {
+    html: format[{
         text: template,
         with: [
             match one {
@@ -23,7 +23,7 @@ Html: {
             }
             for one in values
         ],
-    }).value,
+    }],
     display: html,
 };
 ```

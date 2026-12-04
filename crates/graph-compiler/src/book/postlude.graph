@@ -223,11 +223,17 @@ postlude: {
     answers: {
         build: {},
         calls: Int: >= 0,
+        value: answers_keeping[{ build, calls }],
+    },
+    /// `answers`' choice, read by the pass and by `members`: how the answers are kept, given
+    /// the settings `build` and `calls`.
+    answers_keeping[{ build, calls }]: match ({
         chosen: match calls {
             <= 1 => Recomputed,
             _    => LRU: { capacity: 65536 },
         },
-        value: match "memoize" is in [k for [k, _] in build.fields] {
+    }) {
+        { chosen } => match "memoize" is in [k for [k, _] in build.fields] {
             true  => match build.memoize { k: Memoization => k, _ => chosen },
             false => chosen,
         },
@@ -248,13 +254,19 @@ postlude: {
     folds: {
         build: {},
         reads: RuleReads,
+        value: folded[{ build, reads }],
+    },
+    /// `folds`' choice, read by the pass and by `members`: the fold of a rule with the
+    /// settings `build` that reads itself as `reads` says, or `None`.
+    folded[{ build, reads }]: match ({
         said: match "memoize" is in [k for [k, _] in build.fields] {
             true  => match build.memoize { _: Memoized => true, _: Recomputed => true, _: LRU => true, _ => false },
             false => false,
         },
         /// The reads furthest back: each member of `back` that no member is above.
         furthest: [c for [c, []] in [[c, [d for d: > c in reads.back]] for c in reads.back]],
-        value: match [said, reads.other, reads.from, [c for c: <= 0 in reads.back], furthest] {
+    }) {
+        { said, furthest } => match [said, reads.other, reads.from, [c for c: <= 0 in reads.back], furthest] {
             [false, false, f: Int, [], [w, ..]] => Folded: { from: f, window: w },
             _                                   => None,
         },
@@ -273,10 +285,9 @@ postlude: {
         reads: RuleReads,
         by_value: Bool,
         on: (switch: { name: "folds" }).on,
-        folded: (folds: { build: ^build, reads: ^reads }).value,
-        value: match [on, by_value, folded] {
+        value: match [on, by_value, folded[{ build, reads }]] {
             [true, true, f: Folded] => f,
-            _                       => (answers: { build: ^build, calls: ^calls }).value,
+            _                       => answers_keeping[{ build, calls }],
         },
     },
     /// How the walks of a struct Rust runs are run, given its settings, for each kind of walk

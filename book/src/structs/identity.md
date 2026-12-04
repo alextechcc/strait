@@ -143,8 +143,8 @@ changed is not the same value, but it has the same identity:
 Door:       { open: Bool };
 front_door: Door: { id, open: false };
 opened:     { ..front_door, open: true };
-one_door:   opened.id == front_door.id;                  // true: the same door
-one_value:  (same: { a: opened, b: front_door }).value;  // false: it is open now
+one_door:   opened.id == front_door.id;          // true: the same door
+one_value:  same[{ a: opened, b: front_door }];  // false: it is open now
 ```
 
 The two are kept apart: a program compares values, and only the library compares ids

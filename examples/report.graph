@@ -44,8 +44,8 @@ report: {
     orders: [Order; _],
     rates:  Rates,
     style:  Style,
-    totals: (summarize: { inputs: [orders, rates] }).value,
-    table:  (render_table: { inputs: [totals, style] }).value,
-    alerts: (find_alerts: { inputs: [totals] }).value,
+    totals: summarize[[orders, rates]],
+    table:  render_table[[totals, style]],
+    alerts: find_alerts[[totals]],
 };
 report.build.visible: true;

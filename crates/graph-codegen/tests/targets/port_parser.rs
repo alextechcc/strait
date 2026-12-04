@@ -32,19 +32,16 @@ OutOfRange: Error: { kind: "out_of_range", number: Int64, minimum: 0, maximum: 6
 Timeout:      Error: { kind: "timeout", service: Str };
 AccessDenied: Error: { kind: "denied", resource: Str };
 ErrorSet: EmptyInput | NotInteger | OutOfRange | Timeout | AccessDenied;
-parse_port: {
-    text: Str,
-    value: match text {
-        "" => EmptyInput: { expected: "a port number" },
-        written => match written.int {
-            port: UInt16 => port,
-            NotANumber   => NotInteger: { text: written },
-            outside      => OutOfRange: { number: outside },
-        },
+parse_port[text: Str]: match text {
+    "" => EmptyInput: { expected: "a port number" },
+    written => match written.int {
+        port: UInt16 => port,
+        NotANumber   => NotInteger: { text: written },
+        outside      => OutOfRange: { number: outside },
     },
 };
 port_text: Str;
-PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+PortParser: { port_text, result: parse_port[port_text] };
 PortParser.build.visible: true;
 "#;
 
@@ -89,7 +86,7 @@ mod port_parser {
     use core::cell::OnceCell;
     use core::convert::Infallible;
 
-    /// `parse_port`'s `value`: the port, or what was wrong with the text.
+    /// `parse_port`'s member: the port, or what was wrong with the text.
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     pub enum PortParserResult {
         UInt16(u16),

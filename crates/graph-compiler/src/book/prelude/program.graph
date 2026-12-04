@@ -190,19 +190,19 @@ SyntaxSilence: { id, ids: [Str; _], line: UInt32, at: SyntaxPlace, alone: Bool }
 /// `// silence:` comments, and what it is told (`errors`). `program` is the program the text means, as `include
 /// "f.graph" as m` makes it: a struct with a field for each name the file defines.
 SyntaxFile: { id, path: Str, doc: Str | None, statements: [SyntaxItem; _], silences: [SyntaxSilence; _],
-              errors: [SyntaxDiagnostic; _], program: (program_of: { path, statements }).value };
+              errors: [SyntaxDiagnostic; _], program: program_of[{ path, statements }] };
 
 /// The program a file's statements mean (`SyntaxFile`'s `program`): the struct `include
 /// "f.graph" as m` makes of them, worked out as the compiler works out any file, in a scope
 /// of its own that sees the library. The one piece the compiler provides here (DESIGN_TYPES
 /// §6): it is what the language means by a text, so it cannot be written in it.
-program_of: { path: Str, statements: List, value: _ };
-/// What building the program of a file's statements says (`program_of`'s `value`): each name
+program_of[{ path, statements }]: _;
+/// What building the program of a file's statements says (beside `program_of`'s member): each name
 /// it writes worked out, and what stops one, at its place in the file. Provided with
 /// `program_of`: whether a text means anything is what the language is too. (A struct of its
-/// own, not a field of `program_of`: a struct that holds the program works its names out
+/// own, not part of `program_of`'s member: a struct that holds the program works its names out
 /// where it is needed, and the first error would stop it.)
-program_errors: { path: Str, statements: List, value: [SyntaxDiagnostic; _] };
+program_errors[{ path, statements }]: [SyntaxDiagnostic; _];
 
 /// The forms gathered under one name, each set held as one value (`== SyntaxOp`; written
 /// `SyntaxOp`, a field would be some value of the form, OPEN_QUESTIONS 1): `syntax.Op` is

@@ -299,7 +299,7 @@ pub(crate) fn definition(job: &Value, base: &str, cells: &[Cell], cell: usize, o
     let built = dfn::tool_text(base, cells);
     let Some(at) = position(&built, cell, line, col) else { return Ok(None) };
     let v = with_file(job, &built, Made::Only, |host, f| {
-        host.ask(&format!("(repl_definition: {{ file, text, at: {at} }}).value"), &[("file", &f.file), ("text", &f.text)])
+        host.ask(&format!("repl_definition[{{ file, text, at: {at} }}]"), &[("file", &f.file), ("text", &f.text)])
     })?;
     if v.is_null() {
         return Ok(None);
@@ -373,7 +373,7 @@ pub(crate) fn definition_or_rust(job: &Value, base: &str, cells: &[Cell], cell: 
 /// at its place in its cell, with the edits that fix it.
 pub(crate) fn diagnostics(job: &Value, base: &str, cells: &[Cell]) -> Result<Value, AskError> {
     let built = dfn::tool_text(base, cells);
-    let v = with_file(job, &built, Made::Make, |host, f| host.ask("(repl_diagnostics: { file }).value", &[("file", &f.file)]))?;
+    let v = with_file(job, &built, Made::Make, |host, f| host.ask("repl_diagnostics[{ file }]", &[("file", &f.file)]))?;
     let mut out = Vec::new();
     for d in v.as_array().into_iter().flatten() {
         let Some(c) = in_cell(&built, cells, &d["place"]) else { continue };
@@ -405,7 +405,7 @@ pub(crate) fn diagnostics(job: &Value, base: &str, cells: &[Cell]) -> Result<Val
 /// fields its braces write.
 pub(crate) fn symbols(job: &Value, base: &str, cells: &[Cell]) -> Result<Value, AskError> {
     let built = dfn::tool_text(base, cells);
-    let v = with_file(job, &built, Made::Make, |host, f| host.ask("(repl_symbols: { file }).value", &[("file", &f.file)]))?;
+    let v = with_file(job, &built, Made::Make, |host, f| host.ask("repl_symbols[{ file }]", &[("file", &f.file)]))?;
     let mut out = Vec::new();
     for y in v.as_array().into_iter().flatten() {
         let name = y["name"].as_str().unwrap_or("");
@@ -462,7 +462,7 @@ pub(crate) fn complete(job: &Value, base: &str, cells: &[Cell], cell: usize, off
     let at = graph_tool_host::syntax_pos(l - 1, col);
     let v = with_file(job, &built, Made::Latest, |host, f| {
         let text = host.value(&graph_compiler::book::tooling::quoted(&written), &[])?;
-        host.ask(&format!("(repl_completion: {{ file, text, at: {at} }}).value"), &[("file", &f.file), ("text", &text)])
+        host.ask(&format!("repl_completion[{{ file, text, at: {at} }}]"), &[("file", &f.file), ("text", &text)])
     })?;
     let candidates: Vec<Value> = v
         .as_array()

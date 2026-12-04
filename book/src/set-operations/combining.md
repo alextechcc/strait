@@ -83,9 +83,8 @@ not a name here, and the braces on the left of a `:` do not see the fields of it
 
 A field of the left hides a name of the same spelling outside, as a field the braces write
 does ([Where a name is looked for](../names/where-a-name-is-looked-for.md)). `^name` is the
-one it hides: in `Above5: { value: Int32: > 5, repr: (format: { text: "{}", with: [^value]
-}).value }`, `value` inside `format`'s braces is `format`'s own `value`, and `^value` is
-`Above5`'s. To name one field of another struct, use a path: `Room.area`.
+one it hides: in `Above5: { value: Int32: > 5, next: { value: ^value + 1 } }`, `value` inside
+the inner braces is their own `value`, and `^value` is `Above5`'s. To name one field of another struct, use a path: `Room.area`.
 
 ## A chain, and pieces
 

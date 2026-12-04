@@ -24,6 +24,7 @@ pub const WARNINGS: &[(&str, &str)] = &[
     ("W-SILENCE-UNUSED", "a `// silence:` comment that silences nothing"),
     ("W-TUNING-MEANING", "a tuning file that narrows something other than a struct's `build` settings"),
     ("W-UNUSED", "a field added with `:` that nothing reads"),
+    ("W-VALUE-READ", "a definition narrowed in place and read for its `value`, where a rule read at its inputs is meant"),
 ];
 
 /// `warnings` without those a `// silence:` comment of the program names, then a

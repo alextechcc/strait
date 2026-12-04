@@ -31,8 +31,8 @@ mod two {
         extern fast: fn (Int32) => Int64 = crate::demand::fast;
         Two: {
             a: Int32, b: Int32,
-            big:   (slow: { inputs: [a] }).value,
-            small: (fast: { inputs: [b] }).value,
+            big:   slow[[a]],
+            small: fast[[b]],
             both:  big + small,
         };
         Two.build.visible: true;

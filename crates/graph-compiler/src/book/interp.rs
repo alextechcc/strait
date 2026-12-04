@@ -81,6 +81,48 @@ enum UseOut {
     Frame(Rc<UseFrame>),
 }
 
+/// What a rule writes, `e`, as steps and a result: `match ({ a: x, b: y }) { { a, b } => r }`
+/// (its steps, braces taken apart by one arm that names some of their fields) is the
+/// braces' statements and `r`; `S: match …` the same, `r` written `S: r`. Anything else has
+/// no steps. Steps named as a name of the key (`layout`) are left as written.
+fn rule_steps(e: &ast::Expr, layout: &[(String, String)]) -> (Vec<ast::Entry>, ast::Expr) {
+    let whole = || (Vec::new(), e.clone());
+    let (set, m) = match &e.kind {
+        ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, op_span } if matches!(right.kind, ast::ExprKind::Match { .. }) => {
+            (Some((left, *op_span)), &**right)
+        }
+        ast::ExprKind::Match { .. } => (None, e),
+        _ => return whole(),
+    };
+    let ast::ExprKind::Match { subject, arms } = &m.kind else { return whole() };
+    let ast::ExprKind::Struct { entries } = &subject.kind else { return whole() };
+    let [arm] = arms.as_slice() else { return whole() };
+    let ast::PatternKind::Struct { fields } = &arm.pattern.kind else { return whole() };
+    let mut names: Vec<&str> = Vec::new();
+    for en in entries {
+        let ast::Entry::Statement(st) = en else { return whole() };
+        let Some(n) = st.left.as_name() else { return whole() };
+        if layout.iter().any(|(_, f)| f == n.name.as_str()) || names.contains(&n.name.as_str()) {
+            return whole();
+        }
+        names.push(n.name.as_str());
+    }
+    for fp in fields {
+        match &fp.pattern.kind {
+            ast::PatternKind::Name(n) if n.name == fp.field.name && names.contains(&n.name.as_str()) => {}
+            _ => return whole(),
+        }
+    }
+    let result = match set {
+        Some((s, op_span)) => ast::Expr {
+            kind: ast::ExprKind::Binary { op: ast::BinOp::Both, op_span, left: s.clone(), right: Box::new(arm.result.clone()) },
+            span: e.span,
+        },
+        None => arm.result.clone(),
+    };
+    (entries.clone(), result)
+}
+
 /// Whether `e` is a use of a definition: `D: { … }`, a name met with braces.
 pub fn is_use(e: &ast::Expr) -> bool {
     matches!(&e.kind, ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. }
@@ -127,6 +169,46 @@ impl Ev {
             return Some(general);
         }
         Some(self.interp_entry(base, name, env))
+    }
+
+    /// What a rule writes, `e`, worked out in `env` (its key's names given): by the
+    /// interpreter where it may work (its `match`, its arithmetic, the uses it reads), as the
+    /// statement of a use's field is; given back to the evaluator, which works it out from the
+    /// start, where it cannot.
+    pub(crate) fn interp_expr(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+        if !self.interp_here() || self.interp == Interp::Agree {
+            return self.eval(e, env);
+        }
+        self.interp_depth += 1;
+        let r = self.ieval(e, env);
+        self.interp_depth -= 1;
+        match r {
+            Err(x) if x.code == BACK => {
+                self.interp_stats[1] += 1;
+                self.eval(e, env)
+            }
+            r => r,
+        }
+    }
+
+    /// `base[index]` from `eval`, a rule read at a struct key, by the interpreter
+    /// (`irule_read`): `None` where it is not used here, or gives the read back.
+    pub(crate) fn interp_rule(&mut self, e: &ast::Expr, base: &ast::Expr, index: &ast::Expr, env: &Env) -> Option<R<V>> {
+        if !self.interp_here() || self.interp == Interp::Agree {
+            return None;
+        }
+        self.interp_depth += 1;
+        let r = self.irule_read(e, base, index, env, false);
+        self.interp_depth -= 1;
+        match r {
+            Ok(Some(v)) => Some(Ok(v)),
+            Ok(None) => None,
+            Err(x) if x.code == BACK => {
+                self.interp_stats[1] += 1;
+                None
+            }
+            Err(x) => Some(Err(x)),
+        }
     }
 
     fn interp_entry(&mut self, base: &ast::Expr, name: &ast::Name, env: &Env) -> R<V> {
@@ -700,6 +782,10 @@ impl Ev {
                 self.not(v, e.span)
             }
             K::Match { subject, arms } if self.declare == 0 => self.imatch(subject, arms, env, e.span, tail),
+            K::Index { base, index } => match self.irule_read(e, base, index, env, tail)? {
+                Some(v) => Ok(v),
+                None => self.eval(e, env),
+            },
             K::Binary { op: ast::BinOp::Both, left, right, .. } if is_use(e) => self.iuse(e, left, right, env),
             _ => self.eval(e, env),
         }
@@ -736,6 +822,111 @@ impl Ev {
             _ => return None,
         };
         (!r.is_never()).then_some(r)
+    }
+
+    /// `R[{ a: x, b: y }]`, a member of a rule read at a struct key that writes each name its
+    /// pattern makes (`R[{ a, b }]: …`) and nothing else: the field the rule writes of the rule
+    /// as a definition (`RuleV::as_use`), narrowed with the key's braces, worked out as any use
+    /// is (a frame of slots, a read in a field's tail left to its loop). The key's names are
+    /// that use's fields, as the pattern makes them names of the key's fields; what the rule
+    /// writes is seen from where the rule is written. `None` for any other read, which the
+    /// evaluator makes (`rules.rs`).
+    fn irule_read(&mut self, e: &ast::Expr, base: &ast::Expr, index: &ast::Expr, env: &Env, tail: bool) -> R<Option<V>> {
+        let ast::ExprKind::Name(n) = &base.kind else { return Ok(None) };
+        let ast::ExprKind::Struct { entries } = &index.kind else { return Ok(None) };
+        // (the braces write plain fields, each once)
+        let mut written: smallvec::SmallVec<[Sym; 8]> = smallvec::SmallVec::new();
+        for en in entries {
+            let ast::Entry::Statement(st) = en else { return Ok(None) };
+            let Some(f) = st.left.as_name() else { return Ok(None) };
+            if written.contains(&f.name) {
+                return Ok(None);
+            }
+            written.push(f.name);
+        }
+        let mut narrowed = None;
+        let meaning = self.meaning_narrowed(n, env, 0, &mut narrowed);
+        if narrowed.is_some() || !matches!(meaning, Meaning::Def { .. }) {
+            return Ok(None);
+        }
+        // (the name as a use's left reads it, `raw_top`: no copy of the definition)
+        self.raw_top = true;
+        let a = self.iname(n, env, 0);
+        self.raw_top = false;
+        let a = a?;
+        let V::Struct(def) = &a else { return Ok(None) };
+        let Some(r) = super::rules::rule_only(def) else { return Ok(None) };
+        if r.provided.get().is_some() || r.whole.is_some() || r.fields || r.key_reads_braces {
+            return Ok(None);
+        }
+        if r.key_layout.get().is_none() {
+            let layout = self.key_layout(&r)?;
+            let _ = r.key_layout.set(layout);
+        }
+        let Some(Some(layout)) = r.key_layout.get() else { return Ok(None) };
+        // (each name the field it takes, and the braces write exactly those fields)
+        if layout.len() != written.len()
+            || !layout.iter().all(|(name, f)| name == f && written.iter().any(|w| w.as_str() == f.as_str()))
+        {
+            return Ok(None);
+        }
+        let Some((d, member)) = self.rule_as_use(&r, layout)? else { return Ok(None) };
+        self.spend_step(e.span)?;
+        let frame = self.frames_here();
+        let out = stacker::maybe_grow(256 * 1024, 4 * 1024 * 1024, || self.iuse_on(&d, e, base, index, entries, env, frame))?;
+        let fr = match out {
+            UseOut::Val(v) => return self.ifield_of(v, &member, env).map(Some),
+            UseOut::Frame(fr) => fr,
+        };
+        if tail {
+            self.itail_req = Some(TailReq {
+                fr,
+                name: super::val::AstRef(&*member as *const ast::Name),
+                base: super::val::AstRef(index as *const ast::Expr),
+                lib: super::eval::in_library(env),
+                spans: smallvec::SmallVec::new(),
+            });
+            return Ok(Some(V::Any));
+        }
+        self.read_frame(fr, &member, env).map(Some)
+    }
+
+    /// The rule `r` as a definition whose one field, named so that no program can write it, is
+    /// what the rule writes, seen from where the rule is written (`RuleV::as_use`).
+    fn rule_as_use(&mut self, r: &Rc<RuleV>, layout: &[(String, String)]) -> R<Option<(Rc<StructV>, Rc<ast::Name>)>> {
+        if let Some(made) = r.as_use.get() {
+            return Ok(made.clone());
+        }
+        let span = r.span;
+        let member = Rc::new(ast::Name { name: Sym::from("[rule]".to_string()), span });
+        let field = |name: &ast::Name, right: ast::Expr| {
+            ast::Entry::statement(ast::Statement {
+                left: ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(name.clone()), span }),
+                right,
+                span,
+                doc: None,
+            })
+        };
+        // (each name of the key a field of any value, given by the key's braces, then what
+        // the rule writes; the steps a rule names, `match ({ a: …, b: … }) { { a, b } => … }`,
+        // are fields beside it, read as the braces' fields read each other)
+        let mut entries: Vec<ast::Entry> = layout
+            .iter()
+            .map(|(_, f)| field(&ast::Name { name: Sym::from(f.clone()), span }, ast::Expr { kind: ast::ExprKind::Any, span }))
+            .collect();
+        let (steps, result) = rule_steps(r.value.get(), layout);
+        entries.extend(steps);
+        entries.push(field(&member, result));
+        let lit = Rc::new(ast::Expr { kind: ast::ExprKind::Struct { entries }, span });
+        let ast::ExprKind::Struct { entries } = &lit.kind else { unreachable!("braces") };
+        let made = match self.make_struct(&lit, entries, &r.env, None)? {
+            V::Struct(d) => Some((d, member)),
+            _ => None,
+        };
+        // (kept as long as the evaluator: its values are known by where their expressions are)
+        self.rule_uses.push(lit);
+        let _ = r.as_use.set(made.clone());
+        Ok(made)
     }
 
     /// `D: { … }`, a use of a definition, made as `eval` makes it when the braces join the
@@ -776,6 +967,14 @@ impl Ev {
         self.note_name(n, 0, env, &Ok(a.clone()));
         self.lint_copied_name(n, env);
         let V::Struct(d) = &a else { return self.eval(e, env).map(UseOut::Val) };
+        let d = d.clone();
+        self.iuse_on(&d, e, left, right, entries, env, frame)
+    }
+
+    /// `iuse_or_frame` with the definition `d` found: the use of `d` with the braces `right`.
+    #[allow(clippy::too_many_arguments)]
+    fn iuse_on(&mut self, d: &Rc<StructV>, e: &ast::Expr, left: &ast::Expr, right: &ast::Expr, entries: &[ast::Entry], env: &Env, frame: bool) -> R<UseOut> {
+        let a = V::Struct(d.clone());
         // a use of these braces with this definition made a frame before: what was found of
         // the two then (`Layout`), the rest made as below
         if frame && self.frames_here() {

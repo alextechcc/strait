@@ -21,26 +21,26 @@ fn an_f_text_is_its_format() {
     same(
         VALUES,
         "f\"{a} of {b:?}\"",
-        "(format: { text: \"{} of {:?}\", with: [a, b] }).value",
+        "format[{ text: \"{} of {:?}\", with: [a, b] }]",
         "\"2 of \\\"three\\\"\"",
     );
     same(
         VALUES,
         "f\"<{c.kind}>{{x}}</{c.kind}>\"",
-        "(format: { text: \"<{}>{{x}}</{}>\", with: [c.kind, c.kind] }).value",
+        "format[{ text: \"<{}>{{x}}</{}>\", with: [c.kind, c.kind] }]",
         "\"<div>{x}</div>\"",
     );
     same(
         VALUES,
         "f\"{a * 10 + 1} {xs.len} {xs:?} {(join: { parts: [b, b], by: \\\"-\\\" }).text}\"",
-        "(format: { text: \"{} {} {:?} {}\", with: [a * 10 + 1, xs.len, xs, (join: { parts: [b, b], by: \"-\" }).text] }).value",
+        "format[{ text: \"{} {} {:?} {}\", with: [a * 10 + 1, xs.len, xs, (join: { parts: [b, b], by: \"-\" }).text] }]",
         "\"21 2 [1, 2] three-three\"",
     );
     // escapes are those of any text
     same(
         VALUES,
         "f\"\\t{a}\\n\"",
-        "(format: { text: \"\\t{}\\n\", with: [a] }).value",
+        "format[{ text: \"\\t{}\\n\", with: [a] }]",
         "\"\\t2\\n\"",
     );
 }
@@ -110,7 +110,7 @@ fn a_template_of_sets_keeps_what_is_known_of_its_text() {
     // texts ending in " points": never "", and `len` at least 7
     let src = "points: Int32;\nt: f\"{points} points\";\n";
     shows(&format!("{src}r: match t {{ \"\" => 0, _ => 1 }};"), "r", "1");
-    shows(&format!("{src}r: (ends_with: {{ text: t, this: \" points\" }}).value;"), "r", "true");
+    shows(&format!("{src}r: t.ends_with[\" points\"];"), "r", "true");
     // a template made only of sets is the set of texts it writes
     shows("p: \"ab\";\nWord: r\"[a-z]+\";\nr: true is (f\"{p}{Str}\" is Word);", "r", "true");
 }
@@ -120,7 +120,7 @@ fn widths_and_precisions_named_with_dollar() {
     same(
         VALUES,
         "f\"[{a:>w$}] [{1.5:<w$.p$}] [{b:^w$}]\"",
-        "(format: { text: \"[{:>3$}] [{:<3$.4$}] [{:^3$}]\", with: [a, 1.5, b, w, p] }).value",
+        "format[{ text: \"[{:>3$}] [{:<3$.4$}] [{:^3$}]\", with: [a, 1.5, b, w, p] }]",
         "\"[      2] [1.50   ] [ three ]\"",
     );
 }
@@ -149,7 +149,7 @@ fn rusts_whole_spec() {
     );
     // the same through `format` itself, with positions
     assert_eq!(
-        f("(format: { text: \"{:.*} {2:>0$}\", with: [2, 1.5, 7] }).value"),
+        f("format[{ text: \"{:.*} {2:>0$}\", with: [2, 1.5, 7] }]"),
         "\"1.50  7\""
     );
 }
@@ -177,8 +177,8 @@ fn what_format_refuses() {
     for e in [
         "f\"{1.5:x}\"",
         "f\"{b:e}\"",
-        "(format: { text: \"{:1$}\", with: [1, -2] }).value",
-        "(format: { text: \"{:w$}\", with: [1] }).value",
+        "format[{ text: \"{:1$}\", with: [1, -2] }]",
+        "format[{ text: \"{:w$}\", with: [1] }]",
     ] {
         rejected(&format!("{VALUES}r: {e};"));
     }
@@ -214,7 +214,7 @@ mod label {
     graph::graph! {
         label: { n: Int32, name: Str,
                  short: f "{name}: {n:>4}|{n:+05}|{n:x}",
-                 long:  (format: { text: "{}: {:>4}|{:+05}|{:x}", with: [name, n, n, n] }).value };
+                 long:  format[{ text: "{}: {:>4}|{:+05}|{:x}", with: [name, n, n, n] }] };
         label.build.visible: true;
     }
 }

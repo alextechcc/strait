@@ -47,7 +47,7 @@ DegreesC:   Temperature: { unit: celsius };
 A quantity is written as it is said, `12.5km` or `2h`, with a literal maker for each unit
 ([Literals](../operators/literals.md)): a number with a suffix is short for the maker
 whose `suffix` is that word, given the digits. `12.5km` is
-`(in_kilometres: { text: "12.5" }).value`, the same quantity as
+the value of `in_kilometres` given `text: "12.5"`, the same quantity as
 `Kilometres: { amount: 12.5 }`.
 
 ```graph

@@ -26,7 +26,7 @@ pub fn token_id(t: &Token) -> i32 {
 mod one {
     graph::graph! {
         extern hypot: fn (F64, F64) => F64 = crate::many_expansions::hypot;
-        tri: { a: F64, b: F64, c: (hypot: { inputs: [a, b] }).value };
+        tri: { a: F64, b: F64, c: hypot[[a, b]] };
         tri.build.visible: true;
     }
 }
@@ -35,7 +35,7 @@ mod two {
     graph::graph! {
         extern Token = crate::many_expansions::Token;
         extern token_id: fn (Token) => Int32 = crate::many_expansions::token_id;
-        held: { t: Token, id: (token_id: { inputs: [t] }).value };
+        held: { t: Token, id: token_id[[t]] };
         held.build.visible: true;
     }
 }
@@ -45,7 +45,7 @@ mod three {
     graph::graph! {
         extern length: fn (F64, F64) => F64 = crate::many_expansions::hypot;
         extern twice: fn (Int32) => Int32 = crate::many_expansions::twice;
-        both: { x: Int32, f: F64, y: (twice: { inputs: [x] }).value, d: (length: { inputs: [f, f] }).value };
+        both: { x: Int32, f: F64, y: twice[[x]], d: length[[f, f]] };
         both.build.visible: true;
     }
 }
@@ -55,7 +55,7 @@ mod four {
         extern Token = crate::many_expansions::Token;
         extern twice: fn (Int32) => Int32 = crate::many_expansions::twice;
         extern token_id: fn (Token) => Int32 = crate::many_expansions::token_id;
-        pair: { t: Token, n: (twice: { inputs: [(token_id: { inputs: [t] }).value] }).value };
+        pair: { t: Token, n: twice[[token_id[[t]]]] };
         pair.build.visible: true;
     }
 }
@@ -72,7 +72,7 @@ mod six {
     graph::graph! {
         extern hypot: fn (F64, F64) => F64 = crate::many_expansions::hypot;
         extern Token = crate::many_expansions::Token;
-        tri: { a: F64, b: F64, c: (hypot: { inputs: [a, b] }).value };
+        tri: { a: F64, b: F64, c: hypot[[a, b]] };
         kept: { t: Token, same: t };
         tri.build.visible: true;
         kept.build.visible: true;
@@ -144,7 +144,7 @@ mod slow {
          pub struct Token;\n\
          mod a {{ {} }}\nmod b {{ {} }}\nmod c {{ {} }}\nmod d {{ {} }}\nmod e {{ {} }}\n",
             program("odd: Int8: > 200; odd.build.visible: true;"),
-            program("tri: { a: F64, b: F64, c: (hypot: { inputs: [a, b] }).value }; tri.build.visible: true;"),
+            program("tri: { a: F64, b: F64, c: hypot[[a, b]] }; tri.build.visible: true;"),
             program("kept: { t: Token, same: t }; kept.build.visible: true;"),
             // an error of another code, at a token inside a statement
             program("box: { w: 1, h: w.z }; box.build.visible: true;"),

@@ -1,10 +1,12 @@
 //! Numbers written out (book, "Literals"): sugar for narrowing a literal maker with what was
 //! written, as `a + b` is sugar for narrowing `a.add`.
 //!
-//! - `1.5` is `(numeral: { text: "1.5" }).value`, the prelude's `numeral`, always: it is
+//! - `1.5` is the prelude's maker `numeral` given the text `"1.5"`, its `value` read (the
+//!   number the text writes, `number_written["1.5"]`), always: it is
 //!   looked for in the library's own scope, so a program's name `numeral` does not change
 //!   what a number written out is.
-//! - `5km` is `(km: { text: "5" }).value` for the maker whose `suffix` is `"km"`. A maker is
+//! - `5km` is the maker whose `suffix` is `"km"` given the text `"5"`, its `value` read (the
+//!   language's own sugar, a protocol between it and a maker, as a pass's is). A maker is
 //!   a definition at the top of a file whose braces write `suffix: "…"` (in the chain of
 //!   `:`s on its right). A suffix is seen where the maker's file is: the file itself and the
 //!   files that include it. A file's own maker hides one of an included file, in that file
@@ -121,7 +123,9 @@ impl Ev {
         // worked out as a name of the file is: apart from the place the literal is written
         let saved = self.save();
         let uses = self.uses.take();
+        self.making_literal += 1;
         let r = self.eval(&expr, &at);
+        self.making_literal -= 1;
         self.uses = uses;
         self.restore(saved);
         match r {
@@ -301,7 +305,7 @@ pub(crate) fn file_of(env: &Env) -> Option<usize> {
     }
 }
 
-/// `(maker: { text: "…" }).value`, every part at the literal's place.
+/// The maker given the literal's `text`, its `value` read, every part at the literal's place.
 fn made_by(maker: &str, text: &str, span: Span) -> ast::Expr {
     let mk = |kind| ast::Expr { kind, span };
     let name = |s: &str| ast::Name {

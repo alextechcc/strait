@@ -778,7 +778,7 @@ error[E-NO-FIELD]: `==` cannot compare `{ x: 1 }`: `operators.eq` has no rule fo
 2 | a: p == p;
   |    ^^^^^^
   = because: `==` reads the member of `operators.eq` at its two sides, and no rule is about a struct until a program writes one (section 9)
-  = help: a struct is compared where a rule of `operators.eq` is about it: `operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];`, or ask `(same: { a, b }).value` (sections 9 and 10)
+  = help: a struct is compared where a rule of `operators.eq` is about it: `operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];`, or ask `same[{ a, b }]` (sections 9 and 10)
 
 
 ## match with no arm for a value

@@ -369,9 +369,9 @@ fn s10_failures_and_or() {
     shows(src, "wait", "0");
     // Failures are values: a kind of failure says it is one
     let half = "Odd: Failure: { id };\n\
-                half: { n: Int, value: match n % 2 { 0 => (n / 2).floor, _ => Odd } };\n\
-                q: (half: { n: 7 }).value or 0;\n\
-                h: (half: { n: 8 }).value or 0;\n";
+                half[n: Int]: match n % 2 { 0 => (n / 2).floor, _ => Odd };\n\
+                q: half[7] or 0;\n\
+                h: half[8] or 0;\n";
     shows(half, "q", "0");
     shows(half, "h", "4");
 }
@@ -645,7 +645,7 @@ fn identity_is_not_equality() {
                front_door: Door: { id, open: false };\n\
                opened: { ..front_door, open: true };\n\
                one_door: opened.id == front_door.id;                    // true: the same door\n\
-               one_value: (same: { a: opened, b: front_door }).value;  // false: it is open now\n";
+               one_value: same[{ a: opened, b: front_door }];  // false: it is open now\n";
     shows(src, "one_door", "true");
     shows(src, "one_value", "false");
     does_not_build(&format!("{KINDS_AND_THINGS}x: front_door.id < back_door.id;"));
@@ -717,14 +717,14 @@ kind: match c {
     Square => \"square\",
 };                                  // \"circle\"
 Odd: id;
-half: { n: Int, value: match n % 2 {
+half[n: Int]: match n % 2 {
     0 => (n / 2).floor,
     _ => Odd,
-} };
-quarter: { n: Int, value: match (half: { n }).value {
+};
+quarter[n: Int]: match half[n] {
     Odd => Odd,
-    h   => (half: { n: h }).value,
-} };
+    h   => half[h],
+};
 NoArea: id;
 area_of: { thing: _, area: match thing {
     s: HasArea => s.area,
@@ -736,12 +736,12 @@ area_of: { thing: _, area: match thing {
 fn s5_arms_over_structs_failures_and_interfaces() {
     shows(ARMS, "kind", "\"circle\"");
     shows(
-        &format!("{ARMS}r: (quarter: {{ n: 12 }}).value;"),
+        &format!("{ARMS}r: quarter[12];"),
         "r",
         "3",
     );
     shows(
-        &format!("{ARMS}r: (quarter: {{ n: 6 }}).value;"),
+        &format!("{ARMS}r: quarter[6];"),
         "r",
         "Odd",
     );
@@ -955,8 +955,8 @@ fn s8_names_that_mention_themselves() {
                xs:    [3, 1, 2];\n\
                sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];\n\
                total: sums[xs.len];                             // 6\n\
-               fact: { n: Nat, value: Int: match n {\n    0 | 1   => 1,\n    m: > 1 => m * (fact: { n: m - 1 }).value,\n} };\n\
-               f5b: (fact: { n: 5 }).value;                     // 120\n";
+               fact[n: Nat]: Int: match n { 0 | 1 => 1, m: > 1 => m * fact[m - 1] };\n\
+               f5b: fact[5];                                    // 120\n";
     shows(src, "tenth", "1024");
     shows(src, "f5", "120");
     shows(src, "total", "6");
@@ -1011,7 +1011,7 @@ fn s9_operator_tables() {
 #[test]
 fn s9_literals() {
     // book/src/operators/literals.md
-    let src = "a: 1_609.344;\nb: (numeral: { text: \"1_609.344\" }).value;    // the same exact number\nsame: a == b;";
+    let src = "a: 1_609.344;\nb: number_written[\"1_609.344\"];    // the same exact number\nsame: a == b;";
     shows(src, "same", "true");
     let src = "percent: { ..Literal, suffix: \"pct\", value: number / 100 };\nrate: 12pct;";
     shows(&format!("{src}\nok: rate == 3 / 25;"), "ok", "true");
@@ -1047,7 +1047,7 @@ fn s9_ordered_by_fields() {
 fn s10_fields_a_value_has() {
     let src = "line:  \"  two words \";\nshout: line.trim.upper;         // \"TWO WORDS\"\nlow:   [4, 9].min;              // 4\n\
                words: (split: { text: line.trim, by: \" \" }).parts;            // [\"two\", \"words\"]\n\
-               label: (format: { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\n\
+               label: format[{ text: \"{} of {:?}\", with: [2, \"three\"] }];\n\
                maybe: Int32 | None;\n\
                names: [\"ann\", \"bo\", \"ann\"];\n\
                seen[name for name in names]: None;    // { self[\"ann\"]: None, self[\"bo\"]: None }\n";
@@ -1080,7 +1080,7 @@ fn s10_written_in_full() {
 fn s10_texts_with_holes() {
     let src = r#"n: 3; total: 12; w: 6;
 label: f"{n} of {total}";                                          // "3 of 12"
-same:  (format: { text: "{} of {}", with: [n, total] }).value;    // the same text
+same:  format[{ text: "{} of {}", with: [n, total] }];    // the same text
 cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]"
 "#;
     shows(src, "label", "\"3 of 12\"");
@@ -1154,7 +1154,7 @@ fn s10_a_map_with_known_fields() {
 #[ignore = "`wrap` is not in the library (book: limits/waiting-on-an-open-question.md): question 1 gave its `into` (`== Int32`), but its form as a member read or a rule (question 139, no `.value`) is not decided (TODO, \"wrap and saturate\")"]
 fn s10_wrap() {
     shows(
-        "sum32: (wrap: { n: 2000000000 + 2000000000, into: Int32 }).value;",
+        "sum32: wrap[{ n: 2000000000 + 2000000000, into: Int32 }];",
         "sum32",
         "-294967296",
     );
@@ -1235,8 +1235,8 @@ fn s10_values_by_key_in_order() {
     shows(BILL, "clash", "NotUnique");
     // the order is part of the value; `at` is a struct, which keeps none
     let other = format!("{ROWS}back: OrderedMap: {{ pairs: [[2, \"row 2\"], [1, \"row 1\"], [0, \"row 0\"]] }};\n");
-    shows(&format!("{other}v: (same: {{ a: rows, b: back }}).value;"), "v", "false");
-    shows(&format!("{other}v: (same: {{ a: rows.at, b: back.at }}).value;"), "v", "true");
+    shows(&format!("{other}v: same[{{ a: rows, b: back }}];"), "v", "false");
+    shows(&format!("{other}v: same[{{ a: rows.at, b: back.at }}];"), "v", "true");
     // a key `keys` is an entry of `at`
     let k = "m: OrderedMap: { pairs: [[\"keys\", 1]] };\n";
     shows(&format!("{k}v: m.at[\"keys\"] or 0;"), "v", "1");
@@ -1305,8 +1305,8 @@ fn s11_units_examples() {
         "{UNITS}\ntrip:  Kilometres: {{ amount: 12.5 }};\ntime:  Hours: {{ amount: 1 / 4 }};\n\
          extra: Metres: {{ amount: 500 }};\n\
          speed:  trip / time;\nlonger: trip + extra;\narea:   trip * trip;\ndouble: 2 * trip;\n\
-         metres: (convert: {{ from: trip, to: metre }}).value;\nfurther: trip > extra;\n\
-         near:   (close: {{ a: trip, b: metres,\n                   within: Metres: {{ amount: 1 }} }}).value;\n"
+         metres: convert[{{ from: trip, to: metre }}];\nfurther: trip > extra;\n\
+         near:   close[{{ a: trip, b: metres,\n                   within: Metres: {{ amount: 1 }} }}];\n"
     );
     shows(&src, "speed.amount", "50");
     shows(&src, "speed.unit.short_name", "\"km/h\"");
@@ -1386,10 +1386,10 @@ fn s13_what_is_left_of_pace() {
 /// Section 10's `rust:` example and what it says about the three tests of a text.
 #[test]
 fn s10_starts_with_ends_with_contains() {
-    let src = "rust:  (ends_with: { text: \"main.rs\", this: \".rs\" }).value;    // true\n\
+    let src = "rust:  \"main.rs\".ends_with[\".rs\"];    // true\n\
                same:  \"main.rs\" is r\".*\\.rs\";\n\
-               start: (starts_with: { text: \"main.rs\", this: \"\" }).value;\n\
-               has:   (contains: { text: \"main.rs\", this: \"n.r\" }).value;\n";
+               start: \"main.rs\".starts_with[\"\"];\n\
+               has:   \"main.rs\".contains[\"n.r\"];\n";
     holds(src, "rust");
     holds(src, "same");
     holds(src, "start");

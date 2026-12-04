@@ -395,7 +395,7 @@ fn a_quoted_name_is_the_plain_name_with_the_same_text() {
     let src = r#"row: { "data-row": "4", "title": "Home" };
 key: row."data-row";
 title: row.title;
-alike: (same: { a: row, b: { title: "Home", "data-row": "4" } }).value;
+alike: same[{ a: row, b: { title: "Home", "data-row": "4" } }];
 "#;
     shows(src, "key", r#""4""#);
     shows(src, "title", r#""Home""#);
