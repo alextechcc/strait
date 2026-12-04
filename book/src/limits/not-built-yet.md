@@ -20,6 +20,15 @@ What Rust does not see is left out of the Rust items.
   trait with one method per kind (no `Vec`), and a library's runtime declared as a `Host`
   (`browser: Host: { rust: …, things: …, events: …, commands: … }`) whose trait the
   generator implements. Being built separately.
+- **The outside world in Rust, and a few of its edges** ([The outside
+  world](../state/the-outside-world.md)): the generator writes the `App` of a program that reads
+  a file's lines (`FileLines`), not yet one that folds a file's text (`FileText`), holds a file
+  open (`OpenFile`) or watches a variable (`EnvWatch`). A text folded from `state` in an
+  `f"…"` (`c: Chunk => f"{state.shown}{c.text}"`) does not build in a program's own handler
+  (the hole is read without what the arm knows, that `state` is there); `FileText` keeps the
+  whole text. A held value that comes back at the same place is the same value and does not
+  ask again (key its id by what brings it back, `id[k]`). The optimizer does not yet drop a
+  subscription whose events nothing reads.
 - **Rates on the evaluator: `quiet`** ([Sending: `send`](../state/senders.md)): a handler
   with `quiet` written sends no `TickRequest` to the clock on the evaluator's runtime yet,
   so it never takes its step; `at_most` and `in_groups_of` run.

@@ -1781,11 +1781,13 @@ fn the_state_chapter_runs() {
     assert!(a.handle("OnClick: { to: clicks }").is_err());
     handle(&mut a, "OnClick: { to: counter }");
     assert_eq!(a.show("counter.count").unwrap(), "1");
-    // sending: the viewer's `Read` and its reply; the router
+    // sending: the viewer's request to `files` and the file's answers; the router
     let (mut a, _) = start(&["state/senders.md"]);
     let out = a.handle("Load: { to: viewer, path: \"a.txt\" }").unwrap();
-    assert_eq!(out.iter().map(|s| s.to_string()).collect::<Vec<_>>(), vec!["Read: { to: files, path: \"a.txt\" }"]);
-    a.reply(&out[0], "ReadCompleted: { request, contents: \"hi\" }").unwrap();
+    assert_eq!(out.iter().map(|s| s.to_string()).collect::<Vec<_>>(), vec!["ReadFile: { to: files, path: \"a.txt\" }"]);
+    for answer in ["Opened: { size: 2 }", "Chunk: { text: \"hi\" }", "Ended"] {
+        a.reply(&out[0], answer).unwrap();
+    }
     assert_eq!(a.show("viewer.shown").unwrap(), "\"hi\"");
     assert_eq!(handle(&mut a, "Alarm: { to: incoming, level: 3 }"), vec!["Alarm: { to: pager, level: 3 }"]);
     handle(&mut a, "Reading: { to: incoming, room: hall, value: 21 }");
@@ -1829,9 +1831,30 @@ fn the_state_chapter_runs() {
     assert_eq!(handle(&mut a, "Temperature: { to: hall, celsius: 35 }"), vec!["TooHot: { to: pager }"]);
     assert!(handle(&mut a, "SetTarget: { to: hall, celsius: 22 }").is_empty());
     assert_eq!(handle(&mut a, "Temperature: { to: hall, celsius: 20 }"), vec!["Cooled: { to: pager }"]);
-    // the outside world: a timer while the door is open, a client
+    // the outside world: what the values ask as they are made, a timer while the door is
+    // open, a client
     let (mut a, first) = start(&["state/machines.md", "state/the-outside-world.md"]);
-    assert_eq!(first, vec!["StopTimer: { to: clock }"]);
+    assert_eq!(
+        first,
+        vec![
+            "ReadFile: { to: files, path: \"settings.toml\" }",
+            "ReadLines: { to: files, path: \"app.log\" }",
+            "OpenRequest: { to: files, path: \"out.log\", mode: Append }",
+            "WatchEnv: { to: env, name: \"HOME\" }",
+            "StopTimer: { to: clock }",
+        ]
+    );
+    let read = a.handle("Show: { to: viewer, value: \"a.txt\" }").unwrap();
+    for answer in ["Opened: { size: 3 }", "Chunk: { text: \"abc\" }", "Ended"] {
+        a.reply(&read[0], answer).unwrap();
+    }
+    assert_eq!(a.show("viewer.shown").unwrap(), "\"abc\"");
+    // the watch while `switch` is on: asked as it appears, closed as it goes
+    let on = a.handle("Toggle: { to: switch }").unwrap();
+    assert_eq!(on.iter().map(|s| s.to_string()).collect::<Vec<_>>(), vec!["WatchEnv: { to: env, name: \"HOME\" }"]);
+    a.reply(&on[0], "Found: { value: \"/root\" }").unwrap();
+    assert_eq!(a.show("panel.home.value").unwrap(), "\"/root\"");
+    assert_eq!(handle(&mut a, "Toggle: { to: switch }"), vec!["Close: { to: env }"]);
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
     assert!(handle(&mut a, "Tick: { to: timer }").is_empty());
     assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StopTimer: { to: clock }"]);

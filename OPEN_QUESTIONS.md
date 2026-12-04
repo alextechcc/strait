@@ -8725,7 +8725,7 @@ nothing lists them a second time; a bare name in an event `match` that names no 
 error. Question 136 C, (b): an event sent with no `to` goes out to Rust (one method per kind),
 as today; `TooHot: { to: pager }` goes to the pager.
 
-## 140. The outside world: a request out, a stream of events back (raised and decided by the designer, 2026-12-02)
+## 140. The outside world: a request out, a stream of events back (raised and decided by the designer, 2026-12-02; built 2026-12-04, branch `outside-world`, see 163)
 
 **Decided** ("Shouldn't all files arrive the same way, as a stream, and an init or a failure
 event, or a state machine or something" / "Ya we should do that"): every interaction with the
@@ -8759,7 +8759,17 @@ or `Missing`; `args.get` answers with the arguments. No snapshot rule, no free m
 the world; the language says exactly what the world does (the environment can change while the
 program runs, as `setenv` makes it).
 
-## 141. When is the program subscribed to a changing part of the world? (raised and decided by the designer, 2026-12-02)
+**Built** (branch `outside-world`, 2026-12-04). `events.graph`, "the outside world": `files`
+(`read`, `read_lines`, `write`), `env` (`get`) and `args` (`get`) are values outside the program
+with rules for their requests; the answers are the library's kinds; `FileText`, `FileLines`
+and `OpenFile` are folds and a held file written in the language. The host's side is
+`graph_compiler::book::world` (`World::answer`), used by `cargo graph run` (real files beside the
+program, the terminal's environment, the arguments after the file) and a notebook's page (its
+tabs only; it writes nothing and has no environment). The Rust of `FileLines` is generated
+(target `events/lines.rs`, agreeing with the evaluator). The names chosen, and what is left:
+question 163; TODO, "The outside world".
+
+## 141. When is the program subscribed to a changing part of the world? (raised and decided by the designer, 2026-12-02; built 2026-12-04, branch `outside-world`, see 163)
 
 **What it is.** Under question 140 nothing from outside arrives unless asked for. A one-shot
 request (`env.get`, `files.read`) gives its answer and ends. Wanting the changes of something
@@ -8789,6 +8799,12 @@ panel: match settings_open {
 - Elm recomputes `subscriptions : Model -> Sub Msg` and diffs them; React subscribes in an
   effect and unsubscribes on unmount; reflex's `widgetHold` tears a replaced widget's
   subscriptions down. This is the same, with the program's structure deciding.
+
+**Built** (branch `outside-world`, 2026-12-04): `EnvWatch` subscribes at its first look
+(`WatchEnv`) and writes `closing: Close: { to: env }`, which the runtime sends from it when a walk
+of the program no longer reaches it (`events.rs`, `Stepping::closing`); `OpenFile` the same for
+a file. How the closing is said, and a value that comes back at the same place: question 163,
+B and C. The optimizer's dropping of a subscription nobody reads is not built.
 
 ## 142. What tells two watches apart: can an arm test a change's `watched`? (raised 2026-12-02 on branch `events-cleanup`; recommendation (a) taken by the coordinator's brief; not built yet, see the end)
 
@@ -10227,3 +10243,73 @@ UserProfile: Span: { db: {}, user_id: Str, user: db[user_id] or Missing, … };
 **Recommendation.** (a) for now: it keeps the reactive page and its Rust as they were, and
 reads the same as any key with no entry. (b) or (c) once a set of maps is told apart from a
 rule (TODO, "Build 159, phase 2").
+
+## 163. The outside world as built: the names, how a held value is let go, and a value that comes back (raised building 140 and 141 on branch `outside-world`, 2026-12-04; recommendations taken, for the designer to confirm)
+
+**What it is.** Questions 140 and 141 decided that the outside world is asked, never read: a
+value sends a request to a value outside the program (`files`, `env`, `args`, `clock`) and the
+answers come back to it as events; a value that holds something open (a file written to, a
+watched variable) is a value with an identity, opened when it is made and closed when it stops
+being part of the program. Building it (`events.graph`, "the outside world"; the hosts' side,
+`graph_compiler::book::world`) needed four choices the decisions do not make.
+
+```graph
+settings: FileText: { id, path: "settings.toml" };       // asks at its first look
+log:      FileLines: { id, path: "app.log" };            // `log.count` keeps no line
+out:      OpenFile: { id, path: "out.log", mode: Append };
+home:     EnvWatch: { id, name: "HOME" };
+Note:     { id, text: Str };
+writer:   EventHandler: { id, send: match event { n: Note => Write: { to: out, text: n.text }, _ => None } };
+panel:    match switch.on { true => { home: EnvWatch: { id: id[switch.events.len], name: "X" } }, false => None };
+```
+
+**A. The names.** 140 wrote the protocol's events (`Opened`, `Chunk`, `Line`, `Ended`,
+`Failed`, `Written`, `Found`) and its members (`files.read`, `files.write`, `env.get`,
+`args.get`); the rest was named while building, each for what it is:
+
+| Decided | Built |
+| --- | --- |
+| `sends: files.read[{ path }]` | `send: files.read[{ path }]`: `send` is the handler's field (`sends` would be a field nothing reads); the member is a rule of `files`, giving `ReadFile: { to: files, path }` |
+| `Chunk: { text }` (or `Line: { text }`) | both, by two requests: `files.read` answers `Chunk`s, `files.read_lines` (`ReadLines`) a `Line` each, read one at a time by the host, so a count over lines is a loop in constant memory |
+| `Failed: { reason: NotFound \| Denied \| … }` | `Failed: { reason: NotFound \| Denied \| Missing \| IoError, message: Str }`: the reasons are plain ids (an `enum` in Rust); `message` is what the system said, for a person (`""` when nothing) |
+| `env.get` answers `Found: { value }` or `Missing` | `Failed: { reason: Missing }`: an event is a struct with the id of its kind, and the prelude's `Missing` is a bare id; a fold's value is `Missing` itself (`EnvWatch`'s `value`) |
+| `args.get` answers with the arguments | `Arguments: { list: [Str; _] }` |
+| the folds `whole_text`, `lines` | `FileText` (`text`, `status`, `reason`) and `FileLines` (`lines`, newest first as `events` is; `count`; `status`; `reason`); `status` is `Waiting`, then `Loaded` or `Missing` |
+| `OpenFile: { path, mode: Append }`, `Write: { text, to: log }`, `Close: { to: log }` | as decided; it opens with `OpenRequest: { to: files, path, mode }`; modes `Append` and `Replace` |
+| `EnvWatch: { name }` | as decided; it subscribes with `WatchEnv: { to: env, name }` |
+
+`html.graph`'s SVG element `Line` became `SvgLine` (as `SvgPath`, `SvgText` were, question 154):
+a program that includes the HTML library would otherwise hide the file's `Line`.
+
+**B. How a held value is let go.** The decisions say the runtime closes a held value when it
+stops being part of the program. Something must say *what* closing it sends.
+
+- (a) **The value writes it**: `closing: Close: { to: files }`, a field of `OpenFile` and
+  `EnvWatch` in the library. The runtime works it out each time the value looks, and when a
+  walk of the program no longer reaches the value, sends what it was, from the value. Opening
+  is the value's first look (`Init => OpenRequest: { … }`), so both ends are written in the
+  language and the host carries out ordinary requests.
+- (b) **The runtime tells the host a value is gone** (one event of the runtime's own for every
+  handler gone), and the host lets go of what it holds for it. Nothing is written, but every
+  row deleted sends it, and the host must know what each kind held.
+- (c) **A last step**: a handler gone takes one more step with an event of the library's
+  (`Gone`), as `Init` is its first, and its `send` says what to send. Symmetric with `Init`,
+  but the step is worked out for a value no longer in the program.
+
+React's effect returns its cleanup beside its setup (a); Rust's `Drop` is the type's own (a);
+Elm diffs the subscriptions (b, the runtime knows each kind). **Recommendation: (a)**: built.
+
+**C. A value that comes back at the same place.** 141 says appearing again makes a new
+subscription. A value's identity today is its path (`panel → home`), and a value that comes
+back at the same path is the same value: its input still holds what it took, so it takes no new
+first look and asks for nothing. Options: (a) wait for question 136 (identity by path), and
+meanwhile key the id by what brings it back (`id[switch.events.len]`, as in the example): a new
+id is a new value, which subscribes; (b) the runtime empties the input of a value gone, so that
+it comes back with nothing taken (every value gone forgets, rows included). **Recommendation:
+(a)**: built that way; the book says how.
+
+**D. Who hears a held file's answers.** `Write: { to: out }` goes into `out`, which sends it on to
+`files`; the answers (`Written`, `Failed`) come back to `out`, the value that sent the request
+on (its `written`, `open` and `reason`), not to the value that wrote. An event carries no
+`from` a program can read, so the writer cannot be answered without one. **Recommendation:**
+keep it; a writer reads `out.written` or `out.reason`.

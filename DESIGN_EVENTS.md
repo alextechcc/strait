@@ -110,12 +110,18 @@ Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..
 ```
 
 ```graph
-// ---- the outside world: values that live outside the program
-files:   Entity: { id };    // Read, Write
+// ---- the outside world: values that live outside the program, asked, never read
+// (OPEN_QUESTIONS 140, 141, 163; book, "The outside world")
+files:   Entity: { id, read[…], read_lines[…], write[…] };  // ReadFile, ReadLines, WriteFile; OpenFile
+env:     Entity: { id, get[…] };                          // EnvGet; EnvWatch
+args:    Entity: { id, get };                             // ArgsGet
 clock:   Entity: { id };    // StartTimer, StopTimer, After; Ticks go back to whoever asked
 Tick:    { id };
 TickRequest:   { id, ms: Int64 }; // one Tick, ms from now; a new TickRequest from the same sender replaces it
 browser: Entity: { id };    // Patch: the page's commands
+// the answers: Opened, Chunk, Line, Ended, Written, Found, Arguments, Failed: { reason, message };
+// the folds FileText, FileLines; held while part of the program, let go by their `closing`:
+// OpenFile, EnvWatch
 ```
 
 The page library (`html.graph`) adds `BrowserPage` (section 6), the topic `connected` with its
