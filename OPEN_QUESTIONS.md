@@ -9780,14 +9780,14 @@ when no library file, program or book page writes the old form (the library stil
 156's "not migrated"), so that the warning is never one the library itself gives.
 **Taken** (as the brief says); not built yet (TODO).
 
-## 158. Printing as operator tables, not fields of the value (raised by the designer, 2026-12-03; decided)
+## 158. Printing as operator tables, not fields of the value (raised by the designer, 2026-12-03; open: proposed by the coordinator, not yet decided)
 
 *What it is.* `repr`, `display` and `suffix` are fields a type writes on its own values
 (`Vec2: { x, y, repr: f"({x}, {y})" }`), so walking a value lists them and equality and printing
 filter them by the prelude's `notation` list. The operators moved to tables (139 C); printing
 did not. The designer, on `for [k, v] in v` listing `repr`: "that's the one that bothers me".
 
-**Decided:** printing follows the operators into tables keyed by the value's set:
+**Proposed (not decided; the designer said only that `repr` in a walk bothers them):** printing follows the operators into tables keyed by the value's set:
 `operators.repr[v: Vec2]: f"({v.x}, {v.y})";`, `operators.display[m: Money]: …;`,
 `operators.suffix[…]`. A value's walk is then only its data; the `notation` list goes; several
 libraries may add rules for one set, which meet as any statements do; in Rust they are
