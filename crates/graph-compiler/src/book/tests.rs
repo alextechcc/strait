@@ -710,3 +710,37 @@ fn or_pays_nothing_for_a_right_side_it_does_not_read() {
     assert_eq!(v, "0");
     assert!(failed > down_steps / 2, "None or x: {failed} steps; x: {down_steps}");
 }
+
+mod slow {
+    /// What a statement costs `parse.graph` does not grow with what is before it in the file:
+    /// read after the whole of `prelude/lists.graph`, the rules `inserted` and `inserted_by`
+    /// cost about what they cost alone. (A collection that forgot a lexer's `cs` made each read
+    /// of a forgotten step work its `cs` out again from the start of the text: 0.23 M steps
+    /// alone, 18 M more after the file, `collect.rs`, `plain_data`.)
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_statements_cost_does_not_grow_with_what_is_before_it() {
+        let lists = crate::book::library::LIBRARY_FILES
+            .iter()
+            .find(|(p, _)| *p == "prelude/lists.graph")
+            .map(|(_, t)| *t)
+            .expect("prelude/lists.graph");
+        let from = lists.find("/// The sorted list `into` with `x` put in").expect("`inserted`");
+        let to = lists.find("// The store of every list").expect("after `inserted_by`");
+        let rules = &lists[from..to];
+        let steps = |text: &str| {
+            let src = format!("n_: (parse: {{ text: {text:?}, path: \"x.graph\" }}).statements.len;\n");
+            let (shown, steps) = super::show_and_steps(&src, "n_");
+            assert!(!shown.starts_with("error"), "{shown}");
+            steps
+        };
+        let alone = steps(rules);
+        let file = steps(lists);
+        let after = steps(&format!("{lists}\n{rules}"));
+        let added = after.saturating_sub(file);
+        assert!(
+            added < 3 * alone,
+            "after the file the rules cost {added} steps more, alone {alone}: a statement's cost grows with what is before it"
+        );
+    }
+}

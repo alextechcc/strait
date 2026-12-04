@@ -398,13 +398,42 @@ fn forget_some(gone: Vec<Rc<StructV>>) {
             continue;
         }
         sv.forgotten.set(true);
-        taken.push((std::mem::take(&mut *memo), state.take(), twin.take()));
+        // (a field whose value is plain data, texts and numbers and lists of them, holds no
+        // struct and no scope, so no cycle: it is kept, and a struct read again after being
+        // forgotten does not work it out again from scopes that were forgotten too, a lexer's
+        // `cs` back to the start of its text)
+        let mut dropped = Vec::new();
+        memo.retain(|_, s| {
+            if matches!(s, Slot::Done(v) if plain_data(v)) {
+                true
+            } else {
+                dropped.push(std::mem::replace(s, Slot::Busy));
+                false
+            }
+        });
+        taken.push((dropped, state.take(), twin.take()));
         sv.keyed.set(false);
     }
     drop(taken);
     let mut gone = gone;
     while let Some(sv) = gone.pop() {
         drop(sv);
+    }
+}
+
+/// Whether `v` is data that holds no struct and no scope: a value of one piece, a number set,
+/// the chars of a text or a range, or a list of values of one piece.
+fn plain_data(v: &V) -> bool {
+    let one = |x: &V| matches!(x, V::Val(_) | V::Num(_));
+    match v {
+        V::Val(_) | V::Num(_) | V::Never => true,
+        V::List(l) => l.items.iter().all(one) && l.tail.as_ref().is_none_or(|t| one(t)),
+        V::Gen(g, _) => match &g.kind {
+            GenKind::Chars(_) | GenKind::Count { .. } => true,
+            GenKind::Of { list } => list.items.iter().all(one) && list.tail.as_ref().is_none_or(|t| one(t)),
+            GenKind::For { .. } => false,
+        },
+        _ => false,
     }
 }
 
