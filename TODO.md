@@ -13,9 +13,8 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **Build 159, phase 1 (entries and fields)** — branch `entries`: brackets and `for` read
   entries, `self[…]` writes them, `fields` (core-provided), `get` goes, `Map` set, 155 (b).
   Phase 2 (lists as entries at `0..len`, Cons/Empty go) queued after it.
-- **Capitalized elements and `event:` declarations (154)** — branch `caps-events`.
 - **Lint cost after components; evaluator memory** — branch `eval-memory`.
-- Merged: `components`, `no-value`, `inputs-oom` (6ce3990b); tiers running, then deploy.
+- Merged: `caps-events` (154, 07534f0e); tiers running, then deploy. Deployed 37e8bcf (no-value, inputs-oom).
 
 ### Queued (in this order)
 - **Build 159, phase 2:** lists as `{ len, self[i: Nat: < len]: _, first, rest: self[1..] }`;
@@ -66,6 +65,11 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   No silent absence; `or` over `Failure` (147). No field named `of`. No new `.value`.
 
 ### Left over (known gaps, no branch yet)
+- **`kept_agrees`' todos example lost its `page.inner.html` check** (154): compiled again it gives
+  `E-UNSUPPORTED` (the keyed list's `format` is a set of lists) once a row's `events` come from what
+  it takes; the same gap is ignored in `events_agree::page`.
+- **`hovercard.mjs`: two phone checks of a tap on `hall` fail** (seen after 154; not checked against
+  the base).
 - Errors in the library name a line of the joined text, not the file.
 - `x["3"]` read as the number 3 by a rule over numbers; `[-2, 3].counts` does not build.
 - The old built-in `trim`, `int`, `f64` beside the written `trimmed`, `number`.
