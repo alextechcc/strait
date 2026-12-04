@@ -19,7 +19,7 @@
 //!
 //! The rule is kept as a piece of the struct (`Piece::Rule`): nothing is walked.
 
-use super::eval::{err, Ev, R};
+use super::eval::{err, unsupported, Ev, R};
 use super::val::*;
 use crate::value::Value;
 use graph_syntax::book as ast;
@@ -471,6 +471,11 @@ impl Ev {
 
     /// What the rules of `sv` say its member at `key` is (`member_by_rules`).
     fn rules_at(&mut self, sv: &Rc<StructV>, key: &V, span: Span) -> R<V> {
+        // a key that has no value reads no member: none either (a key with an empty field,
+        // `inserted[{ x, into: never }]`, is empty)
+        if key.is_never() {
+            return Ok(V::Never);
+        }
         let none = self.none_value();
         let mut acc: Option<V> = None;
         let mut some_not = false;
@@ -532,6 +537,25 @@ impl Ev {
     /// program runs. A rule that reads its own members again at such keys (`fib[n - 1]` with
     /// `n` from Rust) is a `fn` that recurses (`rule_reads_itself`).
     pub(crate) fn rule_at_key(&mut self, r: &Rc<RuleV>, key: V, sv: &Rc<StructV>, span: Span) -> R<V> {
+        // read again while the set its members are in is being found (`rule_set_by_rounds`):
+        // what has been found so far
+        if !matches!(key, V::Val(_)) {
+            let id = Rc::as_ptr(r) as usize;
+            if let Some(i) = self.rule_frames.iter().rposition(|f| f.0 == id) {
+                self.rule_frames[i].2 = true;
+                let so_far = self.rule_frames[i].1.clone();
+                return self.built_so_far(so_far);
+            }
+            // while the set a field of a list given later is in is being found (`residual.rs`,
+            // `list_field_set`), a rule it reads at keys given later that reads itself there
+            // (`inserted`, of `sorted`) is found the same way: its members' set from what it
+            // writes
+            let finding = !self.rule_frames.is_empty()
+                || self.list_field_frames.iter().any(|f| matches!(f.stand_in, super::residual::StandIn::SoFar(_)));
+            if finding && !list_key(&key) && !self.known(&key) {
+                return self.rule_set_by_rounds(r, key, sv, span);
+            }
+        }
         // (one value: a list is one when it is made of values)
         if matches!(key, V::Val(_)) || list_key(&key) {
             return self.rule_at_kept(r, key, Some(sv), span);
@@ -571,6 +595,7 @@ impl Ev {
             let first = self.rule_sets_open[i].1.clone();
             return self.rule_reads_itself(r, key, &first, sv, span);
         }
+
         // a rule over lists that reads itself at its key's rest, read at a set of lists (a
         // topic before it is given, a list Rust gives): its member is in the set it says, as
         // the step of the `fn` it is in Rust, never its first step written out. (Written out,
@@ -611,6 +636,52 @@ impl Ev {
             return self.view(t, declared);
         }
         Ok(v)
+    }
+
+    /// The member of `r` at `key`, a key given later, while a set is being found: what the
+    /// rule writes worked out with its reads of itself standing for what has been found so
+    /// far, from nothing, until nothing new is found (a list of more and more members taken
+    /// as every list of them). One that does not read itself is what it writes.
+    fn rule_set_by_rounds(&mut self, r: &Rc<RuleV>, key: V, sv: &Rc<StructV>, span: Span) -> R<V> {
+        const ROUNDS: usize = 12;
+        let id = Rc::as_ptr(r) as usize;
+        let set = match &key {
+            V::Res(_, s) => (**s).clone(),
+            other => other.clone(),
+        };
+        let mut so_far = V::Never;
+        for round in 0..ROUNDS {
+            self.rule_frames.push((id, so_far.clone(), false));
+            self.rule_sets_open.push((r.clone(), set.clone()));
+            let v = self.forgetting_after(|ev| ev.rule_at(r, key.clone(), Some(sv)));
+            self.rule_sets_open.pop();
+            let (_, _, again) = self.rule_frames.pop().expect("pushed above");
+            let v = v?;
+            if !again {
+                return Ok(v);
+            }
+            let got = self.plain_set(v);
+            if self.includes(&got, &so_far)? {
+                return self.built_so_far(so_far);
+            }
+            let mut next = V::union(vec![so_far.clone(), got]);
+            if round >= 1 && self.set_text(&next, 0) == self.set_text(&so_far, 0) {
+                return self.built_so_far(so_far);
+            }
+            if round >= 1 {
+                next = self.widened_lists(next, None, &[])?;
+                // (nothing new once taken as every list of those members)
+                if self.includes(&next, &so_far)? {
+                    return self.built_so_far(next);
+                }
+            }
+            so_far = next;
+        }
+        // nothing settled: the set it says
+        let declared = self.rule_declared(r, sv, span)?;
+        let d = self.to_desc(&declared);
+        let t = self.fresh_sym(d);
+        self.view(t, declared)
     }
 
     /// Whether each field of the struct `s` is one value at its top: a value, or a struct or a
@@ -881,6 +952,50 @@ impl Ev {
     /// definition names (`RuleV::whole`, whose members depend on the struct read), and
     /// anything in a run on events (`vol_on`, `ins`), whose rounds keep what each read.
     pub(crate) fn rule_at_kept(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>, span: Span) -> R<V> {
+        // a member of a list given later read again, at the same key, of a part of that list
+        // (`count[x]`'s `rest.count[x]`): it would be worked out over each shorter part, as
+        // many as the list may have members; as the program runs, not built yet
+        // (the list: the struct the rule is read from, or the one around its braces)
+        let list_of = |sv: &StructV| {
+            sv.pieces.iter().find_map(|p| match p {
+                Piece::Given { name, val: V::Res(t, _) } if name.as_str() == "self" => Some(*t),
+                _ => None,
+            })
+        };
+        let on_list = match (&key, this) {
+            (V::Val(_), Some(sv)) => list_of(sv).or_else(|| {
+                let mut cur = Some(r.env.clone());
+                while let Some(e) = cur {
+                    if let Frame::Struct { this, .. } = &e.frame {
+                        if let Some(t) = list_of(this) {
+                            return Some(t);
+                        }
+                    }
+                    cur = e.parent.clone();
+                }
+                None
+            }),
+            _ => None,
+        };
+        if let (Some(t), V::Val(k)) = (on_list, &key) {
+            let rk = r.key.get() as *const ast::Pattern as usize;
+            let again = self.list_rule_reads.iter().any(|(p, t0, k0)| *p == rk && k0 == k && self.term_is_tail_of(t, *t0));
+            if again {
+                let name = r.owner.clone().unwrap_or_else(|| "this member".into());
+                return unsupported(
+                    span,
+                    &format!("a member of `{name}` of a list given later that reads itself at the list's rest with the same key, worked out as the program runs"),
+                );
+            }
+            self.list_rule_reads.push((rk, t, k.clone()));
+            let v = self.rule_at_kept_plain(r, key, this, span);
+            self.list_rule_reads.pop();
+            return v;
+        }
+        self.rule_at_kept_plain(r, key, this, span)
+    }
+
+    fn rule_at_kept_plain(&mut self, r: &Rc<RuleV>, key: V, this: Option<&Rc<StructV>>, span: Span) -> R<V> {
         if list_key(&key) {
             return self.rule_at_list(r, key, this, span);
         }

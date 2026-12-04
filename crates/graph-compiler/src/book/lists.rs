@@ -769,7 +769,39 @@ impl Ev {
         let b = self.settle_list(b)?;
         let V::Res(t, set) = &b else { return Ok(None) };
         let Some(member) = self.res_member_set(set) else { return Ok(None) };
-        let t = *t;
+        let mut t = *t;
+        // a part to the end of a part to the end is one part of the list it is a part of:
+        // `xs[a..][k..]` is `xs[a + k..]` for every list (the rest of a list's own `rest`, the
+        // part after the first member a list pattern took off (`[x, ..rest]`), is the part
+        // from 2), so a rule over lists reading itself at `rest.rest` reads two keys back
+        let mut shifted = None;
+        if let (Some(V::Val(Value::Num(k))), None) = (from, to) {
+            if k.is_integer() && !num_traits::Signed::is_negative(&**k) {
+                let mut base = t;
+                while let Term::Cast(x) = self.cx.terms[base as usize] {
+                    base = x;
+                }
+                let before = match &self.cx.terms[base as usize] {
+                    Term::Field(y, Value::Kw(f)) if &**f == "rest" => Some((*y, crate::value::rat(1))),
+                    Term::Prim(Op::List(crate::value::ListOp::Slice), a) if a.len() == 3 => {
+                        let to_end = matches!(&self.cx.terms[a[2] as usize], Term::Prim(Op::Len, l) if l.len() == 1 && l[0] == a[0]);
+                        match &self.cx.terms[a[1] as usize] {
+                            Term::Const(Value::Num(c)) if to_end && c.is_integer() => Some((a[0], (**c).clone())),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some((y, c)) = before {
+                    t = y;
+                    shifted = Some(V::Val(Value::Num(Rc::new(c + &**k))));
+                }
+            }
+        }
+        let from = match &shifted {
+            Some(f) => Some(f),
+            None => from,
+        };
         let len = self.cx.len_term(t);
         let ld = self.cx.term_desc[len as usize].clone();
         let d = self.cx.d_bool.clone();
@@ -1089,12 +1121,25 @@ impl Ev {
             }
         };
         let at = self.cx.const_term(Value::Num(std::rc::Rc::new(a.clone())));
-        let md = crate::value::range(Some(a.clone()), Some(hi), true);
+        let md = crate::value::range(Some(a.clone()), Some(hi.clone()), true);
         let d = Rc::new(Desc::VecT(vec![], Some(md.clone())));
         let t = self
             .cx
             .term(Term::Prim(Op::List(ListOp::Range), vec![at, z]), d);
-        self.res_list(t, V::Ty(md))
+        let made = self.res_list(t, V::Ty(md))?;
+        // as many members as from `from` up to `to` (`0..xs.len` of `xs: [Int32; <= 4]` has at
+        // most 4): said where it is less than every list may have
+        let lo = match &*zd {
+            Desc::Range { lo: Some(l), .. } => (l.clone() - a.clone()).max(rat(0)),
+            _ => rat(0),
+        };
+        let most = (hi.clone() + rat(1) - a.clone()).max(rat(0));
+        if most >= crate::value::pow2(63) - rat(1) {
+            return Ok(made);
+        }
+        let V::Res(_, every) = &made else { return Ok(made) };
+        let len = self.len_set(V::Ty(crate::value::range(Some(lo), Some(most), true)));
+        Ok(V::Res(t, Rc::new(V::Inter(Rc::new(vec![(**every).clone(), len])))))
     }
 
     /// `in xs`: every member of the list (section 8). A set is never listed out: it is the
@@ -1292,13 +1337,17 @@ impl Ev {
     pub fn meet_listset_shape(&mut self, s: &V, shape: &ListV, span: Span) -> R<Option<V>> {
         let ls = match s {
             V::ListSet(ls) => ls.clone(),
-            V::Inter(ps) => match ps.iter().find_map(|p| match p {
-                V::ListSet(ls) => Some(ls.clone()),
-                _ => None,
-            }) {
-                Some(ls) => ls,
-                None => return Ok(None),
-            },
+            // (of several, one that says its members)
+            V::Inter(ps) => {
+                let all: Vec<Rc<ListSetV>> = ps.iter().filter_map(|p| match p {
+                    V::ListSet(ls) => Some(ls.clone()),
+                    _ => None,
+                }).collect();
+                match all.iter().find(|ls| !matches!(ls.member, V::Any)).or(all.first()) {
+                    Some(ls) => ls.clone(),
+                    None => return Ok(None),
+                }
+            }
             _ => return Ok(None),
         };
         let mut items = Vec::new();

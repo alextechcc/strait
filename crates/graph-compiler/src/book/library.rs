@@ -419,6 +419,10 @@ impl Ev {
                 }) else {
                     return Ok(None);
                 };
+                // (a list given later: the length it arrives with)
+                if matches!(list, V::Res(..)) {
+                    return self.get_field(list, "len", span).map(Some);
+                }
                 if self.list_ends(&list)? == Some(false) {
                     return Ok(Some(V::Never));
                 }
@@ -1133,12 +1137,15 @@ impl Ev {
     /// `len`, and itself as `self`, whose entries are its members), and the written statements
     /// of the other fields. Kept per list value.
     pub fn list_written_view(&mut self, v: &V, span: Span) -> R<Option<Rc<StructV>>> {
+        // (a list given later is seen afresh at each read: its term may be one of a
+        // template since dropped)
         let key = match v {
-            V::List(l) => (Rc::as_ptr(l) as usize, 0usize),
-            V::Gen(g, off) => (Rc::as_ptr(g) as usize, *off),
+            V::List(l) => Some((Rc::as_ptr(l) as usize, 0usize)),
+            V::Gen(g, off) => Some((Rc::as_ptr(g) as usize, *off)),
+            V::Res(..) => None,
             _ => return Ok(None),
         };
-        if let Some((held, sv)) = self.list_views.get(&key) {
+        if let Some((held, sv)) = key.and_then(|k| self.list_views.get(&k)) {
             if held.alive() {
                 return Ok(Some(sv.clone()));
             }
@@ -1175,6 +1182,7 @@ impl Ev {
             }
         }
         let sv = StructV::new(pieces, None, &self.made);
+        let Some(key) = key else { return Ok(Some(sv)) };
         self.list_views.insert(key, (Weakly::of(v), sv.clone()));
         let mut mark = self.cache_marks[1];
         prune_dead(&mut self.list_views, |(k, _)| k.alive(), &mut mark);

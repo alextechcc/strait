@@ -329,6 +329,36 @@ impl Cx {
         l
     }
 
+    /// The exact number a cast of an exact number views (`Cast(x)`, the same number in a
+    /// narrower set), through casts of casts.
+    fn exact_cast(&self, t: TermId) -> Option<TermId> {
+        let mut x = t;
+        while let Term::Cast(y) = &self.terms[x as usize] {
+            if !self.is_exact(*y) {
+                break;
+            }
+            x = *y;
+        }
+        (x != t).then_some(x)
+    }
+
+    /// `l` with each cast of an exact number (`exact_cast`) read as that number, when it
+    /// has one.
+    fn uncast_lin(&self, l: &Lin) -> Option<Lin> {
+        if !l.0.keys().any(|t| self.exact_cast(*t).is_some()) {
+            return None;
+        }
+        let mut plain: Lin = (BTreeMap::new(), l.1.clone());
+        for (t, c) in &l.0 {
+            let one: Lin = match self.exact_cast(*t) {
+                Some(x) => self.lin(x),
+                None => ([(*t, rat(1))].into_iter().collect(), Rat::zero()),
+            };
+            plain = lin_add(&plain, &one, c);
+        }
+        Some(plain)
+    }
+
     fn lin_uncached(&self, t: TermId) -> Lin {
         match &self.terms[t as usize] {
             Term::Const(Value::Num(r)) => (BTreeMap::new(), num_rational::BigRational::clone(&r.clone())),
@@ -731,23 +761,38 @@ impl Cx {
                 if self.is_exact(a[0]) && self.is_exact(a[1]) =>
             {
                 let d = lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1));
-                let nd = lin_add(&(BTreeMap::new(), Rat::zero()), &d, &rat(-1));
-                match (op, truth) {
-                    (Op::Lt, true) => self.add_bound(&d, true, global),
-                    (Op::Lt, false) => self.add_bound(&nd, false, global),
-                    (Op::Le, true) => self.add_bound(&d, false, global),
-                    (Op::Le, false) => self.add_bound(&nd, true, global),
-                    (_, true) => {
-                        self.add_bound(&d, false, global);
-                        self.add_bound(&nd, false, global);
-                        self.push_fact(Fact::Same(a[0], a[1]), global);
-                    }
-                    (_, false) => {
-                        if let Some((x, y, k)) = Self::diff_form(&d) {
-                            self.push_fact(Fact::Apart(x, y, -k), global);
+                // (and of the numbers its casts view, the same numbers: what `match xs.len { 0
+                // => …, _ => … }` learns of a cast of `xs.len` holds of `xs.len` itself)
+                let plain = self.uncast_lin(&d);
+                for (i, d) in std::iter::once(d).chain(plain).enumerate() {
+                    let nd = lin_add(&(BTreeMap::new(), Rat::zero()), &d, &rat(-1));
+                    match (op, truth) {
+                        (Op::Lt, true) => self.add_bound(&d, true, global),
+                        (Op::Lt, false) => self.add_bound(&nd, false, global),
+                        (Op::Le, true) => self.add_bound(&d, false, global),
+                        (Op::Le, false) => self.add_bound(&nd, true, global),
+                        (_, true) => {
+                            self.add_bound(&d, false, global);
+                            self.add_bound(&nd, false, global);
+                            if i == 0 {
+                                self.push_fact(Fact::Same(a[0], a[1]), global);
+                            }
+                        }
+                        (_, false) => {
+                            if let Some((x, y, k)) = Self::diff_form(&d) {
+                                self.push_fact(Fact::Apart(x, y, -k), global);
+                            }
                         }
                     }
                 }
+            }
+            // a Bool compared with `true` or `false` (`match x <= y { true => …, … }`): the Bool
+            Shape::Prim(Op::Eq, a) if a.len() == 2 && self.term_const_bool(a[1]).is_some() => {
+                let b = self.term_const_bool(a[1]).expect("just seen");
+                if truth {
+                    self.push_fact(Fact::Same(a[0], a[1]), global);
+                }
+                self.learn(a[0], b == truth, global);
             }
             Shape::Prim(Op::Eq, a) => {
                 if truth {
@@ -1133,7 +1178,15 @@ impl Cx {
                 if self.is_exact(a[0]) && self.is_exact(a[1]) =>
             {
                 let d = lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1));
-                self.prove_lin(&d, op)
+                let r = self.prove_lin(&d, op);
+                // a number seen through a narrower set (`k` of `match i { 0 => …, k => … }`, a
+                // cast of `i`) is that number: where the facts are about the number, asked of it
+                if r == V3::Unknown {
+                    if let Some(plain) = self.uncast_lin(&d) {
+                        return self.prove_lin(&plain, op);
+                    }
+                }
+                r
             }
             Shape::Prim(Op::Eq, a) => self.prove_same(a[0], a[1], true),
             Shape::Same(a, b) => self.prove_same(a, b, false),

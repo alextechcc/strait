@@ -40,6 +40,10 @@ const CORPUS: &[(&str, &str)] = &[
     ("field of a member that may be missing", "xs: [{ n: 1 }];\nv: xs[2].n;\n"),
     ("field of a member of a list given later", "s: { words: [Str; _], k: Nat, n: words[k].len };\n"),
     ("field of the first of a rest given later", "s: { xs: [Str; _], n: xs.rest.first.len };\n"),
+    ("operator on the first of a list given later", "s: { xs: [Int32; _], n: xs.first + 1 };\n"),
+    ("min of a list given later that may be empty", "s: { xs: [Int32; _], m: xs.min };\n"),
+    ("sorted of floats given later", "s: { xs: [F64; _], o: xs.sorted };\n"),
+    ("member of a list given later read again at its rest", "S: { xs: [Int32; _], c: xs.count[3] };\nS.build.visible: true;\n"),
     ("row given a member that may be None", "Item: { words: Str };\ns: { said: [Str; _], order: [Nat; _], rows: [Item: { words: said[k] } for k in order], n: rows.len };\n"),
     ("texts added with + in a handler's arm", "P: { id };\nh: EventHandler: { id, event: Init | P, s: match event { Init => \"\", _ => \"a\" + \"b\" } };\n"),
     // ---------------------------------------------------------------- entries (OPEN_QUESTIONS 159)

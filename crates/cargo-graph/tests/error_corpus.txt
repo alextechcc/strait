@@ -343,6 +343,54 @@ error[E-MAY-FAIL]: `.len` reads `xs.rest.first`, which may be `None`
   = help: match it first: `match xs.rest.first { None => …, v => v.len }`, or give a default in its place with `or`
 
 
+## operator on the first of a list given later
+
+s: { xs: [Int32; _], n: xs.first + 1 };
+
+error[E-MAY-FAIL]: `+` works on `xs.first`, which may be `None`
+ --> program.graph:1:25
+  |
+1 | s: { xs: [Int32; _], n: xs.first + 1 };
+  |                         ^^^^^^^^^^^^
+  = because: nothing works on a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence
+  = help: match it first: `match xs.first { None => …, v => … }`, or give a default in its place with `or`
+
+
+## min of a list given later that may be empty
+
+s: { xs: [Int32; _], m: xs.min };
+
+error[E-NO-FIELD]: `min` has no value for some of the lists this list may be
+ --> program.graph:1:28
+  |
+1 | s: { xs: [Int32; _], m: xs.min };
+  |                            ^^^
+  = because: `List`'s `min` reaches an arm that gives `never` (line 1954 of the library) for some of them
+  = help: narrow the list with a `match` first, to the lists `min` has a value for
+
+
+## sorted of floats given later
+
+s: { xs: [F64; _], o: xs.sorted };
+
+error[E-NO-FIELD]: `sorted` has no value for some of the lists this list may be
+ --> program.graph:1:26
+  |
+1 | s: { xs: [F64; _], o: xs.sorted };
+  |                          ^^^^^^
+  = because: `List`'s `sorted` reaches an arm that gives `never` (line 2162 of the library) for some of them
+  = help: narrow the list with a `match` first, to the lists `sorted` has a value for
+
+
+## member of a list given later read again at its rest
+
+S: { xs: [Int32; _], c: xs.count[3] };
+S.build.visible: true;
+
+error[E-UNSUPPORTED]: `S` is visible to Rust (`S.build.visible: true`), but has no Rust form yet: not built yet: a member of `List` of a list given later that reads itself at the list's rest with the same key, worked out as the program runs
+ --> program.graph:2071:26
+
+
 ## row given a member that may be None
 
 Item: { words: Str };

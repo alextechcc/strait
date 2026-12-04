@@ -61,12 +61,17 @@ impl Ev {
         }
         // a set of lists made by a walk over every list, read as a set (`parts: List` where
         // nobody narrows it): its first is any of its members, its rest any such list
+        // (of several, one that says its members: `Window & List: { len: >= 1 }`, a window a
+        // pattern `[_, ..]` took apart, whose second says nothing of them)
         let walked = match &cur {
             V::ListSet(ls) => Some(ls.clone()),
-            V::Inter(xs) => xs.iter().find_map(|x| match x {
-                V::ListSet(ls) => Some(ls.clone()),
-                _ => None,
-            }),
+            V::Inter(xs) => {
+                let all: Vec<Rc<ListSetV>> = xs.iter().filter_map(|x| match x {
+                    V::ListSet(ls) => Some(ls.clone()),
+                    _ => None,
+                }).collect();
+                all.iter().find(|ls| !matches!(ls.member, V::Any)).or(all.first()).cloned()
+            }
             _ => None,
         };
         // (each one member of its set, as the members of a list of such a set are where nobody
@@ -1282,6 +1287,11 @@ impl Ev {
         for &(a, truth) in above {
             self.cx.learn(a, truth, false);
         }
+        // (with what the arms around it know: `match into.first < x { …, false => never }`
+        // inside the arm where `x <= into.first` does not hold)
+        for (a, truth) in self.arm_lengths.clone() {
+            self.cx.learn(a, truth, false);
+        }
         let r = self.cx.contradictory() || self.cx.prove(t) == V3::No;
         self.cx.reset(m);
         r
@@ -1421,6 +1431,11 @@ impl Ev {
                 self.note_lengths(a, truth)
             }
             Term::Prim(Op::Not, a) => self.note_lengths(a[0], !truth),
+            // (a Bool matched as `true` or `false`: `match x <= y { true => …, false => … }`)
+            Term::Prim(Op::Eq, a) if a.len() == 2 && self.cx.term_const_bool(a[1]).is_some() => {
+                let b = self.cx.term_const_bool(a[1]).expect("just seen");
+                self.note_lengths(a[0], if b { truth } else { !truth })
+            }
             Term::Prim(Op::Lt | Op::Le | Op::Eq, a) if self.cx.is_exact(a[0]) && self.cx.is_exact(a[1]) => {
                 self.arm_lengths.push((t, truth));
             }
