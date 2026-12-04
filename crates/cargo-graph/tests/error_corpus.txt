@@ -317,6 +317,46 @@ error[E-MAY-FAIL]: `.n` reads `xs[2]`, which is `None`
   = help: `None` has no fields: read `.n` where the value is no `Failure`
 
 
+## field of a member of a list given later
+
+s: { words: [Str; _], k: Nat, n: words[k].len };
+
+error[E-MAY-FAIL]: `.len` reads `words[k]`, which may be `None`
+ --> program.graph:1:43
+  |
+1 | s: { words: [Str; _], k: Nat, n: words[k].len };
+  |                                           ^^^
+  = because: nothing reads into a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence
+  = help: match it first: `match words[k] { None => …, v => v.len }`, or give a default in its place with `or`
+
+
+## field of the first of a rest given later
+
+s: { xs: [Str; _], n: xs.rest.first.len };
+
+error[E-MAY-FAIL]: `.len` reads `xs.rest.first`, which may be `None`
+ --> program.graph:1:37
+  |
+1 | s: { xs: [Str; _], n: xs.rest.first.len };
+  |                                     ^^^
+  = because: nothing reads into a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence
+  = help: match it first: `match xs.rest.first { None => …, v => v.len }`, or give a default in its place with `or`
+
+
+## row given a member that may be None
+
+Item: { words: Str };
+s: { said: [Str; _], order: [Nat; _], rows: [Item: { words: said[k] } for k in order], n: rows.len };
+
+error[E-MAY-FAIL]: this has a value only where `said[…]` is no `None`, and `said[…]` may be `None`
+ --> program.graph:2:45
+  |
+2 | s: { said: [Str; _], order: [Nat; _], rows: [Item: { words: said[k] } for k in order], n: rows.len };
+  |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = because: nothing reads into a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence
+  = help: match `said[…]` where it is given (`None => …`), or give a default in its place with `or`
+
+
 ## texts added with + in a handler's arm
 
 P: { id };

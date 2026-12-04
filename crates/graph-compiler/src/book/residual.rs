@@ -54,6 +54,52 @@ impl DeferredMap {
 }
 
 impl Ev {
+    /// Why a value had only where the test `c` holds may have none, when the test is of a
+    /// value that may be a `Failure` (`said[k]`, a member read at a position not known, given
+    /// to a field of `Str`: the value is had only where it is a text, and it may be `None`):
+    /// `E-MAY-FAIL`, as a read into it is, rather than that a set may be empty.
+    pub(crate) fn guard_may_fail(&mut self, c: TermId, span: Span) -> R<Option<super::Error>> {
+        let Term::TagIs(t, _) = self.cx.terms[c as usize] else { return Ok(None) };
+        let d = self.cx.term_desc[t as usize].clone();
+        let alts: Vec<Rc<Desc>> = match &*d {
+            Desc::Union(ds) => ds.clone(),
+            _ => vec![d.clone()],
+        };
+        let mut failure = None;
+        for a in &alts {
+            let x = match &**a {
+                Desc::Single(x @ Value::Tag(..)) => x.clone(),
+                Desc::Tag(def, None) => Value::Tag(def.clone(), None),
+                _ => continue,
+            };
+            if self.is_failure_tag(&x, span)? {
+                let Value::Tag(def, _) = &x else { unreachable!() };
+                failure = Some(def.name.to_string());
+                break;
+            }
+        }
+        let Some(failure) = failure else { return Ok(None) };
+        // the value tested, as the program reads it where that can be said (`said[…]`)
+        fn shown(cx: &crate::Cx, t: TermId) -> Option<String> {
+            match &cx.terms[t as usize] {
+                Term::Field(_, Value::Kw(n)) => Some(n.to_string()),
+                Term::Prim(Op::At | Op::Index | Op::MapAt, a) if a.len() == 2 => Some(format!("{}[…]", shown(cx, a[0])?)),
+                Term::Cast(x) => shown(cx, *x),
+                _ => None,
+            }
+        }
+        let what = shown(&self.cx, t).map(|n| format!("`{n}`")).unwrap_or_else(|| "a value read from it".to_string());
+        Ok(Some(
+            super::Error::new(
+                "E-MAY-FAIL",
+                span,
+                format!("this has a value only where {what} is no `{failure}`, and {what} may be `{failure}`"),
+            )
+            .with_because("nothing reads into a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence")
+            .with_help(format!("match {what} where it is given (`{failure} => …`), or give a default in its place with `or`")),
+        ))
+    }
+
     /// The term a value is at run time. A value that may be empty, or a set of many values,
     /// has none.
     pub fn materialize(&mut self, v: &V, span: Span) -> R<TermId> {
@@ -106,11 +152,12 @@ impl Ev {
                     let x = (**x).clone();
                     self.materialize(&x, span)
                 }
-                V::Guarded(..) => err(
-                    "E-NEVER",
-                    span,
-                    "this may have no value: its set may be empty (narrow it with a `match`)",
-                ),
+                V::Guarded(c, _) => {
+                    if let Some(e) = self.guard_may_fail(*c, span)? {
+                        return Err(e);
+                    }
+                    err("E-NEVER", span, "this may have no value: its set may be empty (narrow it with a `match`)")
+                }
                 _ => {
                     // (said without writing the value out: `set_text` works out every field
                     // of a struct, and this error is often caught and passed over, so writing
@@ -1096,6 +1143,26 @@ impl Ev {
             // `first` is the entry at 0 (`self[0]`, OPEN_QUESTIONS 159): a member, or `None`
             // for the empty list
             "first" => return Ok(Some(self.res_index(t, s, &V::Val(Value::int(0)), span)?)),
+            // `rest` is the part after it (`self[1..]`): of the empty list, the empty list, so
+            // the `rest` of a list that may be empty is a list, and `rest.rest` one too
+            "rest" => {
+                // (the rest of a list's rest is the part from 2, `xs[1..][1..]` is `xs[2..]`
+                // for every list, the empty one too: read so, a rule reading itself at
+                // `rest.rest` reads two keys back, as at `xs[2..]`)
+                let mut base = t;
+                while let Term::Cast(x) = self.cx.terms[base as usize] {
+                    base = x;
+                }
+                if let Term::Field(y, Value::Kw(f)) = &self.cx.terms[base as usize] {
+                    if &**f == "rest" {
+                        let y = *y;
+                        let two = V::Val(Value::int(2));
+                        return Ok(Some(self.slice(V::Res(y, Rc::new(s.clone())), Some(two), None, span)?));
+                    }
+                }
+                let one = V::Val(Value::int(1));
+                return Ok(Some(self.slice(V::Res(t, Rc::new(s.clone())), Some(one), None, span)?));
+            }
             "min" | "max" => {
                 // a list known not to be empty (`NonEmpty`, section 10) has them, but reading
                 // them while the program runs is not built
@@ -1267,7 +1334,7 @@ impl Ev {
 
     /// `len` of a list not known when compiling: below 2^63 (a `Vec`), and in what the set
     /// says of `len` (`[Int32; <= 4]`).
-    fn res_len(&mut self, t: TermId, s: &V, span: Span) -> R<V> {
+    pub(crate) fn res_len(&mut self, t: TermId, s: &V, span: Span) -> R<V> {
         // a part of a list from Rust (`m` of `[a, ..m, b]`): as long as the positions it
         // spans, read without making it
         if matches!(&self.cx.terms[t as usize], Term::Prim(Op::List(ListOp::Slice), _)) {

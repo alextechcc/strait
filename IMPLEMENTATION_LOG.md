@@ -11026,3 +11026,47 @@ The `--ignored` runs fail only where they failed before: graph's 11 ignored as n
 unclear (`wrap`, `format`'s refusals, a list in a set of lists, …) and `events_agree::page`
 (ignored: `todos.html` is a `format` of a list made a member at a time), graph-html's three
 `ignore` doc blocks, graph-compiler's `inspect::look` (a look, not a check).
+## 2026-12-04 — Reads of a value that may be `None`, and a fold's set written in place (branch `none-reads`; OPEN_QUESTIONS 147, 159, 144)
+
+- **`rest` of a list given later.** A list that arrives while the program runs (a `V::Res`) has
+  its fields answered in `res_list_field` (`residual.rs`), which knew `first` (`self[0]`, a
+  member or `None`) but not `rest`: the read fell to the fields of numbers and texts, "nothing
+  says `xs` (a list) has a field `rest`". So `xs.rest` of `xs: [Int; _]` did not build at all,
+  and `rest.rest` in an arm `[x, ..rest]` neither (the first `rest` there is the pattern's).
+  Now `rest` is its definition, `self[1..]`, the part from 1 as the program runs (`slice`), a
+  list however short the list is (`[].rest` is `[]`); the rest of a list's own `rest` is the
+  part from 2 (`xs[1..][1..]` is `xs[2..]` for every list), so a rule over lists reading
+  itself at `rest.rest` reads two keys back as at `xs[2..]` and the window-of-two loop is the
+  same (`rule_list_window`'s target, its markers checked). `first` still needs a `match` or `or`:
+  `xs.rest.first.len` is `E-MAY-FAIL`. Tried first and left (TODO, "No silent `None`"): reading
+  every other field of such a list through `List`'s written definition; inside that view the
+  written `rest` came out `never`, silently.
+- **A read into a member read at a position not known** (`said[k].len`, `said: [Str; _]`) was
+  `E-NO-FIELD` "nothing says `said[k]` (a value) has a field `len`": the member is a run-time
+  value whose set is `Str | None`, and the check of 147 asked only of a union or choice, not of
+  a run-time value of one. `get_field_of` now asks the set of a `V::Res` too
+  (`failure_id_among`): `E-MAY-FAIL`, "`.len` reads `said[k]`, which may be `None`".
+- **The htmx board's misreport** (TODO, from `key-scope`): rows `Item: { words: said[k] }`
+  (`words: Str`) have a value only where `said[k]` is a text. The walk of them failed where it
+  was made, so `walk_list` left it to be read a member at a time; needed whole, `need` made it a
+  value with no fields, and `html.graph`'s `[one, ..later]` said `E-NO-FIELD` `first`. Now a
+  walk that ends is laid out where it is needed whole, and a member that has no value says why
+  (an error not `E-UNSUPPORTED`); and a value had only where a test of a value that may be a
+  `Failure` holds (`TagIs` of `said[k]`, whose set holds `None`) says `E-MAY-FAIL` (`need`,
+  `materialize`: `guard_may_fail`): "this has a value only where `said[…]` is no `None`, and
+  `said[…]` may be `None`". The board without its `or ""` now says that.
+- **A fold's member set written in place** (`trend[xs]: { smooth: F64, rate: F64 }: …`) was
+  `E-UNSUPPORTED` ("a value it is made from has no Rust type"). `fix_call_template` (`lower.rs`)
+  now gives such a set the store a struct in braces gets (`braces_store`), named for the rule
+  as one in braces is named for its field (`Trend` for `trend`), and makes the members in it:
+  the Rust is the named set's (`rule_list_struct`'s target, its markers checked).
+- **Tests** (each failed before its fix): graph-compiler `sections`
+  `s04_lists::the_rest_of_a_list_that_may_be_empty_is_a_list`,
+  `s04_events_core::{a_read_into_a_member_of_a_list_given_later_may_fail,
+  a_row_given_a_member_that_may_be_none_says_so}`; cargo-graph
+  `targets_compare::{rule_list_window_read_at_rest_rest_against_its_target,
+  rule_list_struct_written_in_place_against_its_target}`; three error-corpus programs (a member
+  of a list given later, the first of a rest, a row given a member that may be `None`).
+  Full binaries (debug, capped): graph-compiler (lib 73, `sections` 871, `top_conditions` 7),
+  cargo-graph `all` 92 (the error corpus and the board's lint included), graph-codegen
+  (`targets` 144), graph (`all` 328, `rust` 180), none failing.

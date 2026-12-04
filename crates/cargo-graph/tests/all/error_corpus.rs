@@ -38,6 +38,9 @@ const CORPUS: &[(&str, &str)] = &[
     ("field of None", "user: { address: None };\ncity: user.address.city;\n"),
     ("field of a value that may be None", "User: { address: { city: Str } | None, city: address.city };\n"),
     ("field of a member that may be missing", "xs: [{ n: 1 }];\nv: xs[2].n;\n"),
+    ("field of a member of a list given later", "s: { words: [Str; _], k: Nat, n: words[k].len };\n"),
+    ("field of the first of a rest given later", "s: { xs: [Str; _], n: xs.rest.first.len };\n"),
+    ("row given a member that may be None", "Item: { words: Str };\ns: { said: [Str; _], order: [Nat; _], rows: [Item: { words: said[k] } for k in order], n: rows.len };\n"),
     ("texts added with + in a handler's arm", "P: { id };\nh: EventHandler: { id, event: Init | P, s: match event { Init => \"\", _ => \"a\" + \"b\" } };\n"),
     // ---------------------------------------------------------------- entries (OPEN_QUESTIONS 159)
     ("brackets on a struct with no entries", "point: { x: 3, y: 4 };\na: point[\"x\"];\n"),

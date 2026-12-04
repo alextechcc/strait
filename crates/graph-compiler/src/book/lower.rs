@@ -4608,8 +4608,15 @@ impl Lower<'_> {
         let Some(body) = self.ev.cx.templates[tpl].body else {
             return;
         };
-        let nb = self.rerecord(body, &mut HashMap::new(), span);
-        let d = self.ev.cx.term_desc[nb as usize].clone();
+        let mut nb = self.rerecord(body, &mut HashMap::new(), span);
+        let mut d = self.ev.cx.term_desc[nb as usize].clone();
+        // a set written in place (`running[xs]: { total: F64, count: Int64 }: …`): a store of
+        // its own, as a struct written in braces where a value of it is kept has, named for
+        // the rule (`Running`), and the members made in it as in a named set's
+        if !matches!(*d, Desc::Extern(_)) && self.in_place_rule_store(tpl, span).is_some() {
+            nb = self.rerecord(body, &mut HashMap::new(), span);
+            d = self.ev.cx.term_desc[nb as usize].clone();
+        }
         if !matches!(*d, Desc::Extern(_)) {
             return;
         }
@@ -4628,6 +4635,22 @@ impl Lower<'_> {
         }
         let captured = self.ev.cx.captured(tpl, nb).into_iter().filter(|c| !known(&self.ev.cx, *c)).collect();
         self.ev.cx.templates[tpl].captured = captured;
+    }
+
+    /// The store of the set a rule over lists says its members are in, when that set is a
+    /// struct written in braces (`{ total: F64, count: Int64 }`): `braces_store`, named for
+    /// the rule as a struct in braces is named for the field it is in. `None` when the rule
+    /// says a named set (it has its definition's store) or one with no Rust form.
+    fn in_place_rule_store(&mut self, tpl: usize, span: Span) -> Option<usize> {
+        let (rule, _, _) = self.ev.rule_tpls.iter().find(|(_, _, t)| *t == tpl)?.clone();
+        let V::Struct(sv) = self.ev.rule_sets_said.get(&(Rc::as_ptr(&rule) as usize))?.clone() else {
+            return None;
+        };
+        let name = self.ev.rule_calls.get(&tpl)?.0.clone();
+        let place = std::mem::replace(&mut self.cur_field, name);
+        let s = self.braces_store(&sv, span);
+        self.cur_field = place;
+        s
     }
 
     fn rerecord(&mut self, t: TermId, memo: &mut HashMap<TermId, TermId>, span: Span) -> TermId {

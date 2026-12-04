@@ -337,3 +337,32 @@ fn sum_of_a_list_in_a_set_is_bounded_by_its_length() {
         );
     }
 }
+
+// ---------------------------------------------------------------- `rest` of a list given later
+
+// `List` writes `rest: self[1..]`, and `[].rest` is `[]`: the `rest` of a list that may be
+// empty is a list, so `rest.rest` builds wherever the list is given later (it was refused,
+// "nothing says `xs` (a list) has a field `rest`"). Its `first` may be `None` and is matched.
+#[test]
+fn the_rest_of_a_list_that_may_be_empty_is_a_list() {
+    let s = "s: { xs: [Int; _], r: xs.rest.rest, n: xs.rest.rest.len };\n";
+    builds(s);
+    shows(&format!("{s}t: (s: {{ xs: [1, 2, 3] }}).r;"), "t", "[3]");
+    shows(&format!("{s}t: (s: {{ xs: [1] }}).r;"), "t", "[]");
+    shows(&format!("{s}t: (s: {{ xs: [] }}).n;"), "t", "0");
+    // inside an arm that took a member off: `rest` is a list that may be empty
+    let arm = "s: { xs: [Int; _], r: match xs { [] => [], [x, ..rest] => rest.rest } };\n";
+    shows(&format!("{arm}t: (s: {{ xs: [1, 2, 3, 4] }}).r;"), "t", "[3, 4]");
+    shows(&format!("{arm}t: (s: {{ xs: [1, 2] }}).r;"), "t", "[]");
+    // a rule over lists reading itself two keys back as `rest.rest`, as it does at `xs[2..]`
+    let rule = |back: &str| {
+        format!(
+            "filtered[xs: [F64; _]]: F64: match xs {{\n    [] => 0f64,\n    [x] => x,\n    [x, ..rest] => x + filtered[rest] * 1.5 - filtered[{back}] * 0.7,\n}};\nsummary: {{ xs: [F64; _], out: filtered[xs] }};\nt: (summary: {{ xs: [1f64, 2f64, 3f64, 4f64] }}).out;\n"
+        )
+    };
+    assert_eq!(value(&rule("rest.rest"), "t"), value(&rule("xs[2..]"), "t"));
+    // the first of a rest may be `None`: read into only once matched
+    let e = source("s: { xs: [Str; _], n: xs.rest.first.len };").evaluate().err().expect("does not build");
+    assert_eq!(e.code, "E-MAY-FAIL", "{e}");
+    builds("s: { xs: [Str; _], n: (xs.rest.first or \"\").len };");
+}

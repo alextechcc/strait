@@ -6267,6 +6267,31 @@ impl Ev {
         Ok(self.fits(&V::Val(x.clone()), &set, span)? == Fit::Yes)
     }
 
+    /// The name of a failure id (`None`, `Missing`, …) that a set of alternatives holds
+    /// beside others (`Str | None`, the set of `xs[k]` of a list that arrives).
+    fn failure_id_among(&mut self, s: &V, span: Span) -> R<Option<String>> {
+        let alts: Vec<V> = match s {
+            V::Union(xs) => xs.iter().cloned().collect(),
+            V::Choice(_, a, b) => vec![(**a).clone(), (**b).clone()],
+            _ => return Ok(None),
+        };
+        for a in &alts {
+            let x = match a {
+                V::Val(x @ Value::Tag(..)) => x.clone(),
+                V::Union(_) | V::Choice(..) => match self.failure_id_among(a, span)? {
+                    Some(shown) => return Ok(Some(shown)),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            if self.is_failure_tag(&x, span)? {
+                let Value::Tag(d, _) = &x else { unreachable!() };
+                return Ok(Some(d.name.to_string()));
+            }
+        }
+        Ok(None)
+    }
+
     /// The name of a failure struct (`Err`, a parse's `ParseFailure`, a program's kind that
     /// narrows `Failure`) that `v` may be, when it may also be something that is no failure:
     /// a value nothing reads into before a `match` takes it apart (OPEN_QUESTIONS 147).
@@ -6384,6 +6409,17 @@ impl Ev {
                     span,
                     format!("`.{name}` reads a value that may be `{shown}`"),
                 );
+            }
+        }
+        // the same of a value not known whose set may be a failure id beside other values
+        // (`xs[k]` of a list that arrives, `T | None`): its read reaches the failure as the
+        // program runs, so it is refused here, as a read of the union itself is where it
+        // reaches its `None`
+        if let V::Res(_, s) = &v {
+            if name != "repr" && name != "display" && !super::view::NOTATION.contains(&name) && self.declare == 0 {
+                if let Some(shown) = self.failure_id_among(s, span)? {
+                    return err("E-MAY-FAIL", span, format!("`.{name}` reads a value that may be `{shown}`"));
+                }
             }
         }
         // every list ends (section 8), so the `len` of a list in `List` is a whole number:
@@ -6822,6 +6858,27 @@ impl Ev {
     /// not to be empty (section 3). A set of many values stands for one member of it, not
     /// known when compiling.
     pub fn need(&mut self, v: V, span: Span) -> R<V> {
+        // a walk that ends but whose members were not all worked out where it was made
+        // (`walk_list` leaves it to be read a member at a time when one fails there): where it
+        // is needed whole, each member is worked out, and a member that has no value says why
+        // (a row given a value that may be `None`), not that the walk is a value with no fields
+        if let V::Gen(g, off) = &v {
+            // (not a walk of a range, which is left to be read a member at a time when it is
+            // long, or when its members are copies of a value: `walk_list`)
+            let of_range = matches!(&g.kind, GenKind::For { source: V::Gen(s, _), .. } if matches!(s.kind, GenKind::Count { .. }));
+            if matches!(g.kind, GenKind::For { .. }) && !of_range && self.list_ends(&v)? == Some(true) {
+                let (g, off) = (g.clone(), *off);
+                let mut k = 0;
+                loop {
+                    match self.gen_member(&g, off + k, span) {
+                        Ok(Some(_)) => k += 1,
+                        Ok(None) => break,
+                        Err(e) if e.code != "E-UNSUPPORTED" && e.code != "E-TOO-BIG" => return Err(e),
+                        Err(_) => break,
+                    }
+                }
+            }
+        }
         match v {
             V::Never => {
                 self.empty_needed::<()>(span, "this has no value: its set is empty")?;
@@ -6844,6 +6901,9 @@ impl Ev {
                 if self.lenient > 0 {
                     let y = self.need((*x).clone(), span)?;
                     return Ok(guard(c, y));
+                }
+                if let Some(e) = self.guard_may_fail(c, span)? {
+                    return Err(e);
                 }
                 err(
                     "E-NEVER",

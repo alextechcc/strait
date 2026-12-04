@@ -98,6 +98,11 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
       (OPEN_QUESTIONS 166).
 
 ### Done, to merge
+- **Reads of a value that may be `None`** — branch `none-reads`: the `rest` of a list given later
+  is a list (`rest.rest` builds, two keys back in a fold); `said[k].len` and a row given
+  `said[k]` are `E-MAY-FAIL`, not `E-NO-FIELD`; a rule's member set written in place has its
+  Rust (`Trend`, named for `trend`). IMPLEMENTATION_LOG, 2026-12-04. Found on the way: TODO "No
+  silent `None`".
 - **A rule's key names its fields; the htmx board lints** — branch `key-scope`: a struct in a
   rule's key names each field whose pattern names nothing, hiding a name outside
   (`moved[{ order, which }]` reads its own `order`, not the prelude's); `board.graph` lints
@@ -1709,9 +1714,9 @@ and `Recurrence` removed (`recurrence-rust`). Left:
   program (`Trend: { smooth: F64, rate: F64 }; trend[xs]: Trend: …`), the rule is a `fn` whose
   members are made in that store (`fix_call_template`), folded as numbers are (`for &x in
   xs.iter().rev()`, a field the step reads twice a `let`), its `before` the member the loop
-  keeps. Left: a member set written in place (`running[xs]: { total: F64, count: Int64 }: …`)
-  has no store, so its Rust is `E-UNSUPPORTED` ("a value it is made from has no Rust type"):
-  the program names the set; a struct output that is the member whole (`now: trend[xs]`) is
+  keeps. A member set written in place (`trend[xs]: { smooth: F64, rate: F64 }: …`) is given
+  a store named for the rule (`Trend`), as a struct in braces is named for its field (branch
+  `none-reads`). Left: a struct output that is the member whole (`now: trend[xs]`) is
   made again field by field from a cell (`Trend { smooth: self.trend().smooth, … }`), where it
   could be the cell; a member of texts or lists.
 - ~~**A fold whose window is more than one member**~~ Done for `xs[2..]` (branch `rust-folds`,
@@ -1719,8 +1724,9 @@ and `Recurrence` removed (`recurrence-rust`). Left:
   pattern with more than one member before `..` gives its rest as `xs[n..]` (it was `xs.rest`,
   one member shorter, whatever `n` was). Left: the step is a chain of `if p0.len() …` and
   `*p0.get(0).expect(…)` reads where the target writes `match xs[k..] { [] => …, [x] => …,
-  [x, ..] => … }`; `rest.rest` is `E-NO-FIELD` (a `rest` may be `[]`), and a `match rest`
-  inside the arm is `E-UNSUPPORTED` ("outside the keys it was first read at").
+  [x, ..] => … }`; a `match rest` inside the arm is `E-UNSUPPORTED` ("outside the keys it was
+  first read at"). `rest.rest` builds and reads two keys back, as `xs[2..]` (branch
+  `none-reads`).
 - **A rule's member read at its `before` from outside** (`now.before.smooth`): the kept struct
   has no `before`; the evaluator gives it. Not built on events (`the field `before` of a rule's
   member that has none`). Left as it is (`rust-folds`, 2026-12-04): the book says what it
@@ -1736,11 +1742,9 @@ and `Recurrence` removed (`recurrence-rust`). Left:
   runtime's pasts were `Recurrence`'s and a handler's; a handler's stay.
 - ~~**The check of a rule over lists at a set of lists**~~ Done (branch `key-scope`): the board's
   `E-NO-FIELD` `first` was its rows reading `said[k]`, which may be `None` to what reads it; the
-  board writes `said[k] or ""` and lints quietly. Left: that misreport. A walk `need`ed whole
-  that ends but whose members cannot be laid out (`[n for one in many for n in …]` over rows
-  that may be `None`) is made a value not known (`need` → `make_member`, a `Res` whose set is
-  the walk), and a list pattern then has no `first`, where `E-NEVER` would say why; no small
-  reproduction found yet.
+  board writes `said[k] or ""` and lints quietly. The misreport is fixed (branch `none-reads`):
+  without the `or` the board says `E-MAY-FAIL`, "this has a value only where `said[…]` is no
+  `None`, and `said[…]` may be `None`".
 ## Found converting a Rust program by hand (2026-12-02, coordinator)
 
 - Rules keyed by lists or structs are not built: `{ xs: … for xs in Numbers }` with
@@ -1813,6 +1817,26 @@ and `otherwise` are gone (`??` is refused with `or` as the help). What is left:
   value), not only where the table's rule reads it, as `??`'s was (OPEN_QUESTIONS 151 (B)).
 - **A read through an index** (`xs[0][1]` with `xs[0]` maybe `None`) is refused by the list
   read, not by `E-MAY-FAIL`.
+- **Found on branch `none-reads`** (2026-12-04):
+  - `xs.first + 1` with `xs` a list given later says `E-NO-FIELD` "`+` cannot work on a value:
+    no rule of `operators.add` is about every value of its set": `why_none` names only a side
+    written `x[k]`, not `xs.first` (`Int | None`); it should be `E-MAY-FAIL`, as a field read is.
+  - `xs: NonEmpty: [Str; _]`: `xs[0]` and `xs.first` are still `Str | None` (`res_index` does
+    not see `NonEmpty`'s `len > 0`), though `lists.graph` says `NonEmpty` "makes `first` a
+    member".
+  - A list given later answers `first`, `rest`, `sum`, `sorted`, `reversed`, … in
+    `res_list_field` (`residual.rs`) by name, each by its written meaning; any other field
+    falls to the fields of numbers and texts ("nothing says … has a field"). Reading them
+    through `List`'s written definition (`list_written_view` keyed by the term) was tried:
+    inside that view `self` is the record met with `List`, whose `self[1..]` is `never`, so the
+    written `rest` came out empty (silently: `xs.rest.first.len` built), and reading the
+    record's fields through the list it holds recursed. Left to build: the written fields of a
+    list given later read from `List` itself.
+  - A value that may be `None` put in an element's `inner` (`Span: { inner: said[k] }` read
+    for its `html`) is `E-NARROW` deep in `html.graph` ("`html_text` says `markup` is …").
+  - The `E-MAY-FAIL` of a row given `said[k]` names the read `said[…]` (from the run-time
+    term: the key's name is not kept there) and is placed where the walk is needed, not at
+    `said[k]`.
 - **147 (a)**, a member `or` given to every `Failure` (`(f: Failure).or[d: _]: d`), is possible
   with 149's form if the designer reopens it.
 
