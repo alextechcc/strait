@@ -1156,7 +1156,7 @@ alarms: [];
 }
 
 /// Events 7 (the thermostat) as the Inputs pane compiles it with `alarms` given `[]`: `hall`
-/// is a `div` and a handler, and its buttons are handlers too (`html.graph` in place of its
+/// is a `Div` and a handler, and its buttons are handlers too (`html.graph` in place of its
 /// `include`).
 fn events7_given() -> String {
     const HTML: &str = include_str!("../../../graph-html/html.graph");

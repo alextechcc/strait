@@ -10206,3 +10206,19 @@ The designer's two conventions, built after `components`.
   rather than written as a set; the same happens with the arms form before this branch (the
   same as `events_agree::page`'s ignored test, branch `components`). The rows' html and the
   commands sent are still compared.
+- **Also changed on the way**: `graph-codegen` read a rate's answer (`Debounced`'s `Tick`) from
+  its `events: [Tick; _]`; it reads the set its `event` is narrowed to, the first event found
+  before the rates. `graph`'s `closed.rs` names its own struct `profile` (its `card` met the
+  library's `Card` when the HTML library is included).
+
+**Tests** (targeted, debug, each capped): graph-html with its slow ones (21 + 52); graph `all`
+filtered `book_examples event events_agree rust components reactive_page examples` (184);
+graph-compiler `sections` `events` (52, a new test of `event:` and the three refusals);
+graph-codegen `targets` (133, byte-identical); cargo-graph `targets_compare error_corpus
+layout tree_sitter html_attributes` (68; the corpus written again with `UPDATE_ERRORS=1`,
+three new entries) and `examples` with the slow ones, one thread (7); graph-web `todomvc
+notebook flow inspect page_example web` (66, after merging `inputs-oom`); htmx-demo with its
+ignored (7). Browser suites on port 8851: `events`, `todomvc`, `event_examples` pass;
+`hovercard` passes but its two phone checks of a tap on `hall` (not checked against the base).
+Not run: the full tiers.
+

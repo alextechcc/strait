@@ -315,22 +315,22 @@ async function hoverHall(page) {
     check(x("") < x("hall") && x("hall") < x("Thermostat") && x("hall") < x("Div") && x("Thermostat") < x("EventHandler") && x("Div") < x("Element"),
       `hall flow: the value leftmost, hall, then Thermostat and div, then EventHandler and Element (${g.nodes.map(n => n.name + "@" + Math.round(n.box.l))})`);
     const merge = g.lines.filter(l => l.kind === "m").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ");
-    check(merge === "Element>div EventHandler>Thermostat Html>Element Thermostat>hall div>hall hall>value", `hall flow: a line from each step to each step it narrows (${merge})`);
+    check(merge === "Div>hall Element>Div EventHandler>Thermostat Html>Element Thermostat>hall hall>value", `hall flow: a line from each step to each step it narrows (${merge})`);
     const fields = await card(page).locator(".hc-gv .hc-row[data-f]").evaluateAll(rs => rs.map(r => r.dataset.f));
     const toValue = new Set(g.lines.filter(l => l.kind === "f" && !l.to).map(l => l.f));
     check(fields.length >= 17 && fields.every(f => toValue.has(f)), `hall flow: every field of the value has a line to its row (${fields.filter(f => !toValue.has(f))})`);
     const again = g.lines.filter(l => l.kind === "f" && l.to).map(l => `${l.from}>${l.to}.${l.f}`).sort().join(" ");
-    check(/Element>div\.element/.test(again), `hall flow: a field narrowed again has a line from the farther statement to the nearer (${again})`);
+    check(/Element>Div\.element/.test(again), `hall flow: a field narrowed again has a line from the farther statement to the nearer (${again})`);
     check(g.crossing.length === 0, `hall flow: no line crosses a struct (${g.crossing})`);
     check(g.drawn.length === 0, `hall flow: at rest no field line is drawn, only the five between the steps (${g.drawn.length})`);
     check(!(await card(page).locator(".hc-gr").allTextContents()).some(x => /\{ [a-z_]+: .*\{/.test(x)), "hall flow: nothing nested written out in a step");
     check(/target: match event \{\.\.\}/.test(await rowText(page, "Thermostat", "target")), `hall flow: target is Thermostat's, short (${await rowText(page, "Thermostat", "target")})`);
     const hi = await card(page).locator('.hc-gn[data-step="EventHandler"] .hc-gr[data-f="states"]').evaluate(x => [x.textContent, x.title]).catch(() => ["", ""]);
     check(/states: \[\.\.\]/.test(hi[0]) && hi[1].includes("..self"), `hall flow: states is EventHandler's, short, the whole on hover (${hi})`);
-    check(/^▾\s*hall: Thermostat: div: \{/.test((await card(page).locator('.hc-gn[data-step="hall"] .hc-gh').textContent()).trim()), "hall flow: hall's head as written");
+    check(/^▾\s*hall: Thermostat: Div: \{/.test((await card(page).locator('.hc-gn[data-step="hall"] .hc-gh').textContent()).trim()), "hall flow: hall's head as written");
     await card(page).locator(".hc-gv .hc-row[data-f='element']").hover(); await page.waitForTimeout(150);
     g = await graph(page);
-    check(g.lines.filter(l => l.hot && l.f === "element").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ") === "Element>div div>value" && await card(page).locator(".hc-gtap.hot").count() === 2, `hall flow: hovering element lights its whole path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to + "." + l.f)})`);
+    check(g.lines.filter(l => l.hot && l.f === "element").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ") === "Div>value Element>Div" && await card(page).locator(".hc-gtap.hot").count() === 2, `hall flow: hovering element lights its whole path (${g.lines.filter(l => l.hot).map(l => l.from + ">" + l.to + "." + l.f)})`);
     check(await card(page).locator(".hc-gr.hot").count() === 2, "hall flow: and its two statements");
     check(g.drawn.length > 0 && g.drawn.every(l => l.f.split(" ").includes("element")), `hall flow: only element's lines are drawn (${JSON.stringify(g.drawn)})`);
     await card(page).locator('.hc-gn[data-step="Thermostat"] .hc-gh').hover(); await page.waitForTimeout(150);
