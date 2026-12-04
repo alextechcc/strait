@@ -1082,7 +1082,12 @@ impl UseFrame {
             if slots.iter().any(|s| matches!(s, FSlot::Busy(_))) || self.state.get() == 1 {
                 return;
             }
-            let taken: Vec<FSlot> = slots.iter_mut().map(|s| std::mem::replace(s, FSlot::Empty)).collect();
+            // (a slot that is plain data is kept, as a struct's memo keeps it: `collect.rs`)
+            let taken: Vec<FSlot> = slots
+                .iter_mut()
+                .filter(|s| !matches!(s, FSlot::Done(v) if super::collect::plain_data(v)))
+                .map(|s| std::mem::replace(s, FSlot::Empty))
+                .collect();
             drop(slots);
             drop(taken);
         }

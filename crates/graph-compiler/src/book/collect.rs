@@ -474,7 +474,7 @@ fn forget_some(gone: Vec<Rc<StructV>>) {
 
 /// Whether `v` is data that holds no struct and no scope: a value of one piece, a number set,
 /// the chars of a text or a range, or a list of values of one piece.
-fn plain_data(v: &V) -> bool {
+pub(crate) fn plain_data(v: &V) -> bool {
     let one = |x: &V| matches!(x, V::Val(_) | V::Num(_));
     match v {
         V::Val(_) | V::Num(_) | V::Never => true,
