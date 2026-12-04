@@ -10,8 +10,12 @@ OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued
 order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
 
 ### Running
-- **Build 159, phase 2 (lists on entries)** — branch `lists-entries`: built, to merge (below).
-- Deployed ca0b0d1a (2026-12-04): 159 phase 1, 154, eval-memory, name-hiding, checked-key.
+- **Three bugs from 140/141** — branch `handler-bugs`: the chunk fold's `E-MAY-FAIL`, a handler
+  with only `Init` and `_` arms, `"a" + "b"` overflowing lint's stack.
+- **144, the Rust half** — branch `recurrence-rust`: rules over lists read at `rest` as loops;
+  `Monitor`/`Board`/`Throttled`/`ExpFilter` off `Recurrence`; the sensor targets.
+- Deployed 2dd3460c (2026-12-04): 159 phases 1–2, list matching as one rule, 140/141, event-program
+  Rust, NotUnique from Rust, field order, name hiding, library re-check.
 
 ### Queued (in this order)
 - **Build 159, phase 2:** built on branch `lists-entries` (IMPLEMENTATION_LOG "Lists on
@@ -70,39 +74,12 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 7. **`Self` (72)**: decided 2026-11-25, not built.
 10. **htmx-demo on the new route.**
 
-### Done, to merge
-- **The outside world (140) and subscriptions (141) (queue item 3)** — branch `outside-world`:
-  `events.graph`'s outside world in the language (`files.read`/`read_lines`/`write`, `env.get`,
-  `args.get`; the answers `Opened`, `Chunk`, `Line`, `Ended`, `Written`, `Found`, `Arguments`,
-  `Failed: { reason, message }`; the folds `FileText` and `FileLines`; `OpenFile` and `EnvWatch`
-  held while they are part of the program, let go by their `closing`, which the runtime sends
-  when a walk no longer reaches them); the hosts' side `graph_compiler::book::world`, in `cargo
-  graph run` (files, environment, arguments, `:env`) and a notebook's page (its tabs); the Rust
-  of `FileLines` hand-written (`events/lines.rs`) and generated, the three agreeing. Names and
-  choices: OPEN_QUESTIONS 165 (to confirm). IMPLEMENTATION_LOG, 2026-12-04.
-- **Rust for the earlier event programs (queue item 4)** — branch `event-rust`: `order`, `mirror`
-  and `acc` written on `EventHandler`, their targets written again and generated (answers
-  breadth first, watches that look again, `Init`'s sends in `start`, `checked_add` for a `match`
-  on an exact sum); `events_monitor.rs` written again (not generated: item 4 now). IMPLEMENTATION_LOG,
-  2026-12-04.
-- **Capitalized HTML elements and `event: Init | …` (154)** — branch `caps-events`: every
-  element and component of `html.graph` capitalized (`Div`, `Li`, `Btn`, …) and every use
-  moved; the collisions resolved (`HtmlRoot`, `HtmlTemplate`, `SvgPath`, `Switch`, the event
-  `InputEvent`, `notebook.graph`'s `SvgImage`; `Span` hides the prelude's); a value says what
-  it takes by narrowing `event` (`event: Init | Toggle | Mark`), the old `events: [K; _]`
-  refused (`E-EVENTS-LIST`), an arm outside the set or a set without `Init` refused
-  (`E-EVENT-KIND`). OPEN_QUESTIONS 154, "Built".
-- **"Visible to Rust", not "exported" (117)** — branch `visible-words`: every error, REPL and
-  web panel, book page and reader's comment says "visible to Rust" / "Rust sees"
-  (`` `x` is visible to Rust (`x.build.visible: true`), but has no Rust form yet ``);
-  `E-EXPORT` split into `E-VISIBLE` and `E-EXTERN`. Left: developer comments in `eval.rs`,
-  `lower.rs`, `sets.rs`, `forc.rs` ("exported struct"), the JSON `exports` fields, the
-  compiler's `Export` types, and the runner cell's generated docs.
-
-- **Printing as operator tables** (`operators.repr[v: Vec2]: …`; the `notation` fields leave the
-  value) — after `no-value` merges.
-
 ### Waiting on the designer
+- **158, printing as operator tables**: proposed by the coordinator, not decided; WIP on branch
+  `print-tables` (81c0f78b), on hold.
+- **160** (an included library's check: (c) recommended), **163** (a record is a list only with
+  `List:`), **164** (`min`/`max` of `[]`), **165** (the outside world's names and choices; one
+  contradicts 141's "appearing again subscribes again", waiting on 136).
 - **161** (library code over any value sees fields only; (a) taken for now) and **162** (`{}` read at
   a key gives `None`; (a) taken for now).
 - **160: an included library's check** — every program (today), once and kept per definition
