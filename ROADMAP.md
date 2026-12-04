@@ -278,9 +278,9 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   prelude's parse +7%, so off by default; jemalloc in `cargo-graph`, the lints −9 to −11%
   cycles. The frame of slots built on branch `eval-frames` (§12.10: a use a frame, made a
   struct only where one is needed; tail chains a loop, the stack flat; the cause of the parse's
-  +7% found and fixed): against the evaluator alone, the prelude's parse −15% instructions
-  (7.66 → 6.45 s), lexing −19%, a use of a count down 30,500 → 17,200 instructions, the lints
-  −0.6 to −0.8%; every targeted test passes on and in agreement, so `GRAPH_INTERP` is on by
+  +7% found and fixed): against the evaluator alone, the prelude's parse −13% instructions
+  (7.65 → 6.59 s), lexing −18%, a use of a count down 30,500 → 18,500 instructions, the lints
+  −0.5 to −0.6%; every targeted test passes on and in agreement, so `GRAPH_INTERP` is on by
   default. Left: expressions compiled once a layout (names to slots, literals made once,
   operators chosen by their sides' kinds) and stage (c) (f-strings and templates, where the
   parse's field work is still the evaluator's); the targets are 6 to 10 times away (TODO.md,

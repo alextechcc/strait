@@ -1146,10 +1146,10 @@ M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
    built (what would be kept is run-time state, not the build's: §12.9).
    *The frame of slots built on branch `eval-frames`* (§12.10): a use a frame (`UseFrame`, a
    `StructV` only where one is needed), tail chains a loop (stack flat: a count down of 100,000
-   126 MB, was 459), frames let go of in a loop and with their evaluator, the parse's +7%
+   131 MB, was 459), frames let go of in a loop and with their evaluator, the parse's +7%
    found (`fast_given` worked out the operator tables at each `operators.Fixity`). Against
-   the evaluator alone: the parse −15%, lexing −19%, a use 30,500 → 17,200 instructions, the
-   lints −0.6 to −0.8%: **on by default**. Declared sets once per (set, value): not built
+   the evaluator alone: the parse −13%, lexing −18%, a use 30,500 → 18,500 instructions, the
+   lints −0.5 to −0.6%: **on by default**. Declared sets once per (set, value): not built
    further (a scalar's is decided at once already; a struct's meet is a new value by design).
    Left, toward the targets (6 to 10 times away): expressions compiled once a layout (a name
    a slot, a literal made once, an operator chosen by its sides' kinds: an `+ 1` is 1,700

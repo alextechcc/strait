@@ -1271,7 +1271,7 @@ not small.
   finishes each, innermost first, as the reads would have (`read_post`, `tail_post`,
   `unit_end`); `S: e` too, `S` met with the read's value after (`refine_tail`). The Rust stack
   is as deep for 100,000 uses as for one, and a chain of frames is let go of in a loop, as a
-  chain of structs is (`let_go_of`). A count down of 100,000 peaks at 126 MB (459 MB a Rust
+  chain of structs is (`let_go_of`). A count down of 100,000 peaks at 131 MB (459 MB a Rust
   frame a use before; the evaluator 175 MB).
 - **Frames are let go of** as structs are: the collector follows them (`Node::Frame`) and
   empties the slots of one nothing in use reaches; the evaluator, when it is let go of,
@@ -1287,6 +1287,12 @@ not small.
   not after trying its arms.
 - **Small, measured, kept:** what a use's braces note for the lints, noted once a layout; an arm
   noted as taken once.
+- **Each expression a level deeper, as `eval`'s** (`enter`/`leave` in `ieval`): work that goes
+  on without end (`hops`, a read that asks itself again, `optimizer.rs`) stopped at the
+  interpreter's own limit of 200,000 nested reads, ten times deeper than the evaluator's
+  `E-DEPTH`; the test took 138 s with the switch on, 6.7 s off. Now it stops where the
+  evaluator does: 9.8 s (the work up to that depth is the interpreter's, then the
+  evaluator's). A chain in the tail of a field is a loop and goes no deeper.
 
 **Declared sets tested once per (set, value)** (stage (c) of the brief): not built further. A
 known scalar with its declared set (`n: Nat`) is decided at once already (§12.5), the set kept
@@ -1301,16 +1307,19 @@ against `on`; inputs as in §12.6):
 
 | | off | on |
 | --- | --- | --- |
-| the prelude's parse | 27.1 M steps, 75.6 G instructions, 40.6 G cycles, 7.66 s, peak 709 MB | 26.7 M steps, 64.5 G (−15%), 33.6 G cycles (−17%), 6.45 s, peak 585 MB |
-| lexing 60,000 chars | 5.57 M steps, 17.2 G, 7.08 G cycles, 1.38 s, peak 65 MB | 5.51 M steps, 14.0 G (−19%), 5.73 G cycles (−19%), 1.11 s, peak 55 MB |
-| a count down (`Loop`), a use | 30,500 instructions; 100,000 uses 263 ms, peak 175 MB | 17,200 (−44%); 119 ms, peak 126 MB |
-| `include "html.graph"` and `x: 1 + 2;` | 1,462 M, 558 M cycles, 114 ms | 1,450 M (−0.8%), 556 M cycles, 112 ms |
-| TodoMVC's lint | 7.515 G, 3.01 G cycles, 0.59 s | 7.473 G (−0.6%), 3.02 G cycles (±0.8%), 0.59 s |
-| `x: 1 + 2;` | 98.83 M | 98.85 M (+0.01%) |
+| the prelude's parse | 27.1 M steps, 75.7 G instructions, 40.7 G cycles, 7.65 s, peak 709 MB | 26.7 M steps, 65.5 G (−13%), 35.3 G cycles (−13%), 6.59 s, peak 589 MB |
+| lexing 60,000 chars | 5.57 M steps, 17.2 G, 7.09 G cycles, 1.36 s, peak 65 MB | 5.51 M steps, 14.2 G (−18%), 5.68 G cycles (−20%), 1.10 s, peak 56 MB |
+| a count down (`Loop`), a use | 30,500 instructions; 100,000 uses 253 ms, peak 175 MB | 18,500 (−40%); 118 ms, peak 131 MB |
+| `include "html.graph"` and `x: 1 + 2;` | 1,464 M, 578 M cycles, 117 ms | 1,455 M (−0.6%), 560 M cycles, 113 ms |
+| TodoMVC's lint | 7.522 G, 3.02 G cycles, 0.594 s | 7.487 G (−0.5%), 3.00 G cycles, 0.588 s |
+| `x: 1 + 2;` | 98.91 M | 98.92 M (+0.01%) |
 
 (Before this branch, `on`: the parse 80.5 G, lexing 15.0 G, a use 25,600, the count down's peak
-459 MB.) The targets are still far: the parse 6.5 s where the target is under 1 s, TodoMVC
-0.59 s where it is under 100 ms, a use 17,000 instructions where it is a few hundred to 2,000.
+459 MB. Of a use's 18,500 here, about 1,300 are the work of letting frames go and keeping the
+record of them and of each expression's depth, added last for memory and for `E-DEPTH`: 17,200
+before them.) The targets are still far: the parse 6.6 s where the target is under 1 s,
+TodoMVC 0.59 s where it is under 100 ms, a use 18,500 instructions where it is a few hundred to
+2,000.
 
 **On by default.** Faster than the evaluator alone on every measure but `x: 1 + 2;`, where
 the two are the same within 0.01% (a program with no use of a definition to work out), and
@@ -1320,7 +1329,7 @@ every targeted test passes with the switch on and in agreement mode, where no re
 is on by default; `off` and `agree` stay, to compare. The ceiling test is left at 9 M steps a
 file: the steps fell 1.4%.
 
-**Where a use's 17,000 instructions go** (count downs with a field or an operation taken
+**Where a use's instructions go** (count downs with a field or an operation taken
 away): a use given one field and reading one `match`, 12,700; a second given field read with
 `^acc`, 2,800; `+ 1`, 1,700 (the operator's general path: `binary_op`, `operator`,
 `operator_sides`, the number's `add` and the rules a file adds, `provided_and_added`, the
