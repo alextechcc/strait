@@ -52,6 +52,9 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   `lower.rs`, `sets.rs`, `forc.rs` ("exported struct"), the JSON `exports` fields, the
   compiler's `Export` types, and the runner cell's generated docs.
 
+- **Printing as operator tables** (`operators.repr[v: Vec2]: …`; the `notation` fields leave the
+  value) — after `no-value` merges.
+
 ### Waiting on the designer
 - **Defaults (`Defaulted: { default }`)**: to write up as a question first.
 - **A struct pattern matching a value's members** (`[n for { number: n: UInt32 } in text.lines]`).

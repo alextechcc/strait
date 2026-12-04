@@ -9653,3 +9653,16 @@ walked directly (`for [n, c] in counts`) and `entries` is not needed: it goes. `
 readable by name and is the only reserved name (156). The justification is open: the
 candidate is "a walk lists what a struct has beyond what every struct has", defined by `{}`,
 not by a name.
+
+## 158. Printing as operator tables, not fields of the value (raised by the designer, 2026-12-03; decided)
+
+*What it is.* `repr`, `display` and `suffix` are fields a type writes on its own values
+(`Vec2: { x, y, repr: f"({x}, {y})" }`), so walking a value lists them and equality and printing
+filter them by the prelude's `notation` list. The operators moved to tables (139 C); printing
+did not. The designer, on `for [k, v] in v` listing `repr`: "that's the one that bothers me".
+
+**Decided:** printing follows the operators into tables keyed by the value's set:
+`operators.repr[v: Vec2]: f"({v.x}, {v.y})";`, `operators.display[m: Money]: …;`,
+`operators.suffix[…]`. A value's walk is then only its data; the `notation` list goes; several
+libraries may add rules for one set, which meet as any statements do; in Rust they are
+`impl Debug` / `impl Display`. To build after the `.value` migration merges.
