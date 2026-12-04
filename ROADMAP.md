@@ -49,13 +49,13 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   units, `Money`, `Vec2`, the families and `equal_by_fields` (146) rewritten. Left: the
   library's `(x: { … }).value` reads, and the operators' `impl` for a pair Rust gives whole
   (TODO, "Question 139: what is left").
-- [~] **How a rule is written** (143) and **`Recurrence` goes** (144): (d) built whole and
-  held on branch `rules-d-syntax` (the designer is reconsidering it); branch `rules-d`, in
-  today's form: rules keyed by lists and structs (148), statements about one rule's keys meet
-  for its stated set, and a rule over lists folded over its key's tails in the evaluator. Left:
-  the Rust of a rule over lists, a rule stepped per new member of a topic, then the rewrite of
-  `Monitor`, `Board`, `Throttled`, `ExpFilter` and `Recurrence` removed (TODO, "Question 144:
-  what is left").
+- [x] **How a rule is written** (143) and **`Recurrence` goes** (144): (d) built (branches
+  `rules-d`, `old-forms`); a rule over lists folded over its key's tails in the evaluator; its
+  Rust (branch `recurrence-rust`): a loop over the tails of a slice read from Rust, and, read at
+  a list that grows as events arrive, one kept value stepped per new member (a struct of its
+  own with `INIT` and `step` when its members are structs of numbers). `Monitor`, `Board`,
+  `Throttled` and `ExpFilter` are rules; `Recurrence` is gone from the library, the runtime and
+  the book. Left: TODO, "Question 144: what is left".
 - [ ] **Defaults** (`Defaulted: { default }`, narrowed with `:`; a short operator later):
   components narrowed (`save: btn: { color: "primary" }`) instead of copied, no `is`
   conditions. To write up as its own question (138 on the f-string branch is taken).

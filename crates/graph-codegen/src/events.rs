@@ -161,8 +161,8 @@ enum RateShape {
     /// beside its address, which carries the rate's number (`ms`), and the kind the
     /// definition hears back (the member of its list of events: `Tick`).
     Quiet { request: usize, number: String, answer: usize },
-    /// The definition holds a `Recurrence` over the events, reading a field of each
-    /// (`Throttled`, by `time_ms`).
+    /// The definition holds a rule over the list of events that reads itself one member back,
+    /// reading a field of each (`Throttled`, by `time_ms`).
     AtMost { time: String },
     /// Neither: the events in groups of the rate's number (`Batched`).
     Groups,
@@ -813,9 +813,17 @@ impl<'a> Model<'a> {
             let ((request, number), answer) = (request?, answer?);
             return Some(RateShape::Quiet { request, number, answer });
         }
-        // a `Recurrence` over the events: the field it reads of the newest (`[e, ..] => …
-        // e.time_ms …`)
-        if let Some(fold) = values.iter().find(|v| self.lit_recurrence != 0 && self.chain_has(v, self.lit_recurrence, true, 0)) {
+        // a rule over the list of events, reading itself one member back (`spaced[steps: …]:
+        // match steps { [] => …, [e, ..rest] => … spaced[rest] … }`): the field it reads of the
+        // newest (`e.time_ms`)
+        let fold = values.iter().find_map(|v| match &v.kind {
+            ast::ExprKind::Struct { entries } => entries.iter().find_map(|en| match en {
+                ast::Entry::Rule(r) => Some(&r.value),
+                _ => None,
+            }),
+            _ => None,
+        });
+        if let Some(fold) = fold {
             let mut time = None;
             fold.each(&mut |x| {
                 let ast::ExprKind::Match { arms, .. } = &x.kind else { return };
@@ -1306,6 +1314,14 @@ enum Ty {
     Vec(Box<Ty>),
     /// A text lent from another (`value.trim`): a `&str`, made a `String` where one is kept.
     StrRef,
+    /// A rule's member at a list that grows as events arrive, a struct of numbers, Bools and
+    /// ids (`monitor[means]`): a `Copy` struct of its own, by index in `L::states`.
+    State(usize),
+    /// A list of a set the program names that holds a few members at most (`Window: [UInt16;
+    /// <= 8]`): graph-std's `PoolVec`, by index in `L::pools`.
+    Pool(usize),
+    /// A whole number of no sign worked out at run time (a sum of a pool's members): a `u32`.
+    U32,
 }
 
 /// A value worked out at run time: Rust tokens and their type.
@@ -1371,6 +1387,10 @@ enum V<'a> {
     Before(Rc<Obj<'a>>),
     /// A value before any step (`states[-1]`, `history[-1]`).
     InitOf(Rc<Obj<'a>>),
+    /// The rest of a list read as it grows (`rest` of `[x, ..rest]` in a `match` on an input or
+    /// a walk of one): the list as it was before its newest member, so a rule read at it is
+    /// its member one step ago (`monitor[rest]`).
+    Rest(Rc<V<'a>>),
     /// The newest `n` of an input (`xs[0..n]`).
     Window(usize, usize),
     /// A set (a field nothing gives).
@@ -1453,6 +1473,7 @@ impl<'a> V<'a> {
             V::History(_) | V::States(_) => "a history",
             V::Before(_) => "a value one step ago",
             V::InitOf(_) => "a value before any step",
+            V::Rest(_) => "a list as it was one step ago",
             V::Window(..) => "the newest members of an input",
             V::Set => "a set",
             V::Walked(..) => "some members of an input",
@@ -1657,6 +1678,36 @@ struct StepFn {
     tokens: TokenStream,
 }
 
+/// A rule over lists read at a list that grows as events arrive, whose members are structs
+/// of numbers, Bools and ids (`monitor[steps: [F64; _]]: match steps { [] => { … }, [mean,
+/// ..rest] => { before: monitor[rest], … } }`): its member at the list is one value of a
+/// `Copy` struct named for the rule (`Monitor`), whose `INIT` is the member at `[]` and whose
+/// `step` is the member at one more member, from the member at the rest (`self`). What the
+/// member at the rest is (`before`) is no field of it: the step reads it as `self`.
+struct PoolTy {
+    /// The set's name (`Window`), the Rust type of its members (`u16`) and the greatest
+    /// member, and the most members it holds.
+    name: String,
+    elem: String,
+    elem_max: u128,
+    len: usize,
+    /// The pool's type, as the program's `build.rust` says it (`graph_std::PoolVec`), else
+    /// graph-std's.
+    path: String,
+}
+
+struct StateTy<'a> {
+    /// The struct's name (`Monitor`) and the rule's (`monitor`).
+    name: String,
+    rule: String,
+    /// Its fields, as the member at `[]` writes them, each with its type.
+    fields: Vec<(String, Ty)>,
+    /// The member at `[]`.
+    init: Vec<(String, V<'a>)>,
+    /// The step, once written: the name of the member it is given, its type, and its body.
+    step: Option<(Ident, Ty, TokenStream)>,
+}
+
 struct L<'a> {
     m: &'a Model<'a>,
     /// The statements that are values of the program (not definitions, kinds, ids or topics),
@@ -1688,6 +1739,14 @@ struct L<'a> {
     reads: RefCell<Option<BTreeSet<usize>>>,
     writes: RefCell<Option<BTreeSet<usize>>>,
     step_fns: RefCell<Vec<StepFn>>,
+    /// The rules over lists whose members are kept as a struct of their own (`StateTy`), and
+    /// the rule of each `match` a rule over lists writes (by the match's key): its name.
+    states: RefCell<Vec<StateTy<'a>>>,
+    /// The sets of lists the program names that a pool keeps (`Ty::Pool`).
+    pools: RefCell<Vec<PoolTy>>,
+    rule_bodies: RefCell<HashMap<usize, String>>,
+    /// While the types of a `StateTy`'s fields are found: its step is worked out, not called.
+    state_typing: Cell<bool>,
     /// In a step function: the kept value that is `self`.
     step_self: Cell<Option<usize>>,
     /// The event handed in is moved into what is kept, not cloned.
@@ -1950,6 +2009,10 @@ impl<'a> L<'a> {
             reads: RefCell::new(None),
             writes: RefCell::new(None),
             step_fns: RefCell::new(Vec::new()),
+            states: RefCell::new(Vec::new()),
+            pools: RefCell::new(Vec::new()),
+            rule_bodies: RefCell::new(HashMap::new()),
+            state_typing: Cell::new(false),
             step_self: Cell::new(None),
             owned: Cell::new(false),
             snapshot_mode: Cell::new(false),
@@ -2014,7 +2077,11 @@ impl<'a> L<'a> {
         // the inputs: the program's things' lists of events nothing gives (a thing anywhere in a
         // value, `counter → plus`), then the topics
         for (name, _) in l.roots.clone() {
-            let Ok(V::Obj(o)) = l.root(name) else { continue };
+            let r = l.root(name);
+            if trace_on() {
+                eprintln!("ROOT {name}: {}", match &r { Ok(v) => v.describe().to_string(), Err(e) => e.message.clone() });
+            }
+            let Ok(V::Obj(o)) = r else { continue };
             l.thing_inputs(&o, 0, None);
         }
         for (name, member, runtime) in &m.topics {
@@ -2936,6 +3003,39 @@ impl<'a> L<'a> {
                 self.read_count(i, Some((p, env)))
             }
             V::Rust(r) => match &r.ty {
+                // a pool's members summed where they are kept, in a `u32` when the most it can
+                // hold, each at its greatest, fits one (checked here), and how many it holds
+                Ty::Pool(p) if name == "sum" => {
+                    let (max, len) = {
+                        let pb = self.pools.borrow();
+                        (pb[*p].elem_max, pb[*p].len)
+                    };
+                    if max.saturating_mul(len as u128) > u32::MAX as u128 {
+                        return not_built("the sum of a pool whose greatest sum is past a `u32`");
+                    }
+                    let t = &r.ts;
+                    Ok(V::rust(quote!(#t.as_slice().iter().copied().map(u32::from).sum::<u32>()), Ty::U32))
+                }
+                Ty::Pool(_) if name == "len" => {
+                    let t = &r.ts;
+                    Ok(V::rust(quote!(#t.len()), Ty::Index))
+                }
+                // a whole number as the `F64` nearest it: exact for a `u32`
+                Ty::U32 if name == "f64" => {
+                    let t = &r.ts;
+                    Ok(V::rust(quote!(f64::from(#t)), Ty::F64))
+                }
+                Ty::Index if name == "f64" => {
+                    let t = &r.ts;
+                    Ok(V::rust(quote!(#t as f64), Ty::F64))
+                }
+                // a field of a rule's member kept as a struct of its own
+                Ty::State(s) => {
+                    let ty = self.states.borrow()[*s].fields.iter().find(|(f, _)| f == name).map(|(_, t)| t.clone());
+                    let Some(ty) = ty else { return not_built(format!("the field `{name}` of a rule's member that has none")) };
+                    let (base, f) = (&r.ts, ident(name));
+                    Ok(V::Rust(Rc::new(RV { ts: quote!(#base.#f), ty, place: true, ev: false, by_ref: false, fmt: None })))
+                }
                 // an event's place: each event handed in takes the next
                 Ty::Kind(_) if name == "place" && r.ev => {
                     self.places_used.set(true);
@@ -3055,6 +3155,12 @@ impl<'a> L<'a> {
         if let V::Grown(g) = &b {
             return self.grown_at(g, &i);
         }
+        // a member of a rule (`monitor[means]`): what the rule writes, with its key
+        if let V::Obj(o) = &b {
+            if let Some(r) = self.rule_read(o, &i)? {
+                return Ok(r);
+            }
+        }
         let V::Int(k, _) = i else { return not_built("an index worked out at run time") };
         match b {
             // a handler's `states[k]`: the value `k + 1` steps ago, `history[k + 1]` of a
@@ -3082,6 +3188,46 @@ impl<'a> L<'a> {
             }
             other => not_built(format!("a member of {}", other.describe())),
         }
+    }
+
+    /// The member of a rule written in `o` (`monitor[steps: [F64; _]]: match steps { … }`) at
+    /// `at`, a list that grows as events arrive (an input, or a walk of one): what the rule
+    /// writes, its key's name the list. Its `match` on the list keeps the member as each event
+    /// arrives, as any `match` on an input's newest member is kept; at `rest` (the list one
+    /// member back) it is that member as it was before the event. `None` where `o` writes no
+    /// rule, or `at` is no such list.
+    fn rule_read(&self, o: &Rc<Obj<'a>>, at: &V<'a>) -> R<Option<V<'a>>> {
+        let found = o.pieces.iter().find_map(|p| {
+            p.entries.iter().find_map(|en| match en {
+                ast::Entry::Rule(r) => Some((&**r, p.env.clone())),
+                _ => None,
+            })
+        });
+        let Some((rule, env)) = found else { return Ok(None) };
+        match at {
+            V::Rest(whole) => {
+                let whole = (**whole).clone();
+                if self.statics_on() {
+                    return not_built("a rule read one step back while the app is made");
+                }
+                return self.at(Moment::Before, || self.rule_read(o, &whole));
+            }
+            V::Input(_) | V::Walked(..) => {}
+            _ => return Ok(None),
+        }
+        // (the key's pattern names the list: `steps`, `steps: [F64; _]`)
+        let name = match &rule.key.kind {
+            ast::PatternKind::Name(n) => n.name.to_string(),
+            ast::PatternKind::Within { pattern, .. } => match &pattern.kind {
+                ast::PatternKind::Name(n) => n.name.to_string(),
+                _ => return not_built("a rule over a list whose key is taken apart where it is named"),
+            },
+            _ => return not_built("a rule over a list whose key is taken apart where it is named"),
+        };
+        if let Some(n) = o.path.last() {
+            self.rule_bodies.borrow_mut().insert(key(&rule.value), n.clone());
+        }
+        self.eval(&rule.value, &env.locals(vec![(name, at.clone())])).map(Some)
     }
 
     /// `(format: { … }).value`, a template's text and `(same: { … }).value`: Rust's `format!`
@@ -3887,8 +4033,8 @@ impl<'a> L<'a> {
             self.note_var(i, &a.pattern, env);
         }
         match self.moment() {
-            Moment::Init => self.match_list(i, None, arms, env),
-            Moment::Arm { input, ev } if input == i => self.match_list(i, Some(ev), arms, env),
+            Moment::Init => self.match_list(i, &V::Input(i), None, arms, env),
+            Moment::Arm { input, ev } if input == i => self.match_list_stepping(i, &V::Input(i), Some(ev), arms, env, self.state_kept(i, e, env)),
             _ => {
                 if self.statics_on() {
                     // `new()`: every input is as it was at the start but what is kept
@@ -3905,8 +4051,9 @@ impl<'a> L<'a> {
     /// for s: SaveEdit in events] { [w, ..] => w, [] => added }`): kept, and stepped by each
     /// event the `for` keeps, with its member worked out; another event leaves it as it was.
     fn read_newest_walked(&self, i: usize, f: &'a ast::For, fenv: &Env<'a>, e: &'a ast::Expr, arms: &'a [ast::Arm], env: &Env<'a>) -> R<V<'a>> {
+        let whole = V::Walked(i, f, fenv.clone());
         match self.moment() {
-            Moment::Init => self.match_list(i, None, arms, env),
+            Moment::Init => self.match_list(i, &whole, None, arms, env),
             Moment::Arm { input, ev } if input == i => {
                 let unchanged = || -> R<V<'a>> {
                     let k = self.keep(i, key(e), Form::Newest(e, env.clone()))?;
@@ -3931,12 +4078,12 @@ impl<'a> L<'a> {
                 match fit {
                     WFit::No => unchanged(),
                     WFit::Yes(b) => match member(b)? {
-                        Some(x) => self.match_list(i, Some(x), arms, env),
+                        Some(x) => self.match_list_stepping(i, &whole, Some(x), arms, env, self.state_kept(i, e, env)),
                         None => unchanged(),
                     },
                     WFit::Rust(p, b) => {
                         let now = match member(b)? {
-                            Some(x) => self.match_list(i, Some(x), arms, env)?,
+                            Some(x) => self.match_list_stepping(i, &whole, Some(x), arms, env, self.state_kept(i, e, env))?,
                             None => unchanged()?,
                         };
                         let scrut = self.scrut(&ev)?;
@@ -3946,7 +4093,7 @@ impl<'a> L<'a> {
                     // "Escape" }`)
                     WFit::Cond(cond, b) => {
                         let now = match member(b)? {
-                            Some(x) => self.match_list(i, Some(x), arms, env)?,
+                            Some(x) => self.match_list_stepping(i, &whole, Some(x), arms, env, self.state_kept(i, e, env))?,
                             None => unchanged()?,
                         };
                         Ok(V::Cases(Rc::new(Cases { scrut: cond, arms: vec![(quote!(true), now), (quote!(false), unchanged()?)], bind: None })))
@@ -3958,6 +4105,33 @@ impl<'a> L<'a> {
                 self.read_kept(k)
             }
         }
+    }
+
+    /// A list worked out at run time (a pool) tested against a list pattern of `_`s (`[_, ..]`:
+    /// at least one member; `[_, _]`: two): the test, as Rust. `None` for any other pattern.
+    fn list_test(&self, got: &V<'a>, p: &ast::Pattern) -> R<Option<TokenStream>> {
+        let ast::PatternKind::List { items, rest } = &p.kind else { return Ok(None) };
+        let any = |p: &ast::Pattern| matches!(p.kind, ast::PatternKind::Any);
+        if !items.iter().all(any) || rest.as_ref().is_some_and(|x| !any(x)) {
+            return Ok(None);
+        }
+        self.list_len_test(got, items.len(), rest.is_some())
+    }
+
+    /// A pool worked out at run time holds exactly `n` members, or (`more`) at least `n`.
+    fn list_len_test(&self, got: &V<'a>, n: usize, more: bool) -> R<Option<TokenStream>> {
+        let V::Rust(r) = got else { return Ok(None) };
+        if !matches!(r.ty, Ty::Pool(_)) {
+            return Ok(None);
+        }
+        let (t, l) = (&r.ts, Literal::usize_unsuffixed(n));
+        Ok(Some(match (n, more) {
+            (0, true) => quote!(true),
+            (1, true) => quote!(!#t.is_empty()),
+            (_, true) => quote!(#t.len() >= #l),
+            (0, false) => quote!(#t.is_empty()),
+            (_, false) => quote!(#t.len() == #l),
+        }))
     }
 
     /// Whether the event `ev` is a member the part of a `for` keeps (`e: StartEdit | SaveEdit |
@@ -3985,6 +4159,43 @@ impl<'a> L<'a> {
                 _ => Vec::new(),
             }
         };
+        // a struct pattern on the member's fields (`s: { counts: [_, ..] }`), on a member
+        // worked out at run time: each field read and tested where it is
+        let fields_pattern = match c.member.as_ref().map(|m| &m.kind) {
+            Some(ast::PatternKind::Struct { fields }) => Some(fields),
+            _ => None,
+        };
+        // (the same written as a set, `s: { counts: [_, ..] }` read as `{ counts: … }` the set
+        // `s` is in)
+        if let (Some(ast::Expr { kind: ast::ExprKind::Struct { entries }, .. }), V::Rust(_)) = (set, ev) {
+            let mut conds = Vec::new();
+            for en in entries {
+                let ast::Entry::Statement(st) = en else { return not_built("a test of a member's fields with a copy in it") };
+                let Some(f) = st.left.as_name() else { return not_built("a test of a member's fields with a condition in it") };
+                let got = self.get_field(ev.clone(), &f.name)?;
+                let ast::ExprKind::List { items, rest } = &st.right.kind else { return not_built("a test of a member's field that is no list's length") };
+                let any = |x: &ast::Expr| matches!(x.kind, ast::ExprKind::Any);
+                if !items.iter().all(any) || rest.as_ref().is_some_and(|x| !any(x)) {
+                    return not_built("a test of a member's field that is no list's length");
+                }
+                match self.list_len_test(&got, items.len(), rest.is_some())? {
+                    Some(c) => conds.push(c),
+                    None => return not_built("a test of a member's field that is no list's length"),
+                }
+            }
+            return Ok(if conds.is_empty() { WFit::Yes(binds()) } else { WFit::Cond(quote!(#(#conds)&&*), binds()) });
+        }
+        if let (Some(fields), V::Rust(_)) = (fields_pattern, ev) {
+            let mut conds = Vec::new();
+            for fp in fields {
+                let got = self.get_field(ev.clone(), &fp.field.name)?;
+                match self.list_test(&got, &fp.pattern)? {
+                    Some(c) => conds.push(c),
+                    None => return not_built("a test of a member's field that is no list's length"),
+                }
+            }
+            return Ok(if conds.is_empty() { WFit::Yes(binds()) } else { WFit::Cond(quote!(#(#conds)&&*), binds()) });
+        }
         let Some(set) = set.filter(|s| matches!(s.kind, ast::ExprKind::Binary { op: ast::BinOp::Either, .. })) else {
             // (one kind, or no narrowing: as any pattern fits)
             let fit = match &c.member {
@@ -4077,23 +4288,55 @@ impl<'a> L<'a> {
     }
 
     /// A `match` on an input: with no member (`None`), or with `ev` the newest.
-    fn match_list(&self, i: usize, ev: Option<V<'a>>, arms: &'a [ast::Arm], env: &Env<'a>) -> R<V<'a>> {
+    /// A `match` on the list `whole` (input `i`, or a walk of it), at its newest member `ev`
+    /// (`None` before any).
+    fn match_list(&self, i: usize, whole: &V<'a>, ev: Option<V<'a>>, arms: &'a [ast::Arm], env: &Env<'a>) -> R<V<'a>> {
+        self.match_list_stepping(i, whole, ev, arms, env, None)
+    }
+
+    /// `match_list`, where the `match` is a rule's member kept as a struct of its own (`step`,
+    /// the kept value): its arm for one more member is that struct's `step`, called.
+    fn match_list_stepping(&self, i: usize, whole: &V<'a>, ev: Option<V<'a>>, arms: &'a [ast::Arm], env: &Env<'a>, step: Option<usize>) -> R<V<'a>> {
         use ast::PatternKind as P;
         let mut out: Vec<(TokenStream, V<'a>)> = Vec::new();
+        let result = |arm: &'a ast::Arm, b: Vec<(String, V<'a>)>| -> R<V<'a>> {
+            if let (Some(k), Some(x)) = (step, &ev) {
+                if matches!(&arm.pattern.kind, P::List { items, rest: Some(r) } if items.len() == 1 && matches!(r.kind, P::Name(_))) {
+                    return self.state_step_call(k, i, whole, arm, x, env);
+                }
+            }
+            self.eval(&arm.result, &env.locals(b))
+        };
         for arm in arms {
             let fit = match (&arm.pattern.kind, &ev) {
                 (P::Any, _) => Fit::Yes(Vec::new()),
-                (P::Name(n), _) => Fit::Yes(vec![(n.name.to_string(), V::Input(i))]),
+                (P::Name(n), _) => Fit::Yes(vec![(n.name.to_string(), whole.clone())]),
                 (P::List { items, rest: None }, None) if items.is_empty() => Fit::Yes(Vec::new()),
                 (P::List { .. } | P::Seq { .. }, None) => Fit::No,
                 (P::List { items, rest: None }, Some(_)) if items.is_empty() => Fit::No,
                 (P::List { items, rest: Some(r) }, Some(e)) if items.len() == 1 && matches!(r.kind, P::Any) => self.fit(e, &items[0], env)?,
+                // (`[x, ..rest]`: `rest` the list as it was before `x`)
+                (P::List { items, rest: Some(r) }, Some(e)) if items.len() == 1 && matches!(r.kind, P::Name(_)) => {
+                    let P::Name(n) = &r.kind else { unreachable!() };
+                    let rest = (n.name.to_string(), V::Rest(Rc::new(whole.clone())));
+                    match self.fit(e, &items[0], env)? {
+                        Fit::Yes(mut b) => {
+                            b.push(rest);
+                            Fit::Yes(b)
+                        }
+                        Fit::Rust(p, mut b) => {
+                            b.push(rest);
+                            Fit::Rust(p, b)
+                        }
+                        Fit::No => Fit::No,
+                    }
+                }
                 _ => return not_built("a match that reads more than the newest member of an input"),
             };
             match fit {
                 Fit::No => {}
                 Fit::Yes(b) => {
-                    let v = self.eval(&arm.result, &env.locals(b))?;
+                    let v = result(arm, b)?;
                     if out.is_empty() {
                         return Ok(v);
                     }
@@ -4101,7 +4344,7 @@ impl<'a> L<'a> {
                     break;
                 }
                 Fit::Rust(p, b) => {
-                    let v = self.eval(&arm.result, &env.locals(b))?;
+                    let v = result(arm, b)?;
                     out.push((p, v));
                 }
             }
@@ -4246,7 +4489,9 @@ impl<'a> L<'a> {
     /// What is kept for a reader of input `i`, registered the first time it is read.
     fn keep(&self, i: usize, at: usize, form: Form<'a>) -> R<usize> {
         let owner = match &form {
-            Form::Newest(_, env) | Form::Any(_, env) => env.obj().map_or(0, |o| key(&*o)),
+            // (one read in no struct, a rule's member at a list: one per input it is read at)
+            Form::Newest(_, env) => env.obj().map_or(usize::MAX / 2 - i, |o| key(&*o)),
+            Form::Any(_, env) => env.obj().map_or(0, |o| key(&*o)),
             Form::Window(_, Some((_, _, env))) => env.obj().map_or(0, |o| key(&*o)),
             // a count is one per input (and test): however it is reached
             Form::Count(_) => usize::MAX - i,
@@ -4326,8 +4571,15 @@ impl<'a> L<'a> {
                     self.given_types(r)?;
                 }
                 let init = self.at(Moment::Init, || self.eval(e, env))?;
-                // a struct the program writes: kept as its fields (`lists`)
+                // a struct the program writes: a rule's member at a list, of numbers, Bools and
+                // ids, a struct of its own (`StateTy`); else kept as its fields (`lists`)
                 if self.plain_struct(&init) {
+                    let rule = self.rule_bodies.borrow().get(&key(*e)).cloned();
+                    if let Some(rule) = rule {
+                        if self.keep_state(k, i, e, env, &init, &rule)? {
+                            return Ok(k);
+                        }
+                    }
                     self.keep_struct(k, i, e, env, init)?;
                     return Ok(k);
                 }
@@ -4376,6 +4628,169 @@ impl<'a> L<'a> {
         }
         self.kept.borrow_mut()[k].name = n;
         Ok(k)
+    }
+
+    /// The kept value `k`, a rule's member at a list (`rule`, a `match` `e` on input `i` or a
+    /// walk of it) whose value is the struct `init` at the start, kept as one value of a struct
+    /// of its own (`StateTy`) when each field is a number, a Bool or an id: `true` when it is.
+    fn keep_state(&self, k: usize, i: usize, e: &'a ast::Expr, env: &Env<'a>, init: &V<'a>, rule: &str) -> R<bool> {
+        let V::Obj(o) = init else { return Ok(false) };
+        let scalar = |t: &Ty| matches!(t, Ty::F64 | Ty::I32 | Ty::I64 | Ty::Bool | Ty::Tags(_));
+        let mut fields = Vec::new();
+        let mut inits = Vec::new();
+        for f in o.names() {
+            let v0 = self.at(Moment::Init, || self.field(o, f))?;
+            if !v0.known() {
+                return Ok(false);
+            }
+            let ty = match &v0 {
+                V::Int(n, _) if i32::try_from(*n).is_ok() => Ty::I32,
+                other => self.ty_of(other)?,
+            };
+            if !scalar(&ty) {
+                return Ok(false);
+            }
+            fields.push((f.to_string(), ty));
+            inits.push((f.to_string(), v0));
+        }
+        // (named for the rule, apart from every name the program gives a type)
+        let mut name = camel(rule);
+        if self.m.kind_of.contains_key(name.as_str()) || self.m.user.contains_key(name.as_str()) || self.states.borrow().iter().any(|st| st.name == name) {
+            name.push_str("Member");
+        }
+        let s = self.states.borrow().len();
+        self.states.borrow_mut().push(StateTy { name, rule: rule.to_string(), fields: fields.clone(), init: inits.clone(), step: None });
+        {
+            let mut kb = self.kept.borrow_mut();
+            kb[k].ty = Ty::State(s);
+            kb[k].init = V::Rec(Rc::new(inits));
+        }
+        // the types the step gives each field, until they are the same as those assumed
+        let ev_ty = self.member_ty(i)?;
+        let prev = self.state_typing.replace(true);
+        let r = (|| -> R<()> {
+            for _ in 0..4 {
+                let ev = V::rust(quote!(e), ev_ty.clone());
+                let v = self.at(Moment::Arm { input: i, ev: ev.clone() }, || self.eval(e, env))?;
+                let mut same = true;
+                for (j, (f, t)) in fields.clone().iter().enumerate() {
+                    let x = self.at(Moment::Arm { input: i, ev: ev.clone() }, || self.project(&v, f))?;
+                    let u = self.join(t, &self.ty_of(&x)?);
+                    if !scalar(&u) {
+                        return not_built(format!("`{rule}`'s member whose `{f}` is no number, Bool or id after a step"));
+                    }
+                    if u != *t {
+                        fields[j].1 = u;
+                        same = false;
+                    }
+                }
+                self.states.borrow_mut()[s].fields = fields.clone();
+                if same {
+                    break;
+                }
+            }
+            Ok(())
+        })();
+        self.state_typing.set(prev);
+        r?;
+        Ok(true)
+    }
+
+    /// The kept value that is a rule's member kept as a struct of its own (`StateTy`), when
+    /// the `match` `e` on input `i` (or a walk of it) is the rule's: stepped by its `step`.
+    fn state_kept(&self, i: usize, e: &'a ast::Expr, env: &Env<'a>) -> Option<usize> {
+        if self.state_typing.get() || self.statics_on() {
+            return None;
+        }
+        let owner = env.obj().map_or(usize::MAX / 2 - i, |o| key(&*o));
+        let k = *self.kept_of.borrow().get(&(key(e), owner))?;
+        matches!(self.kept.borrow()[k].ty, Ty::State(_)).then_some(k)
+    }
+
+    /// The rule's member kept as `k` (a `StateTy`) one member on, `x` that member: its `step`
+    /// called on the member one step ago (`self.now.step(mean)`), the step written the first
+    /// time from the rule's arm for one more member, `arm`.
+    fn state_step_call(&self, k: usize, i: usize, whole: &V<'a>, arm: &'a ast::Arm, x: &V<'a>, env: &Env<'a>) -> R<V<'a>> {
+        use ast::PatternKind as P;
+        let Ty::State(s) = self.kept.borrow()[k].ty.clone() else { return not_built("a rule's step of a value kept otherwise") };
+        let mty = self.ty_of(x)?;
+        let written = self.states.borrow()[s].step.as_ref().map(|(_, t, _)| t.clone());
+        match written {
+            Some(t) if t != mty => return not_built("a rule's step given members of two types"),
+            Some(_) => {}
+            None => {
+                let P::List { items, rest: Some(r) } = &arm.pattern.kind else { return not_built("a rule's step that is no `[x, ..rest]`") };
+                let named = |p: &ast::Pattern| match &p.kind {
+                    P::Name(n) => Some(n.name.to_string()),
+                    P::Within { pattern, .. } => match &pattern.kind {
+                        P::Name(n) => Some(n.name.to_string()),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let param = ident(&named(&items[0]).unwrap_or_else(|| "member".to_string()));
+                let pv = V::rust(quote!(#param), mty.clone());
+                let mut b = match self.fit(&pv, &items[0], env)? {
+                    Fit::Yes(b) => b,
+                    _ => return not_built("a rule's step whose newest member is tested"),
+                };
+                if let P::Name(n) = &r.kind {
+                    b.push((n.name.to_string(), V::Rest(Rc::new(whole.clone()))));
+                }
+                let prev = self.step_self.replace(Some(k));
+                let assigned = std::mem::take(&mut *self.assigned.borrow_mut());
+                let outer = self.reads.replace(Some(BTreeSet::new()));
+                let body = self.at(Moment::Arm { input: i, ev: pv.clone() }, || self.eval(&arm.result, &env.locals(b))).and_then(|v| self.to_rust(&v, &Ty::State(s)));
+                let read = std::mem::replace(&mut *self.reads.borrow_mut(), outer).unwrap_or_default();
+                *self.assigned.borrow_mut() = assigned;
+                self.step_self.set(prev);
+                let body = body?;
+                if read.iter().any(|r| *r != k) {
+                    return not_built("a rule's step that reads another value kept as the program runs");
+                }
+                self.states.borrow_mut()[s].step = Some((param, mty.clone(), body));
+            }
+        }
+        let xt = self.to_rust(x, &mty)?;
+        let before = self.at(Moment::Before, || self.read_kept(k))?;
+        let V::Rust(b) = before else { return not_built("a rule's member one step ago that is not kept") };
+        let bt = &b.ts;
+        Ok(V::rust(quote!(#bt.step(#xt)), Ty::State(s)))
+    }
+
+    /// A rule's member kept as a struct of its own (`StateTy` `s`), made from the struct `o`
+    /// the rule writes: a field another field reads is worked out once, before (`let
+    /// pressure = …;`).
+    fn state_rust(&self, s: usize, o: &Rc<Obj<'a>>) -> R<TokenStream> {
+        let (name, fields) = {
+            let st = &self.states.borrow()[s];
+            (format_ident!("{}", st.name), st.fields.clone())
+        };
+        let mut first = Vec::new();
+        for (f, t) in &fields {
+            let v = self.field(o, f)?;
+            first.push(self.to_rust(&v, t)?.to_string());
+        }
+        let mut lets = Vec::new();
+        for (j, (f, t)) in fields.iter().enumerate() {
+            let id = ident(f);
+            let read = first.iter().enumerate().any(|(m, x)| m != j && x.contains(&first[j]));
+            if !read || syn::parse_str::<Ident>(&first[j]).is_ok() || syn::parse_str::<Literal>(&first[j]).is_ok() {
+                continue;
+            }
+            let v = self.field(o, f)?;
+            let x = self.to_rust(&v, t)?;
+            lets.push(quote!(let #id = #x;));
+            o.memo.borrow_mut().insert(f.to_string(), V::rust(quote!(#id), t.clone()));
+        }
+        let mut out = Vec::new();
+        for (f, t) in &fields {
+            let v = self.field(o, f)?;
+            let x = self.to_rust(&v, t)?;
+            let id = ident(f);
+            out.push(if x.to_string() == id.to_string() { quote!(#id) } else { quote!(#id: #x) });
+        }
+        Ok(if lets.is_empty() { quote!(#name { #(#out),* }) } else { quote!({ #(#lets)* #name { #(#out),* } }) })
     }
 
     /// The rows a kept value is of: the row's input's.
@@ -4670,6 +5085,9 @@ impl<'a> L<'a> {
         if let Some(t) = self.texts_ty(e) {
             return Ok(t);
         }
+        if let Some(t) = self.pool_ty(e)? {
+            return Ok(t);
+        }
         let mut parts = Vec::new();
         flatten_either(e, &mut parts);
         let mut tags = BTreeSet::new();
@@ -4708,6 +5126,59 @@ impl<'a> L<'a> {
             return not_built(format!("the set of `{field}`"));
         };
         Ok(if none { Ty::Opt(Box::new(t)) } else { t })
+    }
+
+    /// A set of lists the program names whose members are whole numbers a Rust type keeps
+    /// and that holds a few at most (`Window: [UInt16; <= 8]`): kept in a pool of that many,
+    /// a `PoolVec`, named for the set (`pub type Window = …`). The pool's type is the program's
+    /// `build.rust` when it says one (`"graph_std::PoolVec<u16, 8>"`).
+    fn pool_ty(&self, e: &ast::Expr) -> R<Option<Ty>> {
+        let ast::ExprKind::Name(n) = &e.kind else { return Ok(None) };
+        if let Some(i) = self.pools.borrow().iter().position(|p| p.name == n.name.as_str()) {
+            return Ok(Some(Ty::Pool(i)));
+        }
+        let Some(sts) = self.m.user.get(n.name.as_str()) else { return Ok(None) };
+        let Some(ast::ExprKind::Repeat { group, count }) = sts.first().map(|st| &st.right.kind) else { return Ok(None) };
+        // (the members written before `;`: one set, `[UInt16; …]`)
+        let group = match &group.kind {
+            ast::ExprKind::List { items, rest: None } if items.len() == 1 => &items[0],
+            _ => &**group,
+        };
+        let ast::ExprKind::Name(g) = &group.kind else { return Ok(None) };
+        let types = graph_compiler::book::library::rust_types();
+        let Some(elem) = types.get(g.name.as_str()) else { return Ok(None) };
+        let elem_max: u128 = match elem.as_str() {
+            "u8" => u8::MAX.into(),
+            "u16" => u16::MAX.into(),
+            "u32" => u32::MAX.into(),
+            _ => return Ok(None),
+        };
+        let len = match &count.kind {
+            ast::ExprKind::Bound { op: ast::Compare::Le, value, .. } => match &value.kind {
+                ast::ExprKind::Number(x) => x.text.replace('_', "").parse::<usize>().ok(),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(len) = len.filter(|l| (1..=4096).contains(l)) else { return Ok(None) };
+        // (the program's `Window.build.rust: "graph_std::PoolVec<u16, 8>"`: its path)
+        let said = self.m.order.iter().find_map(|st| {
+            let (root, fields) = st.condition_path()?;
+            match (fields.as_slice(), &st.right.kind) {
+                ([b, r], ast::ExprKind::Text(t)) if root.name == n.name && b.name == "build" && r.name == "rust" => Some(t.clone()),
+                _ => None,
+            }
+        });
+        let path = match said {
+            Some(t) => match t.split_once('<') {
+                Some((p, _)) if p.trim().ends_with("PoolVec") => p.trim().to_string(),
+                _ => return Ok(None),
+            },
+            None => "::graph_std::PoolVec".to_string(),
+        };
+        let mut pools = self.pools.borrow_mut();
+        pools.push(PoolTy { name: n.name.to_string(), elem: elem.clone(), elem_max, len, path });
+        Ok(Some(Ty::Pool(pools.len() - 1)))
     }
 
     /// A set of texts the program writes, named (`Filter`): its type.
@@ -4818,7 +5289,7 @@ impl<'a> L<'a> {
 
     fn copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Str | Ty::Deque(_) | Ty::Part { .. } | Ty::Vec(_) => false,
+            Ty::Str | Ty::Deque(_) | Ty::Part { .. } | Ty::Vec(_) | Ty::Pool(_) => false,
             Ty::Opt(x) => self.copy(x),
             Ty::Kind(k) => self.m.kinds[*k].fields.iter().all(|(f, s)| self.set_ty(s, &Env::default(), f).map(|t| self.copy(&t)).unwrap_or(false)),
             Ty::Kinds(e) => {
@@ -4831,7 +5302,11 @@ impl<'a> L<'a> {
 
     fn eq(&self, t: &Ty) -> bool {
         match t {
-            Ty::F64 => false,
+            Ty::F64 | Ty::Pool(_) => false,
+            Ty::State(s) => {
+                let fs: Vec<Ty> = self.states.borrow()[*s].fields.iter().map(|(_, t)| t.clone()).collect();
+                fs.iter().all(|t| self.eq(t))
+            }
             Ty::Opt(x) | Ty::Deque(x) | Ty::Vec(x) => self.eq(x),
             // a host's kind: its crate's type, which derives `Eq` and `Hash` (a convention of the
             // host crates, as of the generated kinds)
@@ -4847,6 +5322,15 @@ impl<'a> L<'a> {
 
     fn rust_ty(&self, t: &Ty) -> TokenStream {
         match t {
+            Ty::State(s) => {
+                let n = format_ident!("{}", self.states.borrow()[*s].name);
+                quote!(#n)
+            }
+            Ty::Pool(p) => {
+                let n = format_ident!("{}", self.pools.borrow()[*p].name);
+                quote!(#n)
+            }
+            Ty::U32 => quote!(u32),
             Ty::I32 => quote!(i32),
             Ty::I64 => quote!(i64),
             Ty::F64 => quote!(f64),
@@ -4962,6 +5446,36 @@ impl<'a> L<'a> {
                 })
             }
             V::Cases(_) => self.cases_rust(v, ty),
+            V::Obj(o) if matches!(ty, Ty::State(_)) => {
+                let Ty::State(s) = ty else { unreachable!() };
+                self.state_rust(*s, o)
+            }
+            V::Rec(fs) if matches!(ty, Ty::State(_)) => {
+                let Ty::State(s) = ty else { unreachable!() };
+                let (name, fields, init) = {
+                    let st = &self.states.borrow()[*s];
+                    (format_ident!("{}", st.name), st.fields.clone(), st.init.clone())
+                };
+                let same = |a: &V<'a>, b: &V<'a>| match (a, b) {
+                    (V::Int(x, _), V::Int(y, _)) => x == y,
+                    (V::Float(x, _), V::Float(y, _)) => x == y,
+                    (V::Ratio(a, b), V::Ratio(c, d)) => a == c && b == d,
+                    (V::Bool(x), V::Bool(y)) => x == y,
+                    (V::Tag(x), V::Tag(y)) => x == y,
+                    _ => false,
+                };
+                if fs.len() == init.len() && fs.iter().zip(&init).all(|((f, a), (g, b))| f == g && same(a, b)) {
+                    return Ok(quote!(#name::INIT));
+                }
+                let mut out = Vec::new();
+                for (f, t) in &fields {
+                    let Some((_, x)) = fs.iter().find(|(g, _)| g == f) else { return not_built(format!("a rule's member with no `{f}`")) };
+                    let x = self.to_rust(x, t)?;
+                    let id = ident(f);
+                    out.push(quote!(#id: #x));
+                }
+                Ok(quote!(#name { #(#out),* }))
+            }
             V::Outside(o) => {
                 self.entity_used.set(true);
                 let n = format_ident!("{}", camel(self.m.outside[*o].0));
@@ -7087,6 +7601,9 @@ impl<'a> L<'a> {
         self.settle()?;
         let first = self.static_out.borrow().clone();
         self.step_fns.borrow_mut().clear();
+        for st in self.states.borrow_mut().iter_mut() {
+            st.step = None;
+        }
         // (what the arms read as it was at the start of the run, found again by writing them)
         self.snapshots.borrow_mut().clear();
         for k in self.kept.borrow_mut().iter_mut() {
@@ -7724,6 +8241,61 @@ impl<'a> L<'a> {
             let d = self.derives(self.copy(&Ty::Kinds(x)), self.eq(&Ty::Kinds(x)), false);
             let text = format!("`{}`: an event of one of these kinds.", en.kinds.iter().map(|&k| self.m.kinds[k].name).collect::<Vec<_>>().join(" | "));
             items.push(quote!(#[doc = #text] #d pub enum #n { #(#vs,)* }));
+        }
+        // the sets of lists kept in pools: the pool's type, named for the set, its length a
+        // constant
+        for p in self.pools.borrow().iter() {
+            let n = format_ident!("{}", p.name);
+            let c = format_ident!("{}_LEN", graph_compiler::book::lower::snake_case(&p.name).to_uppercase());
+            let path: syn::Path = syn::parse_str(&p.path).map_err(|_| Error::new("E-UNSUPPORTED", sp(), format!("`{}` is no Rust path", p.path)))?;
+            let e: syn::Type = syn::parse_str(&p.elem).map_err(|_| Error::new("E-UNSUPPORTED", sp(), format!("`{}` is no Rust type", p.elem)))?;
+            let l = Literal::usize_unsuffixed(p.len);
+            let doc = format!("`{}`, as the program names it.", p.name);
+            let cdoc = format!("The most members `{}` holds.", p.name);
+            items.push(quote! {
+                #[doc = #doc]
+                pub type #n = #path<#e, #c>;
+                #[doc = #cdoc]
+                pub const #c: usize = #l;
+            });
+        }
+        // the rules' members kept as structs of their own: the member at `[]`, and the step
+        for st in self.states.borrow().iter() {
+            let n = format_ident!("{}", st.name);
+            let mut fs = Vec::new();
+            let mut init = Vec::new();
+            let (mut copy, mut eq) = (true, true);
+            for (f, t) in &st.fields {
+                copy &= self.copy(t);
+                eq &= self.eq(t);
+                let (id, rt) = (ident(f), self.rust_ty(t));
+                fs.push(quote!(#id: #rt,));
+                let v = st.init.iter().find(|(g, _)| g == f).map(|(_, v)| v.clone()).unwrap_or(V::NoneV);
+                let x = self.to_rust(&v, t)?;
+                init.push(quote!(#id: #x));
+            }
+            let d = self.derives(copy, eq, false);
+            let doc = format!("`{}`'s member at a list, as it is kept: what it is at the list's tail one member shorter is all its step reads.", st.rule);
+            let init_doc = format!("`{}` at `[]`.", st.rule);
+            let step = st.step.as_ref().map(|(param, t, body)| {
+                let rt = self.rust_ty(t);
+                let sdoc = format!("`{}` at one more member, `{param}`, from its member at the rest (`self`).", st.rule);
+                quote! {
+                    #[doc = #sdoc]
+                    #[must_use]
+                    fn step(self, #param: #rt) -> Self { #body }
+                }
+            });
+            items.push(quote! {
+                #[doc = #doc]
+                #d
+                struct #n { #(#fs)* }
+                impl #n {
+                    #[doc = #init_doc]
+                    const INIT: Self = Self { #(#init),* };
+                    #step
+                }
+            });
         }
         // the steps
         for f in self.step_fns.borrow().iter() {

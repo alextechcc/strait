@@ -61,6 +61,8 @@ mod answers_itself;
 mod rule_answers;
 #[path = "targets/rule_folds.rs"]
 mod rule_folds;
+#[path = "targets/rule_list_folds.rs"]
+mod rule_list_folds;
 #[path = "targets/members.rs"]
 mod members;
 

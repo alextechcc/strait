@@ -80,7 +80,8 @@ SearchRead: id;
 /// `xs[0..n]`: the `newest` members, newest first.
 WindowRead: { newest: Int: > 0 };
 /// A `match` on the list that looks only at its newest member (`[e, ..]`, `[]`, `_`); a
-/// `Recurrence`' step is one, its `history[1]` the value before.
+/// rule over the list read at its rest is one (`[x, ..rest] => … f[rest] …`), `f[rest]` the
+/// value before.
 NewestRead: id;
 /// A walk of the whole list (`[n.text for n in notices]`).
 WholeRead: id;
@@ -120,10 +121,9 @@ KeptNothing: id;
 /// Every member (`W-KEEPS-ALL`).
 KeptWhole: id;
 
-/// A field of a value the runtime runs (an `EventHandler`, a `Recurrence`), as the evaluator
+/// A field of a value the runtime runs (an `EventHandler`), as the evaluator
 /// finds it in what is written, for what it keeps of the value one step ago: `copies`, it is
-/// a copy of the value one step ago (`state`) or its members are, and earlier (`states`, a
-/// `Recurrence`'s `history`); `written`, a copy writes it itself (its steps); `read`, it is
+/// a copy of the value one step ago (`state`) or its members are, and earlier (`states`); `written`, a copy writes it itself (its steps); `read`, it is
 /// read through a copy (`state.done`, a walk of a history with what it reads of each member); `alone`, read through a copy only
 /// by its own statement and named nowhere else (`sent: [one, ..state.sent]`);
 /// `reads_copies`, its own statement reads a copy.

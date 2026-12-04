@@ -4,7 +4,7 @@
 // event a browser reports and sends every browser the commands that change the page. Each
 // item's buttons take their own clicks (each an `EventHandler`): the item reads how often
 // its box was clicked, and the others send the board's moves; the board keeps the order of
-// the items, a `Recurrence` over the topic `moves` (`Add`, `Up` and `Delete`). Rust hands in
+// the items, a rule over the topic `moves` (`Add`, `Up` and `Delete`) read at it. Rust hands in
 // one more event, into the topic `watching`: how many browsers are watching.
 
 include "../../graph-html/html.graph";
@@ -96,9 +96,10 @@ Item: EventHandler: Li: {
 };
 
 // ---- the board -------------------------------------------------------------------------
-// Its order is a `Recurrence` over the moves: an `Add` with words puts a new item last, `Up`
-// moves one up, `Delete` takes one out. The kind holds that logic (a history can be given to
-// it by hand, below); the board, the one thing of that kind, adds its items and its view.
+// Its order is a rule over the moves, read at them: an `Add` with words puts a new item last,
+// `Up` moves one up, `Delete` takes one out. The rule holds that logic (it can be read at moves
+// written by hand, below); the board reads it at the topic `moves`, and adds its items and its
+// view.
 // Item `n`'s words are the first three's, then each `Add`'s.
 
 first_words: ["Write the page as structs", "Run it on events", "Open it in two windows"];
@@ -127,23 +128,21 @@ order_step: {
     },
 };
 
-Board: Recurrence: {
-    steps: [Add | Up | Delete; _],
-    state: match steps {
-        []      => { order: [0, 1, 2], made: 3 },
-        [m, ..] => (order_step: { before: history[1].state, move: m }).after,
-    },
-    order: state.order,
+/// The order of the items and the next item's number after the moves `steps` (newest
+/// first), each from the same one move earlier (`arranged[rest]`).
+arranged[steps: [Add | Up | Delete; _]]: match steps {
+    []          => { order: [0, 1, 2], made: 3 },
+    [m, ..rest] => (order_step: { before: arranged[rest], move: m }).after,
 };
 
-board: Board: {
-    steps: moves,
+board: {
+    order: arranged[moves].order,
     // (not `words`: inside `Item`'s braces that is the item's own field)
     said: [
         ..first_words,
         ..[
             w.value.trim
-            for w: Add in steps.reversed
+            for w: Add in moves.reversed
             for keep in match w.value.trim { "" => [], _ => [w] }
         ],
     ],
@@ -176,8 +175,7 @@ board: Board: {
     },
 };
 
-// What the board shows: a `Div` that reads the board (the board itself, a value step by step
-// over the moves, keeps its earlier steps, which no element needs to hold).
+// What the board shows: a `Div` that reads the board.
 shown_board: Div: {
     left:  board.left,
     all:   board.all,
@@ -237,12 +235,12 @@ page: BrowserPage: {
     }.root,
 };
 
-// a history by hand, worked out when compiling (newest first): an item added, the third
+// moves by hand, worked out when compiling (newest first): an item added, the third
 // moved up, the first deleted, and an empty `Add` that changes nothing
-check: (Board: { steps: [
+check: arranged[[
     Add:    { value: "  " },
     Delete: { which: 0 },
     Up:     { which: 2 },
     Add:    { value: "  Buy milk " },
-] }).order;
+]].order;
 check: [2, 1, 3];

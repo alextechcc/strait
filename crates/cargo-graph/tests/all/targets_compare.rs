@@ -334,11 +334,15 @@ fn events_monitor_against_its_target() {
                 "counts.as_slice().iter().copied().map(u32::from).sum::<u32>()",
                 // units folded: one literal for the gain times the volts per count
                 "0.00080735595703125",
-                // the pressure worked out once in the step, read by the fields after it
+                // the rule's member a struct of its own: its member at `[]`, and its step from
+                // the member at the rest (`self`), the pressure worked out once in it
+                "const INIT: Self = Self { pressure: 50.0, smooth: 50.0, rate: 0.0 };",
+                "fn step(self, mean: f64) -> Self {",
                 "let pressure =",
                 "smooth: self.smooth + (pressure - self.smooth) * 0.25,",
-                // a window with no counts is no step
-                "if counts.is_empty() { return self; }",
+                // a window with no counts is no step: `means` leaves it out
+                "if !s.counts.is_empty() {",
+                "self.now = self.now.step(",
                 // the watch's first look, sent by `start`
                 "pub fn start(&mut self, out: &mut impl Outputs) {",
             ],

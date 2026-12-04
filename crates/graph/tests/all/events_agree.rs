@@ -940,7 +940,7 @@ mod board {
         format!("[{}]", rows.join(", "))
     }
 
-    /// The board, three ways: the `Recurrence`'s order is the rows in order, stepped in place by
+    /// The board, three ways: `arranged[moves].order` is the rows in order, stepped in place by
     /// each move (an `Add` with words a new row last, `Up` a swap, `Delete` a row taken out);
     /// each row hears its own `Toggle` by its key (`board → items → k`); `made`, the rows' words
     /// (`said[k]`, kept in the row), whether each is done, and the viewers are the same.

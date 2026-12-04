@@ -8,19 +8,16 @@ adc: [Samples; _];
 
 means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
-Monitor: Recurrence: {
-    steps: [F64; _],
-    pressure: match steps {
-        []         => 50f64,
-        [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,
+monitor[steps: [F64; _]]: match steps {
+    []             => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
+    [mean, ..rest] => {
+        before:   monitor[rest],
+        pressure: (channel: { cal: calibration[0], count: mean }).pressure.amount,
+        smooth:   before.smooth + (pressure - before.smooth) * 0.25,
+        rate:     pressure - before.pressure,
     },
-    smooth: match steps {
-        []      => 50f64,
-        [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
-    },
-    rate: match steps { [] => 0f64, [_, ..] => pressure - history[1].pressure },
 };
-monitor: Monitor: { steps: means };
+now: monitor[means];
 
 measured: EventHandler: {
     events: adc,
@@ -28,9 +25,9 @@ measured: EventHandler: {
         Init => None,
         _ => Measured: {
             to:       display,
-            pressure: monitor.pressure,
-            smooth:   monitor.smooth,
-            rate:     monitor.rate,
+            pressure: now.pressure,
+            smooth:   now.smooth,
+            rate:     now.rate,
         },
     },
 };
@@ -38,12 +35,12 @@ measured: EventHandler: {
 limit_log: EventHandler: {
     id,
     send: match event {
-        Changed: { watched: monitor.smooth > limit, new: true } => Log: {
+        Changed: { watched: now.smooth > limit, new: true } => Log: {
             to:      console,
             level:   "warn",
-            message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+            message: f"pressure {now.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
         },
-        Changed: { watched: monitor.smooth > limit, new: false } => Log: {
+        Changed: { watched: now.smooth > limit, new: false } => Log: {
             to:      console,
             level:   "info",
             message: "pressure is below the limit",
@@ -58,9 +55,12 @@ limit_log: EventHandler: {
   the program says what it means (it is left out, and changes nothing) rather than refusing
   it. The pattern `{ counts: [_, ..] }` keeps the windows with at least one count, and says
   so of `s.counts`, so its `sum` and `len` are those of a list that is not empty.
-- **The monitor is a `Recurrence`** ([Step by step](../state/machines.md)) over the means: a
-  kind folds over whatever list it is given, and takes no events itself. Its three fields follow from what they were one window
-  earlier (`history[1]`) and the newest mean. `[]` is where it starts, at 50 kPa.
+- **The monitor is a rule over lists of means** that reads itself at the rest of its key
+  ([A recurrence in a loop](../data/members-at-a-key.md#a-recurrence-in-a-loop)): its member
+  at `[]` is where it starts, at 50 kPa, and its member at `[mean, ..rest]` follows from its
+  member one mean earlier (`before`, the member at `rest`) and the newest mean. It takes no
+  events itself; `now` is its member at every mean so far, and `monitor` can be read at any
+  list of means (a test writes one by hand).
 - **The reading** is the mean given to channel 0. Which channel is known, so its calibration
   is known too.
 - **Smoothing** moves a quarter of the way from the smoothed pressure one window earlier
@@ -69,7 +69,7 @@ limit_log: EventHandler: {
 - **It sends** what it measured after each window: `measured` is a handler whose `events`
   is `adc`, so it takes a step for each window and sends a `Measured`; before the first it
   sends nothing ([Sending: `send`](../state/senders.md)).
-- **The log lines** come from `limit_log`, which watches `monitor.smooth > limit` with a
+- **The log lines** come from `limit_log`, which watches `now.smooth > limit` with a
   `Changed` ([Watching: `Changed`](../state/watching.md)): a warning as the smoothed pressure
   goes above the limit, a line as it comes back below. The first look is a change from
   nothing to `false`, so the console is told at the start that the pressure is below the

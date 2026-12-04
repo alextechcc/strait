@@ -74,20 +74,20 @@ adc: [Samples; _];
 // the mean count of each window; an empty window has none, and is left out
 means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
-// the pressure of the newest mean, smoothed, and how fast it changes; it starts at 50 kPa
-Monitor: Recurrence: {
-    steps: [F64; _],
-    pressure: match steps {
-        []         => 50f64,
-        [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,
+// the pressure of the newest mean, smoothed, and how fast it changes, at a list of means
+// (newest first): each follows from the monitor one mean earlier (`monitor[rest]`), and
+// before any mean it is 50 kPa
+monitor[steps: [F64; _]]: match steps {
+    []             => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
+    [mean, ..rest] => {
+        before:   monitor[rest],
+        pressure: (channel: { cal: calibration[0], count: mean }).pressure.amount,
+        smooth:   before.smooth + (pressure - before.smooth) * 0.25,
+        rate:     pressure - before.pressure,
     },
-    smooth: match steps {
-        []      => 50f64,
-        [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
-    },
-    rate: match steps { [] => 0f64, [_, ..] => pressure - history[1].pressure },
 };
-monitor: Monitor: { steps: means };
+// the monitor now: at every mean so far
+now: monitor[means];
 
 // what it measured, after each window: a thing stepping over `adc` (its `events` is that
 // list), sending a `Measured` for each window (nothing before the first)
@@ -97,25 +97,25 @@ measured: EventHandler: {
         Init => None,
         _ => Measured: {
             to:       display,
-            pressure: monitor.pressure,
-            smooth:   monitor.smooth,
-            rate:     monitor.rate,
+            pressure: now.pressure,
+            smooth:   now.smooth,
+            rate:     now.rate,
         },
     },
 };
 
 // a log line as the smoothed pressure goes above the limit, and as it comes back below: it
-// watches `monitor.smooth > limit`, and hears a `Changed` each time that value changes (the
+// watches `now.smooth > limit`, and hears a `Changed` each time that value changes (the
 // first look, `old: None`, says where it starts)
 limit_log: EventHandler: {
     id,
     send: match event {
-        Changed: { watched: monitor.smooth > limit, new: true } => Log: {
+        Changed: { watched: now.smooth > limit, new: true } => Log: {
             to:      console,
             level:   "warn",
-            message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+            message: f"pressure {now.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
         },
-        Changed: { watched: monitor.smooth > limit, new: false } => Log: {
+        Changed: { watched: now.smooth > limit, new: false } => Log: {
             to:      console,
             level:   "info",
             message: "pressure is below the limit",

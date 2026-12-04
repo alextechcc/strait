@@ -94,27 +94,26 @@ limit: 80f64
 //!
 //! Rust hands each window into `adc`, a topic. `means` is the mean count of each window,
 //! newest first; an empty window has no mean, so it is left out and changes nothing. The
-//! monitor is a `Recurrence` over the means: its pressure, smoothed pressure and rate follow
-//! from what they were one window earlier (`history[1]`), starting at 50 kPa (`[]`).
+//! monitor is a rule over lists of means that reads itself at the rest of its key: its
+//! pressure, smoothed pressure and rate at a list of means follow from its member one mean
+//! earlier (`monitor[rest]`), starting at 50 kPa (`[]`). `now` is the monitor at every mean
+//! so far.
 
 adc: [Samples; _];
 
 means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
-Monitor: Recurrence: {
-    steps: [F64; _],
-    pressure: match steps {
-        [] => 50f64,
+monitor[steps: [F64; _]]: match steps {
+    []             => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
+    [mean, ..rest] => {
+        before:   monitor[rest],
         // kPa
-        [mean, ..] => (channel: { cal: calibration[0], count: mean }).pressure.amount,
+        pressure: (channel: { cal: calibration[0], count: mean }).pressure.amount,
+        smooth:   before.smooth + (pressure - before.smooth) * 0.25,
+        rate:     pressure - before.pressure,
     },
-    smooth: match steps {
-        []      => 50f64,
-        [_, ..] => history[1].smooth + (pressure - history[1].smooth) * 0.25,
-    },
-    rate: match steps { [] => 0f64, [_, ..] => pressure - history[1].pressure },
 };
-monitor: Monitor: { steps: means };
+now: monitor[means];
 
 //! After each window it sends what it measured: a thing that handles events, stepping over
 //! `adc` (its `events` is that list). Before any window `event` is `Init`, and it sends
@@ -126,16 +125,16 @@ measured: EventHandler: {
         Init => None,
         _ => Measured: {
             to:       display,
-            pressure: monitor.pressure,
-            smooth:   monitor.smooth,
-            rate:     monitor.rate,
+            pressure: now.pressure,
+            smooth:   now.smooth,
+            rate:     now.rate,
         },
     },
 };
 
 //! ## The alarm
 //!
-//! A thing that watches `monitor.smooth > limit`: it hears a `Changed` each time that value
+//! A thing that watches `now.smooth > limit`: it hears a `Changed` each time that value
 //! changes, and sends a line as the smoothed pressure goes above the limit, and one as it
 //! comes back below. The first look counts as a change too (from nothing, `old: None`), so
 //! the console is told at the start that the pressure is below the limit.
@@ -143,12 +142,12 @@ measured: EventHandler: {
 limit_log: EventHandler: {
     id,
     send: match event {
-        Changed: { watched: monitor.smooth > limit, new: true } => Log: {
+        Changed: { watched: now.smooth > limit, new: true } => Log: {
             to:      console,
             level:   "warn",
-            message: f"pressure {monitor.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
+            message: f"pressure {now.smooth:.1} {kilopascal.short_name} is above {limit} {kilopascal.short_name}",
         },
-        Changed: { watched: monitor.smooth > limit, new: false } => Log: {
+        Changed: { watched: now.smooth > limit, new: false } => Log: {
             to:      console,
             level:   "info",
             message: "pressure is below the limit",
@@ -159,11 +158,9 @@ limit_log: EventHandler: {
 
 //! ## Trying it
 //!
-//! A `Recurrence` is tried with its steps written out, newest first: three means, the newest a
-//! jump. Its `history` is its value after each step, newest first; here, the smoothed
-//! pressure of each, oldest first.
+//! The rule is tried at means written out, newest first: three means, the newest a jump. Its
+//! member at each tail of them is the monitor after that many means; here, the smoothed
+//! pressure after the first, the first two and all three.
 
-smoothed: [
-    m.smooth
-    for m in (Monitor: { steps: [3902f64, 2110f64, 2111f64] }).history.reversed
-]
+tried: [3902f64, 2110f64, 2111f64];
+smoothed: [monitor[tried[k..]].smooth for k in [2, 1, 0]];

@@ -107,7 +107,7 @@ fn events_3_a_series_a_door_and_a_smoothed_reading() {
         r#"[["front", Closed], ["back", Closed], ["front", Open], ["front", Closed], ["front", Locked], ["back", Locked]]"#
     );
     handle(&mut a, "Reading: { to: kitchen, value: 25f64 }");
-    assert_eq!(show(&mut a, "room.value"), "21f64");
+    assert_eq!(show(&mut a, "room"), "21f64");
 }
 
 #[test]

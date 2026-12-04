@@ -2,7 +2,7 @@
 //!
 //! The page is a program in the graph language (`board.graph`) that runs on events: HTML
 //! elements and daisyUI components written as structs, items that are things of their own,
-//! and a board whose order is a `Recurrence` over the topic `moves`. This file is the web server around it, the host,
+//! and a board whose order is a rule over the topic `moves`, read at it. This file is the web server around it, the host,
 //! and it has three jobs:
 //!
 //! 1. run the program on events (`graph_html::run::Running`, on a thread of its own);

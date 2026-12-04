@@ -33,7 +33,7 @@
 //!   `Changed: { watched, old, new }` (with the other fields its `Changed` narrows), `old` `None`
 //!   the first time. This is the one thing the runtime provides for watching, found by the
 //!   structure of what it takes, never by names.
-//! - **A thing one step ago**: each `EventHandler` (and `Recurrence`) reached from the
+//! - **A thing one step ago**: each `EventHandler` reached from the
 //!   statements is, one step ago, as it was then (`inputs.rs`, `Past`): the runtime keeps its
 //!   fields as they were at its last two steps.
 //!
@@ -56,13 +56,13 @@
 //!
 //! # Where the pieces are
 //!
-//! The `EventHandler`s and `Recurrence`s are found by walking the program's values from its
+//! The `EventHandler`s are found by walking the program's values from its
 //! statements, in written order, through fields and list members, by the library literal
 //! they are made with. A statement another statement narrows (`counter: Counter: { id }`
 //! narrows `Counter`) is a definition, not a thing, and is not walked; nor is one that names
-//! nothing leading to `EventHandler` or `Recurrence`. The walk does not enter a struct whose
+//! nothing leading to `EventHandler`. The walk does not enter a struct whose
 //! `id` was made elsewhere (an event, or a thing that lives at its own place and is found
-//! there), or a copy of a value it is inside (`history`).
+//! there), or a copy of a value it is inside (`states`).
 
 use super::eval::{DefState, Ev, IdKey, Source, R};
 use super::include::Files;
@@ -284,7 +284,7 @@ pub struct App {
     kinds: HashSet<String>,
     /// The statements walked for pieces: neither definitions nor ones that can hold none.
     walked: Option<HashSet<String>>,
-    /// The definitions that lead to `EventHandler` or `Recurrence`.
+    /// The definitions that lead to `EventHandler`.
     live_names: HashSet<String>,
     ids: Ids,
     log: Vec<Entry>,
@@ -295,7 +295,7 @@ pub struct App {
     /// Each value watched with `Changed` (by the thing that watches it and the place of the
     /// `Changed` in what it hears), as it was the last time the runtime looked.
     watched: HashMap<String, Data>,
-    /// What each `Recurrence` the runtime runs was at its last steps: its number of steps, and
+    /// What each `EventHandler` the runtime runs was at its last steps: its number of steps, and
     /// its fields as plain data.
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
     known: Known,
@@ -787,7 +787,7 @@ impl App {
 
     /// Handles the event at `k`: each `EventHandler` whose `steps` gained a member takes a
     /// step, and what it sends is added to the run after everything already there; each
-    /// `Recurrence` that took a step keeps its fields as they are now.
+    /// `EventHandler` that took a step keeps its fields as they are now.
     fn step(&mut self, k: usize) -> R<()> {
         // an event no input the program has met takes, or one sent outside, changes nothing:
         // the program after it is the one before it
@@ -1037,15 +1037,15 @@ struct Stepping {
 
 impl Stepping {
     /// The step of the event at `place` (`None`: the first look, before any event), in the
-    /// program just after it: the `EventHandler`s that take a step send, and the `Recurrence`s
-    /// keep their fields. Gives the events sent.
+    /// program just after it: the `EventHandler`s that take a step send, and keep their
+    /// fields. Gives the events sent.
     fn run(&mut self, ev: &mut Ev, walked: &HashSet<String>, live_names: &HashSet<String>, places: &[usize]) -> R<Vec<Entry>> {
         if let (Some(k), Some(ins)) = (&self.keep, ev.ins.as_mut()) {
             if ins.unread.len() != k.unread.len() {
                 ins.unread = k.unread.clone();
             }
         }
-        let (ons, series) = walk(ev, walked, live_names, &self.pasts)?;
+        let (ons, stepped) = walk(ev, walked, live_names, &self.pasts)?;
         // what each step sent, by the place of the event it took (`None`: the first look)
         let mut sent: Vec<(Option<usize>, Entry)> = Vec::new();
         for on in &ons {
@@ -1139,8 +1139,8 @@ impl Stepping {
         if let Some(ins) = &ev.ins {
             self.known.add(ins);
         }
-        // each `Recurrence` that took a step (or was met first) keeps its fields as they are now
-        for s in &series {
+        // each handler that took a step (or was met first) keeps its fields as they are now
+        for s in &stepped {
             let steps = one_field(ev, &s.value, "steps")?;
             let len = list_len(ev, &steps)?;
             let newest = if len > 0 { ev.newest_place(&steps)? } else { None };
@@ -1380,10 +1380,10 @@ fn changes(
 /// and the runtime keeps of each step only the fields `postlude.past` chooses
 /// (`graphlang.graph`), given the facts about each field found here from the program's text,
 /// once, by what is written, never by a name's spelling: the fields of the library's
-/// `Recurrence` and `EventHandler` whose members are copies of the value (their `history`,
-/// `states`) or that are one (`state`),
+/// `EventHandler` whose members are copies of the value (its `states`) or that are one
+/// (`state`),
 /// what those copies write themselves (their steps), every field read through one of them
-/// anywhere (`state.done`, `fold.history[2].last`, a walk of a history with what its
+/// anywhere (`state.done`, `states[1].last`, a walk of a history with what its
 /// pattern and body read of each member), the fields read so only by their own statement,
 /// and those whose statement reads a copy.
 pub(crate) struct Keep {
@@ -1405,7 +1405,7 @@ impl Keep {
         // (a field that is one member of a list of copies, where it is one, is a copy too:
         // `state: match event { Init => None, _ => states[0] }`)
         let mut copy_ones = HashSet::new();
-        for name in ["Recurrence", "EventHandler"] {
+        for name in ["EventHandler"] {
             let Some(key) = library_literal(ev, name) else { continue };
             let Some(lit) = ev.lits.get(&key) else { continue };
             for st in &lit.stmts {
@@ -1563,14 +1563,12 @@ impl Keep {
     }
 }
 
-/// The fields of a `Recurrence` or an `EventHandler` as it is now, as plain data, for its
+/// The fields of an `EventHandler` as it is now, as plain data, for its
 /// value one step later (`inputs.rs`, `Past`): those the keep policy keeps (`Keep`), each
 /// worked out; one that cannot be kept as data is left out (it is worked out again where it
 /// is read).
 fn past_fields(ev: &mut Ev, v: &V, keep: &Keep) -> R<Vec<(String, Data)>> {
     let V::Struct(sv) = v else { return Ok(Vec::new()) };
-    let mut own = library_written(ev, "Recurrence");
-    own.extend(library_written(ev, "EventHandler"));
 
     let on = library_literal(ev, "EventHandler");
     let mut out = Vec::new();
@@ -1579,16 +1577,16 @@ fn past_fields(ev: &mut Ev, v: &V, keep: &Keep) -> R<Vec<(String, Data)>> {
             continue;
         }
         let Ok(x) = one_field(ev, v, &f) else { continue };
-        if let Some(d) = plain(ev, x, on, &own, 0)? {
+        if let Some(d) = plain(ev, x, on, 0)? {
             out.push((f, d));
         }
     }
     Ok(out)
 }
 
-/// `v` as plain data, as `data_of` makes it, but without the pieces it holds and the fields a
-/// `Recurrence` writes; `None` when it cannot be kept so.
-fn plain(ev: &mut Ev, v: V, on: Option<usize>, own: &HashSet<String>, depth: usize) -> R<Option<Data>> {
+/// `v` as plain data, as `data_of` makes it, but without the pieces it holds (a handler);
+/// `None` when it cannot be kept so.
+fn plain(ev: &mut Ev, v: V, on: Option<usize>, depth: usize) -> R<Option<Data>> {
     if depth > 16 {
         return Ok(None);
     }
@@ -1608,12 +1606,8 @@ fn plain(ev: &mut Ev, v: V, on: Option<usize>, own: &HashSet<String>, depth: usi
             if made_with(sv, on) {
                 return Ok(None);
             }
-            let series = made_with(sv, library_literal(ev, "Recurrence")) || made_with(sv, on);
             let mut fs = Vec::new();
             for f in field_order(sv) {
-                if series && own.contains(&f) {
-                    continue;
-                }
                 let Ok(x) = one_field(ev, &v, &f) else { continue };
                 if f == "to" {
                     if let Ok(d) = address_of(ev, x.clone(), depth) {
@@ -1621,7 +1615,7 @@ fn plain(ev: &mut Ev, v: V, on: Option<usize>, own: &HashSet<String>, depth: usi
                         continue;
                     }
                 }
-                if let Some(d) = plain(ev, x, on, own, depth + 1)? {
+                if let Some(d) = plain(ev, x, on, depth + 1)? {
                     fs.push((f, d));
                 }
             }
@@ -1632,8 +1626,8 @@ fn plain(ev: &mut Ev, v: V, on: Option<usize>, own: &HashSet<String>, depth: usi
 }
 
 /// The field `f` of the struct `v`, worked out alone: reading a field through `get_field`
-/// works every field of the struct out first, to see it is not empty (a `Recurrence`' whole
-/// `history`, each member with every field), which a step needs none of.
+/// works every field of the struct out first, to see it is not empty (a handler's whole
+/// `states`, each member with every field), which a step needs none of.
 pub(crate) fn one_field(ev: &mut Ev, v: &V, f: &str) -> R<V> {
     match v {
         V::Struct(sv) => ev.field(sv, f, sp()),
@@ -1663,14 +1657,8 @@ fn kinds_of(ev: &mut Ev, member: &V) -> R<Option<Vec<String>>> {
     Ok(Some(out))
 }
 
-/// The fields the library's definition `name` writes.
-fn library_written(ev: &Ev, name: &str) -> HashSet<String> {
-    let Some(key) = library_literal(ev, name) else { return HashSet::new() };
-    ev.lits.get(&key).map(|l| l.written.iter().cloned().collect()).unwrap_or_default()
-}
-
 /// The statements that are definitions (`kinds`), the statements walked for pieces, and the
-/// definitions that lead to `EventHandler` or `Recurrence`.
+/// definitions that lead to `EventHandler`.
 fn program_kinds(ev: &Ev) -> (HashSet<String>, HashSet<String>, HashSet<String>) {
     let mut kinds = HashSet::new();
     for d in &ev.defs[..ev.n_user] {
@@ -2226,8 +2214,8 @@ fn field_order(sv: &StructV) -> Vec<String> {
 }
 
 /// The program's statements that can hold no piece, whatever the events: those whose
-/// definitions name nothing that leads, through the definitions it names, to `EventHandler` or
-/// `Recurrence`. A piece is reached only through a name, so a statement none of whose names leads
+/// definitions name nothing that leads, through the definitions it names, to `EventHandler`. A
+/// piece is reached only through a name, so a statement none of whose names leads
 /// there holds none. A name is counted as it is used (`vol.rs`, `names_leading_to`): one a
 /// definition's own braces, arms or `for`s make is not a mention (a field of a struct it
 /// narrows still is: counting it only walks more). With the definitions that do lead there.
@@ -2240,7 +2228,7 @@ fn never_live(ev: &Ev) -> (HashSet<String>, HashSet<String>) {
             names.extend(super::strict::stmt_free_names(st));
         }
     }
-    let mut live: HashSet<String> = ["EventHandler", "Recurrence"].iter().map(|s| s.to_string()).collect();
+    let mut live: HashSet<String> = ["EventHandler"].iter().map(|s| s.to_string()).collect();
     loop {
         let more: Vec<String> = refs
             .iter()
@@ -2629,8 +2617,9 @@ struct LiveOn {
     thing: Option<(Value, V)>,
 }
 
-/// A `Recurrence` the walk found.
-struct LiveRecurrence {
+/// A value step by step the walk found (an `EventHandler`): what it is at its last steps is
+/// kept, for its value one step ago.
+struct LiveStepped {
     key: String,
     value: V,
 }
@@ -2644,23 +2633,21 @@ struct Walker<'a> {
     /// Whether a field of a literal (its key, the field) may hold a piece.
     fields: HashMap<(usize, String), bool>,
     on: Option<usize>,
-    series: Option<usize>,
     ons: Vec<LiveOn>,
-    found: Vec<LiveRecurrence>,
+    found: Vec<LiveStepped>,
     seen: HashSet<String>,
 }
 
-/// The `EventHandler`s and `Recurrence`s of the program, in the order first reached. Each
-/// `Recurrence` is given, for this program, its fields as they were at its last steps
-/// (`inputs.rs`, `Past`).
+/// The `EventHandler`s of the program, in the order first reached. Each is given, for this
+/// program, its fields as they were at its last steps (`inputs.rs`, `Past`).
 fn walk(
     ev: &mut Ev,
     walked: &HashSet<String>,
     live_names: &HashSet<String>,
     pasts: &HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
-) -> R<(Vec<LiveOn>, Vec<LiveRecurrence>)> {
-    let series = library_literal(ev, "Recurrence");
-    // A `Recurrence` the runtime has a past for may be read before the walk reaches it (a
+) -> R<(Vec<LiveOn>, Vec<LiveStepped>)> {
+    let on = library_literal(ev, "EventHandler");
+    // A handler the runtime has a past for may be read before the walk reaches it (a
     // list holding it is checked for empty members first, its fields worked out): while the
     // walk looks, its value one step ago waits (`inputs.rs`, `as_it_was`). The walk is made
     // again while it gives values their pasts, and once more as the values are, so that what
@@ -2672,8 +2659,7 @@ fn walk(
             live_names,
             pasts,
             fields: HashMap::new(),
-            on: library_literal(ev, "EventHandler"),
-            series,
+            on,
             ons: Vec::new(),
             found: Vec::new(),
             seen: HashSet::new(),
@@ -2681,7 +2667,7 @@ fn walk(
         let looking = looks > 0;
         let before = ev.ins.as_ref().map_or(0, |i| i.pasts.len());
         if let Some(ins) = ev.ins.as_mut() {
-            ins.finding = if looking { series } else { None };
+            ins.finding = if looking { on } else { None };
         }
         let r = w.statements(ev);
         let mut waited = false;
@@ -2724,7 +2710,7 @@ impl Walker<'_> {
 
 impl Walker<'_> {
     /// Whether the field `f` of `sv` may hold a piece: what it is written as names a
-    /// definition that leads to `EventHandler` or `Recurrence`, or it was given as a value.
+    /// definition that leads to `EventHandler`, or it was given as a value.
     fn may_live(&mut self, sv: &StructV, f: &str, only: Option<usize>) -> bool {
         for p in &sv.pieces {
             match p {
@@ -2834,7 +2820,7 @@ impl Walker<'_> {
                 let only = None;
                 // (a thing that handles events is one step by step too; it was marked seen above)
                 let handler = made_with(sv, self.on);
-                if handler || (made_with(sv, self.series) && self.seen.insert(path.clone())) {
+                if handler {
                     // this value, one step ago, is as it was then
                     if let Some(kept) = self.pasts.get(&path) {
                         let pasts: Vec<Past> = kept
@@ -2890,7 +2876,7 @@ impl Walker<'_> {
                             }
                         }
                     }
-                    self.found.push(LiveRecurrence { key: path.clone(), value: v.clone() });
+                    self.found.push(LiveStepped { key: path.clone(), value: v.clone() });
                 }
                 if let Some(p) = place {
                     holders.push(p);

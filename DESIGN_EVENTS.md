@@ -231,9 +231,11 @@ It reads as Haskell's `door (e : older) = step (door older) e`, with `receive` f
   `count: match steps { [] => 0, [c, ..] => history[1].count + c.n }`.
 - **`steps`, `received`, `sent` and `history` all count back from now.** Lists shown in the
   order the events came use `.reversed`.
-- **`Recurrence`** is the general step-by-step value over any list (`Recurrence: { steps: …,
-  … }`): a filter over a topic, a fold over payments read from a file. It takes no events
-  itself.
+- **A rule over lists that reads itself at the rest of its key** is the general
+  step-by-step value over any list (`smoothed[rs: [Reading; _]]: match rs { [] => 20f64, [r,
+  ..rest] => smoothed[rest] * 0.8 + r.value * 0.2 }`, read as `smoothed[kitchen]`): a filter
+  over a topic, a fold over payments read from a file. It takes no events itself. (This was
+  the library's `Recurrence`, gone since OPEN_QUESTIONS 144 (a), branch `recurrence-rust`.)
 - **The deepest pattern, and the deepest `history` read, say how much is kept**: `[b, a, ..]`
   keeps one earlier step, `history[1]` one earlier value.
 - **The compiler recognises the fold** and keeps one earlier value per `history[1]`, never

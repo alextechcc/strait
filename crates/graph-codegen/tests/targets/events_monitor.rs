@@ -4,11 +4,12 @@
 //! Hand-written first; the generator is to be changed to match (it does not write this program
 //! yet: `targets_compare::events_monitor_against_its_target` says what it waits for).
 //!
-//! Rust hands in one window of raw counts at a time (`Samples` into the topic `adc`); the
-//! monitor, a `Recurrence` over the mean of each window that has counts, steps on it, and
-//! `measured`, which steps over `adc`, sends the step's pressures to `display`; `limit_log`
-//! watches whether the smoothed pressure is above the limit and sends a `Log` line to
-//! `console` at each change, its first look included.
+//! Rust hands in one window of raw counts at a time (`Samples` into the topic `adc`); `now`,
+//! the rule `monitor` at the means of the windows that have counts (`monitor[means]`, a rule
+//! over lists that reads itself at the rest of its key, OPEN_QUESTIONS 144), steps on each such
+//! window's mean, and `measured`, which steps over `adc`, sends the step's pressures to
+//! `display`; `limit_log` watches whether the smoothed pressure is above the limit and sends a
+//! `Log` line to `console` at each change, its first look included.
 //!
 //! - **Everything about units is gone.** The `match`es that chose `sub` and `div`, the powers,
 //!   the scales and the checks were all known: what is left of `pressure` for one window is
@@ -19,9 +20,11 @@
 //!   (`Window.build.rust: "graph_std::PoolVec<u16, 8>"; Window.build.visible: true;`), lent to
 //!   the step and summed where it is kept, in a `u32` that cannot overflow (checked when
 //!   compiling).
-//! - **The state** is the monitor's three fields: a `Copy` struct with a `const INIT` (its `[]`
-//!   arms) and a `step` given the window. A window with no counts has no mean, so the monitor
-//!   does not step; `measured` still sends what it is (it steps over every window).
+//! - **The state** is the rule's member at the means so far, its three fields: a `Copy` struct
+//!   named for the rule (`Monitor`), with a `const INIT` (the member at `[]`) and a `step` (the
+//!   member at `[mean, ..rest]`, from the member at `rest`, `self`). Its `before` is no field:
+//!   the step reads it as `self`. A window with no counts has no mean (`means` leaves it out),
+//!   so `now` does not step; `measured` still sends what it is (it steps over every window).
 //! - **The watch** remembers nothing: after every event it has seen the smoothed pressure as it
 //!   is, so whether it was above the limit at the start of `handle` is what it compares with.
 //!   Its first look (`old` `None`, 50 kPa, not above 80) is `start`'s `Log`.
@@ -65,27 +68,24 @@ pub struct Log {
     pub message: Cow<'static, str>,
 }
 
-/// What the monitor keeps: the newest window's pressure, smoothed, and how fast it changes.
+/// `monitor`'s member at a list, as it is kept: what it is at the list's tail one member
+/// shorter is all its step reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MonitorState {
-    pub pressure: f64,
-    pub smooth: f64,
-    pub rate: f64,
+struct Monitor {
+    pressure: f64,
+    smooth: f64,
+    rate: f64,
 }
 
-impl MonitorState {
-    /// The start: the `[]` arms.
-    pub const INIT: Self = Self { pressure: 50.0, smooth: 50.0, rate: 0.0 };
+impl Monitor {
+    /// `monitor` at `[]`.
+    const INIT: Self = Self { pressure: 50.0, smooth: 50.0, rate: 0.0 };
 
-    /// One step, on a window of counts; a window with none has no mean, and is no step.
+    /// `monitor` at one more member, `mean`, from its member at the rest (`self`).
     #[must_use]
-    pub fn step(self, counts: &Window) -> Self {
-        if counts.is_empty() {
-            return self;
-        }
-        let mean = f64::from(counts.as_slice().iter().copied().map(u32::from).sum::<u32>()) / counts.len() as f64;
+    fn step(self, mean: f64) -> Self {
         let pressure = ((mean - 12.0) * 0.000_807_355_957_031_25 - 0.2) / 0.03;
-        Self { pressure, smooth: self.smooth + (pressure - self.smooth) * 0.25, rate: pressure - self.pressure }
+        Monitor { pressure, smooth: self.smooth + (pressure - self.smooth) * 0.25, rate: pressure - self.pressure }
     }
 }
 
@@ -120,17 +120,17 @@ impl<F: FnMut(Out)> Outputs for F {
     }
 }
 
-/// The program running: the monitor's state.
+/// The program running: `now`, the monitor at the means so far.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct App {
-    monitor: MonitorState,
+    now: Monitor,
 }
 
 impl App {
     /// The program before any event.
     #[must_use]
     pub const fn new() -> Self {
-        Self { monitor: MonitorState::INIT }
+        Self { now: Monitor::INIT }
     }
 
     /// Sends what the program sends before any event: `limit_log`'s first look, 50 kPa, not
@@ -142,11 +142,15 @@ impl App {
     /// Hands in one event and handles what it causes; what goes outside goes to `out`.
     pub fn handle(&mut self, e: In, out: &mut impl Outputs) {
         let In::Adc(s) = e;
-        let high = self.monitor.smooth > LIMIT;
-        self.monitor = self.monitor.step(&s.counts);
-        let MonitorState { pressure, smooth, rate } = self.monitor;
+        let high = self.now.smooth > LIMIT;
+        // `means` keeps a window that has counts: its mean steps `now`
+        if !s.counts.is_empty() {
+            let mean = f64::from(s.counts.as_slice().iter().copied().map(u32::from).sum::<u32>()) / s.counts.len() as f64;
+            self.now = self.now.step(mean);
+        }
+        let Monitor { pressure, smooth, rate } = self.now;
         out.measured(Measured { pressure, smooth, rate });
-        // `limit_log` sees `monitor.smooth > limit` change
+        // `limit_log` sees `now.smooth > limit` change
         if (smooth > LIMIT) != high {
             out.log(if smooth > LIMIT {
                 Log { level: Cow::Borrowed("warn"), message: Cow::Owned(format!("pressure {smooth:.1} kPa is above 80 kPa")) }

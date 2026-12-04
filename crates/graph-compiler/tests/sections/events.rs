@@ -352,31 +352,33 @@ fn case_4_doors_step_on_their_own_inputs() {
 
 const FILTER: &str = r#"
 Reading: { id, value: Number | F64 };
-ExpFilter: Recurrence: {
+ExpFilter: {
     smoothing: Rational: >= 0: <= 1,
     initial:   Number | F64,
-    value: match steps {
-        []      => initial,
-        [r, ..] => history[1].value * smoothing + r.value * (1 - smoothing),
+    smoothed[readings: [Reading; _]]: match readings {
+        []          => initial,
+        [r, ..rest] => smoothed[rest] * smoothing + r.value * (1 - smoothing),
     },
 };
 kitchen: [Reading; _];
-room:    ExpFilter: { steps: kitchen, smoothing: 0.2, initial: 20 };
+filter:  ExpFilter: { smoothing: 0.2, initial: 20 };
+room:    filter.smoothed[kitchen];
 
-check: (ExpFilter: { smoothing: 0.2, initial: 0, steps: [Reading: { value: 1 }, Reading: { value: 1 }] }).value;
+check: (ExpFilter: { smoothing: 0.2, initial: 0 }).smoothed[[Reading: { value: 1 }, Reading: { value: 1 }]];
 check: 0.96;
 "#;
 
 #[test]
 fn case_5_an_exponential_filter_over_a_topic() {
-    assert_eq!(value(FILTER, "(ExpFilter: { smoothing: 0.2, initial: 0, steps: [Reading: { value: 1 }, Reading: { value: 1 }] }).value"), "0.96");
+    assert_eq!(value(FILTER, "(ExpFilter: { smoothing: 0.2, initial: 0 }).smoothed[[Reading: { value: 1 }, Reading: { value: 1 }]]"), "0.96");
     let (mut a, _) = app(FILTER);
-    assert_eq!(show(&mut a, "room.value"), "20");
+    assert_eq!(show(&mut a, "room"), "20");
     handle(&mut a, "Reading: { to: kitchen, value: 30 }");
-    assert_eq!(show(&mut a, "room.value"), "28");
+    assert_eq!(show(&mut a, "room"), "28");
     handle_into(&mut a, "kitchen", "Reading: { value: 30 }");
-    assert_eq!(show(&mut a, "room.value"), "29.6");
-    assert_eq!(show(&mut a, "room.history[1].value"), "28");
+    assert_eq!(show(&mut a, "room"), "29.6");
+    // the member one reading back: the filter at the readings but the newest
+    assert_eq!(show(&mut a, "filter.smoothed[kitchen[1..]]"), "28");
 }
 
 // ------------------------------------------------------------------ 6. three fields
@@ -863,9 +865,9 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
     );
 }
 
-// ------------------------------------------------------------------ a Recurrence read while its steps are not known
+// ------------------------------------------------------------------ a value step by step read while its steps are not known
 
-/// A `Recurrence` field worked out from `state`, read where its steps are not known (when
+/// A field worked out from `state`, read where its steps are not known (when
 /// the program is checked, before any event), waits for its steps, as any field reading an
 /// input not given yet: `state` of a value whose steps are not known is the value being
 /// worked out, not a new one to work out again.

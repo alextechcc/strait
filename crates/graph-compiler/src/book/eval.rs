@@ -4666,8 +4666,8 @@ impl Ev {
     /// m - 1 }`) is left for run time.
     ///
     /// The question is asked of `f` of `sv` before `f` is worked out, and reads the value's
-    /// other fields, whose own question may read `f` again (a `Recurrence`' `history` copies the
-    /// value with fewer steps, and its `count` reads `history`): a field whose question is
+    /// other fields, whose own question may read `f` again (a handler's `states` copies the
+    /// value with fewer steps, and its `count` reads `states`): a field whose question is
     /// still being answered is not known in kind, so the struct is left for run time (a
     /// field that needs itself has no value, section 8; here the question is cut, not the
     /// value).
