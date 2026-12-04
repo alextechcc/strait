@@ -299,7 +299,9 @@ Loaded: id;
 /// says why).
 ///
 /// ```
-/// (FileText: { path: "a.txt", events: [Ended, Chunk: { text: "b" }, Chunk: { text: "a" }, Opened: { size: 2 }] }).text
+/// read: FileText: { path: "a.txt", events: [Ended, Chunk: { text: "b" }, Chunk: { text: "a" }, Opened: { size: 2 }] };
+/// read.text
+/// read.status
 /// ```
 FileText: EventHandler: {
     path:   Str,
@@ -320,7 +322,8 @@ FileText: EventHandler: {
 /// so it keeps none), `status` as `FileText`'s.
 ///
 /// ```
-/// (FileLines: { path: "a.txt", events: [Ended, Line: { text: "b" }, Line: { text: "a" }] }).count
+/// read: FileLines: { path: "a.txt", events: [Ended, Line: { text: "b" }, Line: { text: "a" }] };
+/// read.count
 /// ```
 FileLines: EventHandler: {
     path:   Str,
@@ -349,7 +352,8 @@ Replace: id;
 /// done, `reason` why the newest failed (`None`: none failed).
 ///
 /// ```
-/// (OpenFile: { path: "a.log", mode: Append, events: [Written, Opened: { size: 0 }] }).written
+/// log: OpenFile: { path: "a.log", mode: Append, events: [Written, Opened: { size: 0 }] };
+/// log.written
 /// ```
 OpenFile: EventHandler: {
     path:    Str,
@@ -393,7 +397,8 @@ Found: { id, value: Str };
 /// first answer, then the variable's value, or `Missing` while it is not set.
 ///
 /// ```
-/// (EnvWatch: { name: "HOME", events: [Found: { value: "/root" }] }).value
+/// home: EnvWatch: { name: "HOME", events: [Found: { value: "/root" }] };
+/// home.value
 /// ```
 EnvWatch: EventHandler: {
     name:    Str,

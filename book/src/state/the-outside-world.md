@@ -4,14 +4,15 @@ The world is the stateful place; the program describes what should change. Nothi
 outside is read freely: no member read opens a file, reads the environment or the arguments.
 A value **asks**, by sending a request to a value that lives outside the program, and the
 **answers come back to it** as events, a stream it takes like any other, ending in success or
-`Failed` (OPEN_QUESTIONS 140). The library names the values outside:
+`Failed` (OPEN_QUESTIONS 140). The library names the values outside (`events.graph`;
+`browser` is `html.graph`'s):
 
-```graph
-files:   Entity: { id };  // files.read, files.read_lines, files.write; OpenFile
-env:     Entity: { id };  // env.get; EnvWatch
-args:    Entity: { id };  // args.get
-clock:   Entity: { id };  // StartTimer, StopTimer, TickRequest; Ticks go back to whoever asked
-browser: Entity: { id };  // Patch: the page's commands
+```text
+files:   Entity  files.read, files.read_lines, files.write; OpenFile
+env:     Entity  env.get; EnvWatch
+args:    Entity  args.get
+clock:   Entity  StartTimer, StopTimer, TickRequest; Ticks go back to whoever asked
+browser: Entity  Patch: the page's commands
 ```
 
 An `Entity` nobody handles is outside: what is sent to it, or sent with no `to` when no handler
@@ -75,11 +76,12 @@ The common folds are written in the language, each a small state machine that as
 first look and ends in `Loaded` or `Missing`:
 
 ```graph
-settings: FileText: { id, path: "settings.toml" };   // settings.text, settings.status, settings.reason
-log:      FileLines: { id, path: "app.log" };        // log.lines, log.count, log.status, log.reason
+settings: FileText: { id, path: "settings.toml" };
+log:      FileLines: { id, path: "app.log" };
 ```
 
-`status` is `Waiting`, then `Loaded` (everything came) or `Missing` (`reason` says why).
+`settings` has `text`, `status` and `reason`; `log` has `lines`, `count`, `status` and
+`reason`. `status` is `Waiting`, then `Loaded` (everything came) or `Missing` (`reason` says why).
 `FileLines`' `lines` is newest first, as `events` is (`log.lines.reversed` is the file's order),
 and `count` how many have come. What the program reads decides what is kept
 ([Step by step](machines.md), "What is kept"): a program that reads `log.count` keeps one
@@ -94,11 +96,14 @@ and what holds it is **a value with an identity**: it is opened when the value i
 closed when the value stops being part of the program (OPEN_QUESTIONS 141):
 
 ```graph
-out: OpenFile: { id, path: "out.log", mode: Append };   // or Replace
+out:  OpenFile: { id, path: "out.log", mode: Append };  // or Replace
 Note: { id, text: Str };
-writer: EventHandler: { id, send: match event { n: Note => Write: { to: out, text: n.text }, _ => None } };
+writer: EventHandler: {
+    id,
+    send: match event { n: Note => Write: { to: out, text: n.text }, _ => None },
+};
 
-home: EnvWatch: { id, name: "HOME" };   // home.value: Waiting, the value, or Missing
+home: EnvWatch: { id, name: "HOME" };  // home.value: Waiting, the value, or Missing
 ```
 
 - `OpenFile` sends `OpenRequest: { to: files, path, mode }` at its first look; a value writes
@@ -118,8 +123,12 @@ whether or not a page shows it; to stop the events, the program makes the value 
 
 ```graph
 Toggle: { id };
-switch: EventHandler: { id, event: Init | Toggle, on: [t for t: Toggle in events].len % 2 == 1 };
-panel:  match switch.on {
+switch: EventHandler: {
+    id,
+    event: Init | Toggle,
+    on:    [t for t: Toggle in events].len % 2 == 1,
+};
+panel: match switch.on {
     true  => { home: EnvWatch: { id: id[switch.events.len], name: "HOME" } },
     false => None,
 };

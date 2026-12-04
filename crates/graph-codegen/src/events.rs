@@ -612,11 +612,16 @@ impl<'a> Model<'a> {
         for st in m.order.clone() {
             narrowed_in(&st.right, &mut m.narrowed);
         }
-        for n in m.narrowed.clone() {
-            if m.user.contains_key(n.as_str()) {
-                continue;
-            }
-            for st in m.lib.get(n.as_str()).into_iter().flatten() {
+        // (the library's own handler definitions only: not a file the program includes, whose
+        // definitions, an element's or a page's, keep their names as before)
+        {
+            let mut own = Vec::new();
+            statements(&lib.items, &mut own);
+            for st in own {
+                let Some(n) = st.left.as_name() else { continue };
+                if !m.narrowed.contains(n.name.as_str()) || m.user.contains_key(n.name.as_str()) || !m.chain_has(&st.right, m.lit_handler, true, 0) {
+                    continue;
+                }
                 if let Some(l) = first_literal(&st.right) {
                     m.narrowed_lits.insert(key(l));
                 }
