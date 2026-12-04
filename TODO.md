@@ -18,9 +18,12 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **The `.value` migration (139, CLAUDE.md rule)** — branch `no-value`: every
   `(name: { … }).value` (~1,300) to a member read or a rule; `x.entries` (150 (c)); `counts` as
   `[value, count]` pairs; a warning for new ones.
-- **Evaluator frames of slots and tail chains (DESIGN_OPTIMIZER §12.8–12.9)** — branch
-  `eval-frames`; the value interpreter (`GRAPH_INTERP`) on by default only when faster
-  everywhere. Targets: prelude parse < 1 s, TodoMVC lint < 100 ms, `html.graph` + tiny < 20 ms.
+- **Evaluator speed after the frames (DESIGN_OPTIMIZER §12.11)** — branch `eval-compile`:
+  operators chosen by their sides' kinds, provided text fields (`join`, templates) in the
+  interpreter, the prover's whole numbers without a gcd, unions deduplicated by a table. The
+  parse −4%, TodoMVC's lint −26% (1.30 → 1.04 s), `html.graph` −20% (114 → 99 ms), a use
+  18,450 → 16,960 instructions. Targets: prelude parse < 1 s (6.5 s), TodoMVC lint < 100 ms,
+  `html.graph` + tiny < 20 ms, a use < 2,000 instructions.
 
 ### Queued (in this order)
 1. **Capitalized HTML elements and `event: Init | …` declarations (154)** — after components.
@@ -1156,6 +1159,18 @@ M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
    instructions), stage (c) (f-strings, templates: `join`'s `text` and `Template`'s fields are
    the parse's largest field counts, all the evaluator's), and the ceiling test lowered as the
    steps fall (they fell 1.4% here: left at 9 M a file).
+   *Operators, provided fields and the lints' arithmetic on branch `eval-compile`* (§12.11): an
+   operator on two known values of one kind chosen by their kinds (`ivals_op`: a use 18,450 →
+   16,960 instructions), structs with a provided text field (`join`'s `text`, a template's,
+   `split`'s `parts`) worked out by the interpreter (the parse −2.6%, lexing −3.4%), the
+   prover's whole numbers added and multiplied without `num-rational`'s gcd (quadratic in the
+   bits of a sized set's bound: TodoMVC's lint −18% and −5% more), a union's repeated values
+   dropped by a table (`html.graph` −5%). Against the branch's start: the parse −4.4%
+   instructions (6.55 → 6.52 s; its cycles are memory's), lexing −5.7%, `html.graph` −20%
+   (114 → 99 ms), TodoMVC −26% (1.30 → 1.04 s). Measured, not kept: slots inside the frame,
+   the twin key's name checks by a table. Left: expressions compiled once a layout (a use is
+   still two dozen general steps, none above a tenth), a cheaper collector (an eighth of the
+   parse), and for the lints the set reasoner's general work, flat in every profile.
 6. ~~A faster allocator for the binaries~~: jemalloc in `cargo-graph` (feature `jemalloc`, on by
    default), the lints −9 to −11% cycles (§12.9). Not in `graph-web` (its limits read resident
    memory): the designer's choice.

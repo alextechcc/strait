@@ -1339,3 +1339,83 @@ of scopes by number. What is left is §12.8's other half: expressions compiled o
 (names resolved to slots, literals made once, the operator chosen by the kinds of its sides),
 and for the parse, its f-strings and templates (`join`'s `text`, `Template`'s `values`: the
 parse's largest counts of fields worked out, all in the evaluator still, `GRAPH_FIELD_PROFILE`).
+
+### 12.11 Operators by their sides' kinds, provided fields in the interpreter, the lints' arithmetic (branch `eval-compile`, 2026-12-03)
+
+**How it was found.** `perf` takes no call chains on this machine (`perf_event_paranoid` 2), so
+the profiles here are a sampler written for it: the program run under `gdb`, stopped by a
+`SIGINT` every few milliseconds from outside, its stack written each time
+(`ec-tools/sampler.py`), then counted by function, inclusive and by the innermost of a chosen
+set of functions (`region.py`). Each change below was measured alone (release, capped,
+instructions exact) and kept only as a win.
+
+**Built:**
+
+- **An operator chosen by its sides' kinds** (`ivals_op`, at the top of `binary_op`, so the
+  evaluator takes it too): two known values of one kind the language answers itself (two exact
+  numbers for `+ - * / %`, two numbers or two texts compared, two ids for `==` and `!=`) go
+  straight to the answer `binary_op` reaches for them (`arith_vals`, `compare_vals`), without
+  needing each side, a template's text, a written list, the sides' kinds asked twice. Where a
+  file adds a rule to the operator's table, or the answer is no value (a division by zero,
+  said why), the general path. A use of the count down 18,450 → 16,950 instructions.
+- **The prover's whole numbers without a gcd** (`facts.rs`: `radd`, `rsub`, `rmul`, `rdiv`; a
+  whole number its own floor and ceiling, `value.rs`). `num-rational` reduces every answer by
+  the gcd of its numerator and denominator, and `num-bigint`'s binary gcd of a sized set's
+  bound and 1 (`2^63 - 1`, `2^128 - 1`) takes a shift and a subtraction for each bit: the
+  intervals of `prove_lin` and `learn` were a tenth of TodoMVC's lint and a twentieth of
+  `html.graph`'s (and `sized_iv` was in every program's start). Two whole numbers are now added,
+  subtracted and multiplied as integers, and a whole number divided by ±1 is itself: the same
+  numbers. TodoMVC's lint −18%, `html.graph`'s −11%; the rest of the prover's sums then −5%
+  and −4% more.
+- **Structs with a provided text field worked out by the interpreter** (`fast_struct` takes a
+  `Piece::Provided` of `join`, `split`, `replace`, `format`, a template's `text` and the text
+  tests; `fast_statements` asks the provided part first, as `field_statements` does, and the
+  field is never a tail read): `(join: { … }).text`, read 52,800 times in the parse of 20,000
+  chars, went to the evaluator's `read_struct_field` each time (with
+  `GRAPH_INTERP_WHY`, the reads the interpreter gives to the evaluator are now named with
+  why, `INTERP-GENERAL-READ`). The parse −2.6% instructions (−2% cycles), lexing −3.4%. The
+  interpreter notes each name it reads as `lookup_meaning` does (`name_reads`), so a field
+  that needs itself is still explained where it was asked from.
+- **A union drops repeated values by a table** once it has more than 16 alternatives
+  (`V::union`): a set written as a long `a | b | …` met each new value with every one before
+  at each `|`. `html.graph` −5%, TodoMVC −4%.
+- Small: the collector reads a literal's names kept once (`reads_no_scope` made a text and two
+  lookups by text for each name of each struct at each collection); the lint of copied names
+  is not looked for in the library's text.
+
+**Measured and not kept:** a frame's slots inside the frame (`SmallVec`, one allocation a use
+not two): a use −1.8% but lexing +0.7%; the twin key's checks of given names by a table and a
+field's statements from the literal's shape (`struct_key`, `field_is_given`): no change in
+instructions on `html.graph` (the sampler's share there was the walk of the names, not the
+checks).
+
+**What it gives** (release, capped; the branch's start, book-implementation-wip at 51eade75, against its
+end, both with the interpreter on):
+
+| | before | after |
+| --- | --- | --- |
+| the prelude's parse | 26.7 M steps, 65.6 G instructions, 35.1 G cycles, 6.55 s | 27.1 M steps, 62.7 G (−4.4%), 35.0 G cycles, 6.52 s |
+| lexing 60,000 chars | 5.51 M steps, 14.2 G, 5.69 G cycles, 1.11 s | 5.67 M steps, 13.4 G (−5.7%), 5.43 G cycles, 1.05 s |
+| a count down, a use | 18,450 instructions | 16,960 (−8%) |
+| `include "html.graph"` and `x: 1 + 2;` | 1,455 M, 564 M cycles, 114 ms | 1,161 M (−20%), 486 M cycles, 99 ms |
+| TodoMVC's lint (the components rewrite) | 17.62 G, 6.59 G cycles, 1.30 s | 13.02 G (−26%), 5.30 G cycles, 1.04 s |
+| `x: 1 + 2;` | 99.0 M | 96.5 M (−2.5%) |
+
+(TodoMVC is the program after `components`, 17.6 G where §12.10 measured 7.5 G on the one
+before it.) The steps grew 1.6%: a provided field's work is now the interpreter's, a step for
+each expression, where the evaluator's took fewer; the ceiling test is left at 9 M a file.
+
+**Where the time is now**, by the sampler. *The parse*: the collector an eighth (14
+collections, about 1 s of 6.5, its walk about 300 ns a node), letting values go a tenth (a
+twentieth of it the evaluator's own letting go at the end), the set reasoner's `fits` and
+`walk` (a lexeme's pattern `p: set`, `f"{p}{Str}" is set`) a tenth, the evaluator's field
+work for what is not plain (ids, places, copies, `Fixity` with a term) a twentieth; nothing
+else above 5%. *The count down*: a use is about 17,000 instructions spread over two dozen
+steps (making the frame and its two scopes, three allocations of a number, the check of each
+of its three fields, the twin's sample), none above a tenth. *The lints*: the set reasoner's
+general work (meets, fits, the twin keys of `html.graph`'s elements, `page_parts`, the
+lowering's `analyse`), flat. So the targets (the parse under 1 s, TodoMVC under 100 ms,
+`html.graph` under 20 ms, a use under 2,000 instructions) are still 6, 10, 5 and 8 times away;
+what is left is §12.8's other half: expressions compiled once a layout, so that a use is a
+frame filled by a few plain operations, and a cheaper collector (a table of nodes by address
+costs more than the walk it serves).

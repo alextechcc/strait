@@ -875,15 +875,23 @@ impl Ev {
         let meaning = self.meaning_narrowed(name, env, up, &mut narrowed);
         if narrowed.is_none() {
             match &meaning {
+                // (the name read is noted as `lookup_meaning` notes it: where a field read
+                // while it is being worked out was asked from, `self_reads`)
                 Meaning::Field(this) if self.fast_struct(this) => {
                     let this = this.clone();
                     self.note_read_of(&this, &name.name);
-                    return self.fast_field(&this, name.name, name.span).map(V::read);
+                    self.name_reads.push(name as *const ast::Name);
+                    let r = self.fast_field(&this, name.name, name.span);
+                    self.name_reads.pop();
+                    return r.map(V::read);
                 }
                 Meaning::Slot(fr) => {
                     let fr = fr.clone();
                     self.note_read_frame(&fr, name.name);
-                    return self.frame_field(&fr, name.name, name.span).map(V::read);
+                    self.name_reads.push(name as *const ast::Name);
+                    let r = self.frame_field(&fr, name.name, name.span);
+                    self.name_reads.pop();
+                    return r.map(V::read);
                 }
                 _ => {}
             }

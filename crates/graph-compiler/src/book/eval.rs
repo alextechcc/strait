@@ -572,7 +572,7 @@ pub struct Ev {
     /// The names being read that found a field, innermost last (`lookup_held`): where a
     /// field read while it is being worked out was asked from (`self_reads`). Each is
     /// borrowed for as long as it is here.
-    name_reads: Vec<*const ast::Name>,
+    pub(crate) name_reads: Vec<*const ast::Name>,
     /// How many `outer_field`s are being worked out (the outermost lets `busy_hits` go).
     pub outer_depth: usize,
     /// The fields being worked out, outermost first (`field_begin` to `field_end`): whether a
