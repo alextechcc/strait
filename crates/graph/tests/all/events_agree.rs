@@ -88,6 +88,9 @@ mod mirror_target;
 #[allow(dead_code)]
 #[path = "../../../graph-codegen/tests/targets/scale_counter.rs"]
 mod scale_counter_target;
+#[allow(dead_code)]
+#[path = "../../../graph-codegen/tests/targets/events/lines.rs"]
+mod lines_target;
 
 /// `App::new()`, and what the program sends before any event: nothing, or (`start`) what
 /// `start` sends; as the harness reads them, with what is sent collected.
@@ -453,6 +456,65 @@ mod viewer {
             text: format!("ReadFailed: {{ request: Read: {{ path: {p:?} }}, error: {err:?} }}"),
         };
         three.run(vec![load("a.txt"), done("a.txt", "hi"), load("b"), failed("b", "gone")]);
+    }
+}
+
+// ------------------------------------------------------------------ a file's lines (140)
+
+mod lines {
+    use super::*;
+    graph::graph! { include "tests/programs/events/lines.graph"; }
+    use super::lines_target as target;
+
+    /// The library's `FileLines` asks for the file at its first look and counts the lines
+    /// the file answers with; a read that fails says why. (The answers are handed in as a
+    /// host hands them: into `log`, the value that asked.)
+    #[test]
+    fn the_three_agree() {
+        assert_eq!(target::PROGRAM, include_str!("../programs/events/lines.graph"));
+        let three = Three {
+            program: target::PROGRAM,
+            gen: (made!(self::App, start), handled!(self::App)),
+            target: (made!(target::App, start), handled!(target::App)),
+            said: |o| match o {
+                self::Out::ReadLines(r) => format!("ReadLines: {{ to: files, path: {:?} }}", r.path),
+            },
+            shown: |a| {
+                vec![
+                    ("log.count", a.log_count.to_string()),
+                    ("log.status", format!("{:?}", a.log_status)),
+                    ("log.reason", a.log_reason.map_or("None".to_string(), |r| format!("{r:?}"))),
+                ]
+            },
+            same_fields: true,
+        };
+        macro_rules! step {
+            ($gen:expr, $target:expr, $text:expr) => {
+                Step { gen: self::In::Log($gen), target: target::In::Log($target), input: "log", text: $text.into() }
+            };
+        }
+        let line = |t: &str| {
+            step!(
+                self::FileLinesEvent::Line(self::Line { text: t.into() }),
+                target::FileLinesEvent::Line(target::Line { text: t.into() }),
+                format!("Line: {{ text: {t:?} }}")
+            )
+        };
+        three.run(vec![
+            step!(self::FileLinesEvent::Opened(self::Opened { size: 8 }), target::FileLinesEvent::Opened(target::Opened { size: 8 }), "Opened: { size: 8 }"),
+            line("one"),
+            line("two"),
+            step!(self::FileLinesEvent::Ended, target::FileLinesEvent::Ended, "Ended"),
+        ]);
+        // a read that fails
+        three.run(vec![
+            line("one"),
+            step!(
+                self::FileLinesEvent::Failed(self::Failed { reason: self::Reason::Denied, message: "no".into() }),
+                target::FileLinesEvent::Failed(target::Failed { reason: target::Reason::Denied, message: "no".into() }),
+                "Failed: { reason: Denied, message: \"no\" }"
+            ),
+        ]);
     }
 }
 

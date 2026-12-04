@@ -10579,3 +10579,47 @@ NonEmpty: List: { len: > 0 };
 **Tests** (debug, capped, after the merge): the workspace's fast tier (every test binary),
 and its slow tier (`--ignored slow::`, 101), all passing (2,092 fast, 101 slow). Not run: the browser suites
 (`docs.mjs` was updated for `List`).
+
+## 2026-12-04 — The outside world: a request out, a stream back; values held while they are part of the program (branch `outside-world`; OPEN_QUESTIONS 140, 141, 165; TODO queue item 3)
+
+- **The library, in the language** (`events.graph`, "the outside world"). `files`, `env` and
+  `args` are values outside the program (`Entity`) whose members are rules giving requests:
+  `files.read[{ path }]` is `ReadFile: { to: files, path }`, and likewise `files.read_lines`
+  (`ReadLines`), `files.write` (`WriteFile`), `env.get` (`EnvGet`), `args.get` (`ArgsGet`). The
+  answers are the library's kinds: `Opened: { size }`, `Chunk: { text }`, `Line: { text }`,
+  `Ended`, `Written`, `Found: { value }`, `Arguments: { list }`, and `Failed: { reason, message }`
+  with `reason` one of `NotFound`, `Denied`, `Missing`, `IoError`. The folds are handlers of the
+  library: `FileText` (`text`, `status`, `reason`) and `FileLines` (`lines`, `count`, `status`,
+  `reason`), each asking at its first look and ending `Loaded` or `Missing`; `OpenFile` (opened
+  with `OpenRequest`, written with `Write`, closed with `Close`; `open`, `written`, `reason`) and
+  `EnvWatch` (subscribed with `WatchEnv`; `value`). `html.graph`'s SVG `Line` is `SvgLine`.
+- **The runtime** (`events.rs`, `Stepping::closing`): a handler that writes `closing` has it
+  worked out at each look; when a walk of the program no longer reaches it, what it was is sent,
+  from it, after what that step sent, and the handler is forgotten (`heard`), so that coming back
+  it is met again. Nothing else in the runtime knows the world: opening is the value's first
+  look. A template kept in a value's past (`plain`) is kept as its text: `state.text` of a text
+  folded with `f"…"` was read back as a struct of its parts.
+- **The hosts** (`graph_compiler::book::world::World`): `answer` carries out a request to
+  `files`, `env` or `args` and gives the answers to hand back with `App::reply`, in order; it
+  keeps the files held open and the variables watched by who asked, until their `Close`, and
+  `set_env` answers each watch of a variable set. `cargo graph run <file> [-- argument…]` uses it
+  on the real files beside the program and the terminal's environment (`:env NAME=value`); a
+  notebook's page (`graph-web`'s `PageRun`) on its tabs only, and now answers what a program
+  asks at its first look. The old answer to a program's own `Read` (`ReadCompleted`) is gone
+  from both hosts: the library's request replaces it.
+- **Rust**: `events/lines.rs`, `log: FileLines: { id, path: "app.log" }`, hand-written first
+  (a `ReadLines` sent by `start`, a count that keeps no line, `Status` and `Reason` enums), then
+  the generator made to match: a library definition the program narrows names what is kept of
+  it by its fields (`log_status`, `log_reason`; `Model::narrowed_lits`) and its kinds' `enum` by
+  its name (`FileLinesEvent`, `def_name`); a count's `matches!` binds no name it does not read
+  (`unbound`). `events_agree::lines` runs the generated app, the target and the evaluator on the
+  same answers (and on a failed read); `targets_compare::events_lines_against_its_target`
+  (ceiling 1.30).
+- **Choices made** (OPEN_QUESTIONS 165, to confirm): the names; `closing` written by the held
+  value (B, (a)); a value that comes back at the same place is the same value until 136 (C);
+  a held file's answers go to the file's value (D).
+- **Left** (TODO, "The outside world (140, 141): what is left"): an f-string that reads `state`
+  in an arm does not build where it is checked (a program's own text fold; `FileText`'s Rust);
+  the Rust of `FileText`, `OpenFile`, `EnvWatch`; the optimizer's dropping of an unread
+  subscription.
+||||||| 3c758f31

@@ -344,6 +344,12 @@ fn the_names_every_program_sees_are_frozen() {
         // (rate shaping: `EventHandler`'s `quiet`, `at_most` and `in_groups_of`, and the
         // clock's events)
         "TickRequest", "Batched", "Debounced", "Throttled", "Tick", "newest_before",
+        // (the outside world, OPEN_QUESTIONS 140, 141: what is asked of it, its answers, the
+        // folds and the values held open)
+        "env", "args", "ReadFile", "ReadLines", "WriteFile", "Opened", "Chunk", "Line", "Ended",
+        "Written", "Failed", "NotFound", "Denied", "IoError", "Waiting", "Loaded", "FileText",
+        "FileLines", "Append", "Replace", "OpenFile", "OpenRequest", "Write", "Close", "EnvGet",
+        "Found", "EnvWatch", "WatchEnv", "ArgsGet", "Arguments",
         // the numbers (NUMBERS_PROPOSAL stage 1)
         "TiesAwayFromZero", "BFloat16", "BinaryFloats", "Cents", "Decimal", "Dyadic", "F32", "F64",
         "Float16", "Infinity", "MinusInfinity", "MinusZero", "Places", "TiesToEven", "bfloat16",

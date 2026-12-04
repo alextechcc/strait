@@ -1233,7 +1233,7 @@ error[E-NEVER]: `box` is not `InputAttributes`: its `checked` is "yes", but it n
   |
 2 | box: Input: { type: "checkbox", checked: "yes" };
   | ^^^
-  = because: `InputAttributes` (line 559) says every member whose name is in `"accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"` is in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
+  = because: `InputAttributes` (line 560) says every member whose name is in `"accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"` is in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
 
 
 ## visible to Rust: an input with no size

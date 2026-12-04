@@ -7,25 +7,26 @@ nothing writes no `send` at all. The library keeps **`sent`**, every event the h
 newest first (`[..send, ..state.sent]`): it is read-only and only grows at the front.
 
 ```graph
-Load:          { id, path: Str };
-Read:          { id, path: Str };                     // to files
-ReadCompleted: { id, request: Read, contents: Str };  // back, to whoever sent the Read
-ReadFailed:    { id, request: Read, error: Str };
+Load: { id, path: Str };
 
 Viewer: EventHandler: {
-    send: match event { l: Load => Read: { to: files, path: l.path }, _ => None },
+    event: Init | Load | Opened | Chunk | Ended | Failed,
+    send:  match event { l: Load => files.read[{ path: l.path }], _ => None },
     shown: match event {
-        l: Load          => f"loading {l.path}",
-        r: ReadCompleted => r.contents,
-        f: ReadFailed    => f"could not read: {f.error}",
-        Init             => "",
+        l: Load   => f"loading {l.path}",
+        c: Chunk  => c.text,
+        f: Failed => f"could not read: {f.message}",
+        Init      => "",
+        _         => state.shown,
     },
 };
 viewer: Viewer: { id };
 ```
 
-On each `Load` the viewer sends a `Read` to `files`; the host's answer comes back into the
-viewer's input, and the viewer shows it. Waiting is a state: the newest event is a `Load`.
+On each `Load` the viewer sends a request to `files` (`files.read[{ path }]` is `ReadFile: {
+to: files, path }`); the file's answers (`Opened`, a `Chunk` for each part, `Ended`, or
+`Failed`) come back into the viewer's input, and the viewer shows them ([The outside
+world](the-outside-world.md)). Waiting is a state: the newest event is a `Load`.
 `send` has a value at the start too (`event` is `Init`, and the arm `_` sends nothing): what
 it is then is sent at the handler's first look ([A run](a-run.md)).
 

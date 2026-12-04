@@ -52,8 +52,8 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 1. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
    members (waiting), `.keys`/`sorted_by` on pairs.
 2. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
-3. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
-   `Failed` streams, env and args asked for, files held open as values with identity.
+3. ~~**The outside world (140) and subscriptions (141)**~~: built, branch `outside-world` (Done,
+   to merge); what is left: "The outside world (140, 141): what is left".
 4. **The sensor's Rust** (what is left of "Rust for event programs in the current design";
    `order`, `mirror` and `acc` are done, branch `event-rust`): `events_monitor_against_its_target`
    and `a_bounded_list_with_no_store_is_a_pool` stay ignored. The sensor is on the current design
@@ -71,6 +71,15 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 10. **htmx-demo on the new route.**
 
 ### Done, to merge
+- **The outside world (140) and subscriptions (141) (queue item 3)** — branch `outside-world`:
+  `events.graph`'s outside world in the language (`files.read`/`read_lines`/`write`, `env.get`,
+  `args.get`; the answers `Opened`, `Chunk`, `Line`, `Ended`, `Written`, `Found`, `Arguments`,
+  `Failed: { reason, message }`; the folds `FileText` and `FileLines`; `OpenFile` and `EnvWatch`
+  held while they are part of the program, let go by their `closing`, which the runtime sends
+  when a walk no longer reaches them); the hosts' side `graph_compiler::book::world`, in `cargo
+  graph run` (files, environment, arguments, `:env`) and a notebook's page (its tabs); the Rust
+  of `FileLines` hand-written (`events/lines.rs`) and generated, the three agreeing. Names and
+  choices: OPEN_QUESTIONS 165 (to confirm). IMPLEMENTATION_LOG, 2026-12-04.
 - **Rust for the earlier event programs (queue item 4)** — branch `event-rust`: `order`, `mirror`
   and `acc` written on `EventHandler`, their targets written again and generated (answers
   breadth first, watches that look again, `Init`'s sends in `start`, `checked_add` for a `match`
@@ -121,6 +130,32 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - `or`'s Bool rule still works out both sides (`true or x`).
 - The tree-sitter grammar is unchecked by its CLI (no CLI on this machine).
 - A `Failure` struct among alternatives: the cost of the check on programs with many unions.
+
+## The outside world (140, 141): what is left (branch `outside-world`, 2026-12-04)
+
+- **A text folded from `state` in an f-string does not build where it is checked**:
+  `c: Chunk => f"{state.shown}{c.text}"` in a program's own handler is `E-MAY-FAIL` ("`.shown`
+  reads `state`, which may be `None`") at the start, though `state.shown` alone in the same arm
+  builds: the template's holes are worked out without what the arm knows (that `event` is no
+  `Init`). The library's `FileText` runs (its fields are not checked that way), but its Rust
+  lowering fails the same way, so `FileText` has no generated Rust yet; a recursive text fold
+  in `cargo graph lint` also runs long (the generator). Fix in the evaluator, then a target for
+  `FileText` (`fs::read_to_string`, 140).
+- **Generated Rust** only for `FileLines` (target `events/lines.rs`). Not yet: `FileText` (above),
+  `OpenFile` and `EnvWatch` (a held value: its `closing` when a conditional value goes, a diff
+  of what was held at the start of the run against what is now), `files.read[…]` written in a
+  program's own handler (a rule member giving the request), `env.get`, `args.get`.
+- **A value that comes back at the same place** keeps its id and input and asks for nothing
+  again (OPEN_QUESTIONS 165 C): waits on 136 (identity by path); meanwhile a program keys the id.
+- **The optimizer dropping a subscription nothing reads** (141): not built.
+- **A notebook's page** answers what a program asks at its first look, but does not keep those
+  answers as handed in: a page started again asks again (fine for its tabs, which do not
+  change while it runs).
+- **htmx-demo** hands nothing it is sent outside to a world (`Out::Other` is dropped).
+- Found on the way, not about the world: a handler whose arms name only `Init` and `_`, with no
+  `event:` (`asker: EventHandler: { id, send: match event { Init => X, _ => None } }`), does not
+  start ("a list of events whose length is a set of many lengths"); `"a" + "b"` in a handler's
+  arm overflows the stack in `cargo graph lint` (texts have no `+`: the help says `f"{a}{b}"`).
 
 ## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
 

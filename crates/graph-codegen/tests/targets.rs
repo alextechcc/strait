@@ -366,3 +366,6 @@ mod ev_order;
 
 #[path = "targets/events/mirror.rs"]
 mod ev_mirror;
+
+#[path = "targets/events/lines.rs"]
+mod ev_lines;

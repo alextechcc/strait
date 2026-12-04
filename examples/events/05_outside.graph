@@ -2,9 +2,10 @@
 //! # Events 5 of 8: the outside world
 //!
 //! Files, the clock and the browser are things outside the program, addressed like any
-//! thing: `files`, `clock`, `browser`. A request is an event sent to one of them, and the
-//! answer comes back into the `events` of the thing that asked. There are no callbacks and
-//! no `await`: waiting is a state like any other. (Book: State, "The outside world".)
+//! thing: `files`, `clock`, `browser`. Nothing outside is read freely: a request is an event
+//! sent to one of them, and the answers come back, as a stream of events, into the `events`
+//! of the thing that asked. There are no callbacks and no `await`: waiting is a state like
+//! any other. (Book: State, "The outside world".)
 
 include "../../crates/graph-html/html.graph";
 
@@ -13,25 +14,24 @@ include "../../crates/graph-html/html.graph";
 //! Type a file's name (`html.graph`, the tab beside this notebook) and press Enter: the
 //! browser's `Submit` happens at the form and goes to the nearest thing around it that takes
 //! it, the viewer, with what was typed as `target.value`. No event of the program's own is
-//! made for it. The viewer answers each `Submit` with a `Read` for `files`, and the answer
-//! comes back to the viewer. Until it does, the event of its newest step is the `Submit`: the
-//! viewer is waiting.
-
-Read:          { id, path: Str };
-ReadCompleted: { id, request: Read, contents: Str };
-ReadFailed:    { id, request: Read, error: Str };
+//! made for it. The viewer answers each `Submit` with `files.read[{ path }]`, the library's
+//! request for a file's text, and the file answers the viewer: `Opened` with its size, a
+//! `Chunk` for each part of its text, then `Ended`; or `Failed`, saying why. Until the
+//! answers come, the event of its newest step is the `Submit`: the viewer is waiting.
 
 viewer: EventHandler: Div: {
     id,
+    event: Init | Submit | Opened | Chunk | Ended | Failed,
     send: match event {
-        posted: Submit => Read: { to: files, path: posted.target.value },
+        posted: Submit => files.read[{ path: posted.target.value }],
         _              => None,
     },
     shown: match event {
-        posted: Submit   => f"loading {posted.target.value}",
-        r: ReadCompleted => f"{r.request.path} has {r.contents.len} characters",
-        f: ReadFailed    => f"could not read it: {f.error}",
-        Init             => "",
+        posted: Submit => f"loading {posted.target.value}",
+        o: Opened      => f"it has {o.size} bytes",
+        f: Failed      => f"could not read it: {f.message}",
+        Init           => "",
+        _              => state.shown,
     },
     inner: [
         Form: { inner: Input: { name: "path", placeholder: "a file" } },

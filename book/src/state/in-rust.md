@@ -113,6 +113,44 @@ pub fn handle(&mut self, event: In) -> Vec<Out> {
 }
 ```
 
+## Asking the world
+
+A request to a value outside the program is an `Outputs` method like any kind sent outside,
+and the answers come back as the asker's `In`. For a file's lines counted as they come
+([The outside world](the-outside-world.md); target `events/lines.rs`):
+
+```rust
+pub enum FileLinesEvent { Opened(Opened), Line(Line), Ended, Failed(Failed) }
+pub enum In { Log(FileLinesEvent) }
+pub trait Outputs { fn read_lines(&mut self, e: ReadLines); }
+pub struct App { log_count: i64, log_status: Status, log_reason: Option<Reason> }
+
+impl App {
+    /// The first look: `log` asks for the file's lines.
+    pub fn start(&mut self, out: &mut impl Outputs) {
+        out.read_lines(ReadLines { path: "app.log".to_string() });
+    }
+
+    pub fn handle(&mut self, e: In, _out: &mut impl Outputs) {
+        let In::Log(e) = e;
+        match e {
+            FileLinesEvent::Opened(_) => {}
+            FileLinesEvent::Line(_) => self.log_count += 1,
+            FileLinesEvent::Ended => self.log_status = Status::Loaded,
+            FileLinesEvent::Failed(f) => {
+                self.log_status = Status::Missing;
+                self.log_reason = Some(f.reason);
+            }
+        }
+    }
+}
+```
+
+The program reads `log.count`, so no line is kept; the host carries the `ReadLines` out with a
+`BufRead` loop, handing in one `Line` at a time, and the file is read in constant memory. (The
+Rust of `FileText`, `OpenFile` and `EnvWatch` is not generated yet: [Not built
+yet](../limits/not-built-yet.md).)
+
 ## Handlers made while the program runs
 
 Rows keyed by their `Add`'s place are a `BTreeMap` by place: places only grow, so a new row
