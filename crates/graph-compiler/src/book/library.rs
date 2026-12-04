@@ -373,7 +373,7 @@ fn no_value(vs: &[&V]) -> bool {
     vs.iter().any(|v| v.is_never())
 }
 
-fn known_text(v: &V) -> Option<String> {
+pub(crate) fn known_text(v: &V) -> Option<String> {
     match v {
         V::Val(Value::Str(s)) => Some(s.to_string()),
         _ => None,
@@ -1417,13 +1417,33 @@ impl Ev {
         let Some(t) = known_text(&t) else {
             return unsupported(span, "`format` with a text that is a set of many texts");
         };
+        self.format_list(&t, w, span).map(Some)
+    }
+
+    /// `format` of the text `t` with the list `w`: of a list chosen as the program runs (a hole
+    /// that is one of two values then, `state.shown` read in an arm of a step), the text of
+    /// each, chosen the same way, as `+` of such a choice is.
+    pub(crate) fn format_list(&mut self, t: &str, w: V, span: Span) -> R<V> {
+        match w {
+            V::Choice(c, a, b) => {
+                let a = self.format_list(t, (*a).clone(), span)?;
+                let b = self.format_list(t, (*b).clone(), span)?;
+                return Ok(self.choice(c, a, b));
+            }
+            V::Guarded(c, x) => {
+                let x = self.format_list(t, (*x).clone(), span)?;
+                return Ok(V::Guarded(c, Rc::new(x)));
+            }
+            V::Never => return Ok(V::Never),
+            _ => {}
+        }
         let Some(items) = self.list_items(&w, span)? else {
             return unsupported(span, "`format` with a list that is a set of many lists");
         };
-        Ok(Some(match self.format_text(&t, &items, span)? {
+        Ok(match self.format_text(t, &items, span)? {
             Some(s) => text(s),
-            None => self.res_format(&t, &items, span)?,
-        }))
+            None => self.res_format(t, &items, span)?,
+        })
     }
 
     /// Rust's `format!` (section 10): `{}` reads `display`, `{:?}` reads `repr`, with Rust's

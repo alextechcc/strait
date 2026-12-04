@@ -387,6 +387,14 @@ pub struct Ev {
     /// The patterns (by their address) already asked whether they can never match
     /// (`E-PATTERN-NEVER`, `matching.rs`).
     pub never_checked: std::collections::HashSet<usize>,
+    /// The struct patterns (by their address) on the left of a statement that a walk takes
+    /// as an arm does: a rule's key (`r[{ order: [Int; _] }]: …`). Each field whose pattern
+    /// names nothing is a name of the rule's scope whatever is around (section 4, "Taking
+    /// apart"; OPEN_QUESTIONS 145).
+    pub left_structs: std::collections::HashSet<usize>,
+    /// The name patterns (by their address) being walked that make a name whatever is around:
+    /// a field of a struct in `left_structs`, while it is walked.
+    pub made_names: Vec<usize>,
     /// Membership questions being answered (a set that mentions itself, section 8).
     pub assuming: Assuming,
     /// Statements of fields being worked out: (struct value, statement).
@@ -563,6 +571,11 @@ pub struct Ev {
     /// How many times a field was asked for while it was being worked out (a field that needs
     /// itself): `check` tells an empty field apart from one it cannot work out.
     pub field_cycles: u64,
+    /// How many reads were decided by what an arm around knows: a choice the arm's facts made
+    /// (`known_in_arm`), or a field asked again while it is being worked out (`field_begin`).
+    /// What an arm gives that is worked out later would know neither (`matching.rs`,
+    /// `arm_result`).
+    pub arm_reads: u64,
     /// The structs whose field was asked for while it was being worked out, and that field,
     /// newest last (`strict.rs`: a field of a struct being checked that reads a field of the
     /// struct around it, which is being worked out, is not decided there). A field lets go of
@@ -1143,6 +1156,8 @@ impl Ev {
             slips_checked: FastSet::default(),
             copy_names_checked: std::collections::HashSet::new(),
             never_checked: std::collections::HashSet::new(),
+            left_structs: std::collections::HashSet::new(),
+            made_names: Vec::new(),
             assuming: Assuming::default(),
             working: vec![],
             busy_seen: 0,
@@ -1208,6 +1223,7 @@ impl Ev {
             top_reads: HashMap::default(),
             sym_names: HashMap::default(),
             field_cycles: 0,
+            arm_reads: 0,
             busy_hits: Vec::new(),
             self_reads: Vec::new(),
             name_reads: Vec::new(),
@@ -4589,8 +4605,22 @@ impl Ev {
                     );
                 }
                 let tail = match &l.tail {
-                    Some(tl) => {
+                    // (after one member: the list's `rest`)
+                    Some(tl) if l.items.len() == 1 => {
                         Some(self.make_member(tl.clone(), Origin::Field(t, Value::kw("rest")))?)
+                    }
+                    // (after more: the part of the list from there to its end, `xs[2..]`,
+                    // never its `rest`, which is one member shorter only)
+                    Some(tl) => {
+                        let from = self.cx.const_term(Value::int(l.items.len() as i64));
+                        let len = self.cx.len_term(t);
+                        let tl = match self.every_list(tl)? {
+                            Some(ls) => ls,
+                            None => tl.clone(),
+                        };
+                        let d = self.to_desc(&tl);
+                        let m = self.cx.term(Term::Prim(crate::cx::Op::List(crate::value::ListOp::Slice), vec![t, from, len]), d);
+                        Some(self.view(m, tl)?)
                     }
                     None => None,
                 };
@@ -4787,13 +4817,25 @@ impl Ev {
         use crate::facts::V3;
         match v {
             V::Choice(c, a, b) => match self.prove_in_arm(c) {
-                V3::Yes => self.known_in_arm((*a).clone()),
-                V3::No => self.known_in_arm((*b).clone()),
+                V3::Yes => {
+                    self.arm_reads += 1;
+                    self.known_in_arm((*a).clone())
+                }
+                V3::No => {
+                    self.arm_reads += 1;
+                    self.known_in_arm((*b).clone())
+                }
                 V3::Unknown => V::Choice(c, a, b),
             },
             V::Guarded(c, x) => match self.prove_in_arm(c) {
-                V3::Yes => self.known_in_arm((*x).clone()),
-                V3::No => V::Never,
+                V3::Yes => {
+                    self.arm_reads += 1;
+                    self.known_in_arm((*x).clone())
+                }
+                V3::No => {
+                    self.arm_reads += 1;
+                    V::Never
+                }
                 V3::Unknown => V::Guarded(c, x),
             },
             other => other,
@@ -5277,6 +5319,7 @@ impl Ev {
         // each computed field is in instead (`again`, `self_call`).
         let mentions_itself = again
             && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
+        self.arm_reads += again as u64;
         let hits = self.busy_hits.len();
         sv.memo.borrow_mut().insert(mk, Slot::Busy);
         self.fields_working.push((Rc::as_ptr(sv), fr));

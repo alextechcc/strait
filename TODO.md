@@ -91,14 +91,17 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
     - the texts a step changes (`f"{left} of {all}"`) compared with themselves after the step,
       not with their values before it;
     - the board as a rule over lists (its Rust: branch `recurrence-rust`, the test board's
-      `arranged`, kept as its fields; the demo's `board_after` keeps `said` too); and before it, the
-      lowering's cost: `cargo graph lint board.graph` is `E-TOO-BIG` after 17 s (the page worked
-      out over every `Board` the rule's stated set holds; the board without its page lints in
-      0.3 s);
+      `arranged`, kept as its fields; the demo's `board_after` keeps `said` too). Its lint builds
+      quietly (branch `key-scope`, under a step ceiling in cargo-graph's
+      `the_htmx_demo_board_lints_quietly_within_its_steps`);
     - the count of browsers watching: `serve` hands in nothing but the browser's events
       (OPEN_QUESTIONS 166).
 
 ### Done, to merge
+- **A rule's key names its fields; the htmx board lints** — branch `key-scope`: a struct in a
+  rule's key names each field whose pattern names nothing, hiding a name outside
+  (`moved[{ order, which }]` reads its own `order`, not the prelude's); `board.graph` lints
+  quietly under a step ceiling. IMPLEMENTATION_LOG, 2026-12-04.
 - **`Recurrence` goes, the Rust half (144; queue items 4 and 5)** — branch `recurrence-rust`: a
   rule over lists read at its rest is a loop over a slice's tails from Rust and one kept value
   (a struct with `INIT` and `step`) on events; `Monitor`, `Board`, `Throttled`, `ExpFilter` are
@@ -106,6 +109,10 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   IMPLEMENTATION_LOG, 2026-12-04.
 
 ### Waiting on the designer
+- **145, a detail to confirm** (branch `key-scope`, 2026-12-04): a struct in a rule's key now always
+  names its fields, hiding an outer name of that spelling (`moved[{ order, which }]` reads its own
+  `order`, not the prelude's). The book used to say "names its fields when they are new". Match arms
+  unchanged. `book/src/for/rules.md` says the new reading.
 - **158, printing as operator tables**: proposed by the coordinator, not decided; WIP on branch
   `print-tables` (81c0f78b), on hold.
 - **160** (an included library's check: (c) recommended), **163** (a record is a list only with
@@ -135,11 +142,6 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **`hovercard.mjs`: two phone checks of a tap on `hall` fail** (seen after 154; not checked against
   the base).
 - Errors in the library name a line of the joined text, not the file.
-- **A rule's key field named as a library rule is not the key's field** (found on `htmx-route`):
-  in `r[{ order: [Int; _] }]: match order { … }`, `order` in the value is the prelude's rule
-  `order[{ a, b }]`, so `r[{ order: [5, 6] }]` has no value (`E-NEVER` against `5`; at run time
-  `E-MANY-VALUES`); renamed `keys`, it works. A key's own names should come first (book, "Where a
-  name is looked for").
 - `x["3"]` read as the number 3 by a rule over numbers; `[-2, 3].counts` does not build.
 - The old built-in `trim`, `int`, `f64` beside the written `trimmed`, `number`.
 - A chain `a: x[k for p in xs]: Int` read by `parse.graph`, refused by the Rust parser.
@@ -149,16 +151,12 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 
 ## The outside world (140, 141): what is left (branch `outside-world`, 2026-12-04)
 
-- **A text folded from `state` in an f-string does not build where it is checked**:
-  `c: Chunk => f"{state.shown}{c.text}"` in a program's own handler is `E-MAY-FAIL` ("`.shown`
-  reads `state`, which may be `None`") at the start, though `state.shown` alone in the same arm
-  builds: the template's holes are worked out without what the arm knows (that `event` is no
-  `Init`). The library's `FileText` runs (its fields are not checked that way), but its Rust
-  lowering fails the same way, so `FileText` has no generated Rust yet; a recursive text fold
-  in `cargo graph lint` also runs long (the generator). Fix in the evaluator, then a target for
-  `FileText` (`fs::read_to_string`, 140).
-- **Generated Rust** only for `FileLines` (target `events/lines.rs`). Not yet: `FileText` (above),
-  `OpenFile` and `EnvWatch` (a held value: its `closing` when a conditional value goes, a diff
+- ~~**`FileText`'s Rust: a target to write.**~~ Done (branch `rust-folds`): `events/text.rs`,
+  hand-written first; a kept text the arm gives with more after it (`f"{state.text}{c.text}"`)
+  is `self.settings_text.push_str(&c.text)` in the arm that adds, and nothing in the others (no
+  `format!`, no clone); `events_agree::text` runs the three.
+- **Generated Rust** with targets for `FileLines` (`events/lines.rs`) and `FileText`
+  (`events/text.rs`). Not yet: `OpenFile` and `EnvWatch` (a held value: its `closing` when a conditional value goes, a diff
   of what was held at the start of the run against what is now), `files.read[…]` written in a
   program's own handler (a rule member giving the request), `env.get`, `args.get`.
 - **A value that comes back at the same place** keeps its id and input and asks for nothing
@@ -169,10 +167,14 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   change while it runs).
 - ~~**htmx-demo** hands nothing it is sent outside to a world~~ Done (branch `htmx-route`):
   its host carries out each request with `World` and hands the answers back.
-- Found on the way, not about the world: a handler whose arms name only `Init` and `_`, with no
-  `event:` (`asker: EventHandler: { id, send: match event { Init => X, _ => None } }`), does not
-  start ("a list of events whose length is a set of many lengths"); `"a" + "b"` in a handler's
-  arm overflows the stack in `cargo graph lint` (texts have no `+`: the help says `f"{a}{b}"`).
+- `"a" + "b"` in a handler's arm was said to overflow the stack in `cargo graph lint`; not
+  reproduced on `handler-bugs` (2026-12-04) in any of a dozen forms (an arm of `send`, of a
+  field read or not, a handler that takes nothing, an answer of `env`, inside a struct sent):
+  each is told `E-NO-FIELD` with the help `f"{a}{b}"`. The form is now in the error corpus. If
+  it comes back, note the program here.
+- A handler that takes nothing (its arms name only `Init` and `_`) never takes its `_` arm, so
+  nothing in that arm is checked (`"a" + "b"` there builds). Right by the rule (the arm is
+  never taken), but a lint could say the arm is never taken.
 
 ## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
 
@@ -1697,35 +1699,48 @@ Done: no library file, program, example, notebook or book page writes `(name: { 
   reads the one before, `[… for …]` over its own earlier members) kept as its last member is
   not built.
 
-## Question 144: what is left (branches `rules-d` and `recurrence-rust`, OPEN_QUESTIONS 144 and 148)
+## Question 144: what is left (branches `rules-d`, `recurrence-rust` and `rust-folds`, OPEN_QUESTIONS 144 and 148)
 
 Built: the evaluator's fold over a list's tails (`rules-d`); its Rust, from Rust and on events,
 and `Recurrence` removed (`recurrence-rust`). Left:
 
-- **A rule over lists whose members are structs, read at a list Rust gives** (`running[xs].total`
-  with `running` giving `{ total, count }`): not built. The evaluator's `fn` for it needs a Rust
-  type for its members (a struct with a field more than its set says, `before`, has none), so it
-  is read as a member of the set it says, which the term generator cannot write. On events the
-  same rule is a `Copy` struct with `INIT` and `step` (`events.rs`, `StateTy`); the term
-  generator could write the same struct and `fn`.
-- **A fold whose window is more than one member** (`f[xs[2..]]`), and one whose step reads the
-  key other than its first member: the loop over the tails with `p0 = &xs[k..]` (the generic
-  form) is written; the `iter().rev()` form needs the work to be a choice on `[]` whose step reads
-  only `xs[0]` (`list_fold_arms`).
+- ~~**A rule over lists whose members are structs, read at a list Rust gives**~~ Done (branch
+  `rust-folds`, `targets/rule_list_struct.rs`): when its members' set is a named struct of the
+  program (`Trend: { smooth: F64, rate: F64 }; trend[xs]: Trend: …`), the rule is a `fn` whose
+  members are made in that store (`fix_call_template`), folded as numbers are (`for &x in
+  xs.iter().rev()`, a field the step reads twice a `let`), its `before` the member the loop
+  keeps. Left: a member set written in place (`running[xs]: { total: F64, count: Int64 }: …`)
+  has no store, so its Rust is `E-UNSUPPORTED` ("a value it is made from has no Rust type"):
+  the program names the set; a struct output that is the member whole (`now: trend[xs]`) is
+  made again field by field from a cell (`Trend { smooth: self.trend().smooth, … }`), where it
+  could be the cell; a member of texts or lists.
+- ~~**A fold whose window is more than one member**~~ Done for `xs[2..]` (branch `rust-folds`,
+  `targets/rule_list_window.rs`): the loop over the tails keeps `back1`, `back2`; a list
+  pattern with more than one member before `..` gives its rest as `xs[n..]` (it was `xs.rest`,
+  one member shorter, whatever `n` was). Left: the step is a chain of `if p0.len() …` and
+  `*p0.get(0).expect(…)` reads where the target writes `match xs[k..] { [] => …, [x] => …,
+  [x, ..] => … }`; `rest.rest` is `E-NO-FIELD` (a `rest` may be `[]`), and a `match rest`
+  inside the arm is `E-UNSUPPORTED` ("outside the keys it was first read at").
 - **A rule's member read at its `before` from outside** (`now.before.smooth`): the kept struct
   has no `before`; the evaluator gives it. Not built on events (`the field `before` of a rule's
-  member that has none`).
+  member that has none`). Left as it is (`rust-folds`, 2026-12-04): the book says what it
+  means (the member one step back, a field as any other) but not what the Rust keeps for it:
+  the member at `[]` has none, so a reader matches first, and `now.before.before` reads two
+  back, so the kept value would be a window as deep as the reads (the members before it kept
+  beside it, as a fold's window is), a choice for the designer.
 - **A rule's member kept as a struct, of members that are lists or texts** (the board's
   `arranged`): kept as its fields (`lists`, R7), as before; a struct of its own only for numbers,
   Bools and ids.
 - **The evaluator in a run on events** keeps no member of a rule (`vol_on`), so such a rule
   works its member out over the whole list at each event: correct, and linear per event. The
   runtime's pasts were `Recurrence`'s and a handler's; a handler's stay.
-- **The check of a rule over lists at a set of lists** (an input not given yet) reads it as a
-  member of the set it says (`rules.rs`, `rule_at_key`), so what reads it sees the set, not the
-  first arm: the htmx demo's board (`board.graph`, `board_after`) runs, but its check, which
-  was `E-TOO-BIG` after 17 s, is now `E-NO-FIELD` `first` at once: a list pattern meets a list of
-  that set as a value whose set `res_member_set` (`residual.rs`) does not take apart.
+- ~~**The check of a rule over lists at a set of lists**~~ Done (branch `key-scope`): the board's
+  `E-NO-FIELD` `first` was its rows reading `said[k]`, which may be `None` to what reads it; the
+  board writes `said[k] or ""` and lints quietly. Left: that misreport. A walk `need`ed whole
+  that ends but whose members cannot be laid out (`[n for one in many for n in …]` over rows
+  that may be `None`) is made a value not known (`need` → `make_member`, a `Res` whose set is
+  the walk), and a list pattern then has no `first`, where `E-NEVER` would say why; no small
+  reproduction found yet.
 ## Found converting a Rust program by hand (2026-12-02, coordinator)
 
 - Rules keyed by lists or structs are not built: `{ xs: … for xs in Numbers }` with

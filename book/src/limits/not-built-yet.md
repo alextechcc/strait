@@ -22,12 +22,10 @@ What Rust does not see is left out of the Rust items.
   generator implements. Being built separately.
 - **The outside world in Rust, and a few of its edges** ([The outside
   world](../state/the-outside-world.md)): the generator writes the `App` of a program that reads
-  a file's lines (`FileLines`), not yet one that folds a file's text (`FileText`), holds a file
-  open (`OpenFile`) or watches a variable (`EnvWatch`). A text folded from `state` in an
-  `f"…"` (`c: Chunk => f"{state.shown}{c.text}"`) does not build in a program's own handler
-  (the hole is read without what the arm knows, that `state` is there); `FileText` keeps the
-  whole text. A held value that comes back at the same place is the same value and does not
-  ask again (key its id by what brings it back, `id[k]`). The optimizer does not yet drop a
+  a file's lines (`FileLines`) or folds a file's text (`FileText`, which adds each chunk with
+  `format!` where `push_str` would do), not yet one that holds a file open (`OpenFile`) or
+  watches a variable (`EnvWatch`). A held value that comes back at the same place is the same
+  value and does not ask again (key its id by what brings it back, `id[k]`). The optimizer does not yet drop a
   subscription whose events nothing reads.
 - **Rates on the evaluator: `quiet`** ([Sending: `send`](../state/senders.md)): a handler
   with `quiet` written sends no `TickRequest` to the clock on the evaluator's runtime yet,

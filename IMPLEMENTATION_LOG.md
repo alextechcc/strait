@@ -10820,3 +10820,131 @@ key's tails (`rules-d`); this branch gives it its Rust and removes `Recurrence`.
   `targets_compare::{events_monitor_against_its_target, a_bounded_list_with_no_store_is_a_pool}`
   un-ignored; `rule_list_folds_against_its_target` new (its target's scenario agrees with the
   evaluator over 2,000 members).
+
+## 2026-12-04 — A rule's key names its fields; the htmx board lints (branch `key-scope`)
+
+**A key field named as a library rule** (TODO, left over from `htmx-route`). In
+`r[{ order: [Int; _] }]: match order { … }` the `order` of the value was the prelude's rule
+`order[{ a, b }]`: a rule's key is walked as an arm is (`rule_at` → `walk(…, arm: true)`), and in
+an arm a field whose pattern names nothing names the field only when nothing around says
+anything about that spelling (`arm_field_named` asks `pattern_reads`, which sees every library
+name). But a rule's key is the left of its statement, where "the field is always a name of the
+scope" (book, "Taking apart"; OPEN_QUESTIONS 145: a struct's own fields hide outer names). Now
+`rule_of` notes the struct patterns of a key (`note_left_structs`, by address, never by
+spelling), and the walk of one names each such field whatever is around (`left_field_named`, as
+`resolve_left` does for a statement's left): the name it makes is marked while it is walked
+(`made_names`), so the walk's `P::Name`, the lint before a set and `never_matches` do not read
+the outer name, and `pat_set` takes `{ order }` in a key as any value. A bare name in a key is
+unchanged (`r[limit]` reads `limit`, `r[order: S]` too); in an arm a field still names only when
+new. `moved`'s key field in `board.graph` is `order` again; the book's rules page says so
+(`for/rules.md`, which said "names its fields when they are new"). Test:
+`a_rules_key_names_hide_the_librarys` (failed before: `E-MATCH`).
+
+**`cargo graph lint board.graph`.** Before `recurrence-rust` the check read `board_after` at the
+set of every list of moves (the topic before it is given): at a key that is a set of lists the
+rule's value was worked out, reading `board_after[rest]` at the same set, with no end, ~170
+steps a time, until `E-TOO-BIG` (20 M steps, 17 s; traced, 105,000 reads of the rule at the
+set). `recurrence-rust` made that read the member of the set the rule says. What was left,
+`E-NO-FIELD` `first` in `html.graph`'s `joined_texts`, was the program: the rows read their words
+with `said[k]`, a member read by position, which may be `None` to whatever reads it (147), and
+read as a `Board` of the set the rule says nothing tells `k` is below `said.len`. The board
+writes `said[k] or ""`. The misreport stays (TODO): `need` of a walk that ends but whose members
+cannot be laid out makes it a value not known (`make_member` → a `Res` whose set is the walk),
+whose list pattern has no `first`; a change to `need` for it made no difference to any small
+program tried, so it was left out. Tests: cargo-graph's
+`the_htmx_demo_board_lints_quietly_within_its_steps` (lint under `GRAPH_MAX_STEPS=3000000`),
+and the rule's shape alone, `a_rule_over_lists_read_at_a_topic_is_checked_in_few_steps` (built
+and read under 2 M steps).
+
+## 2026-12-04 — Three bugs the outside world found: a text folded from `state`, a handler that takes nothing, `"a" + "b"` (branch `handler-bugs`; OPEN_QUESTIONS 140, 141, 147)
+
+- **A hole of `f"…"` reading `state` in an arm after `Init`** (`c: Chunk => f"{state.shown}
+  {c.text}"`) was `E-MAY-FAIL` where it is checked, and `FileText` read by a program, or its
+  Rust, the same. Why: a text with holes is a struct (`Template: { template, values }`), and
+  its holes are worked out when its text is read, after the arm: without the arm's facts (that
+  a step is there, so `state` is no `None`, `with_arm_facts`), and, once those were given to
+  it, outside the field being worked out, so that the hole's `state.shown` was not taken as the
+  field asked again (one step back) but worked out again one copy deeper, without end (the
+  "lint runs long"; a stack overflow on the way). Fix (`matching.rs`, `arm_result`;
+  `templates.rs`, `settle_templates`): in an arm of a `match` decided as the program runs, a
+  text with holes the arm gives has its holes worked out there too, from what its braces say
+  (`field_statements`, not a field read of the template, which a template met again one step
+  back would take for a struct that combines with itself and work out afresh with nothing
+  around it). When a read of the holes was decided by the arm (`arm_reads`: a choice its facts
+  made, or a field asked again), the arm gives that text, and the fold is built from itself as
+  `state.count + 1` is; otherwise the template is kept as it was, its parts for what reads
+  them (the HTML library's markup: `card` and `page` keep their Rust). `format` of a list chosen
+  as the program runs gives the text of each, chosen the same way (`library.rs`,
+  `format_list`). The book's viewer folds the chunks (The outside world); the limits page and
+  In Rust say `FileText` has Rust.
+- **A handler whose arms name only `Init` and `_` did not start** ("a list of events whose
+  length is a set of many lengths"): it takes no kind, so the member set of its `events` met
+  with what it takes is empty, and a set of lists with no member was kept as such, not given as
+  an input. Fix (`inputs.rs`, `events_field`): the lists whose members are in no set are `[]`
+  alone, as two sets of lists with nothing in common meet in `[]` (`sets.rs`): it steps over
+  nothing and looks once, at `Init`.
+- **`"a" + "b"` in a handler's arm** was said to overflow the stack in `cargo graph lint`: not
+  reproduced on the merge base or here in a dozen forms; each is `E-NO-FIELD` with the help
+  `f"{a}{b}"`. The form is in the error corpus.
+- **Tests**: `events::a_hole_reads_state_in_an_arm_after_init` (the folding viewer run and
+  lowered, and a hole reading `state` at `Init` still refused) and
+  `events::a_handler_that_takes_nothing_looks_once` (graph-compiler, both failing before);
+  `events_agree::text` (graph: the generated `App` of `FileText` and the evaluator, chunk by
+  chunk and on a failed read); the error corpus's "texts added with + in a handler's arm".
+- **Left** (TODO, "The outside world"): `FileText`'s hand-written target (the generator adds a
+  chunk with `format!` and a clone where `push_str` is what Rust writes); a lint for an arm a
+  handler that takes nothing never takes.
+
+## 2026-12-04 — The Rust of folds: `FileText` in place, a window of two over lists, members that are structs (branch `rust-folds`; OPEN_QUESTIONS 140, 144)
+
+Each target hand-written first (`crates/graph-codegen/tests/targets/`), compared in
+`targets_compare` with a ceiling, and run against the evaluator.
+
+- **`FileText`** (`events/text.rs`, ceiling 1.15, at 1.11). The fold `text: match event { c:
+  Chunk => f"{state.text}{c.text}", _ => state.text }` was `self.settings_text = match &c {
+  Chunk(c) => format!("{}{}", self.settings_text, c.text), _ => self.settings_text.clone() }`.
+  Now (`events.rs`, `Form::Newest`): a choice some of whose arms give the kept value as it was
+  is written arm by arm (nothing where it stays) for a value that is no `Copy`, as it already
+  was for a test of a Bool; and an arm whose text is the kept text with more after it (a
+  `format!` whose first hole is the place, `appended`) adds the rest in place: `if let
+  FileTextEvent::Chunk(c) = &c { self.settings_text.push_str(&c.text); }`. `events_agree::text`
+  runs the generated `App`, the target and the evaluator (`Three`), a chunk with braces and
+  quotes and an empty one included.
+- **A window of two over lists** (`rule_list_window.rs`, ceiling 1.1, at 1.04): `filtered[xs]`
+  reads itself at `rest` and at `xs[2..]`. `Cx::asked_back` counts a tail of the key, `rest`,
+  `rest.rest` or `xs[n..]` (to its `len`), as that many keys back; `asks_end` takes any such
+  tail; the generator writes the loop over the tails with `back1`, `back2` (`(back1, back2) =
+  (v, back1)`), names the list as the key is named (`xs`), and makes no tail. Found on the way
+  (`eval.rs`, `view`): a list pattern with several members before `..` (`[x, y, ..older]`)
+  gave the rest as `xs.rest`, one member shorter, so `fibs[older]` was taken for one key back
+  and the Rust was wrong; the part after `n` members is now `xs[n..]`.
+- **Members that are structs** (`rule_list_struct.rs`, ceiling 1.2, at 1.19): `trend[xs]:
+  Trend: match xs { [] => …, [x, ..rest] => { before: trend[rest], smooth: …, rate: smooth -
+  before.smooth } }`, read as `trend[xs].smooth` and `.rate`. Lowering for Rust (`for_rust`), a
+  rule over lists whose members are structs is a template like any other (`rule_reads_itself`;
+  elsewhere, on events, the member of the set it says, as before); the lowering makes its
+  members in the store of the set it says (`fix_call_template`, the template's result that
+  store, its own asks read at it, a member known when compiling no value from around), and
+  `postlude.members` is told a member kept by a store is kept by value, so it folds. The
+  generator writes `let mut back1 = Trend { rate: 0f64, smooth: 20f64 }; for &x in
+  xs.iter().rev() { let smooth = back1.smooth * 0.8 + x * 0.2; back1 = Trend { rate: smooth -
+  back1.smooth, smooth }; }`: a step the step reads twice is a `let` (`list_fold_arms`), a
+  field given a local of its name is the shorthand, `before` is no field of anything. The
+  member the struct reads twice is a cell named for the rule (`trend`; a fold's `fn` may share
+  a name with a value of the struct, since it is never a method), read as
+  `self.trend().rate` (`unlent`: no `(&…)` around a value whose field is read).
+- **A rule's owner in `graph!`** (`rules.rs`, `definition_holding`): found by the places of
+  the statements, which in a file a `graph!` includes are all the same place, so every rule
+  there was owned by the file's first definition (`Trend`), and a rule that reads itself at
+  its rest was not seen to (it looked for `Trend[…]`): the struct fold took `E-TOO-BIG` in the
+  macro and none outside it. The statement that holds the rule is now found by what it holds.
+- **`before` read from outside, on events**: left (TODO): the book says what it means but not
+  what the Rust keeps (the member at `[]` has none; `before.before` reads two back).
+- **Tests**: targets `ev_text`, `rule_list_window`, `rule_list_struct`;
+  `targets_compare::{events_text, rule_list_window, rule_list_struct}_against_its_target`;
+  graph `events_agree::text::the_three_agree`,
+  `optimizer::a_fold_over_lists_with_a_window_of_two_agrees_with_its_target_and_the_evaluator`,
+  `optimizer::a_fold_over_lists_of_structs_agrees_with_its_target_and_the_evaluator` (through
+  `graph!`, 20 000 members). Full binaries (debug, capped): graph-codegen `targets` 144 passed,
+  cargo-graph `all` 90 passed, graph `all` 328 passed, graph-compiler (lib 73, `sections` 868,
+  `top_conditions` 7), none failing.

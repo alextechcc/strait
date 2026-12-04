@@ -232,6 +232,24 @@ fn the_thermostat_passes_its_check() {
     assert!(ok, "{text}");
 }
 
+/// The htmx demo's board, a rule over the list of moves that reads itself at the moves before
+/// the newest (`board_after[rest]`), read at a topic: its lint builds quietly, within a step
+/// ceiling. (Checked at the set of every list of moves, the rule
+/// was worked out again at each tail with no end, `E-TOO-BIG` after 20 million steps; then,
+/// read as the set it says, its rows read their words with `said[k]`, which may be `None` to
+/// whatever reads it, and the page's walk of them did not build.)
+#[test]
+fn the_htmx_demo_board_lints_quietly_within_its_steps() {
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-graph"))
+        .arg("lint")
+        .arg(root().join("crates/htmx-demo/src/board.graph"))
+        .env("GRAPH_MAX_STEPS", "3000000")
+        .output()
+        .expect("cargo-graph runs");
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && text.trim().is_empty(), "{text}");
+}
+
 #[test]
 fn the_event_test_programs_lint_quietly() {
     // (a watcher's `match event { c: Changed => …, Init => … }` covers what it hears: the

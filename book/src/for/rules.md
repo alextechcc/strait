@@ -17,8 +17,11 @@ bigger: Deep: { a: 6, b: { c: 7 } };            // fine: 6, and a struct whose c
 
 The key is a pattern, as in a `match` arm ([Taking apart](../data/taking-apart.md)): a new
 name ranges over its set, and `T` (the value at the key) may read it: `Named: { fields[k: Str]:
-{ name: k } };` says every field's `name` is the field's own name. A struct key names its fields when they are
-new (`area[{ w: Number, h: Number }]: w * h;`), and a list key is taken apart by a `match`. A
+{ name: k } };` says every field's `name` is the field's own name. A struct key names its fields
+(`area[{ w: Number, h: Number }]: w * h;`): the key is the left of a statement, so a field whose
+pattern names nothing is a name of the rule's own, hiding a name of that spelling outside (a key
+field `order` is the key's, not the library's `order`); `{ w: width }` names `width` instead. A
+list key is taken apart by a `match`. A
 rule may mention itself, as `Deep` does, to reach fields at any depth. Several statements
 about one name meet: a rule's set and what it is may be said apart (`fib[n: Nat]: UInt64;` and
 `fib[n: Nat]: match n { … };`), and two statements about one key must agree.

@@ -38,6 +38,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("field of None", "user: { address: None };\ncity: user.address.city;\n"),
     ("field of a value that may be None", "User: { address: { city: Str } | None, city: address.city };\n"),
     ("field of a member that may be missing", "xs: [{ n: 1 }];\nv: xs[2].n;\n"),
+    ("texts added with + in a handler's arm", "P: { id };\nh: EventHandler: { id, event: Init | P, s: match event { Init => \"\", _ => \"a\" + \"b\" } };\n"),
     // ---------------------------------------------------------------- entries (OPEN_QUESTIONS 159)
     ("brackets on a struct with no entries", "point: { x: 3, y: 4 };\na: point[\"x\"];\n"),
     ("walking a struct with no entries", "point: { x: 3, y: 4 };\nnames: [k for [k, _] in point];\n"),

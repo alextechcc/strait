@@ -1,0 +1,14 @@
+/// Readings, newest first, smoothed, and how much the newest moved them.
+Trend: { smooth: F64, rate: F64 };
+/// Readings, newest first, smoothed from 20 a fifth of the way at each.
+trend[xs: [F64; _]]: Trend: match xs {
+    []          => { smooth: 20f64, rate: 0f64 },
+    [x, ..rest] => {
+        before: trend[rest],
+        smooth: before.smooth * 0.8 + x * 0.2,
+        rate:   smooth - before.smooth,
+    },
+};
+/// A list's readings, smoothed, and how much the newest moved them.
+summary: { xs: [F64; _], smooth: trend[xs].smooth, rate: trend[xs].rate };
+summary.build.visible: true;
