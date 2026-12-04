@@ -1729,9 +1729,9 @@ and `Recurrence` removed (`recurrence-rust`). Left:
   runtime's pasts were `Recurrence`'s and a handler's; a handler's stay.
 - **The check of a rule over lists at a set of lists** (an input not given yet) reads it as a
   member of the set it says (`rules.rs`, `rule_at_key`), so what reads it sees the set, not the
-  first arm: the htmx demo's board (`board.graph`) runs, but its check reads a list pattern on a
-  list field of that set (`[first, second, ..later]` in `moved`) and says `E-NO-FIELD` `first`
-  unless the list's member set is found (`residual.rs`, `res_member_set`).
+  first arm: the htmx demo's board (`board.graph`, `board_after`) runs, but its check, which
+  was `E-TOO-BIG` after 17 s, is now `E-NO-FIELD` `first` at once: a list pattern meets a list of
+  that set as a value whose set `res_member_set` (`residual.rs`) does not take apart.
 ## Found converting a Rust program by hand (2026-12-02, coordinator)
 
 - Rules keyed by lists or structs are not built: `{ xs: … for xs in Numbers }` with
