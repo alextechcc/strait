@@ -3,7 +3,7 @@
 
 use crate::cx::*;
 use crate::value::*;
-use num_traits::{Signed, Zero};
+use num_traits::{One, Signed, Zero};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,6 +230,15 @@ pub(crate) fn rsub(a: &Rat, b: &Rat) -> Rat {
     }
 }
 
+/// `a / b` (`radd`): a whole number divided by 1 or -1 as itself.
+#[inline]
+pub(crate) fn rdiv(a: &Rat, b: &Rat) -> Rat {
+    if a.is_integer() && b.is_integer() && b.numer().magnitude().is_one() {
+        return if b.is_negative() { -a } else { a.clone() };
+    }
+    a / b
+}
+
 /// `a * b` (`radd`).
 #[inline]
 pub(crate) fn rmul(a: &Rat, b: &Rat) -> Rat {
@@ -361,7 +370,7 @@ impl Cx {
             let mut changed = false;
             for (from, to, c, s) in &edges {
                 if let Some((d, ds)) = dist.get(from).cloned() {
-                    let nd = (&d + *c, ds || *s);
+                    let nd = (radd(&d, c), ds || *s);
                     let better = match dist.get(to) {
                         None => true,
                         Some((od, os)) => nd.0 < *od || (nd.0 == *od && nd.1 && !*os),
@@ -571,12 +580,12 @@ impl Cx {
                     }
                     _ => Iv {
                         lo: Some(Rat::zero()),
-                        hi: Some(pow2(63) - rat(1)),
+                        hi: Some(rsub(&pow2(63), &rat(1))),
                     },
                 },
                 Op::TextLen => Iv {
                     lo: Some(Rat::zero()),
-                    hi: Some(pow2(63) - rat(1)),
+                    hi: Some(rsub(&pow2(63), &rat(1))),
                 },
                 _ => Iv::all(),
             },
@@ -618,16 +627,16 @@ impl Cx {
         match (it.next(), it.next(), it.next()) {
             (Some((t, c)), None, _) => {
                 if c.is_positive() {
-                    Some((Some(*t), None, &l.1 / c))
+                    Some((Some(*t), None, rdiv(&l.1, c)))
                 } else {
-                    Some((None, Some(*t), &l.1 / -c))
+                    Some((None, Some(*t), rdiv(&l.1, &-c)))
                 }
             }
-            (Some((t1, c1)), Some((t2, c2)), None) if (c1 + c2).is_zero() => {
+            (Some((t1, c1)), Some((t2, c2)), None) if radd(c1, c2).is_zero() => {
                 if c1.is_positive() {
-                    Some((Some(*t1), Some(*t2), &l.1 / c1))
+                    Some((Some(*t1), Some(*t2), rdiv(&l.1, c1)))
                 } else {
-                    Some((Some(*t2), Some(*t1), &l.1 / c2))
+                    Some((Some(*t2), Some(*t1), rdiv(&l.1, c2)))
                 }
             }
             _ => None,
@@ -867,7 +876,7 @@ impl Cx {
                     continue;
                 }
                 for (j, (y, cy)) in atoms.iter().enumerate() {
-                    if i == j || !(cx + cy).is_zero() {
+                    if i == j || !radd(cx, cy).is_zero() {
                         continue;
                     }
                     let mut rest = l.clone();
@@ -875,14 +884,14 @@ impl Cx {
                     rest.0.remove(y);
                     let riv = self.lin_iv(&rest, true);
                     if let (Some((b, s)), Some(rh)) = (self.upper(Some(*x), Some(*y), true), riv.hi.clone()) {
-                        let cand = (cx * &b + rh, s);
+                        let cand = (radd(&rmul(cx, &b), &rh), s);
                         if better_u(&u, cand.clone()) {
                             u = Some(cand);
                         }
                     }
                     if let (Some((b, s)), Some(rl)) = (self.upper(Some(*y), Some(*x), true), riv.lo.clone()) {
                         // y - x <= b  ⇒  c * (x - y) >= -c * b
-                        let cand = (rl - cx * &b, s);
+                        let cand = (rsub(&rl, &rmul(cx, &b)), s);
                         let better = match &lo {
                             None => true,
                             Some((c, cs)) => cand.0 > *c || (cand.0 == *c && cand.1 && !*cs),
@@ -909,7 +918,7 @@ impl Cx {
             lo = lo.map(|(c, s)| {
                 (
                     if s {
-                        rat_floor(&c) + rat(1)
+                        radd(&rat_floor(&c), &rat(1))
                     } else {
                         rat_ceil(&c)
                     },
@@ -923,8 +932,8 @@ impl Cx {
                 let forbidden: Vec<Rat> = self
                     .facts(true)
                     .filter_map(|f| match f {
-                        Fact::Apart(ax, ay, c) if *ax == x && *ay == y => Some(c + &k),
-                        Fact::Apart(ax, ay, c) if *ax == y && *ay == x => Some(&k - c),
+                        Fact::Apart(ax, ay, c) if *ax == x && *ay == y => Some(radd(c, &k)),
+                        Fact::Apart(ax, ay, c) if *ax == y && *ay == x => Some(rsub(&k, c)),
                         _ => None,
                     })
                     .collect();

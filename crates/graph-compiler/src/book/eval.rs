@@ -2998,6 +2998,10 @@ impl Ev {
     /// the same spelling is outside the braces: the reader may take it for that one. (The
     /// name after `..` itself keeps its outer meaning, OPEN_QUESTIONS 101.)
     pub(crate) fn lint_copied_name(&mut self, n: &ast::Name, env: &Env) {
+        // (a name the library writes is never the program's own text, where alone this warns)
+        if in_library(env) && !graph_syntax::in_macro() {
+            return;
+        }
         // (the scopes looked through without holding them: a name is read very often)
         let mut cur: Option<&Env> = Some(env);
         while let Some(e) = cur {

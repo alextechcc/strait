@@ -841,7 +841,7 @@ impl Ev {
             self.note_refine_pieces(&left_q, d, std::slice::from_ref(&braces));
             lay.noted.set(true);
         }
-        let mut slots = Vec::with_capacity(lay.names.len());
+        let mut slots: Slots = Vec::with_capacity(lay.names.len());
         slots.resize_with(lay.names.len(), || FSlot::Empty);
         let fr = Rc::new(UseFrame {
             d: d.clone(),
@@ -1031,6 +1031,9 @@ impl Ev {
 
 // ---------------------------------------------------------------------- frames of slots
 
+/// The slots of a frame.
+pub type Slots = Vec<FSlot>;
+
 /// A field of a use worked out as a frame (`UseFrame::slots`): as a struct's memo keeps it
 /// (`Slot`), for the plain way to read alone.
 pub enum FSlot {
@@ -1093,7 +1096,7 @@ pub struct UseFrame {
     /// The braces' piece (`Piece::Lit`), seen from the scope around them.
     pub braces: Piece,
     pub lay: Rc<Layout>,
-    pub slots: std::cell::RefCell<Vec<FSlot>>,
+    pub slots: std::cell::RefCell<Slots>,
     /// The use as a struct, once made.
     pub sv: std::cell::RefCell<Option<Rc<StructV>>>,
     /// The scope each piece's statements are read in (`Frame::Slots`), once made: not held
