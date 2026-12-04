@@ -828,7 +828,7 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
         &[H("Push: { to: front_door }"), H("Push: { to: back_door }"), H("Push: { to: front_door }"), H("Lock: { to: front_door }"), H("Push: { to: front_door }"), H("Unlock: { to: front_door }")],
         &["front_door.status", "back_door.status", "front_door.state.status", "front_door.states.len", "front_door.states[-1].status", "front_door.events.len"],
     );
-    agree(FILTER, &[H("Reading: { to: kitchen, value: 30 }"), I("kitchen", "Reading: { value: 30 }"), H("Reading: { to: kitchen, value: 3 }")], &["room.value", "room.history[1].value"]);
+    agree(FILTER, &[H("Reading: { to: kitchen, value: 30 }"), I("kitchen", "Reading: { value: 30 }"), H("Reading: { to: kitchen, value: 3 }")], &["room", "filter.smoothed[kitchen[1..]]"]);
     agree(FORM, &[H("Typed: { to: name, text: \"Ann\" }"), H("Typed: { to: email, text: \"ann@x\" }"), H("Typed: { to: name, text: \"Anna\" }")], &["name.text", "email.text", "age.text"]);
     agree(
         VIEWER,

@@ -7,7 +7,7 @@
 //!
 //! - **What a page is sent.** A `Patch` sent to `browser` is read as [`Command`]s
 //!   ([`Out::Patch`], with the id of the page that sent it), ready for `graph-patch.js`'s
-//!   `GraphPatch.apply`. Everything else sent outside (a `Read` for `files`, a `StartTimer`
+//!   `GraphPatch.apply`. Everything else sent outside (a `ReadFile` for `files`, a `StartTimer`
 //!   for `clock`, a `Reply` to a client) is [`Out::Other`], for the host to carry out and
 //!   answer with [`Running::reply`].
 //! - **What a browser reports.** An element that takes events (an `EventHandler`) is written

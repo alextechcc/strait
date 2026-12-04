@@ -10,8 +10,12 @@ OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued
 order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
 
 ### Running
-- **Build 159, phase 2 (lists on entries)** — branch `lists-entries`: built, to merge (below).
-- Deployed ca0b0d1a (2026-12-04): 159 phase 1, 154, eval-memory, name-hiding, checked-key.
+- **Three bugs from 140/141** — branch `handler-bugs`: the chunk fold's `E-MAY-FAIL`, a handler
+  with only `Init` and `_` arms, `"a" + "b"` overflowing lint's stack.
+- **144, the Rust half** — branch `recurrence-rust`: rules over lists read at `rest` as loops;
+  `Monitor`/`Board`/`Throttled`/`ExpFilter` off `Recurrence`; the sensor targets.
+- Deployed 2dd3460c (2026-12-04): 159 phases 1–2, list matching as one rule, 140/141, event-program
+  Rust, NotUnique from Rust, field order, name hiding, library re-check.
 
 ### Queued (in this order)
 - **Build 159, phase 2:** built on branch `lists-entries` (IMPLEMENTATION_LOG "Lists on
@@ -52,8 +56,8 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 1. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
    members (waiting), `.keys`/`sorted_by` on pairs.
 2. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
-3. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
-   `Failed` streams, env and args asked for, files held open as values with identity.
+3. ~~**The outside world (140) and subscriptions (141)**~~: built, branch `outside-world` (Done,
+   to merge); what is left: "The outside world (140, 141): what is left".
 4. ~~**The sensor's Rust**~~: built (branch `recurrence-rust`, with item 5). The generator
    writes the sensor (`events_monitor_against_its_target`, the web sensor's pool) from the
    current program: an event field of a named list set is a pool (`pub type Window = …PoolVec<u16,
@@ -67,7 +71,32 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
    left" below.
 6. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
 7. **`Self` (72)**: decided 2026-11-25, not built.
-10. **htmx-demo on the new route.**
+10. **htmx-demo on the new route** — partly done (branch `htmx-route`, IMPLEMENTATION_LOG
+    2026-12-04): the board is a rule over the list of moves read at `rest` (144's form, no
+    `Recurrence`), `moved` a rule, no `(name: { … }).value`; the host carries out what the
+    program asks of the world (`World`). It still runs on the evaluator's runtime
+    (`graph_html::run::Running`): start 0.3 s, an event 0.1–0.3 s in debug, but the start is
+    still one `Changed` per part of the page (28, handled in one round; 102.8 (b)). What is left
+    for a generated page app (`graph!` + `graph_html::serve`), each a generator gap met by
+    `graph!` on `board.graph` (hand-write the board page's target first):
+    - a first page whose keyed rows are not empty at the start (`page_first`: "a page whose
+      first look is worked out at run time"; the board starts with three rows): send
+      `page_html()` at the start;
+    - rows kept as a `Vec` in the order of a fold's list (R10) on a page: `page_html` walks them
+      as `(&k, row)` pairs (a type error), and no `Insertion`/`Move`/`Removal` is sent when a
+      move adds, moves or deletes a row;
+    - an element's `send` to a topic (`Up: { to: moves, which: n }`) inlined into the row's arm:
+      `which` becomes `row.n` inside a closure over `row` (`position(|row| row.n == row.n)`,
+      `retain(|row| row.n != row.n)`), and the row stays borrowed while the rows change;
+    - the texts a step changes (`f"{left} of {all}"`) compared with themselves after the step,
+      not with their values before it;
+    - the board as a rule over lists (its Rust: branch `recurrence-rust`, the test board's
+      `arranged`, kept as its fields; the demo's `board_after` keeps `said` too); and before it, the
+      lowering's cost: `cargo graph lint board.graph` is `E-TOO-BIG` after 17 s (the page worked
+      out over every `Board` the rule's stated set holds; the board without its page lints in
+      0.3 s);
+    - the count of browsers watching: `serve` hands in nothing but the browser's events
+      (OPEN_QUESTIONS 166).
 
 ### Done, to merge
 - **`Recurrence` goes, the Rust half (144; queue items 4 and 5)** — branch `recurrence-rust`: a
@@ -75,29 +104,13 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   (a struct with `INIT` and `step`) on events; `Monitor`, `Board`, `Throttled`, `ExpFilter` are
   rules; `Recurrence` gone; the sensor's Rust generated (both sensor tests un-ignored).
   IMPLEMENTATION_LOG, 2026-12-04.
-- **Rust for the earlier event programs (queue item 4)** — branch `event-rust`: `order`, `mirror`
-  and `acc` written on `EventHandler`, their targets written again and generated (answers
-  breadth first, watches that look again, `Init`'s sends in `start`, `checked_add` for a `match`
-  on an exact sum); `events_monitor.rs` written again (not generated: item 4 now). IMPLEMENTATION_LOG,
-  2026-12-04.
-- **Capitalized HTML elements and `event: Init | …` (154)** — branch `caps-events`: every
-  element and component of `html.graph` capitalized (`Div`, `Li`, `Btn`, …) and every use
-  moved; the collisions resolved (`HtmlRoot`, `HtmlTemplate`, `SvgPath`, `Switch`, the event
-  `InputEvent`, `notebook.graph`'s `SvgImage`; `Span` hides the prelude's); a value says what
-  it takes by narrowing `event` (`event: Init | Toggle | Mark`), the old `events: [K; _]`
-  refused (`E-EVENTS-LIST`), an arm outside the set or a set without `Init` refused
-  (`E-EVENT-KIND`). OPEN_QUESTIONS 154, "Built".
-- **"Visible to Rust", not "exported" (117)** — branch `visible-words`: every error, REPL and
-  web panel, book page and reader's comment says "visible to Rust" / "Rust sees"
-  (`` `x` is visible to Rust (`x.build.visible: true`), but has no Rust form yet ``);
-  `E-EXPORT` split into `E-VISIBLE` and `E-EXTERN`. Left: developer comments in `eval.rs`,
-  `lower.rs`, `sets.rs`, `forc.rs` ("exported struct"), the JSON `exports` fields, the
-  compiler's `Export` types, and the runner cell's generated docs.
-
-- **Printing as operator tables** (`operators.repr[v: Vec2]: …`; the `notation` fields leave the
-  value) — after `no-value` merges.
 
 ### Waiting on the designer
+- **158, printing as operator tables**: proposed by the coordinator, not decided; WIP on branch
+  `print-tables` (81c0f78b), on hold.
+- **160** (an included library's check: (c) recommended), **163** (a record is a list only with
+  `List:`), **164** (`min`/`max` of `[]`), **165** (the outside world's names and choices; one
+  contradicts 141's "appearing again subscribes again", waiting on 136).
 - **161** (library code over any value sees fields only; (a) taken for now) and **162** (`{}` read at
   a key gives `None`; (a) taken for now).
 - **160: an included library's check** — every program (today), once and kept per definition
@@ -119,12 +132,44 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **`hovercard.mjs`: two phone checks of a tap on `hall` fail** (seen after 154; not checked against
   the base).
 - Errors in the library name a line of the joined text, not the file.
+- **A rule's key field named as a library rule is not the key's field** (found on `htmx-route`):
+  in `r[{ order: [Int; _] }]: match order { … }`, `order` in the value is the prelude's rule
+  `order[{ a, b }]`, so `r[{ order: [5, 6] }]` has no value (`E-NEVER` against `5`; at run time
+  `E-MANY-VALUES`); renamed `keys`, it works. A key's own names should come first (book, "Where a
+  name is looked for").
 - `x["3"]` read as the number 3 by a rule over numbers; `[-2, 3].counts` does not build.
 - The old built-in `trim`, `int`, `f64` beside the written `trimmed`, `number`.
 - A chain `a: x[k for p in xs]: Int` read by `parse.graph`, refused by the Rust parser.
 - `or`'s Bool rule still works out both sides (`true or x`).
 - The tree-sitter grammar is unchecked by its CLI (no CLI on this machine).
 - A `Failure` struct among alternatives: the cost of the check on programs with many unions.
+
+## The outside world (140, 141): what is left (branch `outside-world`, 2026-12-04)
+
+- **A text folded from `state` in an f-string does not build where it is checked**:
+  `c: Chunk => f"{state.shown}{c.text}"` in a program's own handler is `E-MAY-FAIL` ("`.shown`
+  reads `state`, which may be `None`") at the start, though `state.shown` alone in the same arm
+  builds: the template's holes are worked out without what the arm knows (that `event` is no
+  `Init`). The library's `FileText` runs (its fields are not checked that way), but its Rust
+  lowering fails the same way, so `FileText` has no generated Rust yet; a recursive text fold
+  in `cargo graph lint` also runs long (the generator). Fix in the evaluator, then a target for
+  `FileText` (`fs::read_to_string`, 140).
+- **Generated Rust** only for `FileLines` (target `events/lines.rs`). Not yet: `FileText` (above),
+  `OpenFile` and `EnvWatch` (a held value: its `closing` when a conditional value goes, a diff
+  of what was held at the start of the run against what is now), `files.read[…]` written in a
+  program's own handler (a rule member giving the request), `env.get`, `args.get`.
+- **A value that comes back at the same place** keeps its id and input and asks for nothing
+  again (OPEN_QUESTIONS 165 C): waits on 136 (identity by path); meanwhile a program keys the id.
+- **The optimizer dropping a subscription nothing reads** (141): not built.
+- **A notebook's page** answers what a program asks at its first look, but does not keep those
+  answers as handed in: a page started again asks again (fine for its tabs, which do not
+  change while it runs).
+- ~~**htmx-demo** hands nothing it is sent outside to a world~~ Done (branch `htmx-route`):
+  its host carries out each request with `World` and hands the answers back.
+- Found on the way, not about the world: a handler whose arms name only `Init` and `_`, with no
+  `event:` (`asker: EventHandler: { id, send: match event { Init => X, _ => None } }`), does not
+  start ("a list of events whose length is a set of many lengths"); `"a" + "b"` in a handler's
+  arm overflows the stack in `cargo graph lint` (texts have no `+`: the help says `f"{a}{b}"`).
 
 ## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
 
@@ -318,7 +363,7 @@ declarations lowered to the trait's impl (IMPLEMENTATION_LOG). Left:
   thing's `received`; then `events_agree`'s knob case runs on it too.
 - **The hosts that run the evaluator** (`cargo graph run`, `graph_html::run`, htmx-demo, the
   REPL's page runtime) on the runtime's new API; htmx-demo could instead be a generated page
-  app on `graph_html::serve`.
+  app on `graph_html::serve` (what that needs: "htmx-demo on the new route", queued item 10).
 
 ## Found closing the generated-Rust gaps of the events design (branch `ev-rust`, 2026-11-28)
 
@@ -622,7 +667,7 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   ("waits for the new design's lowering") until it lowers inputs, `EventMapping` and `Recurrence` against
   the new targets (`crates/graph-codegen/tests/targets/events/README.md`).
 - **The hosts** are on the new design (2026-11-27, branch `ev2-hosts`): `graph_html::run`,
-  `cargo graph run`, `htmx-demo` (its board a `Recurrence` over the topic `moves`), the web
+  `cargo graph run`, `htmx-demo` (its board a rule over the list of moves since `htmx-route`), the web
   REPL's pages and its Events pane. **The examples** (`examples/events`,
   `crates/graph/examples/state`, the web examples, TodoMVC) **and the book's other chapters**
   (the sensor, Copying, Taking apart) still write the earlier pieces: their tests are ignored
@@ -630,8 +675,9 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   `todomvc.rs`, the REPL's runner forms, the browser suites `event_examples`, `todomvc`, the
   TodoMVC parts of `application` and `pages`).
 - **A page's start costs an event per part** (`htmx-demo`: 28 s to start in a debug build,
-  7 s a click): each `EventOnChange` on a part looks first with `old: None`, one event each into the
-  page, each a round of the kept program. A piece of `html.graph`'s own whose first look sends
+  7 s a click, then; 2026-12-04: 0.3 s to start and 0.1–0.3 s an event, the 28 first looks
+  handled in one round by `look_many`, but still one `Changed` each): each watch on a part
+  looks first with `old: None`, one event each into the page. A piece of `html.graph`'s own whose first look sends
   nothing (OPEN_QUESTIONS 102.8 (b)) was tried and is past the evaluator's budget as a
   definition (its `same` over values that are sets of many); the htmx-demo tests are in the slow tier.
 - **The hosts** (the web REPL, `htmx-demo`, `cargo graph run`) still run the earlier pieces
@@ -677,7 +723,7 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   "reads 31°" waits on it.
 - **`event_examples.mjs`**: `ev-on`'s check now follows the example (one `Ding` a press);
   `ev-series` showed an id with `{m.new}` (an id has no `display`: now `{m.new:?}`), and its
-  page updates. The browser checks were not run on ev2-fix. `htmx-demo`'s slow tests not run.
+  page updates. The browser checks were not run on ev2-fix. `htmx-demo`'s slow tests not run (run and passing on `htmx-route`, 2026-12-04).
 - **Events nobody takes** (`Unhandled`) and **order and loss** (the host's promise): the
   design's open questions.
 - **Speed**: a newest-first input is a new list each event, so a walk of it that only grew

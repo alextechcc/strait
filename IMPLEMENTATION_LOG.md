@@ -10580,6 +10580,182 @@ NonEmpty: List: { len: > 0 };
 and its slow tier (`--ignored slow::`, 101), all passing (2,092 fast, 101 slow). Not run: the browser suites
 (`docs.mjs` was updated for `List`).
 
+## 2026-12-04 — The outside world: a request out, a stream back; values held while they are part of the program (branch `outside-world`; OPEN_QUESTIONS 140, 141, 165; TODO queue item 3)
+
+- **The library, in the language** (`events.graph`, "the outside world"). `files`, `env` and
+  `args` are values outside the program (`Entity`) whose members are rules giving requests:
+  `files.read[{ path }]` is `ReadFile: { to: files, path }`, and likewise `files.read_lines`
+  (`ReadLines`), `files.write` (`WriteFile`), `env.get` (`EnvGet`), `args.get` (`ArgsGet`). The
+  answers are the library's kinds: `Opened: { size }`, `Chunk: { text }`, `Line: { text }`,
+  `Ended`, `Written`, `Found: { value }`, `Arguments: { list }`, and `Failed: { reason, message }`
+  with `reason` one of `NotFound`, `Denied`, `Missing`, `IoError`. The folds are handlers of the
+  library: `FileText` (`text`, `status`, `reason`) and `FileLines` (`lines`, `count`, `status`,
+  `reason`), each asking at its first look and ending `Loaded` or `Missing`; `OpenFile` (opened
+  with `OpenRequest`, written with `Write`, closed with `Close`; `open`, `written`, `reason`) and
+  `EnvWatch` (subscribed with `WatchEnv`; `value`). `html.graph`'s SVG `Line` is `SvgLine`.
+- **The runtime** (`events.rs`, `Stepping::closing`): a handler that writes `closing` has it
+  worked out at each look; when a walk of the program no longer reaches it, what it was is sent,
+  from it, after what that step sent, and the handler is forgotten (`heard`), so that coming back
+  it is met again. Nothing else in the runtime knows the world: opening is the value's first
+  look. A template kept in a value's past (`plain`) is kept as its text: `state.text` of a text
+  folded with `f"…"` was read back as a struct of its parts.
+- **The hosts** (`graph_compiler::book::world::World`): `answer` carries out a request to
+  `files`, `env` or `args` and gives the answers to hand back with `App::reply`, in order; it
+  keeps the files held open and the variables watched by who asked, until their `Close`, and
+  `set_env` answers each watch of a variable set. `cargo graph run <file> [-- argument…]` uses it
+  on the real files beside the program and the terminal's environment (`:env NAME=value`); a
+  notebook's page (`graph-web`'s `PageRun`) on its tabs only, and now answers what a program
+  asks at its first look. The old answer to a program's own `Read` (`ReadCompleted`) is gone
+  from both hosts: the library's request replaces it.
+- **Rust**: `events/lines.rs`, `log: FileLines: { id, path: "app.log" }`, hand-written first
+  (a `ReadLines` sent by `start`, a count that keeps no line, `Status` and `Reason` enums), then
+  the generator made to match: a library definition the program narrows names what is kept of
+  it by its fields (`log_status`, `log_reason`; `Model::narrowed_lits`) and its kinds' `enum` by
+  its name (`FileLinesEvent`, `def_name`); a count's `matches!` binds no name it does not read
+  (`unbound`). `events_agree::lines` runs the generated app, the target and the evaluator on the
+  same answers (and on a failed read); `targets_compare::events_lines_against_its_target`
+  (ceiling 1.30).
+- **Choices made** (OPEN_QUESTIONS 165, to confirm): the names; `closing` written by the held
+  value (B, (a)); a value that comes back at the same place is the same value until 136 (C);
+  a held file's answers go to the file's value (D).
+- **Left** (TODO, "The outside world (140, 141): what is left"): an f-string that reads `state`
+  in an arm does not build where it is checked (a program's own text fold; `FileText`'s Rust);
+  the Rust of `FileText`, `OpenFile`, `EnvWatch`; the optimizer's dropping of an unread
+  subscription.
+## 2026-12-04 — A `match` on sets of lists: one rule for records with entries (branch `list-match`; OPEN_QUESTIONS 159)
+
+The 159 phase 2 build left a `match` on a field typed `List` that nothing narrows to several
+targeted conversions in `matching.rs`. What each did:
+
+- **`minus_lists`** (what an arm leaves of a walked set, `[T; _]` or `List` read as one): a list
+  pattern whose members are all `_` took away the lengths it holds (`[]` the length 0, `[_, .._]`
+  every length from 1); any other pattern, nothing; and the automata were asked whether the arm
+  held the whole set.
+- **The tuple arm of `minus`** (`[cur, want]`, a list of sets): a pattern of the same length that
+  held every position but one left that position less the pattern's (through `minus_lists`).
+- **`walked_lists` with `arms_hold_walked_lists`** (in `split_set` and `exclude`): where no arm
+  took a piece off the set, the automata compared the set with all the arms together, and then
+  with the arms whose members are all `_` alone.
+- **`as_list_set`**, asked again in `split_set`, `exclude`, `minus_lists` and the `V::Res` arm of
+  `exclude`: a narrowing of `List` read as the walk over every list it is.
+
+**The definition they stood in for.** A list is a record, `{ len, self[i: Nat: < len]: _ }`, and
+so is a list pattern: `[a, ..r]` is `{ len: >= 1, self[0]: a }` with its other entries anything,
+`[a]` is `{ len: 1, self[0]: a }`. A record is in a set of records when each of its parts is in
+that set's set for the part: its `len`, and the entry at each position it has. So for a set `s`
+and an arm's set `x`, both records with entries:
+
+- `x` holds `s` at every part: nothing is left.
+- `x` holds `s` at every part but `len`: what is left is `s` with `len` less `x`'s `len`.
+- `x` holds `s` at every part but the entry at `i`: the records too short to have an entry at `i`
+  are in `x` (its `len` holds theirs), so what is left is the records of `s` longer than `i` whose
+  entry at `i` is in `s`'s set there less `x`'s.
+- `x` leaves two parts, or every entry after those written: `s` stays as it is (nothing that can
+  be written as one set of records).
+
+It is written once, `minus_records` (with `includes_records`, the same reading for "every record
+of `s` is in `x`", and `ListRecord`, a set of lists seen as its `len` and its entries), and
+`minus` asks it first; an arm that is a union takes its members away one after another. The
+rule covers every case above: `minus_lists`' lengths are the `len` part, the tuple arm is an
+entry part of a list whose `len` is one number, and the automata's comparisons are no longer
+needed for these sets, since an entry part narrowed by one arm is taken by the next
+(`[true, ..r]`, `[false, ..r]`, `[]` of `[Bool; _]`: after `[]`, `[true, ..r]` leaves
+`[false, ..[Bool; _]]`, which `[false, ..r]` holds). `exclude` reads a list of members of sets
+nobody narrows (`[cur, want]`) through the sets its members are in and takes the arms' sets from
+it with the same rule. Removed: `minus_lists`, `walked_lists`, `arms_hold_walked_lists`, the
+tuple arm, and the list blocks of `split_set` and `exclude` (`split_set` is back to "what is
+left must be in the arms' union", as before phase 2).
+
+**Kept: `as_list_set`, the one reading of a narrowing of `List` as the set of lists it is**, at
+the places a set enters matching (a `match`'s subject and the members of a short list written
+as one, `member_of_list_set`; a list pattern's walk; `list_record`), and where it was outside
+matching (`in`, `..` in brackets, `make_member`). It is no special case of meaning: `List` and
+`[_; _]` are one set (159), kept in two forms, a struct set (whose fields `List` writes) and the
+list store's. Each was tried without: with no conversion in the walk a list pattern does not
+fit `[List, List]` (`match [List, List]` and `[cur, want]` say no arm fits), and with none for
+the members of `[cur, want]` the list is read as one value (four section tests fail, among them
+`events::the_tree_of_an_element_handler…` and `tooling::programs_of_the_repository`, through
+`walk_children` in `html.graph`). Taking it away means making list patterns read a struct set
+of `List` by its entries directly (`self[0]`, `self[1..]`) instead of through the store: an
+evaluator change with no open design choice in it, so no question is raised.
+
+**What it decides now that it did not** (probed before and after; tests added,
+`s10_list_shapes::arms_take_lists_apart_as_records`):
+
+| | before | after |
+| --- | --- | --- |
+| `xs: NonEmpty`, `match xs { [x, ..r] => x }` | E-MATCH | builds |
+| `[Bool; _]` with `[true, ..r]`, `[false, ..r]`, `[]` | E-MATCH | builds |
+| `[cur, want]` with `[_, []]`, `[[], [w, ..l]]`, `[[c, ..m], [w, ..l]]` | E-MATCH | builds |
+| `List` with `[x]`, `[]` only | E-MATCH, nothing named | E-MATCH "no arm fits the values `List: { len: Int: >= 2 }`" |
+| `List` with `[]`, `[x, y, ..r]` | E-MATCH, nothing named | E-MATCH "no arm fits the values `[_]`" |
+
+Everything else probed is as it was (`[]` / `[_, ..r]`, three arms by length, `[0, ..r]` then
+`[x, ..r]`, `[.._, last]`, `List: { len: 3 }`, `[] | [_]` as one arm, `[cur, want]` of two arms).
+
+**Cost** (debug, capped; before is the branch's base 9a37a14f, built and run beside it):
+`parse.graph` on `prelude/operators.graph` 6,915,638 steps before and after (the other library
+files within 700 steps of before, both ways). graph-compiler `sections` (fast tier, 8 threads,
+run twice each, alternating) 18.5 s and 18.6 s before, 18.7 s and 18.1 s after.
+
+**Tests** (debug, capped): graph-compiler `sections` (866, one added) and `--lib` (70), the
+slow `sections` (`--ignored slow::`, 10), graph `all` (318), all passing. Not run: the other
+crates, the browser suites.
+
+## 2026-12-04 — htmx-demo on the current design (branch `htmx-route`; TODO queue item 10)
+
+**The program** (`crates/htmx-demo/src/board.graph`). The board is no `Recurrence`: it is a
+rule over the list of moves that reads itself at the moves before the newest (OPEN_QUESTIONS
+144's form), `board_after[steps: [Add | Up | Delete; _]]`, `[]` the first three items in order,
+`[move, ..rest]` what `move` makes of `before: board_after[rest]`; the board the page shows is
+`board_after[moves]`, read at the topic. The items' words (`said`) are folded with the order
+(each `Add` with words adds its trimmed words), so the walk of `steps.reversed` and `made` are
+gone (`said.len` is the next item's number). The rule says its members are `Board`s (`{ order:
+[Nat; _], said: [Str; _] }`), as a rule that reads itself must (book, "Members at a key"):
+without it the Rust lowering refuses `before.said.len`. An item's number is a `Nat`, not an
+`Int32` (`n`, `Up`'s and `Delete`'s `which`): it is a key of the board's `OrderedMap`, and a map's
+keys are texts or whole numbers from 0 (`E-NOT-PAIR` otherwise, met by the lowering). `moved` is
+a rule keyed by a struct, `moved[{ keys, which }]`, and no `(name: { … }).value` is left; the
+`check` reads the rule at a history written by hand. The elements were already capitalized, the items take `event: Init |
+Toggle`, and each button takes its own clicks with `send: match event { Click => … }`. The page
+is as it was, so its commands and paths are the same.
+
+**The host** (`main.rs`). Still the evaluator's event runtime (`graph_html::run::Running` on
+`OnThread`), now with the outside world: what the program sends outside that is a request to
+`files`, `env` or `args` is carried out by `graph_compiler::book::world::World` (the files
+beside the program, the environment, as `cargo graph run`), each answer handed back with
+`reply`, and what those send carried out the same way (`Program::carry_out`; TODO's "htmx-demo
+hands nothing it is sent outside to a world"). The board asks for nothing, so this is not
+exercised by its tests.
+
+**Why not a generated page app yet.** `graph!` on `board.graph` was tried: it stops at "a page
+whose first look is worked out at run time" (the board starts with three rows); with that
+stepped over by hand (sending `page_html()` at the start) it writes an `App` that does not
+compile and is wrong where it does: the rows kept as a `Vec` (R10) are walked as pairs on the
+page, no row is put in, moved or taken out on the page when a move changes the rows, an element's
+`send` to a topic is inlined with `which` turned into `row.n` inside a closure over `row`, and
+the texts a step changes are compared with themselves. Each is a generator change that needs
+the board page's target hand-written first, and the rule over lists waits on `recurrence-rust`;
+`serve` also hands in no count of browsers (OPEN_QUESTIONS 166, raised). TODO item 10 lists them.
+
+**The start.** 0.3 s in a debug build (it was 28 s when the TODO note was written); an event
+0.1–0.3 s, growing slowly with the moves. The start is still one `Changed` per part of the page
+(28: the head's attributes among them), handled in one round by `look_many`: the first look of a
+watch is an event as the design has it (OPEN_QUESTIONS 102.8, (b) not decided), and goes only
+in the generated app.
+
+**`cargo graph lint`** (the Rust lowering, which this program does not run on) gives
+`E-TOO-BIG` on `board.graph` after 17 s (past 20 000 000 steps, in the library): the page worked
+out over every `Board` of the set the rule states. The `Recurrence` version linted in under a
+second, the board alone (no page) in 0.3 s. TODO item 10.
+
+**Found.** A rule's key field named as a library rule is not the key's field:
+`r[{ order: [Int; _] }]: match order { … }` reads the prelude's `order[{ a, b }]`, so the rule has
+no value at `r[{ order: [5, 6] }]` (TODO, left over). `moved`'s key field is `keys`.
+
+**Tests** (debug, capped): htmx-demo, all 7 with `--include-ignored` (2.2 s), clippy clean; the
+server run on a spare port: the page, the first snapshot over `/changes` (then the count of
+browsers watching, one `TextChange`), and a click on ↑ sent as one `Move`. Not run: other crates (none touched).
 ## 2026-12-04 — `Recurrence` goes: the Rust of a rule over lists read at its rest (branch `recurrence-rust`; OPEN_QUESTIONS 144, TODO queue items 4 and 5)
 
 A fold over a list is a rule keyed by the list that reads itself at its tail (`monitor[rest]`

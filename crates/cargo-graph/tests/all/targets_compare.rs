@@ -433,6 +433,24 @@ fn events_order_against_its_target() {
 }
 
 #[test]
+fn events_lines_against_its_target() {
+    // the library's `FileLines` (OPEN_QUESTIONS 140): its request sent by `start`, its fields
+    // named for what they are, a count that keeps no line
+    check_events(
+        "lines",
+        EVENTS_LINES,
+        &[
+            "Log(FileLinesEvent),",
+            "fn read_lines(&mut self, e: ReadLines);",
+            "log_count: i64,",
+            "log_status: Status,",
+            "log_reason: Option<Reason>,",
+            "out.read_lines(ReadLines {",
+        ],
+    );
+}
+
+#[test]
 fn events_mirror_against_its_target() {
     // the watches look again; the first looks in `start`; a count stepped in an arm changed
     check_events(
@@ -1358,7 +1376,7 @@ fn ev_page_against_its_target() {
 
 #[test]
 fn ev_board_against_its_target() {
-    // rows made from a kept list's members (R7–R10): the `Recurrence`'s struct kept as its
+    // rows made from a kept list's members (R7–R10): the rule's member at `moves` kept as its
     // fields, its list the rows in order, stepped in place (`push`, `retain`, a walk that names
     // itself as `position` and `swap`), `said[k]` kept in the row it made (proved to be the
     // `Add`'s words), one arm per kind of the topic
@@ -1469,6 +1487,7 @@ fn ev_todomvc_against_its_target() {
 const EVENTS_MONITOR: f64 = 1.34;
 const EVENTS_ORDER: f64 = 1.03;
 const EVENTS_MIRROR: f64 = 1.00;
+const EVENTS_LINES: f64 = 1.30;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it

@@ -292,6 +292,9 @@ pub struct App {
     places: usize,
     /// What each `EventHandler`'s `steps` were when it last looked.
     heard: HashMap<String, Heard>,
+    /// What each `EventHandler` that writes `closing` sends when it stops being part of the
+    /// program, as it was the last time it looked (OPEN_QUESTIONS 141).
+    closings: HashMap<String, Entry>,
     /// Each value watched with `Changed` (by the thing that watches it and the place of the
     /// `Changed` in what it hears), as it was the last time the runtime looked.
     watched: HashMap<String, Data>,
@@ -324,6 +327,7 @@ struct Before {
     log: usize,
     places: usize,
     heard: HashMap<String, Heard>,
+    closings: HashMap<String, Entry>,
     watched: HashMap<String, Data>,
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
     known: Known,
@@ -388,6 +392,7 @@ impl App {
             log: Vec::new(),
             places: 0,
             heard: HashMap::new(),
+            closings: HashMap::new(),
             watched: HashMap::new(),
             pasts: HashMap::new(),
             known: Known::default(),
@@ -611,6 +616,7 @@ impl App {
             log: self.log.len(),
             places: self.places,
             heard: self.heard.clone(),
+            closings: self.closings.clone(),
             watched: self.watched.clone(),
             pasts: self.pasts.clone(),
             known: self.known.clone(),
@@ -633,6 +639,7 @@ impl App {
         self.log.truncate(b.log);
         self.places = b.places;
         self.heard = b.heard;
+        self.closings = b.closings;
         self.watched = b.watched;
         self.pasts = b.pasts;
         self.known = b.known;
@@ -824,6 +831,7 @@ impl App {
         let mut st = Stepping {
             keep: self.keep.take(),
             heard: std::mem::take(&mut self.heard),
+            closings: std::mem::take(&mut self.closings),
             pasts: std::mem::take(&mut self.pasts),
             known: std::mem::take(&mut self.known),
         };
@@ -832,6 +840,7 @@ impl App {
         self.at = Some((p_len, p));
         self.keep = st.keep;
         self.heard = st.heard;
+        self.closings = st.closings;
         self.pasts = st.pasts;
         self.known = st.known;
         self.walked_once = true;
@@ -1031,6 +1040,7 @@ impl App {
 struct Stepping {
     keep: Option<Rc<Keep>>,
     heard: HashMap<String, Heard>,
+    closings: HashMap<String, Entry>,
     pasts: HashMap<String, Vec<(usize, Option<usize>, Rc<Vec<(String, Data)>>)>>,
     known: Known,
 }
@@ -1135,7 +1145,8 @@ impl Stepping {
         if places.len() > 1 {
             sent.sort_by_key(|(p, _)| *p);
         }
-        let sent: Vec<Entry> = sent.into_iter().map(|(_, e)| e).collect();
+        let mut sent: Vec<Entry> = sent.into_iter().map(|(_, e)| e).collect();
+        sent.extend(self.closing(ev, &ons)?);
         if let Some(ins) = &ev.ins {
             self.known.add(ins);
         }
@@ -1164,6 +1175,43 @@ impl Stepping {
             }
         }
         Ok(sent)
+    }
+}
+
+impl Stepping {
+    /// What the handlers that stopped being part of the program send as they go (OPEN_QUESTIONS
+    /// 141): each `EventHandler` that writes `closing` (a file held open, a subscription) has
+    /// it worked out each time it looks, and when a walk no longer reaches it, what it was
+    /// is sent, from it, after what this step sent. A value gone is first met again if it
+    /// comes back.
+    fn closing(&mut self, ev: &mut Ev, ons: &[LiveOn]) -> R<Vec<Entry>> {
+        let mut present = HashSet::new();
+        for on in ons {
+            present.insert(on.key.as_str());
+            let V::Struct(sv) = &on.value else { continue };
+            if !sv.has("closing") {
+                continue;
+            }
+            let c = one_field(ev, &on.value, "closing")?;
+            let c = ev.need(c, sp())?;
+            if matches!(&c, V::Val(t) if ev.library_tag("None").is_some_and(|n| super::ops::same_value(t, &n))) {
+                self.closings.remove(&on.key);
+                continue;
+            }
+            let what = format!("`{}`'s `closing`", on.key);
+            let e = entry_of(ev, c, on.thing.clone(), None, &mut self.known, &what)?;
+            self.closings.insert(on.key.clone(), e);
+        }
+        let mut gone: Vec<String> = self.closings.keys().filter(|k| !present.contains(k.as_str())).cloned().collect();
+        gone.sort();
+        let mut out = Vec::new();
+        for k in gone {
+            if let Some(e) = self.closings.remove(&k) {
+                out.push(e);
+            }
+            self.heard.remove(&k);
+        }
+        Ok(out)
     }
 }
 
@@ -1602,6 +1650,8 @@ fn plain(ev: &mut Ev, v: V, on: Option<usize>, depth: usize) -> R<Option<Data>> 
         return Ok(None);
     }
     Ok(match &v {
+        // a template is the text it is (`templates.rs`): kept as that text, as `data_of` keeps it
+        V::Struct(sv) if super::templates::is_template(sv) => data_of(ev, v.clone(), depth).ok(),
         V::Struct(sv) => {
             if made_with(sv, on) {
                 return Ok(None);

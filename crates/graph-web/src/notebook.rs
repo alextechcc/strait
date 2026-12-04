@@ -105,8 +105,9 @@ pub type Kept = std::collections::HashMap<String, Vec<crate::live::Handed>>;
 /// program starts (`html.graph`'s `BrowserPage`), by the names of their ids. A question that
 /// names one is shown as that page, run on events. (Only a program that writes
 /// `BrowserPage` is started to find out.)
-/// The program started is given back, for the first page to run on.
-fn page_ids(src: &str) -> (std::collections::HashSet<String>, Option<graph_html::run::Running>) {
+/// The program started is given back, for the first page to run on, with what it sent at its
+/// first look.
+fn page_ids(src: &str) -> (std::collections::HashSet<String>, Option<(graph_html::run::Running, Vec<graph_html::run::Out>)>) {
     // (a program with no list of any length takes no event)
     if !src.contains("BrowserPage") && !src.contains("EventHandler") && !(src.contains("; _]") && src.contains("{ id")) {
         return Default::default();
@@ -114,9 +115,9 @@ fn page_ids(src: &str) -> (std::collections::HashSet<String>, Option<graph_html:
     match graph_html::run::Running::new(src, None, crate::files()) {
         Ok((mut run, first)) => {
             let ids: std::collections::HashSet<String> = first
-                .into_iter()
+                .iter()
                 .filter_map(|o| match o {
-                    graph_html::run::Out::Patch { page, .. } => Some(page),
+                    graph_html::run::Out::Patch { page, .. } => Some(page.clone()),
                     _ => None,
                 })
                 .collect();
@@ -124,7 +125,7 @@ fn page_ids(src: &str) -> (std::collections::HashSet<String>, Option<graph_html:
             if ids.is_empty() && run.app().inputs().is_empty() {
                 return Default::default();
             }
-            (ids, Some(run))
+            (ids, Some((run, first)))
         }
         Err(_) => Default::default(),
     }
@@ -134,14 +135,14 @@ fn page_ids(src: &str) -> (std::collections::HashSet<String>, Option<graph_html:
 /// again (those that no longer fit are left out): its HTML, and what the session keeps.
 /// It runs on the program `started` already, when there is one.
 pub fn start_live(
-    started: Option<graph_html::run::Running>,
+    started: Option<(graph_html::run::Running, Vec<graph_html::run::Out>)>,
     src: &str,
     root: &str,
     kept: &[crate::live::Handed],
 ) -> Result<(String, Live), String> {
     let budget = crate::live::REPLAY_BUDGET;
     let (mut p, left_out) = match started {
-        Some(run) => crate::live::PageRun::on(run, root, kept, budget)?,
+        Some((run, first)) => crate::live::PageRun::on(run, first, root, kept, budget)?,
         None => crate::live::PageRun::start(src, root, kept, budget)?,
     };
     let html = p.html()?;

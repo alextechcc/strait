@@ -115,11 +115,13 @@ fn events_5_a_file_read_and_a_timer() {
     let (mut a, first) = start("examples/events/05_outside.graph");
     assert_eq!(not_page(&first), vec!["StopTimer: { to: clock }"]);
     let out = a.handle(&browser("Submit", "viewer", "a.txt")).unwrap();
-    let read: Vec<&Sent> = out.iter().filter(|s| s.kind() == "Read").collect();
+    let read: Vec<&Sent> = out.iter().filter(|s| s.kind() == "ReadFile").collect();
     assert_eq!(read.len(), 1, "{out:?}");
     assert_eq!(show(&mut a, "viewer.shown"), r#""loading a.txt""#);
-    a.reply(read[0], "ReadCompleted: { request, contents: \"hello\" }").unwrap();
-    assert_eq!(show(&mut a, "viewer.shown"), r#""a.txt has 5 characters""#);
+    for answer in ["Opened: { size: 5 }", "Chunk: { text: \"hello\" }", "Ended"] {
+        a.reply(read[0], answer).unwrap();
+    }
+    assert_eq!(show(&mut a, "viewer.shown"), r#""it has 5 bytes""#);
     // the timer runs while the garage is open, and counts the ticks that come back to it
     assert_eq!(handle(&mut a, &browser("Click", "garage", "")), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
     handle(&mut a, "Tick: { to: timer }");

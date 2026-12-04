@@ -160,7 +160,7 @@ mod slow {
         let add = on_board(&[Step::Key("add".into())]);
         for (at, name, value) in [(item(1, TOGGLE), "click", None), (add, "submit", Some("one more")), (item(3, UP), "click", None), (item(0, DELETE), "click", None)] {
             let e = BrowserEvent { at, name: name.to_string(), value: value.map(String::from), time_ms: None };
-            let changes = server.with_run(move |run| run.interact("page", &e).map(|(_, out)| commands(out))).await.unwrap();
+            let changes = server.with_program(move |p| p.run.interact("page", &e).map(|(_, out)| p.carry_out(out))).await.unwrap();
             shown.apply(&changes);
         }
         let now = graph_html::patch::parse(&page(&server).await);
@@ -182,7 +182,7 @@ mod slow {
         server.watching(-1).await;
         assert!(next(&mut changes).contains("\"text\":\"0\""));
         // a browser that connects is given the board as it is
-        let snapshot = server.with_run(|run| run.page_html("{ inner: shown_board }")).await.unwrap();
+        let snapshot = server.with_program(|p| p.run.page_html("{ inner: shown_board }")).await.unwrap();
         assert!(snapshot.starts_with("<div class=\"flex flex-col gap-4\" id=\"board\">"), "{snapshot}");
     }
 

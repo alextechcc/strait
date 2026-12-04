@@ -1,6 +1,6 @@
 //! Target: the htmx demo's board without its page (`crates/htmx-demo/src/board.graph`: the
 //! list, its rows and the count of viewers; the elements left out), on the events design of
-//! 2026-11-28 (`EventHandler`, `Recurrence`, topics). Hand-written first; the generator writes
+//! 2026-11-28 (`EventHandler`, a rule over the moves read at the topic, topics). Hand-written first; the generator writes
 //! it (README, rules R7–R10; branch `board-rows`).
 //!
 //! - **`In` by path**: the topics are variants by their names (`In::Moves(MovesEvent)`, an
@@ -8,11 +8,11 @@
 //!   `In::BoardItems(k, Toggle)`, its key first. Each kind is a struct of its fields (`Toggle`
 //!   a unit struct). The arm of `moves` is one `match` on the event's kind, so it is one arm
 //!   per kind (`In::Moves(MovesEvent::Add(adding))`), each binding what the program names it.
-//! - **A kept struct is kept as its fields** (R7): the `Recurrence`'s `state`, `{ order, made
-//!   }`, is `board_made` and the list below; the step is worked out once and each field written
+//! - **A kept struct is kept as its fields** (R7): the rule `arranged`'s member at `moves`, `{ order,
+//!   made }`, is `board_made` and the list below; the step is worked out once and each field written
 //!   where it changes (`made += 1` in the arm whose words are not empty, nothing where the step
 //!   gives `before` back).
-//! - **An `OrderedMap` whose keys are a list the board's `Recurrence` keeps, each value made
+//! - **An `OrderedMap` whose keys are a list the board's rule keeps, each value made
 //!   from its key, is one `Vec` of the values in the keys' order, each holding its key** (R10).
 //!   `items` is `[[k, Item: { id: id[k], n: k, words: said[k] }] for k in order]`: the key is
 //!   the item's `n`, so `order` is `items.iter().map(|row| row.n)` and is not kept apart. The

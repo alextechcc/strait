@@ -2,10 +2,11 @@
 //!
 //! The page is a program in the graph language (`board.graph`) that runs on events: HTML
 //! elements and daisyUI components written as structs, items that are things of their own,
-//! and a board whose order is a rule over the topic `moves`, read at it. This file is the web server around it, the host,
-//! and it has three jobs:
+//! and a board that is a rule over the list of moves, read at the topic `moves`. This file is
+//! the web server around it, the host, and it has three jobs:
 //!
-//! 1. run the program on events (`graph_html::run::Running`, on a thread of its own);
+//! 1. run the program on the evaluator's event runtime (`graph_html::run::Running`, on a thread
+//!    of its own), carrying out what it asks of the outside world (`World`);
 //! 2. hand it each event a browser reports (`/event`: the element's path, the event's name and
 //!    its value), and the number of browsers watching (`Watching`, into the topic `watching`);
 //! 3. send every open browser the commands the page sends `browser`, and no more.
@@ -19,7 +20,9 @@ use axum::response::{Html, IntoResponse};
 use axum::routing::{get, post};
 use axum::{Form, Router};
 use graph_html::patch::{Change, Command, Message, MessagesJson};
+use graph_compiler::book::world::{Access, World};
 use graph_html::run::{BrowserEvent, OnThread, Out, Running};
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -34,18 +37,62 @@ use tokio_stream::{Stream, StreamExt};
 /// the language's evaluator, which is not `Send`), and where changes go.
 #[derive(Clone)]
 struct Server {
-    run: OnThread<Running>,
+    program: OnThread<Program>,
     /// What changed on the page, as JSON, to every open browser.
     changes: broadcast::Sender<String>,
     /// The browsers listening now.
     watching: Arc<AtomicI32>,
 }
 
-/// The program, started (what it sends at the start, the first page, is for no browser yet:
-/// a browser is sent the page as it is when it asks for it).
-fn start() -> Result<Running, String> {
-    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/board.graph");
-    Running::from_file(file).map(|(run, _first)| run)
+/// The program running, and the outside world it may ask: the files beside it and the
+/// environment, as `cargo graph run` gives them (`board.graph` asks for neither).
+struct Program {
+    run: Running,
+    world: World,
+}
+
+impl Program {
+    /// The program, started (what it sends at the start, the first page, is for no browser
+    /// yet: a browser is sent the page as it is when it asks for it).
+    fn start() -> Result<Program, String> {
+        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/board.graph");
+        let world = World::new(Access::Real { dir: file.parent().map(PathBuf::from) }, Vec::new());
+        let (run, first) = Running::from_file(file)?;
+        let mut program = Program { run, world };
+        program.carry_out(first);
+        Ok(program)
+    }
+
+    /// The commands for the page, in order, from what the program sent. What it asked of the
+    /// world is carried out, each answer handed back in order, and what those send carried out
+    /// the same way; anything else sent outside is for no one here.
+    fn carry_out(&mut self, out: Vec<Out>) -> Vec<Command> {
+        let mut todo = VecDeque::from(out);
+        let mut commands = Vec::new();
+        while let Some(o) = todo.pop_front() {
+            match o {
+                Out::Patch { commands: cs, .. } => commands.extend(cs),
+                Out::Other(sent) => {
+                    for answer in self.world.answer(&sent).unwrap_or_default() {
+                        match self.run.reply(&sent, &answer) {
+                            Ok(more) => todo.extend(more),
+                            Err(e) => {
+                                eprintln!("{e}");
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        commands
+    }
+
+    /// Hands in one event, written as the program writes it; gives the commands for the page.
+    fn handle(&mut self, event: &str) -> Result<Vec<Command>, String> {
+        let out = self.run.handle(event)?;
+        Ok(self.carry_out(out))
+    }
 }
 
 /// One event as `graph-patch.js` posts it: the element's path (JSON), the event's name and
@@ -58,27 +105,16 @@ struct Posted {
     value: Option<String>,
 }
 
-/// The commands for the page, in order, from what the program sent; the rest is for no one
-/// here (this program sends nothing else outside).
-fn commands(out: Vec<Out>) -> Vec<Command> {
-    out.into_iter()
-        .flat_map(|o| match o {
-            Out::Patch { commands, .. } => commands,
-            Out::Other(_) => Vec::new(),
-        })
-        .collect()
-}
-
 impl Server {
     fn new() -> Server {
-        let run = OnThread::spawn(start).unwrap_or_else(|e| panic!("{e}"));
-        Server { run, changes: broadcast::channel(64).0, watching: Arc::new(AtomicI32::new(0)) }
+        let program = OnThread::spawn(Program::start).unwrap_or_else(|e| panic!("{e}"));
+        Server { program, changes: broadcast::channel(64).0, watching: Arc::new(AtomicI32::new(0)) }
     }
 
     /// Runs `f` on the program, off the async threads.
-    async fn with_run<T: Send + 'static>(&self, f: impl FnOnce(&mut Running) -> T + Send + 'static) -> T {
-        let run = self.run.clone();
-        tokio::task::spawn_blocking(move || run.call(f)).await.expect("the program answers")
+    async fn with_program<T: Send + 'static>(&self, f: impl FnOnce(&mut Program) -> T + Send + 'static) -> T {
+        let program = self.program.clone();
+        tokio::task::spawn_blocking(move || program.call(f)).await.expect("the program answers")
     }
 
     /// Tells every browser what changed: the commands, from the document (the place the
@@ -94,10 +130,10 @@ impl Server {
     async fn watching(&self, by: i32) {
         let watching = self.watching.clone();
         let out = self
-            .with_run(move |run| {
+            .with_program(move |p| {
                 // counted on the program's thread, so the counts arrive in order
                 let now = watching.fetch_add(by, Ordering::SeqCst) + by;
-                run.handle(&format!("Watching: {{ to: watching, now: {now} }}")).map(commands)
+                p.handle(&format!("Watching: {{ to: watching, now: {now} }}"))
             })
             .await;
         match out {
@@ -121,7 +157,7 @@ fn router(server: Server) -> Router {
 /// The whole page, as the program shows it now.
 async fn page(State(server): State<Server>) -> Result<Html<String>, (StatusCode, String)> {
     // written with its keys, so that the commands sent later find them
-    match server.with_run(|run| run.page_html("page")).await {
+    match server.with_program(|p| p.run.page_html("page")).await {
         Ok(html) => Ok(Html(format!("<!doctype html>{html}"))),
         Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e)),
     }
@@ -139,7 +175,7 @@ async fn event(State(server): State<Server>, Form(posted): Form<Posted>) -> (Sta
     // (the nearest `EventHandler` around the element that takes it, else the
     // element's handler field)
     let found = server
-        .with_run(move |run| run.events_for("page", &e).map(|texts| run.handle_first_taken(texts).map(|(_, out)| commands(out))))
+        .with_program(move |p| p.run.events_for("page", &e).map(|texts| p.run.handle_first_taken(texts).map(|(_, out)| p.carry_out(out))))
         .await;
     match found {
         Ok(Ok(changes)) => {
@@ -158,7 +194,7 @@ async fn changes(State(server): State<Server>) -> Sse<impl Stream<Item = Result<
     let later = server.changes.subscribe();
     server.watching(1).await;
     // (the board's element, as a page whose `inner` it is writes it)
-    let snapshot = server.with_run(|run| run.page_html("{ inner: shown_board }")).await.unwrap_or_default();
+    let snapshot = server.with_program(|p| p.run.page_html("{ inner: shown_board }")).await.unwrap_or_default();
     let snapshot = MessagesJson(&[Message::html("#board", snapshot)]).to_string();
     let watcher = Watcher(server.clone());
     let event = |json: String| Ok(SseEvent::default().event("graph-patch").data(json));

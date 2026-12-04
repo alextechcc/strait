@@ -291,7 +291,7 @@ mod trip;
 
 
 // ---- the event targets of the design as rewritten on 2026-11-27 (inputs, topics, `EventMapping`,
-// `Recurrence`, `EventOnChange`, the keep policy): `targets/events/`, README "Targets for the new
+// `EventOnChange`, the keep policy): `targets/events/`, README "Targets for the new
 // design". They replace the `events_*` targets above that are marked so there.
 
 #[path = "targets/events/counter.rs"]
@@ -368,3 +368,6 @@ mod ev_order;
 
 #[path = "targets/events/mirror.rs"]
 mod ev_mirror;
+
+#[path = "targets/events/lines.rs"]
+mod ev_lines;

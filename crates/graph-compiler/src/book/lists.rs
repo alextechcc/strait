@@ -594,7 +594,10 @@ impl Ev {
 
     /// A narrowing of the library's `List` that is a set of lists (`List`, `NonEmpty`, `List:
     /// { len: 3 }`), as the set a walk over every list makes (`[_; _]`) with what it says
-    /// besides `List`: the form the automata of `auto.rs` take apart. Any other value as it is.
+    /// besides `List`: one set in the form the evaluator keeps sets of lists in (the list
+    /// store's), which patterns take apart (`walk`, `minus_records` in `matching.rs`) and the
+    /// automata of `auto.rs` read. `List` and `[_; _]` are one set (OPEN_QUESTIONS 159); this
+    /// only changes how it is kept. Any other value as it is.
     pub(crate) fn as_list_set(&mut self, v: V) -> R<V> {
         // (a value that arrives in such a set: in the set of lists it is)
         if let V::Res(t, s) = &v {

@@ -93,3 +93,44 @@ fn brackets_are_records_of_list() {
     holds("ok: [1] is List;", "ok");
     holds("ok: [] is List;", "ok");
 }
+
+/// A set of lists is a set of records (`len` and the entries at `0..len`), and each arm of a
+/// `match` takes from it what its pattern holds, part by part: what the arms leave is said by
+/// its `len` and its entries, and nothing left means the arms cover it.
+#[test]
+fn arms_take_lists_apart_as_records() {
+    // `[]` takes the length 0, `[x]` the length 1, `[x, y, ..r]` every length from 2
+    shows(
+        "f: { parts: List, n: match parts { [] => 0, [x] => 1, [x, y, ..r] => 2 } };\nout: (f: { parts: [1, 2] }).n;",
+        "out",
+        "2",
+    );
+    // `[]` first leaves the lists of length 1 or more, which `[true, ..r]` and `[false, ..r]`
+    // take apart by their entry at 0
+    shows(
+        "f: { parts: [Bool; _], n: match parts { [true, ..r] => 0, [false, ..r] => 1, [] => 2 } };\nout: (f: { parts: [false] }).n;",
+        "out",
+        "1",
+    );
+    // a list known not to be empty needs no arm for `[]`
+    shows("f: { parts: NonEmpty, n: match parts { [x, ..r] => x } };\nout: (f: { parts: [7] }).n;", "out", "7");
+    // a list of sets of lists, taken apart at each position
+    let pair = "f: { cur: List, want: List, n: match [cur, want] {\n\
+                    [_, []] => 0,\n\
+                    [[], [w, ..l]] => 1,\n\
+                    [[c, ..m], [w, ..l]] => 2,\n\
+                } };\n\
+                out: (f: { cur: [], want: [3] }).n;";
+    shows(pair, "out", "1");
+    // what no arm takes is named by what is left of it
+    let e = source("f: { parts: List, n: match parts { [x] => 1, [] => 0 } };\nout: (f: { parts: [] }).n;")
+        .evaluate()
+        .err()
+        .expect("the arms leave the lists of length 2 or more");
+    assert!(e.message.contains(">= 2"), "{e}");
+    let e = source("f: { parts: List, n: match parts { [] => 0, [x, y, ..r] => 2 } };\nout: (f: { parts: [] }).n;")
+        .evaluate()
+        .err()
+        .expect("the arms leave the lists of length 1");
+    assert!(e.message.contains("[_]"), "{e}");
+}

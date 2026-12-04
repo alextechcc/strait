@@ -231,6 +231,9 @@ struct Model<'a> {
     /// Every statement, the program's then the library's (the files it includes among them),
     /// with whether it is the library's: what the operator tables' rules are found in.
     every: Vec<(&'a ast::Statement, bool)>,
+    /// The literals of the library's definitions a statement of the program narrows (`log:
+    /// FileLines: { … }`): their fields name what is kept of them, as the program's own do.
+    narrowed_lits: HashSet<usize>,
     /// Expressions the generator writes from the program's text, kept as long as the model:
     /// what a handler takes, the sets its arms name (`takes`).
     made: RefCell<Vec<Box<ast::Expr>>>,
@@ -595,6 +598,7 @@ impl<'a> Model<'a> {
             text_sets: Vec::new(),
             prelude_names: HashSet::new(),
             prelude_lits: HashSet::new(),
+            narrowed_lits: HashSet::new(),
             made: RefCell::new(Vec::new()),
             every,
         };
@@ -612,6 +616,21 @@ impl<'a> Model<'a> {
         }
         for st in m.order.clone() {
             narrowed_in(&st.right, &mut m.narrowed);
+        }
+        // (the library's own handler definitions only: not a file the program includes, whose
+        // definitions, an element's or a page's, keep their names as before)
+        {
+            let mut own = Vec::new();
+            statements(&lib.items, &mut own);
+            for st in own {
+                let Some(n) = st.left.as_name() else { continue };
+                if !m.narrowed.contains(n.name.as_str()) || m.user.contains_key(n.name.as_str()) || !m.chain_has(&st.right, m.lit_handler, true, 0) {
+                    continue;
+                }
+                if let Some(l) = first_literal(&st.right) {
+                    m.narrowed_lits.insert(key(l));
+                }
+            }
         }
         m.sets = library_sets(&lib_order);
         m.itself = members_itself(&lib.items);
@@ -1388,7 +1407,7 @@ enum V<'a> {
     History(Rc<Obj<'a>>),
     /// A handler's `states`: its `history` from one step ago.
     States(Rc<Obj<'a>>),
-    /// A value as it was before the event being handled (`state`, `history[1]`).
+    /// A value as it was before the event being handled (`state`, a rule at `rest`).
     Before(Rc<Obj<'a>>),
     /// A value before any step (`states[-1]`, `history[-1]`).
     InitOf(Rc<Obj<'a>>),
@@ -1823,6 +1842,9 @@ struct L<'a> {
     rows: RefCell<Vec<rows::RowsOf<'a>>>,
     /// A field written in the prelude is being worked out (`pattern_reads`).
     in_prelude: Cell<bool>,
+    /// Whether the field being worked out is written in a library definition the program
+    /// narrows (`Model::narrowed_lits`): it names what is kept.
+    lib_named: Cell<bool>,
     /// The second part of a `for` a count reads (`[s for s: SaveEdit in xs for keep in …].len`), by
     /// the first part's pattern: an event counts only where it gives the member.
     count_keeps: RefCell<HashMap<usize, (&'a ast::Clause, &'a ast::Pattern)>>,
@@ -1937,6 +1959,7 @@ fn app_and_warnings(program: &ast::Program, lib: &ast::Program) -> R<(Option<Tok
         return Ok((None, Vec::new()));
     }
     l.walk()?;
+    l.name_kept_by_field();
     // on events: something reads an input, or a thing has one
     if l.kept.borrow().is_empty() && l.ons.borrow().is_empty() && !l.inputs.borrow().iter().any(|i| i.owner.is_some()) {
         return Ok((None, Vec::new()));
@@ -2052,6 +2075,7 @@ impl<'a> L<'a> {
             read_inside: RefCell::new(BTreeSet::new()),
             count_keeps: RefCell::new(HashMap::new()),
             in_prelude: Cell::new(false),
+            lib_named: Cell::new(false),
             places_used: Cell::new(false),
             made_key: RefCell::new(None),
             arm_input: Cell::new(None),
@@ -2448,8 +2472,10 @@ impl<'a> L<'a> {
         }
         // (a field written in the prelude: the names its patterns read are the prelude's)
         let outer_prelude = self.in_prelude.replace(self.m.prelude_lits.contains(&p.lit));
+        let outer_named = self.lib_named.replace(p.lib && self.m.narrowed_lits.contains(&p.lit));
         let r = self.field_value(o, name, e, p.lib, env);
         self.in_prelude.set(outer_prelude);
+        self.lib_named.set(outer_named);
         r
     }
 
@@ -2471,7 +2497,7 @@ impl<'a> L<'a> {
             }
         }
         // (a format's or a template's own fields are no part of a name)
-        let named = !lib && !o.lits().any(|l| l == self.m.lit_format || l == self.m.lit_template);
+        let named = (!lib || self.lib_named.get()) && !o.lits().any(|l| l == self.m.lit_format || l == self.m.lit_template);
         if self.makes_obj(e, lib) {
             let mut path = o.path.clone();
             path.push(name.to_string());
@@ -4682,6 +4708,24 @@ impl<'a> L<'a> {
 
     // ------------------------------------------------------------ kept values
 
+    /// A thing that keeps several values names each for its field (`log_status` beside
+    /// `log_count`), not one of them for the thing alone (`log`): a thing that keeps one value
+    /// keeps it under its own name (`front_door`).
+    fn name_kept_by_field(&self) {
+        let mut kb = self.kept.borrow_mut();
+        let n = kb.len();
+        for k in 0..n {
+            let at = kb[k].at.clone();
+            if at.len() < 2 || kb[k].name != at[..at.len() - 1].join("_") {
+                continue;
+            }
+            let thing = &at[..at.len() - 1];
+            if (0..n).any(|j| j != k && kb[j].at.len() == at.len() && kb[j].at[..at.len() - 1] == *thing) {
+                kb[k].name = at.join("_");
+            }
+        }
+    }
+
     /// What is kept for a reader of input `i`, registered the first time it is read.
     fn keep(&self, i: usize, at: usize, form: Form<'a>) -> R<usize> {
         let owner = match &form {
@@ -5167,6 +5211,14 @@ impl<'a> L<'a> {
             if let Some(l) = first_literal(&st.right) {
                 if key(l) == lit {
                     return st.left.as_name().map(|n| n.name.to_string());
+                }
+            }
+        }
+        // a library definition the program narrows (`log: FileLines: { … }`): its own name
+        if self.m.narrowed_lits.contains(&lit) {
+            for (n, sts) in &self.m.lib {
+                if sts.iter().any(|st| first_literal(&st.right).is_some_and(|l| key(l) == lit)) {
+                    return Some(n.to_string());
                 }
             }
         }
@@ -5959,6 +6011,27 @@ fn strip_binding(p: &TokenStream) -> TokenStream {
     fill_binding(p.clone(), &Ident::new("_", sp()))
 }
 
+/// A pattern with the name a variant's payload is bound to taken away (`Kind::Line(l)` is
+/// `Kind::Line(_)`): what a `matches!` with no guard reads of it is only that it fits.
+fn unbound(p: &TokenStream) -> TokenStream {
+    p.clone()
+        .into_iter()
+        .map(|t| match t {
+            TokenTree::Group(g) if g.delimiter() == Delimiter::Parenthesis => {
+                let inner: Vec<TokenTree> = g.stream().into_iter().collect();
+                let stream = match inner.as_slice() {
+                    [TokenTree::Ident(i)] if i.to_string().starts_with(|c: char| c.is_ascii_lowercase()) => quote!(_),
+                    _ => unbound(&g.stream()),
+                };
+                let mut n = Group::new(Delimiter::Parenthesis, stream);
+                n.set_span(g.span());
+                TokenTree::Group(n)
+            }
+            other => other,
+        })
+        .collect()
+}
+
 fn flatten_both<'a>(e: &'a ast::Expr, out: &mut Vec<&'a ast::Expr>) {
     match &e.kind {
         ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } => {
@@ -6708,7 +6781,7 @@ impl<'a> L<'a> {
                             return not_built("a count chosen at run time while the app is made");
                         }
                         let s = self.scrut(ev)?;
-                        let p = strip_binding(&p);
+                        let p = unbound(&strip_binding(&p));
                         code.push(quote!(if matches!(#s, #p) { #step }));
                     }
                 }
