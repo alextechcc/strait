@@ -10,16 +10,14 @@ OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued
 order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
 
 ### Running
-- **Build 159, phase 1 (entries and fields)** — branch `entries`: brackets and `for` read
-  entries, `self[…]` writes them, `fields` (core-provided), `get` goes, `Map` set, 155 (b).
-  Phase 2 (lists as entries at `0..len`, Cons/Empty go) queued after it.
-- Merged: `caps-events` (154), `eval-memory` (DESIGN_OPTIMIZER §12.12: `html.graph` + tiny
-  219 → 165 ms, TodoMVC lint 1.00 → 0.96 s, parse 6.4 → 5.3 s; targets still far). Deployed
-  37e8bcf (no-value, inputs-oom). The `inputs` failure eval-memory saw is fixed by `inputs-oom`.
+- **Build 159, phase 2 (lists on entries)** — branch `lists-entries`: `List: { len, self[i: Nat:
+  < len]: _, first, rest: self[1..] }`, Cons/Empty go, slices as views, list equality by entries
+  (with 161).
+- **`fields[…]` beside written fields in the event runtime** — branch `fields-drop`: fix in the
+  core, put html.graph's `plain_element` back.
+- Deployed ca0b0d1a (2026-12-04): 159 phase 1, 154, eval-memory, name-hiding, checked-key.
 
 ### Queued (in this order)
-- **Build 159, phase 2:** lists as `{ len, self[i: Nat: < len]: _, first, rest: self[1..] }`;
-  `Cons`/`Empty` go; slices are views. Page: https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe
   What phase 1 (branch `entries`) found that phase 2 needs:
   - entries are kept as members under names no field has (`["k"]`, `[3]`: `entries.rs`,
     `graph_syntax::book::entry_key`); a list's positions are still `Cons`/`Empty`'s `rest`
@@ -87,6 +85,8 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   value) — after `no-value` merges.
 
 ### Waiting on the designer
+- **161** (library code over any value sees fields only; (a) taken for now) and **162** (`{}` read at
+  a key gives `None`; (a) taken for now).
 - **160: an included library's check** — every program (today), once and kept per definition
   with the slice a program narrows ((c), recommended), or skipped where unused ((b), weakens strict
   checks). The way to html.graph + tiny under 20 ms.
