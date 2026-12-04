@@ -9792,3 +9792,35 @@ did not. The designer, on `for [k, v] in v` listing `repr`: "that's the one that
 `operators.suffix[…]`. A value's walk is then only its data; the `notation` list goes; several
 libraries may add rules for one set, which meet as any statements do; in Rust they are
 `impl Debug` / `impl Display`. To build after the `.value` migration merges.
+
+## 159. Brackets read a value's entries, not its fields (raised and decided by the designer, 2026-12-03; partly reverses 139; the rest open, see below)
+
+**What it is.** Question 139 made `x.name` and `x[key]` one read: `x["title"]` *was* `x.title`.
+A value used as a map then collides with its own fields: `m["len"]` is `m.len`, and
+`m["self"]` is `m` itself (149). The maps study (artifact "What a Map Is For") asked when a map
+is needed at all. The designer proposed a map built like a list:
+`Map: { entries: {…}, len, keys, values }`, read `m[key]` as a list is read `xs[1]`.
+
+**Decided (designer, 2026-12-03):** "`x["title"]` is not `x.title` anymore, just like `x[0]`
+is not `list.0`." Brackets read a value's **entries**; `.` reads its **fields**; the two never
+meet. A list's entries are its positions (as today: `xs[0]` is no field of `Cons`).
+
+**Consequences that follow directly:**
+- A rule `name[k: S]: T` writes `name`'s entries, and `name[x]` reads one; `double[4]` is
+  unchanged.
+- A member every value has (`self`, and printing's `repr` while it is a field) is a field, so
+  no key a rule or a map is read at reaches it: `operators.repr["self"]` and `m["self"]` read
+  data.
+- The book's "Reading a field by its name" (`point[which]`, 139's table) no longer holds as
+  written.
+
+**Still open (for a design page, then the designer):**
+1. What a plain struct's entries are: none unless it says so, or its fields, written where.
+2. What `for [k, v] in x` walks: entries (as a list walks positions), and then how a struct's
+   fields are walked for reflection (CLAUDE.md: `for [name, value] in s`).
+3. How a field is read by a name worked out while the program runs (`point[which]`, html
+   attributes, Rust names), if it still can be.
+4. Whether `Map` is its own type (`entries`, `len`, `keys`, `values`) or any value with
+   entries, and how one with keys like `-2` or a struct is written.
+5. What this leaves of 150's stopgap (walks omit `self`), 155 (NotUnique), 156 (reserved names)
+   and 158 (printing as tables).
