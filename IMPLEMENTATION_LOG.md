@@ -11070,3 +11070,15 @@ unclear (`wrap`, `format`'s refusals, a list in a set of lists, …) and `events
   Full binaries (debug, capped): graph-compiler (lib 73, `sections` 871, `top_conditions` 7),
   cargo-graph `all` 92 (the error corpus and the board's lint included), graph-codegen
   (`targets` 144), graph (`all` 328, `rust` 180), none failing.
+
+## 2026-12-04 — A walk laid out only where its read fails (branch `none-reads-fix`)
+
+`none-reads` laid out, in `need`, every walk that ends but was left to be read a member at a
+time, to say why a member had no value. That worked members out that nothing read before: in
+graph-web's cards of the Events 7 thermostat, while compiling, a page's walk met `format` of a
+set of lists (`E-UNSUPPORTED`, passed over) and its `html` came out `never`, and `hall`'s card
+changed (`inspect::{a_running_page_with_inputs_given, a_running_event_program_now}`). Now the
+walk is laid out only where a read of it has failed already (`get_field_of`, a value whose set
+is the walk, `E-NO-FIELD`: `why_walk_has_no_value`), so a program that builds works nothing
+more out, and the board's rows still say `E-MAY-FAIL`. Tests: graph-web `all` in full,
+graph-compiler `sections` in full, cargo-graph's error corpus and board lint.

@@ -6267,6 +6267,26 @@ impl Ev {
         Ok(self.fits(&V::Val(x.clone()), &set, span)? == Fit::Yes)
     }
 
+    /// Why a walk that ends has no value (`[Item: { words: said[k] } for k in order]`): the
+    /// error of the first of its members that has none, worked out one at a time; `None` when
+    /// each has one, or when what stops it is something not built yet. Asked only where a read
+    /// of the walk has failed already, so a program that builds works nothing more out.
+    fn why_walk_has_no_value(&mut self, g: &Rc<Gen>, off: usize, span: Span) -> R<Option<super::Error>> {
+        let of_range = matches!(&g.kind, GenKind::For { source: V::Gen(s, _), .. } if matches!(s.kind, GenKind::Count { .. }));
+        if !matches!(g.kind, GenKind::For { .. }) || of_range || self.list_ends(&V::Gen(g.clone(), off))? != Some(true) {
+            return Ok(None);
+        }
+        let mut k = 0;
+        loop {
+            match self.gen_member(g, off + k, span) {
+                Ok(Some(_)) => k += 1,
+                Ok(None) => return Ok(None),
+                Err(e) if e.code != "E-UNSUPPORTED" && e.code != "E-TOO-BIG" => return Ok(Some(e)),
+                Err(_) => return Ok(None),
+            }
+        }
+    }
+
     /// The name of a failure id (`None`, `Missing`, …) that a set of alternatives holds
     /// beside others (`Str | None`, the set of `xs[k]` of a list that arrives).
     fn failure_id_among(&mut self, s: &V, span: Span) -> R<Option<String>> {
@@ -6595,6 +6615,17 @@ impl Ev {
                 // a set that has a value only where a test holds: its field is the set's,
                 // where it has one
                 V::Guarded(_, x) => self.get_field(V::Res(t, x.clone()), name, span),
+                // a walk that ends but was left to be read a member at a time (`walk_list`,
+                // when a member failed where it was made), needed whole and so seen as a value
+                // of the walk's set, which has no fields: where its read fails, the member that
+                // has no value says why (a row given a value that may be `None`)
+                V::Gen(g, off) => match self.scalar_field(V::Res(t, s.clone()), name, span) {
+                    Err(e) if e.code == "E-NO-FIELD" => {
+                        let (g, off) = (g.clone(), *off);
+                        Err(self.why_walk_has_no_value(&g, off, span)?.unwrap_or(e))
+                    }
+                    r => r,
+                },
                 _ => self.scalar_field(V::Res(t, s.clone()), name, span),
             },
             V::Any => err(
@@ -6858,27 +6889,6 @@ impl Ev {
     /// not to be empty (section 3). A set of many values stands for one member of it, not
     /// known when compiling.
     pub fn need(&mut self, v: V, span: Span) -> R<V> {
-        // a walk that ends but whose members were not all worked out where it was made
-        // (`walk_list` leaves it to be read a member at a time when one fails there): where it
-        // is needed whole, each member is worked out, and a member that has no value says why
-        // (a row given a value that may be `None`), not that the walk is a value with no fields
-        if let V::Gen(g, off) = &v {
-            // (not a walk of a range, which is left to be read a member at a time when it is
-            // long, or when its members are copies of a value: `walk_list`)
-            let of_range = matches!(&g.kind, GenKind::For { source: V::Gen(s, _), .. } if matches!(s.kind, GenKind::Count { .. }));
-            if matches!(g.kind, GenKind::For { .. }) && !of_range && self.list_ends(&v)? == Some(true) {
-                let (g, off) = (g.clone(), *off);
-                let mut k = 0;
-                loop {
-                    match self.gen_member(&g, off + k, span) {
-                        Ok(Some(_)) => k += 1,
-                        Ok(None) => break,
-                        Err(e) if e.code != "E-UNSUPPORTED" && e.code != "E-TOO-BIG" => return Err(e),
-                        Err(_) => break,
-                    }
-                }
-            }
-        }
         match v {
             V::Never => {
                 self.empty_needed::<()>(span, "this has no value: its set is empty")?;
