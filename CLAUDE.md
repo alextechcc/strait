@@ -10,8 +10,12 @@ means. Read the pages you touch before changing anything.
   knows about that set (`f"{points} points"` is the texts ending in " points", never all of
   `Str`; a span keeps its bounds). Do not describe, implement or test anything as "not known".
 - No field is magic. Every field of the library is written in the language itself
-  (`prelude.graph`, `html.graph`, …). There are no compiler-provided fields: a struct's
-  members are walked with `for [name, value] in s`, as anything iterable is.
+  (`prelude.graph`, `html.graph`, …). There are no compiler-provided fields, with **one
+  exception (designer, 2026-12-03, "for now", question 159):** `fields`, a struct's fields seen
+  as entries. Seeing a struct's field names is the one thing the language cannot write.
+  `for [name, value] in s.fields` walks a struct's fields, `s.fields[k]` reads one by a worked-out
+  name, and `fields[k: S]: T` in braces is a rule over field names. `for … in s` and `s[k]` read
+  the entries a value writes with `self[…]`, never its fields.
 - Number types are patterns written in the prelude (`Int: Rational & % 1 == 0;`), not
   structs with a `value` field.
 - Anything else the compiler would "just know" (text splitting and joining, `format`,

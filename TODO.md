@@ -26,6 +26,10 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   `html.graph` + tiny < 20 ms, a use < 2,000 instructions.
 
 ### Queued (in this order)
+- **Build 159 (entries and fields)**, after the running jobs: brackets and `for` read entries;
+  `self[…]` writes them; lists as entries at `0..len` (Cons/Empty go, slices are views); `fields`
+  (core-provided) for walks, reads by name and rules over field names; `get` goes; ~375 places and
+  the book ("Reading a field by its name" rewritten). Page: https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe
 1. **Capitalized HTML elements and `event: Init | …` declarations (154)** — after components.
 2. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
    the reactive page.
@@ -56,10 +60,6 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   value) — after `no-value` merges.
 
 ### Waiting on the designer
-- **159, the form that reaches fields by a worked-out name** (`s.*` proposed): blocks building 159
-  (`Closed`, html attribute rules, `point[which]`, walks of a record's fields). Decided so far: brackets
-  read entries; a record has only the entries it writes (`self[…]`); lists (entries at `0..len`),
-  iterables (`for` walks entries) and maps are all written that way.
 - **Defaults (`Defaulted: { default }`)**: to write up as a question first.
 - **A struct pattern matching a value's members** (`[n for { number: n: UInt32 } in text.lines]`).
 - **Names chosen in 152** (the `of` renames) — to confirm.

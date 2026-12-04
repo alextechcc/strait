@@ -9847,10 +9847,21 @@ iteration and the [] operator on self use this, like an iterator." A value's `se
 are the one place that says what `for … in x` walks and what `x[k]` reads, as `Index` and
 `IntoIterator` together are in Rust, or `__getitem__` was Python's first iteration protocol.
 
+**Fields by a worked-out name (designer, the same day: "I think b ... for now"):** `fields`, a
+field every struct has that the core provides: a struct's fields seen as entries. It is the one
+exception to CLAUDE.md's "no compiler-provided fields", because seeing a struct's field names
+cannot be written in the language. `self` stays the prelude's rule `(s: {}).self: s`. `fields` is
+now a reserved name on every struct, beside `self` (156). Taken over `.*` (notation, reserving no
+name) and over a prelude `fields` on top of `.*`.
+
+```graph
+[k for [k, _] in point.fields];                          // walk the fields
+point.fields[which] or 0;                                // one by a worked-out name
+GlobalAttributes: { fields[k: "class" | "id" | …]: … };  // a rule over field names
+Point3: { fields[axis for axis in ["x", "y", "z"]]: F64 };      // fields written by a walk
+```
+
 **Still open after that** (the designer has not answered them):
-- The form that reaches fields by a worked-out name, walks them, and writes rules over field
-  names (page: `s.*`; or a hand-written `match`). Until there is one, `Closed`, html.graph's
-  attribute rules, `point[which]` and walks of a record's fields have no form.
 - Whether `Map` is a prelude set giving `keys`, `values` and `len` to a value with entries.
 - 150, 155, 156 and 158, as the page sets out.
 
