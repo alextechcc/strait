@@ -10403,4 +10403,3 @@ it comes back with nothing taken (every value gone forgets, rows included). **Re
 on (its `written`, `open` and `reason`), not to the value that wrote. An event carries no
 `from` a program can read, so the writer cannot be answered without one. **Recommendation:**
 keep it; a writer reads `out.written` or `out.reason`.
-||||||| 3c758f31

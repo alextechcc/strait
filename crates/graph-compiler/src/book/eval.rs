@@ -558,6 +558,11 @@ pub struct Ev {
     /// How many times a field was asked for while it was being worked out (a field that needs
     /// itself): `check` tells an empty field apart from one it cannot work out.
     pub field_cycles: u64,
+    /// How many reads were decided by what an arm around knows: a choice the arm's facts made
+    /// (`known_in_arm`), or a field asked again while it is being worked out (`field_begin`).
+    /// What an arm gives that is worked out later would know neither (`matching.rs`,
+    /// `arm_result`).
+    pub arm_reads: u64,
     /// The structs whose field was asked for while it was being worked out, and that field,
     /// newest last (`strict.rs`: a field of a struct being checked that reads a field of the
     /// struct around it, which is being worked out, is not decided there). A field lets go of
@@ -1201,6 +1206,7 @@ impl Ev {
             top_reads: HashMap::default(),
             sym_names: HashMap::default(),
             field_cycles: 0,
+            arm_reads: 0,
             busy_hits: Vec::new(),
             self_reads: Vec::new(),
             name_reads: Vec::new(),
@@ -4759,13 +4765,25 @@ impl Ev {
         use crate::facts::V3;
         match v {
             V::Choice(c, a, b) => match self.prove_in_arm(c) {
-                V3::Yes => self.known_in_arm((*a).clone()),
-                V3::No => self.known_in_arm((*b).clone()),
+                V3::Yes => {
+                    self.arm_reads += 1;
+                    self.known_in_arm((*a).clone())
+                }
+                V3::No => {
+                    self.arm_reads += 1;
+                    self.known_in_arm((*b).clone())
+                }
                 V3::Unknown => V::Choice(c, a, b),
             },
             V::Guarded(c, x) => match self.prove_in_arm(c) {
-                V3::Yes => self.known_in_arm((*x).clone()),
-                V3::No => V::Never,
+                V3::Yes => {
+                    self.arm_reads += 1;
+                    self.known_in_arm((*x).clone())
+                }
+                V3::No => {
+                    self.arm_reads += 1;
+                    V::Never
+                }
                 V3::Unknown => V::Guarded(c, x),
             },
             other => other,
@@ -5249,6 +5267,7 @@ impl Ev {
         // each computed field is in instead (`again`, `self_call`).
         let mentions_itself = again
             && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
+        self.arm_reads += again as u64;
         let hits = self.busy_hits.len();
         sv.memo.borrow_mut().insert(mk, Slot::Busy);
         self.fields_working.push((Rc::as_ptr(sv), fr));

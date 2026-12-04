@@ -161,6 +161,48 @@ impl Ev {
         }
     }
 
+    /// `v`, the result of an arm of a `match` decided as the program runs (`matching.rs`,
+    /// `arm_result`), with each template it holds, through run-time choices, made the text it
+    /// is, its holes worked out now (kept where no read of them was decided by the arm). A template's holes are otherwise worked out when its text
+    /// is read, after the arm: without what the arm knows (that a step is there, so `state` is
+    /// no `None`), and outside the field being worked out, so that a hole reading that field
+    /// one step back (`f"{state.shown}{c.text}"`) would work it out again one copy deeper
+    /// without end. Worked out here, the hole reads the field while it is being worked out, as
+    /// `state.count + 1` does, and the field is built from itself. (A template narrowed by a
+    /// set of texts, or whose text cannot be worked out here, is kept as it is.)
+    pub(crate) fn settle_templates(&mut self, v: V) -> V {
+        match v {
+            V::Struct(sv) if is_template(&sv) && !narrowed_text(&sv) => match self.holes_now(&sv) {
+                Ok(Some(t)) => t,
+                _ => V::Struct(sv),
+            },
+            V::Choice(c, a, b) if holds_template(&a) || holds_template(&b) => {
+                let a = self.settle_templates((*a).clone());
+                let b = self.settle_templates((*b).clone());
+                V::Choice(c, Rc::new(a), Rc::new(b))
+            }
+            V::Guarded(c, x) if holds_template(&x) => {
+                let x = self.settle_templates((*x).clone());
+                V::Guarded(c, Rc::new(x))
+            }
+            other => other,
+        }
+    }
+
+    /// The text of the template `sv` with its holes worked out now, where it is made: its
+    /// `values` worked out from what its braces say, not read as a field of the template (a
+    /// field read is kept, and a template met again inside its own holes, one step back,
+    /// would be taken for a struct that combines with itself).
+    fn holes_now(&mut self, sv: &Rc<StructV>) -> R<Option<V>> {
+        let span = Span::call_site();
+        let t = self.field(sv, "template", span)?;
+        let t = self.need(t, span)?;
+        let Some(t) = super::library::known_text(&t) else { return Ok(None) };
+        let w = self.field_statements(sv, "values", span, false)?;
+        let w = if super::residual::sets_without_term(&w) { w } else { self.need(w, span)? };
+        self.format_list(&t, w, span).map(Some)
+    }
+
     /// A field of a struct as Rust holds it (`texts_for_rust`).
     pub(crate) fn field_for_rust(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
         let v = self.field(sv, f, span)?;
@@ -175,8 +217,14 @@ impl Ev {
     }
 }
 
+/// Whether a template was narrowed by a set of texts (`narrow_template`): a `text` given beside
+/// `Template`'s provided one.
+fn narrowed_text(sv: &StructV) -> bool {
+    sv.pieces.iter().any(|p| matches!(p, Piece::Given { name, .. } if name == "text"))
+}
+
 /// Whether a value holds a template, through run-time choices and lists.
-fn holds_template(v: &V) -> bool {
+pub(crate) fn holds_template(v: &V) -> bool {
     match v {
         V::Struct(_) => text_template(v),
         V::Choice(_, a, b) => holds_template(a) || holds_template(b),

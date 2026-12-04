@@ -1381,6 +1381,24 @@ impl Ev {
         r
     }
 
+    /// The result of an arm. In an arm of a `match` decided as the program runs, a text with
+    /// holes it gives has its holes worked out here too (`templates.rs`, `settle_templates`),
+    /// where what the arm knows is known (`with_arm_facts`: `state` is no `None` after
+    /// `Init`) and a field being worked out that a hole reads is asked again (a fold,
+    /// `f"{state.shown}{c.text}"`, built from itself as `state.count + 1` is). When a read of
+    /// the holes was decided so (`arm_reads`), the text is that text: worked out later, as a
+    /// field of the template is, the holes would know neither. Otherwise the template is kept
+    /// as it is, its parts for what reads them (the HTML library's markup).
+    fn arm_result(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+        let v = self.eval(e, env)?;
+        if self.residual == 0 || !super::templates::holds_template(&v) {
+            return Ok(v);
+        }
+        let before = self.arm_reads;
+        let settled = self.settle_templates(v.clone());
+        Ok(if self.arm_reads != before { settled } else { v })
+    }
+
     /// Notes what a test's holding (or not) says of numbers: its comparisons of exact numbers
     /// (a list pattern's `len`), each part of an `and` that holds. What it says of kinds and
     /// fields is in the values the arm's pattern names.
@@ -2077,7 +2095,7 @@ impl Ev {
         let env2 = push(around, Frame::Local(m));
         self.note_never_arm(arm);
         self.tail_here = tail && known.is_empty();
-        self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
+        self.with_arm_facts(&known, |ev| ev.arm_result(&arm.result, &env2))
     }
 
     fn take_default(&mut self, sv: &V, arm: &ast::Arm, around: &Env, tail: bool) -> R<V> {
@@ -2089,7 +2107,7 @@ impl Ev {
         let env2 = push(around, Frame::Local(m));
         self.note_never_arm(arm);
         self.tail_here = tail && known.is_empty();
-        self.with_arm_facts(&known, |ev| ev.eval(&arm.result, &env2))
+        self.with_arm_facts(&known, |ev| ev.arm_result(&arm.result, &env2))
     }
 
     /// An arm whose result is `never`, taken: kept for the message of an operator with no

@@ -518,6 +518,47 @@ mod lines {
     }
 }
 
+// ------------------------------------------------------------------ a file's whole text (140)
+
+mod text {
+    use super::*;
+    graph::graph! { include "tests/programs/events/text.graph"; }
+
+    /// The library's `FileText` adds each chunk to the text it had one step ago (`f"{state.text}
+    /// {c.text}"`, read in an arm after `Init`): the generated `App` and the evaluator agree
+    /// chunk by chunk, and on a read that fails. (No hand-written target yet: TODO, "The outside
+    /// world".)
+    #[test]
+    fn the_generated_app_and_the_evaluator_agree() {
+        let program = include_str!("../programs/events/text.graph");
+        for answers in [
+            vec!["Opened: { size: 5 }", "Chunk: { text: \"ab\" }", "Chunk: { text: \"c\" }", "Chunk: { text: \"de\" }", "Ended"],
+            vec!["Chunk: { text: \"ab\" }", "Failed: { reason: Denied, message: \"no\" }"],
+        ] {
+            let (mut ev, first) = Evaluated::new(program).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(texts(&first), vec!["ReadFile: { to: files, path: \"settings.toml\" }"]);
+            let mut g = self::App::new();
+            let mut asked = Vec::new();
+            g.start(&mut |o: self::Out| asked.push(o));
+            assert_eq!(asked, vec![self::Out::ReadFile(self::ReadFile { path: "settings.toml".into() })]);
+            for a in answers {
+                assert!(ev.reply(&first[0], a).unwrap_or_else(|e| panic!("{a}: {e}")).is_empty());
+                let e = match a {
+                    "Ended" => self::FileTextEvent::Ended,
+                    _ if a.starts_with("Opened") => self::FileTextEvent::Opened(self::Opened { size: 5 }),
+                    _ if a.starts_with("Failed") => self::FileTextEvent::Failed(self::Failed { reason: self::Reason::Denied, message: "no".into() }),
+                    _ => self::FileTextEvent::Chunk(self::Chunk { text: a.split('"').nth(1).unwrap().into() }),
+                };
+                g.handle(self::In::Settings(e), &mut |o: self::Out| panic!("{a} sent {o:?}"));
+                assert_eq!(ev.show("settings.text").unwrap(), format!("{:?}", g.settings_text), "after {a}");
+                assert_eq!(ev.show("settings.status").unwrap(), format!("{:?}", g.settings_status), "after {a}");
+                let reason = g.settings_reason.map_or("None".to_string(), |r| format!("{r:?}"));
+                assert_eq!(ev.show("settings.reason").unwrap(), reason, "after {a}");
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ 9. an HTTP endpoint
 
 mod http {
