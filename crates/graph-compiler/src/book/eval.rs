@@ -630,6 +630,9 @@ pub struct Ev {
     /// How many values the last collection met (`collect.rs`): the next one's tables are made
     /// that large at once.
     pub collect_nodes: usize,
+    /// The definitions (by their literals, scopes and skips: `twins.rs`, `struct_key`) whose
+    /// fields given without the others were found to be one value each, with the pieces held.
+    pub(crate) fixed_values: FastMap<smallvec::SmallVec<[(usize, usize, usize, bool); 2]>, Vec<Piece>>,
     /// The mark (`Made::mark`) of the last collection, and how many collections since the last
     /// that looked at every struct alive (`collect.rs`, "only what was made since").
     pub collect_young_from: u64,
@@ -1223,6 +1226,7 @@ impl Ev {
             set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
             collect_nodes: 0,
+            fixed_values: FastMap::default(),
             collect_young_from: 0,
             collect_minors: 0,
             choice_fits: None,
