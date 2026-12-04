@@ -12,7 +12,7 @@ include "../../crates/graph-html/html.graph";
 
 //! ## A search box that waits for quiet
 //!
-//! The box takes the browser's `Input` on itself. Each letter typed asks the clock for a
+//! The box takes the browser's `InputEvent` on itself. Each letter typed asks the clock for a
 //! `Tick` 300 milliseconds later (a `TickRequest`), and a new letter replaces the one
 //! waiting, so the search goes out once typing stops, with what was typed last as `event`.
 //! The searches go into a topic, which the page lists.
@@ -20,17 +20,17 @@ include "../../crates/graph-html/html.graph";
 Query:   { id, text: Str };
 queries: [Query; _];
 
-SearchBox: EventHandler: input: {
+SearchBox: EventHandler: Input: {
     quiet: 300,
     send: match event {
-        t: Input => Query: { to: queries, text: t.target.value },
-        _        => None,
+        t: InputEvent => Query: { to: queries, text: t.target.value },
+        _             => None,
     },
     placeholder: "search",
 };
 search_box: SearchBox: { id };
 
-searched: ul: { inner: [li: { inner: query.text } for query in queries[0..5]] };
+searched: Ul: { inner: [Li: { inner: query.text } for query in queries[0..5]] };
 
 //! ## A pointer trail, at most one point each 50 ms
 //!
@@ -49,7 +49,7 @@ follow: EventHandler: {
     send:    match event { m: Moved => Point: { to: trail, x: m.x, y: m.y }, _ => None },
 };
 
-drawn: ul: { inner: [li: { inner: f"{point.x}, {point.y}" } for point in trail[0..10]] };
+drawn: Ul: { inner: [Li: { inner: f"{point.x}, {point.y}" } for point in trail[0..10]] };
 
 //! ## Readings in groups of three
 //!
@@ -77,8 +77,8 @@ grouped: EventHandler: {
     },
 };
 
-listed: ul: { inner: [
-    li: { inner: f"{group.low} to {group.high}, {group.total} in all" }
+listed: Ul: { inner: [
+    Li: { inner: f"{group.low} to {group.high}, {group.total} in all" }
     for group in groups[0..5]
 ] };
 

@@ -115,27 +115,30 @@ name taking every event. Write `_` for every other event, and `e: Click` to name
 a kind.
 
 **A handler that reads its events without matching them** (a count, a walk of its events)
-names them as the set of its `events`, still in one place:
+names them by narrowing its `event`, still in one place (its event at the start, `Init`, is
+in the set; what it takes is the rest):
 
 ```graph
 OnClick: { id };
-Counter: EventHandler: { events: [OnClick; _], count: events.len };
+Counter: EventHandler: { event: Init | OnClick, count: events.len };
 counter: Counter: { id };
 ```
 
-What a handler's `events` says is then what it takes, and a `match event` it also writes uses
-kinds of that set. One that steps over another list (`events: alarms`, [Sending](senders.md))
+That set without `Init` is then what it takes, and a `match event` it also writes names kinds
+of that set (an arm that names another does not build). The list `events` stays the list of
+what it took: writing what it takes as the set of that list (`events: [OnClick; _]`) does not
+build (`E-EVENTS-LIST`), and the help shows `event: Init | OnClick`. One that steps over another list (`events: alarms`, [Sending](senders.md))
 takes what that list holds.
 
 A `match event` with no `Init` arm has no value at the start, and a program that holds such a
 handler does not start (checking it with `cargo graph lint` says so too). A handler whose arms
-name no kind, and whose `events` says none, takes nothing.
+name no kind, and whose `event` is narrowed to none but `Init`, takes nothing.
 
 By hand (a test, a `check:`), a handler is given its events, newest first:
 `(Field: { events: [Typed: { text: "Anna" }, Typed: { text: "Ann" }] }).text` is `"Anna"`.
 
-An event that is not in what a handler takes (an `Increment` sent to a counter whose `events`
-are `[OnClick; _]`) is refused, with the error `E-EVENTS-REFUSED`.
+An event that is not in what a handler takes (an `Increment` sent to a counter whose `event`
+is `Init | OnClick`) is refused, with the error `E-EVENTS-REFUSED`.
 
 ## Only a handler takes events
 

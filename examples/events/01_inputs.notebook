@@ -3,7 +3,7 @@
 //! A program that runs on events never changes: what grows is what it has been told. Each
 //! click arrives as an **event**, and a thing that hears events is an **`EventHandler`**: it
 //! takes the kinds its `match event` names (one that only counts its events says them as the
-//! set of its `events` instead), and the library keeps every event it took in `events`,
+//! set it narrows `event` to instead), and the library keeps every event it took in `events`,
 //! newest first. (Book: State, "A value that handles events" and "Topics".)
 //!
 //! `page` is shown in the Application tab: click its buttons. Each click is handed to the
@@ -13,22 +13,22 @@ include "../../crates/graph-html/html.graph";
 
 //! ## A counter
 //!
-//! A counter is the button it shows: `Counter: EventHandler: button: { … }` is a button that
+//! A counter is the button it shows: `Counter: EventHandler: Button: { … }` is a button that
 //! handles events. It takes the browser's `Click`s on itself and `Increment`, a kind of event
 //! of the program's own with nothing in it but its id, and its count is how many events it has
-//! taken: `events.len`. It matches none of them, so the set of its `events` says which they
-//! are: `[Click | Increment; _]`. Its own `words` and `count` are no attributes HTML knows,
+//! taken: `events.len`. It matches none of them, so the set it narrows `event` to says which they
+//! are: `Init | Click | Increment`. Its own `words` and `count` are no attributes HTML knows,
 //! so they are never written into the page: only its `inner` is. (A field of its own named
 //! like an attribute a button has, `name`, would be written: a component's own fields take
 //! other names.)
 
 Increment: { id };
 
-Counter: EventHandler: button: {
-    words:  Str,
-    events: [Click | Increment; _],
-    count:  events.len,
-    inner:  f"{words}: {count}",
+Counter: EventHandler: Button: {
+    words: Str,
+    event: Init | Click | Increment,
+    count: events.len,
+    inner: f"{words}: {count}",
 };
 
 //! A counter on its own, given by hand the events it took (nothing yet), as it is shown before
@@ -49,7 +49,7 @@ pears:  Counter: { id, words: "pears" };
 //! button's `Increment` goes to the apples. Only a thing that handles events takes events:
 //! `to: apples` works because a counter is an `EventHandler`.
 
-more_apples: EventHandler: button: {
+more_apples: EventHandler: Button: {
     id,
     send:  match event { Click => Increment: { to: apples }, _ => None },
     inner: "+1 apple",
@@ -65,16 +65,16 @@ more_apples: EventHandler: button: {
 Notice:  { id, text: Str };
 notices: [Notice; _];
 
-Say: EventHandler: button: {
+Say: EventHandler: Button: {
     words: Str,
     send:  match event { Click => Notice: { to: notices, text: words }, _ => None },
     inner: f"say {words}",
 };
 
-log: div: {
+log: Div: {
     hello: Say: { id, words: "hello" },
     bye:   Say: { id, words: "bye" },
-    inner: [hello, bye, ul: { inner: [li: { inner: n.text } for n in notices[0..100]] }],
+    inner: [hello, bye, Ul: { inner: [Li: { inner: n.text } for n in notices[0..100]] }],
 };
 
 page: BrowserPage: { id, inner: [apples, pears, more_apples, log] };

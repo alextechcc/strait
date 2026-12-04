@@ -7,7 +7,7 @@
 //! writes that trait's impl for a program that includes it. What it writes:
 //!
 //! - **`In` by path, with the library's kinds**: an element that hears is an `EventHandler`
-//!   (an `id` alone makes nothing hear: `title_box: input: EventHandler: { id, events: [KeyDown: …; _] }`),
+//!   (an `id` alone makes nothing hear: `title_box: Input: EventHandler: { id, event: Init | (KeyDown: …) }`),
 //!   so it is an `In` variant named for its path (`In::CounterPlus`, `In::TodosRowsDoneBox(k,
 //!   _)` for `todos → rows → k → done_box`), carrying the library's Rust type of the kind it
 //!   hears (`graph_html::Click`): a kind declared by a library with a Rust side is that
@@ -55,7 +55,7 @@ use std::collections::BTreeMap;
 /// The program this is the target of (`crates/graph/tests/programs/events/page.graph`).
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-Counter: { plus: button: EventHandler: { id, events: [Click; _], inner: f"{count}" }, count: plus.events.len };
+Counter: { plus: Button: EventHandler: { id, event: Init | Click, inner: f"{count}" }, count: plus.events.len };
 counter: Counter: { id };
 
 Milestone: { id, count: Int };
@@ -63,22 +63,22 @@ pager:     Entity: { id };
 ten: EventHandler: { id,
     send: match event { Changed: { watched: counter.count >= 10, new: true } => Milestone: { to: pager, count: counter.count }, _ => None } };
 
-title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] };
-Row: li: {
+title_box: Input: EventHandler: { id, event: Init | (KeyDown: { key: "Enter" }) };
+Row: Li: {
     words:    Str,
-    done_box: input: EventHandler: { id, type: "checkbox", checked: done, events: [Change; _] },
-    remove:   button: EventHandler: { id, events: [Click; _], inner: "×" },
+    done_box: Input: EventHandler: { id, type: "checkbox", checked: done, event: Init | Change },
+    remove:   Button: EventHandler: { id, event: Init | Click, inner: "×" },
     done:     done_box.events.len % 2 == 1,
     deleted:  remove.events.len > 0,
     inner:    [done_box, words, remove],
 };
-todos: ul: {
+todos: Ul: {
     rows:  OrderedMap: { pairs: [[n, Row: { id: id[n], words: k.target.value }] for [n, k] in title_box.events.reversed.enumerated] },
     kept:  OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
-    inner: keyed_rows: { rows: kept },
+    inner: KeyedRows: { rows: kept },
 };
 
-page: BrowserPage: { id, inner: div: { inner: [counter.plus, title_box, todos] } };
+page: BrowserPage: { id, inner: Div: { inner: [counter.plus, title_box, todos] } };
 "#;
 
 /// `connected` (`html.graph`'s list of the browsers that open the page), along a path.

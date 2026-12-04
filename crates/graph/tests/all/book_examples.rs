@@ -1875,8 +1875,8 @@ fn the_state_chapters_page_runs() {
     assert_eq!(a.show(&format!("todos.rows.at[{k}].done")).unwrap(), "true");
     a.handle(&format!("Click: {{ to: todos.rows.at[{k}].remove, {click} }}")).unwrap();
     assert_eq!(a.show("todos.kept.keys").unwrap(), "[]");
-    // what is typed into a plain box goes to the value around it that takes `Input`
-    a.handle("Input: { to: greeting, target: { value: \"Ann\", checked: false }, time_ms: 0 }").unwrap();
+    // what is typed into a plain box goes to the value around it that takes `InputEvent`
+    a.handle("InputEvent: { to: greeting, target: { value: \"Ann\", checked: false }, time_ms: 0 }").unwrap();
     assert_eq!(a.show("greeting.typed").unwrap(), "\"Ann\"");
 }
 

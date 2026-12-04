@@ -931,7 +931,7 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     fn walk(root: &ast::Expr, m: &mut Marks, uses: &mut Vec<(String, Use)>, own: &HashSet<*const ast::Expr>) {
         // The structs each expression is written in, the outermost first, each as the
         // names of its fields: a name a struct around it has as a field is that field
-        // (`view: span: { body: shown }` in a struct with a field `shown`), not the name
+        // (`view: Span: { body: shown }` in a struct with a field `shown`), not the name
         // of the program spelt the same; `^name` starts looking one struct further out
         // for each `^`.
         let mut around: HashMap<*const ast::Expr, Vec<Rc<HashSet<String>>>> = HashMap::new();

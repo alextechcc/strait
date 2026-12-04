@@ -26,25 +26,31 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   `html.graph` + tiny < 20 ms, a use < 2,000 instructions.
 
 ### Queued (in this order)
-1. **Capitalized HTML elements and `event: Init | …` declarations (154)** — after components.
-2. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
+1. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
    the reactive page.
-3. **The page compiled to Rust keeps one of two names for an id** (a silent failure; the
+2. **The page compiled to Rust keeps one of two names for an id** (a silent failure; the
    "only where unique" test is lost between `db` and the outputs) — see "`{ self[k for …]: v }`".
-4. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
+3. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
    members (waiting), `.keys`/`sorted_by` on pairs.
-5. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
-6. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
+4. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
+5. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
    `Failed` streams, env and args asked for, files held open as values with identity.
-7. **Rust for event programs in the current design**: six `targets_compare` tests ignored as
+6. **Rust for event programs in the current design**: six `targets_compare` tests ignored as
    "waiting on lowering for the new event design".
-8. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
+7. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
    `Board`, `Throttled`, `ExpFilter`.
-9. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
-10. **`Self` (72)**: decided 2026-11-25, not built.
-11. **htmx-demo on the new route.**
+8. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
+9. **`Self` (72)**: decided 2026-11-25, not built.
+10. **htmx-demo on the new route.**
 
 ### Done, to merge
+- **Capitalized HTML elements and `event: Init | …` (154)** — branch `caps-events`: every
+  element and component of `html.graph` capitalized (`Div`, `Li`, `Btn`, …) and every use
+  moved; the collisions resolved (`HtmlRoot`, `HtmlTemplate`, `SvgPath`, `Switch`, the event
+  `InputEvent`, `notebook.graph`'s `SvgImage`; `Span` hides the prelude's); a value says what
+  it takes by narrowing `event` (`event: Init | Toggle | Mark`), the old `events: [K; _]`
+  refused (`E-EVENTS-LIST`), an arm outside the set or a set without `Init` refused
+  (`E-EVENT-KIND`). OPEN_QUESTIONS 154, "Built".
 - **"Visible to Rust", not "exported" (117)** — branch `visible-words`: every error, REPL and
   web panel, book page and reader's comment says "visible to Rust" / "Rust sees"
   (`` `x` is visible to Rust (`x.build.visible: true`), but has no Rust form yet ``);

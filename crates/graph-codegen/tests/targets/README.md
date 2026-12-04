@@ -535,7 +535,7 @@ P6. **An element that hears is known by its address** in a command's path too, a
     evaluator's `step_to` names it (`known_by`: its `key`, else its id): the counter's text
     is at `[Place(0), Key("counter.plus"), Place(0)]`, a `vec!` (a `Key` holds a `String`, so
     only a path of places is a `const`).
-P7. **A keyed list of things made while running** (`ul: { body: keyed_rows: { rows: kept } }`,
+P7. **A keyed list of things made while running** (`Ul: { body: KeyedRows: { rows: kept } }`,
     found as the host's crate finds one: a struct with `rows` and `shown`) is one part, at
     the path of the element that holds it (`TODOS_ROWS`), its rows after `before` other nodes
     (no node may follow it). A row is the rows' template's `view`, one element, known by the

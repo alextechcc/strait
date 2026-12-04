@@ -1,6 +1,6 @@
-//! HTML as values: each element a struct (`p`, `a`, `ul`, …), the attributes HTML knows for
-//! it its fields and what is inside it its `inner`; daisyUI components (`btn`, `card`,
-//! `badge`, …), each the element it styles; `document` makes a whole page with its styles.
+//! HTML as values: each element a struct (`P`, `a`, `Ul`, …), the attributes HTML knows for
+//! it its fields and what is inside it its `inner`; daisyUI components (`Btn`, `Card`,
+//! `Badge`, …), each the element it styles; `Document` makes a whole page with its styles.
 //! Every one of them is `Html` (the library's), and its text is its field `html`.
 //!
 //! ```
@@ -13,7 +13,7 @@
 // A page is written as it is in HTML: an element is a struct, the attributes HTML knows for it
 // are its fields, and what is inside it is its `inner`.
 //
-//     greeting: p: { class: "lead", inner: h1: { inner: f"Hello {name}" } };
+//     greeting: P: { class: "lead", inner: H1: { inner: f"Hello {name}" } };
 //
 // That struct is the page: pure data, and it is `Html`, the library's set of HTML values,
 // as a text of HTML with holes (`Html: f"…"`) is. Its field `html` is the page written out:
@@ -21,11 +21,11 @@
 // escaped, a number written, an `Html` text as it is), so `greeting.html` is the whole page
 // and no part is written out by hand.
 //
-// A component is the element it narrows: `Row: li: { done: Bool, … }` is an `li`, one node of
+// A component is the element it narrows: `Row: Li: { done: Bool, … }` is an `Li`, one node of
 // the page, with fields of its own (`done`) that HTML does not know and so are never written
 // out (OPEN_QUESTIONS 133).
 //
-//     { ..document, title: "Hi", content: greeting }.html      a whole document, with the styles
+//     { ..Document, title: "Hi", content: greeting }.html      a whole document, with the styles
 //
 // Nothing here is built into the compiler. The Rust side (the crate `graph-html`) reads the
 // same tree of elements: it keeps it, and finds what changed between two of them
@@ -36,11 +36,18 @@
 Interaction: { name: Str, value: Str };
 
 // ---- elements --------------------------------------------------------------------------
-// One struct for each element of HTML. Give it fields with `:`:
+// One struct for each element of HTML, named for its tag and capitalized, as a set one makes
+// values of is (`Div`, `Li`, `H1`; a convention only: the tag written is its `element`, never
+// read from its name). Five are named otherwise, where the name is the prelude's or this
+// file's already: `HtmlRoot` (`html`; `Html` is every HTML value), `HtmlTemplate`
+// (`template`; `Template` is a text with holes), and SVG's `SvgPath` (`path`; `Path` is where
+// a command acts, below), `SvgText` and `SvgTitle`. `Span` is the element: in a file that
+// includes this one it hides the prelude's `Span` (`{ lo, hi }`), as any included name does.
+// Give it fields with `:`:
 //
-//     a: { href: "/home", class: "link", inner: "Home" }
-//     img: { src: "/cat.png", alt: "A cat" }
-//     ul: { inner: [li: { inner: w } for w in words] }
+//     A: { href: "/home", class: "link", inner: "Home" }
+//     Img: { src: "/cat.png", alt: "A cat" }
+//     Ul: { inner: [Li: { inner: w } for w in words] }
 //
 // - `inner` is what is inside: a text, a number, an `Html` (an element, a component, or a
 //   text of HTML), or a list of these (lists inside are flattened). A text is escaped when it
@@ -52,14 +59,14 @@ Interaction: { name: Str, value: Str };
 //   "eager"`). HTML's attributes named by a pattern are typed by a rule (`PatternAttributes`,
 //   below): `data_…` is a text, and `aria_…` what ARIA says it is (`aria_hidden: Bool`).
 //   A library adds its own to the table (`htmx.graph`: `hx_post`, `hx_swap`, …).
-// - Attributes no library knows go in `x_attrs`: `button: { x_attrs: { "my-flag": true } }`.
+// - Attributes no library knows go in `x_attrs`: `Button: { x_attrs: { "my-flag": true } }`.
 // - Every other field is the element's own (a component's `color`, a row's `done`), which
 //   HTML never sees. Event handler attributes (`onclick`) are none of the table's: an element
 //   takes the browser's events its `match event` names, as any handler does (OPEN_QUESTIONS
 //   133, 134).
 // - A field name is written as the attribute's name with `_` for `-` (`aria_label` is
 //   `aria-label`, `accept_charset` is `accept-charset`); a name is the attribute's even where it
-//   is a word of the language (`label: { for: "q" }`, `input: { type: "text" }`). A quoted name
+//   is a word of the language (`Label: { for: "q" }`, `Input: { type: "text" }`). A quoted name
 //   (`"data-row"`) is written as it is.
 // - An attribute that is `true` is written alone (`disabled`), one that is `false` is left
 //   out, a number is written as it is, and a list of class names (`class: ["btn", "w-full"]`)
@@ -85,7 +92,7 @@ Element: Html: {
     (match self { { on_removed: hook } => hook is Hook, _ => true }): true,
 }: PatternAttributes: GlobalAttributes: AddedAttributes;
 
-/// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
+/// An element with nothing inside and no closing tag (`Void`): `Br`, `Img`, `input`, …
 VoidElement: Html: {
     element: Str,
     self: f"<{element}{(attrs_of: { el: ^self, element }).attrs}>",
@@ -93,109 +100,109 @@ VoidElement: Html: {
 }: PatternAttributes: GlobalAttributes: AddedAttributes;
 
 // the document
-html: Element: { element: "html" };
-head: Element: { element: "head" };
-body: Element: { element: "body" };
-title: Element: { element: "title" };
-meta: VoidElement: { element: "meta" };
-link: VoidElement: { element: "link" };
-style: Element: { element: "style" };
-script: Element: { element: "script" };
-template: Element: { element: "template" };
+HtmlRoot: Element: { element: "html" };
+Head: Element: { element: "head" };
+Body: Element: { element: "body" };
+Title: Element: { element: "title" };
+Meta: VoidElement: { element: "meta" };
+Link: VoidElement: { element: "link" };
+Style: Element: { element: "style" };
+Script: Element: { element: "script" };
+HtmlTemplate: Element: { element: "template" };
 // sections
-main: Element: { element: "main" };
-header: Element: { element: "header" };
-footer: Element: { element: "footer" };
-nav: Element: { element: "nav" };
-section: Element: { element: "section" };
-article: Element: { element: "article" };
-aside: Element: { element: "aside" };
-div: Element: { element: "div" };
-h1: Element: { element: "h1" };
-h2: Element: { element: "h2" };
-h3: Element: { element: "h3" };
-h4: Element: { element: "h4" };
-h5: Element: { element: "h5" };
-h6: Element: { element: "h6" };
+Main: Element: { element: "main" };
+Header: Element: { element: "header" };
+Footer: Element: { element: "footer" };
+Nav: Element: { element: "nav" };
+Section: Element: { element: "section" };
+Article: Element: { element: "article" };
+Aside: Element: { element: "aside" };
+Div: Element: { element: "div" };
+H1: Element: { element: "h1" };
+H2: Element: { element: "h2" };
+H3: Element: { element: "h3" };
+H4: Element: { element: "h4" };
+H5: Element: { element: "h5" };
+H6: Element: { element: "h6" };
 // text
-p: Element: { element: "p" };
-span: Element: { element: "span" };
-a: Element: { element: "a" };
-b: Element: { element: "b" };
-i: Element: { element: "i" };
-u: Element: { element: "u" };
-s: Element: { element: "s" };
-q: Element: { element: "q" };
-em: Element: { element: "em" };
-strong: Element: { element: "strong" };
-small: Element: { element: "small" };
-mark: Element: { element: "mark" };
-code: Element: { element: "code" };
-pre: Element: { element: "pre" };
-kbd: Element: { element: "kbd" };
-sub: Element: { element: "sub" };
-sup: Element: { element: "sup" };
-abbr: Element: { element: "abbr" };
-time: Element: { element: "time" };
-blockquote: Element: { element: "blockquote" };
-br: VoidElement: { element: "br" };
-hr: VoidElement: { element: "hr" };
+P: Element: { element: "p" };
+Span: Element: { element: "span" };
+A: Element: { element: "a" };
+B: Element: { element: "b" };
+I: Element: { element: "i" };
+U: Element: { element: "u" };
+S: Element: { element: "s" };
+Q: Element: { element: "q" };
+Em: Element: { element: "em" };
+Strong: Element: { element: "strong" };
+Small: Element: { element: "small" };
+Mark: Element: { element: "mark" };
+Code: Element: { element: "code" };
+Pre: Element: { element: "pre" };
+Kbd: Element: { element: "kbd" };
+Sub: Element: { element: "sub" };
+Sup: Element: { element: "sup" };
+Abbr: Element: { element: "abbr" };
+Time: Element: { element: "time" };
+Blockquote: Element: { element: "blockquote" };
+Br: VoidElement: { element: "br" };
+Hr: VoidElement: { element: "hr" };
 // lists
-ul: Element: { element: "ul" };
-ol: Element: { element: "ol" };
-li: Element: { element: "li" };
-dl: Element: { element: "dl" };
-dt: Element: { element: "dt" };
-dd: Element: { element: "dd" };
+Ul: Element: { element: "ul" };
+Ol: Element: { element: "ol" };
+Li: Element: { element: "li" };
+Dl: Element: { element: "dl" };
+Dt: Element: { element: "dt" };
+Dd: Element: { element: "dd" };
 // tables
-table: Element: { element: "table" };
-caption: Element: { element: "caption" };
-thead: Element: { element: "thead" };
-tbody: Element: { element: "tbody" };
-tfoot: Element: { element: "tfoot" };
-tr: Element: { element: "tr" };
-th: Element: { element: "th" };
-td: Element: { element: "td" };
+Table: Element: { element: "table" };
+Caption: Element: { element: "caption" };
+Thead: Element: { element: "thead" };
+Tbody: Element: { element: "tbody" };
+Tfoot: Element: { element: "tfoot" };
+Tr: Element: { element: "tr" };
+Th: Element: { element: "th" };
+Td: Element: { element: "td" };
 // forms
-form: Element: { element: "form" };
-label: Element: { element: "label" };
-input: VoidElement: { element: "input" };
-button: Element: { element: "button" };
-select: Element: { element: "select" };
-option: Element: { element: "option" };
-optgroup: Element: { element: "optgroup" };
-textarea: Element: { element: "textarea" };
-fieldset: Element: { element: "fieldset" };
-legend: Element: { element: "legend" };
-datalist: Element: { element: "datalist" };
-output: Element: { element: "output" };
-progress: Element: { element: "progress" };
-meter: Element: { element: "meter" };
+Form: Element: { element: "form" };
+Label: Element: { element: "label" };
+Input: VoidElement: { element: "input" };
+Button: Element: { element: "button" };
+Select: Element: { element: "select" };
+Option: Element: { element: "option" };
+Optgroup: Element: { element: "optgroup" };
+Textarea: Element: { element: "textarea" };
+Fieldset: Element: { element: "fieldset" };
+Legend: Element: { element: "legend" };
+Datalist: Element: { element: "datalist" };
+Output: Element: { element: "output" };
+Progress: Element: { element: "progress" };
+Meter: Element: { element: "meter" };
 // things that open, and media
-details: Element: { element: "details" };
-summary: Element: { element: "summary" };
-dialog: Element: { element: "dialog" };
-figure: Element: { element: "figure" };
-figcaption: Element: { element: "figcaption" };
-img: VoidElement: { element: "img" };
-picture: Element: { element: "picture" };
-source: VoidElement: { element: "source" };
-video: Element: { element: "video" };
-audio: Element: { element: "audio" };
-iframe: Element: { element: "iframe" };
-canvas: Element: { element: "canvas" };
-// drawing (SVG); `svg_text` is SVG's `text`
-svg: Element: { element: "svg" };
-g: Element: { element: "g" };
-line: Element: { element: "line" };
-rect: Element: { element: "rect" };
-circle: Element: { element: "circle" };
-ellipse: Element: { element: "ellipse" };
-path: Element: { element: "path" };
-polyline: Element: { element: "polyline" };
-polygon: Element: { element: "polygon" };
-svg_text: Element: { element: "text" };
-svg_title: Element: { element: "title" };
+Details: Element: { element: "details" };
+Summary: Element: { element: "summary" };
+Dialog: Element: { element: "dialog" };
+Figure: Element: { element: "figure" };
+Figcaption: Element: { element: "figcaption" };
+Img: VoidElement: { element: "img" };
+Picture: Element: { element: "picture" };
+Source: VoidElement: { element: "source" };
+Video: Element: { element: "video" };
+Audio: Element: { element: "audio" };
+Iframe: Element: { element: "iframe" };
+Canvas: Element: { element: "canvas" };
+// drawing (SVG); `SvgText` is SVG's `text`, `SvgTitle` its `title`, `SvgPath` its `path`
+Svg: Element: { element: "svg" };
+G: Element: { element: "g" };
+Line: Element: { element: "line" };
+Rect: Element: { element: "rect" };
+Circle: Element: { element: "circle" };
+Ellipse: Element: { element: "ellipse" };
+SvgPath: Element: { element: "path" };
+Polyline: Element: { element: "polyline" };
+Polygon: Element: { element: "polygon" };
+SvgText: Element: { element: "text" };
+SvgTitle: Element: { element: "title" };
 
 /// The elements with nothing inside and no closing tag.
 Void: in [
@@ -425,13 +432,13 @@ AAttributes[k: "download" | "href" | "hreflang" | "ping" | "referrerpolicy" | "r
     "target"         => Str,
     "type"           => Str,
 };
-a: AAttributes;
+A: AAttributes;
 
 /// The sets of `abbr`'s own attributes.
 AbbrAttributes[k: "title"]: match k {
     "title" => Number | Str,
 };
-abbr: AbbrAttributes;
+Abbr: AbbrAttributes;
 
 /// The sets of `audio`'s own attributes.
 AudioAttributes[k: "autoplay" | "controls" | "crossorigin" | "loading" | "loop" | "muted" | "preload" | "src"]: match k {
@@ -444,13 +451,13 @@ AudioAttributes[k: "autoplay" | "controls" | "crossorigin" | "loading" | "loop" 
     "preload"     => Bool | "none" | "metadata" | "auto",
     "src"         => Str,
 };
-audio: AudioAttributes;
+Audio: AudioAttributes;
 
 /// The sets of `blockquote`'s own attributes.
 BlockquoteAttributes[k: "cite"]: match k {
     "cite" => Str,
 };
-blockquote: BlockquoteAttributes;
+Blockquote: BlockquoteAttributes;
 
 /// The sets of `button`'s own attributes.
 ButtonAttributes[k: "command" | "commandfor" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "name" | "popovertarget" | "popovertargetaction" | "type" | "value"]: match k {
@@ -469,28 +476,28 @@ ButtonAttributes[k: "command" | "commandfor" | "disabled" | "form" | "formaction
     "type"                => "submit" | "reset" | "button",
     "value"               => Number | Str,
 };
-button: ButtonAttributes;
+Button: ButtonAttributes;
 
 /// The sets of `canvas`'s own attributes.
 CanvasAttributes[k: "height" | "width"]: match k {
     "height" => Nat,
     "width"  => Nat,
 };
-canvas: CanvasAttributes;
+Canvas: CanvasAttributes;
 
 /// The sets of `details`'s own attributes.
 DetailsAttributes[k: "name" | "open"]: match k {
     "name" => Number | Str,
     "open" => Bool,
 };
-details: DetailsAttributes;
+Details: DetailsAttributes;
 
 /// The sets of `dialog`'s own attributes.
 DialogAttributes[k: "closedby" | "open"]: match k {
     "closedby" => "any" | "closerequest" | "none",
     "open"     => Bool,
 };
-dialog: DialogAttributes;
+Dialog: DialogAttributes;
 
 /// The sets of `fieldset`'s own attributes.
 FieldsetAttributes[k: "disabled" | "form" | "name"]: match k {
@@ -498,7 +505,7 @@ FieldsetAttributes[k: "disabled" | "form" | "name"]: match k {
     "form"     => Str,
     "name"     => Number | Str,
 };
-fieldset: FieldsetAttributes;
+Fieldset: FieldsetAttributes;
 
 /// The sets of `form`'s own attributes.
 FormAttributes[k: "accept_charset" | "action" | "autocomplete" | "enctype" | "method" | "name" | "novalidate" | "target"]: match k {
@@ -511,7 +518,7 @@ FormAttributes[k: "accept_charset" | "action" | "autocomplete" | "enctype" | "me
     "novalidate"     => Bool,
     "target"         => Str,
 };
-form: FormAttributes;
+Form: FormAttributes;
 
 /// The sets of `iframe`'s own attributes.
 IframeAttributes[k: "allow" | "allowfullscreen" | "height" | "loading" | "name" | "referrerpolicy" | "sandbox" | "src" | "srcdoc" | "width"]: match k {
@@ -526,7 +533,7 @@ IframeAttributes[k: "allow" | "allowfullscreen" | "height" | "loading" | "name" 
     "srcdoc"          => Str,
     "width"           => Nat,
 };
-iframe: IframeAttributes;
+Iframe: IframeAttributes;
 
 /// The sets of `img`'s own attributes.
 ImgAttributes[k: "alt" | "controls" | "crossorigin" | "decoding" | "fetchpriority" | "height" | "ismap" | "loading" | "referrerpolicy" | "sizes" | "src" | "srcset" | "usemap" | "width"]: match k {
@@ -545,7 +552,7 @@ ImgAttributes[k: "alt" | "controls" | "crossorigin" | "decoding" | "fetchpriorit
     "usemap"         => Str,
     "width"          => Nat,
 };
-img: ImgAttributes;
+Img: ImgAttributes;
 
 /// The sets of `input`'s own attributes.
 InputAttributes[k: "accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"]: match k {
@@ -586,19 +593,19 @@ InputAttributes[k: "accept" | "alpha" | "alt" | "autocomplete" | "checked" | "co
     "value"               => Number | Str,
     "width"               => Nat,
 };
-input: InputAttributes;
+Input: InputAttributes;
 
 /// The sets of `label`'s own attributes.
 LabelAttributes[k: "for"]: match k {
     "for" => Str,
 };
-label: LabelAttributes;
+Label: LabelAttributes;
 
 /// The sets of `li`'s own attributes.
 LiAttributes[k: "value"]: match k {
     "value" => Int,
 };
-li: LiAttributes;
+Li: LiAttributes;
 
 /// The sets of `link`'s own attributes.
 LinkAttributes[k: "as" | "blocking" | "color" | "crossorigin" | "disabled" | "fetchpriority" | "href" | "hreflang" | "imagesizes" | "imagesrcset" | "integrity" | "media" | "referrerpolicy" | "rel" | "sizes" | "title" | "type"]: match k {
@@ -620,7 +627,7 @@ LinkAttributes[k: "as" | "blocking" | "color" | "crossorigin" | "disabled" | "fe
     "title"          => Number | Str,
     "type"           => Str,
 };
-link: LinkAttributes;
+Link: LinkAttributes;
 
 /// The sets of `meta`'s own attributes.
 MetaAttributes[k: "charset" | "content" | "http_equiv" | "media" | "name"]: match k {
@@ -630,7 +637,7 @@ MetaAttributes[k: "charset" | "content" | "http_equiv" | "media" | "name"]: matc
     "media"      => Str,
     "name"       => Number | Str,
 };
-meta: MetaAttributes;
+Meta: MetaAttributes;
 
 /// The sets of `meter`'s own attributes.
 MeterAttributes[k: "high" | "low" | "max" | "min" | "optimum" | "value"]: match k {
@@ -641,7 +648,7 @@ MeterAttributes[k: "high" | "low" | "max" | "min" | "optimum" | "value"]: match 
     "optimum" => Number,
     "value"   => Number,
 };
-meter: MeterAttributes;
+Meter: MeterAttributes;
 
 /// The sets of `ol`'s own attributes.
 OlAttributes[k: "reversed" | "start" | "type"]: match k {
@@ -649,14 +656,14 @@ OlAttributes[k: "reversed" | "start" | "type"]: match k {
     "start"    => Int,
     "type"     => "1" | "a" | "A" | "i" | "I",
 };
-ol: OlAttributes;
+Ol: OlAttributes;
 
 /// The sets of `optgroup`'s own attributes.
 OptgroupAttributes[k: "disabled" | "label"]: match k {
     "disabled" => Bool,
     "label"    => Number | Str,
 };
-optgroup: OptgroupAttributes;
+Optgroup: OptgroupAttributes;
 
 /// The sets of `option`'s own attributes.
 OptionAttributes[k: "disabled" | "label" | "selected" | "value"]: match k {
@@ -665,7 +672,7 @@ OptionAttributes[k: "disabled" | "label" | "selected" | "value"]: match k {
     "selected" => Bool,
     "value"    => Number | Str,
 };
-option: OptionAttributes;
+Option: OptionAttributes;
 
 /// The sets of `output`'s own attributes.
 OutputAttributes[k: "for" | "form" | "name"]: match k {
@@ -673,20 +680,20 @@ OutputAttributes[k: "for" | "form" | "name"]: match k {
     "form" => Str,
     "name" => Number | Str,
 };
-output: OutputAttributes;
+Output: OutputAttributes;
 
 /// The sets of `progress`'s own attributes.
 ProgressAttributes[k: "max" | "value"]: match k {
     "max"   => Number,
     "value" => Number,
 };
-progress: ProgressAttributes;
+Progress: ProgressAttributes;
 
 /// The sets of `q`'s own attributes.
 QAttributes[k: "cite"]: match k {
     "cite" => Str,
 };
-q: QAttributes;
+Q: QAttributes;
 
 /// The sets of `script`'s own attributes.
 ScriptAttributes[k: "async" | "blocking" | "crossorigin" | "defer" | "fetchpriority" | "integrity" | "nomodule" | "referrerpolicy" | "src" | "type"]: match k {
@@ -701,7 +708,7 @@ ScriptAttributes[k: "async" | "blocking" | "crossorigin" | "defer" | "fetchprior
     "src"            => Str,
     "type"           => Str,
 };
-script: ScriptAttributes;
+Script: ScriptAttributes;
 
 /// The sets of `select`'s own attributes.
 SelectAttributes[k: "autocomplete" | "disabled" | "form" | "multiple" | "name" | "required" | "size"]: match k {
@@ -713,7 +720,7 @@ SelectAttributes[k: "autocomplete" | "disabled" | "form" | "multiple" | "name" |
     "required"     => Bool,
     "size"         => Nat,
 };
-select: SelectAttributes;
+Select: SelectAttributes;
 
 /// The sets of `source`'s own attributes.
 SourceAttributes[k: "height" | "media" | "sizes" | "src" | "srcset" | "type" | "width"]: match k {
@@ -725,7 +732,7 @@ SourceAttributes[k: "height" | "media" | "sizes" | "src" | "srcset" | "type" | "
     "type"   => Str,
     "width"  => Nat,
 };
-source: SourceAttributes;
+Source: SourceAttributes;
 
 /// The sets of `style`'s own attributes.
 StyleAttributes[k: "blocking" | "media" | "title"]: match k {
@@ -733,7 +740,7 @@ StyleAttributes[k: "blocking" | "media" | "title"]: match k {
     "media"    => Str,
     "title"    => Number | Str,
 };
-style: StyleAttributes;
+Style: StyleAttributes;
 
 /// The sets of `td`'s own attributes.
 TdAttributes[k: "colspan" | "headers" | "rowspan"]: match k {
@@ -741,7 +748,7 @@ TdAttributes[k: "colspan" | "headers" | "rowspan"]: match k {
     "headers" => Tokens,
     "rowspan" => Nat,
 };
-td: TdAttributes;
+Td: TdAttributes;
 
 /// The sets of `template`'s own attributes.
 TemplateAttributes[k: "for" | "shadowrootclonable" | "shadowrootcustomelementregistry" | "shadowrootdelegatesfocus" | "shadowrootmode" | "shadowrootserializable" | "shadowrootslotassignment"]: match k {
@@ -753,7 +760,7 @@ TemplateAttributes[k: "for" | "shadowrootclonable" | "shadowrootcustomelementreg
     "shadowrootserializable"          => Bool,
     "shadowrootslotassignment"        => "named" | "manual",
 };
-template: TemplateAttributes;
+HtmlTemplate: TemplateAttributes;
 
 /// The sets of `textarea`'s own attributes.
 TextareaAttributes[k: "autocomplete" | "cols" | "dirname" | "disabled" | "form" | "maxlength" | "minlength" | "name" | "placeholder" | "readonly" | "required" | "rows" | "wrap"]: match k {
@@ -771,7 +778,7 @@ TextareaAttributes[k: "autocomplete" | "cols" | "dirname" | "disabled" | "form" 
     "rows"         => Nat,
     "wrap"         => "soft" | "hard",
 };
-textarea: TextareaAttributes;
+Textarea: TextareaAttributes;
 
 /// The sets of `th`'s own attributes.
 ThAttributes[k: "abbr" | "colspan" | "headers" | "rowspan" | "scope"]: match k {
@@ -781,13 +788,13 @@ ThAttributes[k: "abbr" | "colspan" | "headers" | "rowspan" | "scope"]: match k {
     "rowspan" => Nat,
     "scope"   => "row" | "col" | "rowgroup" | "colgroup",
 };
-th: ThAttributes;
+Th: ThAttributes;
 
 /// The sets of `time`'s own attributes.
 TimeAttributes[k: "datetime"]: match k {
     "datetime" => Str,
 };
-time: TimeAttributes;
+Time: TimeAttributes;
 
 /// The sets of `video`'s own attributes.
 VideoAttributes[k: "autoplay" | "controls" | "crossorigin" | "height" | "loading" | "loop" | "muted" | "playsinline" | "poster" | "preload" | "src" | "width"]: match k {
@@ -804,7 +811,7 @@ VideoAttributes[k: "autoplay" | "controls" | "crossorigin" | "height" | "loading
     "src"         => Str,
     "width"       => Nat,
 };
-video: VideoAttributes;
+Video: VideoAttributes;
 
 /// The browser's events every HTML element can take (the standard's event handler content
 /// attributes on "HTML elements", without `on`, and UI Events' focus events that pass up
@@ -869,7 +876,7 @@ PatternAttributes[k: PatternName]: match k {
 
 /// Whether the field `field` of an element of the kind `element` (its tag) is an attribute: one
 /// HTML's patterns name (`data_…`, `aria_…`), or one the table knows for every element or for
-/// this one (`placeholder` is an attribute of an `input`, and a field of a `div` HTML does not
+/// this one (`placeholder` is an attribute of an `input`, and a field of a `Div` HTML does not
 /// know).
 ///
 /// ```
@@ -960,7 +967,7 @@ checked_pair: { field: Str, held: _,
 /// `EventHandler`) is written `hears` where its `events` is, so the browser knows it listens.
 ///
 /// ```
-/// box: input: { placeholder: "name", required: true, x_attrs: { "my-flag": "on" } };
+/// box: Input: { placeholder: "name", required: true, x_attrs: { "my-flag": "on" } };
 /// (attributes_of: { el: box, element: box.element }).pairs
 /// ```
 attributes_of: { el: {}, element: Str,
@@ -1065,7 +1072,7 @@ Command: Insertion | Removal | Move | TextChange | AttributeChange | FadeOut
 /// Its `at` is the element's, filled in when it leaves.
 ///
 /// ```
-/// row: li: { key: 3, on_removed: FadeOut: { ms: 200 }, inner: "milk" };
+/// row: Li: { key: 3, on_removed: FadeOut: { ms: 200 }, inner: "milk" };
 /// (removal: { node: row, at: [{ place: 0 }, { key: 3 }] }).changes
 /// ```
 Hook: Command | [Command; _];
@@ -1088,7 +1095,7 @@ nodes_of: { content: _, nodes: match content {
         parts: [node for one in many for node in (nodes_of: { content: one }).nodes],
     }).nodes,
     el: { element: Str }   => [el],
-    rows_shown: keyed_rows => (nodes_of: { content: rows_shown.shown }).nodes,
+    rows_shown: KeyedRows => (nodes_of: { content: rows_shown.shown }).nodes,
     other                  => [other],
 } };
 
@@ -1111,7 +1118,7 @@ joined_texts: { parts: List, nodes: match parts {
 /// doubles with each.
 ///
 /// ```
-/// (plain_node: { content: div: { inner: [p: { inner: "Hi" }, 3] } }).node.html
+/// (plain_node: { content: Div: { inner: [P: { inner: "Hi" }, 3] } }).node.html
 /// ```
 plain_node: { content: _, node: match content {
     // (a hook as data: its commands with no place yet, which `removal` gives them; written
@@ -1589,7 +1596,7 @@ texts_only: { node: _, value: match node {
 } };
 
 /// What is inside an element as its parts are found: its nodes (`inside_of`), except that a
-/// keyed list (`keyed_rows`) is one member, not its rows.
+/// keyed list (`KeyedRows`) is one member, not its rows.
 inside_members: { el: {}, members: (members_of: { content: [inside for ["inner", inside] in el] }).members };
 /// What an `inner` holds, as `nodes_of` gives it, but with each keyed list kept whole.
 members_of: { content: _, members: match content {
@@ -1597,7 +1604,7 @@ members_of: { content: _, members: match content {
         parts: [member for one in many for member in (members_of: { content: one }).members],
     }).nodes,
     el: { element: Str }   => [el],
-    rows_shown: keyed_rows => [rows_shown],
+    rows_shown: KeyedRows => [rows_shown],
     other                  => (nodes_of: { content: other }).nodes,
 } };
 
@@ -1642,7 +1649,7 @@ inside_parts: {
 /// its rows starting at the place it is at).
 members_parts: { at: Path, members: List, start: Nat, parts: match members {
     [] => [],
-    [rows_shown: keyed_rows, ..later] => [
+    [rows_shown: KeyedRows, ..later] => [
         ..(keyed_parts: { at, before: start, pairs: rows_shown.pairs }).parts,
         ..(members_parts: { at, members: later, start: ^start + rows_shown.shown.len }).parts,
     ],
@@ -1709,11 +1716,11 @@ BrowserPage: EventHandler: {
 // first) whose `match event` names it, as the browser's own events pass up to the elements
 // around (OPEN_QUESTIONS 133, "Settled while building"):
 //
-//     Counter: EventHandler: div: {                // takes the clicks of the button inside
+//     Counter: EventHandler: Div: {                // takes the clicks of the button inside
 //         count: match event { Init => 0, Click => state.count + 1 },
-//         inner: [span: { inner: f"{count}" }, button: { inner: "+1" }],
+//         inner: [Span: { inner: f"{count}" }, Button: { inner: "+1" }],
 //     };
-//     title_box: input: EventHandler: { id, saved: match event { Init => "", k: KeyDown:
+//     title_box: Input: EventHandler: { id, saved: match event { Init => "", k: KeyDown:
 //         { key: "Enter" } => k.target.value } };   // takes its own key presses
 //
 // A value elsewhere that cares reads the taker's fields (`total: counter.count`); where it
@@ -1727,8 +1734,9 @@ Target: { value: Str, checked: Bool };
 Click:    { id, target: Target, time_ms: Int64 };
 /// A double click.
 DblClick: { id, target: Target, time_ms: Int64 };
-/// The text of a field changed, as it is typed.
-Input:    { id, target: Target, time_ms: Int64 };
+/// The text of a field changed, as it is typed: the browser's `input` event (named as the DOM
+/// names its kind, `InputEvent`: `Input` is the element).
+InputEvent: { id, target: Target, time_ms: Int64 };
 /// A value was changed and left (a checkbox ticked, a text field left).
 Change:   { id, target: Target, time_ms: Int64 };
 /// A key went down; `key` as the browser names it (`Enter`, `Escape`, `a`).
@@ -1738,7 +1746,7 @@ Submit:   { id, target: Target, time_ms: Int64 };
 /// The element lost the focus.
 FocusOut: { id, target: Target, time_ms: Int64 };
 /// What an element reports.
-BrowserEvent: Click | DblClick | Input | Change | KeyDown | Submit | FocusOut | Connected;
+BrowserEvent: Click | DblClick | InputEvent | Change | KeyDown | Submit | FocusOut | Connected;
 /// What the browser's elements are sent.
 ElementCommand: Command;
 
@@ -1817,14 +1825,14 @@ Keyed: { keys: List, at: {} };
 /// the thing (a copy keeps its ids), so a click on it goes to it.
 keyed_row: { key: _, row: _, shown: { ..row, key } };
 /// The rows of an `OrderedMap` as they are shown, each known by its key in the map:
-/// `ul: { inner: keyed_rows: { rows } }`. In an `inner` it is its rows (`shown`), side by side;
+/// `Ul: { inner: KeyedRows: { rows } }`. In an `inner` it is its rows (`shown`), side by side;
 /// a `BrowserPage` watches it as one part, which `keyed_changes` changes by key. `pairs` is
 /// each row as shown, with its key.
 ///
 /// ```
-/// (ul: { inner: keyed_rows: { rows: OrderedMap: { pairs: [[1, li: { inner: "milk" }]] } } }).html
+/// (Ul: { inner: KeyedRows: { rows: OrderedMap: { pairs: [[1, Li: { inner: "milk" }]] } } }).html
 /// ```
-keyed_rows: Html: { id, rows: { pairs: [[_, _]; _] },
+KeyedRows: Html: { id, rows: { pairs: [[_, _]; _] },
     pairs: [[k, (keyed_row: { key: k, row: v }).shown] for [k, v] in rows.pairs],
     shown: [shown_row for [_, shown_row] in pairs],
     template: "{}",
@@ -1833,13 +1841,13 @@ keyed_rows: Html: { id, rows: { pairs: [[_, _]; _] },
 
 /// A keyed list of rows that changed: the rows inside the element at `at`, after `before`
 /// other nodes, `old` and `new` `OrderedMap`s of what each row shows by its key (shown with
-/// `keyed_rows`). From `ListChanges` of the keys: each row that is gone leaves by its
+/// `KeyedRows`). From `ListChanges` of the keys: each row that is gone leaves by its
 /// `on_removed`, each moved row is moved, each new one is put in. A row that stays and
 /// changed inside asks for its own commands.
 ///
 /// ```
-/// before: OrderedMap: { pairs: [[1, li: { inner: "milk" }], [2, li: { inner: "eggs" }]] };
-/// after:  OrderedMap: { pairs: [[2, li: { inner: "eggs" }], [3, li: { inner: "tea" }]] };
+/// before: OrderedMap: { pairs: [[1, Li: { inner: "milk" }], [2, Li: { inner: "eggs" }]] };
+/// after:  OrderedMap: { pairs: [[2, Li: { inner: "eggs" }], [3, Li: { inner: "tea" }]] };
 /// (keyed_changes: { at: [{ place: 0 }], before: 0, old: before, new: after }).changes
 /// ```
 keyed_changes: { at: Path, before: Nat, old: Keyed | None, new: Keyed,
@@ -1870,17 +1878,17 @@ keyed_changes: { at: Path, before: Nat, old: Keyed | None, new: Keyed,
 };
 
 // ---- a whole document ------------------------------------------------------------------
-// `{ ..document, title: "Hello", content: page }.html` is a page a browser can be sent: the
+// `{ ..Document, title: "Hello", content: page }.html` is a page a browser can be sent: the
 // styles of Tailwind and daisyUI (below), and htmx with its `morph` extension, each read
 // from `assets` (the files in `crates/graph-html/vendor`, which the server serves; nothing
-// is fetched from anywhere else). `{ ..x, … }` copies `document` and replaces the fields
+// is fetched from anywhere else). `{ ..x, … }` copies `Document` and replaces the fields
 // written (section 3): that is how the fields that have a usual value are given. A document
 // is no element: its `title` and `content` are its own, and `root` is the `html` element it
 // writes.
 
-// `frame` is the same document without its doctype: its `html` element, `root`, for a host
+// `Frame` is the same document without its doctype: its `html` element, `root`, for a host
 // that shows a page itself (`graph_html::run`).
-frame: {
+Frame: {
     title:   "",
     lang:    "en",
     theme:   "light",          // a daisyUI theme: "light", "dark", …
@@ -1889,44 +1897,43 @@ frame: {
     content: [],
     scripts: match htmx {
         true  => [
-            script: { src: f"{assets}/htmx.min.js", inner: "" },
-            script: { src: f"{assets}/idiomorph-ext.min.js", inner: "" },
-            script: { src: f"{assets}/graph-patch.js", inner: "" },
+            Script: { src: f"{assets}/htmx.min.js", inner: "" },
+            Script: { src: f"{assets}/idiomorph-ext.min.js", inner: "" },
+            Script: { src: f"{assets}/graph-patch.js", inner: "" },
         ],
         false => [],
     },
     // (htmx's `hx-ext` is no attribute this library knows: `htmx.graph` adds it)
-    shown: body: { x_attrs: { hx_ext: "morph" }, inner: content },
-    root: html: { lang, data_theme: theme, inner: [
-        head: { inner: [
-            meta: { charset: "utf-8" },
-            meta: { name: "viewport", content: "width=device-width, initial-scale=1" },
-            // (`^title` is the element: inside these braces `title` is this struct's field)
-            ^title: { inner: title },
-            link: { rel: "stylesheet", href: f"{assets}/daisyui.css" },
-            script: { src: f"{assets}/tailwind-browser.js", inner: "" },
+    shown: Body: { x_attrs: { hx_ext: "morph" }, inner: content },
+    root: HtmlRoot: { lang, data_theme: theme, inner: [
+        Head: { inner: [
+            Meta: { charset: "utf-8" },
+            Meta: { name: "viewport", content: "width=device-width, initial-scale=1" },
+            Title: { inner: title },
+            Link: { rel: "stylesheet", href: f"{assets}/daisyui.css" },
+            Script: { src: f"{assets}/tailwind-browser.js", inner: "" },
             ..scripts,
         ] },
         shown,
     ] },
 };
 
-// `document` is an `Html` too: the doctype, then its `root`.
-document: Html: { ..frame, template: "<!doctype html>{}", values: [root] };
+// `Document` is an `Html` too: the doctype, then its `root`.
+Document: Html: { ..Frame, template: "<!doctype html>{}", values: [root] };
 
 // ---- components: daisyUI ---------------------------------------------------------------
 // A component is the element it narrows, with fields of its own that HTML does not know and
-// so never sees: `btn` is a `button` whose `color` and `scale` work its `class` out. It goes
-// wherever an element goes: `inner: [{ ..btn, color: "primary", inner: "Save" }]`.
+// so never sees: `Btn` is a `Button` whose `color` and `scale` work its `class` out. It goes
+// wherever an element goes: `inner: [{ ..Btn, color: "primary", inner: "Save" }]`.
 //
 // Each has a usual value for every field, so it is copied and the fields that differ are
-// written (section 3, "Copying"): `{ ..btn, scale: "lg" }`. A field with a few values is a
-// set of them, and a condition of the component says so, so `{ ..btn, color: "prinary" }`
+// written (section 3, "Copying"): `{ ..Btn, scale: "lg" }`. A field with a few values is a
+// set of them, and a condition of the component says so, so `{ ..Btn, color: "prinary" }`
 // does not build. The attributes HTML knows are written on the copy as on any element
-// (`{ ..btn, type: "submit", title: "Save it" }`); `more_classes` are classes added to the
+// (`{ ..Btn, type: "submit", title: "Save it" }`); `more_classes` are classes added to the
 // component's own (Tailwind's, such as `["w-full", "mt-4"]`), since a copy that wrote `class`
 // would replace the component's. A component's own field is never named like an attribute its
-// element has (a `card`'s heading is `heading`: `title` is every element's tooltip; daisyUI's
+// element has (a `Card`'s heading is `heading`: `title` is every element's tooltip; daisyUI's
 // size is `scale`: `size` is the width of an `input` or a `select`).
 
 Color: in [
@@ -1949,16 +1956,16 @@ variant: { name: Str, choice: Str,
 /// A button. `look`: "outline", "soft", "dash", "ghost", "link".
 ///
 /// ```
-/// save: { ..btn, color: "primary", more_classes: ["w-full"], inner: "Save" };
+/// save: { ..Btn, color: "primary", more_classes: ["w-full"], inner: "Save" };
 /// save.html
 /// ```
 ///
 /// A colour daisyUI does not have does not build:
 ///
 /// ```refused
-/// oops: { ..btn, color: "prinary" }.html;
+/// oops: { ..Btn, color: "prinary" }.html;
 /// ```
-btn: button: {
+Btn: Button: {
     color: "default", scale: "md", look: "default", more_classes: [],
     color is Color: true, scale is Size: true, look is Look: true,
     class: [
@@ -1971,7 +1978,7 @@ btn: button: {
 };
 
 /// A small label beside something.
-badge: span: {
+Badge: Span: {
     color: "default", scale: "md", look: "default", more_classes: [],
     color is Color: true,
     scale is Size: true,
@@ -1986,7 +1993,7 @@ badge: span: {
 };
 
 /// A message that stands out.
-alert: div: {
+Alert: Div: {
     color: "default", look: "default", more_classes: [],
     color is State: true, look is in ["default", "outline", "soft", "dash"]: true,
     role: "alert",
@@ -2002,11 +2009,11 @@ alert: div: {
 /// A part left empty is not written.
 ///
 /// ```
-/// c: { ..card, heading: "Hi", content: [p: { inner: "inside" }] };
+/// c: { ..Card, heading: "Hi", content: [P: { inner: "inside" }] };
 /// out: c.html;
 /// (contains: { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value
 /// ```
-card: div: {
+Card: Div: {
     heading: "", content: [], actions: [], scale: "md", look: "default", more_classes: [],
     scale is Size: true, look is in ["default", "border", "dash"]: true,
     class: [
@@ -2015,31 +2022,31 @@ card: div: {
         (variant: { name: "card", choice: look }).class,
         ..more_classes,
     ],
-    // (inside the inner `div`'s braces `inner` and `class` are its own; `heading`, `content`
+    // (inside the inner `Div`'s braces `inner` and `class` are its own; `heading`, `content`
     // and `actions` are the card's)
-    inner: div: { class: "card-body", inner: [
-        ..match heading { "" => [], _ => [h2: { class: "card-title", inner: heading }] },
+    inner: Div: { class: "card-body", inner: [
+        ..match heading { "" => [], _ => [H2: { class: "card-title", inner: heading }] },
         content,
         ..match actions {
             [] => [],
-            _  => [div: { class: "card-actions justify-end", inner: actions }],
+            _  => [Div: { class: "card-actions justify-end", inner: actions }],
         },
     ] },
 };
 
 /// The bar at the top of a page: what is at its start, its middle and its end.
-navbar: div: {
+Navbar: Div: {
     start: [], center: [], end: [], more_classes: [],
     class: ["navbar bg-base-100 shadow-sm", ..more_classes],
     inner: [
-        div: { class: "navbar-start", inner: start },
-        div: { class: "navbar-center", inner: center },
-        div: { class: "navbar-end", inner: end },
+        Div: { class: "navbar-start", inner: start },
+        Div: { class: "navbar-center", inner: center },
+        Div: { class: "navbar-end", inner: end },
     ],
 };
 
 /// A list of links, each `[words, href]`; the one whose href is `active` is marked.
-menu: ul: {
+Menu: Ul: {
     items: [], active: "", direction: "vertical", scale: "md", more_classes: [],
     direction is in ["vertical", "horizontal"]: true, scale is Size: true,
     class: [
@@ -2049,16 +2056,16 @@ menu: ul: {
         ..more_classes,
     ],
     inner: [
-        li: { inner: match href == active {
-            true  => a: { href, inner: words, class: "menu-active" },
-            false => a: { href, inner: words },
+        Li: { inner: match href == active {
+            true  => A: { href, inner: words, class: "menu-active" },
+            false => A: { href, inner: words },
         } }
         for [words, href] in items
     ],
 };
 
 /// Tabs, each `[words, href]`; the one whose href is `active` is the open one.
-tabs: div: {
+Tabs: Div: {
     items: [], active: "", look: "default", scale: "md", more_classes: [],
     look is in ["default", "border", "lift", "box"]: true, scale is Size: true,
     role: "tablist",
@@ -2069,7 +2076,7 @@ tabs: div: {
         ..more_classes,
     ],
     inner: [
-        a: {
+        A: {
             role:  "tab",
             href,
             inner: words,
@@ -2081,11 +2088,11 @@ tabs: div: {
 
 /// A table of rows under headings, in a box that scrolls sideways: `head` is the headings,
 /// `rows` a list of rows, each a list of what is in its cells.
-data_table: div: {
+DataTable: Div: {
     head: [], rows: [], zebra: false, scale: "md", more_classes: [],
     zebra is Bool: true, scale is Size: true,
     class: "overflow-x-auto",
-    inner: table: {
+    inner: Table: {
         class: [
             "table",
             match zebra { true => "table-zebra", false => "" },
@@ -2093,15 +2100,15 @@ data_table: div: {
             ..more_classes,
         ],
         inner: [
-            thead: { inner: tr: { inner: [th: { inner: heading } for heading in head] } },
-            tbody: { inner: [tr: { inner: [td: { inner: cell } for cell in row] } for row in rows] },
+            Thead: { inner: Tr: { inner: [Th: { inner: heading } for heading in head] } },
+            Tbody: { inner: [Tr: { inner: [Td: { inner: cell } for cell in row] } for row in rows] },
         ],
     },
 };
 
 /// A box to type in, in a `label` with words before it (`words`). `kind` is the `type` of the
 /// `input`; its `name`, `value` and `placeholder` go on the `input`.
-text_input: label: {
+TextInput: Label: {
     name: "", value: "", placeholder: "", kind: "text", words: "",
     color: "default", scale: "md", more_classes: [],
     kind is in [
@@ -2114,15 +2121,15 @@ text_input: label: {
         (variant: { name: "input", choice: scale }).class,
         ..more_classes,
     ],
-    box: input: { type: kind, name, value, placeholder },
+    box: Input: { type: kind, name, value, placeholder },
     inner: [
-        ..match words { "" => [], _ => [span: { class: "label", inner: words }] },
+        ..match words { "" => [], _ => [Span: { class: "label", inner: words }] },
         box,
     ],
 };
 
 /// A choice of one of `options`, each `[value, words]`; `selected` is the value chosen.
-select_input: select: {
+SelectInput: Select: {
     name: "", options: [], selected: "",
     color: "default", scale: "md", more_classes: [],
     color is Color: true, scale is Size: true,
@@ -2133,13 +2140,14 @@ select_input: select: {
         ..more_classes,
     ],
     inner: [
-        option: { value, inner: words, selected: value == ^selected }
+        Option: { value, inner: words, selected: value == ^selected }
         for [value, words] in options
     ],
 };
 
-/// A switch, and a box to tick.
-toggle: input: {
+/// A switch (daisyUI's `toggle`, named `Switch` so that a program's own `Toggle`, an event
+/// of a row, does not hide it), and a box to tick.
+Switch: Input: {
     name: "", checked: false, color: "default", scale: "md", more_classes: [],
     checked is Bool: true, color is Color: true, scale is Size: true,
     type: "checkbox",
@@ -2150,7 +2158,7 @@ toggle: input: {
         ..more_classes,
     ],
 };
-checkbox: input: {
+Checkbox: Input: {
     name: "", checked: false, color: "default", scale: "md", more_classes: [],
     checked is Bool: true, color is Color: true, scale is Size: true,
     type: "checkbox",
@@ -2163,36 +2171,36 @@ checkbox: input: {
 };
 
 /// A window over the page. It is opened by its HTML `id` with HTML's invoker commands, no
-/// script: `button: { command: "show-modal", commandfor: "the_id", inner: "Open" }`; its own
+/// script: `Button: { command: "show-modal", commandfor: "the_id", inner: "Open" }`; its own
 /// "Close" button closes it. `more_classes` are the box's.
-modal: dialog: {
+Modal: Dialog: {
     id: "modal", heading: "", content: [], actions: [], more_classes: [],
     class: "modal",
-    inner: div: { class: ["modal-box", ..more_classes], inner: [
+    inner: Div: { class: ["modal-box", ..more_classes], inner: [
         ..match heading {
             "" => [],
-            _  => [h3: { class: "text-lg font-bold", inner: heading }],
+            _  => [H3: { class: "text-lg font-bold", inner: heading }],
         },
         content,
-        div: { class: "modal-action", inner: [
+        Div: { class: "modal-action", inner: [
             ..actions,
-            form: { method: "dialog", inner: button: { class: "btn", inner: "Close" } },
+            Form: { method: "dialog", inner: Button: { class: "btn", inner: "Close" } },
         ] },
     ] },
 };
 
-/// One number (`amount`) with what it is (`heading`) and a note under it; `stats` is several
+/// One number (`amount`) with what it is (`heading`) and a note under it; `Stats` is several
 /// side by side.
-stat: div: {
+Stat: Div: {
     heading: "", amount: "", note: "", more_classes: [],
     class: ["stat", ..more_classes],
     inner: [
-        div: { class: "stat-title", inner: heading },
-        div: { class: "stat-value", inner: amount },
-        ..match note { "" => [], _ => [div: { class: "stat-desc", inner: note }] },
+        Div: { class: "stat-title", inner: heading },
+        Div: { class: "stat-value", inner: amount },
+        ..match note { "" => [], _ => [Div: { class: "stat-desc", inner: note }] },
     ],
 };
-stats: div: {
+Stats: Div: {
     direction: "horizontal", more_classes: [],
     direction is in ["vertical", "horizontal"]: true,
     class: [
@@ -2203,7 +2211,7 @@ stats: div: {
 };
 
 /// How far along something is: `value` out of `max` (HTML's own attributes of `progress`).
-progress_bar: progress: {
+ProgressBar: Progress: {
     value: 0, max: 100, color: "default", more_classes: [],
     color is Color: true,
     class: [
@@ -2214,7 +2222,7 @@ progress_bar: progress: {
 };
 
 /// Something is being worked out.
-loading: span: {
+Loading: Span: {
     look: "spinner", scale: "md", more_classes: [],
     look is in ["spinner", "dots", "ring", "ball", "bars", "infinity"]: true,
     scale is Size: true,
@@ -2227,14 +2235,14 @@ loading: span: {
 };
 
 /// A line across, with words in it or none.
-divider: div: {
+Divider: Div: {
     more_classes: [],
     class: ["divider", ..more_classes],
 };
 
 // The names patterns make here (`words`, `number`, `one`, …) are this file's own: a file is
-// a scope of its own (section 3). They are none of them the name of an element, because in
-// a pattern a name defined at the top of the file means its set (section 4): here `a`, `b`,
-// `i`, `p`, `q`, `s` and `u` are elements, [so `for a, b] in pairs` would keep no pair.
-// A program that includes this file has the same names, so it names what its own patterns
-// make with words that are not elements (OPEN_QUESTIONS 63).
+// a scope of its own (section 3). In a pattern a name defined at the top of the file means its
+// set (section 4), and the elements and components are capitalized (`A`, `B`, `P`, `Li`,
+// `Btn`), as every set is by convention (OPEN_QUESTIONS 154; no rule reads the spelling: the tag
+// written is an element's `element`), so a pattern's own lowercase names (`[a, b] in pairs`)
+// are new names here and in a program that includes this file.

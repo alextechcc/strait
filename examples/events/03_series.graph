@@ -115,12 +115,12 @@ back_moves: EventHandler: {
 //! Each button sends its door one event at each click (`Messenger`, a button that takes its
 //! clicks and sends what it is given).
 
-Messenger: EventHandler: button: {
+Messenger: EventHandler: Button: {
     message: _,
     send:    match event { Click => message, _ => None },
 };
 
-doors: div: {
+doors: Div: {
     front_push:   Messenger: { id, message: Push: { to: front_door }, inner: "push" },
     front_lock:   Messenger: { id, message: Lock: { to: front_door }, inner: "lock" },
     front_unlock: Messenger: { id, message: Unlock: { to: front_door }, inner: "unlock" },
@@ -128,20 +128,20 @@ doors: div: {
     back_lock:    Messenger: { id, message: Lock: { to: back_door }, inner: "lock" },
     back_unlock:  Messenger: { id, message: Unlock: { to: back_door }, inner: "unlock" },
     inner: [
-        p: { inner: [
+        P: { inner: [
             f"front ({front_door.status:?}): ",
             front_push,
             front_lock,
             front_unlock,
         ] },
-        p: { inner: [
+        P: { inner: [
             f"back ({back_door.status:?}): ",
             back_push,
             back_lock,
             back_unlock,
         ] },
-        ul: { inner: [
-            li: { inner: f"the {m.door} door is {m.new:?}" }
+        Ul: { inner: [
+            Li: { inner: f"the {m.door} door is {m.new:?}" }
             for m in moves[0..100]
         ] },
     ],

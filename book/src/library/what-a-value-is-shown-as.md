@@ -11,7 +11,7 @@ about `Html`, and any struct with the two fields is shown the same way:
 | --- | --- | --- |
 | `Html` | `text/html` | a page |
 | `Markdown: { value: f"**{n}** readings" }` | `text/markdown` | formatted text |
-| `Svg: { value: … }` | `image/svg+xml` | a drawing |
+| `SvgImage: { value: … }` | `image/svg+xml` | a drawing |
 | `{ ..line_plot, x: hours, y: km }` | `application/vnd.vegalite.v5+json` | a chart |
 | anything else | | text: the view ([What a value already has](what-a-value-already-has.md)) |
 
@@ -20,7 +20,7 @@ the view. A value that merely holds an `Html`, such as a struct with a field `ht
 shown as its view; ask for the field to see the page. An element or a component of the HTML
 library is an `Html` ([HTML as values](../page/html-as-values.md)), so it is shown as a page, its `html`.
 
-`Markdown`, `Svg` and the plots are in the notebook library
+`Markdown`, `SvgImage` and the plots are in the notebook library
 (`crates/graph-html/notebook.graph`), written in the language. A plot draws nothing: it is
 data, a [Vega-Lite](https://vega.github.io/vega-lite/) spec as a struct, and its `value` is
 that struct as JSON, which the library's `json` writes. The notebook's page does the

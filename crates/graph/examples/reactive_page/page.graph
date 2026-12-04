@@ -2,8 +2,8 @@
 // Run it: `cargo run -p graph --example reactive_page` (reactive_page.rs; output in .out).
 
 // ---- HTML values ---------------------------------------------------------------------
-// The HTML library, `crates/graph-html/html.graph`: an element is a struct (`span`, `li`,
-// `main`), the attributes HTML knows for it are its fields and what is inside it is its
+// The HTML library, `crates/graph-html/html.graph`: an element is a struct (`Span`, `Li`,
+// `Main`), the attributes HTML knows for it are its fields and what is inside it is its
 // `inner`. Every element is `Html`, and its `html` is its text, made from what is inside it.
 
 include "../../../graph-html/html.graph";
@@ -11,10 +11,10 @@ include "../../../graph-html/html.graph";
 // ---- the component -----------------------------------------------------------------------
 // A user's name, looked up in the database by id. `db` is given once, near the top of the
 // page; `user_id` is given where the name is shown. A component is the element it narrows
-// (here a `span`), so it goes wherever an element goes; its own fields (`db`, `user_id`, …)
+// (here a `Span`), so it goes wherever an element goes; its own fields (`db`, `user_id`, …)
 // are no attributes HTML knows, and are never written out.
 
-UserProfile: span: {
+UserProfile: Span: {
     db:      {},
     user_id: Str,
     user:    (get: { from: db, at: user_id }).value,
@@ -27,20 +27,20 @@ UserProfile: span: {
 // None of them mentions the database: each is given `show_user`, the component with its
 // database already given, and gives it only a `user_id`.
 
-banner: header: {
+banner: Header: {
     show_user: UserProfile,
     current:   Str,
     inner:     ["Signed in as ", show_user: { user_id: current }],
 };
 
-sidebar: aside: {
+sidebar: Aside: {
     show_user: UserProfile,
     current:   Str,
     class:     "profile",
     inner:     ["Profile: ", show_user: { user_id: current }],
 };
 
-comment: li: {
+comment: Li: {
     show_user: UserProfile,
     author:    Str,
     words:     Str,
@@ -51,7 +51,7 @@ comment: li: {
 // list of components as long as a list from Rust has no Rust form yet, book/src/limits/
 // not-built-yet.md. A struct with `content_type: "text/html"` and its `html` is what an
 // `inner` reads of an `Html`, so the text is put in as it is.)
-comment_list: ul: {
+comment_list: Ul: {
     show_user: UserProfile,
     items:     [[Str, Str]; _],
     each: [
@@ -64,7 +64,7 @@ comment_list: ul: {
 };
 
 // ---- the page: a struct Rust runs -------------------------------------------------------
-// The page is a struct Rust runs, holding its `main` element in `shown`, which Rust reads as
+// The page is a struct Rust runs, holding its `Main` element in `shown`, which Rust reads as
 // its `html`.
 
 /// The users by id: a map, or `NotUnique` when an id comes with two names.
@@ -88,7 +88,7 @@ page: {
 
     // the page's element: its `html` is the page written out, each part written once, as its
     // own `html`
-    shown: main: { inner: [top, div: { class: "body", inner: [side, talk] }] },
+    shown: Main: { inner: [top, Div: { class: "body", inner: [side, talk] }] },
 };
 
 page.build.visible: true;

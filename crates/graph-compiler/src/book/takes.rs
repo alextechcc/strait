@@ -1,8 +1,8 @@
 //! Which events a value takes (OPEN_QUESTIONS 134, option 3; book, "A value that handles
 //! events"): the kinds its patterns name. Nothing lists them a second time: a value that
 //! matches its `event` (`match event { Init => 0, Click => state.count + 1 }`) takes the kinds
-//! the arms name, and one that narrows its `events` itself (`events: [Click; _]`, or a list it
-//! steps over) takes that set's members.
+//! the arms name, one that narrows its `event` (`event: Init | Click`) takes that set without
+//! `Init`, and one that steps over a list (`events: alarms`) takes that list's members.
 //!
 //! This file finds the patterns in the text; the evaluator (`inputs.rs`, `hearing`) works out
 //! the sets they name, and the generator (`graph-codegen`, `events.rs`) the kinds of its `In`.
@@ -43,10 +43,32 @@ fn writes(entries: &[ast::Entry], f: &str) -> bool {
     entries.iter().any(|en| matches!(en, ast::Entry::Statement(st) if st.left.as_name().is_some_and(|n| n.name == f)))
 }
 
-/// Whether the statements of braces say the value's `events` themselves (`events: [Click; _]`,
-/// `events: alarms`): what the value takes is then that list's members.
+/// Whether the statements of braces say the value's `events` themselves (`events: alarms`, a
+/// list it steps over): what the value takes is then that list's members.
 pub fn writes_events(entries: &[ast::Entry]) -> bool {
     writes(entries, EVENTS)
+}
+
+/// The member set of a set of lists written `[K; _]`: `K`.
+pub fn list_set(e: &ast::Expr) -> Option<&ast::Expr> {
+    match &e.kind {
+        ast::ExprKind::Repeat { group, count } if matches!(count.kind, ast::ExprKind::Any) => match &group.kind {
+            ast::ExprKind::List { items, rest: None } if items.len() == 1 => Some(&items[0]),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The parts of a choice `A | B | …`, left to right.
+pub fn either_parts<'a>(e: &'a ast::Expr, out: &mut Vec<&'a ast::Expr>) {
+    match &e.kind {
+        ast::ExprKind::Binary { op: ast::BinOp::Either, left, right, .. } => {
+            either_parts(left, out);
+            either_parts(right, out);
+        }
+        _ => out.push(e),
+    }
 }
 
 /// Whether `e` is the value's own `event`.

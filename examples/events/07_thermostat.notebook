@@ -55,24 +55,24 @@ to_log: EventHandler: {
 
 //! ## On a page
 //!
-//! `hall` is one thermostat, shown as a `div`; its buttons tell it what is wanted and what the
+//! `hall` is one thermostat, shown as a `Div`; its buttons tell it what is wanted and what the
 //! room reads. Each button takes its own clicks and sends the event it is given, with no `to`:
 //! an event with no `to` goes to the nearest thing around the one that sent it that takes it,
 //! here the thermostat. The newest hundred alarms are listed under it.
 
-Says: EventHandler: button: {
+Says: EventHandler: Button: {
     message: _,
     send:    match event { Click => message, _ => None },
 };
 
-hall: Thermostat: div: {
+hall: Thermostat: Div: {
     id,
     want_18:  Says: { id, message: SetTarget: { celsius: 18f64 }, inner: "want 18°" },
     want_22:  Says: { id, message: SetTarget: { celsius: 22f64 }, inner: "want 22°" },
     reads_19: Says: { id, message: Reading: { celsius: 19f64 }, inner: "reads 19°" },
     reads_31: Says: { id, message: Reading: { celsius: 31f64 }, inner: "reads 31°" },
     inner: [
-        p: { inner: [
+        P: { inner: [
             f"wanted {target}°, reads {reading}°: ",
             match heating { true => "heating", false => "off" },
         ] },
@@ -80,8 +80,8 @@ hall: Thermostat: div: {
         want_22,
         reads_19,
         reads_31,
-        ul: { inner: [
-            li: { inner: f"{alarm.text} at {alarm.celsius}°" }
+        Ul: { inner: [
+            Li: { inner: f"{alarm.text} at {alarm.celsius}°" }
             for alarm in alarms[0..100]
         ] },
     ],

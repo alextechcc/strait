@@ -13,17 +13,17 @@ const HTML: &str = include_str!("../../html.graph");
 /// A todo page, for the commands of its parts: a title, a count, and keyed rows, each row
 /// fading out as it leaves when it is done.
 const TODO: &str = r#"
-TodoRow: li: { words: Str, done: Bool,
+TodoRow: Li: { words: Str, done: Bool,
     class:      match done { true => "done", false => "" },
     on_removed: match done { true => FadeOut: { ms: 200 }, false => Removal },
-    inner:      [input: { type: "checkbox", checked: done }, span: { inner: words }],
+    inner:      [Input: { type: "checkbox", checked: done }, Span: { inner: words }],
 };
-TodoPage: div: { heading: Str, rows: { pairs: [[_, _]; _] }, left: Nat,
+TodoPage: Div: { heading: Str, rows: { pairs: [[_, _]; _] }, left: Nat,
     count: f"{left} left",
     inner: [
-        h1: { inner: heading },
-        span: { class: "count", inner: count },
-        ul: { inner: keyed_rows: { rows } },
+        H1: { inner: heading },
+        Span: { class: "count", inner: count },
+        Ul: { inner: KeyedRows: { rows } },
     ],
 };
 "#;
@@ -56,7 +56,7 @@ use Step::{Key, Place};
 #[test]
 fn from_no_page_the_commands_are_one_insert_of_the_whole_page() {
     let p = program("");
-    let page = r#"div: { class: "a", inner: [h1: { inner: "Hi" }, ul: { inner: [li: { key: 3, inner: "x" }] }] }"#;
+    let page = r#"Div: { class: "a", inner: [H1: { inner: "Hi" }, Ul: { inner: [Li: { key: 3, inner: "x" }] }] }"#;
     assert_eq!(
         commands_of(&p, &format!("(Diff: {{ from: [], to: {page} }}).changes")),
         [Command::Insertion { at: vec![Place(0)], html: r#"<div class="a"><h1>Hi</h1><ul><li data-key="3">x</li></ul></div>"#.into() }]
@@ -67,7 +67,7 @@ fn from_no_page_the_commands_are_one_insert_of_the_whole_page() {
 fn a_text_that_changed_is_one_set_text() {
     let p = program("");
     assert_eq!(
-        commands_of(&p, r#"(Diff: { from: button: { inner: ["Clicked ", 1] }, to: button: { inner: ["Clicked ", 2] } }).changes"#),
+        commands_of(&p, r#"(Diff: { from: Button: { inner: ["Clicked ", 1] }, to: Button: { inner: ["Clicked ", 2] } }).changes"#),
         [Command::TextChange { at: vec![Place(0), Place(0)], text: "Clicked 2".into() }]
     );
     // the part asks for the same command itself
@@ -94,12 +94,12 @@ fn a_text_that_changed_is_one_set_text() {
 #[test]
 fn a_line_added_is_put_in_and_a_count_changed_is_changed_in_place() {
     let p = program("");
-    let lines = |ws: &[&str]| format!("ul: {{ inner: [{}] }}", ws.iter().map(|w| format!("li: {{ inner: \"{w}\" }}")).collect::<Vec<_>>().join(", "));
+    let lines = |ws: &[&str]| format!("Ul: {{ inner: [{}] }}", ws.iter().map(|w| format!("Li: {{ inner: \"{w}\" }}")).collect::<Vec<_>>().join(", "));
     assert_eq!(
         commands_of(&p, &format!("(Diff: {{ from: {}, to: {} }}).changes", lines(&["a", "b", "c"]), lines(&["x", "a", "b"]))),
         [Command::Insertion { at: vec![Place(0), Place(0)], html: "<li>x</li>".into() }, Command::Removal { at: vec![Place(0), Place(3)] }]
     );
-    let buttons = |ns: &[u32]| format!("div: {{ inner: [{}] }}", ns.iter().map(|n| format!("button: {{ inner: {n} }}")).collect::<Vec<_>>().join(", "));
+    let buttons = |ns: &[u32]| format!("Div: {{ inner: [{}] }}", ns.iter().map(|n| format!("Button: {{ inner: {n} }}")).collect::<Vec<_>>().join(", "));
     for (old, new) in [(&[0, 0], &[1, 0]), (&[0, 1], &[1, 1])] {
         assert_eq!(
             commands_of(&p, &format!("(Diff: {{ from: {}, to: {} }}).changes", buttons(old), buttons(new))),
@@ -113,7 +113,7 @@ fn a_line_added_is_put_in_and_a_count_changed_is_changed_in_place() {
 fn an_attribute_is_set_written_alone_or_taken_away() {
     let p = program("");
     assert_eq!(
-        commands_of(&p, r#"(Diff: { from: input: { type: "checkbox", checked: false, title: "a" }, to: input: { type: "checkbox", checked: true } }).changes"#),
+        commands_of(&p, r#"(Diff: { from: Input: { type: "checkbox", checked: false, title: "a" }, to: Input: { type: "checkbox", checked: true } }).changes"#),
         [
             Command::AttributeChange { at: vec![Place(0)], name: "checked".into(), value: Value::On },
             Command::AttributeChange { at: vec![Place(0)], name: "title".into(), value: Value::Off },
@@ -152,8 +152,8 @@ fn list_changes_are_what_was_added_removed_and_moved() {
 fn a_keyed_list_asks_for_insert_remove_and_move_by_key() {
     let p = program(
         r#"
-        was_rows: OrderedMap: { pairs: [[1, li: { inner: "milk" }], [2, li: { inner: "eggs" }], [3, li: { inner: "tea" }]] };
-        now_rows: OrderedMap: { pairs: [[3, li: { inner: "tea" }], [2, li: { inner: "eggs" }], [4, li: { inner: "jam" }]] };
+        was_rows: OrderedMap: { pairs: [[1, Li: { inner: "milk" }], [2, Li: { inner: "eggs" }], [3, Li: { inner: "tea" }]] };
+        now_rows: OrderedMap: { pairs: [[3, Li: { inner: "tea" }], [2, Li: { inner: "eggs" }], [4, Li: { inner: "jam" }]] };
         "#,
     );
     let at = || vec![Place(0)];
@@ -171,10 +171,10 @@ fn a_keyed_list_asks_for_insert_remove_and_move_by_key() {
         ]
     );
     // the same page as the whole page's `Diff`
-    let old = nodes_of(&p, "ul: { inner: (keyed_rows: { rows: was_rows }).shown }");
-    let new = nodes_of(&p, "ul: { inner: (keyed_rows: { rows: now_rows }).shown }");
+    let old = nodes_of(&p, "Ul: { inner: (KeyedRows: { rows: was_rows }).shown }");
+    let new = nodes_of(&p, "Ul: { inner: (KeyedRows: { rows: now_rows }).shown }");
     let parts = commands_of(&p, "(keyed_changes: { at: [{ place: 0 }], before: 0, old: was_rows, new: now_rows }).changes");
-    let whole = commands_of(&p, "(Diff: { from: ul: { inner: (keyed_rows: { rows: was_rows }).shown }, to: ul: { inner: (keyed_rows: { rows: now_rows }).shown } }).changes");
+    let whole = commands_of(&p, "(Diff: { from: Ul: { inner: (KeyedRows: { rows: was_rows }).shown }, to: Ul: { inner: (KeyedRows: { rows: now_rows }).shown } }).changes");
     assert_eq!(carried_out(&old, &parts), Dom::page(&new).settled());
     assert_eq!(carried_out(&old, &whole), Dom::page(&new).settled());
 }
@@ -183,9 +183,9 @@ fn a_keyed_list_asks_for_insert_remove_and_move_by_key() {
 fn an_element_leaves_by_its_on_removed() {
     let p = program(
         r#"
-        plain:  li: { key: 1, inner: "a" };
-        fading: li: { key: 2, on_removed: FadeOut: { ms: 200 }, inner: "b" };
-        styled: li: { key: 3, on_removed: [ClassAddition: { name: "leaving" }, DelayedRemoval: { ms: 300 }], inner: "c" };
+        plain:  Li: { key: 1, inner: "a" };
+        fading: Li: { key: 2, on_removed: FadeOut: { ms: 200 }, inner: "b" };
+        styled: Li: { key: 3, on_removed: [ClassAddition: { name: "leaving" }, DelayedRemoval: { ms: 300 }], inner: "c" };
         "#,
     );
     let at = |k: &str| vec![Place(0), Key(k.into())];
@@ -197,7 +197,7 @@ fn an_element_leaves_by_its_on_removed() {
     );
     // `Diff` reads it too
     assert_eq!(
-        commands_of(&p, "(Diff: { from: ul: { inner: [plain, fading, styled] }, to: ul: { inner: [plain] } }).changes"),
+        commands_of(&p, "(Diff: { from: Ul: { inner: [plain, fading, styled] }, to: Ul: { inner: [plain] } }).changes"),
         [
             Command::FadeOut { at: at("2"), ms: 200 },
             Command::ClassAddition { at: at("3"), name: "leaving".into() },
@@ -216,11 +216,11 @@ mod slow {
     #[test]
     #[ignore = "slow: the full tier"]
     fn an_on_removed_that_is_not_a_command_does_not_build() {
-        for wrong in ["li: { on_removed: 3, inner: \"x\" }", "li: { on_removed: [Removal, \"no\"], inner: \"x\" }"] {
+        for wrong in ["Li: { on_removed: 3, inner: \"x\" }", "Li: { on_removed: [Removal, \"no\"], inner: \"x\" }"] {
             let r = graph_compiler::Source::text(&format!("{HTML}\nasked: ({wrong}).html;")).evaluate();
             assert!(r.is_err(), "`{wrong}` builds");
         }
-        for right in ["li: { on_removed: Removal, inner: \"x\" }", "li: { on_removed: [ClassAddition: { name: \"x\" }, DelayedRemoval: { ms: 1 }] }", "img: { on_removed: FadeOut: { ms: 5 } }"] {
+        for right in ["Li: { on_removed: Removal, inner: \"x\" }", "Li: { on_removed: [ClassAddition: { name: \"x\" }, DelayedRemoval: { ms: 1 }] }", "Img: { on_removed: FadeOut: { ms: 5 } }"] {
             let r = graph_compiler::Source::text(&format!("{HTML}\nasked: ({right}).html;")).evaluate();
             assert!(r.is_ok(), "`{right}` does not build: {:?}", r.err().map(|e| e.to_string()));
         }
@@ -319,11 +319,11 @@ fn todo_parts(p: &BookProgram, old: &str, new: &str, kept: &[u64]) -> Vec<Comman
 /// A page made from a seed, written in the language, with no `on_removed` (which Rust's
 /// `diff` does not read).
 fn random_page(rng: &mut Rng) -> String {
-    const KINDS: [&str; 5] = ["div", "p", "li", "br", "span"];
+    const KINDS: [&str; 5] = ["Div", "P", "Li", "Br", "Span"];
     const KEYS: [&str; 6] = ["", "", "\"k1\"", "\"k2\"", "3", "4"];
     const WORDS: [&str; 5] = ["", "a", "b & c", "<d>", "e \\\"f\\\""];
     fn tree(rng: &mut Rng, depth: u32, key: &str, root: bool) -> String {
-        let kind = if root { "div" } else { KINDS[rng.next(5) as usize] };
+        let kind = if root { "Div" } else { KINDS[rng.next(5) as usize] };
         let mut fields = Vec::new();
         if !key.is_empty() {
             fields.push(format!("key: {key}"));
@@ -353,7 +353,7 @@ fn random_page(rng: &mut Rng) -> String {
                 children.push(tree(rng, depth - 1, k, false));
             }
         }
-        if kind != "br" {
+        if kind != "Br" {
             fields.push(format!("inner: [{}]", children.join(", ")));
         }
         format!("{kind}: {{ {} }}", fields.join(", "))

@@ -10,13 +10,13 @@ Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
-//! The viewer is the `div` it shows, an `EventHandler`: `event` is the event of each step
+//! The viewer is the `Div` it shows, an `EventHandler`: `event` is the event of each step
 //! (`Init` at the start). The form's `Submit` goes to the nearest thing around the form that
 //! takes it, the viewer, with what was typed as `target.value`; what the viewer sends for it is
 //! a `Read` for `files`. It takes the kinds its `match event`s name: `Submit`,
 //! `ReadCompleted` and `ReadFailed`.
 
-Viewer: EventHandler: div: {
+Viewer: EventHandler: Div: {
     send: match event {
         opened: Submit => Read: { to: files, path: opened.target.value },
         _              => None,
@@ -28,8 +28,8 @@ Viewer: EventHandler: div: {
         Init             => "",
     },
     inner: [
-        form: { inner: input: { name: "path", placeholder: "a file" } },
-        pre:  { inner: shown },
+        Form: { inner: Input: { name: "path", placeholder: "a file" } },
+        Pre:  { inner: shown },
     ],
 };
 

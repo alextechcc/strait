@@ -10131,3 +10131,38 @@ alone and on the next run). *In agreement mode* the same pass and no read differ
 `parse_graph_reads_itself` and, of `parse_graph_coverage`'s 353 programs, `parse.graph` and
 `tooling.graph` stop at the 2,500 MB memory guard holding both sides' values, and now
 `html.graph` too (larger since `components`); the other 350 read alike. Not run: the full tiers.
+
+## 2026-12-03 — Capitalized HTML elements, and `event:` to say what a value takes (branch `caps-events`; OPEN_QUESTIONS 154)
+
+The designer's two conventions, built after `components`.
+
+- **Elements and components capitalized.** Every definition of `html.graph` one makes values
+  of: the elements (`Div`, `Li`, `A`, `H1`, …), daisyUI's components (`Btn`, `Card`,
+  `DataTable`, `TextInput`, …), `KeyedRows`, `Frame`, `Document`. The tag written is still the
+  `element` field; `cargo graph html-attributes` reads each name and tag from its definition's
+  line and writes `A: AAttributes;` (the snapshot check passes unchanged otherwise). Every use
+  moved with a throwaway tool on the real parser (`graph_syntax`), name by name with the
+  scopes (a field named `label` or `head`, a pattern's `s`, a program's own top-level name
+  kept): the programs and notebooks (then `cargo graph program` and `cargo graph fmt`), the
+  page and state chapters of the book, the Rust tests' program texts (raw and escaped
+  strings), the codegen targets' program texts, the error corpus and graph-web's examples;
+  comments and prose by hand where the name stood for an element. Collisions and how each was
+  resolved: OPEN_QUESTIONS 154, "Built" (`HtmlRoot`, `HtmlTemplate`, `SvgPath`, `Switch` for
+  daisyUI's toggle, the event `InputEvent`, `notebook.graph`'s `SvgImage`; `Span` hides the
+  prelude's where the library is included). The host found the browser's name of a kind by
+  lowercasing it (`run.rs`'s `BROWSER_KINDS`, `listen.js`); both now hold the seven pairs.
+- **`event: Init | K` in place of `events: [K; _]`.** The evaluator (`inputs.rs`, `hearing`)
+  takes the set a value narrows `event` to, without `Init`; with none written, the kinds its
+  arms name, as before. Refused: the old form (`E-EVENTS-LIST`, its help the new form, a
+  narrowed kind in parentheses), a set without `Init`, an arm naming a kind outside the set
+  (`E-EVENT-KIND`). A copy of a value (a row copied with its key) reads the set where the
+  copied piece writes it, as a written `events` was read; so does a value whose `hearing`
+  cannot be worked out where it is asked. The generator (`events.rs`, `takes`) takes the same
+  statement, so `LISTEN` and the `In` enums are as they were. `Debounced` says `event: Init |
+  Tick`. Every declaration moved (≈100, in programs, notebooks, book, tests, targets).
+- **Left** (TODO): `kept_agrees`' todos example no longer reads `page.inner.html` from the
+  program compiled again: the keyed list's `format` of a list made a member at a time is a set
+  of lists there (E-UNSUPPORTED) when the rows' `events` are worked out from what they take
+  rather than written as a set; the same happens with the arms form before this branch (the
+  same as `events_agree::page`'s ignored test, branch `components`). The rows' html and the
+  commands sent are still compared.

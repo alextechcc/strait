@@ -14,13 +14,13 @@ include "../../crates/graph-html/html.graph";
 //! ## A room
 //!
 //! Two buttons warm the room and cool it. Each is a button that takes its own clicks and
-//! counts them (`events: [Click; _]`); the room's temperature reads the two counts, as any
+//! counts them (`event: Init | Click`); the room's temperature reads the two counts, as any
 //! value reads another's fields. No event of the program's own is made, and no earlier value
 //! of the room is needed.
 
-room: p: {
-    warmer:      button: EventHandler: { id, events: [Click; _], inner: "warmer" },
-    cooler:      button: EventHandler: { id, events: [Click; _], inner: "cooler" },
+room: P: {
+    warmer:      Button: EventHandler: { id, event: Init | Click, inner: "warmer" },
+    cooler:      Button: EventHandler: { id, event: Init | Click, inner: "cooler" },
     temperature: 20 + warmer.events.len - cooler.events.len,
     inner:       [f"{temperature}° ", warmer, cooler],
 };
@@ -34,8 +34,12 @@ room: p: {
 
 TooHot: { id };
 
-alarm: EventHandler: p: { id, events: [TooHot; _], inner: f"too hot {events.len} times" };
-hot:   room.temperature > 22;
+alarm: EventHandler: P: {
+    id,
+    event: Init | TooHot,
+    inner: f"too hot {events.len} times",
+};
+hot: room.temperature > 22;
 too_hot: EventHandler: {
     id,
     send: match event {
@@ -48,13 +52,16 @@ too_hot: EventHandler: {
 //!
 //! A watcher need send nothing: what it heard is its `events`, a list like any other.
 //! `temperatures` watches the room's temperature, and the log lists its newest hundred
-//! changes. It matches nothing, so the set of its `events` names the watch. The first, `old:
+//! changes. It matches nothing, so the set it narrows `event` to names the watch. The first, `old:
 //! None`, is the first look.
 
-temperatures: EventHandler: { id, events: [Changed: { watched: room.temperature }; _] };
+temperatures: EventHandler: {
+    id,
+    event: Init | (Changed: { watched: room.temperature }),
+};
 
-log: ul: { inner: [
-    li: { inner: f"{c.old or \"nothing\"} to {c.new}" }
+log: Ul: { inner: [
+    Li: { inner: f"{c.old or \"nothing\"} to {c.new}" }
     for c in temperatures.events[0..100]
 ] };
 

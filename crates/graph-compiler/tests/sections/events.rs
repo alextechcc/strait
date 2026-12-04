@@ -43,7 +43,7 @@ fn value(src: &str, expr: &str) -> String {
 
 const COUNTER: &str = r#"
 OnClick: { id };
-Counter: EventHandler: { events: [OnClick; _], count: events.len };
+Counter: EventHandler: { event: Init | OnClick, count: events.len };
 counter: Counter: { id };
 "#;
 
@@ -67,7 +67,7 @@ fn case_1_a_click_counter_counts_its_input() {
 const PANEL: &str = r#"
 OnClick: { id };
 Increment: { id };
-Counter: EventHandler: { events: [OnClick | Increment; _], count: events.len };
+Counter: EventHandler: { event: Init | OnClick | Increment, count: events.len };
 counter: Counter: { id };
 panel: EventHandler: { id, send: match event { _: OnClick => Increment: { to: counter }, _ => None } };
 "#;
@@ -93,7 +93,7 @@ fn case_2_a_button_that_counts_on_another_counter() {
 #[test]
 fn an_input_refuses_an_event_outside_its_set() {
     // case 2 as first written: case 1's counter takes only clicks
-    let src = PANEL.replace("events: [OnClick | Increment; _], count", "events: [OnClick; _], count");
+    let src = PANEL.replace("event: Init | OnClick | Increment, count", "event: Init | OnClick, count");
     let (mut a, _) = app(&src);
     let e = a.handle("OnClick: { to: panel }").unwrap_err();
     assert_eq!(e.code, "E-EVENTS-REFUSED", "{e}");
@@ -143,12 +143,37 @@ fn a_bare_name_in_an_event_match_that_names_no_kind_does_not_build() {
 }
 
 #[test]
+fn a_value_says_what_it_takes_by_narrowing_event() {
+    // OPEN_QUESTIONS 154: `event: Init | OnClick` says it, for a value that only counts
+    let src = "OnClick: { id };\nOther: { id };\nCounter: EventHandler: { event: Init | OnClick, count: events.len };\ncounter: Counter: { id };\n";
+    let (mut a, _) = app(src);
+    handle(&mut a, "OnClick: { to: counter }");
+    handle(&mut a, "OnClick: { to: counter }");
+    assert_eq!(show(&mut a, "counter.count"), "2");
+    let e = a.handle("Other: { to: counter }").unwrap_err();
+    assert_eq!(e.code, "E-EVENTS-REFUSED", "{e}");
+    // the old form, the set of its `events`, is refused with the new one as help
+    let old = src.replace("event: Init | OnClick,", "events: [OnClick; _],");
+    let e = Source::text(&old).evaluate().err().expect("the old form is refused");
+    assert_eq!(e.code, "E-EVENTS-LIST", "{e}");
+    assert!(e.to_string().contains("event: Init | OnClick"), "{e}");
+    // `Init` left out: its event at the start is `Init`
+    let no_init = src.replace("event: Init | OnClick,", "event: OnClick,");
+    let e = Source::text(&no_init).evaluate().err().expect("no `Init`");
+    assert_eq!(e.code, "E-EVENT-KIND", "{e}");
+    // an arm that names a kind outside the set
+    let outside = src.replace("count: events.len", "count: match event { Init => 0, Other => 1, _ => state.count + 1 }");
+    let e = Source::text(&outside).evaluate().err().expect("`Other` is outside");
+    assert_eq!(e.code, "E-EVENT-KIND", "{e}");
+}
+
+#[test]
 fn a_watch_is_named_by_its_arm() {
     // `Changed: { watched: … }` in an arm watches that value; the arm takes its changes
     let src = r#"
 Bump: { id }; Big: { id };
 outside: Entity: { id };
-counter: EventHandler: { id, events: [Bump; _], count: events.len };
+counter: EventHandler: { id, event: Init | Bump, count: events.len };
 big: EventHandler: { id, send: match event { Changed: { watched: counter.count >= 2, new: true } => Big: { to: outside }, _ => None } };
 "#;
     let (mut a, first) = app(src);
@@ -288,12 +313,12 @@ door_log:  EventHandler: { id,
 #[test]
 fn a_watchers_received_holds_the_changes_of_what_it_watches_when_compiled() {
     // with no event (`cargo graph lint`), what a watcher took is a list of the `Changed`s
-    // of the value it watches (each with `old` and `new`), as its `events` says: walked whole
+    // of the value it watches (each with `old` and `new`), as its `event` says: walked whole
     // or in part (`events[0..100]`, a part as the program runs)
     let src = r#"
 Warmer: { id };
-room: EventHandler: { id, events: [Warmer; _], temperature: 20 + [w for w: Warmer in events].len };
-temperatures: EventHandler: { id, events: [Changed: { watched: room.temperature }; _] };
+room: EventHandler: { id, event: Init | Warmer, temperature: 20 + [w for w: Warmer in events].len };
+temperatures: EventHandler: { id, event: Init | (Changed: { watched: room.temperature }) };
 log:    [f"{c.old or \"nothing\"} to {c.new}" for c in temperatures.events];
 newest: [f"{c.old or \"nothing\"} to {c.new}" for c in temperatures.events[0..100]];
 "#;
@@ -424,13 +449,13 @@ Toggle: { id };
 Delete: { id };
 
 Row: EventHandler: {
-    events:  [Toggle | Delete; _],
+    event:   Init | Toggle | Delete,
     title:   Str,
     done:    [t for t: Toggle in events].len % 2 == 1,
     deleted: events is [.., Delete, ..],
 };
 Todos: EventHandler: {
-    events:  [Add; _],
+    event:   Init | Add,
     rows:    OrderedMap: { pairs: [[a.place, Row: { id: id[a.place], title: a.title }] for a in events.reversed] },
     shown: [r.title for r: { deleted: false } in rows.values],
 };
@@ -606,7 +631,7 @@ fn answers_come_before_answers_to_answers() {
 Go: { id }; A: { id }; B: { id }; C: { id };
 first:  EventHandler: { id, send: match event { Init => None, Go => [A: { to: second }, B: { to: third }] } };
 second: EventHandler: { id, send: match event { Init => None, A => C: { to: third } } };
-third:  EventHandler: { id, events: [B | C; _], seen: [e.id for e in events.reversed] };
+third:  EventHandler: { id, event: Init | B | C, seen: [e.id for e in events.reversed] };
 "#;
     let (mut a, _) = app(src);
     handle(&mut a, "Go: { to: first }");
@@ -619,7 +644,7 @@ third:  EventHandler: { id, events: [B | C; _], seen: [e.id for e in events.reve
 fn a_step_sees_the_program_just_after_the_event_before_its_own() {
     let src = r#"
 Go: { id }; Bump: { id }; Saw: { id, count: Int32 };
-counter: EventHandler: { id, events: [Bump; _], count: events.len };
+counter: EventHandler: { id, event: Init | Bump, count: events.len };
 outside: Entity: { id };
 watcher: EventHandler: { id, send: match event { Init => None, Go => Saw: { to: outside, count: counter.count } } };
 panel:   EventHandler: { id, send: match event { Init => None, Go => Bump: { to: counter } } };
@@ -693,7 +718,7 @@ fn a_change_into_true_sends_once_everything_is_handled() {
     let src = r#"
 Bump: { id }; Big: { id }; Small: { id };
 outside: Entity: { id };
-counter: EventHandler: { id, events: [Bump; _], count: events.len };
+counter: EventHandler: { id, event: Init | Bump, count: events.len };
 big:   EventHandler: { id, send: match event { Changed: { watched: counter.count >= 2, new: true } => Big: { to: outside }, _ => None } };
 small: EventHandler: { id, send: match event { Changed: { watched: counter.count < 2, new: true } => Small: { to: outside }, _ => None } };
 "#;
@@ -711,7 +736,7 @@ fn a_change_is_looked_at_once_everything_is_handled_not_at_each_event() {
     let src = r#"
 Go: { id }; Bump: { id }; Saw: { id, old: _, new: _ };
 outside: Entity: { id };
-counter: EventHandler: { id, events: [Bump; _], count: events.len };
+counter: EventHandler: { id, event: Init | Bump, count: events.len };
 twice: EventHandler: { id, send: match event { Init => None, Go => [Bump: { to: counter }, Bump: { to: counter }] } };
 seen: EventHandler: { id, send: match event {
     c: Changed: { watched: counter.count } => Saw: { to: outside, old: c.old, new: c.new },
@@ -830,7 +855,7 @@ fn the_kept_program_agrees_with_compiling_again_for_each_case() {
 /// worked out, not a new one to work out again.
 const COUNT_SERIES: &str = r#"
 Click: { id, n: Int32 };
-Counter: EventHandler: { events: [Click; _], count: match steps { [] => 0, [c, ..] => (state.count + c.n) % 100 } };
+Counter: EventHandler: { event: Init | Click, count: match steps { [] => 0, [c, ..] => (state.count + c.n) % 100 } };
 counter: Counter: { id };
 "#;
 
@@ -906,7 +931,7 @@ sender: EventHandler: { id, send: match event { Init => None, Go => Out: { n: ev
 #[test]
 fn a_field_of_a_thing_inside_may_read_its_holder() {
     let src = r#"Click: { id };
-Counter: { plus: EventHandler: { id, events: [Click; _], body: f"{count}" }, count: plus.events.len };
+Counter: { plus: EventHandler: { id, event: Init | Click, body: f"{count}" }, count: plus.events.len };
 counter: Counter: { id };
 "#;
     let (mut a, _) = app(src);
@@ -930,9 +955,9 @@ Connected: { id, conn: Id };
 connected: [Connected; _];
 Whole: { id, text: Str };
 Shown: { text: Str };
-Row: EventHandler: { events: [Tick; _] };
+Row: EventHandler: { event: Init | Tick };
 List: EventHandler: {
-    events:  [Add; _],
+    event:   Init | Add,
     rows:    [Row: { id: id[k] } for [k, _] in events.enumerated],
     ticks:   [tick for row in rows for tick in row.events].len,
     text:    f"{rows.len} rows, {ticks} ticks",
@@ -941,7 +966,7 @@ list: List: { id };
 shown: { view: Shown, text: view.text };
 Page: EventHandler: {
     view:    _,
-    events:  [Add; _],
+    event:   Init | Add,
     whole:   Whole: { text: (shown: { view }).text },
     send:    match event { Init => whole, _ => None },
     joined:  EventHandler: { events: connected, send: match event { Init => None, _ => whole } },

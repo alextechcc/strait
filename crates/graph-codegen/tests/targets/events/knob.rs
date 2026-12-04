@@ -23,7 +23,7 @@ pub const LIBRARY: &str = r#"Turned:    { id, position: Int32 };
 Pressed:   { id };
 KnobEvent: Turned | Pressed;
 SetLed:    { id, on: Bool };
-Knob:      EventHandler: { events: [KnobEvent; _] };
+Knob:      EventHandler: { event: Init | KnobEvent };
 device:    Host: { rust: "knob::DeviceApp", things: Knob, events: KnobEvent, commands: SetLed };
 "#;
 

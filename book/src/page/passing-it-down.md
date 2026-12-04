@@ -5,13 +5,13 @@ The [reactive page case study](README.md) continued: the layers of the page, giv
 `profile` is an ordinary value, and is passed down the page like any other:
 
 ```graph
-banner: header: {
+banner: Header: {
     show_user: UserProfile,
     current:   Str,
     inner:     ["Signed in as ", show_user: { user_id: current }],
 };
 
-comment: li: {
+comment: Li: {
     show_user: UserProfile,
     author:    Str,
     words:     Str,
@@ -28,13 +28,13 @@ Nothing a user wrote reaches the page unescaped, and nobody had to see to it: a 
 words of a comment are texts in an `inner`, and a text is escaped where it is written.
 
 The list of comments is as long as the comments Rust gives. It is meant to be a list of
-components in an `inner`, `ul: { class: "comments", inner: [comment: { show_user, author:
+components in an `inner`, `Ul: { class: "comments", inner: [comment: { show_user, author:
 who, words: said } for [who, said] in items] }`, and in the notebook it can be written so.
-For Rust, each comment is written out where it is made and the `ul` holds the finished text:
+For Rust, each comment is written out where it is made and the `Ul` holds the finished text:
 a list of components whose length arrives while the program runs has no Rust form yet ([What is not built](../limits/README.md)).
 
 ```graph
-comment_list: ul: {
+comment_list: Ul: {
     show_user: UserProfile,
     items:     [[Str, Str]; _],
     each: [

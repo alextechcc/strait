@@ -8,7 +8,7 @@ HTML knows for it are its fields, and what is inside it is its field `inner`.
 
 ```graph
 // not in the example: the library's own first example
-greeting: p: { class: "lead", inner: h1: { inner: f"Hello {name}" } };
+greeting: P: { class: "lead", inner: H1: { inner: f"Hello {name}" } };
 ```
 
 `greeting` is `<p class="lead"><h1>Hello Ann</h1></p>`, as a value: a struct with three fields,
@@ -16,29 +16,29 @@ one of which holds another struct. Each element is one line of the library, and 
 fields is the `:` of [Combining](../set-operations/combining.md):
 
 ```graph
-p:    Element: { element: "p" };
-span: Element: { element: "span" };
-br:   VoidElement: { element: "br" };
+P:    Element: { element: "p" };
+Span: Element: { element: "span" };
+Br:   VoidElement: { element: "br" };
 ```
 
 - **`inner` is what is inside**: a text, a number, an `Html` (an element, a component
   ([The component](the-component.md)), or a text of HTML), or a list of these; lists inside
   are flattened, so `inner: "Save"` and `inner: ["Save"]` are one page. A list of rows is a
-  walk: `ul: { inner: [li: { inner: w } for w in words] }`. Anything else in an `inner` (a
+  walk: `Ul: { inner: [Li: { inner: w } for w in words] }`. Anything else in an `inner` (a
   `Bool`, an id, a struct that is not `Html`) does not build. (`body` is the `<body>` element
   only.)
 - **A field is an attribute when HTML knows it for that element.** The library holds the
   standard's table of attributes (below): `class`, `id`, `title`, `hidden` and the other
-  global ones on every element, and each element's own (`href` on an `a`, `placeholder` on an
-  `input`, `checked` on an `input`). A field the table names for the element is written as
+  global ones on every element, and each element's own (`href` on an `A`, `placeholder` on an
+  `Input`, `checked` on an `Input`). A field the table names for the element is written as
   that attribute, and its value must be in the set the table gives it: `tabindex: 2` builds,
-  `tabindex: "two"` does not, nor `loading: "soon"` on an `img` (`"lazy" | "eager"`).
+  `tabindex: "two"` does not, nor `loading: "soon"` on an `Img` (`"lazy" | "eager"`).
 - **Every other field is the element's own**, and HTML never sees it: a component's `color`,
   a row's `done` ([The component](the-component.md)). There is nothing to leak.
 - **Names.** An attribute's field is its name with `_` for `-`, so `accept_charset` is
   `accept-charset` and `aria_label` is `aria-label`. A word of the language is a name before
   `:` like any other ([Basic syntax](../getting-started/basic-syntax.md#names)), so
-  `label: { for: "q" }` and `input: { type: "checkbox" }` are written as HTML writes them. An
+  `Label: { for: "q" }` and `Input: { type: "checkbox" }` are written as HTML writes them. An
   attribute that is `true` is written alone (`disabled`), one that is `false` is left out,
   a number is written as it is, and a list of class names (`class: ["btn", "w-full"]`) with a
   space between each two (an empty one left out).
@@ -47,9 +47,9 @@ br:   VoidElement: { element: "br" };
   field is in the set ARIA gives it (`aria_hidden: Bool`, `aria_live: "off" | "polite" |
   "assertive"`, `aria_level: Int`), else a text. An ARIA `Bool` is written as a text
   (`aria-hidden="true"`). A quoted name (`"data-row": "4"`) is written as it is spelt.
-- **Attributes no library knows go in `x_attrs`**: `button: { x_attrs: { "my-flag": "on" } }`
+- **Attributes no library knows go in `x_attrs`**: `Button: { x_attrs: { "my-flag": "on" } }`
   is `<button my-flag="on">`. A library adds its own attributes to the table, so they stand at
-  the top level and are checked: with `include "htmx.graph";`, `button: { hx_post: "/save" }`
+  the top level and are checked: with `include "htmx.graph";`, `Button: { hx_post: "/save" }`
   is `<button hx-post="/save">`, and `hx_swap: "morf"` does not build.
 - **No attribute runs a script.** HTML's event handler attributes (`onclick`, `oninput`) are
   not in the table: an element takes the browser's events by naming them in its
@@ -169,9 +169,9 @@ Element: Html: {
 The three rules it is narrowed by give its attributes their sets: `PatternAttributes` those
 HTML names by a pattern, `GlobalAttributes` those of every element, and `AddedAttributes`
 those a library adds; an element with attributes of its own is narrowed by its rule as well
-(`input: InputAttributes;`).
+(`Input: InputAttributes;`).
 
-(An element with nothing inside, such as `br`, is a `VoidElement`: `"<{}{}>"`, its name and its
+(An element with nothing inside, such as `Br`, is a `VoidElement`: `"<{}{}>"`, its name and its
 attributes.) So an element's `html` is made from what is inside it, each child written as its own
 `html`: `greeting.html` is the whole page, and no part of it is written out by hand. The
 attributes are whatever fields a program gave the element, so its definition cannot name
@@ -190,9 +190,9 @@ The element is also what Rust reads: the same tree, kept by the runtime that cha
 in place ([Changing the page in place](changing-the-page-in-place.md)), or, from Rust that `graph!` generates, the element's `html`
 ([What Rust runs](what-rust-runs.md)).
 
-In a pattern, a name defined at the top of a file means its set ([Data structures](../data/README.md)), and the
-elements are such names: with the library included, `for [a, b] in pairs` asks for pairs of
-an `a` element and a `b` element, and keeps none. A program that includes the library names
-what its patterns make with words that are not elements, as the example does (`who`,
-`said`). A layer of the page cannot be called `header` either: that would hide the element
-in the whole file ([Where a name is looked for](../names/where-a-name-is-looked-for.md)), so the example's is `banner`.
+In a pattern, a name defined at the top of a file means its set ([Data structures](../data/README.md)).
+The elements are named as the sets they are, capitalized (`A`, `B`, `Li`, `Header`), so a
+pattern's own names in lowercase (`for [a, b] in pairs`) are new names with the library
+included; the capital is a convention, and no rule reads it (the tag written is the
+element's `element`). A layer of the page cannot be called `Header`, though: that would hide
+the element in the whole file ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).

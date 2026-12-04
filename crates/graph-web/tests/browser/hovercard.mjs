@@ -312,7 +312,7 @@ async function hoverHall(page) {
     await view(page, "flow");
     let g = await graph(page);
     const x = n => g.nodes.find(k => k.name === n)?.box.l ?? NaN;
-    check(x("") < x("hall") && x("hall") < x("Thermostat") && x("hall") < x("div") && x("Thermostat") < x("EventHandler") && x("div") < x("Element"),
+    check(x("") < x("hall") && x("hall") < x("Thermostat") && x("hall") < x("Div") && x("Thermostat") < x("EventHandler") && x("Div") < x("Element"),
       `hall flow: the value leftmost, hall, then Thermostat and div, then EventHandler and Element (${g.nodes.map(n => n.name + "@" + Math.round(n.box.l))})`);
     const merge = g.lines.filter(l => l.kind === "m").map(l => `${l.from}>${l.to || "value"}`).sort().join(" ");
     check(merge === "Element>div EventHandler>Thermostat Html>Element Thermostat>hall div>hall hall>value", `hall flow: a line from each step to each step it narrows (${merge})`);
@@ -361,7 +361,7 @@ async function hoverHall(page) {
 // ---- a handler given what it heard: `states` are the value one and two steps ago, each opening on demand
 {
   const { ctx, page, errors } = await open({ width: 1300, height: 900 });
-  await notebook(page, ["Push: { id };\nDoor: EventHandler: { events: [Push; _], pushes: events.len };", "front: Door: { events: [Push, Push] }"]);
+  await notebook(page, ["Push: { id };\nDoor: EventHandler: { event: Init | Push, pushes: events.len };", "front: Door: { events: [Push, Push] }"]);
   await hover(page, "front");
   let b = await body(page);
   check(/states:?\s*\[2 items\]/.test(b) && /pushes:?\s*2/.test(b), `front: states is [2 items] (${b.slice(0, 300)})`);
@@ -426,7 +426,7 @@ for (const scheme of ["light", "dark"]) {
     // a door given what it heard, and a plain struct, both views
     await page.keyboard.press("Escape").catch(() => {});
     await card(page).locator('[data-view="flat"]').tap().catch(() => {});
-    await notebook(page, ["Push: { id };\nDoor: EventHandler: { events: [Push; _], pushes: events.len };", "front: Door: { events: [Push, Push] }", "deep: { a: { b: { c: { d: 1, e: 2 } } }, xs: [1, 2], name: \"a name long enough to be cut short at the edge of a phone\" }"]);
+    await notebook(page, ["Push: { id };\nDoor: EventHandler: { event: Init | Push, pushes: events.len };", "front: Door: { events: [Push, Push] }", "deep: { a: { b: { c: { d: 1, e: 2 } } }, xs: [1, 2], name: \"a name long enough to be cut short at the edge of a phone\" }"]);
     for (const w of ["front", "deep"]) {
       await page.keyboard.press("Escape").catch(() => {});
       await page.waitForTimeout(300);

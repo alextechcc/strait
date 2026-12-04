@@ -668,8 +668,10 @@ impl<'a> Model<'a> {
             }
         }
         m.find_hosts();
-        m.rates = m.handler_rates();
+        // (the first event before the rates: a rate's handler says what it hears back beside
+        // it, `event: Init | Tick`)
         m.init = m.first_event();
+        m.rates = m.handler_rates();
         m
     }
 
@@ -790,9 +792,16 @@ impl<'a> Model<'a> {
                     }
                 }
             });
-            // what it hears back: the kind of its own list of events
-            let answer = values.iter().find_map(|v| match list_set(v).map(|m| &m.kind) {
-                Some(ast::ExprKind::Name(k)) => self.kind_of.get(k.name.as_str()).copied(),
+            // what it hears back: the kind it narrows its `event` to (`event: Init | Tick`)
+            let answer = entries.iter().find_map(|e| match e {
+                ast::Entry::Statement(s) if s.left.as_name().is_some_and(|n| n.name == "event") => {
+                    let mut each = Vec::new();
+                    flatten_either(&s.right, &mut each);
+                    each.into_iter().find_map(|y| match &y.kind {
+                        ast::ExprKind::Name(k) => self.kind_of.get(k.name.as_str()).copied().filter(|k| Some(*k) != self.init),
+                        _ => None,
+                    })
+                }
                 _ => None,
             });
             let ((request, number), answer) = (request?, answer?);
@@ -907,14 +916,13 @@ impl<'a> Model<'a> {
     }
 
     /// What the handler `o` takes when no piece of its own says its `events` (OPEN_QUESTIONS
-    /// 134; `graph_compiler::book::takes`): the sets the arms of its `match event`s name, as
-    /// one set `A | B | …` (`Init` left out: it is every handler's first event, `App::new`),
-    /// with the scope of the piece they are written in. A set that names nothing (`never`)
-    /// when no arm names a kind.
+    /// 134, 154; `graph_compiler::book::takes`): the set its `event` is narrowed to (`event:
+    /// Init | Click`), else the sets the arms of its `match event`s name, as one set `A | B | …`
+    /// (`Init` left out: it is every handler's first event, `App::new`), with the scope of the
+    /// piece they are written in. A set that names nothing (`never`) when no arm names a kind.
     fn takes(&'a self, o: &Obj<'a>) -> Option<(&'a ast::Expr, Env<'a>, usize)> {
         let own: Vec<&Piece<'a>> = o.pieces.iter().filter(|p| p.lit != self.lit_handler).collect();
-        // (it says its `events` itself: a set of lists, `[Click; _]`, is what it takes; a list
-        // it steps over is no input)
+        // (it steps over a list it says, `events: alarms`: no input)
         for p in &own {
             if !graph_compiler::book::takes::writes_events(p.entries) {
                 continue;
@@ -928,7 +936,31 @@ impl<'a> Model<'a> {
         }
         let mut parts: Vec<ast::Expr> = Vec::new();
         let mut env = None;
+        // (it narrows its `event`, `event: Init | Click`: that set without `Init`; its arms name
+        // some of it, which the evaluator checks)
         for p in &own {
+            for en in p.entries {
+                let ast::Entry::Statement(st) = en else { continue };
+                if !st.left.as_name().is_some_and(|n| n.name == "event") {
+                    continue;
+                }
+                let mut each = Vec::new();
+                flatten_either(&st.right, &mut each);
+                for y in each {
+                    if let ast::ExprKind::Name(n) = &y.kind {
+                        if self.init.is_some() && self.kind_of.get(n.name.as_str()).copied() == self.init {
+                            continue;
+                        }
+                    }
+                    if !parts.iter().any(|q| same_expr(q, y)) {
+                        parts.push(y.clone());
+                    }
+                }
+                env.get_or_insert_with(|| (p.env.clone(), p.lit));
+            }
+        }
+        let said = !parts.is_empty();
+        for p in own.iter().filter(|_| !said) {
             let stmts = p.entries.iter().filter_map(|e| match e {
                 ast::Entry::Statement(st) => Some(&**st),
                 _ => None,
@@ -2016,7 +2048,7 @@ impl<'a> L<'a> {
         for f in o.names().into_iter().filter(|_| hears) {
             if let Some((e, p, true)) = o.entry(f) {
                 // a handler's `events`, nobody narrowing it: it takes the kinds its arms name
-                // (`takes`); one that says its `events` itself takes what they say
+                // (`takes`), or the set it narrows `event` to; one that steps over a list it says takes no input
                 let heard = if f == "events" && o.lits().any(|x| x == l.m.lit_handler) && l.m.lit_handler != 0 {
                     l.m.takes(o)
                 } else {
@@ -3053,7 +3085,7 @@ impl<'a> L<'a> {
             }
             return Ok(V::Obj(self.make_obj(e, env, path, named)?));
         }
-        // a struct copied from a struct (`{ ..btn, look: "ghost" }`): the fields written, then the
+        // a struct copied from a struct (`{ ..Btn, look: "ghost" }`): the fields written, then the
         // copied struct's (whose own fields read the ones written, as the copy's)
         if kind.is_none() {
             if let [lit] = lits.as_slice() {
@@ -4918,7 +4950,7 @@ impl<'a> L<'a> {
             return Ok(());
         }
         // a struct given the rows as a list (`OrderedMap: { pairs: [pair for pair: … in
-        // rows.pairs] }`), or given such a struct (`keyed_rows: { rows: kept }`): its library
+        // rows.pairs] }`), or given such a struct (`KeyedRows: { rows: kept }`): its library
         // fields are lowered where they are read
         // (a row's given fields, from the event that made it, keep nothing)
         let given: Vec<String> = match self.rows_of_template(o) {
@@ -4978,7 +5010,7 @@ impl<'a> L<'a> {
                 Ok(_) => {}
                 Err(_) if !touched => {}
                 // a struct given the rows as a list (`OrderedMap: { pairs: [pair for pair: … in
-                // rows.pairs] }`), or given such a struct (`keyed_rows: { rows: kept }`): its
+                // rows.pairs] }`), or given such a struct (`KeyedRows: { rows: kept }`): its
                 // library fields are lowered where they are read, not walked
                 Err(_) if self.rows_of_template(o).is_none() && self.given_rows(o, 1) => return Ok(()),
                 Err(e) => return Err(e),
@@ -7556,11 +7588,11 @@ impl<'a> L<'a> {
                 _ => return not_built("a host's thing that hears this"),
             };
             // (an element that takes only the program's own kinds, `alerts: EventHandler: p: {
-            // events: [TooHot; _] }`, takes nothing from the host: they come from the program)
+            // event: Init | TooHot }`, takes nothing from the host: they come from the program)
             if !kinds.iter().any(|&k| self.m.kinds[k].rust.is_some()) {
                 continue;
             }
-            // (one that takes the program's own kinds too, `Todos: EventHandler: div: { events:
+            // (one that takes the program's own kinds too, `Todos: EventHandler: Div: { events:
             // [Submit | ShowOnly; _] }`, is handed the host's here, the program's by the program)
             let member = self.inputs.borrow()[i].member;
             for &k in kinds.iter().filter(|&&k| self.m.kinds[k].rust.is_some()) {

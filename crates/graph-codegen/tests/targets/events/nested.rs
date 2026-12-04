@@ -16,14 +16,14 @@
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-Counter: div: {
-    plus:  button: EventHandler: { id, events: [Click; _], inner: "+" },
+Counter: Div: {
+    plus:  Button: EventHandler: { id, event: Init | Click, inner: "+" },
     count: plus.events.len,
     inner: [plus, f"{count}"],
 };
 counter: Counter: { id };
 entry: {
-    title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" }; _] },
+    title_box: Input: EventHandler: { id, event: Init | (KeyDown: { key: "Enter" }) },
     title:     match title_box.event { Init => "", k: KeyDown => k.target.value },
 };
 "#;

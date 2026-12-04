@@ -21,7 +21,7 @@ Read:          { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 ReadFailed:    { id, request: Read, error: Str };
 
-viewer: EventHandler: div: {
+viewer: EventHandler: Div: {
     id,
     send: match event {
         posted: Submit => Read: { to: files, path: posted.target.value },
@@ -34,8 +34,8 @@ viewer: EventHandler: div: {
         Init             => "",
     },
     inner: [
-        form: { inner: input: { name: "path", placeholder: "a file" } },
-        pre:  { inner: shown },
+        Form: { inner: Input: { name: "path", placeholder: "a file" } },
+        Pre:  { inner: shown },
     ],
 };
 
@@ -55,12 +55,12 @@ StopTimer:  { id };
 Closed:     id;
 Open:       id;
 
-Garage: EventHandler: p: {
+Garage: EventHandler: P: {
     status: match event {
         Init  => Closed,
         Click => match state.status { Closed => Open, Open => Closed },
     },
-    inner: [button: { inner: "push" }, f" the garage is {status:?}"],
+    inner: [Button: { inner: "push" }, f" the garage is {status:?}"],
 };
 garage: Garage: { id };
 
@@ -80,5 +80,5 @@ timer: EventHandler: {
 
 page: BrowserPage: {
     id,
-    inner: [viewer, garage, p: { inner: f"open for {timer.seconds} s in all" }],
+    inner: [viewer, garage, P: { inner: f"open for {timer.seconds} s in all" }],
 };

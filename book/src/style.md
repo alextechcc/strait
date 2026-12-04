@@ -17,6 +17,11 @@ participle (`Checked`, `Stateful`, `Keyed`, `Shown`), never with a verb (`Check`
 `rows`, `base`, `watched`), never with a word that only says it is what the struct is about
 (`of`).
 
+A set that values are made of, as a type is instantiated, is capitalized (`Room`, `Click`,
+and the HTML library's elements and components: `Div`, `Li`, `H1`, `Btn`), and a value or a
+field is not (`room`, `count`). This is a convention only: no rule of the language reads a
+name's spelling, and an element's tag is its field `element`, never its name.
+
 ## Lines
 
 - A line of code is at most 90 characters, its comment included.
@@ -51,7 +56,7 @@ participle (`Checked`, `Stateful`, `Keyed`, `Shown`), never with a verb (`Check`
   closes the bracket alone at the indentation of the line that opened it:
 
   ```graph
-  banner: header: {
+  banner: Header: {
       show_user: UserProfile,
       current:   Str,
       inner:     ["Signed in as ", show_user: { user_id: current }],
