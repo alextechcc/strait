@@ -101,13 +101,13 @@ pub const ENTRIES: &[Entry] = &[
     // sets, maps, missing
     e("sets", "in", "a list", "a set held as data", "The set of the list's members, each once.", "\"ann\" is in [\"ann\", \"bo\"]"),
     e("sets", "members, len", "a set made from a list", "members, len", "Its members as a list, each once; how many there are.", "(in [\"ann\", \"bo\", \"ann\"]).len"),
-    e("sets", "name[k for …]: v", "[name, value] pairs", "a map, or NotUnique", "A struct whose names arrive while the program runs: a member for each pair, written after its name.", "{ self[k for [k, v] in [[\"a\", 1], [\"b\", 2]]]: v }"),
-    e("sets", "get", "from, at", "value", "The field of `from` named `at`, or Missing.", "(get: { from: { a: 1 }, at: \"b\" }).value"),
+    e("sets", "name[k for …]: v", "[key, value] pairs", "a map, or NotUnique", "A value with an entry for each pair, written after its name; read `m[k] or d`.", "{ self[k for [k, v] in [[\"a\", 1], [\"b\", 2]]]: v }"),
+    e("sets", "Map", "a value with entries", "keys, values, len", "Its keys and values in key order, and how many it has.", "(Map: { self[k for [k, v] in [[\"b\", 2], [\"a\", 1]]]: v }).keys"),
     e("sets", "T | None", "", "a value that may be missing", "A set with None in it; `match` tells them apart.", "match 3 { None => 0, n => n + 1 }"),
     e("sets", "ids", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered", "Each a value unique to where it is written. Write your own with `Name: id;`.", "Missing"),
     // structs and comparing
     e("structs", "S: { … }", "a struct, fields", "a struct with more known", "Narrowing a struct gives it values: running is giving more.", "({ w: Int32, h: Int32, area: w * h }: { w: 3, h: 4 }).area"),
-    e("structs", "for [k, v] in s", "a struct", "[name, value] pairs", "A struct walked: its members beyond what every struct has (no self); a struct read as a map.", "[[k, v] for [k, v] in { a: 1, b: 2 }]"),
+    e("structs", "s.fields", "a struct", "its fields as entries", "Walked as [name, value] pairs, beyond what every struct has (no self); `s.fields[k] or d` reads one by a name worked out.", "[[k, v] for [k, v] in { a: 1, b: 2 }.fields]"),
     e("structs", "same", "a, b", "value", "Whether two values are the same, data field by data field.", "(same: { a: { x: 1 }, b: { x: 1 } }).value"),
     e("structs", "Equatable", "a set to narrow by", "values == answers", "Everything operators.eq has a rule for: numbers, texts, Bools, ids, lists, floats, and a struct a rule is about.", "\"a\" is Equatable"),
     e("structs", "equal_by_fields", "a pair, { left, right }", "true or false", "== that compares two structs' data fields one by one, for a rule: `operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];`.", "equal_by_fields[{ left: { x: 1 }, right: { x: 1 } }]"),

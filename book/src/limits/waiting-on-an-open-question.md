@@ -7,7 +7,7 @@ What is not built because the book leaves a question open.
   ([The library](../library/README.md)): whether `[Rational, Int, Float64]` holds three sets or three numbers.
   `wrap` and `saturate` are not in the library: their `into` holds a set as `== Int32` does,
   but their form as a member read or a rule, with no `.value`, is not decided.
-- **Sources** read with `get` ([Rust](../rust/README.md)): not built.
+- **Sources** read at a key with brackets ([Rust](../rust/README.md)): not built.
 - **Equality of sets** other than named sets and sets of exact numbers (those are equal when they hold the same numbers).
 - **A pool of memory shared by several stores** ([The library](../library/README.md)).
 - **Operators the families have no word for** (OPEN_QUESTIONS 73): `and`, `or` and `not`

@@ -8,7 +8,7 @@ That reaches the fields the braces write. It does not reach the value as a whole
 field that somebody adds later with `:`. For those, the braces read `self`:
 
 ```graph
-Room: { w: Int32, h: Int32, area: w * h, names: [k for [k, _] in self] };
+Room: { w: Int32, h: Int32, area: w * h, names: [k for [k, _] in self.fields] };
 
 kitchen: Room: { w: 3, h: 4, floor: "tiles" };
 size:    kitchen.area;   // 12
@@ -30,9 +30,10 @@ of a floor.
 
 - **`self` is a field like any other.** It is a name in the braces, as the fields they write
   are. It is read from outside too: `kitchen.self` is `kitchen`.
-- **A walk lists it** ([Walking with for](../for/structs.md)), with every other field the value has, the
-  computed ones and the one being written included, in the usual order. A walk reads the
-  names, and works a value out only when it reads `v`: `names` above reads no value at all.
+- **A walk of `self.fields` lists every field the value has** ([Walking with
+  for](../for/structs.md)), the computed ones and the one being written included, in the usual
+  order. A walk reads the names, and works a value out only when it reads `v`: `names` above
+  reads no value at all.
 - **`self.w` is the field `w` of the value.** Where the braces write `w`, `self.w` and `w` are
   the same value. A field read by name is one the definition says the value has, as anywhere
   else: `Room` itself is a value that is checked, so `self.floor` does not build unless the
@@ -40,10 +41,12 @@ of a floor.
 - **`self` is a value like any other.** It may be given to another struct, compared, or be
   what a field holds: `same: self` holds the value itself, not a copy of it.
 - **A field that needs itself has no value**, as in `{ n: n - 1 }`: `{ a: self.a + 1 }`, and
-  `all: [v for [_, v] in self]`, which reads every value, its own among them.
-- **A walk leaves it out.** What every struct has is not what a struct says: a walk leaves out what every struct has (what `{}`, the set of all structs, has), so `==` by
-  fields, ordering and `repr`, which walk a struct, never follow `self`. `self` is taken on
-  every struct: `{ self: 3 }` says the struct is `3`, and is empty.
+  `all: [v for [_, v] in self.fields]`, which reads every value, its own among them.
+- **`fields` leaves it out.** What every struct has is not what a struct says: `s.fields`
+  leaves out what every struct has (what `{}`, the set of all structs, has: `self`, and
+  `fields` itself), so `==` by fields, ordering and `repr`, which walk a struct's fields,
+  never follow `self`. `self` and `fields` are taken on every struct: `{ self: 3 }` says the
+  struct is `3`, and is empty.
 - **In Rust, `self` is `self`**: the value a method of the struct's `impl` is given. It takes
   no room in the struct.
 
@@ -80,11 +83,15 @@ one: l.before.events;  // [2, 1]
 ## What braces say of `self`
 
 `self` is the struct, so a statement about it is about the struct: `self: X` in braces
-narrows the whole value by `X`, as a chain `X: { … }` does. A rule after it, `self[k: …]: …`,
-is a rule over the struct's own keys ([Rules](../for/rules.md)), and reads the braces' names:
+narrows the whole value by `X`, as a chain `X: { … }` does. Brackets after it are another
+matter: they write the braces' **entries**, not a statement narrowing the whole value.
+`self[k: …]: …` is a rule over the braces' entries, `self[k for p in xs]: v` writes one entry
+for each member walked, and `self["a"]: 1` one entry ([Members at a
+key](../data/members-at-a-key.md)). A rule over the braces' field names is written after
+`fields`, `fields[k: …]: …` ([Rules](../for/rules.md)), and reads the braces' names:
 
 ```graph
-Budget: { limit: Int, self[k: r".*_cost"]: Int: <= limit };
+Budget: { limit: Int, fields[k: r".*_cost"]: Int: <= limit };
 
 trip: Budget: { limit: 100, hotel_cost: 80, food_cost: 30 };  // fine
 over: Budget: { limit: 100, hotel_cost: 120 };

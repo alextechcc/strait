@@ -53,10 +53,7 @@ Order: {
     label: f"{code} x{count}",
     pieces: match [one.qty for one in items] { [] => 0, qs => qs.sum },
     cost: match [
-        one.qty * match (get: { from: prices, at: one.name }).value {
-            Missing => 0,
-            p       => p,
-        }
+        one.qty * (prices[one.name] or 0)
         for one in items
     ] { [] => 0, cs => cs.sum },
     area: match shape { c: Circle => c.r * c.r * 3.14159, s: Square => s.side * s.side },

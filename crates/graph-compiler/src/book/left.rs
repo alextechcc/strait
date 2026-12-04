@@ -641,13 +641,14 @@ impl Writer<'_> {
         use crate::value::{ListOp, TextOp};
         let a: Vec<String> = args.iter().map(|x| self.term(*x, 9)).collect();
         let a0: Vec<String> = args.iter().map(|x| self.term(*x, 0)).collect();
-        let get = |m: &str, k: &str| format!("(get: {{ from: {m}, at: {k} }}).value");
+        // (a map's entry: `m[k]`, `None` where it has none, OPEN_QUESTIONS 159)
+        let get = |m: &str, k: &str| format!("{m}[{k}]");
         let paren = |s: String| if prec > 0 { format!("({s})") } else { s };
         match (op, a.as_slice()) {
             (Op::Quot, [x, y]) => format!("({x} / {y}).floor"),
             (Op::IsWhole, [x]) => format!("({x} is Int)"),
             (Op::Len | Op::TextLen, [x]) => format!("{x}.len"),
-            (Op::Has, [_, _]) => format!("not ({} is Missing)", get(&a0[0], &a0[1])),
+            (Op::Has, [_, _]) => format!("not ({} is None)", get(&a0[0], &a0[1])),
             (Op::Index | Op::At, [x, _]) => format!("{x}[{}]", a0[1]),
             (Op::MapAt, [_, _]) => get(&a0[0], &a0[1]),
             (Op::Push, [x, _]) => format!("[..{x}, {}]", a0[1]),

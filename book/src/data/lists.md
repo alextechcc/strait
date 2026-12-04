@@ -40,7 +40,7 @@ The rest of the list notation is short for something about `first` and `rest`:
 
 | Written | Means |
 | --- | --- |
-| `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first`, or `None` where the list ends first ([a field read by its name](reading-a-field-by-its-name.md) is the same brackets with a text) |
+| `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first`, or `None` where the list ends first: a list's entries are its positions ([Members at a key](members-at-a-key.md)), and its fields are read with `.` (`xs["len"]` does not build; `xs.len` does) |
 | `xs[-1]`, `xs[-2]` | counted from the end: the last member, the one before it; `xs[-k]` is `xs[xs.len - k]`, and `None` when the list is shorter than `k` |
 | `xs.len` | how many members there are: a whole number |
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |

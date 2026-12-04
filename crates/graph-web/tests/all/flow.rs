@@ -151,7 +151,7 @@ fn what_a_widget_cannot_show_is_checked_live() {
 #[test]
 fn a_set_a_map_is_made_from_is_no_input() {
     let app = app();
-    let program = "UserId: Str: r\"u[0-9]+\";\nUserName: Str: != \"\";\nusers[who for [who, name] in [[UserId, UserName]; _]]: name;\nusers: {};\nselected: UserId;\ncomments: [{ author: UserId, words: Str }; _];\nshown: (get: { from: users, at: selected }).value;\nk: comments.len;\n";
+    let program = "UserId: Str: r\"u[0-9]+\";\nUserName: Str: != \"\";\nusers[who for [who, name] in [[UserId, UserName]; _]]: name;\nusers: {};\nselected: UserId;\ncomments: [{ author: UserId, words: Str }; _];\nshown: users[selected] or Missing;\nk: comments.len;\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
     let paths: Vec<&str> = f["inputs"].as_array().unwrap().iter().filter_map(|i| i["path"].as_str()).collect();

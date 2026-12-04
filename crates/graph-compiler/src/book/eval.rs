@@ -3988,6 +3988,18 @@ impl Ev {
         if !lit.rules.is_empty() {
             let beside = !only_rules || rules_beside;
             for r in lit.rules.clone() {
+                // one entry at a key written out, whose value reads no name (`self["u1"]:
+                // "Ann"`, `x_attrs["my-flag"]: "on"`): kept as an entry by its key, as a walk
+                // keeps its entries, worked out where it is read (OPEN_QUESTIONS 159)
+                if let Some(name) = super::entries::literal_entry(&r) {
+                    pieces.push(Piece::Later {
+                        name: graph_syntax::book::Sym::from(name),
+                        expr: AstRef(&r.value as *const ast::Expr),
+                        env: env.clone(),
+                        open: self.rule_sets_open.len(),
+                    });
+                    continue;
+                }
                 let whole = beside.then(|| group.clone());
                 let rule = self.rule_of(&r, env, whole)?;
                 pieces.push(Piece::Rule(rule));
@@ -4031,6 +4043,13 @@ impl Ev {
             let mut x = x?;
             if st.left.as_name().is_some_and(|n| n.name == super::entries::FIELDS) {
                 x = self.entries_as_fields(x, st.span)?;
+            }
+            // braces whose walk gives a key two values are that failure, `NotUnique`, as the
+            // walk after a name is (OPEN_QUESTIONS 155 (b), 159)
+            if let V::Val(t @ Value::Tag(..)) = &x {
+                if matches!(st.right.kind, ast::ExprKind::StructFor(_)) && self.is_failure_tag(t, st.span)? {
+                    return Ok((x, false));
+                }
             }
             let left = self.key_of(None, "`{ … }`");
             let right = self.quoted_of(&st.right);

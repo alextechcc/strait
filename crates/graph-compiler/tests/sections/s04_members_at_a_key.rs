@@ -47,14 +47,15 @@ fn the_key_must_be_in_the_set() {
     shows(src, "a", "3");
     shows(src, "b", "None");
     shows(src, "c", "0");
-    // a name nothing gives, written in the program, is the error `.name` gives
-    does_not_build("half[n: Int]: n / 2;\nc: half[\"x\"];");
+    // a key no rule is about is `None`, a text as any other; `.x` reads a field, and `half`
+    // has none (OPEN_QUESTIONS 159)
+    shows("half[n: Int]: n / 2;\nc: half[\"x\"];", "c", "None");
     does_not_build("half[n: Int]: n / 2;\nc: half.x;");
     let money = "Money: { cents: Int };\nscale[m: Money]: m.cents * 2;\n";
     shows(&format!("{money}v: scale[Money: {{ cents: 4 }}];"), "v", "8");
     shows(&format!("{money}v: scale[{{ dollars: 4 }}];"), "v", "None");
-    // a struct with no rule has no member at a key that is not a name
-    shows("p: { x: 1 };\nv: p[2.5];", "v", "None");
+    // a struct that writes no entries has none, at any key
+    does_not_build("p: { x: 1 };\nv: p[2.5];");
 }
 
 #[test]
@@ -72,8 +73,8 @@ fn a_set_as_the_key_gives_the_set_of_members() {
     assert_eq!(type_of("double[n: Int]: n * 2;\nv: double[1 | 2 | 3];", "v"), "2 | 4 | 6");
     // the keys outside the rule's give `None`
     assert_eq!(type_of("half[n: Int: % 2 == 0]: n / 2;\nv: half[2 | 3];", "v"), "1 | None");
-    // a set of names, each its field
-    assert_eq!(type_of("p: { x: 1, y: 2 };\nv: p[\"x\" | \"y\"];", "v"), "1 | 2");
+    // a set of names, each its field, through `.fields`
+    assert_eq!(type_of("p: { x: 1, y: 2 };\nv: p.fields[\"x\" | \"y\"];", "v"), "1 | 2");
 }
 
 #[test]
@@ -92,10 +93,10 @@ fn a_member_that_needs_itself_has_no_value() {
 }
 
 #[test]
-fn a_rule_over_texts_is_read_by_name_as_before() {
-    let src = "Named[k: Str]: { name: k };\nv: Named[\"a\"].name;\nw: Named.b.name;";
+fn a_rule_over_texts_is_read_at_a_text_and_never_as_a_field() {
+    let src = "Named[k: Str]: { name: k };\nv: Named[\"a\"].name;";
     shows(src, "v", "\"a\"");
-    shows(src, "w", "\"b\"");
+    does_not_build("Named[k: Str]: { name: k };\nw: Named.b.name;");
 }
 
 #[test]
@@ -110,8 +111,9 @@ fn lists_are_read_by_position_as_before() {
 
 #[test]
 fn a_rule_writes_no_field() {
-    // (a walk lists only what every struct has, `self`)
-    shows("double[n: Int]: n * 2;\nv: [k for [k, _] in double];", "v", "[]");
+    shows("double[n: Int]: n * 2;\nv: [k for [k, _] in double.fields];", "v", "[]");
+    // and its keys cannot be listed, so it is not walked
+    does_not_build("double[n: Int]: n * 2;\nv: [k for [k, _] in double];");
 }
 
 
@@ -191,9 +193,9 @@ fn a_rule_keyed_by_lists_reads_itself_at_the_rest() {
 
 #[test]
 fn a_field_holding_a_set_of_lists_is_walked() {
-    // a list given later: walked as one, a field for each member
+    // a list given later: walked as one, an entry for each member
     let s = "s: { names: [Str; _], seen[m for m in names]: None };\n";
-    shows(&format!("{s}t: (s: {{ names: [\"a\", \"b\", \"a\"] }}).seen;"), "t", "{ a: None, b: None }");
+    shows(&format!("{s}t: (s: {{ names: [\"a\", \"b\", \"a\"] }}).seen;"), "t", "{ self[\"a\"]: None, self[\"b\"]: None }");
 }
 
 #[test]
@@ -275,16 +277,16 @@ fn a_list_key_taken_apart_in_the_rule() {
 #[test]
 fn a_walk_in_the_key_writes_a_member_for_each() {
     let people = "people: [{ name: \"ann\", age: 30 }, { name: \"bo\", age: 4 }];\n";
-    shows(&format!("{people}by_name[p.name for p in people]: p.age;\nv: by_name.bo;"), "v", "4");
-    // (a struct read as a map: its data, which leaves out what every struct has, `self`)
-    shows("prices: { tea: 3, cake: 5 };\ndoubled[k for [k, v] in prices]: v * 2;\nout: doubled.cake;", "out", "10");
+    shows(&format!("{people}by_name[p.name for p in people]: p.age;\nv: by_name[\"bo\"] or 0;"), "v", "4");
+    // (a struct's fields walked: `.fields` leaves out what every struct has, `self`)
+    shows("prices: { tea: 3, cake: 5 };\ndoubled[k for [k, v] in prices.fields]: v * 2;\nout: doubled[\"cake\"] or 0;", "out", "10");
     // a name of the pattern that exists around meets it (`v` here is the file's 10): only the
     // pairs whose value is 10
-    shows("prices: { tea: 3, cake: 10 };\nv: 10;\nhit[k for [k, v] in prices]: true;\nout: [k for [k, _] in hit];", "out", "[\"cake\"]");
+    shows("prices: { tea: 3, cake: 10 };\nv: 10;\nhit[k for [k, v] in prices.fields]: true;\nout: [k for [k, _] in hit];", "out", "[\"cake\"]");
     // nested walks repeat `for`
     shows("parts: [[1, 2], [3]];\nflat: [m for part in parts for m in part];", "flat", "[1, 2, 3]");
     // a struct's fields walked as pairs, and a list of pairs taken apart
-    shows("point: { x: 1, y: 2 };\nout: [f\"{k}={v}\" for [k, v] in point];", "out", "[\"x=1\", \"y=2\"]");
+    shows("point: { x: 1, y: 2 };\nout: [f\"{k}={v}\" for [k, v] in point.fields];", "out", "[\"x=1\", \"y=2\"]");
     shows("pairs: [[1, 2], [3, 4]];\nv: [a + b for [a, b] in pairs];", "v", "[3, 7]");
     // a bracket alone on the left still takes a list apart
     shows("[one, two]: [10, 20];\nv: one + two;", "v", "30");

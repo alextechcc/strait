@@ -656,12 +656,12 @@ Prices[k: Str]: Int32;
 pick: {
     k: "x" | "y" | "z",
     p: Point,
-    v: p[k],
-    w: p["y"],
-    flat[n for n in in ["x", "z"]]: p[n],
+    v: p.fields[k],
+    w: p.fields["y"],
+    flat: { fields[n for n in ["x", "z"]]: p.fields[n] },
     prices: Prices,
     item: Str,
-    price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
+    price: prices[item] or -1,
 };
 pick.build.visible: true;
 "#;
@@ -676,7 +676,7 @@ till: {
     first: match menu.values { [v, .._] => v, [] => 0 },
     price: match menu.at {
         NotUnique => -2,
-        found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+        found     => found[item] or -1,
     },
 };
 till.build.visible: true;
@@ -685,7 +685,8 @@ till.build.visible: true;
 const ORDERED_MAP: f64 = 1.30;
 
 /// An ordered map whose pairs arrive while the program runs: the pairs kept once, as Rust
-/// gives them; `at` one map, worked out on its first read and kept; `get` one lookup.
+/// gives them; `at` one map, worked out on its first read and kept; `found[item] or -1` one
+/// lookup.
 #[test]
 fn ordered_map_against_its_target() {
     check_with(
@@ -711,8 +712,8 @@ fn ordered_map_against_its_target() {
     );
 }
 
-/// A field read by its name: a known name is the field, a name chosen as the program runs a
-/// `match` on the text, a map one `get`.
+/// A field read by a worked-out name (`p.fields[k]`): a known name is the field, a name chosen
+/// as the program runs a `match` on the text; an entry of a map from Rust, one `get`.
 #[test]
 fn fields_by_name_against_their_target() {
     check_with(

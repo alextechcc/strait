@@ -37,15 +37,15 @@ error[E-MAY-FAIL]: `.city` reads `user.address`, which is `None`
 ```
 
 The same holds for every read that may find nothing: a position past the end of a list
-([Lists](../data/lists.md)), a key no rule is about ([Members at a key](../data/members-at-a-key.md)),
-and a field that may be given as `None`. Each is a value of the set `T | None`, matched before
+([Lists](../data/lists.md)), a key with no entry ([Members at a key](../data/members-at-a-key.md)),
+a field read by a name that may be none of the fields (`s.fields[k]`, [Reading a field by its
+name](../data/reading-a-field-by-its-name.md)), and a field that may be given as `None`. Each is a value of the set `T | None`, matched before
 it is used.
 
 ## Failures, and `or`
 
 `None` is one of the library's **failures**: values that say there was no ordinary answer.
-They make up the set `Failure`: `None`, `Missing` (what `get` gives for a field that is not
-there), `NotUnique`, `Err: { error }` (a failure that says why), a parse's `ParseFailure`, and
+They make up the set `Failure`: `None`, `Missing`, `NotUnique`, `Err: { error }` (a failure that says why), a parse's `ParseFailure`, and
 a program's own kinds, which join with a statement, never by how they are spelt:
 
 ```graph
@@ -63,38 +63,57 @@ looser than `and` and tighter than `|`: `x.n or 0 + 1` is `x.n or (0 + 1)`. In R
 `Int32 | None` is an `Option<i32>`, and `or` its `unwrap_or`.
 
 ```graph
-port: (get: { from: { name: "web" }, at: "port" }).value or 8080;  // 8080: `Missing`
-wait: (Err: { error: "offline" }) or 0;                            // 0
+port: { name: "web" }.fields["port"] or 8080;  // 8080: no field `port`
+wait: (Err: { error: "offline" }) or 0;        // 0
 ```
 
 ## Maps
 
-A **map** is a struct whose field names arrive while the program runs. It is made from
-`[name, value]` pairs with a walk after its name, `m[k for [k, v] in pairs]: v` ([Walking with for](../for/README.md)). Pairs that arrive from Rust
-may give a name two values, so the result may be `NotUnique`:
+A **map** is a value whose entries are its data: keys and values that arrive while the program
+runs, read with brackets ([Members at a key](../data/members-at-a-key.md)). There is no
+separate kind of value for it: a value has only the entries it writes, and a map is one that
+writes them from `[key, value]` pairs, with a walk after its name, `m[k for [k, v] in pairs]:
+v`, or in braces after `self`, `{ self[k for [k, v] in pairs]: v }` ([Walking with
+for](../for/README.md)). Pairs that arrive from Rust may give a key two values, so the result
+may be `NotUnique`:
 
 ```graph
-incoming: [[Str, F64]; _];              // given by Rust
-rates[k for [k, v] in incoming]: v;         // a map, or NotUnique
-use:      match rates {
-    NotUnique     => 0.0,                            // a name came twice, with two values
-    m             => …,                              // m is the map
+incoming: [[Str, F64]; _];           // given by Rust
+rates[k for [k, v] in incoming]: v;  // a map, or NotUnique
+use: match rates {
+    NotUnique => 0.0,  // a key came twice, with two values
+    m         => …,    // m is the map
 };
 ```
 
-A map's names arrive while the program runs, so it is read with `get`, and the answer is the
-value or `Missing`. `rates[k]` does not build for a name in `Str`: brackets read a field
-every value of the set has ([Reading a field by its
-name](../data/reading-a-field-by-its-name.md)), and `get` is the read that may find nothing.
-It is walked with `for`, as any struct is, a name and a value for each entry, `self` among
-them; its entries are its data, so `[k for [k, _] in rates]` are its names. Its
-names are data: a name `add` that arrives is not `+`.
+A map's keys arrive while the program runs, so a key may have no entry, and the read gives
+`None` there: `rates[k]` is the value or `None`, and `rates[k] or 1.0` gives another value in
+its place. Keys are texts or numbers, below 0 too. The map is walked with `for`, a `[key,
+value]` pair for each entry, the numbers first, ascending, then the texts
+([Structs](../for/structs.md)), so `[k for [k, _] in rates]` are its keys. Its keys are data:
+a key `"add"` that arrives is not `+`, and a key `"len"` is no field.
 
-A map may also have fields that are known when the program is compiled:
-`{ unit: "km" }: rates`. The known fields are worked out then and not stored ([Compile time and run time](../compile-and-run-time/README.md));
-only the names that arrive are kept, in the map's store. A name that arrives and is also a
-known field must give it the same value, or the result is `NotUnique`, as for two pairs that
-give one name different values.
+A map may also have fields, beside its entries: `{ unit: "km", self[k for [k, v] in incoming]:
+v }`. The two never meet: `.unit` reads the field, and `["unit"]` an entry at `"unit"`, if one
+arrived. The known fields are worked out when the program is compiled and not stored ([Compile
+time and run time](../compile-and-run-time/README.md)); only the entries that arrive are kept,
+in the map's store.
+
+The prelude's `Map` gives a value with entries the fields a reader of a map wants:
+
+```graph
+Map: { keys: [k for [k, _] in self], values: [v for [_, v] in self], len: keys.len };
+
+tally: Map: { self[k for [k, v] in [["b", 2], ["a", 1], ["len", 9]]]: v };
+ks:    tally.keys;         // ["a", "b", "len"]
+n:     tally.len;          // 3: the field
+nine:  tally["len"] or 0;  // 9: the entry at "len"
+```
+
+`keys`, `values` and `len` are fields, so no key that arrives reaches them. Printed, a value
+shows its fields first and then its entries, each written `self[key]: value`: `tally` is `{
+keys: ["a", "b", "len"], len: 3, values: [1, 2, 9], self["a"]: 1, self["b"]: 2, self["len"]:
+9 }`.
 
 ## Sets held as data
 
@@ -122,7 +141,6 @@ given. The set is then the members the list has once they are:
 ```graph
 UserId: Str: r"u[0-9]+";
 users[who for [who, name] in [[UserId, Str]; _]]: name;  // an input from Rust
-users:    {};
 selected: in [k for [k, _] in users];  // one of the users there are
 ids:      [Int32; _];                  // an input from Rust
 pick:     in ids;                      // one of its members
@@ -130,20 +148,20 @@ pick:     in ids;                      // one of its members
 
 Before `users` is given, `selected` is a member of the list of the users' ids, which the
 compiler knows only as a `UserId`. Once it is given, `selected` is one of them: given
-`users: { u1: "Ann", u2: "Bo" }`, `selected: "u7"` does not build, and says that `"u7"` is
+`users["u1"]: "Ann"` and `users["u2"]: "Bo"`, `selected: "u7"` does not build, and says that `"u7"` is
 not in `in [k for [k, _] in users]`. It is one rule: `in xs` is the set of the members of
 `xs`, whatever `xs` is when it is known, and the compiler before the inputs are given and the
 running program after agree on it. A set of lists used where a list is needed is some member
 of it, as any set is ([Sets, and names that mention themselves](../sets-and-self/README.md)), so
 `in ids` with `ids` not given yet is "a member of whatever list `ids` will be".
 
-`in` takes a list. A map is a struct, and its names are its data's: `in users` does not
-build, `in [k for [k, _] in users]` is the set of its names.
+`in` takes a list. A map is no list, and its keys are its entries': `in users` does not
+build, `in [k for [k, _] in users]` is the set of its keys.
 
 A struct Rust runs tests such a field as one of its conditions, as it tests `lo <= hi`
 ([Structs Rust runs](../rust/structs-rust-runs.md)): `new` and `update` refuse inputs whose `pick` is
 not among `ids`, and taking a user away together with the comments that name them, in one
 `update`, goes through. For a list Rust walks it (`ids.as_slice().contains(&pick)`); for the
-names of a map it asks the map (`users.contains_key(&selected)`), and the list of names is never
+keys of a map it asks the map (`users.contains_key(&selected)`), and the list of names is never
 made.
 

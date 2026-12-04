@@ -129,6 +129,22 @@ pub(crate) fn has_entries(sv: &StructV) -> bool {
     })
 }
 
+/// The member name of the one entry a rule written in braces gives, when its key is a text or
+/// a number written out (`["u1"]: …`) and its value reads no name (so the scope it is worked
+/// out in does not matter): such a rule is that entry.
+pub(crate) fn literal_entry(r: &graph_syntax::book::Rule) -> Option<String> {
+    use graph_syntax::book::{ExprKind, PatternKind};
+    let PatternKind::Test(e) = &r.key.kind else { return None };
+    let key = match &e.kind {
+        ExprKind::Text(t) => entry_member_text(t),
+        ExprKind::Number(n) if n.suffix.is_none() && n.text.chars().all(|c| c.is_ascii_digit()) => entry_member_number(&n.text),
+        _ => return None,
+    };
+    let mut reads = false;
+    r.value.each(&mut |x| reads |= matches!(x.kind, ExprKind::Name(_) | ExprKind::Outer { .. } | ExprKind::Id { .. } | ExprKind::FieldName(_) | ExprKind::Struct { .. } | ExprKind::Subject));
+    (!reads).then_some(key)
+}
+
 /// A rule about entries over no key: what braces that write entries and give none have
 /// (`m[k for [k, v] in []]: v`), so that they are a value with entries, all of them none.
 pub(crate) fn no_entry_rule(key: &graph_syntax::book::Pattern, value: &graph_syntax::book::Expr, env: &Env, span: Span) -> Piece {
@@ -464,7 +480,19 @@ impl Ev {
     /// braces' fields, each at the name its key is, and its rules about entries as rules over
     /// field names.
     pub(crate) fn entries_as_fields(&mut self, v: V, span: Span) -> R<V> {
-        let V::Struct(sv) = v else { return Ok(v) };
+        let sv = match v {
+            V::Struct(sv) => sv,
+            // (a walk that gave a key two values is that failure, `NotUnique`)
+            V::Val(Value::Tag(..)) => return Ok(v),
+            _ => {
+                return Err(Error::new(
+                    "E-FIELDS",
+                    span,
+                    "`fields` in braces says what the braces' fields are, as entries keyed by their names",
+                )
+                .with_help("write `fields[k: S]: T` for a rule over field names, or `fields[k for …]: v` for fields written by a walk"))
+            }
+        };
         let mut pieces = Vec::with_capacity(sv.pieces.len());
         for p in &sv.pieces {
             match p {

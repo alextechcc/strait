@@ -300,7 +300,14 @@ impl Ev {
                     }
                 }
                 let mut parts = Vec::new();
-                let fields = sorted_fields(sv.fields());
+                // (and the entries its rules give at keys that can be listed, `close["("]: ")"`)
+                let mut names = sv.fields();
+                if sv.pieces.iter().any(|p| matches!(p, Piece::Rule(r) if !r.fields)) {
+                    if let Ok(es) = self.entry_names(sv, span) {
+                        names.extend(es);
+                    }
+                }
+                let fields = sorted_fields(names);
                 for f in fields {
                     let x = self.field(sv, &f, span)?;
                     let s = self.show_value(&x, span).map_err(|mut e| {

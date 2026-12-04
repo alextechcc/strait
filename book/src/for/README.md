@@ -10,23 +10,30 @@ how a range is walked: `for i in 0..5` is 0, 1, 2, 3, 4, and `for n in 0..` goes
 | Written | Writes |
 | --- | --- |
 | `[e for p in xs]` | a list: `e` for each member kept, in order |
-| `name[k for p in xs]: e` | the struct `name`: each member gives it the member `k` (read, not written) with the value `e` |
+| `name[k for p in xs]: e` | the entries of `name`: each member walked writes the entry at `k` (read, not written) with the value `e` |
+| `{ self[k for p in xs]: e }` | the entries of the braces, the same way |
+| `{ fields[k for p in xs]: e }` | fields of the braces, one named `k` for each member walked |
 
-A struct's members are written after its name, as a [rule](rules.md)'s are: `name[k: S]: T`
-says the member at any key in the set `S` is a `T`, and `name[k for p in xs]: e` gives `name`
-a member for each member walked. Braces with no name of their own write the struct they make
-as `self`: `{ self[k for p in xs]: e }`. That is a statement about `self`, which narrows the
-braces, a struct ([The whole value: `self`](../names/naming-the-value.md)): where two members
-give one name different values the braces are empty, not `NotUnique`, so a struct whose pairs
-may do that is given a name ([Structs](structs.md)). Walks inside one another repeat `for`: `[m for part
-in parts for m in part]`.
+A value's entries are written after its name, as a [rule](rules.md)'s are: `name[k: S]: T`
+says the entry at any key in the set `S` is a `T`, and `name[k for p in xs]: e` gives `name`
+an entry for each member walked ([Members at a key](../data/members-at-a-key.md)). Braces write
+their own entries after `self`: `{ self[k for p in xs]: e }` gives the struct the braces make
+an entry for each member walked, beside the fields they write. It is no statement `self: W`
+narrowing the whole struct: it writes entries, as the walk after a name does, and where two
+members give one key different values the result is `NotUnique` in both forms
+([Structs](structs.md)). Walks inside one another repeat `for`: `[m for part in parts for m in
+part]`.
 
-The keys of a struct have no order, so any set that can be listed is walked there:
-`m[k for k in in ["a", "b"]]: 0` makes `m` `{ a: 0, b: 0 }`. In brackets a set of texts has
-no order: walk the list of its members, `s.members`.
+The keys of entries have no order of writing, so any set that can be listed is walked there:
+`m[k for k in in ["a", "b"]]: 0` gives `m` the entries `self["a"]: 0` and `self["b"]: 0`. In
+brackets a set of texts has no order: walk the list of its members, `s.members`.
 
-A struct is walked as its `[name, value]` pairs, `for [k, v] in s` ([Structs](structs.md)); a
-list it holds is walked as that list's members. A text is not walked: its `chars` are.
+`for` walks a value's **entries**: a list gives its members in order; any other value gives
+its `[key, value]` pairs in key order, the numbers first, ascending, then the texts
+([Structs](structs.md)). A struct's fields are no entries, so they are walked through
+`fields`, `for [k, v] in s.fields`; a struct that writes no entries is not walked
+(`E-NO-ENTRIES`, whose help is `.fields`). A list a struct holds is walked as that list's
+members. A text is not walked: its `chars` are.
 
 ```graph
 xs:      [3, 1, 2];
@@ -58,9 +65,10 @@ gone: 1;
 kept: [r for r: .id != gone in rows];  // the row whose id is 2
 ```
 
-`x: P` here is the member `x` narrowed by `P`, as a `:` narrows anywhere. Over a struct the
-same text walks its fields, `k` the name and `P` the value ([Structs](structs.md)): what is
-walked says which, since a list's members have no names and a struct's fields do.
+`x: P` here is the member `x` narrowed by `P`, as a `:` narrows anywhere. Over a value whose
+entries are at keys, a pair pattern `[k, P]` takes each entry apart, `k` the key and `P` the
+value ([Structs](structs.md)): what is walked says which, since a list's members come in order
+and other entries come with their keys.
 
 There is no condition after the `in` parts: `[x for x in xs for x % 2: 0]` does not build, and
 its help is `for x: % 2 == 0 in xs`. One way to choose means a reader looks in one place to
@@ -92,8 +100,8 @@ A `for` is one scope, so a name made in two of its `in` parts is said twice, and
 the same in both. That joins two walks:
 
 ```graph
-prices: { apple: 3, pear: 2 };
-counts: { apple: 4, pear: 5 };
+prices: { self["apple"]: 3, self["pear"]: 2 };
+counts: { self["apple"]: 4, self["pear"]: 5 };
 cost[k for [k, p] in prices for [k, c] in counts]: p * c;
-// { apple: 12, pear: 10 }
+// self["apple"]: 12, self["pear"]: 10
 ```

@@ -104,7 +104,11 @@ impl Ev {
         let mut t = m.term;
         let d = self.cx.term_desc[t as usize].clone();
         for (f, v) in &m.known {
-            let k = self.cx.const_term(Value::Str(Rc::from(f.as_str())));
+            let key = match super::entries::member_key_value(f) {
+                V::Val(x) => x,
+                _ => Value::Str(Rc::from(f.as_str())),
+            };
+            let k = self.cx.const_term(key);
             let x = self.term_of(v)?;
             t = self
                 .cx
@@ -135,7 +139,7 @@ impl Ev {
                 } else {
                     let mut alts = vec![m.key.clone()];
                     for (f, _) in &m.known {
-                        alts.push(super::forc::field_name_value(f));
+                        alts.push(super::entries::member_key_value(f));
                     }
                     V::union(alts)
                 };
@@ -224,7 +228,7 @@ impl Ev {
             _ => err(
                 "E-NO-FIELD",
                 span,
-                format!("a map's fields are a set of many names: read `{name}` with `get` (section 10)"),
+                format!("a map's keys are its entries, not its fields: read `m[\"{name}\"] or d` (OPEN_QUESTIONS 159)"),
             ),
         }
     }
@@ -252,72 +256,10 @@ impl Ev {
         }
     }
 
-    /// `get` (section 10) of a name not known when compiling, or from a map whose names
-    /// arrive while the program runs: the value, or `Missing`, as the program runs.
-    pub fn map_get(&mut self, from: &V, at: &V, span: Span) -> R<V> {
-        let missing = V::Val(self.library_tag("Missing").expect("a library tag"));
-        match from {
-            V::Guarded(c, x) => {
-                let r = self.map_get(x, at, span)?;
-                Ok(guard(*c, r))
-            }
-            V::Choice(c, a, b) => {
-                let x = self.map_get(a, at, span)?;
-                let y = self.map_get(b, at, span)?;
-                Ok(self.choice(*c, x, y))
-            }
-            // a set of values: what `get` gives from each that is a struct (`from: {}`), so a
-            // tag among them (`NotUnique`) gives nothing
-            V::Union(alts) => {
-                let mut out = Vec::new();
-                for a in alts.iter() {
-                    if matches!(a, V::Val(_)) {
-                        continue;
-                    }
-                    out.push(self.map_get(a, at, span)?);
-                }
-                Ok(V::union(out))
-            }
-            V::Map(m) => {
-                // the names that arrive
-                let rest = match self.term_of(at) {
-                    Some(k) => {
-                        let b = self.cx.d_bool.clone();
-                        let has = self.cx.term(Term::Prim(Op::Has, vec![m.term, k]), b);
-                        let vd = self.to_desc(&m.value);
-                        let at_t = self.cx.term(Term::Prim(Op::MapAt, vec![m.term, k]), vd);
-                        let v = self.view(at_t, m.value.clone())?;
-                        self.choice(has, v, missing)
-                    }
-                    // a name that is any of a set (a definition worked out for values not
-                    // known): any value of the map, or `Missing`
-                    None => {
-                        let v = m.value.clone();
-                        V::union(vec![v, missing.clone()])
-                    }
-                };
-                // the known fields: worked out when compiling
-                self.known_get(&m.known, at, rest, span)
-            }
-            V::Struct(sv) => {
-                let sv = sv.clone();
-                let mut known = Vec::new();
-                for f in sv.fields() {
-                    let v = self.field(&sv, &f, span)?;
-                    known.push((f, v));
-                }
-                self.known_get(&known, at, missing, span)
-            }
-            // (said without writing the value out, which works out every field of a struct:
-            // see `materialize`)
-            _ => unsupported(span, "`get` from a value of this kind"),
-        }
-    }
-
     /// The value of the known field named `at`, or `otherwise`; a run-time choice when `at`
     /// is not known.
     fn known_get(&mut self, known: &[(String, V)], at: &V, otherwise: V, span: Span) -> R<V> {
-        if let Some(name) = super::forc::field_name_of(at) {
+        if let Some(name) = super::entries::entry_name(at) {
             return Ok(match known.iter().find(|(f, _)| *f == name) {
                 Some((_, v)) => v.clone(),
                 None => otherwise,
@@ -328,7 +270,7 @@ impl Ev {
             let c = self.compare(
                 graph_syntax::book::Compare::Eq,
                 at.clone(),
-                super::forc::field_name_value(f),
+                super::entries::member_key_value(f),
                 span,
             )?;
             acc = match c.bool_val() {
@@ -379,7 +321,8 @@ impl Ev {
                 Term::Field(..) | Term::Sym(_)
             ) {
                 for (f, v) in &known {
-                    let name = super::forc::field_name_value(f);
+                    // (an entry by its key, OPEN_QUESTIONS 159)
+                    let name = super::entries::member_key_value(f);
                     if self.fits(&name, &m.key, span)? == Fit::No
                         || self.fits(v, &m.value, span)? == Fit::No
                     {
@@ -397,7 +340,11 @@ impl Ev {
                         _ => return Ok(V::Val(self.library_tag("NotUnique").expect("a tag"))),
                     }
                 }
-                let k = self.cx.const_term(Value::Str(Rc::from(f.as_str())));
+                let key = match super::entries::member_key_value(f) {
+                    V::Val(x) => x,
+                    _ => Value::Str(Rc::from(f.as_str())),
+                };
+                let k = self.cx.const_term(key);
                 let has = self
                     .cx
                     .term(Term::Prim(Op::Has, vec![m.term, k]), b.clone());
@@ -471,7 +418,12 @@ impl Ev {
                 given.push((f.clone(), v.clone()));
                 continue;
             }
-            let k = self.cx.const_term(Value::Str(Rc::from(f.as_str())));
+            // (an entry's key, `["eur"]` kept for the key "eur", OPEN_QUESTIONS 159)
+            let key = match super::entries::entry_key_value(f) {
+                Some(V::Val(x)) => x,
+                _ => Value::Str(Rc::from(f.as_str())),
+            };
+            let k = self.cx.const_term(key);
             let has = self
                 .cx
                 .term(Term::Prim(Op::Has, vec![m.term, k]), b.clone());

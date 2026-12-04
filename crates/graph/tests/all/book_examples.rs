@@ -362,7 +362,7 @@ fn s10_failures_and_or() {
     let src = "ParseError: Failure: { line: Int };\n\
                bad:        ParseError: { line: 3 };\n\
                told:       bad is Failure;  // true\n\
-               port: (get: { from: { name: \"web\" }, at: \"port\" }).value or 8080;  // 8080: `Missing`\n\
+               port: { name: \"web\" }.fields[\"port\"] or 8080;       // 8080: no such field\n\
                wait: (Err: { error: \"offline\" }) or 0;                            // 0\n";
     shows(src, "told", "true");
     shows(src, "port", "8080");
@@ -1139,12 +1139,12 @@ fn s10_sets_held_as_data() {
 fn s10_a_map_with_known_fields() {
     let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates[k for [k, v] in pairs]: v;\nm: { unit: \"km\" }: rates;\n";
     shows(
-        &format!("{src}r: (get: {{ from: m, at: \"unit\" }}).value;"),
+        &format!("{src}r: m.unit;"),
         "r",
         "\"km\"",
     );
     shows(
-        &format!("{src}r: (get: {{ from: m, at: \"b\" }}).value;"),
+        &format!("{src}r: m[\"b\"] or Missing;"),
         "r",
         "\"2\"",
     );
@@ -1215,7 +1215,7 @@ till: {
     first: match menu.values { [v, ..] => v, [] => 0 },
     price: match menu.at {
         NotUnique => -2,
-        found => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+        found => found[item] or -1,
     },
 };
 ";
@@ -1275,7 +1275,7 @@ mod till {
             first: match menu.values { [v, ..] => v, [] => 0 },
             price: match menu.at {
                 NotUnique => -2,
-                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+                found     => found[item] or -1,
             },
         };
         till.build.visible: true;

@@ -16,7 +16,7 @@ const TILL: &str = r#"
         first: match menu.values { [v, .._] => v, [] => 0 },
         price: match menu.at {
             NotUnique => -2,
-            found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+            found     => found[item] or -1,
         },
     };
     till.build.visible: true;
@@ -33,7 +33,7 @@ mod till {
             first: match menu.values { [v, .._] => v, [] => 0 },
             price: match menu.at {
                 NotUnique => -2,
-                found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+                found     => found[item] or -1,
             },
         };
         till.build.visible: true;

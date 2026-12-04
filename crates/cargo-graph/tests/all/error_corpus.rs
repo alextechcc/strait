@@ -38,6 +38,12 @@ const CORPUS: &[(&str, &str)] = &[
     ("field of None", "user: { address: None };\ncity: user.address.city;\n"),
     ("field of a value that may be None", "User: { address: { city: Str } | None, city: address.city };\n"),
     ("field of a member that may be missing", "xs: [{ n: 1 }];\nv: xs[2].n;\n"),
+    // ---------------------------------------------------------------- entries (OPEN_QUESTIONS 159)
+    ("brackets on a struct with no entries", "point: { x: 3, y: 4 };\na: point[\"x\"];\n"),
+    ("walking a struct with no entries", "point: { x: 3, y: 4 };\nnames: [k for [k, _] in point];\n"),
+    ("a text key on a list", "xs: [5, 6, 7];\nn: xs[\"len\"];\n"),
+    ("walking a rule over a set", "double[n: Int]: n * 2;\nks: [k for [k, _] in double];\n"),
+    ("fields said as no entries", "p: { x: 1, fields: 3 };\n"),
     // ---------------------------------------------------------------- empty values
     ("two statements disagree", "x: 3;\nx: 4;\n"),
     ("value outside a sized set", "a: Int8;\na: 300;\n"),

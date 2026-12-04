@@ -20,7 +20,6 @@ second name.
 | `equal_by_fields` | a pair of structs as the key: `equal_by_fields[{ left: a, right: b }]` | whether their data fields are equal, one by one, in the order a `for` walks them: the member a rule of `operators.eq` reads |
 | `ordered_by_fields` | a pair, as `equal_by_fields` | `Less`, `Same`, `Greater` or `Unordered`, by the data fields the same way: the member a rule of `operators.cmp` reads |
 | `Equatable` | nothing: it is the set to narrow by where `==` is wanted | the values `operators.eq` has an answer for |
-| `get` | `from` (a struct), `at` (a field name) | `value`: that field, or `Missing` |
 | `OrderedMap` | `pairs`, a list of `[key, value]` | `keys` and `values` in the order of the pairs, and `at`, the value of each key ([Values by key, in order](values-by-key-in-order.md)) |
 
 ```graph

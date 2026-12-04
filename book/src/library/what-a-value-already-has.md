@@ -12,7 +12,8 @@ Something computed from one value alone is a field of that value:
 | a text | `len` `trim` `upper` `lower` `chars` `int` `f64`, and `repr` `display`; written in the library: `lines` `trimmed` `number`, the member at a key `split[by]` |
 | a Bool | `repr` `display` |
 | an id | `repr` |
-| a struct | nothing: `for [k, v] in s` walks its fields ([Walking with for](../for/structs.md)) |
+| a struct | `fields`, its fields seen as entries, the one member the core gives: `for [k, v] in s.fields` walks them ([Reading a field by its name](../data/reading-a-field-by-its-name.md)) |
+| a value with entries | with the prelude's `Map`: `keys` `values` `len` ([Values that may be missing, maps and sets](values-that-may-be-missing.md)) |
 | a set made from a list | `members` `len` |
 
 ```graph
@@ -69,14 +70,19 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   only when it gives it, as a text computed from its fields, so `{}` of a struct without one
   does not build. A quantity ([Case study: units](../units/README.md)) could give
   `display: f"{amount} {unit.short_name}"`.
-- **No field lists a struct's fields.** `for [k, v] in s` walks them, a name and a value
-  for every field the struct is known to have: given or computed, copied or from
-  another piece, but not `self`, which every struct has ([The whole value: `self`](../names/naming-the-value.md)): a walk lists what a struct has beyond what `{}` has. Names that are numbers come first, in order, then the others in alphabetical order.
-  The names alone are `[k for [k, _] in s]`.
+- **`fields` lists a struct's fields.** `for [k, v] in s.fields` walks them, a name and a
+  value for every field the struct is known to have: given or computed, copied or from
+  another piece, but not `self` or `fields`, which every struct has ([The whole value:
+  `self`](../names/naming-the-value.md)): `fields` lists what a struct has beyond what `{}`
+  has. Names that are numbers come first, in order, then the others in alphabetical order.
+  The names alone are `[k for [k, _] in s.fields]`. It is the one member the core gives a
+  struct (designer, 2026-12-03, "for now"): which fields a struct has cannot be said in the
+  language.
 - **Data and notation.** The fields named `repr` `display` `suffix` back the language's
   notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. A
   walk lists notation and `build` too; `same`, `equal_by_fields` and `ordered_by_fields` leave
-  them out and compare the data, and the view writes it.
+  them out and compare the data, and the view writes it. A value's entries are no fields:
+  printed, they follow its fields, each written `self[key]: value`.
 - **Comparing a struct of yours.** `==` and `<` read the prelude's tables `operators.eq` and
   `operators.cmp` at the pair, and no rule of them is about a struct of yours until you add
   one. `equal_by_fields` and `ordered_by_fields` are the members such a rule reads to compare

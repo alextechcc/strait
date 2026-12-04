@@ -140,8 +140,8 @@ fn a_build_is_not_data() {
     // fields and `{:?}` leave it out, as a walk that leaves out notation and `build` does
     let src = "P: { x: Int32, build: { memoize: Recomputed } };\n\
                a: P: { x: 1 };\nb: { x: 1, build: { memoize: Memoized } };\n\
-               d: [[k, v] for [k, v] in a for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }];\n\
-               names: [k for [k, _] in a];\nshown: f\"{a:?}\";\n\
+               d: [[k, v] for [k, v] in a.fields for keep in match k is notation or k is in postlude.properties { true => [], false => [k] }];\n\
+               names: [k for [k, _] in a.fields];\nshown: f\"{a:?}\";\n\
                same: equal_by_fields[{ left: a, right: b }];\n";
     let p = Source::text(src).evaluate().unwrap();
     assert_eq!(show(&p, "d"), "[[\"x\", 1]]");

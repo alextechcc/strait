@@ -280,7 +280,7 @@ Out: {
     some:  match [s * 2 for s in samples] { [] => 0, xs => xs.sum },
     heat:  level * 10,
     area:  match shape { c: Circle => c.r * c.r, s: Square => s.side * s.side },
-    price: match (get: { from: prices, at: code }).value { Missing => 0, p => p },
+    price: prices[code] or 0,
     label: f\"{code}: {level}\",
 };";
 
@@ -299,7 +299,7 @@ mod shapes {
             some:  match [s * 2 for s in samples] { [] => 0, xs => xs.sum },
             heat:  level * 10,
             area:  match shape { c: Circle => c.r * c.r, s: Square => s.side * s.side },
-            price: match (get: { from: prices, at: code }).value { Missing => 0, p => p },
+            price: prices[code] or 0,
             label: f "{code}: {level}",
         };
         Out.build.visible: true;
@@ -355,7 +355,7 @@ fn an_implied_input_is_the_input_a_listed_one_is() {
                 prices[k for [k, v] in [[Str, Int32]; _]]: v; prices: {};";
     let fields = "n: samples.len, heat: level * 10, \
                   area: match shape { c: Circle => c.r, s: Square => s.side }, \
-                  price: match (get: { from: prices, at: \"a\" }).value { Missing => 0, p => p }";
+                  price: prices[\"a\"] or 0";
     let implied = inputs(&format!("{defs} Out: {{ {fields} }}; Out.build.visible: true;"));
     let listed = inputs(&format!("{defs} Out: {{ samples, level, shape, prices, {fields} }}; Out.build.visible: true;"));
     let mut a: Vec<&str> = implied.split(',').map(str::trim).collect();

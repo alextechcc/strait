@@ -15,9 +15,9 @@ include "../../../graph-html/html.graph";
 // are no attributes HTML knows, and are never written out.
 
 UserProfile: Span: {
-    db:      {},
+    db[who for [who, name] in [[Str, Str]; _]]: name,
     user_id: Str,
-    user:    (get: { from: db, at: user_id }).value,
+    user:    db[user_id] or Missing,
     shown:   match user { Missing => user_id, name => name },
     class:   match user { Missing => "user missing", _ => "user" },
     inner:   shown,
@@ -77,7 +77,7 @@ page: {
 
     // the database, given once: `profile` now waits only for a `user_id`
     profile: UserProfile: { db: match (by_id: { users }).db {
-        NotUnique => {},  // an id given twice: nobody is known
+        NotUnique => { self[who for [who, name] in []]: name },  // an id given twice: nobody is known
         found     => found,
     } },
 

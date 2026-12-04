@@ -1185,22 +1185,22 @@ out again; the heading is not.
 The larger page has one idea of its own: **give something once, and pass the result down.**
 
 ```
-UserProfile: Component: { db: {}, user_id: Str,
-    user:  (get: { from: db, at: user_id }).value,
+UserProfile: Component: { db[who for [who, name] in [[Str, Str]; _]]: name, user_id: Str,
+    user:  db[user_id] or Missing,
     shown: match user { Missing => user_id, name => name },
     …
 };
 ```
 
 `UserProfile` shows a user's name. It needs two things: the table of users, `db`, and the
-`user_id` to look up. `get` is a struct of the library: given `from` and `at`, its `value`
-is the field of that name, or `Missing`.
+`user_id` to look up. `db[user_id]` is the entry at that key (brackets read a value's
+entries, never its fields), or `None` where `db` has none, and `or` gives `Missing` in its place.
 
 ```
 $ cargo graph repl crates/graph/examples/reactive_page/page.graph
-> (UserProfile: { db: { u1: "Ann" }, user_id: "u1" }).shown
+> (UserProfile: { db: { self["u1"]: "Ann" }, user_id: "u1" }).shown
 "Ann"
-> (UserProfile: { db: { u1: "Ann" }, user_id: "u7" }).shown
+> (UserProfile: { db: { self["u1"]: "Ann" }, user_id: "u7" }).shown
 "u7"
 ```
 

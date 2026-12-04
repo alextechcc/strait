@@ -37,7 +37,9 @@ operators.mul[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
-        dims[k for [k, x] in a.dims for [k, y] in b.dims]: x + y,
+        dims: {
+            fields[k for [k, x] in a.dims.fields for [k, y] in b.dims.fields]: x + y,
+        },
         scale:      a.unit.scale * b.unit.scale,
         offset:     0,
         short_name: f"{a.unit.short_name}·{b.unit.short_name}",
@@ -59,7 +61,9 @@ operators.div[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [a, b] => Quantity: {
     unit: {
-        dims[k for [k, x] in a.dims for [k, y] in b.dims]: x - y,
+        dims: {
+            fields[k for [k, x] in a.dims.fields for [k, y] in b.dims.fields]: x - y,
+        },
         scale:      a.unit.scale / b.unit.scale,
         offset:     0,
         short_name: f"{a.unit.short_name}/{b.unit.short_name}",
@@ -76,7 +80,7 @@ operators.div[pair: {
     right: Quantity: { unit: { offset: 0 } },
 }]: match [pair.left, pair.right] { [n, b] => Quantity: {
     unit: {
-        dims[k for [k, y] in b.dims]: 0 - y,
+        dims: { fields[k for [k, y] in b.dims.fields]: 0 - y },
         scale:      1 / b.unit.scale,
         offset:     0,
         short_name: f"1/{b.unit.short_name}",
@@ -124,7 +128,9 @@ How each part works:
   into it: into SI base units, then into the left unit. `dims` is both sides' dims at
   once, so adding a length to a time leaves nothing.
 - **Multiplying and dividing** add or take away the powers, pairing them by name with
-  the join of [Walking with for](../for/README.md), and multiply or divide the scales, so `km * km` is in `km·km`
+  the join of [Walking with for](../for/README.md) over the two sides' `dims.fields`, which
+  writes the fields of the new `dims` (`fields[k for …]: x + y`, [Reading a field by its
+  name](../data/reading-a-field-by-its-name.md)), and multiply or divide the scales, so `km * km` is in `km·km`
   and needs no converting. The rule is about units with no offset only: 20 °C times 2 m has
   no meaning, so no rule is about that pair, and it does not build. The check is in the
   rule's keys, so the product carries no condition, and `..` copies it like any other

@@ -32,7 +32,8 @@ Size: in ["xs", "sm", "md", "lg", "xl"];
 
 `{ ..Btn, scale: "huge" }` has no value, so a program that writes it does not build. The
 attributes HTML knows are written on the copy as on any element (`type: "submit"` above, or
-`title`, `id`, `disabled`), and `x_attrs` holds those no library knows. `more_classes` are
+`title`, `id`, `disabled`), and those no library knows are entries of `x_attrs`
+(`x_attrs["my-flag"]: "on"`). `more_classes` are
 classes added to the component's own (`more_classes: ["w-full", "mt-4"]`): a copy that wrote
 `class` would replace `btn btn-primary` whole. A component with parts of its own names them
 as fields, as a web component names its slots, and works its `inner` out from them: a

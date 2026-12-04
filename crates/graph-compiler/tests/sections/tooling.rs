@@ -236,16 +236,16 @@ fn names_of_files_and_braces() {
 fn names_of_patterns() {
     agrees("limit: 10;\nn: 12;\nx: match n { limit => 0, m: > 5 => m + limit, _ => 1 };\n");
     agrees("xs: [1, 2, 3];\nys: [x * 2 for x in xs];\nzs: [a + b for a in xs for b in ys];\n");
-    agrees("p: { x: 1, y: 2 };\nks: [k for [k, _] in p];\nvs: [v for [_, v] in p];\n");
+    agrees("p: { x: 1, y: 2 };\nks: [k for [k, _] in p.fields];\nvs: [v for [_, v] in p.fields];\n");
     agrees("pair: [1, 2];\n[one, two]: pair;\nt: one + two;\n");
     agrees("Odd: id;\nv: Int32 | Odd;\nw: match v { Odd => 0, n: Int32 => n };\n");
     // a name said twice in one pattern, or made in two `in` parts of one `for`, is one name
     // with both places (units.graph's `dims[k for [k, x] in … for [k, y] in …]: x + y`)
     agrees("xs: [[1, 1], [1, 2]];\nys: [a for [a, a] in xs];\n");
-    agrees("p: { x: 1 };\nq: { x: 2 };\nc[k for [k, v] in p for [k, w] in q]: v + w;\n");
-    let m = mine("p: { x: 1 };\nq: { x: 2 };\nc[k for [k, v] in p for [k, w] in q]: v + w;\n").unwrap();
+    agrees("p: { x: 1 };\nq: { x: 2 };\nc[k for [k, v] in p.fields for [k, w] in q.fields]: v + w;\n");
+    let m = mine("p: { x: 1 };\nq: { x: 2 };\nc[k for [k, v] in p.fields for [k, w] in q.fields]: v + w;\n").unwrap();
     let (_, _, k) = m.iter().find(|(at, n, _)| *at == (3, 3) && n == "k").expect("the key's `k`");
-    assert_eq!(k.here, [(3, 10), (3, 26)].into(), "{k:?}");
+    assert_eq!(k.here, [(3, 10), (3, 33)].into(), "{k:?}");
 }
 
 #[test]
@@ -254,7 +254,7 @@ fn self_is_a_field_of_every_braces() {
     // the file, in every braces; `^self` the one around; in `{ ..self, … }` the value copied
     agrees("Room: { w: Int32, h: Int32, area: self.w * self.h, inner: { up: ^self.w, me: self } };\nk: Room: { w: 3, h: 4 };\na: k.area;\n");
     agrees("Log: { events: List, before: { ..self, events: self.events[1..] } };\n");
-    agrees("Budget: { limit: Int, self[k: r\".*_cost\"]: Int: <= limit };\n");
+    agrees("Budget: { limit: Int, fields[k: r\".*_cost\"]: Int: <= limit };\n");
 }
 
 /// The book's example ("The program's text as data", "Reading names"): the names of a text
@@ -760,7 +760,7 @@ fn completion_and_symbols() {
          begun_: [d.name for d in (tool_completion: {{ file: file_, text: text_, at: {{ line: 4, col: 7 }} }}).value];\n\
          none_: (tool_completion: {{ file: file_, text: text_, at: {{ line: 4, col: 4 }} }}).value;\n\
          int_: [d.name for d in (tool_completion: {{ file: file_, text: \"x: Int3\", at: {{ line: 1, col: 8 }} }}).value];\n\
-         symbols_: [[y.name, y.tests, [f.name for f in y.fields]] for y in (tool_symbols: {{ file: file_ }}).value];\n\
+         symbols_: [[y.name, y.tests, [f.name for f in y.field_defs]] for y in (tool_symbols: {{ file: file_ }}).value];\n\
          room_: (tool_symbols: {{ file: file_ }}).value[0].place;\n",
         statements(text, "f.graph"),
         library_outline()

@@ -11,7 +11,7 @@
 //!     first: match menu.values { [v, .._] => v, [] => 0 },
 //!     price: match menu.at {
 //!         NotUnique => -2,
-//!         found     => match (get: { from: found, at: item }).value { Missing => -1, c => c },
+//!         found     => found[item] or -1,
 //!     },
 //! };
 //! till.build.visible: true;
@@ -21,7 +21,7 @@
 //! length of `values` and its first member are read off that `Vec`; the list `values` is
 //! never made, since no listed field needs it whole. `at` is a `HashMap` built in one pass
 //! on its first read and kept, or `None` when a key comes with two values (`NotUnique`); a
-//! key given twice with one value is one entry. `get` is one `HashMap::get`.
+//! key given twice with one value is one entry. `found[item] or -1` is one `HashMap::get`.
 
 use core::cell::OnceCell;
 use core::convert::Infallible;

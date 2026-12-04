@@ -213,7 +213,7 @@ fn an_added_field_that_is_read_is_not_warned_about() {
     let w = warnings(&format!("{ROOM}k: Room: {{ depth: 3, w: 1, h: 4 }};\nSize: {{ x: Int32, t: k.depth + x }}; Size.build.visible: true;"));
     assert!(!w.iter().any(|w| w.contains("W-UNUSED")), "{w:?}");
     // read by a walk
-    let w = warnings(&format!("{ROOM}k: Room: {{ depth: 3, w: 1, h: 4 }};\nSize: {{ x: Int32, t: [n for [n, _] in k].len + x }}; Size.build.visible: true;"));
+    let w = warnings(&format!("{ROOM}k: Room: {{ depth: 3, w: 1, h: 4 }};\nSize: {{ x: Int32, t: [n for [n, _] in k.fields].len + x }}; Size.build.visible: true;"));
     assert!(!w.iter().any(|w| w.contains("W-UNUSED")), "{w:?}");
     // held by a struct Rust sees: Rust reads it
     let w = warnings(&format!("{ROOM}Size: {{ x: Int32, r: Room: {{ depth: x, w: 1, h: 4 }} }}; Size.build.visible: true;"));

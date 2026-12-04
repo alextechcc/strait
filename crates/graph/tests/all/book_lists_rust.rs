@@ -206,8 +206,8 @@ mod rates {
             key:   Str,
             words: (split: { text: line, by: " " }).parts,
             rates[w for w in words]: w.len,
-            usd:   match rates { NotUnique => 0, m => match (get: { from: m, at: "usd" }).value { Missing => 0, x => x } },
-            some: match rates { NotUnique => 0, m => match (get: { from: m, at: key }).value { Missing => 0, x => x } },
+            usd:   match rates { NotUnique => 0, m => m["usd"] or 0 },
+            some: match rates { NotUnique => 0, m => m[key] or 0 },
             n:     match rates { NotUnique => 0, m => m.len },
             km:    match rates { NotUnique => 0, m => match ({ km: 2 }: m) { NotUnique => 99, u => u.km } },
             clash: match rates { NotUnique => 0, m => match ({ usd: 9 }: m) { NotUnique => 99, u => u.usd } },
@@ -251,7 +251,7 @@ mod incoming {
             rates[k for [k, v] in incoming]: v,  // a map, or NotUnique
             usd:      match rates {
                 NotUnique => -1,
-                m         => match (get: { from: m, at: "usd" }).value { Missing => 0, x => x },
+                m         => m["usd"] or 0,
             },
         };
         conv.build.visible: true;

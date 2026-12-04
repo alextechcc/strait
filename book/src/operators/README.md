@@ -24,7 +24,7 @@ cannot be written in terms of anything simpler.
 
 A minus sign before a value reads a table too, `operators.neg`, at `{ right: x }`: the one
 value, named for the side of the sign it is written on, as a pair's are `left` and `right` (a
-struct, so that a text is never read as the name of a field, as `x["name"]` is):
+struct, as a pair is, so that the key says which side the value stands on):
 
 ```graph
 x:       5;

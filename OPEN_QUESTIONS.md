@@ -9928,3 +9928,47 @@ Point3: { fields[axis for axis in ["x", "y", "z"]]: F64 };      // fields writte
    entries, and how one with keys like `-2` or a struct is written.
 5. What this leaves of 150's stopgap (walks omit `self`), 155 (NotUnique), 156 (reserved names)
    and 158 (printing as tables).
+
+## 160. How library code that takes any value sees its entries (raised building 159 on branch `entries`, 2026-12-03; recommendation (a) taken for now, for the designer)
+
+**What it is.** Since 159, a walk lists a value's entries and `s.fields` its fields, and a walk
+of a struct that writes no entries does not build. Some library code is written for *any*
+struct and wants everything the value holds: `same` and `equal_by_fields` (comparing two
+values), `ordered_by_fields`, `json_struct` in `notebook.graph` (a value as JSON), a page's plain
+copy of an element. Before 159 they walked `s`, which listed every member. Now they walk
+`s.fields`, which never lists an entry, and they cannot also walk the entries: for a value
+with none that walk does not build, and nothing in the language asks whether a value has
+entries.
+
+```graph
+a: { self[k for [k, v] in [["x", 1]]]: v };
+b: { self[k for [k, v] in [["x", 2]]]: v };
+s: (same: { a, b }).value;   // true today: `same` compares fields, and neither has any
+```
+
+**What other languages do.** Rust's `#[derive(PartialEq)]` compares every field, a `HashMap`
+field included, because the map is a field; a type with an `Index` of its own compares only
+what its own `PartialEq` says. Python's dataclass `__eq__` compares fields; a `dict` subclass
+compares its items. JavaScript's structural comparisons (`node:assert.deepStrictEqual`) walk
+own properties and, separately, a `Map`'s entries, telling the two apart by the kind.
+
+**Options.**
+- (a) Library code over any struct compares and writes fields only; a kind whose entries matter
+  says how its values compare with a rule of `operators.eq`, as any kind may (146). Nothing new;
+  two maps with different entries compare equal under `same` until such a rule is written.
+- (b) A walk of a struct that writes no entries gives `[]`, not an error. Generic code walks
+  both. This takes back point 3 of 159 ("a value with no entries does not build when walked")
+  and its help, which catches `for [k, v] in point` written for fields.
+- (c) A test in the language for "writes entries" (`x is Keyed`, a set the prelude writes): it
+  cannot be written today, since only the core sees which members are entries, so it would be
+  a second core-provided member beside `fields`.
+- (d) Values with entries compare by their entries in the core (as the evaluator's own
+  `known_same` already does when it asks whether a walk gave one key two values).
+
+**Consequences.** (a) is silent for maps compared by `same`; (b) loses an error that catches a
+common slip; (c) widens the one exception CLAUDE.md made for `fields`; (d) is magic the
+language does not state.
+
+**Recommendation.** (a) for now, the conservative one: nothing is added, and the gap is written
+down (book, "Built, with limits"). Revisit with phase 2, when lists are rebuilt on entries and
+`same` must compare a list's entries anyway: (b) or (c) then has a second user.

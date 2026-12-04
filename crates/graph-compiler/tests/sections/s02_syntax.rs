@@ -404,7 +404,7 @@ alike: (same: { a: row, b: { title: "Home", "data-row": "4" } }).value;
     shows(src, "row", r#"{ "data-row": "4", title: "Home" }"#);
     // a file's statement, and a walk over the names
     shows("\"top-level\": 3;\nn: 1;", "n", "1");
-    shows(r#"names: [k for [k, _] in { "a-b": 1, c: 2 }];"#, "names", r#"["a-b", "c"]"#);
+    shows(r#"names: [k for [k, _] in { "a-b": 1, c: 2 }.fields];"#, "names", r#"["a-b", "c"]"#);
     // `-` outside quotes is subtraction
     shows("data: 5;\nrow: 2;\nd: data-row;", "d", "3");
 }

@@ -960,7 +960,7 @@ impl Ev {
             V::Struct(_) | V::Map(_) => err(
                 "E-NOT-LIST",
                 span,
-                "`in` takes a list, and this is a struct: the set of its names is `in [k for [k, _] in s]`",
+                "`in` takes a list, and this is a struct: the set of its keys is `in [k for [k, _] in s]`, of its field names `in [k for [k, _] in s.fields]`",
             ),
             _ => unsupported(
                 span,

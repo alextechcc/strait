@@ -26,7 +26,7 @@ const PICK: &str = r#"
         flat[n for n in in ["x", "z"]]: p[n],
         prices: Prices,
         item: Str,
-        price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
+        price: prices[item] or -1,
     };
 "#;
 
@@ -42,7 +42,7 @@ mod pick {
             flat[n for n in in ["x", "z"]]: p[n],
             prices: Prices,
             item: Str,
-            price: match (get: { from: prices, at: item }).value { Missing => -1, c => c },
+            price: prices[item] or -1,
         };
         pick.build.visible: true;
     }
@@ -90,28 +90,27 @@ fn the_evaluator_and_rust_agree() {
     assert!(K::new("q".into()).is_err());
 }
 
-/// A struct whose names are numbers (book: "a struct whose names are numbers (`{ i: n for
-/// [i, n] in pairs }`) is read by them the same way"): shown, walked, read by `s[k]` and by
-/// `get`, in the evaluator and in Rust alike.
+/// A value whose entries are at numbers (`words[i for [i, w] in pairs]: w`): shown, walked,
+/// read by `s[k]` and by `s[k] or d`, in the evaluator and in Rust alike.
 const NUMBERED: &str = r#"
     words[i for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]]]: w;
-    say: { k: 0 | 1 | 2, word: words[k], got: (get: { from: words, at: k }).value, all: words };
+    say: { k: 0 | 1 | 2, word: words[k], got: words[k] or Missing, all: words };
 "#;
 
 mod numbered {
     graph::graph! {
         words[i for [i, w] in [[0, "zero"], [1, "one"], [2, "two"]]]: w;
-        say: { k: 0 | 1 | 2, word: words[k], got: (get: { from: words, at: k }).value, all: words };
+        say: { k: 0 | 1 | 2, word: words[k], got: words[k] or Missing, all: words };
         say.build.visible: true;
     }
 }
 
 #[test]
 fn a_struct_whose_names_are_numbers_is_read_by_them() {
-    shows(NUMBERED, "words", "{ 0: \"zero\", 1: \"one\", 2: \"two\" }");
+    shows(NUMBERED, "words", "{ self[0]: \"zero\", self[1]: \"one\", self[2]: \"two\" }");
     shows(&format!("{NUMBERED} v: words[1];"), "v", "\"one\"");
-    shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 2 }}).value;"), "v", "\"two\"");
-    shows(&format!("{NUMBERED} v: (get: {{ from: words, at: 7 }}).value;"), "v", "Missing");
+    shows(&format!("{NUMBERED} v: words[2] or Missing;"), "v", "\"two\"");
+    shows(&format!("{NUMBERED} v: words[7] or Missing;"), "v", "Missing");
     shows(&format!("{NUMBERED} v: [k for [k, _] in words];"), "v", "[0, 1, 2]");
     use numbered::*;
     for k in 0..3 {

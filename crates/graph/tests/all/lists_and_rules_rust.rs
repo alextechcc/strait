@@ -66,7 +66,7 @@ fn parts_of_a_list_with_no_end() {
 mod rules {
     graph::graph! {
         Prices[k: Str]: Int32;
-        inv: { prices: Prices, at: Str, found: match (get: { from: prices, at }).value { Missing => -1, v => v } };
+        inv: { prices: Prices, at: Str, found: prices[at] or -1 };
         inv.build.visible: true;
         Deep[k: Str]: (Int: > 5) | Deep;
         bigger: Deep: { a: 6, b: 7 };

@@ -46,8 +46,10 @@ it, laid out for reading, the way the notebook's hover card prints a value:
 - A struct breaks one field a line. Anything nested, and a list, stays on one line when it fits
   80 characters, and otherwise breaks the same way.
 - Inside each struct the given fields come first, then the computed ones, each group in the
-  order a `for` walks (names that are numbers first, then alphabetical). Fields have no order of
-  their own, so this is the same struct.
+  order a walk of its `fields` gives (names that are numbers first, then alphabetical). Fields
+  have no order of their own, so this is the same struct. A value's entries come after its
+  fields, each written `self[key]: value`, in key order: `{ owner: "Ann", self["fig"]: 1,
+  self["pear"]: 2 }`.
 - A list of plain values (numbers, texts, Bools, tags) fills each line, in columns as wide as
   its widest member.
 - A float keeps its suffix: `98.03f64` is a float, `98.03` an exact number.

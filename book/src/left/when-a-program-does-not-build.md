@@ -117,6 +117,31 @@ mean `width`?``), or with what the same idea is called here when the word is ano
 language's: `xs.length` is `xs.len`, `null` is a set with the id `None` in it, `if` is a
 `match`, and `a = 3` is `a: 3`.
 
+Brackets read a value's entries, and `.` its fields; the two never meet ([Members at a
+key](../data/members-at-a-key.md)). Brackets or a walk over a value that has no entries is told
+with `E-NO-ENTRIES`, and the help names the field read or the walk that was likely meant:
+
+```text
+error[E-NO-ENTRIES]: brackets read a value's entries, and this struct has none
+ --> shapes.graph:2:4
+  |
+2 | a: point["x"];
+  |    ^^^^^^^^^^
+  = because: a struct has only the entries it writes, with `name[k …]: v` or `self[…]: v`; its fields are not entries
+  = help: read the field with `.`: `point.x`
+```
+
+A walk of such a struct, `[k for [k, _] in point]`, is told ``error[E-NO-ENTRIES]: `for` walks
+a value's entries, and this struct has none``, with ``help: walk its fields with `.fields`:
+`for [k, v] in s.fields` ``; a list read at a text, `xs["len"]`, ``error[E-NO-ENTRIES]: a
+list's entries are at its positions, and `"len"` is no position``, with ``help: read the field
+with `.`: `xs.len` ``. A walk of a rule over a set of keys, `[k for [k, _] in double]` with
+`double[n: Int]: n * 2`, is ``error[E-WALK]: `for` walks a value's entries, and a rule over a
+set of keys lists none of them``: walk a list of the keys wanted, and read each. And `fields`
+in braces written as anything but entries is ``error[E-FIELDS]: `fields` in braces says what
+the braces' fields are, as entries keyed by their names``, with ``help: write `fields[k: S]:
+T` for a rule over field names, or `fields[k for …]: v` for fields written by a walk``.
+
 ## Warnings
 
 A warning does not stop a program building: it points at something that is most likely a
@@ -164,7 +189,7 @@ warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
 ```
 
 What counts as read is what the program reads, as the compiler works it out: a name used, a
-field read with `.`, by its name inside braces, by a pattern, by a walk (`for [k, v] in s`),
+field read with `.`, by its name inside braces, by a pattern, by a walk (`for [k, v] in s.fields`),
 by a test against a struct set, and whatever a name Rust sees holds (Rust reads it). Nothing
 is decided from how a name is spelt. It is measured in a program that Rust sees something of,
 from what it sees. Not measured, and so never warned about: a file Rust sees nothing of (a
