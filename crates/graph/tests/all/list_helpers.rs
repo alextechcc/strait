@@ -30,11 +30,11 @@ fn pairs_are_neighbours() {
 #[test]
 fn zip_stops_at_the_shorter() {
     shows(
-        "v: (zip: { left: [1, 2, 3], right: [\"a\", \"b\"] }).value;",
+        "v: zip[{ left: [1, 2, 3], right: [\"a\", \"b\"] }];",
         "v",
         "[[1, \"a\"], [2, \"b\"]]",
     );
-    shows("v: (zip: { left: [], right: [1] }).value;", "v", "[]");
+    shows("v: zip[{ left: [], right: [1] }];", "v", "[]");
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn enumerated_and_pairs_run_on_lists_from_rust() {
 mod zipped {
     graph::graph! {
         z: { xs: [Int32; _], ys: [Int32; _],
-             sums: [x + y for [x, y] in (zip: { left: xs, right: ys }).value] };
+             sums: [x + y for [x, y] in zip[{ left: xs, right: ys }]] };
         z.build.visible: true;
     }
 }

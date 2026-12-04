@@ -7,8 +7,9 @@
 //!
 //! - read from outside, `p.self` (`owner_member`, asked where a struct says nothing of the
 //!   field itself, and met with what it says where it does);
-//! - walked: `[k for [k, _] in p]` lists it (`walked_fields`), and so does a walk of a set
-//!   (`[k for [k, _] in {}]` is `["self"]`: what every struct has);
+//! - not walked when every struct has it: `[k for [k, _] in p]` lists a struct's members
+//!   beyond what `{}` has (`walked_fields`; OPEN_QUESTIONS 150, revised), while a member only some
+//!   structs have is walked (a walk of `{}` itself lists nothing);
 //! - a name in the braces of every struct the set holds, whichever struct that is: a member
 //!   given to every struct (`every`) is a name in any braces, and `^self` is the struct one
 //!   out (`Ev::meaning`).
@@ -219,11 +220,16 @@ impl Ev {
         Ok(out)
     }
 
-    /// The names a walk of `sv` gives: its fields, and the members such statements give it.
+    /// The names a walk of `sv` gives: its fields, and the members such statements give it,
+    /// but what every struct has (`{}`, the set of all structs: `self`), which a walk leaves out
+    /// (OPEN_QUESTIONS 150, revised by the designer 2026-12-03: "omit it for now").
     pub(crate) fn walked_fields(&mut self, sv: &Rc<StructV>, span: Span) -> R<std::collections::BTreeSet<String>> {
         let mut fs = sv.fields();
         if !self.owners.rules.is_empty() {
             fs.extend(self.owner_names(sv, span)?);
+        }
+        if !self.owners.every.is_empty() {
+            fs.retain(|f| !self.owners.every.contains(f));
         }
         Ok(fs)
     }

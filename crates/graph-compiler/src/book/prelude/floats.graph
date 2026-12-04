@@ -70,13 +70,13 @@ float_repr: { float: F64 | F32, value: match float {
 /// ```
 /// (-2.5f64).abs
 /// ```
-float_abs:   { float: F64 | F32, value: (float_of: { like: float, holds: (ieee_abs: { holds: float.holds }).value }).value };
+float_abs:   { float: F64 | F32, value: float_of[{ like: float, holds: ieee_abs[float.holds] }] };
 /// A float's `floor`: the greatest whole float not above it (Rust's `floor`).
-float_floor: { float: F64 | F32, value: (float_of: { like: float, holds: (ieee_whole: { holds: float.holds, way: "floor" }).value }).value };
+float_floor: { float: F64 | F32, value: float_of[{ like: float, holds: ieee_whole[{ holds: float.holds, way: "floor" }] }] };
 /// A float's `ceil`: the least whole float not below it.
-float_ceil:  { float: F64 | F32, value: (float_of: { like: float, holds: (ieee_whole: { holds: float.holds, way: "ceil" }).value }).value };
+float_ceil:  { float: F64 | F32, value: float_of[{ like: float, holds: ieee_whole[{ holds: float.holds, way: "ceil" }] }] };
 /// A float's `round`: the nearest whole float, a half away from 0 (Rust's `round`).
-float_round: { float: F64 | F32, value: (float_of: { like: float, holds: (ieee_whole: { holds: float.holds, way: "round" }).value }).value };
+float_round: { float: F64 | F32, value: float_of[{ like: float, holds: ieee_whole[{ holds: float.holds, way: "round" }] }] };
 /// A float's `zero`: what a sum of floats starts from, `-0` of its kind (`-(0f64)` or
 /// `-(0f32)`): IEEE's `-0 + x` is `x` for every float, `-0` included, where `0 + -0` is `0`.
 /// So `[F64; _]`'s empty list sums to `-(0f64)`, as Rust's `iter().sum::<f64>()` does.
@@ -92,12 +92,12 @@ float_f64:   { float: F64 | F32, value: F64: { holds: float.holds } };
 /// ```
 /// 0.1f64.f32
 /// ```
-float_f32:   { float: F64 | F32, value: F32: { holds: (ieee_narrow: { holds: float.holds, to: binary32 }).value } };
+float_f32:   { float: F64 | F32, value: F32: { holds: ieee_narrow[{ holds: float.holds, to: binary32 }] } };
 // A float of the kind of `like` that holds `holds`.
-float_of: { like: F64 | F32, holds: _, value: match like {
-    _: F64 => F64: { holds },
-    _      => F32: { holds },
-} };
+float_of[{ like: F64 | F32, holds: h }]: match like {
+    _: F64 => F64: { holds: h },
+    _      => F32: { holds: h },
+};
 // The Rust form of each: what a value of it is kept as (section 12). Each is exactly the set
 // of Rust's float of that name, and its operations above give what Rust's give, so the
 // evaluator keeps these values as Rust's floats too.
@@ -119,49 +119,46 @@ f32: { ..Literal, suffix: "f32", value: number.f32 };
 /// The answer of a float's `op` (`"add"`, `"sub"`, `"mul"`, `"div"` or `"rem"`) for `left`
 /// and `right`: IEEE 754's (`ieee`), once an exact number has become the nearest value of the
 /// float's kind (two roundings, as Rust's `x * 0.2`) and an `F32` beside an `F64` an `F64`.
-float_answer: { left: _, right: _, op: Str, value: match [left, right] {
+float_answer[{ left, right, op: Str }]: match [left, right] {
     [x: F64, y: F64]    => F64: { holds: (ieee: { op, a: x.holds, b: y.holds, to: binary64 }).value },
     [x: F32, y: F32]    => F32: { holds: (ieee: { op, a: x.holds, b: y.holds, to: binary32 }).value },
-    [x: F64, y: F32]    => (float_answer: { left: x, right: y.f64, op }).value,
-    [x: F32, y: F64]    => (float_answer: { left: x.f64, right: y, op }).value,
-    [x: F64, n: Number] => (float_answer: { left: x, right: n.f64, op }).value,
-    [n: Number, y: F64] => (float_answer: { left: n.f64, right: y, op }).value,
-    [x: F32, n: Number] => (float_answer: { left: x, right: n.f32, op }).value,
-    [n: Number, y: F32] => (float_answer: { left: n.f32, right: y, op }).value,
+    [x: F64, y: F32]    => float_answer[{ left: x, right: y.f64, op }],
+    [x: F32, y: F64]    => float_answer[{ left: x.f64, right: y, op }],
+    [x: F64, n: Number] => float_answer[{ left: x, right: n.f64, op }],
+    [n: Number, y: F64] => float_answer[{ left: n.f64, right: y, op }],
+    [x: F32, n: Number] => float_answer[{ left: x, right: n.f32, op }],
+    [n: Number, y: F32] => float_answer[{ left: n.f32, right: y, op }],
     _                   => never,
-} };
+};
 
 // `==` and the order of a float with a float or a number: exact (nothing is rounded), with
-// IEEE's rules for the values that are not numbers.
-float_compared: { left: _, right: _,
-    pair: match [left, right] {
-        [a: F64 | F32, b: F64 | F32] => [a.holds, b.holds],
-        [a: F64 | F32, n: Number]    => [a.holds, n],
-        [n: Number, b: F64 | F32]    => [n, b.holds],
-        _                            => never,
-    },
-    eq:  (ieee_eq: { a: pair[0], b: pair[1] }).value,
-    cmp: (ieee_cmp: { a: pair[0], b: pair[1] }).value,
+// IEEE's rules for the values that are not numbers. The member is what the two sides hold, as
+// IEEE compares them.
+float_compared[{ left, right }]: match [left, right] {
+    [a: F64 | F32, b: F64 | F32] => [a.holds, b.holds],
+    [a: F64 | F32, n: Number]    => [a.holds, n],
+    [n: Number, b: F64 | F32]    => [n, b.holds],
+    _                            => never,
 };
 
 // IEEE 754's operations on what a float holds (a number of the format, or one of the four
 // values that are not numbers), for the format `to`.
 /// IEEE 754's `op` (`"add"`, `"sub"`, `"mul"`, `"div"`, `"rem"`) of what two floats hold.
 ieee: { op: Str, a: _, b: _, to: BinaryFloats, value: match op {
-    "add" => (ieee_add: { a, b, to }).value,
-    "sub" => (ieee_add: { a, b: (ieee_neg: { holds: ^b }).value, to }).value,
-    "mul" => (ieee_mul: { a, b, to }).value,
-    "div" => (ieee_div: { a, b, to }).value,
-    "rem" => (ieee_rem: { a, b }).value,
+    "add" => ieee_add[{ a, b, to }],
+    "sub" => ieee_add[{ a, b: (ieee_neg: { holds: ^b }).value, to }],
+    "mul" => ieee_mul[{ a, b, to }],
+    "div" => ieee_div[{ a, b, to }],
+    "rem" => ieee_rem[{ a, b }],
     _     => never,
 } };
 /// The sum: the exact sum put to its nearest member; NaN with anything is NaN, the two
 /// infinities together NaN, an infinity with a number that infinity, -0 + -0 is -0.
 ///
 /// ```
-/// (ieee_add: { a: 0.5, b: Infinity, to: binary64 }).value
+/// ieee_add[{ a: 0.5, b: Infinity, to: binary64 }]
 /// ```
-ieee_add: { a: _, b: _, to: BinaryFloats, value: match [a, b] {
+ieee_add[{ a, b, to: BinaryFloats }]: match [a, b] {
     [NotANumber, _]           => NotANumber,
     [_, NotANumber]           => NotANumber,
     [Infinity, MinusInfinity] => NotANumber,
@@ -173,51 +170,49 @@ ieee_add: { a: _, b: _, to: BinaryFloats, value: match [a, b] {
     [MinusZero, MinusZero]    => MinusZero,
     [MinusZero, y]            => y,
     [x, MinusZero]            => x,
-    [x, y]                    => (nearest: { number: x + y, to }).value,
-} };
+    [x, y]                    => nearest[{ number: x + y, to }],
+};
 /// The product: the exact product put to its nearest member, with the sign of the two
 /// signs together; an infinity times a zero is NaN.
-ieee_mul: { a: _, b: _, to: BinaryFloats,
-    negative: (ieee_negative: { holds: a }).value != (ieee_negative: { holds: b }).value,
-    value: match [a, b] {
+ieee_mul[{ a, b, to: BinaryFloats }]: match ieee_negative[a] != ieee_negative[b] {
+    negative => match [a, b] {
         [NotANumber, _]                           => NotANumber,
         [_, NotANumber]                           => NotANumber,
         [Infinity | MinusInfinity, 0 | MinusZero] => NotANumber,
         [0 | MinusZero, Infinity | MinusInfinity] => NotANumber,
-        [Infinity | MinusInfinity, _]             => (ieee_signed: { negative, size: Infinity }).value,
-        [_, Infinity | MinusInfinity]             => (ieee_signed: { negative, size: Infinity }).value,
-        [0 | MinusZero, _]                        => (ieee_signed: { negative, size: 0 }).value,
-        [_, 0 | MinusZero]                        => (ieee_signed: { negative, size: 0 }).value,
-        [x, y]                                    => (nearest: { number: x * y, to }).value,
+        [Infinity | MinusInfinity, _]             => ieee_signed[{ negative, size: Infinity }],
+        [_, Infinity | MinusInfinity]             => ieee_signed[{ negative, size: Infinity }],
+        [0 | MinusZero, _]                        => ieee_signed[{ negative, size: 0 }],
+        [_, 0 | MinusZero]                        => ieee_signed[{ negative, size: 0 }],
+        [x, y]                                    => nearest[{ number: x * y, to }],
     },
 };
 /// The quotient: the exact quotient put to its nearest member; a number over a zero is an
 /// infinity, zero over zero and an infinity over an infinity NaN.
-ieee_div: { a: _, b: _, to: BinaryFloats,
-    negative: (ieee_negative: { holds: a }).value != (ieee_negative: { holds: b }).value,
-    value: match [a, b] {
+ieee_div[{ a, b, to: BinaryFloats }]: match ieee_negative[a] != ieee_negative[b] {
+    negative => match [a, b] {
         [NotANumber, _]                                       => NotANumber,
         [_, NotANumber]                                       => NotANumber,
         [Infinity | MinusInfinity, Infinity | MinusInfinity] => NotANumber,
         [0 | MinusZero, 0 | MinusZero]                       => NotANumber,
-        [Infinity | MinusInfinity, _]                         => (ieee_signed: { negative, size: Infinity }).value,
-        [_, Infinity | MinusInfinity]                         => (ieee_signed: { negative, size: 0 }).value,
-        [_, 0 | MinusZero]                                    => (ieee_signed: { negative, size: Infinity }).value,
-        [0 | MinusZero, _]                                    => (ieee_signed: { negative, size: 0 }).value,
-        [x, y]                                                => (nearest: { number: x / y, to }).value,
+        [Infinity | MinusInfinity, _]                         => ieee_signed[{ negative, size: Infinity }],
+        [_, Infinity | MinusInfinity]                         => ieee_signed[{ negative, size: 0 }],
+        [_, 0 | MinusZero]                                    => ieee_signed[{ negative, size: Infinity }],
+        [0 | MinusZero, _]                                    => ieee_signed[{ negative, size: 0 }],
+        [x, y]                                                => nearest[{ number: x / y, to }],
     },
 };
 /// What is left of `a` after taking whole `b`s away, toward zero, as Rust's `%` on floats
 /// (C's `fmod`): always exact, with the sign of `a`.
-ieee_rem: { a: _, b: _, value: match [a, b] {
+ieee_rem[{ a, b }]: match [a, b] {
     [NotANumber, _]                => NotANumber,
     [_, NotANumber]                => NotANumber,
     [Infinity | MinusInfinity, _]  => NotANumber,
     [_, 0 | MinusZero]             => NotANumber,
     [x, Infinity | MinusInfinity]  => x,
     [MinusZero, _]                 => MinusZero,
-    [x, y]                         => (ieee_signed: { negative: x < 0, size: (x % y).abs }).value,
-} };
+    [x, y]                         => ieee_signed[{ negative: x < 0, size: (x % y).abs }],
+};
 /// The value with the other sign.
 ieee_neg: { holds: _, value: match holds {
     NotANumber    => NotANumber,
@@ -228,47 +223,47 @@ ieee_neg: { holds: _, value: match holds {
     x             => 0 - x,
 } };
 /// The value without its sign.
-ieee_abs: { holds: _, value: match holds {
+ieee_abs[h: _]: match h {
     MinusZero     => 0,
     MinusInfinity => Infinity,
     x: Number     => x.abs,
     other         => other,
-} };
+};
 /// Whether IEEE writes the value with a minus sign.
-ieee_negative: { holds: _, value: match holds {
+ieee_negative[h: _]: match h {
     MinusZero     => true,
     MinusInfinity => true,
     x: Number     => x < 0,
     _             => false,
-} };
+};
 /// `size` (a number from 0 up, or `Infinity`) with a minus sign when `negative`.
-ieee_signed: { negative: Bool, size: _, value: match [negative, size] {
+ieee_signed[{ negative: Bool, size }]: match [negative, size] {
     [false, s]        => s,
     [true, Infinity]  => MinusInfinity,
     [true, 0]         => MinusZero,
     [true, s]         => 0 - s,
-} };
+};
 /// The whole number `way` takes of a float's value (Rust's `floor`, `ceil`, `round`); a
 /// number below 0 that becomes 0 becomes -0, and the others are themselves.
-ieee_whole: { holds: _, way: "floor" | "ceil" | "round", value: match holds {
-    x: Number => (ieee_signed: { negative: x < 0, size: (whole_of: { x, way }).value.abs }).value,
+ieee_whole[{ holds: h, way: "floor" | "ceil" | "round" }]: match h {
+    x: Number => ieee_signed[{ negative: x < 0, size: whole_of[{ x, way }].abs }],
     other     => other,
-} };
-whole_of: { x: Number, way: Str, value: match way {
+};
+whole_of[{ x: Number, way: Str }]: match way {
     "floor" => x.floor,
     "ceil"  => x.ceil,
     _       => x.round,
-} };
+};
 /// The value of a wider format put to the format `to`: its nearest member there.
-ieee_narrow: { holds: _, to: BinaryFloats, value: match holds {
-    x: Number => (nearest: { number: x, to }).value,
+ieee_narrow[{ holds: h, to: BinaryFloats }]: match h {
+    x: Number => nearest[{ number: x, to }],
     other     => other,
-} };
+};
 // A value as `==` and the order see it: -0 is 0.
-ieee_compared: { holds: _, value: match holds { MinusZero => 0, x => x } };
+ieee_compared[h: _]: match h { MinusZero => 0, x => x };
 /// IEEE's `==`: NaN equals nothing, itself included; -0 equals 0; numbers are compared
 /// exactly.
-ieee_eq: { a: _, b: _, value: match [(ieee_compared: { holds: a }).value, (ieee_compared: { holds: b }).value] {
+ieee_eq: { a: _, b: _, value: match [ieee_compared[a], ieee_compared[b]] {
     [NotANumber, _]                => false,
     [_, NotANumber]                => false,
     [Infinity, Infinity]           => true,
@@ -277,7 +272,7 @@ ieee_eq: { a: _, b: _, value: match [(ieee_compared: { holds: a }).value, (ieee_
     _                              => false,
 } };
 /// IEEE's order: `Unordered` with NaN, the infinities at the ends, numbers exactly.
-ieee_cmp: { a: _, b: _, value: match [(ieee_compared: { holds: a }).value, (ieee_compared: { holds: b }).value] {
+ieee_cmp: { a: _, b: _, value: match [ieee_compared[a], ieee_compared[b]] {
     [NotANumber, _]                => Unordered,
     [_, NotANumber]                => Unordered,
     [Infinity, Infinity]           => Same,
@@ -286,7 +281,7 @@ ieee_cmp: { a: _, b: _, value: match [(ieee_compared: { holds: a }).value, (ieee
     [_, Infinity]                  => Less,
     [MinusInfinity, _]             => Less,
     [_, MinusInfinity]             => Greater,
-    [x, y]                         => (order: { a: x, b: y }).value,
+    [x, y]                         => order[{ a: x, b: y }],
 } };
 
 /// A float's `display`: the shortest decimal that reads back as the value (Rust's `{}`).
@@ -301,8 +296,8 @@ float_display_text: { holds: _, to: BinaryFloats, text: match holds {
     MinusZero     => "-0",
     0             => "0",
     x: Number     => match x < 0 {
-        true  => (join: { parts: ["-", (shortest: { number: 0 - x, to }).text], by: "" }).text,
-        false => (shortest: { number: x, to }).text,
+        true  => (join: { parts: ["-", shortest[{ number: 0 - x, to }]], by: "" }).text,
+        false => shortest[{ number: x, to }],
     },
 } };
 // A float's `repr`: `0.1f64`, `-(0f64)`, and the values that are not numbers spelt out.
@@ -316,58 +311,59 @@ float_repr_text: { holds: _, to: BinaryFloats, kind: Str, suffix: Str, text: mat
 // significant digits `d` for which one of the two `d`-digit decimals around `number` has
 // `number` as its nearest member, and of two such, the nearer (the one further from 0 if
 // both are as near, as Rust).
-shortest: { number: Number, to: BinaryFloats,
-    e10:    (floor_log: { number, base: 10 }).value,
-    near:   (reads_as: { number, to }).value,
-    d:      (shortest_digits: { number, near, e10, lo: 1, hi: to.shown }).value,
-    choice: (shortest_at: { number, near, e10, d }).choice,
-    text:   (decimal_text: { digits: choice, at: e10 - d + 1 }).text,
+shortest[{ number: Number, to: BinaryFloats }]: match ({
+    e10:    floor_log[{ number, base: 10 }],
+    near:   reads_as[{ number, to }],
+    d:      shortest_digits[{ number, near, e10, lo: 1, hi: to.shown }],
+    choice: shortest_at[{ number, near, e10, d }].choice,
+}) {
+    { e10, d, choice } => decimal_text[{ digits: choice, at: e10 - d + 1 }],
 };
 // The numbers whose nearest member of `to` is `number` (a member above 0): those from
 // `below` to `above`, the ends among them when `closed`. Each end is halfway to the
 // member next to `number`, and a number halfway goes to the member with the even
 // significand (`nearest`). The member below a power of two is nearer than the one above,
 // but at the least exponent.
-reads_as: { number: Number, to: BinaryFloats,
-    e:     (floor_log: { number: ^number, base: 2 }).value,
+reads_as[{ number: Number, to: BinaryFloats }]: match ({
+    e:     floor_log[{ number: ^number, base: 2 }],
     at:    match e - to.digits + 1 < to.lowest {
         true  => to.lowest,
         false => e - to.digits + 1,
     },
-    unit:  (power: { base: 2, n: at }).value,
+    unit:  power[{ base: 2, n: at }],
     whole: number / unit,
     down:  match whole * 2 == to.most and at > to.lowest {
         true  => unit / 2,
         false => unit,
     },
-    value: { below: number - down / 2, above: number + unit / 2, closed: whole % 2 == 0 },
+}) {
+    { unit, whole, down } => { below: number - down / 2, above: number + unit / 2, closed: whole % 2 == 0 },
 };
-// whether `y` has `number` as its nearest member, `near` being `number`'s `reads_as`
-reads_back_as: { y: Number, near: { below: Number, above: Number, closed: Bool },
-    value: match near.closed {
-        true  => y >= near.below and y <= near.above,
-        false => y > near.below and y < near.above,
-    },
+// whether `y` has `number` as its nearest member, `near` being `number`'s `reads_as` (`{ below,
+// above, closed }`)
+reads_back_as[{ y: Number, near }]: match near.closed {
+    true  => y >= near.below and y <= near.above,
+    false => y > near.below and y < near.above,
 };
 // the fewest digits from `lo` to `hi` (which is enough) that read back
-shortest_digits: { number: Number, near: _, e10: Int, lo: Nat, hi: Nat,
-    mid: (lo + hi - (lo + hi) % 2) / 2,
-    value: match lo == hi {
+shortest_digits[{ number: Number, near, e10: Int, lo: Nat, hi: Nat }]: match (lo + hi - (lo + hi) % 2) / 2 {
+    mid => match lo == hi {
         true  => lo,
-        false => match (shortest_at: { number, near, e10, d: mid }).reads_back {
-            true  => (shortest_digits: { number, near, e10, lo, hi: ^mid }).value,
-            false => (shortest_digits: { number, near, e10, lo: ^mid + 1, hi }).value,
+        false => match shortest_at[{ number, near, e10, d: mid }].reads_back {
+            true  => shortest_digits[{ number, near, e10, lo, hi: mid }],
+            false => shortest_digits[{ number, near, e10, lo: mid + 1, hi }],
         },
     },
 };
-// the two `d`-digit decimals around `number`, `below` and `below + 1` units of 10^(e10 - d + 1)
-shortest_at: { number: Number, near: _, e10: Int, d: Nat,
-    unit:    (power: { base: 10, n: e10 - d + 1 }).value,
+// the two `d`-digit decimals around `number`, `below` and `below + 1` units of 10^(e10 - d + 1):
+// whether one of them reads back as `number` (`reads_back`), and the one chosen (`choice`)
+shortest_at[{ number: Number, near, e10: Int, d: Nat }]: match ({
+    unit:    power[{ base: 10, n: e10 - d + 1 }],
     below:   (number / unit).floor,
-    low:     (reads_back_as: { y: below * unit, near }).value,
-    high:    (reads_back_as: { y: (below + 1) * unit, near }).value,
-    reads_back: low or high,
-    choice:  match [low, high] {
+    low:     reads_back_as[{ y: below * unit, near }],
+    high:    reads_back_as[{ y: (below + 1) * unit, near }],
+}) {
+    { unit, below, low, high } => { reads_back: low or high, choice: match [low, high] {
         [true, false] => below,
         [false, true] => below + 1,
         _             => match number - below * unit < (below + 1) * unit - number {
@@ -378,18 +374,18 @@ shortest_at: { number: Number, near: _, e10: Int, d: Nat,
                 false => below + 1,
             },
         },
-    },
+    } },
 };
 // The text of the number `digits` · 10^`at` (`digits` whole, above 0), as Rust's `{}`
 // writes it: no exponent, no trailing zeros after the point.
-decimal_text: { digits: Nat, at: Int, text: match [digits % 10, at < 0] {
-    [0, true] => (decimal_text: { digits: ^digits / 10, at: ^at + 1 }).text,
-    _         => (decimal_place: { s: f"{digits}", at }).text,
-} };
-decimal_place: { s: Str, at: Int, text: match at >= 0 {
+decimal_text[{ digits: Nat, at: Int }]: match [digits % 10, at < 0] {
+    [0, true] => decimal_text[{ digits: ^digits / 10, at: ^at + 1 }],
+    _         => decimal_place[{ s: f"{digits}", at }],
+};
+decimal_place[{ s: Str, at: Int }]: match at >= 0 {
     true  => (join: { parts: [s, ..["0"; at]], by: "" }).text,
     false => match s.len + at > 0 {
         true  => (join: { parts: [..s.chars[..s.len + at], ".", ..s.chars[s.len + at..]], by: "" }).text,
         false => (join: { parts: ["0.", ..["0"; 0 - at - s.len], s], by: "" }).text,
     },
-} };
+};

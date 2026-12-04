@@ -188,6 +188,7 @@ impl Ev {
         let Some((key, keep)) = made else {
             return Ok(sv);
         };
+        sv.has_key.set(true);
         // (looked up once: a key is as long as what the struct was given)
         let found = match self.twins.get(&key) {
             Some(held) => {
@@ -233,6 +234,30 @@ impl Ev {
         prune_dead(&mut self.twins, Held::alive, &mut mark);
         self.cache_marks[3] = mark;
         Ok(sv)
+    }
+
+    /// The struct `sv` is when it is one value, a key of a rule (`rules.rs`): the one made
+    /// before with the same key, or `sv` itself when it has a key. `None` for a struct that has
+    /// none (a set of many structs, a field given later).
+    pub(crate) fn struct_as_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<Rc<StructV>> {
+        if sv.keyless.get() {
+            return None;
+        }
+        let t = self.twin(sv.clone(), span).ok()?;
+        if !Rc::ptr_eq(&t, sv) || t.has_key.get() {
+            return Some(t);
+        }
+        if t.keyless.get() {
+            return None;
+        }
+        // (keyed only now and then, `twin_counts`: whether it has a key at all)
+        self.vol_push();
+        let made = self.struct_key(sv, span);
+        self.vol_pop_alone();
+        made.map(|_| {
+            sv.has_key.set(true);
+            sv.clone()
+        })
     }
 
     /// The definition whose keys `twin_counts` counts for `sv` (its first literal), when its

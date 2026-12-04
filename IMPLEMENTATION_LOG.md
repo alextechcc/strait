@@ -9955,6 +9955,114 @@ not run again after the merge.
   page no longer watches each handler's `id` (the output's line
   `Changed: { …, field: "id", watched: false, … }` is gone), so fewer `Changed`s take places
   before each `Submit`. The new keys are right; the file is regenerated.
+## 2026-12-03 — No `.value`, stage 1: the prelude's computations as rules and members (branch `no-value`; OPEN_QUESTIONS 139, 150 (c), 156, 157)
+
+**What was done.** Every computation of the prelude that is written in the language and that
+nothing in Rust names is a rule read at its inputs, or a member of its owner (question 156 has
+the table, old form and new): the exact arithmetic (`power`, `floor_log`, `valuation`,
+`denominator`, the binary digits, `nearest`, `round`), the ends and classes of `Within` and
+`Congruent`, IEEE's steps (`ieee_add` … `ieee_whole`, `float_answer`, `float_compared`, the
+shortest decimal), `order`, `law`, `inserted`, `inserted_by`, `zip`, `list_moves`,
+`either_all`, `pos_from`, `place_from`, `split_from`. A type's `has`, `both` and `either` are
+rules (`has[x: Rational]: …`, `both[{ left, right }]: …`), read by the evaluator at the value or
+the pair (`setkinds.rs`, `opfields.rs`). `data` is gone: first as a member every struct has, `entries` (150 (c)), then, by the
+designer's revision of 150, as a plain walk: a walk of a struct leaves out what every struct has
+(`self`), so a struct read as a map is walked as it is (`owners.rs`, `walked_fields`;
+`every_struct` written out, `["self"]`). The fields renamed while `entries` was reserved stay
+(`SyntaxBraces`'s `statements`, also in the data form `Braces`; `tooling.graph`'s
+`file_entries`). `Closed[S]` is a rule; the law checks are rules (`laws_hold[s]`,
+`broken_laws[s]`, `law_failures[s]`, `law_tries[s]`). `xs.counts` is a list of `[member, count]`.
+Every user of these moved: the library, the book, tests, programs, `graph-web`'s library list,
+the hints of both parsers (`fn`) and of the evaluator (walking a struct, `zip`).
+
+**How a rule names its steps.** A narrowed struct's steps were its fields; a rule's are braces
+taken apart by a `match` (`match ({ unit: …, places: …, size: … }) { { size } => … }`), needed as
+the struct was, so the same work.
+
+**Found in the evaluator, changed** (`rules.rs`, `twins.rs`, `val.rs`, `opfields.rs`,
+`setkinds.rs`, `eval.rs`, `maps.rs`, `owners.rs`, `outline.rs`):
+
+- A struct key of one value went the way of a set of keys (`rule_at_key`), so a rule that read
+  itself there was refused (`E-RULE`) or answered with its set. Now a key with a key in
+  `twins.rs` is kept per key as a number is (`RuleV::kept_structs`, `Ev::struct_as_key`); a known
+  key too long to keep by is worked out where read.
+- A type's own operator answering a struct with an empty field had no value through the narrowed
+  struct; read as a rule, the answer is needed (`need_struct`) for the same.
+- Two sides whose `both` is one rule written in one place are one definition
+  (`same_field_definition`), as two copies of one literal were.
+- The outline groups a definition that is only rules as an operation, and reads `has[x: _]: _`
+  as a slot to give.
+
+**Held back: `parse.graph`, `tooling.graph`, `lsp.graph`, `tree_sitter.graph`,
+`repl_tools.graph`.** Converted whole by script (each of about 300 definitions a rule, its steps
+braces taken apart; the scripts and the converted files are in the job folder, `nv-scripts/`),
+then reverted: a parser step's key holds the characters of the text, a list too long to keep by,
+and a value given later is no key either, so a rule read there goes the way of a set of keys and
+a rule that reads itself asks for its set (`E-RULE` in `parse_tokens`). Telling one value from a
+set of keys where a narrowed struct does is a change to the evaluator's core (TODO).
+
+**Not migrated** (question 156, TODO "Question 156: what is left"): the computations Rust
+answers (`join`, `split`, `replace`, `format`, `same`, `get`, the text tests, `ieee`, the float
+texts, `program_of`), a number's and a float's own fields (`OWN_FIELDS`), literal makers and
+`numeral`, the postlude's passes, HTML (after `components`), and the programs that read them.
+`W-VALUE-READ` (157) is taken and waits for the count to reach 0.
+
+**Measured** (release, capped; "before" the base dc060613 built apart, `target-base`):
+
+| | before | after |
+| --- | --- | --- |
+| `cargo graph lint` of TodoMVC | 7.72 G instructions, 0.64 s | 7.65 G, 0.67 s |
+| `parse.graph` steps on `graphlang.graph` (the ceiling test) | 148,878 | 143,132 |
+| on `prelude/sets.graph` | 621,713 | 607,627 |
+| on `prelude/numbers.graph` | 5,532,799 | 5,890,379 |
+| on `prelude/floats.graph` | 4,501,577 | 4,754,759 |
+| on `prelude/operators.graph` | 7,545,393 | 7,448,589 |
+| on `prelude/lists.graph` | 2,259,954 | 2,289,504 |
+| on `text`, `structs`, `program`, `postlude` | 1.57 M, 0.99 M, 2.16 M, 4.03 M | 1.56 M, 0.92 M, 2.15 M, 4.03 M |
+| the prelude in all (debug, 317 statements) | 29.4 M steps, 7.1 s | 29.8 M (+1.4%), 9.8 s (a busy machine) |
+
+The lint is no slower. **The ceiling: found and fixed** (coordinator's step profiler, then a
+count of the fields worked out again on structs the collector had forgotten). The cost was the
+collector (`collect.rs`), not the rule forms: with `GRAPH_COLLECT=0` the new `lists.graph` cost
+2.21 M. A collection forgets the memo of every struct nothing in use reaches, and a lexer step of
+`parse.graph` whose fields are all worked out does not keep the step before it in use. A
+forgotten step read again worked its `cs` (`^cs[size..]`) out again from the step before,
+which was forgotten too, and so on back to the start of the text: 4.5 M of the 20.4 M steps
+were `cs` worked out again on forgotten steps, each read by another forgotten step. Which
+statement met it depended on when collections fell, so on the whole text before it (the
+rules `inserted` and `inserted_by`: 0.23 M alone, 18 M more after the file). Now a forgotten
+struct keeps the fields whose values are plain data (a value of one piece, the chars of a text,
+a list of values of one piece), which hold no struct and no scope and so no cycle
+(`plain_data`): `lists.graph` 20.4 M → 2.29 M steps (2.26 M before the branch), `numbers.graph`
+9.3 M → 5.89 M (5.53 M before). Test: `book::tests::slow::a_statements_cost_does_not_grow_with_what_is_before_it`
+(the rules read after `lists.graph` cost less than three times what they cost alone).
+After the merge that turned the value interpreter on (`interp.rs`), the test failed again (1.46 M
+more after the file, 0.21 M alone; with `GRAPH_INTERP=0` it passed): a frame the collector
+finds unreached (`UseFrame::forget`) let go of every slot. It now keeps the slots that are plain
+data, as a struct's memo does (one filter, `collect::plain_data`): the test and the ceiling pass.
+
+**Tests** (targeted, debug, capped): graph-syntax (54); graph-compiler lib (69) and `sections`
+(856); the slow `parse_graph_coverage`, `parse_graph_reads_itself`, `names_coverage` (pass) and
+the ceiling (passes, after the fix below); graph `book_examples library event rust optimizer` (220); graph-html
+(54); graph-codegen `targets` (132, the Rust byte-identical); cargo-graph `targets_compare
+error_corpus examples layout tree_sitter` (72; the corpus rewritten with `UPDATE_ERRORS=1`, one
+caret's width changed); graph-web `notebook flow todomvc inspect web docs library` (82);
+graph-lsp (1).
+
+After the fix (targeted, debug, capped): graph-syntax 54; graph-compiler lib 69, its slow 5 (the
+new test among them), `sections` 856 and the slow `parse_graph_coverage`,
+`parse_graph_reads_itself`, the ceiling and `names_coverage` (4); graph 217; graph-html 55 (one
+run had `run::what_is_typed_is_the_events_target_value` fail, "not a struct of inner"; it passed
+alone twice and in three more runs of the whole suite); codegen `targets` 133; cargo-graph 72;
+graph-web 82; graph-lsp 1.
+
+After the walk revision and the frame fix (targeted, debug, capped): graph-syntax 54;
+graph-compiler lib slow 5, `sections` 856, the slow four (the ceiling among them); graph 217;
+graph-html 55; codegen 133 (Rust byte-identical); cargo-graph 72; graph-lsp 1; graph-web 81 of
+82: `inspect::a_running_page_with_inputs_given` fails, the Inputs pane's `/api/tree` job for
+Events 7 running out of the worker's 1 GB (16 s). On `book-implementation-wip` (b039a2b9) the
+same job runs out too (16 s, "memory allocation failed") and the test passes only because a
+second worker answers: not this branch's, but on the edge (TODO).
 
 ## 2026-12-03 — Operators by their sides' kinds, provided fields in the interpreter, the lints' arithmetic (branch `eval-compile`; DESIGN_OPTIMIZER §12.11)
 

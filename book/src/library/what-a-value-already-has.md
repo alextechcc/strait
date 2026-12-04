@@ -71,12 +71,12 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `display: f"{amount} {unit.short_name}"`.
 - **No field lists a struct's fields.** `for [k, v] in s` walks them, a name and a value
   for every field the struct is known to have: given or computed, copied or from
-  another piece, and `self`, which every struct has ([The whole value: `self`](../names/naming-the-value.md)). Names that are numbers come first, in order, then the others in alphabetical order.
+  another piece, but not `self`, which every struct has ([The whole value: `self`](../names/naming-the-value.md)): a walk lists what a struct has beyond what `{}` has. Names that are numbers come first, in order, then the others in alphabetical order.
   The names alone are `[k for [k, _] in s]`.
 - **Data and notation.** The fields named `repr` `display` `suffix` back the language's
-  notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included, but what every struct has (`self`, the library's `every_struct`). The library's
-  `data` gives the pairs a `for` walks that are data:
-  `(data: { struct: s }).value`. `same`, `equal_by_fields` and `ordered_by_fields` compare data, and the view writes it.
+  notation: the holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. A
+  walk lists notation and `build` too; `same`, `equal_by_fields` and `ordered_by_fields` leave
+  them out and compare the data, and the view writes it.
 - **Comparing a struct of yours.** `==` and `<` read the prelude's tables `operators.eq` and
   `operators.cmp` at the pair, and no rule of them is about a struct of yours until you add
   one. `equal_by_fields` and `ordered_by_fields` are the members such a rule reads to compare
@@ -151,10 +151,8 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `distinct` is each member once, where it first appears, in order. `take[n]` is the first `n`
   members and `drop[n]` the members after them, fewer (or none) when the list is shorter.
   `count[x]` is how many members are `==` to `x`, and `counts` is each member once with how
-  many times it is there: a struct whose names are the members, so the members are texts or
-  whole numbers from 0, as any struct's names are. Its pairs are its data
-  (`(data: { struct: c }).value`), since a walk of a struct lists `self` too. Each is written
-  in the library, as `Cons` and `Empty`'s members:
+  many times it is there, `[member, count]`, in the order the members first appear, so a
+  member may be any value. Each is written in the library, as `Cons` and `Empty`'s members:
 
   ```graph
   rolls:  [3, 4, 3, 5, 3, 4];
@@ -163,15 +161,9 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   first:  rolls.take[2];           // [3, 4]
   later:  rolls.drop[4];           // [3, 4]
   threes: rolls.count[3];          // 3
-  words:  ["a", "b", "a"].counts;  // { a: 2, b: 1 }
+  words:  ["a", "b", "a"].counts;  // [["a", 2], ["b", 1]]
   // the two most frequent, ties to the smaller: [3, 4]
-  top: [
-      n
-      for [_, n] in [
-          [0 - c, n]
-          for [n, c] in (data: { struct: rolls.counts }).value
-      ].sorted.take[2]
-  ];
+  top: [n for [_, n] in [[0 - c, n] for [n, c] in rolls.counts].sorted.take[2]];
   ```
 - **A key computation is named first.** `sorted_by[key]` is the members in the order of
   their members at `key`, least first, members with the same key keeping their order;

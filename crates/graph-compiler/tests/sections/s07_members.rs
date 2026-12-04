@@ -22,7 +22,7 @@ fn for_walks_only_lists() {
         "[10, 12]",
     );
     // a struct is walked as its `[name, value]` pairs, not as the list it holds
-    shows(&format!("{bag}v: [k for [k, _] in b];"), "v", "[\"items\", \"members\", \"self\"]");
+    shows(&format!("{bag}v: [k for [k, _] in b];"), "v", "[\"items\", \"members\"]");
     // a text walks its characters, said
     does_not_build("v: [c for c in \"ab\"];");
     shows("v: [c for c in \"ab\".chars];", "v", "[\"a\", \"b\"]");
@@ -55,19 +55,19 @@ fn a_set_is_walked_through_its_members_field() {
 #[test]
 fn a_record_is_walked_as_its_pairs() {
     let point = "point: { x: 3, y: 4 };\n";
-    shows(&format!("{point}v: [k for [k, _] in point];"), "v", "[\"self\", \"x\", \"y\"]");
-    shows(&format!("{point}v: [[k, w] for [k: != \"self\", w] in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
+    shows(&format!("{point}v: [k for [k, _] in point];"), "v", "[\"x\", \"y\"]");
+    shows(&format!("{point}v: [[k, w] for [k, w] in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
     // a struct is walked as its fields, a name and a value each
     let e = source(&format!("{point}v: [p for p in point];")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-WALK");
     assert!(e.message.contains("`for [k, v] in s`"), "{}", e.message);
     // the pairs taken apart by a list pattern (OPEN_QUESTIONS 145)
-    shows(&format!("{point}v: [[k, w] for [k, w] in (data: {{ struct: point }}).value];"), "v", "[[\"x\", 3], [\"y\", 4]]");
+    shows(&format!("{point}v: [[k, w] for [k, w] in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
     // and a list as its members: there `x: P` is the member narrowed by `P`
     shows("xs: [1, 5, 9];\nv: [x for x: > 2 in xs];", "v", "[5, 9]");
     // and a struct can be made from what is walked
     shows(
-        &format!("{point}v[k for [k, w] in (data: {{ struct: point }}).value]: w * 2;"),
+        &format!("{point}v[k for [k, w] in point]: w * 2;"),
         "v",
         "{ x: 6, y: 8 }",
     );
@@ -79,12 +79,12 @@ fn fields_lists_everything() {
     shows(
         "r: { w: 3, h: 4, area: w * h };\nv: [k for [k, _] in r];",
         "v",
-        "[\"area\", \"h\", \"self\", \"w\"]",
+        "[\"area\", \"h\", \"w\"]",
     );
     shows(
         "q: { x: 1, add: { left: _, right: _, value: 0 } };\nv: [k for [k, _] in q];",
         "v",
-        "[\"add\", \"self\", \"x\"]",
+        "[\"add\", \"x\"]",
     );
     // `keys` is gone
     does_not_build("p: { x: 1 };\nv: p.keys;");
@@ -94,19 +94,19 @@ fn fields_lists_everything() {
 fn data_leaves_out_notation_fields() {
     let q = "Q: { x: Int32, y: Int32, repr: \"q\" };\nq: Q: { x: 1, y: 2 };\n";
     shows(
-        &format!("{q}v: (data: {{ struct: q }}).value;"),
+        &format!("{q}v: [[k, w] for [k, w] in q for keep in match k is notation or k is in postlude.properties {{ true => [], false => [k] }}];"),
         "v",
         "[[\"x\", 1], [\"y\", 2]]",
     );
     // `members` and `items` are ordinary data
     shows(
-        "b: { items: [1], members: [1] };\nv: [k for [k, _] in (data: { struct: b }).value];",
+        "b: { items: [1], members: [1] };\nv: [k for [k, _] in b];",
         "v",
         "[\"items\", \"members\"]",
     );
     // a field named as an operator is data: the operators are tables, not fields
     shows(
-        "q: { x: 1, add: 2 };\nv: (data: { struct: q }).value;",
+        "q: { x: 1, add: 2 };\nv: [[k, w] for [k, w] in q];",
         "v",
         "[[\"add\", 2], [\"x\", 1]]",
     );

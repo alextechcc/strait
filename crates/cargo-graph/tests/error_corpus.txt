@@ -497,7 +497,7 @@ warning[W-UNUSED]: `widht` is added to `Room`, and nothing reads it
 
 ## closed struct given another field
 
-Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;
+Point: Closed[{ x: Int32, y: Int32 }];
 p: Point: { x: 1, yy: 2 };
 
 error[E-NEVER]: `p` is given a field `yy`, and `Point` has no field of that name
@@ -922,13 +922,13 @@ error[E-SYNTAX]: a walk gives a struct its members after the struct's name, not 
 ## walk in braces
 
 point: { x: 3, y: 4 };
-twice: { k: v * 2 for [k, v] in (data: { struct: point }).value };
+twice: { k: v * 2 for [k, v] in point };
 
 error[E-SYNTAX]: a walk gives a struct its members after the struct's name, not in braces
  --> program.graph:2:8
   |
-2 | twice: { k: v * 2 for [k, v] in (data: { struct: point }).value };
-  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | twice: { k: v * 2 for [k, v] in point };
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: write `name[k for …]: v * 2`, a statement or a field; in braces with no name of their own, `{ self[k for …]: v * 2 }`
 
 

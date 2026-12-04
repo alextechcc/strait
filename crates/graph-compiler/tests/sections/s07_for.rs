@@ -82,7 +82,7 @@ fn two_in_parts_give_every_combination() {
 fn name_in_two_in_parts_joins_two_walks() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, pear: 5 };\n\
-         cost[k for [k, p] in (data: { struct: prices }).value for [k, c] in (data: { struct: counts }).value]: p * c;",
+         cost[k for [k, p] in prices for [k, c] in counts]: p * c;",
         "cost",
         "{ apple: 12, pear: 10 }",
     );
@@ -92,7 +92,7 @@ fn name_in_two_in_parts_joins_two_walks() {
 fn join_keeps_only_names_in_both() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, kiwi: 5 };\n\
-         cost[k for [k, p] in (data: { struct: prices }).value for [k, c] in (data: { struct: counts }).value]: p * c;",
+         cost[k for [k, p] in prices for [k, c] in counts]: p * c;",
         "cost",
         "{ apple: 12 }",
     );
@@ -101,7 +101,7 @@ fn join_keeps_only_names_in_both() {
 #[test]
 fn for_in_braces_walks_fields() {
     shows(
-        "point: { x: 3, y: 4 };\ntwice[k for [k, v] in (data: { struct: point }).value]: v * 2;",
+        "point: { x: 3, y: 4 };\ntwice[k for [k, v] in point]: v * 2;",
         "twice",
         "{ x: 6, y: 8 }",
     );
@@ -113,12 +113,12 @@ fn for_in_braces_walks_fields() {
 // a field of the postlude is read (`data`, and so `==` by fields)
 #[test]
 fn a_struct_with_fields_called_first_and_len_is_walked_as_its_fields() {
-    shows("s: { first: 1, len: 2, b: 3 };\nr: [k for [k, _] in s];", "r", "[\"b\", \"first\", \"len\", \"self\"]");
-    shows("s: { first: 1, b: 2 };\nr[k for [k, v] in (data: { struct: s }).value]: v * 2;", "r", "{ b: 4, first: 2 }");
-    shows("first: 1;\nr: [k for [k, _] in main];", "r", "[\"first\", \"r\", \"self\"]");
+    shows("s: { first: 1, len: 2, b: 3 };\nr: [k for [k, _] in s];", "r", "[\"b\", \"first\", \"len\"]");
+    shows("s: { first: 1, b: 2 };\nr[k for [k, v] in s]: v * 2;", "r", "{ b: 4, first: 2 }");
+    shows("first: 1;\nr: [k for [k, _] in main];", "r", "[\"first\", \"r\"]");
     shows("first: 1;\nP: { a: Int32 };\noperators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];\nr: (P: { a: 1 }) == (P: { a: 1 });", "r", "true");
     // a struct given as a set, not known yet, is walked as its fields too
-    shows("f: { s: { first: Int32, len: Int32 }, r: [k for [k, _] in s] };\nr: f.r;", "r", "[\"first\", \"len\", \"self\"]");
+    shows("f: { s: { first: Int32, len: Int32 }, r: [k for [k, _] in s] };\nr: f.r;", "r", "[\"first\", \"len\"]");
     // and walking one as a list is refused, whatever its fields are called
     does_not_build("s: { first: 1, rest: [], len: 1 };\nr: [x for x in s];");
 }
@@ -191,7 +191,7 @@ fn list_of_any_number_of_int32s() {
 fn for_walks_lists_and_structs() {
     does_not_build("xs: [x for x in 5];");
     // a struct is walked as its `[name, value]` pairs
-    shows("point: { x: 3, y: 4 };\nxs: [v for [_: != \"self\", v] in point];", "xs", "[3, 4]");
+    shows("point: { x: 3, y: 4 };\nxs: [v for [_, v] in point];", "xs", "[3, 4]");
 }
 
 #[test]

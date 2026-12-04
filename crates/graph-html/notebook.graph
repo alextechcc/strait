@@ -60,7 +60,9 @@ json_list: { members: List,
 json_struct: { record: {},
     inside: (join: {
         parts: [
-            (json_pair: { key, held }).text for [key, held] in (data: { struct: record }).value
+            (json_pair: { key, held }).text
+            for [key, held] in record
+            for keep in match key is notation or key is in postlude.properties { true => [], false => [key] }
         ],
         by:    ",",
     }).text,
@@ -127,7 +129,7 @@ line_plot: {
     spec: {
         title, width, height, mark,
         data: { values: [
-            { x: at, y: up } for [at, up] in (zip: { left: x, right: y }).value
+            { x: at, y: up } for [at, up] in zip[{ left: x, right: y }]
         ] },
         encoding: {
             // (`^x` is the list: inside `encoding`, `x` is its own field)

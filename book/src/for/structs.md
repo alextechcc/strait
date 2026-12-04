@@ -22,15 +22,14 @@ A struct is walked only this way: `for p in point` does not build (`E-WALK`), no
 by `P`, as it is over a list, and the help writes the pair). A list of pairs is taken apart
 with `[a, b]` as well.
 
-A struct read as a map, its names and values, is its data: `(data: { struct: point }).value` is
-its `[name, value]` pairs but for what every struct has (`self`), what is notation (`repr`)
-and how it is built (`build`). A walk of the struct itself would give `self` too, and a
-struct written from it would say its `self` is something else, which no struct is. A walk
+A struct read as a map is walked as it is: a walk lists the members a struct has beyond what
+every struct has (`{}`, the set of all structs, has `self`), so `self` is never among them
+(OPEN_QUESTIONS 150, revised by the designer: "omit it for now"). A walk
 in the key after a name gives that struct a member for each member walked, `name[k for p in
 xs]: v`; the key `k` is read, not written:
 
 ```graph
-twice[k for [k, v] in (data: { struct: point }).value]: v * 2;  // { x: 6, y: 8 }
+twice[k for [k, v] in point]: v * 2;  // { x: 6, y: 8 }
 ```
 
 A container of yours keeps what it holds in a list, an ordinary field. Walking the container

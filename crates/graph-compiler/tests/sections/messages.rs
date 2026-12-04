@@ -34,7 +34,7 @@ fn equals_sign_in_a_statement() {
 #[test]
 fn words_the_language_keeps_say_what_to_write() {
     says("x: if true then 1 else 2;", &["`if`", "`match"]);
-    says("f: fn (x) => x + 1;", &["`fn`", "computed", "`:`"]);
+    says("f: fn (x) => x + 1;", &["`fn`", "a rule", "`double[4]`"]);
     // a word with nothing to add keeps the plain message
     let e = error("x: match;");
     assert!(e.ends_with("cannot be a name"), "{e}");

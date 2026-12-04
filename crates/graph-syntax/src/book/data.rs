@@ -113,7 +113,7 @@ pub const FORMS: &[(&str, &[(&str, Holds)])] = &[
     ("List", &[("items", V), ("place", P)]),
     ("Spread", &[("list", V)]),
     ("Repeated", &[("group", V), ("count", V), ("place", P)]),
-    ("Braces", &[("entries", V), ("place", P)]),
+    ("Braces", &[("statements", V), ("place", P)]),
     ("Copy", &[("from", V), ("place", P)]),
     ("Rule", &[("key", V), ("value", V), ("doc", V), ("after_name", V), ("place", P)]),
     ("Walk", &[("body", V), ("braces", V), ("clauses", V), ("place", P)]),
@@ -473,7 +473,7 @@ impl Enc {
                         )),
                     })
                     .collect::<ER<_>>()?;
-                node("Braces", vec![("entries", Data::List(es)), ("place", place)])
+                node("Braces", vec![("statements", Data::List(es)), ("place", place)])
             }
             ExprKind::ListFor(f) | ExprKind::StructFor(f) => {
                 let braces = matches!(x.kind, ExprKind::StructFor(_));
@@ -1046,7 +1046,7 @@ impl Dec<'_> {
             "Repeated" => ExprKind::Repeat { group: bx(self, "group")?, count: bx(self, "count")? },
             "Braces" => {
                 let mut entries = Vec::new();
-                for en in as_list(field(d, "entries")?)? {
+                for en in as_list(field(d, "statements")?)? {
                     entries.push(match en.form() {
                         Some("Copy") => Entry::Copy { from: self.expr(field(en, "from")?)?, span: self.place_of(en)? },
                         Some("Rule") => Entry::Rule(std::rc::Rc::new(Rule {

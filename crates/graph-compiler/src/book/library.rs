@@ -1782,7 +1782,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("list", "isempty" | "empty") => "whether a list is empty is `xs is []`, or `xs.len == 0`",
         ("list", "unique" | "dedup" | "toset") => "the members of a list, each once, in order, are its field `distinct`",
         ("list", "join") => "texts are joined by the library's `join`: `(join: { parts: xs, by: \", \" }).text` (section 10)",
-        ("list", "zip") => "two lists side by side are the library's `zip`: `(zip: { left: xs, right: ys }).value` (section 10)",
+        ("list", "zip" | "zipped" | "zip_with") => "two lists side by side are the library's `zip`: `zip[{ left: xs, right: ys }]` (section 10)",
         ("list", "skip") => "the members after the first `n` are `xs.drop[n]`",
         ("text", "uppercase" | "toupper" | "touppercase" | "upcase") => "did you mean `upper`?",
         ("text", "lowercase" | "tolower" | "tolowercase" | "downcase") => "did you mean `lower`?",
@@ -1803,9 +1803,9 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
             "the library has no such field: a number has `abs`, `floor`, `ceil`, `round`, `binary`, `decimal`, `f64` and `f32` (section 10). A Rust function can be named with `extern` (section 12)"
         }
         ("number", "neg" | "negate") => "the number with the other sign is `-x`",
-        ("struct" | "map", "keys" | "names") => "the names of a struct's fields are `[k for [k, _] in s]` (section 10)",
-        ("struct" | "map", "values") => "the values of a struct's fields are `[v for [_, v] in s]` (section 10)",
-        ("struct" | "map", "entries" | "items" | "pairs") => "a struct's `[name, value]` pairs are its field `fields` (section 10)",
+        ("struct" | "map", "keys" | "names") => "the names of a struct's data are `[k for [k, _] in s]` (section 10)",
+        ("struct" | "map", "values") => "the values of a struct's data are `[v for [_, v] in s]` (section 10)",
+        ("struct" | "map", "items" | "pairs" | "fields" | "data") => "a struct's `[name, value]` pairs are its member `entries` (section 10)",
         ("struct" | "map", "get") => "a field whose name is a set of many names is read with the library's `get`: `(get: { from: s, at: name }).value` (section 10)",
         _ => return None,
     })

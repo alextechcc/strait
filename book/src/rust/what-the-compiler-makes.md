@@ -201,7 +201,7 @@ App.build.memoize: Memoized;  // later, by hand or by a profiler
 ```
 
 `build` is said to the compiler: it is not an output, and Rust has no getter for it. Nor is
-it data: `data`, and so `==` by fields, and `{:?}` leave it out (a walk, `for [k, v] in s`,
+it data: `entries`, and so `==` by fields, and `{:?}` leave it out (a walk, `for [k, v] in s`,
 meets it, as any field it writes). A `build` that is not a struct of these settings, each in
 its set, does not build, and the error names the setting:
 

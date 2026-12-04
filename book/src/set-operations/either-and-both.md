@@ -20,7 +20,7 @@ When neither side says otherwise, `a | b` is a `Union`, which the prelude writes
 
 ```graph
 // the prelude, in part
-Union: { id, any_of: [_; _], has: { x: _, value: true is in [x is a for a in any_of] } };
+Union: { id, any_of: [_; _], has[x: _]: true is in [x is a for a in any_of] };
 ```
 
 `any_of` is the union's own field, as `first`, `rest` and `len` are a list's: its
@@ -60,11 +60,12 @@ one of its alternatives, so it has no `any_of`: in `{ e: Ev, n: e.any_of }`, `e`
 
 ## A struct that stands for a set
 
-A struct that writes `has` stands for the set of the values its `has` lets in. `has` is given
-a value as `x`, and its `value` is whether the value is in the set:
+A struct that writes `has` stands for the set of the values its `has` lets in. `has` is a
+rule ([Rules](../for/rules.md)), and its member at a value is whether the value is in the set
+(a value its key leaves out is not):
 
 ```graph
-Even: { has: { x: Rational, value: x % 2 == 0 } };
+Even: { has[x: Rational]: x % 2 == 0 };
 a:    4 is Even;  // true
 b:    3 is Even;  // false
 n:    4: Even;    // 4
@@ -92,8 +93,9 @@ j: a | b;  // Within: { lo: 0, hi: 20 }
   met field by field, as any struct is. Two statements about one name are a `both` too, so
   `w: Within: { lo: 0, hi: 10 }; w: Within: { lo: 5, hi: 20 };` makes `w` the span from 5 to
   10.
-- **The arms say which pairs they know.** A type's `both` is given the two sides as `left`
-  and `right`, as `add` is. Where its `match` reaches `_ => never`, the pair is not one it
+- **The arms say which pairs they know.** A type's `both` is a rule whose member at the pair
+  of the two sides, `{ left, right }`, is their meet: `both[{ left, right }]: match [left,
+  right] { … }`. Where its `match` reaches `_ => never`, the pair is not one it
   knows: it is handed to the other side's `both`, and last to the core, which meets the two
   field by field. So `never` from a type's operator never empties a value by itself, as for
   `+` ([Operators](../operators/README.md)). For `|` the core makes a `Union`.
@@ -107,7 +109,7 @@ j: a | b;  // Within: { lo: 0, hi: 20 }
   `either` (both together, `SetAlgebra`), and tries them on a structure's `samples` with
   `holds`, each made set asked about the structure's `points`, as the laws of the other
   families are ([Operators and their families](../operators/families.md)). A program that
-  says `lawful: true: (holds: { structure: my_sets }).value;` does not build when its type
+  says `lawful: true: laws_hold[my_sets];` does not build when its type
   breaks one.
 
 ## Sets of numbers

@@ -10,8 +10,8 @@ the compiler can only warn that nothing reads `widht`. A struct that should have
 fields and no others says so with `Closed`, and then an added field is an error:
 
 ```graph
-Point: (Closed: { fields: { x: Int32, y: Int32 } }).value;
-Room:  (Closed: { fields: { width: Int32, h: Int32, area: width * h } }).value;
+Point: Closed[{ x: Int32, y: Int32 }];
+Room:  Closed[{ width: Int32, h: Int32, area: width * h }];
 
 p:       Point: { x: 1, y: 2 };     // fine
 kitchen: Room: { width: 3, h: 4 };  // fine: its area is 12
@@ -76,8 +76,8 @@ struct is `Closed` of a wider struct. Keep the open one under a name of its own:
 
 ```graph
 Shape: { x: Int32, y: Int32 };
-Point: (Closed: { fields: Shape }).value;
-Named: (Closed: { fields: { ..Shape, name: Str } }).value;
+Point: Closed[Shape];
+Named: Closed[{ ..Shape, name: Str }];
 n:     Named: { x: 1, y: 2, name: "start" };
 ```
 
@@ -88,8 +88,8 @@ one has a field the other says is `never`. So in a `match` between them no value
 arms, and the order of the arms does not matter ([Arms over structs](../match/arms-over-structs.md)):
 
 ```graph
-Circle: (Closed: { fields: { r: Int32 } }).value;
-Square: (Closed: { fields: { side: Int32 } }).value;
+Circle: Closed[{ r: Int32 }];
+Square: Closed[{ side: Int32 }];
 area: {
     shape: Circle | Square,
     value: match shape { c: Circle => c.r * c.r * 3, s: Square => s.side * s.side },

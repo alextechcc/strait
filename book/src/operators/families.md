@@ -39,13 +39,10 @@ first, so that asking about a value not known yet does not work out a float's su
 float:
 
 ```graph
-Addable: { has: {
-    x: _,
-    value: match x {
-        _: Number | F64 | F32   => true,
-        v: Str | Id | List | {} => not (operators.add[{ left: v, right: v }] is None),
-        _                       => false,
-    },
+Addable: { has[x: _]: match x {
+    _: Number | F64 | F32   => true,
+    v: Str | Id | List | {} => not (operators.add[{ left: v, right: v }] is None),
+    _                       => false,
 } };
 ```
 
@@ -83,12 +80,12 @@ A **structure** is a struct that says what holds of the operators of some set of
 
 | Field | What it holds |
 | --- | --- |
-| `has` | whether a value is one of them: `{ x: _, value: x is Int }` |
+| `has` | whether a value is one of them, its member at the value: `has[x: _]: x is Int` |
 | `zero`, `one` | the value that changes nothing when added, and when multiplied by |
 | `samples` | some known values to try the laws on |
 | `laws` | the laws it promises, each by name: `{ add_associative: true, … }` |
 
-`has` is a struct that answers, and not the set itself: a family is a struct of values,
+`has` is a rule that answers, and not the set itself: a family is a struct of values,
 and whether a field may now hold the set itself (a field nobody narrows further is its set,
 [Given and computed fields](../structs/given-and-computed-fields.md)) is OPEN_QUESTIONS 93.
 
@@ -132,18 +129,18 @@ in mathematics an abelian group is written with `+`.
 ## Laws are tried, not assumed
 
 `law` is given the name of a law, a structure, and three of its values, and says whether
-the law holds of them. `holds` tries every law of a structure on every three of its samples:
+the law holds of them. `laws_hold` tries every law of a structure on every three of its samples:
 
 ```graph
-one: (law: { name: "add_commutative", over: integers, a: 1, b: 2, c: 0 }).value;
+one: law[{ name: "add_commutative", over: integers, a: 1, b: 2, c: 0 }];
 // true
 
-all:  (holds: { structure: integers }).value;   // true
-none: (holds: { structure: integers }).broken;  // []
+all:  laws_hold[integers];    // true
+none: broken_laws[integers];  // []
 ```
 
-`failures` lists what did not hold, each as `[law, a, b, c]`, and `broken` the names of
-those laws. This is a test on known values and not a proof: it finds a law that is broken
+`law_failures` lists what did not hold, each as `[law, a, b, c]`, and `broken_laws` the
+names of those laws. This is a test on known values and not a proof: it finds a law that is broken
 when a sample breaks it.
 
 | Law | Says |
@@ -176,7 +173,7 @@ when a sample breaks it.
 
 ```graph
 rationals: OrderedField: EuclideanDomain: {
-    has:     { x: _, value: x is Rational },
+    has[x: _]: x is Rational,
     zero:    0,
     one:     1,
     samples: [-3, -0.5, 0, 1, 2.5],
@@ -187,9 +184,9 @@ What a set is not can be asked the same way: narrow a copy to the family and see
 laws break.
 
 ```graph
-halves: (holds: { structure: Field: { ..integers } }).broken;
+halves: broken_laws[Field: { ..integers }];
 // ["div_closed"]: 1 / 2 is not whole
-below: (holds: { structure: Ring: { ..naturals } }).broken;
+below: broken_laws[Ring: { ..naturals }];
 // ["neg_closed", "sub_closed"]: -2 is below 0
 ```
 
@@ -204,12 +201,12 @@ This says three points plainly:
 
   ```graph
   floats: Field: {
-      has:     { x: _, value: x is F64 },
+      has[x: _]: x is F64,
       zero:    0f64,
       one:     1f64,
       samples: [0.1f64, 0.2f64, 0.3f64],
   };
-  broken: (holds: { structure: floats }).broken;
+  broken: broken_laws[floats];
   // ["add_associative", "distributive", "mul_associative"]
   ```
 
@@ -234,7 +231,7 @@ A quantity of the [units case study](../units/operators.md) is in `Addable`, `Su
 operators.eq[pair: { left: Length, right: Length }]: (pair.left - pair.right).amount == 0;
 
 lengths: VectorSpace: {
-    has:     { x: _, value: x is Length },
+    has[x: _]: x is Length,
     zero:    Metres: { amount: 0 },
     scalars: rationals,
     samples: [
@@ -244,7 +241,7 @@ lengths: VectorSpace: {
     ],
 };
 
-lawful: (holds: { structure: lengths }).value;  // true
+lawful: laws_hold[lengths];  // true
 ```
 
 Lengths keep every law of a `VectorSpace` over the exact numbers, whatever units the
@@ -282,13 +279,13 @@ operators.mul[pair: { left: Vec2, right: Rational }]: Vec2: {
 };
 
 vectors: VectorSpace: {
-    has:     { x: _, value: x is Vec2 },
+    has[x: _]: x is Vec2,
     zero:    Vec2: { x: 0, y: 0 },
     scalars: rationals,
     samples: [Vec2: { x: 1, y: 2 }, Vec2: { x: -3, y: 0.5 }, Vec2: { x: 0, y: 0 }],
 };
 
-lawful: true: (holds: { structure: vectors }).value;
+lawful: true: laws_hold[vectors];
 ```
 
 The last line makes the laws part of the program today: `true: false` is `never`, so a `Vec2`
@@ -296,7 +293,7 @@ whose `sub` forgot a minus sign does not build.
 
 `Vec2` joined nothing by being written. `(Vec2: { x: 1, y: 2 }) is Addable` is `true`
 because a rule of `operators.add` is about two of them. `vectors` is in `VectorSpace`
-because it says so, and `holds` is what checks it.
+because it says so, and `laws_hold` is what checks it.
 
 ## What it costs
 
@@ -320,19 +317,19 @@ These are open questions for the designer (`OPEN_QUESTIONS.md`, question 73).
 ## To come: the laws as a family's own check
 
 Decided, and waiting on question 73 (`OPEN_QUESTIONS.md`); the whole value is `self`
-([The whole value: `self`](../names/naming-the-value.md)). `holds` will then not be something a program asks for. The root of the families is
+([The whole value: `self`](../names/naming-the-value.md)). `laws_hold` will then not be something a program asks for. The root of the families is
 `Checked`, and its `valid_if` is whether its laws hold
 ([Conditions](../set-operations/conditions.md)):
 
 ```text
-Equivalence: Checked: { has: { x: _, value: _ }, samples: List,
+Equivalence: Checked: { has[x: _]: _, samples: List,
     laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
-    valid_if: holds[self],
+    valid_if: laws_hold[self],
 };
 ```
 
-`self` is the whole structure (`holds` read at a key, as the rule it is to become: a key is
-not a struct, so `self` there is still the structure), with every law a family further down adds and every field a
+`self` is the whole structure (`laws_hold` read at it: a key is not a scope, so `self` there
+is still the structure), with every law a family further down adds and every field a
 program gives. So narrowing with a family is the check: `vectors: VectorSpace: { … }`
 builds only when the laws of a `VectorSpace` hold of its samples, with no `lawful` line.
 `Field: { ..integers }` then does not build, and the error names the laws that broke

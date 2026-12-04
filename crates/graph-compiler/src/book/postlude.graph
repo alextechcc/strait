@@ -161,7 +161,7 @@ PassWarning: { code: Str, at: [Str; _], message: Str, help: Str };
 /// values.
 postlude: {
     /// The fields said to the compiler, not to Rust: a definition's `build`, which holds its
-    /// settings, is not one of its outputs, nor its data (`data`, `{:?}`).
+    /// settings, is not one of its outputs, nor its data (`entries`, `{:?}`).
     properties: ["build"],
     /// The settings a definition's `build` may say, each in its set. A `build` that is not a
     /// struct of these does not build (`E-SETTING`), naming the setting.

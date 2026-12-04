@@ -111,7 +111,7 @@ fn lists_are_read_by_position_as_before() {
 #[test]
 fn a_rule_writes_no_field() {
     // (a walk lists only what every struct has, `self`)
-    shows("double[n: Int]: n * 2;\nv: [k for [k, _] in double];", "v", "[\"self\"]");
+    shows("double[n: Int]: n * 2;\nv: [k for [k, _] in double];", "v", "[]");
 }
 
 
@@ -277,14 +277,14 @@ fn a_walk_in_the_key_writes_a_member_for_each() {
     let people = "people: [{ name: \"ann\", age: 30 }, { name: \"bo\", age: 4 }];\n";
     shows(&format!("{people}by_name[p.name for p in people]: p.age;\nv: by_name.bo;"), "v", "4");
     // (a struct read as a map: its data, which leaves out what every struct has, `self`)
-    shows("prices: { tea: 3, cake: 5 };\ndoubled[k for [k, v] in (data: { struct: prices }).value]: v * 2;\nout: doubled.cake;", "out", "10");
+    shows("prices: { tea: 3, cake: 5 };\ndoubled[k for [k, v] in prices]: v * 2;\nout: doubled.cake;", "out", "10");
     // a name of the pattern that exists around meets it (`v` here is the file's 10): only the
     // pairs whose value is 10
-    shows("prices: { tea: 3, cake: 10 };\nv: 10;\nhit[k for [k, v] in (data: { struct: prices }).value]: true;\nout: (data: { struct: hit }).names;", "out", "[\"cake\"]");
+    shows("prices: { tea: 3, cake: 10 };\nv: 10;\nhit[k for [k, v] in prices]: true;\nout: [k for [k, _] in hit];", "out", "[\"cake\"]");
     // nested walks repeat `for`
     shows("parts: [[1, 2], [3]];\nflat: [m for part in parts for m in part];", "flat", "[1, 2, 3]");
     // a struct's fields walked as pairs, and a list of pairs taken apart
-    shows("point: { x: 1, y: 2 };\nout: [f\"{k}={v}\" for [k, v] in (data: { struct: point }).value];", "out", "[\"x=1\", \"y=2\"]");
+    shows("point: { x: 1, y: 2 };\nout: [f\"{k}={v}\" for [k, v] in point];", "out", "[\"x=1\", \"y=2\"]");
     shows("pairs: [[1, 2], [3, 4]];\nv: [a + b for [a, b] in pairs];", "v", "[3, 7]");
     // a bracket alone on the left still takes a list apart
     shows("[one, two]: [10, 20];\nv: one + two;", "v", "30");

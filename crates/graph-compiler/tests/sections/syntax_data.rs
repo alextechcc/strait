@@ -77,7 +77,7 @@ fn a_file_as_data() {
         // places counted from the statement's `at`, and in the file through `from`
         ("f.statements[1].at", "{ col: 1, line: 2 }"),
         ("f.statements[0].right.right.place.lo", "{ col: 10, line: 0 }"),
-        ("(place_from: { place: f.statements[2].right.place, at: f.statements[2].at }).value", "{ hi: { col: 5, line: 3 }, lo: { col: 4, line: 3 } }"),
+        ("place_from[{ place: f.statements[2].right.place, at: f.statements[2].at }]", "{ hi: { col: 5, line: 3 }, lo: { col: 4, line: 3 } }"),
         ("f.errors", "[]"),
     ];
     let got = values(&src, &asked.map(|(q, _)| q));

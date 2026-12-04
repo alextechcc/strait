@@ -2,7 +2,7 @@
 //! operations, "Either and both"; DESIGN_TYPES §2–3; OPEN_QUESTIONS 124 H and 125).
 //!
 //! - **`has`.** A struct that writes a field `has` stands for the set of the values its
-//!   `has` lets in: `5 is Within: { lo: 0, hi: 9 }` asks `(s.has: { x: 5 }).value`. A value
+//!   `has` lets in: `5 is Within: { lo: 0, hi: 9 }` asks `s.has[5]`. A value
 //!   that is not a struct is in it, or narrowed by it with `:`, by its `has`; a struct is in
 //!   it as any struct is in a struct, or else by its `has` (`fits_own`).
 //! - **`both` and `either`.** Such a type's own `both` and `either` decide `:` and `|` for its
@@ -127,7 +127,8 @@ impl Ev {
         Ok(V::union(vec![a, b]))
     }
 
-    /// Whether `v` is in the set a struct that writes `has` stands for: its `has` given `v`.
+    /// Whether `v` is in the set a struct that writes `has` stands for: its `has` at `v`
+    /// (`has[x: S]: …`, a rule; a key it is not about is not in the set).
     #[inline(never)]
     pub fn fits_has(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
         if let Some(ns) = self.number_form(s, span)? {
@@ -136,18 +137,11 @@ impl Ev {
             }
         }
         let has = self.get_field(s.clone(), "has", span)?;
-        let given = V::Struct(StructV::new(
-            vec![Piece::Given { name: "x".into(), val: v.clone() }],
-            None,
-            &self.made,
-        ));
         self.lenient += 1;
         let r = (|| -> R<V> {
-            let q = self.meet(has, given, span)?;
-            if q.is_never() {
-                return Ok(V::Never);
-            }
-            self.get_field(q, "value", span)
+            let r = self.index(has, v.clone(), span)?;
+            let none = self.none_value();
+            Ok(if r.is_val_of(&none) { V::Never } else { r })
         })();
         self.lenient -= 1;
         // a `has` that cannot be worked out for this value while compiling does not say

@@ -12,7 +12,7 @@ Room: { w: Int32, h: Int32, area: w * h, names: [k for [k, _] in self] };
 
 kitchen: Room: { w: 3, h: 4, floor: "tiles" };
 size:    kitchen.area;   // 12
-has:     kitchen.names;  // ["area", "floor", "h", "names", "self", "w"]
+has:     kitchen.names;  // ["area", "floor", "h", "names", "w"]
 ```
 
 Nothing in the compiler knows the name. One statement of the prelude gives it:
@@ -40,10 +40,9 @@ of a floor.
 - **`self` is a value like any other.** It may be given to another struct, compared, or be
   what a field holds: `same: self` holds the value itself, not a copy of it.
 - **A field that needs itself has no value**, as in `{ n: n - 1 }`: `{ a: self.a + 1 }`, and
-  `all: [v for [_, v] in self]`, which reads every value, `self` and its own among them.
-- **The data of a struct leaves it out.** What every struct has is not what a struct says:
-  `data` leaves out the members every struct has, which it finds by walking `{}`, the set of
-  all structs. So `==` by fields, ordering and `repr` never follow `self`. `self` is taken on
+  `all: [v for [_, v] in self]`, which reads every value, its own among them.
+- **A walk leaves it out.** What every struct has is not what a struct says: a walk leaves out what every struct has (what `{}`, the set of all structs, has), so `==` by
+  fields, ordering and `repr`, which walk a struct, never follow `self`. `self` is taken on
   every struct: `{ self: 3 }` says the struct is `3`, and is empty.
 - **In Rust, `self` is `self`**: the value a method of the struct's `impl` is given. It takes
   no room in the struct.

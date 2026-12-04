@@ -107,6 +107,10 @@ impl V {
     pub fn is_never(&self) -> bool {
         matches!(self, V::Never)
     }
+    /// Whether this is the id `tag` (a `V::Val` of one id, as `None`).
+    pub fn is_val_of(&self, tag: &V) -> bool {
+        matches!((self, tag), (V::Val(a), V::Val(b)) if a.same_tag(b))
+    }
     pub fn bool_val(&self) -> Option<bool> {
         match self {
             V::Val(Value::Tag(t, None)) if t.id == 0 => Some(true),
@@ -602,6 +606,9 @@ pub struct RuleV {
     /// (`fib[n - 1]`) reads each of them once. Kept by the rule, not the struct: the copies
     /// and meets of a struct that hold the rule share it.
     pub kept: RefCell<FastMap<(u8, Value), Slot>>,
+    /// The same for keys that are structs of one value (`power[{ base: 2, n: 10 }]`), by the
+    /// struct made before with the same key (`twins.rs`), held so that it stays that struct.
+    pub kept_structs: RefCell<FastMap<(u8, usize), (Rc<StructV>, Slot)>>,
     /// Whether each field name asked about is one of its keys, and as which key
     /// (`rules.rs`, `rule_key_of_name`): decided once per name, since its keys do not change.
     pub keys_of_names: RefCell<FastMap<Rc<str>, Option<V>>>,
@@ -910,6 +917,8 @@ pub struct StructV {
     pub keyed: Cell<bool>,
     /// Whether it was found to have no key (`twins.rs`).
     pub keyless: Cell<bool>,
+    /// Whether it was found to have a key (`twins.rs`): one value, a rule's key (`rules.rs`).
+    pub has_key: Cell<bool>,
     /// Whether its memo was emptied by the collector (`collect.rs`): it is not used as the
     /// twin of a struct made later (whose fields it would work out again).
     pub forgotten: Cell<bool>,
@@ -1187,6 +1196,7 @@ impl StructV {
             twin: RefCell::new(None),
             keyed: Cell::new(false),
             keyless: Cell::new(false),
+            has_key: Cell::new(false),
             forgotten: Cell::new(false),
             refines: RefCell::new(Vec::new()),
             place: RefCell::new(None),

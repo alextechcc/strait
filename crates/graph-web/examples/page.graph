@@ -16,7 +16,7 @@
 //! field once, so no id can be there twice.
 //!
 //! A comment's author and the user looked at are not any `UserId`: each is one of the ids
-//! there are. `(data: { struct: users }).names` is the list of the users' ids (a walk of `users`
+//! there are. `[k for [k, _] in users]` is the list of the users' ids (a walk of `users`
 //! gives `self` too), and `in` that list is the set of its members (book: library, "A set that
 //! depends on an input"). The set is known once `users` is given, and changes with it: an
 //! id nobody has is refused, naming the id and the set, and the editors offer the ids there
@@ -30,9 +30,9 @@ UserName: Str: != "";
 users[who for [who, name] in [[UserId, UserName]; _]]: name;
 users: {};
 /// Each comment: its author, one of the users' ids, and the words.
-comments: [{ author: in (data: { struct: users }).names, words: Str }; _];
+comments: [{ author: in [k for [k, _] in users], words: Str }; _];
 /// The user being looked at: one of the users' ids.
-selected: in (data: { struct: users }).names;
+selected: in [k for [k, _] in users];
 
 //! ## HTML values
 //!

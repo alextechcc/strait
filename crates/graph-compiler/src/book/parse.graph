@@ -173,8 +173,8 @@ ParseFailure: Failure: { id, message: Str, lo: SyntaxPos, hi: SyntaxPos };
 parse_reserved: ["match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "id", "as",
            "fn", "any", "never", "if", "then", "else", "where", "impl", "static"];
 // (the tables' data: a walk of a struct lists what every struct has too, `self`)
-parse_binary_ops: (data: { struct: operators.binary }).names;
-parse_prefix_ops: (data: { struct: operators.prefix }).names;
+parse_binary_ops: [k for [k, _] in operators.binary];
+parse_prefix_ops: [k for [k, _] in operators.prefix];
 parse_rank_of_both: operators.binary[":"].rank;
 parse_rank_of_cmp:  operators.binary["=="].rank;
 parse_rank_of_range: operators.binary[".."].rank;
@@ -543,7 +543,7 @@ parse_primary: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match
     [o: { text: "[" }, ..more] => (parse_list_body: { o, ts: more, parts: [], cx: { ..^cx, no_brace: false } }).value,
     [o: { text: "{" }, ..more] => match cx.no_brace {
         true  => (parse_failed_at: { ts, message: "a `{` right after the value a `match` looks at opens the arms: put a struct written there in parentheses" }).value,
-        false => (parse_struct_body: { o, ts: more, entries: [], cx: { ..^cx, no_brace: false } }).value,
+        false => (parse_struct_body: { o, ts: more, statements: [], cx: { ..^cx, no_brace: false } }).value,
     },
     [t, ..] => (parse_failed_at: { ts, message: match t.text.chars[0] {
         "!" => "expected a value here, found `!`: \"not\" is written `not x`, and \"is not\" `a != b`",
@@ -806,11 +806,11 @@ parse_out: { e: _, bound: List, value: match e {
 /// Braces in a hole: a scope that makes the names its statements write, and what every struct
 /// has, but a member written after `..` there (`{ ..self, … }`).
 parse_out_braces: { b: SyntaxBraces, bound: List,
-    copied: List: [c.from.name for c: SyntaxCopy: { from: SyntaxName } in b.entries],
-    made: List: [..[n for st: SyntaxStatement in b.entries for n in (parse_pattern_names: { p: st.left }).value],
+    copied: List: [c.from.name for c: SyntaxCopy: { from: SyntaxName } in b.statements],
+    made: List: [..[n for st: SyntaxStatement in b.statements for n in (parse_pattern_names: { p: st.left }).value],
                  ..[k for k in every_struct for keep in match k is in copied { true => [], false => [k] }]],
     inner: List: [..bound, made],
-    value: { ..b, entries: [(parse_out_entry: { en, inner }).value for en in b.entries] },
+    value: { ..b, statements: [(parse_out_entry: { en, inner }).value for en in b.statements] },
 };
 parse_out_entry: { en: _, inner: List, value: match en {
     st: SyntaxStatement => { ..st, left: (parse_out_left: { l: st.left, bound: inner }).value, right: (parse_out: { e: st.right, bound: inner }).value },
@@ -849,7 +849,7 @@ parse_pattern_names: { p: _, value: List: match p {
 } };
 /// What a text with holes is short for, every node added placed at `whole`.
 parse_template_node: { whole: SyntaxPlace, text: Str, holes: List,
-    fields: SyntaxBraces: { entries: [
+    fields: SyntaxBraces: { statements: [
         SyntaxStatement: { at: whole.lo, left: SyntaxName: { name: "template", place: whole }, right: SyntaxQuoted: { text: ^text, place: whole },
                            doc: None, place: whole },
         SyntaxStatement: { at: whole.lo, left: SyntaxName: { name: "values", place: whole }, right: SyntaxList: { items: holes, place: whole },
@@ -880,7 +880,7 @@ parse_name: { ts: List, what: Str, value: Parsed | ParseFailure: match ts {
 } };
 parse_reserved_hint: { word: Str, value: Str: match word {
     "if" | "then" | "else" => ". There is no `if`: choose with a `match`, as in `match n > 0 { true => a, false => b }` (section 5)",
-    "fn" => ". There is no `fn`: write a struct whose field is computed from the others, `double: { n: Int, value: n * 2 }`, and give its fields with `:`: `(double: { n: 4 }).value` (section 3)",
+    "fn" => ". There is no `fn`: a computation is a rule, the member at its input, `double[n: Int]: n * 2;`, read as `double[4]` (book, \"Members at a key\")",
     "where" => ". A condition is one more statement in the braces: `{ lo: Int, hi: Int, lo <= hi: true }` (section 3)",
     "any" => ". Anything is written `_`",
     _ => "",
@@ -1029,32 +1029,32 @@ parse_walk_next: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, claus
 /// `{ … }` after its `{` (`o`): fields (statements) and copies `..from`. A walk in braces
 /// (`{ k: v for … }`) is refused: a walk gives a struct its members after its name,
 /// `name[k for …]: v` (OPEN_QUESTIONS 145).
-parse_struct_body: { o: ParseToken, ts: List, entries: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
-    [c: { text: "}" }, ..more] => Parsed: { node: SyntaxBraces: { entries, place: { lo: o.lo, hi: c.hi } }, rest: more },
+parse_struct_body: { o: ParseToken, ts: List, statements: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+    [c: { text: "}" }, ..more] => Parsed: { node: SyntaxBraces: { statements, place: { lo: o.lo, hi: c.hi } }, rest: more },
     [d: { text: ".." }, ..more] => match (parse_expr: { ts: more, cx }).value {
         x: ParseFailure => x,
-        p: Parsed => (parse_struct_next: { o, ts: p.rest, cx, entries: [..^entries, SyntaxCopy: { from: p.node, place: { lo: d.lo, hi: p.node.place.hi } }] }).value,
+        p: Parsed => (parse_struct_next: { o, ts: p.rest, cx, statements: [..^statements, SyntaxCopy: { from: p.node, place: { lo: d.lo, hi: p.node.place.hi } }] }).value,
     },
     [first, ..] => match (parse_statement_head: { ts, cx }).value {
         x: ParseFailure => x,
-        h: Parsed => match [entries, h.rest] {
+        h: Parsed => match [statements, h.rest] {
             [[], [ParseToken: { text: "for" }, ..]] => ParseFailure: {
                 message: "a walk gives a struct its members after the struct's name, not in braces",
                 lo: o.lo, hi: h.node.place.hi },
             [_, [ParseToken: { text: "," | "}" }, ..]] => match h.node {
-                n: SyntaxName => (parse_struct_next: { o, ts: h.rest, cx, entries: [..^entries, SyntaxStatement: {
+                n: SyntaxName => (parse_struct_next: { o, ts: h.rest, cx, statements: [..^statements, SyntaxStatement: {
                     at: n.place.lo, left: n, right: SyntaxOuter: { name: n, up: 1, place: n.place }, doc: first.doc, place: n.place }] }).value,
-                n: SyntaxIdentity => (parse_struct_next: { o, ts: h.rest, cx, entries: [..^entries, SyntaxStatement: {
+                n: SyntaxIdentity => (parse_struct_next: { o, ts: h.rest, cx, statements: [..^statements, SyntaxStatement: {
                     at: n.place.lo, left: SyntaxName: { name: "id", place: n.place }, right: n, doc: first.doc, place: n.place }] }).value,
                 _ => (parse_failed_at: { ts: h.rest, message: f"expected `:` after a field or condition in the braces, found {(parse_describe: { ts: h.rest }).value}" }).value,
             },
             [_, [ParseToken: { text: ":" }, ..more]] => match (parse_statement_after: { first: h.node, ts: more, cx }).value {
                 x: ParseFailure => x,
-                s: Parsed => match [entries, s.rest] {
+                s: Parsed => match [statements, s.rest] {
                     [[], [ParseToken: { text: "for" }, ..]] => ParseFailure: {
                         message: "a walk gives a struct its members after the struct's name, not in braces",
                         lo: o.lo, hi: s.node.right.place.hi },
-                    _ => (parse_struct_next: { o, ts: s.rest, cx, entries: [..^entries, { ..s.node, doc: first.doc }] }).value,
+                    _ => (parse_struct_next: { o, ts: s.rest, cx, statements: [..^statements, { ..s.node, doc: first.doc }] }).value,
                 },
             },
             _ => (parse_failed_at: { ts: h.rest, message: match h.rest {
@@ -1065,9 +1065,9 @@ parse_struct_body: { o: ParseToken, ts: List, entries: List, cx: ParseContext, v
     },
     _ => (parse_failed_at: { ts, message: "expected a value here, found the end" }).value,
 } };
-parse_struct_next: { o: ParseToken, ts: List, entries: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
-    [ParseToken: { text: "," }, ..more] => (parse_struct_body: { o, ts: more, entries, cx }).value,
-    [ParseToken: { text: "}" }, ..] => (parse_struct_body: { o, ts, entries, cx }).value,
+parse_struct_next: { o: ParseToken, ts: List, statements: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
+    [ParseToken: { text: "," }, ..more] => (parse_struct_body: { o, ts: more, statements, cx }).value,
+    [ParseToken: { text: "}" }, ..] => (parse_struct_body: { o, ts, statements, cx }).value,
     [ParseToken: { text: ";" }, ..] => (parse_failed_at: { ts, message: f"expected `,` between the fields of a struct, found {(parse_describe: { ts }).value}: `;` ends a statement of the file, and the fields in braces are separated by `,`" }).value,
     _ => (parse_failed_at: { ts, message: f"expected `,` between the fields of a struct, found {(parse_describe: { ts }).value}" }).value,
 } };
@@ -1100,7 +1100,7 @@ parse_rule_of: { first: ParseNode, keyed: Bool, right: ParseNode, place: SyntaxP
     [true, i: SyntaxIndex: { index: SyntaxWalk: { braces: true } }] => SyntaxWalk: {
         body: SyntaxList: { items: [i.index.body, right], place: { lo: i.index.body.place.lo, hi: right.place.hi } },
         braces: true, clauses: i.index.clauses, place },
-    [true, i: SyntaxIndex] => SyntaxBraces: { entries: [SyntaxRule: { key: (parse_pattern_of: { e: i.index }).value, value: right,
+    [true, i: SyntaxIndex] => SyntaxBraces: { statements: [SyntaxRule: { key: (parse_pattern_of: { e: i.index }).value, value: right,
                                                                      doc: None, after_name: true, place }], place },
     _ => right,
 } };
@@ -1243,7 +1243,7 @@ parse_habit: { ts: List, value: Str: match ts {
 parse_takes_apart: { e: ParseNode, value: Bool: match e {
     _: SyntaxName | SyntaxAnything | SyntaxList => true,
     o: SyntaxOp: { op: ":" } => (parse_takes_apart: { e: o.left }).value,
-    b: SyntaxBraces => [s for s: SyntaxStatement: { left: SyntaxName } in b.entries].len == b.entries.len,
+    b: SyntaxBraces => [s for s: SyntaxStatement: { left: SyntaxName } in b.statements].len == b.statements.len,
     _ => false,
 } };
 
@@ -1254,7 +1254,7 @@ parse_pattern_of: { e: ParseNode, value: ParseNode: match (parse_takes_apart: { 
     true => match e {
         l: SyntaxList => SyntaxListPattern: { items: [(parse_pattern_item: { x }).value for x in l.items], place: l.place },
         o: SyntaxOp => SyntaxNarrowed: { pattern: (parse_pattern_of: { e: o.left }).value, set: o.right, place: o.place },
-        b: SyntaxBraces => SyntaxStructPattern: { fields: [(parse_field_pattern: { s }).value for s in b.entries], place: b.place },
+        b: SyntaxBraces => SyntaxStructPattern: { fields: [(parse_field_pattern: { s }).value for s in b.statements], place: b.place },
         x => x,
     },
 } };
@@ -1324,7 +1324,7 @@ parse_relative_node: { n: ParseNode, at: SyntaxPos, place: SyntaxPlace, value: m
     x: SyntaxList => { ..x, items: (parse_relative: { n: x.items, at }).value, place },
     x: SyntaxListPattern => { ..x, items: (parse_relative: { n: x.items, at }).value, place },
     x: SyntaxRepeated => { ..x, group: (parse_relative: { n: x.group, at }).value, count: (parse_relative: { n: x.count, at }).value, place },
-    x: SyntaxBraces => { ..x, entries: (parse_relative: { n: x.entries, at }).value, place },
+    x: SyntaxBraces => { ..x, statements: (parse_relative: { n: x.statements, at }).value, place },
     x: SyntaxCopy => { ..x, from: (parse_relative: { n: x.from, at }).value, place },
     x: SyntaxRule => { ..x, key: (parse_relative: { n: x.key, at }).value, value: (parse_relative: { n: x.value, at }).value, place },
     x: SyntaxWalk => { ..x, body: (parse_relative: { n: x.body, at }).value, clauses: (parse_relative: { n: x.clauses, at }).value, place },

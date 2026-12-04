@@ -41,13 +41,13 @@ IdPair: { left: Id, right: _ } | { left: _, right: Id };
 /// Which of two values comes first: `Less`, `Same`, `Greater`, or `Unordered`.
 ///
 /// ```
-/// (order: { a: 1, b: 2 }).value
-/// (order: { a: "b", b: "a" }).value
+/// order[{ a: 1, b: 2 }]
+/// order[{ a: "b", b: "a" }]
 /// ```
-order: { a: _, b: _, value: match a < b {
+order[{ a, b }]: match a < b {
     true => Less,
     _    => match a > b { true => Greater, _ => match a == b { true => Same, _ => Unordered } },
-} };
+};
 
 // ------------------------------------------------------------------ operator families
 
@@ -65,7 +65,7 @@ order: { a: _, b: _, value: match a < b {
 // - What holds of the operators of a whole set of values, under the name mathematics
 //   gives it (`AddMonoid`, `Ring`, `Field`, `TotalOrder`, …): a struct that says which
 //   values it is about (`has`), names the special ones (`zero`, `one`), lists some known
-//   ones to try (`samples`), and says which laws it promises (`laws`). `holds` tries
+//   ones to try (`samples`), and says which laws it promises (`laws`). `laws_hold` tries
 //   every law on every three samples.
 
 // Each is a set by its `has` (book, "Either and both"): a value is in it when the table has
@@ -81,35 +81,35 @@ order: { a: _, b: _, value: match a < b {
 /// 3 is Addable
 /// "a" is Addable
 /// ```
-Addable: { has: { x: _, value: match x {
+Addable: { has[x: _]: match x {
     _: Number | F64 | F32  => true,
     v: Str | Id | List | {} => not (operators.add[{ left: v, right: v }] is None),
     _                      => false,
-} } };
+} };
 /// Everything `-` has an answer for with the value on both sides. As Rust's `Sub`.
-Subtractable: { has: { x: _, value: match x {
+Subtractable: { has[x: _]: match x {
     _: Number | F64 | F32  => true,
     v: Str | Id | List | {} => not (operators.sub[{ left: v, right: v }] is None),
     _                      => false,
-} } };
+} };
 /// Everything `*` has an answer for with the value on both sides. As Rust's `Mul`.
-Multipliable: { has: { x: _, value: match x {
+Multipliable: { has[x: _]: match x {
     _: Number | F64 | F32  => true,
     v: Str | Id | List | {} => not (operators.mul[{ left: v, right: v }] is None),
     _                      => false,
-} } };
+} };
 /// Everything `/` has an answer for with the value on both sides. As Rust's `Div`.
-Dividable: { has: { x: _, value: match x {
+Dividable: { has[x: _]: match x {
     _: Number | F64 | F32  => true,
     v: Str | Id | List | {} => not (operators.div[{ left: v, right: v }] is None),
     _                      => false,
-} } };
+} };
 /// Everything `%` has an answer for with the value on both sides. As Rust's `Rem`.
-Modular: { has: { x: _, value: match x {
+Modular: { has[x: _]: match x {
     _: Number | F64 | F32  => true,
     v: Str | Id | List | {} => not (operators.rem[{ left: v, right: v }] is None),
     _                      => false,
-} } };
+} };
 /// Everything that may stand after a minus sign, `-x`: the values `x` where `operators.neg`
 /// has a member at `{ right: x }`. As Rust's `Neg`.
 ///
@@ -117,11 +117,11 @@ Modular: { has: { x: _, value: match x {
 /// 3 is Negatable
 /// operators.neg[{ right: 3 }]
 /// ```
-Negatable: { has: { x: _, value: match x {
+Negatable: { has[x: _]: match x {
     _: Number | F64 | F32  => true,
     v: Str | Id | List | {} => not (operators.neg[{ right: v }] is None),
     _                      => false,
-} } };
+} };
 /// Everything `==` and `!=` have an answer for with the value on both sides: numbers, texts,
 /// Bools, ids, lists, floats, and a value whose set a rule of `operators.eq` is about, however
 /// it is worked out (`equal_by_fields` is one way to say how). As Rust's `PartialEq`: the name
@@ -132,32 +132,31 @@ Negatable: { has: { x: _, value: match x {
 /// "a" is Equatable
 /// ({ x: 1 }) is Equatable
 /// ```
-Equatable: { has: { x: _, value: match x {
+Equatable: { has[x: _]: match x {
     _: Number | Str | Bool | Id | List | F64 | F32 => true,
     v: {}                                         => not (operators.eq[{ left: v, right: v }] is None),
     _                                             => false,
-} } };
+} };
 /// Everything `<`, `<=`, `>` and `>=` have an answer for with the value on both sides. As
 /// Rust's `PartialOrd`: `cmp` may answer `Unordered`. Where it never does is a `TotalOrder`.
-Comparable: { has: { x: _, value: match x {
+Comparable: { has[x: _]: match x {
     _: Number | Str | Bool | List | F64 | F32 => true,
     v: Id | {}                                => not (operators.cmp[{ left: v, right: v }] is None),
     _                                         => false,
-} } };
+} };
 
-// The laws, by name. `law` is given a law's name, the structure it is asked about
-// (`over`) and three of its values, and its `value` is whether the law holds of those
-// three. A law of fewer values does not read the others. A name that is no law does not
+// The laws, by name. `law`'s member at a law's name, the structure it is asked about
+// (`over`) and three of its values is whether the law holds of those three. A law of fewer values does not read the others. A name that is no law does not
 // hold.
 /// Whether the law named by `name` holds of the values `a`, `b` and `c` of the structure
 /// `over`. A structure lists the laws it promises by these names.
 ///
 /// ```
-/// (law: { name: "add_commutative", over: rationals, a: 1, b: 2, c: 0 }).value
-/// (law: { name: "add_associative", over: rationals,
-///     a: 0.1f64, b: 0.2f64, c: 0.3f64 }).value
+/// law[{ name: "add_commutative", over: rationals, a: 1, b: 2, c: 0 }]
+/// law[{ name: "add_associative", over: rationals,
+///     a: 0.1f64, b: 0.2f64, c: 0.3f64 }]
 /// ```
-law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
+law[{ name: Str, over, a, b, c }]: match name {
     // ==
     "eq_reflexive"         => a == a,
     "eq_symmetric"         => (a == b) == (b == a),
@@ -172,20 +171,20 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
     "le_total"             => a <= b or b <= a,
 
     // +: `closed` is that the answer is one of the values again
-    "add_closed"           => (over.has: { x: a + b }).value,
+    "add_closed"           => over.has[a + b],
     "add_associative"      => (a + b) + c == a + (b + c),
     "add_identity"         => a + over.zero == a and over.zero + a == a,
     "add_commutative"      => a + b == b + a,
 
     // - before a value and between two: every value has an opposite, `-a`, and taking
     // away is adding the opposite
-    "neg_closed"           => (over.has: { x: -a }).value,
+    "neg_closed"           => over.has[-a],
     "neg_inverse"          => a + -a == over.zero and -a + a == over.zero,
-    "sub_closed"           => (over.has: { x: a - b }).value,
+    "sub_closed"           => over.has[a - b],
     "sub_adds_opposite"    => a - b == a + -b,
 
     // *
-    "mul_closed"           => (over.has: { x: a * b }).value,
+    "mul_closed"           => over.has[a * b],
     "mul_associative"      => (a * b) * c == a * (b * c),
     "mul_identity"         => a * over.one == a and over.one * a == a,
     "mul_commutative"      => a * b == b * a,
@@ -200,7 +199,7 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
     // / and %: asked only where the right side is not `zero`
     "div_closed"           => match b == over.zero {
         true  => true,
-        false => (over.has: { x: a / b }).value,
+        false => over.has[a / b],
     },
     // dividing undoes multiplying
     "div_inverse"          => match b == over.zero {
@@ -209,7 +208,7 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
     },
     "rem_closed"           => match b == over.zero {
         true  => true,
-        false => (over.has: { x: a % b }).value,
+        false => over.has[a % b],
     },
     // `a` less `a % b` is whole `b`s
     "rem_divides"          => match b == over.zero {
@@ -224,7 +223,7 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
 
     // a scalar times a value: asked for every sample `k` and `l` of the scalars
     "scale_closed"         => [
-        (over.has: { x: k * a }).value for k in over.scalars.samples
+        over.has[k * a] for k in over.scalars.samples
     ] is [true; _],
     "scale_distributes"    => [
         k * (a + b) == k * a + k * b for k in over.scalars.samples
@@ -268,11 +267,11 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
         [(x is m_) == (x is a or x is b) for x in over.points] is [true; _] },
 
     _ => false,
-} };
+};
 
 // The structures. Each is a struct: `has` asks whether a value is one of those it is
-// about (`{ x: _, value: Bool }`; a set cannot be held in a field, since a field narrowed
-// to a set is a value of it not known yet), `samples` are known values to try, and `laws`
+// about (its member at a value is a Bool; a set cannot be held in a field, since a field
+// narrowed to a set is a value of it not known yet), `samples` are known values to try, and `laws`
 // says which laws it promises, each by its name in `law`. `:` of two structures has the
 // laws of both, which is how each line below builds on the ones before it.
 
@@ -281,9 +280,9 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
 /// ways and through a third. As Rust's `Eq`.
 ///
 /// ```
-/// (holds: { structure: texts }).value
+/// laws_hold[texts]
 /// ```
-Equivalence: { has: { x: _, value: _ }, samples: List,
+Equivalence: { has[x: _]: _, samples: List,
     laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
 };
 /// An `Equivalence` whose `<=` is an order, though two values may be neither before nor
@@ -313,7 +312,7 @@ AddGroup: AddMonoid: {
 /// amounts of one kind.
 ///
 /// ```
-/// (holds: { structure: AbelianGroup: { ..integers } }).value
+/// laws_hold[AbelianGroup: { ..integers }]
 /// ```
 AbelianGroup: AddGroup: { laws: { add_commutative: true } };
 
@@ -347,8 +346,8 @@ EuclideanDomain: IntegralDomain: {
 /// numbers.
 ///
 /// ```
-/// (holds: { structure: rationals }).value
-/// (holds: { structure: Field: { ..integers } }).broken
+/// laws_hold[rationals]
+/// broken_laws[Field: { ..integers }]
 /// ```
 Field: IntegralDomain: { laws: { div_closed: true, div_inverse: true } };
 /// A `Ring` in order, where adding the same to both sides keeps the order and the product
@@ -379,7 +378,7 @@ Lattice: PartialOrder: {
 /// A `Lattice` with a least value `bottom`, a greatest `top`, and `not`.
 ///
 /// ```
-/// (holds: { structure: bools }).value
+/// laws_hold[bools]
 /// ```
 BooleanAlgebra: Lattice: { bottom: _, top: _,
     laws: { lattice_distributive: true, complement: true },
@@ -391,45 +390,53 @@ BooleanAlgebra: Lattice: { bottom: _, top: _,
 /// of a definition meet in any order and may repeat, so a type that writes its own `both`
 /// needs these. `points` are the values tried for being in a set; the `samples` must meet in
 /// a set that holds something (an empty one has no value to ask about).
-MeetSemilattice: { has: { x: _, value: _ }, samples: List, points: List,
+MeetSemilattice: { has[x: _]: _, samples: List, points: List,
     laws: { both_idempotent: true, both_commutative: true, both_associative: true,
             both_exact: true },
 };
 /// Sets that say how two of them join, `either` (`|`): idempotent, commutative, associative
 /// and exact (`a | b` holds what either holds, nothing more).
-JoinSemilattice: { has: { x: _, value: _ }, samples: List, points: List,
+JoinSemilattice: { has[x: _]: _, samples: List, points: List,
     laws: { either_idempotent: true, either_commutative: true, either_associative: true,
             either_exact: true },
 };
 /// Both: sets that meet and join, as Swift's `SetAlgebra`.
 ///
 /// ```
-/// (holds: { structure: spans }).value
+/// laws_hold[spans]
 /// ```
 SetAlgebra: MeetSemilattice: JoinSemilattice;
 
-/// Whether the laws of a structure hold of its `samples`: every law tried on every three
-/// of them. `tries` is each try with whether the law held, `[law, a, b, c, held]`;
-/// `failures` is what did not hold, each `[law, a, b, c]`, and `broken` the names of those
-/// laws, each once. It is a test on known values, not a proof.
+/// Each law of a structure tried on every three of its `samples`, with whether it held:
+/// `[law, a, b, c, held]`.
 ///
 /// ```
-/// (holds: { structure: integers }).value
-/// (holds: { structure: Field: { ..integers } }).broken
+/// law_tries[bools].len
 /// ```
-holds: { structure: _,
-    // each try with whether the law held, and the tries where it did not
-    tries: [
-        [name, a, b, c, (law: { name, over: structure, a, b, c }).value]
-        for name in (data: { struct: structure.laws }).names
-        for a in structure.samples
-        for b in structure.samples
-        for c in structure.samples
-    ],
-    failures: [[name, a, b, c] for [name, a, b, c, false] in tries],
-    broken: [name for [name: in [n for [n, _, _, _] in failures], _] in structure.laws],
-    value: failures.len == 0,
-};
+law_tries[structure: _]: [
+    [name, a, b, c, law[{ name, over: structure, a, b, c }]]
+    for name in [k for [k, _] in structure.laws]
+    for a in structure.samples
+    for b in structure.samples
+    for c in structure.samples
+];
+/// The tries of a structure's laws that did not hold, each `[law, a, b, c]`.
+law_failures[structure: _]: [[name, a, b, c] for [name, a, b, c, false] in law_tries[structure]];
+/// The names of the laws of a structure that did not hold of its samples, each once.
+///
+/// ```
+/// broken_laws[Field: { ..integers }]
+/// ```
+broken_laws[structure: _]:
+    [name for [name: in [n for [n, _, _, _] in law_failures[structure]], _] in structure.laws];
+/// Whether the laws of a structure hold of its `samples`: every law tried on every three of
+/// them (`law_tries`). It is a test on known values, not a proof.
+///
+/// ```
+/// laws_hold[integers]
+/// laws_hold[Field: { ..integers }]
+/// ```
+laws_hold[structure: _]: law_failures[structure].len == 0;
 
 // The structures of the prelude's own sets. A float is in none: its `+` does not group
 // freely (`(0.1 + 0.2) + 0.3` is not `0.1 + (0.2 + 0.3)`), and the float that is not a
@@ -439,39 +446,39 @@ holds: { structure: _,
 /// The exact numbers: an `OrderedField`, and a `EuclideanDomain` by `%`.
 ///
 /// ```
-/// (holds: { structure: rationals }).value
+/// laws_hold[rationals]
 /// ```
 rationals: OrderedField: EuclideanDomain: {
-    has: { x: _, value: x is Rational }, zero: 0, one: 1,
+    has[x: _]: x is Rational, zero: 0, one: 1,
     samples: [-3, -0.5, 0, 1, 2.5],
 };
 /// The whole numbers: an `OrderedRing` and a `EuclideanDomain`. Not a `Field`: `1 / 2` is
 /// not whole.
 integers: OrderedRing: EuclideanDomain: {
-    has: { x: _, value: x is Int }, zero: 0, one: 1,
+    has[x: _]: x is Int, zero: 0, one: 1,
     samples: [-7, -1, 0, 2, 5],
 };
 /// The whole numbers from 0 up: a `Semiring` in order. Not a `Ring`: `-2` is below 0.
 naturals: Semiring: TotalOrder: {
-    has: { x: _, value: x is Nat }, zero: 0, one: 1,
+    has[x: _]: x is Nat, zero: 0, one: 1,
     samples: [0, 1, 2, 7],
 };
 /// `true` and `false`: a `BooleanAlgebra`, in order (`false` before `true`).
 bools: BooleanAlgebra: TotalOrder: {
-    has: { x: _, value: x is Bool }, bottom: false, top: true,
+    has[x: _]: x is Bool, bottom: false, top: true,
     samples: [false, true],
 };
 /// The spans of numbers (`Within`): a `SetAlgebra`, tried on spans that overlap and that have
 /// no end on a side; `spans_apart` tries joins of spans that touch and with a gap.
 spans: SetAlgebra: {
-    has:     { x: _, value: x is Within },
+    has[x: _]: x is Within,
     samples: [Within: { lo: 0, hi: 10 }, Within: { lo: Excluded: { at: 5 }, hi: None },
               Within: { lo: None, hi: 7 }, Within: { lo: 3, hi: Excluded: { at: 8 } }],
     points:  [-1, 0, 3, 5, 6, 7, 8, 10, 12],
 };
 /// Spans with gaps between them and spans that touch: a `JoinSemilattice`.
 spans_apart: JoinSemilattice: {
-    has:     { x: _, value: x is Within },
+    has[x: _]: x is Within,
     samples: [Within: { lo: 0, hi: 2 }, Within: { lo: Excluded: { at: 2 }, hi: 4 },
               Within: { lo: 6, hi: 8 }, Within: { lo: 3, hi: Excluded: { at: 6 } }],
     points:  [-1, 0, 2, 3, 4, 5, 6, 7, 8, 9],
@@ -479,7 +486,7 @@ spans_apart: JoinSemilattice: {
 /// The classes of remainders (`Congruent`): a `SetAlgebra`, tried on classes that hold one
 /// another and that meet by the Chinese remainder theorem.
 classes: SetAlgebra: {
-    has:     { x: _, value: x is Congruent },
+    has[x: _]: x is Congruent,
     samples: [Congruent: { m: 2, r: 0 }, Congruent: { m: 3, r: 1 }, Congruent: { m: 4, r: 0 },
               Congruent: { m: 5, r: 2 }],
     points:  [-4, -3, -2, -1, 0, 1, 2, 3, 4, 6, 7, 8, 12, 22],
@@ -487,7 +494,7 @@ classes: SetAlgebra: {
 /// Texts: in order, and no more. A text has no `add`: texts are put together with
 /// `f"{a}{b}"`.
 texts: TotalOrder: {
-    has: { x: _, value: x is Str },
+    has[x: _]: x is Str,
     samples: ["", "a", "ab", "b"],
 };
 
@@ -647,19 +654,19 @@ operators: {
     // the arithmetic itself); the rules over `FloatPair` are IEEE 754's (`float_answer`).
     /// What `a + b` is: the member at `{ left: a, right: b }`.
     add[pair: NumberPair]: pair.left + pair.right,
-    add[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "add" }).value,
+    add[pair: FloatPair]: float_answer[{ left: pair.left, right: pair.right, op: "add" }],
     /// What `a - b` is.
     sub[pair: NumberPair]: pair.left - pair.right,
-    sub[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "sub" }).value,
+    sub[pair: FloatPair]: float_answer[{ left: pair.left, right: pair.right, op: "sub" }],
     /// What `a * b` is.
     mul[pair: NumberPair]: pair.left * pair.right,
-    mul[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "mul" }).value,
+    mul[pair: FloatPair]: float_answer[{ left: pair.left, right: pair.right, op: "mul" }],
     /// What `a / b` is.
     div[pair: NumberPair]: pair.left / pair.right,
-    div[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "div" }).value,
+    div[pair: FloatPair]: float_answer[{ left: pair.left, right: pair.right, op: "div" }],
     /// What `a % b` is.
     rem[pair: NumberPair]: pair.left % pair.right,
-    rem[pair: FloatPair]: (float_answer: { left: pair.left, right: pair.right, op: "rem" }).value,
+    rem[pair: FloatPair]: float_answer[{ left: pair.left, right: pair.right, op: "rem" }],
     /// What `-x` is: the member at `{ right: x }`, named for its side of the sign
     /// (a struct: no text is read as a field's name; a minus sign straight before a number is
     /// part of it).
@@ -670,12 +677,11 @@ operators: {
     },
     /// What `a == b` is (`a != b` is `not (a == b)`): `true` or `false`.
     eq[pair: SameKindPair | IdPair]: pair.left == pair.right,
-    // (`float_compared` has a field `pair`, which its braces would see: so `sides` here)
-    eq[sides: FloatPair]: (float_compared: { left: sides.left, right: sides.right }).eq,
+    eq[sides: FloatPair]: match float_compared[sides] { [l, r] => (ieee_eq: { a: l, b: r }).value },
     /// Which of `a` and `b` comes first, for `<`, `<=`, `>` and `>=`: `Less`, `Same`,
     /// `Greater` or `Unordered`.
-    cmp[pair: SameKindPair]: (order: { a: pair.left, b: pair.right }).value,
-    cmp[sides: FloatPair]: (float_compared: { left: sides.left, right: sides.right }).cmp,
+    cmp[pair: SameKindPair]: order[{ a: pair.left, b: pair.right }],
+    cmp[sides: FloatPair]: match float_compared[sides] { [l, r] => (ieee_cmp: { a: l, b: r }).value },
     /// What `a or b` is. Two Bools: whether either holds, the language's own `or`. A `Failure`
     /// on the left (`None`, `Missing`, `Err`, …): the right, worked out only then, so `xs[0] or
     /// 0` is the first member, or 0 for an empty list. Any other value: itself (OPEN_QUESTIONS

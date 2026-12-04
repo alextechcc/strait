@@ -94,10 +94,6 @@ the same in both. That joins two walks:
 ```graph
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost[
-    k
-    for [k, p] in (data: { struct: prices }).value
-    for [k, c] in (data: { struct: counts }).value
-]: p * c;
+cost[k for [k, p] in prices for [k, c] in counts]: p * c;
 // { apple: 12, pear: 10 }
 ```
