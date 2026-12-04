@@ -7,7 +7,7 @@ entries are at its positions (OPEN_QUESTIONS 159):
 
 ```graph
 // not in the example: the library's own definitions (`lists.graph`), their first lines
-List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] };
+List:     { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] };
 NonEmpty: List: { len: > 0 };
 ```
 

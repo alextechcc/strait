@@ -190,6 +190,12 @@ impl Ev {
                             None => other,
                         },
                     };
+                    // (a narrowing of the library's `List` that is a set of lists, `..List`: the
+                    // set of lists it is)
+                    let v = match &v {
+                        V::Struct(_) => self.as_list_set(v)?,
+                        _ => v,
+                    };
                     let makers = self.list_makers()?;
                     if is_set_of_lists(&v, &makers) {
                         a_set = true;

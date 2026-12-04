@@ -76,6 +76,16 @@ impl Ev {
             let rest = self.make_member(V::ListSet(ls), super::eval::Origin::Sym)?;
             return Ok((first, rest));
         }
+        // a list that arrives while the program runs: its entry at 0 and the part after it,
+        // read where it is kept (the arm has said it is long enough)
+        if let V::Res(t, set) = &cur {
+            if let Some(member) = self.res_member_set(set) {
+                // (the member at 0, which the arm's fit says is there: no `None`)
+                let first = self.make_member(member, super::eval::Origin::Field(*t, Value::int(0)))?;
+                let rest = self.slice(cur, Some(V::Val(Value::int(1))), None, span)?;
+                return Ok((first, rest));
+            }
+        }
         let first = self.get_field(cur.clone(), "first", span)?;
         let rest = self.get_field(cur, "rest", span)?;
         Ok((first, rest))
@@ -947,13 +957,13 @@ impl Ev {
         };
         // a narrowing of the library's `List` that is a set of lists (`parts: List`, read
         // where nobody narrows it): the set of lists it is, which list patterns take apart
-        let sv = self.as_list_set(sv)?;
+        let sv = self.member_of_list_set(sv)?;
         // (and so are the members of a list of them, `match [cur, want]`)
         let sv = match &sv {
             V::List(l) if l.items.iter().any(|x| matches!(x, V::Struct(_))) => {
                 let mut items = Vec::with_capacity(l.items.len());
                 for x in l.items.iter() {
-                    items.push(self.as_list_set(x.clone())?);
+                    items.push(self.member_of_list_set(x.clone())?);
                 }
                 V::List(Rc::new(ListV { items, tail: l.tail.clone(), known: Default::default() }))
             }

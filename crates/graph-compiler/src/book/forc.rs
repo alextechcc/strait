@@ -633,7 +633,9 @@ impl Ev {
                 let sv = sv.clone();
                 match self.struct_list_value(&sv, span)? {
                     Some(l) => Ok(l),
-                    None => Ok(src),
+                    // (a set of lists, `done: List` where nobody narrows it: the set of lists
+                    // it is, walked as one)
+                    None => self.member_of_list_set(src.clone()),
                 }
             }
             // `s.fields`: its fields, each a `[name, value]` pair, names in order (numbers

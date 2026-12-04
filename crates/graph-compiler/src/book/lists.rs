@@ -618,6 +618,21 @@ impl Ev {
         })
     }
 
+    /// A narrowing of the library's `List` that is a set of lists, read where a value is
+    /// walked or taken apart (`done: List` where nobody narrows it): one list of that set, as
+    /// a field whose set is a set of lists is (`make_member`, kept by the list store). Any
+    /// other value as it is.
+    pub(crate) fn member_of_list_set(&mut self, v: V) -> R<V> {
+        if !matches!(v, V::Struct(_)) {
+            return Ok(v);
+        }
+        let ls = self.as_list_set(v.clone())?;
+        if matches!(ls, V::Struct(_)) {
+            return Ok(v);
+        }
+        self.make_member(ls, super::eval::Origin::Sym)
+    }
+
     /// Whether a record the library's `List` made says nothing but what a list holds (its `len`
     /// and its entries): it is then the list it is, every field of it the list's
     /// (`struct_list_value`). A record that says more (`List: { len: 1, self[0]: 2, sum: 5 }`)
@@ -1082,6 +1097,12 @@ impl Ev {
     /// `in xs`: every member of the list (section 8). A set is never listed out: it is the
     /// union of the members of a list that ends.
     pub fn members_in(&mut self, v: V, span: Span) -> R<V> {
+        // a narrowing of the library's `List` that is a set of lists (`out: List` where nobody
+        // narrows it): the set of lists it is
+        let v = match &v {
+            V::Struct(_) => self.as_list_set(v)?,
+            _ => v,
+        };
         let v = self.settle_list(&v)?;
         match &v {
             // `in` of a set is the set (`in 0..10` is `0..10`)
