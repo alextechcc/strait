@@ -382,6 +382,14 @@ pub struct Ev {
     /// The patterns (by their address) already asked whether they can never match
     /// (`E-PATTERN-NEVER`, `matching.rs`).
     pub never_checked: std::collections::HashSet<usize>,
+    /// The struct patterns (by their address) on the left of a statement that a walk takes
+    /// as an arm does: a rule's key (`r[{ order: [Int; _] }]: …`). Each field whose pattern
+    /// names nothing is a name of the rule's scope whatever is around (section 4, "Taking
+    /// apart"; OPEN_QUESTIONS 145).
+    pub left_structs: std::collections::HashSet<usize>,
+    /// The name patterns (by their address) being walked that make a name whatever is around:
+    /// a field of a struct in `left_structs`, while it is walked.
+    pub made_names: Vec<usize>,
     /// Membership questions being answered (a set that mentions itself, section 8).
     pub assuming: Assuming,
     /// Statements of fields being worked out: (struct value, statement).
@@ -1136,6 +1144,8 @@ impl Ev {
             slips_checked: FastSet::default(),
             copy_names_checked: std::collections::HashSet::new(),
             never_checked: std::collections::HashSet::new(),
+            left_structs: std::collections::HashSet::new(),
+            made_names: Vec::new(),
             assuming: Assuming::default(),
             working: vec![],
             busy_seen: 0,

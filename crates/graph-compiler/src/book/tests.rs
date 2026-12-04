@@ -744,3 +744,51 @@ mod slow {
         );
     }
 }
+
+/// A name the key's pattern makes is new in the rule's scope and hides one outside it,
+/// a library rule's included (OPEN_QUESTIONS 145; book, "Where a name is looked for"): a key
+/// field named as the prelude's `order` is the key's field.
+#[test]
+fn a_rules_key_names_hide_the_librarys() {
+    let rule = |name: &str| {
+        format!(
+            "r[{{ {name}: [Int; _] }}]: Int: match {name} {{ [first, ..] => first, [] => 0 }};\nx: r[{{ {name}: [5, 6] }}];"
+        )
+    };
+    assert_eq!(show(&rule("keys"), "x"), "5");
+    assert_eq!(show(&rule("order"), "x"), "5");
+    // `{ order: _ }`, and a struct inside the key
+    assert_eq!(show("r[{ order: _ }]: Int: order.len;\nx: r[{ order: [5, 6] }];", "x"), "2");
+    assert_eq!(show("r[[{ order: Int }, ..]]: Int: order + 1;\nx: r[[{ order: 4 }]];", "x"), "5");
+    // a name of the program, too; in an arm a name said around is still read
+    assert_eq!(show("limit: 10;\nr[{ limit: Int }]: Int: limit + 1;\nx: r[{ limit: 3 }];", "x"), "4");
+    assert_eq!(show("limit: 10;\np: { limit: 3 };\nx: match p { { limit: Int } => limit, _ => 0 };", "x"), "10");
+}
+
+/// A rule over lists that reads itself at its key's rest, a struct each step, read at a list
+/// not given yet (a topic): checked, it is a member of the set it says, read once, and a walk
+/// of what it gives (whose members cannot be laid out when compiling) is that one list, taken
+/// apart where a pattern reads it. Worked out again at each tail, the check had no end
+/// (`E-TOO-BIG`, the htmx demo's board).
+#[test]
+fn a_rule_over_lists_read_at_a_topic_is_checked_in_few_steps() {
+    let src = "Add: { id, value: Str };\nUp: { id, which: Nat };\nmoves: [Add | Up; _];\n\
+               Board: { order: [Nat; _], said: [Str; _] };\n\
+               after[steps: [Add | Up; _]]: Board: match steps {\n\
+                   [] => { order: [0, 1], said: [\"a\", \"b\"] },\n\
+                   [move, ..rest] => {\n\
+                       before: after[rest],\n\
+                       order: match move { adding: Add => [..before.order, before.said.len], _ => before.order },\n\
+                       said: match move { adding: Add => [..before.said, adding.value], _ => before.said },\n\
+                   },\n\
+               };\n\
+               now: after[moves];\n\
+               words: [now.said[k] or \"\" for k in now.order];\n\
+               parts: [w for ws in [words, [\"!\"]] for w in ws];\n\
+               first: match parts { [a, ..] => a, [] => \"\" };\n";
+    let p = crate::Source::text(src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    // (a text: the words come with the moves)
+    assert_eq!(p.type_of("first").unwrap_or_else(|e| format!("ERR {}", e.code)), "\"\" | Str | \"!\"");
+    let steps = p.ev.borrow().budget.steps;
+    assert!(steps < 2_000_000, "{steps} steps");
+}

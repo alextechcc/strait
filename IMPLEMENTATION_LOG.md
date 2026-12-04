@@ -10820,3 +10820,38 @@ key's tails (`rules-d`); this branch gives it its Rust and removes `Recurrence`.
   `targets_compare::{events_monitor_against_its_target, a_bounded_list_with_no_store_is_a_pool}`
   un-ignored; `rule_list_folds_against_its_target` new (its target's scenario agrees with the
   evaluator over 2,000 members).
+
+## 2026-12-04 — A rule's key names its fields; the htmx board lints (branch `key-scope`)
+
+**A key field named as a library rule** (TODO, left over from `htmx-route`). In
+`r[{ order: [Int; _] }]: match order { … }` the `order` of the value was the prelude's rule
+`order[{ a, b }]`: a rule's key is walked as an arm is (`rule_at` → `walk(…, arm: true)`), and in
+an arm a field whose pattern names nothing names the field only when nothing around says
+anything about that spelling (`arm_field_named` asks `pattern_reads`, which sees every library
+name). But a rule's key is the left of its statement, where "the field is always a name of the
+scope" (book, "Taking apart"; OPEN_QUESTIONS 145: a struct's own fields hide outer names). Now
+`rule_of` notes the struct patterns of a key (`note_left_structs`, by address, never by
+spelling), and the walk of one names each such field whatever is around (`left_field_named`, as
+`resolve_left` does for a statement's left): the name it makes is marked while it is walked
+(`made_names`), so the walk's `P::Name`, the lint before a set and `never_matches` do not read
+the outer name, and `pat_set` takes `{ order }` in a key as any value. A bare name in a key is
+unchanged (`r[limit]` reads `limit`, `r[order: S]` too); in an arm a field still names only when
+new. `moved`'s key field in `board.graph` is `order` again; the book's rules page says so
+(`for/rules.md`, which said "names its fields when they are new"). Test:
+`a_rules_key_names_hide_the_librarys` (failed before: `E-MATCH`).
+
+**`cargo graph lint board.graph`.** Before `recurrence-rust` the check read `board_after` at the
+set of every list of moves (the topic before it is given): at a key that is a set of lists the
+rule's value was worked out, reading `board_after[rest]` at the same set, with no end, ~170
+steps a time, until `E-TOO-BIG` (20 M steps, 17 s; traced, 105,000 reads of the rule at the
+set). `recurrence-rust` made that read the member of the set the rule says. What was left,
+`E-NO-FIELD` `first` in `html.graph`'s `joined_texts`, was the program: the rows read their words
+with `said[k]`, a member read by position, which may be `None` to whatever reads it (147), and
+read as a `Board` of the set the rule says nothing tells `k` is below `said.len`. The board
+writes `said[k] or ""`. The misreport stays (TODO): `need` of a walk that ends but whose members
+cannot be laid out makes it a value not known (`make_member` → a `Res` whose set is the walk),
+whose list pattern has no `first`; a change to `need` for it made no difference to any small
+program tried, so it was left out. Tests: cargo-graph's
+`the_htmx_demo_board_lints_quietly_within_its_steps` (lint under `GRAPH_MAX_STEPS=3000000`),
+and the rule's shape alone, `a_rule_over_lists_read_at_a_topic_is_checked_in_few_steps` (built
+and read under 2 M steps).

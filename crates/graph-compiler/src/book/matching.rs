@@ -229,7 +229,7 @@ impl Ev {
         // what is before `:` is a pattern like any other: a name is read or new by
         // the one rule, and a new one names the value narrowed
         if let P::Name(n) = &pattern.kind {
-            if arm && self.pattern_reads(&n.name, env)? {
+            if arm && !self.made_here(pattern) && self.pattern_reads(&n.name, env)? {
                 self.lint_read_before_set(n, env);
             }
         }
@@ -253,7 +253,7 @@ impl Ev {
             P::Name(n) => {
                 // a name something in scope says something about is read: the part must be
                 // in its value (`Missing`, `Int`, an outer `x`)
-                if arm && self.pattern_reads(&n.name, env)? {
+                if arm && !self.made_here(p) && self.pattern_reads(&n.name, env)? {
                     let s = self.lookup(n, env)?;
                     let s = self.as_pattern(s);
                     self.lint_read_from_elsewhere(n, env);
@@ -388,15 +388,31 @@ impl Ev {
                 }
                 let nv = self.narrow(v, &shape, p.span)?;
                 let mut acc = f;
+                // (a rule's key is the left of a statement, walked as an arm is)
+                let left = arm && self.left_structs.contains(&(p as *const ast::Pattern as usize));
                 for fp in fields {
                     self.note_read(&nv, &fp.field.name);
                     let x = self.get_field(nv.clone(), &fp.field.name, fp.field.span)?;
                     // in an arm, a field whose pattern names nothing is named as the field,
-                    // when that name is new (on the left of a statement `resolve_left` has
-                    // said so already)
-                    let named = if arm { self.arm_field_named(fp, env)? } else { None };
-                    let fi = self.walk(&x, named.as_ref().unwrap_or(&fp.pattern), env, out, arm)?;
-                    acc = self.fit_and(acc, fi);
+                    // when that name is new; on the left of a statement it is always named,
+                    // hiding the name outside (`resolve_left` has said so already, or, for a
+                    // rule's key, `left_field_named`)
+                    let (named, made) = if left {
+                        self.left_field_named(fp, env)?
+                    } else if arm {
+                        (self.arm_field_named(fp, env)?, false)
+                    } else {
+                        (None, false)
+                    };
+                    let q = named.as_ref().unwrap_or(&fp.pattern);
+                    if made {
+                        self.made_names.push(within_inner(q) as *const ast::Pattern as usize);
+                    }
+                    let fi = self.walk(&x, q, env, out, arm);
+                    if made {
+                        self.made_names.pop();
+                    }
+                    acc = self.fit_and(acc, fi?);
                 }
                 Ok(acc)
             }
@@ -430,7 +446,7 @@ impl Ev {
         }
         // what is before `:`, and how the message says what it is
         let (read, what) = match &pattern.kind {
-            P::Name(n) if arm && self.pattern_reads(&n.name, env)? => {
+            P::Name(n) if arm && !self.made_here(pattern) && self.pattern_reads(&n.name, env)? => {
                 if !self.name_same_everywhere(n, env) {
                     return Ok(());
                 }
@@ -675,9 +691,12 @@ impl Ev {
                 V::List(Rc::new(ListV { items: its, tail, known: Default::default() }))
             }
             P::Struct { fields } => {
+                let left = self.left_structs.contains(&(p as *const ast::Pattern as usize));
                 let mut fs = Vec::new();
                 for f in fields {
-                    fs.push((f.field.name.to_string(), self.pat_set(&f.pattern, env)?));
+                    // (`{ y }` on the left of a statement names the field, whatever is around)
+                    let s = if left && is_pun(f) { V::Any } else { self.pat_set(&f.pattern, env)? };
+                    fs.push((f.field.name.to_string(), s));
                 }
                 V::Rec(Rc::new(fs))
             }
@@ -2756,8 +2775,7 @@ impl Ev {
                 let mut out = Vec::with_capacity(fields.len());
                 for fp in fields {
                     // `{ y }`: the field `y` named `y`
-                    let pun = matches!(&fp.pattern.kind, P::Name(n) if n.name == fp.field.name && n.span.start() == fp.field.span.start());
-                    let q = if pun {
+                    let q = if is_pun(fp) {
                         fp.pattern.clone()
                     } else {
                         let q = self.resolve_part(&fp.pattern, own, around)?;
@@ -2798,6 +2816,60 @@ impl Ev {
         Ok(named_field(&fp.field, &q))
     }
 
+    /// A field of a struct pattern on the left of a statement that an arm's walk takes apart
+    /// (a rule's key): a field whose pattern names nothing names the field, whatever is around,
+    /// as `resolve_left` has it (`{ order }`, `{ order: [Int; _] }`). The pattern to walk
+    /// (`None`: as written), and whether its name (`within_inner`) is the field's, made
+    /// whatever is around (`made_names`).
+    fn left_field_named(&mut self, fp: &ast::FieldPattern, env: &Env) -> R<(Option<ast::Pattern>, bool)> {
+        if is_pun(fp) {
+            return Ok((None, true));
+        }
+        let own = std::collections::BTreeSet::new();
+        let q = self.resolve_part(&fp.pattern, &own, &Around::Env(env))?;
+        if !q.names().is_empty() {
+            return Ok((None, false));
+        }
+        Ok(match named_field(&fp.field, &q) {
+            Some(n) => (Some(n), true),
+            None => (None, false),
+        })
+    }
+
+    /// Whether the name pattern `p` makes a name whatever is around (`made_names`).
+    pub(crate) fn made_here(&self, p: &ast::Pattern) -> bool {
+        !self.made_names.is_empty() && self.made_names.contains(&(p as *const ast::Pattern as usize))
+    }
+
+    /// The struct patterns of a rule's key, which is the left of a statement: their fields
+    /// are names of the rule's scope (`left_structs`).
+    pub(crate) fn note_left_structs(&mut self, p: &ast::Pattern) {
+        use ast::PatternKind as P;
+        match &p.kind {
+            P::Name(_) | P::Any | P::Test(_) => {}
+            P::Within { pattern, .. } => self.note_left_structs(pattern),
+            P::List { items, rest } => {
+                for x in items {
+                    self.note_left_structs(x);
+                }
+                if let Some(r) = rest {
+                    self.note_left_structs(r);
+                }
+            }
+            P::Seq { parts } => {
+                for x in parts {
+                    self.note_left_structs(x.inner());
+                }
+            }
+            P::Struct { fields } => {
+                self.left_structs.insert(p as *const ast::Pattern as usize);
+                for f in fields {
+                    self.note_left_structs(&f.pattern);
+                }
+            }
+        }
+    }
+
     /// Whether something outside the scope says something about `name`.
     fn said_around(&mut self, name: &str, around: &Around) -> R<bool> {
         match around {
@@ -2805,6 +2877,11 @@ impl Ev {
             Around::File => Ok(LIBRARY_NAMES.with(|l| l.contains(name))),
         }
     }
+}
+
+/// Whether the field pattern is `{ y }`: the field `y` named `y`.
+fn is_pun(fp: &ast::FieldPattern) -> bool {
+    matches!(&fp.pattern.kind, ast::PatternKind::Name(n) if n.name == fp.field.name && n.span.start() == fp.field.span.start())
 }
 
 /// `q`, a pattern that names nothing, as the pattern of the field `f` that names it `f`:

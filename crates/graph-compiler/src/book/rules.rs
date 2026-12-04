@@ -132,6 +132,9 @@ impl Ev {
         // (a key narrowed by sets, `i: Nat: < len`: the names its sets read; a walk in a key
         // reads the names it makes, which are no names of the braces)
         let key_reads_braces = matches!(rule.key.kind, ast::PatternKind::Within { .. }) && reads_braces(self);
+        // the key is the left of the statement: a field of a struct in it names the field, in
+        // the rule's scope, hiding a name of that spelling outside (OPEN_QUESTIONS 145)
+        self.note_left_structs(&rule.key);
         let names = if key_reads_braces { V::Any } else { self.pat_set(&rule.key, env)? };
         let name = match &rule.key.kind {
             ast::PatternKind::Name(n) => n.name.clone(),
