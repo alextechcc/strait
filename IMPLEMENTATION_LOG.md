@@ -10815,3 +10815,8 @@ key's tails (`rules-d`); this branch gives it its Rust and removes `Recurrence`.
 - **Left** (TODO, "Question 144: what is left"): a struct-member rule over lists read from Rust;
   a fold of window 2; `before` read from outside on events; the htmx demo's board runs but its
   check says `E-NO-FIELD` `first`.
+- **Tests** (debug, capped, after merging `book-implementation-wip` 6ceabaa2): the workspace's
+  fast tier (2,105 passed) and slow tier (`--ignored slow::`, 101 passed), none failing.
+  `targets_compare::{events_monitor_against_its_target, a_bounded_list_with_no_store_is_a_pool}`
+  un-ignored; `rule_list_folds_against_its_target` new (its target's scenario agrees with the
+  evaluator over 2,000 members).
