@@ -65,6 +65,16 @@ pub fn is_list_value(v: &V) -> bool {
     }
 }
 
+/// Whether two list values are the same value where they are kept: one list, or one view
+/// of it at one position.
+fn same_list(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::List(x), V::List(y)) => Rc::ptr_eq(x, y),
+        (V::Gen(x, i), V::Gen(y, j)) => Rc::ptr_eq(x, y) && i == j,
+        _ => false,
+    }
+}
+
 /// The shortest list whose `rest` is a view of it rather than a copy (`list_rest`).
 const VIEW_REST_MIN: usize = 16;
 
@@ -326,17 +336,10 @@ impl Ev {
 
     // ------------------------------------------------------------------ the fields of a list
 
-    /// `first`, `rest` and `len` of a list worked out a member at a time.
+    /// A field of a list worked out a member at a time: its `len`, and those the library's
+    /// `List` writes.
     pub fn gen_field(&mut self, g: &Rc<Gen>, off: usize, name: &str, span: Span) -> R<V> {
         match name {
-            "first" => match self.gen_member(g, off, span)? {
-                Some(x) => Ok(x),
-                None => err("E-NO-FIELD", span, "the empty list has no `first`"),
-            },
-            "rest" => match self.gen_member(g, off, span)? {
-                Some(_) => Ok(V::Gen(g.clone(), off + 1)),
-                None => err("E-NO-FIELD", span, "the empty list has no `rest`"),
-            },
             "len" => self.list_len(&V::Gen(g.clone(), off), span),
             _ => match self.library_list_field(&V::Gen(g.clone(), off), name, span)? {
                 Some(v) => Ok(v),
@@ -460,6 +463,192 @@ impl Ev {
         V::List(r)
     }
 
+    /// `xs[a..]` of a list kept as members or worked out a member at a time: the members from
+    /// position `a` on, seen where they are (a view, so that a field that reads itself at
+    /// `rest`, `self[1..]`, walks the list once), or the empty list when it has fewer. The
+    /// part from 1 is the list's `rest`, the same value each time it is read (`list_rest`).
+    /// `None` for any other value.
+    pub fn list_skip(&mut self, v: &V, a: usize, span: Span) -> R<Option<V>> {
+        let v = self.settle_list(v)?;
+        if a == 0 {
+            return Ok(Some(v));
+        }
+        Ok(match &v {
+            V::List(l) if l.items.is_empty() => match l.tail.clone() {
+                None => Some(empty_list()),
+                Some(t) => {
+                    // (a list that is only its own rest has no member)
+                    let next = self.settle_list(&t)?;
+                    if matches!(&next, V::List(l2) if Rc::ptr_eq(l, l2)) {
+                        return Ok(Some(empty_list()));
+                    }
+                    self.list_skip(&next, a, span)?
+                }
+            },
+            V::List(l) if a == 1 => Some(self.list_rest(l)),
+            V::List(l) if a <= l.items.len() => {
+                if l.tail.is_none() && l.items.len() > VIEW_REST_MIN {
+                    Some(V::Gen(self.of_gen(l), a))
+                } else {
+                    Some(V::List(Rc::new(ListV {
+                        items: l.items[a..].to_vec(),
+                        tail: l.tail.clone(),
+                        known: Default::default(),
+                    })))
+                }
+            }
+            V::List(l) => match l.tail.clone() {
+                None => Some(empty_list()),
+                Some(t) => {
+                    let n = l.items.len();
+                    self.list_skip(&t, a - n, span)?
+                }
+            },
+            V::Gen(g, off) => match self.gen_member(g, off + a - 1, span)? {
+                Some(_) => Some(V::Gen(g.clone(), off + a)),
+                None => Some(empty_list()),
+            },
+            _ => None,
+        })
+    }
+
+    /// The members of a record the library's `List` made (`List: { len: 2, self[0]: a,
+    /// self[1]: b }`, what `[a, b]` is short for), as a list kept as its members: when its
+    /// `len` is a whole number and its entries are each one value. A list has an entry at
+    /// every position below its `len` and at no other key (no holes), so a record with an
+    /// entry at another key has no value. `None` for a struct no `List` made, or a set of
+    /// lists (`List: { len: 3 }`, whose members may be anything).
+    pub(crate) fn struct_list_value(&mut self, sv: &Rc<StructV>, span: Span) -> R<Option<V>> {
+        if !self.struct_is_list(sv)? {
+            return Ok(None);
+        }
+        // the record a list value is seen as (`list_as_struct`) holds the list as `self`
+        for p in &sv.pieces {
+            if let Piece::Given { name, val } = p {
+                if name.as_str() == "self" && is_list_value(val) {
+                    return Ok(Some(val.clone()));
+                }
+            }
+        }
+        let len = match self.field(sv, "len", span) {
+            Ok(x) => x,
+            Err(_) => return Ok(None),
+        };
+        let V::Val(Value::Num(n)) = &len else { return Ok(None) };
+        if !is_whole(n) || num_traits::Signed::is_negative(&**n) {
+            return Ok(None);
+        }
+        let Some(n) = num_traits::ToPrimitive::to_usize(n.numer()) else { return Ok(None) };
+        // an entry at a key that is no position below `len`: no such list
+        for f in sv.fields() {
+            if !graph_syntax::book::is_entry_member(&f) {
+                continue;
+            }
+            let at = match super::entries::entry_key_value(&f) {
+                Some(V::Val(Value::Num(k))) if is_whole(&k) && !num_traits::Signed::is_negative(&*k) => {
+                    num_traits::ToPrimitive::to_usize(k.numer())
+                }
+                _ => None,
+            };
+            if !at.is_some_and(|k| k < n) {
+                return Ok(Some(V::Never));
+            }
+        }
+        let mut items = Vec::with_capacity(n);
+        for i in 0..n {
+            let x = self.entry_at(sv, &V::Val(Value::int(i as i64)), span)?;
+            if !x.is_value() {
+                return Ok(None);
+            }
+            items.push(x);
+        }
+        Ok(Some(list_of(items)))
+    }
+
+    /// A struct set that narrows the library's `List` (`NonEmpty`, `List: { len: 3 }`) without
+    /// `List`'s own pieces: `Some(None)` when it says nothing else (every list that ends is in
+    /// it), `Some(Some(rest))` when it says more, `None` when it is no narrowing of `List`.
+    pub(crate) fn besides_list(&mut self, set: &Rc<StructV>) -> R<Option<Option<Rc<StructV>>>> {
+        let Some(i) = self.lib_by_name.get("List").copied() else { return Ok(None) };
+        if matches!(*self.defs[i].state.borrow(), super::eval::DefState::Busy) {
+            return Ok(None);
+        }
+        let V::Struct(list) = self.name_value(i)? else { return Ok(None) };
+        let of_list = |p: &Piece| {
+            list.pieces.iter().any(|q| match (p, q) {
+                (Piece::Lit { lit: a, .. }, Piece::Lit { lit: b, .. }) => a.key == b.key,
+                // (a copy of `List` read by its name has its rules made again: the same rules)
+                (Piece::Rule(a), Piece::Rule(b)) => Rc::ptr_eq(a, b) || std::ptr::eq(a.key.get(), b.key.get()),
+                _ => false,
+            })
+        };
+        if !set.pieces.iter().any(|p| matches!(p, Piece::Lit { .. }) && of_list(p)) {
+            return Ok(None);
+        }
+        let rest: Vec<Piece> = set.pieces.iter().filter(|p| !of_list(p)).cloned().collect();
+        if rest.is_empty() {
+            return Ok(Some(None));
+        }
+        Ok(Some(Some(StructV::new(rest, None, &self.made))))
+    }
+
+    /// A narrowing of the library's `List` that is a set of lists (`List`, `NonEmpty`, `List:
+    /// { len: 3 }`), as the set a walk over every list makes (`[_; _]`) with what it says
+    /// besides `List`: the form the automata of `auto.rs` take apart. Any other value as it is.
+    pub(crate) fn as_list_set(&mut self, v: V) -> R<V> {
+        // (a value that arrives in such a set: in the set of lists it is)
+        if let V::Res(t, s) = &v {
+            if matches!(**s, V::Struct(_)) {
+                let ls = self.as_list_set((**s).clone())?;
+                if !matches!(ls, V::Struct(_)) {
+                    return Ok(V::Res(*t, Rc::new(ls)));
+                }
+            }
+            return Ok(v);
+        }
+        let V::Struct(st) = &v else { return Ok(v) };
+        if !self.struct_is_list(st)? || self.struct_list_value(st, proc_macro2::Span::call_site())?.is_some() {
+            return Ok(v);
+        }
+        let Some(r) = self.besides_list(st)? else { return Ok(v) };
+        let every = self.lists_of(V::Any)?;
+        Ok(match r {
+            None => every,
+            Some(rest) => self.meet(every, V::Struct(rest), proc_macro2::Span::call_site())?,
+        })
+    }
+
+    /// A narrowing of the library's `List` that is a set of lists, read where a value is
+    /// walked or taken apart (`done: List` where nobody narrows it): one list of that set, as
+    /// a field whose set is a set of lists is (`make_member`, kept by the list store). Any
+    /// other value as it is.
+    pub(crate) fn member_of_list_set(&mut self, v: V) -> R<V> {
+        if !matches!(v, V::Struct(_)) {
+            return Ok(v);
+        }
+        let ls = self.as_list_set(v.clone())?;
+        if matches!(ls, V::Struct(_)) {
+            return Ok(v);
+        }
+        self.make_member(ls, super::eval::Origin::Sym)
+    }
+
+    /// Whether a record the library's `List` made says nothing but what a list holds (its `len`
+    /// and its entries): it is then the list it is, every field of it the list's
+    /// (`struct_list_value`). A record that says more (`List: { len: 1, self[0]: 2, sum: 5 }`)
+    /// meets the library's fields with what it says, as any struct does.
+    pub(crate) fn struct_is_plain_list(&mut self, sv: &StructV) -> R<bool> {
+        let makers = self.list_makers()?;
+        let holds = |n: &str| n == "len" || n == "self" || graph_syntax::book::is_entry_member(n);
+        Ok(sv.pieces.iter().all(|p| match p {
+            Piece::Lit { lit, skip, .. } => {
+                makers.contains(&lit.key) || lit.written.iter().all(|n| skip.contains(n) || holds(n))
+            }
+            Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => holds(name),
+            Piece::Rule(r) => !r.fields,
+        }))
+    }
+
     /// The view of a list kept as members, one per list value while it lives: so the list
     /// seen from each position is the same value each time it is asked for (and its fields
     /// are kept).
@@ -477,36 +666,21 @@ impl Ev {
         g
     }
 
-    /// A list seen as the struct it is (section 4): `{ len: 0 }`, or its `first`, `rest` and
-    /// `len`. Used where a list is checked against a struct set.
-    pub fn list_as_struct(&mut self, v: &V, span: Span) -> R<Rc<StructV>> {
-        let first = self.list_at(v, 0, span)?;
+    /// A list seen as the record it is (OPEN_QUESTIONS 159): what it holds, its `len`, and
+    /// itself as `self`, whose entries are its members at `0..len` (read where the list keeps
+    /// them, never copied into the record). `first` and `rest` are written from them by the
+    /// library's `List` (`list_written_view`). A list with no end has no whole number for its
+    /// `len` (section 8), so it holds none: a field that reads its `len` has no value.
+    pub fn list_as_struct(&mut self, v: &V, _span: Span) -> R<Rc<StructV>> {
         let mut pieces = Vec::new();
-        self.lenient += 1;
-        let len = self.list_len(v, span);
-        self.lenient -= 1;
-        let len = len?;
-        if let Some(x) = first {
-            pieces.push(Piece::Given {
-                name: "first".into(),
-                val: x,
-            });
-            // the rest is the same value `.rest` reads (so what is known about it is shared
-            // with every list that has it as its rest), or a view of the same members
-            let rest = match v {
-                V::List(l) if !l.items.is_empty() => self.list_rest(l),
-                V::List(l) => V::Gen(self.of_gen(l), 1),
-                V::Gen(g, off) => V::Gen(g.clone(), off + 1),
-                _ => self.get_field(v.clone(), "rest", span)?,
-            };
-            pieces.push(Piece::Given {
-                name: "rest".into(),
-                val: rest,
-            });
-        }
-        pieces.push(Piece::Given {
+        // (counted where it is read: `first` reads no further than position 0)
+        pieces.push(Piece::Provided {
             name: "len".into(),
-            val: len,
+            op: super::library::ProvidedOp::ListLen,
+        });
+        pieces.push(Piece::Given {
+            name: "self".into(),
+            val: v.clone(),
         });
         Ok(StructV::new(pieces, None, &self.made))
     }
@@ -711,20 +885,20 @@ impl Ev {
             },
             None => 0,
         };
-        // a list kept as members is cut at position `a` at once, not by walking `rest` a step
-        // at a time (each step a lookup, and the first time a copy of the members after it)
+        // a list kept as members, or worked out a member at a time, is cut at position `a`
+        // at once and seen where its members are (`list_skip`), not by walking `rest` a step
+        // at a time
         let b = self.settle_list(&b)?;
-        let skipped = match &b {
-            _ if a == 0 => Some(b.clone()),
-            V::List(l) if l.tail.is_none() && a <= l.items.len() => Some(V::List(Rc::new(ListV {
-                items: l.items[a..].to_vec(),
-                tail: None, known: Default::default(),
-            }))),
-            V::Gen(g, off) if self.gen_member(g, off + a - 1, span)?.is_some() => {
-                Some(V::Gen(g.clone(), off + a))
-            }
-            _ => None,
+        let b = match &b {
+            V::Struct(sv) if self.struct_is_list(sv)? => match self.struct_list_value(sv, span)? {
+                Some(l) => l,
+                // a part of a set of lists written as a record (`List: { len: > 0 }`, the
+                // `rest` of the library's `List` read of the set itself): a list, any list
+                None => return self.lists_of(V::Any),
+            },
+            _ => b,
         };
+        let skipped = self.list_skip(&b, a, span)?;
         let b_len_of = b.clone();
         let mut cur = b;
         for _ in 0..if skipped.is_some() { 0 } else { a } {
@@ -823,15 +997,20 @@ impl Ev {
     /// Whether `s` is the library's `List` (`every_list`), asked without making the set of
     /// lists.
     pub fn is_every_list(&mut self, s: &V) -> R<bool> {
-        let V::Union(alts) = s else { return Ok(false) };
+        let V::Struct(sv) = s else { return Ok(false) };
         let Some(i) = self.lib_by_name.get("List").copied() else {
             return Ok(false);
         };
+        // (one being worked out has no value yet: what asks is part of it)
+        if matches!(*self.defs[i].state.borrow(), super::eval::DefState::Busy) {
+            return Ok(false);
+        }
         let list = self.name_value(i)?;
-        Ok(match &list {
-            V::Union(l) => Rc::ptr_eq(l, alts),
-            _ => false,
-        })
+        if matches!(&list, V::Struct(l) if Rc::ptr_eq(l, sv)) {
+            return Ok(true);
+        }
+        // (a copy of it read by its name, `top_ref`: the same pieces)
+        Ok(matches!(self.besides_list(sv)?, Some(None)))
     }
 
     /// `from..to`: the set of the whole numbers from `from` up to before `to`, and `from..`
@@ -918,6 +1097,12 @@ impl Ev {
     /// `in xs`: every member of the list (section 8). A set is never listed out: it is the
     /// union of the members of a list that ends.
     pub fn members_in(&mut self, v: V, span: Span) -> R<V> {
+        // a narrowing of the library's `List` that is a set of lists (`out: List` where nobody
+        // narrows it): the set of lists it is
+        let v = match &v {
+            V::Struct(_) => self.as_list_set(v)?,
+            _ => v,
+        };
         let v = self.settle_list(&v)?;
         match &v {
             // `in` of a set is the set (`in 0..10` is `0..10`)
@@ -1124,7 +1309,7 @@ impl Ev {
         Ok(Some(V::List(Rc::new(ListV { items, tail, known: Default::default() }))))
     }
 
-    /// Checks each rest of a long list in the struct set `s` (`Cons`, a list's `rest: List`)
+    /// Checks each rest of a long list in the struct set `s` (`NonEmpty`, `List: { len: 3 }`)
     /// before the list itself, from the end up, so that the check of the list finds the
     /// answer for its rest kept (`list_fits`) and goes no deeper for a longer list. Checked
     /// the other way, the list first, each member was a few steps deeper than the one before:
@@ -1217,6 +1402,11 @@ impl Ev {
                 return Ok(Some(self.fit_and(f, m)));
             }
             V::Struct(set) if vl => {
+                // a list is the record it is seen as (`list_as_struct`, whose `self` it is: the
+                // library's `self` of that record, `(s: {}).self: s`, meets the list itself)
+                if set.pieces.iter().any(|p| matches!(p, Piece::Given { name, val } if name.as_str() == "self" && same_list(val, v))) {
+                    return Ok(Some(Fit::Yes));
+                }
                 // every set of lists holds lists that end: whether a list with no end is in
                 // one is never answered (section 8: every read ends)
                 if self.list_ends(v)? == Some(false) {
@@ -1234,10 +1424,19 @@ impl Ev {
                         }
                     }
                 }
-                // a long list: its rests checked first, from the end up
-                if ck.is_some() && self.keeps() && !self.checking_rests {
+                // every list that ends is in the library's `List` by how it is made: what the
+                // set says besides `List` is asked of it (`NonEmpty`, `List: { len: 3 }`), of
+                // the list alone (`List` says nothing of its rest)
+                let (set, of_list) = match self.besides_list(set)? {
+                    Some(None) => return Ok(Some(Fit::Yes)),
+                    Some(Some(rest)) => (rest, true),
+                    None => (set.clone(), false),
+                };
+                // a long list in another struct set: its rests checked first, from the end up
+                if !of_list && ck.is_some() && self.keeps() && !self.checking_rests {
                     self.fits_rests_first(v, s, span);
                 }
+                let s = &V::Struct(set.clone());
                 // the list as a struct: its own fields, and those every list has from the
                 // library's `List`
                 let view = match self.list_written_view(v, span) {
@@ -1273,10 +1472,17 @@ impl Ev {
                         return Ok(Some(acc));
                     }
                 }
-                let mut rest = v.clone();
-                for _ in 0..shape.items.len() {
-                    rest = self.get_field(rest, "rest", span)?;
-                }
+                // the part after the members the shape writes, seen where it is
+                let rest = match self.list_skip(v, shape.items.len(), span)? {
+                    Some(r) => r,
+                    None => {
+                        let mut rest = v.clone();
+                        for _ in 0..shape.items.len() {
+                            rest = self.get_field(rest, "rest", span)?;
+                        }
+                        rest
+                    }
+                };
                 let r = match &shape.tail {
                     None => match self.list_at(&rest, 0, span)? {
                         Some(_) => Fit::No,

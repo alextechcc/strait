@@ -147,7 +147,7 @@ fn full_view_writes_everything() {
 #[test]
 fn a_list_shows_as_a_list() {
     assert_eq!(view("xs: [1, 2];", "xs"), "[1, 2]");
-    let w = "w: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };";
+    let w = "w: List: { len: 2, self[0]: 10, self[1]: 20 };";
     assert_eq!(view(w, "w"), "[10, 20]");
     // `members` is a field like any other
     assert_eq!(

@@ -9,11 +9,13 @@
 //! check::list_store_random::<VecList<i32>>(7, 200, 30, |r| r.below(100) as i32).unwrap();
 //! ```
 //!
-//! Each list is made twice, by the definition (`cons` from `empty`, one member at a time)
-//! and by the store's quick way (`from_members`), and every answer the store gives quickly
-//! is compared with the definition's: which shape, `first` and `rest` walked to the end,
-//! `len` (walking `rest` until empty), `xs[i]` (`rest` `i` times, then `first`), `xs[n..]`,
-//! `xs[a..b]`, `make`, `look` and `from_look`, and copying in from a view of another store.
+//! The definition is `List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest:
+//! self[1..] }`: a list holds its `len` and a member at each position below it, and no other
+//! (no holes). Each list is made several ways, one member at a time (`cons` from `empty`), the
+//! store's quick way (`from_members`), with `make` and copied in from a view of another store,
+//! and every answer the store gives is compared with the members it was made from: `len`,
+//! `xs[i]` at every position and past the end, `first` and `rest` walked to the end, `xs[n..]`,
+//! `xs[a..b]`, `look` and `from_look`.
 
 use alloc::format;
 use alloc::string::String;
@@ -22,7 +24,7 @@ use core::fmt::Debug;
 
 use crate::{ListParts, ListStore, ListView, SliceView, Store};
 
-/// The members, walking `rest` with `split` only: the definition, with no quick answers.
+/// The members, walking `first` and `rest` (`split`).
 fn walk<V: ListView>(v: V) -> Vec<V::Item> {
     let mut out = Vec::new();
     let mut v = v;
@@ -31,15 +33,6 @@ fn walk<V: ListView>(v: V) -> Vec<V::Item> {
         v = rest;
     }
     out
-}
-
-/// `rest` `n` times using `split` only.
-fn rest_n<V: ListView>(v: V, n: usize) -> Option<V> {
-    let mut v = v;
-    for _ in 0..n {
-        v = v.split()?.1;
-    }
-    Some(v)
 }
 
 fn owned<M: Store>(xs: Vec<M::Look<'_>>) -> Vec<M> {
@@ -94,14 +87,14 @@ where
             return fail(&format!("from_look of look ({how})"), &walked_again, &members);
         }
         for i in 0..=n + 1 {
-            // xs[i]: `rest` i times, then `first`.
-            let want = rest_n(v, i).and_then(|r| r.split()).map(|(x, _)| S::Member::from_look(x));
+            // xs[i]: the member at i, and none past the end (no holes, no other key)
+            let want = members.get(i).cloned();
             let got = v.get(i).map(S::Member::from_look);
             if got != want {
                 return fail(&format!("xs[{i}] ({how})"), &got, &want);
             }
-            // xs[i..]: `rest` i times.
-            let want = rest_n(v, i).map(|r| owned::<S::Member>(walk(r)));
+            // xs[i..]: the members from i on.
+            let want = (i <= n).then(|| members[i..].to_vec());
             let got = v.skip(i).map(|r| owned::<S::Member>(walk(r)));
             if got != want {
                 return fail(&format!("xs[{i}..] ({how})"), &got, &want);

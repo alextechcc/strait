@@ -83,7 +83,7 @@ What is built, and how far it goes.
 - **The REPL** writes what is left of a value that is a set of many values as the expression
   typed, with names in it that are one value not replaced by their values.
 - **`Diff` is given no page as `[]`.** `Diff: { from: Shown | [], to: Shown }`: written with
-  the prelude's `Empty` (`Shown | Empty`), a page given as `from` is not taken apart ("more
+  `List: { len: 0 }` (`Shown | List: { len: 0 }`), a page given as `from` is not taken apart ("more
   `in` parts when walking a set of lists"), so the empty list is written as the value `[]`,
   which is the same set.
 - **Fields written by a walk take values, not sets.** A walk in a key whose values are whole

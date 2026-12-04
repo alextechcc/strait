@@ -171,12 +171,12 @@ impl Ev {
     }
 
     /// Whether a set of lists says its lists are not empty: a struct among its parts that
-    /// leaves nothing when combined with the library's `Empty` (`Cons`, `{ len: > 0 }`).
+    /// leaves nothing when combined with the empty list's set, `List: { len: 0 }` (`NonEmpty`,
+    /// `{ len: > 0 }`).
     pub fn known_not_empty(&mut self, s: &V, span: Span) -> R<bool> {
-        let Some(i) = self.lib_by_name.get("Empty").copied() else {
+        let Some(empty) = self.list_pattern_shape(0, false, span)? else {
             return Ok(false);
         };
-        let empty = self.name_value(i)?;
         let parts: Vec<V> = match s {
             V::Inter(ps) => ps.iter().cloned().collect(),
             other => vec![other.clone()],
@@ -445,10 +445,11 @@ impl Ev {
 
     fn struct_state_inner(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
         let mut cond: Option<TermId> = None;
-        // A list written out with `Cons` or `Empty` (section 10) is checked as a list in
-        // brackets is: by its own fields, `first`, `rest` and `len`. The library's other fields
-        // of a list (`sum`, `sorted`, …) are written from those; whether they have a value is
-        // asked where they are read (a list of texts has no `sum`, and is still a list).
+        // A list written out as a record of the library's `List` (OPEN_QUESTIONS 159) is checked
+        // as a list in brackets is: by what it holds, its `len` and its entries. The library's
+        // other fields of a list (`first`, `sum`, `sorted`, …) are written from those; whether
+        // they have a value is asked where they are read (a list of texts has no `sum`, and is
+        // still a list).
         let derived = self.list_derived_fields(sv)?;
         // A template (`templates.rs`) is checked by its parts: its `text` is worked out from
         // them where it is read.
@@ -610,8 +611,8 @@ impl Ev {
         Some(key)
     }
 
-    /// The fields of a struct that the library's `Cons` or `Empty` writes from a list's own
-    /// fields, when the struct is one of them; empty otherwise.
+    /// The fields of a struct that the library's `List` writes from what a list holds (its
+    /// `len` and its entries), when the struct is one; empty otherwise.
     pub(crate) fn list_derived_fields(&mut self, sv: &StructV) -> R<BTreeSet<String>> {
         let mut out = BTreeSet::new();
         let shape_keys = self.list_makers()?;
@@ -622,7 +623,7 @@ impl Ev {
             if let Piece::Lit { lit, skip, .. } = p {
                 if shape_keys.contains(&lit.key) {
                     for f in lit.written.iter() {
-                        if !skip.contains(f) && !matches!(f.as_str(), "first" | "rest" | "len") {
+                        if !skip.contains(f) && f.as_str() != "len" {
                             out.insert(f.clone());
                         }
                     }

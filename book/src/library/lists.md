@@ -2,27 +2,37 @@
 
 The library's definition of a list.
 
-Every list ([Data structures](../data/README.md)) is an ordinary definition:
+Every list ([Data structures](../data/README.md)) is a record of one ordinary definition, whose
+entries are at its positions (OPEN_QUESTIONS 159):
 
 ```graph
-Empty: { len: 0 };
-Cons:  { first: _, rest: List, len: rest.len + 1 };
-List:  Empty | Cons;
+// not in the example: the library's own definitions (`lists.graph`), their first lines
+List:     { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] };
+NonEmpty: List: { len: > 0 };
 ```
 
-`List` mentions itself, and holds what can be built from it in finitely many steps
-([Sets, and names that mention themselves](../sets-and-self/README.md)): `Empty`, then every list of one member, then of two, and so on. So every
-list ends, and its `len` is a whole number. `List` is `[_; _]`, and `List: { len: 3 }` is
-`[_, _, _]`.
+A list holds its `len` and an entry at each position below it, and nothing more: every key in
+`0..len` has a member and no other key does. `first` is the entry at 0 (`None` for the empty
+list), and `rest` the part after it (the empty list for the empty list). Every other field of
+a list (`sum`, `sorted`, `count[x]`, …) is written in `List` from these, and reads itself at
+`rest` where it walks the list: `sum: match len { 0 => 0, 1 => first, _ => first + rest.sum }`.
+`rest` is a view of the same members, so such a field walks the list once.
 
-`[]` is short for `Empty`, and `[a, ..r]` for `Cons: { first: a, rest: r }`. A struct you
-write out with `first` and `rest` is a list when you say which shape it is, at each level:
+`List` mentions no other list, so it is not a set that mentions itself: every list ends because
+its `len` is a whole number. `List: { len: 3 }` is `[_, _, _]`, and `List` is `[_; _]`.
+
+`[a, b]` is short for `List: { len: 2, self[0]: a, self[1]: b }`, and `[]` for
+`List: { len: 0 }`. A record you write out with `len` and its entries is a list when you say
+it is a `List`:
 
 ```graph
-written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };  // [10, 20]
+written_out: List: { len: 2, self[0]: 10, self[1]: 20 };  // [10, 20]
 ```
 
-Saying only `List: { first: 10, … }` is not enough: structs are open, so `{ len: 0 }` does
-not rule out a `first`, and the result could be either shape. A struct with `first` and
-`rest` and nothing else is not a list, has no `len`, and fits no list pattern. `xs: Cons`
-says a list is known not to be empty.
+Saying only `{ len: 2, self[0]: 10, self[1]: 20 }` is not enough: structs are open, and a
+record with a `len` and entries is no list until `List` says so, so it has none of the fields
+a list has and fits no list pattern. A record of `List` with an entry at a key that is no
+position below its `len` (`List: { len: 1, self[3]: 4 }`) has no value.
+
+`xs: NonEmpty` says a list is known not to be empty: its `first` is a member, not `None`, and
+it has a `min` and a `max`, which the empty list has not.

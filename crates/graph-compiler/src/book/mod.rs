@@ -812,7 +812,7 @@ impl Ev {
                     return Ok(());
                 }
                 let sv = sv.clone();
-                // a list written as a struct (`Cons: { … }`) is checked on its own fields;
+                // a list written as a record (`List: { … }`) is checked on what it holds;
                 // the others are the library's, read only where needed
                 let derived = self.list_derived_fields(&sv)?;
                 let handles_events = self.handles_events_pub(&sv);

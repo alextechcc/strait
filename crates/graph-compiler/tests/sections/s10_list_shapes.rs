@@ -1,17 +1,21 @@
-//! The two shapes of a list, `Empty` and `Cons` (OPEN_QUESTIONS 6, book section 10 "Lists").
+//! A list is a record whose entries are at `0..len` (OPEN_QUESTIONS 159, book section 10
+//! "Lists"): `List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] }`.
 
 use crate::support::*;
 
 const WRITTEN: &str =
-    "written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };   // [10, 20]\n";
+    "written_out: List: { len: 2, self[0]: 10, self[1]: 20 };   // [10, 20]\n";
 
 #[test]
-fn a_list_written_out_names_its_shapes() {
-    // `len` follows from the shape named at each level
+fn a_list_written_out_is_a_record_of_list() {
     shows(WRITTEN, "written_out.len", "2");
     shows(WRITTEN, "written_out.sum", "30");
     shows(WRITTEN, "written_out.first", "10");
     shows(WRITTEN, "written_out.rest.first", "20");
+    shows(&format!("{WRITTEN}x: written_out[1];"), "x", "20");
+    shows(&format!("{WRITTEN}x: written_out[-1];"), "x", "20");
+    shows(&format!("{WRITTEN}x: written_out[2];"), "x", "None");
+    shows(&format!("{WRITTEN}s: [x * 2 for x in written_out];"), "s", "[20, 40]");
     // it is the same as the list in brackets
     holds(&format!("{WRITTEN}ok: written_out == [10, 20];"), "ok");
     holds(&format!("{WRITTEN}ok: [10, 20] == written_out;"), "ok");
@@ -31,23 +35,26 @@ fn a_list_written_out_names_its_shapes() {
         "s",
         "0",
     );
+    // the empty list written out
+    holds("ok: (List: { len: 0 }) == [];", "ok");
 }
 
 #[test]
-fn list_and_only_first_rest_is_ambiguous_or_not_a_list() {
-    // structs are open: `{ len: 0 }` does not rule out a `first`, so `List: { first, rest }`
-    // could be either shape
-    assert_eq!(
-        type_of("n: (List: { first: 10, rest: [20] }).len;", "n"),
-        "0 | 2"
-    );
-    // saying the length picks the shape
-    shows(
-        "n: (List: { first: 10, rest: [20], len: 2 }).len;",
-        "n",
-        "2",
-    );
-    // a struct with `first` and `rest` and nothing else is not a list: no `len`
+fn a_list_has_no_holes() {
+    // an entry at a key that is no position below `len`: no such list
+    does_not_build("xs: List: { len: 1, self[0]: 1, self[3]: 4 };\nn: xs.sum;");
+    // a position below `len` with no entry written is any value: a set of lists
+    shows("xs: List: { len: 2, self[0]: 1 };\nn: xs.len;", "n", "2");
+}
+
+#[test]
+fn first_and_rest_are_written_from_the_entries() {
+    // `first` is the entry at 0, `None` past the end; `rest` is the part after it
+    shows("x: [].first;", "x", "None");
+    shows("x: [].rest;", "x", "[]");
+    shows("x: [7].rest;", "x", "[]");
+    shows("x: [7, 8, 9].rest;", "x", "[8, 9]");
+    // a record with `first` and `rest` and nothing else is not a list: no `len`
     does_not_build("c: { first: 10, rest: [20] };\nn: c.len;");
     // and it fits no list pattern
     shows(
@@ -58,36 +65,31 @@ fn list_and_only_first_rest_is_ambiguous_or_not_a_list() {
 }
 
 #[test]
-fn cons_is_a_list_known_not_empty() {
+fn non_empty_is_a_list_known_not_empty() {
     let f =
-        "f: { xs: Cons: [Int32; _], top: xs.first, low: xs.min, high: xs.max };\n";
+        "f: { xs: NonEmpty: [Int32; _], top: xs.first, low: xs.min, high: xs.max };\n";
     shows(&format!("{f}r: (f: {{ xs: [3, 1, 7] }}).top;"), "r", "3");
     shows(&format!("{f}r: (f: {{ xs: [3, 1, 7] }}).low;"), "r", "1");
     shows(&format!("{f}r: (f: {{ xs: [3, 1, 7] }}).high;"), "r", "7");
-    // the empty list is not in `Cons`
+    // the empty list is not in `NonEmpty`
     fails(&format!("{f}r: (f: {{ xs: [] }}).top;"), "r");
-    // without `Cons`, the list may be empty: `min` is refused
+    // without `NonEmpty`, the list may be empty: `min` is refused
     does_not_build("g: { xs: [Int32; _], low: xs.min };");
-    holds("ok: [1, 2] is Cons;", "ok");
+    does_not_build("m: [].min;");
+    holds("ok: [1, 2] is NonEmpty;", "ok");
     holds(
-        "ok: match [] is Cons { true => false, false => true };",
+        "ok: match [] is NonEmpty { true => false, false => true };",
         "ok",
     );
 }
 
 #[test]
-fn brackets_are_empty_and_cons() {
-    // `[]` is short for `Empty`, `[a, ..r]` for `Cons: { first: a, rest: r }`
-    holds("ok: [] is Empty;", "ok");
-    holds("ok: [1, 2] is Cons;", "ok");
-    holds("ok: [] == Empty;", "ok");
-    holds("ok: [5] == (Cons: { first: 5, rest: Empty });", "ok");
-    holds(
-        "r: [1, 2];\nok: [0, ..r] == (Cons: { first: 0, rest: r });",
-        "ok",
-    );
-    shows("e: List: Empty;\nn: e.len;", "n", "0");
-    // `List` is the two shapes
+fn brackets_are_records_of_list() {
+    // `[]` is short for `List: { len: 0 }`, `[a, b]` for `List: { len: 2, self[0]: a,
+    // self[1]: b }`
+    holds("ok: [] is (List: { len: 0 });", "ok");
+    holds("ok: [5] == (List: { len: 1, self[0]: 5 });", "ok");
+    shows("e: List: { len: 0 };\nn: e.len;", "n", "0");
     holds("ok: [1] is List;", "ok");
     holds("ok: [] is List;", "ok");
 }

@@ -26,14 +26,15 @@ A struct of yours may have a field of any of these names: a field it writes meet
 sets it is in say of that field, as any two statements about a field do. A struct
 that is not a number, a text or a list is not given `min` or `abs` by anything, so
 `stats: { values: [Int32; _], sum: values.sum }` has its own `sum`, and so may a program have a
-top-level name `sum` (the program is a struct too). A list written as a struct meets the
-library's: `Cons: { first: 1, rest: Empty, sum: 5 }` says two different sums, and has no value.
+top-level name `sum` (the program is a struct too). A list written as a record meets the
+library's: `List: { len: 1, self[0]: 1, sum: 5 }` says two different sums, and has no value.
 No name is kept back: the compiler gives no value a field every value has, so a field a
 struct writes only ever meets other statements. `repr` and `display` are how a struct says
 how it is written out. What an operator does is no field: `a + b` reads the prelude's table
 `operators.add` at the pair ([Operators](../operators/README.md)), so a field named `add` is
 data like any other.
-`first`, `rest` and `len` are what make a struct a list.
+A list holds its `len` and its entries at `0..len`; `first`, `rest` and the others are written
+from them ([Lists](lists.md)).
 
 `type` is not among them: it is a field name like any other, of any value. A struct type
 checks its values with the prelude's `Checked` ([Conditions](../set-operations/conditions.md)):
@@ -44,8 +45,8 @@ to be in is not a field: the REPL says it when asked for the value ([A REPL](../
 Numbers, text, Bools and ids are not structs. They have the fields above, but do not fit
 a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not everything.
 
-Where these come from: a list's fields are written in the library's file, as fields of the
-two shapes of `List` (`Cons` and `Empty`), and so is every struct of the next part but
+Where these come from: a list's fields are written in the library's file, as fields of
+`List`, and so is every struct of the next part but
 `format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: the fields of numbers, texts, Bools and ids and `format`.
 A member of a text can be written too: a statement whose path begins with a pattern gives it
 to every value the pattern fits, `(text: Str).lines: …;`, which names the text `text` (below);
@@ -95,14 +96,15 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   same_point: (P: { x: 1, y: 2 }) == (P: { x: 1, y: 2 });  // true
   before:     (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 });   // true: `y` decides
   ```
-- `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`. `sum`
+- `min` and `max` need a list known not to be empty: one in `NonEmpty` (`first` of the empty
+  list is `None`, its entry at 0). `sum`
   does not: a sum starts from the `zero` of what is added, `0` for exact numbers, `-(0f64)`
   for `F64`s and `-(0f32)` for `F32`s (IEEE's `-0 + x` is `x` for every float, `-0` included;
   each kind's `zero` is written in the library, and a struct may give its own). A list with members adds them and no `zero`: `[2.5f64].sum` is the `F64` itself.
   A list that may be empty is a list of the members its set says, `xs: [F64; _]` or a walk
   whose members are `F64`s, and an empty one sums to their `zero`: `xs.sum` is an `F64`,
   `-(0f64)` when `xs` is empty, as Rust's `iter().sum::<f64>()` is. The empty list written alone,
-  `[]`, is a list of no set's members, and its `sum` is `0` (`Empty` says so), as is an empty
+  `[]`, is a list of no set's members, and its `sum` is `0` (`List` says so), as is an empty
   list of members with no `zero` (a struct that gives none).
 - `sorted` puts the members in the order `<` gives ([Operators](../operators/README.md)). No two members
   may be `Unordered`, so a list of floats, which may hold a value that is not a number,
@@ -158,7 +160,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   members and `drop[n]` the members after them, fewer (or none) when the list is shorter.
   `count[x]` is how many members are `==` to `x`, and `counts` is each member once with how
   many times it is there, `[member, count]`, in the order the members first appear, so a
-  member may be any value. Each is written in the library, as `Cons` and `Empty`'s members:
+  member may be any value. Each is written in the library, as fields of `List`:
 
   ```graph
   rolls:  [3, 4, 3, 5, 3, 4];

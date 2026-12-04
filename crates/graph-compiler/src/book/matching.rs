@@ -44,30 +44,69 @@ fn slip_key(n: &ast::Name, tag: u64) -> (usize, usize, u64) {
 }
 
 impl Ev {
-    /// The library's shapes a list pattern of `n` items stands for: `Empty` for `[]`,
-    /// `Cons: { first: _, rest: … }` for each item, and `List` after `..`.
-    pub(crate) fn list_pattern_shape(&mut self, n: usize, open: bool, span: Span) -> R<Option<V>> {
-        let get = |ev: &mut Self, name: &str| -> R<Option<V>> {
-            match ev.lib_by_name.get(name).copied() {
-                Some(i) => Ok(Some(ev.name_value(i)?)),
-                None => Ok(None),
+    /// What `[x, ..rest]` takes from a list it fits (OPEN_QUESTIONS 159): the entry at 0, and
+    /// the part after it, `xs[1..]`. A list kept as its members, or worked out a member at a
+    /// time, gives them where they are (`list_at`, `list_skip`), so that matching reads no
+    /// field (the library's own numbers are read by such patterns, `numeral`); any other
+    /// value, by its `first` and `rest`.
+    pub(crate) fn pattern_first_rest(&mut self, cur: V, span: Span) -> R<(V, V)> {
+        if matches!(cur, V::List(_) | V::Gen(..)) {
+            if let Some(rest) = self.list_skip(&cur, 1, span)? {
+                let first = match self.list_at(&cur, 0, span)? {
+                    Some(x) => x,
+                    None => V::Never,
+                };
+                return Ok((first, rest));
             }
+        }
+        // a set of lists made by a walk over every list, read as a set (`parts: List` where
+        // nobody narrows it): its first is any of its members, its rest any such list
+        let walked = match &cur {
+            V::ListSet(ls) => Some(ls.clone()),
+            V::Inter(xs) => xs.iter().find_map(|x| match x {
+                V::ListSet(ls) => Some(ls.clone()),
+                _ => None,
+            }),
+            _ => None,
         };
-        let (Some(cons), Some(mut tail)) = (
-            get(self, "Cons")?,
-            get(self, if open { "List" } else { "Empty" })?,
-        ) else {
+        // (each one member of its set, as the members of a list of such a set are where nobody
+        // narrows it: `make_member`)
+        if let Some(ls) = walked {
+            let first = self.make_member(ls.member.clone(), super::eval::Origin::Sym)?;
+            let rest = self.make_member(V::ListSet(ls), super::eval::Origin::Sym)?;
+            return Ok((first, rest));
+        }
+        // a list that arrives while the program runs: its entry at 0 and the part after it,
+        // read where it is kept (the arm has said it is long enough)
+        if let V::Res(t, set) = &cur {
+            if let Some(member) = self.res_member_set(set) {
+                // (the member at 0, which the arm's fit says is there: no `None`)
+                let first = self.make_member(member, super::eval::Origin::Field(*t, Value::int(0)))?;
+                let rest = self.slice(cur, Some(V::Val(Value::int(1))), None, span)?;
+                return Ok((first, rest));
+            }
+        }
+        let first = self.get_field(cur.clone(), "first", span)?;
+        let rest = self.get_field(cur, "rest", span)?;
+        Ok((first, rest))
+    }
+
+    /// The lists a list pattern of `n` items stands for, as the library's `List` narrowed
+    /// by its `len`: `List: { len: 0 }` for `[]`, `List: { len: n }` for `n` items, and `List:
+    /// { len: >= n }` with `..` after them.
+    pub(crate) fn list_pattern_shape(&mut self, n: usize, open: bool, span: Span) -> R<Option<V>> {
+        let Some(i) = self.lib_by_name.get("List").copied() else {
             return Ok(None);
         };
-        for _ in 0..n {
-            let rec = V::Rec(Rc::new(
-                [("first".to_string(), V::Any), ("rest".to_string(), tail)]
-                    .into_iter()
-                    .collect(),
-            ));
-            tail = self.meet(cons.clone(), rec, span)?;
-        }
-        Ok(Some(tail))
+        let list = self.name_value(i)?;
+        let n = crate::value::rat(n as i64);
+        let len = if open {
+            V::Ty(crate::value::range(Some(n), None, true))
+        } else {
+            V::Val(crate::value::Value::Num(Rc::new(n)))
+        };
+        let shape = self.len_set(len);
+        Ok(Some(self.meet(list, shape, span)?))
     }
 
     /// The set a pattern `p: A: B` asks a value to be in (`A: B`, the sets met first, so
@@ -250,6 +289,16 @@ impl Ev {
                 self.walk_within(v, p, inner, &s, env, out, arm)
             }
             P::List { items, rest } => {
+                // a record the library's `List` made is the list it is
+                // (and a set of lists written as a narrowing of `List`, the set of lists it is)
+                let converted = match v {
+                    V::Struct(sv) => match self.struct_list_value(sv, p.span)? {
+                        Some(l) => Some(l),
+                        None => Some(self.as_list_set(v.clone())?),
+                    },
+                    _ => None,
+                };
+                let v = converted.as_ref().unwrap_or(v);
                 // a list with no end: members written first are read one by one; a pattern
                 // that asks for an end does not fit (section 8)
                 if matches!(v, V::Gen(..) | V::List(_)) && self.list_ends(v)? == Some(false) {
@@ -262,10 +311,10 @@ impl Ev {
                     let mut acc = Fit::Yes;
                     let mut cur = v.clone();
                     for it in items {
-                        let first = self.get_field(cur.clone(), "first", it.span)?;
+                        let (first, rest) = self.pattern_first_rest(cur, it.span)?;
                         let fi = self.walk(&first, it, env, out, arm)?;
                         acc = self.fit_and(acc, fi);
-                        cur = self.get_field(cur, "rest", it.span)?;
+                        cur = rest;
                     }
                     let fr = self.walk(&cur, r, env, out, arm)?;
                     return Ok(self.fit_and(acc, fr));
@@ -275,9 +324,9 @@ impl Ev {
                 // (a list worked out a member at a time, or the chars of a text, is a list
                 // value: what does not fit the list shape does not fit the struct either)
                 if f == Fit::No && !matches!(v, V::List(_) | V::Gen(..) | V::Never) {
-                    // A list written out as a struct (`Cons: { first: 10, rest: Empty }`):
-                    // the pattern is short for the library's shapes, `[]` for `Empty` and
-                    // `[a, ..r]` for `Cons: { first: a, rest: r }` (OPEN_QUESTIONS 6).
+                    // A set of lists written as a record (`List: { len: > 2 }`): the pattern
+                    // is short for the lists of its length, `[]` for `List: { len: 0 }` and
+                    // `[a, ..r]` for `List: { len: >= 1 }` (OPEN_QUESTIONS 159).
                     if let Some(s) = self.list_pattern_shape(items.len(), rest.is_some(), p.span)? {
                         f = self.fits(v, &s, p.span)?;
                         shape = s;
@@ -301,10 +350,10 @@ impl Ev {
                 let mut acc = f;
                 let mut cur = nv;
                 for it in items {
-                    let first = self.get_field(cur.clone(), "first", it.span)?;
+                    let (first, rest) = self.pattern_first_rest(cur, it.span)?;
                     let fi = self.walk(&first, it, env, out, arm)?;
                     acc = self.fit_and(acc, fi);
-                    cur = self.get_field(cur, "rest", it.span)?;
+                    cur = rest;
                 }
                 if let Some(r) = rest {
                     let fr = self.walk(&cur, r, env, out, arm)?;
@@ -906,6 +955,29 @@ impl Ev {
             V::Guarded(_, x) => (*x).clone(),
             other => other,
         };
+        // a narrowing of the library's `List` that is a set of lists (`parts: List`, read
+        // where nobody narrows it): the set of lists it is, which list patterns take apart
+        let sv = self.member_of_list_set(sv)?;
+        // (and so are the members of a list of them, `match [cur, want]`)
+        // (a short list written in the `match`, `[cur, want]`; a list of values, such as a
+        // program's tokens, is as it is: the same value, whose rests and views are kept)
+        let sv = match &sv {
+            V::List(l) if l.items.len() <= 8 && l.items.iter().any(|x| matches!(x, V::Struct(_))) => {
+                let mut items = Vec::with_capacity(l.items.len());
+                let mut changed = false;
+                for x in l.items.iter() {
+                    let y = self.member_of_list_set(x.clone())?;
+                    changed |= !matches!((&y, x), (V::Struct(a), V::Struct(b)) if Rc::ptr_eq(a, b));
+                    items.push(y);
+                }
+                if changed {
+                    V::List(Rc::new(ListV { items, tail: l.tail.clone(), known: Default::default() }))
+                } else {
+                    sv
+                }
+            }
+            _ => sv,
+        };
         for a in arms {
             is_default.push(match &a.pattern.kind {
                 ast::PatternKind::Any => true,
@@ -1211,6 +1283,8 @@ impl Ev {
         env: &Env,
         span: Span,
     ) -> R<V> {
+        // (a narrowing of the library's `List` is taken apart as the set of lists it is)
+        let sv = &self.as_list_set(sv.clone())?;
         self.over_set += 1;
         let r = (|| -> R<V> {
             let mut left = sv.clone();
@@ -1236,7 +1310,7 @@ impl Ev {
                     let around = self.arm_env(subject, arm, &part, env)?;
                     out.push(self.take_arm(&part, arm, env, &around, false)?);
                 }
-                left = if f == Fit::Yes { V::Never } else { self.minus(left, &s)? };
+                left = if f == Fit::Yes { V::Never } else { self.minus_lists(left, &s)? };
                 taken.push(s);
             }
             // (a part taken from the middle of a set can be taken away once an arm below has
@@ -1246,7 +1320,25 @@ impl Ev {
                     left = self.minus(left, s)?;
                 }
             }
-            if !left.is_never() && !self.includes(&left, &V::union(taken.clone()))? {
+            // (a set of lists may be covered by the arms together where no one arm takes a
+            // piece off it, `[]` and `[_, .._]` of every list: the automata of `auto.rs` see it)
+            let all = V::union(taken.clone());
+            let mut lists_covered = !left.is_never()
+                && walked_lists(sv)
+                && self.arms_hold_walked_lists(sv, &all, span)? == Some(true);
+            // (the arms that take any members, `[]` and `[x, ..r]`, on their own: what the
+            // others add is inside them)
+            if !lists_covered && !left.is_never() && walked_lists(sv) {
+                let any_members: Vec<V> = taken
+                    .iter()
+                    .filter(|s| matches!(s, V::List(l) if l.items.iter().all(|x| matches!(x, V::Any))))
+                    .cloned()
+                    .collect();
+                if !any_members.is_empty() && any_members.len() < taken.len() {
+                    lists_covered = self.arms_hold_walked_lists(sv, &V::union(any_members), span)? == Some(true);
+                }
+            }
+            if !left.is_never() && !lists_covered && !self.includes(&left, &all)? {
                 let ra: Vec<&ast::Arm> = arms.iter().collect();
                 let missing = self.not_covered(sv, &left, &ra, env)?;
                 let set = self.set_text(sv, 0);
@@ -2020,8 +2112,27 @@ impl Ev {
 
     fn exclude(&mut self, v: &V, sets: &[V]) -> R<V> {
         let span = Span::call_site();
+        // a narrowing of the library's `List` that is a set of lists (`parts: List` read in
+        // its definition): taken apart as the set of lists it is, by the automata
+        if matches!(v, V::Struct(_)) || walked_lists(v) {
+            let ls = self.as_list_set(v.clone())?;
+            if walked_lists(&ls) {
+                if !sets.is_empty() {
+                    let all = V::union(sets.to_vec());
+                    if let Some(true) = self.arms_hold_walked_lists(&ls, &all, span)? {
+                        return Ok(V::Never);
+                    }
+                }
+                let mut cur = ls;
+                for x in sets {
+                    cur = self.minus(cur, x)?;
+                }
+                return Ok(cur);
+            }
+        }
         match v {
             V::Res(t, s) => {
+                let s = &Rc::new(self.as_list_set((**s).clone())?);
                 // a set of lists: the arms together may cover it where no one arm takes a
                 // piece off it (`[]` and `[.._, last]` of `[Int; _]`), which the automata
                 // of `auto.rs` see by comparing it with the union of the arms
@@ -2071,6 +2182,40 @@ impl Ev {
             }
             other => Ok(other.clone()),
         }
+    }
+
+    /// `minus` of a set of lists a walk over every list makes, read as a set where nobody
+    /// narrows it (`parts: List`, `xs: [Int; _]`), taken apart by the arms of a `match` one
+    /// after another (`split_set`): a list pattern of members that may be anything takes
+    /// away the lengths it holds.
+    fn minus_lists(&mut self, s: V, x: &V) -> R<V> {
+        let s = self.as_list_set(s)?;
+        if walked_lists(&s) {
+            let span = Span::call_site();
+            if self.arms_hold_walked_lists(&s, x, span)? == Some(true) {
+                return Ok(V::Never);
+            }
+            // a list pattern of members that may be anything (`[]`, `[_, .._]`) takes away the
+            // lengths it holds: what is left is said with `len`
+            if let V::List(l) = x {
+                if l.items.iter().all(|i| matches!(i, V::Any)) {
+                    let n = l.items.len() as i64;
+                    let open = match &l.tail {
+                        None => false,
+                        Some(t) => matches!(t, V::Any) || walked_lists(t) || self.is_every_list(t)?,
+                    };
+                    let left_len = match (open, n) {
+                        (false, 0) => V::Ty(range(Some(rat(1)), None, true)),
+                        (false, _) => return Ok(s),
+                        (true, 0) => return Ok(V::Never),
+                        (true, _) => V::Ty(range(Some(rat(0)), Some(rat(n - 1)), true)),
+                    };
+                    let len = self.len_set(left_len);
+                    return Ok(V::inter(vec![s, len]));
+                }
+            }
+        }
+        self.minus(s, x)
     }
 
     /// `s` without the members of `x`, where the compiler can write that down; `s` itself
@@ -2213,6 +2358,33 @@ impl Ev {
                     return Ok(V::Ty(range(nlo, nhi, whole)));
                 }
                 Ok(s)
+            }
+            // a list of sets as long as a list pattern that holds all of it but at one
+            // position: what is left there, the others as they are (`[cur, want]` without
+            // `[_, []]` is `[cur, want: List: { len: >= 1 }]`)
+            V::List(sl) if sl.tail.is_none() => {
+                let V::List(xl) = x else { return Ok(s) };
+                if xl.tail.is_some() || xl.items.len() != sl.items.len() {
+                    return Ok(s);
+                }
+                let mut differ = None;
+                for i in 0..sl.items.len() {
+                    if self.includes(&sl.items[i], &xl.items[i])? {
+                        continue;
+                    }
+                    if differ.is_some() {
+                        return Ok(s);
+                    }
+                    differ = Some(i);
+                }
+                let Some(j) = differ else { return Ok(V::Never) };
+                let left = self.minus_lists(sl.items[j].clone(), &xl.items[j])?;
+                if left.is_never() {
+                    return Ok(V::Never);
+                }
+                let mut items = sl.items.clone();
+                items[j] = left;
+                Ok(V::List(Rc::new(ListV { items, tail: None, known: Default::default() })))
             }
             _ => Ok(s),
         }
@@ -2523,4 +2695,15 @@ pub(crate) fn within_inner(p: &ast::Pattern) -> &ast::Pattern {
         q = pattern;
     }
     q
+}
+
+/// Whether `v` is a set of lists made by a walk over every list (`[_; _]`, the library's
+/// `List` read as a set), or such a set narrowed: what the automata compare with the arms of a
+/// `match` as a whole.
+fn walked_lists(v: &V) -> bool {
+    match v {
+        V::ListSet(_) => true,
+        V::Inter(xs) => xs.iter().any(|x| matches!(x, V::ListSet(_))),
+        _ => false,
+    }
 }

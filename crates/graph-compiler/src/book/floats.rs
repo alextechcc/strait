@@ -204,7 +204,7 @@ impl Ev {
     }
 
     /// Which float's struct made `sv` (`F64: { holds: 0.5 }`): asked of its literals, as a
-    /// list is asked whether `Cons` made it, not of what its fields are called (a struct of
+    /// list is asked whether `List` made it, not of what its fields are called (a struct of
     /// a program's own may have a `holds`).
     pub(crate) fn float_kind_made(&mut self, sv: &StructV) -> R<Option<FKind>> {
         for k in [FKind::F64, FKind::F32] {

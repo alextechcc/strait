@@ -99,6 +99,7 @@ impl Ev {
             kept_structs: Default::default(),
             keys_of_names: Default::default(),
             fold: Default::default(),
+            key_reads_braces: false,
         });
         Ok(Some(V::Struct(StructV::new(
             vec![Piece::Rule(rule)],
@@ -112,7 +113,26 @@ impl Ev {
     /// braces, when the rule is written beside fields or in a definition that names its value:
     /// what it says is then worked out with the braces' names meaning the struct read.
     pub(crate) fn rule_of(&mut self, rule: &ast::Rule, env: &Env, whole: Option<Rc<Group>>) -> R<Rc<RuleV>> {
-        let names = self.pat_set(&rule.key, env)?;
+        // a key that reads a name of the braces it is written in (`self[i: Nat: < len]`, the
+        // library's `List`) is a set for each struct the braces make: the rule is about any key
+        // here, and each key is taken apart where the struct is (`rule_at`)
+        let reads_braces = |_: &mut Self| -> bool {
+            let Some(g) = &whole else { return false };
+            let mut names = Vec::new();
+            rule.key.each_expr(&mut |e| {
+                e.each(&mut |x| {
+                    if let ast::ExprKind::Name(n) = &x.kind {
+                        names.push(n.name);
+                    }
+                })
+            });
+            let around = g.around.borrow().clone();
+            names.iter().any(|n| g.has_name(*n) || around.as_ref().is_some_and(|a| a.has_name(*n)))
+        };
+        // (a key narrowed by sets, `i: Nat: < len`: the names its sets read; a walk in a key
+        // reads the names it makes, which are no names of the braces)
+        let key_reads_braces = matches!(rule.key.kind, ast::PatternKind::Within { .. }) && reads_braces(self);
+        let names = if key_reads_braces { V::Any } else { self.pat_set(&rule.key, env)? };
         let name = match &rule.key.kind {
             ast::PatternKind::Name(n) => n.name.clone(),
             ast::PatternKind::Within { pattern, .. } => match &pattern.kind {
@@ -123,7 +143,7 @@ impl Ev {
         };
         // (the key taken apart by `walk`, as an arm takes its value, unless it is one name, or
         // one name narrowed, that reads nothing around)
-        let whole_name = !name.is_empty() && !self.pattern_reads(&name, env)?;
+        let whole_name = !key_reads_braces && !name.is_empty() && !self.pattern_reads(&name, env)?;
         let span = rule.span;
         // (the same for every struct the braces make: asked once a rule, by where it is
         // written; finding it compares the rule's place with every definition's)
@@ -151,6 +171,7 @@ impl Ev {
             kept_structs: Default::default(),
             keys_of_names: Default::default(),
             fold: Default::default(),
+            key_reads_braces,
         }))
     }
 
@@ -271,9 +292,11 @@ impl Ev {
                 }
                 return self.eval(r.value.get(), &env);
             }
-            // the key taken apart by its pattern, as an arm takes its value
+            // the key taken apart by its pattern, as an arm takes its value (seeing the names of
+            // the struct it is written in, when its key reads them)
             let mut out = Vec::new();
-            let fit = self.walk(&key, r.key.get(), &r.env, &mut out, true)?;
+            let at = if r.key_reads_braces { env.clone() } else { r.env.clone() };
+            let fit = self.walk(&key, r.key.get(), &at, &mut out, true)?;
             if fit == Fit::No {
                 return Ok(V::Never);
             }

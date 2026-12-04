@@ -15,7 +15,7 @@
 //! - whether one set lies inside another (`includes_by_automaton`).
 //!
 //! The automaton is built from what the program wrote: brackets (`[a, b]`, `[a, ..r]`),
-//! `[group; count]`, `..s` anywhere, `|`, `:`, the library's `Empty`, `Cons` and `List`
+//! `[group; count]`, `..s` anywhere, `|`, `:`, the library's `List`
 //! narrowed by `len`, sets made by walking a set of lists, and names that mention themselves
 //! last in their brackets (`Ints: [] | [Int32, ..Ints];`), which are a loop. A name that
 //! mentions itself elsewhere (`S: [] | [A, ..S, B];`) is not regular: no automaton is built,
@@ -590,8 +590,8 @@ impl Ev {
         Ok(Some(n.start + off))
     }
 
-    /// A struct set read as a set of lists: the library's `Empty` and `Cons` (`List` is the
-    /// two), with what other pieces say of `first`, `rest` and `len`. `None` when a piece
+    /// A struct set read as a set of lists: the library's `List`, with what other pieces say
+    /// of `first`, `rest` and `len`. `None` when a piece
     /// says something of another field, which the automaton cannot keep.
     fn struct_automaton(&mut self, sv: &Rc<StructV>, mode: Mode, span: Span) -> R<Option<Nfa>> {
         let lib_keys = |ev: &mut Ev, name: &str| -> R<Vec<usize>> {
@@ -603,27 +603,20 @@ impl Ev {
                 None => Ok(vec![]),
             }
         };
-        let empty_keys = lib_keys(self, "Empty")?;
-        let cons_keys = lib_keys(self, "Cons")?;
-        // the fields a list has: its own, and those the library gives every list
+        let list_keys = lib_keys(self, "List")?;
+        // the fields a list has: what it holds, and those the library gives every list
         let mut list_fields: HashSet<String> = HashSet::new();
-        for name in ["Empty", "Cons"] {
-            if let Some(i) = self.lib_by_name.get(name).copied() {
-                if let V::Struct(s) = self.name_value(i)? {
-                    list_fields.extend(s.fields());
-                }
+        if let Some(i) = self.lib_by_name.get("List").copied() {
+            if let V::Struct(s) = self.name_value(i)? {
+                list_fields.extend(s.fields());
             }
         }
-        let mut has_empty = false;
-        let mut has_cons = false;
         let mut others: Vec<Piece> = Vec::new();
         for p in &sv.pieces {
             match p {
                 Piece::Lit { lit, skip, .. } => {
-                    if empty_keys.contains(&lit.key) {
-                        has_empty = true;
-                    } else if cons_keys.contains(&lit.key) {
-                        has_cons = true;
+                    if list_keys.contains(&lit.key) {
+                        // the library's `List`: every list
                     } else {
                         let said: Vec<&String> =
                             lit.written.iter().filter(|f| !skip.contains(*f)).collect();
@@ -666,9 +659,6 @@ impl Ev {
                 Piece::Provided { .. } | Piece::Later { .. } => return Ok(None),
             }
         }
-        if has_empty && has_cons {
-            return Ok(Some(dead_nfa()));
-        }
         let view = sv.fresh(&self.made);
         let said = |ev: &mut Ev, f: &str| -> R<Option<V>> {
             if !others.iter().any(|p| match p {
@@ -697,9 +687,7 @@ impl Ev {
                 return Ok(None);
             }
         }
-        let shape = if has_empty {
-            super::lists::empty_list()
-        } else if has_cons || first.is_some() || rest.is_some() {
+        let shape = if first.is_some() || rest.is_some() {
             let rest = match rest {
                 Some(r) => r,
                 None => V::Any,

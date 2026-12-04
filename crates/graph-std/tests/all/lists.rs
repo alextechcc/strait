@@ -317,9 +317,25 @@ mod chain {
 
     impl<'a, T: Store> ListView for ChainView<'a, T> {
         type Item = T::Look<'a>;
-        fn split(self) -> Option<(T::Look<'a>, Self)> {
-            let node = self.0?;
-            Some((node.first.look(), ChainView(node.rest.0.as_deref())))
+        // only what the definition holds, each found by following the chain
+        fn len(self) -> usize {
+            let mut n = 0;
+            let mut v = self.0;
+            while let Some(node) = v {
+                n += 1;
+                v = node.rest.0.as_deref();
+            }
+            n
+        }
+        fn get(self, i: usize) -> Option<T::Look<'a>> {
+            self.skip(i)?.0.map(|node| node.first.look())
+        }
+        fn skip(self, n: usize) -> Option<Self> {
+            let mut v = self.0;
+            for _ in 0..n {
+                v = v?.rest.0.as_deref();
+            }
+            Some(ChainView(v))
         }
     }
 
@@ -364,15 +380,18 @@ mod chain {
     pub struct WrongView<'a>(pub ChainView<'a, i32>);
     impl ListView for WrongView<'_> {
         type Item = i32;
-        fn split(self) -> Option<(i32, Self)> {
-            self.0.split().map(|(x, r)| (x, WrongView(r)))
-        }
         fn len(self) -> usize {
             if self.0.split().is_some() {
                 1
             } else {
                 0
             }
+        }
+        fn get(self, i: usize) -> Option<i32> {
+            self.0.get(i)
+        }
+        fn skip(self, n: usize) -> Option<Self> {
+            self.0.skip(n).map(WrongView)
         }
     }
     impl Store for Wrong {

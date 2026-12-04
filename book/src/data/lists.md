@@ -2,26 +2,40 @@
 
 The shape of struct this chapter is about: the list. The examples use `point` from [Structs say what is known](../structs/structs-say-what-is-known.md) only in passing.
 
-A list is a struct of one of two shapes, which the library names ([The library](../library/README.md)). The empty
-list is `Empty`, whose `len` is 0. Any other list is a `Cons`, with three fields: `first`,
-its first member; `rest`, the list of the others; and `len`, which is `rest.len + 1`.
-Brackets are the short way to write one:
+A list is a record whose entries are at its positions, `0` up to its `len`
+([Members at a key](members-at-a-key.md)). The library writes it
+([The library](../library/README.md)):
 
 ```graph
-pair:   [10, 20];        // Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } }
-empty:  [];              // Empty
+// not in the example: the library's own definition (`lists.graph`), its first line
+List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] };
+```
+
+What a list holds is its `len` and an entry at each position below it, and nothing else:
+every key in `0..len` has a member, and no other key does, so a list has no holes. `first` is
+the entry at 0, and `rest` the part of the list after it. Brackets are the short way to write
+one:
+
+```graph
+pair:   [10, 20];        // List: { len: 2, self[0]: 10, self[1]: 20 }
+empty:  [];              // List: { len: 0 }
 longer: [1, 2, ..pair];  // 1, 2, 10, 20
 ```
 
-`len` is computed, so it is never written out: `pair.len` is 2 because its `rest` has one
-member, whose `rest` is empty. The order of a list is in how it nests, so walking it is
-following `rest` until the empty list. A list whose length arrives while the program runs
-has a `rest` in `List`, a set of lists. Every list that is kept ends; a list may be
-described with no end, and is then read a member at a time ([below](#lists-with-no-end)).
+`[10, 20]` is the record `List: { len: 2, self[0]: 10, self[1]: 20 }`, and the two are one
+value: written out, it has every field of a list (`.sum`, `.sorted`, …), is `==` to the
+brackets, and fits the same patterns. A list whose length arrives while the program runs
+has a `len` in `Nat`, a set of numbers. Every list that is kept ends; a list may be described
+with no end, and is then read a member at a time ([below](#lists-with-no-end)).
 
-`first`, `rest` and `len` are how the language looks at a list, not how it is kept. The
-library keeps lists in a Rust `Vec`, with the members side by side ([The library](../library/README.md)), so
-reading position 5 of such a list is one step, not five.
+`first` of the empty list is `None`, the entry at a position it does not have, and its `rest`
+is the empty list. A list known not to be empty is in the library's `NonEmpty`,
+`List: { len: > 0 }`: its `first` is a member, and it has a `min` and a `max`.
+
+The library keeps lists in a Rust `Vec`, with the members side by side
+([The library](../library/README.md)), so reading position 5 of such a list is one step, and
+`rest` is a view of the same members, never a copy: a field that reads itself at `rest`
+(`sum: first + rest.sum`) walks the list once.
 
 Everything said about structs in [Structs](../structs/README.md) and [Operations on sets](../set-operations/README.md) holds for lists, since a list is one:
 
@@ -36,16 +50,16 @@ Everything said about structs in [Structs](../structs/README.md) and [Operations
   `xs[0] or 0` is the first member, or 0 for an empty list, and `xs[0].name` does not build
   while `xs` may be empty.
 
-The rest of the list notation is short for something about `first` and `rest`:
+The rest of the list notation is short for something about its entries and its `len`:
 
 | Written | Means |
 | --- | --- |
-| `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first`, or `None` where the list ends first: a list's entries are its positions ([Members at a key](members-at-a-key.md)), and its fields are read with `.` (`xs["len"]` does not build; `xs.len` does) |
+| `xs[i]` | the member at position `i`, counted from 0, its entry there, or `None` where the list ends first: a list's entries are its positions ([Members at a key](members-at-a-key.md)), and its fields are read with `.` (`xs["len"]` does not build; `xs.len` does) |
 | `xs[-1]`, `xs[-2]` | counted from the end: the last member, the one before it; `xs[-k]` is `xs[xs.len - k]`, and `None` when the list is shorter than `k` |
 | `xs.len` | how many members there are: a whole number |
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |
 | `[0, ..xs, 9, ..ys]` | the members of each in turn ([Walking with for](../for/README.md)) |
-| `[p, ..more]` as a pattern | `Cons: { first: p, rest: more }` |
+| `[p, ..more]` as a pattern | a list whose `len` is at least 1, with `p` the entry at 0 and `more` the part after it, `xs[1..]` |
 | `[p, ..]`, `[.., p, ..]` | `..` with nothing after it is any list, `.._`: `p` and any rest; some member that fits `p` ([below](#any-rest)) |
 | `[0; 4]` | `0` written out 4 times: `[0, 0, 0, 0]` |
 | `[p, q; n]` | `p, q` written out `n` times over; `[p, q; 0]` is `[]` |

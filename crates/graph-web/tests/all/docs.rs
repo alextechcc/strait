@@ -63,8 +63,8 @@ fn a_librarys_book() {
     assert!(q["definition"].as_str().unwrap().contains("Quantity: { unit: Unit"), "{q:#}");
     // the built-in library: a field's doc too
     let v = get(&app, "/api/docs", "file=library");
-    let cons = v["entries"].as_array().unwrap().iter().find(|e| e["name"] == "Cons").unwrap();
-    assert!(cons["fields"].as_array().unwrap().iter().any(|f| f["name"] == "sum" && f["doc"].as_str().unwrap().contains("[4, 9, 1].sum")), "{cons:#}");
+    let list = v["entries"].as_array().unwrap().iter().find(|e| e["name"] == "List").unwrap();
+    assert!(list["fields"].as_array().unwrap().iter().any(|f| f["name"] == "sum" && f["doc"].as_str().unwrap().contains("[4, 9, 1].sum")), "{list:#}");
     assert!(get(&app, "/api/docs", "file=nothing.graph")["error"].is_string());
     // a tab's book, from its text
     let (body, _) = req(&app, "POST", "/api/docs", "", &[("file", "mine.graph"), ("text", "//! Mine.\n/// One.\none: 1;\ntwo: 2;\n")]);
@@ -199,10 +199,11 @@ fn a_number_type_its_operations_and_operators() {
     // a number has no operator fields: `a + b` reads the prelude's table `operators.add`
     // (OPEN_QUESTIONS 139, option C), so none is listed as its own
     assert!(int["operators"].as_array().unwrap().is_empty(), "{int:#}");
-    // a list's fields are written in the library, each with its doc
-    let list = item(&o, "List", "library");
+    // a list's fields are written in the library's `List`, each with its doc: a set of lists
+    // that narrows it lists them
+    let list = item(&o, "NonEmpty", "library");
     let sorted = list["operations"].as_array().unwrap().iter().find(|x| x["field"] == "sorted").unwrap();
-    assert_eq!(o["items"][sorted["from"].as_u64().unwrap() as usize]["name"], "Cons");
+    assert_eq!(o["items"][sorted["from"].as_u64().unwrap() as usize]["name"], "List");
     assert_eq!(sorted["example"], "[3, 1, 2].sorted");
 }
 
@@ -229,7 +230,7 @@ fn format_is_behind_fields_and_used_in_others() {
     let behind: Vec<String> = f["behind"].as_array().unwrap().iter()
         .map(|b| format!("{}.{}", o["items"][b["item"].as_u64().unwrap() as usize]["name"].as_str().unwrap(), b["field"].as_str().unwrap()))
         .collect();
-    for b in ["Html.html", "Cons.repr"] {
+    for b in ["Html.html", "List.repr"] {
         assert!(behind.contains(&b.to_string()), "{behind:?}");
     }
     let used = names_of(&o, &f["used_in"]);

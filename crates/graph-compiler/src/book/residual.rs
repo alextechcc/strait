@@ -1070,8 +1070,11 @@ impl Ev {
                     V::Res(t1, Rc::new(V::Inter(Rc::new(parts))))
                 }
             }
-            "min" | "max" | "first" => {
-                // a list known not to be empty (`Cons`, section 10) has them, but reading
+            // `first` is the entry at 0 (`self[0]`, OPEN_QUESTIONS 159): a member, or `None`
+            // for the empty list
+            "first" => return Ok(Some(self.res_index(t, s, &V::Val(Value::int(0)), span)?)),
+            "min" | "max" => {
+                // a list known not to be empty (`NonEmpty`, section 10) has them, but reading
                 // them while the program runs is not built
                 if self.known_not_empty(s, span)? {
                     return unsupported(
@@ -1089,7 +1092,7 @@ impl Ev {
             }
             "reversed" => {
                 // the members last to first, as the program runs (the written `reversed`,
-                // `Cons`, reads position `len - 1 - i`): as long as the list, each member in
+                // `List`, reads position `len - 1 - i`): as long as the list, each member in
                 // the members' set, and what the set says of `len` holds of it too
                 let d = Rc::new(Desc::VecT(vec![], Some(ed)));
                 let t1 = self.cx.term(Term::Prim(Op::List(ListOp::Reversed), vec![t]), d);
@@ -1132,7 +1135,7 @@ impl Ev {
 
     /// `is_unique` of the list `t` whose members (each in `member`) are not known when
     /// compiling: whether no two are `==`, worked out as the program runs. The written
-    /// definition (`prelude.graph`, `Cons`) compares each member with those after it with
+    /// definition (`lists.graph`, `List`) compares each member with those after it with
     /// `==`; Rust's `==` is that comparison for numbers, texts, Bools, tags and lists of them,
     /// so the Rust made may use a `HashSet` or a sort (`graph-codegen`; tests check that the
     /// two agree). Members that are structs compare by their own `eq`, which Rust's derived

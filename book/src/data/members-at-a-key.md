@@ -182,10 +182,10 @@ any field (`r.before.total` is 9).
 
 ## Lists
 
-A list's entries are its positions, `rest` that many times and then `first`
-([Lists](lists.md)): a list is made with `Cons` and `Empty`, not with a rule, and `xs[i]`
-reads it as before. Its fields, `first`, `rest` and `len`, are read with `.`: `xs["len"]`
-does not build, and its help is `xs.len`. A walk after a name over a list or a range that ends
+A list is a record whose entries are its positions, `0` up to its `len`
+([Lists](lists.md)): `List: { len: Nat, self[i: Nat: < len]: _, … }`, so `xs[i]` reads the
+entry at `i`, `None` where there is none. Its fields, `len`, `first`, `rest` and the others,
+are read with `.`: `xs["len"]` does not build, and its help is `xs.len`. A walk after a name over a list or a range that ends
 writes one entry for each member ([Walking with for](../for/structs.md)); a rule is a `for`
 over a set that is not walked.
 

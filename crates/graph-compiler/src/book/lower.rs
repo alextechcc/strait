@@ -479,7 +479,7 @@ fn which_postlude_id(ev: &mut Ev, v: &V, names: &[&str]) -> Option<usize> {
 }
 
 /// The `capacity` of a value made with the postlude's `LRU`, read as the one field `LRU`
-/// writes; `None` when `LRU` did not make it (asked by its literal, as a list is by `Cons`'s).
+/// writes; `None` when `LRU` did not make it (asked by its literal, as a list is by `List`'s).
 fn lru_capacity(ev: &mut Ev, sv: &Rc<StructV>, span: Span) -> Result<Option<V>, Error> {
     let Some(&i) = ev.lib_by_name.get("LRU") else { return Ok(None) };
     let V::Struct(lru) = ev.name_value(i)? else { return Ok(None) };

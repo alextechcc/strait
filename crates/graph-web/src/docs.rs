@@ -215,9 +215,9 @@ fn outline_value(o: &ol::Outline, cell_of: &dyn Fn(usize) -> Option<(String, usi
         if let Some(k) = kind {
             let fs = KIND_FIELDS.iter().find(|(kk, _)| *kk == k).map(|(_, f)| *f).unwrap_or(&[]);
             for f in fs.iter().filter(|f| !ol::is_operator_field(f) && !own(f)) {
-                // written in the library (a list's fields, in `Cons` and `Empty`)
+                // written in the library (a list's fields, in `List`)
                 let written = if k == "list" {
-                    ["Cons", "Empty"].iter().find_map(|h| {
+                    ["List"].iter().find_map(|h| {
                         let hi = lib(h)?;
                         o.items[hi].fields.iter().find(|x| x.name == *f && x.from == hi).map(|x| (hi, x.doc.clone()))
                     })

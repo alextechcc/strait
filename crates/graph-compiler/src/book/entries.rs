@@ -162,6 +162,7 @@ pub(crate) fn no_entry_rule(key: &graph_syntax::book::Pattern, value: &graph_syn
         kept_structs: Default::default(),
         keys_of_names: Default::default(),
         fold: Default::default(),
+        key_reads_braces: false,
     }))
 }
 
@@ -251,7 +252,14 @@ impl Ev {
             },
             V::Struct(sv) => {
                 if self.struct_is_list(sv)? {
-                    return self.list_key(b, k, span).map(|_| None);
+                    // a record `List` made: as the list it is, when it is one, read by position;
+                    // else (a set of lists) its entries, what its rules say of them
+                    self.list_key(b, k, span)?;
+                    let sv = sv.clone();
+                    if let Some(l) = self.struct_list_value(&sv, span)? {
+                        return self.index(l, k.clone(), span).map(Some);
+                    }
+                    return self.entry_at(&sv, k, span).map(Some);
                 }
                 let sv = sv.clone();
                 self.entry_at(&sv, k, span).map(Some)
@@ -344,7 +352,7 @@ impl Ev {
     /// `x[k]` of a struct that is no list: the entry at `k`, or `None` where it has none. A key
     /// that is a set, or arrives while the program runs, gives the entry at each, chosen by
     /// which it is.
-    fn entry_at(&mut self, sv: &Rc<StructV>, k: &V, span: Span) -> R<V> {
+    pub(crate) fn entry_at(&mut self, sv: &Rc<StructV>, k: &V, span: Span) -> R<V> {
         if matches!(k, V::Never) {
             return Ok(V::Never);
         }
@@ -531,6 +539,7 @@ impl Ev {
                     kept_structs: Default::default(),
                     keys_of_names: Default::default(),
                     fold: Default::default(),
+                    key_reads_braces: r.key_reads_braces,
                 }))),
                 _ => {
                     return Err(Error::new(
