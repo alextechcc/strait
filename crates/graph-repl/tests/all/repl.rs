@@ -225,7 +225,7 @@ fn defs_library_lists_the_library() {
         "lists:\n  List: ",
         "structs:\n",
         "  split: { text, by, parts }: ",
-        "  format: format[{ text: Str, with: List }]: Str",
+        "  format: format[{ text, with }]: Str",
         "  Map: { keys, values, len }: ",
         "  same: ",
         "  join: ",
