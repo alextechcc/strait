@@ -28,13 +28,13 @@ moves: [Add | Up | Delete; _];
 Watching: { id, now: Int32 };
 watching: [Watching; _];
 
-// The items' numbers in order (`keys`) with `which` swapped with the one before it; the same
-// order when it is first, or not there: a rule keyed by the numbers and `which`, reading
-// itself at fewer numbers.
-moved[{ keys: [Nat; _], which: Nat }]: [Nat; _]: match keys {
+// The items' numbers in order with `which` swapped with the one before it; the same order
+// when it is first, or not there: a rule keyed by the order and `which`, reading itself at
+// fewer numbers.
+moved[{ order: [Nat; _], which: Nat }]: [Nat; _]: match order {
     [first, second, ..later] => match second == which {
         true  => [second, first, ..later],
-        false => [first, ..moved[{ keys: [second, ..later], which }]],
+        false => [first, ..moved[{ order: [second, ..later], which }]],
     },
     short => short,
 };
@@ -117,7 +117,7 @@ board_after[steps: [Add | Up | Delete; _]]: Board: match steps {
                 "" => before.order,
                 _  => [..before.order, before.said.len],
             },
-            moving: Up => moved[{ keys: before.order, which: moving.which }],
+            moving: Up => moved[{ order: before.order, which: moving.which }],
             gone: Delete => [
                 k
                 for k in before.order
@@ -138,8 +138,10 @@ board: {
     now: board_after[moves],
     // (not `words`: inside `Item`'s braces that is the item's own field)
     said: now.said,
+    // (each number in the order has its words; `said[k]` may still be `None` to whatever
+    // reads it, as any member of a list read by position is: "" there)
     items: OrderedMap: { pairs: [
-        [k, Item: { id: id[k], n: k, words: said[k] }]
+        [k, Item: { id: id[k], n: k, words: said[k] or "" }]
         for k in now.order
     ] },
     left: [one for one: { done: false } in items.values].len,

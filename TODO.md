@@ -91,14 +91,17 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
     - the texts a step changes (`f"{left} of {all}"`) compared with themselves after the step,
       not with their values before it;
     - the board as a rule over lists (its Rust: branch `recurrence-rust`, the test board's
-      `arranged`, kept as its fields; the demo's `board_after` keeps `said` too); and before it, the
-      lowering's cost: `cargo graph lint board.graph` is `E-TOO-BIG` after 17 s (the page worked
-      out over every `Board` the rule's stated set holds; the board without its page lints in
-      0.3 s);
+      `arranged`, kept as its fields; the demo's `board_after` keeps `said` too). Its lint builds
+      quietly (branch `key-scope`, under a step ceiling in cargo-graph's
+      `the_htmx_demo_board_lints_quietly_within_its_steps`);
     - the count of browsers watching: `serve` hands in nothing but the browser's events
       (OPEN_QUESTIONS 166).
 
 ### Done, to merge
+- **A rule's key names its fields; the htmx board lints** — branch `key-scope`: a struct in a
+  rule's key names each field whose pattern names nothing, hiding a name outside
+  (`moved[{ order, which }]` reads its own `order`, not the prelude's); `board.graph` lints
+  quietly under a step ceiling. IMPLEMENTATION_LOG, 2026-12-04.
 - **`Recurrence` goes, the Rust half (144; queue items 4 and 5)** — branch `recurrence-rust`: a
   rule over lists read at its rest is a loop over a slice's tails from Rust and one kept value
   (a struct with `INIT` and `step`) on events; `Monitor`, `Board`, `Throttled`, `ExpFilter` are
@@ -135,11 +138,6 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **`hovercard.mjs`: two phone checks of a tap on `hall` fail** (seen after 154; not checked against
   the base).
 - Errors in the library name a line of the joined text, not the file.
-- **A rule's key field named as a library rule is not the key's field** (found on `htmx-route`):
-  in `r[{ order: [Int; _] }]: match order { … }`, `order` in the value is the prelude's rule
-  `order[{ a, b }]`, so `r[{ order: [5, 6] }]` has no value (`E-NEVER` against `5`; at run time
-  `E-MANY-VALUES`); renamed `keys`, it works. A key's own names should come first (book, "Where a
-  name is looked for").
 - `x["3"]` read as the number 3 by a rule over numbers; `[-2, 3].counts` does not build.
 - The old built-in `trim`, `int`, `f64` beside the written `trimmed`, `number`.
 - A chain `a: x[k for p in xs]: Int` read by `parse.graph`, refused by the Rust parser.
@@ -1730,11 +1728,13 @@ and `Recurrence` removed (`recurrence-rust`). Left:
 - **The evaluator in a run on events** keeps no member of a rule (`vol_on`), so such a rule
   works its member out over the whole list at each event: correct, and linear per event. The
   runtime's pasts were `Recurrence`'s and a handler's; a handler's stay.
-- **The check of a rule over lists at a set of lists** (an input not given yet) reads it as a
-  member of the set it says (`rules.rs`, `rule_at_key`), so what reads it sees the set, not the
-  first arm: the htmx demo's board (`board.graph`, `board_after`) runs, but its check, which
-  was `E-TOO-BIG` after 17 s, is now `E-NO-FIELD` `first` at once: a list pattern meets a list of
-  that set as a value whose set `res_member_set` (`residual.rs`) does not take apart.
+- ~~**The check of a rule over lists at a set of lists**~~ Done (branch `key-scope`): the board's
+  `E-NO-FIELD` `first` was its rows reading `said[k]`, which may be `None` to what reads it; the
+  board writes `said[k] or ""` and lints quietly. Left: that misreport. A walk `need`ed whole
+  that ends but whose members cannot be laid out (`[n for one in many for n in …]` over rows
+  that may be `None`) is made a value not known (`need` → `make_member`, a `Res` whose set is
+  the walk), and a list pattern then has no `first`, where `E-NEVER` would say why; no small
+  reproduction found yet.
 ## Found converting a Rust program by hand (2026-12-02, coordinator)
 
 - Rules keyed by lists or structs are not built: `{ xs: … for xs in Numbers }` with
