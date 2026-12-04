@@ -4115,6 +4115,10 @@ impl Ev {
         // struct: `X` is one more piece of it, its braces read inside these, with the same
         // value (`Group::around`; `owners.rs`)
         let mut v = V::Struct(made);
+        // the choices a walk on `self` makes as the program runs (`[k, v]` pairs from Rust): on
+        // one side the braces' struct, on the other the failure (`NotUnique`), put around the
+        // struct once every statement about it is met
+        let mut failing: Vec<(TermId, V, bool)> = Vec::new();
         for st in &lit_rc.whole {
             let inner = Rc::new(Group::default());
             *inner.around.borrow_mut() = Some(group.clone());
@@ -4132,9 +4136,33 @@ impl Ev {
                     return Ok((x, false));
                 }
             }
+            // and so are they where the pairs arrive while the program runs: the walk is the
+            // map where no key comes with two values and `NotUnique` where one does, and the
+            // braces are their struct on the one side and `NotUnique` on the other
+            if matches!(st.right.kind, ast::ExprKind::StructFor(_)) {
+                if let V::Choice(c, a, b) = &x {
+                    let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+                    let fails = |ev: &mut Ev, s: &V| -> R<bool> {
+                        match s {
+                            V::Val(t @ Value::Tag(..)) => ev.is_failure_tag(t, st.span),
+                            _ => Ok(false),
+                        }
+                    };
+                    if fails(self, &b)? {
+                        failing.push((c, b, false));
+                        x = a;
+                    } else if fails(self, &a)? {
+                        failing.push((c, a, true));
+                        x = b;
+                    }
+                }
+            }
             let left = self.key_of(None, "`{ … }`");
             let right = self.quoted_of(&st.right);
             v = self.refine_named(v, x, st.span, |_| (left, right, false))?;
+        }
+        for (c, fail, fails_where_c) in failing.into_iter().rev() {
+            v = if fails_where_c { self.choice(c, fail, v) } else { self.choice(c, v, fail) };
         }
         Ok((v, false))
     }

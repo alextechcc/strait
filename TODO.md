@@ -43,21 +43,17 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
     Str]; _]]: name` (the maps a walk of pairs gives) is what the reactive page uses meanwhile.
   - codegen: a struct whose entries reach Rust as fields (a record with `self[…]` entries and
     values from Rust) names its members `["k"]`; only `x_attrs` (page.rs) decodes them so far.
-1. **The anonymous walk gives `NotUnique` (155, (b) taken)**: built on `entries` (the braces
-   are `NotUnique`); left: put the `self` form back in the reactive page.
-2. **The page compiled to Rust keeps one of two names for an id** (a silent failure; the
-   "only where unique" test is lost between `db` and the outputs) — see "`{ self[k for …]: v }`".
-3. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
+1. **Day-1 polish**: `counts` as pairs (in the migration), a struct pattern matching a text's
    members (waiting), `.keys`/`sorted_by` on pairs.
-4. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
-5. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
+2. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
+3. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
    `Failed` streams, env and args asked for, files held open as values with identity.
-6. **Rust for event programs in the current design**: six `targets_compare` tests ignored as
+4. **Rust for event programs in the current design**: six `targets_compare` tests ignored as
    "waiting on lowering for the new event design".
-7. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
+5. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
    `Board`, `Throttled`, `ExpFilter`.
-8. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
-9. **`Self` (72)**: decided 2026-11-25, not built.
+6. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
+7. **`Self` (72)**: decided 2026-11-25, not built.
 10. **htmx-demo on the new route.**
 
 ### Done, to merge
@@ -1708,14 +1704,6 @@ struct can tell), and a walk in a key read as a value (OPEN_QUESTIONS 153). What
   the walk until it is read), `page.graph`'s database (`{ self[who for [who, name] in users]:
   name }`), and the texts the evaluator and the REPL write for a map or a set held as data
   (`view.rs`, `left.rs`, `graph-web`'s `ui.rs`).
-- **`{ self[k for …]: v }` is not the old `{ k: v for … }` when two pairs give one name two
-  values**: the walk is `NotUnique`, and braces whose `self` is `NotUnique` are not (the Rust of
-  `reactive_page` kept one of the names, branch `old-forms-fix`). A map that may be `NotUnique`
-  is a named member (`by_id: { users, db[who for …]: name }`, read `(by_id: { users }).db`).
-  Still in the `self` form, where no name comes twice or the text is only shown: the prelude's
-  `counts`, `view.rs`'s and `ui.rs`'s texts of inputs, `left.rs`'s text of `ToMap`, and the
-  parsers' help for a walk in braces (`UniqueKeys` is written with `distinct` now). What braces
-  whose `self` is a failure are: OPEN_QUESTIONS 155.
 - **The history files** (IMPLEMENTATION_LOG, DESIGN_ANALYSIS, NUMBERS_PROPOSAL, ROADMAP, the
   questions of OPEN_QUESTIONS before 145, the codegen targets' review notes) keep the forms they
   were written in.
@@ -1803,27 +1791,16 @@ Built: the list members `product`, `distinct`, `take[n]`, `drop[n]`, `count[x]`,
   build, at that place, whether or not anything reads it" (Narrowing), which stands: the
   designer chose (a), lazy work and strict checks (2026-12-03).
 
-## `{ self[k for …]: v }` keeps one value when two members give one key (found 2026-12-03, `old-forms-fix`; looked into on `self-walk-unique`)
+## A value that holds only where a test holds loses the test on its way to Rust (found 2026-12-03, `old-forms-fix`)
 
-Not a slip of the evaluator: the book's two pages give it. A walk on `self` is the statement
-`self: W`, and "`self: X` in braces narrows the whole value by `X`" (`{ self: 3 }` is empty), so
-braces whose walk gives a name two values are empty, not `NotUnique` (no build when seen; from
-Rust, those pairs are not in the struct's set). Whether the anonymous walk should give
-`NotUnique` as `name[k for …]: v` does is OPEN_QUESTIONS 155 (recommended (b): a walk on `self`
-gives the braces their members, so the named form is `name: { self[k for …]: v }` and the two
-cannot differ). Done meanwhile: `left.rs` writes the run-time test "no name has two values" as
-`[k for [k, _] in xs.distinct].is_unique` (it wrote `not ({ self[…] } is NotUnique)`, never
-false); the book's "Walking with for" says what the anonymous form gives; tests
-`s07_for::a_walk_in_braces_giving_a_name_two_values_has_no_value`,
-`s13_left::what_is_left_tests_that_no_name_has_two_values_as_the_language_does`. Still open:
-
-- **Waiting on 155:** `page.graph` keeps `by_id` (its book page too); with (b) the self form
-  goes back. The other users are right under either answer: the prelude's `counts` (names from
-  `distinct`), `view.rs`'s and `graph-web`'s `ui.rs` texts of inputs (each name once; `ui.rs`
-  refuses a name twice before writing), `left.rs`'s `ToMap` text (read only where the pairs are
-  unique), the parsers' help (the named form first).
-- **A value's test lost on the way to Rust (a bug under any answer).** The reactive page in the
-  self form compiled to Rust that kept one of two names for an id, where Narrowing says a struct
-  Rust runs refuses givens for which a field is empty. `lower.rs` makes the test for an output
-  whose own value carries it (`empty_tests`); where it is dropped between `db` (a map only where
-  the pairs are unique) and `top` (through `match` and `get`) is not found yet.
+The reactive page's `{ self[who for …]: name }`, its pairs from Rust, was the braces narrowed by
+the walk's map-or-`NotUnique`: a map only where no id comes twice, and no value where one does.
+The Rust kept one of two names instead of refusing those users, as Narrowing says a struct Rust
+runs does. That page is right now (branch `unique-names`, 2026-12-04): braces whose walk on
+`self` arrives from Rust are the map or `NotUnique` (155 (b)), as with pairs known while
+compiling, so the page's `match` takes its `NotUnique` arm; the page is in the `self` form
+again; `reactive_page::the_rust_and_the_evaluator_agree_on_an_id_given_twice` compares it with
+the evaluator. Still open: the lowering dropped the test of a value that is something only where
+a test holds. `lower.rs` makes the test for an output whose own value carries it
+(`empty_tests`); where it was dropped between `db` and `top` (through `match` and `get`) was not
+found, and no program known now shows it.

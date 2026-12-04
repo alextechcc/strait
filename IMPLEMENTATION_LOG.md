@@ -10430,3 +10430,28 @@ run: the full tiers, the slow tests, the browser suites.
   generated Rust is involved: the order is the event runtime's data. Run: graph-compiler
   `sections`; graph `all --ignored examples::slow` (1); graph-html in full, with `--ignored`.
   Not run: the tiers.
+
+## The reactive page's id given two names, in Rust (branch `unique-names`, 2026-12-04)
+
+- **Checked**: the page put back in the `self` form (`match ({ self[who for [who, name] in
+  users]: name }) { NotUnique => {}, found => found }`) still kept one of two names in its Rust
+  ("Annie" for `u1`), where the evaluator, given the same pairs, gives nobody known. 159 phase 1
+  had built 155 (b) only for pairs known while compiling (`V::Val(NotUnique)`); pairs from Rust
+  gave the walk a choice, map or `NotUnique`, and the braces met that choice whole, so the
+  `NotUnique` side came to nothing: a map only where the pairs are unique, the (a) answer, and
+  the page's `NotUnique` arm never taken.
+- **Fix** (`eval.rs`, the braces' statements about `self`): a walk on `self` whose value is a
+  choice with a failure on one side meets the braces with the other side only, and the braces
+  are then that choice again: their struct, or `NotUnique`. The residual is what the named
+  `by_id` form gave, so the lowering's existing map-with-a-test (`option_maps`,
+  `fold_unique_flags`) writes it; the cell is still `db`, and the page matches its target.
+- **The page and its book page** are in the `self` form again (`by_id` gone). TODO: queue items
+  1 and 2 removed, the stale "`{ self[k for …]: v }`" bullet removed, and its section narrowed
+  to what is still open (a value that holds only where a test holds losing that test in the
+  lowering; no program known now shows it). OPEN_QUESTIONS 155 notes the fix.
+- **Tests**: `reactive_page::the_rust_and_the_evaluator_agree_on_an_id_given_twice` (new; the
+  page's three parts from the evaluator and from the Rust, for unique pairs, a pair repeated,
+  and an id given two names; failed before the fix); `s07_for::a_walk_in_braces_giving_a_key_
+  two_values_is_not_unique` now expects `a map of Str to Str | NotUnique` for pairs from Rust.
+  Run: graph `all` (310), graph-compiler `sections` (864), `top_conditions`, `--lib`, graph-web
+  `all` (159), cargo-graph `targets_compare::page_against_its_target`. Codegen not touched.

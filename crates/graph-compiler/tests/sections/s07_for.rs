@@ -158,7 +158,7 @@ fn a_walk_in_braces_giving_a_key_two_values_is_not_unique() {
     shows("s: { self[k for [k, v] in [[.a, 1], [.a, 1], [.b, 2]]]: v };", "s", "{ self[\"a\"]: 1, self[\"b\"]: 2 }");
     // from Rust: the map, or `NotUnique` where a key comes with two values
     let src = "s: { xs: [[Str, Str]; _], m: { self[k for [k, v] in xs]: v } };\n";
-    assert_eq!(type_of(src, "s.m"), "a map of Str to Str");
+    assert_eq!(type_of(src, "s.m"), "a map of Str to Str | NotUnique");
     // (`r`, not `v`: a pattern's `v` would read a name `v` of the file)
     shows(&format!("{src}r: (s: {{ xs: [[\"a\", \"x\"], [\"a\", \"y\"]] }}).m;"), "r", "NotUnique");
     shows(&format!("{src}r: (s: {{ xs: [[\"a\", \"x\"], [\"a\", \"x\"]] }}).m;"), "r", "{ self[\"a\"]: \"x\" }");

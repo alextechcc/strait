@@ -113,6 +113,67 @@ fn an_id_given_twice_with_two_names_leaves_nobody_known() {
     assert!(p.top().contains("user missing"));
 }
 
+/// The page's parts `top`, `side` and `talk` as the evaluator works them out from these
+/// users, the comments of `page()` and `u1` selected: each part's `html`, as Rust reads it.
+fn evaluated(users: &[(&str, &str)]) -> [String; 3] {
+    let list = |xs: &[(&str, &str)]| {
+        let xs: Vec<String> = xs.iter().map(|(a, b)| format!("[{a:?}, {b:?}]")).collect();
+        format!("[{}]", xs.join(", "))
+    };
+    let given = format!(
+        "{{ users: {}, comments: {}, selected: \"u1\" }}",
+        list(users),
+        list(&[("u2", "Nice <b>page</b>!"), ("u1", "Thanks."), ("u9", "Who am I?")]),
+    );
+    let src = format!(
+        "include \"examples/reactive_page/page.graph\";\n\
+         asked_top: (page: {given}).top.html;\n\
+         asked_side: (page: {given}).side.html;\n\
+         asked_talk: (page: {given}).talk.html;"
+    );
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            let p = graph_compiler::Source::text(&src)
+                .relative_to(Some(dir))
+                .evaluate()
+                .unwrap_or_else(|e| panic!("{}", e.message));
+            ["asked_top", "asked_side", "asked_talk"].map(|at| {
+                let shown = p.show(at).unwrap_or_else(|e| panic!("{at}: {}", e.message));
+                // a text is shown quoted, as the program writes it
+                let inner = shown.strip_prefix('"').and_then(|t| t.strip_suffix('"'));
+                inner.expect("a text").replace("\\\"", "\"").replace("\\\\", "\\")
+            })
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// Two pairs giving one id two names: the walk in the page's braces is `NotUnique`
+/// (OPEN_QUESTIONS 155 (b)), so nobody is known, in the evaluator and in the Rust alike; the
+/// Rust keeps neither name. Pairs that repeat one name, and unique ones, agree too.
+#[test]
+fn the_rust_and_the_evaluator_agree_on_an_id_given_twice() {
+    for users in [
+        &[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cy")][..],
+        &[("u1", "Ann"), ("u2", "Bo"), ("u1", "Ann")][..],
+        &[("u1", "Ann"), ("u2", "Bo"), ("u1", "Annie")][..],
+        &[("u2", "Bo"), ("u2", "Bob"), ("u1", "Ann")][..],
+    ] {
+        let mut p = page();
+        p.set_users(pairs(users));
+        let rust = [p.top().to_string(), p.side().to_string(), p.talk().to_string()];
+        assert_eq!(rust, evaluated(users), "{users:?}");
+        let unique = users.iter().all(|(id, name)| {
+            users.iter().all(|(other, said)| id != other || name == said)
+        });
+        assert_eq!(!rust[0].contains("missing"), unique, "{users:?}: {}", rust[0]);
+        assert!(!rust[2].contains("Annie") && !rust[2].contains("Bob"), "{users:?}: {}", rust[2]);
+    }
+}
+
 #[test]
 fn nothing_left_for_run_time_could_have_been_worked_out_while_compiling() {
     // the page as `reactive_page.rs` reads it, its `include`s relative to its file
