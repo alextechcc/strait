@@ -69,10 +69,6 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   No silent absence; `or` over `Failure` (147). No field named `of`. No new `.value`.
 
 ### Left over (known gaps, no branch yet)
-- **`CHECKED`'s key may miss a narrowing from another file** (found writing 160, not verified):
-  html.graph checked alone, then a program including htmx.graph (`html_attributes.hx_get: {};`)
-  may skip re-checking `attribute_names`/`is_attribute`. Write a test that narrows an html.graph
-  name to empty through htmx.graph in one process after html.graph alone.
 - **`kept_agrees`' todos example lost its `page.inner.html` check** (154): compiled again it gives
   `E-UNSUPPORTED` (the keyed list's `format` is a set of lists) once a row's `events` come from what
   it takes; the same gap is ignored in `events_agree::page`.

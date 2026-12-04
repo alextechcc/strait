@@ -10300,3 +10300,35 @@ looked into here (TODO). Not run: the full tiers.
   checks that the program's `P` beside html.graph's, built by `graph!`, gives what the evaluator
   works out (`twice`, and its `page`'s HTML). Run: graph `rust` filtered `export_errors
   module_paths` (22), graph `all` filtered `target_rules closed components` (38). Not run: the tiers.
+
+## 2026-12-03 — `CHECKED`'s key holds what narrows a file from outside (branch `checked-key`; OPEN_QUESTIONS 160)
+
+- **The gap was real** (TODO "Left over", found writing 160). `CHECKED` keeps, per thread, that
+  an included file checked clean; its key (`Ev::scope_key`) was the file's text, its names and
+  what it includes. A statement of another file narrowing one of its names was not in it. With
+  `lib.graph` = `weights: { a: 1 }; info: { total: [v + 1 for [_, v] in weights] };`, the program
+  `include "lib.graph"; weights.b: "x";` is refused alone (`+` cannot work on `"x"`) but built
+  in a thread that had checked `include "lib.graph"; x: 1 + 2;` first: `info.total` is only
+  reached by `check_one`, which the kept answer skipped. The same with the narrowing in a file
+  the program includes.
+- **The htmx case of the TODO was safe already**: `include "htmx.graph"; added_attributes.hx_get:
+  Int32;` is refused either way, because the program's statement is a condition, checked where
+  it is written whatever was kept, and it is the narrowed field itself that is empty. The gap
+  needs a definition of the narrowed file that reads the narrowed name below its top level.
+- **The fix** (`book/eval.rs`, `Ev::scope_keys`, which replaces `scope_key`): a file's key also
+  holds, as it holds what the file includes, the key of every file outside it whose statements
+  narrow what it holds: a path at the top of a file whose name means one of this file's
+  (`def_seen` from where it is written), and a path from a pattern (`(p: S).a: v`, which may
+  give a member to any value). The program's own file has no key, so a file it narrows has
+  none either and is checked every time; html.graph in a program that includes htmx.graph is
+  keyed with htmx.graph's text, so a second such program still reuses the answer (checked by
+  hand with a counter: html.graph alone twice, the second skips 257 definitions; htmx.graph
+  twice, the second skips html.graph's and htmx.graph's; htmx.graph with
+  `added_attributes.hx_zz: Str;` in the program skips nothing). No rule by name or file kind;
+  not 160's per-definition slice.
+- **Tests**: `sections::include::a_file_narrowed_from_outside_is_checked_again` (fast tier; failed
+  before the fix: `Ok(())` after, `E-NO-FIELD` alone), and
+  `graph-html html_graph::slow::a_name_narrowed_from_another_file_is_checked_after_its_file_was_checked_alone`
+  (the htmx case). Run: graph-compiler `sections` filtered `include::` (4), `top_conditions`
+  filtered `a_path` (3), graph-html `all --ignored` filtered `slow::a_name_narrowed slow::htmx`
+  (2). Not run: the tiers.

@@ -1366,12 +1366,35 @@ impl Ev {
         Ok(())
     }
 
-    /// What an included file is (`check_names`' `CHECKED`): its text, the names it makes and
-    /// what it includes, each the same way; `None` for the program's own file, or a file
-    /// whose text is not known. Two scopes with the same key mean the same names.
-    pub(crate) fn scope_key(&self, k: usize) -> Option<u64> {
+    /// What each included file is (`check_names`' `CHECKED`), by scope: its text, the names it
+    /// makes, what it includes, and the files outside it whose statements narrow what it holds
+    /// (htmx.graph's `added_attributes.hx_get: Str;` narrows html.graph's `added_attributes`,
+    /// and so every definition of html.graph that reads it), each the same way. `None` for the
+    /// program's own file, a file whose text is not known, and a file whose names the program's
+    /// own file narrows. Two scopes with the same key mean the same names, holding the same.
+    pub(crate) fn scope_keys(&self) -> Vec<Option<u64>> {
         use std::hash::{Hash, Hasher};
-        fn put(ev: &Ev, k: usize, h: &mut std::collections::hash_map::DefaultHasher, visiting: &mut Vec<usize>) -> Option<()> {
+        // the files whose statements narrow what each file holds, written outside it: a path
+        // at the top of a file from a name of this one (`html_attributes.hx_get: {};`), and a
+        // path from a pattern (`(p: S).a: v`), which may give a member to any value
+        let n = self.scope_names.len();
+        let mut narrowed_from: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
+        for (c, &s) in self.conds.iter().zip(&self.cond_scopes) {
+            let Some((root, _)) = c.condition_path() else { continue };
+            let Some(i) = self.def_seen(&root.name, s).filter(|&i| i < self.n_user) else { continue };
+            let k = self.defs[i].scope;
+            if k != s && k < n {
+                narrowed_from[k].insert(s);
+            }
+        }
+        let owner_scopes: BTreeSet<usize> = (self.owners.rules.iter().map(|r| &r.env))
+            .chain(self.owners.pending.iter().map(|(_, env)| env))
+            .filter_map(|env| self.scope_envs.iter().position(|e| Rc::ptr_eq(e, env)))
+            .collect();
+        for (k, from) in narrowed_from.iter_mut().enumerate() {
+            from.extend(owner_scopes.iter().filter(|&&s| s != k));
+        }
+        fn put(ev: &Ev, k: usize, from: &[BTreeSet<usize>], h: &mut std::collections::hash_map::DefaultHasher, visiting: &mut Vec<usize>) -> Option<()> {
             if visiting.contains(&k) {
                 return Some(());
             }
@@ -1381,17 +1404,26 @@ impl Ev {
             let mut names: Vec<&String> = ev.scope_names[k].keys().collect();
             names.sort();
             names.hash(h);
+            ev.scope_uses[k].len().hash(h);
             for u in &ev.scope_uses[k] {
-                put(ev, *u, h, visiting)?;
+                put(ev, *u, from, h, visiting)?;
+            }
+            from[k].len().hash(h);
+            for s in &from[k] {
+                put(ev, *s, from, h, visiting)?;
             }
             Some(())
         }
-        if k == 0 {
-            return None;
-        }
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        put(self, k, &mut h, &mut Vec::new())?;
-        Some(h.finish())
+        (0..n)
+            .map(|k| {
+                if k == 0 {
+                    return None;
+                }
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                put(self, k, &narrowed_from, &mut h, &mut Vec::new())?;
+                Some(h.finish())
+            })
+            .collect()
     }
 
     /// The names each file sees: its own, then those of the files it includes (section 3:
