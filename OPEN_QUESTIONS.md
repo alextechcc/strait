@@ -9833,15 +9833,98 @@ when no library file, program or book page writes the old form (the library stil
 156's "not migrated"), so that the warning is never one the library itself gives.
 **Taken** (as the brief says); not built yet (TODO).
 
-## 158. Printing as operator tables, not fields of the value (raised by the designer, 2026-12-03; decided)
+## 158. Printing as operator tables, not fields of the value (raised by the designer, 2026-12-03; open: proposed by the coordinator, not yet decided)
 
 *What it is.* `repr`, `display` and `suffix` are fields a type writes on its own values
 (`Vec2: { x, y, repr: f"({x}, {y})" }`), so walking a value lists them and equality and printing
 filter them by the prelude's `notation` list. The operators moved to tables (139 C); printing
 did not. The designer, on `for [k, v] in v` listing `repr`: "that's the one that bothers me".
 
-**Decided:** printing follows the operators into tables keyed by the value's set:
+**Proposed (not decided; the designer said only that `repr` in a walk bothers them):** printing follows the operators into tables keyed by the value's set:
 `operators.repr[v: Vec2]: f"({v.x}, {v.y})";`, `operators.display[m: Money]: …;`,
 `operators.suffix[…]`. A value's walk is then only its data; the `notation` list goes; several
 libraries may add rules for one set, which meet as any statements do; in Rust they are
 `impl Debug` / `impl Display`. To build after the `.value` migration merges.
+
+## 159. Brackets read a value's entries, not its fields (raised and decided by the designer, 2026-12-03; partly reverses 139; the rest open, see below)
+
+**What it is.** Question 139 made `x.name` and `x[key]` one read: `x["title"]` *was* `x.title`.
+A value used as a map then collides with its own fields: `m["len"]` is `m.len`, and
+`m["self"]` is `m` itself (149). The maps study (artifact "What a Map Is For") asked when a map
+is needed at all. The designer proposed a map built like a list:
+`Map: { entries: {…}, len, keys, values }`, read `m[key]` as a list is read `xs[1]`.
+
+**Decided (designer, 2026-12-03):** "`x["title"]` is not `x.title` anymore, just like `x[0]`
+is not `list.0`." Brackets read a value's **entries**; `.` reads its **fields**; the two never
+meet. A list's entries are its positions (as today: `xs[0]` is no field of `Cons`).
+
+**Consequences that follow directly:**
+- A rule `name[k: S]: T` writes `name`'s entries, and `name[x]` reads one; `double[4]` is
+  unchanged.
+- A member every value has (`self`, and printing's `repr` while it is a field) is a field, so
+  no key a rule or a map is read at reaches it: `operators.repr["self"]` and `m["self"]` read
+  data.
+- The book's "Reading a field by its name" (`point[which]`, 139's table) no longer holds as
+  written.
+
+**Decided (designer, 2026-12-03, after the design page "Entries and Fields",
+https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe):** "I think it's worth committing to the
+self[]: rule - it's pretty neat." A record has **only the entries it writes**: a rule or walk in a
+key after a name (`name[k: S]: T`), or `self[…]: v` inside braces. A record may have fields and
+entries side by side, and they never meet; this is how a record has keys and values from data
+"just like maps" (the designer's aim). A record that writes none has no entries: `point["x"]` does
+not build, and its help names `point.x`. There is no separate map kind, no `()` literal and no
+`Map` declaration needed to tell one apart.
+
+```graph
+stock: {
+    owner: "Ann",                               // a field
+    self[item for [item, n] in counts]: n,      // entries, from data
+};
+stock.owner;      // the field
+stock["owner"];   // the data at "owner", if any: never the field
+```
+
+**And (designer, the same day): "for lists, iterables, maps".** The `self[…]` rule is how all
+three are written:
+- **Lists** are records whose entries are at `0..len`, in place of `Cons`/`Empty`:
+  `List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] }`. `[a, b]` is short
+  for `{ len: 2, self[0]: a, self[1]: b }`; `[x, ..rest]` stays as a pattern (len at least 1, `x` at
+  0, `rest` the slice); a slice must be a view, not a copy.
+- **Iterables:** `for` walks a value's entries (a list's in position order, any other's as
+  `[key, value]` pairs), never its fields.
+- **Maps** are records with entries; there is no separate map kind.
+
+**What `self[…]` means (designer's words, the same day):** "self[] which essentially says -
+iteration and the [] operator on self use this, like an iterator." A value's `self[…]` statements
+are the one place that says what `for … in x` walks and what `x[k]` reads, as `Index` and
+`IntoIterator` together are in Rust, or `__getitem__` was Python's first iteration protocol.
+
+**Fields by a worked-out name (designer, the same day: "I think b ... for now"):** `fields`, a
+field every struct has that the core provides: a struct's fields seen as entries. It is the one
+exception to CLAUDE.md's "no compiler-provided fields", because seeing a struct's field names
+cannot be written in the language. `self` stays the prelude's rule `(s: {}).self: s`. `fields` is
+now a reserved name on every struct, beside `self` (156). Taken over `.*` (notation, reserving no
+name) and over a prelude `fields` on top of `.*`.
+
+```graph
+[k for [k, _] in point.fields];                          // walk the fields
+point.fields[which] or 0;                                // one by a worked-out name
+GlobalAttributes: { fields[k: "class" | "id" | …]: … };  // a rule over field names
+Point3: { fields[axis for axis in ["x", "y", "z"]]: F64 };      // fields written by a walk
+```
+
+**Still open after that** (the designer has not answered them):
+- Whether `Map` is a prelude set giving `keys`, `values` and `len` to a value with entries.
+- 150, 155, 156 and 158, as the page sets out.
+
+**The original open points:**
+1. What a plain struct's entries are: none unless it says so, or its fields, written where.
+2. What `for [k, v] in x` walks: entries (as a list walks positions), and then how a struct's
+   fields are walked for reflection (CLAUDE.md: `for [name, value] in s`).
+3. How a field is read by a name worked out while the program runs (`point[which]`, html
+   attributes, Rust names), if it still can be.
+4. Whether `Map` is its own type (`entries`, `len`, `keys`, `values`) or any value with
+   entries, and how one with keys like `-2` or a struct is written.
+5. What this leaves of 150's stopgap (walks omit `self`), 155 (NotUnique), 156 (reserved names)
+   and 158 (printing as tables).

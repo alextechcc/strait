@@ -326,8 +326,15 @@ fn a_running_page_with_inputs_given() {
     let a = post(&b.app, &mut b.sid, "/api/page_event", &[("cell", &page), ("handle", "SetTarget: { to: hall, celsius: 22f64 }")]);
     assert!(a.get("error").is_none(), "{a:#}");
     let given = json!([["alarms", "[]", "value"], ["limit", "25f64", "value"]]).to_string();
+    let started = std::time::Instant::now();
     let r = b.app.handle(&Request { method: "GET".into(), path: "/api/tree".into(), query: format!("given={}", enc(&given)), body: String::new(), session: b.sid.clone(), client: None });
+    let took = started.elapsed();
     let t: Value = serde_json::from_str(&r.body).unwrap_or_else(|_| panic!("{}", r.body));
+    // well within the worker's 15 s, in the warm worker that ran the notebook: a worker that ran
+    // out of its 1 GB and was answered by a second (as before `the_tree_of_an_element_handler…`,
+    // graph-compiler `sections`) took twice as long (7.7 s, debug)
+    let budget = std::time::Duration::from_secs(if cfg!(debug_assertions) { 12 } else { 4 });
+    assert!(t.get("error").is_none() && took < budget, "the Inputs pane's tree job took {took:?}: {t:#}");
     assert!(t["given_src"].as_str().is_some_and(|g| g.contains("alarms")), "the Inputs pane gave alarms a value: {t:#}");
     let now = b.card("hall", 0, &[]);
     assert!(now.get("error").is_none() && now["state"]["kind"] == "now", "{now:#}");

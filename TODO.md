@@ -10,22 +10,16 @@ OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued
 order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
 
 ### Running
-- **Components (133)** — branch `components`: merge the main branch, fix the `watching.graph`
-  lint hang and the page keyed-watch bug, the book's `Element` block, `wrap` examples, browser
-  suites (hovercard, application), elements watching their own `id`, the stray `Default` struct,
-  hand-write TodoMVC's Rust target, one name for a page's content. Then the decisions list goes
-  to the designer.
-- **The `.value` migration (139, CLAUDE.md rule)** — branch `no-value`: every
-  `(name: { … }).value` (~1,300) to a member read or a rule; `x.entries` (150 (c)); `counts` as
-  `[value, count]` pairs; a warning for new ones.
-- **Evaluator speed after the frames (DESIGN_OPTIMIZER §12.11)** — branch `eval-compile`:
-  operators chosen by their sides' kinds, provided text fields (`join`, templates) in the
-  interpreter, the prover's whole numbers without a gcd, unions deduplicated by a table. The
-  parse −4%, TodoMVC's lint −26% (1.30 → 1.04 s), `html.graph` −20% (114 → 99 ms), a use
-  18,450 → 16,960 instructions. Targets: prelude parse < 1 s (6.5 s), TodoMVC lint < 100 ms,
-  `html.graph` + tiny < 20 ms, a use < 2,000 instructions.
+- **Build 159, phase 1 (entries and fields)** — branch `entries`: brackets and `for` read
+  entries, `self[…]` writes them, `fields` (core-provided), `get` goes, `Map` set, 155 (b).
+  Phase 2 (lists as entries at `0..len`, Cons/Empty go) queued after it.
+- **Capitalized elements and `event:` declarations (154)** — branch `caps-events`.
+- **Lint cost after components; evaluator memory** — branch `eval-memory`.
+- Merged: `components`, `no-value`, `inputs-oom` (6ce3990b); tiers running, then deploy.
 
 ### Queued (in this order)
+- **Build 159, phase 2:** lists as `{ len, self[i: Nat: < len]: _, first, rest: self[1..] }`;
+  `Cons`/`Empty` go; slices are views. Page: https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe
 1. **The anonymous walk gives `NotUnique` (155, (b) taken)**, then put the `self` form back in
    the reactive page.
 2. **The page compiled to Rust keeps one of two names for an id** (a silent failure; the
@@ -1521,11 +1515,14 @@ one value read as a value (kept per key). Left, in this order:
 - **Programs, examples, `units.graph`, `display.graph`, `lex.graph`, the rest of the book**: the
   reads of what is left above, as each is done.
 - **`W-VALUE-READ`** (OPEN_QUESTIONS 157, taken): build it once the count is 0.
-- **graph-web `inspect::a_running_page_with_inputs_given` is on the edge**: the Inputs pane's
-  `/api/tree` job for Events 7 (`alarms` given `[]`) runs out of the worker's 1 GB in 16 s, on
-  `book-implementation-wip` too (b039a2b9; it passes there when a second worker answers, on
-  `no-value` both run out). The log of 2026-12-02 ("handler-fix") had it at 4.8 s: find what
-  grew since.
+- **The Inputs pane's tree job for Events 7 still has about a tenth of the worker's 1 GB to
+  spare** (`inputs-oom`, 2026-12-03): fixed in the view (a 1 GB worker now answers it; the
+  sequence the test runs fails at 900 MB of address space). What is left is the evaluator's:
+  `hall.reading` read in each arm of `watch_hot`'s `match event` (the `celsius` of an `Alarm`)
+  costs 170 ms (debug) each time, four times a job, hall worked out again under the arm's
+  facts; `page.send`'s `changes` (0.3–0.5 s) and `page.sent` (0.5 s). And the limit is one of
+  address space: an idle warm worker already holds 505 MB of it (its 256 MB stack, three
+  64 MB malloc arenas reserved, the debug binary), so a debug job has about 500 MB resident.
 - **A rule read at a struct key not known when compiling** goes the way of a rule that reads
   itself (`rules.rs`, `rule_at_key`): a computation that recursed through a narrowed struct over
   such a key worked symbolically (a struct that combines with itself); as a rule it must state

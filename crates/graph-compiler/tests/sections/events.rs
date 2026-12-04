@@ -1154,3 +1154,44 @@ alarms: [];
     assert_eq!(text("states"), "[Self; _]");
     assert_eq!(text("target"), "F64 | 20f64");
 }
+
+/// Events 7 (the thermostat) as the Inputs pane compiles it with `alarms` given `[]`: `hall`
+/// is a `div` and a handler, and its buttons are handlers too (`html.graph` in place of its
+/// `include`).
+fn events7_given() -> String {
+    const HTML: &str = include_str!("../../../graph-html/html.graph");
+    const NOTEBOOK: &str = include_str!("../../../../examples/events/07_thermostat.notebook");
+    let program: String = NOTEBOOK.lines().filter(|l| !l.starts_with("include ")).map(|l| format!("{l}\n")).collect();
+    format!("{HTML}\n{program}\nalarms: [];\n")
+}
+
+/// Whether the tree of `name` (six levels, as the Values pane asks it) is worked out within
+/// `budget` steps, in a program compiled afresh (what a request cut short finished is kept).
+fn tree_within(src: &str, name: &str, budget: u64) -> bool {
+    use graph_compiler::book::cancel::Cancel;
+    let p = Source::text(src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    match Cancel::after_steps(budget).within(|| p.tree(name, 6, 50)) {
+        Ok(_) => true,
+        Err(e) if e.code == "E-CANCELLED" => false,
+        Err(e) => panic!("{name}: {e}"),
+    }
+}
+
+/// The Values pane's tree of a handler that is an element: its `state` (`None | Self`, a
+/// run-time choice between `None` and the handler one step back) has no start that Rust's
+/// `Default` gives, found without comparing each candidate (`0`, `""`, …) with the whole
+/// handler, whose `eq` is read through every rule an element has. That cost a third of a
+/// second and some 25 MB for each `state` the tree showed: the Inputs pane's `/api/tree` job
+/// for Events 7 ran out of the worker's 1 GB (graph-web `inspect`). Steps before: `hall` 598 k,
+/// `page` 2.16 M; after: 137 k and 1.38 M.
+#[test]
+fn the_tree_of_an_element_handler_decides_its_states_start_without_comparing_the_handler() {
+    let src = events7_given();
+    let p = Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}"));
+    let t = p.tree("hall", 6, 50).unwrap_or_else(|e| panic!("{e}"));
+    let (_, state) = t.children.iter().find(|(n, _)| n == "state").unwrap_or_else(|| panic!("no state: {t:?}"));
+    assert_eq!(state.text, "None | Self");
+    assert_eq!(state.default, None);
+    assert!(tree_within(&src, "hall", 300_000), "hall's tree took more than 300 k steps");
+    assert!(tree_within(&src, "page", 1_800_000), "page's tree took more than 1.8 M steps");
+}
