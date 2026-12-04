@@ -146,15 +146,43 @@ impl V {
                 out.insert(0, V::nums(acc));
             }
         }
-        // drop repeated known values
-        let mut kept: Vec<V> = Vec::new();
+        // drop repeated known values (`same_value`): looked along while there are few, by
+        // a table of the values once there are many (a set written as a long `a | b | …`,
+        // whose every `|` is a union, met each new value with every one before)
+        let mut kept: Vec<V> = Vec::with_capacity(out.len());
+        let mut seen: Option<FastSet<UnionKey>> = None;
         for a in out {
             if let V::Val(x) = &a {
-                if kept
-                    .iter()
-                    .any(|k| matches!(k, V::Val(y) if crate::book::ops::same_value(x, y)))
-                {
-                    continue;
+                match (&mut seen, union_key(x)) {
+                    (Some(t), Some(k)) => {
+                        if !t.insert(k) {
+                            continue;
+                        }
+                    }
+                    // (a value with no key is the same as no other, `same_value`)
+                    (Some(_), None) => {}
+                    (None, _) => {
+                        if kept
+                            .iter()
+                            .any(|k| matches!(k, V::Val(y) if crate::book::ops::same_value(x, y)))
+                        {
+                            continue;
+                        }
+                        if kept.len() >= UNION_FEW {
+                            let mut t: FastSet<UnionKey> = FastSet::default();
+                            for k in kept.iter() {
+                                if let V::Val(y) = k {
+                                    if let Some(key) = union_key(y) {
+                                        t.insert(key);
+                                    }
+                                }
+                            }
+                            if let Some(key) = union_key(x) {
+                                t.insert(key);
+                            }
+                            seen = Some(t);
+                        }
+                    }
                 }
             }
             if matches!(a, V::Any) {
@@ -1453,4 +1481,30 @@ pub fn prune_dead<K: std::hash::Hash + Eq, T, S: std::hash::BuildHasher>(
         map.retain(|_, t| alive(t));
         *mark = map.len();
     }
+}
+
+/// How many alternatives a union looks along for a repeated value before it keeps a table.
+const UNION_FEW: usize = 16;
+
+/// A known value as a union tells repeated ones apart: equal keys exactly where
+/// `same_value` says the two are the same (`V::union`); `None` for a value the same as no
+/// other.
+#[derive(PartialEq, Eq, Hash)]
+enum UnionKey {
+    Num(Rc<crate::value::Rat>),
+    F64(u64),
+    F32(u32),
+    Str(Rc<str>),
+    Tag(usize),
+}
+
+fn union_key(x: &Value) -> Option<UnionKey> {
+    Some(match x {
+        Value::Num(a) => UnionKey::Num(a.clone()),
+        Value::F64(a) => UnionKey::F64(a.to_bits()),
+        Value::F32(a) => UnionKey::F32(a.to_bits()),
+        Value::Str(a) => UnionKey::Str(a.clone()),
+        Value::Tag(a, None) => UnionKey::Tag(a.id),
+        _ => return None,
+    })
 }
