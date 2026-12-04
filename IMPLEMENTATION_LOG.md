@@ -11003,8 +11003,26 @@ struct narrowed).
 
 **Measured** (release, capped; the base f28da53a built apart, `nv2/bin-before`):
 
-MEASURE_TABLE
+| | before (f28da53a) | after |
+| --- | --- | --- |
+| the prelude's parse (`textbench`, 151 KB) | 25.55 M steps, 57.6 G instructions, 28.5 G cycles, 5.33 s, peak 605 MB, 171 K structs | 23.30 M steps, 53.0 G (−8.0%), 26.2 G cycles (−8.2%), 4.87 s, peak 444 MB (−27%), 191 K structs |
+| `include "html.graph"` and `x: 1 + 2;`, lint | 2.03 G, 0.77 G cycles, 154 ms | 1.91 G (−5.7%), 0.75 G cycles, 149 ms |
+| TodoMVC's lint | 12.20 G, 5.20 G cycles, 1.03 s | 11.74 G (−3.8%), 5.00 G cycles, 0.99 s |
+| `x: 1 + 2;` alone | 85.2 M | 84.9 M |
+
+(The "after" binary includes `book-implementation-wip` as merged. On the way: with the rules read
+by the evaluator alone the parse was 69.9 G (+21%) and 832 MB; a rule read as a use by the
+interpreter brought it below the base.)
 
 **Tests** (targeted, debug, capped, after merging `book-implementation-wip`):
 
-TEST_RESULTS
+graph-compiler lib 73 and `sections` 868; the slow `parse_graph_coverage`,
+`parse_graph_reads_itself`, `parse_graph_reads_the_prelude_within_its_cost`, `names_coverage`
+(4, pass); graph `all` 328; graph-html 55 (its slow 19); graph-codegen 181 (the Rust of every
+target byte-identical); cargo-graph 92 (the error corpus rewritten with `UPDATE_ERRORS=1`: one
+help names `same[{ a, b }]`), its slow `examples` (pass); graph-web 179 (its slow 40, one needs
+an LLM key); graph-lsp 1; graph-repl 40; graph-syntax 54; graph-embedded-gui (`desktop`) 2.
+The `--ignored` runs fail only where they failed before: graph's 11 ignored as not built or
+unclear (`wrap`, `format`'s refusals, a list in a set of lists, …) and `events_agree::page`
+(ignored: `todos.html` is a `format` of a list made a member at a time), graph-html's three
+`ignore` doc blocks, graph-compiler's `inspect::look` (a look, not a check).
