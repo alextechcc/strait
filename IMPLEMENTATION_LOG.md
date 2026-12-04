@@ -10393,3 +10393,62 @@ failure, `inspect::a_value_that_holds_itself_and_its_flow`, from the merge: it e
 `UPDATE_ERRORS=1`, five new entries), `targets_compare` (58), `html_attributes`; graph-codegen
 `targets` (133); graph-html (55); graph `all` (309) and `rust` (180); graph-web (158 + 20). Not
 run: the full tiers, the slow tests, the browser suites.
+
+## 2026-12-04 — Lists on entries: 159, phase 2 (branch `lists-entries`; OPEN_QUESTIONS 159, 161, 163, 164)
+
+A list is a record whose entries are at `0..len` (159, "for lists, iterables, maps"):
+
+```graph
+List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..], sum: …, … };
+NonEmpty: List: { len: > 0 };
+```
+
+- **The prelude** (`lists.graph`): `Cons`, `Empty` and `List: Empty | Cons` are gone; `List` is
+  one record, and every field that recursed on `first` and `rest` keeps its text, with an arm
+  for `len` 0 where `Empty` used to answer (`sum` 0, `product` 1, `sorted` `[]`, `repr`
+  `"[]"`, `is_unique` `true`, …). `drop[0]` is `self`; `count[x]` is one rule with a `match`
+  (rules cannot ask `len`). `min`, `max`, `min_by`, `max_by` of the empty list are `never`
+  (164 (a): does not build, as before). `first` of `[]` is `None` and its `rest` `[]`, as the
+  definition says. `NonEmpty` replaces `xs: Cons`.
+- **What a list holds and what is written**: a list is still kept by its store (`V::List`,
+  `V::Gen`, a Rust `Vec` when it reaches Rust). Seen as a record (`list_as_struct`) it holds
+  its `len` (counted where it is read, `ProvidedOp::ListLen`, so `first` walks nothing) and
+  itself as `self`, whose entries are its members; `first` and `rest` are no longer answered by
+  the evaluator but worked out from `self[0]` and `self[1..]`. `xs[a..]` of a list kept as
+  members is a view (`list_skip`: the cached `rest` at 1, a `Gen` view of a long list, the
+  same view one further for a view), so a field reading itself at `rest` walks the list once.
+  Patterns (`[x, ..r]`) and the shape checks read the entry at 0 and the part after it from
+  the store (`pattern_first_rest`), never a field: the library's own numbers are read by such
+  patterns (`numeral`), and `rest` is written with the number `1`.
+- **Records written out**: `List: { len: 2, self[0]: 10, self[1]: 20 }` is `[10, 20]`
+  (`struct_list_value`): its fields, `==`, patterns, walks and positions are the list's; an
+  entry at a key that is no position below `len` leaves no value (no holes); a record that
+  says more (`sum: 5`) meets `List`'s fields as any struct does. Without `List:` a record is
+  no list (163 (a)). A list is told from other records by what made it (`struct_is_list`,
+  now `List`'s literal).
+- **A rule's key that reads the braces' names** (`self[i: Nat: < len]`): its key is taken
+  apart where the struct is, seeing its fields (`RuleV::key_reads_braces`), since its set
+  differs per struct.
+- **Sets**: `List` is a struct set, not a union: `is_every_list`, the automaton's reading of a
+  struct set (`struct_automaton`), `known_not_empty`, `list_pattern_shape` (`List: { len: n }`,
+  `{ len: >= n }`), and a list's fit in a narrowing of `List` (`besides_list`: every list that
+  ends is in `List` by how it is made, the rest is asked) are written for it. A list arriving
+  from Rust has `first` as its entry at 0 (`T | None`).
+- **A narrowing of `List` read as a set** (`parts: List` where nobody narrows it): a `match` on
+  it, or on a list of such sets (`match [cur, want]`), takes it apart as the set of lists a walk
+  over every list makes (`as_list_set`): list patterns of any members take away the lengths they
+  hold (`minus_lists`), a list of sets loses what one position's pattern holds, the arms that
+  take any members are compared with the set as a whole by the automata, and a pattern's parts
+  are members of it (`make_member`).
+- **Equality** (161): lists compare by their entries, position by position, in `==` and in
+  `same`'s `List` arm; (a) stays for other records with entries.
+- **graph-std**: `ListView`'s required methods are `len`, `get` and `skip` (what the
+  definition holds); `split` (first and rest) and the rest are written from them. The
+  checker compares a store with the members it was made from, and the `Chain` test store
+  gives only those three. `ListParts` keeps its two forms, `[]` and `[first, ..rest]`.
+- **Tooling and docs**: the outline's kind of a list is `List`'s (a `self[…]` statement is no
+  field to give), the docs and "go to definition" find a list's fields in `List`, the web
+  library's entry names `List, NonEmpty`. Book: Lists (data and library), Members at a key,
+  What a value already has, the prelude table, the limits.
+- **Also**: TODO lines that called values "not known yet" say what set they are; the unused
+  `marked_blocks` (book_examples.rs) is gone.

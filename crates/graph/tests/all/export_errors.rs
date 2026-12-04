@@ -197,7 +197,7 @@ fn a_visible_struct_whose_only_output_fails_names_the_field() {
     // the page is the only output; it has no Rust form, and saying nothing is not an answer.
     // The `Ul`: each `Li` made from a name Rust gives keeps its parts (`with`: its name, its
     // attributes `[]`, its inner `[n]`) as a list of different kinds, which has no Rust type
-    // yet (once it panicked naming the variant of `[]`, now `Empty`). The switch: its
+    // yet (once it panicked naming the variant of `[]`, `Empty`). The switch: its
     // `checked: false` narrowed with `done` leaves its text made from a list not known when
     // compiling (`{ ..Checkbox, checked: done }.html` builds: `components.rs`). A program's
     // `P` hides html.graph's `<p>` (book, "Where a name is looked for"): the field named is the

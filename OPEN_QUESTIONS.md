@@ -10196,6 +10196,24 @@ language does not state.
 down (book, "Built, with limits"). Revisit with phase 2, when lists are rebuilt on entries and
 `same` must compare a list's entries anyway: (b) or (c) then has a second user.
 
+**Phase 2 (branch `lists-entries`, 2026-12-04): lists compare by their entries, and (a) stays
+for every other value.** A list is now a record whose entries are at `0..len` (159), so
+comparing two lists by their fields alone would compare `len` and nothing else. The
+conservative choice that works needs nothing new: a list is told apart from other records by
+what made it (the prelude's `List`, as before by `Cons` and `Empty`), and both ways of
+comparing already read a list's entries:
+
+- `==` (and `<`, `is_unique`, `distinct`, `count`) compares two lists position by position, as
+  it did: the members kept at each position, which are the list's entries. A record written
+  out as a list, `List: { len: 2, self[0]: 10, self[1]: 20 }`, compares as the list `[10, 20]`.
+- `same` keeps its arm `[_: List, _: List]`, which compares `len` and then `first` and `rest`,
+  that is the entries at `0`, `1`, … in turn; the arm for any other struct still compares
+  fields only.
+
+So (b) and (c) still have no second user: generic code meets a list through `List`'s own arm,
+never through `.fields`. Two other records with different entries still compare equal under
+`same` until a kind says how its values compare (a rule of `operators.eq`), as (a) says.
+
 ## 162. `{}` read at a key: `None`, or "does not build"? (raised building 159 on branch `entries`, 2026-12-03; recommendation (a) taken for now)
 
 **What it is.** 159 decided that a struct that writes no entries has none, and that
@@ -10224,3 +10242,70 @@ UserProfile: Span: { db: {}, user_id: Str, user: db[user_id] or Missing, … };
 **Recommendation.** (a) for now: it keeps the reactive page and its Rust as they were, and
 reads the same as any key with no entry. (b) or (c) once a set of maps is told apart from a
 rule (TODO, "Build 159, phase 2").
+
+## 163. A record that writes a list's `len` and entries without `List:`: is it a list? (raised building 159 phase 2 on branch `lists-entries`, 2026-12-04; recommendation (a) taken for now)
+
+**What it is.** 159 decided that a list is a record whose entries are at `0..len`, `List: { len:
+Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] }`, and wrote "`[a, b]` is short for
+`{ len: 2, self[0]: a, self[1]: b }`", without `List:`. Every field a list has besides its `len`
+and its entries (`first`, `rest`, `sum`, `sorted`, …) is written in `List`. Braces that say
+only `len` and two entries are open like any struct, and nothing in them says they are in
+`List`. So either the record becomes a list by its shape, or it is a list only when it says so.
+
+```graph
+a: { len: 2, self[0]: 10, self[1]: 20 };
+b: List: { len: 2, self[0]: 10, self[1]: 20 };
+a.sum;          // (a): does not build, `a` has no `sum`; (b): 30
+b.sum;          // 30 either way
+a == [10, 20];  // (a): does not build, `a` has no `==`; (b): true
+```
+
+**Other languages.** Python and JavaScript make a sequence by its kind, not its shape: a dict
+`{0: "a", 1: "b", "length": 2}` is no list, and JavaScript's "array-like" objects need
+`Array.from` to get the array methods. TypeScript types structurally, so an object with
+`length` and numeric keys fits `ArrayLike<T>` but not `T[]`, whose methods it lacks. Go and
+Rust need the type named.
+
+**Options.**
+- (a) Only a record `List` made is a list (`b`), as before only a struct `Cons` or `Empty`
+  made was ("a struct with `first` and `rest` and nothing else is not a list"). Brackets are
+  short for the record of `List`, `[a, b]` for `List: { len: 2, self[0]: a, self[1]: b }`.
+  Nothing is decided by a shape; a program's own record with a `len` field and entries keeps
+  its meaning.
+- (b) Any record whose fields are only `len` and whose entries are at `0..len` is a list. It
+  takes a rule that looks at which fields a record writes (a rule over shapes), and a record
+  a program means as a map with a `len` field would become a list.
+
+**Recommendation.** (a), the conservative one: it is what the old shapes did, adds no rule,
+and the evaluator tells a list by what made it (`struct_is_list`). The book (Lists) writes
+the shorthand with `List:`.
+
+## 164. `min` and `max` of the empty list, now that `List` is one definition (raised building 159 phase 2 on branch `lists-entries`, 2026-12-04; recommendation (a) taken for now)
+
+**What it is.** Before 159 the empty list was `Empty`, which wrote no `min`, `max`, `min_by` or
+`max_by`, so `[].min` did not build, and a list that may be empty (`xs: [Int32; _]`) had to be
+narrowed to `Cons` first. Now one definition, `List`, writes every field, so each has to say
+what it is for a `len` of 0. The designer's `first: self[0]` makes `[].first` `None`, the entry
+at a position the list does not have. `min` has no such entry to read.
+
+```graph
+[].min;                                 // (a): does not build; (b): None
+g: { xs: [Int32; _], low: xs.min };     // (a): does not build; (b): `low` is Int32 | None
+h: { xs: NonEmpty: [Int32; _], low: xs.min };   // Int32 either way
+```
+
+**Other languages.** Rust's `Iterator::min` gives `Option<T>`; Haskell's `minimum []` is an
+error at run time, and `Data.List.NonEmpty` gives a total `minimum`; Python's `min([])` raises
+`ValueError` unless given a `default`.
+
+**Options.**
+- (a) `min: match len { 0 => never, … }`: the empty list has no `min`, as before. `[].min` and
+  `min` of a list that may be empty do not build ("needs a list known not to be empty"), and
+  `xs: NonEmpty` is how a program says it is not empty.
+- (b) `min: match len { 0 => None, … }`, as `first`: `xs.min or 0` reads a list that may be
+  empty, and `None` must be matched before anything reads into it (147).
+
+**Recommendation.** (a) for now: it keeps what programs and tests already rely on, and moves
+nothing from "does not build" to "a value to match". (b) reads like `first` and like Rust's
+`Option`, and is a small change if the designer prefers it: the four fields' arm `0 => never`.
+

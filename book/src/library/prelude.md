@@ -18,7 +18,7 @@ each kind of value it is about:
 | `prelude/numbers.graph` | the sets of numbers (`Int`, `Int32`, `Within`, …), Bools, the exact arithmetic the library writes, `numeral` and `Literal` |
 | `prelude/floats.graph` | Rust's floats, `F64` and `F32`, and their arithmetic (IEEE 754) |
 | `prelude/operators.graph` | what the operators mean (the tables `operators.add`, …), their families and laws, and their syntax |
-| `prelude/lists.graph` | `List` (`Empty`, `Cons`) and the fields every list has, `zip`, `inserted`, `run`, `Map`, `OrderedMap`, `ListChanges` |
+| `prelude/lists.graph` | `List` (a record with entries at `0..len`), `NonEmpty`, and the fields every list has, `zip`, `inserted`, `run`, `Map`, `OrderedMap`, `ListChanges` |
 | `prelude/text.graph` | `join`, `split`, `replace`, `starts_with`, `contains`, `format`; `Template` and `Html` |
 | `prelude/structs.graph` | `self`, `every_struct`, `equal_by_fields`, `ordered_by_fields`, `Closed`, `same` |
 | `prelude/program.graph` | a program's text as data (`SyntaxFile`, `SyntaxStatement`, …) |

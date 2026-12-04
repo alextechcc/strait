@@ -313,7 +313,8 @@ fn a_file_included_adds_its_statements() {
 }
 
 /// The sum of a list that may be empty (OPEN_QUESTIONS 42, decided (a)): `[].sum` is `0`, the
-/// `Empty` shape's, while compiling as in the Rust made; a list with members adds them.
+/// empty list's (`List`'s `0 => 0`), while compiling as in the Rust made; a list with members
+/// adds them.
 const TOTALS: &str = "totals: { xs: [Int32; _], total: xs.sum };";
 
 const FTOTALS: &str = "ftotals: { xs: [F64; _], total: xs.sum };";

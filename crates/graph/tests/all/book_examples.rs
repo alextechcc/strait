@@ -333,8 +333,8 @@ fn s4_any_rest() {
 /// The other blocks of the Lists page, checked elsewhere (`s4_lists_and_taking_apart`,
 /// `s8_lists_with_no_end`).
 const DATA_LISTS_REST: &str = "\
-pair:   [10, 20];        // Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } }
-empty:  [];              // Empty
+pair:   [10, 20];        // List: { len: 2, self[0]: 10, self[1]: 20 }
+empty:  [];              // List: { len: 0 }
 longer: [1, 2, ..pair];  // 1, 2, 10, 20
 naturals: [n for n in 0..];                // 0, 1, 2, 3, …
 squares:  [n * n for n in naturals];       // 0, 1, 4, 9, …
@@ -1163,7 +1163,7 @@ fn s10_wrap() {
 #[test]
 fn s10_written_out_is_a_list() {
     shows(
-        "written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };   // [10, 20]\n",
+        "written_out: List: { len: 2, self[0]: 10, self[1]: 20 };  // [10, 20]\n",
         "written_out.len",
         "2",
     );
