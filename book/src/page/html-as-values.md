@@ -88,21 +88,18 @@ html_attributes: {
 };
 ```
 
-`is_attribute` is the test a field passes to be written out: a name of HTML's patterns, or
-a name of the table that is on every element or on this one.
+`is_attribute` is the test a field passes to be written out, a rule read at the element's tag
+and the field's name: a name of HTML's patterns, or a name of the table that is on every
+element or on this one.
 
 ```graph
-is_attribute: {
-    element: Str,
-    field:   Str,
-    value: match field {
-        PatternName => true,
-        known: in attribute_names => match html_attributes.fields[known] {
-            { on: tags } => element is in tags,
-            _            => true,
-        },
-        _ => false,
+is_attribute[{ element, field }]: match field {
+    PatternName                => true,
+    known: in attribute_names => match html_attributes.fields[known] {
+        { on: tags } => element is in tags,
+        _            => true,
     },
+    _                          => false,
 };
 ```
 

@@ -357,6 +357,9 @@ pub struct Ev {
     pub(crate) pass_givens: Vec<Rc<ast::Expr>>,
     /// The braces each rule is worked out as when read as a use (`interp.rs`, `rule_as_use`).
     pub(crate) rule_uses: Vec<Rc<ast::Expr>>,
+    /// How many literals are being made (`literals.rs`): the sugar's own reads are not the
+    /// program's (`W-VALUE-READ`).
+    pub(crate) making_literal: u32,
     /// What the program reads, for the names and fields nothing reads (`unused.rs`).
     pub unused: super::unused::Unused,
     /// Above zero while an exported name is checked: every field worked out then is read
@@ -1130,6 +1133,7 @@ impl Ev {
             silences: vec![],
             pass_givens: vec![],
             rule_uses: vec![],
+            making_literal: 0,
             unused: Default::default(),
             unused_all: 0,
             rest_arms: HashMap::default(),
@@ -3258,6 +3262,9 @@ impl Ev {
             // a field name as a value: its text (OPEN_QUESTIONS 8)
             K::FieldName(n) => Ok(super::forc::field_name_value(&n.name)),
             K::Field { base, name } => {
+                if name.name == "value" && super::interp::is_use(base) {
+                    self.lint_value_read(base, env);
+                }
                 // a read of a use of a definition, `(D: { … }).f`, worked out by the value
                 // interpreter where it is on (`interp.rs`, DESIGN_OPTIMIZER §12.8)
                 if self.interp != super::interp::Interp::Off && super::interp::is_use(base) {

@@ -9863,7 +9863,13 @@ writes `value` and other fields is narrowed in place and read for `value`, its h
 `input.value` and is no narrowing), and points a reader at the form 139 decided. It is to be built
 when no library file, program or book page writes the old form (the library still does: question
 156's "not migrated"), so that the warning is never one the library itself gives.
-**Taken** (as the brief says); not built yet (TODO).
+**Taken** (as the brief says). **Built (branch `no-value-2`, 2026-12-04)** once no library file,
+program, example or book page wrote the old form (168): `W-VALUE-READ` where a read `(D: { …
+}).value` narrows a definition of the program or of a file it includes that writes `value` and
+other fields, its help the rule form with `D`'s other fields as the key. Not given for an event
+handler (a definition in `EventHandler`: its `value` is its state, not an answer), for a read
+the language makes itself (a literal's maker, a pass), nor in the library (`lints.rs`,
+`lint_value_read`).
 
 ## 158. Printing as operator tables, not fields of the value (raised by the designer, 2026-12-03; open: proposed by the coordinator, not yet decided)
 
@@ -10461,3 +10467,85 @@ the knowledge of the connection in Rust, against "do as much as possible in the 
 
 *Recommendation:* (a), with (c) as well for events a page program's host hands in that are not
 the browser's (a clock, a message queue).
+
+## 167. A rule's key tests what it is given; a narrowed struct narrowed it (raised on branch `no-value-2`, 2026-12-04; recommendation (a) taken for now, for the designer)
+
+*What it is.* A computation written as a struct narrowed with its inputs narrowed each input by
+the set the definition wrote: `(parse_first_char: { t }).value` with `parse_first_char: { t:
+ParseToken, value: … }` made `t` a `ParseToken` (and gave it the computed fields `ParseToken`
+says, as `file: ToolFile` gave a `{ path, statements, outside }` the fields `names`, `index`,
+…). Written as a rule, `parse_first_char[{ t: ParseToken }]: …`, the key is a *pattern*, and a
+pattern tests: read at a key it does not fit, the member is `None` (139: "a key no rule covers
+gives `None`"), and with 147 every read of a member that may be `None` must be matched first.
+In `parse.graph` most inputs come from untyped lists (`[t, ..] => parse_first_char[{ t }]`), so
+every such read became `SyntaxPlace | None` and did not build (`E-MAY-FAIL`). Two smaller
+findings of the same kind: a name in a key pattern that is a name visible around (a library
+name: `esc`, `files`, `order`) is read, so the key is tested against that value instead of
+naming the field; and (found while converting, not understood) a struct key walked by a typed
+pattern sometimes did not fit where each of its fields fit, from one run to the next (TODO).
+
+*Examples.*
+
+```graph
+// before: the struct narrows t to a ParseToken
+parse_first_char: { t: ParseToken, value: SyntaxPlace: { lo: t.lo, hi: … } };
+x: (parse_first_char: { t: some_token }).value;
+// as a rule with a typed key: `None` where `some_token` is not known to be a ParseToken
+parse_first_char[{ t: ParseToken }]: SyntaxPlace: { lo: t.lo, hi: … };
+// as built: the key names its fields; what is given is what the body reads
+parse_first_char[{ t }]: SyntaxPlace: { lo: t.lo, hi: … };
+```
+
+*Other languages.* Rust and Haskell check an argument's type where the function is called;
+nothing is narrowed and nothing is `None`. Clojure's spec and Python's annotations do not
+narrow either. Pattern-matching function heads (Erlang, Elixir, Haskell's equations) test, and
+a call no head matches is an error at run time.
+
+*Options.* (a) Keys by their names only, the sets said in the doc comment, callers that need a
+narrowed value narrowing it themselves (`file: ToolFile: { … }`); taken for the five tool files
+and `html.graph`. (b) Typed keys, and every caller proves its key fits (a `match` first), as 147
+asks of any `None`. (c) A key pattern that narrows instead of testing, `[{ t: ParseToken }]`
+meeting what is given with `ParseToken` as a narrowed struct did: a language change to 139.
+(d) Rename around the test-by-name hazard only, keeping types where callers are typed.
+
+*Consequences.* (a) loses the check a typed input gave (a wrong key is found where the body
+reads it, not at the read) and the computed fields a narrowing gave; it is what the language
+says today, and the `{ a, b }` form is also the one the value interpreter reads as a use
+(`interp.rs`, `irule_read`), so it is as fast as the narrowed struct was. (b) is verbose in a
+parser whose lists are untyped. (c) keeps the old meaning but makes a key pattern unlike every
+other pattern. *Recommendation:* (a) for now; the designer to say whether (c) is wanted.
+
+## 168. Names and forms chosen in the second stage of the `.value` migration (raised on branch `no-value-2`, 2026-12-04; built as below, for the designer to confirm any name)
+
+*What it is.* Question 156's table, continued: what replaced each `(name: { … }).value` that
+stage 1 left (156, "not migrated"). The conservative option is taken everywhere: a name is kept
+where it says what it holds, the form is the rule or member 139 decided.
+
+| Old | New | Why |
+|---|---|---|
+| `(format: { text, with }).value` | `format[{ text, with }]` | kept; a rule the provided part answers (`RuleV::provided`), as its field was. A member of every text (`"{} of {}".filled[[a, b]]`) would read better and is for the designer |
+| `(same: { a, b }).value` | `same[{ a, b }]` | kept; no value owns a comparison of two |
+| `(starts_with: { text, this }).value`, `ends_with`, `contains` | `text.starts_with[this]`, … (members of every text, over the rules `starts_with[{ text, this }]`, …) | 156's plan; `"main.rs".ends_with[".rs"]` |
+| `(ieee: { op, a, b, to }).value`, `ieee_eq`, `ieee_cmp`, `ieee_neg` | `ieee[{ … }]`, `ieee_neg[{ holds }]`, … | kept; a provided rule's key is a struct of the fields its provided answer reads |
+| `(program_of: { path, statements }).value`, `program_errors` | `program_of[{ … }]`, `program_errors[{ … }]` | kept |
+| `(total: { inputs: [a, b] }).value`, a Rust function (`extern`) | `total[[a, b]]` | a rule read at the list of its inputs |
+| `(numeral: { text }).value` written in the library | `number_written[text]`, the number a numeral writes | named for what it holds. A literal is still the language's sugar: the maker narrowed with its `text` and its `value` read (`literals.rs`), a protocol as a pass's is; the maker `numeral` works its value out itself, not through `number_written`'s member (a literal read while that member is worked out, such as a rank of `operators.binary` when a program adds a rule to `operators.add`, would need itself) |
+| makers (`km: { ..Literal, suffix: "km", value: … }`) | unchanged | a maker as a rule (`km: { suffix: "km", self[text: Str]: … }`, read at the digits) is a design of its own |
+| `(folds: { build, reads }).value`, `(answers: { build, calls }).value` in `postlude.members` | `folded[{ build, reads }]`, `answers_keeping[{ build, calls }]`, rules beside the passes | the pass protocol (the compiler narrows a pass with what it asks, reads its `value`) is unchanged; the work two passes share is a rule each reads |
+| `html.graph`'s `is_attribute`, `known_by`, `keyed`, `same_element`, … | the same names as rules keyed by their names (167) | kept; `text_among`'s `texts` is `among` (`texts` is a prelude name, and a key's name visible around is read) |
+| `parse.graph`, `tooling.graph`, `lsp.graph`, `tree_sitter.graph`, `repl_tools.graph` (311 definitions) | each a rule keyed by its names, steps as braces taken apart by a `match` (156) | `esc` is `escaping`, `parse_inclusion`'s `files` is `paths`, `tool_index`'s step `order` is `in_order` (each a library name) |
+| the examples' lexers | `token_count[{ cs, count }]`, `next_size[{ cs }]` | named for what each holds (the forked agent's choice) |
+| `units.graph` | `convert[{ from, to }]`, `close[{ a, b, within }]` | kept |
+
+*Left as written, and why.* An event handler's `value` read where the handler is narrowed
+(`(ExpFilter: { … }).value` in `crates/graph/tests/programs/events/filter.graph`) is its state,
+not a computation's answer: naming the handler instead changes the Rust the test compares, and
+`W-VALUE-READ` does not warn on a handler. History files (OPEN_QUESTIONS, IMPLEMENTATION_LOG,
+the DESIGN files, ROADMAP, NUMBERS_PROPOSAL, docs/notes, the codegen targets' notes) and
+CLAUDE.md's rule keep the old form as text. Rust test sources keep the old form where a test is
+about it (the narrowed struct is still legal data); every one that read a library computation
+reads the new one.
+
+*For the designer:* whether `format` becomes a member of every text and under which name;
+whether makers become rules; whether a one-arm `match` that names steps should stay on several
+lines when `cargo graph fmt` lays it out (`close` reads badly on one).

@@ -123,7 +123,9 @@ impl Ev {
         // worked out as a name of the file is: apart from the place the literal is written
         let saved = self.save();
         let uses = self.uses.take();
+        self.making_literal += 1;
         let r = self.eval(&expr, &at);
+        self.making_literal -= 1;
         self.uses = uses;
         self.restore(saved);
         match r {
