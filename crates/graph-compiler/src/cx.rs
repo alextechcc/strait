@@ -329,6 +329,9 @@ pub struct Cx {
     /// Names for a choice not yet written as a term, by its condition and its two sides
     /// (`side_key_…`): the field it was given as, put on the `Select` when it is made.
     pub choice_names: FastMap<(TermId, String, String), String>,
+    /// The conditions `choice_names` has a name under: a `Select` on another condition looks
+    /// for none (its sides' keys are texts, made only when they could find one).
+    pub choice_conds: FastSet<TermId>,
     /// Operand `i` of the operation `t`, a known value the program reaches through a name:
     /// that name as written (`cal.offset`, `limit`), for the Rust constant it becomes. On
     /// the use, not the term: one interned constant serves every place it is written.
@@ -506,7 +509,7 @@ impl Cx {
             return c;
         }
         let t = self.term(Term::Select(c, a, b), d);
-        if !self.choice_names.is_empty() {
+        if self.choice_conds.contains(&c) {
             let side = |cx: &Self, x: TermId| match &cx.terms[x as usize] {
                 Term::Const(v) => side_key_val(v),
                 _ => side_key_term(x),

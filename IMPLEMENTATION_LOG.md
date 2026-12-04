@@ -10222,3 +10222,60 @@ ignored (7). Browser suites on port 8851: `events`, `todomvc`, `event_examples` 
 `hovercard` passes but its two phone checks of a tap on `hall` (not checked against the base).
 Not run: the full tiers.
 
+## 2026-12-03 — The lints' cost after components, and the collector (branch `eval-memory`; DESIGN_OPTIMIZER §12.12)
+
+Two jobs: what the components rewrite added to the lints (TodoMVC 7.5 G → 17.6 G, 13.0 G after
+`eval-compile`), and the memory work of the prelude's parse. Each change measured alone
+(release, capped, instructions exact) and kept only as a win; no definition's meaning changed,
+no library field answered natively.
+
+- **Found by taking parts of `html.graph` out** (a copy, TodoMVC's lint): the attribute rules
+  cost 2% (12.76 G without any); `is_attribute`'s `match html_attributes[known] { { on: tags }
+  => … }` was most of the rest. Its definition checked with `field: Str` reads the table at
+  the set of every name, a chain of ~180 choices; `narrow` and the failure check of a field
+  read (OPEN_QUESTIONS 147) each walked it quadratically (12 checks, 1.1 M of `html.graph`'s
+  1.5 M steps). And a definition read by its name is a copy each time (`top_ref`), whose twin
+  key worked out each of `html_attributes`' fields again (and compared every name with every
+  other, `field_is_given`): 1 M instructions a read.
+- **The bench's `html.graph` was the file before `components`** (`ef-bench/html.graph`, 93 ms):
+  the file as it is cost 219 ms. The benches of this branch (`em-bench`) use the file as it is,
+  and still measure the old one beside it.
+- **Built**: a choice narrowed asks each side once (`choice_fits`, `fits_side`); a choice's
+  alternatives not asked again for failures (`field_of_alternative`); choice names looked for
+  only under their conditions (`choice_conds`: `select` wrote a `Debug` of both sides for
+  every `Select`); a definition's own fields found to be one value each once
+  (`fixed_values` in `struct_key`, held with the pieces); the collector's graph by numbers
+  (one address look-up a node, edges kept, the reach a walk over numbers: 1,028 → 706 ms on
+  the parse); young collections (three in four look only at what was made since the last and
+  what it reaches short of an older struct: 737 → 406 ms, the same structs alive after within
+  1%; `GRAPH_COLLECT_YOUNG=0` to compare); a walk's names in one scope for all its members;
+  the generator's `GRAPH_APP_TRACE` read once (it was read at every field the generator works
+  out: 4.8% of TodoMVC's lint) and a format's holes found by bytes.
+- **Not kept**: `owners.names` as a hash table (−0.1%), layouts and `joins_braces` kept by a
+  definition's pieces for its copies (−0.3%), a full collection every eighth (−3% cycles, +4%
+  peak).
+
+**Measured** (book-implementation-wip at a70f6d67 against the branch's end, interpreter on;
+DESIGN_OPTIMIZER §12.12 has the table): the prelude's parse 63.2 → 58.5 G instructions
+(−7.4%), 34.5 → 29.0 G cycles (−16%), 6.41 → 5.33 s, peak 616 → 507 MB, steps 27.1 → 26.3 M
+(the ceiling stays at 9 M a file); lexing 13.42 → 13.30 G; `html.graph` + `x: 1 + 2;` 3.41 →
+2.11 G (−38%), 219 → 165 ms; TodoMVC's lint 12.94 → 11.41 G (−12%), 1.00 → 0.96 s; a use
+17,000 instructions (unchanged); `x: 1 + 2;` 81.6 M. Targets not reached: the parse 5.3 s
+(under 1 s), TodoMVC 0.96 s (under 100 ms), `html.graph` 165 ms (under 20 ms), a use 17,000
+(under 2,000). The generated Rust of `targets_compare`'s 56 programs is byte-identical
+(`TARGETS_DUMP`, before and after).
+
+**Tests** (targeted, debug, each capped, at the branch's last code commit). *On* (the
+default): graph-compiler lib (69) and `sections` (856), the slow
+`parse_graph_reads_the_prelude_within_its_cost` (7.5 s), `parse_graph_reads_itself` (28 s),
+`parse_graph_coverage` (163 s), `names_coverage` (29 s) and `speed::slow::` (3), each one
+thread; graph `all` filtered (191); graph-html (21 + 34) with its slow ones (18);
+graph-codegen `targets` (133); cargo-graph `targets_compare examples` (64); graph-web `todomvc
+notebook inspect flow web` (65 of 66). *In agreement mode* the same, no read differs; as
+before, `parse_graph_reads_itself` and `parse_graph_coverage`'s `parse.graph`, `tooling.graph`
+and `html.graph` stop at the 2,500 MB memory guard holding both sides' values (the other 350
+read alike). **Failing on book-implementation-wip itself** (a70f6d67, with this branch's
+commits reverted too): `graph-web` `inspect::a_running_page_with_inputs_given` — the compile
+behind `/api/tree` with the Inputs pane's values stops ("ran out of memory or stack, or
+failed"), every run, alone or not; `eval-compile` saw it fail once under eight threads. Not
+looked into here (TODO). Not run: the full tiers.

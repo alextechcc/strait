@@ -1278,6 +1278,26 @@ impl Ev {
         self.deep(span, |ev| ev.fits_inner(v, s, span))
     }
 
+    /// `fits` of a side of a choice: while a choice is narrowed by `s` (`choice_fits`), each
+    /// side is asked once.
+    pub(crate) fn fits_side(&mut self, x: &Rc<V>, s: &V, span: Span) -> R<Fit> {
+        let at = match &self.choice_fits {
+            Some((set, kept)) if *set == s as *const V as usize => {
+                let at = Rc::as_ptr(x) as usize;
+                if let Some((_, f)) = kept.get(&at) {
+                    return Ok(*f);
+                }
+                Some(at)
+            }
+            _ => None,
+        };
+        let f = self.fits(x, s, span)?;
+        if let (Some(at), Some((_, kept))) = (at, &mut self.choice_fits) {
+            kept.insert(at, (x.clone(), f));
+        }
+        Ok(f)
+    }
+
     fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
         // a template is a `Str` (`templates.rs`): in a set of texts by its finished text, and
         // in a set of structs by what it holds
@@ -1362,8 +1382,8 @@ impl Ev {
                 // a value chosen as the program runs: each of the two is in the union or not
                 // (where each lies in a different part, no one part holds the choice)
                 if let Choice(c, a, b) = v {
-                    let fa = self.fits(a, s, span)?;
-                    let fb = self.fits(b, s, span)?;
+                    let fa = self.fits_side(a, s, span)?;
+                    let fb = self.fits_side(b, s, span)?;
                     return Ok(self.fit_select(*c, fa, fb));
                 }
                 // a value that may have none (`match x { n: Number => n == 1, _ => never }`)
@@ -1440,8 +1460,8 @@ impl Ev {
         match v {
             Never => return Ok(Fit::Yes),
             Choice(c, a, b) => {
-                let fa = self.fits(a, s, span)?;
-                let fb = self.fits(b, s, span)?;
+                let fa = self.fits_side(a, s, span)?;
+                let fb = self.fits_side(b, s, span)?;
                 return Ok(self.fit_select(*c, fa, fb));
             }
             Guarded(_, x) => return self.fits(x, s, span),

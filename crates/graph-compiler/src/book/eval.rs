@@ -630,6 +630,22 @@ pub struct Ev {
     /// How many values the last collection met (`collect.rs`): the next one's tables are made
     /// that large at once.
     pub collect_nodes: usize,
+    /// The definitions (by their literals, scopes and skips: `twins.rs`, `struct_key`) whose
+    /// fields given without the others were found to be one value each, with the pieces held.
+    pub(crate) fixed_values: FastMap<smallvec::SmallVec<[(usize, usize, usize, bool); 2]>, Vec<Piece>>,
+    /// The mark (`Made::mark`) of the last collection, and how many collections since the last
+    /// that looked at every struct alive (`collect.rs`, "only what was made since").
+    pub collect_young_from: u64,
+    pub collect_minors: u32,
+    /// While a choice is narrowed (`narrow`): whether each side met (by its `Rc`, held so its
+    /// address stays its own) is in the set narrowed by (by its address), as found, so that a
+    /// chain of choices (a member read at a set of keys) is asked each side once, not once
+    /// for each choice around it.
+    pub(crate) choice_fits: Option<(usize, FastMap<usize, (Rc<V>, Fit)>)>,
+    /// Set just before a field of a choice's (or union's) own alternative that is itself a
+    /// choice is read (`get_field_of`): the choice around already found that none of its
+    /// alternatives is a failure beside one that is none, and so none of this one's is.
+    pub(crate) alternatives_checked: bool,
     /// A regex being made of a pattern the compiler wrote (`template_set`): not compiled
     /// until a text is asked about with it (`RegexV::re`).
     pub writing_pattern: bool,
@@ -1210,6 +1226,11 @@ impl Ev {
             set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
             collect_nodes: 0,
+            fixed_values: FastMap::default(),
+            collect_young_from: 0,
+            collect_minors: 0,
+            choice_fits: None,
+            alternatives_checked: false,
             writing_pattern: false,
             refining: 0,
             builtins: (None, None, None),
@@ -5332,6 +5353,7 @@ impl Ev {
                 _ => None,
             };
             if let (Some(ka), Some(kb)) = (side(a), side(b)) {
+                self.cx.choice_conds.insert(*c);
                 self.cx
                     .choice_names
                     .entry((*c, ka, kb))
@@ -6115,7 +6137,20 @@ impl Ev {
         }
     }
 
+    /// `.name` of an alternative of a choice or union whose alternatives were found to hold
+    /// no failure beside what is none (`no_failure_struct_read`): an alternative that is a
+    /// choice or union is not asked again (its alternatives are some of those). Nothing is
+    /// worked out between here and its `get_field_of`, which takes the note.
+    fn field_of_alternative(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        self.alternatives_checked = matches!(v, V::Choice(..) | V::Union(_));
+        let r = self.get_field(v, name, span);
+        self.alternatives_checked = false;
+        r
+    }
+
     fn get_field_of(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // (taken at once: it is about this value only)
+        let checked = std::mem::take(&mut self.alternatives_checked);
         // a field of any value is any value (the members of the rest of a list asked again
         // while it is worked out, `[s, .._]`, and their fields)
         if matches!(v, V::Any) {
@@ -6219,9 +6254,11 @@ impl Ev {
                 _ => Ok(V::Never),
             },
             V::Choice(c, a, b) => {
-                self.no_failure_struct_read(&V::Choice(c, a.clone(), b.clone()), name, span)?;
-                let x = self.get_field((*a).clone(), name, span)?;
-                let y = self.get_field((*b).clone(), name, span)?;
+                if !checked {
+                    self.no_failure_struct_read(&V::Choice(c, a.clone(), b.clone()), name, span)?;
+                }
+                let x = self.field_of_alternative((*a).clone(), name, span)?;
+                let y = self.field_of_alternative((*b).clone(), name, span)?;
                 Ok(self.choice(c, x, y))
             }
             V::Guarded(c, x) => {
@@ -6229,10 +6266,12 @@ impl Ev {
                 Ok(guard(c, y))
             }
             V::Union(alts) => {
-                self.no_failure_struct_read(&V::Union(alts.clone()), name, span)?;
+                if !checked {
+                    self.no_failure_struct_read(&V::Union(alts.clone()), name, span)?;
+                }
                 let mut out = Vec::new();
                 for a in alts.iter() {
-                    out.push(self.get_field(a.clone(), name, span)?);
+                    out.push(self.field_of_alternative(a.clone(), name, span)?);
                 }
                 Ok(V::union(out))
             }
