@@ -40,7 +40,7 @@ const REFUSED: &[(&str, &str, usize)] = &[
     ("examples/refused/two_ways.graph", "E-PATTERN", 18),
     // not built yet: the users, a map given by pairs whose ids are `UserId`s (a regex) and
     // names `UserName`s, would be tested entry by entry at the door (book/src/limits)
-    ("crates/graph-web/examples/page.graph", "E-UNSUPPORTED", 128),
+    ("crates/graph-web/examples/page.graph", "E-UNSUPPORTED", 129),
     ("examples/refused/unknown_name.graph", "E-NAME", 15),
 ];
 
