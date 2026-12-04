@@ -10622,4 +10622,82 @@ and its slow tier (`--ignored slow::`, 101), all passing (2,092 fast, 101 slow).
   in an arm does not build where it is checked (a program's own text fold; `FileText`'s Rust);
   the Rust of `FileText`, `OpenFile`, `EnvWatch`; the optimizer's dropping of an unread
   subscription.
-||||||| 3c758f31
+## 2026-12-04 — A `match` on sets of lists: one rule for records with entries (branch `list-match`; OPEN_QUESTIONS 159)
+
+The 159 phase 2 build left a `match` on a field typed `List` that nothing narrows to several
+targeted conversions in `matching.rs`. What each did:
+
+- **`minus_lists`** (what an arm leaves of a walked set, `[T; _]` or `List` read as one): a list
+  pattern whose members are all `_` took away the lengths it holds (`[]` the length 0, `[_, .._]`
+  every length from 1); any other pattern, nothing; and the automata were asked whether the arm
+  held the whole set.
+- **The tuple arm of `minus`** (`[cur, want]`, a list of sets): a pattern of the same length that
+  held every position but one left that position less the pattern's (through `minus_lists`).
+- **`walked_lists` with `arms_hold_walked_lists`** (in `split_set` and `exclude`): where no arm
+  took a piece off the set, the automata compared the set with all the arms together, and then
+  with the arms whose members are all `_` alone.
+- **`as_list_set`**, asked again in `split_set`, `exclude`, `minus_lists` and the `V::Res` arm of
+  `exclude`: a narrowing of `List` read as the walk over every list it is.
+
+**The definition they stood in for.** A list is a record, `{ len, self[i: Nat: < len]: _ }`, and
+so is a list pattern: `[a, ..r]` is `{ len: >= 1, self[0]: a }` with its other entries anything,
+`[a]` is `{ len: 1, self[0]: a }`. A record is in a set of records when each of its parts is in
+that set's set for the part: its `len`, and the entry at each position it has. So for a set `s`
+and an arm's set `x`, both records with entries:
+
+- `x` holds `s` at every part: nothing is left.
+- `x` holds `s` at every part but `len`: what is left is `s` with `len` less `x`'s `len`.
+- `x` holds `s` at every part but the entry at `i`: the records too short to have an entry at `i`
+  are in `x` (its `len` holds theirs), so what is left is the records of `s` longer than `i` whose
+  entry at `i` is in `s`'s set there less `x`'s.
+- `x` leaves two parts, or every entry after those written: `s` stays as it is (nothing that can
+  be written as one set of records).
+
+It is written once, `minus_records` (with `includes_records`, the same reading for "every record
+of `s` is in `x`", and `ListRecord`, a set of lists seen as its `len` and its entries), and
+`minus` asks it first; an arm that is a union takes its members away one after another. The
+rule covers every case above: `minus_lists`' lengths are the `len` part, the tuple arm is an
+entry part of a list whose `len` is one number, and the automata's comparisons are no longer
+needed for these sets, since an entry part narrowed by one arm is taken by the next
+(`[true, ..r]`, `[false, ..r]`, `[]` of `[Bool; _]`: after `[]`, `[true, ..r]` leaves
+`[false, ..[Bool; _]]`, which `[false, ..r]` holds). `exclude` reads a list of members of sets
+nobody narrows (`[cur, want]`) through the sets its members are in and takes the arms' sets from
+it with the same rule. Removed: `minus_lists`, `walked_lists`, `arms_hold_walked_lists`, the
+tuple arm, and the list blocks of `split_set` and `exclude` (`split_set` is back to "what is
+left must be in the arms' union", as before phase 2).
+
+**Kept: `as_list_set`, the one reading of a narrowing of `List` as the set of lists it is**, at
+the places a set enters matching (a `match`'s subject and the members of a short list written
+as one, `member_of_list_set`; a list pattern's walk; `list_record`), and where it was outside
+matching (`in`, `..` in brackets, `make_member`). It is no special case of meaning: `List` and
+`[_; _]` are one set (159), kept in two forms, a struct set (whose fields `List` writes) and the
+list store's. Each was tried without: with no conversion in the walk a list pattern does not
+fit `[List, List]` (`match [List, List]` and `[cur, want]` say no arm fits), and with none for
+the members of `[cur, want]` the list is read as one value (four section tests fail, among them
+`events::the_tree_of_an_element_handler…` and `tooling::programs_of_the_repository`, through
+`walk_children` in `html.graph`). Taking it away means making list patterns read a struct set
+of `List` by its entries directly (`self[0]`, `self[1..]`) instead of through the store: an
+evaluator change with no open design choice in it, so no question is raised.
+
+**What it decides now that it did not** (probed before and after; tests added,
+`s10_list_shapes::arms_take_lists_apart_as_records`):
+
+| | before | after |
+| --- | --- | --- |
+| `xs: NonEmpty`, `match xs { [x, ..r] => x }` | E-MATCH | builds |
+| `[Bool; _]` with `[true, ..r]`, `[false, ..r]`, `[]` | E-MATCH | builds |
+| `[cur, want]` with `[_, []]`, `[[], [w, ..l]]`, `[[c, ..m], [w, ..l]]` | E-MATCH | builds |
+| `List` with `[x]`, `[]` only | E-MATCH, nothing named | E-MATCH "no arm fits the values `List: { len: Int: >= 2 }`" |
+| `List` with `[]`, `[x, y, ..r]` | E-MATCH, nothing named | E-MATCH "no arm fits the values `[_]`" |
+
+Everything else probed is as it was (`[]` / `[_, ..r]`, three arms by length, `[0, ..r]` then
+`[x, ..r]`, `[.._, last]`, `List: { len: 3 }`, `[] | [_]` as one arm, `[cur, want]` of two arms).
+
+**Cost** (debug, capped; before is the branch's base 9a37a14f, built and run beside it):
+`parse.graph` on `prelude/operators.graph` 6,915,638 steps before and after (the other library
+files within 700 steps of before, both ways). graph-compiler `sections` (fast tier, 8 threads,
+run twice each, alternating) 18.5 s and 18.6 s before, 18.7 s and 18.1 s after.
+
+**Tests** (debug, capped): graph-compiler `sections` (866, one added) and `--lib` (70), the
+slow `sections` (`--ignored slow::`, 10), graph `all` (318), all passing. Not run: the other
+crates, the browser suites.
