@@ -257,7 +257,7 @@ fn an_included_librarys_names() {
     let o = outline(&[], Some("html.graph"));
     let el = item(&o, "Element", "html.graph");
     assert_eq!(el["group"], "type");
-    assert!(names_of(&o, &el["narrowed_by"]).contains(&"div".to_string()));
+    assert!(names_of(&o, &el["narrowed_by"]).contains(&"Div".to_string()));
     assert_eq!(names_of(&o, &item(&o, "Html", "library")["narrowed_by"]).contains(&"Element".to_string()), true);
 }
 

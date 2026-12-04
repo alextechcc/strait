@@ -188,7 +188,7 @@ fn a_field_read_through_self_from_inside_the_values_own_field() {
     // `Modal: Dialog: { id: "modal", … }`: its `html` walks the modal for its attributes while
     // its `self` is being worked out. Met from inside its own field, the modal is taken as
     // having a value there, unchecked.
-    let src = format!("{HTML}\nout: modal.html;");
+    let src = format!("{HTML}\nout: Modal.html;");
     shows(
         &src,
         "out",
