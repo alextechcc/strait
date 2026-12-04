@@ -642,6 +642,39 @@ impl Ev {
         }
     }
 
+    /// `x op y` for two known values of one kind whose operator the language answers itself
+    /// (two exact numbers, two texts, two ids compared for `==`), chosen by the kinds of the
+    /// sides: the answer `binary_op` reaches for them (`arith_vals`, `compare_vals`), without
+    /// the general path's steps (needing each side, a template's text, a written list, the
+    /// side's kind asked again). Where a file adds a rule to the operator's table, or the
+    /// answer is no value (a division by zero, said why), `None`: `binary_op` works it out.
+    pub(crate) fn ivals_op(&mut self, op: ast::BinOp, x: &crate::value::Value, y: &crate::value::Value) -> Option<V> {
+        use crate::value::Value as X;
+        use ast::BinOp as B;
+        let r = match (op, x, y) {
+            (B::Add | B::Sub | B::Mul | B::Div | B::Rem, X::Num(_), X::Num(_)) => {
+                if self.table_has_added_rules(super::opfields::arith_field(op)) {
+                    return None;
+                }
+                self.arith_vals(op, x, y)
+            }
+            (B::Compare(c), X::Num(_), X::Num(_)) | (B::Compare(c), X::Str(_), X::Str(_)) => {
+                if matches!(c, ast::Compare::Eq | ast::Compare::Ne) && self.table_has_added_rules("eq") {
+                    return None;
+                }
+                self.compare_vals(c, x, y)
+            }
+            (B::Compare(c @ (ast::Compare::Eq | ast::Compare::Ne)), X::Tag(..), X::Tag(..)) => {
+                if self.table_has_added_rules("eq") {
+                    return None;
+                }
+                self.compare_vals(c, x, y)
+            }
+            _ => return None,
+        };
+        (!r.is_never()).then_some(r)
+    }
+
     /// `D: { … }`, a use of a definition, made as `eval` makes it when the braces join the
     /// definition at once (`make_struct_on`, `def_with_braces`): `D`'s pieces, then the braces'
     /// piece. Anything else is made by `eval`.

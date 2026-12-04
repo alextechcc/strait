@@ -3461,6 +3461,12 @@ impl Ev {
         b: V,
         env: &Env,
     ) -> R<V> {
+        // (two known values of one kind the language answers itself: chosen by their kinds)
+        if let (V::Val(x), V::Val(y)) = (&a, &b) {
+            if let Some(v) = self.ivals_op(*op, x, y) {
+                return Ok(v);
+            }
+        }
         let sides = [(left, a.clone()), (right, b.clone())];
         let r = match op {
             ast::BinOp::Both => self.refine(left, right, a, b, e.span),
