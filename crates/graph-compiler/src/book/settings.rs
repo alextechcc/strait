@@ -37,6 +37,9 @@ pub struct Visible {
     pub name: ast::Name,
     /// `build.rust`: the Rust type that keeps its values (its store), as Rust writes it.
     pub path: Option<ast::RustPath>,
+    /// The definition it is: the one the name means where it is said, never an included
+    /// one of the same spelling that the program's hides (section 3).
+    pub def: usize,
 }
 
 /// The Rust type a text of `build.rust` names (`"graph_std::PoolVec<u16, 8>"`), at the place
@@ -347,7 +350,7 @@ impl Ev {
             }
             let name = ast::Name { name: graph_syntax::book::Sym::from(self.defs[i].name.clone()), span: self.said_at(i) };
             let path = self.rust_setting(i, span)?;
-            out.push(Visible { name, path });
+            out.push(Visible { name, path, def: i });
         }
         Ok(out)
     }

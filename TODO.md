@@ -13,8 +13,9 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **Build 159, phase 1 (entries and fields)** — branch `entries`: brackets and `for` read
   entries, `self[…]` writes them, `fields` (core-provided), `get` goes, `Map` set, 155 (b).
   Phase 2 (lists as entries at `0..len`, Cons/Empty go) queued after it.
-- **Lint cost after components; evaluator memory** — branch `eval-memory`.
-- Merged: `caps-events` (154, 07534f0e); tiers running, then deploy. Deployed 37e8bcf (no-value, inputs-oom).
+- Merged: `caps-events` (154), `eval-memory` (DESIGN_OPTIMIZER §12.12: `html.graph` + tiny
+  219 → 165 ms, TodoMVC lint 1.00 → 0.96 s, parse 6.4 → 5.3 s; targets still far). Deployed
+  37e8bcf (no-value, inputs-oom). The `inputs` failure eval-memory saw is fixed by `inputs-oom`.
 
 ### Queued (in this order)
 - **Build 159, phase 2:** lists as `{ len, self[i: Nat: < len]: _, first, rest: self[1..] }`;
@@ -28,8 +29,8 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   - a walk of a list gives members, of anything else `[key, value]` pairs: `walk_order` splits
     by `struct_is_list`; with lists on entries the split is "keys `0..len`, in order, the
     members alone", which must be said once for both.
-  - `same` compares fields only (OPEN_QUESTIONS 160): a list on entries needs its entries
-    compared, so 160 has to be settled with it.
+  - `same` compares fields only (OPEN_QUESTIONS 161): a list on entries needs its entries
+    compared, so 161 has to be settled with it.
   - an entry written by a walk is at a text or a number only; a struct or a tag as the key of
     a walk-written entry is `E-UNSUPPORTED` (`eval_struct_for`). Rules take any key.
   - a walk in a key whose values are sets (`fields[a for a in ["x", "y"]]: Int`) gives values
@@ -82,6 +83,9 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   value) — after `no-value` merges.
 
 ### Waiting on the designer
+- **160: an included library's check** — every program (today), once and kept per definition
+  with the slice a program narrows ((c), recommended), or skipped where unused ((b), weakens strict
+  checks). The way to html.graph + tiny under 20 ms.
 - **Defaults (`Defaulted: { default }`)**: to write up as a question first.
 - **A struct pattern matching a value's members** (`[n for { number: n: UInt32 } in text.lines]`).
 - **Names chosen in 152** (the `of` renames) — to confirm.
@@ -1205,6 +1209,18 @@ M steps, 28.1 → 25.1 s release). Left, in §12.4's order:
    the twin key's name checks by a table. Left: expressions compiled once a layout (a use is
    still two dozen general steps, none above a tenth), a cheaper collector (an eighth of the
    parse), and for the lints the set reasoner's general work, flat in every profile.
+   *The lints after components, and the collector, on branch `eval-memory`* (§12.12): what
+   `components` cost found by taking parts of `html.graph` out (the attribute rules 2%;
+   `is_attribute`'s `html_attributes[known]` at the set of every name a chain of ~180 choices,
+   narrowed and read quadratically; a definition read by its name worked out its every field
+   again for each copy's twin key). Built: a choice narrowed asks each side once, a choice's
+   alternatives not asked again for failures, choice names looked for only under their
+   conditions, a definition's own fields found to be values once, the collector's graph by
+   numbers, young collections (three in four), the generator's trace switch read once.
+   `html.graph` −38%, TodoMVC −12%, the parse −7.4% instructions and −16% cycles. Left: the
+   check of an included library's every definition in every program (two thirds of
+   `html.graph`'s cost: kept once, or a design question), `is_attribute` as a rule over the
+   field's name (for `no-value`), and for the parse what §12.11 says.
 6. ~~A faster allocator for the binaries~~: jemalloc in `cargo-graph` (feature `jemalloc`, on by
    default), the lints −9 to −11% cycles (§12.9). Not in `graph-web` (its limits read resident
    memory): the designer's choice.

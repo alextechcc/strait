@@ -30,6 +30,18 @@
 //! Only in the plain way of working out values (not for a program kept for a run of events,
 //! which keeps its own, `vol.rs`), and only every time four times as many structs were made as
 //! were alive after the last time: the work is in proportion to what was made.
+//!
+//! **Only what was made since.** Most collections look only at the structs made since the last
+//! one, and at what those reach short of a struct made before (which is not looked into: what
+//! it holds is held from outside what was visited, so in use). A cycle among new structs is let
+//! go of as before; one that passes through an older struct waits for a collection that looks
+//! at every struct alive, one in four. (A parser's tree grows the whole time: each collection
+//! visited all of it again.)
+//!
+//! The graph is kept by numbers: each node met is numbered once (its address looked up once),
+//! and its edges are kept as it is visited, so that finding what the roots reach is a walk over
+//! the numbers, an edge to a scope marked so that a node whose scopes are read no more leaves it
+//! out.
 
 use super::eval::Ev;
 use super::val::*;
@@ -58,79 +70,117 @@ enum Node {
 struct Info {
     node: Node,
     /// How many `Rc`s hold it.
-    strong: usize,
+    strong: u32,
     /// How many of those are held by what was visited.
-    inside: usize,
+    inside: u32,
     /// Reached from a root.
     used: bool,
+    /// Whether its scopes are left out when finding what is in use (a struct that never reads
+    /// them again, `reads_no_scope`; a walk worked out whole; a frame whose slots are all
+    /// worked out).
+    weak: bool,
+    /// Its edges: `Graph::out[first..end]`.
+    first: u32,
+    end: u32,
 }
 
+/// An edge to a scope, left out from a node whose scopes are (`Info::weak`).
+const SCOPE: u32 = 1 << 31;
+
+/// The graph of values, each node by its number, its edges kept as they are found: what the
+/// roots reach is then found by the numbers alone (no address looked up again).
 #[derive(Default)]
 struct Graph {
-    nodes: FastMap<usize, Info>,
-    todo: Vec<usize>,
+    index: FastMap<usize, u32>,
+    infos: Vec<Info>,
+    out: Vec<u32>,
+    todo: Vec<u32>,
+    /// Only what was made since the last collection is looked at: a struct met that is not
+    /// one of those (made before) is not looked into (what it holds is then held from
+    /// outside what was visited, so in use).
+    young: bool,
 }
 
 impl Graph {
-    /// An edge to the `Rc` `rc`: counted once more as held inside.
-    fn edge<T>(&mut self, rc: &Rc<T>, node: Node) {
+    /// The node of the `Rc` `rc`, met for the first time or not.
+    fn node<T>(&mut self, rc: &Rc<T>, node: Node, inside: u32) -> u32 {
         let k = Rc::as_ptr(rc) as *const u8 as usize;
-        match self.nodes.get_mut(&k) {
-            Some(i) => i.inside += 1,
-            None => {
-                self.nodes.insert(k, Info { node, strong: Rc::strong_count(rc), inside: 1, used: false });
-                self.todo.push(k);
+        match self.index.entry(k) {
+            std::collections::hash_map::Entry::Occupied(o) => {
+                let i = *o.get();
+                self.infos[i as usize].inside += inside;
+                i
+            }
+            std::collections::hash_map::Entry::Vacant(v) => {
+                let i = self.infos.len() as u32;
+                v.insert(i);
+                // (a node visited is held once less by what visits it: `all` for the structs)
+                let strong = Rc::strong_count(rc) as u32 - (1 - inside.min(1));
+                self.infos.push(Info { node, strong, inside, used: false, weak: false, first: 0, end: 0 });
+                // (a struct made before the last collection, met from one made since: not
+                // looked into when only those are)
+                if !(self.young && inside > 0 && matches!(node, Node::Struct(_))) {
+                    self.todo.push(i);
+                }
+                i
             }
         }
+    }
+
+    /// An edge to the `Rc` `rc`: counted once more as held inside.
+    #[inline]
+    fn edge<T>(&mut self, rc: &Rc<T>, node: Node, scope: bool) {
+        let i = self.node(rc, node, 1);
+        self.out.push(i | if scope { SCOPE } else { 0 });
     }
 
     fn value(&mut self, v: &V) {
         match v {
-            V::Struct(s) | V::Fields(s) => self.edge(s, Node::Struct(Rc::as_ptr(s))),
-            V::List(l) => self.edge(l, Node::List(Rc::as_ptr(l))),
-            V::Gen(g, _) => self.edge(g, Node::Gen(Rc::as_ptr(g))),
-            V::Res(_, x) | V::Guarded(_, x) | V::Cmp(_, x) | V::Held(x) => self.edge(x, Node::One(Rc::as_ptr(x))),
+            V::Struct(s) | V::Fields(s) => self.edge(s, Node::Struct(Rc::as_ptr(s)), false),
+            V::List(l) => self.edge(l, Node::List(Rc::as_ptr(l)), false),
+            V::Gen(g, _) => self.edge(g, Node::Gen(Rc::as_ptr(g)), false),
+            V::Res(_, x) | V::Guarded(_, x) | V::Cmp(_, x) | V::Held(x) => self.edge(x, Node::One(Rc::as_ptr(x)), false),
             V::Choice(_, a, b) => {
-                self.edge(a, Node::One(Rc::as_ptr(a)));
-                self.edge(b, Node::One(Rc::as_ptr(b)));
+                self.edge(a, Node::One(Rc::as_ptr(a)), false);
+                self.edge(b, Node::One(Rc::as_ptr(b)), false);
             }
-            V::Union(xs) | V::Inter(xs) => self.edge(xs, Node::Many(Rc::as_ptr(xs))),
-            V::Rec(fs) => self.edge(fs, Node::Rec(Rc::as_ptr(fs))),
-            V::Listed(l) => self.edge(l, Node::Listed(Rc::as_ptr(l))),
-            V::ListSet(l) => self.edge(l, Node::ListSet(Rc::as_ptr(l))),
-            V::Map(m) => self.edge(m, Node::Map(Rc::as_ptr(m))),
-            V::Sect(s) => self.edge(s, Node::Sect(Rc::as_ptr(s))),
-            V::Seq(s) => self.edge(s, Node::Seq(Rc::as_ptr(s))),
+            V::Union(xs) | V::Inter(xs) => self.edge(xs, Node::Many(Rc::as_ptr(xs)), false),
+            V::Rec(fs) => self.edge(fs, Node::Rec(Rc::as_ptr(fs)), false),
+            V::Listed(l) => self.edge(l, Node::Listed(Rc::as_ptr(l)), false),
+            V::ListSet(l) => self.edge(l, Node::ListSet(Rc::as_ptr(l)), false),
+            V::Map(m) => self.edge(m, Node::Map(Rc::as_ptr(m)), false),
+            V::Sect(s) => self.edge(s, Node::Sect(Rc::as_ptr(s)), false),
+            V::Seq(s) => self.edge(s, Node::Seq(Rc::as_ptr(s)), false),
             V::Never | V::Any | V::Val(_) | V::Ty(_) | V::Num(_) | V::Lazy(_) | V::Regex(_) => {}
         }
     }
 
-    fn env(&mut self, e: &Env) {
-        self.edge(e, Node::Env(Rc::as_ptr(e)));
+    fn env(&mut self, e: &Env, scope: bool) {
+        self.edge(e, Node::Env(Rc::as_ptr(e)), scope);
     }
 
-    /// The edges out of `n`. With `weak_scopes`, the scopes of a struct that never reads them
-    /// again (and of a walk worked out whole) are left out. A memo borrowed now (being changed
-    /// by the work under way) is not looked into: what it holds is then held from outside.
+    /// The edges out of the node `i`, kept in `out`; the scopes of a struct that never reads
+    /// them again (and of a walk worked out whole) are marked so (`SCOPE`, `Info::weak`). A
+    /// memo borrowed now (being changed by the work under way) is not looked into: what it
+    /// holds is then held from outside.
     ///
     /// SAFETY (of the dereferences): every node was reached through an `Rc` from a struct held
     /// alive for the whole collection, and nothing is changed or let go of until it ends.
-    fn edges(&mut self, n: Node, weak_scopes: bool) {
+    fn edges(&mut self, i: u32) {
+        let n = self.infos[i as usize].node;
+        let first = self.out.len() as u32;
+        let mut weak = false;
         unsafe {
             match n {
                 Node::Struct(p) => {
                     let sv = &*p;
-                    let weak = weak_scopes && reads_no_scope(sv);
+                    weak = reads_no_scope(sv);
                     for piece in &sv.pieces {
                         match piece {
-                            Piece::Lit { env, .. } => {
-                                if !weak {
-                                    self.env(env);
-                                }
-                            }
+                            Piece::Lit { env, .. } => self.env(env, true),
                             Piece::Given { val, .. } => self.value(val),
-                            Piece::Later { env, .. } => self.env(env),
-                            Piece::Rule(r) => self.edge(r, Node::Rule(Rc::as_ptr(r))),
+                            Piece::Later { env, .. } => self.env(env, false),
+                            Piece::Rule(r) => self.edge(r, Node::Rule(Rc::as_ptr(r)), false),
                             Piece::Provided { .. } => {}
                         }
                     }
@@ -148,21 +198,21 @@ impl Graph {
                     }
                     if let Ok(t) = sv.twin.try_borrow() {
                         if let Some(t) = &*t {
-                            self.edge(t, Node::Struct(Rc::as_ptr(t)));
+                            self.edge(t, Node::Struct(Rc::as_ptr(t)), false);
                         }
                     }
                 }
                 Node::Env(p) => {
                     let e = &*p;
                     match &e.frame {
-                        Frame::Struct { this, .. } => self.edge(this, Node::Struct(Rc::as_ptr(this))),
-                        Frame::Slots { fr, .. } => self.edge(fr, Node::Frame(Rc::as_ptr(fr))),
+                        Frame::Struct { this, .. } => self.edge(this, Node::Struct(Rc::as_ptr(this)), false),
+                        Frame::Slots { fr, .. } => self.edge(fr, Node::Frame(Rc::as_ptr(fr)), false),
                         Frame::Local(m) => {
                             for v in m.values() {
                                 self.value(v);
                             }
                         }
-                        Frame::Member { of, .. } => self.edge(of, Node::Struct(Rc::as_ptr(of))),
+                        Frame::Member { of, .. } => self.edge(of, Node::Struct(Rc::as_ptr(of)), false),
                         Frame::Narrowed(n) => {
                             for v in n.of.iter().chain([&n.value]) {
                                 self.value(v);
@@ -171,7 +221,7 @@ impl Graph {
                         Frame::File | Frame::Scope(_) | Frame::Library | Frame::Refined(_) => {}
                     }
                     if let Some(parent) = &e.parent {
-                        self.env(parent);
+                        self.env(parent, false);
                     }
                 }
                 Node::List(p) => {
@@ -192,12 +242,11 @@ impl Graph {
                     }
                     match &g.kind {
                         GenKind::For { env, source, .. } => {
-                            if !(weak_scopes && g.ended.get() && !g.busy.get()) {
-                                self.env(env);
-                            }
+                            weak = g.ended.get() && !g.busy.get();
+                            self.env(env, true);
                             self.value(source);
                         }
-                        GenKind::Of { list } => self.edge(list, Node::List(Rc::as_ptr(list))),
+                        GenKind::Of { list } => self.edge(list, Node::List(Rc::as_ptr(list)), false),
                         GenKind::Count { .. } | GenKind::Chars(_) => {}
                     }
                 }
@@ -228,7 +277,7 @@ impl Graph {
                         self.value(x);
                     }
                 }
-                Node::Sect(p) => self.env(&(*p).env),
+                Node::Sect(p) => self.env(&(*p).env, false),
                 Node::Seq(p) => {
                     for part in &(*p).parts {
                         match part {
@@ -241,19 +290,19 @@ impl Graph {
                     }
                 }
                 Node::Rule(p) => {
-                    self.env(&(*p).env);
+                    self.env(&(*p).env, false);
                     self.value(&(*p).names);
                 }
                 Node::Frame(p) => {
                     let fr = &*p;
-                    self.edge(&fr.d, Node::Struct(Rc::as_ptr(&fr.d)));
+                    self.edge(&fr.d, Node::Struct(Rc::as_ptr(&fr.d)), false);
                     if let Ok(sv) = fr.sv.try_borrow() {
                         if let Some(s) = &*sv {
-                            self.edge(s, Node::Struct(Rc::as_ptr(s)));
+                            self.edge(s, Node::Struct(Rc::as_ptr(s)), false);
                         }
                     }
-                    // (with `weak_scopes`, a frame whose every field is worked out reads its
-                    // scope no more, as a struct's: `reads_no_scope`)
+                    // (a frame whose every field is worked out reads its scope no more, as a
+                    // struct's: `reads_no_scope`)
                     let mut all_done = true;
                     match fr.slots.try_borrow() {
                         Ok(slots) => {
@@ -267,14 +316,17 @@ impl Graph {
                         }
                         Err(_) => all_done = false,
                     }
-                    if !(weak_scopes && all_done) {
-                        if let Piece::Lit { env, .. } = &fr.braces {
-                            self.env(env);
-                        }
+                    weak = all_done;
+                    if let Piece::Lit { env, .. } = &fr.braces {
+                        self.env(env, true);
                     }
                 }
             }
         }
+        let info = &mut self.infos[i as usize];
+        info.weak = weak;
+        info.first = first;
+        info.end = self.out.len() as u32;
     }
 }
 
@@ -348,45 +400,53 @@ impl Ev {
     /// Empties the memos of the structs nothing in use reaches (the module's comment).
     pub(crate) fn collect_now(&mut self) {
         let t0 = std::time::Instant::now();
-        let all = self.made.hold_alive();
-        let mut g = Graph::default();
-        g.nodes.reserve(self.collect_nodes.max(all.len()));
+        // (most collections look only at the structs made since the last one, and what they
+        // reach short of the structs made before: a cycle that holds one of those is let go of
+        // by the next collection that looks at every struct alive, one in `COLLECT_FULL`)
+        let young = young_on() && self.collect_minors + 1 < COLLECT_FULL && self.collect_young_from > 0;
+        let all = if young { self.made.hold_alive_since(self.collect_young_from) } else { self.made.hold_alive() };
+        self.collect_minors = if young { self.collect_minors + 1 } else { 0 };
+        self.collect_young_from = self.made.mark();
+        let mut g = Graph { young, ..Graph::default() };
+        let size = if young { all.len() * 4 } else { self.collect_nodes.max(all.len()) };
+        g.index.reserve(size);
+        g.infos.reserve(size);
         // every struct alive is a node, held once more by `all`
         for sv in &all {
-            let k = Rc::as_ptr(sv) as usize;
-            g.nodes.insert(k, Info { node: Node::Struct(Rc::as_ptr(sv)), strong: Rc::strong_count(sv) - 1, inside: 0, used: false });
-            g.todo.push(k);
+            g.node(sv, Node::Struct(Rc::as_ptr(sv)), 0);
         }
-        while let Some(k) = g.todo.pop() {
-            let n = g.nodes[&k].node;
-            g.edges(n, false);
+        while let Some(i) = g.todo.pop() {
+            g.edges(i);
         }
-        // the roots: held more often than what was visited holds them
-        let roots: Vec<usize> = g.nodes.iter().filter(|(_, i)| i.strong > i.inside).map(|(k, _)| *k).collect();
-        // what the roots reach, scopes nothing reads again left out
-        let mut reach = Graph::default();
-        let mut stack = roots;
-        while let Some(k) = stack.pop() {
-            let Some(info) = g.nodes.get_mut(&k) else { continue };
+        // the roots: held more often than what was visited holds them; then what they reach,
+        // scopes nothing reads again left out
+        let mut stack: Vec<u32> = (0..g.infos.len() as u32).filter(|&i| g.infos[i as usize].strong > g.infos[i as usize].inside).collect();
+        while let Some(i) = stack.pop() {
+            let info = &mut g.infos[i as usize];
             if info.used {
                 continue;
             }
             info.used = true;
-            let n = info.node;
-            reach.todo.clear();
-            reach.nodes.clear();
-            reach.edges(n, true);
-            stack.extend(reach.nodes.keys().copied());
+            let (weak, first, end) = (info.weak, info.first as usize, info.end as usize);
+            for &e in &g.out[first..end] {
+                if weak && e & SCOPE != 0 {
+                    continue;
+                }
+                let j = e & !SCOPE;
+                if !g.infos[j as usize].used {
+                    stack.push(j);
+                }
+            }
         }
-        let gone: Vec<Rc<StructV>> =
-            all.iter().filter(|sv| !g.nodes.get(&(Rc::as_ptr(sv) as usize)).is_some_and(|i| i.used)).cloned().collect();
+        // (the structs of `all` are the first nodes, in its order)
+        let gone: Vec<Rc<StructV>> = all.iter().enumerate().filter(|(i, _)| !g.infos[*i].used).map(|(_, sv)| sv.clone()).collect();
         // the frames of slots nothing in use reaches let go of what their slots hold (as a
         // struct's memo is emptied: worked out again if read)
         // SAFETY: each was reached through an `Rc` held by a struct of `all`, alive until `all`
         // is let go of; each is held here by an `Rc` of its own before that
         let frames: Vec<Rc<super::interp::UseFrame>> = g
-            .nodes
-            .values()
+            .infos
+            .iter()
             .filter_map(|i| match i.node {
                 Node::Frame(p) if !i.used => unsafe {
                     Rc::increment_strong_count(p);
@@ -395,8 +455,10 @@ impl Ev {
                 _ => None,
             })
             .collect();
-        let (nodes, n_gone) = (g.nodes.len(), gone.len());
-        self.collect_nodes = nodes;
+        let (nodes, n_gone) = (g.infos.len(), gone.len());
+        if !young {
+            self.collect_nodes = nodes;
+        }
         drop(g);
         drop(all);
         forget_some(gone);
@@ -416,12 +478,23 @@ impl Ev {
         self.collect_at = self.made.mark() + (self.made.alive() as u64 * collect_every() / 100).max(COLLECT_MIN);
         if report_on() {
             eprintln!(
-                "COLLECT {nodes} nodes, {n_gone} structs forgotten, {} alive after, {} ms",
+                "COLLECT {}{nodes} nodes, {n_gone} structs forgotten, {} alive after, {} ms",
+                if young { "(young) " } else { "" },
                 self.made.alive(),
                 t0.elapsed().as_millis()
             );
         }
     }
+}
+
+
+/// One collection in this many looks at every struct alive; the others at those made since the
+/// last collection (`GRAPH_COLLECT_YOUNG=0`: every one looks at all, to compare).
+const COLLECT_FULL: u32 = 4;
+
+fn young_on() -> bool {
+    thread_local!(static ON: bool = std::env::var("GRAPH_COLLECT_YOUNG").map_or(true, |v| v != "0"));
+    ON.with(|b| *b)
 }
 
 /// How many structs are made, at least, between two collections.

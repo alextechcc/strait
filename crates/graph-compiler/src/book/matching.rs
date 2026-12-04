@@ -525,17 +525,29 @@ impl Ev {
                 self.res_in(*t, m)
             }
             V::Choice(c, a, b) => {
-                let fa = self.fits(a, s, span)?;
-                let fb = self.fits(b, s, span)?;
-                if fa == Fit::No {
-                    return self.narrow(b, s, span);
+                // (each side's fit kept while the choice is narrowed: a chain of choices asks
+                // each of its sides once, not once for each choice around it)
+                let mine = self.choice_fits.is_none();
+                if mine {
+                    self.choice_fits = Some((s as *const V as usize, Default::default()));
                 }
-                if fb == Fit::No {
-                    return self.narrow(a, s, span);
+                let r = (|| {
+                    let fa = self.fits_side(a, s, span)?;
+                    let fb = self.fits_side(b, s, span)?;
+                    if fa == Fit::No {
+                        return self.narrow(b, s, span);
+                    }
+                    if fb == Fit::No {
+                        return self.narrow(a, s, span);
+                    }
+                    let x = self.narrow(a, s, span)?;
+                    let y = self.narrow(b, s, span)?;
+                    Ok(V::Choice(*c, Rc::new(x), Rc::new(y)))
+                })();
+                if mine {
+                    self.choice_fits = None;
                 }
-                let x = self.narrow(a, s, span)?;
-                let y = self.narrow(b, s, span)?;
-                Ok(V::Choice(*c, Rc::new(x), Rc::new(y)))
+                r
             }
             V::Guarded(_, x) => self.narrow(x, s, span),
             V::Struct(_) | V::List(_) if matches!(s, V::Rec(_)) => Ok(v.clone()),

@@ -60,9 +60,15 @@ fn sp() -> Span {
     Span::call_site()
 }
 
+/// Whether `GRAPH_APP_TRACE` asks for a trace (read once: `field` asks at every field).
+pub(crate) fn trace_on() -> bool {
+    thread_local!(static ON: bool = std::env::var_os("GRAPH_APP_TRACE").is_some());
+    ON.with(|b| *b)
+}
+
 fn not_built<T>(what: impl Into<String>) -> R<T> {
     let what = what.into();
-    if std::env::var_os("GRAPH_APP_TRACE").is_some() {
+    if trace_on() {
         let fields = TRACE_FIELDS.with(|t| t.borrow().join(" / "));
         eprintln!("NOT BUILT: {what}\n  in {fields}\n{}", std::backtrace::Backtrace::force_capture());
     }
@@ -2247,7 +2253,7 @@ impl<'a> L<'a> {
         }
         self.depth.set(d + 1);
         self.field_stack.borrow_mut().push((o.clone(), name.to_string()));
-        let trace = std::env::var_os("GRAPH_APP_TRACE").is_some();
+        let trace = trace_on();
         if trace {
             TRACE_FIELDS.with(|t| t.borrow_mut().push(format!("{}.{name}", o.path.join("."))));
         }
@@ -2987,7 +2993,9 @@ impl<'a> L<'a> {
             let mut out = String::new();
             let mut it = with.iter();
             let mut rest = text.as_ref();
-            while let Some(at) = rest.find("{}") {
+            // (a hole found by its bytes: a searcher made for `"{}"` at each format cost more
+            // than the search)
+            while let Some(at) = rest.as_bytes().windows(2).position(|w| w == b"{}") {
                 out.push_str(&rest[..at]);
                 match it.next() {
                     Some(V::Text(t)) => out.push_str(t),
@@ -3021,7 +3029,7 @@ impl<'a> L<'a> {
                     let mut out = String::new();
                     let mut it = pick.iter();
                     let mut rest = text.as_ref();
-                    while let Some(at) = rest.find("{}") {
+                    while let Some(at) = rest.as_bytes().windows(2).position(|w| w == b"{}") {
                         out.push_str(&rest[..at]);
                         match it.next() {
                             Some(V::Text(t)) => out.push_str(t),

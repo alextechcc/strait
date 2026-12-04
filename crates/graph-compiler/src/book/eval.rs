@@ -630,6 +630,22 @@ pub struct Ev {
     /// How many values the last collection met (`collect.rs`): the next one's tables are made
     /// that large at once.
     pub collect_nodes: usize,
+    /// The definitions (by their literals, scopes and skips: `twins.rs`, `struct_key`) whose
+    /// fields given without the others were found to be one value each, with the pieces held.
+    pub(crate) fixed_values: FastMap<smallvec::SmallVec<[(usize, usize, usize, bool); 2]>, Vec<Piece>>,
+    /// The mark (`Made::mark`) of the last collection, and how many collections since the last
+    /// that looked at every struct alive (`collect.rs`, "only what was made since").
+    pub collect_young_from: u64,
+    pub collect_minors: u32,
+    /// While a choice is narrowed (`narrow`): whether each side met (by its `Rc`, held so its
+    /// address stays its own) is in the set narrowed by (by its address), as found, so that a
+    /// chain of choices (a member read at a set of keys) is asked each side once, not once
+    /// for each choice around it.
+    pub(crate) choice_fits: Option<(usize, FastMap<usize, (Rc<V>, Fit)>)>,
+    /// Set just before a field of a choice's (or union's) own alternative that is itself a
+    /// choice is read (`get_field_of`): the choice around already found that none of its
+    /// alternatives is a failure beside one that is none, and so none of this one's is.
+    pub(crate) alternatives_checked: bool,
     /// A regex being made of a pattern the compiler wrote (`template_set`): not compiled
     /// until a text is asked about with it (`RegexV::re`).
     pub writing_pattern: bool,
@@ -1210,6 +1226,11 @@ impl Ev {
             set_field_said: Default::default(),
             collect_at: super::collect::COLLECT_MIN,
             collect_nodes: 0,
+            fixed_values: FastMap::default(),
+            collect_young_from: 0,
+            collect_minors: 0,
+            choice_fits: None,
+            alternatives_checked: false,
             writing_pattern: false,
             refining: 0,
             builtins: (None, None, None),
@@ -1345,12 +1366,35 @@ impl Ev {
         Ok(())
     }
 
-    /// What an included file is (`check_names`' `CHECKED`): its text, the names it makes and
-    /// what it includes, each the same way; `None` for the program's own file, or a file
-    /// whose text is not known. Two scopes with the same key mean the same names.
-    pub(crate) fn scope_key(&self, k: usize) -> Option<u64> {
+    /// What each included file is (`check_names`' `CHECKED`), by scope: its text, the names it
+    /// makes, what it includes, and the files outside it whose statements narrow what it holds
+    /// (htmx.graph's `added_attributes.hx_get: Str;` narrows html.graph's `added_attributes`,
+    /// and so every definition of html.graph that reads it), each the same way. `None` for the
+    /// program's own file, a file whose text is not known, and a file whose names the program's
+    /// own file narrows. Two scopes with the same key mean the same names, holding the same.
+    pub(crate) fn scope_keys(&self) -> Vec<Option<u64>> {
         use std::hash::{Hash, Hasher};
-        fn put(ev: &Ev, k: usize, h: &mut std::collections::hash_map::DefaultHasher, visiting: &mut Vec<usize>) -> Option<()> {
+        // the files whose statements narrow what each file holds, written outside it: a path
+        // at the top of a file from a name of this one (`html_attributes.hx_get: {};`), and a
+        // path from a pattern (`(p: S).a: v`), which may give a member to any value
+        let n = self.scope_names.len();
+        let mut narrowed_from: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
+        for (c, &s) in self.conds.iter().zip(&self.cond_scopes) {
+            let Some((root, _)) = c.condition_path() else { continue };
+            let Some(i) = self.def_seen(&root.name, s).filter(|&i| i < self.n_user) else { continue };
+            let k = self.defs[i].scope;
+            if k != s && k < n {
+                narrowed_from[k].insert(s);
+            }
+        }
+        let owner_scopes: BTreeSet<usize> = (self.owners.rules.iter().map(|r| &r.env))
+            .chain(self.owners.pending.iter().map(|(_, env)| env))
+            .filter_map(|env| self.scope_envs.iter().position(|e| Rc::ptr_eq(e, env)))
+            .collect();
+        for (k, from) in narrowed_from.iter_mut().enumerate() {
+            from.extend(owner_scopes.iter().filter(|&&s| s != k));
+        }
+        fn put(ev: &Ev, k: usize, from: &[BTreeSet<usize>], h: &mut std::collections::hash_map::DefaultHasher, visiting: &mut Vec<usize>) -> Option<()> {
             if visiting.contains(&k) {
                 return Some(());
             }
@@ -1360,17 +1404,26 @@ impl Ev {
             let mut names: Vec<&String> = ev.scope_names[k].keys().collect();
             names.sort();
             names.hash(h);
+            ev.scope_uses[k].len().hash(h);
             for u in &ev.scope_uses[k] {
-                put(ev, *u, h, visiting)?;
+                put(ev, *u, from, h, visiting)?;
+            }
+            from[k].len().hash(h);
+            for s in &from[k] {
+                put(ev, *s, from, h, visiting)?;
             }
             Some(())
         }
-        if k == 0 {
-            return None;
-        }
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        put(self, k, &mut h, &mut Vec::new())?;
-        Some(h.finish())
+        (0..n)
+            .map(|k| {
+                if k == 0 {
+                    return None;
+                }
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                put(self, k, &narrowed_from, &mut h, &mut Vec::new())?;
+                Some(h.finish())
+            })
+            .collect()
     }
 
     /// The names each file sees: its own, then those of the files it includes (section 3:
@@ -5365,6 +5418,7 @@ impl Ev {
                 _ => None,
             };
             if let (Some(ka), Some(kb)) = (side(a), side(b)) {
+                self.cx.choice_conds.insert(*c);
                 self.cx
                     .choice_names
                     .entry((*c, ka, kb))
@@ -6149,7 +6203,20 @@ impl Ev {
         }
     }
 
+    /// `.name` of an alternative of a choice or union whose alternatives were found to hold
+    /// no failure beside what is none (`no_failure_struct_read`): an alternative that is a
+    /// choice or union is not asked again (its alternatives are some of those). Nothing is
+    /// worked out between here and its `get_field_of`, which takes the note.
+    fn field_of_alternative(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        self.alternatives_checked = matches!(v, V::Choice(..) | V::Union(_));
+        let r = self.get_field(v, name, span);
+        self.alternatives_checked = false;
+        r
+    }
+
     fn get_field_of(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // (taken at once: it is about this value only)
+        let checked = std::mem::take(&mut self.alternatives_checked);
         // a field of any value is any value (the members of the rest of a list asked again
         // while it is worked out, `[s, .._]`, and their fields)
         if matches!(v, V::Any) {
@@ -6272,9 +6339,11 @@ impl Ev {
                 _ => Ok(V::Never),
             },
             V::Choice(c, a, b) => {
-                self.no_failure_struct_read(&V::Choice(c, a.clone(), b.clone()), name, span)?;
-                let x = self.get_field((*a).clone(), name, span)?;
-                let y = self.get_field((*b).clone(), name, span)?;
+                if !checked {
+                    self.no_failure_struct_read(&V::Choice(c, a.clone(), b.clone()), name, span)?;
+                }
+                let x = self.field_of_alternative((*a).clone(), name, span)?;
+                let y = self.field_of_alternative((*b).clone(), name, span)?;
                 Ok(self.choice(c, x, y))
             }
             V::Guarded(c, x) => {
@@ -6282,10 +6351,12 @@ impl Ev {
                 Ok(guard(c, y))
             }
             V::Union(alts) => {
-                self.no_failure_struct_read(&V::Union(alts.clone()), name, span)?;
+                if !checked {
+                    self.no_failure_struct_read(&V::Union(alts.clone()), name, span)?;
+                }
                 let mut out = Vec::new();
                 for a in alts.iter() {
-                    out.push(self.get_field(a.clone(), name, span)?);
+                    out.push(self.field_of_alternative(a.clone(), name, span)?);
                 }
                 Ok(V::union(out))
             }

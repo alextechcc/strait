@@ -295,7 +295,12 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   interpreter, the prover's whole numbers without a gcd, unions deduplicated by a table: the
   prelude's parse −4.4% instructions (6.5 s), lexing −5.7%, `html.graph` −20% (99 ms),
   TodoMVC's lint −26% (1.04 s), a use 16,960 instructions. Left: expressions compiled once a
-  layout and a cheaper collector.
+  layout and a cheaper collector. On branch `eval-memory` (§12.12): the lint cost the components rewrite
+  added, found (`is_attribute` reading `html_attributes` at a set of keys, narrowed and read
+  quadratically; definitions read by name keyed again field by field) and cut, and the
+  collector's graph by numbers with young collections: `html.graph` + tiny −38% (165 ms),
+  TodoMVC's lint −12% (0.96 s), the prelude's parse −7.4% instructions, −16% cycles (5.3 s,
+  peak 507 MB). Left: an included library's definitions checked once, not in every program.
 - [~] `syntax.*` in the prelude, `file.program`, places relative to the statement (decided
   D), and a converter from the Rust tree for agreement tests. Built on branch `syntax-data`
   (converter 6ef396c9, forms fb17ccbe, `program` b20ea824): the forms (top-level `Syntax…`,

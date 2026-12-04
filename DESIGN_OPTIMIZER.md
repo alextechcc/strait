@@ -1419,3 +1419,96 @@ lowering's `analyse`), flat. So the targets (the parse under 1 s, TodoMVC under 
 what is left is §12.8's other half: expressions compiled once a layout, so that a use is a
 frame filled by a few plain operations, and a cheaper collector (a table of nodes by address
 costs more than the walk it serves).
+
+### 12.12 The lints' cost after `components`, and the collector (branch `eval-memory`, 2026-12-03)
+
+**What the components rewrite cost, found.** Measured by taking parts out of a copy of
+`html.graph` (instructions, release, TodoMVC's lint, then 13.0 G):
+
+- *The attribute rules* (`GlobalAttributes`, each element's, `PatternAttributes`,
+  `AddedAttributes`) cost 2%: with none of them, 12.76 G. A rule already decides once per name
+  whether the name is one of its keys and keeps its member per key (`rules.rs`); the big
+  `match k { … }` is walked only for a key not met before.
+- *`is_attribute`* was the rest: `match html_attributes[known] { { on: tags } => …, _ => true }`.
+  Checking the definition (its `field` is any `Str`) reads `html_attributes` at the set of
+  every name it knows: a member read at a set of keys is a choice between every member, a chain
+  of ~180 choices. Two walks over that chain were quadratic: `narrow` (an arm taking the
+  chain) asked each side whether it fits, then narrowed each side, which asked the same of the
+  sides inside it again; and a field read of a choice asked whether a failure is among its
+  alternatives (`no_failure_struct_read`, OPEN_QUESTIONS 147), then read the field of each
+  side, which asked the same of the choice inside it again. Twelve such checks were 44% of
+  `html.graph`'s cost and 1.1 M of its 1.5 M steps. The bench's `html.graph` + `x: 1 + 2;` was
+  still the file before `components` (1.15 G, 93 ms); the file as it is cost 3.41 G, 219 ms.
+- *A use of a definition read by its name*: every read of `html_attributes` (as of any
+  definition read by its name and not met with braces at once) is a new copy of it
+  (`top_ref`), whose twin key worked out each of its ~180 fields again to see that each is one
+  value, and compared each name with every other (`field_is_given`): about 1 M instructions a
+  read, against 0.2 M for the rest of an `is_attribute`.
+
+**Built** (each measured alone, kept as a win; no definition's meaning changed, no library
+field answered natively, the generated Rust byte-identical):
+
+- **A choice narrowed asks each side once** (`narrow`, `fits_side`, `choice_fits`): while a
+  choice is narrowed by a set, whether each side met fits it is kept by the side (its `Rc`,
+  held), so a chain of n choices asks n questions, not n²/2.
+- **A choice's alternatives not asked again for failures** (`field_of_alternative`): a choice
+  whose alternatives hold no failure beside what is none has no such alternative in any choice
+  inside it (its alternatives are some of those), so a field read of an alternative that is a
+  choice skips the question. Both: `html.graph` 3.45 → 2.26 G (−34%), TodoMVC −9.4%.
+- **Choice names looked for only under their conditions** (`choice_conds`): `select` made a
+  text key of both sides (a `Debug` of a value) for every `Select` once any choice had a name.
+- **A definition's own fields found to be values once** (`fixed_values`, `struct_key`): for a
+  struct made only of literals written at the top of a file (a definition, or a copy of one
+  read by its name), whether each field it gives without the others is one value is found the
+  first time and kept with its pieces (held, so their addresses stay theirs); a copy's key
+  then reads none of them. Not used for a run on events, inputs, an export, Rust or `declare`.
+  `html.graph` −5%, TodoMVC −1.5%, a distinct `is_attribute` 1.1 M → 0.2 M instructions; the
+  prelude's parse −5.2% instructions, −9.8% cycles, its terms 15,549 → 199 (the copies' fields
+  made terms).
+- **The collector's graph by numbers** (`collect.rs`): each node numbered once, its edges kept
+  as visited (an edge to a scope marked), so that what the roots reach is a walk over numbers,
+  not a second table of addresses per node. The parse's collections 1,028 → 706 ms.
+- **Young collections**: three collections in four look only at the structs made since the
+  last one and what they reach short of an older struct (not looked into, so held from
+  outside: in use); a cycle through an older struct waits for the fourth. On the parse, whose
+  tree grows the whole time, 737 → 406 ms, and the structs alive after each are the same
+  within 1% (the full ones let go of the rest). Every eighth instead of fourth: −3% cycles,
+  +4% peak memory; kept at four. `GRAPH_COLLECT_YOUNG=0` turns it off, to compare.
+- Small: a walk's names put in one scope for all its members, not one each (`for_clauses`);
+  the generator's `GRAPH_APP_TRACE` read once (`events.rs`'s `field` read the environment
+  at every field: 4.8% of TodoMVC's lint), a format's holes found by bytes.
+
+**Measured, not kept:** the library's names given by a statement whose path begins with a
+pattern (`owners.names`) as a hash table (−0.1%); layouts and `joins_braces` kept for the
+copies of a definition by its pieces (−0.3% on `html.graph`, none on the parse).
+
+**What it gives** (release, interpreter on, instructions exact; book-implementation-wip at
+a70f6d67 against this branch at its end):
+
+| | before | after |
+| --- | --- | --- |
+| the prelude's parse | 27.1 M steps, 63.2 G instructions, 34.5 G cycles, 6.41 s, peak 616 MB | 26.3 M steps, 58.5 G (−7.4%), 29.0 G cycles (−16%), 5.33 s, peak 507 MB |
+| lexing 60,000 chars | 13.42 G, 1.04 s | 13.30 G (−0.9%), 1.05 s |
+| `include "html.graph"` and `x: 1 + 2;` (the file now) | 1.51 M steps, 3.41 G, 1.12 G cycles, 219 ms | 0.38 M steps, 2.11 G (−38%), 0.82 G cycles, 165 ms |
+| the same with the file before `components` | 1.15 G, 93 ms | 1.14 G, 96 ms |
+| TodoMVC's lint | 3.3 M steps, 12.94 G, 5.13 G cycles, 1.00 s | 2.2 M steps, 11.41 G (−12%), 4.90 G cycles, 0.96 s |
+| a count down, a use | 17,000 instructions | 17,000 |
+| `x: 1 + 2;` | 81.6 M | 81.6 M |
+
+(Times measured while debug test builds ran on other cores; instructions are exact.)
+
+**Where the cost is now.** *TodoMVC's lint*: 2.2 M steps at 5,200 instructions a step, flat:
+`is_attribute` used 28,000 times (twin hits, about 25,000 instructions each: its key's given
+fields worked out by the interpreter, the key hashed), `attrs_of` 2,600 times, the text
+templates' fields; the generator's own work (paths cloned at each value it makes) about a
+twentieth. Writing `is_attribute` as a rule over the field's name (`attribute_on[field]`), whose
+member is kept per key, would make each of those reads a table look-up; that is the `.value`
+migration's (`no-value`), not done here. *`html.graph`*: its check is every definition of the
+file checked in every program that includes it (`check_one`, two thirds); 165 ms where the
+target is 20 ms needs that check made once and kept (§12.9), or not made for a library's
+definitions a program does not use (a design question). *The parse*: the collector now 7%
+(406 ms), letting values go 7%, the set reasoner's `fits`/`walk`/`meet` a third, the
+interpreter's own work a third, spread over two dozen steps a use, the allocator a seventh of
+it (the bench runs on the system's allocator; `cargo-graph` has jemalloc). An arena per
+request (I) was not built: every `Rc<StructV>` would change, and the allocator is a seventh, not
+a factor.

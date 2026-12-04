@@ -445,10 +445,11 @@ fn check_names(ev: &mut Ev, checked_before: bool, setup: impl FnOnce(&mut Ev) ->
             }
         }
     }
-    // an included file's names are checked once for each text of it (`CHECKED`): they mean
-    // the same in any program that includes it (book: names, "A file's scope … never in the
-    // file that includes it")
-    let keys: Vec<Option<u64>> = (0..ev.scope_names.len()).map(|k| ev.scope_key(k)).collect();
+    // an included file's names are checked once for each text of it and of the files whose
+    // statements narrow what it holds (`CHECKED`, `Ev::scope_keys`): with those the same, they
+    // mean the same in any program that includes it (book: names, "A file's scope … never in
+    // the file that includes it")
+    let keys = ev.scope_keys();
     let mut unclean: HashSet<usize> = HashSet::new();
     let mut seen = HashSet::new();
     for i in 0..ev.n_user {
@@ -480,7 +481,7 @@ fn check_names(ev: &mut Ev, checked_before: bool, setup: impl FnOnce(&mut Ev) ->
 }
 
 thread_local! {
-    /// The included files whose names were all checked and said nothing (`Ev::scope_key`):
+    /// The included files whose names were all checked and said nothing (`Ev::scope_keys`):
     /// in another program that includes them, they are not checked again. A name's value
     /// is still worked out where it is read; only the check, whose answer is known, is not
     /// done again.

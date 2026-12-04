@@ -195,18 +195,27 @@ fn a_field_that_needs_itself_in_an_arm_is_refused_not_built_as_a_door() {
 #[test]
 fn a_visible_struct_whose_only_output_fails_names_the_field() {
     // the page is the only output; it has no Rust form, and saying nothing is not an answer.
-    // The `ul`: each `li` made from a name Rust gives keeps its parts (`with`: its name, its
+    // The `Ul`: each `Li` made from a name Rust gives keeps its parts (`with`: its name, its
     // attributes `[]`, its inner `[n]`) as a list of different kinds, which has no Rust type
-    // yet (once it panicked naming the variant of `[]`, now `Empty`). The toggle: its
+    // yet (once it panicked naming the variant of `[]`, now `Empty`). The switch: its
     // `checked: false` narrowed with `done` leaves its text made from a list not known when
-    // compiling (`{ ..toggle, checked: done }.html` builds: `components.rs`)
-    for (src, says) in [
+    // compiling (`{ ..Checkbox, checked: done }.html` builds: `components.rs`). A program's
+    // `P` hides html.graph's `<p>` (book, "Where a name is looked for"): the field named is the
+    // program's, never the hidden `P`'s `values` (once it was)
+    for (name, src, says) in [
         (
-            "include \"html.graph\";\nP: { names: [Str; _], page: ul: { inner: [li: { inner: n } for n in names] } };\nP.build.visible: true;",
+            "Listing",
+            "include \"html.graph\";\nListing: { names: [Str; _], page: Ul: { inner: [Li: { inner: n } for n in names] } };\nListing.build.visible: true;",
             "the field `page`",
         ),
         (
-            "include \"html.graph\";\nP: { done: Bool, page: toggle: { checked: done } };\nP.build.visible: true;",
+            "Listing",
+            "include \"html.graph\";\nListing: { done: Bool, page: Switch: { checked: done } };\nListing.build.visible: true;",
+            "the field `page`",
+        ),
+        (
+            "P",
+            "include \"html.graph\";\nP: { done: Bool, page: Switch: { checked: done } };\nP.build.visible: true;",
             "the field `page`",
         ),
     ] {
@@ -221,7 +230,7 @@ fn a_visible_struct_whose_only_output_fails_names_the_field() {
                 .unwrap_or_else(|| panic!("builds:\n{src}")),
         };
         assert_eq!(e.code, "E-UNSUPPORTED", "{}", e.message);
-        assert!(e.message.contains("`P` is visible to Rust (`P.build.visible: true`), but has no Rust form yet"), "{}", e.message);
+        assert!(e.message.contains(&format!("`{name}` is visible to Rust (`{name}.build.visible: true`), but has no Rust form yet")), "{}", e.message);
         assert!(e.message.contains(says), "{}", e.message);
     }
 }

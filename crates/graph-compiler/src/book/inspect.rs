@@ -1878,9 +1878,11 @@ mod tests {
         let steps: Vec<(Option<String>, Vec<String>)> = i.flow.iter().map(|s| (s.place.owner.clone(), s.said.iter().map(|x| x.0.clone()).collect())).collect();
         eprintln!("{steps:?}");
         assert_eq!(steps.iter().map(|s| s.0.clone().unwrap_or_default()).collect::<Vec<_>>(), ["EventHandler", "Door", "front"]);
-        assert!(steps[0].1.contains(&"states".to_string()) && steps[1].1 == ["events", "pushes"] && steps[2].1 == ["id"], "{steps:?}");
+        assert!(steps[0].1.contains(&"states".to_string()) && steps[1].1 == ["event", "pushes"] && steps[2].1 == ["id"], "{steps:?}");
         assert_eq!(field("pushes").said, vec![1]);
-        assert_eq!(field("events").said, vec![0, 1]);
+        // (`events` is the library's alone; the value says what it takes by narrowing `event`)
+        assert_eq!(field("events").said, vec![0]);
+        assert_eq!(field("event").said, vec![0, 1]);
         assert_eq!(i.flow[1].said[1].1, "events.len");
     }
 }

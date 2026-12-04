@@ -355,7 +355,7 @@ pub(crate) fn compile_program(
         struct_out_vals: vec![],
         known_sets: vec![],
         set_items: vec![],
-        exported: export_lines.iter().filter(|e| e.path.is_none()).map(|e| e.name.name.to_string()).collect(),
+        exported: export_lines.iter().filter(|e| e.path.is_none()).map(|e| e.def).collect(),
         exports: vec![],
         notes: vec![],
         output_spans: vec![],
@@ -806,8 +806,10 @@ struct Lower<'a> {
     struct_out_vals: Vec<(String, Span, PlainVal)>,
     known_sets: Vec<KnownSet>,
     set_items: Vec<SetItem>,
-    /// The names whose `build.visible` asks a Rust item for (those with no `build.rust`).
-    exported: BTreeSet<String>,
+    /// The definitions whose `build.visible` asks a Rust item for (those with no
+    /// `build.rust`): by definition, not spelling, since an included file's name of the same
+    /// spelling is hidden by the program's (section 3).
+    exported: BTreeSet<usize>,
     exports: Vec<Export>,
     notes: Vec<Note>,
     output_spans: Vec<(Span, Vec<(String, Span)>)>,
@@ -922,6 +924,14 @@ impl Lower<'_> {
         });
     }
 
+    /// Whether definition `i` is hidden in the program's file: its spelling there means
+    /// another definition, the program's own (an included file's `P` beside the program's
+    /// `P`; section 3). The program has no name for it, so nothing of the program's is named
+    /// after it.
+    fn hidden(&self, i: usize) -> bool {
+        self.ev.by_name.get(self.ev.defs[i].name.as_str()) != Some(&i)
+    }
+
     fn def_span(&self, i: usize) -> Span {
         match self.ev.defs[i].sources.first() {
             Some(super::eval::Source::Stmt(st) | super::eval::Source::Pat(st)) => {
@@ -1025,7 +1035,7 @@ impl Lower<'_> {
                 // step 4; the others are still made
                 // (what is met looking at it is its own: `needs_itself_in`)
                 let before = self.ev.needs_itself.len();
-                if self.exported.contains(&name) {
+                if self.exported.contains(&i) {
                     self.ev.export_reads = Some(super::eval::ExportReads { name: name.clone(), ..Default::default() });
                 }
                 let a = self.analyse(sv, span);
@@ -1036,13 +1046,16 @@ impl Lower<'_> {
                 let a = match a {
                     Ok(a) => a,
                     Err(d) => {
-                        self.note_error(&name, d);
+                        // (a note is the program's name's: a hidden definition has none)
+                        if !self.hidden(i) {
+                            self.note_error(&name, d);
+                        }
                         continue;
                     }
                 };
                 // (an exported one with conditions is a struct Rust runs: its `new` tests
                 // them, as for any struct with conditions)
-                if a.computed.is_empty() && !a.given.is_empty() && !self.runs_conditions(&name, &a)? {
+                if a.computed.is_empty() && !a.given.is_empty() && !self.runs_conditions(i, &a)? {
                     store_defs.insert(i);
                 }
             }
@@ -1081,8 +1094,14 @@ impl Lower<'_> {
             let idx = self.new_store(name, span, StoreKind::Enum { alts: out }, ext);
             self.in_module(idx, i);
         }
-        // 4. constants, known values of a store, and the structs Rust runs
+        // 4. constants, known values of a store, and the structs Rust runs. Each is the
+        //    program's item of its name (what Rust sees, by that name), so a definition the
+        //    program's own name hides has none: only its store's fields, kept by the store
+        //    (section 3: a name made in a scope hides any of the same spelling outside it)
         for i in 0..n {
+            if self.hidden(i) && !store_defs.contains(&i) {
+                continue;
+            }
             let name = self.ev.defs[i].name.clone();
             let span = self.def_span(i);
             match &values[i] {
@@ -1106,7 +1125,7 @@ impl Lower<'_> {
                     // (the steps of a struct Rust does not see are not written: they do not
                     // decide the Rust form of the numbers it works with, `Cx::rat_work`)
                     let counting = self.ev.cx.count_fractions;
-                    self.ev.cx.count_fractions = counting && self.exported.contains(&name);
+                    self.ev.cx.count_fractions = counting && self.exported.contains(&i);
                     // a struct that cannot be run yet gets no Rust item (and a note); the
                     // others are still made
                     let made = self.struct_item(i, &sv, span);
@@ -1195,7 +1214,7 @@ impl Lower<'_> {
                 V::Union(_) => {}
                 // an exported set of many values of one Rust type: that type, named, and the
                 // set's test
-                v if self.exported.contains(&name)
+                v if self.exported.contains(&i)
                     && !self.ext.contains_key(&name)
                     && (matches!(v, V::Ty(_) | V::Num(_) | V::Inter(_) | V::Regex(_) | V::Guarded(..))
                         || matches!(v, V::Listed(l) if matches!(&l.list, V::Gen(..))))
@@ -1600,7 +1619,7 @@ impl Lower<'_> {
         let outer_known = std::mem::take(&mut self.known_struct_outs);
         let outer_tys = std::mem::take(&mut self.struct_tys);
         let outer_reads = self.ev.export_reads.take();
-        if self.exported.contains(&name) {
+        if self.exported.contains(&i) {
             self.ev.export_reads = Some(super::eval::ExportReads { name: name.clone(), ..Default::default() });
         }
         // its inputs are implied (the designer, 2026-11-24): a name of the file it reads that
@@ -1678,7 +1697,7 @@ impl Lower<'_> {
             sv = StructV::new(pieces, None, &self.ev.made);
             self.known_struct_outs.clear();
             self.struct_tys.clear();
-            if self.exported.contains(&name) {
+            if self.exported.contains(&i) {
                 self.ev.export_reads = Some(super::eval::ExportReads { name: name.clone(), ..Default::default() });
             }
         };
@@ -1709,7 +1728,7 @@ impl Lower<'_> {
             && a.computed.iter().all(|(_, v)| {
                 matches!(v, V::List(l) if l.tail.is_none() && l.items.iter().all(|x| matches!(x, V::Val(_))))
             });
-        let conditions = self.runs_conditions(&name, &a)?;
+        let conditions = self.runs_conditions(i, &a)?;
         if (a.computed.is_empty() || all_known) && !conditions {
             // (codegen loop 6) a struct of no fields whose rule lets names arrive (`Prices: {
             // [k: Str]: Int32 }`) is a set of maps, not one known value: no constant, no
@@ -2114,8 +2133,8 @@ impl Lower<'_> {
 
     /// Whether an exported struct with fields Rust gives has conditions (`lo <= hi: true`):
     /// then it is a struct Rust runs, whose `new` tests them, even with nothing to work out.
-    fn runs_conditions(&mut self, name: &str, a: &Analysis) -> Result<bool, Error> {
-        Ok(self.exported.contains(name)
+    fn runs_conditions(&mut self, i: usize, a: &Analysis) -> Result<bool, Error> {
+        Ok(self.exported.contains(&i)
             && !a.given.is_empty()
             && !self.ev.struct_conditions(&a.this)?.is_empty())
     }

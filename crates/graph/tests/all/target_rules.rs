@@ -266,6 +266,32 @@ fn an_included_file_has_a_module_of_its_own() {
     assert_eq!(g.s(), 7);
 }
 
+mod own_p {
+    graph::graph! {
+        include "../graph-html/html.graph";
+        P: { label: Str, n: Int32, twice: n * 2, page: (Div: { inner: [Span: { inner: label }] }).html };
+        P.build.visible: true;
+    }
+}
+
+/// A name the program defines hides an included one of its spelling (book, "Where a name is
+/// looked for"), also when both are structs Rust runs: the program's `P` is the struct Rust
+/// sees, not html.graph's `<p>`, and gives what the evaluator works out. (The generator once
+/// took both for the program's `P`.)
+#[test]
+fn the_programs_struct_hides_an_included_one_of_its_name() {
+    let html = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph-html/html.graph");
+    let src = format!(
+        "include {html:?};\n\
+         P: {{ label: Str, n: Int32, twice: n * 2, page: (Div: {{ inner: [Span: {{ inner: label }}] }}).html }};\n\
+         twice: (P: {{ label: \"a<b\", n: 21 }}).twice;\n\
+         page: (P: {{ label: \"a<b\", n: 21 }}).page;"
+    );
+    let p = own_p::P::new(own_p::PInputs { label: "a<b".into(), n: 21 });
+    assert_eq!(p.twice().to_string(), crate::book_support::value(&src, "twice"));
+    assert_eq!(format!("{:?}", p.page()), crate::book_support::value(&src, "page"));
+}
+
 // ---------------------------------------------------------------- codegen loop 1: what has a cell
 
 mod ends {

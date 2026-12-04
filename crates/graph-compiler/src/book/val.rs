@@ -1087,6 +1087,13 @@ impl Made {
         self.0.borrow().iter().filter_map(|(_, w)| w.upgrade()).collect()
     }
 
+    /// The struct values made here since `mark` that are alive, oldest first (held).
+    pub fn hold_alive_since(&self, mark: u64) -> Vec<Rc<StructV>> {
+        let v = self.0.borrow();
+        let from = v.partition_point(|(n, _)| *n < mark);
+        v[from..].iter().filter_map(|(_, w)| w.upgrade()).collect()
+    }
+
     /// A mark: the struct values made after it are those `forget_since` empties.
     pub fn mark(&self) -> u64 {
         self.1.get()

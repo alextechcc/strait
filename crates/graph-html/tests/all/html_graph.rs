@@ -156,6 +156,38 @@ mod slow {
         assert_eq!(html("", "Button: { x_attrs[\"hx_post\"]: \"/x\" }"), "<button hx-post=\"/x\"></button>");
     }
 
+    /// A file checked clean once in a thread is not checked again in the same thread (`CHECKED`,
+    /// `book/mod.rs`), but a statement of another file can narrow one of its names: htmx.graph's
+    /// `added_attributes.hx_get: Str;`. A program that narrows that field to nothing
+    /// (`Int32` and `Str` share no value) is refused whether or not html.graph was checked
+    /// alone first in the same thread (strict checks, OPEN_QUESTIONS 151 and 160). The
+    /// program's own statement is a condition, checked where it is written whatever was kept;
+    /// and html.graph's kept answer does not apply here, since what narrows its names is part of
+    /// its key (`Ev::scope_keys`; `include::a_file_narrowed_from_outside_is_checked_again` in
+    /// graph-compiler is the case only the key catches).
+    #[test]
+    #[ignore = "slow: the full tier"]
+    fn a_name_narrowed_from_another_file_is_checked_after_its_file_was_checked_alone() {
+        fn evaluate(src: &str) -> Result<(), String> {
+            graph_compiler::Source::text(src)
+                .relative_to(Some(env!("CARGO_MANIFEST_DIR").into()))
+                .evaluate()
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }
+        const NARROWED: &str = "include \"htmx.graph\";\nadded_attributes.hx_get: Int32;\n";
+        // each in a thread of its own, so that nothing was checked in it before
+        let alone = std::thread::spawn(|| evaluate(NARROWED)).join().unwrap();
+        let after = std::thread::spawn(|| {
+            evaluate("include \"html.graph\";\nx: 1 + 2;\n").unwrap_or_else(|e| panic!("{e}"));
+            evaluate(NARROWED)
+        })
+        .join()
+        .unwrap();
+        assert!(alone.is_err(), "`added_attributes.hx_get: Int32;` builds");
+        assert_eq!(after, alone, "html.graph checked alone first changes the answer");
+    }
+
     /// HTML's attributes named by a pattern are typed by `html.graph`'s rules over names
     /// (`PatternAttributes`): `data_…` a text or a number, `aria_…` the set ARIA gives it.
     #[test]

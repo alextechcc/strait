@@ -773,7 +773,7 @@ impl<'a> L<'a> {
             return Ok(b);
         }
         let r = self.prove_len(g, c);
-        if std::env::var_os("GRAPH_APP_TRACE").is_some() {
+        if super::trace_on() {
             eprintln!("PROVED `{} == len`: {:?}", self.kept.borrow()[c].name, r.as_ref().map_err(|e| e.to_string()));
         }
         let b = matches!(r, Ok(true));

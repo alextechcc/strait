@@ -364,8 +364,31 @@ impl Ev {
         // given its `n`) is a set, not one value, and has no key. (A struct there, such as an
         // operator field with open `left` and `right`, is the definition's own, the same
         // wherever it is made: it is not part of the key, and not looked into.)
+        // (a struct made only of literals written where the file's names are, mentioning no
+        // place: a definition, or a copy of one read by its name, `top_ref`. Its fields are
+        // the same in every copy, so whether each it gives is one value is found once: a large
+        // table read by its name, `html_attributes[k]`, worked out each of its fields again
+        // for the key of every copy)
+        let top_lits = given.is_empty()
+            && names.is_empty()
+            && !self.vol_on()
+            && self.ins.is_none()
+            && self.export_reads.is_none()
+            && !self.for_rust
+            && self.declare == 0
+            && sv.pieces.iter().all(|p| matches!(p, Piece::Lit { env, .. } if env.parent.is_none() || matches!(env.frame, Frame::File | Frame::Library | Frame::Scope(_))));
+        let fixed_key: Option<smallvec::SmallVec<[(usize, usize, usize, bool); 2]>> = top_lits.then(|| {
+            sv.pieces
+                .iter()
+                .filter_map(|p| match p {
+                    Piece::Lit { lit, env, skip, copied, .. } => Some((Rc::as_ptr(lit) as usize, Rc::as_ptr(env) as usize, Rc::as_ptr(skip) as usize, *copied)),
+                    _ => None,
+                })
+                .collect()
+        });
+        let known_values = fixed_key.as_ref().is_some_and(|k| self.fixed_values.contains_key(k));
         let mut fixed: smallvec::SmallVec<[&String; 8]> = smallvec::SmallVec::new();
-        for p in &sv.pieces {
+        for p in sv.pieces.iter().filter(|_| !known_values) {
             if let Piece::Lit { lit, skip, .. } = p {
                 for n in lit.written.iter().filter(|n| !skip.contains(*n)) {
                     if !given.iter().any(|g| **g == **n) && !fixed.contains(&n) && self.field_is_given(sv, n) {
@@ -385,6 +408,11 @@ impl Ev {
                 V::List(_) if self.vol_on() => given.push(memo_key_of(n)),
                 _ => return None,
             }
+        }
+        // (held: the literals, scopes and skips the key names by address stay theirs)
+        if let (Some(k), false) = (fixed_key, known_values) {
+            let held: Vec<Piece> = sv.pieces.clone();
+            self.fixed_values.insert(k, held);
         }
         given.sort();
         given.dedup();
