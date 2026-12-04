@@ -9861,6 +9861,82 @@ its phone part fails (a tap on `hall` shows no ⓘ, then the ⓘ's tap times out
 passes up to its TodoMVC part (the map, `selected` and the sensor, moved to `EventHandler` and
 `Changed`, among it), which times out finding the `Submit` form's `value` (now
 `target.value`). Both in TODO. Not run: the full tiers.
+
+
+## 2026-12-03 — The value interpreter: frames of slots, tail chains as a loop (branch `eval-frames`; DESIGN_OPTIMIZER §12.8, §12.10)
+
+What §12.9 left: a use of a definition as a frame of slots rather than the evaluator's
+`StructV`, a chain of reads in the tail of a field as a loop, declared sets tested once. Each
+change measured alone (release, capped, instructions exact) and kept only as a win. No
+definition's meaning changed and no library field is answered natively; every answer is the
+same (agreement runs below).
+
+- **A use as a frame** (`UseFrame`, `Layout`, `Frame::Slots`, `Meaning::Slot`): `(D: { … }).f`
+  read in the interpreter is `D`'s pieces, the braces' piece and one slot a field; its
+  statements read in a scope whose names are its slots, by the interpreter or by the evaluator
+  (`frame_field_general`). Made a `StructV` only where one is needed (`frame_struct`: keyed
+  for twins, given back, a field it has not, a value kept for one way to read, an `id`'s
+  place); the collector follows frames (`Node::Frame`) and lets go of what an unreachable one
+  holds. The evaluator's scope walks handle the new scope (`meaning_narrowed`, `pattern_reads`,
+  `place_has_any`, the places of ids, `vol.rs`). `GRAPH_FRAMES=0` makes each use a struct, to
+  compare. A count down: 23,400 → 17,900 instructions a use, structs 100 K → 6 K; lexing
+  20,000 chars −7%; the parse's first 20,000 chars −5%.
+- **Tail chains as a loop** (`work_field`, `TailReq`, `read_pre`/`read_post`/`tail_post`,
+  `unit_begin`/`unit_end`, which split the old `fast_field_in`): the read a field's one
+  statement ends in, through `match` arms, is begun at the same depth; each is finished after,
+  innermost first; `name: S: e` too (`refine_tail`). A count down of 100,000: peak 405 → 126
+  MB, 287 → 119 ms (instructions +4% a use: kept, as asked, for the flat stack). A chain of
+  frames is let go of in a loop (`impl Drop for UseFrame`, `let_go_of`): the lib test
+  `a_count_down_in_tail_steps_takes_steps_as_long_as_it` overflowed the stack letting go of
+  100,000 frames.
+- **Frames let go of with their evaluator** (`frames_made`, `forget_all`): a frame's slot can
+  hold a struct whose scope holds the frame, a cycle the evaluator's own letting go (which
+  empties the structs' memos) did not break; found by `parse_graph_coverage` in agreement mode,
+  where every program after the first two reached the memory guard.
+- **`fast_given` only for a use's braces**: the interpreter worked out every field of any
+  struct keyed for twins, also of a definition read by its name; `operators.Fixity`, read by
+  `parse.graph` at each operator, worked out the prelude's operator tables again (49,644 steps
+  of their braces at 20,000 chars, found with a count of steps by where they are spent). This
+  was §12.9's +7% on the parse: the parse's first 20,000 chars 11.12 → 8.79 G, now 14% under
+  the evaluator alone.
+- **Each expression a level deeper** (`ieval` takes `enter`/`leave` as `eval` does): the
+  endless `hops` of `optimizer::an_answer_that_needs_itself_has_none_in_rust_as_in_the_evaluator`
+  went 200,000 reads deep in the interpreter before the evaluator's `E-DEPTH` (138 s, 6.7 s
+  off); now 9.8 s. Found by timing the `graph` tests one by one with the switch on.
+- **A `match` on a list that is a set of many** (a template's hole, `[Str, ..[Str; _]]`) goes to
+  the evaluator at once (`match_value`), where it tried every arm first.
+- Small: the lints' notes of a use's braces made once a layout (`note_refine_pieces`,
+  `own_keys`, the definition's names around the braces), an arm noted taken once
+  (`arm_noted`): a use −4%, lexing −1%.
+- **Declared sets once per (set, value)**: not built further (DESIGN_OPTIMIZER §12.10 says
+  why: a scalar's test is decided at once already, `i: _` for `i: Nat` saves 230 of 12,700
+  instructions; a struct's meet is a new value by design).
+
+**Measured** (release, the same binary off and on; DESIGN_OPTIMIZER §12.10 has the table): the
+prelude's parse 75.7 → 65.5 G instructions (−13%), 7.65 → 6.59 s, peak 709 → 589 MB; lexing
+60,000 chars 17.2 → 14.2 G (−18%), 1.36 → 1.10 s; a use of the count down 30,500 → 18,500
+(17,200 before frames were let go of in a loop and expressions counted deeper); `html.graph`
+−0.6%; TodoMVC −0.5%; `x: 1 + 2;` +0.01%. **On by default** (`GRAPH_INTERP`; `off` and `agree`
+stay). Targets: the parse under 1 s, TodoMVC under 100 ms, a use a few hundred to 2,000
+instructions: not reached (6.6 s, 0.59 s, 18,500).
+
+**Tests** (targeted, debug, each capped, at the branch's last commit). *With the switch on*
+(now the default), all pass: graph-compiler lib (69) and `sections` (856); the slow
+`parse_graph_reads_the_prelude_within_its_cost` (8.3 s; 9.8 s on `value-interp`),
+`parse_graph_reads_itself` (33 s), `parse_graph_coverage` (182 s), `tooling::slow::names_coverage`
+(103 s) and `speed::slow::` (3), each with one thread; graph `all` filtered `book_examples event
+events_agree rust optimizer` (194); graph-html (21 + 33) with its slow ones (16); graph-codegen
+`targets` (132, the Rust byte-identical); cargo-graph `targets_compare examples` (64); graph-web
+`todomvc notebook inspect flow web` (66). *In agreement mode* the same, and no read differs; as
+on `value-interp`, `parse_graph_reads_itself` and two of `parse_graph_coverage`'s 352 programs
+(`parse.graph` and `tooling.graph` read by `parse.graph`) stop at the 2,500 MB memory guard,
+since agreement holds both sides' values (the other 350 read alike). The ceiling stays at 9 M
+steps a file (the steps fell 1.4%). Not run: the full tiers.
+After merging book-implementation-wip at 6c6c243c (with `components`), on by default: graph-compiler
+lib (69) and `sections` (856), graph `all` filtered (191), graph-html (21 + 34) with its slow ones
+(18), graph-codegen `targets` (133), cargo-graph `targets_compare examples` (64), graph-web
+`todomvc notebook inspect flow web` (66) pass; the slow `sections` and the agreement runs were
+not run again after the merge.
 ## 2026-12-03 — No `.value`, stage 1: the prelude's computations as rules and members (branch `no-value`; OPEN_QUESTIONS 139, 150 (c), 156, 157)
 
 **What was done.** Every computation of the prelude that is written in the language and that

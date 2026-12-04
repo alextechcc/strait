@@ -165,6 +165,12 @@ impl Ev {
                 return Ok(sv);
             }
         }
+        self.twin_keyed(sv, def, span)
+    }
+
+    /// `twin` of a value its definition's count says is keyed (`TwinCount::keys`, asked
+    /// already), `def` the definition counted (`twin_def`).
+    pub(crate) fn twin_keyed(&mut self, sv: Rc<StructV>, def: Option<usize>, span: Span) -> R<Rc<StructV>> {
         // (what the key reads is what the value is; the one who needs it reads its fields
         // after, and notes then what they read: `vol.rs`)
         // (the value interpreter works out what the key reads, the fields the value is given,
@@ -258,7 +264,7 @@ impl Ev {
     /// keys may be made only now and then: in the plain way of working out known values
     /// (`tail_mode`), and for a struct none of whose literals writes an `id` (a value used
     /// for its twin is that value's thing, `id_anchor`). `None`: always keyed.
-    fn twin_def(&mut self, sv: &StructV) -> Option<usize> {
+    pub(crate) fn twin_def(&mut self, sv: &StructV) -> Option<usize> {
         if !self.tail_mode() || sv.place.borrow().is_some() {
             return None;
         }
@@ -275,7 +281,7 @@ impl Ev {
     }
 
     /// Whether a literal writes `id` anywhere in it (kept by the literal).
-    fn lit_writes_id(&mut self, lit: &Lit) -> bool {
+    pub(crate) fn lit_writes_id(&mut self, lit: &Lit) -> bool {
         if let Some(&b) = self.lit_ids.get(&lit.key) {
             return b;
         }
@@ -582,7 +588,7 @@ const TWIN_EVERY: u32 = 16;
 
 impl TwinCount {
     /// Whether the next value is keyed (counted when it is).
-    fn keys(&mut self) -> bool {
+    pub(crate) fn keys(&mut self) -> bool {
         let keyed = self.made < TWIN_TRIAL || self.hits.saturating_mul(TWIN_RATE) >= self.made || self.skipped + 1 >= TWIN_EVERY;
         if keyed {
             self.made = self.made.saturating_add(1);

@@ -79,6 +79,9 @@ pub enum Meaning {
     /// A field of the struct whose braces it is written in (or of another piece of the same
     /// definition): the field of `this`, the value being worked out.
     Field(Rc<StructV>),
+    /// A field of a use the value interpreter works out as a frame of slots (`interp.rs`):
+    /// as `Field`, of that use.
+    Slot(Rc<super::interp::UseFrame>),
     /// The value of a member of a struct being walked (`v` of `for [k, v] in s`): a field,
     /// worked out when read.
     Member(Rc<StructV>, String),
@@ -309,6 +312,22 @@ pub struct Ev {
     /// What it did: uses read, reads given back to the evaluator, values compared, found to
     /// differ (`GRAPH_BUDGET_REPORT`).
     pub interp_stats: [u64; 4],
+    /// Whether the interpreter works a use out as a frame of slots (`interp.rs`, `UseFrame`;
+    /// `GRAPH_FRAMES=0` makes each a struct, to compare).
+    pub frames_on: bool,
+    /// Whether the expression the interpreter works out next is in the tail of a field's one
+    /// statement (`interp.rs`, `work_field`), and the read such an expression left there.
+    /// The arms of a `match` the interpreter noted as taken (`note_arm_taken`), by the arms
+    /// and the arm.
+    pub arm_noted: FastSet<(usize, usize)>,
+    pub itail: bool,
+    pub itail_req: Option<super::interp::TailReq>,
+    /// The layout of the uses of each definition with each braces (`Ev::layout`), by the two.
+    pub frame_layouts: FastMap<(usize, usize), (Rc<StructV>, Option<Rc<super::interp::Layout>>)>,
+    /// The frames made (`interp.rs`), as `made` holds the structs: what they hold is let go
+    /// of when the evaluator is (a frame's slots can hold a struct whose scope holds the frame),
+    /// and the count of those alive after the record was last cut.
+    pub frames_made: (Vec<std::rc::Weak<super::interp::UseFrame>>, usize),
     /// The deepest `depth` allowed now (`strict.rs` lowers it while deciding emptiness).
     pub depth_limit: u32,
     pub pat_memo: HashMap<usize, (Vec<(Sym, V)>, Fit)>,
@@ -910,6 +929,12 @@ impl Drop for Ev {
         // (every struct alive is held while the twins table lets go of its own: a chain of
         // structs each holding the one before, all kept there, is then freed newest first,
         // not each from inside the freeing of the next)
+        // (the frames first: their slots can hold structs whose scopes hold the frame)
+        let frames: Vec<Rc<super::interp::UseFrame>> = self.frames_made.0.drain(..).filter_map(|w| w.upgrade()).collect();
+        for fr in &frames {
+            fr.forget_all();
+        }
+        drop(frames);
         let alive = self.made.hold_alive();
         self.twins.clear();
         super::val::forget(alive);
@@ -1064,6 +1089,12 @@ impl Ev {
             interp_lits: FastMap::default(),
             interp_joins: FastMap::default(),
             interp_stats: [0; 4],
+            frames_on: std::env::var("GRAPH_FRAMES").map_or(true, |v| v != "0"),
+            frame_layouts: FastMap::default(),
+            frames_made: (Vec::new(), 0),
+            arm_noted: FastSet::default(),
+            itail: false,
+            itail_req: None,
             depth_limit: MAX_DEPTH,
             match_bufs: Vec::new(),
             said_bufs: Vec::new(),
@@ -1564,7 +1595,7 @@ impl Ev {
         r
     }
 
-    fn enter(&mut self, span: Span) -> R<()> {
+    pub(crate) fn enter(&mut self, span: Span) -> R<()> {
         self.spend(span)?;
         self.depth += 1;
         if self.depth > MAX_DEPTH.min(self.depth_limit) {
@@ -1661,7 +1692,7 @@ impl Ev {
         self.budget.spent.clone()
     }
 
-    fn leave(&mut self) {
+    pub(crate) fn leave(&mut self) {
         self.depth = self.depth.saturating_sub(1);
     }
 
@@ -2099,6 +2130,10 @@ impl Ev {
                 this = Some(sv.clone());
                 break;
             }
+            if let Frame::Slots { fr, .. } = &e.frame {
+                this = Some(self.frame_struct(fr));
+                break;
+            }
             at = e.parent.clone();
         }
         let Some(sv) = this else { return };
@@ -2120,6 +2155,10 @@ impl Ev {
         while let Some(e) = at {
             if let Frame::Struct { this: sv, .. } = &e.frame {
                 this = Some(sv.clone());
+                break;
+            }
+            if let Frame::Slots { fr, .. } = &e.frame {
+                this = Some(self.frame_struct(fr));
                 break;
             }
             at = e.parent.clone();
@@ -2162,6 +2201,7 @@ impl Ev {
         for e in &frames[start..] {
             match &e.frame {
                 Frame::Struct { this, .. } => found = Some(this.clone()),
+                Frame::Slots { fr, .. } => found = Some(self.frame_struct(fr)),
                 Frame::Refined(_) => {}
                 _ => break,
             }
@@ -2307,6 +2347,10 @@ impl Ev {
                     self.note_read_of(this, &name.name);
                     self.field(this, &name.name, name.span)?;
                 }
+                Meaning::Slot(fr) => {
+                    self.note_read_frame(fr, name.name);
+                    self.frame_field_general(fr, name.name, name.span)?;
+                }
                 Meaning::Member(of, field) => {
                     self.field(of, field, name.span)?;
                 }
@@ -2319,6 +2363,13 @@ impl Ev {
                 self.note_read_of(&this, &name.name);
                 self.name_reads.push(name as *const ast::Name);
                 let r = self.field(&this, &name.name, name.span);
+                self.name_reads.pop();
+                return r;
+            }
+            Meaning::Slot(fr) => {
+                self.note_read_frame(&fr, name.name);
+                self.name_reads.push(name as *const ast::Name);
+                let r = self.frame_field_general(&fr, name.name, name.span);
                 self.name_reads.pop();
                 return r;
             }
@@ -2507,7 +2558,7 @@ impl Ev {
         let mut cur = Some(env.clone());
         while let Some(e) = cur {
             match &e.frame {
-                Frame::Struct { group, .. } => names.extend(group.names.borrow().iter().cloned()),
+                Frame::Struct { group, .. } | Frame::Slots { group, .. } => names.extend(group.names.borrow().iter().cloned()),
                 Frame::Refined(r) => names.extend(r.iter().cloned()),
                 Frame::Local(m) => names.extend(m.keys().map(|k| k.to_string())),
                 Frame::Member { name, .. } => names.push(name.clone()),
@@ -2561,22 +2612,35 @@ impl Ev {
         // the library's definition of the name, as the scope after a file's own (looked up
         // only where a scope of a file is reached: most names are found nearer)
         let lib = || self.index_of(1, name.name);
-        // the braces just inside a `Refined` frame: the value `A`'s fields are read from
-        let mut inner: Option<(&Rc<Group>, &Rc<StructV>)> = None;
+        // the braces just inside a `Refined` frame: the value `A`'s fields are read from (a
+        // struct, or a use worked out as a frame of slots)
+        let mut inner: Option<(&Rc<Group>, Result<&Rc<StructV>, &Rc<super::interp::UseFrame>>)> = None;
         while let Some(e) = cur {
             match &e.frame {
                 Frame::Refined(names) => {
                     if let Some((group, this)) = inner {
                         if names.contains(name.name.as_str()) && !group.has_name(name.name) {
                             if skip == 0 {
-                                return Meaning::Field(this.clone());
+                                return match this {
+                                    Ok(this) => Meaning::Field(this.clone()),
+                                    Err(fr) => Meaning::Slot(fr.clone()),
+                                };
                             }
                             skip -= 1;
                         }
                     }
                 }
+                Frame::Slots { group, fr } => {
+                    inner = Some((group, Err(fr)));
+                    if group.has_name(name.name) || self.owners.every_has_sym(name.name) {
+                        if skip == 0 {
+                            return Meaning::Slot(fr.clone());
+                        }
+                        skip -= 1;
+                    }
+                }
                 Frame::Struct { group, this } => {
-                    inner = Some((group, this));
+                    inner = Some((group, Ok(this)));
                     // (a member every struct has, `self`, is a name in any braces but those
                     // that copy it, `{ ..self, … }`: `owners.rs`)
                     if group.has_name(name.name)
@@ -2969,6 +3033,8 @@ impl Ev {
                         return;
                     }
                 }
+                // (a use worked out as a frame of slots copies nothing, `plain_lit`)
+                Frame::Slots { group, .. } if group.has_name(n.name) => return,
                 Frame::Refined(names) if names.contains(n.name.as_str()) => return,
                 Frame::Local(m) if m.contains_key(&n.name) => return,
                 Frame::Member { name, .. } if *name == n.name => return,
@@ -3513,7 +3579,9 @@ impl Ev {
                 match &e.frame {
                     Frame::File | Frame::Scope(_) => return true,
                     Frame::Library => return false,
-                    Frame::Struct { group, .. } if group.names.borrow().contains(n) || super::strict::every_struct().contains(n) => {
+                    Frame::Struct { group, .. } | Frame::Slots { group, .. }
+                        if group.names.borrow().contains(n) || super::strict::every_struct().contains(n) =>
+                    {
                         return false;
                     }
                     Frame::Refined(r) if r.contains(n) => return false,

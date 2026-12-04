@@ -1095,7 +1095,7 @@ pub fn forget(alive: Vec<Rc<StructV>>) {
 }
 
 /// What a struct held, let go of after it (`StructV`'s `drop`).
-type Held = (Vec<Piece>, Memo, Option<Slot>, Option<Rc<StructV>>);
+type Held = (Vec<Piece>, Memo, Option<Slot>, Option<Rc<StructV>>, Vec<V>);
 
 thread_local! {
     /// What structs being let go of held, let go of one after another: a chain of structs each
@@ -1111,7 +1111,20 @@ impl Drop for StructV {
             std::mem::take(self.memo.get_mut()),
             self.state.get_mut().take(),
             self.twin.get_mut().take(),
+            Vec::new(),
         );
+        let_go(held);
+    }
+}
+
+/// Lets go of what a struct, or a use worked out as a frame of slots (`interp.rs`), held: in
+/// a loop with what the others being let go of held (`LETTING_GO`).
+pub(crate) fn let_go_of(pieces: Vec<Piece>, values: Vec<V>) {
+    let_go((pieces, Memo::default(), None, None, values));
+}
+
+fn let_go(held: Held) {
+    {
         // (while the thread ends, what it held is let go of at once)
         let _ = LETTING_GO.try_with(|(queue, busy)| {
             queue.borrow_mut().push(held);
@@ -1258,6 +1271,11 @@ pub enum Frame {
     Library,
     /// The braces of a struct: its names are the fields of `this`.
     Struct { group: Rc<Group>, this: Rc<StructV> },
+    /// The braces of a use of a definition the value interpreter works out as a frame of
+    /// slots (`interp.rs`, `UseFrame`): its names are the fields of the use, as `Struct`'s are
+    /// of `this`; the use is a `StructV` only once something needs it as one
+    /// (`Ev::frame_struct`).
+    Slots { group: Rc<Group>, fr: Rc<super::interp::UseFrame> },
     /// Just outside the braces `B` of `A: B`: the fields of `A`, which are names inside `B`
     /// as its own fields are (section 3, "Combining"). Each is the field of the value the
     /// braces describe, the `this` of the `Struct` frame just inside this one.

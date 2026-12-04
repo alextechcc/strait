@@ -565,9 +565,15 @@ impl Ev {
     /// every piece is a literal (or a field the library provides) that mentions no field of a
     /// struct around it and no name an arm made, and no field is given as a worked-out value.
     pub(crate) fn definition_key(&self, sv: &StructV) -> Option<Vec<(usize, Vec<String>)>> {
+        self.definition_key_of(&sv.pieces, &[])
+    }
+
+    /// `definition_key` of a struct of the pieces `a` then `b`.
+    pub(crate) fn definition_key_of(&self, a: &[Piece], b: &[Piece]) -> Option<Vec<(usize, Vec<String>)>> {
+        let pieces = || a.iter().chain(b.iter());
         // (whether it has one, asked first: most structs mention their place, and the key is
         // made only for those that do not)
-        let keyed = sv.pieces.iter().all(|p| match p {
+        let keyed = pieces().all(|p| match p {
             Piece::Lit { lit, env, .. } => !self.mentions_place(lit, env),
             Piece::Provided { .. } | Piece::Rule(_) => true,
             _ => false,
@@ -575,8 +581,8 @@ impl Ev {
         if !keyed {
             return None;
         }
-        let mut key = Vec::with_capacity(sv.pieces.len());
-        for p in &sv.pieces {
+        let mut key = Vec::with_capacity(a.len() + b.len());
+        for p in pieces() {
             match p {
                 Piece::Lit {
                     lit,
@@ -941,7 +947,7 @@ fn place_names(env: &Env) -> BTreeSet<String> {
     let mut cur = Some(env.clone());
     while let Some(e) = cur {
         match &e.frame {
-            Frame::Struct { group, .. } => {
+            Frame::Struct { group, .. } | Frame::Slots { group, .. } => {
                 out.extend(group.names.borrow().iter().cloned());
                 out.extend(every_struct().iter().cloned());
             }
@@ -964,7 +970,7 @@ fn place_has_any(env: &Env, names: &BTreeSet<String>, own_refined: bool) -> bool
     let mut first = true;
     while let Some(e) = cur {
         let found = match &e.frame {
-            Frame::Struct { group, .. } => {
+            Frame::Struct { group, .. } | Frame::Slots { group, .. } => {
                 let g = group.names.borrow();
                 let every = every_struct();
                 names.iter().any(|n| g.contains(n) || every.contains(n))
@@ -1028,7 +1034,7 @@ impl Ev {
 
     /// Whether the literal writes an `id` in the braces of a field of its statement (`Counter:
     /// { plus: button: { id, … } }`): kept in the literal.
-    fn writes_place_id(&self, lit: &Lit) -> bool {
+    pub(crate) fn writes_place_id(&self, lit: &Lit) -> bool {
         match lit.place_id.get() {
             1 => return false,
             2 => return true,
@@ -1055,7 +1061,7 @@ impl Ev {
     /// The names a literal mentions freely: not counting names made inside it (its own
     /// fields, and the names its patterns make). Worked out once for each literal (`lits`
     /// holds one `Lit` for each literal of the source, by `key`).
-    fn lit_free(&self, lit: &Lit) -> Rc<BTreeSet<String>> {
+    pub(crate) fn lit_free(&self, lit: &Lit) -> Rc<BTreeSet<String>> {
         if let Some(f) = self.lit_free.borrow().get(&lit.key) {
             return f.clone();
         }

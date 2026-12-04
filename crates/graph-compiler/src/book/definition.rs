@@ -962,7 +962,17 @@ impl Ev {
                             ..definition(&name.name, Kind::Field, places)
                         }
                     }
-                    Meaning::Member(..) | Meaning::Local(_) => {
+                    // (a use worked out as a frame of slots: only in the plain way, never
+                    // while the tooling notes names)
+                    Meaning::Slot(fr) if fr.made().is_some() => {
+                        let this = fr.made().expect("made");
+                        let (places, provided) = self.field_places(&this, &name.name);
+                        Definition {
+                            provided,
+                            ..definition(&name.name, Kind::Field, places)
+                        }
+                    }
+                    Meaning::Slot(_) | Meaning::Member(..) | Meaning::Local(_) => {
                         let places = nearest(frames, &name.name, *up)
                             .map(|(_, ps)| ps)
                             .unwrap_or_default();
