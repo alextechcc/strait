@@ -1150,11 +1150,10 @@ plain_element: { el: { element: Str },
         for [name, given] in el.fields
         for keep in match (shown_field: { element: el.element, name }).value { true => [name], false => [] }
     ],
-    // (the fields shown, as fields: copied into the node, which writes its own `inner` and
-    // `values` over them)
-    browser: { fields[name for [name, held] in shown]: match name { "events" => [], _ => held } },
     node: {
-        ..browser,
+        // (the fields shown, but those the node writes itself)
+        fields[name for [name, held] in shown for keep in match name { "inner" | "values" => [], _ => [name] }]:
+            match name { "events" => [], _ => held },
         inner:  [(plain_node: { content: one }).node for one in (inside_of: { el }).nodes],
         values: match el.element is Void {
             true  => [el.element, (attrs_of: { el, element: el.element }).attrs],

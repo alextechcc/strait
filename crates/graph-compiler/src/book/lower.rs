@@ -1670,6 +1670,7 @@ impl Lower<'_> {
                 copies: lit.copies.clone(),
                 rules: lit.rules.clone(),
                 whole: lit.whole.clone(),
+                whole_at: lit.whole_at,
                 written: Rc::new(written),
                 line: lit.line,
                 // (the statements added, `n: ^n`, write no `id`)

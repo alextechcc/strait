@@ -10393,3 +10393,40 @@ failure, `inspect::a_value_that_holds_itself_and_its_flow`, from the merge: it e
 `UPDATE_ERRORS=1`, five new entries), `targets_compare` (58), `html_attributes`; graph-codegen
 `targets` (133); graph-html (55); graph `all` (309) and `rust` (180); graph-web (158 + 20). Not
 run: the full tiers, the slow tests, the browser suites.
+
+## 2026-12-04 — `fields[…]` beside written fields: nothing was dropped; the order was wrong (branch `fields-drop`; OPEN_QUESTIONS 159)
+
+- **What the 159 build saw** (`examples::slow::state_prints_its_out_file`): with html.graph's
+  `plain_element` writing `fields[name for …]: …` beside `inner:` and `values:`, the viewer's
+  `Changed` in the run's log showed its plain nodes as `{ inner: [], values: [...` only. It was
+  taken for the walk's fields being lost in the event runtime, and `plain_element` was changed
+  to build them in braces of their own and copy them in (`..browser`).
+- **What it was**: no field was lost. The log writes each field of an event cut to 160
+  characters (`LOG_FIELD_MAX`), and the nodes' long `inner`/`values` came first, so the cut hid
+  every other field. A minimal program (a `Div` holding `Form: { inner: Input: { … } }` on a
+  `BrowserPage`) showed the same line; its data (`events.rs`, `data_of`) had every field. The
+  fields were in the wrong order: `field_order` (the order the runtime writes a struct's fields
+  as data, "the order its pieces write them") put a literal's own statements first and the
+  fields a statement about the struct itself gives (`fields[k for …]: v`, `self: X`: met with
+  the braces last, `Ev::lit`, so their pieces come after the literal's) after all of them,
+  wherever it was written. Outside the runtime nothing shows that order, which is why it looked
+  runtime-only.
+- **The fix** (no case for `fields`): a literal keeps where its first statement about the struct
+  itself is written (`Lit::whole_at`, how many of its statements come before it), and
+  `field_order` places the literal's statements written after it after the fields it gives
+  (the pieces after the literal, up to the next literal). `{ z: 0, fields[k for k in ["a", "b"]]:
+  1, c: 2 }` is sent as `{ z: 0, a: 1, b: 1, c: 2 }` (was `{ z: 0, c: 2, a: 1, b: 1 }`).
+  The same order where a copy takes fields as they were (`settled_fields`, the kept program):
+  each is given where the copied struct wrote it, a field a piece gave (the walk's) at that
+  piece rather than after everything, and the literal's statements after its statement about
+  the struct itself after those (graph-html's `kept_agrees` for the todos example caught the
+  kept program writing the node's `inner` first and the program compiled again writing it
+  last).
+  `plain_element` writes `fields[…]` beside `inner` and `values` again, as before ca0b0d1a;
+  `state.out` is unchanged.
+- **Tests**: `sections::events::the_fields_a_walk_writes_are_sent_where_the_walk_is_written`
+  (failed before the fix with the order above; checks too that the kept program and the program
+  compiled again for each event agree); graph-html `kept_agrees::slow` (the copy order). No
+  generated Rust is involved: the order is the event runtime's data. Run: graph-compiler
+  `sections`; graph `all --ignored examples::slow` (1); graph-html in full, with `--ignored`.
+  Not run: the tiers.
