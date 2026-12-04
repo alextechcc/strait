@@ -1,0 +1,94 @@
+# From the WHATWG HTML standard's index, "List of event handler content attributes" (read 2026-12-03):
+# https://html.spec.whatwg.org/multipage/indices.html
+# Written by tools/html_standard.py; html.graph's table is generated from it by
+# `cargo graph html-attributes`.
+# event	elements
+afterprint	body
+auxclick	HTML elements
+beforeinput	HTML elements
+beforematch	HTML elements
+beforeprint	body
+beforeunload	body
+beforetoggle	HTML elements
+blur	HTML elements
+cancel	HTML elements
+canplay	HTML elements
+canplaythrough	HTML elements
+change	HTML elements
+click	HTML elements
+close	HTML elements
+command	HTML elements
+contextlost	HTML elements
+contextmenu	HTML elements
+contextrestored	HTML elements
+copy	HTML elements
+cuechange	HTML elements
+cut	HTML elements
+dblclick	HTML elements
+drag	HTML elements
+dragend	HTML elements
+dragenter	HTML elements
+dragleave	HTML elements
+dragover	HTML elements
+dragstart	HTML elements
+drop	HTML elements
+durationchange	HTML elements
+emptied	HTML elements
+ended	HTML elements
+error	HTML elements
+focus	HTML elements
+formdata	HTML elements
+hashchange	body
+input	HTML elements
+invalid	HTML elements
+keydown	HTML elements
+keypress	HTML elements
+keyup	HTML elements
+languagechange	body
+load	HTML elements
+loadeddata	HTML elements
+loadedmetadata	HTML elements
+loadstart	HTML elements
+message	body
+messageerror	body
+mousedown	HTML elements
+mouseenter	HTML elements
+mouseleave	HTML elements
+mousemove	HTML elements
+mouseout	HTML elements
+mouseover	HTML elements
+mouseup	HTML elements
+offline	body
+online	body
+pagehide	body
+pagereveal	body
+pageshow	body
+pageswap	body
+paste	HTML elements
+pause	HTML elements
+play	HTML elements
+playing	HTML elements
+popstate	body
+progress	HTML elements
+ratechange	HTML elements
+reset	HTML elements
+resize	HTML elements
+rejectionhandled	body
+scroll	HTML elements
+scrollend	HTML elements
+securitypolicyviolation	HTML elements
+seeked	HTML elements
+seeking	HTML elements
+select	HTML elements
+slotchange	HTML elements
+stalled	HTML elements
+storage	body
+submit	HTML elements
+suspend	HTML elements
+timeupdate	HTML elements
+toggle	HTML elements
+unhandledrejection	body
+unload	body
+volumechange	HTML elements
+waiting	HTML elements
+wheel	HTML elements

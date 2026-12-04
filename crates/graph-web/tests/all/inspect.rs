@@ -294,7 +294,7 @@ fn a_running_event_program_now() {
     // (`heating` changed at every step: said once, in `always`)
     assert_eq!(changed(0), ["reading"], "{h:#?}");
     assert_eq!(changed(1), ["target"]);
-    assert_eq!(now["always"], json!(["heating", "view"]));
+    assert_eq!(now["always"], json!(["heating", "inner"]));
     assert_eq!(h[2]["step"], "start");
     // while compiling: the set each field is in, waiting for the events, and the value it
     // starts at (its `Init` arm)
@@ -332,7 +332,7 @@ fn a_running_page_with_inputs_given() {
     assert_eq!(val(&now, "target"), "22f64", "{now:#}");
     // the steps, nearest first read back: the program's (`hall`, `Thermostat`), then the
     // library's, the most general (`EventHandler`) last
-    assert_eq!(steps(&now), ["EventHandler", "Html", "Component", "Thermostat", "hall"], "{now:#}");
+    assert_eq!(steps(&now), ["EventHandler", "Html", "Element", "div", "Thermostat", "hall"], "{now:#}");
     // while compiling: a set of texts a template writes is the texts it is, never a regex
     let t = b.card("hall", 0, &[("time", "compile")]);
     for f in ["html", "display"] {

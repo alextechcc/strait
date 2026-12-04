@@ -227,12 +227,19 @@ impl Ev {
             .collect();
         self.cx.building.push(tpl);
         let m = self.cx.mark();
+        // (a body is worked out for members known only as the program runs: a choice made as
+        // the program runs, as an arm of a `match` decided then is, so that a field asked
+        // again there, of a copy of the value it is a field of, is built from itself
+        // (`field_begin`'s `again`), not worked out again one copy deeper without end: a
+        // handler's `sent`, read from `states[0..1]`)
+        self.residual += 1;
         // (the value's fields are worked out as it is made into the body, so the facts the
         // body learned, `k < xs.len + 1` of a member of a range, hold there too)
         let r = build(self, tpl, ps).and_then(|v| {
             let body = self.materialize(&v, span)?;
             Ok((v, body))
         });
+        self.residual -= 1;
         self.cx.reset(m);
         self.cx.building.pop();
         let (v, body) = r?;

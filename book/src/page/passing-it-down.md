@@ -5,17 +5,17 @@ The [reactive page case study](README.md) continued: the layers of the page, giv
 `profile` is an ordinary value, and is passed down the page like any other:
 
 ```graph
-banner: Component: {
+banner: header: {
     show_user: UserProfile,
     current:   Str,
-    view:      header: { body: ["Signed in as ", show_user: { user_id: current }] },
+    inner:     ["Signed in as ", show_user: { user_id: current }],
 };
 
-comment: Component: {
+comment: li: {
     show_user: UserProfile,
     author:    Str,
     words:     Str,
-    view:      li: { body: [show_user: { user_id: author }, words] },
+    inner:     [show_user: { user_id: author }, words],
 };
 ```
 
@@ -25,16 +25,16 @@ is the component finished, and it stands in the list beside the words of the com
 sidebar is written like the banner.
 
 Nothing a user wrote reaches the page unescaped, and nobody had to see to it: a name and the
-words of a comment are texts in a `body`, and a text is escaped where it is written.
+words of a comment are texts in an `inner`, and a text is escaped where it is written.
 
 The list of comments is as long as the comments Rust gives. It is meant to be a list of
-components in a `body`, `ul: { class: "comments", body: [comment: { show_user, author:
+components in an `inner`, `ul: { class: "comments", inner: [comment: { show_user, author:
 who, words: said } for [who, said] in items] }`, and in the notebook it can be written so.
 For Rust, each comment is written out where it is made and the `ul` holds the finished text:
 a list of components whose length arrives while the program runs has no Rust form yet ([What is not built](../limits/README.md)).
 
 ```graph
-comment_list: Component: {
+comment_list: ul: {
     show_user: UserProfile,
     items:     [[Str, Str]; _],
     each: [
@@ -42,14 +42,15 @@ comment_list: Component: {
         for [who, said] in items
     ],
     written: (join: { parts: each, by: "" }).text,
-    view: ul: { class: "comments", body: { content_type: "text/html", html: written } },
+    class:   "comments",
+    inner:   { content_type: "text/html", html: written },
 };
 ```
 
-`{ content_type: "text/html", html: written }` is what a `body` reads of an `Html`, so the text
-is put in as it is. `{ show_user }` gives `comment` the `show_user` of `comment_list` ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).
+`{ content_type: "text/html", html: written }` is what an `inner` reads of an `Html`, so the
+text is put in as it is: finished HTML, here made by the program itself. `{ show_user }` gives `comment` the `show_user` of `comment_list` ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).
 Inside the braces of `comment: { … }`, `show_user: show_user` would be the field mentioning
 itself.
 
-Every layer is a `Component`, so an `Html`, and its `html` is its view written out.
-Asking for `page.view`, or `page.top`, previews it in the notebook.
+Every layer is an element, so an `Html`, and its `html` is the element written out. Asking
+for `page`, or `page.top`, previews it in the notebook.

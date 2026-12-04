@@ -3,15 +3,16 @@
 //!
 //! ```
 //! me: profile_card: { name: "Ada", unread: 2, online: true };
-//! me.view.title
+//! me.view.heading
 //! (contains: { text: me.view.html, this: "<p class=\"font-bold\">Ada</p>" }).value
 //! ```
 
 include "../../../graph-html/html.graph";
+include "../../../graph-html/htmx.graph";
 
 /// A user's card: their name (escaped where it is written), how many messages are unread,
-/// and whether they are online. Its `view` is a component, so an `Html`: Rust reads it as its
-/// `html`, the card written out.
+/// and whether they are online. Its `view` is a daisyUI `card`, a `div`, so an `Html`: Rust
+/// reads it as its `html`, the card written out.
 profile_card: {
     name:   Str,  // what a user typed: escaped where it is written
     unread: Int32: >= 0,
@@ -19,26 +20,28 @@ profile_card: {
 
     view: {
         ..card,
-        title: "Profile",
-        attrs: { id: "profile" },
-        body: [
-            p: { class: "font-bold", body: name },
-            p: { body: ["Unread: ", { ..badge, color: "primary", body: unread }] },
+        heading: "Profile",
+        id:      "profile",
+        content: [
+            p: { class: "font-bold", inner: name },
+            p: { inner: ["Unread: ", { ..badge, color: "primary", inner: unread }] },
             // a class that arrives while the program runs is an attribute like any other
             span: {
                 class: match online {
                     true  => "badge badge-success",
                     false => "badge badge-ghost",
                 },
-                body: match online { true => "online", false => "away" },
+                inner: match online { true => "online", false => "away" },
             },
         ],
         actions: [{
             ..btn,
             color: "primary",
-            size:  "sm",
-            body:  "Message",
-            attrs: { hx_post: "/message", hx_swap: "none" },
+            scale: "sm",
+            inner: "Message",
+            // (htmx's attributes, at the top level: `htmx.graph` adds them to HTML's)
+            hx_post: "/message",
+            hx_swap: "none",
         }],
     },
 };

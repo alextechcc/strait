@@ -11,26 +11,25 @@ include "../../crates/graph-html/html.graph";
 
 //! ## A search box that waits for quiet
 //!
-//! Each letter typed asks the clock for a `Tick` 300 milliseconds later (a
-//! `TickRequest`), and a new letter replaces the one waiting, so the search goes out once
-//! typing stops, with what was typed last as `event`. The searches go into a topic,
-//! which the page lists.
+//! The box takes the browser's `Input` on itself. Each letter typed asks the clock for a
+//! `Tick` 300 milliseconds later (a `TickRequest`), and a new letter replaces the one
+//! waiting, so the search goes out once typing stops, with what was typed last as `event`.
+//! The searches go into a topic, which the page lists.
 
-Typed:   { id, value: Str };
 Query:   { id, text: Str };
 queries: [Query; _];
 
-SearchBox: EventHandler: Component: {
+SearchBox: EventHandler: input: {
     quiet: 300,
-    send:  match event { t: Typed => Query: { to: queries, text: t.value }, _ => None },
-    view:  input: { oninput: Typed, placeholder: "search" },
+    send: match event {
+        t: Input => Query: { to: queries, text: t.target.value },
+        _        => None,
+    },
+    placeholder: "search",
 };
 search_box: SearchBox: { id };
 
-searched: Component: { view: ul: { body: [
-    li: { body: query.text }
-    for query in queries[0..5]
-] } };
+searched: ul: { inner: [li: { inner: query.text } for query in queries[0..5]] };
 
 //! ## A pointer trail, at most one point each 50 ms
 //!
@@ -49,10 +48,7 @@ follow: EventHandler: {
     send:    match event { m: Moved => Point: { to: trail, x: m.x, y: m.y }, _ => None },
 };
 
-drawn: Component: { view: ul: { body: [
-    li: { body: f"{point.x}, {point.y}" }
-    for point in trail[0..10]
-] } };
+drawn: ul: { inner: [li: { inner: f"{point.x}, {point.y}" } for point in trail[0..10]] };
 
 //! ## Readings in groups of three
 //!
@@ -80,9 +76,9 @@ grouped: EventHandler: {
     },
 };
 
-listed: Component: { view: ul: { body: [
-    li: { body: f"{group.low} to {group.high}, {group.total} in all" }
+listed: ul: { inner: [
+    li: { inner: f"{group.low} to {group.high}, {group.total} in all" }
     for group in groups[0..5]
-] } };
+] };
 
-page: BrowserPage: { id, view: div: { body: [search_box, searched, drawn, listed] } };
+page: BrowserPage: { id, inner: [search_box, searched, drawn, listed] };

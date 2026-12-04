@@ -38,10 +38,10 @@ fn counters() -> String {
     format!(
         r#"include "{}";
 Inc: {{ id }};
-Counter: EventHandler: Component: {{ events: [Inc; _], count: events.len, view: button: {{ onclick: Inc, body: f"{{count}}" }} }};
+Counter: EventHandler: button: {{ events: [Inc; _], count: events.len, inner: f"{{count}}" }};
 apples: Counter: {{ id }};
 pears:  Counter: {{ id }};
-page: BrowserPage: {{ id, view: div: {{ body: [apples, pears] }} }};
+page: BrowserPage: {{ id, inner: div: {{ inner: [apples, pears] }} }};
 "#,
         html.display()
     )

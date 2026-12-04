@@ -64,11 +64,17 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   the evaluator, the generator and every program. Built on branch `handler-names`
   (DESIGN_EVENTS 10.3, "Built"): `event: Init | receive` in the library, `states[0]` is
   `state`, a `Recurrence` keeps `history`; programs' own `state` fields are `status`.
-- [ ] **Components are the element they narrow** (133): no `view`, no `Component` set;
+- [~] **Components are the element they narrow** (133): no `view`, no `Component` set;
   `inner` for what is inside (not `body`/`children`); well-known HTML attributes at the top
-  level, typed by a table generated from the standard (MDN browser-compat-data, WHATWG,
-  webref); unknown ones in `x_attrs`; `htmx.graph` adds its own; bold and italic are
-  elements; the diff matches by HTML `id`. About 254 `view:` and 324 `body:` lines move.
+  level, typed by a table generated from the standard; unknown ones in `x_attrs`;
+  `htmx.graph` adds its own; bold and italic are elements; no `on…` fields. Built on branch
+  `components` (OPEN_QUESTIONS 133, "Settled while building"; DESIGN_EVENTS 10): the table
+  generated from the WHATWG index (`cargo graph html-attributes`, checked by a test) and typed
+  by rules per element; an event with no `to` goes to the nearest value around where it was
+  made that takes it (the browser's and the program's alike), else out to Rust; row keys are
+  `key` (page data), not HTML's `id` while `id` is the language's; the host, `graph-patch.js`,
+  the generator, the programs, notebooks, the book and the tests moved. Left: TODO,
+  "Components (133): what is left".
 - [ ] **Identity is the path; no `id`** (136, A and B recommended, C open): kinds narrow
   `Event`/`Kind`; a place used only to make others takes no events; rows at their place;
   moved rows by HTML `id`; `to` stays.

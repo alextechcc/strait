@@ -37,14 +37,24 @@ fn show(app: &mut App, expr: &str) -> String {
     app.show(expr).unwrap_or_else(|e| panic!("{expr}: {e}"))
 }
 
+/// A browser's event (`html.graph`'s `Click`, `Input`, `Submit`, …) as the host hands it in:
+/// to the element `to`, with what was typed.
+fn browser(kind: &str, to: &str, typed: &str) -> String {
+    format!("{kind}: {{ to: {to}, target: {{ value: {typed:?}, checked: false }}, time_ms: 0 }}")
+}
+
 #[test]
 fn events_1_inputs_and_topics() {
     let (mut a, first) = start("examples/events/01_inputs.graph");
     assert!(first.iter().any(|s| s.contains("apples: 0")), "{first:?}");
-    handle(&mut a, "OnClick: { to: apples }");
-    handle(&mut a, "OnClick: { to: apples }");
+    handle(&mut a, &browser("Click", "apples", ""));
+    handle(&mut a, &browser("Click", "apples", ""));
     handle(&mut a, "Increment: { to: apples }");
-    assert_eq!(show(&mut a, "[apples.count, pears.count]"), "[3, 0]");
+    // the button for the apples sends them an `Increment` for its click
+    handle(&mut a, &browser("Click", "more_apples", ""));
+    assert_eq!(show(&mut a, "apples.count"), "4");
+    handle(&mut a, "Increment: { to: apples }");
+    assert_eq!(show(&mut a, "[apples.count, pears.count]"), "[5, 0]");
     handle(&mut a, "Notice: { to: notices, text: \"hello\" }");
     handle(&mut a, "Notice: { to: notices, text: \"bye\" }");
     // newest first
@@ -54,13 +64,13 @@ fn events_1_inputs_and_topics() {
 #[test]
 fn events_2_sending_with_send() {
     let (mut a, _) = start("examples/events/02_on.graph");
-    handle(&mut a, "Pressed: { to: bonus }");
-    handle(&mut a, "Pressed: { to: bonus }");
+    handle(&mut a, &browser("Click", "bonus", ""));
+    handle(&mut a, &browser("Click", "bonus", ""));
     assert_eq!(show(&mut a, "score.points"), "2");
-    // the echo steps over the bonus's events: each press rang the bell too
+    // the echo steps over the bonus's events: each click gave the bell a ding too
     assert_eq!(show(&mut a, "bell.dings"), "2");
     // the bell sends itself one `Ding`, which sends nothing
-    handle(&mut a, "Pressed: { to: bell }");
+    handle(&mut a, &browser("Click", "bell", ""));
     assert_eq!(show(&mut a, "bell.dings"), "3");
     assert_eq!(show(&mut a, "bonus.sent.len"), "2");
     // the desk sends each order to the kitchen and each complaint to the manager
@@ -68,6 +78,14 @@ fn events_2_sending_with_send() {
     handle(&mut a, "Complaint: { to: inbox, text: \"cold\" }");
     handle(&mut a, "Order: { to: inbox, dish: \"tea\" }");
     assert_eq!(show(&mut a, "[kitchen.events.len, manager.events.len]"), "[2, 1]");
+    // the order buttons send into the topic too
+    handle(&mut a, &browser("Click", "orders.soup", ""));
+    assert_eq!(show(&mut a, "kitchen.events.len"), "3");
+    // an event with no `to` goes to the nearest thing around its sender that takes it
+    handle(&mut a, &browser("Click", "panel.up", ""));
+    handle(&mut a, &browser("Click", "panel.up", ""));
+    handle(&mut a, &browser("Click", "panel.down", ""));
+    assert_eq!(show(&mut a, "panel.level"), "1");
 }
 
 #[test]
@@ -96,17 +114,17 @@ fn events_3_a_series_a_door_and_a_smoothed_reading() {
 fn events_5_a_file_read_and_a_timer() {
     let (mut a, first) = start("examples/events/05_outside.graph");
     assert_eq!(not_page(&first), vec!["StopTimer: { to: clock }"]);
-    let out = a.handle("Load: { to: viewer, value: \"a.txt\" }").unwrap();
+    let out = a.handle(&browser("Submit", "viewer", "a.txt")).unwrap();
     let read: Vec<&Sent> = out.iter().filter(|s| s.kind() == "Read").collect();
     assert_eq!(read.len(), 1, "{out:?}");
     assert_eq!(show(&mut a, "viewer.shown"), r#""loading a.txt""#);
     a.reply(read[0], "ReadCompleted: { request, contents: \"hello\" }").unwrap();
     assert_eq!(show(&mut a, "viewer.shown"), r#""a.txt has 5 characters""#);
     // the timer runs while the garage is open, and counts the ticks that come back to it
-    assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
+    assert_eq!(handle(&mut a, &browser("Click", "garage", "")), vec!["StartTimer: { to: clock, every_ms: 1000 }"]);
     handle(&mut a, "Tick: { to: timer }");
     handle(&mut a, "Tick: { to: timer }");
-    assert_eq!(handle(&mut a, "Push: { to: garage }"), vec!["StopTimer: { to: clock }"]);
+    assert_eq!(handle(&mut a, &browser("Click", "garage", "")), vec!["StopTimer: { to: clock }"]);
     assert_eq!(show(&mut a, "timer.seconds"), "2");
 }
 
@@ -114,12 +132,12 @@ fn events_5_a_file_read_and_a_timer() {
 fn events_4_watching_values() {
     let (mut a, _) = start("examples/events/04_watching.graph");
     for _ in 0..3 {
-        handle(&mut a, "Warmer: { to: room }");
+        handle(&mut a, &browser("Click", "room.warmer", ""));
     }
     // 23°: too hot once
     assert_eq!(show(&mut a, "[room.temperature, alarm.events.len]"), "[23, 1]");
-    handle(&mut a, "Cooler: { to: room }");
-    handle(&mut a, "Warmer: { to: room }");
+    handle(&mut a, &browser("Click", "room.cooler", ""));
+    handle(&mut a, &browser("Click", "room.warmer", ""));
     assert_eq!(show(&mut a, "alarm.events.len"), "2");
     // every change the watcher heard, the first look with nothing before it
     assert_eq!(
@@ -131,23 +149,24 @@ fn events_4_watching_values() {
 #[test]
 fn events_6_a_form_of_three_boxes() {
     let (mut a, _) = start("examples/events/06_rows.graph");
-    handle(&mut a, "Typed: { to: name, value: \"Ann\" }");
-    handle(&mut a, "Typed: { to: email, value: \"ann@example.org\" }");
-    handle(&mut a, "Typed: { to: city, value: \"Oslo\" }");
-    assert_eq!(show(&mut a, "contact.view.html"), r#""<p>Ann &lt;ann@example.org&gt; lives in Oslo</p>""#);
+    handle(&mut a, &browser("Input", "name", "Ann"));
+    handle(&mut a, &browser("Input", "email", "ann@example.org"));
+    handle(&mut a, &browser("Input", "city", "Oslo"));
+    assert_eq!(show(&mut a, "contact.html"), r#""<p>Ann &lt;ann@example.org&gt; lives in Oslo</p>""#);
 }
 
 #[test]
 fn events_6_rows_of_their_own() {
     let (mut a, _) = start("examples/events/06_rows.graph");
-    handle(&mut a, "Add: { to: todos, value: \"milk\" }");
-    handle(&mut a, "Add: { to: todos, value: \"eggs\" }");
+    handle(&mut a, &browser("Submit", "todos", "milk"));
+    handle(&mut a, &browser("Submit", "todos", "eggs"));
     let keys = show(&mut a, "todos.rows.keys");
     let first: String = keys.trim_matches(['[', ']']).split(',').next().unwrap().trim().to_string();
-    handle(&mut a, &format!("Toggle: {{ to: todos.rows.at[{first}] }}"));
+    // the row's box and its button each take their own clicks; the row reads them
+    handle(&mut a, &browser("Click", &format!("todos.rows.at[{first}].box"), ""));
     assert_eq!(show(&mut a, "todos.left"), "1");
-    handle(&mut a, &format!("Delete: {{ to: todos.rows.at[{first}] }}"));
-    assert_eq!(show(&mut a, "[r.title for r in todos.kept.values]"), r#"["eggs"]"#);
+    handle(&mut a, &browser("Click", &format!("todos.rows.at[{first}].remove"), ""));
+    assert_eq!(show(&mut a, "[r.words for r in todos.kept.values]"), r#"["eggs"]"#);
 }
 
 #[test]
@@ -163,6 +182,9 @@ fn events_7_a_thermostat_sends_its_alarms_to_the_log() {
     assert_eq!(handle(&mut a, "Reading: { to: hall, celsius: 25f64 }"), vec!["Alarm: { to: log, text: \"normal\", celsius: 25f64 }"]);
     // the same alarms, newest first, in the topic the page lists
     assert_eq!(show(&mut a, "[alarm.text for alarm in alarms]"), r#"["normal", "too hot", "normal"]"#);
+    // the buttons send the thermostat around them what they say, with no `to`
+    handle(&mut a, &browser("Click", "hall.want_18", ""));
+    assert_eq!(show(&mut a, "hall.target"), "18f64");
 }
 
 #[test]
@@ -171,7 +193,7 @@ fn events_8_rates_a_search_that_waits_a_trail_and_groups() {
     // the search box: a `TickRequest` per letter, the clock's `Tick` sends the newest text once
     let mut after = None;
     for t in ["a", "ap"] {
-        let out = a.handle_into("search_box", &format!("Typed: {{ value: {t:?} }}")).unwrap();
+        let out = a.handle_into("search_box", &format!("Input: {{ target: {{ value: {t:?}, checked: false }}, time_ms: 0 }}")).unwrap();
         assert_eq!(not_page(&texts(&out)), vec!["TickRequest: { to: clock, ms: 300 }"]);
         after = out.into_iter().find(|s| s.kind() == "TickRequest");
     }

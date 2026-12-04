@@ -141,11 +141,11 @@ fn closed_on_a_component() {
     let html = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph-html/html.graph");
     let badge = format!(
         "include {html:?};\n\
-         Badge: (Closed: {{ fields: Component: {{ label: Str, view: span: {{ class: \"badge\", body: label }} }} }}).value;\n"
+         Badge: (Closed: {{ fields: span: {{ label: Str, class: \"badge\", inner: label }} }}).value;\n"
     );
     shows(&format!("{badge}b: (Badge: {{ label: \"new\" }}).html;"), "b", "\"<span class=\\\"badge\\\">new</span>\"");
     shows(
-        &format!("{badge}b: (div: {{ body: [Badge: {{ label: \"a\" }}] }}).html;"),
+        &format!("{badge}b: (div: {{ inner: [Badge: {{ label: \"a\" }}] }}).html;"),
         "b",
         "\"<div><span class=\\\"badge\\\">a</span></div>\"",
     );

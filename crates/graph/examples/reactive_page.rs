@@ -31,7 +31,7 @@ fn parts(p: &Page) -> [(&'static str, String); 4] {
         ("top", p.top().to_string()),
         ("side", p.side().to_string()),
         ("talk", p.talk().to_string()),
-        ("view", p.view().to_string()),
+        ("shown", p.shown().to_string()),
     ]
 }
 
@@ -65,7 +65,7 @@ pub fn run() -> String {
         ]),
         selected: "u1".into(),
     });
-    writeln!(out, "the page:\n{}\n", page.view()).unwrap();
+    writeln!(out, "the page:\n{}\n", page.shown()).unwrap();
     let mut before = parts(&page);
 
     // Cy wrote no comment: renaming Cy changes nothing that is shown
@@ -93,7 +93,7 @@ pub fn run() -> String {
     writeln!(out, "  header, read back by graph-html: {}", graph_html::patch::Rendered(&header)).unwrap();
     let changes = graph_html::patch::diff(&header_before, &header);
     writeln!(out, "  header, what changes in a browser: {}", graph_html::patch::CommandsJson(&changes)).unwrap();
-    writeln!(out, "\nthe page:\n{}", page.view()).unwrap();
+    writeln!(out, "\nthe page:\n{}", page.shown()).unwrap();
     out
 }
 

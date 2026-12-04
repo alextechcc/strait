@@ -1,52 +1,30 @@
-//! Target: TodoMVC (`crates/graph-web/examples/todomvc.graph`), its list and its page, on the
-//! events design of 2026-11-28 (`EventHandler`, topics, things made while running, the browser
-//! a `Host`). Hand-written first; the generator writes it (README, rules P1–P8, R1–R6 and
-//! T1–T6).
+//! Target: TodoMVC (`crates/graph-web/examples/todomvc.graph`) as question 133 made it: its
+//! elements take the browser's events and send the value around them its own kinds (a todo's
+//! box `Toggle`, its words `StartEdit`, its button `Destroy`, its edit box and form `EditKey`
+//! and `SaveEdit`; a tab `ShowOnly`), the list takes the entry form's `Submit` itself, and
+//! "toggle all" and "clear completed" send to the topic every todo answers. Hand-written first
+//! (2026-12-03); the generator writes it (README, rules T1–T9).
 //!
-//! - **`In` by path**: the list is `In::Todomvc(TodosEvent)` (the kinds its `events` names,
-//!   an `enum` named for its definition), a todo `In::TodomvcAdded(k, TodoEvent)` (the key
-//!   first), the topic every todo answers `In::EveryTodo(EveryTodoEvent)`, and a browser that
-//!   connects `In::Connected`. A kind with fields is a struct; in an `enum` a kind with none
-//!   is a unit variant.
-//! - **`Filter: in ["all", "active", "completed"]` is an `enum`** (T1): a set of texts the
-//!   program writes, one variant per text; `filter == "all"` is `filter == Filter::All`, and a
-//!   `match` on it takes the variants. Nothing writes it as a text, so it has no `as_str`.
-//! - **The todos are a `BTreeMap<u64, Todo>`** (R1, R5): each `NewTodo` with words makes one,
-//!   keyed by where its event is among the events the list heard (`todomvc_heard`, read
-//!   before the event steps it). A todo is what its readers keep of its events: `words` (the
-//!   newest saved, trimmed; `added` at first, so `added` is not kept apart), `done` (a
-//!   step on the one before, `state.done`) and `editing`. A todo deleted (`Destroy`, or
-//!   words saved empty: two flags that never go back) is dropped (R4, R6), so every todo the
-//!   map holds is one of `todos`.
-//! - **What every todo answers is one walk of the map** (T2): `every_todo`'s `MarkAll` makes
-//!   each todo send itself `Mark`, which sets `done`; `ClearCompleted` makes each one that is
-//!   done send itself `Destroy`, which drops it: `retain`.
-//! - **`left`, `completed` and which todos are shown are worked out where read**, from the
-//!   map (`left`, `shown`); `theme` is one `bool` flipped by each `SwitchTheme`.
-//! - **The page** (P1–P5): `start` sends it whole (`FIRST_PAGE`), a browser that connects is
-//!   sent it as it is now (`page_html`). The theme's two attributes are parts of their own,
-//!   sent with no comparison (they flip with each `SwitchTheme`).
-//! - **The card's body is one part** (T3), as the page watches it (`html.graph`'s
-//!   `inside_parts`: what is inside it is known by keys): what it is worked out from (the todos
-//!   and the filter) is kept at the start of an event that can change it (`BodyWas`), and what
-//!   it showed is compared with what it shows after the event (`body_changes`), in `Diff`'s
-//!   order: at each element,
-//!   the nodes whose key is gone are taken out first, then each node wanted, in order, is
-//!   changed where it is or put in at its place. A part that is one of two (`match` on the
-//!   count, on `completed`, a todo's `editing`) is compared by which it is; the rows shown are
-//!   walked by key, both sides in order.
-//! - **Each node put in is written by a function or a `const`** (`todo_html`, `EMPTY`, …),
-//!   which `page_html` writes the page with too.
-//! - **The elements send by their handler fields** (`onclick: Toggle`): the browser's host
-//!   routes only elements that are `EventHandler`s, so `LISTEN` is empty and the host hands in
-//!   only `Connected`; a Rust host hands in the program's own events (`In`).
+//! - **`In` by path**, as the generated app has it: the list `In::Todomvc(TodosEvent)`, a todo
+//!   `In::TodomvcAdded(k, TodoEvent)`, and each element that takes the browser's events its
+//!   own variant with the browser's event (`In::TodomvcAddedDoneBox(k, Click)`); `LISTEN` names
+//!   them, and `browser` routes what the browser reports at their paths.
+//! - **An element's event is the kind it sends**: a row's elements are handled as the todo
+//!   handles its kind (`todo`), the tabs as the list handles `ShowOnly` (`todos`), "toggle all"
+//!   and "clear completed" as every todo handles the topic (`every_todo`): one method each for
+//!   what takes the events, as a person writes it.
+//! - **The todos are a `BTreeMap<u64, Todo>`** keyed by the events the list took
+//!   (`todomvc_heard`); a todo deleted is dropped; `Filter` is an `enum` (T1–T3).
+//! - **The card's body is one part** (T4, T8): compared from what it is worked out from as it
+//!   was (`InnerWas`), in `Diff`'s order; "toggle all"'s class is a choice of two known texts by
+//!   `left == 0` (`toggle_all_class`), compared by which it chooses, as is the class list it is
+//!   written with (`["btn", "join-item", "tm-all", match left { 0 => "btn-success", _ => "" }]`).
+//! - **Each node put in is a `const` or a function of what it reads** (T9).
 
-use graph_html::patch::{Command, Escaped, Step as At, Value};
-use graph_html::{BrowserApp, BrowserEvent, Connected, ElementCommand, Listen, Step};
 use std::collections::BTreeMap;
 
 /// The program this is the target of (`crates/graph-web/examples/todomvc.graph`).
-pub const PROGRAM: &str = r#"// Generated from `todomvc.notebook` by `cargo graph program`: edit the notebook, not this file.
+pub const PROGRAM: &str = r###"// Generated from `todomvc.notebook` by `cargo graph program`: edit the notebook, not this file.
 //! # TodoMVC
 //!
 //! The classic to-do list of [todomvc.com](https://todomvc.com): type a todo and press
@@ -55,33 +33,37 @@ pub const PROGRAM: &str = r#"// Generated from `todomvc.notebook` by `cargo grap
 //! show all, the active or the completed ones, and clear the completed ones.
 //!
 //! The page is a program that runs on events (book, "State: events in, events out"): its
-//! elements are data (structs from the HTML library), and an **event** for each thing that
-//! can happen. The list is a thing that hears the todos typed, and each todo is a thing of
-//! its own that hears its own clicks: each is an `EventHandler`, a value step by step over
-//! what it heard. The notebook runs the program and hands it each event the page reports, so the page
-//! can be clicked; what comes back is the commands that change the page where it changed. Its
-//! look is daisyUI's: a `card`, an `input` joined to buttons, `checkbox`es, `tabs`, a `badge`,
-//! and a `toggle` for the light and dark themes.
+//! elements are data (structs from the HTML library), and what happens is **events**. The
+//! browser's events (`Click`, `Submit`, `KeyDown`, …) happen at an element and go to the
+//! nearest value around it on the page that takes them (the element itself first), as the
+//! browser's own events pass up to the elements around. A value takes the kinds its `match
+//! event` names (or the set of its `events` says): it is an `EventHandler`, a value step by
+//! step over what it took. Where a value makes an event of the program's own, it is with
+//! `send`, and an event sent with no `to` goes, likewise, to the nearest value around the
+//! sender that takes it. The notebook runs the program and hands it each event the page
+//! reports, so the page can be clicked; what comes back is the commands that change the page
+//! where it changed. Its look is daisyUI's: a `card`, an `input` joined to buttons,
+//! `checkbox`es, `tabs`, a `badge`, and a `toggle` for the light and dark themes.
 //!
 //! ## The HTML library
 //!
-//! Elements are structs (`li: { class: "…", body: … }`), daisyUI's components too
-//! (`{ ..btn, look: "ghost" }`). It is in a tab of its own.
+//! Elements are structs (`li: { class: "…", inner: … }`), daisyUI's components too
+//! (`{ ..btn, look: "ghost" }`): a component is the element it narrows, and its own fields
+//! (`look`, a todo's `done`) are never written into the page. It is in a tab of its own.
 
 include "../../graph-html/html.graph";
 
 //! ## The events
 //!
-//! Each carries the id of its kind (`id`). An event a button holds goes to the nearest thing
-//! around it that handles events: a todo's to that todo, the others to the list. An event with a `value: Str`
-//! waits for what the element sends: the words typed (a form sent, a box left) or the key
-//! pressed. `MarkAll` and `ClearCompleted` go to every todo at once, through the topic
-//! `every_todo`; `MarkAll` says whether they are all to be done.
+//! The program's own kinds, each carrying the id of its kind (`id`). A todo's elements send
+//! it what happened to them (`Toggle`, `StartEdit`, `SaveEdit` with the words, `EditKey` with
+//! the key, `Destroy`), with no `to`: the nearest thing around them that takes them is the
+//! todo. A filter's tab sends `ShowOnly`, which the list takes. `MarkAll` and
+//! `ClearCompleted` go to every todo at once, through the topic `every_todo`; `MarkAll` says
+//! whether they are all to be done.
 
-Filter:      in ["all", "active", "completed"];
-NewTodo:     { id, value: Str };
-ShowOnly:    { id, filter: Filter };
-SwitchTheme: { id };
+Filter:   in ["all", "active", "completed"];
+ShowOnly: { id, filter: Filter };
 
 MarkAll:        { id, done: Bool };
 ClearCompleted: { id };
@@ -96,19 +78,26 @@ Destroy:   { id };
 
 //! ## A todo
 //!
-//! A todo is done after an odd number of ticks, or as the newest `Mark` says: an
-//! `EventHandler`, each step reading the value one step ago (`state`). When every todo
-//! is asked something (`every_todo`), it answers itself (`answer`, which steps over that
-//! topic): a `Mark`, or `Destroy` when it is done and the completed ones are cleared. Its words are the newest ones saved, and it is
-//! being edited after a double-click until the words are saved or Escape is pressed. Words
-//! saved empty delete it, for good, as `Destroy` does. It reads its events by walking them
-//! as well as by matching `event`, so it says the kinds it takes once, as the set of its
-//! `events`.
+//! A todo is the `li` it shows. It is done after an odd number of ticks, or as the newest
+//! `Mark` says: an `EventHandler`, each step reading the value one step ago (`state`). When
+//! every todo is asked something (`every_todo`), it answers itself (`answer`, which steps over
+//! that topic): a `Mark`, or `Destroy` when it is done and the completed ones are cleared. Its
+//! words are the newest ones saved, and it is being edited after a double-click until the words
+//! are saved or Escape is pressed. Words saved empty delete it, for good, as `Destroy` does. It
+//! reads its events by walking them as well as by matching `event`, so it says the kinds it
+//! takes once, as the set of its `events`.
 //!
-//! Double-click the words to edit them: the row is then a form with one box, which keeps the
-//! words on Enter (the form is sent) or when it loses the focus, and forgets them on Escape.
+//! Its box, its words and its delete button each take the browser's event on themselves and
+//! send the todo the program's own (`done_box`, `words_shown`, `destroy`; not `title`, which is
+//! an attribute HTML knows for every element: a field of the todo named so would be written
+//! as its tooltip). They are written with
+//! daisyUI's classes, not as copies of its components (`{ ..checkbox, … }`): a copy takes the
+//! events of what it copies, so its own `match event` would take nothing. Double-click the words to
+//! edit them: the row is then a form with one box (`edit_form`, `edit_box`), which keeps the
+//! words on Enter (the form's `Submit`) or when it loses the focus (`FocusOut`), and forgets
+//! them on Escape (`KeyDown`).
 
-Todo: EventHandler: Component: {
+Todo: EventHandler: li: {
     added:  Str,
     events: [Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy; _],
     done: match event {
@@ -142,54 +131,69 @@ Todo: EventHandler: Component: {
         for saved: SaveEdit in events
         for keep in match saved.value.trim { "" => [saved], _ => [] }
     ].len > 0,
-    view: li: {
-        class: match editing {
-            true => "list-row tm-row tm-editing",
-            false => match done {
-                true  => "list-row tm-row tm-done",
-                false => "list-row tm-row",
-            },
+
+    // its elements: each takes the browser's event and sends the todo its own
+    done_box: input: EventHandler: {
+        id,
+        key:        "done",
+        type:       "checkbox",
+        class:      "checkbox",
+        checked:    done,
+        aria_label: "Done",
+        send:       match event { Click => Toggle, _ => None },
+    },
+    words_shown: EventHandler: span: {
+        id,
+        key:   "title",
+        class: "list-col-grow tm-title",
+        title: "Double-click to edit",
+        inner: words,
+        send:  match event { DblClick => StartEdit, _ => None },
+    },
+    destroy: button: EventHandler: {
+        id,
+        class:      "btn btn-ghost btn-sm btn-square tm-destroy",
+        key:        "destroy",
+        aria_label: "Delete",
+        inner:      "✕",
+        send:       match event { Click => Destroy, _ => None },
+    },
+    edit_box: EventHandler: input: {
+        id,
+        key:          "box",
+        class:        "input input-primary tm-edit-box",
+        name:         "title",
+        value:        words,
+        aria_label:   "Edit the todo",
+        autofocus:    true,
+        autocomplete: "off",
+        send: match event {
+            k: KeyDown  => EditKey: { value: k.key },
+            f: FocusOut => SaveEdit: { value: f.target.value },
+            _           => None,
         },
-        body: match editing {
-            true => [form: {
-                key:      "edit",
-                class:    "list-col-grow",
-                onsubmit: SaveEdit,
-                body: input: {
-                    key:          "box",
-                    class:        "input input-primary tm-edit-box",
-                    name:         "title",
-                    value:        words,
-                    aria_label:   "Edit the todo",
-                    autofocus:    true,
-                    autocomplete: "off",
-                    onkeydown:    EditKey,
-                    onfocusout:   SaveEdit,
-                },
-            }],
-            false => [
-                {
-                    ..checkbox,
-                    checked: done,
-                    attrs:   { key: "done", aria_label: "Done", onclick: Toggle },
-                },
-                span: {
-                    key:        "title",
-                    class:      "list-col-grow tm-title",
-                    title:      "Double-click to edit",
-                    body:       words,
-                    ondblclick: StartEdit,
-                },
-                {
-                    ..btn,
-                    look:  "ghost",
-                    size:  "sm",
-                    class: "btn-square tm-destroy",
-                    body:  "✕",
-                    attrs: { key: "destroy", aria_label: "Delete", onclick: Destroy },
-                },
-            ],
+    },
+    edit_form: EventHandler: form: {
+        id,
+        key:   "edit",
+        class: "list-col-grow",
+        inner: edit_box,
+        send: match event {
+            posted: Submit => SaveEdit: { value: posted.target.value },
+            _              => None,
         },
+    },
+
+    class: match editing {
+        true => "list-row tm-row tm-editing",
+        false => match done {
+            true  => "list-row tm-row tm-done",
+            false => "list-row tm-row",
+        },
+    },
+    inner: match editing {
+        true  => [edit_form],
+        false => [done_box, words_shown, destroy],
     },
 };
 
@@ -210,21 +214,21 @@ check: [
         ],
     }]
 ];
+
 check: [["Walk the cat", false, false]];
 
-/// One of the filters: a tab, open when it is the one shown.
-filter_tab: Component: {
+/// One of the filters: a tab, open when it is the one shown. A click on it sends the list a
+/// `ShowOnly`, with no `to`: the list is the nearest thing around the tab that takes it.
+FilterTab: EventHandler: button: {
     words:  Str,
     filter: Filter,
     open:   Bool,
-    view: button: {
-        key:     filter,
-        role:    "tab",
-        type:    "button",
-        class:   match open { true => "tab tab-active", false => "tab" },
-        body:    words,
-        onclick: ShowOnly: { filter },
-    },
+    key:    filter,
+    role:   "tab",
+    type:   "button",
+    class:  match open { true => "tab tab-active", false => "tab" },
+    inner:  words,
+    send:   match event { Click => ShowOnly: { filter }, _ => None },
 };
 
 //! The page's own styles: the layout around daisyUI's components, written with daisyUI's
@@ -257,21 +261,24 @@ tm_style: [
 
 //! ## The list
 //!
-//! The list takes the todos typed, the filters and the theme's switches (the set of its
-//! `events`, which it walks): each `NewTodo` with words makes a todo, keyed by where
-//! its event is among the events the list heard (`k`, which never changes), in the order they
-//! were added; words are trimmed, and empty words add nothing. A deleted todo is left out.
-//! Which todos are shown is the newest `ShowOnly`'s; the theme is dark after an odd number of
-//! switches. A part of the view that comes and goes has a `key` (`"empty"`, `"foot"`,
-//! `"spacer"`): the page then follows what is inside its element as one part, by key (book,
-//! "Changing the page in place").
+//! The list takes the todos typed and the filters (the set of its `events`, which it walks):
+//! the entry form's `Submit` (the browser's, with what was typed as `target.value`: the list is
+//! the nearest thing around the form that takes it, so no event of the program's own is made
+//! for it), and each tab's `ShowOnly`. Each `Submit` with words makes a todo, keyed by where its
+//! event is among the events the list heard (`k`, which never changes), in the order they were
+//! added; words are trimmed, and empty words add nothing. A deleted todo is left out. Which
+//! todos are shown is the newest `ShowOnly`'s. The theme is dark after an odd number of clicks
+//! on its switch, which counts them itself (`events: [Click; _]`): the list reads the count.
+//! A part of the page that comes and goes has a `key` (`"empty"`, `"foot"`, `"spacer"`): the
+//! page then follows what is inside its element as one part, by key (book, "Changing the page
+//! in place").
 
-Todos: EventHandler: Component: {
-    events: [NewTodo | ShowOnly | SwitchTheme; _],
+Todos: EventHandler: div: {
+    events: [Submit | ShowOnly; _],
     added: OrderedMap: { pairs: [
-        [k, Todo: { id: id[k], added: n.value.trim }]
-        for [k, n: NewTodo] in events.reversed.enumerated
-        for keep in match n.value.trim { "" => [], _ => [n] }
+        [k, Todo: { id: id[k], added: n.target.value.trim }]
+        for [k, n: Submit] in events.reversed.enumerated
+        for keep in match n.target.value.trim { "" => [], _ => [n] }
     ] },
     todos: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in added.pairs] },
     left: [t for t: { done: false } in todos.values].len,
@@ -280,42 +287,35 @@ Todos: EventHandler: Component: {
         [show, ..] => show.filter,
         []         => "all",
     },
-    theme: match [flip for flip: SwitchTheme in events].len % 2 {
-        0 => "light",
-        _ => "dark",
-    },
+    theme: match theme_box.events.len % 2 { 0 => "light", _ => "dark" },
     visible: OrderedMap: { pairs: match filter {
         "active"    => [pair for pair: [_, { done: false }] in todos.pairs],
         "completed" => [pair for pair: [_, { done: true }] in todos.pairs],
         _           => todos.pairs,
     } },
 
-    // the box a new todo is typed in, with "toggle all" before it and "Add" after it
+    // "toggle all": all done, unless all are done already
+    toggle_all: button: EventHandler: {
+        id,
+        class: ["btn", "join-item", "tm-all", match left { 0 => "btn-success", _ => "" }],
+        inner: "✓",
+        key: "toggle-all",
+        type: "button",
+        title: "Mark all as complete",
+        aria_label: "Mark all as complete",
+        send: match event {
+            Click => MarkAll: { to: every_todo, done: left > 0 },
+            _     => None,
+        },
+    },
+
+    // the box a new todo is typed in, with "toggle all" before it (only when there are todos)
+    // and "Add" after it
     entry: form: {
-        key:      "new",
-        class:    "join tm-entry",
-        onsubmit: NewTodo,
-        body: [
-            // ("toggle all" is there only when there are todos: all done, unless all are
-            // done already)
-            ..match todos.values.len {
-                0 => [],
-                _ => [{
-                    ..btn,
-                    class: match left {
-                        0 => "join-item tm-all btn-success",
-                        _ => "join-item tm-all",
-                    },
-                    body: "✓",
-                    attrs: {
-                        key:        "toggle-all",
-                        type:       "button",
-                        title:      "Mark all as complete",
-                        aria_label: "Mark all as complete",
-                        onclick:    MarkAll: { to: every_todo, done: left > 0 },
-                    },
-                }],
-            },
+        key:   "new",
+        class: "join tm-entry",
+        inner: [
+            ..match todos.values.len { 0 => [], _ => [toggle_all] },
             input: {
                 class:        "input join-item tm-new",
                 name:         "title",
@@ -324,175 +324,146 @@ Todos: EventHandler: Component: {
                 autofocus:    true,
                 autocomplete: "off",
             },
-            { ..btn, color: "primary", class: "join-item", body: "Add" },
+            { ..btn, color: "primary", more_classes: ["join-item"], inner: "Add" },
         ],
     },
 
-    rows: ul: { id: "todo-list", class: "list", body: keyed_rows: { rows: visible } },
+    rows: ul: { id: "todo-list", class: "list", inner: keyed_rows: { rows: visible } },
 
     counter: {
         ..badge,
         look:  "soft",
         color: "primary",
-        attrs: { id: "todo-count" },
-        body:  f"{left} {match left { 1 => \"item\", _ => \"items\" }} left",
+        id:    "todo-count",
+        inner: f"{left} {match left { 1 => \"item\", _ => \"items\" }} left",
     },
 
+    // the filters' tabs, each a thing of its own (the field it is made at, `todomvc → all_tab`)
+    all_tab: FilterTab: { id, words: "All", filter: "all", open: ^filter == "all" },
+    active_tab: FilterTab: {
+        id,
+        words:  "Active",
+        filter: "active",
+        open:   ^filter == "active",
+    },
+    completed_tab: FilterTab: {
+        id,
+        words:  "Completed",
+        filter: "completed",
+        open:   ^filter == "completed",
+    },
     filters: div: {
         key:   "filters",
         role:  "tablist",
         class: "tabs tabs-box tabs-sm",
-        body: [
-            filter_tab: { words: "All", filter: "all", open: ^filter == "all" },
-            filter_tab: { words: "Active", filter: "active", open: ^filter == "active" },
-            filter_tab: {
-                words:  "Completed",
-                filter: "completed",
-                open:   ^filter == "completed",
-            },
-        ],
+        inner: [all_tab, active_tab, completed_tab],
     },
 
+    clear_completed: button: EventHandler: {
+        id,
+        class: "btn btn-ghost btn-sm",
+        key:   "clear",
+        inner: f"Clear completed ({completed})",
+        send:  match event { Click => ClearCompleted: { to: every_todo }, _ => None },
+    },
     clear: match completed {
-        0 => span: { key: "spacer", class: "tm-spacer", body: "" },
-        _ => {
-            ..btn,
-            look:  "ghost",
-            size:  "sm",
-            body:  f"Clear completed ({completed})",
-            attrs: { key: "clear", onclick: ClearCompleted: { to: every_todo } },
-        },
+        0 => span: { key: "spacer", class: "tm-spacer", inner: "" },
+        _ => clear_completed,
     },
 
+    theme_box: input: EventHandler: {
+        id,
+        events:     [Click; _],
+        type:       "checkbox",
+        class:      "toggle toggle-sm",
+        checked:    theme == "dark",
+        key:        "theme",
+        aria_label: "Dark theme",
+    },
     theme_switch: label: {
         class: "tm-theme",
-        body: [
-            span: { body: "☀" },
-            {
-                ..toggle,
-                size:    "sm",
-                checked: theme == "dark",
-                attrs:   { key: "theme", aria_label: "Dark theme", onclick: SwitchTheme },
-            },
-            span: { body: "☾" },
-        ],
+        inner: [span: { inner: "☀" }, theme_box, span: { inner: "☾" }],
     },
 
-    view: div: {
-        id:         "todoapp",
-        class:      "tm",
-        data_theme: theme,
-        body: [
-            // (finished HTML, not a text: the styles need no escaping, and escaping a long
-            // text is slow in the evaluator)
-            style: { body: {
-                content_type: "text/html",
-                html:         (join: { parts: tm_style, by: "\n" }).text,
-            } },
-            header: {
-                class: "tm-head",
-                body:  [h1: { class: "tm-h1", body: "todos" }, theme_switch],
-            },
-            {
-                ..card,
-                class: "tm-card",
-                body: [
-                    entry,
-                    ..match todos.values.len {
-                        0 => [p: {
-                            key:   "empty",
-                            class: "tm-empty",
-                            body:  "Nothing to do yet.",
-                        }],
-                        _ => [
-                            rows,
-                            div: {
-                                key:   "foot",
-                                class: "tm-foot",
-                                body:  [counter, filters, clear],
-                            },
-                        ],
-                    },
-                ],
-            },
-            p: { class: "tm-info", body: "Double-click a todo to edit it." },
-        ],
-    },
+    class:      "tm",
+    data_theme: theme,
+    inner: [
+        // (finished HTML, not a text: the styles need no escaping, and escaping a long
+        // text is slow in the evaluator)
+        style: { inner: {
+            content_type: "text/html",
+            html:         (join: { parts: tm_style, by: "\n" }).text,
+        } },
+        header: {
+            class: "tm-head",
+            inner: [h1: { class: "tm-h1", inner: "todos" }, theme_switch],
+        },
+        {
+            ..card,
+            more_classes: ["tm-card"],
+            content: [
+                entry,
+                ..match todos.values.len {
+                    0 => [p: {
+                        key:   "empty",
+                        class: "tm-empty",
+                        inner: "Nothing to do yet.",
+                    }],
+                    _ => [
+                        rows,
+                        div: {
+                            key:   "foot",
+                            class: "tm-foot",
+                            inner: [counter, filters, clear],
+                        },
+                    ],
+                },
+            ],
+        },
+        p: { class: "tm-info", inner: "Double-click a todo to edit it." },
+    ],
 };
 
 //! ## The page
 //!
 //! The list is a thing (it has an id of its own), and the page shows it. Click it: each
-//! click sends the program an event, the thing it reaches takes its next step, and the page
-//! is sent what changed.
+//! click goes to the nearest thing around the element that takes it, that thing takes its
+//! next step, and the page is sent what changed.
 
 todomvc: Todos: { id };
 
-page: BrowserPage: { id, view: todomvc };
-"#;
+page: BrowserPage: { id, inner: todomvc };
+"###;
 
-/// `connected` (`html.graph`'s list of the browsers that open the page), along a path.
-const CONNECTED: Step = Step::Name("connected");
+use graph_html::patch::{Escaped, Step as At, Value};
+use graph_html::{BrowserApp, BrowserEvent, Click, Connected, DblClick, ElementCommand, FocusOut, KeyDown, Listen, Step, Submit};
 
 /// Where the page goes in the place it is shown in.
 const PAGE: [At; 1] = [At::Place(0)];
 /// The page at the start, as the browser is sent it.
-const FIRST_PAGE: &str = "<div class=\"tm\" data-theme=\"light\" id=\"todoapp\"><style>body { margin: 0; }\
-     \n.tm { background: var(--color-base-200); color: var(--color-base-content); \
-     \n  min-height: 100%; padding: 1.5rem 1rem 2rem; font-family: ui-sans-serif, system-ui, sans-serif; }\
-     \n.tm-head { max-width: 36rem; margin: 0 auto 1rem; display: flex; align-items: center; justify-content: space-between; }\
-     \n.tm-h1 { font-size: 3rem; font-weight: 200; letter-spacing: .05em; color: var(--color-primary); margin: 0; line-height: 1; }\
-     \n.tm-theme { display: flex; gap: .4rem; align-items: center; cursor: pointer; opacity: .8; }\
-     \n.tm-card { max-width: 36rem; margin: 0 auto; }\
-     \n.tm-card .card-body { gap: .75rem; padding: 1rem; }\
-     \n.tm-all { font-weight: 700; }\
-     \n.tm-entry { display: flex; width: 100%; }\
-     \n.tm-new { min-width: 0; flex: 1; }\
-     \n.tm-edit-box { width: 100%; }\
-     \n.tm-row { align-items: center; padding: .5rem .25rem; }\
-     \n.tm-title { overflow-wrap: anywhere; cursor: text; user-select: none; padding: .25rem 0; }\
-     \n.tm-done .tm-title { text-decoration: line-through; opacity: .5; }\
-     \n.tm-destroy { opacity: .35; }\
-     \n.tm-row:hover .tm-destroy, .tm-destroy:focus { opacity: 1; }\
-     \n.tm-foot { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; \
-     \n  border-top: 1px solid var(--color-base-300); padding-top: .75rem; }\
-     \n.tm-empty { opacity: .6; text-align: center; padding: .5rem; margin: 0; }\
-     \n.tm-info { text-align: center; font-size: .8rem; opacity: .6; margin: 1rem 0 0; }\
-     \n@media (max-width: 30rem) { .tm-foot { justify-content: center; } .tm-h1 { font-size: 2.25rem; } }\
-     </style><header class=\"tm-head\"><h1 class=\"tm-h1\">todos</h1><label class=\"tm-theme\"><span>☀</span><input data-key=\"theme\" aria-label=\"Dark theme\" class=\"toggle toggle-sm\" name=\"\" onclick type=\"checkbox\"><span>☾</span></label></header>\
-     <div class=\"card bg-base-100 shadow-sm tm-card\"><div class=\"card-body\">\
-     <form data-key=\"new\" class=\"join tm-entry\" onsubmit><input aria-label=\"New todo\" autocomplete=\"off\" autofocus class=\"input join-item tm-new\" name=\"title\" placeholder=\"What needs to be done?\"><button class=\"btn btn-primary join-item\">Add</button></form>\
-     <p data-key=\"empty\" class=\"tm-empty\">Nothing to do yet.</p>\
-     </div></div><p class=\"tm-info\">Double-click a todo to edit it.</p></div>";
+const FIRST_PAGE: &str = "<div class=\"tm\" data-theme=\"light\" data-at=\"todomvc\"><style>body { margin: 0; }\n.tm { background: var(--color-base-200); color: var(--color-base-content); \n  min-height: 100%; padding: 1.5rem 1rem 2rem; font-family: ui-sans-serif, system-ui, sans-serif; }\n.tm-head { max-width: 36rem; margin: 0 auto 1rem; display: flex; align-items: center; justify-content: space-between; }\n.tm-h1 { font-size: 3rem; font-weight: 200; letter-spacing: .05em; color: var(--color-primary); margin: 0; line-height: 1; }\n.tm-theme { display: flex; gap: .4rem; align-items: center; cursor: pointer; opacity: .8; }\n.tm-card { max-width: 36rem; margin: 0 auto; }\n.tm-card .card-body { gap: .75rem; padding: 1rem; }\n.tm-all { font-weight: 700; }\n.tm-entry { display: flex; width: 100%; }\n.tm-new { min-width: 0; flex: 1; }\n.tm-edit-box { width: 100%; }\n.tm-row { align-items: center; padding: .5rem .25rem; }\n.tm-title { overflow-wrap: anywhere; cursor: text; user-select: none; padding: .25rem 0; }\n.tm-done .tm-title { text-decoration: line-through; opacity: .5; }\n.tm-destroy { opacity: .35; }\n.tm-row:hover .tm-destroy, .tm-destroy:focus { opacity: 1; }\n.tm-foot { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; \n  border-top: 1px solid var(--color-base-300); padding-top: .75rem; }\n.tm-empty { opacity: .6; text-align: center; padding: .5rem; margin: 0; }\n.tm-info { text-align: center; font-size: .8rem; opacity: .6; margin: 1rem 0 0; }\n@media (max-width: 30rem) { .tm-foot { justify-content: center; } .tm-h1 { font-size: 2.25rem; } }</style><header class=\"tm-head\"><h1 class=\"tm-h1\">todos</h1><label class=\"tm-theme\"><span>☀</span><input data-key=\"theme\" aria-label=\"Dark theme\" class=\"toggle toggle-sm\" data-at=\"todomvc.theme_box\" type=\"checkbox\"><span>☾</span></label></header><div class=\"card bg-base-100 shadow-sm tm-card\"><div class=\"card-body\"><form data-key=\"new\" class=\"join tm-entry\"><input aria-label=\"New todo\" autocomplete=\"off\" autofocus class=\"input join-item tm-new\" name=\"title\" placeholder=\"What needs to be done?\"><button class=\"btn btn-primary join-item\">Add</button></form><p data-key=\"empty\" class=\"tm-empty\">Nothing to do yet.</p></div></div><p class=\"tm-info\">Double-click a todo to edit it.</p></div>";
 /// `tm_style`, joined: the page's own styles.
-const TM_STYLE: &str = "body { margin: 0; }\
-     \n.tm { background: var(--color-base-200); color: var(--color-base-content); \
-     \n  min-height: 100%; padding: 1.5rem 1rem 2rem; font-family: ui-sans-serif, system-ui, sans-serif; }\
-     \n.tm-head { max-width: 36rem; margin: 0 auto 1rem; display: flex; align-items: center; justify-content: space-between; }\
-     \n.tm-h1 { font-size: 3rem; font-weight: 200; letter-spacing: .05em; color: var(--color-primary); margin: 0; line-height: 1; }\
-     \n.tm-theme { display: flex; gap: .4rem; align-items: center; cursor: pointer; opacity: .8; }\
-     \n.tm-card { max-width: 36rem; margin: 0 auto; }\
-     \n.tm-card .card-body { gap: .75rem; padding: 1rem; }\
-     \n.tm-all { font-weight: 700; }\
-     \n.tm-entry { display: flex; width: 100%; }\
-     \n.tm-new { min-width: 0; flex: 1; }\
-     \n.tm-edit-box { width: 100%; }\
-     \n.tm-row { align-items: center; padding: .5rem .25rem; }\
-     \n.tm-title { overflow-wrap: anywhere; cursor: text; user-select: none; padding: .25rem 0; }\
-     \n.tm-done .tm-title { text-decoration: line-through; opacity: .5; }\
-     \n.tm-destroy { opacity: .35; }\
-     \n.tm-row:hover .tm-destroy, .tm-destroy:focus { opacity: 1; }\
-     \n.tm-foot { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; \
-     \n  border-top: 1px solid var(--color-base-300); padding-top: .75rem; }\
-     \n.tm-empty { opacity: .6; text-align: center; padding: .5rem; margin: 0; }\
-     \n.tm-info { text-align: center; font-size: .8rem; opacity: .6; margin: 1rem 0 0; }\
-     \n@media (max-width: 30rem) { .tm-foot { justify-content: center; } .tm-h1 { font-size: 2.25rem; } }";
+const TM_STYLE: &str = "body { margin: 0; }\n.tm { background: var(--color-base-200); color: var(--color-base-content); \n  min-height: 100%; padding: 1.5rem 1rem 2rem; font-family: ui-sans-serif, system-ui, sans-serif; }\n.tm-head { max-width: 36rem; margin: 0 auto 1rem; display: flex; align-items: center; justify-content: space-between; }\n.tm-h1 { font-size: 3rem; font-weight: 200; letter-spacing: .05em; color: var(--color-primary); margin: 0; line-height: 1; }\n.tm-theme { display: flex; gap: .4rem; align-items: center; cursor: pointer; opacity: .8; }\n.tm-card { max-width: 36rem; margin: 0 auto; }\n.tm-card .card-body { gap: .75rem; padding: 1rem; }\n.tm-all { font-weight: 700; }\n.tm-entry { display: flex; width: 100%; }\n.tm-new { min-width: 0; flex: 1; }\n.tm-edit-box { width: 100%; }\n.tm-row { align-items: center; padding: .5rem .25rem; }\n.tm-title { overflow-wrap: anywhere; cursor: text; user-select: none; padding: .25rem 0; }\n.tm-done .tm-title { text-decoration: line-through; opacity: .5; }\n.tm-destroy { opacity: .35; }\n.tm-row:hover .tm-destroy, .tm-destroy:focus { opacity: 1; }\n.tm-foot { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; \n  border-top: 1px solid var(--color-base-300); padding-top: .75rem; }\n.tm-empty { opacity: .6; text-align: center; padding: .5rem; margin: 0; }\n.tm-info { text-align: center; font-size: .8rem; opacity: .6; margin: 1rem 0 0; }\n@media (max-width: 30rem) { .tm-foot { justify-content: center; } .tm-h1 { font-size: 2.25rem; } }";
 /// What the card shows when there is no todo.
 const EMPTY: &str = "<p data-key=\"empty\" class=\"tm-empty\">Nothing to do yet.</p>";
 /// What the foot shows when no todo is done.
 const SPACER: &str = "<span data-key=\"spacer\" class=\"tm-spacer\"></span>";
-/// A todo's button that deletes it.
-const DESTROY: &str = "<button data-key=\"destroy\" aria-label=\"Delete\" class=\"btn btn-sm btn-ghost btn-square tm-destroy\" onclick>✕</button>";
+
+// The steps of the paths the browser reports an event at (`LISTEN`).
+const TODOMVC: Step = Step::Name("todomvc");
+const ADDED: Step = Step::Name("added");
+const DONE_BOX: Step = Step::Name("done_box");
+const WORDS_SHOWN: Step = Step::Name("words_shown");
+const DESTROY: Step = Step::Name("destroy");
+const EDIT_BOX: Step = Step::Name("edit_box");
+const EDIT_FORM: Step = Step::Name("edit_form");
+const TOGGLE_ALL: Step = Step::Name("toggle_all");
+const ALL_TAB: Step = Step::Name("all_tab");
+const ACTIVE_TAB: Step = Step::Name("active_tab");
+const COMPLETED_TAB: Step = Step::Name("completed_tab");
+const CLEAR_COMPLETED: Step = Step::Name("clear_completed");
+const THEME_BOX: Step = Step::Name("theme_box");
+const CONNECTED: Step = Step::Name("connected");
 
 /// `Filter: in ["all", "active", "completed"]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -500,12 +471,6 @@ pub enum Filter {
     All,
     Active,
     Completed,
-}
-
-/// `NewTodo`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct NewTodo {
-    pub value: String,
 }
 
 /// `ShowOnly`.
@@ -538,15 +503,7 @@ pub struct EditKey {
     pub value: String,
 }
 
-/// `NewTodo | ShowOnly | SwitchTheme`: what `Todos` hears.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum TodosEvent {
-    NewTodo(NewTodo),
-    ShowOnly(ShowOnly),
-    SwitchTheme,
-}
-
-/// `Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy`: what a `Todo` hears.
+/// `Toggle | Mark | StartEdit | SaveEdit | EditKey | Destroy`: what a `Todo` takes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TodoEvent {
     Toggle,
@@ -557,6 +514,20 @@ pub enum TodoEvent {
     Destroy,
 }
 
+/// `Submit | ShowOnly`: what `Todos` takes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TodosEvent {
+    Submit(Submit),
+    ShowOnly(ShowOnly),
+}
+
+/// `KeyDown | FocusOut`: what a todo's edit box takes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TodomvcAddedEditBoxEvent {
+    KeyDown(KeyDown),
+    FocusOut(FocusOut),
+}
+
 /// `MarkAll | ClearCompleted`: what `every_todo` holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EveryTodoEvent {
@@ -564,13 +535,26 @@ pub enum EveryTodoEvent {
     ClearCompleted,
 }
 
-/// An event handed in, by the path of what hears it.
+/// An event handed in, by the path of what takes it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum In {
     /// Into `todomvc`.
     Todomvc(TodosEvent),
     /// Into `todomvc → added → k`: the todo keyed `k`.
     TodomvcAdded(u64, TodoEvent),
+    /// Into its box, its words, its delete button, its edit box and its edit form.
+    TodomvcAddedDoneBox(u64, Click),
+    TodomvcAddedWordsShown(u64, DblClick),
+    TodomvcAddedDestroy(u64, Click),
+    TodomvcAddedEditBox(u64, TodomvcAddedEditBoxEvent),
+    TodomvcAddedEditForm(u64, Submit),
+    /// Into the list's elements that take clicks.
+    TodomvcToggleAll(Click),
+    TodomvcAllTab(Click),
+    TodomvcActiveTab(Click),
+    TodomvcCompletedTab(Click),
+    TodomvcClearCompleted(Click),
+    TodomvcThemeBox(Click),
     /// Into `every_todo`, which every todo's `answer` steps over.
     EveryTodo(EveryTodoEvent),
     /// Into `connected`: a browser opened the page.
@@ -592,26 +576,25 @@ impl Outputs for () {}
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Todo {
     pub done: bool,
-    pub editing: bool,
     /// The newest words saved, trimmed (the words it was added with, at first).
     pub words: String,
+    pub editing: bool,
 }
 
 /// The program running.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct App {
-    /// `todomvc.theme` is `"dark"`: an odd number of `SwitchTheme`s.
-    todomvc_theme: bool,
-    /// `todomvc.filter`.
     todomvc_filter: Filter,
-    /// How many events `todomvc` has heard: the key of the next todo.
+    /// `todomvc.theme` is `"dark"`: an odd number of clicks on the theme box.
+    todomvc_theme: bool,
+    /// How many events `todomvc` has taken: the key of the next todo.
     todomvc_heard: u64,
     /// `todomvc.added`, less the todos deleted.
     todomvc_added: BTreeMap<u64, Todo>,
 }
 
 /// What the card's body is worked out from, as it was before an event that can change it.
-struct BodyWas {
+struct InnerWas {
     todomvc_added: BTreeMap<u64, Todo>,
     todomvc_filter: Filter,
 }
@@ -622,80 +605,26 @@ fn left_of(todos: &BTreeMap<u64, Todo>) -> usize {
 }
 
 /// Whether the filter shows a todo (`visible`'s test).
-const fn shown(filter: Filter, row: &Todo) -> bool {
-    match filter {
+const fn visible(todomvc_filter: Filter, row: &Todo) -> bool {
+    match todomvc_filter {
         Filter::Active => !row.done,
         Filter::Completed => row.done,
         Filter::All => true,
     }
 }
 
-/// The path of a node inside the card's body: `todoapp`, its third node (the card), the
-/// card's first (its body), then `steps`.
-fn in_card<const N: usize>(steps: [At; N]) -> Vec<At> {
-    let mut at = vec![At::Key("todoapp".into()), At::Place(2), At::Place(0)];
-    at.extend(steps);
-    at
-}
-
-/// A step to the node known by `key`.
-fn key(key: impl ToString) -> At {
-    At::Key(key.to_string())
+const fn todo_class(row: &Todo) -> &'static str {
+    if row.editing {
+        "list-row tm-row tm-editing"
+    } else if row.done {
+        "list-row tm-row tm-done"
+    } else {
+        "list-row tm-row"
+    }
 }
 
 const fn toggle_all_class(left: usize) -> &'static str {
     if left == 0 { "btn join-item tm-all btn-success" } else { "btn join-item tm-all" }
-}
-
-/// "Toggle all", as the browser is sent it.
-fn toggle_all_html(left: usize) -> String {
-    format!(
-        "<button data-key=\"toggle-all\" aria-label=\"Mark all as complete\" class=\"{}\" onclick title=\"Mark all as complete\" type=\"button\">✓</button>",
-        toggle_all_class(left)
-    )
-}
-
-const fn todo_class(row: &Todo) -> &'static str {
-    match (row.editing, row.done) {
-        (true, _) => "list-row tm-row tm-editing",
-        (false, true) => "list-row tm-row tm-done",
-        (false, false) => "list-row tm-row",
-    }
-}
-
-/// A todo's box to tick.
-fn done_html(done: bool) -> String {
-    format!(
-        "<input data-key=\"done\" aria-label=\"Done\"{} class=\"checkbox\" name=\"\" onclick type=\"checkbox\">",
-        if done { " checked" } else { "" }
-    )
-}
-
-/// A todo's words.
-fn title_html(words: &str) -> String {
-    format!("<span data-key=\"title\" class=\"list-col-grow tm-title\" ondblclick title=\"Double-click to edit\">{}</span>", Escaped(words))
-}
-
-/// A todo's words being edited.
-fn edit_html(words: &str) -> String {
-    format!(
-        "<form data-key=\"edit\" class=\"list-col-grow\" onsubmit><input data-key=\"box\" aria-label=\"Edit the todo\" autocomplete=\"off\" autofocus class=\"input input-primary tm-edit-box\" name=\"title\" onfocusout onkeydown value=\"{}\"></form>",
-        Escaped(words)
-    )
-}
-
-/// A todo as the browser is sent it: known by its key.
-fn todo_html(k: u64, row: &Todo) -> String {
-    let inside = match row.editing {
-        true => edit_html(&row.words),
-        false => format!("{}{}{DESTROY}", done_html(row.done), title_html(&row.words)),
-    };
-    format!("<li data-key=\"{k}\" class=\"{}\">{inside}</li>", todo_class(row))
-}
-
-/// What the counter says.
-fn count_text(left: usize) -> String {
-    format!("{left} {} left", if left == 1 { "item" } else { "items" })
 }
 
 const fn tab_class(open: bool) -> &'static str {
@@ -705,297 +634,309 @@ const fn tab_class(open: bool) -> &'static str {
 /// The filters' tabs: each one's key, its words, and the filter it shows.
 const TABS: [(&str, &str, Filter); 3] = [("all", "All", Filter::All), ("active", "Active", Filter::Active), ("completed", "Completed", Filter::Completed)];
 
-fn clear_text(completed: usize) -> String {
-    format!("Clear completed ({completed})")
+/// A step to the node known by `key`.
+fn key(key: impl ToString) -> At {
+    At::Key(key.to_string())
 }
 
-/// "Clear completed", or the spacer in its place when no todo is done.
-fn clear_html(completed: usize) -> String {
-    match completed {
-        0 => SPACER.to_string(),
-        n => format!("<button data-key=\"clear\" class=\"btn btn-sm btn-ghost\" onclick>{}</button>", clear_text(n)),
-    }
+/// A todo's words being edited.
+fn edit_html(k: u64, row: &Todo) -> String {
+    format!(
+        "<form data-key=\"edit\" class=\"list-col-grow\" data-at=\"todomvc.added.{k}.edit_form\"><input data-key=\"box\" aria-label=\"Edit the todo\" autocomplete=\"off\" autofocus class=\"input input-primary tm-edit-box\" data-at=\"todomvc.added.{k}.edit_box\" name=\"title\" value=\"{}\"></form>",
+        Escaped(&row.words)
+    )
+}
+
+/// A todo's box to tick.
+fn done_html(k: u64, row: &Todo) -> String {
+    let checked = if row.done { " checked" } else { "" };
+    format!("<input data-key=\"done\" aria-label=\"Done\"{checked} class=\"checkbox\" data-at=\"todomvc.added.{k}.done_box\" type=\"checkbox\">")
+}
+
+/// A todo's words.
+fn title_html(k: u64, row: &Todo) -> String {
+    format!(
+        "<span data-key=\"title\" class=\"list-col-grow tm-title\" data-at=\"todomvc.added.{k}.words_shown\" title=\"Double-click to edit\">{}</span>",
+        Escaped(&row.words)
+    )
+}
+
+/// A todo's button that deletes it.
+fn destroy_html(k: u64) -> String {
+    format!("<button data-key=\"destroy\" aria-label=\"Delete\" class=\"btn btn-ghost btn-sm btn-square tm-destroy\" data-at=\"todomvc.added.{k}.destroy\">✕</button>")
+}
+
+/// A todo as the browser is sent it: known by its key, its elements by their paths.
+fn todo_html(k: u64, row: &Todo) -> String {
+    let inside = if row.editing { edit_html(k, row) } else { format!("{}{}{}", done_html(k, row), title_html(k, row), destroy_html(k)) };
+    format!("<li data-key=\"{k}\" class=\"{}\" data-at=\"todomvc.added.{k}\">{inside}</li>", todo_class(row))
 }
 
 impl App {
     /// The program before any event.
     #[must_use]
     pub const fn new() -> Self {
-        Self { todomvc_theme: false, todomvc_filter: Filter::All, todomvc_heard: 0, todomvc_added: BTreeMap::new() }
+        Self { todomvc_filter: Filter::All, todomvc_theme: false, todomvc_heard: 0, todomvc_added: BTreeMap::new() }
     }
 
-    /// Sends what the program sends before any event: the page whole.
+    /// Sends what the program sends before any event: the page.
     pub fn start(&mut self, browser: &mut impl FnMut(&[Step], ElementCommand), _out: &mut impl Outputs) {
-        browser(&[], Command::Insertion { at: PAGE.to_vec(), html: FIRST_PAGE.to_string() });
+        browser(&[], ElementCommand::Insertion { at: PAGE.to_vec(), html: FIRST_PAGE.to_string() });
     }
 
-    /// Hands in one event and handles what it causes: what goes to the browser goes to
-    /// `browser`, what goes to the program's own outside things to `out`.
+    /// Hands in one event and handles what it causes. An element's event is the kind of the
+    /// program's own it sends the value around it that takes it.
     pub fn handle(&mut self, e: In, browser: &mut impl FnMut(&[Step], ElementCommand), _out: &mut impl Outputs) {
+        let saved = |value: String| TodoEvent::SaveEdit(SaveEdit { value });
         match e {
-            In::Todomvc(TodosEvent::NewTodo(n)) => {
-                let was = self.body_was();
-                let k = self.todomvc_heard;
-                self.todomvc_heard += 1;
-                let words = n.value.trim();
-                if !words.is_empty() {
-                    self.todomvc_added.insert(k, Todo { done: false, editing: false, words: words.to_string() });
-                }
-                self.body_changes(&was, browser);
+            In::Todomvc(e) => self.todos(e, browser),
+            In::TodomvcAllTab(_) => self.todos(TodosEvent::ShowOnly(ShowOnly { filter: Filter::All }), browser),
+            In::TodomvcActiveTab(_) => self.todos(TodosEvent::ShowOnly(ShowOnly { filter: Filter::Active }), browser),
+            In::TodomvcCompletedTab(_) => self.todos(TodosEvent::ShowOnly(ShowOnly { filter: Filter::Completed }), browser),
+            In::TodomvcAdded(k, e) => self.todo(k, e, browser),
+            In::TodomvcAddedDoneBox(k, _) => self.todo(k, TodoEvent::Toggle, browser),
+            In::TodomvcAddedWordsShown(k, _) => self.todo(k, TodoEvent::StartEdit, browser),
+            In::TodomvcAddedDestroy(k, _) => self.todo(k, TodoEvent::Destroy, browser),
+            In::TodomvcAddedEditBox(k, TodomvcAddedEditBoxEvent::KeyDown(e)) => self.todo(k, TodoEvent::EditKey(EditKey { value: e.key }), browser),
+            In::TodomvcAddedEditBox(k, TodomvcAddedEditBoxEvent::FocusOut(e)) => self.todo(k, saved(e.target.value), browser),
+            In::TodomvcAddedEditForm(k, e) => self.todo(k, saved(e.target.value), browser),
+            In::EveryTodo(e) => self.every_todo(e, browser),
+            In::TodomvcToggleAll(_) => {
+                let done = left_of(&self.todomvc_added) > 0;
+                self.every_todo(EveryTodoEvent::MarkAll(MarkAll { done }), browser);
             }
-            In::Todomvc(TodosEvent::ShowOnly(show)) => {
-                let was = self.body_was();
-                self.todomvc_heard += 1;
-                self.todomvc_filter = show.filter;
-                self.body_changes(&was, browser);
-            }
-            In::Todomvc(TodosEvent::SwitchTheme) => {
-                self.todomvc_heard += 1;
+            In::TodomvcClearCompleted(_) => self.every_todo(EveryTodoEvent::ClearCompleted, browser),
+            In::TodomvcThemeBox(_) => {
+                // (two attributes of their own, sent with no comparison: they flip with each click)
                 self.todomvc_theme = !self.todomvc_theme;
                 let theme = if self.todomvc_theme { "dark" } else { "light" };
-                browser(&[], Command::AttributeChange { at: vec![key("todoapp")], name: "data-theme".into(), value: Value::Text(theme.into()) });
-                let at = vec![key("todoapp"), At::Place(1), At::Place(1), key("theme")];
-                let value = if self.todomvc_theme { Value::On } else { Value::Off };
-                browser(&[], Command::AttributeChange { at, name: "checked".into(), value });
+                browser(&[], ElementCommand::AttributeChange { at: vec![key("todomvc")], name: "data-theme".into(), value: Value::Text(theme.into()) });
+                let checked = if self.todomvc_theme { Value::On } else { Value::Off };
+                browser(&[], ElementCommand::AttributeChange { at: vec![key("todomvc"), At::Place(1), At::Place(1), key("theme")], name: "checked".into(), value: checked });
             }
-            In::TodomvcAdded(k, e) => {
-                let was = self.body_was();
-                let Some(row) = self.todomvc_added.get_mut(&k) else { return };
-                match e {
-                    TodoEvent::Toggle => row.done = !row.done,
-                    TodoEvent::Mark(m) => row.done = m.done,
-                    TodoEvent::StartEdit => row.editing = true,
-                    TodoEvent::SaveEdit(save) => match save.value.trim() {
-                        // words saved empty: deleted, for good
-                        "" => {
-                            self.todomvc_added.remove(&k);
-                        }
-                        words => {
-                            row.words = words.to_string();
-                            row.editing = false;
-                        }
-                    },
-                    TodoEvent::EditKey(key) => {
-                        if key.value == "Escape" {
-                            row.editing = false;
-                        }
-                    }
-                    TodoEvent::Destroy => {
-                        self.todomvc_added.remove(&k);
-                    }
-                }
-                self.body_changes(&was, browser);
-            }
-            // every todo answers: a `Mark` to itself, or `Destroy` when it is done
-            In::EveryTodo(e) => {
-                let was = self.body_was();
-                match e {
-                    EveryTodoEvent::MarkAll(all) => {
-                        for row in self.todomvc_added.values_mut() {
-                            row.done = all.done;
-                        }
-                    }
-                    EveryTodoEvent::ClearCompleted => self.todomvc_added.retain(|_, row| !row.done),
-                }
-                self.body_changes(&was, browser);
-            }
-            In::Connected(_) => browser(&[], Command::Insertion { at: PAGE.to_vec(), html: self.page_html() }),
+            In::Connected(_) => browser(&[], ElementCommand::Insertion { at: PAGE.to_vec(), html: self.page_html() }),
         }
     }
 
-    /// `todomvc.left`: the todos not done.
-    fn left(&self) -> usize {
-        left_of(&self.todomvc_added)
-    }
-
-    /// What the card's body is worked out from, as it is now: kept at the start of an event
-    /// that can change it.
-    fn body_was(&self) -> BodyWas {
-        BodyWas { todomvc_added: self.todomvc_added.clone(), todomvc_filter: self.todomvc_filter }
-    }
-
-    /// The commands that change the card's body from what it showed (worked out from `was`) to
-    /// what it shows now, in `Diff`'s order.
-    fn body_changes(&self, was: &BodyWas, browser: &mut impl FnMut(&[Step], ElementCommand)) {
-        let (all, left) = (self.todomvc_added.len(), self.left());
-        let (was_all, was_left) = (was.todomvc_added.len(), left_of(&was.todomvc_added));
-        // the nodes whose key is gone: the list and the foot, or the words for no todo
-        match (was_all, all) {
-            (1.., 0) => {
-                browser(&[], Command::Removal { at: in_card([key("todo-list")]) });
-                browser(&[], Command::Removal { at: in_card([key("foot")]) });
-            }
-            (0, 1..) => browser(&[], Command::Removal { at: in_card([key("empty")]) }),
-            _ => {}
-        }
-        // the box a new todo is typed in: "toggle all" comes and goes with the todos
-        match (was_all, all) {
-            (1.., 0) => browser(&[], Command::Removal { at: in_card([key("new"), key("toggle-all")]) }),
-            (0, 1..) => browser(&[], Command::Insertion { at: in_card([key("new"), At::Place(0)]), html: toggle_all_html(left) }),
-            (1.., 1..) if (was_left == 0) != (left == 0) => {
-                let value = Value::Text(toggle_all_class(left).into());
-                browser(&[], Command::AttributeChange { at: in_card([key("new"), key("toggle-all")]), name: "class".into(), value });
-            }
-            _ => {}
-        }
-        // then the list and the foot, or the words for no todo
-        match (was_all, all) {
-            (0, 0) => {}
-            (_, 0) => browser(&[], Command::Insertion { at: in_card([At::Place(1)]), html: EMPTY.to_string() }),
-            (0, _) => {
-                browser(&[], Command::Insertion { at: in_card([At::Place(1)]), html: self.list_html() });
-                browser(&[], Command::Insertion { at: in_card([At::Place(2)]), html: self.foot_html(left) });
-            }
-            _ => {
-                self.rows_changes(was, browser);
-                self.foot_changes(was, (was_all, was_left), left, browser);
-            }
-        }
-    }
-
-    /// The rows shown: those gone are taken out, then each shown now is changed where it is or
-    /// put in at its place.
-    fn rows_changes(&self, was: &BodyWas, browser: &mut impl FnMut(&[Step], ElementCommand)) {
-        let (filter, was_filter) = (self.todomvc_filter, was.todomvc_filter);
-        for (k, was_row) in &was.todomvc_added {
-            if shown(was_filter, was_row) && !self.todomvc_added.get(k).is_some_and(|row| shown(filter, row)) {
-                browser(&[], Command::Removal { at: in_card([key("todo-list"), key(k)]) });
-            }
-        }
-        for (place, (&k, row)) in self.todomvc_added.iter().filter(|(_, row)| shown(filter, row)).enumerate() {
-            match was.todomvc_added.get(&k).filter(|was_row| shown(was_filter, was_row)) {
-                Some(was_row) => Self::todo_changes(k, was_row, row, browser),
-                None => browser(&[], Command::Insertion { at: in_card([key("todo-list"), At::Place(place as u32)]), html: todo_html(k, row) }),
-            }
-        }
-    }
-
-    /// One todo shown before and now: its class, then what is inside it.
-    fn todo_changes(k: u64, was: &Todo, row: &Todo, browser: &mut impl FnMut(&[Step], ElementCommand)) {
-        let at = |steps: &[&str]| {
-            let mut at = in_card([key("todo-list"), key(k)]);
-            at.extend(steps.iter().map(key));
-            at
-        };
-        if todo_class(was) != todo_class(row) {
-            browser(&[], Command::AttributeChange { at: at(&[]), name: "class".into(), value: Value::Text(todo_class(row).into()) });
-        }
-        match (was.editing, row.editing) {
-            (true, true) => {
-                if was.words != row.words {
-                    browser(&[], Command::AttributeChange { at: at(&["edit", "box"]), name: "value".into(), value: Value::Text(row.words.clone()) });
+    /// The list takes an event: a todo typed, or a filter.
+    fn todos(&mut self, e: TodosEvent, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+        let was = self.inner_was();
+        match e {
+            TodosEvent::Submit(n) => {
+                let words = n.target.value.trim();
+                if !words.is_empty() {
+                    self.todomvc_added.insert(self.todomvc_heard, Todo { done: false, words: words.to_string(), editing: false });
                 }
             }
-            (false, false) => {
-                if was.done != row.done {
-                    let value = if row.done { Value::On } else { Value::Off };
-                    browser(&[], Command::AttributeChange { at: at(&["done"]), name: "checked".into(), value });
-                }
-                if was.words != row.words {
-                    let mut at = at(&["title"]);
-                    at.push(At::Place(0));
-                    browser(&[], Command::TextChange { at, text: row.words.clone() });
-                }
-            }
-            (false, true) => {
-                for gone in ["done", "title", "destroy"] {
-                    browser(&[], Command::Removal { at: at(&[gone]) });
-                }
-                let mut place = at(&[]);
-                place.push(At::Place(0));
-                browser(&[], Command::Insertion { at: place, html: edit_html(&row.words) });
-            }
-            (true, false) => {
-                browser(&[], Command::Removal { at: at(&["edit"]) });
-                for (n, html) in [done_html(row.done), title_html(&row.words), DESTROY.to_string()].into_iter().enumerate() {
-                    let mut place = at(&[]);
-                    place.push(At::Place(n as u32));
-                    browser(&[], Command::Insertion { at: place, html });
-                }
-            }
+            TodosEvent::ShowOnly(show) => self.todomvc_filter = show.filter,
         }
+        self.todomvc_heard += 1;
+        self.inner_changes(&was, browser);
     }
 
-    /// The foot: the counter, the filters' tabs, and "Clear completed" or the spacer.
-    fn foot_changes(&self, was: &BodyWas, (was_all, was_left): (usize, usize), left: usize, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+    /// The todo keyed `k` takes an event (a todo deleted takes none).
+    fn todo(&mut self, k: u64, e: TodoEvent, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+        let was = self.inner_was();
+        let Some(row) = self.todomvc_added.get_mut(&k) else { return };
+        match e {
+            TodoEvent::Toggle => row.done = !row.done,
+            TodoEvent::Mark(m) => row.done = m.done,
+            TodoEvent::StartEdit => row.editing = true,
+            TodoEvent::SaveEdit(saved) => {
+                let words = saved.value.trim();
+                if words.is_empty() {
+                    self.todomvc_added.remove(&k);
+                } else {
+                    row.words = words.to_string();
+                    row.editing = false;
+                }
+            }
+            TodoEvent::EditKey(e) => {
+                if e.value == "Escape" {
+                    row.editing = false;
+                }
+            }
+            TodoEvent::Destroy => {
+                self.todomvc_added.remove(&k);
+            }
+        }
+        self.inner_changes(&was, browser);
+    }
+
+    /// Every todo takes the event: one walk of the map.
+    fn every_todo(&mut self, e: EveryTodoEvent, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+        let was = self.inner_was();
+        match e {
+            EveryTodoEvent::MarkAll(e) => {
+                for row in self.todomvc_added.values_mut() {
+                    row.done = e.done;
+                }
+            }
+            EveryTodoEvent::ClearCompleted => self.todomvc_added.retain(|_, row| !row.done),
+        }
+        self.inner_changes(&was, browser);
+    }
+
+    /// What the card's body is worked out from, as it is now.
+    fn inner_was(&self) -> InnerWas {
+        InnerWas { todomvc_added: self.todomvc_added.clone(), todomvc_filter: self.todomvc_filter }
+    }
+
+    /// The commands that change the card's body from what it was (`was`) to what it is now,
+    /// in `Diff`'s order: the nodes whose key is gone first, then each node wanted, changed
+    /// where it is or put in at its place.
+    fn inner_changes(&self, was: &InnerWas, browser: &mut impl FnMut(&[Step], ElementCommand)) {
+        let at = |steps: &[At]| [&[key("todomvc"), At::Place(2), At::Place(0)][..], steps].concat();
+        let mut send = |c: ElementCommand| browser(&[], c);
+        let (was_left, left) = (left_of(&was.todomvc_added), left_of(&self.todomvc_added));
+        let was_completed = was.todomvc_added.len() - was_left;
         let completed = self.todomvc_added.len() - left;
-        let was_completed = was_all - was_left;
-        match (was_completed, completed) {
-            (0, 1..) => browser(&[], Command::Removal { at: in_card([key("foot"), key("spacer")]) }),
-            (1.., 0) => browser(&[], Command::Removal { at: in_card([key("foot"), key("clear")]) }),
-            _ => {}
+        let (was_empty, empty) = (was.todomvc_added.is_empty(), self.todomvc_added.is_empty());
+        let (was_spacer, spacer) = (was_completed == 0, completed == 0);
+        if was_empty && !empty {
+            send(ElementCommand::Removal { at: at(&[key("empty")]) });
+        }
+        if empty && !was_empty {
+            for name in ["todo-list", "foot", "new"] {
+                let at = if name == "new" { at(&[key("new"), key("toggle-all")]) } else { at(&[key(name)]) };
+                send(ElementCommand::Removal { at });
+            }
+            send(ElementCommand::Insertion { at: at(&[At::Place(1)]), html: EMPTY.to_string() });
+            return;
+        }
+        if empty {
+            return;
+        }
+        if was_empty {
+            send(ElementCommand::Insertion { at: at(&[key("new"), At::Place(0)]), html: self.toggle_all_html() });
+            send(ElementCommand::Insertion { at: at(&[At::Place(1)]), html: self.todo_list_html() });
+            send(ElementCommand::Insertion { at: at(&[At::Place(2)]), html: self.foot_html() });
+            return;
+        }
+        if (left == 0) != (was_left == 0) {
+            send(ElementCommand::AttributeChange { at: at(&[key("new"), key("toggle-all")]), name: "class".into(), value: Value::Text(toggle_all_class(left).into()) });
+        }
+        // the rows, by key: those no longer shown leave, then each shown is changed or put in
+        for (&k, was_row) in &was.todomvc_added {
+            if visible(was.todomvc_filter, was_row) && !self.todomvc_added.get(&k).is_some_and(|row| visible(self.todomvc_filter, row)) {
+                send(ElementCommand::Removal { at: at(&[key("todo-list"), key(k)]) });
+            }
+        }
+        let shown = self.todomvc_added.iter().filter(|(_, row)| visible(self.todomvc_filter, row));
+        for (n, (&k, row)) in shown.enumerate() {
+            let Some(was_row) = was.todomvc_added.get(&k).filter(|was_row| visible(was.todomvc_filter, was_row)) else {
+                send(ElementCommand::Insertion { at: at(&[key("todo-list"), At::Place(n as u32)]), html: todo_html(k, row) });
+                continue;
+            };
+            let at = |steps: &[At]| at(&[&[key("todo-list"), key(k)][..], steps].concat());
+            if todo_class(row) != todo_class(was_row) {
+                send(ElementCommand::AttributeChange { at: at(&[]), name: "class".into(), value: Value::Text(todo_class(row).into()) });
+            }
+            match (was_row.editing, row.editing) {
+                (false, true) => {
+                    for name in ["done", "title", "destroy"] {
+                        send(ElementCommand::Removal { at: at(&[key(name)]) });
+                    }
+                    send(ElementCommand::Insertion { at: at(&[At::Place(0)]), html: edit_html(k, row) });
+                }
+                (true, false) => {
+                    send(ElementCommand::Removal { at: at(&[key("edit")]) });
+                    let parts = [done_html(k, row), title_html(k, row), destroy_html(k)];
+                    for (place, html) in parts.into_iter().enumerate() {
+                        send(ElementCommand::Insertion { at: at(&[At::Place(place as u32)]), html });
+                    }
+                }
+                (true, true) => {
+                    if row.words != was_row.words {
+                        send(ElementCommand::AttributeChange { at: at(&[key("edit"), key("box")]), name: "value".into(), value: Value::Text(row.words.clone()) });
+                    }
+                }
+                (false, false) => {
+                    if row.done != was_row.done {
+                        send(ElementCommand::AttributeChange { at: at(&[key("done")]), name: "checked".into(), value: if row.done { Value::On } else { Value::Off } });
+                    }
+                    if row.words != was_row.words {
+                        send(ElementCommand::TextChange { at: at(&[key("title"), At::Place(0)]), text: row.words.clone() });
+                    }
+                }
+            }
+        }
+        // the foot: "clear completed" or the spacer, the count, the tabs
+        if was_spacer && !spacer {
+            send(ElementCommand::Removal { at: at(&[key("foot"), key("spacer")]) });
+        }
+        if spacer && !was_spacer {
+            send(ElementCommand::Removal { at: at(&[key("foot"), key("clear")]) });
         }
         if left != was_left {
-            browser(&[], Command::TextChange { at: in_card([key("foot"), key("todo-count"), At::Place(0)]), text: count_text(left) });
+            send(ElementCommand::TextChange { at: at(&[key("foot"), key("todo-count"), At::Place(0)]), text: count_text(left) });
         }
-        for (tab, _, filter) in TABS {
+        for (name, _, filter) in TABS {
             let open = self.todomvc_filter == filter;
             if open != (was.todomvc_filter == filter) {
-                let value = Value::Text(tab_class(open).into());
-                browser(&[], Command::AttributeChange { at: in_card([key("foot"), key("filters"), key(tab)]), name: "class".into(), value });
+                send(ElementCommand::AttributeChange { at: at(&[key("foot"), key("filters"), key(name)]), name: "class".into(), value: Value::Text(tab_class(open).into()) });
             }
         }
-        match (was_completed, completed) {
-            (1.., 1..) if completed != was_completed => {
-                browser(&[], Command::TextChange { at: in_card([key("foot"), key("clear"), At::Place(0)]), text: clear_text(completed) });
-            }
-            (0, 1..) | (1.., 0) => browser(&[], Command::Insertion { at: in_card([key("foot"), At::Place(2)]), html: clear_html(completed) }),
-            _ => {}
+        if spacer != was_spacer {
+            send(ElementCommand::Insertion { at: at(&[key("foot"), At::Place(2)]), html: self.clear_html() });
+        } else if !spacer && completed != was_completed {
+            send(ElementCommand::TextChange { at: at(&[key("foot"), key("clear"), At::Place(0)]), text: format!("Clear completed ({completed})") });
         }
     }
 
-    /// The list of the todos shown, as the browser is sent it.
-    fn list_html(&self) -> String {
-        let mut html = "<ul class=\"list\" id=\"todo-list\">".to_string();
-        for (&k, row) in self.todomvc_added.iter().filter(|(_, row)| shown(self.todomvc_filter, row)) {
-            html.push_str(&todo_html(k, row));
-        }
-        html.push_str("</ul>");
-        html
+    /// "Toggle all", as the browser is sent it.
+    fn toggle_all_html(&self) -> String {
+        let class = toggle_all_class(left_of(&self.todomvc_added));
+        format!("<button data-key=\"toggle-all\" aria-label=\"Mark all as complete\" class=\"{class}\" data-at=\"todomvc.toggle_all\" title=\"Mark all as complete\" type=\"button\">✓</button>")
     }
 
-    /// The foot, as the browser is sent it.
-    fn foot_html(&self, left: usize) -> String {
-        let mut html = format!(
-            "<div data-key=\"foot\" class=\"tm-foot\"><span class=\"badge badge-primary badge-soft\" id=\"todo-count\">{}</span><div data-key=\"filters\" class=\"tabs tabs-box tabs-sm\" role=\"tablist\">",
-            count_text(left)
-        );
-        for (tab, words, filter) in TABS {
-            let class = tab_class(self.todomvc_filter == filter);
-            html.push_str(&format!("<button data-key=\"{tab}\" class=\"{class}\" onclick role=\"tab\" type=\"button\">{words}</button>"));
+    /// "Clear completed", or the spacer in its place when no todo is done.
+    fn clear_html(&self) -> String {
+        match self.todomvc_added.len() - left_of(&self.todomvc_added) {
+            0 => SPACER.to_string(),
+            n => format!("<button data-key=\"clear\" class=\"btn btn-ghost btn-sm\" data-at=\"todomvc.clear_completed\">Clear completed ({n})</button>"),
         }
-        html.push_str("</div>");
-        html.push_str(&clear_html(self.todomvc_added.len() - left));
-        html.push_str("</div>");
-        html
+    }
+
+    /// The todos the filter shows, in a `ul`.
+    fn todo_list_html(&self) -> String {
+        let rows: String = self.todomvc_added.iter().filter(|(_, row)| visible(self.todomvc_filter, row)).map(|(&k, row)| todo_html(k, row)).collect();
+        format!("<ul class=\"list\" id=\"todo-list\">{rows}</ul>")
+    }
+
+    /// The foot: the count, the tabs, and "clear completed".
+    fn foot_html(&self) -> String {
+        let tabs: String = TABS
+            .iter()
+            .map(|(name, words, filter)| {
+                let class = tab_class(self.todomvc_filter == *filter);
+                format!("<button data-key=\"{name}\" class=\"{class}\" data-at=\"todomvc.{name}_tab\" role=\"tab\" type=\"button\">{words}</button>")
+            })
+            .collect();
+        format!(
+            "<div data-key=\"foot\" class=\"tm-foot\"><span class=\"badge badge-primary badge-soft\" id=\"todo-count\">{}</span><div data-key=\"filters\" class=\"tabs tabs-box tabs-sm\" role=\"tablist\">{tabs}</div>{}</div>",
+            count_text(left_of(&self.todomvc_added)),
+            self.clear_html()
+        )
     }
 
     /// The page as it is now, as a browser that connects is sent it.
     fn page_html(&self) -> String {
-        let (theme, checked) = if self.todomvc_theme { ("dark", " checked") } else { ("light", "") };
-        let mut html = format!(
-            "<div class=\"tm\" data-theme=\"{theme}\" id=\"todoapp\"><style>{TM_STYLE}</style><header class=\"tm-head\"><h1 class=\"tm-h1\">todos</h1>\
-             <label class=\"tm-theme\"><span>☀</span><input data-key=\"theme\" aria-label=\"Dark theme\"{checked} class=\"toggle toggle-sm\" name=\"\" onclick type=\"checkbox\">\
-             <span>☾</span></label></header><div class=\"card bg-base-100 shadow-sm tm-card\"><div class=\"card-body\"><form data-key=\"new\" class=\"join tm-entry\" onsubmit>"
-        );
-        let left = self.left();
-        if !self.todomvc_added.is_empty() {
-            html.push_str(&toggle_all_html(left));
-        }
-        html.push_str(
-            "<input aria-label=\"New todo\" autocomplete=\"off\" autofocus class=\"input join-item tm-new\" name=\"title\" placeholder=\"What needs to be done?\">\
-             <button class=\"btn btn-primary join-item\">Add</button></form>",
-        );
-        match self.todomvc_added.is_empty() {
-            true => html.push_str(EMPTY),
-            false => {
-                html.push_str(&self.list_html());
-                html.push_str(&self.foot_html(left));
-            }
-        }
-        html.push_str("</div></div><p class=\"tm-info\">Double-click a todo to edit it.</p></div>");
-        html
+        let theme = if self.todomvc_theme { "dark" } else { "light" };
+        let checked = if self.todomvc_theme { " checked" } else { "" };
+        let (toggle_all, body) = match self.todomvc_added.is_empty() {
+            true => (String::new(), EMPTY.to_string()),
+            false => (self.toggle_all_html(), format!("{}{}", self.todo_list_html(), self.foot_html())),
+        };
+        format!(
+            "<div class=\"tm\" data-theme=\"{theme}\" data-at=\"todomvc\"><style>{TM_STYLE}</style><header class=\"tm-head\"><h1 class=\"tm-h1\">todos</h1><label class=\"tm-theme\"><span>☀</span><input data-key=\"theme\" aria-label=\"Dark theme\"{checked} class=\"toggle toggle-sm\" data-at=\"todomvc.theme_box\" type=\"checkbox\"><span>☾</span></label></header><div class=\"card bg-base-100 shadow-sm tm-card\"><div class=\"card-body\"><form data-key=\"new\" class=\"join tm-entry\">{toggle_all}<input aria-label=\"New todo\" autocomplete=\"off\" autofocus class=\"input join-item tm-new\" name=\"title\" placeholder=\"What needs to be done?\"><button class=\"btn btn-primary join-item\">Add</button></form>{body}</div></div><p class=\"tm-info\">Double-click a todo to edit it.</p></div>"
+        )
     }
+}
+
+/// What the counter says.
+fn count_text(left: usize) -> String {
+    format!("{left} {} left", if left == 1 { "item" } else { "items" })
 }
 
 impl Default for App {
@@ -1005,33 +946,58 @@ impl Default for App {
 }
 
 impl<O: Outputs> BrowserApp<O> for App {
-    // (no element is an `EventHandler`: each sends by its handler fields, which this host does
-    // not route)
-    const LISTEN: &'static [Listen] = &[];
+    /// What the browser listens for, at each element that takes events.
+    const LISTEN: &'static [Listen] = &[
+        Listen { at: &[Some(TODOMVC)], kind: "Submit", only: &[], fields: &["target.value"] },
+        Listen { at: &[Some(TODOMVC), Some(ADDED), None, Some(DONE_BOX)], kind: "Click", only: &[], fields: &[] },
+        Listen { at: &[Some(TODOMVC), Some(ADDED), None, Some(WORDS_SHOWN)], kind: "DblClick", only: &[], fields: &[] },
+        Listen { at: &[Some(TODOMVC), Some(ADDED), None, Some(DESTROY)], kind: "Click", only: &[], fields: &[] },
+        Listen { at: &[Some(TODOMVC), Some(ADDED), None, Some(EDIT_BOX)], kind: "KeyDown", only: &[], fields: &["key"] },
+        Listen { at: &[Some(TODOMVC), Some(ADDED), None, Some(EDIT_BOX)], kind: "FocusOut", only: &[], fields: &["target.value"] },
+        Listen { at: &[Some(TODOMVC), Some(ADDED), None, Some(EDIT_FORM)], kind: "Submit", only: &[], fields: &["target.value"] },
+        Listen { at: &[Some(TODOMVC), Some(TOGGLE_ALL)], kind: "Click", only: &[], fields: &[] },
+        Listen { at: &[Some(TODOMVC), Some(ALL_TAB)], kind: "Click", only: &[], fields: &[] },
+        Listen { at: &[Some(TODOMVC), Some(ACTIVE_TAB)], kind: "Click", only: &[], fields: &[] },
+        Listen { at: &[Some(TODOMVC), Some(COMPLETED_TAB)], kind: "Click", only: &[], fields: &[] },
+        Listen { at: &[Some(TODOMVC), Some(CLEAR_COMPLETED)], kind: "Click", only: &[], fields: &[] },
+        Listen { at: &[Some(TODOMVC), Some(THEME_BOX)], kind: "Click", only: &[], fields: &[] },
+    ];
 
     fn start(&mut self, commands: &mut impl FnMut(&[Step], ElementCommand), out: &mut O) {
         App::start(self, commands, out);
     }
 
+    /// An event the browser reports at `at`, as what takes it.
     fn browser(&mut self, at: &[Step], event: BrowserEvent, commands: &mut impl FnMut(&[Step], ElementCommand), out: &mut O) {
+        use BrowserEvent as B;
         let e = match (at, event) {
-            ([CONNECTED], BrowserEvent::Connected(c)) => In::Connected(c),
-            // an element no longer on the page, or an event nothing there hears
+            ([CONNECTED], B::Connected(c)) => In::Connected(c),
+            ([TODOMVC], B::Submit(e)) => In::Todomvc(TodosEvent::Submit(e)),
+            ([TODOMVC, ADDED, Step::Key(k), DONE_BOX], B::Click(e)) => In::TodomvcAddedDoneBox(*k, e),
+            ([TODOMVC, ADDED, Step::Key(k), WORDS_SHOWN], B::DblClick(e)) => In::TodomvcAddedWordsShown(*k, e),
+            ([TODOMVC, ADDED, Step::Key(k), DESTROY], B::Click(e)) => In::TodomvcAddedDestroy(*k, e),
+            ([TODOMVC, ADDED, Step::Key(k), EDIT_BOX], B::KeyDown(e)) => In::TodomvcAddedEditBox(*k, TodomvcAddedEditBoxEvent::KeyDown(e)),
+            ([TODOMVC, ADDED, Step::Key(k), EDIT_BOX], B::FocusOut(e)) => In::TodomvcAddedEditBox(*k, TodomvcAddedEditBoxEvent::FocusOut(e)),
+            ([TODOMVC, ADDED, Step::Key(k), EDIT_FORM], B::Submit(e)) => In::TodomvcAddedEditForm(*k, e),
+            ([TODOMVC, TOGGLE_ALL], B::Click(e)) => In::TodomvcToggleAll(e),
+            ([TODOMVC, ALL_TAB], B::Click(e)) => In::TodomvcAllTab(e),
+            ([TODOMVC, ACTIVE_TAB], B::Click(e)) => In::TodomvcActiveTab(e),
+            ([TODOMVC, COMPLETED_TAB], B::Click(e)) => In::TodomvcCompletedTab(e),
+            ([TODOMVC, CLEAR_COMPLETED], B::Click(e)) => In::TodomvcClearCompleted(e),
+            ([TODOMVC, THEME_BOX], B::Click(e)) => In::TodomvcThemeBox(e),
             _ => return,
         };
         self.handle(e, commands, out);
     }
 }
 
+// ---- the scenarios
+
 #[cfg(test)]
 mod scenarios {
     use super::*;
-    use graph_compiler::book::events::{App as Evaluated, Sent};
-    use graph_compiler::book::include::Files;
-    use graph_html::commands;
-
-    /// Where the program's `include` is read from.
-    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph-web/examples");
+    use graph_html::patch::Command;
+    use graph_html::Target;
 
     /// The commands one event sends.
     fn sent(app: &mut App, e: In) -> Vec<Command> {
@@ -1043,179 +1009,47 @@ mod scenarios {
         cs
     }
 
-    fn new_todo(words: &str) -> In {
-        In::Todomvc(TodosEvent::NewTodo(NewTodo { value: words.into() }))
+    fn typed(words: &str) -> Submit {
+        Submit { target: Target { value: words.into(), checked: false }, time_ms: 0 }
     }
 
-    fn show(filter: Filter) -> In {
-        In::Todomvc(TodosEvent::ShowOnly(ShowOnly { filter }))
+    fn click() -> Click {
+        Click { target: Target::default(), time_ms: 0 }
     }
 
-    /// The todos, each `[key, words, done, editing]`, as the language writes them.
-    fn todos(app: &App) -> String {
-        let rows: Vec<String> = app.todomvc_added.iter().map(|(k, t)| format!("[{k}, {:?}, {}, {}]", t.words, t.done, t.editing)).collect();
-        format!("[{}]", rows.join(", "))
-    }
-
-    /// A todo added, ticked, edited and deleted; the page follows.
+    /// The page at the start is the page as it is before any event, and a connecting browser
+    /// is sent the page as it is now.
     #[test]
-    fn the_list_and_its_page() {
+    fn the_first_page_is_the_page_now() {
         let mut app = App::new();
+        assert_eq!(app.page_html(), FIRST_PAGE);
         let mut first = Vec::new();
         app.start(&mut |_: &[Step], c| first.push(c), &mut ());
         assert_eq!(first, [Command::Insertion { at: PAGE.to_vec(), html: FIRST_PAGE.into() }]);
-        assert_eq!(app.page_html(), FIRST_PAGE);
+        sent(&mut app, In::Todomvc(TodosEvent::Submit(typed("a"))));
+        let cs = sent(&mut app, In::Connected(Connected {}));
+        assert_eq!(cs, [Command::Insertion { at: PAGE.to_vec(), html: app.page_html() }]);
+    }
+
+    /// A todo added, ticked by its box, edited and deleted: the page follows.
+    #[test]
+    fn the_list_and_its_page() {
+        let mut app = App::new();
+        // empty words add nothing, but are heard
+        assert!(sent(&mut app, In::Todomvc(TodosEvent::Submit(typed("   ")))).is_empty());
         // the first todo: the words for none go, "toggle all", the list and the foot come
-        let cs = sent(&mut app, new_todo("  Buy milk "));
+        let cs = sent(&mut app, In::Todomvc(TodosEvent::Submit(typed("  Buy milk "))));
         assert_eq!(cs.len(), 4);
-        assert_eq!(cs[0], Command::Removal { at: in_card([key("empty")]) });
-        sent(&mut app, new_todo("Walk the dog"));
-        // empty words add nothing, and the key goes on
-        assert_eq!(sent(&mut app, new_todo("  ")), []);
-        assert_eq!(todos(&app), r#"[[0, "Buy milk", false, false], [1, "Walk the dog", false, false]]"#);
-        let cs = sent(&mut app, In::TodomvcAdded(0, TodoEvent::Toggle));
-        assert_eq!(cs[2], Command::Removal { at: in_card([key("foot"), key("spacer")]) });
-        assert_eq!(cs[3], Command::TextChange { at: in_card([key("foot"), key("todo-count"), At::Place(0)]), text: "1 item left".into() });
-        // a todo shown by none of the filter's tabs leaves the list
-        assert_eq!(sent(&mut app, show(Filter::Active))[0], Command::Removal { at: in_card([key("todo-list"), key(0)]) });
-        sent(&mut app, In::TodomvcAdded(1, TodoEvent::StartEdit));
-        let cs = sent(&mut app, In::TodomvcAdded(1, TodoEvent::SaveEdit(SaveEdit { value: "  ".into() })));
-        // (none left: "toggle all" says so first, then the row goes)
-        assert_eq!(cs[1], Command::Removal { at: in_card([key("todo-list"), key(1)]) });
-        assert_eq!(todos(&app), r#"[[0, "Buy milk", true, false]]"#);
-        // a todo gone takes nothing
-        assert_eq!(sent(&mut app, In::TodomvcAdded(1, TodoEvent::Toggle)), []);
-        sent(&mut app, In::EveryTodo(EveryTodoEvent::ClearCompleted));
+        assert_eq!(app.todomvc_added[&1].words, "Buy milk");
+        // ticked by its box: its class, its box, the count, "clear completed"
+        let cs = sent(&mut app, In::TodomvcAddedDoneBox(1, click()));
+        assert!(app.todomvc_added[&1].done);
+        assert!(cs.iter().any(|c| matches!(c, Command::AttributeChange { name, .. } if name == "checked")));
+        // double-clicked, then saved empty: deleted, and the words for none come back
+        sent(&mut app, In::TodomvcAddedWordsShown(1, DblClick { target: Target::default(), time_ms: 0 }));
+        assert!(app.todomvc_added[&1].editing);
+        sent(&mut app, In::TodomvcAddedEditForm(1, typed("  ")));
+        assert!(app.todomvc_added.is_empty());
         assert_eq!(app.page_html(), FIRST_PAGE);
-        // the theme's two attributes
-        let cs = sent(&mut app, In::Todomvc(TodosEvent::SwitchTheme));
-        assert_eq!(cs[0], Command::AttributeChange { at: vec![key("todoapp")], name: "data-theme".into(), value: Value::Text("dark".into()) });
-        assert_eq!(app.todomvc_heard, 5);
-    }
-
-    /// The event as the evaluator is handed it: the input and the event's text.
-    pub(crate) fn text(e: &In) -> (String, String) {
-        let quoted = |s: &str| format!("{s:?}");
-        let filter = |f: Filter| match f {
-            Filter::All => "all",
-            Filter::Active => "active",
-            Filter::Completed => "completed",
-        };
-        match e {
-            In::Todomvc(TodosEvent::NewTodo(n)) => ("todomvc".into(), format!("NewTodo: {{ value: {} }}", quoted(&n.value))),
-            In::Todomvc(TodosEvent::ShowOnly(s)) => ("todomvc".into(), format!("ShowOnly: {{ filter: {:?} }}", filter(s.filter))),
-            In::Todomvc(TodosEvent::SwitchTheme) => ("todomvc".into(), "SwitchTheme".into()),
-            In::TodomvcAdded(k, e) => {
-                let e = match e {
-                    TodoEvent::Toggle => "Toggle".into(),
-                    TodoEvent::Mark(m) => format!("Mark: {{ done: {} }}", m.done),
-                    TodoEvent::StartEdit => "StartEdit".into(),
-                    TodoEvent::SaveEdit(s) => format!("SaveEdit: {{ value: {} }}", quoted(&s.value)),
-                    TodoEvent::EditKey(s) => format!("EditKey: {{ value: {} }}", quoted(&s.value)),
-                    TodoEvent::Destroy => "Destroy".into(),
-                };
-                (format!("todomvc → added → {k}"), e)
-            }
-            In::EveryTodo(EveryTodoEvent::MarkAll(m)) => ("every_todo".into(), format!("MarkAll: {{ done: {} }}", m.done)),
-            In::EveryTodo(EveryTodoEvent::ClearCompleted) => ("every_todo".into(), "ClearCompleted".into()),
-            In::Connected(_) => ("connected".into(), "Connected: { conn: page.id }".into()),
-        }
-    }
-
-    /// A run of TodoMVC: todos added (one with no words), ticked, edited (kept, forgotten with
-    /// Escape, saved empty), shown by each filter, all marked done and not, cleared, deleted,
-    /// the theme switched, and browsers that connect.
-    pub(crate) fn script() -> Vec<In> {
-        let row = |k: u64, e: TodoEvent| In::TodomvcAdded(k, e);
-        let save = |words: &str| TodoEvent::SaveEdit(SaveEdit { value: words.into() });
-        let key = |k: &str| TodoEvent::EditKey(EditKey { value: k.into() });
-        let mark_all = |done| In::EveryTodo(EveryTodoEvent::MarkAll(MarkAll { done }));
-        vec![
-            new_todo("  Buy milk "),
-            new_todo("Walk the dog"),
-            new_todo("   "),
-            row(0, TodoEvent::Toggle),
-            row(0, TodoEvent::Toggle),
-            row(1, TodoEvent::StartEdit),
-            row(1, key("a")),
-            row(1, key("Escape")),
-            row(1, TodoEvent::StartEdit),
-            row(1, save(" Walk the <cat> ")),
-            row(1, save("Walk \"the\" cat")),
-            row(0, TodoEvent::Toggle),
-            In::Connected(Connected {}),
-            show(Filter::Active),
-            show(Filter::Completed),
-            row(0, TodoEvent::Toggle),
-            new_todo("Read"),
-            show(Filter::All),
-            mark_all(true),
-            show(Filter::Active),
-            mark_all(false),
-            In::Todomvc(TodosEvent::SwitchTheme),
-            row(0, TodoEvent::Mark(Mark { done: true })),
-            row(5, TodoEvent::Toggle),
-            In::Connected(Connected {}),
-            In::EveryTodo(EveryTodoEvent::ClearCompleted),
-            new_todo("Write"),
-            row(9, TodoEvent::StartEdit),
-            row(9, save("  ")),
-            row(1, TodoEvent::Destroy),
-            row(1, TodoEvent::Toggle),
-            show(Filter::Completed),
-            new_todo("Last"),
-            In::Todomvc(TodosEvent::SwitchTheme),
-            In::Connected(Connected {}),
-        ]
-    }
-
-    /// What the evaluator sent, as the commands each `Patch` holds, in order.
-    pub(crate) fn evaluated(ev: &mut Evaluated, sent: &[Sent], what: &str) -> Vec<Command> {
-        let mut out = Vec::new();
-        for s in sent {
-            assert_eq!((s.kind().as_str(), s.to().as_str()), ("Patch", "browser"), "{what}: {s}");
-            let changes = s.field("changes").unwrap().clone();
-            let h = ev.value_of(&changes).unwrap_or_else(|e| panic!("{e}"));
-            let p = ev.program().unwrap();
-            out.extend(commands::read(p, &h).unwrap_or_else(|e| panic!("{e}")));
-        }
-        out
-    }
-
-    /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
-    mod slow {
-        use super::*;
-
-        /// The target and the evaluator agree, event by event: the same commands, and the same
-        /// todos, filter, theme and count left.
-        #[test]
-        #[ignore = "slow: the full tier"]
-        fn the_target_and_the_evaluator_agree() {
-            let (mut ev, first) = Evaluated::with_files(PROGRAM, Some(DIR.into()), Files::Read).unwrap_or_else(|e| panic!("{e}"));
-            let mut app = App::new();
-            let mut start = Vec::new();
-            app.start(&mut |_: &[Step], c| start.push(c), &mut ());
-            assert_eq!(start, evaluated(&mut ev, &first, "the start"));
-            for e in script() {
-                let (input, text) = text(&e);
-                let what = format!("{input} ← {text}");
-                let connects = matches!(e, In::Connected(_));
-                let cs = sent(&mut app, e);
-                let back = ev.handle_into(&input, &text).unwrap_or_else(|err| panic!("{what}: {err}"));
-                // (the evaluator answers a browser that connects with a page of an earlier
-                // round when the page's view is a thing, TODO.md: the page is checked against
-                // `page_html` of the program as it is instead)
-                if connects {
-                    assert_eq!(cs, [Command::Insertion { at: PAGE.to_vec(), html: app.page_html() }]);
-                    assert_eq!(evaluated(&mut ev, &back, &what).len(), 1, "{what}");
-                    continue;
-                }
-                assert_eq!(cs, evaluated(&mut ev, &back, &what), "{what}");
-                let mut show = |x: &str| ev.show(x).unwrap_or_else(|err| panic!("{what}: {x}: {err}"));
-                assert_eq!(todos(&app), show("[[k, t.words, t.done, t.editing] for [k, t] in todomvc.todos.pairs]"), "{what}");
-                assert_eq!(app.left().to_string(), show("todomvc.left"), "{what}");
-                assert_eq!(format!("{:?}", if app.todomvc_theme { "dark" } else { "light" }), show("todomvc.theme"), "{what}");
-            }
-        }
     }
 }

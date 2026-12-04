@@ -1,0 +1,7 @@
+# From the W3C UI Events standard, "Focus Event Types" (read 2026-12-03):
+# https://www.w3.org/TR/uievents/#events-focus-types
+# The focus events that pass up to the elements around (the HTML standard's `focus` and `blur`
+# do not), which HTML elements take; written by hand, as the standard has no index of them.
+# event	elements
+focusin	HTML elements
+focusout	HTML elements

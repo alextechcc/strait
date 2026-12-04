@@ -50,7 +50,7 @@ fn the_page_shows_each_user_by_name() {
     );
     // the whole page is the top element's `html`, each part written once
     assert_eq!(
-        p.view(),
+        p.shown(),
         format!("<main>{}<div class=\"body\">{}{}</div></main>", p.top(), p.side(), p.talk())
     );
     // read back by graph-html, the header is the same tree, written out the same
@@ -60,10 +60,10 @@ fn the_page_shows_each_user_by_name() {
 
 /// The four parts as read now, to compare with what they are after a change.
 fn parts(p: &Page) -> [String; 4] {
-    [p.top().to_string(), p.side().to_string(), p.talk().to_string(), p.view().to_string()]
+    [p.top().to_string(), p.side().to_string(), p.talk().to_string(), p.shown().to_string()]
 }
 
-/// Which of the parts (`top`, `side`, `talk`, `view`) differ between two readings.
+/// Which of the parts (`top`, `side`, `talk`, `shown`) differ between two readings.
 fn differ(before: &[String; 4], now: &[String; 4]) -> [bool; 4] {
     [0, 1, 2, 3].map(|i| before[i] != now[i])
 }
@@ -137,7 +137,7 @@ fn outputs_are_lent_by_the_struct() {
     let top = p.top();
     assert!(top.contains("Ann"), "{top}");
     // and two outputs at once
-    let (top, whole) = (p.top(), p.view());
+    let (top, whole) = (p.top(), p.shown());
     assert!(whole.contains(top), "{whole}");
     assert!(whole.starts_with("<main><header>"), "{whole}");
 }

@@ -105,6 +105,11 @@ const CORPUS: &[(&str, &str)] = &[
     // ---------------------------------------------------------------- rules and structs
     ("rule written wrongly", "R[k for k: != \"a\" in Str]: Int;\n"),
     ("value that needs itself", "x: { n: n - 1 };\n"),
+    // ---------------------------------------------------------------- the HTML library
+    (
+        "an attribute outside the set HTML gives it",
+        "include \"html.graph\";\nbox: input: { type: \"checkbox\", checked: \"yes\" };\n",
+    ),
     // ---------------------------------------------------------------- Rust
     ("visible to Rust: an input with no size", "s: {\n  x: Int, y: x + 1 };\ns.build.visible: true;\n"),
     ("visible to Rust: a name not defined", "nothing.build.visible: true;\n"),
@@ -137,6 +142,10 @@ fn every_mistake_is_told_as_the_corpus_says() {
     for (name, src) in CORPUS {
         let file = dir.join("program.graph");
         std::fs::write(&file, src).unwrap();
+        // (`include "html.graph";` is the HTML library, copied beside the program)
+        if src.contains("include \"html.graph\";") {
+            std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../graph-html/html.graph"), dir.join("html.graph")).unwrap();
+        }
         let out = lint(&file).replace(&dir.display().to_string(), "");
         let out = out.replace("/program.graph", "program.graph");
         all.push_str(&format!("## {name}\n\n{src}\n{}\n", out.trim_end()));

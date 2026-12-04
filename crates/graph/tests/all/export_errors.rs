@@ -196,13 +196,13 @@ fn a_field_that_needs_itself_in_an_arm_is_refused_not_built_as_a_door() {
 fn a_visible_struct_whose_only_output_fails_names_the_field() {
     // the page is the only output; it has no Rust form, and saying nothing is not an answer.
     // The `ul`: each `li` made from a name Rust gives keeps its parts (`with`: its name, its
-    // attributes `[]`, its body `[n]`) as a list of different kinds, which has no Rust type
+    // attributes `[]`, its inner `[n]`) as a list of different kinds, which has no Rust type
     // yet (once it panicked naming the variant of `[]`, now `Empty`). The toggle: its
     // `checked: false` narrowed with `done` leaves its text made from a list not known when
-    // compiling (`{ ..toggle, checked: done }.view.html` builds: `components.rs`)
+    // compiling (`{ ..toggle, checked: done }.html` builds: `components.rs`)
     for (src, says) in [
         (
-            "include \"html.graph\";\nP: { names: [Str; _], page: ul: { body: [li: { body: n } for n in names] } };\nP.build.visible: true;",
+            "include \"html.graph\";\nP: { names: [Str; _], page: ul: { inner: [li: { inner: n } for n in names] } };\nP.build.visible: true;",
             "the field `page`",
         ),
         (

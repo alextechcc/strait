@@ -4,9 +4,10 @@
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core CHROMIUM=/usr/bin/chromium \
 //     node crates/graph-web/tests/browser/events.mjs http://127.0.0.1:8799
 //
-// A notebook of a counter and a to-do list whose rows fade out (`on_removed`) is typed in, on
-// the events design of 2026-11-28 (each thing an `EventHandler` whose `events` says what it
-// hears, rows keyed by their `Add`'s place). No cell names the page: the Application tab shows
+// A notebook of a counter and a to-do list whose rows fade out (`on_removed`) is typed in
+// (each element that takes events an `EventHandler` whose `events` says the browser's kinds it
+// takes: the counter its `Click`s, the list the form's `Submit`, a row's delete button its
+// `Click`s; rows keyed by their `Submit`'s place). No cell names the page: the Application tab shows
 // it ("The page"),
 // and what the server answers is carried out on its frame with `GraphPatch.apply`, not drawn
 // again:
@@ -17,9 +18,9 @@
 //   opacity going to 0) before it is taken out;
 // - the page's buttons look like buttons, and a click says at once that it is on its way;
 // - the Events pane lists each settle, newest first, by kind and target, offers the kinds the
-//   app takes from outside (Clicked, Add; the page's watches are the library's `Changed`, which
+//   app takes from outside (Click, Submit; the page's watches are the library's `Changed`, which
 //   the page's input takes as any event), each going by default to the input it is declared
-//   for, and sends one (Add, to the todos); nothing throws.
+//   for, and sends one (Submit, to the todos); nothing throws.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT || "playwright-core");
@@ -30,38 +31,32 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 
 const PROGRAM = `include "html.graph";
 
-Clicked: { id };
-Counter: EventHandler: Component: {
-    events:  [Clicked; _],
-    count:   events.len,
-    view:    button: { id: "count", onclick: Clicked, body: f"{count} clicks" },
+Counter: EventHandler: button: {
+    events: [Click; _],
+    count:  events.len,
+    inner:  f"{count} clicks",
 };
 counter: Counter: { id };
 
-Add:    { id, value: Str };
-Delete: { id };
-Row: EventHandler: Component: {
-    events:  [Delete; _],
-    title:   Str,
-    deleted: events.len > 0,
-    view:    li: { on_removed: FadeOut: { ms: 400 }, body: [
-        span: { body: title },
-        input: { class: "note" },
-        button: { class: "del", onclick: Delete, body: "x" },
-    ] },
+Row: li: {
+    words:      Str,
+    del:        button: EventHandler: { id, events: [Click; _], class: "del", inner: "x" },
+    deleted:    del.events.len > 0,
+    on_removed: FadeOut: { ms: 400 },
+    inner:      [span: { inner: words }, input: { class: "note" }, del],
 };
-Todos: EventHandler: Component: {
-    events:  [Add; _],
-    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], title: added.value }] for added in events.reversed] },
+Todos: EventHandler: div: {
+    events: [Submit; _],
+    rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], words: added.target.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
-    view: div: { body: [
-        form: { onsubmit: Add, body: input: { name: "title", id: "title" } },
-        ul: { id: "rows", body: keyed_rows: { rows: kept } },
-    ] },
+    inner: [
+        form: { inner: input: { name: "title", id: "title" } },
+        ul: { id: "rows", inner: keyed_rows: { rows: kept } },
+    ],
 };
 todos: Todos: { id };
 
-page: BrowserPage: { id, view: div: { body: [counter, todos] } };`;
+page: BrowserPage: { id, inner: [counter, todos] };`;
 
 const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
 const page = await ctx.newPage();
@@ -71,7 +66,8 @@ page.on("dialog", d => d.accept());
 // every answer to the page's events, in order
 const answers = [];
 page.on("response", async r => {
-  if (r.url().includes("/api/page_event")) { try { answers.push(await r.json()); } catch (e) {} }
+  // (an event nothing on the page takes, a key typed into a row's note, is dropped)
+  if (r.url().includes("/api/page_event")) { try { const a = await r.json(); if (!a.dropped) answers.push(a); } catch (e) {} }
 });
 const until = async (f, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await page.waitForTimeout(100); } return false; };
 await page.goto(base + "/");
@@ -79,21 +75,21 @@ await page.waitForSelector(".cell .cm-content");
 await page.locator(".cell .cm-content").first().fill(PROGRAM);
 // (the page no cell names: the Application tab's)
 const frame = () => page.frameLocator("#evpage iframe.page");
-check(await until(async () => await frame().locator("#count").count() === 1, 240000), "the page on events is shown in the Application tab");
+check(await until(async () => await frame().locator("[data-at='counter']").count() === 1, 240000), "the page on events is shown in the Application tab");
 check(await page.locator("#cells .cell iframe.page").count() === 0, "and in no cell");
-check(await until(async () => (await frame().locator("#count").innerText()) === "0 clicks"), "the counter starts at 0");
+check(await until(async () => (await frame().locator("[data-at='counter']").innerText()) === "0 clicks"), "the counter starts at 0");
 const answered = async n => until(async () => answers.length >= n, 60000);
 
 // the page's elements look like what they are: a button has a border and room around its words
-check(await frame().locator("#count").evaluate(b => { const c = getComputedStyle(b); return parseFloat(c.borderTopWidth) > 0 && parseFloat(c.paddingLeft) >= 6 && c.cursor === "pointer"; }), "a button in the page looks like a button");
+check(await frame().locator("[data-at='counter']").evaluate(b => { const c = getComputedStyle(b); return parseFloat(c.borderTopWidth) > 0 && parseFloat(c.paddingLeft) >= 6 && c.cursor === "pointer"; }), "a button in the page looks like a button");
 // a click on the counter: one TextChange; the button says at once that its event is on its way
-check(await frame().locator("#count").evaluate(b => { b.click(); return b.hasAttribute("data-graph-busy"); }), "a click shows at once that it is on its way");
+check(await frame().locator("[data-at='counter']").evaluate(b => { b.click(); return b.hasAttribute("data-graph-busy"); }), "a click shows at once that it is on its way");
 check(await answered(1), "the click is answered");
-check(await until(async () => !(await frame().locator("#count").evaluate(b => b.hasAttribute("data-graph-busy")))), "and stops saying so once answered");
+check(await until(async () => !(await frame().locator("[data-at='counter']").evaluate(b => b.hasAttribute("data-graph-busy")))), "and stops saying so once answered");
 const a1 = answers[0] || {};
 check(Array.isArray(a1.changes) && a1.changes.length === 1 && a1.changes[0].command === "TextChange", `a counter click is one TextChange (${JSON.stringify(a1.changes)})`);
-check(await until(async () => (await frame().locator("#count").innerText()) === "1 clicks"), "the button shows 1 click");
-check(typeof a1.event === "string" && a1.event.includes("onclick"), `the event handed in is the button's handler (${a1.event})`);
+check(await until(async () => (await frame().locator("[data-at='counter']").innerText()) === "1 clicks"), "the button shows 1 click");
+check(typeof a1.event === "string" && /^Click: \{ to: page\.inner\[0\]/.test(a1.event), `the event handed in is the browser's click, to the counter (${a1.event})`);
 
 // a todo added: one Insertion, of one row, by its key
 const box = frame().locator("#title");
@@ -126,24 +122,24 @@ check((await frame().locator("#rows li span").first().innerText()) === "eggs", "
 const rows = page.locator("#evlog .ev-row");
 check(await until(async () => await rows.count() === 4), `the Events pane has a row for each event (${await rows.count()})`);
 const firstSent = await rows.last().locator(".ev-sent").innerText();
-check(/Clicked/.test(firstSent) && /counter/.test(firstSent) && !/page\.view/.test(await page.locator("#evlog").innerText()), `a click is shown as its kind and where it went (${firstSent})`);
-check(/Delete/.test(await rows.first().locator(".ev-sent").innerText()) && /FadeOut/.test(await rows.first().locator(".ev-out").innerText()), `the newest is on top, with the page's commands (${await rows.first().innerText()})`);
+check(/Click/.test(firstSent) && /counter/.test(firstSent) && !/page\.view/.test(await page.locator("#evlog").innerText()), `a click is shown as its kind and where it went (${firstSent})`);
+check(/Click/.test(await rows.first().locator(".ev-sent").innerText()) && /FadeOut/.test(await rows.first().locator(".ev-out").innerText()), `the newest is on top, with the page's commands (${await rows.first().innerText()})`);
 // (the kinds come with the program's view, worked out once the program has started)
 await until(async () => await page.locator("#evkinds .ev-kind").count() > 0, 120000);
 const kinds = await page.locator("#evkinds .ev-kind:not(.ev-inside)").allInnerTexts();
-check(["Clicked", "Add"].every(x => kinds.includes(x)), `the picker offers the kinds the app takes from outside (${kinds})`);
+check(["Click", "Submit"].every(x => kinds.includes(x)), `the picker offers the kinds the app takes from outside (${kinds})`);
 const inside = await page.locator("#evkinds .ev-kind.ev-inside").allInnerTexts();
-check(!inside.includes("Add") && !inside.includes("Clicked"), `the kinds the app takes from outside are not among those it sends to itself (${inside})`);
-// one sent from the pane: Add, to the todos (where Add goes by default), with its value
-await page.locator("#evkinds .ev-kind", { hasText: /^Add$/ }).click();
+check(!inside.includes("Submit") && !inside.includes("Click"), `the kinds the app takes from outside are not among those it sends to itself (${inside})`);
+// one sent from the pane: Submit, to the todos (where Submit goes by default), with its value
+await page.locator("#evkinds .ev-kind", { hasText: /^Submit$/ }).click();
 const to = page.locator('#evfields .vfield[data-f="to"] select').first();
-if (await to.count()) check(/todos/.test(await to.evaluate(s => s.options[s.selectedIndex]?.textContent || "")), "Add goes to the todos unless told otherwise");
-await page.locator('#evfields .vfield[data-f="value"] :is(input, textarea)').first().fill("bread");
+if (await to.count()) check(/todos/.test(await to.evaluate(s => s.options[s.selectedIndex]?.textContent || "")), "Submit goes to the todos unless told otherwise");
+await page.locator('#evfields .vfield[data-f="target"] :is(input, textarea)').first().fill('{ value: "bread", checked: false }');
 await page.click("#evsend");
-check(await until(async () => await frame().locator("#rows li").count() === 2 && /bread/.test(await frame().locator("#rows").innerText())), "an Add sent from the pane adds a row to the page");
-check(await until(async () => /Add/.test(await rows.first().locator(".ev-sent").innerText()) && /bread/.test(await rows.first().locator(".ev-sent").innerText())), "and is the newest row");
-await frame().locator("#count").click();
-check(await until(async () => (await frame().locator("#count").innerText()) === "2 clicks"), "a click after it counts on");
+check(await until(async () => await frame().locator("#rows li").count() === 2 && /bread/.test(await frame().locator("#rows").innerText())), "a Submit sent from the pane adds a row to the page");
+check(await until(async () => /Submit/.test(await rows.first().locator(".ev-sent").innerText()) && /bread/.test(await rows.first().locator(".ev-sent").innerText())), "and is the newest row");
+await frame().locator("[data-at='counter']").click();
+check(await until(async () => (await frame().locator("[data-at='counter']").innerText()) === "2 clicks"), "a click after it counts on");
 
 check(errors.length === 0, `nothing throws ${JSON.stringify(errors)}`);
 await ctx.close();

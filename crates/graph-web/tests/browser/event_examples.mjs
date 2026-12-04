@@ -26,11 +26,12 @@ const EXAMPLES = [
   }],
   ["ev-on", "h2", async (f, see) => {
     await f.locator("button", { hasText: "+1 point" }).click();
-    await see("1 points", "the bonus's EventMapping sends the score one Point");
+    await see("1 points", "the bonus sends the score one Point");
+    await see("ring (1 dings)", "and the echo, stepping over the bonus's events, the bell a Ding");
     await f.locator("button", { hasText: "ring" }).click();
-    await see("ring (1 dings)", "a press of the bell sends the bell one Ding");
+    await see("ring (2 dings)", "a press of the bell sends the bell one Ding");
     await f.locator("button", { hasText: "ring" }).click();
-    await see("ring (2 dings)", "each press one Ding, and a Ding sends nothing");
+    await see("ring (3 dings)", "each press one Ding, and a Ding sends nothing");
   }],
   ["ev-series", "button", async (f, see) => {
     await f.locator("button", { hasText: "push" }).first().click();
@@ -72,15 +73,18 @@ for (const [id, has, act] of EXAMPLES) {
   page.on("dialog", d => d.type() === "beforeunload" ? d.accept() : d.dismiss());  // (leaving with unsaved changes: go)
   const errors = [], answers = [];
   page.on("pageerror", e => errors.push(e.message));
-  page.on("response", async r => { if (r.url().includes("/api/page_event")) { try { answers.push(await r.json()); } catch (e) {} } });
+  // (an event nothing on the page takes, a focus leaving a button, is dropped: no answer)
+  page.on("response", async r => { if (r.url().includes("/api/page_event")) { try { const a = await r.json(); if (!a.dropped) answers.push(a); } catch (e) {} } });
   await page.goto(base + "/");
   await page.waitForSelector(".cell .cm-content");
   await page.selectOption("#examples", id);
-  // the page's frame: the one that shows a BrowserPage
+  // the page's frame: the one that shows a BrowserPage (its elements that take events are
+  // written with their addresses, `data-at`; a cell that only shows an element, such as
+  // `one_counter`, has none)
   let frame = null;
   for (let i = 0; i < 240 && !frame; i++) {
     for (const f of page.frames()) {
-      if (f !== page.mainFrame() && await f.$(has).catch(() => null)) { frame = f; break; }
+      if (f !== page.mainFrame() && await f.$(has).catch(() => null) && await f.$("[data-at]").catch(() => null)) { frame = f; break; }
     }
     if (!frame) await page.waitForTimeout(500);
   }
