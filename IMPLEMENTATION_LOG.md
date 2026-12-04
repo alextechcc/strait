@@ -10855,3 +10855,42 @@ program tried, so it was left out. Tests: cargo-graph's
 `the_htmx_demo_board_lints_quietly_within_its_steps` (lint under `GRAPH_MAX_STEPS=3000000`),
 and the rule's shape alone, `a_rule_over_lists_read_at_a_topic_is_checked_in_few_steps` (built
 and read under 2 M steps).
+
+## 2026-12-04 — Three bugs the outside world found: a text folded from `state`, a handler that takes nothing, `"a" + "b"` (branch `handler-bugs`; OPEN_QUESTIONS 140, 141, 147)
+
+- **A hole of `f"…"` reading `state` in an arm after `Init`** (`c: Chunk => f"{state.shown}
+  {c.text}"`) was `E-MAY-FAIL` where it is checked, and `FileText` read by a program, or its
+  Rust, the same. Why: a text with holes is a struct (`Template: { template, values }`), and
+  its holes are worked out when its text is read, after the arm: without the arm's facts (that
+  a step is there, so `state` is no `None`, `with_arm_facts`), and, once those were given to
+  it, outside the field being worked out, so that the hole's `state.shown` was not taken as the
+  field asked again (one step back) but worked out again one copy deeper, without end (the
+  "lint runs long"; a stack overflow on the way). Fix (`matching.rs`, `arm_result`;
+  `templates.rs`, `settle_templates`): in an arm of a `match` decided as the program runs, a
+  text with holes the arm gives has its holes worked out there too, from what its braces say
+  (`field_statements`, not a field read of the template, which a template met again one step
+  back would take for a struct that combines with itself and work out afresh with nothing
+  around it). When a read of the holes was decided by the arm (`arm_reads`: a choice its facts
+  made, or a field asked again), the arm gives that text, and the fold is built from itself as
+  `state.count + 1` is; otherwise the template is kept as it was, its parts for what reads
+  them (the HTML library's markup: `card` and `page` keep their Rust). `format` of a list chosen
+  as the program runs gives the text of each, chosen the same way (`library.rs`,
+  `format_list`). The book's viewer folds the chunks (The outside world); the limits page and
+  In Rust say `FileText` has Rust.
+- **A handler whose arms name only `Init` and `_` did not start** ("a list of events whose
+  length is a set of many lengths"): it takes no kind, so the member set of its `events` met
+  with what it takes is empty, and a set of lists with no member was kept as such, not given as
+  an input. Fix (`inputs.rs`, `events_field`): the lists whose members are in no set are `[]`
+  alone, as two sets of lists with nothing in common meet in `[]` (`sets.rs`): it steps over
+  nothing and looks once, at `Init`.
+- **`"a" + "b"` in a handler's arm** was said to overflow the stack in `cargo graph lint`: not
+  reproduced on the merge base or here in a dozen forms; each is `E-NO-FIELD` with the help
+  `f"{a}{b}"`. The form is in the error corpus.
+- **Tests**: `events::a_hole_reads_state_in_an_arm_after_init` (the folding viewer run and
+  lowered, and a hole reading `state` at `Init` still refused) and
+  `events::a_handler_that_takes_nothing_looks_once` (graph-compiler, both failing before);
+  `events_agree::text` (graph: the generated `App` of `FileText` and the evaluator, chunk by
+  chunk and on a failed read); the error corpus's "texts added with + in a handler's arm".
+- **Left** (TODO, "The outside world"): `FileText`'s hand-written target (the generator adds a
+  chunk with `format!` and a clone where `push_str` is what Rust writes); a lint for an arm a
+  handler that takes nothing never takes.

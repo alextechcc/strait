@@ -151,15 +151,14 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 
 ## The outside world (140, 141): what is left (branch `outside-world`, 2026-12-04)
 
-- **A text folded from `state` in an f-string does not build where it is checked**:
-  `c: Chunk => f"{state.shown}{c.text}"` in a program's own handler is `E-MAY-FAIL` ("`.shown`
-  reads `state`, which may be `None`") at the start, though `state.shown` alone in the same arm
-  builds: the template's holes are worked out without what the arm knows (that `event` is no
-  `Init`). The library's `FileText` runs (its fields are not checked that way), but its Rust
-  lowering fails the same way, so `FileText` has no generated Rust yet; a recursive text fold
-  in `cargo graph lint` also runs long (the generator). Fix in the evaluator, then a target for
-  `FileText` (`fs::read_to_string`, 140).
-- **Generated Rust** only for `FileLines` (target `events/lines.rs`). Not yet: `FileText` (above),
+- **`FileText`'s Rust: a target to write.** Since `handler-bugs` (2026-12-04) the generator
+  writes `FileText`'s `App` (`settings: FileText: { id, path }` gives `settings_text: String`,
+  `Status`, `Option<Reason>`, a `ReadFile` sent by `start`), but no target is hand-written and
+  nothing checks it against the evaluator. The fold is written `self.settings_text =
+  match &c { Chunk(c) => format!("{}{}", self.settings_text, c.text), _ =>
+  self.settings_text.clone() }`, where a Rust programmer writes `push_str` and no clone: write
+  `events/text.rs`, make the generator match, and add `events_agree::text` (140).
+- **Generated Rust** with a target only for `FileLines` (`events/lines.rs`). Not yet: `FileText` (above),
   `OpenFile` and `EnvWatch` (a held value: its `closing` when a conditional value goes, a diff
   of what was held at the start of the run against what is now), `files.read[…]` written in a
   program's own handler (a rule member giving the request), `env.get`, `args.get`.
@@ -171,10 +170,14 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   change while it runs).
 - ~~**htmx-demo** hands nothing it is sent outside to a world~~ Done (branch `htmx-route`):
   its host carries out each request with `World` and hands the answers back.
-- Found on the way, not about the world: a handler whose arms name only `Init` and `_`, with no
-  `event:` (`asker: EventHandler: { id, send: match event { Init => X, _ => None } }`), does not
-  start ("a list of events whose length is a set of many lengths"); `"a" + "b"` in a handler's
-  arm overflows the stack in `cargo graph lint` (texts have no `+`: the help says `f"{a}{b}"`).
+- `"a" + "b"` in a handler's arm was said to overflow the stack in `cargo graph lint`; not
+  reproduced on `handler-bugs` (2026-12-04) in any of a dozen forms (an arm of `send`, of a
+  field read or not, a handler that takes nothing, an answer of `env`, inside a struct sent):
+  each is told `E-NO-FIELD` with the help `f"{a}{b}"`. The form is now in the error corpus. If
+  it comes back, note the program here.
+- A handler that takes nothing (its arms name only `Init` and `_`) never takes its `_` arm, so
+  nothing in that arm is checked (`"a" + "b"` there builds). Right by the rule (the arm is
+  never taken), but a lint could say the arm is never taken.
 
 ## EventHandler: one type for things that handle events (designer, 2026-11-28) — built in the evaluator (branch `he-core`)
 

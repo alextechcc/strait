@@ -148,7 +148,7 @@ impl App {
 
 The program reads `log.count`, so no line is kept; the host carries the `ReadLines` out with a
 `BufRead` loop, handing in one `Line` at a time, and the file is read in constant memory. (The
-Rust of `FileText`, `OpenFile` and `EnvWatch` is not generated yet: [Not built
+Rust of `OpenFile` and `EnvWatch` is not generated yet: [Not built
 yet](../limits/not-built-yet.md).)
 
 ## Handlers made while the program runs

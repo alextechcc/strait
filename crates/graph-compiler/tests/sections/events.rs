@@ -443,6 +443,61 @@ fn case_7_a_file_viewer_asks_files_and_shows_the_answer() {
     assert_eq!(show(&mut a, "viewer.events.len"), "4");
 }
 
+/// A viewer that folds a file's chunks into one text, reading what it showed one step ago
+/// (`state.shown`) in a hole of a text with holes: `state` is `None` at `Init` only, and the
+/// arm is taken after `Init`, so the hole builds there as `state.shown` alone does, though
+/// the text is worked out after the arm (found building 140).
+const FOLDING_VIEWER: &str = r#"
+Show: { id, value: Str };
+Viewer: EventHandler: {
+    event: Init | Show | Opened | Chunk | Ended | Failed,
+    send:  match event { s: Show => files.read[{ path: s.value }], _ => None },
+    shown: match event {
+        s: Show   => f"loading {s.value}",
+        Opened    => "",
+        c: Chunk  => f"{state.shown}{c.text}",
+        f: Failed => f"could not read: {f.message}",
+        Init      => "",
+        _         => state.shown,
+    },
+};
+viewer: Viewer: { id };
+"#;
+
+#[test]
+fn a_hole_reads_state_in_an_arm_after_init() {
+    let (mut a, first) = app(FOLDING_VIEWER);
+    assert!(first.is_empty(), "{first:?}");
+    let out = a.handle("Show: { to: viewer, value: \"a.txt\" }").unwrap();
+    assert_eq!(texts(&out), vec!["ReadFile: { to: files, path: \"a.txt\" }"]);
+    for answer in ["Opened: { size: 5 }", "Chunk: { text: \"ab\" }", "Chunk: { text: \"c\" }", "Chunk: { text: \"de\" }", "Ended"] {
+        a.reply(&out[0], answer).unwrap();
+    }
+    assert_eq!(show(&mut a, "viewer.shown"), "\"abcde\"");
+    // the same where it is checked and lowered for Rust
+    if let Err(e) = Source::text(FOLDING_VIEWER).lower() {
+        panic!("{e}");
+    }
+    // a hole reading `state` in the `Init` arm still does not build: it is `None` there
+    let at_init = FOLDING_VIEWER.replace("Init      => \"\",", "Init      => f\"{state.shown}\",");
+    let e = Source::text(&at_init).evaluate().err().expect("`state` is `None` at `Init`");
+    assert_eq!(e.code, "E-MAY-FAIL", "{e}");
+}
+
+/// A handler whose arms name only `Init` and `_` takes no kind: its `events` is `[]` alone,
+/// and it looks once, at the start.
+#[test]
+fn a_handler_that_takes_nothing_looks_once() {
+    let src = "X: { id };\nasker: EventHandler: { id, send: match event { Init => X, _ => None } };\n";
+    let (mut a, first) = app(src);
+    assert_eq!(first, vec!["X"]);
+    assert_eq!(show(&mut a, "asker.events.len"), "0");
+    assert_eq!(show(&mut a, "asker.event is Init"), "true");
+    if let Err(e) = Source::text(src).lower() {
+        panic!("{e}");
+    }
+}
+
 // ------------------------------------------------------------------ 8. a todo list
 
 const TODOS: &str = r#"

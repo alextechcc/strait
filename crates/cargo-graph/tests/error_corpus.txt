@@ -317,6 +317,20 @@ error[E-MAY-FAIL]: `.n` reads `xs[2]`, which is `None`
   = help: `None` has no fields: read `.n` where the value is no `Failure`
 
 
+## texts added with + in a handler's arm
+
+P: { id };
+h: EventHandler: { id, event: Init | P, s: match event { Init => "", _ => "a" + "b" } };
+
+error[E-NO-FIELD]: `+` cannot work on `"a"`, a text: no rule of `operators.add` is about it
+ --> program.graph:2:75
+  |
+2 | h: EventHandler: { id, event: Init | P, s: match event { Init => "", _ => "a" + "b" } };
+  |                                                                           ^^^^^^^^^
+  = because: `+` reads the member of `operators.add` at its two sides, and a rule must be about every pair they may be (section 9)
+  = help: texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
+
+
 ## brackets on a struct with no entries
 
 point: { x: 3, y: 4 };

@@ -720,6 +720,12 @@ impl Ev {
             V::Never => member,
             m => m,
         };
+        // a value that takes no kind (its arms name only `Init` and `_`): the lists whose every
+        // member is in no set are `[]` alone, as two sets of lists with no member in common
+        // meet in `[]` (`sets.rs`); it steps over nothing and looks once, at `Init`
+        if member.is_never() {
+            return Ok(super::lists::empty_list());
+        }
         Ok(V::ListSet(Rc::new(ListSetV { source: ls.source.clone(), member, source_name: ls.source_name.clone() })))
     }
 

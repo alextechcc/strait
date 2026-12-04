@@ -37,7 +37,7 @@ Viewer: EventHandler: {
     shown: match event {
         s: Show   => f"loading {s.value}",
         Opened    => "",
-        c: Chunk  => c.text,
+        c: Chunk  => f"{state.shown}{c.text}",
         f: Failed => f"could not read: {f.message}",
         Init      => "",
         _         => state.shown,
@@ -48,13 +48,17 @@ viewer: Viewer: { id };
 
 ```text
 app.handle(Show: { to: viewer, value: "a.txt" })  → [ReadFile: { to: files, path: "a.txt" }], from viewer
-app.reply(read, Opened: { size: 3 })              → []
+app.reply(read, Opened: { size: 5 })              → []    viewer.shown is ""
 app.reply(read, Chunk: { text: "abc" })           → []    viewer.shown is "abc"
+app.reply(read, Chunk: { text: "de" })            → []    viewer.shown is "abcde"
 app.reply(read, Ended)                            → []
 ```
 
-The viewer shows the newest chunk, which for a small file is all of it; the whole text, every
-chunk in order, is what the library's `FileText` keeps (below).
+Each chunk is added to what the viewer showed one step ago (`state.shown`), so it shows the
+file's whole text, every chunk in order. `state` is `None` at `Init` only, and the arm
+`c: Chunk` is never taken at `Init`, so it reads `state.shown` without a `match`
+([Failures are values](../match/failures-are-values.md)). The library's `FileText` (below) is
+this fold, written once.
 
 The requests and their answers:
 

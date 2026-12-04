@@ -1,0 +1,1 @@
+settings: FileText: { id, path: "settings.toml" };
