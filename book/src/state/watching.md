@@ -33,9 +33,7 @@ alarm: EventHandler: {
 too_hot: EventHandler: {
     id,
     send: match event {
-        Changed: { watched: room > 30, old: false, new: true } => TooHot: {
-            to: pager,
-        },
+        Changed: { watched: room > 30, old: false, new: true } => TooHot: { to: pager },
         _ => None,
     },
 };

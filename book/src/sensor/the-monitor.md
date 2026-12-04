@@ -9,7 +9,7 @@ adc: [Samples; _];
 means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
 monitor[steps: [F64; _]]: { pressure: F64, smooth: F64, rate: F64 }: match steps {
-    []             => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
+    [] => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
     [mean, ..rest] => {
         before:   monitor[rest],
         pressure: (channel: { cal: calibration[0], count: mean }).pressure.amount,

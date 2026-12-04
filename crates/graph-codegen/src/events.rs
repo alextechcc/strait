@@ -818,8 +818,8 @@ impl<'a> Model<'a> {
             let ((request, number), answer) = (request?, answer?);
             return Some(RateShape::Quiet { request, number, answer });
         }
-        // a rule over the list of events, reading itself one member back (`spaced[steps: …]:
-        // match steps { [] => …, [e, ..rest] => … spaced[rest] … }`): the field it reads of the
+        // a rule over the list of events, reading itself one member back (`last[steps: …]:
+        // match steps { [] => …, [e, ..rest] => … last[rest] … }`): the field it reads of the
         // newest (`e.time_ms`)
         let fold = values.iter().find_map(|v| match &v.kind {
             ast::ExprKind::Struct { entries } => entries.iter().find_map(|en| match en {

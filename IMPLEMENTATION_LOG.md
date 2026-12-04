@@ -10616,8 +10616,11 @@ key's tails (`rules-d`); this branch gives it its Rust and removes `Recurrence`.
   holes are written into its text (`inline_known`). The step is exactly the target's:
   `((mean - 12.0) * 0.00080735595703125 - 0.2) / 0.03`.
 - **The library and the programs**: `Recurrence` is gone from `events.graph`; `Throttled` holds
-  a rule `spaced[steps]` (the generator finds `at_most` by a rule over the list in the rate's
-  definition, by the field its step reads); `Monitor` is `monitor[steps]` and `now:
+  a rule `last[steps]: Int64 | None`, the time of the newest that passed, and `passed` walks
+  the list asking it one member on (a rule whose members were the list of those that passed
+  says its members' set `[Event; _]`, every kind, and its check grew past the budget); the
+  generator finds `at_most` by a rule over the list in the rate's definition, by the field its
+  step reads; `Monitor` is `monitor[steps]` and `now:
   monitor[means]` (both sensors, the book, the walkthrough), `Board` is `arranged[steps]` (the
   test program, its target, the htmx demo; the board has no `id`, which made it a kind of event),
   `ExpFilter` holds `smoothed[readings]` (the State chapter, the sections' test), `Smoothed` is

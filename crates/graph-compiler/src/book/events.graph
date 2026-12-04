@@ -178,19 +178,24 @@ newest_before: { list: List, place: Nat, event: match list[0] {
 Throttled: {
     list:   [Event; _],
     ms:     Int64,
-    // at each list of events, newest first: whether its newest passes, those that passed
-    // (newest first), and the time of the newest that passed (`None` before any), each from
-    // the same one member back (`spaced[rest]`)
-    spaced[steps: [Event; _]]: { passes: Bool, passed: [Event; _], last: Int64 | None }: match steps {
-        []          => { passes: false, passed: [], last: None },
-        [e, ..rest] => {
-            before: spaced[rest],
-            passes: match before.last { None => true, t => e.time_ms - t >= ms },
-            passed: match passes { true => [e, ..before.passed], false => before.passed },
-            last:   match passes { true => e.time_ms, false => before.last },
+    // at each list of events, newest first: the time of the newest that passed (`None`
+    // before any), from the same one member back (`last[rest]`)
+    last[steps: [Event; _]]: Int64 | None: match steps {
+        []          => None,
+        [e, ..rest] => match last[rest] {
+            None => e.time_ms,
+            t    => match e.time_ms - t >= ms { true => e.time_ms, false => t },
         },
     },
-    passed: spaced[list].passed,
+    // a member passes when `ms` have gone by since the newest that passed before it
+    passed: [
+        e
+        for [k, e] in list.enumerated
+        for keep in match last[list[k + 1..]] {
+            None => [e],
+            t    => match e.time_ms - t >= ms { true => [e], false => [] },
+        }
+    ],
 };
 
 /// The members of `list` in groups of `size`, newest first, each group newest first: only

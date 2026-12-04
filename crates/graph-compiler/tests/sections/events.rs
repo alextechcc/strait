@@ -547,8 +547,8 @@ TooHot: { id }; Cooled: { id };
 pager: Entity: { id };
 
 alarm: EventHandler: { id, send: match event {
-    Changed: { watched: room.value > 30, new: true }  => TooHot: { to: pager },
-    Changed: { watched: room.value > 30, new: false } => Cooled: { to: pager },
+    Changed: { watched: room > 30, new: true }  => TooHot: { to: pager },
+    Changed: { watched: room > 30, new: false } => Cooled: { to: pager },
     _                                            => None,
 } };
 

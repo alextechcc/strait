@@ -253,12 +253,9 @@ the member before it. The rest of the key is never made, since nothing but the m
 keeps is read at it:
 
 ```graph
-total[xs: [F64; _]]: F64: match xs {
-    []          => 0f64,
-    [x, ..rest] => total[rest] + x,
-};
+total[xs: [F64; _]]: F64: match xs { [] => 0f64, [x, ..rest] => total[rest] + x };
 
-sum: { xs: [F64; _], total: total[xs] };
+summed: { xs: [F64; _], sum: total[xs] };
 ```
 
 ```rust

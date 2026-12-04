@@ -105,9 +105,9 @@ adc: [Samples; _];
 means: [s.counts.sum.f64 / s.counts.len.f64 for s: { counts: [_, ..] } in adc];
 
 monitor[steps: [F64; _]]: { pressure: F64, smooth: F64, rate: F64 }: match steps {
-    []             => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
+    [] => { pressure: 50f64, smooth: 50f64, rate: 0f64 },
     [mean, ..rest] => {
-        before:   monitor[rest],
+        before: monitor[rest],
         // kPa
         pressure: (channel: { cal: calibration[0], count: mean }).pressure.amount,
         smooth:   before.smooth + (pressure - before.smooth) * 0.25,
@@ -163,5 +163,5 @@ limit_log: EventHandler: {
 //! member at each tail of them is the monitor after that many means; here, the smoothed
 //! pressure after the first, the first two and all three.
 
-tried: [3902f64, 2110f64, 2111f64];
+tried:    [3902f64, 2110f64, 2111f64];
 smoothed: [monitor[tried[k..]].smooth for k in [2, 1, 0]];

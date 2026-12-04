@@ -9041,7 +9041,7 @@ takes a list's `rest` as one key back, from 0); read at a list that grows as eve
 topic, or a walk of one), one kept value stepped by each new member, and when its members are
 structs of numbers, Bools and ids, a `Copy` struct named for the rule with `INIT` (the member at
 `[]`) and `step` (the member at one more, `self` the member at the rest). `Monitor`, `Board`
-(`arranged`), `Throttled` (`spaced`) and the State chapter's `ExpFilter` (`smoothed`) are such
+(`arranged`), `Throttled` (`last`, the time of the newest that passed) and the State chapter's `ExpFilter` (`smoothed`) are such
 rules; as every rule that reads itself at keys not known when compiling, each says the set of
 its members (139). The sensor's Rust is generated and agrees with the evaluator. What is left:
 TODO, "Question 144: what is left".

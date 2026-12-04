@@ -595,11 +595,12 @@ impl Ev {
             let t = self.fresh_sym(d);
             return self.view(t, declared);
         };
-        // (a rule over lists whose members no Rust type holds, a struct with a field more than
-        // its set says (`before`): a member of the set it says, any of it, as at a set of keys.
-        // Its Rust is no `fn` of the evaluator's but the generator's: read at a topic, one value
-        // kept and stepped by each new member; read at a list Rust gives, not built)
-        if self.cx.repr_of(&d, span).is_err() && matches!(r.names, V::ListSet(_)) {
+        // (a rule over lists whose members are not numbers or Bools (a struct, a list): a
+        // member of the set it says, any of it, as at a set of keys. Its Rust is no `fn` of the
+        // evaluator's but the generator's: read at a topic, one value kept and stepped by each
+        // new member; read at a list Rust gives, not built (TODO, "Question 144: what is left"))
+        let by_value = matches!(self.cx.repr_of(&d, span), Ok(crate::graph::Repr::Int(_) | crate::graph::Repr::F64 | crate::graph::Repr::F32 | crate::graph::Repr::Bool));
+        if !by_value && matches!(r.names, V::ListSet(_)) {
             let t = self.fresh_sym(d);
             return self.view(t, declared);
         }

@@ -218,9 +218,9 @@ fn the_sensor_measures_each_window_and_logs_as_it_crosses_the_limit() {
     let out = handle(&mut a, "Samples: { to: adc, counts: [2110, 2114, 2105] }");
     assert!(out.len() == 1 && out[0].starts_with("Measured: { to: display"), "{out:?}");
     // an empty window changes nothing, and is still answered
-    let before = show(&mut a, "monitor.smooth");
+    let before = show(&mut a, "now.smooth");
     assert_eq!(handle(&mut a, "Samples: { to: adc, counts: [] }").len(), 1);
-    assert_eq!(show(&mut a, "monitor.smooth"), before);
+    assert_eq!(show(&mut a, "now.smooth"), before);
     // high windows: the smoothed pressure goes above the limit, once
     let mut logs = Vec::new();
     for _ in 0..6 {
