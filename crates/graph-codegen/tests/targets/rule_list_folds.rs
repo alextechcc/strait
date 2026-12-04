@@ -34,8 +34,9 @@ smoothed[xs: [F64; _]]: F64: match xs {
     []          => 20f64,
     [x, ..rest] => smoothed[rest] * 0.8 + x * 0.2,
 };
-/// A list's total and its readings smoothed.
-summary: { xs: [F64; _], total: total[xs], smooth: smoothed[xs] };
+/// A list's sum and its readings smoothed (named apart from the rules: inside the braces, a
+/// field's name is the field).
+summary: { xs: [F64; _], sum: total[xs], smooth: smoothed[xs] };
 summary.build.visible: true;
 "#;
 
@@ -55,7 +56,7 @@ mod summary {
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct SummaryOutputs {
-        pub total: f64,
+        pub sum: f64,
         pub smooth: f64,
     }
 
@@ -102,7 +103,7 @@ mod summary {
         }
 
         /// `total[xs]`.
-        pub fn total(&self) -> f64 {
+        pub fn sum(&self) -> f64 {
             total(self.inputs.xs.as_slice())
         }
 
@@ -114,7 +115,7 @@ mod summary {
         /// The outputs by value.
         #[must_use]
         pub fn to_outputs(&self) -> SummaryOutputs {
-            SummaryOutputs { total: self.total(), smooth: self.smooth() }
+            SummaryOutputs { sum: self.sum(), smooth: self.smooth() }
         }
     }
 
@@ -143,8 +144,8 @@ mod tests {
                 .split(", ")
                 .map(|n| n.trim_end_matches("f64").parse().unwrap_or_else(|_| panic!("{evaluated}")))
                 .collect();
-            assert_eq!(numbers.iter().map(|n| n.to_bits()).collect::<Vec<_>>(), vec![g.total().to_bits(), g.smooth().to_bits()], "{xs:?}: {evaluated}");
-            assert_eq!(g.to_outputs(), SummaryOutputs { total: g.total(), smooth: g.smooth() });
+            assert_eq!(numbers.iter().map(|n| n.to_bits()).collect::<Vec<_>>(), vec![g.sum().to_bits(), g.smooth().to_bits()], "{xs:?}: {evaluated}");
+            assert_eq!(g.to_outputs(), SummaryOutputs { sum: g.sum(), smooth: g.smooth() });
         }
     }
 }

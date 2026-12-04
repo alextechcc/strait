@@ -54,23 +54,27 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 2. **Identity by path, no `id` (136 A/B)** — after components (which settled lists).
 3. **The outside world (140) and subscriptions (141)**: files as `Opened`/`Chunk`/`Ended`/
    `Failed` streams, env and args asked for, files held open as values with identity.
-4. **The sensor's Rust** (what is left of "Rust for event programs in the current design";
-   `order`, `mirror` and `acc` are done, branch `event-rust`): `events_monitor_against_its_target`
-   and `a_bounded_list_with_no_store_is_a_pool` stay ignored. The sensor is on the current design
-   and its target is written again on it (`events_monitor.rs`, agreeing with the evaluator), but
-   the events generator (`events.rs`) does not write: an event field of a named list set
-   (`Samples: { counts: Window }`, a pool of 8, "the set of `counts`"); a walk of a topic kept by
-   a struct pattern (`means`, `s: { counts: [_, ..] }`, with `.sum`, `.len`, `.f64`); the units
-   library's quantities folded (`(channel: …).pressure.amount` is a set to it); `f"{x:.1}"`; and
-   `Monitor`, a `Recurrence` over that walk, which 144 (a) makes a rule over lists (item 5): best
-   done with item 5, so the monitor is written once, as a rule.
-5. **`Recurrence` removal, the Rust half (144)**: rules over lists in Rust; then `Monitor`,
-   `Board`, `Throttled`, `ExpFilter`.
+4. ~~**The sensor's Rust**~~: built (branch `recurrence-rust`, with item 5). The generator
+   writes the sensor (`events_monitor_against_its_target`, the web sensor's pool) from the
+   current program: an event field of a named list set is a pool (`pub type Window = …PoolVec<u16,
+   WINDOW_LEN>`, emitted where the set is not visible to Rust), the walk `means` with its struct
+   pattern (`!counts.is_empty()`, the sum in a `u32` checked to fit, `.len` and `.f64`), the units
+   folded (a struct operand of `-` and `/` is the rule of `operators.sub`/`div` whose key the
+   pair fits; exact numbers stay exact until they meet an `F64`), known values written into a
+   `format!`'s text, and `now: monitor[means]` a `Monitor` with `INIT` and `step`.
+5. ~~**`Recurrence` removal, the Rust half (144)**~~: built (branch `recurrence-rust`;
+   IMPLEMENTATION_LOG 2026-12-04, "`Recurrence` goes"). What is left: "Question 144: what is
+   left" below.
 6. **Watches as named kinds (142)**: recommendation taken, never confirmed by the designer.
 7. **`Self` (72)**: decided 2026-11-25, not built.
 10. **htmx-demo on the new route.**
 
 ### Done, to merge
+- **`Recurrence` goes, the Rust half (144; queue items 4 and 5)** — branch `recurrence-rust`: a
+  rule over lists read at its rest is a loop over a slice's tails from Rust and one kept value
+  (a struct with `INIT` and `step`) on events; `Monitor`, `Board`, `Throttled`, `ExpFilter` are
+  rules; `Recurrence` gone; the sensor's Rust generated (both sensor tests un-ignored).
+  IMPLEMENTATION_LOG, 2026-12-04.
 - **Rust for the earlier event programs (queue item 4)** — branch `event-rust`: `order`, `mirror`
   and `acc` written on `EventHandler`, their targets written again and generated (answers
   breadth first, watches that look again, `Init`'s sends in `start`, `checked_add` for a `match`
@@ -1648,29 +1652,40 @@ one value read as a value (kept per key). Left, in this order:
   length (found checking list folds): `.filter(…).count()` is what a Rust programmer writes,
   in constant memory. A sum of a map (`[x * 2 for x in xs].sum`) is already
   `iter().map(…).sum()`.
-- **The other §7 folds**: a `Recurrence` already keeps one running value (`postlude.kept`'s
-  `KeptValue` for its `NewestRead`); a scan (a list each of whose members reads the one before,
-  `[… for …]` over its own earlier members) kept as its last member is not built.
+- **The other §7 folds**: a rule over a topic read at its rest keeps one running value
+  (`postlude.kept`'s `KeptValue` for its `NewestRead`); a scan (a list each of whose members
+  reads the one before, `[… for …]` over its own earlier members) kept as its last member is
+  not built.
 
-## Question 144: what is left (branch `rules-d`, OPEN_QUESTIONS 144 and 148)
+## Question 144: what is left (branches `rules-d` and `recurrence-rust`, OPEN_QUESTIONS 144 and 148)
 
-- **The Rust of a rule over lists.** The evaluator folds a rule keyed by lists over its key's
-  tails (`rules::rule_at_list`); the generator has no rule keyed by lists at all, and
-  `postlude.members` gives a struct member `by_value: false`, so `answers` chooses.
-- **A rule over a topic, stepped per new member.** `now: monitor[means]`, with `means` a list
-  Rust appends to, is to be one kept value (the member at the whole list) stepped by the
-  `[x, ..rest]` arm with `monitor[rest]` the value kept, as `Recurrence`'s `history[1]` is
-  today (`events.rs`: `V::History`, `V::Before`, the R7 kept struct, `RateShape::AtMost` for
-  `Throttled`). The events generator would need an object made from a rule's step arm, its
-  fields read from the `[]` arm at `Init` and from the step arm at each event, `before` (the
-  rule at `rest`) its value one step ago. Hand-write the targets first (`events/board.rs` and
-  the sensor's), then rewrite `Monitor`, `Board`, `Throttled` and the State chapter's
-  `ExpFilter`, then remove `Recurrence` from `events.graph`, the book and the event runtime
-  (`events.rs` `LiveRecurrence`, `inputs.rs`, `inspect.rs`).
+Built: the evaluator's fold over a list's tails (`rules-d`); its Rust, from Rust and on events,
+and `Recurrence` removed (`recurrence-rust`). Left:
+
+- **A rule over lists whose members are structs, read at a list Rust gives** (`running[xs].total`
+  with `running` giving `{ total, count }`): not built. The evaluator's `fn` for it needs a Rust
+  type for its members (a struct with a field more than its set says, `before`, has none), so it
+  is read as a member of the set it says, which the term generator cannot write. On events the
+  same rule is a `Copy` struct with `INIT` and `step` (`events.rs`, `StateTy`); the term
+  generator could write the same struct and `fn`.
+- **A fold whose window is more than one member** (`f[xs[2..]]`), and one whose step reads the
+  key other than its first member: the loop over the tails with `p0 = &xs[k..]` (the generic
+  form) is written; the `iter().rev()` form needs the work to be a choice on `[]` whose step reads
+  only `xs[0]` (`list_fold_arms`).
+- **A rule's member read at its `before` from outside** (`now.before.smooth`): the kept struct
+  has no `before`; the evaluator gives it. Not built on events (`the field `before` of a rule's
+  member that has none`).
+- **A rule's member kept as a struct, of members that are lists or texts** (the board's
+  `arranged`): kept as its fields (`lists`, R7), as before; a struct of its own only for numbers,
+  Bools and ids.
 - **The evaluator in a run on events** keeps no member of a rule (`vol_on`), so such a rule
-  recurses over the whole list at each step: correct, and linear per event.
-- **Held: 143 (d)** is on branch `rules-d-syntax` (OPEN_QUESTIONS 143), waiting on the
-  designer.
+  works its member out over the whole list at each event: correct, and linear per event. The
+  runtime's pasts were `Recurrence`'s and a handler's; a handler's stay.
+- **The check of a rule over lists at a set of lists** (an input not given yet) reads it as a
+  member of the set it says (`rules.rs`, `rule_at_key`), so what reads it sees the set, not the
+  first arm: the htmx demo's board (`board.graph`) runs, but its check reads a list pattern on a
+  list field of that set (`[first, second, ..later]` in `moved`) and says `E-NO-FIELD` `first`
+  unless the list's member set is found (`residual.rs`, `res_member_set`).
 ## Found converting a Rust program by hand (2026-12-02, coordinator)
 
 - Rules keyed by lists or structs are not built: `{ xs: … for xs in Numbers }` with

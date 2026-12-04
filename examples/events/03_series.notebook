@@ -63,7 +63,7 @@ back_door:  Door: { id };
 
 Reading: { id, value: F64 };
 
-smoothed[readings: [Reading; _]]: match readings {
+smoothed[readings: [Reading; _]]: F64: match readings {
     []          => 20f64,
     [r, ..rest] => smoothed[rest] * 0.8 + r.value * 0.2,
 };

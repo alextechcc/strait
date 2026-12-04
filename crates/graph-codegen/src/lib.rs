@@ -41,9 +41,6 @@ fn diag<T>(r: R<T>) -> G<T> {
 }
 
 fn bug<T>(msg: impl Into<String>) -> G<T> {
-    if std::env::var_os("GRAPH_BUG_TRACE").is_some() {
-        eprintln!("{}", std::backtrace::Backtrace::force_capture());
-    }
     Err(Error::new("E-UNSUPPORTED", Span::call_site(), format!("not supported by this implementation: {}", msg.into())))
 }
 

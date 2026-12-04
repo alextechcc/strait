@@ -494,6 +494,21 @@ impl Ev {
             let first = self.rule_sets_open[i].1.clone();
             return self.rule_reads_itself(r, key, &first, sv, span);
         }
+        // a rule over lists that reads itself at its key's rest, read at a set of lists (a
+        // topic before it is given, a list Rust gives): its member is in the set it says, as
+        // the step of the `fn` it is in Rust, never its first step written out. (Written out,
+        // a member that is a struct reads the rule again only when its fields are read, after
+        // this read is done, and so without end.)
+        if self.declare == 0 && matches!(r.names, V::ListSet(_)) && !matches!(key, V::Val(_)) {
+            let reads_rest = r.owner.as_deref().is_some_and(|owner| !rule_reads_written(r.value.get(), r.key.get(), owner).0.is_empty());
+            if reads_rest {
+                let set = match &key {
+                    V::Res(_, s) => (**s).clone(),
+                    other => other.clone(),
+                };
+                return self.rule_reads_itself(r, key, &set, sv, span);
+            }
+        }
         let set = match &key {
             V::Res(_, s) => (**s).clone(),
             other => other.clone(),
@@ -580,6 +595,14 @@ impl Ev {
             let t = self.fresh_sym(d);
             return self.view(t, declared);
         };
+        // (a rule over lists whose members no Rust type holds, a struct with a field more than
+        // its set says (`before`): a member of the set it says, any of it, as at a set of keys.
+        // Its Rust is no `fn` of the evaluator's but the generator's: read at a topic, one value
+        // kept and stepped by each new member; read at a list Rust gives, not built)
+        if self.cx.repr_of(&d, span).is_err() && matches!(r.names, V::ListSet(_)) {
+            let t = self.fresh_sym(d);
+            return self.view(t, declared);
+        }
         if self.cx.repr_of(&d, span).is_err() {
             let set = self.set_text(&declared, 0);
             return err(

@@ -355,7 +355,7 @@ Reading: { id, value: Number | F64 };
 ExpFilter: {
     smoothing: Rational: >= 0: <= 1,
     initial:   Number | F64,
-    smoothed[readings: [Reading; _]]: match readings {
+    smoothed[readings: [Reading; _]]: Number | F64: match readings {
         []          => initial,
         [r, ..rest] => smoothed[rest] * smoothing + r.value * (1 - smoothing),
     },

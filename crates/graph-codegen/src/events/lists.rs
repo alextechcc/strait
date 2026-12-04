@@ -299,6 +299,8 @@ impl<'a> L<'a> {
             }
             V::Obj(o) => self.field(o, f),
             V::Rec(fs) => fs.iter().find(|(n, _)| n == f).map(|(_, x)| x.clone()).ok_or(()).or_else(|_| not_built(format!("a struct with no field `{f}`"))),
+            // (a rule's member kept as a struct of its own, as it is kept)
+            V::Rust(r) if matches!(r.ty, Ty::State(_)) => self.get_field(v.clone(), f),
             other => not_built(format!("the field `{f}` of {}", other.describe())),
         }
     }

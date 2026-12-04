@@ -313,7 +313,30 @@ impl Ev {
     pub fn res_member_set(&self, s: &V) -> Option<V> {
         match s {
             V::ListSet(ls) => Some(ls.member.clone()),
+            // (a list set as a type: one whose members are all of one, `[Nat; _]` seen as such)
+            V::Ty(d) => match &**d {
+                crate::value::Desc::VecT(fixed, Some(m)) if fixed.is_empty() => Some(V::Ty(m.clone())),
+                _ => None,
+            },
             V::Inter(ps) => ps.iter().find_map(|p| self.res_member_set(p)),
+            // (one of two sets of lists, chosen as the program runs: a member of either)
+            V::Choice(_, a, b) => {
+                let (x, y) = (self.res_member_set(a)?, self.res_member_set(b)?);
+                Some(V::union(vec![x, y]))
+            }
+            // (a list known when compiling, as the set of lists it is: one of its members)
+            V::List(l) => {
+                let mut ms: Vec<V> = l.items.clone();
+                if let Some(t) = &l.tail {
+                    ms.push(self.res_member_set(t)?);
+                }
+                (!ms.is_empty()).then(|| V::union(ms))
+            }
+            // (a list worked out a member at a time, known whole when compiling)
+            V::Gen(g, off) if g.ended.get() => {
+                let ms: Vec<V> = g.memo.borrow().iter().skip(*off).cloned().collect();
+                (!ms.is_empty()).then(|| V::union(ms))
+            }
             // a list narrowed by `List` (`many: List`): empty, or a first member and the rest,
             // each the same list set
             V::Union(ps) => {

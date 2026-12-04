@@ -9033,6 +9033,19 @@ the event runtime's way to step such a rule once per new member of a topic, whic
 not rewritten and `Recurrence` stays, since rewriting them would make their Rust worse (TODO,
 "Question 144: what is left").
 
+**Built, the Rust half (branch `recurrence-rust`, 2026-12-04).** `Recurrence` is gone from the
+library, the event runtime, the generator and the book. A rule over lists that reads itself at
+its key's rest is, in Rust, the loop over the key's tails its fold is: read at a list Rust gives
+(`total[xs]`), a `fn` over a slice, `for &x in xs.iter().rev() { back1 = … }` (`postlude.folds`
+takes a list's `rest` as one key back, from 0); read at a list that grows as events arrive (a
+topic, or a walk of one), one kept value stepped by each new member, and when its members are
+structs of numbers, Bools and ids, a `Copy` struct named for the rule with `INIT` (the member at
+`[]`) and `step` (the member at one more, `self` the member at the rest). `Monitor`, `Board`
+(`arranged`), `Throttled` (`spaced`) and the State chapter's `ExpFilter` (`smoothed`) are such
+rules; as every rule that reads itself at keys not known when compiling, each says the set of
+its members (139). The sensor's Rust is generated and agrees with the evaluator. What is left:
+TODO, "Question 144: what is left".
+
 ## 145. One form for rules and comprehensions (raised by the designer, 2026-12-02; decided the same day, see the end; built, branches `rules-d` and `old-forms`)
 
 *What it is.* After 143 (d) the language has two forms that say "for each of these, this":

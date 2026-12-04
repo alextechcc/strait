@@ -14,9 +14,11 @@
 //! - **What is kept** (N3, the keep policy) follows from how each value reads an input:
 //!   `xs.len` is a count, `xs is [.., P, ..]` a `bool` set once, `xs[0..n]` a window of the
 //!   newest `n`, and a `match` on the list that looks only at its newest member (`[e, ..]`,
-//!   `[]`, `_`) the value it gives, worked out again as each event arrives. A `Recurrence` is the
-//!   same `match`: its `history[1]` is the value as it was kept before the event, so the fold
-//!   is never worked out again. Everything else is worked out where it is read.
+//!   `[]`, `_`) the value it gives, worked out again as each event arrives. A rule over lists
+//!   read at an input (`monitor[means]`, a `match` on its key whose arm for one more member
+//!   reads the rule at `rest`) is the same `match`: its member at `rest` is the value as it was
+//!   kept before the event, so the fold is never worked out again. Everything else is worked
+//!   out where it is read.
 //! - **`EventMapping`** (N5, found as the runtime finds it: by its literal in the library) is
 //!   written in the arm of its `each`'s input, after that input's updates (its `event`, `each[0]`,
 //!   is the handed-in event there); what it sends goes where its
@@ -34,7 +36,7 @@
 //!   (`RateDef`, `RateShape`): the request a rate with a timer sends and the answer it hears
 //!   are the kinds its definition sends and hears; `Changed` is the kind made with its
 //!   literal; a set of values (not a value) is a statement that writes one (`library_sets`).
-//!   What the runtime itself acts on (`EventHandler`, `Changed`, `Recurrence`, `Entity`,
+//!   What the runtime itself acts on (`EventHandler`, `Changed`, `Entity`,
 //!   `Host`, a page's `BrowserPage`) is found by its literal, as the evaluator finds it
 //!   (OPEN_QUESTIONS 128).
 //! - **Values known when compiling** (N6) are literals, or `const`s where they are an
@@ -175,7 +177,7 @@ struct Model<'a> {
     order: Vec<&'a ast::Statement>,
     user: HashMap<&'a str, Vec<&'a ast::Statement>>,
     lib: HashMap<&'a str, Vec<&'a ast::Statement>>,
-    /// The library's literals the runtime knows: `EventMapping`, `Recurrence`, `Entity`, `format`, `same`.
+    /// The library's literals the runtime knows: `EventMapping`, `Entity`, `format`, `same`.
     lit_map: usize,
     /// `EventHandler`: a thing that takes events (the kinds its arms name, `event`) and sends (`send`),
     /// stepping over its `events`; and `Changed`, the kind that says a watched value changed.
@@ -186,7 +188,6 @@ struct Model<'a> {
     /// Every handler's first event (`Init`), the kind its `event` is before any step: the one
     /// `EventHandler`'s `event` names beside what the handler takes (`event: Init | taken`).
     init: Option<usize>,
-    lit_recurrence: usize,
     lit_entity: usize,
     lit_format: usize,
     lit_template: usize,
@@ -227,6 +228,9 @@ struct Model<'a> {
     /// the program or the files the program includes).
     prelude_names: HashSet<&'a str>,
     prelude_lits: HashSet<usize>,
+    /// Every statement, the program's then the library's (the files it includes among them),
+    /// with whether it is the library's: what the operator tables' rules are found in.
+    every: Vec<(&'a ast::Statement, bool)>,
     /// Expressions the generator writes from the program's text, kept as long as the model:
     /// what a handler takes, the sets its arms name (`takes`).
     made: RefCell<Vec<Box<ast::Expr>>>,
@@ -242,7 +246,7 @@ fn statements<'a>(items: &'a [ast::Item], out: &mut Vec<&'a ast::Statement>) {
     }
 }
 
-/// The first struct literal written at the top of a definition (`Recurrence: s: { … }`).
+/// The first struct literal written at the top of a definition (`Door: EventHandler: { … }`).
 fn first_literal(e: &ast::Expr) -> Option<&ast::Expr> {
     match &e.kind {
         ast::ExprKind::Struct { .. } => Some(e),
@@ -558,6 +562,7 @@ impl<'a> Model<'a> {
             }
         }
         let lit_of = |name: &str| -> usize { libm.get(name).and_then(|v| v.iter().find_map(|st| first_literal(&st.right))).map(key).unwrap_or(0) };
+        let every: Vec<(&ast::Statement, bool)> = order.iter().map(|s| (*s, false)).chain(lib_order.iter().map(|s| (*s, true))).collect();
         let mut m = Model {
             program,
             lit_map: lit_of("EventMapping"),
@@ -565,7 +570,6 @@ impl<'a> Model<'a> {
             lit_changed: lit_of("Changed"),
             changed: None,
             init: None,
-            lit_recurrence: lit_of("Recurrence"),
             lit_entity: lit_of("Entity"),
             lit_format: lit_of("format"),
             lit_template: lit_of("Template"),
@@ -592,6 +596,7 @@ impl<'a> Model<'a> {
             prelude_names: HashSet::new(),
             prelude_lits: HashSet::new(),
             made: RefCell::new(Vec::new()),
+            every,
         };
         {
             let mut prelude = Vec::new();
@@ -1379,7 +1384,7 @@ enum V<'a> {
     List(Rc<Vec<V<'a>>>),
     Rust(Rc<RV>),
     Cases(Rc<Cases<'a>>),
-    /// A `Recurrence`' `history`.
+    /// A handler's history: the value after each step, newest first (`states` one on).
     History(Rc<Obj<'a>>),
     /// A handler's `states`: its `history` from one step ago.
     States(Rc<Obj<'a>>),
@@ -1523,7 +1528,7 @@ struct Kept<'a> {
     derived: bool,
     /// What a window's length is called (`LOG_LINES`).
     len_const: Option<Ident>,
-    /// The step of a `Recurrence` is a method of its generated type.
+    /// The step of a value whose type is generated is a method of that type.
     step: Option<usize>,
     /// A count read only as part of a sum: not stored, its events step the sum (the kept
     /// value) by the coefficient.
@@ -1694,6 +1699,9 @@ struct PoolTy {
     /// The pool's type, as the program's `build.rust` says it (`graph_std::PoolVec`), else
     /// graph-std's.
     path: String,
+    /// Visible to Rust (`Window.build.visible: true`): its alias is written with the program's
+    /// visible items, not here.
+    visible: bool,
 }
 
 struct StateTy<'a> {
@@ -2077,11 +2085,7 @@ impl<'a> L<'a> {
         // the inputs: the program's things' lists of events nothing gives (a thing anywhere in a
         // value, `counter → plus`), then the topics
         for (name, _) in l.roots.clone() {
-            let r = l.root(name);
-            if trace_on() {
-                eprintln!("ROOT {name}: {}", match &r { Ok(v) => v.describe().to_string(), Err(e) => e.message.clone() });
-            }
-            let Ok(V::Obj(o)) = r else { continue };
+            let Ok(V::Obj(o)) = l.root(name) else { continue };
             l.thing_inputs(&o, 0, None);
         }
         for (name, member, runtime) in &m.topics {
@@ -2116,7 +2120,7 @@ impl<'a> L<'a> {
         }
         for f in o.names() {
             let Some((e, p, false)) = o.entry(f) else { continue };
-            if p.lib || f == "history" || !self.makes_obj(e, p.lib) {
+            if p.lib || !self.makes_obj(e, p.lib) {
                 continue;
             }
             let Ok(V::Obj(x)) = self.field(o, f) else { continue };
@@ -2188,7 +2192,7 @@ impl<'a> L<'a> {
         // the things in the fields the program writes (an element that hears, in a component)
         for f in o.names() {
             if let Some((e, p, false)) = o.entry(f) {
-                if !p.lib && f != "history" && self.makes_obj(e, p.lib) {
+                if !p.lib && self.makes_obj(e, p.lib) {
                     if let Ok(V::Obj(x)) = self.field(o, f) {
                         self.thing_inputs(&x, depth + 1, rows);
                     }
@@ -2334,6 +2338,13 @@ impl<'a> L<'a> {
                     self.pieces(&st.right, &denv, is_lib, out, depth + 1)?;
                 }
             }
+            // a struct an operator works out, narrowed (`Pressure: ((volts - sensor_zero) /
+            // sensitivity)`): its pieces
+            ast::ExprKind::Binary { op: ast::BinOp::Add | ast::BinOp::Sub | ast::BinOp::Mul | ast::BinOp::Div, .. } => {
+                if let V::Obj(x) = self.eval(e, env)? {
+                    out.extend(x.pieces.iter().map(|p| Piece { entries: p.entries, env: p.env.clone(), lit: p.lit, lib: p.lib, around: p.around }));
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -2413,11 +2424,7 @@ impl<'a> L<'a> {
         if self.is_handler(o) && matches!(name, "event" | "steps" | "rates" | "rate" | "sent") {
             return self.handler_field(o, name);
         }
-        // a `Recurrence`' history: the value after each step, kept as the fold needs it; a
-        // handler's `states`, the same from one step ago
-        if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
-            return Ok(V::History(o.clone()));
-        }
+        // a handler's `states`: the value one step ago, and before, kept as the fold needs it
         if name == "states" && self.is_handler(o) {
             return Ok(V::States(o.clone()));
         }
@@ -2956,9 +2963,6 @@ impl<'a> L<'a> {
                         }
                     }
                 }
-                if name == "history" && o.lits().any(|l| l == self.m.lit_recurrence) {
-                    return Ok(V::History(o));
-                }
                 if name == "states" && self.is_handler(&o) {
                     return Ok(V::States(o));
                 }
@@ -3163,8 +3167,7 @@ impl<'a> L<'a> {
         }
         let V::Int(k, _) = i else { return not_built("an index worked out at run time") };
         match b {
-            // a handler's `states[k]`: the value `k + 1` steps ago, `history[k + 1]` of a
-            // `Recurrence`
+            // a handler's `states[k]`: the value `k + 1` steps ago, its history at `k + 1`
             V::States(o) => self.index(V::History(o), V::Int(if k < 0 { k } else { k + 1 }, None)),
             V::History(o) => match (k, self.moment()) {
                 (0, _) => Ok(V::Obj(o)),
@@ -3224,10 +3227,19 @@ impl<'a> L<'a> {
             },
             _ => return not_built("a rule over a list whose key is taken apart where it is named"),
         };
-        if let Some(n) = o.path.last() {
-            self.rule_bodies.borrow_mut().insert(key(&rule.value), n.clone());
+        // (the set the rule says its members are in, before what it writes, `F64: match …`:
+        // what it writes, which is in that set)
+        let mut body = &rule.value;
+        while let ast::ExprKind::Binary { op: ast::BinOp::Both, right, .. } = &body.kind {
+            if !matches!(right.kind, ast::ExprKind::Match { .. } | ast::ExprKind::Binary { op: ast::BinOp::Both, .. }) {
+                break;
+            }
+            body = right;
         }
-        self.eval(&rule.value, &env.locals(vec![(name, at.clone())])).map(Some)
+        if let Some(n) = o.path.last() {
+            self.rule_bodies.borrow_mut().insert(key(body), n.clone());
+        }
+        self.eval(body, &env.locals(vec![(name, at.clone())])).map(Some)
     }
 
     /// `(format: { … }).value`, a template's text and `(same: { … }).value`: Rust's `format!`
@@ -3315,6 +3327,9 @@ impl<'a> L<'a> {
             }
         });
         let args = args.collect::<R<Vec<_>>>()?;
+        // (a known text or number in a plain hole is written into the text, as Rust's own
+        // `Display` writes it: only what is worked out at run time is an argument)
+        let (text, args) = inline_known(&text, &with, args);
         let lit = Literal::string(&text);
         let ts: Vec<&TokenStream> = args.iter().map(|(t, _)| t).collect();
         let made = quote!(format!(#lit, #(#ts),*));
@@ -3450,7 +3465,33 @@ impl<'a> L<'a> {
         use ast::BinOp as B;
         let spelled = |v: &V<'a>| matches!(v, V::Int(_, Some(_)) | V::Float(_, Some(_)));
         // known when compiling
+        // a side that is a struct (a quantity): the operator table's rule about the pair
+        if matches!(a, V::Obj(_)) || matches!(b, V::Obj(_)) {
+            return self.operator_rule(op, a, b);
+        }
         let known = match (&a, &b) {
+            // exact numbers, not both whole: exact (`1.0021 * (3.3 / 4096)`), made an `F64`
+            // only where one meets an `F64`
+            (V::Int(..) | V::Ratio(..), V::Int(..) | V::Ratio(..)) if matches!(a, V::Ratio(..)) || matches!(b, V::Ratio(..)) || op == B::Div => {
+                let parts = |v: &V<'a>| match v {
+                    V::Int(n, _) => (*n, 1i128),
+                    V::Ratio(n, d) => (*n, *d),
+                    _ => unreachable!(),
+                };
+                let ((p, q), (r, t)) = (parts(&a), parts(&b));
+                let exact = match op {
+                    B::Add => p.checked_mul(t).zip(r.checked_mul(q)).and_then(|(x, y)| x.checked_add(y)).zip(q.checked_mul(t)),
+                    B::Sub => p.checked_mul(t).zip(r.checked_mul(q)).and_then(|(x, y)| x.checked_sub(y)).zip(q.checked_mul(t)),
+                    B::Mul => p.checked_mul(r).zip(q.checked_mul(t)),
+                    B::Div if r != 0 => p.checked_mul(t).zip(q.checked_mul(r)),
+                    _ => None,
+                };
+                exact.map(|(n, d)| {
+                    let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
+                    let g = gcd(n, d);
+                    if d / g == 1 { V::Int(n / g, None) } else { V::Ratio(n / g, d / g) }
+                })
+            }
             (V::Int(x, _), V::Int(y, _)) => match op {
                 B::Add => x.checked_add(*y).map(|n| V::Int(n, None)),
                 B::Sub => x.checked_sub(*y).map(|n| V::Int(n, None)),
@@ -3502,6 +3543,153 @@ impl<'a> L<'a> {
             self.exact.borrow_mut().insert(ts.to_string(), (op, a, b));
         }
         Ok(V::rust(ts, ty))
+    }
+
+    /// `a op b` where a side is a struct: the member of the operator's table at the pair
+    /// (`operators.sub[pair: { left: Quantity, right: Quantity }]: …`, OPEN_QUESTIONS 139
+    /// option C), from the rules the program and the files it includes write about that table,
+    /// the first whose key the pair fits. What the rule gives is worked out where it is read:
+    /// a quantity's `amount` alone, where its `unit` and `dims` are known and read by nothing.
+    fn operator_rule(&self, op: ast::BinOp, a: V<'a>, b: V<'a>) -> R<V<'a>> {
+        use ast::BinOp as B;
+        let table = match op {
+            B::Add => "add",
+            B::Sub => "sub",
+            B::Mul => "mul",
+            B::Div => "div",
+            _ => return not_built(format!("an operator on {} and {}", a.describe(), b.describe())),
+        };
+        for (st, lib) in self.m.every.iter().copied() {
+            let Some((root, fields)) = st.condition_path() else { continue };
+            if root.name != "operators" || !matches!(fields.as_slice(), [f] if f.name == table) {
+                continue;
+            }
+            let ast::ExprKind::Struct { entries } = &st.right.kind else { continue };
+            let env = if lib { Env::lib() } else { Env::default() };
+            for en in entries {
+                let ast::Entry::Rule(r) = en else { continue };
+                if let Some(binds) = self.pair_fits(&r.key, &a, &b, &env)? {
+                    return self.eval(&r.value, &env.locals(binds));
+                }
+            }
+        }
+        not_built(format!("`{}` on {} and {}: no rule of `operators.{table}` is about them", arith_op(op), a.describe(), b.describe()))
+    }
+
+    /// The names a rule's key gives the pair `{ left: a, right: b }` when the pair fits it
+    /// (`pair: { left: Quantity, right: Number | F64 }`, or `{ left: Number, right: q:
+    /// Quantity }`), `None` where it does not. A side worked out at run time is a number here.
+    fn pair_fits(&self, key: &'a ast::Pattern, a: &V<'a>, b: &V<'a>, env: &Env<'a>) -> R<Option<Vec<(String, V<'a>)>>> {
+        use ast::PatternKind as P;
+        let pair = V::Rec(Rc::new(vec![("left".to_string(), a.clone()), ("right".to_string(), b.clone())]));
+        match &key.kind {
+            P::Within { pattern, set } => {
+                let ast::ExprKind::Struct { entries } = &set.kind else { return Ok(None) };
+                for en in entries {
+                    let ast::Entry::Statement(st) = en else { return Ok(None) };
+                    let Some(f) = st.left.as_name() else { return Ok(None) };
+                    let side = match f.name.as_str() {
+                        "left" => a,
+                        "right" => b,
+                        _ => return Ok(None),
+                    };
+                    if !self.value_in(side, &st.right, env)? {
+                        return Ok(None);
+                    }
+                }
+                match &pattern.kind {
+                    P::Name(n) => Ok(Some(vec![(n.name.to_string(), pair)])),
+                    P::Any => Ok(Some(Vec::new())),
+                    _ => Ok(None),
+                }
+            }
+            P::Struct { fields } => {
+                let mut binds = Vec::new();
+                for fp in fields {
+                    let side = match fp.field.name.as_str() {
+                        "left" => a,
+                        "right" => b,
+                        _ => return Ok(None),
+                    };
+                    match &fp.pattern.kind {
+                        P::Within { pattern, set } => {
+                            if !self.value_in(side, set, env)? {
+                                return Ok(None);
+                            }
+                            if let P::Name(n) = &pattern.kind {
+                                binds.push((n.name.to_string(), side.clone()));
+                            }
+                        }
+                        P::Test(set) => {
+                            if !self.value_in(side, set, env)? {
+                                return Ok(None);
+                            }
+                            binds.push((fp.field.name.to_string(), side.clone()));
+                        }
+                        P::Name(n) => binds.push((n.name.to_string(), side.clone())),
+                        _ => return Ok(None),
+                    }
+                }
+                Ok(Some(binds))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether `v` is in the set `set` writes, where that is known when compiling: a number in
+    /// the library's sets of numbers (`Number | F64`), a struct made with a definition
+    /// (`Quantity`) and whose fields are as the braces after it say (`Quantity: { unit: {
+    /// offset: 0 } }`). A test that would be worked out at run time is not built.
+    fn value_in(&self, v: &V<'a>, set: &'a ast::Expr, env: &Env<'a>) -> R<bool> {
+        let mut alts = Vec::new();
+        flatten_either(set, &mut alts);
+        for alt in alts {
+            let mut parts = Vec::new();
+            flatten_both(alt, &mut parts);
+            let mut fits = true;
+            for p in parts {
+                let ok = match (&p.kind, v) {
+                    // a number, worked out or known
+                    (ast::ExprKind::Name(n), V::Int(..) | V::Ratio(..) | V::Float(..)) => self.m.sets.contains(n.name.as_str()) && !matches!(n.name.as_str(), "Str" | "Bool"),
+                    (ast::ExprKind::Name(n), V::Rust(r)) => self.m.sets.contains(n.name.as_str()) && matches!(r.ty, Ty::F64 | Ty::I32 | Ty::I64 | Ty::U32) && !matches!(n.name.as_str(), "Str" | "Bool"),
+                    // a struct made with the definition named
+                    (ast::ExprKind::Name(n), V::Obj(o)) => match self.m.defs(&n.name, env.is_lib()) {
+                        Some((sts, _)) => sts.iter().any(|st| first_literal(&st.right).is_some_and(|l| o.lits().any(|x| x == key(l)))),
+                        None => false,
+                    },
+                    // its fields as the braces say
+                    (ast::ExprKind::Struct { entries }, V::Obj(_) | V::Rec(_)) => {
+                        let mut all = true;
+                        for en in entries {
+                            let ast::Entry::Statement(st) = en else { return not_built("a test of a struct's fields with a copy in it") };
+                            let Some(f) = st.left.as_name() else { return not_built("a test of a struct's fields with a condition in it") };
+                            let got = self.get_field(v.clone(), &f.name)?;
+                            let holds = match &st.right.kind {
+                                ast::ExprKind::Struct { .. } => self.value_in(&got, &st.right, env)?,
+                                _ => {
+                                    let want = self.eval(&st.right, env)?;
+                                    match self.compare(ast::Compare::Eq, got, want)? {
+                                        V::Bool(b) => b,
+                                        _ => return not_built("a test of a struct's field worked out at run time"),
+                                    }
+                                }
+                            };
+                            all &= holds;
+                        }
+                        all
+                    }
+                    _ => false,
+                };
+                fits &= ok;
+                if !fits {
+                    break;
+                }
+            }
+            if fits {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// An operand of an operator of precedence `p`, in parentheses where it binds less tightly.
@@ -4034,7 +4222,12 @@ impl<'a> L<'a> {
         }
         match self.moment() {
             Moment::Init => self.match_list(i, &V::Input(i), None, arms, env),
-            Moment::Arm { input, ev } if input == i => self.match_list_stepping(i, &V::Input(i), Some(ev), arms, env, self.state_kept(i, e, env)),
+            Moment::Arm { input, ev } if input == i => {
+                if let Some(v) = self.state_stepped(i, e, env)? {
+                    return Ok(v);
+                }
+                self.match_list_stepping(i, &V::Input(i), Some(ev), arms, env, self.state_kept(i, e, env))
+            }
             _ => {
                 if self.statics_on() {
                     // `new()`: every input is as it was at the start but what is kept
@@ -4055,6 +4248,9 @@ impl<'a> L<'a> {
         match self.moment() {
             Moment::Init => self.match_list(i, &whole, None, arms, env),
             Moment::Arm { input, ev } if input == i => {
+                if let Some(v) = self.state_stepped(i, e, env)? {
+                    return Ok(v);
+                }
                 let unchanged = || -> R<V<'a>> {
                     let k = self.keep(i, key(e), Form::Newest(e, env.clone()))?;
                     if self.statics_on() {
@@ -4643,6 +4839,12 @@ impl<'a> L<'a> {
             if !v0.known() {
                 return Ok(false);
             }
+            // (written as the number it is: `INIT` is the member at `[]`, no instance's constant)
+            let v0 = match v0 {
+                V::Int(n, _) => V::Int(n, None),
+                V::Float(x, _) => V::Float(x, None),
+                other => other,
+            };
             let ty = match &v0 {
                 V::Int(n, _) if i32::try_from(*n).is_ok() => Ty::I32,
                 other => self.ty_of(other)?,
@@ -4705,6 +4907,15 @@ impl<'a> L<'a> {
         let owner = env.obj().map_or(usize::MAX / 2 - i, |o| key(&*o));
         let k = *self.kept_of.borrow().get(&(key(e), owner))?;
         matches!(self.kept.borrow()[k].ty, Ty::State(_)).then_some(k)
+    }
+
+    /// A rule's member kept as a struct of its own, read in the arm of its input after the arm
+    /// stepped it: what is kept (`self.now`), not the step worked out again.
+    fn state_stepped(&self, i: usize, e: &'a ast::Expr, env: &Env<'a>) -> R<Option<V<'a>>> {
+        match self.state_kept(i, e, env) {
+            Some(k) if self.assigned.borrow().contains(&k) => self.at(Moment::Now, || self.read_kept(k)).map(Some),
+            _ => Ok(None),
+        }
     }
 
     /// The rule's member kept as `k` (a `StateTy`) one member on, `x` that member: its `step`
@@ -5169,6 +5380,10 @@ impl<'a> L<'a> {
                 _ => None,
             }
         });
+        let visible = self.m.order.iter().any(|st| {
+            st.condition_path().is_some_and(|(root, fields)| root.name == n.name && matches!(fields.as_slice(), [b, v] if b.name == "build" && v.name == "visible"))
+                && matches!(st.right.kind, ast::ExprKind::Bool(true))
+        });
         let path = match said {
             Some(t) => match t.split_once('<') {
                 Some((p, _)) if p.trim().ends_with("PoolVec") => p.trim().to_string(),
@@ -5177,7 +5392,7 @@ impl<'a> L<'a> {
             None => "::graph_std::PoolVec".to_string(),
         };
         let mut pools = self.pools.borrow_mut();
-        pools.push(PoolTy { name: n.name.to_string(), elem: elem.clone(), elem_max, len, path });
+        pools.push(PoolTy { name: n.name.to_string(), elem: elem.clone(), elem_max, len, path, visible });
         Ok(Some(Ty::Pool(pools.len() - 1)))
     }
 
@@ -5607,7 +5822,7 @@ impl<'a> L<'a> {
             self.ons.borrow_mut().push(MapP { obj: o.clone(), near: near.clone() });
         }
         for f in o.names() {
-            if f == "id" || f == "history" || handler && matches!(f, "states" | "state") || f == "steps" && o.lits().any(|l| l == self.m.lit_recurrence) && self.input_of(o, f).is_none() {
+            if f == "id" || handler && matches!(f, "states" | "state") {
                 continue;
             }
             if given.iter().any(|g| g == f) {
@@ -5780,6 +5995,56 @@ fn num<'a>(text: &str) -> Option<V<'a>> {
             Some(if d == 1 { V::Int(n, None) } else { V::Ratio(n, d) })
         }
     }
+}
+
+/// A format text (`"pressure {:.1} {} is above {} {}"`) with its values (`with`) and their
+/// Rust (`args`, one per hole), with each value known when compiling (a text, a whole number,
+/// an `F64`) in a plain hole (`{}`) written into the text, escaped, as Rust's `Display` writes
+/// it: the text and the arguments left.
+fn inline_known(text: &str, with: &[V<'_>], args: Vec<(TokenStream, Ty)>) -> (String, Vec<(TokenStream, Ty)>) {
+    let mut out = String::new();
+    let mut kept = Vec::new();
+    let mut it = with.iter().zip(args);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '{' if chars.peek() == Some(&'{') => {
+                chars.next();
+                out.push_str("{{");
+            }
+            '}' if chars.peek() == Some(&'}') => {
+                chars.next();
+                out.push_str("}}");
+            }
+            '{' => {
+                let mut spec = String::new();
+                for d in chars.by_ref() {
+                    if d == '}' {
+                        break;
+                    }
+                    spec.push(d);
+                }
+                let Some((v, a)) = it.next() else { return (text.to_string(), Vec::new()) };
+                let known = match v {
+                    V::Text(t) => Some(t.to_string()),
+                    V::Int(n, None) => Some(n.to_string()),
+                    V::Float(f, None) => Some(f.to_string()),
+                    _ => None,
+                };
+                match known.filter(|_| spec.is_empty()) {
+                    Some(k) => out.push_str(&k.replace('{', "{{").replace('}', "}}")),
+                    None => {
+                        out.push('{');
+                        out.push_str(&spec);
+                        out.push('}');
+                        kept.push(a);
+                    }
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    (out, kept)
 }
 
 fn gcd(a: i128, b: i128) -> i128 {
@@ -6564,7 +6829,7 @@ impl<'a> L<'a> {
         Ok(())
     }
 
-    /// The step of a `Recurrence` whose value is a generated type, as a `const fn` of the value
+    /// The step of a kept value whose type is generated (a handler's `status`), as a `const fn` of the value
     /// one step ago and the event (one per definition, however many things it makes).
     fn step_of(&self, k: usize, i: usize, e: &'a ast::Expr, env: &Env<'a>) -> R<Option<usize>> {
         if let Some(s) = self.kept.borrow()[k].step {
@@ -8244,7 +8509,7 @@ impl<'a> L<'a> {
         }
         // the sets of lists kept in pools: the pool's type, named for the set, its length a
         // constant
-        for p in self.pools.borrow().iter() {
+        for p in self.pools.borrow().iter().filter(|p| !p.visible) {
             let n = format_ident!("{}", p.name);
             let c = format_ident!("{}_LEN", graph_compiler::book::lower::snake_case(&p.name).to_uppercase());
             let path: syn::Path = syn::parse_str(&p.path).map_err(|_| Error::new("E-UNSUPPORTED", sp(), format!("`{}` is no Rust path", p.path)))?;
@@ -8279,6 +8544,11 @@ impl<'a> L<'a> {
             let init_doc = format!("`{}` at `[]`.", st.rule);
             let step = st.step.as_ref().map(|(param, t, body)| {
                 let rt = self.rust_ty(t);
+                // (a body that is one block is the `fn`'s own)
+                let body = match body.clone().into_iter().collect::<Vec<_>>().as_slice() {
+                    [TokenTree::Group(g)] if g.delimiter() == Delimiter::Brace => g.stream(),
+                    _ => body.clone(),
+                };
                 let sdoc = format!("`{}` at one more member, `{param}`, from its member at the rest (`self`).", st.rule);
                 quote! {
                     #[doc = #sdoc]
@@ -9227,7 +9497,7 @@ mod tests {
         for n in ["Str", "Int", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64", "F64", "F32", "Number", "Bool", "List", "Rational", "Event", "Entity", "Id", "Address"] {
             assert!(sets.contains(n), "{n}");
         }
-        for n in ["EventHandler", "Recurrence", "Debounced", "Throttled", "Batched", "Host", "Changed", "Tick", "TickRequest", "newest_before", "clock", "None"] {
+        for n in ["EventHandler", "Debounced", "Throttled", "Batched", "Host", "Changed", "Tick", "TickRequest", "newest_before", "clock", "None"] {
             assert!(!sets.contains(n), "{n}");
         }
     }

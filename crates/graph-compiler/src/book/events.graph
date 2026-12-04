@@ -181,7 +181,7 @@ Throttled: {
     // at each list of events, newest first: whether its newest passes, those that passed
     // (newest first), and the time of the newest that passed (`None` before any), each from
     // the same one member back (`spaced[rest]`)
-    spaced[steps: [Event; _]]: match steps {
+    spaced[steps: [Event; _]]: { passes: Bool, passed: [Event; _], last: Int64 | None }: match steps {
         []          => { passes: false, passed: [], last: None },
         [e, ..rest] => {
             before: spaced[rest],

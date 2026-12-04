@@ -130,7 +130,7 @@ order_step: {
 
 /// The order of the items and the next item's number after the moves `steps` (newest
 /// first), each from the same one move earlier (`arranged[rest]`).
-arranged[steps: [Add | Up | Delete; _]]: match steps {
+arranged[steps: [Add | Up | Delete; _]]: { order: [Nat; _], made: Nat }: match steps {
     []          => { order: [0, 1, 2], made: 3 },
     [m, ..rest] => (order_step: { before: arranged[rest], move: m }).after,
 };
