@@ -1118,7 +1118,7 @@ impl Ev {
                     }
                     let m = self.meet(x.clone(), b.clone(), span)?;
                     // an alternative that is a struct with an empty field is empty (section
-                    // 3): `(Empty | Cons): Empty` is `Empty` (`strict.rs`)
+                    // 3): `(A | B): A` is `A` (`strict.rs`)
                     if self.known_empty(&m) {
                         continue;
                     }
@@ -2281,7 +2281,7 @@ impl Ev {
             }
         }
         // two sets of structs of definitions the same wherever they are made (`Empty` and
-        // `Cons`, two kinds of node): the same question, the same answer, kept
+        // a tree, two kinds of node): the same question, the same answer, kept
         let defs = match (a, b) {
             (V::Struct(x), V::Struct(y)) if self.keeps() => match (self.definition_key(x), self.definition_key(y)) {
                 (Some(p), Some(q)) => Some((p, q, self.memo_prefix())),

@@ -69,7 +69,7 @@ impl Default for Ask {
 
 /// Where a statement is written: a file (`""` for the program's own, else a library file,
 /// `prelude/lists.graph`, `events.graph`, …, or an included file's name), its line in that
-/// file, and the definition it is in (`Room`, `Cons`, `Machine`).
+/// file, and the definition it is in (`Room`, `List`, `Machine`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     pub file: String,

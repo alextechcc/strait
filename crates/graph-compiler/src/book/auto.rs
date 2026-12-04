@@ -15,7 +15,7 @@
 //! - whether one set lies inside another (`includes_by_automaton`).
 //!
 //! The automaton is built from what the program wrote: brackets (`[a, b]`, `[a, ..r]`),
-//! `[group; count]`, `..s` anywhere, `|`, `:`, the library's `Empty`, `Cons` and `List`
+//! `[group; count]`, `..s` anywhere, `|`, `:`, the library's `List`
 //! narrowed by `len`, sets made by walking a set of lists, and names that mention themselves
 //! last in their brackets (`Ints: [] | [Int32, ..Ints];`), which are a loop. A name that
 //! mentions itself elsewhere (`S: [] | [A, ..S, B];`) is not regular: no automaton is built,

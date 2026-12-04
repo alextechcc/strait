@@ -36,7 +36,7 @@
 //!   { w: 3, h: 4 }`, the library's `rationals`).
 //!
 //! An operation is "behind a field" when a field of some other definition is defined as its
-//! answer (`Cons`'s `sorted` is `inserted[{ … }]`): then the field is how it is used.
+//! answer (`List`'s `sorted` is `inserted[{ … }]`): then the field is how it is used.
 
 use super::definition::File;
 use super::eval::{Ev, Meaning, Source};
@@ -134,7 +134,7 @@ pub struct Item {
     pub narrows: Vec<usize>,
     /// The names it copies in (`{ ..Room, depth: Int32 }` copies `Room`).
     pub copies: Vec<usize>,
-    /// The parts of the union it is (`List: Empty | Cons`).
+    /// The parts of the union it is (`Bool: true | false`).
     pub unites: Vec<usize>,
     /// Every other name its statements use.
     pub mentions: Vec<usize>,
@@ -145,7 +145,7 @@ pub struct Item {
     /// that field. The family of the operator.
     pub family_of: Option<String>,
     /// For an operation: the fields of other names that are defined as its answer, as
-    /// (name, field path): `Cons`'s `sorted` for `insert`.
+    /// (name, field path): `List`'s `sorted` for `insert`.
     pub behind: Vec<(usize, String)>,
     /// The kinds of value whose operator fields it is (`text` for `text_operators`).
     pub operators_of: Vec<&'static str>,
