@@ -304,10 +304,10 @@ pub struct Ev {
     /// Whether a field of `List` reads itself, and only at tails, for lists of a set
     /// (`list_field_set`): by the field, the members' set and the list's set.
     pub list_reads_itself: HashMap<(String, String, String), bool>,
-    /// The set of a field of `List` the list's store has a step for (`sum`, `sorted`, …), for
-    /// lists of a set where nothing around says more of them (`res_list_field`): by the field,
-    /// the members' set and the list's set.
-    pub list_op_sets: HashMap<(String, String, String), V>,
+    /// The set of a field of `List` read as a step of the list's store (`sum`, `sorted`, …),
+    /// and the step, for lists of a set where nothing around says more of them
+    /// (`res_list_field`): by the field, the members' set and the list's set.
+    pub list_op_sets: HashMap<(String, String, String), (V, crate::value::ListOp)>,
     /// The set each rule that reads its own members says they are in (`rules.rs`,
     /// `rule_declared`), by the rule; and the rules whose set is being worked out.
     pub rule_sets_said: HashMap<usize, V>,

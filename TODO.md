@@ -94,6 +94,14 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
       (OPEN_QUESTIONS 166).
 
 ### Done, to merge
+- **A list given later: the store's steps read from the written work** — branch
+  `list-fields-2`: `sum`, `product`, `min`/`max` of a `NonEmpty` list and `is_unique` are their
+  written definition's template, read as a `Vec`'s step only where the template's work is that
+  step's (`steps.rs`, no name); floats summed from the last member as written (Rust
+  `iter().rev().sum()`, the known list's store too), sorted by `partial_cmp`; `xs.rest` as an
+  output and `xs.rest.sum` build (target `list_fields.rs`); agreement test over `F64`, `min`,
+  `max`, `product`; 130 reopened. IMPLEMENTATION_LOG, 2026-12-04. What is left: "Lists given
+  later: the written fields".
 - **The fields of a list given later are `List`'s written ones** — branch
   `list-fields-written`: `res_list_field`'s answers by name are gone; `first`, `rest`, `sum`,
   `sorted`, `reversed`, `enumerated`, `pairs`, `is_unique`, … are worked out from `lists.graph`
@@ -127,6 +135,9 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   unchanged. `book/src/for/rules.md` says the new reading.
 - **158, printing as operator tables**: proposed by the coordinator, not decided; WIP on branch
   `print-tables` (81c0f78b), on hold.
+- **130, reopened** (branch `list-fields-2`): `sum` from the members' `zero` cannot follow from
+  `List`'s text while `[]` is one value in every set of lists; (b), an empty list carrying its
+  members' set, recommended. Until then it stays by the field's name.
 - **160** (an included library's check: (c) recommended), **163** (a record is a list only with
   `List:`), **164** (`min`/`max` of `[]`), **165** (the outside world's names and choices; one
   contradicts 141's "appearing again subscribes again", waiting on 136).
@@ -1836,41 +1847,50 @@ and `otherwise` are gone (`??` is refused with `or` as the help). What is left:
 - **147 (a)**, a member `or` given to every `Failure` (`(f: Failure).or[d: _]: d`), is possible
   with 149's form if the designer reopens it.
 
-## Lists given later: the written fields — built (branch `list-fields-written`, 2026-12-04); what is left
+## Lists given later: the written fields — built (branches `list-fields-written` and `list-fields-2`, 2026-12-04); what is left
 
 Every field of a list given later but its `len` and its entries is `List`'s written definition,
 worked out over the list as the set it is in (`residual.rs`, `res_list_field`,
-`list_field_set`). Left:
+`list_field_set`). On `list-fields-2` a field that reads itself is the template of its written
+definition over the list's tails, read as a step of the list's store only where the template's
+own work is that step's (`steps.rs`, `store_step`: `sum` and `product` as a fold of `+`/`*`,
+`min`/`max` as a fold of a choice by `<=`, `is_unique`), never by the field's name. Left:
 
-- **`sum` of a list known only by its set starts from its members' `zero`** (OPEN_QUESTIONS 130
-  (a), the book's "What a value already has"): `List` writes `0 => 0`, which is the empty list's
-  written alone. `sum_from_members_zero` puts the members' `zero` for that `0`, by the field's
-  name: the one place the evaluator departs from `List`'s text. It goes when the empty list can
-  say what it is a list of (130 (b)) or `List` reads its members' `zero`.
-- **Floats are summed from the left in Rust, from the right as written**: `first + rest.sum` is
-  `a + (b + c)`, and Rust's `iter().sum::<f64>()` (and the known list's store, `store_list_field`)
-  `(a + b) + c`. Equal for exact numbers; for floats `[1f64, 1e16f64, -1e16f64]` gives `1` written
-  and `0` in Rust. The agreement test (`graph`, `list_fields_rust`) is over `Int32`s only. Fix:
-  the generator's float sum as `iter().rev().fold(-0.0, |acc, x| x + acc)`, and the store the
-  same, or a decision that a float sum's order is not kept.
-- **Fields with no store step are templates over the list's tails**, whose Rust is mostly not
-  built: `product` ("a list operation on Int(I32)"), `distinct`, `take[n]`, `counts`, `repr`,
-  `min_by`/`max_by` (`E-UNSUPPORTED`); `min`/`max` of a `NonEmpty` list (the template over any
-  tail reaches `0 => never`). `count[x]` reads itself at the rest with the same key: refused
-  (`E-UNSUPPORTED`, `rules.rs`, `rule_at_kept`), and the error's place is in the library.
+- **`sorted`, `reversed`, `enumerated` and `pairs` still take the store's step by the field's
+  name** (`res_list_field_worked`, `named`), their set the written definition's. `sorted`'s
+  template is not made ("a value of this kind as a run-time step (a list)": `inserted`'s list);
+  the other three do not read themselves, and their written value (a walk of `0..len` reading
+  `match k { 0 => first, k => rest[k - 1] }`) is no walk of the list the generator knows: its
+  Rust reads `xs[0]` before the walk, which panics on `[]`, and `pairs`' says "a list output
+  that is always empty". The way: the evaluator reads `rest[k - 1]` as `xs[k]` (a part's entry,
+  as `xs[a..][k..]` is `xs[a + k..]`) and the two arms as one, then `steps.rs` reads a walk of
+  `0..len` at `len - 1 - i`, at `i`, at `i` and `i + 1`.
+- **`is_unique` of a list of lists takes the store's step by name**: its written work over a
+  list of pairs given later is wrong, `[m for m: == first in rest]` taken to keep nothing (a
+  `== first` pattern on a pair given later decided `No` in `for_residual_in`'s `keep`; the
+  same walk outside a template is "a `for` pattern whose fit is decided as the program runs").
+  So its template says "always unique" (`is_unique` of `[[Int32, Int32]; _]`, `graph`'s
+  `unique_rust`). Fix the fit, then drop the fallback (`residual.rs`, after `store_step`).
+- **`sum` of a list known only by its set starts from its members' `zero`** by the field's
+  name (`sum_from_members_zero`): it cannot follow from the text. OPEN_QUESTIONS 130,
+  reopened (recommends (b)); `[F64; _].product` is `1 | F64` for the same reason.
+- **Not built** (`E-UNSUPPORTED`): `distinct` and `take[n]` (a list made as the program runs
+  by a template, "a value of this kind as a run-time step (a list)", "a list given to Rust that
+  is not written out"); `count[x]` (a rule read again at its rest with the same key,
+  `rule_at_kept`); `counts`, `repr`, `min_by`/`max_by`. `counts` of a list given later takes
+  minutes in a debug build (`f_counts`).
+- **`product` of a list of unbounded length** is `E-UNBOUNDED` ("`Int in [-inf, +inf]`, which
+  has no Rust form"): the set is found by rounds, a bound still moving after five is let go
+  (`WIDEN`). Of `[Int32; <= 4]` it is an `i128`.
+- **The known list's store** (`library.rs`, `store_list_field`) answers `sum`, `min`, `max`,
+  `reversed` and `sorted` of a list known when compiling natively, by the field's name: a
+  shortcut CLAUDE.md does not allow. Its `sum` now adds from the last member, as written.
+- **`xs.rest` read by other steps is copied** into a run-time vector (`rest_` in the
+  `list_fields` target's generated Rust) where the target lends `self.rest()`; `xs.rest` alone
+  as an output is lent.
 - **A rule read at keys given later while a set is found is worked out by rounds**
-  (`rule_set_by_rounds`, for `sorted`'s `inserted`): only inside `list_field_set`. Elsewhere a
-  rule that reads itself at keys given later is still the set it says (`List` for `inserted`).
-- **Found, before this change as after** (the Rust does not build): `xs.rest` itself as an
-  output reads a `self.end()` that is not made; `[x for x in xs.rest]` and `xs.rest.sum` call
-  `graph_runtime::Vector::from_vec`, which does not exist (`graph-codegen`, `lib.rs`, the part
-  of a list made for a store).
-- **Cost** (IMPLEMENTATION_LOG): `html.graph` with a tiny program lints in 5.5% more
-  instructions, TodoMVC 4.0% more (the prelude's parse the same): `lower`'s `classify` reads
-  every field of a `List`-typed value (`ListChanges`' `old`, …), and `counts` → `distinct` is
-  now worked out once per such value (its last round over the list itself) where it said
-  `E-NO-FIELD` at once. Kept per list, set and field: `list_field_memo`; per field and set:
-  `list_tails_found`, `list_reads_itself`, `list_op_sets`, `list_field_tpls`.
+  (`rule_set_by_rounds`, for `sorted`'s `inserted`): only inside `list_field_set`.
+- **Cost**: the same as before this branch (IMPLEMENTATION_LOG, `list-fields-2`).
 
 ## Question 149: `self` by a prelude rule — built (branch `self-rule`, 2026-12-03); what is left
 

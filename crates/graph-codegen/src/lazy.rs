@@ -531,11 +531,53 @@ impl<'c> Gen<'c> {
                     let part = use_locals(part, &local_copy);
                     lent_parts.insert(t);
                     let el = self.ty(&el);
+                    // (the steps the part reads, theirs first: those the step's own work as a
+                    // list does not read are needed here too)
+                    // (and the hosted steps the part names itself, the ends', with theirs)
+                    let mut need: BTreeSet<TermId> = BTreeSet::new();
+                    let mut stack: Vec<TermId> = bodies
+                        .iter()
+                        .filter(|b| hosted.contains(&b.0) && crate::ident_count(part.clone(), &b.1.to_string()) > 0)
+                        .map(|b| b.0)
+                        .collect();
+                    stack.extend(p.reads_slots[&t].iter().copied());
+                    while let Some(x) = stack.pop() {
+                        if hosted.contains(&x) && need.insert(x) {
+                            stack.extend(p.reads_slots[&x].iter().copied());
+                        }
+                    }
+                    let mut lets: Vec<TokenStream> = p
+                        .order
+                        .iter()
+                        .filter(|x| need.contains(x))
+                        .map(|x| {
+                            let (n, ty, b) = &body_of[x];
+                            let b = use_locals(b.clone(), &local_copy);
+                            // (as `prelude` writes each)
+                            let v: Vec<proc_macro2::TokenTree> = b.clone().into_iter().collect();
+                            if matches!(v.as_slice(), [proc_macro2::TokenTree::Group(g)] if g.delimiter() == proc_macro2::Delimiter::Brace) {
+                                quote!(let #n: #ty = #b;)
+                            } else {
+                                quote!(let #n: #ty = { #b };)
+                            }
+                        })
+                        .collect();
+                    let mut i = lets.len();
+                    while i > 0 {
+                        i -= 1;
+                        let n = crate::tidy::own_let_name(&lets[i]);
+                        let rest: TokenStream = lets[i + 1..].iter().cloned().chain(std::iter::once(part.clone())).collect();
+                        if n.is_some_and(|n| crate::ident_count(rest, &n) == 0) {
+                            lets.remove(i);
+                        }
+                    }
                     // (the steps the ends are worked out in, named for what they are)
                     let mut code = quote!(#(#lets)* #part);
+                    let bound: BTreeSet<String> = lets.iter().filter_map(crate::tidy::own_let_name).collect();
                     for (end, name) in ends.iter().zip(["start", "end"]) {
                         if let Some(n) = end.and_then(|e| self.names.slot_names.get(&e)).map(|n| n.to_string()) {
-                            if n.starts_with('s') && n[1..].chars().all(|c| c.is_ascii_digit()) {
+                            // (a step named here, not one read where it is kept, `self.s4()`)
+                            if bound.contains(&n) && n.starts_with('s') && n[1..].chars().all(|c| c.is_ascii_digit()) {
                                 code = crate::rename_ident(code, &n, Some(&format_ident!("{}", name)));
                             }
                         }
@@ -1338,7 +1380,23 @@ impl<'c> Gen<'c> {
         }
         let Some(el) = self.list_elem_repr(&pr) else { return Ok(None) };
         let x = Ident::new(&port.name, port.span);
-        let (f, z) = (self.expr(args[1], cx, false)?, self.expr(args[2], cx, false)?);
+        let f = self.expr(args[1], cx, false)?;
+        // a part to the list's end (`xs.rest`, `xs[2..]`): to the end, as Rust writes it
+        let mut z_at = args[2];
+        while let Term::Cast(y) = self.cx.terms[z_at as usize] {
+            z_at = y;
+        }
+        let to_end = matches!(&self.cx.terms[z_at as usize], Term::Prim(Op::Len, l) if l.len() == 1 && {
+            let mut b = l[0];
+            while let Term::Cast(y) = self.cx.terms[b as usize] {
+                b = y;
+            }
+            b == base
+        });
+        if to_end {
+            return Ok(Some((el, quote!(&self.inputs.#x.as_slice()[#f as usize..]), [Some(args[1]), None])));
+        }
+        let z = self.expr(args[2], cx, false)?;
         // the ends' steps: the start, and the end before it is cut at the start (`start.max(end)`)
         let end = match &self.cx.terms[args[2] as usize] {
             Term::Select(_, a, b) if *a == args[1] => Some(*b),

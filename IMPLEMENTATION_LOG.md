@@ -11173,3 +11173,90 @@ fields_of_a_list_given_later_are_lists_written_definition`; `graph` `list_fields
 error-corpus programs (`xs.first + 1`, `min` of a list that may be empty, `sorted` of floats,
 `count[3]`). Changed: `s10_library_edge_cases::reversed_of_a_list_given_while_running` (the
 length said as a range). Left: TODO, "Lists given later: the written fields".
+
+## 2026-12-04 — A list given later: the store's steps read from the written work (branch `list-fields-2`; TODO "Lists given later"; OPEN_QUESTIONS 130, 159)
+
+What `list-fields-written` left. Before, `sum`, `sorted`, `reversed`, `enumerated`, `pairs` and
+`is_unique` of a list given later took their value from a step of the list's store
+(`Op::List`) chosen by the field's name, only their set from `List`'s written definition.
+
+- **The step is read from the work, not the name** (`book/steps.rs`, `store_step`). A field
+  that reads itself is made the template of its written definition over the list's tails
+  first (`list_field_template`, its meaning); the template's work is then read, and where it
+  is a step the store has, the field is read as that step, which the generator writes as a
+  Rust programmer would. The shapes read, `P` the list and `f(P[1..])` the template again at
+  its rest: `match len { 0 => 0, 1 => first, _ => first + rest.f }` of numbers (`Sum`; with
+  `*` and `1`, `Product`, new); `match first <= rest.f { true => first, false => rest.f }`
+  after `1 => first` (`Min`; `rest.f <= first` is `Max`; both new); `match [m for m: == first
+  in rest] { [] => rest.f, _ => false }` after `0 => true` (`IsUnique`, plain members only).
+  A field written any other way is its template. The probe that made a template standing for
+  any value before the set was found is gone (`first + rest.sum` has no `+` on any value: it
+  is what made `product` not build).
+- **`min` and `max` of a `NonEmpty` list build**: a template is about the lists at least as
+  long as the list is said to be (its `len`'s least, learned as an arm's fact while the body
+  is worked out), where every tail it is read again at is proven that long
+  (`ListFieldFrame::least`, `fits`, `prove_in_arm`); else about every list of the members, as
+  before (`min` then reaches `0 => never`). Keyed by that length too (`list_field_tpls`). A
+  sum whose template has no empty list's arm (`match xs { [] => 0, qs => qs.sum }`) is the
+  step too.
+- **`product`**: the rounds that find its set let go of a bound that still moves after five
+  rounds by no one step (`WIDEN`, `hi^n`): of `[Int32; <= 4]` an `i128`
+  (`iter().map(…).product::<i128>()`); of `[Int32; _]` `E-UNBOUNDED`, as any whole number with
+  no bound; of `[F64; _]` `1 | F64` (an enum: 130 below).
+- **Floats are summed as written**, `first + rest.sum`, from the last member: the generator's
+  sums of floats are `iter().rev()…sum()` (a list, a store's list, a walk; not under
+  `build.parallel`, which lets the order go), which is that order since IEEE's `+` does not
+  mind which side is which, and Rust's `sum::<f64>()` starts from `-0.0`, the members' `zero`.
+  The known list's store (`store_list_field`) now adds from the last member too (it gave
+  `0f64` for `[1f64, 1e16, -1e16]`, written `1f64`). Floats are sorted by `partial_cmp`
+  (members known not NaN), not `total_cmp`, which put `-0.0` before `0.0` where `sorted` keeps
+  their order. `min`/`max` of floats: `iter().rev().copied().reduce(|kept, x| if x <= kept { x }
+  else { kept })`, the written choice; of whole numbers Rust's `min()`/`max()`.
+- **`sum` from the members' `zero`** (130 (a)) stays by the field's name: it cannot follow from
+  the text while `[]` is one value in every set of lists (the only thing that knows `F64` is
+  the set the list is known by), and `product` needs the same ("the members' `one`").
+  OPEN_QUESTIONS 130 reopened for the designer, recommending (b).
+- **Found: `[m for m: == first in rest]` over a list of pairs given later keeps nothing** in
+  the evaluator (the `== first` fit decided `No` in a walk's `keep`), so `is_unique`'s
+  template of `[[Int32, Int32]; _]` says "always unique". Until that is fixed, `is_unique`
+  whose work is not read as the step takes it by name when its members are plain, as before
+  (TODO).
+- **`sorted`, `reversed`, `enumerated`, `pairs`** still take the store's step by name (TODO:
+  `sorted`'s template is not made; the other three's written walk reads `rest[k - 1]`, which
+  the generator writes as a read of `xs[0]` before the walk, a panic on `[]`). **`distinct`,
+  `take[n]`, `count[x]`** are still not built (a list made by a template as the program runs;
+  a rule read again at its rest with the same key).
+- **Two older bugs of the generator** (hand-written target first, `graph-codegen/tests/targets/
+  list_fields.rs`; `cargo-graph`'s `list_fields_against_their_target`, ceiling 1.60): `xs.rest`
+  as an output read a `self.end()` that is not made (the steps of a lent part's ends named
+  `start`/`end` whatever they were bound by: now only a `let` the part names, with the hosted
+  steps it reads; a part to the list's end is `&xs[from..]`); `xs.rest.sum` and `[x for x in
+  xs.rest]` made a `graph_runtime::Vector::from_vec`, which does not exist (a part made for a
+  step is `Vector::from`). A slice's ends are no lists in the generic list step
+  (`lists`), and `min`, `max`, `product` and `reversed` read a list where it is kept
+  (`list_read_where_it_is`).
+- **Agreement** (`graph`, `list_fields_rust`): the fields test adds `xs.rest` and
+  `xs.rest.sum`; new, floats (`sum` of `[1, 1e16, -1e16]`, `[1e16, 1, -1e16]`, `[0.1, 0.2,
+  0.3]`, `-0.0` and `0.0` both ways; `is_unique`; `min`/`max` of `NonEmpty: [F64; _]`), and
+  `min`/`max` of `NonEmpty: [Int32; _]` and `product` of `[Int32; <= 4]` with the extremes of
+  `Int32`. The empty `[F64; _]` sums to `-(0f64)` in Rust and `0` known: stated, 130.
+
+**The Rust of every other program is byte-identical** (`cargo graph expand`, base and branch
+built apart, over the `PROGRAM` of every target, the forms of `targets_compare` and the
+examples: 74 programs, the only difference `list_fields`' own).
+
+**Cost** (release, capped, instructions exact; before: the base `7a9b9887` built apart):
+
+| | before | after |
+| --- | --- | --- |
+| the prelude's parse (`textbench`) | 53.084 G, 23.30 M steps, 4.88 s | 53.098 G (+0.03%), 23.30 M steps, 4.80 s |
+| `x: 1 + 2;`, lint | 84.92 M | 84.94 M |
+| `include "html.graph"` and `x: 1 + 2;`, lint | 2.0165 G, 0.158 s | 2.0173 G (+0.04%), 0.151 s |
+| TodoMVC's lint | 12.217 G, 1.04 s | 12.218 G (+0.01%), 0.98 s |
+| graph-compiler `sections` (debug, 4 threads) | 21.02 s | 21.16 s (+0.7%) |
+
+**Tests** (debug, capped, every binary of the crates touched): graph-compiler 952 (lib 73,
+`sections` 872, `top_conditions` 7) and its slow tier (10); cargo-graph 95 (new
+`list_fields_against_their_target`); graph-codegen 184 (`targets` with the new
+`list_fields` target's three scenarios); graph 514 (`all` 331, `rust` 180; `list_fields_rust`
+three tests); none failing. Left: TODO, "Lists given later: the written fields".

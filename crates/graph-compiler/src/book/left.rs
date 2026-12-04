@@ -676,6 +676,9 @@ impl Writer<'_> {
                 paren(format!("{x} is {re}"))
             }
             (Op::List(ListOp::Sum), [x]) => format!("{x}.sum"),
+            (Op::List(ListOp::Product), [x]) => format!("{x}.product"),
+            (Op::List(ListOp::Min), [x]) => format!("{x}.min"),
+            (Op::List(ListOp::Max), [x]) => format!("{x}.max"),
             (Op::List(ListOp::Sort), [x]) => format!("{x}.sorted"),
             (Op::List(ListOp::Reversed), [x]) => format!("{x}.reversed"),
             (Op::List(ListOp::Enumerated), [x]) => format!("{x}.enumerated"),
@@ -1112,6 +1115,9 @@ mod tests {
             Op::Text(TextOp::Chars),
             Op::Text(TextOp::Matches),
             Op::List(ListOp::Sum),
+            Op::List(ListOp::Product),
+            Op::List(ListOp::Min),
+            Op::List(ListOp::Max),
             Op::List(ListOp::Sort),
             Op::List(ListOp::Reversed),
             Op::List(ListOp::Distinct),
@@ -1161,6 +1167,9 @@ mod tests {
                     },
                     Op::List(l) => match l {
                         ListOp::Sum
+                        | ListOp::Product
+                        | ListOp::Min
+                        | ListOp::Max
                         | ListOp::Sort
                         | ListOp::Reversed
                         | ListOp::Distinct
