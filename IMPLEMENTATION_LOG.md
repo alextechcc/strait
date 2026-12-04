@@ -9754,3 +9754,34 @@ answers (`join`, `split`, `replace`, `format`, `same`, `get`, the text tests, `i
 texts, `program_of`), a number's and a float's own fields (`OWN_FIELDS`), literal makers and
 `numeral`, the postlude's passes, HTML (after `components`), and the programs that read them.
 `W-VALUE-READ` (157) is taken and waits for the count to reach 0.
+
+**Measured** (release, capped; "before" the base dc060613 built apart, `target-base`):
+
+| | before | after |
+| --- | --- | --- |
+| `cargo graph lint` of TodoMVC | 7.72 G instructions, 0.64 s | 7.65 G, 0.67 s |
+| `parse.graph` steps on `graphlang.graph` | 148,878 (the test's run) | 143,132 |
+| on `prelude/sets.graph` | 621,870 | 905,748 |
+| on `prelude/numbers.graph` | 5,532,968 | 9,299,752 (past the 9 M ceiling) |
+| on `prelude/floats.graph` | 4,501,734 | 8,132,861 |
+| on `prelude/operators.graph` | 7,545,550 | 7,979,797 |
+| on `prelude/lists.graph` | 2,260,111 | 20,364,345 |
+| on `prelude/text.graph`, `structs.graph`, `program.graph`, `postlude.graph` | 1.57 M, 0.99 M, 2.16 M, 4.03 M | 1.57 M, 0.93 M, 2.15 M, 4.03 M |
+
+The lint is no slower. **The ceiling is not kept, and the cause is the prelude's text, not the
+evaluator:** the base build reading the new `numbers.graph` takes 9,299,837 steps and this
+branch's build 9,294,621; the old text 5,532,956 and 5,527,837. `parse.graph`'s cost on the
+rule forms is not local: `lists.graph`'s `inserted` and `inserted_by` read alone cost 233,561
+steps, and in the file they add 18 M (moved to the file's end, 43 M); each of
+`numbers.graph`'s statements read alone costs what its old form did (6.38 M against 6.48 M
+summed), the whole file 68% more. So `parse_graph_reads_the_prelude_within_its_cost` fails on
+this branch (TODO, "`parse.graph`'s cost on the prelude in rule form"); the other slow tests
+pass. Not merged into book-implementation-wip by this branch's work until that is decided.
+
+**Tests** (targeted, debug, capped): graph-syntax (54); graph-compiler lib (69) and `sections`
+(856); the slow `parse_graph_coverage`, `parse_graph_reads_itself`, `names_coverage` (pass) and
+the ceiling (fails, above); graph `book_examples library event rust optimizer` (220); graph-html
+(54); graph-codegen `targets` (132, the Rust byte-identical); cargo-graph `targets_compare
+error_corpus examples layout tree_sitter` (72; the corpus rewritten with `UPDATE_ERRORS=1`, one
+caret's width changed); graph-web `notebook flow todomvc inspect web docs library` (82);
+graph-lsp (1).
