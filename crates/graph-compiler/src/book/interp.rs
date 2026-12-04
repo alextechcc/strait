@@ -54,6 +54,12 @@ const MAX_LEVEL: u32 = 200_000;
 /// nearest read of a use.
 const BACK: &str = "E-INTERP-BACK";
 
+/// Whether `GRAPH_INTERP_WHY` asks why reads are given back (read once).
+fn why_on() -> bool {
+    thread_local!(static ON: bool = std::env::var_os("GRAPH_INTERP_WHY").is_some());
+    ON.with(|b| *b)
+}
+
 fn back<T>(why: &str) -> R<T> {
     Err(super::Error::new(BACK, Span::call_site(), why.to_string()))
 }
@@ -239,6 +245,9 @@ impl Ev {
                         return false;
                     }
                 }
+                // (a field the library's provided part works out, `join`'s `text`, a
+                // template's: its answer as the evaluator gives it, `fast_statements`)
+                Piece::Provided { op, .. } if plain_provided(*op) => {}
                 _ => return false,
             }
         }
@@ -325,7 +334,7 @@ impl Ev {
                     Ok(v) => Ok(v.read()),
                     Err(e) if e.code == BACK => {
                         self.interp_stats[1] += 1;
-                        if std::env::var_os("GRAPH_INTERP_WHY").is_some() {
+                        if why_on() {
                             eprintln!("INTERP-BACK {} {} at line {} `{}`", e.code, e.message.chars().take(80).collect::<String>(), super::eval::line_of(name.span), name.name);
                         }
                         self.read_struct_field(sv, &name.name, name.span).map(V::read)
@@ -333,8 +342,51 @@ impl Ev {
                     Err(e) => Err(e),
                 };
             }
+            if why_on() {
+                let why = self.not_fast_why(sv);
+                let line = sv.pieces.iter().find_map(|p| match p {
+                    Piece::Lit { lit, .. } => Some(lit.line),
+                    _ => None,
+                });
+                eprintln!("INTERP-GENERAL-READ `{}` of line {:?}: {why}", name.name, line);
+            }
         }
         self.get_field(b, &name.name, name.span)
+    }
+
+    /// Why `fast_struct` refuses `sv` (`GRAPH_INTERP_WHY`).
+    fn not_fast_why(&mut self, sv: &StructV) -> String {
+        if sv.pieces.is_empty() {
+            return "no pieces".into();
+        }
+        if sv.inst.get().is_some() {
+            return "a term".into();
+        }
+        if sv.rare.borrow().is_some() {
+            return "rare".into();
+        }
+        if sv.twin.borrow().is_some() {
+            return "a twin".into();
+        }
+        if sv.refines.borrow().len() > 1 {
+            return "refined twice".into();
+        }
+        for p in &sv.pieces {
+            match p {
+                Piece::Lit { lit, skip, copied: false, .. } if skip.is_empty() => {
+                    if !self.plain_lit(lit) {
+                        return format!("literal of line {} not plain", lit.line);
+                    }
+                }
+                Piece::Lit { copied: true, .. } => return "copied".into(),
+                Piece::Lit { .. } => return "skips".into(),
+                Piece::Given { name, .. } => return format!("given {name}"),
+                Piece::Later { .. } => return "later".into(),
+                Piece::Rule(_) => return "rule".into(),
+                Piece::Provided { name, .. } => return format!("provided {name}"),
+            }
+        }
+        "plain".into()
     }
 
     /// The fields a use is given (its braces' own), worked out by the interpreter before its
@@ -461,7 +513,18 @@ impl Ev {
 
     /// What every statement about `f` in every piece of `sv` says, met (`field_statements`).
     fn fast_statements(&mut self, sv: &Rc<StructV>, f: Sym, span: Span) -> R<V> {
-        let _ = span;
+        // a field the library's provided part answers: its answer, when there is one, is the
+        // field's value, as `field_statements` takes it; otherwise the written statements are
+        for i in 0..sv.pieces.len() {
+            if let Piece::Provided { name, op } = &sv.pieces[i] {
+                if *name == f {
+                    let op = *op;
+                    if let Some(v) = self.provided_answer(op, sv, span)? {
+                        return Ok(v);
+                    }
+                }
+            }
+        }
         let me = Rc::as_ptr(sv) as usize;
         let mut acc: Option<V> = None;
         // (what the pieces of each side of the struct's `:` say: a `:` is checked where two
@@ -894,7 +957,7 @@ impl Ev {
                 }
                 Fit::No => continue,
                 other => {
-                    if std::env::var_os("GRAPH_INTERP_WHY").is_some() {
+                    if why_on() {
                         let t = self.set_text(&sv, 0);
                         eprintln!("INTERP-ARM {:?} subject {} pattern at line {}", std::mem::discriminant(&other), t.chars().take(120).collect::<String>(), super::eval::line_of(a.span));
                     }
@@ -1626,7 +1689,7 @@ impl Ev {
             Ok(v) => Ok(v.read()),
             Err(e) if e.code == BACK => {
                 self.interp_stats[1] += 1;
-                if std::env::var_os("GRAPH_INTERP_WHY").is_some() {
+                if why_on() {
                     eprintln!("INTERP-BACK {} {} at line {} `{}`", e.code, e.message.chars().take(80).collect::<String>(), super::eval::line_of(name.span), name.name);
                 }
                 let sv = self.frame_struct(fr);
@@ -1811,6 +1874,10 @@ impl Ev {
                 Some((st, scope, penv))
             }
             Unit::S(sv) => {
+                // (a field the provided part answers is asked of it first: `fast_statements`)
+                if sv.pieces.iter().any(|p| matches!(p, Piece::Provided { name, .. } if *name == b.f)) {
+                    return None;
+                }
                 let mut found: Option<(usize, u32)> = None;
                 for (i, p) in sv.pieces.iter().enumerate() {
                     let Piece::Lit { lit, .. } = p else { continue };
@@ -2046,4 +2113,13 @@ fn unit_ident(u: &Unit) -> *const StructV {
         Unit::F(fr) => fr.ident(),
         Unit::S(sv) => Rc::as_ptr(sv),
     }
+}
+
+/// Whether a provided field is one the interpreter asks the provided part for, as the
+/// evaluator does in the plain way: the texts' (`join`, `split`, `replace`, a template's and
+/// `format`'s text, `starts_with` and the others), not the event runtime's, an extern's or a
+/// program's.
+fn plain_provided(op: super::library::ProvidedOp) -> bool {
+    use super::library::ProvidedOp as P;
+    matches!(op, P::Split | P::Join | P::Replace | P::Format | P::TextTest(_))
 }

@@ -424,6 +424,10 @@ impl SymSet {
         }
         s
     }
+    /// The names, each once, in the order they were put in.
+    pub fn iter(&self) -> impl Iterator<Item = Sym> + '_ {
+        self.list.iter().copied()
+    }
     #[inline]
     pub fn contains(&self, n: Sym) -> bool {
         match &self.map {
