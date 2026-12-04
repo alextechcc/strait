@@ -10131,3 +10131,43 @@ alone and on the next run). *In agreement mode* the same pass and no read differ
 `parse_graph_reads_itself` and, of `parse_graph_coverage`'s 353 programs, `parse.graph` and
 `tooling.graph` stop at the 2,500 MB memory guard holding both sides' values, and now
 `html.graph` too (larger since `components`); the other 350 read alike. Not run: the full tiers.
+
+## 2026-12-03 — The Inputs pane's tree job for Events 7 under its limit again (branch `inputs-oom`)
+
+graph-web `inspect::a_running_page_with_inputs_given` failed: the `/api/tree` job for Events 7
+(`alarms` given `[]`, `limit` `25f64`) ran out of the worker's 1 GB (address space, `RLIMIT_AS`)
+in about 16 s, interpreter on or off. Measured in the test (warm worker, debug): at
+`handler-fix` (21ed4068) the job took 4.8 s, resident 177 → 331 MB; just before `components`
+(4f9945ca) 1.9 s, 185 → 293 MB; at the `components` merge (81787bd2) 7.8 s and out of memory,
+a second worker answering. `git bisect` (the job's running out as the test) names 8af1c77e
+("host reads attributes as two lists; library attributes typed by a rule": `Element` narrowed
+by `AddedAttributes` too), the first commit of the branch where the page runs; replaying the
+same job on each commit of `components` (the program as it is now) runs out on most of them:
+the job was at the edge from the branch's rewrite of Events 7 on (`hall` a `div` and a handler,
+its four buttons handlers), not one change.
+
+**Where it grew** (the job replayed alone, timings per phase): the view's `default_of`
+(`view.rs`), for each `state: None | Self` the tree shows (five in a job): the field is a
+run-time choice (`V::Choice`) between `None` and the handler one step back, which has no arm in
+`default_of`, so each of the six candidates (`0`, `0f64`, `0f32`, `""`, `false`, `[]`) was asked
+with `fits`, which compares it with both sides: with the handler, an element, its `eq` read
+through every rule an element has. 0.2–0.53 s and 20–36 MB each time, 1.6 s of the job's 6.7 s.
+No candidate can be the choice (one side is `None`, the condition is not known), and none was.
+
+**The fix** (`Ev::surely_not_choice`): a candidate is not asked of a run-time choice one of
+whose sides is a known value other than it (decided as `compare` decides two values without a
+float, `compare_vals`, or with a tag, equal only to itself), its condition not known: `fits`
+could not say `Yes` there. The job's output is the same (the four jobs of the test compared,
+lists sorted). The job alone: 6.7 → 5.0 s, resident peak 560 → 422 MB, address space 1,072 →
+895 MB; the test's sequence (two notebooks, diagnostics, the tree) 9.3 → 7.7 s, resident
+643 → 526 MB; it now runs in one worker, and runs out at 900 MB.
+
+**Tests**: graph-compiler `sections` `events::the_tree_of_an_element_handler_decides_its_states_start_without_comparing_the_handler`
+(Events 7 with `html.graph`: `state`'s text and no start; `hall`'s tree within 300 k steps,
+`page`'s within 1.8 M, by `Cancel::after_steps`; before, 598 k and 2.16 M, now 137 k and
+1.38 M); `inspect::a_running_page_with_inputs_given` asks the tree job to answer within 12 s
+(debug; a worker that runs out and a second that answers took twice as long). Left (TODO): the
+evaluator's reads of `hall.reading` under each of `watch_hot`'s arms and of `page.send` and
+`page.sent`, and the limit's being one of address space (an idle debug worker holds 505 MB).
+Run (debug, capped): graph-web `inspect` (8), `notebook` (19), `flow` (18), `web` (14),
+`todomvc` (its 10 are the slow tier, not run); graph-compiler `sections` (857).

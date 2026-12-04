@@ -642,6 +642,31 @@ impl Ev {
         found.into_iter().next()
     }
 
+    /// Whether the known value `c` is surely not in `s` because `s` is a run-time choice one of
+    /// whose sides is a known value other than `c` (`state: None | Self`, a handler one step
+    /// back), its condition not known: `c` is then the choice only where the other side is
+    /// taken, so `fits` would not say `Yes`. `fits` finds that by comparing `c` with both
+    /// sides, and comparing a value with a struct reads the struct's `eq` through every rule
+    /// the struct has: for a handler that is an element (Events 7's `hall`, a `div`), a third
+    /// of a second and some 25 MB for each `None | Self` of the Values pane's tree. Only a pair
+    /// the language compares without a float (`compare_vals`, as `compare` does), or with a
+    /// tag, which is equal only to itself, is decided here.
+    fn surely_not_choice(&mut self, c: &V, s: &V) -> bool {
+        let (V::Val(c), V::Choice(t, x, y)) = (c, s) else { return false };
+        if self.cx.prove(*t) != V3::Unknown {
+            return false;
+        }
+        let float = |v: &Value| super::floats::value_fkind(v).is_some();
+        [x, y].into_iter().any(|side| match &**side {
+            V::Val(side) if !matches!(side, Value::Map(_)) && !matches!(c, Value::Map(_)) => {
+                let tag = matches!(side, Value::Tag(..)) || matches!(c, Value::Tag(..));
+                (tag || !(float(side) || float(c)))
+                    && matches!(self.compare_vals(graph_syntax::book::Compare::Eq, c, side), V::Val(b) if self.cx.as_bool(&b) == Some(false))
+            }
+            _ => false,
+        })
+    }
+
     /// Where an editor of a value in `s` starts: Rust's `Default` of its store when it is
     /// in `s` (0, `0f64`, `""`, `false`, `None`, `[]`), else the least member that can be
     /// named (the lowest bound of a range, the first alternative of a choice of tags), with
@@ -672,6 +697,9 @@ impl Ev {
             }
         }
         for (c, text) in candidates {
+            if self.surely_not_choice(&c, &s) {
+                continue;
+            }
             if matches!(self.fits(&c, &s, span), Ok(Fit::Yes)) {
                 return Some((text.to_string(), true));
             }
