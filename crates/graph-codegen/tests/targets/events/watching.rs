@@ -38,16 +38,16 @@ use graph_html::{BrowserApp, BrowserEvent, Click, Connected, ElementCommand, Lis
 /// The program this is the target of (`crates/graph/tests/programs/events/watching.graph`).
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-warmer: button: EventHandler: { id, events: [Click; _], inner: "warmer" };
-cooler: button: EventHandler: { id, events: [Click; _], inner: "cooler" };
-room: p: {
+warmer: Button: EventHandler: { id, event: Init | Click, inner: "warmer" };
+cooler: Button: EventHandler: { id, event: Init | Click, inner: "cooler" };
+room: P: {
     temperature: 20 + warmer.events.len - cooler.events.len,
     inner:       [f"{temperature}° ", warmer, cooler],
 };
 TooHot: { id };
-alerts: EventHandler: p: {
+alerts: EventHandler: P: {
     id,
-    events: [TooHot; _],
+    event: Init | TooHot,
     inner:  f"too hot {events.len} times",
 };
 too_hot: EventHandler: {
@@ -57,14 +57,14 @@ too_hot: EventHandler: {
         _ => None,
     },
 };
-changes: EventHandler: p: {
+changes: EventHandler: P: {
     id,
     inner: match event {
         c: Changed: { watched: room.temperature } => f"was {c.old or \"nothing\"}, now {c.new}",
         Init       => "",
     },
 };
-page: BrowserPage: { id, inner: div: { inner: [room, alerts, changes] } };
+page: BrowserPage: { id, inner: Div: { inner: [room, alerts, changes] } };
 "#;
 
 /// Where the page goes in the place it is shown in.

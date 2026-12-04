@@ -31,7 +31,7 @@ pub mod run;
 // the library's kinds and its host trait side by side, as `Host: { rust: "graph_html::BrowserApp" }`
 // names them: a kind `html.graph` declares is `graph_html::<Kind>`
 pub use app::{
-    serve, serve_with, BrowserApp, BrowserEvent, Change, Click, Connected, DblClick, ElementCommand, FocusOut, Input, KeyDown, Listen, Step, Submit, Target,
+    serve, serve_with, BrowserApp, BrowserEvent, Change, Click, Connected, DblClick, ElementCommand, FocusOut, InputEvent, KeyDown, Listen, Step, Submit, Target,
 };
 pub use run::{OnThread, Out, Running};
 

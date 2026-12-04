@@ -372,7 +372,7 @@ mod forms {
     /// A program on events that says no name is visible is run as it is: no name is tried for one.
     #[test]
     fn a_program_on_events_gets_no_visible_lines() {
-        let src = "Add: { id, n: Int32 };\nTotal: EventHandler: { events: [Add; _], count: events.len };\ntotal: Total: { id };\n";
+        let src = "Add: { id, n: Int32 };\nTotal: EventHandler: { event: Init | Add, count: events.len };\ntotal: Total: { id };\n";
         let r = runner_rust(src, Files::Refused).unwrap();
         assert!(r.exports.is_empty() && r.runs.is_empty(), "{:?}", r.exports);
         assert_eq!(graph_codegen::runner::auto(&r.kinds), Some(Kind::Events));

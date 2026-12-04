@@ -29,11 +29,11 @@ What to click:
 | `src/main.rs` | The host: the program on events (`graph_html::run::Running`), a route for events, a stream of changes, the assets. |
 | `src/tests.rs` | The routes asked as a browser asks them. |
 
-The page is not a template with holes and nobody escapes anything: `span: { inner: words }`
+The page is not a template with holes and nobody escapes anything: `Span: { inner: words }`
 is an element with a text inside, and a text is escaped where it is written.
 
 No button holds an event (there is no `onclick`): each button is an element that takes its own
-clicks (`button: EventHandler: { …, send: match event { Click => Toggle, Init => None } }`),
+clicks (`Button: EventHandler: { …, send: match event { Click => Toggle, Init => None } }`),
 and sends the program's own event for each: `Toggle` with no `to`, which goes to the nearest
 thing around the button that takes it (the item), or `Up: { to: moves, which: n }` (a topic
 the board's order is worked out from). The form takes the browser's `Submit` and sends `Add`.

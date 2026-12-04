@@ -37,11 +37,16 @@
     return l.only.every(function (t) { return t[1].indexOf(String(read(ev, t[0]))) >= 0; });
   }
 
+  // the browser's name for each of the library's kinds (`html.graph`'s `BrowserEvent`)
+  var NAMES = {
+    Click: "click", DblClick: "dblclick", InputEvent: "input", Change: "change",
+    KeyDown: "keydown", Submit: "submit", FocusOut: "focusout",
+  };
   var byKind = {};
   LISTEN.forEach(function (l) { (byKind[l.kind] = byKind[l.kind] || []).push(l); });
   Object.keys(byKind).forEach(function (kind) {
-    // the browser's name for the kind: `KeyDown` is `keydown`
-    document.addEventListener(kind.toLowerCase(), function (ev) {
+    if (!NAMES[kind]) return;
+    document.addEventListener(NAMES[kind], function (ev) {
       var el = ev.target && ev.target.closest ? ev.target.closest("[data-at]") : null;
       if (!el) return;
       var path = el.getAttribute("data-at").split(".");

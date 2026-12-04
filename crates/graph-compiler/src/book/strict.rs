@@ -1033,7 +1033,7 @@ impl Ev {
     }
 
     /// Whether the literal writes an `id` in the braces of a field of its statement (`Counter:
-    /// { plus: button: { id, … } }`): kept in the literal.
+    /// { plus: Button: { id, … } }`): kept in the literal.
     pub(crate) fn writes_place_id(&self, lit: &Lit) -> bool {
         match lit.place_id.get() {
             1 => return false,

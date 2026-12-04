@@ -77,8 +77,8 @@ kinds! {
     Click { target: Target, time_ms: i64 }
     /// `DblClick`.
     DblClick { target: Target, time_ms: i64 }
-    /// `Input`: the text changed, as it is typed.
-    Input { target: Target, time_ms: i64 }
+    /// `InputEvent`: the text changed, as it is typed (the browser's `input` event).
+    InputEvent { target: Target, time_ms: i64 }
     /// `Change`: the value was changed and left (a checkbox ticked, a text field left).
     Change { target: Target, time_ms: i64 }
     /// `KeyDown`.

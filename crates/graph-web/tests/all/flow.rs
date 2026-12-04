@@ -276,7 +276,7 @@ const COUNTER: &str = "Count: 0..=999;\nInc: id;\nReset: id;\nstep: { was: Count
 /// A program on events (DESIGN_EVENTS.md): a thing that handles its `Add`s, a topic Rust
 /// hands readings into, a thing that watches a value (`Changed`) and sends to a topic of the
 /// program's own.
-const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { events: [Add; _], total: events.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, send: match event { c: Changed: { watched: acc.total } => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
+const ON_EVENTS: &str = "Add: { id, n: Int32 };\nAcc: EventHandler: { event: Init | Add, total: events.len };\nacc: Acc: { id };\nReading: { id, value: Int32 };\nkitchen: [Reading; _];\nMoved: { id, old: _, new: _ };\nmoves: [Moved; _];\nlook: EventHandler: { id, send: match event { c: Changed: { watched: acc.total } => Moved: { to: moves, old: c.old, new: c.new }, _ => None } };\n";
 
 /// The Events pane's kinds come from the runtime's inputs: each kind with the input it goes
 /// into first (its `to`), and the kinds only the program sends to itself told apart.
@@ -308,7 +308,7 @@ fn the_events_pane_lists_each_input_with_the_kinds_it_takes() {
 fn the_runner_says_which_kinds_fit() {
     let app = app();
     // (a thing that handles its `Add`s)
-    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: EventHandler: { events: [Add; _], count: events.len };\ntotal: Total: { id };\n");
+    let mut sid = notebook(&app, "Add: { id, n: Int32 };\nTotal: EventHandler: { event: Init | Add, count: events.len };\ntotal: Total: { id };\n");
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
     assert_eq!(r["choice"], "auto");
     assert_eq!(r["kind"], "Events", "{r}");
@@ -460,28 +460,28 @@ fn a_page_of_things_offers_the_kinds_its_things_hear() {
 
 const PAGE_OF_THINGS: &str = r#"include "html.graph";
 
-Counter: EventHandler: button: {
-    events: [Click; _],
+Counter: EventHandler: Button: {
+    event: Init | Click,
     count:  events.len,
     class:  "count",
     inner:  f"{count} clicks",
 };
 counter: Counter: { id };
 
-Row: li: {
+Row: Li: {
     words:      Str,
-    del:        button: EventHandler: { id, events: [Click; _], class: "del", inner: "x" },
+    del:        Button: EventHandler: { id, event: Init | Click, class: "del", inner: "x" },
     deleted:    del.events.len > 0,
     on_removed: FadeOut: { ms: 400 },
-    inner:      [span: { inner: words }, input: { class: "note" }, del],
+    inner:      [Span: { inner: words }, Input: { class: "note" }, del],
 };
-Todos: EventHandler: div: {
-    events: [Submit; _],
+Todos: EventHandler: Div: {
+    event: Init | Submit,
     rows: OrderedMap: { pairs: [[added.place, Row: { id: id[added.place], words: added.target.value }] for added in events.reversed] },
     kept: OrderedMap: { pairs: [pair for pair: [_, { deleted: false }] in rows.pairs] },
     inner: [
-        form: { inner: input: { name: "title", id: "title" } },
-        ul: { id: "rows", inner: keyed_rows: { rows: kept } },
+        Form: { inner: Input: { name: "title", id: "title" } },
+        Ul: { id: "rows", inner: KeyedRows: { rows: kept } },
     ],
 };
 todos: Todos: { id };

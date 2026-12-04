@@ -10171,3 +10171,54 @@ evaluator's reads of `hall.reading` under each of `watch_hot`'s arms and of `pag
 `page.sent`, and the limit's being one of address space (an idle debug worker holds 505 MB).
 Run (debug, capped): graph-web `inspect` (8), `notebook` (19), `flow` (18), `web` (14),
 `todomvc` (its 10 are the slow tier, not run); graph-compiler `sections` (857).
+
+## 2026-12-03 — Capitalized HTML elements, and `event:` to say what a value takes (branch `caps-events`; OPEN_QUESTIONS 154)
+
+The designer's two conventions, built after `components`.
+
+- **Elements and components capitalized.** Every definition of `html.graph` one makes values
+  of: the elements (`Div`, `Li`, `A`, `H1`, …), daisyUI's components (`Btn`, `Card`,
+  `DataTable`, `TextInput`, …), `KeyedRows`, `Frame`, `Document`. The tag written is still the
+  `element` field; `cargo graph html-attributes` reads each name and tag from its definition's
+  line and writes `A: AAttributes;` (the snapshot check passes unchanged otherwise). Every use
+  moved with a throwaway tool on the real parser (`graph_syntax`), name by name with the
+  scopes (a field named `label` or `head`, a pattern's `s`, a program's own top-level name
+  kept): the programs and notebooks (then `cargo graph program` and `cargo graph fmt`), the
+  page and state chapters of the book, the Rust tests' program texts (raw and escaped
+  strings), the codegen targets' program texts, the error corpus and graph-web's examples;
+  comments and prose by hand where the name stood for an element. Collisions and how each was
+  resolved: OPEN_QUESTIONS 154, "Built" (`HtmlRoot`, `HtmlTemplate`, `SvgPath`, `Switch` for
+  daisyUI's toggle, the event `InputEvent`, `notebook.graph`'s `SvgImage`; `Span` hides the
+  prelude's where the library is included). The host found the browser's name of a kind by
+  lowercasing it (`run.rs`'s `BROWSER_KINDS`, `listen.js`); both now hold the seven pairs.
+- **`event: Init | K` in place of `events: [K; _]`.** The evaluator (`inputs.rs`, `hearing`)
+  takes the set a value narrows `event` to, without `Init`; with none written, the kinds its
+  arms name, as before. Refused: the old form (`E-EVENTS-LIST`, its help the new form, a
+  narrowed kind in parentheses), a set without `Init`, an arm naming a kind outside the set
+  (`E-EVENT-KIND`). A copy of a value (a row copied with its key) reads the set where the
+  copied piece writes it, as a written `events` was read; so does a value whose `hearing`
+  cannot be worked out where it is asked. The generator (`events.rs`, `takes`) takes the same
+  statement, so `LISTEN` and the `In` enums are as they were. `Debounced` says `event: Init |
+  Tick`. Every declaration moved (≈100, in programs, notebooks, book, tests, targets).
+- **Left** (TODO): `kept_agrees`' todos example no longer reads `page.inner.html` from the
+  program compiled again: the keyed list's `format` of a list made a member at a time is a set
+  of lists there (E-UNSUPPORTED) when the rows' `events` are worked out from what they take
+  rather than written as a set; the same happens with the arms form before this branch (the
+  same as `events_agree::page`'s ignored test, branch `components`). The rows' html and the
+  commands sent are still compared.
+- **Also changed on the way**: `graph-codegen` read a rate's answer (`Debounced`'s `Tick`) from
+  its `events: [Tick; _]`; it reads the set its `event` is narrowed to, the first event found
+  before the rates. `graph`'s `closed.rs` names its own struct `profile` (its `card` met the
+  library's `Card` when the HTML library is included).
+
+**Tests** (targeted, debug, each capped): graph-html with its slow ones (21 + 52); graph `all`
+filtered `book_examples event events_agree rust components reactive_page examples` (184);
+graph-compiler `sections` `events` (52, a new test of `event:` and the three refusals);
+graph-codegen `targets` (133, byte-identical); cargo-graph `targets_compare error_corpus
+layout tree_sitter html_attributes` (68; the corpus written again with `UPDATE_ERRORS=1`,
+three new entries) and `examples` with the slow ones, one thread (7); graph-web `todomvc
+notebook flow inspect page_example web` (66, after merging `inputs-oom`); htmx-demo with its
+ignored (7). Browser suites on port 8851: `events`, `todomvc`, `event_examples` pass;
+`hovercard` passes but its two phone checks of a tap on `hall` (not checked against the base).
+Not run: the full tiers.
+

@@ -50,5 +50,5 @@ comparison does: there is no flag to ask.
 
 A command's `at` is the path from the place the part is shown in: the part's own element is
 its first step (`{ place: 0 }`, as the `header` has no key), child 1 of the `header` is the
-`span`, and its child 0 is the text ([Changing the page in place](changing-the-page-in-place.md)). `graph_html::patch::Rendered`
+`Span`, and its child 0 is the text ([Changing the page in place](changing-the-page-in-place.md)). `graph_html::patch::Rendered`
 writes a tree straight into a formatter.

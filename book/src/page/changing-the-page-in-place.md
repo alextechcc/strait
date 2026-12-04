@@ -16,7 +16,7 @@ Each command says where it acts, its `at`: the steps from the place the page is 
 down to one node, each step naming the node among its neighbours.
 
 - `{ key: k }` names an element by what it is known by: its `key`
-  (`li: { key: f"todo-{n}", … }`), else its `id`.
+  (`Li: { key: f"todo-{n}", … }`), else its `id`.
 - `{ place: n }` names any node by its place among its neighbours, 0 the first.
 
 The page itself is the first step, so `[{ place: 0 }, { place: 1 }]` is the second node
@@ -70,27 +70,27 @@ is the commands that turn the page `from` into the page `to`. From `[]`, no page
 
 ```graph
 // not in the example: what `Diff` gives
-first: (Diff: { from: [], to: p: { inner: "Hi" } }).changes;
+first: (Diff: { from: [], to: P: { inner: "Hi" } }).changes;
 // [Insertion: { at: [{ place: 0 }], html: p: { inner: "Hi" } }]
 
 clicked: (Diff: {
-    from: button: { inner: ["Clicked ", 1] },
-    to:   button: { inner: ["Clicked ", 2] },
+    from: Button: { inner: ["Clicked ", 1] },
+    to:   Button: { inner: ["Clicked ", 2] },
 }).changes;
 // [TextChange: { at: [{ place: 0 }, { place: 0 }], text: "Clicked 2" }]
 
 reordered: (Diff: {
-    from: ul: { inner: [li: { key: 1, inner: "a" }, li: { key: 2, inner: "b" }] },
-    to:   ul: { inner: [li: { key: 2, inner: "b" }, li: { key: 1, inner: "A" }] },
+    from: Ul: { inner: [Li: { key: 1, inner: "a" }, Li: { key: 2, inner: "b" }] },
+    to:   Ul: { inner: [Li: { key: 2, inner: "b" }, Li: { key: 1, inner: "A" }] },
 }).changes;
 // [Move: { at: [{ place: 0 }, { key: 2 }], place: 0 },
 //  TextChange: { at: [{ place: 0 }, { key: 1 }, { place: 0 }], text: "A" }]
 
 added: (Diff: {
-    from: ul: { inner: [li: { inner: "b" }, li: { inner: "c" }] },
-    to:   ul: { inner: [li: { inner: "a" }, li: { inner: "b" }, li: { inner: "c" }] },
+    from: Ul: { inner: [Li: { inner: "b" }, Li: { inner: "c" }] },
+    to:   Ul: { inner: [Li: { inner: "a" }, Li: { inner: "b" }, Li: { inner: "c" }] },
 }).changes;
-// [Insertion: { at: [{ place: 0 }, { place: 0 }], html: li: { inner: "a" } }]
+// [Insertion: { at: [{ place: 0 }, { place: 0 }], html: Li: { inner: "a" } }]
 ```
 
 It walks the two pages as a browser holds them: texts side by side are one text node, an
@@ -143,14 +143,14 @@ ticked: (attribute_change: {
 // [AttributeChange: { at: [{ place: 0 }], name: "checked", value: true }]
 
 was_rows: OrderedMap: { pairs: [
-    [1, li: { inner: "milk" }],
-    [2, li: { inner: "eggs" }],
-    [3, li: { inner: "tea" }],
+    [1, Li: { inner: "milk" }],
+    [2, Li: { inner: "eggs" }],
+    [3, Li: { inner: "tea" }],
 ] };
 now_rows: OrderedMap: { pairs: [
-    [3, li: { inner: "tea" }],
-    [2, li: { inner: "eggs" }],
-    [4, li: { inner: "jam" }],
+    [3, Li: { inner: "tea" }],
+    [2, Li: { inner: "eggs" }],
+    [4, Li: { inner: "jam" }],
 ] };
 rows_changed: (keyed_changes: {
     at:     [{ place: 0 }],
@@ -160,12 +160,12 @@ rows_changed: (keyed_changes: {
 }).changes;
 // [Removal: { at: [{ place: 0 }, { key: 1 }] },
 //  Move: { at: [{ place: 0 }, { key: 3 }], place: 0 },
-//  Insertion: { at: [{ place: 0 }, { place: 2 }], html: li: { key: 4, inner: "jam" } }]
+//  Insertion: { at: [{ place: 0 }, { place: 2 }], html: Li: { key: 4, inner: "jam" } }]
 ```
 
-A keyed list's rows are shown with their keys: `ul: { inner: keyed_rows: { rows } }` gives each
+A keyed list's rows are shown with their keys: `Ul: { inner: KeyedRows: { rows } }` gives each
 row the key it has in the map, so the page and the commands name each row the same way. In an
-`inner` a `keyed_rows` is its rows, side by side; on a page that runs on events (`BrowserPage`,
+`inner` a `KeyedRows` is its rows, side by side; on a page that runs on events (`BrowserPage`,
 [The page](../state/the-page.md)) it is one part, watched whole, which asks `keyed_changes`.
 `before` is how many other nodes come before the rows in their element. A row that stays and
 changed inside asks for its own commands, as any other part does. The first time a part is
@@ -202,16 +202,16 @@ in with the element's own:
 
 ```graph
 // not in the example: three rows and how each leaves
-plain:  li: { key: 1, inner: "milk" };  // leaves with Removal
-fading: li: { key: 2, on_removed: FadeOut: { ms: 200 }, inner: "eggs" };  // fades out
-styled: li: {
+plain:  Li: { key: 1, inner: "milk" };  // leaves with Removal
+fading: Li: { key: 2, on_removed: FadeOut: { ms: 200 }, inner: "eggs" };  // fades out
+styled: Li: {
     key:        3,
     on_removed: [ClassAddition: { name: "fading" }, DelayedRemoval: { ms: 200 }],
     inner:      "tea",
 };
 leaving: (Diff: {
-    from: ul: { inner: [plain, fading, styled] },
-    to:   ul: { inner: [plain] },
+    from: Ul: { inner: [plain, fading, styled] },
+    to:   Ul: { inner: [plain] },
 }).changes;
 // [FadeOut: { at: [{ place: 0 }, { key: 2 }], ms: 200 },
 //  ClassAddition: { at: [{ place: 0 }, { key: 3 }], name: "fading" },
@@ -221,7 +221,7 @@ leaving: (Diff: {
 The library reads the hook by matching on the element, `match node { { on_removed: hook } =>
 hook, _ => Removal }`, so an element that has no `on_removed` falls to `_`. `Element` states
 its shape with a condition, `(match e { { on_removed: hook } => hook is Hook, _ => true }):
-true`, where `Hook` is `Command | [Command; _]`, so `li: { on_removed: 3 }` does not build.
+true`, where `Hook` is `Command | [Command; _]`, so `Li: { on_removed: 3 }` does not build.
 (Whether it could instead declare `on_removed: Hook | None` is open question 95, [Waiting on
 an open question](../limits/waiting-on-an-open-question.md).) `on_removed` is not an
 attribute and is not written out, like `key`. It is not an event either, and

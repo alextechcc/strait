@@ -143,7 +143,7 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
   Everything the page loads is vendored (`crates/graph-html/vendor`), so no network is
   needed. See `crates/htmx-demo/README.md`.
 - `crates/graph-html/html.graph` is the HTML library in the book's notation: an element is
-  a struct (`p: { class: "lead", body: h1: { body: "Hello" } }`), with daisyUI's
+  a struct (`P: { class: "lead", inner: H1: { inner: "Hello" } }`), with daisyUI's
   components beside them; `crates/graph-html/notebook.graph` has what a notebook shows
   besides HTML (Markdown, SVG, plots as Vega-Lite specs). `docs/notes/NOTEBOOK_OUTPUTS.md`
   is the hand-off for the notebook.

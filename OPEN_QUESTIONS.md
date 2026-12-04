@@ -9548,7 +9548,7 @@ unless it is read (`or`'s right side, unread fields, endless lists), but a field
 have a value is still a build error whether or not anything reads it, as a type error is in
 unused code (the book's Narrowing rule stands). A placeholder is written `_`.
 
-## 154. Two conventions from the designer (2026-12-03): capitalized HTML elements, and `event:` to say what a value takes
+## 154. Two conventions from the designer (2026-12-03): capitalized HTML elements, and `event:` to say what a value takes (built 2026-12-03, branch `caps-events`; see the end)
 
 - **HTML elements are capitalized** (designer: "I think the html lib elements should be
   capitalized since they act as types you instantiate - this is just convention but we should
@@ -9562,6 +9562,59 @@ unused code (the book's Narrowing rule stands). A placeholder is written `_`.
   (134). `events: [K; _]` as a declaration goes.
 
 Both to build after `components` (133) merges, since it rewrites `html.graph` and every page.
+
+**Built** (branch `caps-events`, 2026-12-03).
+
+*Capitalized elements.* Every element and component of `html.graph` is capitalized (`Div`,
+`Span`, `Button`, `Input`, `Li`, `Ul`, `A`, `P`, `H1`…; daisyUI's `Btn`, `Card`, `Badge`,
+`DataTable`, `TextInput`, `SelectInput`, `ProgressBar`…; `KeyedRows`, `Frame`, `Document`), and
+every use moved: the programs and notebooks (then `cargo graph program`), the book, the tests,
+the codegen targets, graph-web's examples and the error corpus. The tag written is the
+`element` field, as before; nothing derives a tag from a name (`cargo graph html-attributes`
+reads each definition's name and tag from its line, `Name: Element: { element: "tag" };`, and
+writes `A: AAttributes;`). The helpers that work something out (`attrs_of`, `node_html`,
+`keyed_row`, …) are no sets one makes values of and keep their names. The collisions, each
+resolved so that no name means two things:
+
+| Element | Collides with | Resolved |
+| --- | --- | --- |
+| `html` | the prelude's `Html`, the set of every HTML value | the element is `HtmlRoot` (the standard calls it the root element) |
+| `template` | the prelude's `Template`, which every `f"…"` is (the parser writes the name) | the element is `HtmlTemplate`: as `Template` it would have taken every text with holes in a page |
+| `path` (SVG) | `html.graph`'s `Path`, where a command acts | the element is `SvgPath`, as SVG's `text` and `title` were already `SvgText` and `SvgTitle` |
+| `input` | the browser's event `Input` (`html.graph`) | the event is `InputEvent`, the DOM's name for its kind; `graph_html::InputEvent` in Rust. The host and `listen.js` had found the browser's name by lowercasing a kind's name; both now have a table of the seven kinds with their names (`input` for `InputEvent`), so no name's spelling is read |
+| `svg` | `notebook.graph`'s `Svg`, an SVG text a notebook shows as an image | that one is `SvgImage`; the element is `Svg` |
+| `span` | the prelude's `Span` (`{ lo, hi }`, the base of `Within`) | the element is `Span`: in a file that includes `html.graph` it hides the prelude's, as any included name hides one outside (book, "Where a name is looked for"); no library file or program that includes the HTML library reads the prelude's, and one that does includes the library `as` a name |
+| daisyUI's `toggle` | the program's own event `Toggle` (TodoMVC, the todos, the htmx board), which would hide it where both are wanted (TodoMVC's theme switch) | the component is `Switch` (its class stays `toggle`) |
+| `mark` | TodoMVC's own event `Mark` | none needed: the program's `Mark` hides the element there, and the program writes no `<mark>` |
+
+A program that defines a name an element now has (a book example's `P: { x, y }`, `Rect`,
+`Circle`, `Label`, `Small`) and does not include the HTML library is unaffected; one that
+includes it hides the element, as before for lowercase names. The old note in `html.graph`
+that patterns there must not use `a`, `b`, `i`, `p`, `q`, `s`, `u` (they were elements) is gone:
+lowercase pattern names are new names now, here and in a program that includes the library.
+The Style page says the convention.
+
+*`event:` says what a value takes.* A value narrows its `event` (`event: Init | Toggle |
+Mark`); what it takes is that set without `Init`. Its `match event` arms name kinds of that
+set; with no `event` written, the arms say what it takes, as in 134. Decided while building:
+
+- an arm that names a kind outside the set does not build (`E-EVENT-KIND`, "`Reset` is no
+  event this value takes: its `event` is `Init | OnClick`"): the narrowed `event` could never
+  be that kind, so the arm would be dead and the kind silently not taken;
+- a set without `Init` does not build (`E-EVENT-KIND`, help `event: Init | …`): `event` is
+  `Init` at the start, and the statement would be false there;
+- `events: [K; _]` as the declaration does not build (`E-EVENTS-LIST`, help `event: Init |
+  K`, a narrowed kind written in parentheses, `Init | (KeyDown: { key: "Enter" })`, since `:`
+  binds looser than `|`); `events` itself stays the list of what was taken, and `events:
+  alarms`, a list the value steps over, stays as it was;
+- the library's own `Debounced` says `event: Init | Tick`; `EventHandler` still writes `events:
+  [Event; _]` and `event: Init | in steps[0..1]`, the definition of both fields.
+
+The evaluator (`inputs.rs`, `hearing`) and the generator (`events.rs`, `takes`) work it out
+from the same statement, so `LISTEN` and the `In` enums come from the set `event` is narrowed
+to; every declaration in the repository moved (the programs, notebooks, book, tests and
+targets), and the generated Rust is byte-identical but for the element names in the targets'
+program text.
 
 ## 155. Braces whose walk gives a name two values: `NotUnique`, or empty? (raised on branch `self-walk-unique`, 2026-12-03; open, for the designer)
 

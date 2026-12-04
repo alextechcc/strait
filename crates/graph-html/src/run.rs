@@ -263,9 +263,17 @@ fn hears(p: &BookProgram, h: &Handle) -> R<bool> {
     Ok(has_id(p, h)? && field(p, h, "events")?.is_some())
 }
 
-/// The library's kinds of what an element reports (`html.graph`'s `BrowserEvent`), by the
-/// browser's name of the event (`click`, `keydown`).
-const BROWSER_KINDS: &[&str] = &["Click", "DblClick", "Input", "Change", "KeyDown", "Submit", "FocusOut"];
+/// The library's kinds of what an element reports (`html.graph`'s `BrowserEvent`), each with
+/// the browser's name of the event (`click`, `keydown`).
+const BROWSER_KINDS: &[(&str, &str)] = &[
+    ("Click", "click"),
+    ("DblClick", "dblclick"),
+    ("InputEvent", "input"),
+    ("Change", "change"),
+    ("KeyDown", "keydown"),
+    ("Submit", "submit"),
+    ("FocusOut", "focusout"),
+];
 
 /// The nodes of what an `inner` holds (`h`, read by `path`), inside the thing `thing`.
 fn items(p: &BookProgram, h: &Handle, path: &str, thing: &Option<String>, key: Option<String>, out: &mut Vec<Item>) -> R<()> {
@@ -348,7 +356,7 @@ fn event_texts(p: &BookProgram, page: &str, e: &BrowserEvent) -> R<Vec<String>> 
     // itself first) that takes it
     // (the runtime refuses one that does not take it: `Running::interact` tries
     // the next around)
-    let Some(kind) = BROWSER_KINDS.iter().find(|k| k.to_lowercase() == e.name) else {
+    let Some((kind, _)) = BROWSER_KINDS.iter().find(|(_, name)| *name == e.name) else {
         return Err(format!("`{}` is no event of a page this library knows", e.name));
     };
     let value = e.value.clone().unwrap_or_default();

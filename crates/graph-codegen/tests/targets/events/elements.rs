@@ -17,9 +17,9 @@
 /// The program this is the target of.
 pub const PROGRAM: &str = r#"include "../../../../graph-html/html.graph";
 
-plus: button: EventHandler: { id, events: [Click; _], body: "+" };
+plus: Button: EventHandler: { id, event: Init | Click, body: "+" };
 count: plus.events.len;
-title_box: input: EventHandler: { id, events: [KeyDown: { key: "Enter" | "Escape" }; _] };
+title_box: Input: EventHandler: { id, event: Init | (KeyDown: { key: "Enter" | "Escape" }) };
 entered: title_box.events.len;
 "#;
 

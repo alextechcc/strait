@@ -783,6 +783,52 @@ error[E-EVENT-KIND]: `limit` names no kind of event: it is `3`
   = help: name a kind of event (`Click`), or write `_` for every other event
 
 
+## what a value takes said as the set of its events (the old form)
+
+OnClick: { id };
+Counter: EventHandler: { events: [OnClick; _], count: events.len };
+counter: Counter: { id };
+
+error[E-EVENTS-LIST]: a value says the events it takes by narrowing `event`, not by the set of its `events`
+ --> program.graph:2:34
+  |
+2 | Counter: EventHandler: { events: [OnClick; _], count: events.len };
+  |                                  ^^^^^^^^^^^^
+  = because: `events` is the list of what it took; what it takes is the set of `event` without `Init` (book, "A value that handles events")
+  = help: write `event: Init | OnClick`
+
+
+## event narrowed without Init
+
+OnClick: { id };
+Counter: EventHandler: { event: OnClick, count: events.len };
+counter: Counter: { id };
+
+error[E-EVENT-KIND]: `event: OnClick` leaves out `Init`, the event of every handler at its start
+ --> program.graph:2:33
+  |
+2 | Counter: EventHandler: { event: OnClick, count: events.len };
+  |                                 ^^^^^^^
+  = because: a value's `event` is `Init` before anything has happened to it (book, "A value that handles events")
+  = help: write `event: Init | OnClick`
+
+
+## event match arm outside the set event is narrowed to
+
+OnClick: { id };
+Reset: { id };
+Counter: EventHandler: { event: Init | OnClick, count: match event { Init => 0, Reset => 0, _ => state.count + 1 } };
+counter: Counter: { id };
+
+error[E-EVENT-KIND]: `Reset` is no event this value takes: its `event` is `Init | OnClick`
+ --> program.graph:3:81
+  |
+3 | Counter: EventHandler: { event: Init | OnClick, count: match event { Init => 0, Reset => 0, _ => state.count + 1 } };
+  |                                                                                 ^^^^^
+  = because: what a value takes is the set its `event` is narrowed to, and an arm of its `match event` names some of it (book, "A value that handles events")
+  = help: add the kind to the set of `event`, or take the arm out
+
+
 ## pattern that fits in several ways
 
 [..a, ..b]: [1, 2, 3];
@@ -1112,14 +1158,14 @@ error[E-NEVER]: `x.n` has no value: it is worked out from itself, `n - 1`, with 
 ## an attribute outside the set HTML gives it
 
 include "html.graph";
-box: input: { type: "checkbox", checked: "yes" };
+box: Input: { type: "checkbox", checked: "yes" };
 
 error[E-NEVER]: `box` is not `InputAttributes`: its `checked` is "yes", but it needs to be in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
  --> program.graph:2:1
   |
-2 | box: input: { type: "checkbox", checked: "yes" };
+2 | box: Input: { type: "checkbox", checked: "yes" };
   | ^^^
-  = because: `InputAttributes` (line 551) says every member whose name is in `"accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"` is in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
+  = because: `InputAttributes` (line 558) says every member whose name is in `"accept" | "alpha" | "alt" | "autocomplete" | "checked" | "colorspace" | "dirname" | "disabled" | "form" | "formaction" | "formenctype" | "formmethod" | "formnovalidate" | "formtarget" | "height" | "list" | "max" | "maxlength" | "min" | "minlength" | "multiple" | "name" | "pattern" | "placeholder" | "popovertarget" | "popovertargetaction" | "readonly" | "required" | "size" | "src" | "step" | "switch" | "title" | "type" | "value" | "width"` is in the set `match k { "accept" => Str, "alpha" => Bool, "alt" => (Num…`
 
 
 ## visible to Rust: an input with no size

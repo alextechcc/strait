@@ -1866,7 +1866,7 @@ mod tests {
     /// the flow is the definitions it is narrowed through, the most general first.
     #[test]
     fn a_value_that_holds_itself_and_its_flow() {
-        let p = compile("Push: { id };\nDoor: EventHandler: { events: [Push; _], pushes: events.len };\nfront: Door: { id };\n");
+        let p = compile("Push: { id };\nDoor: EventHandler: { event: Init | Push, pushes: events.len };\nfront: Door: { id };\n");
         let i = p.inspect("front", &Ask { level: 3, ..Ask::default() }).unwrap();
         let Node::Struct(fs) = &i.value else { panic!("{:?}", i.value) };
         let field = |n: &str| fs.iter().find(|f| f.name == n).unwrap_or_else(|| panic!("no {n}: {fs:#?}"));

@@ -39,12 +39,12 @@ use graph_html::patch::{Command, Escaped, Step, Value};
 /// The program this is the target of (after `html.graph`).
 pub const PROGRAM: &str = r#"OnClick: { id };
 Increment: { id };
-Counter: Receiver: Component: { count: events_in.len, view: button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
+Counter: Receiver: Component: { count: events_in.len, view: Button: { onclick: OnClick, disabled: count >= 3, body: f"{count}" } };
 counter: Counter: { id };
 Panel: Receiver: Sender: Component: {
     target:     Address,
     events_out: match events_in[-1] { _: OnClick => [Increment: { to: target }], _ => [] },
-    view:       button: { onclick: OnClick, body: "+1" },
+    view:       Button: { onclick: OnClick, body: "+1" },
 };
 panel: Panel: { id, target: counter };
 Open: { id, path: Str };
@@ -52,14 +52,14 @@ Read: { id, path: Str };
 ReadCompleted: { id, request: Read, contents: Str };
 Viewer: Receiver: Sender: Component: {
     events_out: match events_in[-1] { o: Open => [Read: { to: files, path: o.path }], _ => [] },
-    view: pre: { body: match events_in[-1] {
+    view: Pre: { body: match events_in[-1] {
         o: Open          => f"loading {o.path}",
         r: ReadCompleted => r.contents,
         _                => "",
     } },
 };
 viewer: Viewer: { id };
-page: BrowserPage: { id, view: div: { body: [counter, panel, viewer] } };
+page: BrowserPage: { id, view: Div: { body: [counter, panel, viewer] } };
 "#;
 
 /// The page at the start, as the browser is sent it.

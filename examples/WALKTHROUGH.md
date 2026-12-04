@@ -906,13 +906,13 @@ section opens the library and shows how.
 
 A program that runs on events never changes: what grows is what it has been told. Each click,
 file read or tick of a clock arrives as an **event**. A thing that hears events is an
-`EventHandler`: it takes the kinds its `match event` names (or its `events` says, `[OnClick;
-_]`), and writes `send`, what it sends at each step; the library keeps `events`, every event it took, newest first, and `sent`,
+`EventHandler`: it takes the kinds its `match event` names (or the set it narrows `event`
+to, `event: Init | OnClick`), and writes `send`, what it sends at each step; the library keeps `events`, every event it took, newest first, and `sent`,
 every event it sent. A thing with only an `id` hears nothing: an id is identity, not
 listening.
 
 ```
-Counter: EventHandler: { events: [OnClick; _], count: events.len };
+Counter: EventHandler: { event: Init | OnClick, count: events.len };
 counter: Counter: { id };
 ```
 

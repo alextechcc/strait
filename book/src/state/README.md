@@ -17,12 +17,13 @@ click counter's count *is* how many clicks it has heard.
 
 ```graph
 OnClick: { id };
-Counter: EventHandler: { events: [OnClick; _], count: events.len };
+Counter: EventHandler: { event: Init | OnClick, count: events.len };
 counter: Counter: { id };
 ```
 
 `Counter` is an `EventHandler`: a value that takes events, one step at a time. What it takes
-is said once: here, as the set of its `events` (`[OnClick; _]`), since it only counts them; a
+is said once: here, by narrowing `event` (`event: Init | OnClick`: its event is `Init` at the
+start, then an `OnClick`), since it only counts them; a
 handler that matches its events takes the kinds its `match event` names (`match event {
 Init => 0, OnClick => state.count + 1 }`), and nothing lists them again. The library keeps
 `events`, every event it took, newest first. Nobody narrows `events`, and a field nobody narrows is its set; the event
@@ -40,7 +41,7 @@ answer). Rust never reads the program's fields; it only carries out what it is s
 
 | What | How it is written |
 | --- | --- |
-| taking events | an `EventHandler` takes the kinds its `match event` names (or its `events` says, `[OnClick; _]`); `event` is this step's event (`Init` at the start), and `events` its **input**, every event it took, newest first |
+| taking events | an `EventHandler` takes the kinds its `match event` names (or the set it narrows `event` to, `event: Init | OnClick`); `event` is this step's event (`Init` at the start), and `events` its **input**, every event it took, newest first |
 | a channel | a **topic**: a list of events made at a statement, read by whoever reads it |
 | state | `state`, the handler before this event, and `states`, before each; `Recurrence` for a value step by step over any list |
 | sending | `send`, what this step sends; `sent` is every event it sent, newest first |

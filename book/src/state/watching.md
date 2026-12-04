@@ -83,7 +83,7 @@ its own, as any handler that is sent events does.
 - **Its own events and a value's changes together**: an arm for each, `Tick => …` beside
   `Changed: { watched: garage.status, new: Open } => …` ([The outside world](the-outside-world.md)).
 - **A watcher that reads its changes without matching them** (a log of every change) names
-  the watch as the set of its `events`: `events: [Changed: { watched: room.value }; _]`.
+  the watch by narrowing `event`: `event: Init | (Changed: { watched: room.value })`.
 - **More of the change**: other fields the subscription narrows come with each `Changed`
   (the page watches each of its parts with an `at` saying where it is,
   [The page](the-page.md)).
