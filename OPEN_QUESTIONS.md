@@ -9654,7 +9654,7 @@ readable by name and is the only reserved name (156). The justification is open:
 candidate is "a walk lists what a struct has beyond what every struct has", defined by `{}`,
 not by a name.
 
-## 156. Printing as operator tables, not fields of the value (raised by the designer, 2026-12-03; decided)
+## 158. Printing as operator tables, not fields of the value (raised by the designer, 2026-12-03; decided)
 
 *What it is.* `repr`, `display` and `suffix` are fields a type writes on its own values
 (`Vec2: { x, y, repr: f"({x}, {y})" }`), so walking a value lists them and equality and printing
