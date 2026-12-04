@@ -1491,15 +1491,6 @@ off its `entries`. Left, in this order:
   the set of its members (`split_from[…]: [Str; _]`, `inserted[…]: List`), and where it does,
   that set is the member while compiling. The same struct key of one value is now a key like a
   number (kept per key, `kept_structs`).
-- **`parse.graph`'s cost on the prelude in rule form** (the ceiling test fails on `no-value`):
-  `numbers.graph` 5.5 M → 9.3 M steps, `lists.graph` 2.3 M → 20.4 M, `floats.graph` 4.5 M → 8.1
-  M, `sets.graph` 0.62 M → 0.91 M, with the same counts from the old build, so the text, not the
-  evaluator. It is not local to the new statements: `lists.graph`'s `inserted` and
-  `inserted_by` alone cost 0.23 M, and 18 M in the file (43 M when moved to its end); each of
-  `numbers.graph`'s statements alone costs what its old form did. Find what grows with what
-  came before (the twins' keys of long token lists, `KEY_LIST_PLAIN_MAX`, are a guess), then
-  lower the ceiling again. Until then the branch is not to be merged, or `numbers.graph` and
-  `lists.graph` go back to their narrowed forms.
 - **`record.entries` of a field `record: {}` given a value a `match` arm narrowed from `_`** (the
   definition checked with the field its whole set) is no list (`E-NOT-LIST`): `notebook.graph`'s
   `json_struct` reads it as `match record { r: {} => r.entries }` meanwhile. Find where the read
