@@ -9645,3 +9645,11 @@ such test, but any other value that has one may lose it the same way (TODO).
 **156, decided by the designer (2026-12-03): (a), members every struct has reserve their names**
 ("ya its reserved, a"). `self` and `entries` are taken on every struct; a struct's own field of
 that name meets the prelude's member and, disagreeing, does not build. Keep the set small.
+
+**150 and 156, revised by the designer (2026-12-03): a walk of a struct omits `self`, for now.**
+"we could just simply omit it for now and come up with a justification for it." A walk lists a
+struct's own members, those beyond what every struct has (`{}`), so a struct read as a map is
+walked directly (`for [n, c] in counts`) and `entries` is not needed: it goes. `self` stays
+readable by name and is the only reserved name (156). The justification is open: the
+candidate is "a walk lists what a struct has beyond what every struct has", defined by `{}`,
+not by a name.
