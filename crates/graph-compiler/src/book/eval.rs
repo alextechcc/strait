@@ -6345,7 +6345,7 @@ impl Ev {
         let holds = name == "len" || name == "self" || graph_syntax::book::is_entry_member(name);
         if let (V::Struct(sv), false) = (&v, holds) {
             let sv = sv.clone();
-            if self.struct_is_plain_list(&sv)? {
+            if self.struct_is_list(&sv)? && self.struct_is_plain_list(&sv)? {
                 if let Some(l) = self.struct_list_value(&sv, span)? {
                     return self.get_field(l, name, span);
                 }

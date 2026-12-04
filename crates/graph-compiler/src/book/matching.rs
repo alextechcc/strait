@@ -959,13 +959,22 @@ impl Ev {
         // where nobody narrows it): the set of lists it is, which list patterns take apart
         let sv = self.member_of_list_set(sv)?;
         // (and so are the members of a list of them, `match [cur, want]`)
+        // (a short list written in the `match`, `[cur, want]`; a list of values, such as a
+        // program's tokens, is as it is: the same value, whose rests and views are kept)
         let sv = match &sv {
-            V::List(l) if l.items.iter().any(|x| matches!(x, V::Struct(_))) => {
+            V::List(l) if l.items.len() <= 8 && !sv.is_value() && l.items.iter().any(|x| matches!(x, V::Struct(_))) => {
                 let mut items = Vec::with_capacity(l.items.len());
+                let mut changed = false;
                 for x in l.items.iter() {
-                    items.push(self.member_of_list_set(x.clone())?);
+                    let y = self.member_of_list_set(x.clone())?;
+                    changed |= !matches!((&y, x), (V::Struct(a), V::Struct(b)) if Rc::ptr_eq(a, b));
+                    items.push(y);
                 }
-                V::List(Rc::new(ListV { items, tail: l.tail.clone(), known: Default::default() }))
+                if changed {
+                    V::List(Rc::new(ListV { items, tail: l.tail.clone(), known: Default::default() }))
+                } else {
+                    sv
+                }
             }
             _ => sv,
         };
@@ -1316,7 +1325,7 @@ impl Ev {
             let all = V::union(taken.clone());
             let mut lists_covered = !left.is_never()
                 && walked_lists(sv)
-                && self.includes_list_sets(sv, &all, span)? == Some(true);
+                && self.arms_hold_walked_lists(sv, &all, span)? == Some(true);
             // (the arms that take any members, `[]` and `[x, ..r]`, on their own: what the
             // others add is inside them)
             if !lists_covered && !left.is_never() && walked_lists(sv) {
@@ -1326,7 +1335,7 @@ impl Ev {
                     .cloned()
                     .collect();
                 if !any_members.is_empty() && any_members.len() < taken.len() {
-                    lists_covered = self.includes_list_sets(sv, &V::union(any_members), span)? == Some(true);
+                    lists_covered = self.arms_hold_walked_lists(sv, &V::union(any_members), span)? == Some(true);
                 }
             }
             if !left.is_never() && !lists_covered && !self.includes(&left, &all)? {
@@ -2110,7 +2119,7 @@ impl Ev {
             if walked_lists(&ls) {
                 if !sets.is_empty() {
                     let all = V::union(sets.to_vec());
-                    if let Some(true) = self.includes_list_sets(&ls, &all, span)? {
+                    if let Some(true) = self.arms_hold_walked_lists(&ls, &all, span)? {
                         return Ok(V::Never);
                     }
                 }
@@ -2183,7 +2192,7 @@ impl Ev {
         let s = self.as_list_set(s)?;
         if walked_lists(&s) {
             let span = Span::call_site();
-            if self.includes_list_sets(&s, x, span)? == Some(true) {
+            if self.arms_hold_walked_lists(&s, x, span)? == Some(true) {
                 return Ok(V::Never);
             }
             // a list pattern of members that may be anything (`[]`, `[_, .._]`) takes away the

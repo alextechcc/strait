@@ -1424,17 +1424,18 @@ impl Ev {
                         }
                     }
                 }
-                // a long list: its rests checked first, from the end up
-                if ck.is_some() && self.keeps() && !self.checking_rests {
+                // every list that ends is in the library's `List` by how it is made: what the
+                // set says besides `List` is asked of it (`NonEmpty`, `List: { len: 3 }`), of
+                // the list alone (`List` says nothing of its rest)
+                let (set, of_list) = match self.besides_list(set)? {
+                    Some(None) => return Ok(Some(Fit::Yes)),
+                    Some(Some(rest)) => (rest, true),
+                    None => (set.clone(), false),
+                };
+                // a long list in another struct set: its rests checked first, from the end up
+                if !of_list && ck.is_some() && self.keeps() && !self.checking_rests {
                     self.fits_rests_first(v, s, span);
                 }
-                // every list that ends is in the library's `List` by how it is made: what the
-                // set says besides `List` is asked of it (`NonEmpty`, `List: { len: 3 }`)
-                let set = match self.besides_list(set)? {
-                    Some(None) => return Ok(Some(Fit::Yes)),
-                    Some(Some(rest)) => rest,
-                    None => set.clone(),
-                };
                 let s = &V::Struct(set.clone());
                 // the list as a struct: its own fields, and those every list has from the
                 // library's `List`

@@ -9917,6 +9917,12 @@ GlobalAttributes: { fields[k: "class" | "id" | …]: … };  // a rule over fiel
 Point3: { fields[axis for axis in ["x", "y", "z"]]: F64 };      // fields written by a walk
 ```
 
+**Built, phase 2 (branch `lists-entries`, 2026-12-04):** lists are records with entries at
+`0..len`, `List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..], … }` and
+`NonEmpty: List: { len: > 0 }`; `Cons` and `Empty` are gone; `rest` is a view. Taken along the
+way: a record is a list only when `List` made it (163 (a)), `min` and `max` of `[]` do not
+build (164 (a)), lists compare by their entries (161). IMPLEMENTATION_LOG "Lists on entries".
+
 **Still open after that** (the designer has not answered them):
 - Whether `Map` is a prelude set giving `keys`, `values` and `len` to a value with entries.
 - 150, 155, 156 and 158, as the page sets out.

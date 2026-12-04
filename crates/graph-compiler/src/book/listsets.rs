@@ -550,10 +550,24 @@ impl Ev {
         let (Some(ca), Some(cb)) = (self.list_set_class(a)?, self.list_set_class(b)?) else {
             return Ok(None);
         };
-        // (and every list of a walk over a set of lists, `[_; _]` or the library's `List` read
-        // as one, against list patterns: `[]` and `[_, .._]` together hold every list)
-        let walked_in_shapes = ca.walked && !cb.len_only;
-        if !(ca.seq || cb.seq || ca.recursive || cb.recursive || walked_in_shapes) {
+        if !(ca.seq || cb.seq || ca.recursive || cb.recursive) {
+            return Ok(None);
+        }
+        Ok(Some(self.includes_by_automaton(a, b, span)? == Seen::Yes))
+    }
+
+    /// Whether the arms of a `match` (`b`, their sets together) hold every list of a set a
+    /// walk over every list makes (`a`: `[_; _]`, the library's `List` read as one, narrowed by
+    /// `len`), asked of the automata: `[]` and `[_, .._]` together hold every list. `None`
+    /// when they are not such sets.
+    pub fn arms_hold_walked_lists(&mut self, a: &V, b: &V, span: Span) -> R<Option<bool>> {
+        if is_list_value(a) || is_list_value(b) {
+            return Ok(None);
+        }
+        let (Some(ca), Some(cb)) = (self.list_set_class(a)?, self.list_set_class(b)?) else {
+            return Ok(None);
+        };
+        if !ca.walked || cb.len_only {
             return Ok(None);
         }
         Ok(Some(self.includes_by_automaton(a, b, span)? == Seen::Yes))
