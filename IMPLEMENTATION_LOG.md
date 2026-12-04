@@ -9802,8 +9802,8 @@ side by side). Then:
   ago, then its state, without end: each is a copy of the page with fewer steps, read inside a
   `for` over a list known only as the program runs, and only a `match` decided then counted as
   a choice made as the program runs, so the field asked again of a copy was never built from
-  itself (`field_begin`'s `again`). A template's body (`build_template`) now counts as such a
-  choice (`residual`), as an arm decided then does; a handler's `sent` stops at the copy that
+  itself (`field_begin`'s `again`). A field asked again in a template's body (`build_template`), of a copy of its value, now counts as such a
+  choice, as an arm decided then is; a handler's `sent` stops at the copy that
   asks it again, as `too_hot`'s did. Then `joined_texts` (`html.graph`) on a text beside an
   element: its arms `[]`, `[a: Str, b: Str, ..]`, `[one, ..]` did not cover a set of lists the
   matcher could not split; the last arm is now `_ => []` (the same meaning). The other fast
@@ -9861,3 +9861,22 @@ its phone part fails (a tap on `hall` shows no ⓘ, then the ⓘ's tap times out
 passes up to its TodoMVC part (the map, `selected` and the sensor, moved to `EventHandler` and
 `Changed`, among it), which times out finding the `Submit` form's `value` (now
 `target.value`). Both in TODO. Not run: the full tiers.
+
+## 2026-12-03 — Components fix: two failures after the merge (branch `components-fix`)
+
+- **`export_errors::a_visible_struct_whose_only_output_fails_names_the_field`** ran out of
+  memory on its second case (`P: { done: Bool, page: toggle: { checked: done } }`, the first
+  case was fine): the toggle's attributes, `checked` meeting `done`, make a list known only as
+  the program runs, and `html_part` walked a member of it as a list, then a member of that,
+  without end (`html_part` ↔ `join`). A walk over such a list (`for_residual`) met again twice
+  inside its own bodies is now refused, `E-UNSUPPORTED` ("a list whose members may be lists,
+  without end"), so the struct is refused at once, as the test says.
+- **The rule of `components`** that a template's body counts as a choice made as the program
+  runs (so that a handler's `sent` read from a copy one step ago is built from itself) is
+  narrowed to that: a field asked again in a body, of a **copy** of the value it is a field of
+  (`copy_in_body` in `field_begin`), not every field met again there.
+  `the_event_test_programs_lint_quietly` still passes.
+- **`state.out`**: the rows of `state/todos.graph` are keyed 3, 11, 19 (were 4, 15, 26): the
+  page no longer watches each handler's `id` (the output's line
+  `Changed: { …, field: "id", watched: false, … }` is gone), so fewer `Changed`s take places
+  before each `Submit`. The new keys are right; the file is regenerated.

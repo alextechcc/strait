@@ -253,6 +253,11 @@ pub struct Ev {
     pub view_selves: Vec<Vec<usize>>,
     /// Above zero inside the arm of a `match` decided as the program runs.
     pub residual: u32,
+    /// The walks over lists known only as the program runs whose bodies are being worked out
+    /// (`for_residual`), by the address of their `for`: one met again twice inside its own
+    /// bodies walks a member of a member of a member of a list of no known kind, which has no
+    /// end (`html_part` of a list whose members may be lists).
+    pub residual_fors: Vec<usize>,
     /// Above zero inside the arms of a `match` over a set kept as a set, with no symbol of its
     /// own, each arm given its part (`split_set`, OPEN_QUESTIONS 123): a field of a definition
     /// asked again there is asked of sets again, as inside a choice made as the program runs
@@ -1052,6 +1057,7 @@ impl Ev {
             rule_tpls: Vec::new(),
             rule_calls: HashMap::default(),
             residual: 0,
+            residual_fors: Vec::new(),
             over_set: 0,
             declare: 0,
             active: vec![],
@@ -4979,7 +4985,14 @@ impl Ev {
                 }
             }
         }
-        let again = (self.residual > 0 || self.over_set > 0)
+        // (a body worked out for members known only as the program runs, `build_template`, is
+        // a choice made then too, for a copy of the value the field is of: a handler's `sent`,
+        // read from a copy one step ago in `states[0..1]`, is built from itself, not worked out
+        // again one copy deeper without end. Only for a copy: an element's `html` met again in
+        // a body, read through no copy, is worked out as written)
+        let copy_in_body = !self.cx.building.is_empty()
+            && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, copied: true, .. } if keys.contains(&lit.key)));
+        let again = (self.residual > 0 || self.over_set > 0 || copy_in_body)
             && keys
                 .iter()
                 .any(|k| self.active.iter().any(|(k2, f2)| k2 == k && *f2 == fs))
