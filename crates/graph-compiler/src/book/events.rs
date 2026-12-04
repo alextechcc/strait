@@ -2158,9 +2158,16 @@ fn address_of(ev: &mut Ev, v: V, depth: usize) -> R<Data> {
 
 /// A struct's fields in the order its pieces write them. A field given its value where a
 /// literal writes it (a copy or a meet taking a field as it was, `settled_fields`; a value one
-/// step ago, `as_it_was`) is where that literal writes it, as when it is worked out there.
+/// step ago, `as_it_was`) is where that literal writes it, as when it is worked out there. A
+/// statement about the struct itself (`fields[k for …]: v`, `self: X`) gives its fields where
+/// it is written: they are the pieces after its literal (`Ev::lit`, what the braces say of the
+/// struct is met with it last), and the literal's statements written after it come after them,
+/// before the next literal.
 fn field_order(sv: &StructV) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    // (a literal's names written after a statement about the struct itself, waiting for the
+    // fields that statement gives)
+    let mut after: Vec<String> = Vec::new();
     let all = sv.fields();
     let written_here = |n: &str| {
         sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, skip, .. } if lit.written.contains(n) && !skip.contains(n)))
@@ -2175,27 +2182,41 @@ fn field_order(sv: &StructV) -> Vec<String> {
         })
         .filter(|n| !written_here(n) && sv.pieces.iter().any(|p| matches!(p, Piece::Lit { lit, .. } if lit.written.contains(n.as_str()))))
         .collect();
+    let place = |out: &mut Vec<String>, after: &mut Vec<String>| {
+        for n in after.drain(..) {
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    };
     for p in &sv.pieces {
         match p {
             Piece::Lit { lit, skip, .. } => {
-                for st in &lit.stmts {
+                place(&mut out, &mut after);
+                for (i, st) in lit.stmts.iter().enumerate() {
                     if let ast::Left::Pattern(pat) = &st.left {
+                        let later = !lit.whole.is_empty() && i >= lit.whole_at;
                         for n in pat.names() {
-                            if (!skip.contains(n.name.as_str()) || given_at_lit.iter().any(|q| **q == n.name)) && all.contains(n.name.as_str()) && !out.iter().any(|q| *q == n.name) {
-                                out.push(n.name.to_string());
+                            if (!skip.contains(n.name.as_str()) || given_at_lit.iter().any(|q| **q == n.name)) && all.contains(n.name.as_str()) && !out.iter().chain(after.iter()).any(|q| *q == n.name) {
+                                if later {
+                                    after.push(n.name.to_string());
+                                } else {
+                                    out.push(n.name.to_string());
+                                }
                             }
                         }
                     }
                 }
             }
             Piece::Given { name, .. } | Piece::Later { name, .. } | Piece::Provided { name, .. } => {
-                if all.contains(name.as_str()) && !out.iter().any(|q| *q == *name) && !given_at_lit.contains(&name) {
+                if all.contains(name.as_str()) && !out.iter().chain(after.iter()).any(|q| *q == *name) && !given_at_lit.contains(&name) {
                     out.push(name.to_string());
                 }
             }
             Piece::Rule(_) => {}
         }
     }
+    place(&mut out, &mut after);
     for f in all {
         if !out.contains(&f) {
             out.push(f);

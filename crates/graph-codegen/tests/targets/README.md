@@ -436,6 +436,10 @@ new design") keeps the earlier rules N1–N10; where these rules differ, these h
 | `events/todomvc.rs` | TodoMVC as question 133 made it (written again 2026-12-03): its elements take the browser's events (`In::TodomvcAddedDoneBox(k, Click)`, `LISTEN` names each) and send the value around them its own kinds; the target hands each element's event to the method of what takes the kind it sends (`todo`, `todos`, `every_todo`); the todos a `BTreeMap<u64, Todo>`, `Filter` an `enum`, the card's body one part compared from `InnerWas` in `Diff`'s order, "toggle all"'s class list a choice of two texts (`toggle_all_class`); generated (2.01: README, "An element's event is the kind it sends") |
 | `events/board.rs` | the htmx board (R7–R10): topics by name (`In::Moves(MovesEvent)`, one arm per kind), a row made while running by its key (`In::BoardItems(k, Toggle)`), the `Recurrence`'s struct kept as its fields, its list the rows in order (`Vec<Item>`) stepped in place (`push`, `retain`, a struct that names itself as `position` and `swap`), `said[k]` kept in the row it made; generated (branch `board-rows`) |
 | `events/watching.rs` | a page lowered (P1–P5): `impl BrowserApp`, `start` the page (`FIRST_PAGE`) and the first look, each part's command to the browser's sink at a `const` path, `page_html` for a browser that connects; two counts read only as their difference one `i64`; generated |
+| `events/order.rs` | answers in the log's order: all the answers to one event before any answer to those answers, worked out when compiling (an event sent to a thing inside waits in the frame of the delivery that began the run); `e.id` of a kind that carries nothing else is the kind (`VecDeque<RecEvent>`); a list of events sent in order; generated |
+| `events/mirror.rs` | watches that look again until a look changes nothing, every watch of a round looking before its changes are handled; the first looks in `start` (`Show` 0, then 1); a count stepped on no condition has changed, so its change is handled with no test; generated |
+| `scale_counter.rs` | a plain struct beside an `EventHandler`; `match state.total + a.step { t: Int64 => t, _ => 0 }` is `checked_add`; what `Init` sends is `start`'s; what is sent reads the total just kept; generated |
+| `events_monitor.rs` | the sensor on the design's interface (`In::Adc(Samples)`, `Outputs`, `start` the watch's first look), checked against the evaluator; not generated yet (`targets_compare::events_monitor_against_its_target` says what it waits for) |
 | `events/nested.rs` | elements that hear inside structs (`In::CounterPlus`, `In::EntryTitleBox`, routed from their paths), `LISTEN` asking only for `target.value` of the event |
 
 ### The rules H1–H10
@@ -912,9 +916,10 @@ the earlier agreement tests (`crates/graph/tests/events_rust.rs`).
 `events_panel.rs`, `events_door.rs`, `events_form.rs`, `events_viewer.rs`, `events_todos.rs`,
 `events_http.rs`, `events_timer.rs`, `events_filter.rs`, `events_alarm.rs`, `events_page.rs` are the cases on the earlier pieces (a global log,
 `Receiver`, `Sender`, `Machine`); `events/` replaces them, and they go once the generator and
-`targets_compare.rs` move. `events_monitor.rs` (the runner cell's), `events_order.rs`,
-`events_mirror.rs` are on the earlier pieces too and have no new target yet (`events_todomvc.rs`
-is replaced by `events/todomvc.rs`, branch `todomvc-rust`). The rally, the board and the watches are `events/rally.rs`, `events/board.rs`
+`targets_compare.rs` move. `events_order.rs` and `events_mirror.rs` are `events/order.rs`
+and `events/mirror.rs`, `scale_counter.rs`'s `acc` and `events_monitor.rs` (the runner cell's)
+are written again on `EventHandler` (branch `event-rust`; `events_todomvc.rs` is replaced by
+`events/todomvc.rs`, branch `todomvc-rust`). The rally, the board and the watches are `events/rally.rs`, `events/board.rs`
 and `events/watching.rs` (branch `ev-rust`), on the design's interface, each checked against
 the evaluator event by event.
 

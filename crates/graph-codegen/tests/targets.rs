@@ -16,12 +16,6 @@ mod step_run;
 #[path = "targets/events_monitor.rs"]
 mod events_monitor;
 
-#[path = "targets/events_order.rs"]
-mod events_order;
-
-#[path = "targets/events_mirror.rs"]
-mod events_mirror;
-
 #[path = "targets/page.rs"]
 mod page;
 
@@ -218,7 +212,7 @@ mod runner_cells {
     fn the_runner_cells_run() {
         use crate::runners::{events, plain};
         let mut app = events::App::default();
-        let e = |counts: &str| Json::parse(&format!(r#"{{"event":{{"Samples":{{"to":{{"Topic":"adc"}},"counts":{counts}}}}}}}"#)).unwrap();
+        let e = |counts: &str| Json::parse(&format!(r#"{{"event":{{"Adc":{{"counts":{counts}}}}}}}"#)).unwrap();
         let first = app.run_json(&e("[2110,2114,2109]")).unwrap().to_string();
         assert!(first.starts_with(r#"{"Ok":[{"Measured":{"pressure":49.82"#), "{first}");
         // the program is kept: the smoothing goes on from where it was, and crosses the limit
@@ -366,3 +360,9 @@ mod ev_watching;
 
 #[path = "targets/events/todomvc.rs"]
 mod ev_todomvc;
+
+#[path = "targets/events/order.rs"]
+mod ev_order;
+
+#[path = "targets/events/mirror.rs"]
+mod ev_mirror;

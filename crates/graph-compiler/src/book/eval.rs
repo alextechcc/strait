@@ -3777,6 +3777,7 @@ impl Ev {
             copies: vec![],
             rules: vec![],
             whole: vec![],
+            whole_at: 0,
             written: Rc::new(BTreeSet::new()),
             line: line_of(e.span),
             place_id: Default::default(),
@@ -3790,6 +3791,9 @@ impl Ev {
                 // (and so is one about `fields`, the braces' fields seen as entries: what it
                 // says, its entries as fields, `entries.rs`)
                 ast::Entry::Statement(s) if s.left.as_name().is_some_and(|n| self.owners.itself.contains(n.name.as_str()) || n.name == super::entries::FIELDS) => {
+                    if lit.whole.is_empty() {
+                        lit.whole_at = lit.stmts.len();
+                    }
                     lit.whole.push(s.clone());
                 }
                 ast::Entry::Statement(s) => match &s.left {
@@ -3934,8 +3938,17 @@ impl Ev {
             // already: kept as given values, not worked out again in their scopes
             let settled = self.settled_fields(&sv, &lit.written);
             // (each given where the first piece that writes it was, in the order it writes
-            // them: the copy's fields are in the order they were, `events.rs`, `field_order`)
+            // them: the copy's fields are in the order they were, `events.rs`, `field_order`;
+            // a literal's statements written after one about the struct itself, after the
+            // pieces that statement gave, up to the next literal)
             let mut placed = vec![false; settled.len()];
+            let mut after: Vec<usize> = Vec::new();
+            let place = |i: usize, placed: &mut Vec<bool>, pieces: &mut Vec<Piece>| {
+                if !placed[i] {
+                    placed[i] = true;
+                    pieces.push(Piece::Given { name: graph_syntax::book::Sym::new(&settled[i].0), val: settled[i].1.clone() });
+                }
+            };
             for p in &sv.pieces {
                 match p {
                     Piece::Lit {
@@ -3945,16 +3958,22 @@ impl Ev {
                         group: g2,
                         ..
                     } => {
+                        for i in after.drain(..) {
+                            place(i, &mut placed, &mut pieces);
+                        }
                         if placed.iter().any(|p| !p) {
-                            for st in &l2.stmts {
+                            for (k, st) in l2.stmts.iter().enumerate() {
                                 let Some(n) = st.left.as_name() else { continue };
                                 if skip.contains(n.name.as_str()) {
                                     continue;
                                 }
                                 if let Some(i) = settled.iter().position(|(s, _)| *s == n.name) {
-                                    if !placed[i] {
-                                        placed[i] = true;
-                                        pieces.push(Piece::Given { name: graph_syntax::book::Sym::new(&n.name), val: settled[i].1.clone() });
+                                    if !l2.whole.is_empty() && k >= l2.whole_at {
+                                        if !after.contains(&i) {
+                                            after.push(i);
+                                        }
+                                    } else {
+                                        place(i, &mut placed, &mut pieces);
                                     }
                                 }
                             }
@@ -3987,11 +4006,14 @@ impl Ev {
                         });
                     }
                     Piece::Given { name, val } => {
-                        if !lit.written.contains(name.as_str()) && !settled.iter().any(|(n, _)| n == name) {
-                            pieces.push(Piece::Given {
+                        match settled.iter().position(|(n, _)| n == name) {
+                            Some(i) if !after.contains(&i) => place(i, &mut placed, &mut pieces),
+                            Some(_) => {}
+                            None if !lit.written.contains(name.as_str()) => pieces.push(Piece::Given {
                                 name: name.clone(),
                                 val: val.clone(),
-                            });
+                            }),
+                            None => {}
                         }
                     }
                     Piece::Provided { name, op } => {
@@ -4003,12 +4025,18 @@ impl Ev {
                         }
                     }
                     Piece::Later { name, .. } => {
-                        if !lit.written.contains(name.as_str()) && !settled.iter().any(|(n, _)| n == name) {
-                            pieces.push(p.clone());
+                        match settled.iter().position(|(n, _)| n == name) {
+                            Some(i) if !after.contains(&i) => place(i, &mut placed, &mut pieces),
+                            Some(_) => {}
+                            None if !lit.written.contains(name.as_str()) => pieces.push(p.clone()),
+                            None => {}
                         }
                     }
                     Piece::Rule(r) => pieces.push(Piece::Rule(r.clone())),
                 }
+            }
+            for i in after.drain(..) {
+                place(i, &mut placed, &mut pieces);
             }
             for (i, (name, val)) in settled.iter().enumerate() {
                 if !placed[i] {
@@ -4087,6 +4115,10 @@ impl Ev {
         // struct: `X` is one more piece of it, its braces read inside these, with the same
         // value (`Group::around`; `owners.rs`)
         let mut v = V::Struct(made);
+        // the choices a walk on `self` makes as the program runs (`[k, v]` pairs from Rust): on
+        // one side the braces' struct, on the other the failure (`NotUnique`), put around the
+        // struct once every statement about it is met
+        let mut failing: Vec<(TermId, V, bool)> = Vec::new();
         for st in &lit_rc.whole {
             let inner = Rc::new(Group::default());
             *inner.around.borrow_mut() = Some(group.clone());
@@ -4104,9 +4136,33 @@ impl Ev {
                     return Ok((x, false));
                 }
             }
+            // and so are they where the pairs arrive while the program runs: the walk is the
+            // map where no key comes with two values and `NotUnique` where one does, and the
+            // braces are their struct on the one side and `NotUnique` on the other
+            if matches!(st.right.kind, ast::ExprKind::StructFor(_)) {
+                if let V::Choice(c, a, b) = &x {
+                    let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+                    let fails = |ev: &mut Ev, s: &V| -> R<bool> {
+                        match s {
+                            V::Val(t @ Value::Tag(..)) => ev.is_failure_tag(t, st.span),
+                            _ => Ok(false),
+                        }
+                    };
+                    if fails(self, &b)? {
+                        failing.push((c, b, false));
+                        x = a;
+                    } else if fails(self, &a)? {
+                        failing.push((c, a, true));
+                        x = b;
+                    }
+                }
+            }
             let left = self.key_of(None, "`{ … }`");
             let right = self.quoted_of(&st.right);
             v = self.refine_named(v, x, st.span, |_| (left, right, false))?;
+        }
+        for (c, fail, fails_where_c) in failing.into_iter().rev() {
+            v = if fails_where_c { self.choice(c, fail, v) } else { self.choice(c, v, fail) };
         }
         Ok((v, false))
     }

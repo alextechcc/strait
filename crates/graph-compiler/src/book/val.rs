@@ -373,6 +373,10 @@ pub struct Lit {
     /// Statements about a member that is the struct itself (`self: X`, OPEN_QUESTIONS 149,
     /// `owners.rs`): each narrows the struct, as a piece of it read in the braces' scope.
     pub whole: Vec<Rc<ast::Statement>>,
+    /// How many of `stmts` are written before the first of `whole`: the fields a statement
+    /// about the struct itself gives (`fields[k for …]: v`, `self: X`) are where it is written
+    /// (`events.rs`, `field_order`).
+    pub whole_at: usize,
     /// The names its statements make.
     pub written: Rc<BTreeSet<String>>,
     pub line: usize,

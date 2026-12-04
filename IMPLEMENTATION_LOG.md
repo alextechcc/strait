@@ -10394,6 +10394,125 @@ failure, `inspect::a_value_that_holds_itself_and_its_flow`, from the merge: it e
 `targets` (133); graph-html (55); graph `all` (309) and `rust` (180); graph-web (158 + 20). Not
 run: the full tiers, the slow tests, the browser suites.
 
+## 2026-12-04 — `fields[…]` beside written fields: nothing was dropped; the order was wrong (branch `fields-drop`; OPEN_QUESTIONS 159)
+
+- **What the 159 build saw** (`examples::slow::state_prints_its_out_file`): with html.graph's
+  `plain_element` writing `fields[name for …]: …` beside `inner:` and `values:`, the viewer's
+  `Changed` in the run's log showed its plain nodes as `{ inner: [], values: [...` only. It was
+  taken for the walk's fields being lost in the event runtime, and `plain_element` was changed
+  to build them in braces of their own and copy them in (`..browser`).
+- **What it was**: no field was lost. The log writes each field of an event cut to 160
+  characters (`LOG_FIELD_MAX`), and the nodes' long `inner`/`values` came first, so the cut hid
+  every other field. A minimal program (a `Div` holding `Form: { inner: Input: { … } }` on a
+  `BrowserPage`) showed the same line; its data (`events.rs`, `data_of`) had every field. The
+  fields were in the wrong order: `field_order` (the order the runtime writes a struct's fields
+  as data, "the order its pieces write them") put a literal's own statements first and the
+  fields a statement about the struct itself gives (`fields[k for …]: v`, `self: X`: met with
+  the braces last, `Ev::lit`, so their pieces come after the literal's) after all of them,
+  wherever it was written. Outside the runtime nothing shows that order, which is why it looked
+  runtime-only.
+- **The fix** (no case for `fields`): a literal keeps where its first statement about the struct
+  itself is written (`Lit::whole_at`, how many of its statements come before it), and
+  `field_order` places the literal's statements written after it after the fields it gives
+  (the pieces after the literal, up to the next literal). `{ z: 0, fields[k for k in ["a", "b"]]:
+  1, c: 2 }` is sent as `{ z: 0, a: 1, b: 1, c: 2 }` (was `{ z: 0, c: 2, a: 1, b: 1 }`).
+  The same order where a copy takes fields as they were (`settled_fields`, the kept program):
+  each is given where the copied struct wrote it, a field a piece gave (the walk's) at that
+  piece rather than after everything, and the literal's statements after its statement about
+  the struct itself after those (graph-html's `kept_agrees` for the todos example caught the
+  kept program writing the node's `inner` first and the program compiled again writing it
+  last).
+  `plain_element` writes `fields[…]` beside `inner` and `values` again, as before ca0b0d1a;
+  `state.out` is unchanged.
+- **Tests**: `sections::events::the_fields_a_walk_writes_are_sent_where_the_walk_is_written`
+  (failed before the fix with the order above; checks too that the kept program and the program
+  compiled again for each event agree); graph-html `kept_agrees::slow` (the copy order). No
+  generated Rust is involved: the order is the event runtime's data. Run: graph-compiler
+  `sections`; graph `all --ignored examples::slow` (1); graph-html in full, with `--ignored`.
+  Not run: the tiers.
+
+## The reactive page's id given two names, in Rust (branch `unique-names`, 2026-12-04)
+
+- **Checked**: the page put back in the `self` form (`match ({ self[who for [who, name] in
+  users]: name }) { NotUnique => {}, found => found }`) still kept one of two names in its Rust
+  ("Annie" for `u1`), where the evaluator, given the same pairs, gives nobody known. 159 phase 1
+  had built 155 (b) only for pairs known while compiling (`V::Val(NotUnique)`); pairs from Rust
+  gave the walk a choice, map or `NotUnique`, and the braces met that choice whole, so the
+  `NotUnique` side came to nothing: a map only where the pairs are unique, the (a) answer, and
+  the page's `NotUnique` arm never taken.
+- **Fix** (`eval.rs`, the braces' statements about `self`): a walk on `self` whose value is a
+  choice with a failure on one side meets the braces with the other side only, and the braces
+  are then that choice again: their struct, or `NotUnique`. The residual is what the named
+  `by_id` form gave, so the lowering's existing map-with-a-test (`option_maps`,
+  `fold_unique_flags`) writes it; the cell is still `db`, and the page matches its target.
+- **The page and its book page** are in the `self` form again (`by_id` gone). TODO: queue items
+  1 and 2 removed, the stale "`{ self[k for …]: v }`" bullet removed, and its section narrowed
+  to what is still open (a value that holds only where a test holds losing that test in the
+  lowering; no program known now shows it). OPEN_QUESTIONS 155 notes the fix.
+- **Tests**: `reactive_page::the_rust_and_the_evaluator_agree_on_an_id_given_twice` (new; the
+  page's three parts from the evaluator and from the Rust, for unique pairs, a pair repeated,
+  and an id given two names; failed before the fix); `s07_for::a_walk_in_braces_giving_a_key_
+  two_values_is_not_unique` now expects `a map of Str to Str | NotUnique` for pairs from Rust.
+  Run: graph `all` (310), graph-compiler `sections` (864), `top_conditions`, `--lib`, graph-web
+  `all` (159), cargo-graph `targets_compare::page_against_its_target`. Codegen not touched.
+
+## 2026-12-04 — The Rust of the earlier event programs, on `EventHandler` (branch `event-rust`; TODO queue item 4)
+
+- **What was ignored**: five `targets_compare` tests whose programs were on the earlier pieces
+  (`Receiver`, `Sender`, `Machine`): `order`, `mirror`, `scale_counter`'s `acc`, the sensor's
+  monitor, and the web sensor's pool.
+- **Programs written again** on the current design (`event: Init | …`, `state`, `send`,
+  `Changed`), doing what they did: `order` (`starter` answers `Go` with `[Ping: { to: echo },
+  Note: { to: rec }]`, `echo` answers `Ping` with `Pong`, `rec` keeps `[e.id for e in events]`,
+  `// silence: W-KEEPS-ALL`), `mirror` (`mirror` watches `a.count` and sends `b` an
+  `Increment`, `shower` watches `b.count` and shows `c.new`), `acc` (`total: match event { Init
+  => 0, a: Add => match state.total + a.step { t: Int64 => t, _ => 0 } }`, `send: Total: {
+  to: display, total, big }`). Files in `crates/graph/tests/programs/events/`; the sensor was
+  already on the current design (`sensor.graph`).
+- **Targets written again** on the design's interface (`In` by path, `Outputs`, `start`):
+  `events/order.rs`, `events/mirror.rs` (moved from `events_order.rs`, `events_mirror.rs`),
+  `scale_counter.rs`, `events_monitor.rs` (the runner cell's; its scenario against the evaluator
+  un-ignored and passing; the runner test hands in `{"Adc": {"counts": …}}`).
+- **Generator** (`events.rs`), by general rules:
+  - *Breadth first.* An event sent to a thing inside while another is delivered waits in the
+    frame of the delivery that began the run, and is delivered once that event is handled,
+    in the order sent (`deliver`, `as_sent`); a field that reads what the code written since
+    changes is worked out where it was sent (`let sent_n = …;`). In a block run on a condition
+    (an arm chosen at run time, a walk of rows, a rate's test, a `match` on an `Entity`) events
+    are still delivered where they are sent (`in_block`): what that leaves out of order is not
+    known to any program yet. Before, `rec` took `Pong` before `Note`.
+  - *A list of events* is sent in written order (`emit`); `e.id` of a kind that carries nothing
+    else is the kind.
+  - *The watches look again* until a look changes nothing (`first_looks` in `new()`, `looks` in
+    an arm): every watch of a round looks before any of its changes is handled (a value a
+    change handled before it can change is bound first, `let b_count_now = …;`); then the
+    watches whose values the round wrote look again. A watch looked at twice in one run is
+    `not built`. Before, `shower` never saw `mirror`'s `Increment`, and `start` showed 1 once.
+  - *A count stepped on no condition has changed*: its watch's change is handled with no test
+    (README H6, now built).
+  - *What a handler sends at `Init`* is sent by `start` (`init_sends`), before the watches'
+    first looks, as the evaluator's first look does (rated handlers and pages excepted). It was
+    not sent at all.
+  - *`match a + b { t: Int64 => t, _ => d }`* on a whole number worked out at run time is Rust's
+    checked operation in that set's type (`match_exact`); the kept `total` is then an `i64`, not
+    the `i32` the assumed start gave it.
+  - *A kept value read in its arm after it was stepped* is what is kept (`self.acc_total`), not
+    worked out again from the event; a value kept, or read from what is kept, is no constant of
+    the instance at the start (`B_COUNT`, `TOTAL` were).
+  - The kinds' `enum` is named for its owner in UpperCamel (`rec`'s is `RecEvent`); an arm of
+    one `push_front` is written alone.
+- **Left ignored, precisely**: `events_monitor_against_its_target` and
+  `a_bounded_list_with_no_store_is_a_pool`. The events generator does not write an event field
+  of a named list set (`Samples: { counts: Window }`), a walk of a topic kept by a struct
+  pattern (`means`), the units library's quantities folded (`(channel: …).pressure.amount` is
+  a set to it), or `Monitor`, a `Recurrence` over that walk, which 144 (a) replaces by a rule
+  over lists (TODO queue item 5). No design question: the program is on the current design.
+- **Tests**: `events_agree::{order, mirror, scale_counter}` (new, three ways);
+  `targets_compare::{events_order, events_mirror, scale_counter}` un-ignored (ceilings 1.03,
+  1.00, 1.06). Run: cargo-graph `all` (81), graph-codegen `targets` (137) and `--lib`, graph
+  `all` (318). Every other event target's generated Rust stays within its ceiling and agrees
+  with the evaluator (events_agree).
+
 ## 2026-12-04 — Lists on entries: 159, phase 2 (branch `lists-entries`; OPEN_QUESTIONS 159, 161, 163, 164)
 
 A list is a record whose entries are at `0..len` (159, "for lists, iterables, maps"):
