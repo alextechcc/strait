@@ -20,6 +20,7 @@ mod examples;
 mod features;
 mod fstrings;
 mod library;
+mod list_fields_rust;
 mod list_helpers;
 mod no_warnings;
 mod closed;

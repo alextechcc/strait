@@ -98,6 +98,13 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
       (OPEN_QUESTIONS 166).
 
 ### Done, to merge
+- **The fields of a list given later are `List`'s written ones** — branch
+  `list-fields-written`: `res_list_field`'s answers by name are gone; `first`, `rest`, `sum`,
+  `sorted`, `reversed`, `enumerated`, `pairs`, `is_unique`, … are worked out from `lists.graph`
+  over the list as the set it is in (a field reading itself at `rest` found from the list's
+  tails); the Rust is the same (the store's steps, an agreement test); `xs.first + 1` is
+  `E-MAY-FAIL`, `NonEmpty`'s `first` a member. IMPLEMENTATION_LOG, 2026-12-04. What is left:
+  "Lists given later: the written fields".
 - **Reads of a value that may be `None`** — branch `none-reads`: the `rest` of a list given later
   is a list (`rest.rest` builds, two keys back in a fold); `said[k].len` and a row given
   `said[k]` are `E-MAY-FAIL`, not `E-NO-FIELD`; a rule's member set written in place has its
@@ -1818,20 +1825,9 @@ and `otherwise` are gone (`??` is refused with `or` as the help). What is left:
 - **A read through an index** (`xs[0][1]` with `xs[0]` maybe `None`) is refused by the list
   read, not by `E-MAY-FAIL`.
 - **Found on branch `none-reads`** (2026-12-04):
-  - `xs.first + 1` with `xs` a list given later says `E-NO-FIELD` "`+` cannot work on a value:
-    no rule of `operators.add` is about every value of its set": `why_none` names only a side
-    written `x[k]`, not `xs.first` (`Int | None`); it should be `E-MAY-FAIL`, as a field read is.
-  - `xs: NonEmpty: [Str; _]`: `xs[0]` and `xs.first` are still `Str | None` (`res_index` does
-    not see `NonEmpty`'s `len > 0`), though `lists.graph` says `NonEmpty` "makes `first` a
-    member".
-  - A list given later answers `first`, `rest`, `sum`, `sorted`, `reversed`, … in
-    `res_list_field` (`residual.rs`) by name, each by its written meaning; any other field
-    falls to the fields of numbers and texts ("nothing says … has a field"). Reading them
-    through `List`'s written definition (`list_written_view` keyed by the term) was tried:
-    inside that view `self` is the record met with `List`, whose `self[1..]` is `never`, so the
-    written `rest` came out empty (silently: `xs.rest.first.len` built), and reading the
-    record's fields through the list it holds recursed. Left to build: the written fields of a
-    list given later read from `List` itself.
+  - (Built on branch `list-fields-written`: `xs.first + 1` is `E-MAY-FAIL`; `NonEmpty`'s
+    `first` and `xs[0]` are members; every field of a list given later is `List`'s written
+    definition. What is left: "Lists given later: the written fields", below.)
   - A value that may be `None` put in an element's `inner` (`Span: { inner: said[k] }` read
     for its `html`) is `E-NARROW` deep in `html.graph` ("`html_text` says `markup` is …").
   - The `E-MAY-FAIL` of a row given `said[k]` names the read `said[…]` (from the run-time
@@ -1839,6 +1835,42 @@ and `otherwise` are gone (`??` is refused with `or` as the help). What is left:
     `said[k]`.
 - **147 (a)**, a member `or` given to every `Failure` (`(f: Failure).or[d: _]: d`), is possible
   with 149's form if the designer reopens it.
+
+## Lists given later: the written fields — built (branch `list-fields-written`, 2026-12-04); what is left
+
+Every field of a list given later but its `len` and its entries is `List`'s written definition,
+worked out over the list as the set it is in (`residual.rs`, `res_list_field`,
+`list_field_set`). Left:
+
+- **`sum` of a list known only by its set starts from its members' `zero`** (OPEN_QUESTIONS 130
+  (a), the book's "What a value already has"): `List` writes `0 => 0`, which is the empty list's
+  written alone. `sum_from_members_zero` puts the members' `zero` for that `0`, by the field's
+  name: the one place the evaluator departs from `List`'s text. It goes when the empty list can
+  say what it is a list of (130 (b)) or `List` reads its members' `zero`.
+- **Floats are summed from the left in Rust, from the right as written**: `first + rest.sum` is
+  `a + (b + c)`, and Rust's `iter().sum::<f64>()` (and the known list's store, `store_list_field`)
+  `(a + b) + c`. Equal for exact numbers; for floats `[1f64, 1e16f64, -1e16f64]` gives `1` written
+  and `0` in Rust. The agreement test (`graph`, `list_fields_rust`) is over `Int32`s only. Fix:
+  the generator's float sum as `iter().rev().fold(-0.0, |acc, x| x + acc)`, and the store the
+  same, or a decision that a float sum's order is not kept.
+- **Fields with no store step are templates over the list's tails**, whose Rust is mostly not
+  built: `product` ("a list operation on Int(I32)"), `distinct`, `take[n]`, `counts`, `repr`,
+  `min_by`/`max_by` (`E-UNSUPPORTED`); `min`/`max` of a `NonEmpty` list (the template over any
+  tail reaches `0 => never`). `count[x]` reads itself at the rest with the same key: refused
+  (`E-UNSUPPORTED`, `rules.rs`, `rule_at_kept`), and the error's place is in the library.
+- **A rule read at keys given later while a set is found is worked out by rounds**
+  (`rule_set_by_rounds`, for `sorted`'s `inserted`): only inside `list_field_set`. Elsewhere a
+  rule that reads itself at keys given later is still the set it says (`List` for `inserted`).
+- **Found, before this change as after** (the Rust does not build): `xs.rest` itself as an
+  output reads a `self.end()` that is not made; `[x for x in xs.rest]` and `xs.rest.sum` call
+  `graph_runtime::Vector::from_vec`, which does not exist (`graph-codegen`, `lib.rs`, the part
+  of a list made for a store).
+- **Cost** (IMPLEMENTATION_LOG): `html.graph` with a tiny program lints in 5.5% more
+  instructions, TodoMVC 4.0% more (the prelude's parse the same): `lower`'s `classify` reads
+  every field of a `List`-typed value (`ListChanges`' `old`, …), and `counts` → `distinct` is
+  now worked out once per such value (its last round over the list itself) where it said
+  `E-NO-FIELD` at once. Kept per list, set and field: `list_field_memo`; per field and set:
+  `list_tails_found`, `list_reads_itself`, `list_op_sets`, `list_field_tpls`.
 
 ## Question 149: `self` by a prelude rule — built (branch `self-rule`, 2026-12-03); what is left
 

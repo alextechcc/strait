@@ -170,28 +170,6 @@ impl Ev {
         }
     }
 
-    /// Whether a set of lists says its lists are not empty: a struct among its parts that
-    /// leaves nothing when combined with the empty list's set, `List: { len: 0 }` (`NonEmpty`,
-    /// `{ len: > 0 }`).
-    pub fn known_not_empty(&mut self, s: &V, span: Span) -> R<bool> {
-        let Some(empty) = self.list_pattern_shape(0, false, span)? else {
-            return Ok(false);
-        };
-        let parts: Vec<V> = match s {
-            V::Inter(ps) => ps.iter().cloned().collect(),
-            other => vec![other.clone()],
-        };
-        for p in parts {
-            if let V::Struct(_) = p {
-                let m = self.meet(p, empty.clone(), span)?;
-                if m.is_never() || self.known_empty(&m) {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
-
     /// `sv.name` (a field read with `.`): the struct is needed, so it must be known not to
     /// be empty first.
     pub fn read_struct_field(&mut self, sv: Rc<StructV>, name: &str, span: Span) -> R<V> {

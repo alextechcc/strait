@@ -1688,6 +1688,19 @@ impl Ev {
             }
             Res(u, _) => self.cx.term(Term::Prim(Op::Eq, vec![t, *u]), b),
             Struct(ss) => {
+                // a list given later is in the library's `List` by how it is kept (a list
+                // store holds a list that ends): what a narrowing of `List` says besides it is
+                // tested (`NonEmpty`'s `len: > 0`), and `List`'s own fields, written from the
+                // list's `len` and entries, are not worked out to be compared
+                let mut ss = ss.clone();
+                if kmask(vs) == M_LIST || self.res_member_set(vs).is_some() {
+                    match self.besides_list(&ss)? {
+                        Some(None) => return Ok(Fit::Yes),
+                        Some(Some(rest)) => ss = rest,
+                        None => {}
+                    }
+                }
+                let ss = &ss;
                 // a set that mentions itself (section 8): where checking a value against it
                 // comes to the same set again, the check takes it as holding there
                 let key = (0usize, ss.lit_keys());

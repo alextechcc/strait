@@ -367,7 +367,7 @@ fn the_len_of_a_text_keeps_what_its_set_says() {
 #[test]
 fn reversed_of_a_list_given_while_running() {
     let s = "B: { xs: [Int32; <= 4], back: xs.reversed, n: back.len, up: [x for x: > 0 in xs.reversed] };\n";
-    assert_eq!(type_of(s, "B.back"), "[Int32; _]: { len: <= 4 }");
+    assert_eq!(type_of(s, "B.back"), "[Int32; _]: { len: Int: >= 0: <= 4 }");
     assert_eq!(type_of(s, "B.up"), "[Int32: >= 1; _]");
     assert!(program(s).what_is_left("B.n").unwrap().contains("xs.len"), "as long as the list");
     shows(&format!("{s}r: (B: {{ xs: [1, -2, 3] }}).back;"), "r", "[3, -2, 1]");

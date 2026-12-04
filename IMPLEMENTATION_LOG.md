@@ -11070,3 +11070,95 @@ unclear (`wrap`, `format`'s refusals, a list in a set of lists, …) and `events
   Full binaries (debug, capped): graph-compiler (lib 73, `sections` 871, `top_conditions` 7),
   cargo-graph `all` 92 (the error corpus and the board's lint included), graph-codegen
   (`targets` 144), graph (`all` 328, `rust` 180), none failing.
+
+## 2026-12-04 — The fields of a list given later are `List`'s written ones (branch `list-fields-written`; TODO "No silent `None`"; OPEN_QUESTIONS 159, 130, 147)
+
+`res_list_field` (`residual.rs`) answered `first`, `rest`, `sum`, `sorted`, `reversed`,
+`enumerated`, `pairs` and `is_unique` of a list given later by their names, and any other field
+was "nothing says … has a field". Now every field but `len` and the entries (the list's own
+data) is `lists.graph`'s `List`, worked out over the list as the set it is in:
+
+- **A field that does not read itself** (`first: self[0]`, `rest: self[1..]`, `reversed`,
+  `enumerated`, `pairs`, `counts`) is its statements over the list's `List` view
+  (`list_written_view` now takes a list given later; its `len` is read through `res_len`,
+  `ProvidedOp::ListLen`), worked out where it is read, with what the arms around know.
+- **A field that reads itself at `rest`** (`sum`, `sorted`, `is_unique`, `min`, …,
+  `list_field_set`): the read stands for the field of every tail. That is found over every
+  list of the members as long as the list may be, the read standing for what has been found so
+  far, from nothing, until nothing new is found (a name that mentions itself, section 8). Read
+  again only at tails (`term_is_tail_of`, by the list each is a part of and the position), the
+  field of a list of at most `n` members is found in `n` rounds; a bound that moves by the same
+  step twice moves so up to `n - 1` (`sum` of `[Int32; _]`: `k * lo ..= k * hi`, as before);
+  lists of more and more members are every list of them (`widened_lists`), numbers apart the
+  range between (`numbers_hull`). Then the field of the list itself is worked out once more,
+  its tails' standing for what was found. An arm giving `never` taken there (`min`'s `0 =>
+  never`, two members `Unordered` in `sorted`'s `inserted`) leaves it no value for some lists:
+  `E-NO-FIELD` "`min` has no value for some of the lists this list may be" (`E-UNORDERED` and
+  "needs a list known not to be empty" were said by name before).
+- **The Rust is the same.** For `sum`, `sorted`, `reversed`, `enumerated`, `pairs` and
+  `is_unique` the value is the store's step as the program runs (`Op::List`, a `Vec`'s or a
+  slice's own: `iter().sum()`, a sort, `iter().rev()`, …), its set the written definition's;
+  the generated Rust of each, alone and over `[Int32; <= 8]`, `[F64; _]`, a walk, a pattern's
+  rest and the sensor, is byte-identical to before. New agreement test: `graph`,
+  `list_fields_rust` (Rust and the evaluator over lists of several lengths, repeats, the
+  extremes of `Int32`). Any other field that reads itself is a template over the list's tails
+  (`list_field_template`, `Term::Call` at the rest); one that cannot be made so is "not built
+  yet", found by making it first standing for any value there (`probe`).
+- **`sum` from the members' `zero`** (OPEN_QUESTIONS 130 (a), the book): `List` writes `0 =>
+  0`, the empty list's written alone; a list known only by its set sums to its members' `zero`
+  (`sum_from_members_zero`). This one rule is by the field's name: TODO.
+- **Why `rest` came out empty on `none-reads`**, and what made the definition unworkable over
+  a set, fixed where it was: `List`'s provided `len` had no value for a list given later
+  (`list_len` knows kept lists); a list given later checked against a narrowing of `List`
+  worked out every field of `List` over it (`test_res`: now what the narrowing says besides
+  `List`, `besides_list`, as for kept lists); a field of `List` worked out for one list and read
+  for another inside it (`sum` of a list written out whose rest is given later) was taken for
+  the struct combining with itself (`active`, `declare`: a `match` there is `_`), so each list's
+  field is worked out as its own; `self_call`'s template takes a given field the definition does
+  not state (`self`) as `_`, which is why lists given later get their own read-again frames.
+- **The core, for the definition to be worked out over sets** (each a general fix):
+  - an entry read at a position (`res_index`): what the arms around know of `len`
+    (`prove_in_arm`; before, `match xs.len { 0 => 0, _ => xs[0] }` gave `Int32 | None`), the
+    same term of `len` the program's reads are, the sign of the position from the arms (`k - 1`
+    of `match n { 0 => …, k => … }`), a position below every `len` the set says (`NonEmpty`'s
+    `first` and `xs[0]` are members), a part's end cut at the list's end known to be at most it
+    (`with_cut_ends`), the members' set as a set (`plain_set`);
+  - facts: a cast of an exact number is that number (`exact_cast`, learned and proved through
+    `uncast_lin`); a Bool compared with `true`/`false` is learned as the Bool; a test inside an
+    arm is decided with the arm's facts (`left_nothing`, `note_lengths`);
+  - a part to the end of a part to the end is one part (`xs[a..][k..]` is `xs[a + k..]`, the
+    rest of a pattern's rest from 2, for `rest.rest` two keys back); a part's `len` is the one
+    term (`len_term`); a range walk up to a bounded end says its length
+    (`[Int32; _]: { len: Int: >= 0: <= 4 }` for `reversed` of `[Int32; <= 4]`, test updated);
+  - a rule read at a key that has no value has none (`rules_at`); while a set is found, a rule
+    read at keys given later that reads itself is found by rounds too (`rule_set_by_rounds`,
+    for `sorted`'s `inserted`, which says only `List`); a member of a list given later read
+    again at its rest with the same key (`count[x]`) is "not built yet" rather than unrolled
+    over every length (`rule_at_kept`);
+  - of several sets of lists, the one that says its members (`Window & [_, ..]`:
+    `res_member_set`, `pattern_first_rest`, `meet_listset_shape`); the empty list among a union
+    holds no member.
+- **`xs.first + 1`** is `E-MAY-FAIL` "`+` works on `xs.first`, which may be `None`"
+  (`side_may_fail`, `operand_may_fail`), as a field read is.
+- **Cost** (release, capped, instructions exact; before: the base `2d6807b7` built apart). Kept
+  per list, set and field where nothing around says more (`list_field_memo`), per field and
+  members' and tails' set (`list_tails_found`, `list_reads_itself`, `list_op_sets`), per
+  template (`list_field_tpls`). Each made the lints cheaper by a step: with none, `html.graph`
+  and a tiny program was 16.8 G (a fact learned for good at every cut end cleared the prover's
+  memo) and 2.43 G without that; the rest is what a `List`-typed value's fields cost where
+  `lower`'s `classify` reads every field of it (`counts`, `distinct`: they said `E-NO-FIELD`
+  at once before).
+
+| | before | after |
+| --- | --- | --- |
+| the prelude's parse (`textbench`) | 53.13 G, 23.30 M steps, 5.27 s | 53.18 G (+0.1%), 23.30 M steps, 4.79 s |
+| `x: 1 + 2;`, lint | 84.9 M | 84.9 M |
+| `include "html.graph"` and `x: 1 + 2;`, lint | 1.914 G, 0.159 s | 2.019 G (+5.5%), 0.156 s |
+| TodoMVC's lint | 11.76 G, 1.04 s | 12.23 G (+4.0%), 1.02 s |
+| graph-compiler `sections` (debug, 4 threads) | 20.6 s | 21.0 s |
+
+**Tests** (debug, capped, every binary of the crates touched): graph-compiler (lib 73, `sections` 872, `top_conditions` 7) and its slow tier (`--ignored slow::`, 10); cargo-graph 94 (`all` 92 with the error corpus); graph-codegen 181 (`targets` 144, the Rust of every target byte-identical); graph 512 (`all` 329, `rust` 180); none failing. New: graph-compiler `s04_lists::
+fields_of_a_list_given_later_are_lists_written_definition`; `graph` `list_fields_rust`; four
+error-corpus programs (`xs.first + 1`, `min` of a list that may be empty, `sorted` of floats,
+`count[3]`). Changed: `s10_library_edge_cases::reversed_of_a_list_given_while_running` (the
+length said as a range). Left: TODO, "Lists given later: the written fields".

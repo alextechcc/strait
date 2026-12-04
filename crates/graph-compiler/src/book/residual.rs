@@ -365,7 +365,12 @@ impl Ev {
                 crate::value::Desc::VecT(fixed, Some(m)) if fixed.is_empty() => Some(V::Ty(m.clone())),
                 _ => None,
             },
-            V::Inter(ps) => ps.iter().find_map(|p| self.res_member_set(p)),
+            // (of the sets it is in, one that says its members: `Window & [_, ..]`, a window
+            // matched by a pattern that says nothing of them)
+            V::Inter(ps) => {
+                let ms: Vec<V> = ps.iter().filter_map(|p| self.res_member_set(p)).collect();
+                ms.iter().find(|m| !matches!(m, V::Any)).or(ms.first()).cloned()
+            }
             // (one of two sets of lists, chosen as the program runs: a member of either)
             V::Choice(_, a, b) => {
                 let (x, y) = (self.res_member_set(a)?, self.res_member_set(b)?);
@@ -386,9 +391,11 @@ impl Ev {
             }
             // a list narrowed by `List` (`many: List`): empty, or a first member and the rest,
             // each the same list set
+            // (the empty list among them holds no member)
             V::Union(ps) => {
-                let ms: Option<Vec<V>> = ps.iter().map(|p| self.res_member_set(p)).collect();
-                ms.map(V::union)
+                let empty = |p: &V| matches!(p, V::List(l) if l.items.is_empty() && l.tail.is_none());
+                let ms: Option<Vec<V>> = ps.iter().filter(|p| !empty(p)).map(|p| self.res_member_set(p)).collect();
+                ms.filter(|m| !m.is_empty()).map(V::union)
             }
             _ => None,
         }
@@ -1021,7 +1028,9 @@ impl Ev {
 
     // ------------------------------------------------------------------ fields at run time
 
-    /// The fields of a list not known when compiling (`len`, `sum`, `min`, `max`, `sorted`).
+    /// A field of a list given later: its `len`, what it holds; any other field `List`
+    /// writes (`lists.graph`), worked out over the list as the set it is in
+    /// (`list_field_set`). `None` for a field `List` does not write.
     pub fn res_list_field(&mut self, t: TermId, s: &V, name: &str, span: Span) -> R<Option<V>> {
         let Some(member) = self.res_member_set(s) else {
             // a list made of parts (`[Int32, Str; _]`): its `len` is a whole number
@@ -1045,159 +1054,632 @@ impl Ev {
             }
             return Ok(None);
         };
-        let ed = self.to_desc(&member);
-        // `enumerated` (`[[0, a], [1, b], …]`) and `pairs` (`[[a, b], [b, c], …]`) of a list
-        // that arrives: one step each, walking the list once
-        if matches!(name, "enumerated" | "pairs") {
-            let first = if name == "enumerated" {
-                // a position in a `Vec`: below 2^63
-                range(Some(rat(0)), Some(rat(i64::MAX)), true)
-            } else {
-                ed.clone()
+        // what it holds: its `len`, and its entries (`xs[i]`, read by the index)
+        if name == "len" {
+            return Ok(Some(self.res_len(t, s, span)?));
+        }
+        // every other field is the library's `List`'s (`lists.graph`), worked out over the
+        // list as the set it is in
+        let list = V::Res(t, Rc::new(s.clone()));
+        let Some(view) = self.list_written_view(&list, span)? else {
+            return Ok(None);
+        };
+        if !view.has(name) {
+            return Ok(None);
+        }
+        // a member with rules (`take[n]`, `count[x]`): what the view gives, its rules read
+        // at their keys as any rule is
+        if !plain_field(&view, name) {
+            return self.field(&view, name, span).map(Some);
+        }
+        // (worked out once for a list and a set, and what the arms around know, where nothing
+        // else around it says more of the list: no field or rule being found, no template
+        // being made)
+        let alone = self.cx.mark() == 0
+            && self.list_field_frames.is_empty()
+            && self.rule_frames.is_empty()
+            && self.cx.building.is_empty()
+            && self.declare == 0;
+        if !alone {
+            return self.res_list_field_worked(t, s, &member, name, view, span);
+        }
+        let said = self.set_text(s, 0);
+        let key = (t, name.to_string(), self.arm_lengths.clone());
+        if let Some((was, at, r)) = self.list_field_memo.get(&key) {
+            if *was == said {
+                // (an error said where it was read first is said where it is read now)
+                let at = *at;
+                return r.clone().map_err(|mut e| {
+                    if e.at.start() == at.start() && e.at.end() == at.end() {
+                        e.at = span;
+                    }
+                    e
+                });
+            }
+        }
+        let r = self.res_list_field_worked(t, s, &member, name, view, span);
+        // (kept while it is small: a run that reads many lists starts it again)
+        if self.list_field_memo.len() > 1 << 16 {
+            self.list_field_memo.clear();
+        }
+        self.list_field_memo.insert(key, (said, span, r.clone()));
+        r
+    }
+
+    /// `res_list_field` of a field `List` writes, worked out.
+    fn res_list_field_worked(&mut self, t: TermId, s: &V, member: &V, name: &str, _view: Rc<StructV>, span: Span) -> R<Option<V>> {
+        let member = member.clone();
+        let md = self.to_desc(&member);
+        // read again while it is worked out (`first + rest.sum`), of a list whose members are
+        // in the same set: what has been found so far, or the template's own answer
+        if let Some(i) = self.list_field_frames.iter().rposition(|f| f.name == name && f.member == md) {
+            if !self.term_is_tail_of(t, self.list_field_frames[i].list) {
+                self.list_field_frames[i].shorter = false;
+            }
+            self.list_field_frames[i].read_again = true;
+            return match self.list_field_frames[i].stand_in.clone() {
+                StandIn::SoFar(so_far) => self.built_so_far(so_far).map(Some),
+                StandIn::Answer(tpl, set) => {
+                    let mut args = vec![t];
+                    if !self.cx.building.contains(&tpl) {
+                        args.extend(self.cx.templates[tpl].captured.clone());
+                    }
+                    let d = self.to_desc(&set);
+                    let c = self.cx.term(Term::Call(tpl, args), d);
+                    self.view(c, set).map(Some)
+                }
             };
-            let first_v = if name == "enumerated" {
-                V::Ty(first.clone())
-            } else {
-                member.clone()
-            };
-            let pair_v = super::lists::list_of(vec![first_v, member.clone()]);
-            let pair = Rc::new(Desc::VecT(vec![first, ed.clone()], None));
-            let op = if name == "enumerated" {
-                ListOp::Enumerated
-            } else {
-                ListOp::Pairs
-            };
-            let d = Rc::new(Desc::VecT(vec![], Some(pair.clone())));
+        }
+        let op = match name {
+            "sum" => Some(ListOp::Sum),
+            "sorted" => Some(ListOp::Sort),
+            "reversed" => Some(ListOp::Reversed),
+            "enumerated" => Some(ListOp::Enumerated),
+            "pairs" => Some(ListOp::Pairs),
+            "is_unique" if plain_desc_of_members(&md) => Some(ListOp::IsUnique),
+            _ => None,
+        };
+        // (the set of a field the store has a step for, of a list of a set, where nothing
+        // around says more of it: found once for the set, whichever list of it is read)
+        let op_key = match (op, self.arm_lengths.is_empty() && self.cx.mark() == 0) {
+            (Some(_), true) => Some((name.to_string(), format!("{md}"), self.set_text(s, 0))),
+            _ => None,
+        };
+        if let (Some(op), Some(k)) = (op, &op_key) {
+            if let Some(set) = self.list_op_sets.get(k).cloned() {
+                let d = self.to_desc(&set);
+                let t1 = self.cx.term(Term::Prim(Op::List(op), vec![t]), d);
+                return self.view(t1, set).map(Some);
+            }
+        }
+        let (set, once) = self.list_field_set(t, s, &member, name, op.is_none(), span)?;
+        let set = self.absorbed(set)?;
+        // a list known only by its set, `[M; _]`, that is empty sums to `M`'s `zero`
+        // (OPEN_QUESTIONS 130 (a), the book's "What a value already has"): `List`'s `0` for a
+        // `len` of 0 is the empty list's written alone, which knows no members
+        let set = if name == "sum" { self.sum_from_members_zero(set, &member, span)? } else { set };
+        // what it may be: a field that has no value for some of the lists the set holds
+        // (`min` of a list that may be empty) is refused where it is read
+        if set.is_never() {
+            return err("E-NO-FIELD", span, format!("`{name}` has no value for any list this list may be"));
+        }
+        // the step the list's store has for it as the program runs, where it does what the
+        // written definition does (`graph-codegen`, with tests that the two agree): the set
+        // is the written definition's
+        if let Some(op) = op {
+            if let Some(k) = op_key {
+                self.list_op_sets.insert(k, set.clone());
+            }
+            let d = self.to_desc(&set);
             let t1 = self.cx.term(Term::Prim(Op::List(op), vec![t]), d);
-            return Ok(Some(self.res_list(t1, pair_v)?));
+            return self.view(t1, set).map(Some);
         }
-        if name == "is_unique" {
-            return Ok(Some(self.unique_as_it_runs(t, &member, span)?));
+        // a field that does not read itself (`first`, `rest`, `counts`): what its statements
+        // gave, worked out here
+        if let Some(v) = once {
+            return Ok(Some(v));
         }
-        Ok(Some(match name {
-            "len" => self.res_len(t, s, span)?,
-            "sum" => {
-                // the sum of exact numbers has no size; the members' set says what each is, and
-                // the set of `len` how many there are: `k` members sum to between `k * lo` and
-                // `k * hi`
-                let sum_set = match super::ops::set_nk(&member) {
-                    super::ops::NK::Exact => {
-                        let md = self.to_desc(&member);
-                        let len = self.res_len(t, s, span)?;
-                        let ld = match &len {
-                            V::Res(_, x) => self.to_desc(x),
-                            other => self.to_desc(other),
-                        };
-                        let (kmin, kmax) = match &*ld {
-                            Desc::Range { lo, hi, .. } => (
-                                lo.clone().unwrap_or_else(|| rat(0)).max(rat(0)),
-                                hi.clone().unwrap_or_else(|| rat(i64::MAX)),
-                            ),
-                            _ => (rat(0), rat(i64::MAX)),
-                        };
-                        sum_bounds(&md, &kmin, &kmax)
+        // any other field: a template of the written definition over a list of these members,
+        // asked again at the list's tails
+        self.list_field_template(t, s, &member, name, set, span).map(Some)
+    }
+
+    /// The set of `sum` of a list known only by its set, whose members are in `member`: the
+    /// `0` of the empty list is their `zero` (`-(0f64)` for `F64`s; OPEN_QUESTIONS 130 (a)).
+    fn sum_from_members_zero(&mut self, set: V, member: &V, span: Span) -> R<V> {
+        let zero = self.members_zero(member, span)?;
+        let exact_zero = |v: &V| matches!(v, V::Val(Value::Num(n)) if num_traits::Zero::is_zero(&**n));
+        if exact_zero(&zero) {
+            return Ok(set);
+        }
+        let alts: Vec<V> = match &set {
+            V::Union(xs) => xs.iter().cloned().collect(),
+            other => vec![other.clone()],
+        };
+        if !alts.iter().any(exact_zero) {
+            return Ok(set);
+        }
+        let mut kept: Vec<V> = alts.into_iter().filter(|a| !exact_zero(a)).collect();
+        kept.push(zero);
+        self.absorbed(V::union(kept))
+    }
+
+    /// The set a value is in, as a set: a choice made as the program runs is either of its
+    /// sides (`0` or the product of `x * (p[k] or 0)`), a value given later its set.
+    pub(crate) fn plain_set(&mut self, v: V) -> V {
+        match v {
+            // (a list with a member or a rest that has no value has none)
+            V::List(l) if l.items.iter().any(|x| x.is_never()) || l.tail.as_ref().is_some_and(|t| t.is_never()) => V::Never,
+            V::Res(_, s) => self.plain_set((*s).clone()),
+            V::Choice(_, a, b) => {
+                let (a, b) = (self.plain_set((*a).clone()), self.plain_set((*b).clone()));
+                V::union(vec![a, b])
+            }
+            V::Guarded(_, x) => self.plain_set((*x).clone()),
+            V::Union(xs) => {
+                let xs: Vec<V> = xs.iter().map(|x| self.plain_set(x.clone())).collect();
+                V::union(xs)
+            }
+            other => self.top_ref(other),
+        }
+    }
+
+    /// A union of exact numbers (`0 | Int: >= 2: <= 9`) as the range from its least to its
+    /// greatest, whole where each part is. Any other set as it is.
+    fn numbers_hull(&mut self, set: V) -> V {
+        if !matches!(set, V::Union(_)) {
+            return set;
+        }
+        let d = self.to_desc(&set);
+        if !matches!(&*d, Desc::Union(_)) {
+            return set;
+        }
+        match hull(&d) {
+            Some((lo, hi)) => V::Ty(range(lo, hi, is_whole_set(&d))),
+            None => set,
+        }
+    }
+
+    /// A union of lists of different lengths (`[] | [Int32] | [Int32, Int32]`) as one set of
+    /// lists: every list of their members, as long as the shortest to the longest of them, at
+    /// most `most` long (unbounded where one of them is). Any other set as it is.
+    pub(crate) fn widened_lists(&mut self, set: V, most: Option<&crate::value::Rat>, parts: &[V]) -> R<V> {
+        let V::Union(alts) = &set else { return Ok(set) };
+        let mut members = Vec::new();
+        let (mut lo, mut hi): (Option<crate::value::Rat>, Option<crate::value::Rat>) = (None, Some(rat(0)));
+        for a in alts.iter() {
+            let (n_lo, n_hi) = match a {
+                V::List(l) if l.tail.is_none() => {
+                    members.extend(l.items.iter().cloned());
+                    let n = rat(l.items.len() as i64);
+                    (n.clone(), Some(n))
+                }
+                V::List(l) => {
+                    members.extend(l.items.iter().cloned());
+                    let Some(m) = self.res_member_set(&V::List(l.clone())) else { return Ok(set) };
+                    members.push(m);
+                    (rat(l.items.len() as i64), None)
+                }
+                other => {
+                    let inner = match other {
+                        V::Res(_, x) => (**x).clone(),
+                        x => x.clone(),
+                    };
+                    let Some(m) = self.res_member_set(&inner) else { return Ok(set) };
+                    members.push(m);
+                    (rat(0), None)
+                }
+            };
+            lo = Some(match lo {
+                None => n_lo,
+                Some(l) => l.min(n_lo),
+            });
+            hi = match (hi, n_hi) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                _ => None,
+            };
+        }
+        let members: Vec<V> = members.into_iter().map(|m| self.plain_set(m)).collect();
+        let every = self.lists_of(V::union(members))?;
+        let hi = match (hi, most) {
+            (Some(h), Some(m)) => Some(h.min(m.clone())),
+            (None, Some(m)) => Some(m.clone()),
+            (h, None) => h,
+        };
+        let lo = lo.unwrap_or_else(|| rat(0));
+        if lo == rat(0) && hi.is_none() {
+            return Ok(every);
+        }
+        // (as long as the list may be: what its set says of that, as it says it)
+        if lo == rat(0) && hi.as_ref() == most && !parts.is_empty() {
+            let mut all = vec![every];
+            all.extend(parts.iter().cloned());
+            return Ok(V::Inter(Rc::new(all)));
+        }
+        let n = V::Ty(range(Some(lo), hi, true));
+        let len = self.len_set(n);
+        Ok(V::Inter(Rc::new(vec![every, len])))
+    }
+
+    /// A union without the alternatives another of them holds (`[] | [[Int32, Int32]; _]` is
+    /// `[[Int32, Int32]; _]`): the same set, kept as a store keeps it.
+    fn absorbed(&mut self, set: V) -> R<V> {
+        let V::Union(alts) = &set else { return Ok(set) };
+        if alts.len() > 8 {
+            return Ok(set);
+        }
+        let alts: Vec<V> = alts.iter().cloned().collect();
+        let mut keep: Vec<V> = Vec::new();
+        for (i, a) in alts.iter().enumerate() {
+            let mut held = false;
+            for (j, b) in alts.iter().enumerate() {
+                // (of two that hold each other, the first is kept)
+                if i != j && self.includes(a, b)? && (j < i || !self.includes(b, a)?) {
+                    held = true;
+                    break;
+                }
+            }
+            if !held {
+                keep.push(a.clone());
+            }
+        }
+        Ok(V::union(keep))
+    }
+
+    /// Whether the list `t` is a part of the list `whole` after one member or more (`rest`,
+    /// `xs[k..]` with `k` from 1), so shorter than it.
+    pub(crate) fn term_is_tail_of(&self, t: TermId, whole: TermId) -> bool {
+        match (self.list_at_offset(t), self.list_at_offset(whole)) {
+            ((r1, a), (r2, b)) => r1 == r2 && a > b,
+        }
+    }
+
+    /// The list `t` is a part of, read to its end from a position: the list it is a part of
+    /// at the end of a chain of `rest`s and parts to the end (`xs.rest[1..]` is `xs` from 2),
+    /// and the position. (A part from 1 that may be past the end, `select(1 <= len, 1, len)`,
+    /// counts as from 1: it is shorter or empty either way.)
+    fn list_at_offset(&self, t: TermId) -> (TermId, i64) {
+        let strip = |mut x: TermId| {
+            while let Term::Cast(y) = self.cx.terms[x as usize] {
+                x = y;
+            }
+            x
+        };
+        let (mut cur, mut off) = (strip(t), 0i64);
+        loop {
+            match &self.cx.terms[cur as usize] {
+                Term::Field(y, Value::Kw(f)) if &**f == "rest" => {
+                    cur = strip(*y);
+                    off += 1;
+                }
+                Term::Prim(Op::List(ListOp::Slice), a) if a.len() == 3 => {
+                    let from = strip(a[1]);
+                    let k = match &self.cx.terms[from as usize] {
+                        Term::Const(Value::Num(c)) => num_traits::ToPrimitive::to_i64(&c.to_integer()),
+                        Term::Select(_, x, _) => match &self.cx.terms[strip(*x) as usize] {
+                            Term::Const(Value::Num(c)) => num_traits::ToPrimitive::to_i64(&c.to_integer()),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let Some(k) = k.filter(|k| *k >= 0) else { return (cur, off) };
+                    cur = strip(a[0]);
+                    off += k;
+                }
+                _ => return (cur, off),
+            }
+        }
+    }
+
+    /// The set the field `name` of `List` is in, for the list `t` whose set is `s`: its
+    /// statements worked out over the list as the set it is in. Where the field reads itself
+    /// at the list's tails (`first + rest.sum`), the read stands for the field of every tail:
+    /// found first over every list of the members as long as the list may be, the read
+    /// standing for what has been found so far, from nothing, until nothing new is found (as
+    /// a name that mentions itself, section 8). Read again only at tails, each one member
+    /// shorter, the field of a list of at most `n` members is found in `n` rounds; a bound
+    /// that moves by the same step each round moves so until then; lists of more and more
+    /// members are every list of them.
+    ///
+    /// With the set, the value its statements give when the field does not read itself.
+    ///
+    /// With `probe` (a field the store has no step for), a field that reads itself is first
+    /// made a template over its tails, standing for any value there: one that cannot be made
+    /// so (`distinct`) is not built, before its set is looked for.
+    fn list_field_set(&mut self, t: TermId, s: &V, member: &V, name: &str, probe: bool, span: Span) -> R<(V, Option<V>)> {
+        const ROUNDS: usize = 12;
+        let md = self.to_desc(member);
+        // the most members the list may have (its store's `len`, and what its set says)
+        let len = self.res_len(t, s, span)?;
+        let len_set = match &len {
+            V::Res(_, x) => (**x).clone(),
+            other => other.clone(),
+        };
+        let most = match &*self.to_desc(&len_set) {
+            Desc::Range { hi: Some(h), .. } => Some(h.clone()),
+            Desc::Single(Value::Num(x)) => Some((**x).clone()),
+            _ => None,
+        };
+        // (what the list's set says of its length, which lists made from it may keep; a
+        // `Vec`'s own bound holds of every list and is not said again)
+        let parts = self.len_parts(s);
+        let said_most = if parts.is_empty() { None } else { most.clone() };
+        let list = V::Res(t, Rc::new(s.clone()));
+        // every tail of the list: every list of its members, as long as it may be
+        let every = self.lists_of(member.clone())?;
+        let tails = match &said_most {
+            Some(n) => {
+                let len = self.len_set(V::Ty(range(Some(rat(0)), Some(n.clone()), true)));
+                V::Inter(Rc::new(vec![every, len]))
+            }
+            None => every,
+        };
+        let tails_text = self.set_text(&tails, 0);
+        // (whether the field of a list of this set reads itself, and only at tails, found once;
+        // and what the field of every tail is, which depends on the field and the tails' set
+        // alone: found once for them, whichever list they are the tails of)
+        let reads_key = (name.to_string(), format!("{md}"), self.set_text(s, 0));
+        let mut found_before = None;
+        if let Some(sh) = self.list_reads_itself.get(&reads_key).copied() {
+            let k = (name.to_string(), format!("{md}"), tails_text.clone(), sh);
+            if let Some(found) = self.list_tails_found.get(&k).cloned() {
+                found_before = Some((sh, found));
+            }
+        }
+        let again_shorter = match &found_before {
+            Some((sh, _)) => *sh,
+            None => {
+                // the field over the list itself, once: what it gives, if it does not read
+                // itself
+                let reached = self.reached_never.take();
+                let first = self.list_field_round(t, &list, &md, name, V::Never, span);
+                let never = std::mem::replace(&mut self.reached_never, reached);
+                let (v, again) = first?;
+                if let Some(at) = never {
+                    return Err(self.no_value_for_some(name, at, span));
+                }
+                if !again.read_again {
+                    let set = self.top_ref(v.clone());
+                    return Ok((set, Some(v)));
+                }
+                self.list_reads_itself.insert(reads_key, again.shorter);
+                again.shorter
+            }
+        };
+        if probe {
+            self.list_field_template(t, s, member, name, V::Any, span)?;
+        }
+        let tails_key = (name.to_string(), format!("{md}"), tails_text, again_shorter);
+        let tail_list = V::Res(t, Rc::new(tails));
+        let mut so_far = V::Never;
+        let mut moves: Vec<Option<(Option<crate::value::Rat>, Option<crate::value::Rat>)>> = Vec::new();
+        let mut shorter = again_shorter;
+        let mut settled = false;
+        if let Some((_, found)) = found_before {
+            so_far = found;
+            settled = true;
+        } else if let Some(found) = self.list_tails_found.get(&tails_key).cloned() {
+            so_far = found;
+            settled = true;
+        }
+        for round in 0..ROUNDS {
+            if settled {
+                break;
+            }
+            // (round `k` has found the field of every list of at most `k + 1` members: the
+            // tails of a list of at most `n` have at most `n - 1`)
+            if shorter && round > 0 && most.as_ref().is_some_and(|n| rat(round as i64 + 1) >= *n) {
+                settled = true;
+                break;
+            }
+            let (v, frame) = self.list_field_round(t, &tail_list, &md, name, so_far.clone(), span)?;
+            shorter = shorter && frame.shorter;
+            let got = self.plain_set(v);
+            if self.includes(&got, &so_far)? {
+                settled = true;
+                break;
+            }
+            let mut next = V::union(vec![so_far.clone(), got]);
+            // (the same set as found so far, written the same: nothing new, where `includes`
+            // cannot tell, as of a list whose rest is a set of structs)
+            if round >= 1 && self.set_text(&next, 0) == self.set_text(&so_far, 0) {
+                settled = true;
+                break;
+            }
+            // numbers apart (`0 | Int: >= 2: <= 9`): the whole numbers between, which the
+            // read standing for them adds to as one range
+            next = self.numbers_hull(next);
+            // lists of more and more members (`sorted`: `[] | [x] | [x, y] | …`): every list of
+            // those members, as long as they may be (each round one more member)
+            if round >= 1 {
+                next = self.widened_lists(next, said_most.as_ref(), &parts)?;
+                // (nothing new once taken as every list of those members)
+                if self.includes(&next, &so_far)? {
+                    so_far = next;
+                    settled = true;
+                    break;
+                }
+            }
+            // a bound that moved by the same step twice: it moves so for every list up to
+            // the longest (each round one member more)
+            let before = hull(&self.to_desc(&so_far));
+            let after = hull(&self.to_desc(&next));
+            let step = match (&before, &after) {
+                (Some((l0, h0)), Some((l1, h1))) => Some((
+                    match (l0, l1) { (Some(a), Some(b)) => Some(b - a), _ => None },
+                    match (h0, h1) { (Some(a), Some(b)) => Some(b - a), _ => None },
+                )),
+                _ => None,
+            };
+            moves.push(step.clone());
+            so_far = next;
+            let k = moves.len();
+            if let (true, Some(n), Some((dl, dh)), Some(Some(prev))) = (shorter, &most, &step, k.checked_sub(2).and_then(|i| moves.get(i))) {
+                if (dl.is_some() || dh.is_some()) && (dl, dh) == (&prev.0, &prev.1) {
+                    let Some((Some(lo), Some(hi))) = after.clone() else { continue };
+                    // the rounds left: one member more each, up to `n - 1`, the longest tail
+                    let left = n - rat(round as i64 + 2);
+                    if left <= rat(0) {
+                        continue;
                     }
-                    // a list of `M`s that may be empty starts from `M`'s `zero` (`0f64` for
-                    // `F64`s, written in the library: `float_zero`), so its sum is an `M` too
-                    _ => {
-                        let len = self.res_len(t, s, span)?;
-                        let ld = match &len {
-                            V::Res(_, x) => self.to_desc(x),
-                            other => self.to_desc(other),
-                        };
-                        let may_be_empty = match &*ld {
-                            Desc::Range { lo, .. } => lo.as_ref().is_none_or(|l| *l <= rat(0)),
-                            _ => true,
-                        };
-                        if may_be_empty {
-                            let zero = self.members_zero(&member, span)?;
-                            match self.fits(&zero, &member, span)? {
-                                Fit::Yes => member.clone(),
-                                _ => V::union(vec![member.clone(), zero]),
-                            }
-                        } else {
-                            member.clone()
-                        }
+                    let lo = match dl { Some(d) => lo + d * &left, None => lo };
+                    let hi = match dh { Some(d) => hi + d * &left, None => hi };
+                    let whole = is_whole_set(&self.to_desc(&so_far));
+                    so_far = V::Ty(range(Some(lo), Some(hi), whole));
+                    settled = true;
+                    break;
+                }
+            }
+        }
+        if !settled {
+            return unsupported(
+                span,
+                &format!("`{name}` of a list given later: the set it is in, found from the list's tails, does not settle"),
+            );
+        }
+        self.list_tails_found.insert(tails_key, so_far.clone());
+        let tails_set = self.widened_lists(so_far, said_most.as_ref(), &parts)?;
+        // the field of the list itself, its tails' standing for what was found of them; an
+        // arm that gives `never` taken (`0 => never` of `min`, two members `Unordered` in
+        // `sorted`) leaves it no value for some of the lists it may be
+        let reached = self.reached_never.take();
+        let (v, _) = self.list_field_round(t, &list, &md, name, tails_set, span)?;
+        let never = std::mem::replace(&mut self.reached_never, reached);
+        if let Some(at) = never {
+            return Err(self.no_value_for_some(name, at, span));
+        }
+        let set = self.plain_set(v);
+        let set = self.widened_lists(set, said_most.as_ref(), &parts)?;
+        Ok((set, None))
+    }
+
+    /// The field `name` reached an arm that gives `never` (at `at`) for some of the lists
+    /// the list may be: it has no value for them.
+    fn no_value_for_some(&self, name: &str, at: Span, span: Span) -> super::Error {
+        let line = super::eval::line_of(at);
+        super::Error::new(
+            "E-NO-FIELD",
+            span,
+            format!("`{name}` has no value for some of the lists this list may be"),
+        )
+        .with_because(format!("`List`'s `{name}` reaches an arm that gives `never` (line {line} of the library) for some of them"))
+        .with_help(format!("narrow the list with a `match` first, to the lists `{name}` has a value for"))
+    }
+
+    /// One round of `list_field_set`: the field over `list` (the list `t` seen in some set of
+    /// lists), its reads of itself standing for `so_far`; and how it was read again.
+    fn list_field_round(&mut self, t: TermId, list: &V, md: &Rc<Desc>, name: &str, so_far: V, span: Span) -> R<(V, ListFieldFrame)> {
+        let Some(view) = self.list_written_view(list, span)? else {
+            return unsupported(span, "this field of a list as the program runs");
+        };
+        self.list_field_frames.push(ListFieldFrame {
+            name: name.to_string(),
+            member: md.clone(),
+            list: t,
+            stand_in: StandIn::SoFar(so_far),
+            shorter: true,
+            read_again: false,
+        });
+        // (worked out as the field of this list alone: a field of `List` being worked out for
+        // another list around it, `sum` of a list written out whose rest is given later, is
+        // not this one asked again, and a `match` here is decided by this list)
+        let active = std::mem::take(&mut self.active);
+        let declare = std::mem::take(&mut self.declare);
+        let r = self.forgetting_after(|ev| ev.field(&view, name, span));
+        self.active = active;
+        self.declare = declare;
+        let frame = self.list_field_frames.pop().expect("pushed above");
+        Ok((r?, frame))
+    }
+
+    /// A template of the field `name` of `List` over a list whose members are in `member`,
+    /// read again at the list's tails (`Term::Call`), and its answer for the list `t`.
+    fn list_field_template(&mut self, t: TermId, s: &V, member: &V, name: &str, set: V, span: Span) -> R<V> {
+        let md = self.to_desc(member);
+        // (one template for a field, a set of members and an answer's set, whichever list of
+        // them it is read of: made once, or found not to be made once)
+        let key = (name.to_string(), format!("{md}"), self.set_text(&set, 0));
+        if let Some(made) = self.list_field_tpls.get(&key).cloned() {
+            match made {
+                Ok(tpl) if tpl < self.cx.templates.len() && self.cx.templates[tpl].body.is_some() => {
+                    let rd = self.to_desc(&set);
+                    let mut args = vec![t];
+                    if !self.cx.building.contains(&tpl) {
+                        args.extend(self.cx.templates[tpl].captured.clone());
                     }
+                    let c = self.cx.term(Term::Call(tpl, args), rd);
+                    return self.view(c, set);
+                }
+                Err(mut e) => {
+                    e.at = span;
+                    return Err(e);
+                }
+                Ok(_) => {}
+            }
+        }
+        let r = self.list_field_template_made(t, s, member, name, set, span);
+        let made = match &r {
+            Ok(V::Res(c, _)) => match &self.cx.terms[*c as usize] {
+                Term::Call(tpl, _) => Some(Ok(*tpl)),
+                _ => None,
+            },
+            Err(e) => Some(Err(e.clone())),
+            _ => None,
+        };
+        if let Some(m) = made {
+            self.list_field_tpls.insert(key, m);
+        }
+        r
+    }
+
+    fn list_field_template_made(&mut self, t: TermId, s: &V, member: &V, name: &str, set: V, span: Span) -> R<V> {
+        let md = self.to_desc(member);
+        let ld = self.cx.term_desc[t as usize].clone();
+        let rd = self.to_desc(&set);
+        let every = self.lists_of(member.clone())?;
+        let _ = s;
+        let name2 = name.to_string();
+        let set2 = set.clone();
+        let built = self.build_template(
+            name,
+            vec![ld],
+            Some(rd.clone()),
+            move |ev, tpl, ps| {
+                let list = V::Res(ps[0], Rc::new(every));
+                let Some(view) = ev.list_written_view(&list, span)? else {
+                    return unsupported(span, "this field of a list as the program runs");
                 };
-                let d = self.to_desc(&sum_set);
-                let t1 = self.cx.term(Term::Prim(Op::List(ListOp::Sum), vec![t]), d);
-                V::Res(t1, Rc::new(sum_set))
-            }
-            "sorted" => {
-                self.check_ordered(&member, span)?;
-                let d = Rc::new(Desc::VecT(vec![], Some(ed)));
-                let t1 = self.cx.term(Term::Prim(Op::List(ListOp::Sort), vec![t]), d);
-                // as long as the list: what the set says of `len` (`[Int32; <= 8]`) holds of
-                // the sorted list too
-                let sorted = self.res_list(t1, member)?;
-                let V::Res(_, every) = &sorted else { unreachable!() };
-                let mut parts = vec![(**every).clone()];
-                parts.extend(self.len_parts(s));
-                if parts.len() == 1 {
-                    sorted
-                } else {
-                    V::Res(t1, Rc::new(V::Inter(Rc::new(parts))))
-                }
-            }
-            // `first` is the entry at 0 (`self[0]`, OPEN_QUESTIONS 159): a member, or `None`
-            // for the empty list
-            "first" => return Ok(Some(self.res_index(t, s, &V::Val(Value::int(0)), span)?)),
-            // `rest` is the part after it (`self[1..]`): of the empty list, the empty list, so
-            // the `rest` of a list that may be empty is a list, and `rest.rest` one too
-            "rest" => {
-                // (the rest of a list's rest is the part from 2, `xs[1..][1..]` is `xs[2..]`
-                // for every list, the empty one too: read so, a rule reading itself at
-                // `rest.rest` reads two keys back, as at `xs[2..]`)
-                let mut base = t;
-                while let Term::Cast(x) = self.cx.terms[base as usize] {
-                    base = x;
-                }
-                if let Term::Field(y, Value::Kw(f)) = &self.cx.terms[base as usize] {
-                    if &**f == "rest" {
-                        let y = *y;
-                        let two = V::Val(Value::int(2));
-                        return Ok(Some(self.slice(V::Res(y, Rc::new(s.clone())), Some(two), None, span)?));
-                    }
-                }
-                let one = V::Val(Value::int(1));
-                return Ok(Some(self.slice(V::Res(t, Rc::new(s.clone())), Some(one), None, span)?));
-            }
-            "min" | "max" => {
-                // a list known not to be empty (`NonEmpty`, section 10) has them, but reading
-                // them while the program runs is not built
-                if self.known_not_empty(s, span)? {
-                    return unsupported(
-                        span,
-                        &format!("`{name}` of a list that is a set of many lists"),
-                    );
-                }
-                return err(
-                    "E-NO-FIELD",
+                ev.list_field_frames.push(ListFieldFrame {
+                    name: name2.clone(),
+                    member: md,
+                    list: ps[0],
+                    stand_in: StandIn::Answer(tpl, set2),
+                    shorter: true,
+                    read_again: false,
+                });
+                let r = ev.field(&view, &name2, span);
+                ev.list_field_frames.pop();
+                r
+            },
+            span,
+        );
+        // (worked out over any list of the members, the empty one too, as the template is
+        // asked at each tail: where that has no run-time form, not built)
+        let (tpl, _) = match built {
+            Ok(b) => b,
+            Err(e) => {
+                return unsupported(
                     span,
-                    format!(
-                        "`{name}` needs a list known not to be empty (narrow it with a `match`)"
-                    ),
-                );
+                    &format!("`{name}` of a list given later, worked out as the program runs over its tails ({})", e.message),
+                )
             }
-            "reversed" => {
-                // the members last to first, as the program runs (the written `reversed`,
-                // `List`, reads position `len - 1 - i`): as long as the list, each member in
-                // the members' set, and what the set says of `len` holds of it too
-                let d = Rc::new(Desc::VecT(vec![], Some(ed)));
-                let t1 = self.cx.term(Term::Prim(Op::List(ListOp::Reversed), vec![t]), d);
-                let back = self.res_list(t1, member)?;
-                let V::Res(_, every) = &back else { unreachable!() };
-                let mut parts = vec![(**every).clone()];
-                parts.extend(self.len_parts(s));
-                if parts.len() == 1 {
-                    back
-                } else {
-                    V::Res(t1, Rc::new(V::Inter(Rc::new(parts))))
-                }
-            }
-            _ => return Ok(None),
-        }))
+        };
+        let mut args = vec![t];
+        if !self.cx.building.contains(&tpl) {
+            args.extend(self.cx.templates[tpl].captured.clone());
+        }
+        let c = self.cx.term(Term::Call(tpl, args), rd);
+        self.view(c, set)
     }
 
     /// `sorted` needs members no two of which may be `Unordered` (section 10): a list of
@@ -1337,11 +1819,11 @@ impl Ev {
     pub(crate) fn res_len(&mut self, t: TermId, s: &V, span: Span) -> R<V> {
         // a part of a list from Rust (`m` of `[a, ..m, b]`): as long as the positions it
         // spans, read without making it
+        // (the one term of its length, which the reads of its members share: what an arm
+        // learns of it holds at each, `len_term`)
         if matches!(&self.cx.terms[t as usize], Term::Prim(Op::List(ListOp::Slice), _)) {
-            let Term::Prim(_, a) = self.cx.terms[t as usize].clone() else { unreachable!() };
-            let lt = self.cx.len_term(a[0]);
-            let ld = self.cx.term_desc[lt as usize].clone();
-            let t1 = self.cx.term(Term::Prim(Op::Sub, vec![a[2], a[1]]), ld.clone());
+            let t1 = self.cx.len_term(t);
+            let ld = self.cx.term_desc[t1 as usize].clone();
             return Ok(V::Res(t1, Rc::new(V::Ty(ld))));
         }
         // a `Vec` holds fewer than 2^63 members
@@ -1379,12 +1861,30 @@ impl Ev {
         let Some(member) = self.res_member_set(s) else {
             return unsupported(span, "a position of this value");
         };
+        // (the set a member is in, as a set: a member a walk made by a choice, `x * (p[k] or
+        // 0)`, is in either side's set)
+        let member = self.plain_set(member);
         let zero = V::Val(Value::int(0));
-        let lt = self.cx.len_term(t);
-        let len = V::Res(lt, Rc::new(V::Ty(self.cx.term_desc[lt as usize].clone())));
+        // (the term of its `len` the program's reads of `len` are, so that what an arm learned
+        // of it, `match xs.len { 0 => …, _ => xs[0] }`, holds here)
+        let len = self.res_len(t, s, span)?;
+        let Some(lt) = self.term_of(&len) else {
+            return unsupported(span, "a position of this list");
+        };
         let neg = self.compare(ast::Compare::Lt, i.clone(), zero, span)?;
+        // (what the arms around know: `k - 1` of `match n { 0 => …, k => xs[k - 1] }` with
+        // `n` from 0 on is from 0 on)
+        let neg_known = match (neg.bool_val(), self.term_of(&neg)) {
+            (Some(b), _) => Some(b),
+            (None, Some(c)) => match self.prove_in_arm(c) {
+                crate::facts::V3::Yes => Some(true),
+                crate::facts::V3::No => Some(false),
+                _ => None,
+            },
+            _ => None,
+        };
         // the position counted from the start, where it is known which way `i` counts
-        let j = match neg.bool_val() {
+        let j = match neg_known {
             Some(false) => Some(i.clone()),
             Some(true) => Some(self.arith(ast::BinOp::Add, len, i.clone(), span)?),
             None => None,
@@ -1396,7 +1896,21 @@ impl Ev {
             let z = self.cx.const_term(Value::int(0));
             let from0 = self.cx.term(Term::Prim(Op::Le, vec![z, jt]), b);
             let ok = self.cx.and_term(from0, below);
-            match self.cx.prove(ok) {
+            let mut there = self.with_cut_ends(lt, |ev| ev.prove_in_arm(ok));
+            // a position from 0 below every `len` the set says the list may have (`first` of
+            // `xs: NonEmpty`, whose `len` is `> 0`): the list has a member there
+            if there != crate::facts::V3::Yes && there != crate::facts::V3::No {
+                if let V::Val(Value::Num(k)) = j {
+                    if k.is_integer() && !num_traits::Signed::is_negative(&**k) {
+                        let len = self.res_len(t, s, span)?;
+                        let above = V::Cmp(ast::Compare::Gt, Rc::new(j.clone()));
+                        if self.fits(&len, &above, span)? == Fit::Yes {
+                            there = crate::facts::V3::Yes;
+                        }
+                    }
+                }
+            }
+            match there {
                 crate::facts::V3::No => return Ok(self.none_value()),
                 crate::facts::V3::Yes => {
                     let d = self.to_desc(&member);
@@ -1411,6 +1925,34 @@ impl Ev {
         let d = self.to_desc(&set);
         let t1 = self.cx.term(Term::Prim(Op::At, vec![t, it]), d);
         Ok(V::Res(t1, Rc::new(set)))
+    }
+
+    /// `f` knowing that each end of a part of a list that `t` reads, cut at the list's end
+    /// (`select(x <= len, x, len)`, `part_as_it_runs`), is at most that end: a part from it
+    /// is as long as the list less the end, from 0 on (`xs.rest`'s `len - min(1, len)`).
+    /// Known here alone, where a position in such a part is asked.
+    fn with_cut_ends<T>(&mut self, t: TermId, f: impl FnOnce(&mut Self) -> T) -> T {
+        let m = self.cx.mark();
+        let mut stack = vec![t];
+        let mut seen = 0;
+        while let Some(x) = stack.pop() {
+            seen += 1;
+            if seen > 64 {
+                break;
+            }
+            let term = self.cx.terms[x as usize].clone();
+            if let Term::Select(c, a, b) = &term {
+                if matches!(&self.cx.terms[*c as usize], Term::Prim(Op::Le, l) if l.len() == 2 && l[0] == *a && l[1] == *b) {
+                    let d = self.cx.d_bool.clone();
+                    let at_most = self.cx.term(Term::Prim(Op::Le, vec![x, *b]), d);
+                    self.cx.learn(at_most, true, false);
+                }
+            }
+            stack.extend(term.children());
+        }
+        let r = f(self);
+        self.cx.reset(m);
+        r
     }
 
     /// The fields of a number or a text not known when compiling that the library provides
@@ -2339,23 +2881,6 @@ fn made_name(e: &ast::Expr) -> Option<&str> {
     }
 }
 
-/// The sums of between `kmin` and `kmax` members of the whole numbers `md`: `k` members of
-/// `lo..=hi` sum to between `k * lo` and `k * hi`.
-pub fn sum_bounds(md: &Desc, kmin: &crate::value::Rat, kmax: &crate::value::Rat) -> V {
-    match md {
-        Desc::Range {
-            lo: Some(lo),
-            hi: Some(hi),
-            whole: true,
-        } => {
-            let a = if *lo < rat(0) { lo * kmax } else { lo * kmin };
-            let b = if *hi > rat(0) { hi * kmax } else { hi * kmin };
-            V::Ty(range(Some(a), Some(b), true))
-        }
-        _ => V::Ty(range(None, None, true)),
-    }
-}
-
 /// A piece of a template as a set of texts (`res_format`).
 enum TemplatePiece {
     /// Written as it is.
@@ -2430,4 +2955,93 @@ fn text_step_set(op: TextOp, args: &[V]) -> Option<V> {
         out.push(V::Val(Value::Str(Rc::from(r.as_str()))));
     }
     Some(V::union(out))
+}
+
+/// A field of `List` being worked out over a list given later (`list_field_set`,
+/// `list_field_template`): what the field read again at the list's tails stands for.
+#[derive(Clone)]
+pub struct ListFieldFrame {
+    pub name: String,
+    /// The set of the list's members.
+    pub member: Rc<Desc>,
+    /// The list it is worked out over.
+    pub list: TermId,
+    pub stand_in: StandIn,
+    /// Whether every read again was at a tail of the list (one member shorter, or more).
+    pub shorter: bool,
+    /// Whether it was read again at all.
+    pub read_again: bool,
+}
+
+#[derive(Clone)]
+pub enum StandIn {
+    /// What has been found so far of the set the field is in.
+    SoFar(V),
+    /// The template's own answer at the tail (`Term::Call`), in this set.
+    Answer(usize, V),
+}
+
+/// The least and greatest exact number of a set of exact numbers.
+fn hull(d: &Desc) -> Option<(Option<crate::value::Rat>, Option<crate::value::Rat>)> {
+    match d {
+        Desc::Range { lo, hi, .. } => Some((lo.clone(), hi.clone())),
+        Desc::Single(Value::Num(x)) => Some((Some((**x).clone()), Some((**x).clone()))),
+        Desc::Union(ds) => {
+            let mut acc: Option<(Option<crate::value::Rat>, Option<crate::value::Rat>)> = None;
+            for d in ds {
+                let (l, h) = hull(d)?;
+                acc = Some(match acc {
+                    None => (l, h),
+                    Some((al, ah)) => (
+                        match (al, l) { (Some(a), Some(b)) => Some(a.min(b)), _ => None },
+                        match (ah, h) { (Some(a), Some(b)) => Some(a.max(b)), _ => None },
+                    ),
+                });
+            }
+            acc
+        }
+        _ => None,
+    }
+}
+
+/// Whether every number of a set of exact numbers is whole.
+fn is_whole_set(d: &Desc) -> bool {
+    match d {
+        Desc::Range { whole, .. } => *whole,
+        Desc::Single(Value::Num(x)) => x.is_integer(),
+        Desc::Union(ds) => ds.iter().all(|d| is_whole_set(d)),
+        _ => false,
+    }
+}
+
+/// Members Rust's `==` compares as the language's `==` does: numbers, texts, Bools, tags and
+/// lists of them (the `is_unique` the store has as the program runs).
+fn plain_desc_of_members(d: &Desc) -> bool {
+    match d {
+        Desc::Rational
+        | Desc::F64
+        | Desc::F32
+        | Desc::Str
+        | Desc::Keyword
+        | Desc::Tags
+        | Desc::Range { .. }
+        | Desc::Never => true,
+        Desc::Single(v) => !matches!(v, Value::Map(_)),
+        Desc::Tag(_, p) => p.as_deref().is_none_or(plain_desc_of_members),
+        Desc::Union(ds) => ds.iter().all(|d| plain_desc_of_members(d)),
+        Desc::VecT(ds, rest) => ds.iter().all(|d| plain_desc_of_members(d)) && rest.as_deref().is_none_or(plain_desc_of_members),
+        Desc::Array(d, _) => plain_desc_of_members(d),
+        Desc::Any | Desc::Site | Desc::Extern(_) | Desc::MapT(_) => false,
+    }
+}
+
+/// Whether `List`'s statements write `name` as a field (`sum: …`), not as a member read with
+/// brackets (`take[n]: …`).
+fn plain_field(view: &StructV, name: &str) -> bool {
+    view.pieces.iter().any(|p| match p {
+        Piece::Lit { lit, skip, .. } if !skip.contains(name) => lit.stmts.iter().any(|st| {
+            matches!(&st.left, ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(n), .. }) if n.name == name)
+        }),
+        _ => false,
+    })
 }

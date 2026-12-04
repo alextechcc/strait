@@ -366,3 +366,30 @@ fn the_rest_of_a_list_that_may_be_empty_is_a_list() {
     assert_eq!(e.code, "E-MAY-FAIL", "{e}");
     builds("s: { xs: [Str; _], n: (xs.rest.first or \"\").len };");
 }
+
+/// Every field of a list given later but its `len` and its entries is `List`'s written
+/// definition worked out over the list as the set it is in (TODO "No silent `None`"): what an
+/// arm knows of `len` reaches the reads of its entries, a field reading itself at `rest` is
+/// found from its tails, and an arm giving `never` taken leaves the field no value.
+#[test]
+fn fields_of_a_list_given_later_are_lists_written_definition() {
+    // (`xs.first + 1`, `min` of a list that may be empty and `count[x]` are in the error
+    // corpus, `cargo-graph`)
+    builds("s: { xs: [Int32; _], n: (xs.first or 0) + 1 };");
+    // `NonEmpty` makes `first` a member (its `len` is above 0)
+    assert_eq!(type_of("s: { xs: NonEmpty: [Str; _], f: xs.first };\n", "s.f"), "Str");
+    builds("s: { xs: NonEmpty: [Str; _], n: xs.first.len, m: xs[0].len };");
+    // what an arm knows of `len` holds where an entry is read
+    assert_eq!(
+        type_of("s: { xs: [Int32; _], n: match xs.len { 0 => 0, 1 => xs[0], _ => xs[0] + xs[1] } };\n", "s.n"),
+        "Int: >= -4294967296: <= 4294967294"
+    );
+    assert_eq!(type_of("s: { xs: NonEmpty: [Str; _], m: xs[0] };\n", "s.m"), "Str");
+    // a field reading itself at `rest` (`sum`), and through a rule that reads itself
+    // (`sorted`'s `inserted`): the set each is in, from the written definitions
+    assert_eq!(type_of("s: { xs: [UInt8; <= 3], t: xs.sum };\n", "s.t"), "Int: >= 0: <= 765");
+    assert_eq!(type_of("s: { xs: [UInt8; _], t: xs.sorted };\n", "s.t"), "[UInt8; _]");
+    shows("s: { xs: [UInt8; _], t: xs.sorted };\nr: (s: { xs: [3, 1, 2] }).t;", "r", "[1, 2, 3]");
+    // with a key that shrinks at each step it is worked out (`drop[n]` reads `drop[n - 1]`)
+    builds("s: { xs: [Int32; _], d: xs.drop[2] };");
+}

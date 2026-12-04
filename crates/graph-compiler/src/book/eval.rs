@@ -279,6 +279,35 @@ pub struct Ev {
     /// (by address) and its members at the tails worked out so far, by their lengths, the
     /// window of them.
     pub list_folds: Vec<(usize, std::collections::BTreeMap<usize, R<V>>)>,
+    /// The fields of `List` being worked out over lists given later (`residual.rs`,
+    /// `res_list_field`), innermost last.
+    pub list_field_frames: Vec<super::residual::ListFieldFrame>,
+    /// The rules whose members' set is being found by rounds (`rules.rs`,
+    /// `rule_set_by_rounds`): each by address, what has been found so far, and whether it was
+    /// read again.
+    pub rule_frames: Vec<(usize, V, bool)>,
+    /// The members of lists given later being worked out (`rules.rs`, `rule_at_kept`): the
+    /// rule (by its key's address), the list, and the key.
+    pub list_rule_reads: Vec<(usize, TermId, Value)>,
+    /// The fields of lists given later worked out where nothing around says more of them
+    /// (`residual.rs`, `res_list_field`): by the list's term, the field and what the arms
+    /// around knew, with the set the list was in (as written) and what was found.
+    pub list_field_memo: HashMap<(TermId, String, Vec<(TermId, bool)>), (String, Span, R<Option<V>>)>,
+    /// The templates of fields of `List` over lists given later (`residual.rs`,
+    /// `list_field_template`), by the field, the members' set and the answer's set: made, or
+    /// found not to be made.
+    pub list_field_tpls: HashMap<(String, String, String), Result<usize, super::Error>>,
+    /// The set a field of `List` is in for every tail of a list (`residual.rs`,
+    /// `list_field_set`), by the field, the members' set, the tails' set and whether it reads
+    /// itself only at tails.
+    pub list_tails_found: HashMap<(String, String, String, bool), V>,
+    /// Whether a field of `List` reads itself, and only at tails, for lists of a set
+    /// (`list_field_set`): by the field, the members' set and the list's set.
+    pub list_reads_itself: HashMap<(String, String, String), bool>,
+    /// The set of a field of `List` the list's store has a step for (`sum`, `sorted`, …), for
+    /// lists of a set where nothing around says more of them (`res_list_field`): by the field,
+    /// the members' set and the list's set.
+    pub list_op_sets: HashMap<(String, String, String), V>,
     /// The set each rule that reads its own members says they are in (`rules.rs`,
     /// `rule_declared`), by the rule; and the rules whose set is being worked out.
     pub rule_sets_said: HashMap<usize, V>,
@@ -1111,6 +1140,14 @@ impl Ev {
             rule_refusals: HashMap::default(),
             rule_sets_open: Vec::new(),
             list_folds: Vec::new(),
+            list_field_frames: Vec::new(),
+            rule_frames: Vec::new(),
+            list_rule_reads: Vec::new(),
+            list_field_memo: HashMap::default(),
+            list_field_tpls: HashMap::default(),
+            list_tails_found: HashMap::default(),
+            list_reads_itself: HashMap::default(),
+            list_op_sets: HashMap::default(),
             rule_sets_said: HashMap::default(),
             rule_saying: Vec::new(),
             rule_tpls: Vec::new(),
@@ -3613,6 +3650,12 @@ impl Ev {
                 }
                 Err(err)
             }
+            // a side given later whose set holds a `Failure` beside other values (`xs.first`
+            // of a list that arrives, `Int32 | None`): refused as a read into it is
+            Err(err) if err.code == "E-NO-FIELD" && self.side_may_fail(&sides).is_some() => {
+                let (side, shown) = self.side_may_fail(&sides).expect("just found");
+                Err(operand_may_fail(err.at, op, side, &shown))
+            }
             // `None` reached an operator from a member read at a key no rule is about (or a
             // position no member is at): say so, rather than that `None` has no `add`
             Err(err) if err.code == "E-NO-FIELD" && err.message.contains("`None`") => {
@@ -3620,6 +3663,18 @@ impl Ev {
             }
             r => r,
         }
+    }
+
+    /// The first side of an operator that is a value given later whose set holds a failure
+    /// id beside other values (`xs.first`, `Int32 | None`), with the failure's name.
+    fn side_may_fail<'a>(&mut self, sides: &[(&'a Box<ast::Expr>, V); 2]) -> Option<(&'a ast::Expr, String)> {
+        for (side, v) in sides {
+            let V::Res(_, s) = v else { continue };
+            if let Ok(Some(shown)) = self.failure_id_among(s, Span::call_site()) {
+                return Some((side, shown));
+            }
+        }
+        None
     }
 
     /// An operator refused `None` (`E-NO-FIELD`): where a side is a member read (`x[k]`) that
@@ -5635,7 +5690,7 @@ impl Ev {
 
     /// The field asked again while the set it is in is being built: one value of what has
     /// been built so far (none, the first time: that way the field is not reached).
-    fn built_so_far(&mut self, so_far: V) -> R<V> {
+    pub(crate) fn built_so_far(&mut self, so_far: V) -> R<V> {
         if so_far.is_never() {
             return Ok(V::Never);
         }
@@ -7167,6 +7222,22 @@ fn may_fail_read(mut e: Error, base: &ast::Expr, field: &str, is_failure: bool) 
     }
     e.with_help(format!(
         "match it first: `match {subject} {{ {bare} => …, v => v.{field} }}`, or give a default in its place with `or`"
+    ))
+}
+
+/// The error of an operator one of whose sides may be a `Failure` (`E-MAY-FAIL`, OPEN_QUESTIONS
+/// 147): `xs.first + 1` with `xs.first` maybe `None`, told as a read into it is.
+fn operand_may_fail(at: Span, op: &ast::BinOp, side: &ast::Expr, failure: &str) -> Error {
+    let q = quoted(side);
+    let subject = q.trim_matches('`').to_string();
+    Error::new(
+        "E-MAY-FAIL",
+        at,
+        format!("`{}` works on {q}, which may be `{failure}`", op.text()),
+    )
+    .with_because("nothing works on a value that may be a `Failure` (`None`, `Missing`, `Err`, …) before a `match` takes it apart: no silent absence")
+    .with_help(format!(
+        "match it first: `match {subject} {{ {failure} => …, v => … }}`, or give a default in its place with `or`"
     ))
 }
 
