@@ -1028,6 +1028,30 @@ fn rule_list_window_against_its_target() {
 }
 
 #[test]
+fn rule_list_window_read_at_rest_rest_against_its_target() {
+    // the same rule reading itself two keys back as `rest.rest` (`[].rest` is `[]`, so the rest
+    // of a rest is a list; it was `E-NO-FIELD`, "nothing says `rest` (a list) has a field
+    // `rest`"): the same loop
+    let program = event_program("rule_list_window").replace("filtered[xs[2..]]", "filtered[rest.rest]");
+    assert!(program.contains("filtered[rest.rest]"), "{program}");
+    let code = expand_text(&program);
+    check_with(
+        "rule_list_window",
+        &code,
+        1.1,
+        &[
+            "fn filtered(xs: &[f64]) -> f64 {",
+            "let (mut back1, mut back2) =",
+            "for k in (0..=xs.len()).rev() {",
+            "(back1, back2) = (v, back1);",
+            "back1 * 1.5 - back2 * 0.7",
+            "filtered(self.inputs.xs.as_slice())",
+        ],
+    );
+    assert!(!code.contains("HashMap") && !code.contains("to_vec") && !code.contains("[1..]") && !code.contains("[2..]"), "{code}");
+}
+
+#[test]
 fn rule_list_struct_against_its_target() {
     // a rule over lists whose members are structs, read at a list from Rust: one loop over the
     // slice from its oldest member, the member kept a struct of the set the rule says (its
@@ -1040,6 +1064,35 @@ fn rule_list_struct_against_its_target() {
         &code,
         // (`prettyplease` lays the struct values over several lines, and `update` compares
         // the inputs before forgetting the member, where the target forgets it)
+        1.2,
+        &[
+            "pub struct Trend { pub rate: f64, pub smooth: f64, }",
+            "fn trend(xs: &[f64]) -> Trend {",
+            "for &x in xs.iter().rev() {",
+            "let smooth = back1.smooth * 0.8 + x * 0.2;",
+            "back1 = Trend { rate: smooth - back1.smooth, smooth, };",
+            "trend: ::core::cell::OnceCell<Trend>,",
+            "*self.trend.get_or_init(|| trend(self.inputs.xs.as_slice()))",
+            "self.trend().rate",
+        ],
+    );
+    assert!(!code.contains("HashMap") && !code.contains("to_vec") && !code.contains("before"), "{code}");
+}
+
+#[test]
+fn rule_list_struct_written_in_place_against_its_target() {
+    // the same rule with the set of its members written in place, `trend[xs]: { smooth: F64,
+    // rate: F64 }: …` (it was `E-UNSUPPORTED`, "a value it is made from has no Rust type"): the
+    // struct is named for the rule, `Trend`, as a struct in braces is named for its field, and
+    // the Rust is the named set's
+    let program = event_program("rule_list_struct")
+        .replace("/// Readings, newest first, smoothed, and how much the newest moved them.\nTrend: { smooth: F64, rate: F64 };\n", "")
+        .replace("trend[xs: [F64; _]]: Trend:", "trend[xs: [F64; _]]: { smooth: F64, rate: F64 }:");
+    assert!(!program.contains("Trend"), "{program}");
+    let code = expand_text(&program);
+    check_with(
+        "rule_list_struct",
+        &code,
         1.2,
         &[
             "pub struct Trend { pub rate: f64, pub smooth: f64, }",

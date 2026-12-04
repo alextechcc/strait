@@ -68,6 +68,39 @@ fn may_fail(src: &str) -> graph_compiler::book::Error {
     }
 }
 
+/// A member of a list given later, read at a position not known (`said[k]`), may be `None`:
+/// a read into it is `E-MAY-FAIL`, naming the read, not "nothing says `said[k]` has a field"
+/// (`E-NO-FIELD`), as it was.
+#[test]
+fn a_read_into_a_member_of_a_list_given_later_may_fail() {
+    let e = may_fail("s: { said: [Str; _], k: Nat, n: said[k].len };");
+    assert_eq!(e.message, "`.len` reads `said[k]`, which may be `None`");
+    // the same once given a default, or matched
+    builds("s: { said: [Str; _], k: Nat, n: (said[k] or \"\").len };");
+    builds("s: { said: [Str; _], k: Nat, n: match said[k] { None => 0, w => w.len } };");
+}
+
+/// The htmx board's rows, in small: a row of a walk over a list given later gives its `words`
+/// (`Str`) a member read at a position, `said[k]`, which may be `None`; the row has a value
+/// only where it is not. Needed, the walk says so (`E-MAY-FAIL`). It said `E-NO-FIELD` "nothing
+/// says this value has a field `first`" where a list pattern took the walk apart (the walk,
+/// left to be read a member at a time, was made a value with no fields), or `E-NEVER` "its set
+/// may be empty".
+#[test]
+fn a_row_given_a_member_that_may_be_none_says_so() {
+    let rows = "Item: { words: Str };\ns: { said: [Str; _], order: [Nat; _], rows: [Item: { words: said[k] } for k in order],\n";
+    for read in [
+        "n: rows.len };",
+        "n: match rows { [row, ..later] => row.words, _ => \"\" } };",
+        "n: match [one for row in rows for one in [row]] { [row, ..later] => row.words, _ => \"\" } };",
+    ] {
+        let e = may_fail(&format!("{rows}{read}"));
+        assert_eq!(e.message, "this has a value only where `said[…]` is no `None`, and `said[…]` may be `None`", "{read}");
+    }
+    // given a default, the rows build
+    builds("Item: { words: Str };\ns: { said: [Str; _], order: [Nat; _], rows: [Item: { words: said[k] or \"\" } for k in order], n: match rows { [row, ..later] => row.words, _ => \"\" } };");
+}
+
 #[test]
 fn a_read_into_a_value_that_may_be_a_failure_does_not_build() {
     // no silent absence: `user.address.city` does not build while `address` may be `None`
