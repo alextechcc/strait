@@ -9814,7 +9814,36 @@ meet. A list's entries are its positions (as today: `xs[0]` is no field of `Cons
 - The book's "Reading a field by its name" (`point[which]`, 139's table) no longer holds as
   written.
 
-**Still open (for a design page, then the designer):**
+**Decided (designer, 2026-12-03, after the design page "Entries and Fields",
+https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe):** "I think it's worth committing to the
+self[]: rule - it's pretty neat." A record has **only the entries it writes**: a rule or walk in a
+key after a name (`name[k: S]: T`), or `self[…]: v` inside braces. A record may have fields and
+entries side by side, and they never meet; this is how a record has keys and values from data
+"just like maps" (the designer's aim). A record that writes none has no entries: `point["x"]` does
+not build, and its help names `point.x`. There is no separate map kind, no `()` literal and no
+`Map` declaration needed to tell one apart.
+
+```graph
+stock: {
+    owner: "Ann",                               // a field
+    self[item for [item, n] in counts]: n,      // entries, from data
+};
+stock.owner;      // the field
+stock["owner"];   // the data at "owner", if any: never the field
+```
+
+**Still open after that** (the page's points 2 to 5 and two follow-ups; the designer has not
+answered them):
+- What `for` walks (page: entries).
+- The form that reaches fields by a worked-out name, walks them, and writes rules over field
+  names (page: `s.*`; or a hand-written `match`). Until there is one, `Closed`, html.graph's
+  attribute rules, `point[which]` and walks of a record's fields have no form.
+- Whether `Map` is a prelude set giving `keys`, `values` and `len` to a value with entries.
+- Lists as a record whose entries are at `0..len` (`List: { len: Nat, self[i: Nat: < len]: _,
+  first, rest: self[1..] }`) instead of `Cons`/`Empty` (raised by the designer, not yet decided).
+- 150, 155, 156 and 158, as the page sets out.
+
+**The original open points:**
 1. What a plain struct's entries are: none unless it says so, or its fields, written where.
 2. What `for [k, v] in x` walks: entries (as a list walks positions), and then how a struct's
    fields are walked for reflection (CLAUDE.md: `for [name, value] in s`).
