@@ -245,7 +245,7 @@ fn names_of_patterns() {
     agrees("p: { x: 1 };\nq: { x: 2 };\nc[k for [k, v] in p for [k, w] in q]: v + w;\n");
     let m = mine("p: { x: 1 };\nq: { x: 2 };\nc[k for [k, v] in p for [k, w] in q]: v + w;\n").unwrap();
     let (_, _, k) = m.iter().find(|(at, n, _)| *at == (3, 3) && n == "k").expect("the key's `k`");
-    assert_eq!(k.here, [(3, 10), (3, 34)].into(), "{k:?}");
+    assert_eq!(k.here, [(3, 10), (3, 26)].into(), "{k:?}");
 }
 
 #[test]

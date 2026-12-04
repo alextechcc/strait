@@ -885,9 +885,9 @@ fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs for b in xs]]
 grid: [[x, y] for x in 0..3 for y in 0..2];
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost[k for [k, p] in prices.entries for [k, c] in counts.entries]: p * c;
+cost[k for [k, p] in prices for [k, c] in counts]: p * c;
 point:  { x: 3, y: 4 };
-twice[k for [k, v] in point.entries]: v * 2;  // { x: 6, y: 8 }
+twice[k for [k, v] in point]: v * 2;  // { x: 6, y: 8 }
 numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
 ";
 

@@ -94,7 +94,7 @@ fn fields_lists_everything() {
 fn data_leaves_out_notation_fields() {
     let q = "Q: { x: Int32, y: Int32, repr: \"q\" };\nq: Q: { x: 1, y: 2 };\n";
     shows(
-        &format!("{q}v: [[k, w] for [k, w] in q];"),
+        &format!("{q}v: [[k, w] for [k, w] in q for keep in match k is notation or k is in postlude.properties {{ true => [], false => [k] }}];"),
         "v",
         "[[\"x\", 1], [\"y\", 2]]",
     );

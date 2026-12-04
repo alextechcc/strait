@@ -79,7 +79,8 @@ ordered_by_fields[pair: { left: {}, right: {} }]: order[{
 // struct is it narrowed by a rule over every name. Nothing here is provided: a walk, a rule
 // over names and a `match`.
 /// The struct `fields` with no fields but its own: narrowed by a rule that a member whose
-/// name is not one of the names `fields` writes (computed ones too) is `never`. A field
+/// name is not one of the names `fields` writes (computed ones too), nor what every struct has
+/// (`self`), is `never`. A field
 /// given that `fields` does not write is refused where it is given, with the nearest of those
 /// names; reading one is an error, as for any field that is not there.
 ///
@@ -89,7 +90,7 @@ ordered_by_fields[pair: { left: {}, right: {} }]: order[{
 /// p.y
 /// ({ x: 1, y: 2, z: 3 }) is Point
 /// ```
-Closed[fields: {}]: match [n for [n, _] in fields] {
+Closed[fields: {}]: match [..[n for [n, _] in fields], ..every_struct] {
     names => fields: { self[k: Str]: match k { in names => _, _ => never } },
 };
 

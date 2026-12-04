@@ -49,7 +49,7 @@ fn self_is_a_member_every_struct_has() {
     shows("v: every_struct;", "v", "[\"self\"]");
     shows("v: [k for [k, _] in {}];", "v", "[]");
     // the data of a struct leaves it out
-    shows("v: [[k, v] for [k, v] in { x: 1, y: 2 }];", "v", "[[\"x\", 1], [\"y\", 2]]");
+    shows("w: [[k, v] for [k, v] in { x: 1, y: 2 }];", "w", "[[\"x\", 1], [\"y\", 2]]");
     // said of a struct, it is the struct: `{ self: 3 }` is empty
     does_not_build("p: { self: 3 };");
     // outside every braces there is no `self`

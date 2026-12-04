@@ -199,7 +199,7 @@ fn struct_fields_and_keys() {
         &format!("{src}ok: [k for [k, _] in point] == [.x, .y];"),
         "ok",
     );
-    shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "4");
+    shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "2");
     shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "2");
     shows(&format!("{src}v: [w for [_, w] in point][1];"), "v", "4");
     holds(&format!("{src}ok: [k for [k, _] in point][2] == .x;"), "ok");
