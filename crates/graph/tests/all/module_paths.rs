@@ -20,7 +20,7 @@ pub mod outer {
             include "tests/include_modules/held.graph";
             extern twice: fn (Int32) => Int64 = super::helpers::twice;
             extern thrice: fn (Int32) => Int64 = self::thrice;
-            d: { n: Int32, out: (twice: { inputs: [n] }).value, out3: (thrice: { inputs: [n] }).value };
+            d: { n: Int32, out: twice[[n]], out3: thrice[[n]] };
             k: { h: Held, m: h.n + 1 };
             d.build.visible: true;
             k.build.visible: true;
@@ -52,7 +52,7 @@ mod alias {
     }
     graph::graph! {
         extern twice: fn (Int32) => Int64 = local::twice;
-        c: { n: Int32, value: Int8: n, out: (twice: { inputs: [n] }).value };
+        c: { n: Int32, value: Int8: n, out: twice[[n]] };
         c.build.visible: true;
     }
 }

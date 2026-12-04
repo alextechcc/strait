@@ -163,6 +163,9 @@ pub(crate) fn no_entry_rule(key: &graph_syntax::book::Pattern, value: &graph_syn
         keys_of_names: Default::default(),
         fold: Default::default(),
         key_reads_braces: false,
+        provided: Default::default(),
+            key_layout: Default::default(),
+            as_use: Default::default(),
     }))
 }
 
@@ -540,6 +543,9 @@ impl Ev {
                     keys_of_names: Default::default(),
                     fold: Default::default(),
                     key_reads_braces: r.key_reads_braces,
+                    provided: std::cell::Cell::new(r.provided.get()),
+                    key_layout: Default::default(),
+            as_use: Default::default(),
                 }))),
                 _ => {
                     return Err(Error::new(

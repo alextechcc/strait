@@ -257,7 +257,7 @@ fn library_has_no_helper_fields() {
         "\"a+b+c\"",
     );
     shows(
-        "v: (same: { a: [1, { x: 2 }], b: [1, { x: 2 }] }).value;",
+        "v: same[{ a: [1, { x: 2 }], b: [1, { x: 2 }] }];",
         "v",
         "true",
     );

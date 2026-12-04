@@ -28,16 +28,13 @@ OnFocus: { id, target: Str };
 OnKey:   { id, target: Str, key: Str };
 Ev:      OnClick | OnFocus | OnKey;  // three sets: OnClick and OnFocus do not merge
 
-word: {
-    e: Ev,
-    value: match e {
-        OnClick  => "click",
-        k: OnKey => f"key {k.key}",
-        _        => "other",
-    },
+word[e: Ev]: match e {
+    OnClick  => "click",
+    k: OnKey => f"key {k.key}",
+    _        => "other",
 };
 clicked: OnClick: { target: "panel" };  // { id: OnClick, target: "panel" }
-said:    (word: { e: clicked }).value;  // "click"
+said:    word[clicked];                 // "click"
 ```
 
 A value is given its id by being narrowed by the set, as `clicked` is; it does not write it.
@@ -58,9 +55,9 @@ is one struct's own id, a single value; `{ id: Id }` is any struct that has an i
 that works over every kind of event says so:
 
 ```graph
-kinds: { events: [{ id: Id }; _], value: [e.id for e in events] };
+kinds[events: [{ id: Id }; _]]: [e.id for e in events];
 // [OnClick, OnKey]
-seen: (kinds: { events: [clicked, OnKey: { target: "a", key: "x" }] }).value;
+seen: kinds[[clicked, OnKey: { target: "a", key: "x" }]];
 ```
 
 Written on a value rather than a definition, `{ id }` makes one particular value

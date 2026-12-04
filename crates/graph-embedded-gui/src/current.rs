@@ -59,7 +59,7 @@ mod layout {
         };
         readout_is_on_card:
             (opaque_cover: { clip: max_readout.bounds, shape: card_item }).covers and
-            ((intersection: { a: max_readout.bounds, b: caption_item.bounds }).value is None);
+            (intersection[{ a: max_readout.bounds, b: caption_item.bounds }] is None);
         readout_is_on_card.build.visible: true;
     }
 }

@@ -2982,13 +2982,6 @@ impl<'a> L<'a> {
                 if name == "text" && o.lits().any(|l| l == self.m.lit_template) {
                     return self.lib_value(self.m.lit_template, &o);
                 }
-                if name == "value" {
-                    for lit in o.lits() {
-                        if lit == self.m.lit_format || lit == self.m.lit_same {
-                            return self.lib_value(lit, &o);
-                        }
-                    }
-                }
                 if name == "states" && self.is_handler(&o) {
                     return Ok(V::States(o));
                 }
@@ -3187,6 +3180,13 @@ impl<'a> L<'a> {
         }
         // a member of a rule (`monitor[means]`): what the rule writes, with its key
         if let V::Obj(o) = &b {
+            // (`format[{ text, with }]` and `same[{ a, b }]`: Rust's `format!` and `==`, read
+            // from the key's fields)
+            if let V::Obj(k) = &i {
+                if let Some(lit) = o.lits().find(|l| *l == self.m.lit_format || *l == self.m.lit_same) {
+                    return self.lib_value(lit, k);
+                }
+            }
             if let Some(r) = self.rule_read(o, &i)? {
                 return Ok(r);
             }
@@ -3268,8 +3268,8 @@ impl<'a> L<'a> {
         self.eval(body, &env.locals(vec![(name, at.clone())])).map(Some)
     }
 
-    /// `(format: { … }).value`, a template's text and `(same: { … }).value`: Rust's `format!`
-    /// and `==`, which do exactly what the library's definitions say.
+    /// `format[{ … }]`, a template's text and `same[{ … }]` (`o` the key, or the template):
+    /// Rust's `format!` and `==`, which do exactly what the library's definitions say.
     fn lib_value(&self, lit: usize, o: &Rc<Obj<'a>>) -> R<V<'a>> {
         if lit == self.m.lit_same {
             let a = self.field(o, "a")?;

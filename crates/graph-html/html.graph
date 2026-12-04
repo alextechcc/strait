@@ -881,26 +881,26 @@ PatternAttributes: { fields[k: PatternName]: match k {
 /// know).
 ///
 /// ```
-/// (is_attribute: { element: "input", field: "placeholder" }).value
+/// is_attribute[{ element: "input", field: "placeholder" }]
 /// ```
-is_attribute: { element: Str, field: Str, value: match field {
+is_attribute[{ element, field }]: match field {
     PatternName                => true,
     known: in attribute_names => match html_attributes.fields[known] {
         { on: tags } => element is in tags,
         _            => true,
     },
     _                          => false,
-} };
+};
 
 /// `given`, the value of the attribute `field`, as it is written: an ARIA `Bool` is a text
 /// (`aria-hidden="true"`). (Attributes are typed by rules on the elements, `GlobalAttributes`,
 /// each element's, `AddedAttributes` and `PatternAttributes`: a value outside its set does not
 /// build where it is given.)
-attribute_checked: { field: Str, given: _, value: match field {
+attribute_checked[{ field, given }]: match field {
     AriaName                  => match given { yes: Bool => f"{yes}", _ => given },
     PatternName               => given,
     _                         => given,
-} };
+};
 
 /// The sets of the values of the attributes libraries add to `html_attributes`, by name: a
 /// library says each with a statement about a field of it (`added_attributes.hx_swap: HxSwap;`,
@@ -955,7 +955,7 @@ attribute_pair: { field: Str, given: _,
 };
 /// The attribute `field` holding `held`, checked and written.
 checked_pair: { field: Str, held: _,
-    checked: (attribute_checked: { field, given: held }).value,
+    checked: attribute_checked[{ field, given: held }],
     written: written_pair: { name: (attr_name: { field }).name, given: checked },
     pairs:   written.pairs,
     html:    written.html,
@@ -977,7 +977,7 @@ attributes_of: { el: {}, element: Str,
     own: [
         pair
         for [field, given] in el.fields
-        for pair in match [field == "events", (is_attribute: { element, field }).value] {
+        for pair in match [field == "events", is_attribute[{ element, field }]] {
             [true, _] => [["hears", true]],
             [_, true] => (attribute_pair: { field, given }).pairs,
             _         => [],
@@ -1000,7 +1000,7 @@ attrs_of: { el: {}, element: Str,
     own: [
         attr
         for [field, given] in el.fields
-        for attr in match [field == "events", (is_attribute: { element, field }).value] {
+        for attr in match [field == "events", is_attribute[{ element, field }]] {
             [true, _] => [Html: f" hears"],
             [_, true] => (attribute_pair: { field, given }).html,
             _         => [],
@@ -1149,7 +1149,7 @@ plain_element: { el: { element: Str },
     shown: [
         [match [name, given] { ["id", _: Id] => "address", _ => name }, given]
         for [name, given] in el.fields
-        for keep in match (shown_field: { element: el.element, name }).value { true => [name], false => [] }
+        for keep in match shown_field[{ element: el.element, name }] { true => [name], false => [] }
     ],
     node: {
         // (the fields shown, but those the node writes itself)
@@ -1174,13 +1174,13 @@ plain_element: { el: { element: Str },
 /// its attributes (`is_attribute`).
 ///
 /// ```
-/// (shown_field: { element: "li", name: "done" }).value
+/// shown_field[{ element: "li", name: "done" }]
 /// ```
-shown_field: { element: Str, name: Str, value: match name {
+shown_field[{ element, name }]: match name {
     in element_fields                    => true,
     "key" | "id" | "address" | "events" | "x_attrs" => true,
-    _                                    => (is_attribute: { element, field: name }).value,
-} };
+    _                                    => is_attribute[{ element, field: name }],
+};
 /// The fields `Element` is written with: its own and `Html`'s.
 element_fields: [k for [k, _] in Element.fields];
 /// Plain nodes (`plain_node`) of the list `nodes`, as `plain` (a name apart from `nodes`,
@@ -1193,17 +1193,17 @@ inside_of: { el: {}, nodes: (nodes_of: { content: [inside for ["inner", inside] 
 
 /// What an element is known by among its neighbours: its `key`, else its `id` (or, as a plain
 /// node keeps an identity, its `address`), else `None`.
-known_by: { node: _, value: match node {
+known_by[{ node }]: match node {
     { key: by_key }          => by_key,
     { id: by_id }            => by_id,
     { address: by_address }  => by_address,
     _                        => None,
-} };
+};
 
 /// The step that names `node` at `place` among its neighbours: by what it is known by,
 /// else by its place.
 step_to: { node: _, place: Nat, step: match node {
-    { element: Str } => match (known_by: { node }).value {
+    { element: Str } => match known_by[{ node }] {
         None  => { place },
         known => { key: known },
     },
@@ -1212,10 +1212,10 @@ step_to: { node: _, place: Nat, step: match node {
 
 /// Whether two nodes are the same element: of the same kind and known by the same thing
 /// (two with nothing to be known by are the same if they are of the same kind).
-same_element: { old: _, new: _, value: match [old, new] {
+same_element[{ old, new }]: match [old, new] {
     [was: { element: Str }, now: { element: Str }] => match was.element == now.element {
         false => false,
-        true  => match [(known_by: { node: old }).value, (known_by: { node: new }).value] {
+        true  => match [known_by[{ node: old }], known_by[{ node: new }]] {
             [None, None] => true,
             [None, _]    => false,
             [_, None]    => false,
@@ -1223,7 +1223,7 @@ same_element: { old: _, new: _, value: match [old, new] {
         },
     },
     _ => false,
-} };
+};
 
 /// The commands that take the node at `at` out: an element's `on_removed`, else
 /// `Removal`.
@@ -1279,11 +1279,11 @@ element_changes: { old: { element: Str }, new: { element: Str }, at: Path, paren
 /// (`[]`: the place the page is shown in), the first of them at place `start`. Each element
 /// known by a key that no node of `want` is, is taken out first; then `walk_children`.
 children_changes: { at: Path, cur: List, want: List, start: Nat,
-    gone: [one for one in cur for keep in match (wanted_nowhere: { node: one, want }).value {
+    gone: [one for one in cur for keep in match wanted_nowhere[{ node: one, want }] {
         true  => [one],
         false => [],
     }],
-    kept: [one for one in cur for keep in match (wanted_nowhere: { node: one, want }).value {
+    kept: [one for one in cur for keep in match wanted_nowhere[{ node: one, want }] {
         true  => [],
         false => [one],
     }],
@@ -1313,26 +1313,26 @@ walk_children: { at: Path, cur: List, want: List, start: Nat, changes: match [cu
 } };
 
 /// Whether `node` is an element known by a key that no node of `want` is.
-wanted_nowhere: { node: _, want: List, value: match (keyed: { node }).value {
-    true  => [one for one in want for keep in match (same_element: { old: node, new: one }).value {
+wanted_nowhere[{ node, want }]: match keyed[{ node }] {
+    true  => [one for one in want for keep in match same_element[{ old: node, new: one }] {
         true  => [one],
         false => [],
     }].len == 0,
     false => false,
-} };
+};
 
 /// Whether `node` is an element known by a key (or an `id`).
-keyed: { node: _, value: match node {
-    { element: Str } => match (known_by: { node }).value { None => false, _ => true },
+keyed[{ node }]: match node {
+    { element: Str } => match known_by[{ node }] { None => false, _ => true },
     _                     => false,
-} };
+};
 
 /// The element of `cur` that is the same as `node`, with its place, as `[[place, element]]`
 /// (`[]` when there is none): with a key, the first that is; with none, the first of `cur`
 /// if it is.
-found_in: { cur: List, node: _, found: match (known_by: { node }).value {
+found_in: { cur: List, node: _, found: match known_by[{ node }] {
     None => match cur {
-        [here, ..] => match (same_element: { old: here, new: node }).value {
+        [here, ..] => match same_element[{ old: here, new: node }] {
             true  => [[0, here]],
             false => [],
         },
@@ -1341,7 +1341,7 @@ found_in: { cur: List, node: _, found: match (known_by: { node }).value {
     _ => match [
         keep
         for [spot, one] in cur.enumerated
-        for keep in match (same_element: { old: one, new: node }).value { true => [[spot, one]], false => [] }
+        for keep in match same_element[{ old: one, new: node }] { true => [[spot, one]], false => [] }
     ] {
         [first_found, ..] => [first_found],
         _                  => [],
@@ -1352,12 +1352,12 @@ found_in: { cur: List, node: _, found: match (known_by: { node }).value {
 /// no key that write other HTML, `unmatched`; else the node there is kept, changed or put in
 /// (`in_place`).
 next_child: { at: Path, cur: List, wanted: _, later: List, start: Nat,
-    changes: match (keyed: { node: wanted }).value {
+    changes: match keyed[{ node: wanted }] {
         true  => (in_place: { at, cur, wanted, later, start }).changes,
         false => match cur {
-            [here, ..more] => match (keyed: { node: here }).value {
+            [here, ..more] => match keyed[{ node: here }] {
                 true  => (in_place: { at, cur, wanted, later, start }).changes,
-                false => match (same_html: { old: here, new: wanted }).value {
+                false => match same_html[{ old: here, new: wanted }] {
                     true  => (in_place: { at, cur, wanted, later, start }).changes,
                     false => (unmatched: { at, cur, more, wanted, later, start }).changes,
                 },
@@ -1382,8 +1382,8 @@ unmatched: { at: Path, cur: List, more: List, wanted: _, later: List, start: Nat
     wants:  (htmls: { nodes: [wanted, ..later] }).texts,
     put_before: match wants.len > there.len { true => wants[wants.len - there.len..] == there, false => false },
     take_out:   match there.len > wants.len { true => there[there.len - wants.len..] == wants, false => false },
-    here_later:   (text_among: { texts: wants, first: there }).value,
-    wanted_after: (text_among: { texts: there, first: wants }).value,
+    here_later:   text_among[{ among: wants, first: there }],
+    wanted_after: text_among[{ among: there, first: wants }],
     next_alike:   match [there, wants] {
         [[_, there_next, ..], [_, wanted_next, ..]] => there_next == wanted_next,
         _                                           => false,
@@ -1410,13 +1410,13 @@ unmatched: { at: Path, cur: List, more: List, wanted: _, later: List, start: Nat
 };
 
 /// Whether two nodes write the same HTML.
-same_html: { old: _, new: _, value: (node_html: { node: old }).html == (node_html: { node: new }).html };
+same_html[{ old, new }]: (node_html: { node: old }).html == (node_html: { node: new }).html;
 
 /// Whether the first of `first` is one of `texts` after its first.
-text_among: { texts: [Str; _], first: [Str; _], value: match [first, texts] {
+text_among[{ among, first }]: match [first, among] {
     [[one, ..], [_, ..after]] => [t for t in after for keep in match t == one { true => [t], false => [] }].len > 0,
     _                         => false,
-} };
+};
 
 /// The HTML each of the nodes `nodes` writes.
 htmls: { nodes: [Str | Shown; _],
@@ -1426,7 +1426,7 @@ htmls: { nodes: [Str | Shown; _],
 /// attributes (its `values`) and the nodes inside it (its `inner`, each written so), a text
 /// escaped, finished HTML as it is.
 node_html: { node: _, html: Str: match node {
-    el: { element: Str, template: Str, values: List, inner: List } => (format: {
+    el: { element: Str, template: Str, values: List, inner: List } => format[{
         text: el.template,
         with: match el.values {
             [tag: Str, attrs: List, _, closing: Str] => [
@@ -1438,7 +1438,7 @@ node_html: { node: _, html: Str: match node {
             [tag: Str, attrs: List] => [tag, (html_part: { part: attrs }).html],
             _ => never,
         },
-    }).value,
+    }],
     other => (html_part: { part: other }).html,
 } };
 
@@ -1490,7 +1490,7 @@ in_place: { at: Path, cur: List, wanted: _, later: List, start: Nat,
 put_in: { at: Path, cur: List, wanted: _, later: List, start: Nat,
     put:     Insertion: { at: [..^at, { place: start }], html: wanted },
     changes: match [cur, cur.len > later.len] {
-        [[here, ..more], true] => match (keyed: { node: here }).value {
+        [[here, ..more], true] => match keyed[{ node: here }] {
             false => [
                 ..(removal: { node: here, at: [..^at, { place: start }] }).changes,
                 put,
@@ -1568,17 +1568,17 @@ node_parts: {
         words: Str => [Changed: { watched: words, at: ^at, part: "text" }],
         el: { element: Str } => [
             ..[
-                Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }
+                Changed: { watched: attribute_value[{ field, given }], at: ^at, part: "attribute", field: ^field }
                 for [field, given] in el.fields
                 // (a field holding an identity, a handler's `id`, is no attribute: nothing is
                 // written of it, so nothing is watched)
-                for keep in match (is_attribute: { element: el.element, field }).value {
+                for keep in match is_attribute[{ element: el.element, field }] {
                     true  => match given { _: Id => [], _ => [field] },
                     false => [],
                 },
             ],
             ..[
-                Changed: { watched: (attribute_value: { field, given }).value, at: ^at, part: "attribute", field: ^field }
+                Changed: { watched: attribute_value[{ field, given }], at: ^at, part: "attribute", field: ^field }
                 for attrs_given: {} in [held for ["x_attrs", held] in el.fields]
                 for [field, given] in attrs_given
             ],
@@ -1589,10 +1589,10 @@ node_parts: {
 };
 
 /// Whether an element holds texts only (or nothing): a line of a list.
-texts_only: { node: _, value: match node {
+texts_only[{ node }]: match node {
     el: { element: Str } => [one for one in (inside_of: { el }).nodes for keep in match one { _: Str => [], _ => [one] }].len == 0,
     _ => false,
-} };
+};
 
 /// What is inside an element as its parts are found: its nodes (`inside_of`), except that a
 /// keyed list (`KeyedRows`) is one member, not its rows.
@@ -1617,11 +1617,11 @@ members_of: { content: _, members: match content {
 inside_parts: {
     at:      Path,
     members: List,
-    by_keys: [one for one in members for keep in match (keyed: { node: one }).value {
+    by_keys: [one for one in members for keep in match keyed[{ node: one }] {
         true  => [],
         false => [one],
     }].len == 0,
-    rows:    [kind for one in members for kind in match [one, (keyed: { node: one }).value] {
+    rows:    [kind for one in members for kind in match [one, keyed[{ node: one }]] {
         [el: { element: Str }, false] => [el.element],
         _                             => [],
     }],
@@ -1630,7 +1630,7 @@ inside_parts: {
         _                     => false,
     },
     by_rows: match rows.len == members.len and alike {
-        true  => [one for one in members for keep in match (texts_only: { node: one }).value { true => [], false => [one] }].len == 0,
+        true  => [one for one in members for keep in match texts_only[{ node: one }] { true => [], false => [one] }].len == 0,
         false => false,
     },
     parts:   match [members, by_keys, by_rows] {
@@ -1785,10 +1785,10 @@ text_changes: { at: Path, old: Str | None, new: Str, changes: match old {
 /// ```
 attribute_change: { at: Path, field: Str, old: _, new: _,
     name: (attr_name: { field }).name,
-    written: (attribute_value: { field, given: new }).value,
+    written: attribute_value[{ field, given: new }],
     changes: match old {
         None => [],
-        was  => match (attribute_value: { field, given: was }).value == written {
+        was  => match attribute_value[{ field, given: was }] == written {
             true  => [],
             false => [AttributeChange: { at, name, value: written }],
         },
@@ -1809,11 +1809,12 @@ inside_changes: { at: Path, old: List | None, new: List, changes: match old {
 
 /// What HTML writes of the field `field` holding `given`: a text, `true` (written alone)
 /// or `false` (not written), as `attributes_of` writes it.
-attribute_value: { field: Str, given: _,
+attribute_value[{ field, given }]: match ({
     // (an ARIA `Bool` is a text, as `attribute_checked` writes it)
-    held:  match field { AriaName => match given { yes: Bool => f"{yes}", _ => given }, _ => given },
+    held: match field { AriaName => match given { yes: Bool => f"{yes}", _ => given }, _ => given },
     pairs: match given { _: Id => [], _ => (written_pair: { name: field, given: held }).pairs },
-    value: match pairs { [] => false, [[_, written], ..] => written },
+}) {
+    { pairs } => match pairs { [] => false, [[_, written], ..] => written },
 };
 
 /// What `keyed_changes` reads of an `OrderedMap`: its keys, and its values by key.
@@ -2010,7 +2011,7 @@ Alert: Div: {
 /// ```
 /// c: { ..Card, heading: "Hi", content: [P: { inner: "inside" }] };
 /// out: c.html;
-/// (contains: { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value
+/// out.contains["<h2 class=\"card-title\">Hi</h2><p>inside</p>"]
 /// ```
 Card: Div: {
     heading: "", content: [], actions: [], scale: "md", look: "default", more_classes: [],

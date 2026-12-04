@@ -44,20 +44,17 @@ xs:    [3, 1, 2];
 sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];
 total: sums[xs.len]
 
-//! ## A struct that uses itself
+//! ## A rule that reads itself
 //!
-//! A struct may combine with itself, for a smaller `n` each time. Where what is repeated is
+//! A rule may read its own members, at a smaller `n` each time. Where what is repeated is
 //! not a walk along a list (a tree, a search), this is the way.
 
 /// `n` factorial: 1 × 2 × … × n.
-fact: {
-    n:     Nat,
-    value: Int: match n { 0 | 1 => 1, m: > 1 => m * (fact: { n: m - 1 }).value },
-};
+fact[n: Nat]: Int: match n { 0 | 1 => 1, m: > 1 => m * fact[m - 1] };
 
-f5: (fact: { n: 5 }).value;
+f5: fact[5];
 f5: 120
 
 //! ```
-//! (fact: { n: 10 }).value
+//! fact[10]
 //! ```

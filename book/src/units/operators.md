@@ -104,24 +104,17 @@ operators.neg[one: { right: Quantity }]: Quantity: {
     amount: -one.right.amount,
 };
 
-convert: {
-    from: Quantity,
-    to:   Unit,
-    value: Quantity: {
-        ..from,
-        unit:   to,
-        dims:   from.dims,  // and so also to.dims: the two must agree
-        amount: (from.amount * from.unit.scale + from.unit.offset - to.offset) / to.scale,
-    },
+convert[{ from: Quantity, to: Unit }]: Quantity: {
+    ..from,
+    unit:   to,
+    dims:   from.dims,  // and so also to.dims: the two must agree
+    amount: (from.amount * from.unit.scale + from.unit.offset - to.offset) / to.scale,
 };
 
-close: {
-    a:      Quantity,
-    b:      Quantity,
-    within: Quantity,
-    gap:    a - b,
-    value:  gap.amount.abs <= (convert: { from: within, to: gap.unit }).value.amount,
-};
+close[{ a: Quantity, b: Quantity, within: Quantity }]: match a - b { gap => gap.amount.abs <= convert[{
+    from: within,
+    to:   gap.unit,
+}].amount };
 ```
 
 How each part works:
@@ -139,7 +132,7 @@ How each part works:
   quantity.
 - **A number** on either side of `*`, or on the right of `/`, only scales the amount. A
   number over a quantity, `1 / trip`, has the opposite powers: per kilometre.
-- **`convert`** gives the same quantity in another unit. Its result says `dims` twice,
+- **`convert`** is a rule: its member at `{ from, to }` is the same quantity in another unit. It says `dims` twice,
   once from `from` and once, through `Quantity`, from the new unit, so the two must have
   the same dimensions.
 - **A minus sign** before a quantity reads `operators.neg` at `{ right: q }`: the same quantity

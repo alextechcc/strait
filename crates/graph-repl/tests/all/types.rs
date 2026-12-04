@@ -12,18 +12,18 @@ fn parser() -> Repl {
 #[test]
 fn type_inspection_shows_inferred_alternatives_without_inputs() {
     let mut r = parser();
-    let result = r.line(":type parse_port.value");
+    let result = r.line(":type parse_port[Str]");
     for expected in ["empty", "not_integer", "out_of_range", "UInt16"] {
         assert!(result.contains(expected), "{result}");
     }
     assert!(!result.contains("timeout") && !result.contains("denied"), "{result}");
-    let errors = r.line(":type (parse_port.value: Error)");
+    let errors = r.line(":type (parse_port[Str]: Error)");
     assert!(!errors.contains("UInt16"), "{errors}");
     assert!(errors.contains("out_of_range"), "{errors}");
     for payload in ["expected:", "text: Str", "number: Int64", "minimum: 0", "maximum: 65535"] {
         assert!(errors.contains(payload), "{errors}");
     }
-    assert_eq!(r.line(":type (parse_port: { text: \"8080\" }).value"), "8080");
+    assert_eq!(r.line(":type parse_port[\"8080\"]"), "8080");
 }
 
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.
@@ -34,10 +34,10 @@ mod slow {
     #[ignore = "slow: the full tier"]
     fn type_assertions_check_both_directions_and_do_not_narrow() {
         let mut r = parser();
-        let before = r.line(":type parse_port.value");
+        let before = r.line(":type parse_port[Str]");
         let typed = r.typed().to_vec();
         // Alternative order and named numeric sets do not change the inferred set.
-        let exact = r.line(":assert-type parse_port.value = ExpectedErrors | UInt16");
+        let exact = r.line(":assert-type parse_port[Str] = ExpectedErrors | UInt16");
         assert!(exact.starts_with("ok:"), "{exact}");
         for expected in [
             "UInt16 | (Error: { kind: \"empty\" | \"not_integer\" })",
@@ -45,10 +45,10 @@ mod slow {
             "UInt16 | { kind: \"different\" }",
             "UInt16 | { kind: Str }",
         ] {
-            let answer = r.line(&format!(":assert-type parse_port.value = {expected}"));
+            let answer = r.line(&format!(":assert-type parse_port[Str] = {expected}"));
             assert!(answer.starts_with("error E-TYPE-ASSERT:"), "{answer}");
         }
-        assert_eq!(r.line(":type parse_port.value"), before);
+        assert_eq!(r.line(":type parse_port[Str]"), before);
         assert_eq!(r.typed(), typed);
     }
 
@@ -56,7 +56,7 @@ mod slow {
     #[ignore = "slow: the full tier"]
     fn type_assertions_check_payload_fields_and_bounds() {
         let mut r = parser();
-        let exact = r.line(":assert-type (parse_port.value: Error) = ExpectedErrors");
+        let exact = r.line(":assert-type (parse_port[Str]: Error) = ExpectedErrors");
         assert!(exact.starts_with("ok:"), "{exact}");
         let others = "ExpectedErrors: { kind: \"empty\" | \"not_integer\" }";
         for wrong in [
@@ -64,7 +64,7 @@ mod slow {
             "{ kind: \"out_of_range\", number: Int64, minimum: 0, maximum: 65534 }",
             "{ kind: \"out_of_range\", number: Int64, maximum: 65535 }",
         ] {
-            let answer = r.line(&format!(":assert-type (parse_port.value: Error) = ({others}) | ({wrong})"));
+            let answer = r.line(&format!(":assert-type (parse_port[Str]: Error) = ({others}) | ({wrong})"));
             assert!(answer.starts_with("error E-TYPE-ASSERT:"), "{answer}");
         }
     }
@@ -74,7 +74,7 @@ mod slow {
 fn type_commands_report_bad_requests() {
     let mut r = parser();
     assert!(r.line(":type unknown.value").starts_with("error E-NAME"));
-    assert!(r.line(":assert-type parse_port.value").starts_with("error E-TYPE-ASSERT"));
+    assert!(r.line(":assert-type parse_port[Str]").starts_with("error E-TYPE-ASSERT"));
     assert!(r.line(":type").contains(":type expression"));
 }
 

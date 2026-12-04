@@ -33,7 +33,7 @@ pub fn library_outline() -> Result<String, Error> {
 /// file that includes it sees of it.
 pub fn file_outline(path: &str, text: &str) -> Result<String, Error> {
     let (statements, _) = statements_data(text, path).map_err(|e| Error::new("E-SYNTAX", proc_macro2::Span::call_site(), e))?;
-    let src = format!("o_: (tool_outline: {{ path: {path:?}, statements: {statements}, around: [] }}).value;\n");
+    let src = format!("o_: tool_outline[{{ path: {path:?}, statements: {statements}, around: [] }}];\n");
     let p = crate::Source::text(&src).evaluate()?;
     let shown = p.show("o_")?;
     // (an id is shown by its name, which reads back as another id: the forms' own ids are

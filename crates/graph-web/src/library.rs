@@ -108,7 +108,7 @@ pub const ENTRIES: &[Entry] = &[
     // structs and comparing
     e("structs", "S: { … }", "a struct, fields", "a struct with more known", "Narrowing a struct gives it values: running is giving more.", "({ w: Int32, h: Int32, area: w * h }: { w: 3, h: 4 }).area"),
     e("structs", "s.fields", "a struct", "its fields as entries", "Walked as [name, value] pairs, beyond what every struct has (no self); `s.fields[k] or d` reads one by a name worked out.", "[[k, v] for [k, v] in { a: 1, b: 2 }.fields]"),
-    e("structs", "same", "a, b", "value", "Whether two values are the same, data field by data field.", "(same: { a: { x: 1 }, b: { x: 1 } }).value"),
+    e("structs", "same", "a, b", "value", "Whether two values are the same, data field by data field.", "same[{ a: { x: 1 }, b: { x: 1 } }]"),
     e("structs", "Equatable", "a set to narrow by", "values == answers", "Everything operators.eq has a rule for: numbers, texts, Bools, ids, lists, floats, and a struct a rule is about.", "\"a\" is Equatable"),
     e("structs", "equal_by_fields", "a pair, { left, right }", "true or false", "== that compares two structs' data fields one by one, for a rule: `operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];`.", "equal_by_fields[{ left: { x: 1 }, right: { x: 1 } }]"),
     e("structs", "ordered_by_fields", "a pair, { left, right }", "Less, Same, Greater, Unordered", "The order of two structs by their data fields one by one, for a rule of operators.cmp.", "ordered_by_fields[{ left: { x: 1 }, right: { x: 2 } }]"),
@@ -116,7 +116,7 @@ pub const ENTRIES: &[Entry] = &[
     e("structs", "order[{ a, b }]", "a pair, { a, b }", "Less, Same, Greater or Unordered", "Which of two values comes first.", "order[{ a: 1, b: 2 }]"),
     e("structs", "match", "a value, arms", "the arm's value", "The arm whose pattern the value is in; the arms cover everything it can be.", "match 5 { 0 => \"none\", n: > 3 => \"many\", _ => \"few\" }"),
     // templates
-    e("templates", "format", "text, with", "value", "Rust's format!: `{}` reads display, `{:?}` reads repr.", "(format: { text: \"{} of {:?}\", with: [2, \"three\"] }).value"),
+    e("templates", "format", "text, with", "value", "Rust's format!: `{}` reads display, `{:?}` reads repr.", "format[{ text: \"{} of {:?}\", with: [2, \"three\"] }]"),
     e("templates", "Template", "template, values", "text", "A text with holes: what `f\"…\"` is. A `Str`, the text its parts write (`text`), with its parts kept, `template` and `values`.", "f\"{2 * 3} + {1 + 1}\".template"),
     e("templates", "Html", "template, values", "html, display", "HTML with holes (`Html: f\"…\"`), markup and no `Str`: the notebook shows it as a page; each text in a hole is escaped, and an Html in a hole is put in as it is.", "(Html: f\"<b>{1 + 1}</b> world\").html"),
     e("templates", "repr, display", "any value", "a text", "How `{:?}` and `{}` write a value; a struct may give its own.", "[1, \"x\"].repr"),

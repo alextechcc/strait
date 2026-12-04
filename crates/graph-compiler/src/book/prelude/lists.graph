@@ -229,9 +229,9 @@ List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..],
         /// The list written as the language writes it.
         repr: match len {
             0 => "[]",
-            _ => (format: { text: "[{}]", with: [
+            _ => format[{ text: "[{}]", with: [
                     (join: { parts: [m.repr for m in [first, ..rest]], by: ", " }).text,
-                 ] }).value,
+                 ] }],
         },
       };
 /// A list that is not empty: its `first` is a member, and it has a `min` and a `max`.

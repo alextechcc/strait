@@ -256,10 +256,11 @@ $ cargo graph repl examples/tour/03_structs.notebook
 4
 ```
 
-**This is how everything is worked out in the language.** There is nothing else to learn for
-it: write a struct with a computed field, give it the other fields with `:`, and read the
-computed one. `Room` works out areas. Later steps have structs that work out a factorial, a
-sum of two vectors, a speed. They are all used this same way.
+**This is how a value is worked out from others.** Write a struct with a computed field,
+give it the other fields with `:`, and read the computed one: `Room` works out areas. A
+computation you read at its inputs, without making a value of it, is a **rule** (step 6):
+`half[n: Int]: …` says what its member is at every `n`, and `half[10]` reads one, with the same
+brackets as a list's member. Later steps have rules for a factorial and a sum of two vectors.
 
 (The REPL shows fields in alphabetical order. They have no order of their own.)
 
@@ -552,24 +553,25 @@ An arm can name the value it fits. In the arm, the new name is known to be in th
 This is how something wide becomes something narrower:
 
 ```
-clamp: { n: Int32,
-    value: Int8: match n {
-        m: Int8 => m,
-        > 127    => 127,
-        _        => -128,
-    },
+clamp[n: Int32]: Int8: match n {
+    m: Int8 => m,
+    > 127    => 127,
+    _        => -128,
 };
 ```
 
+`clamp` is a rule: `clamp[n: Int32]` says what its member is at every `Int32` `n`, and
+`clamp[5]` reads the member at 5, as `xs[0]` reads a list's.
+
 ```
 $ cargo graph repl examples/tour/06_match.notebook
-> (clamp: { n: 5 }).value
+> clamp[5]
 5
-> (clamp: { n: 300 }).value
+> clamp[300]
 127
 ```
 
-`m` is `n`, known to be an `Int8`, so `value` can be said to be an `Int8`.
+`m` is `n`, known to be an `Int8`, so every member can be said to be an `Int8`.
 
 There is no special way to fail. Something that can go wrong gives a value that says so, and
 whoever uses it matches on it. Such a value is usually an id: `Odd: id;` makes a value that
@@ -577,19 +579,17 @@ is unique to where it is written, equal only to itself.
 
 ```
 Odd: id;
-half: { n: Int,
-    value: match n % 2 {
-        0 => n / 2,
-        _ => Odd,
-    },
+half[n: Int]: match n % 2 {
+    0 => n / 2,
+    _ => Odd,
 };
 ```
 
 ```
 $ cargo graph repl examples/tour/06_match.notebook
-> (half: { n: 10 }).value
+> half[10]
 5
-> (half: { n: 7 }).value
+> half[7]
 Odd
 ```
 
@@ -649,28 +649,26 @@ $ cargo graph repl examples/tour/07_self.notebook
 6
 ```
 
-And a struct may combine with itself, with a smaller `n` each time:
+And a rule may read its own members, at a smaller `n` each time:
 
 ```
-fact: { n: Nat,
-    value: Int: match n {
-        0 | 1   => 1,
-        m: > 1 => m * (fact: { n: m - 1 }).value,
-    },
+fact[n: Nat]: Int: match n {
+    0 | 1   => 1,
+    m: > 1 => m * fact[m - 1],
 };
 ```
 
 ```
 $ cargo graph repl examples/tour/07_self.notebook
-> (fact: { n: 5 }).value
+> fact[5]
 120
-> (fact: { n: 10 }).value
+> fact[10]
 3628800
 ```
 
-`(fact: { n: m - 1 }).value` is step 3 again: `fact` given an `n`, and its `value` read.
-Prefer the list where what you repeat is a walk along a list; use the struct for a tree or a
-search.
+`fact[m - 1]` is step 6's read again: the member at `m - 1`. A rule that reads itself says the
+set of its members (`Int` here). Prefer the list where what you repeat is a walk along a list;
+use the rule for a tree or a search.
 
 ### 8. Operators are tables
 
@@ -1020,7 +1018,7 @@ Try it:
 $ cargo graph repl crates/graph/examples/units/units.graph
 > ((Kilometres: { amount: 3 }) + (Metres: { amount: 500 })).amount
 3.5
-> (convert: { from: DegreesC: { amount: 20 }, to: kelvin }).value.amount
+> convert[{ from: DegreesC: { amount: 20 }, to: kelvin }].amount
 293.15
 ```
 
@@ -1272,15 +1270,15 @@ report: {
     orders: [Order; _],
     rates:  Rates,
     style:  Style,
-    totals: (summarize: { inputs: [orders, rates] }).value,
-    table:  (render_table: { inputs: [totals, style] }).value,
+    totals: summarize[[orders, rates]],
+    table:  render_table[[totals, style]],
     …
 };
 report.build.visible: true;
 ```
 
-`extern` names something written in Rust. In the language a Rust `fn` is one more struct with
-a computed field: give it `inputs`, the list of what it takes, and read `value`. Exported,
+`extern` names something written in Rust. In the language a Rust `fn` is a rule read at the
+list of what it takes: `summarize[[orders, rates]]` is its answer. Exported,
 `report` runs `summarize` only when the orders or the rates changed, and `render_table` only
 when the totals or the style did. `cargo graph expand examples/report.graph` prints the Rust
 type `Report` that does so.

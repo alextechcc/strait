@@ -45,9 +45,9 @@ whole: trip + walk
 //!
 //! ## Converting
 //!
-//! `convert` is a struct of the library: give it `from` and `to`, and read `value`.
+//! `convert` is a rule of the library: read it at `from` and `to`.
 
-in_metres: (convert: { from: trip, to: metre }).value.amount;
+in_metres: convert[{ from: trip, to: metre }].amount;
 in_metres: 12500
 
 //! ## What does not add

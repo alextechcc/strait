@@ -10,122 +10,121 @@
 // ------------------------------------------------------------------ places
 
 /// A place of a file as the protocol writes a range: lines and chars counted from 0.
-lsp_range: { p: SyntaxPlace, value: {
+lsp_range[{ p }]: {
     start: { line: p.lo.line - 1, character: p.lo.col - 1 },
     end:   { line: p.hi.line - 1, character: p.hi.col - 1 },
-} };
+};
 
 /// Where a place is: its file (the document's own uri, or a library file's under `root`, the
 /// folder the host wrote the library's files to) and its range.
-lsp_location: { q: ToolPlace, file: ToolFile, root: Str, value: {
+lsp_location[{ q, file, root }]: {
     uri: match q.path == file.path { true => q.path, false => f"{root}{q.path}" },
-    range: (lsp_range: { p: q.place }).value,
-} };
+    range: lsp_range[{ p: q.place }],
+};
 
 /// Whether the place `p` and the range from `lo` to `hi` (positions in the file) meet.
-lsp_meets: { p: SyntaxPlace, lo: SyntaxPos, hi: SyntaxPos, value: Bool:
-    (lsp_before: { a: p.lo, b: hi }).value and (lsp_before: { a: lo, b: p.hi }).value };
+lsp_meets[{ p, lo, hi }]: Bool: lsp_before[{ a: p.lo, b: hi }] and lsp_before[{ a: lo, b: p.hi }];
 /// Whether the position `a` is not after `b`.
-lsp_before: { a: SyntaxPos, b: SyntaxPos, value: Bool: a.line < b.line or (a.line == b.line and a.col <= b.col) };
+lsp_before[{ a, b }]: Bool: a.line < b.line or (a.line == b.line and a.col <= b.col);
 
 // ------------------------------------------------------------------ diagnostics
 
 /// What the protocol calls an error and a warning.
-lsp_severity: { s: SyntaxError | SyntaxWarning, value: Nat: match s { SyntaxError => 1, SyntaxWarning => 2 } };
+lsp_severity[{ s }]: Nat: match s { SyntaxError => 1, SyntaxWarning => 2 };
 
 /// A diagnostic as the protocol writes one: its help after its message.
-lsp_diagnostic: { d: SyntaxDiagnostic, value: {
-    range:    (lsp_range: { p: d.place }).value,
-    severity: (lsp_severity: { s: d.severity }).value,
+lsp_diagnostic[{ d }]: {
+    range:    lsp_range[{ p: d.place }],
+    severity: lsp_severity[{ s: d.severity }],
     code:     d.code,
     source:   "strait",
     message:  match d.help { h: Str => f"{d.message}\n= help: {h}", _ => d.message },
-} };
+};
 
 /// What is wrong in a file: what the parser says (`errors`), what the text alone says
 /// (`tool_diagnostics`) and what the check of each definition says (`tool_checks`), each place
 /// and code once (the first said: the text's, which has the edits that fix it).
-lsp_told: { file: ToolFile, errors: [SyntaxDiagnostic; _],
+lsp_told[{ file, errors }]: List: match ({
     all: List: [..errors,
                 ..file.diagnostics,
-                ..[e for c in (tool_checks: { file }).value for e in c.check.errors]],
-    value: List: (lsp_once: { ds: all, done: [] }).value,
+                ..[e for c in tool_checks[{ file }] for e in c.check.errors]],
+}) {
+    { all } => lsp_once[{ ds: all, done: [] }],
 };
 /// The diagnostics `ds`, each code and place once.
-lsp_once: { ds: List, done: List, value: List: match ds {
+lsp_once[{ ds, done }]: List: match ds {
     [] => done,
-    [d, ..more] => match [x for x in done for y in (lsp_same_told: { a: x, b: d }).value] {
-        [] => (lsp_once: { ds: more, done: [..^done, d] }).value,
-        _  => (lsp_once: { ds: more, done }).value,
+    [d, ..more] => match [x for x in done for y in lsp_same_told[{ a: x, b: d }]] {
+        [] => lsp_once[{ ds: more, done: [..^done, d] }],
+        _  => lsp_once[{ ds: more, done }],
     },
-} };
-lsp_same_told: { a: SyntaxDiagnostic, b: SyntaxDiagnostic, value: List:
-    match a.code == b.code and a.place.lo.line == b.place.lo.line and a.place.lo.col == b.place.lo.col {
+};
+lsp_same_told[{ a, b }]: List: match a.code == b.code and a.place.lo.line == b.place.lo.line and a.place.lo.col == b.place.lo.col {
         true  => [a],
         false => [],
-    } };
+    };
 
 /// The diagnostics of a file, as `textDocument/publishDiagnostics` gives them.
-lsp_diagnostics: { file: ToolFile, errors: [SyntaxDiagnostic; _],
-    value: [(lsp_diagnostic: { d }).value for d in (lsp_told: { file, errors }).value] };
+lsp_diagnostics[{ file, errors }]: [lsp_diagnostic[{ d }] for d in lsp_told[{ file, errors }]];
 
 /// The edits that fix what is wrong at the range from `lo` to `hi` (`textDocument/codeAction`):
 /// a quick fix for each `SyntaxFix` of a diagnostic there.
-lsp_actions: { file: ToolFile, text: Str, errors: [SyntaxDiagnostic; _], lo: SyntaxPos, hi: SyntaxPos,
-    value: [(lsp_action: { file, text, d, f }).value
-            for d in (lsp_told: { file, errors }).value for h in (lsp_if_meets: { d, lo, hi }).value for f in d.fixes] };
-lsp_if_meets: { d: SyntaxDiagnostic, lo: SyntaxPos, hi: SyntaxPos, value: List: match (lsp_meets: { p: d.place, lo, hi }).value {
+lsp_actions[{ file, text, errors, lo, hi }]: [lsp_action[{ file, text, d, f }]
+            for d in lsp_told[{ file, errors }] for h in lsp_if_meets[{ d, lo, hi }] for f in d.fixes];
+lsp_if_meets[{ d, lo, hi }]: List: match lsp_meets[{ p: d.place, lo, hi }] {
     true  => [d],
     false => [],
-} };
+};
 /// One fix as a code action: the edit of the document, titled by what it writes.
-lsp_action: { file: ToolFile, text: Str, d: SyntaxDiagnostic, f: SyntaxFix,
+lsp_action[{ file, text, d, f }]: match ({
     hi: SyntaxPos: match [f.insert, f.remove_comma] {
         [true, _]      => f.place.lo,
-        [false, true]  => (lsp_past_comma: { text, at: f.place.hi }).value,
+        [false, true]  => lsp_past_comma[{ text, at: f.place.hi }],
         _              => f.place.hi,
     },
-    change: { range: (lsp_range: { p: { lo: f.place.lo, hi } }).value, newText: f.text },
-    value: {
+    change: { range: lsp_range[{ p: { lo: f.place.lo, hi } }], newText: f.text },
+}) {
+    { change } => {
         title: match [f.insert, f.text] {
             [_, ""]    => "remove this",
             [true, t]  => f"write `{t}` here",
             [_, t]     => f"write `{t}`",
         },
         kind: "quickfix",
-        diagnostics: [(lsp_diagnostic: { d }).value],
+        diagnostics: [lsp_diagnostic[{ d }]],
         edit: { changes[u for [u, es] in [[file.path, [change]]]]: es },
     },
 };
 /// The position past the `,` after `at` (spaces between), `at` when no `,` follows on its line.
-lsp_past_comma: { text: Str, at: SyntaxPos,
+lsp_past_comma[{ text, at }]: SyntaxPos: match ({
     rest: List: (split: { text, by: "\n" }).parts[at.line - 1].chars[at.col - 1..],
-    spaces: Nat: (lsp_spaces: { cs: rest, k: 0 }).value,
-    value: SyntaxPos: match rest[spaces..] {
+    spaces: Nat: lsp_spaces[{ cs: rest, k: 0 }],
+}) {
+    { rest, spaces } => match rest[spaces..] {
         [",", ..] => { line: at.line, col: at.col + spaces + 1 },
         _         => at,
     },
 };
-lsp_spaces: { cs: List, k: Nat, value: Nat: match cs {
-    [" ", ..more] => (lsp_spaces: { cs: more, k: ^k + 1 }).value,
+lsp_spaces[{ cs, k }]: Nat: match cs {
+    [" ", ..more] => lsp_spaces[{ cs: more, k: ^k + 1 }],
     _             => k,
-} };
+};
 
 // ------------------------------------------------------------------ hover
 
 /// What kind of name a definition is, in words.
-lsp_kind_words: { d: ToolDef, value: Str: match d.kind {
+lsp_kind_words[{ d }]: Str: match d.kind {
     ToolTopName     => "a name of the file",
     ToolFieldName   => "a field",
     ToolPatternName => "a name a pattern makes",
     ToolLanguageSet => "a set of the language",
-} };
+};
 
 /// The hover card as Markdown: the definition as written, what the name is (and the sets it
 /// narrows), every field of its value as a flat list, then its doc comment.
-lsp_card_text: { c: ToolCard,
+lsp_card_text[{ c }]: Str: match ({
     head: Str: match c.definition { t: Str => f"```strait\n{c.name}: {t}\n```", _ => f"```strait\n{c.name}\n```" },
-    kind: Str: (lsp_kind_words: { d: c.def }).value,
+    kind: Str: lsp_kind_words[{ d: c.def }],
     sets: Str: (join: { parts: [f"`{s}`" for s in c.sets], by: ", " }).text,
     what: Str: match [c.tests, c.sets] {
         [false, []] => kind,
@@ -134,13 +133,14 @@ lsp_card_text: { c: ToolCard,
     },
     // every field of its value, flat, each with what the step that narrows it most says
     // and that step's name (`lsp_fields`)
-    rows: List: [match r[1] { t: Str => f"{r[0]}: {t}  // {r[2]}", _ => f"{r[0]}  // {r[2]}" } for r in (lsp_fields: { c }).value],
+    rows: List: [match r[1] { t: Str => f"{r[0]}: {t}  // {r[2]}", _ => f"{r[0]}  // {r[2]}" } for r in lsp_fields[{ c }]],
     listed: Str: (join: { parts: rows, by: "\n" }).text,
     field_lines: Str: match rows {
         [] => "",
         _  => f"\n\n```strait\n{listed}\n```",
     },
-    value: Str: match c.doc {
+}) {
+    { head, what, field_lines } => match c.doc {
         t: Str => f"{head}\n\n*{what}*{field_lines}\n\n---\n\n{t}",
         _      => f"{head}\n\n*{what}*{field_lines}",
     },
@@ -148,74 +148,75 @@ lsp_card_text: { c: ToolCard,
 
 /// The fields of the card's value, each once, as `[name, said, step]`: from the step that
 /// narrows its value most (the steps are the most general first), in the order written.
-lsp_fields: { c: ToolCard,
+lsp_fields[{ c }]: List: match ({
     all: List: [[x.name, x.said, st.name] for st in c.steps.reversed for x in st.said],
-    value: List: (lsp_each_once: { xs: all, seen: [] }).value,
+}) {
+    { all } => lsp_each_once[{ xs: all, seen: [] }],
 };
-lsp_each_once: { xs: List, seen: List, value: List: match xs {
+lsp_each_once[{ xs, seen }]: List: match xs {
     [] => [],
     [x, ..more] => match x[0] is in seen {
-        true  => (lsp_each_once: { xs: more, seen }).value,
-        false => [x, ..(lsp_each_once: { xs: more, seen: [..^seen, x[0]] }).value],
+        true  => lsp_each_once[{ xs: more, seen }],
+        false => [x, ..lsp_each_once[{ xs: more, seen: [..^seen, x[0]] }]],
     },
-} };
+};
 
 /// `textDocument/hover`: the card of the name at `at`, `None` where no name is.
-lsp_hover: { file: ToolFile, text: Str, at: SyntaxPos, value: match (tool_hover: { file, text, at }).value {
-    c: ToolCard => { contents: { kind: "markdown", value: (lsp_card_text: { c }).value } },
+lsp_hover[{ file, text, at }]: match tool_hover[{ file, text, at }] {
+    c: ToolCard => { contents: { kind: "markdown", value: lsp_card_text[{ c }] } },
     _ => None,
-} };
+};
 
 // ------------------------------------------------------------------ definition and references
 
 /// `textDocument/definition`: each place that writes the name at `at`.
-lsp_definition: { file: ToolFile, at: SyntaxPos, root: Str, value: match (tool_definition: { file, at }).value {
-    d: ToolDef => [(lsp_location: { q, file, root }).value for q in d.places],
+lsp_definition[{ file, at, root }]: match tool_definition[{ file, at }] {
+    d: ToolDef => [lsp_location[{ q, file, root }] for q in d.places],
     _ => [],
-} };
+};
 
 /// `textDocument/references`: each place of the file that reads the name at `at`, and those
 /// that write it when `declarations`.
-lsp_references: { file: ToolFile, at: SyntaxPos, declarations: Bool, root: Str, value: match (tool_definition: { file, at }).value {
-    d: ToolDef => (lsp_references_of: { file, d, declarations, root }).value,
+lsp_references[{ file, at, declarations, root }]: match tool_definition[{ file, at }] {
+    d: ToolDef => lsp_references_of[{ file, d, declarations, root }],
     _ => [],
-} };
-lsp_references_of: { file: ToolFile, d: ToolDef, declarations: Bool, root: Str,
+};
+lsp_references_of[{ file, d, declarations, root }]: List: match ({
     refs: _: (tool_references: { file, def: d }),
     places: List: match declarations { true => [..refs.defines, ..refs.reads], false => refs.reads },
-    value: List: [{ uri: file.path, range: (lsp_range: { p }).value } for p in places],
+}) {
+    { places } => [{ uri: file.path, range: lsp_range[{ p }] } for p in places],
 };
 
 // ------------------------------------------------------------------ completion and symbols
 
 /// What the protocol calls the kind of a name offered or listed.
-lsp_item_kind: { d: ToolDef, value: Nat: match d.kind {
+lsp_item_kind[{ d }]: Nat: match d.kind {
     ToolFieldName   => 5,   // Field
     ToolLanguageSet => 7,   // Class
     _               => 6,   // Variable
-} };
+};
 
 /// `textDocument/completion`: the names that may be written at `at` (`tool_completion`).
-lsp_completion: { file: ToolFile, text: Str, at: SyntaxPos,
-    value: [{ label: d.name, kind: (lsp_item_kind: { d }).value, detail: (lsp_kind_words: { d }).value }
-            for d in (tool_completion: { file, text, at }).value] };
+lsp_completion[{ file, text, at }]: [{ label: d.name, kind: lsp_item_kind[{ d }], detail: lsp_kind_words[{ d }] }
+            for d in tool_completion[{ file, text, at }]];
 
 /// `textDocument/documentSymbol`: the names of the file, each with the fields its braces
 /// write.
-lsp_symbols: { file: ToolFile, value: [(lsp_symbol: { y }).value for y in (tool_symbols: { file }).value] };
-lsp_symbol: { y: ToolSymbol, value: {
+lsp_symbols[{ file }]: [lsp_symbol[{ y }] for y in tool_symbols[{ file }]];
+lsp_symbol[{ y }]: {
     name: y.name,
     kind: match [y.tests, y.field_defs] { [true, _] => 5, [false, []] => 13, _ => 23 },   // Class, Variable, Struct
-    range: (lsp_range: { p: y.place }).value,
-    selectionRange: (lsp_range: { p: y.at }).value,
-    children: [x for f in y.field_defs for x in (lsp_field_symbol: { f }).value],
-} };
-lsp_field_symbol: { f: ToolDef, value: List: match f.places {
+    range: lsp_range[{ p: y.place }],
+    selectionRange: lsp_range[{ p: y.at }],
+    children: [x for f in y.field_defs for x in lsp_field_symbol[{ f }]],
+};
+lsp_field_symbol[{ f }]: List: match f.places {
     [q, ..] => [{
         name: f.name,
         kind: 8,   // Field
-        range: (lsp_range: { p: q.place }).value,
-        selectionRange: (lsp_range: { p: q.place }).value,
+        range: lsp_range[{ p: q.place }],
+        selectionRange: lsp_range[{ p: q.place }],
     }],
     [] => [],
-} };
+};

@@ -28,15 +28,12 @@ ErrorSet: EmptyInput | NotInteger | OutOfRange | Timeout | AccessDenied;
 //! An out-of-range integer keeps its number and the bounds it failed.
 
 /// A port number, or an error inferred from the branches below.
-parse_port: {
-    text: Str,
-    value: match text {
-        "" => EmptyInput: { expected: "a port number" },
-        written => match written.int {
-            port: UInt16 => port,
-            NotANumber   => NotInteger: { text: written },
-            outside      => OutOfRange: { number: outside },
-        },
+parse_port[text: Str]: match text {
+    "" => EmptyInput: { expected: "a port number" },
+    written => match written.int {
+        port: UInt16 => port,
+        NotANumber   => NotInteger: { text: written },
+        outside      => OutOfRange: { number: outside },
     },
 };
 
@@ -49,7 +46,7 @@ parse_port: {
 
 port_text: Str;
 
-PortParser: { port_text, result: (parse_port: { text: port_text }).value };
+PortParser: { port_text, result: parse_port[port_text] };
 PortParser.build.visible: true;
 
 //! ## Print the inferred result type
@@ -57,12 +54,12 @@ PortParser.build.visible: true;
 //! The input is still unknown. This prints **all possible results**: `UInt16` and
 //! three error shapes, including the types of their extra fields.
 
-:type parse_port.value
+:type parse_port[Str]
 
 //! Intersect with the shared error set to print just the inferred failures.
 //! Timeout and denied are absent: the parser has no branch that produces them.
 
-:type (parse_port.value: ErrorSet)
+:type (parse_port[Str]: ErrorSet)
 
 //! ## Assert the exact set, including the payloads
 //!
@@ -76,35 +73,35 @@ ExpectedErrors: (EmptyInput: { expected: "a port number" }) | NotInteger | OutOf
 //! annotating or narrowing the parser. Extra or missing cases, wrong payload types,
 //! and wrong bounds make them fail.
 
-:assert-type parse_port.value = UInt16 | ExpectedErrors
+:assert-type parse_port[Str] = UInt16 | ExpectedErrors
 
-:assert-type (parse_port.value: ErrorSet) = ExpectedErrors
+:assert-type (parse_port[Str]: ErrorSet) = ExpectedErrors
 
 //! ## Try each result
 //!
 //! A valid input produces a number:
 
-good: (parse_port: { text: "8080" }).value;
+good: parse_port["8080"];
 good: 8080
 
 //! Empty input carries what was expected:
 
-empty_input: (parse_port: { text: "" }).value;
+empty_input: parse_port[""];
 empty_input: EmptyInput: { expected: "a port number" }
 
 //! A non-integer carries the original text:
 
-bad_text: (parse_port: { text: "hello" }).value;
+bad_text: parse_port["hello"];
 bad_text: NotInteger: { text: "hello" }
 
 //! An integer above the range carries the rejected number and both bounds:
 
-too_large: (parse_port: { text: "70000" }).value;
+too_large: parse_port["70000"];
 too_large: OutOfRange: { number: 70000 }
 
 //! An integer below the range has the same error shape with a different payload:
 
-negative: (parse_port: { text: "-1" }).value;
+negative: parse_port["-1"];
 negative: OutOfRange: { number: -1 }
 
 //! ## Handle one error; the remaining set shrinks
@@ -112,19 +109,16 @@ negative: OutOfRange: { number: -1 }
 //! Only empty input gets a default. Other errors pass through with all their details.
 
 /// Default an empty input, preserving every other result and its payload.
-with_default: {
-    text: Str,
-    value: match (parse_port: { text }).value {
-        EmptyInput => 8080,
-        remaining  => remaining,
-    },
+with_default[text: Str]: match parse_port[text] {
+    EmptyInput => 8080,
+    remaining  => remaining,
 };
 
-:type (with_default.value: ErrorSet)
+:type (with_default[Str]: ErrorSet)
 
 ExpectedRemainingErrors: NotInteger | OutOfRange;
 
-:assert-type (with_default.value: ErrorSet) = ExpectedRemainingErrors
+:assert-type (with_default[Str]: ErrorSet) = ExpectedRemainingErrors
 
 //! ## Make an assertion fail
 //!

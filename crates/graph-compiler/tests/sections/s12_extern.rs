@@ -7,8 +7,8 @@ use graph_compiler::Source;
 #[test]
 fn two_programs_on_one_thread_keep_their_own_extern_items() {
     let src_a =
-        "extern f: fn (Int32) => Int32 = crate::f;\ns: { n: Int32, out: (f: { inputs: [n] }).value };";
-    let src_b = "extern f: fn (Str, Str) => Str = crate::g;\nt: { a: Str, out: (f: { inputs: [a, a] }).value };";
+        "extern f: fn (Int32) => Int32 = crate::f;\ns: { n: Int32, out: f[[n]] };";
+    let src_b = "extern f: fn (Str, Str) => Str = crate::g;\nt: { a: Str, out: f[[a, a]] };";
     let a = Source::text(src_a)
         .evaluate()
         .unwrap_or_else(|e| panic!("{e}"));
@@ -24,12 +24,12 @@ fn two_programs_on_one_thread_keep_their_own_extern_items() {
             .unwrap_or_else(|e| panic!("{name}: {e}"))
     };
     assert!(
-        left(&a, "s").contains("(f: { inputs: [n] }).value"),
+        left(&a, "s").contains("f[[n]]"),
         "{}",
         left(&a, "s")
     );
     assert!(
-        left(&b, "t").contains("(f: { inputs: [a, a] }).value"),
+        left(&b, "t").contains("f[[a, a]]"),
         "{}",
         left(&b, "t")
     );

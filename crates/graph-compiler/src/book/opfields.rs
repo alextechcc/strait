@@ -241,7 +241,7 @@ impl Ev {
         ))
     }
 
-    /// `(side.name: { left: a, right: b }).value`, for a side that gives the field itself,
+    /// The side's `name` given `left: a` and `right: b`, its `value` read, for a side that gives the field itself,
     /// or nothing (`never`) where its operator has no value for the pair: an empty part of
     /// the union `a.name | b.name` leaves nothing (section 9).
     pub(crate) fn field_answer(&mut self, side: &V, name: &str, a: &V, b: &V, span: Span) -> R<V> {
@@ -372,7 +372,7 @@ impl Ev {
         })
     }
 
-    /// The two sides' answers put together: `((a.op | b.op): { left: a, right: b }).value`,
+    /// The two sides' answers put together: each side's `op` given the pair, its `value` read,
     /// with each side's part already given the pair (section 9). A side with no value leaves
     /// nothing; two different answers are either of them.
     ///
@@ -1504,7 +1504,7 @@ fn instead_text(sa: Side, sb: Side, name: &str) -> String {
         (Side::Text, "mul") => "a text written out several times is `(join: { parts: [s; 3], by: \"\" }).text` (section 10)",
         (Side::List, "add") => "two lists one after the other are `[..xs, ..ys]` (section 4)",
         (Side::Bool, "add" | "mul") => "Bools are combined with `and`, `or` and `not` (section 2)",
-        (Side::Fields, "eq") => "a struct is compared where a rule of `operators.eq` is about it: `operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];`, or ask `(same: { a, b }).value` (sections 9 and 10)",
+        (Side::Fields, "eq") => "a struct is compared where a rule of `operators.eq` is about it: `operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];`, or ask `same[{ a, b }]` (sections 9 and 10)",
         (Side::Fields, "cmp") => "a struct is ordered where a rule of `operators.cmp` is about it: `operators.cmp[pair: { left: P, right: P }]: ordered_by_fields[pair];` (section 9)",
         (Side::Fields, _) => return format!("a file gives an operator a meaning for its own sets with a rule of the operator's table: `operators.{name}[pair: {{ left: P, right: P }}]: …;` (section 9)"),
         _ => "",

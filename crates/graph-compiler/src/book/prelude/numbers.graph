@@ -523,48 +523,62 @@ round[{ number: Number, to: Places, ties: TiesToEven | TiesAwayFromZero }]: matc
 
 // ------------------------------------------------------------------ literals (book, "Literals")
 
-// A number written out is short for `numeral` given the text written: `1.5` is
-// `(numeral: { text: "1.5" }).value`, and `-2` is `(numeral: { text: "-2" }).value`. Every
-// number written out is, the library's own included, so no number is written out below:
-// each would be made by `numeral` itself. The numbers needed are lengths of texts: a digit's
-// value is how many digits come before it, and ten is how many digits there are.
-/// The exact number a text of decimal digits spells: digits with `_` between them, an
-/// optional `.` and more digits, and a minus sign before. A number written out is short for
-/// it: `1_609.344` is `(numeral: { text: "1_609.344" }).value`.
+// A number written out is short for the maker `numeral` given the text written, as `5km` is
+// short for the maker whose suffix is `km` (`Literal`, below): its `value` is the number the
+// text writes, `number_written[text]`, so `1.5` is `number_written["1.5"]` and `-2` is
+// `number_written["-2"]`. Every number written out is, the library's own included, so no
+// number is written out below: each would be made by `numeral` itself. The numbers needed are
+// lengths of texts: a digit's value is how many digits come before it, and ten is how many
+// digits there are.
+/// The exact number a text of decimal digits writes: digits with `_` between them, an
+/// optional `.` and more digits, and a minus sign before. A number written out is this
+/// number: `1_609.344` is `number_written["1_609.344"]`.
 ///
 /// ```
-/// (numeral: { text: "1_609.344" }).value
-/// (numeral: { text: "-12" }).value
+/// number_written["1_609.344"]
+/// number_written["-12"]
 /// ```
+number_written[text: Str]: Rational: match text.chars {
+    ["-", ..digits]       => -numeral_whole[{ digits, so_far: "".len }],
+    [d: r"[0-9]", ..rest] => numeral_whole[{ digits: rest, so_far: numeral_digit[d] }],
+    _                     => never,
+};
+/// The maker of a number written with no suffix: its `value` is the number the text writes,
+/// worked out where the literal is made. (Not read through `number_written`'s member: a
+/// literal inside the work of `+` and `*`, such as a rank of `operators.binary` when a program
+/// adds a rule to `operators.add`, is worked out on its own, as each literal is, not read as
+/// the member being worked out.)
 numeral: { text: Str, value: Rational: match text.chars {
-    ["-", ..digits]       => -(numeral_whole: { digits, so_far: "".len }).value,
-    [d: r"[0-9]", ..rest] => (numeral_whole: { digits: rest,
-        so_far: (numeral_digit: { d }).value }).value,
+    ["-", ..digits]       => -numeral_whole[{ digits, so_far: "".len }],
+    [d: r"[0-9]", ..rest] => numeral_whole[{ digits: rest, so_far: numeral_digit[d] }],
     _                     => never,
 } };
 
 // The number `digits` spell, after digits that spell `so_far`; a `.` starts the fraction.
-numeral_whole: { digits: [Str; _], so_far: Rational, value: Rational: match digits {
+// (`digits` is a list of chars and `so_far` a number; the key names them only, so that a
+// step is read as a use of the rule, at the same depth as the one before: `interp.rs`)
+numeral_whole[{ digits, so_far }]: Rational: match digits {
     []                    => so_far,
-    ["_", ..rest]         => (numeral_whole: { digits: rest, so_far }).value,
-    [".", ..rest]         => so_far + (numeral_fraction: { digits: rest }).value,
-    [d: r"[0-9]", ..rest] => (numeral_whole: { digits: rest,
-        so_far: ^so_far * "0123456789".len + (numeral_digit: { d }).value }).value,
+    ["_", ..rest]         => numeral_whole[{ digits: rest, so_far }],
+    [".", ..rest]         => so_far + numeral_fraction[{ digits: rest }],
+    [d: r"[0-9]", ..rest] => numeral_whole[{ digits: rest,
+        so_far: ^so_far * "0123456789".len + numeral_digit[d] }],
     _                     => never,
-} };
+};
 
-// The fraction the digits after a `.` spell: `"25"` is 0.25.
-numeral_fraction: { digits: [Str; _], value: Rational: match digits {
+// The fraction the digits after a `.` spell: `"25"` is 0.25. (Its key is braces: a rule read
+// at a list is asked whether it is a recurrence over the list's tails, `postlude.folds`, and
+// working that pass out reads numbers written out.)
+numeral_fraction[{ digits }]: Rational: match digits {
     []                    => "".len,
-    ["_", ..rest]         => (numeral_fraction: { digits: rest }).value,
-    [d: r"[0-9]", ..rest] => ((numeral_digit: { d }).value
-                              + (numeral_fraction: { digits: rest }).value)
+    ["_", ..rest]         => numeral_fraction[{ digits: rest }],
+    [d: r"[0-9]", ..rest] => (numeral_digit[d] + numeral_fraction[{ digits: rest }])
                              / "0123456789".len,
     _                     => never,
-} };
+};
 
 // The value of one digit: how many digits come before it.
-numeral_digit: { d: Str, value: Rational: match d {
+numeral_digit[d: Str]: Rational: match d {
     "0" => "".len,
     "1" => "0".len,
     "2" => "01".len,
@@ -576,22 +590,22 @@ numeral_digit: { d: Str, value: Rational: match d {
     "8" => "01234567".len,
     "9" => "012345678".len,
     _   => never,
-} };
+};
 
 // A number written with a suffix, `5km`, is short for the maker whose `suffix` is `"km"`
-// given the digits: `(km: { text: "5" }).value`. A maker is any definition at the top of a
+// given the digits as its `text`, its `value` read. A maker is any definition at the top of a
 // file whose braces write `suffix: "…"`; `Literal` is the shape to copy, and reads the digits
 // `number` for it.
 /// What a literal maker is: a `suffix`, and a `value` worked out from `text`, the digits
 /// written before the suffix (`number` is the exact number they spell). With
 /// `km: { ..Literal, suffix: "km", value: Kilometres: { amount: number } };`, `5km` is
-/// `(km: { text: "5" }).value`.
+/// `km`'s `value` given the `text` `"5"`.
 ///
 /// ```
 /// percent: { ..Literal, suffix: "pct", value: number / 100 };
 /// 12pct
 /// ```
-Literal: { suffix: Str, text: Str, number: (numeral: { text }).value, value: _ };
+Literal: { suffix: Str, text: Str, number: number_written[text], value: _ };
 
 // The Rust form of each sized set: what a value of it is kept as when it crosses to Rust
 // (section 12, "Choosing the Rust form"), a setting of the set (its `build.rust`), which

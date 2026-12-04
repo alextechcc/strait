@@ -176,10 +176,10 @@ mod tests {
 
     #[test]
     fn a_definition_laid_out() {
-        let t = "Template: { text: Str, with: List,\n    value: (format: { text, with }).value,\n    display: value };";
+        let t = "Template: { text: Str, with: List,\n    value: format[{ text, with }],\n    display: value };";
         assert_eq!(
             layout(t, 72),
-            "Template: {\n    text:    Str,\n    with:    List,\n    value:   (format: { text, with }).value,\n    display: value,\n};"
+            "Template: {\n    text:    Str,\n    with:    List,\n    value:   format[{ text, with }],\n    display: value,\n};"
         );
         // short ones stay on their line; comments are left out
         assert_eq!(layout("Nat: Int: >= 0;  // the naturals", 72), "Nat: Int: >= 0;");

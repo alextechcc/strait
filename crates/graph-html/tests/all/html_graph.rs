@@ -63,8 +63,8 @@ fn only_the_attributes_html_knows_for_an_element_are_written() {
         "<div title=\"tip\">x</div>"
     );
     assert_eq!(html("", "Input: { placeholder: \"name\", required: true, done: true }"), "<input placeholder=\"name\" required>");
-    assert_eq!(show("", "(is_attribute: { element: \"input\", field: \"placeholder\" }).value"), "true");
-    assert_eq!(show("", "(is_attribute: { element: \"div\", field: \"placeholder\" }).value"), "false");
+    assert_eq!(show("", "is_attribute[{ element: \"input\", field: \"placeholder\" }]"), "true");
+    assert_eq!(show("", "is_attribute[{ element: \"div\", field: \"placeholder\" }]"), "false");
 }
 
 /// Slow checks, the full tier (README, "Tests"): `cargo test --workspace -- --ignored slow::`.

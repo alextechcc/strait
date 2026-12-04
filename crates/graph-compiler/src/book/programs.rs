@@ -1,7 +1,7 @@
 //! `SyntaxFile`'s `program` (DESIGN_TYPES §6): the program a file's text, as data, means.
 //!
 //! A `SyntaxFile` holds a file's statements as values of the prelude's syntax forms. Its
-//! `program` is `(program_of: { path, statements }).value`, the one piece only the compiler
+//! `program` is `program_of[{ path, statements }]`, the one piece only the compiler
 //! provides here: the statements are read back as the parser's tree, each node at the place
 //! the data says (`graph_syntax::book::data::program_of`), and worked out as `include "f.graph"
 //! as m` works out a file: one struct of the file's statements, in a scope of its own that sees

@@ -216,29 +216,26 @@ to the postlude, which keeps a walk of a list or a text made, and works a few op
 numbers out again (a cell costs about as much as they do). A text, a list or a struct Rust is
 lent is always kept, to be lent. `LRU: { capacity }` is for the other kind of keeping, below.
 
-**A table of answers.** A definition that asks for its own answers as the program runs
-(`fib: { n, value: … }` asking for its `value` at `n - 1` and `n - 2`) is a Rust `fn` that
-calls itself, given its givens. What its `memoize` says is whether its answers are kept, by
-its givens, across every ask: `Memoized` keeps every one (a `HashMap`), `LRU: { capacity }`
-the `capacity` most recently used (graph-std's `Lru`: an answer past it is forgotten, and
-worked out again when asked), and `Recomputed` none. Left alone, the postlude chooses by how
-many times the work asks for its own answers: once, as a chain does (`tri: { n, value: n +
-(tri: { n: n - 1 }).value }`), nothing is asked twice, so nothing is kept; more, and the same
-givens may be asked for many times, so the 65 536 most recently used are kept.
+**A table of answers.** A rule that reads its own members at keys that arrive as the program
+runs (`fib[n: Nat]: …` reading `fib[n - 1]` and `fib[n - 2]`, read at an `n` Rust gives) is a
+Rust `fn` that calls itself, given the key. What its `memoize` says is whether its members are
+kept, by key, across every read: `Memoized` keeps every one (a `HashMap`), `LRU: { capacity }`
+the `capacity` most recently used (graph-std's `Lru`: a member past it is forgotten, and worked
+out again when read), and `Recomputed` none. Left alone, the postlude chooses by how many times
+the work reads the rule's own members: once, as a chain does (`tri[n: Nat]: Nat: match n { 0 =>
+0, _ => n + tri[n - 1] }`), nothing is read twice, so nothing is kept; more, and the same keys
+may be read many times, so the 65 536 most recently used are kept. (A rule that reads itself
+only a few keys back is a loop instead, below.)
 
 ```graph
-fib: {
-    n: UInt8,
-    value: UInt64: match n {
-        m: < 2 => m,
-        m => match (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value {
-            s: UInt64 => s,
-            _         => 0,
-        },
-    },
+fib[n: Nat]: UInt64: match n {
+    0 => 0,
+    1 => 1,
+    _ => match fib[n - 1] + fib[n - 2] { s: UInt64 => s, _ => 0 },
 };
-fib.build.visible: true;
 fib.build.memoize: LRU: { capacity: 1000 };
+nth: { n: UInt8, number: fib[n] };
+nth.build.visible: true;
 ```
 
 ```rust
@@ -246,7 +243,7 @@ fn fib(n: u8, answers: &mut ::graph_std::Lru<u8, u64>) -> u64 {
     if let Some(v) = answers.get(&n) {
         return *v;
     }
-    let v = if n < 2 { n as u64 } else {
+    let v = if n == 0 { 0 } else if n == 1 { 1 } else {
         match fib(n - 1, answers).checked_add(fib(n - 2, answers)) {
             Some(t) => t,
             None => 0,
@@ -258,16 +255,17 @@ fn fib(n: u8, answers: &mut ::graph_std::Lru<u8, u64>) -> u64 {
 ```
 
 The struct Rust runs keeps the table (`fib: RefCell<Lru<u8, u64>>`), lent to the `fn` while
-it runs, and its `value` is the `fn`'s answer at the `n` it is given: kept with the others.
-A definition may ask, through its asks, for its own answer with the same givens: `hops: { at:
-UInt8, value: … (hops: { at: at * 2 % 7 }).value + 1 … }` goes round from 1 (1, 2, 4, 1, …).
-Such an answer needs itself, so it has no value, in Rust as in the language. Where every chain
-of asks is seen to end, because some given is less at every ask (`fib`'s `n - 1` and `n - 2`)
-or more at every ask, and a sized whole number has a least and a greatest value, the `fn` is
-as above. Where it is not, the `fn` marks the givens it is working an answer out for (a
-`HashSet` beside the table, since a table may forget an answer but must not forget a mark), and
-an ask of givens it has marked is an `Err` (`graph_runtime::Trap`), passed on with `?`: the
-output is a `Result`, and the program does not run until Rust's stack ends.
+it runs, and `nth`'s `number` is the `fn`'s answer at the `n` it is given. A member may need,
+through its reads, the member at the same key: `hops[at: Nat]: UInt8: … hops[at * 2 % 7] + 1 …`
+goes round from 1 (1, 2, 4, 1, …). Such a member needs itself, so it has no value, in Rust as
+in the language; where the compiler sees the round while it works the rule out, the program
+does not build (`E-NEVER`). Where every chain of reads is seen to end, because the key is less
+at every read (`fib`'s `n - 1` and `n - 2`) or more at every read, and a sized whole number has
+a least and a greatest value, the `fn` is as above. Where it is not, the `fn` marks the keys it
+is working a member out for (a `HashSet` beside the table, since a table may forget a member but
+must not forget a mark), and a read of a key it has marked is an `Err` (`graph_runtime::Trap`),
+passed on with `?`: the output is a `Result`, and the program does not run until Rust's stack
+ends.
 
 ```rust
 fn hops(at: u8, asking: &mut HashSet<u8>) -> Result<u8, Trap> {

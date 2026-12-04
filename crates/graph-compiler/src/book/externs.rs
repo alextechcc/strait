@@ -82,37 +82,17 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
             span: e.name.span,
             edge: None,
         });
-        // `{ inputs: [A, B], value: C }`, kept with the program's items
-        let name = |n: &str| ast::Name {
-            name: graph_syntax::book::Sym::from(n.to_string()),
-            span: sp,
-        };
-        let stmt = |n: &str, right: ast::Expr| {
-            ast::Entry::statement(ast::Statement {
-                left: ast::Left::Pattern(ast::Pattern {
-                    kind: ast::PatternKind::Name(name(n)),
-                    span: sp,
-                }),
-                right,
-                span: sp,
-                doc: None,
-            })
-        };
+        // (a rule over any key, `[_]: C`: its member at the list of inputs is the function
+        // applied to them, `total[[orders, 5]]`, given by the provided part, `extern_value`)
         let lit = ast::Expr {
             kind: ast::ExprKind::Struct {
-                entries: vec![
-                    stmt(
-                        "inputs",
-                        ast::Expr {
-                            kind: ast::ExprKind::List {
-                                items: e.inputs.clone(),
-                                rest: None,
-                            },
-                            span: sp,
-                        },
-                    ),
-                    stmt("value", e.output.clone()),
-                ],
+                entries: vec![ast::Entry::Rule(Rc::new(ast::Rule {
+                    key: ast::Pattern { kind: ast::PatternKind::Any, span: sp },
+                    value: e.output.clone(),
+                    span: sp,
+                    doc: None,
+                    after_name: true,
+                }))],
             },
             span: sp,
         };
@@ -139,18 +119,18 @@ impl Ev {
                 let V::Struct(sv) = self.make_struct(&lit, entries, &file, None)? else {
                     return unsupported(span, "this `extern` function");
                 };
-                let mut pieces = sv.pieces.clone();
-                pieces.push(Piece::Provided {
-                    name: "value".into(),
-                    op: super::library::ProvidedOp::Extern(i),
-                });
-                V::Struct(StructV::new(pieces, None, &self.made))
+                for p in sv.pieces.iter() {
+                    if let Piece::Rule(r) = p {
+                        r.provided.set(Some(super::library::ProvidedOp::Extern(i)));
+                    }
+                }
+                V::Struct(sv)
             }
         }))
     }
 
-    /// The `value` of a Rust function's struct: the function applied to `inputs`, as the program
-    /// runs.
+    /// The member of a Rust function's rule at its inputs (`inputs`, a struct's field the
+    /// list is given as): the function applied to them, as the program runs.
     pub fn extern_value(&mut self, i: usize, sv: &Rc<StructV>, span: Span) -> R<V> {
         let name = self.cx.extern_fns[i].name.clone();
         let out = match self.externs.get(&name) {

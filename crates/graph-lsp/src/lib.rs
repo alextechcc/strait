@@ -353,7 +353,7 @@ impl Host {
                 if !self.docs.contains_key(&uri) {
                     return None;
                 }
-                let diagnostics = match self.ask(&uri, "(lsp_diagnostics: { file, errors }).value") {
+                let diagnostics = match self.ask(&uri, "lsp_diagnostics[{ file, errors }]") {
                     Ok(d) => d,
                     Err((CONTENT_MODIFIED_CODE | REQUEST_CANCELLED, _)) => return None,
                     // (what stops the tools is said where the file starts)
@@ -369,27 +369,27 @@ impl Host {
             }
             "textDocument/hover" => {
                 let at = self.position(&uri, &params["position"]);
-                self.ask(&uri, &format!("(lsp_hover: {{ file, text, at: {at} }}).value"))
+                self.ask(&uri, &format!("lsp_hover[{{ file, text, at: {at} }}]"))
             }
             "textDocument/definition" => {
                 let at = self.position(&uri, &params["position"]);
-                self.ask(&uri, &format!("(lsp_definition: {{ file, at: {at}, root }}).value"))
+                self.ask(&uri, &format!("lsp_definition[{{ file, at: {at}, root }}]"))
             }
             "textDocument/references" => {
                 let at = self.position(&uri, &params["position"]);
                 let decl = params["context"]["includeDeclaration"].as_bool().unwrap_or(false);
-                self.ask(&uri, &format!("(lsp_references: {{ file, at: {at}, declarations: {decl}, root }}).value"))
+                self.ask(&uri, &format!("lsp_references[{{ file, at: {at}, declarations: {decl}, root }}]"))
             }
             "textDocument/codeAction" => {
                 let lo = self.position(&uri, &params["range"]["start"]);
                 let hi = self.position(&uri, &params["range"]["end"]);
-                self.ask(&uri, &format!("(lsp_actions: {{ file, text, errors, lo: {lo}, hi: {hi} }}).value"))
+                self.ask(&uri, &format!("lsp_actions[{{ file, text, errors, lo: {lo}, hi: {hi} }}]"))
             }
             "textDocument/completion" => {
                 let at = self.position(&uri, &params["position"]);
-                self.ask(&uri, &format!("(lsp_completion: {{ file, text, at: {at} }}).value"))
+                self.ask(&uri, &format!("lsp_completion[{{ file, text, at: {at} }}]"))
             }
-            "textDocument/documentSymbol" => self.ask(&uri, "(lsp_symbols: { file }).value"),
+            "textDocument/documentSymbol" => self.ask(&uri, "lsp_symbols[{ file }]"),
             "initialized" | "exit" | "$/setTrace" | "workspace/didChangeConfiguration" => return None,
             _ if msg.get("id").is_none() => return None,
             _ => Err((METHOD_NOT_FOUND, format!("{method} is not answered by this server"))),

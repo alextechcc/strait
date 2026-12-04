@@ -284,8 +284,8 @@ impl Ev {
         self.setting_at(v, path).is_some_and(|x| x.is_never())
     }
 
-    /// The postlude's answer for definition `i`: `(postlude.{part}: { build: <its settings>
-    /// }).value`, read in the library's own scope.
+    /// The postlude's answer for definition `i`: the pass `postlude.{part}` given `build`, its
+    /// settings, and its `value` read, in the library's own scope.
     pub(crate) fn postlude_choice(&mut self, part: &str, i: usize, span: Span) -> R<V> {
         self.postlude_choice_with(part, Some(i), vec![], span)
     }
@@ -302,19 +302,20 @@ impl Ev {
         self.postlude_given_with(part, &field, build, more, span)
     }
 
-    /// `(postlude.{part}: { {field}: build }).value`.
+    /// The pass `postlude.{part}` given `build` as `field`, its `value` read.
     pub(crate) fn postlude_given(&mut self, part: &str, field: &str, build: V, span: Span) -> R<V> {
         self.postlude_given_with(part, field, build, vec![], span)
     }
 
-    /// `(postlude.{part}: { {field}: build, …more }).value`.
+    /// The same, given `more` beside it.
     fn postlude_given_with(&mut self, part: &str, field: &str, build: V, more: Vec<(String, V)>, span: Span) -> R<V> {
         let mut given = vec![(field.to_string(), build)];
         given.extend(more);
         self.postlude_part(part, given, span)
     }
 
-    /// `(postlude.{part}: { …given }).value`.
+    /// The pass `postlude.{part}` given `given`, its `value` read (the protocol between the
+    /// compiler and a pass: what it is asked about, and its answer, `value`).
     fn postlude_part(&mut self, part: &str, given: Vec<(String, V)>, span: Span) -> R<V> {
         let e = ast::parse_expr_str(&format!("postlude.{part}"))
             .map_err(|e| super::Error::new(e.code, span, e.message.clone()))?;

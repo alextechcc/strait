@@ -75,7 +75,7 @@ Hours:      Time: { unit: hour };
 DegreesC:   Temperature: { unit: celsius };
 
 /// Quantities written as they are said: a number with the suffix `m`, `km`, `s` or `h`
-/// (book, "Literals"). `12.5km` is `(in_kilometres: { text: "12.5" }).value`.
+/// (book, "Literals"). `12.5km` is the value of `in_kilometres` given `text: "12.5"`.
 ///
 /// ```
 /// (5km + 300m).amount
@@ -186,34 +186,26 @@ operators.neg[one: { right: Quantity }]: Quantity: {
 /// `from` written in the unit `to`, which must have the same dimensions.
 ///
 /// ```
-/// (convert: { from: Kilometres: { amount: 2 }, to: metre }).value.amount
-/// (convert: { from: DegreesC: { amount: 100 }, to: kelvin }).value.amount
+/// convert[{ from: Kilometres: { amount: 2 }, to: metre }].amount
+/// convert[{ from: DegreesC: { amount: 100 }, to: kelvin }].amount
 /// ```
-convert: {
-    from: Quantity,
-    to:   Unit,
-    value: Quantity: {
-        ..from,
-        unit:   to,
-        dims:   from.dims,  // and so also to.dims: the two must agree
-        amount: (from.amount * from.unit.scale + from.unit.offset - to.offset) / to.scale,
-    },
+convert[{ from: Quantity, to: Unit }]: Quantity: {
+    ..from,
+    unit:   to,
+    dims:   from.dims,  // and so also to.dims: the two must agree
+    amount: (from.amount * from.unit.scale + from.unit.offset - to.offset) / to.scale,
 };
 
 /// Whether `a` and `b` are no further apart than `within`, in any units of one dimension.
 ///
 /// ```
-/// near: close: {
+/// close[{
 ///     a:      Kilometres: { amount: 1 },
 ///     b:      Metres: { amount: 999.5 },
 ///     within: Metres: { amount: 1 },
-/// };
-/// near.value
+/// }]
 /// ```
-close: {
-    a:      Quantity,
-    b:      Quantity,
-    within: Quantity,
-    gap:    a - b,
-    value:  gap.amount.abs <= (convert: { from: within, to: gap.unit }).value.amount,
-};
+close[{ a: Quantity, b: Quantity, within: Quantity }]: match a - b { gap => gap.amount.abs <= convert[{
+    from: within,
+    to:   gap.unit,
+}].amount };

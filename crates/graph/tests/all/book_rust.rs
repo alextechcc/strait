@@ -389,8 +389,8 @@ mod rust_items {
         extern hypot: fn (F64, F64) => F64 = crate::book_rust::hypot;
         extern Token = crate::book_rust::Token;
         extern token_id: fn (Token) => Int32 = crate::book_rust::token_id;
-        tri: { a: F64, b: F64, c: (hypot: { inputs: [a, b] }).value };
-        held: { t: Token, same: t, id: (token_id: { inputs: [t] }).value };
+        tri: { a: F64, b: F64, c: hypot[[a, b]] };
+        held: { t: Token, same: t, id: token_id[[t]] };
         held.build.visible: true;
         tri.build.visible: true;
     }
@@ -611,7 +611,7 @@ mod edge {
     graph::graph! {
         extern evens: fn (Int32) => [Int32; _] = crate::book_rust::evens;
         extern total: fn ([Int32; _]) => Int64 = crate::book_rust::total;
-        e: { n: Int32, xs: (evens: { inputs: [n] }).value, k: xs.len, t: (total: { inputs: [xs] }).value };
+        e: { n: Int32, xs: evens[[n]], k: xs.len, t: total[[xs]] };
         e.build.visible: true;
     }
 }
@@ -794,7 +794,7 @@ mod texts {
     graph::graph! {
         Person: { name: Str, age: Int32 };
         ann:    Person: { name: "Ann", age: 30 };
-        greet:  { p: Person, line: (format: { text: "{} is {}", with: [p.name, p.age] }).value };
+        greet:  { p: Person, line: format[{ text: "{} is {}", with: [p.name, p.age] }] };
         greet.build.visible: true;
         Person.build.visible: true;
         ann.build.visible: true;
@@ -824,7 +824,7 @@ mod lib_running {
         nums: { t: Str, x: F64,
                 f: F64: match t.f64 { v: F64 => v, _ => -1f64 },
                 down: x.floor, near: x.round,
-                shown: (format: { text: "{:?} and {:?}", with: [x, t] }).value };
+                shown: format[{ text: "{:?} and {:?}", with: [x, t] }] };
         nums.build.visible: true;
     }
 }

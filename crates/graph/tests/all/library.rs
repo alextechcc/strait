@@ -80,12 +80,12 @@ fn fields_a_few_at_a_time_and_ranges() {
 /// until it gives them (section 10), so each shape gives a `repr`. `Some` is gone
 /// (`F64 | None`).
 const SHAPES: &str = "Circle: { kind: \"circle\", r: F64, area: r * r * 3.0,
-    repr: (format: { text: \"Circle {}\", with: [r] }).value };
+    repr: format[{ text: \"Circle {}\", with: [r] }] };
 Square: { kind: \"square\", side: F64, area: side * side,
-    repr: (format: { text: \"Square {}\", with: [side] }).value };
+    repr: format[{ text: \"Square {}\", with: [side] }] };
 Shape: Circle | Square;
 about: { s: Shape, area: s.area,
-    debug: (format: { text: \"{:?} has area {}\", with: [s, area] }).value };
+    debug: format[{ text: \"{:?} has area {}\", with: [s, area] }] };
 known: [1, \"x\", 5 / 2].repr;";
 
 #[test]
@@ -96,9 +96,9 @@ fn show_of_known_values() {
         "\"[1, \\\"x\\\", 2.5]\"",
     );
     let shapes = "Square: { kind: \"square\", side: F64, area: side * side,\n\
-                      repr: (format: { text: \"Square {}\", with: [side] }).value };\n\
+                      repr: format[{ text: \"Square {}\", with: [side] }] };\n\
                   s: Square: { side: 2f64 };\n\
-                  debug: (format: { text: \"{:?} has area {}\", with: [s, s.area] }).value;\n";
+                  debug: format[{ text: \"{:?} has area {}\", with: [s, s.area] }];\n";
     shows(shapes, "debug", "\"Square 2 has area 4\"");
 }
 
@@ -124,7 +124,7 @@ fn show_while_compiling() {
 fn tags_and_show() {
     makes_rust(SHAPES, "about");
     makes_rust(
-        "shown: { o: F64 | None, so: (format: { text: \"{:?}\", with: [o] }).value };",
+        "shown: { o: F64 | None, so: format[{ text: \"{:?}\", with: [o] }] };",
         "shown",
     );
     // Run: a Square of side 2 gives area 4 and "Square 2 has area 4"; a Circle of r 1
@@ -210,7 +210,7 @@ const LISTS: &str = "l: { xs: [Int32; _], ys: [Str; _], n: UInt8,
     drop:    xs[n..xs.len],
     reverse: xs.reversed,
     zip:     [[xs[i], ys[i]] for i in 0..ys.len],
-    labels:  [(format: { text: \"{}{}\", with: [xs[i], ys[i]] }).value for i in 0..ys.len],
+    labels:  [format[{ text: \"{}{}\", with: [xs[i], ys[i]] }] for i in 0..ys.len],
 };";
 
 #[test]
@@ -432,10 +432,10 @@ fn a_rust_type_keeps_a_set() {
 /// Was `{ value: 7, ..Above5 }` (`..` filled in fields); now `Above5: { value: 7 }` (`:`
 /// narrows; `..` copies, section 3). `{:?}` reads a `repr`, which `Above5` now gives. `saturate` and `to_float64` are replaced by a `match`
 /// and `0f64`.
-const ABOVE: &str = "Above5: { value: Int32: > 5, repr: (format: { text: \"Above5 {}\", with: [^value] }).value };
+const ABOVE: &str = "Above5: { value: Int32: > 5, repr: format[{ text: \"Above5 {}\", with: [^value] }] };
 seven: Above5: { value: 7 };
 seven_is_its_type: match seven { Above5 => true, _ => false };
-shown: (format: { text: \"{:?}\", with: [seven] }).value;
+shown: format[{ text: \"{:?}\", with: [seven] }];
 HasArea: { area: F64 };
 Circle: { r: F64: > 0.0, area: r * r * 3.0 };
 Square: { side: F64: > 0.0, area: side * side };
@@ -590,21 +590,21 @@ fn types_are_sets_to_match_on_at_run_time() {
 
 // ---------------------------------------------------------------- sameness
 
-/// Was `{ of: [f, g], ..same }.is`; now `(same: { a: f, b: g }).value` (section 10). The
+/// Was `{ of: [f, g], ..same }.is`; now `same[{ a: f, b: g }]` (section 10). The
 /// structs have `Rational` fields where they had `_` (section 9).
 const SAME: &str = "f: { x: Rational, value: x + 1 }; g: { x: Rational, value: x + 1 };
 h: { x: Rational, value: x + 2 }; r: { y: Rational, value: y + 1 };
-twice:     (same: { a: f, b: g }).value;
-different: (same: { a: f, b: h }).value;
-in_place:  (same: { a: { x: Rational, value: x + 1 }, b: { x: Rational, value: x + 1 } }).value;
-renamed:   (same: { a: f, b: r }).value;
+twice:     same[{ a: f, b: g }];
+different: same[{ a: f, b: h }];
+in_place:  same[{ a: { x: Rational, value: x + 1 }, b: { x: Rational, value: x + 1 } }];
+renamed:   same[{ a: f, b: r }];
 two: 2; deux: 2;
-through_names: (same: { a: { x: Rational, value: x * two }, b: { x: Rational, value: x * deux } }).value;
+through_names: same[{ a: { x: Rational, value: x * two }, b: { x: Rational, value: x * deux } }];
 A: { value: Int: > 5 }; B: { value: Int: > 5 };
-one_type: (same: { a: A: { value: 7 }, b: B: { value: 7 } }).value;
+one_type: same[{ a: A: { value: 7 }, b: B: { value: 7 } }];
 metres: id; feet: id;
 M: { brand: metres, value: _ }; F: { brand: feet, value: _ };
-branded: (same: { a: M: { value: 1 }, b: F: { value: 1 } }).value;";
+branded: same[{ a: M: { value: 1 }, b: F: { value: 1 } }];";
 
 #[test]
 #[ignore = "unclear: `same` compares two values field by field (section 10); whether two struct definitions with fields not known (`f`, `g`) are the same, as section 4's \"two things with the same definition are the same thing\" says, is not said for `same`"]

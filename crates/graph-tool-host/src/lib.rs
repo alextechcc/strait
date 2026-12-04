@@ -320,7 +320,7 @@ impl ToolHost {
                         Some(t) => p.eval_expr(&format!("[ToolEntry; _]: {t}"), &[]).map_err(err)?,
                         None => {
                             let (statements, _) = statements_data(text, path).map_err(AskError::other)?;
-                            p.eval_expr(&format!("(tool_outline: {{ path: p, statements: {statements}, around: [] }}).value"), &[("p", &p.eval_expr(&quoted(path), &[]).map_err(err)?)])
+                            p.eval_expr(&format!("tool_outline[{{ path: p, statements: {statements}, around: [] }}]"), &[("p", &p.eval_expr(&quoted(path), &[]).map_err(err)?)])
                                 .map_err(err)?
                         }
                     };

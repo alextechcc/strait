@@ -128,21 +128,21 @@ fn library_fields_of_long_lists_are_quick() {
 #[test]
 fn format_width_and_precision_are_at_most_65535() {
     fails(
-        "a: (format: { text: \"{:3000000000}\", with: [1] }).value;",
+        "a: format[{ text: \"{:3000000000}\", with: [1] }];",
         "a",
     );
     fails(
-        "a: (format: { text: \"{:.99999}\", with: [1.5f64] }).value;",
+        "a: format[{ text: \"{:.99999}\", with: [1.5f64] }];",
         "a",
     );
-    does_not_build("S: { n: Int32, a: (format: { text: \"{:3000000000}\", with: [n] }).value };");
+    does_not_build("S: { n: Int32, a: format[{ text: \"{:3000000000}\", with: [n] }] };");
 }
 
 // round 2, #8: a precision does not change a whole number, as Rust writes an integer
 #[test]
 fn format_precision_of_a_whole_number() {
     shows(
-        "a: (format: { text: \"{:.1}\", with: [-42] }).value;",
+        "a: format[{ text: \"{:.1}\", with: [-42] }];",
         "a",
         "\"-42\"",
     );
@@ -216,8 +216,13 @@ fn what_is_left_writes_kind_tests_as_language() {
     let left = program(src).what_is_left("c").unwrap();
     assert!(left.contains("match (a is Rational) {"), "{left}");
     assert!(!left.contains("TagIs"), "{left}");
-    let units = crate::support::units();
-    let left = program(&units).what_is_left("convert").unwrap();
+    // (what `convert` writes, as a struct's field: a rule's member is left as the read)
+    let units = format!(
+        "{}converted: {{ from: Quantity, to: Unit, out: Quantity: {{ ..from, unit: to, dims: from.dims,\n    \
+         amount: (from.amount * from.unit.scale + from.unit.offset - to.offset) / to.scale }} }};\n",
+        crate::support::units()
+    );
+    let left = program(&units).what_is_left("converted").unwrap();
     assert!(left.contains("match (from.amount is Rational) {"), "{left}");
     assert!(!left.contains("TagIs"), "{left}");
     // it is the language: it reads back

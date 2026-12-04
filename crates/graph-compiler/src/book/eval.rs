@@ -355,6 +355,8 @@ pub struct Ev {
     /// The facts given to the postlude's passes as text (`passes.rs`): kept as long as the
     /// evaluator, which knows a literal by where its tree is.
     pub(crate) pass_givens: Vec<Rc<ast::Expr>>,
+    /// The braces each rule is worked out as when read as a use (`interp.rs`, `rule_as_use`).
+    pub(crate) rule_uses: Vec<Rc<ast::Expr>>,
     /// What the program reads, for the names and fields nothing reads (`unused.rs`).
     pub unused: super::unused::Unused,
     /// Above zero while an exported name is checked: every field worked out then is read
@@ -1127,6 +1129,7 @@ impl Ev {
             warnings: vec![],
             silences: vec![],
             pass_givens: vec![],
+            rule_uses: vec![],
             unused: Default::default(),
             unused_all: 0,
             rest_arms: HashMap::default(),
@@ -1933,6 +1936,17 @@ impl Ev {
                 }
                 if let Some(n) = self.narrow_by_path(acc.clone(), &c, &fields, x)? {
                     acc = n;
+                }
+            }
+        }
+        // the library's provided part: the members of its rules at a key (`format[{ text, with
+        // }]`), worked out as the provided field was
+        if def.lib {
+            if let (Some(op), V::Struct(sv)) = (super::library::provided_rule(&def.name), &acc) {
+                for p in sv.pieces.iter() {
+                    if let Piece::Rule(r) = p {
+                        r.provided.set(Some(op));
+                    }
                 }
             }
         }
@@ -3279,6 +3293,13 @@ impl Ev {
                 }
             }
             K::Index { base, index } => {
+                // a member of a rule read at a struct key, `R[{ a: x }]`, worked out by the
+                // value interpreter as a use where it is on (`interp.rs`, `irule_read`)
+                if self.interp != super::interp::Interp::Off && matches!(base.kind, K::Name(_)) && matches!(index.kind, K::Struct { .. }) {
+                    if let Some(r) = self.interp_rule(e, base, index, env) {
+                        return r;
+                    }
+                }
                 let b = self.eval(base, env)?;
                 let i = self.eval(index, env)?;
                 if let V::Val(Value::Str(k)) = &i {

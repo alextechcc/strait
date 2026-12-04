@@ -58,16 +58,13 @@ paint_list: {
     ],
 };
 
-intersection: {
-    a: Rect,
-    b: Rect,
-    bounds: Rect: {
-        left:   [a.left, b.left].max,
-        top:    [a.top, b.top].max,
-        right:  [a.right, b.right].min,
-        bottom: [a.bottom, b.bottom].min,
-    },
-    value: match bounds.left < bounds.right and bounds.top < bounds.bottom {
+intersection[{ a, b }]: match (Rect: {
+    left:   [a.left, b.left].max,
+    top:    [a.top, b.top].max,
+    right:  [a.right, b.right].min,
+    bottom: [a.bottom, b.bottom].min,
+}) {
+    bounds => match bounds.left < bounds.right and bounds.top < bounds.bottom {
         true  => bounds,
         false => None,
     },
@@ -77,7 +74,7 @@ intersection: {
 subtract: {
     rect: Rect,
     cut:  Rect,
-    pieces: match (intersection: { a: rect, b: cut }).value {
+    pieces: match intersection[{ a: rect, b: cut }] {
         None => [rect],
         hit: Rect => [
             piece
@@ -148,7 +145,7 @@ slot_damage: {
     before: _,
     after:  _,
     areas: match [before, after] {
-        [old: Paint, new: Paint] => match (same: { a: old, b: new }).value {
+        [old: Paint, new: Paint] => match same[{ a: old, b: new }] {
             true => [],
             false => match [old, new] {
                 [
@@ -176,7 +173,7 @@ damage: {
         bounds
         for slot in 0..count
         for area in (slot_damage: { before: ^before[slot], after: ^after[slot] }).areas
-        for bounds: Rect in [(intersection: { a: viewport, b: area }).value]
+        for bounds: Rect in [intersection[{ a: viewport, b: area }]]
     ],
     regions: [
         part
@@ -227,7 +224,7 @@ paint_region: {
             card: FillRoundedRect => card,
         }
         for shape: Paint in items
-        for hit: Rect in [(intersection: { a: clip, b: shape.bounds }).value]
+        for hit: Rect in [intersection[{ a: clip, b: shape.bounds }]]
     ],
     covers: [
         [index, shape.color]
