@@ -10,12 +10,8 @@ OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued
 order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
 
 ### Running
-- **Three bugs from 140/141** — branch `handler-bugs`: the chunk fold's `E-MAY-FAIL`, a handler
-  with only `Init` and `_` arms, `"a" + "b"` overflowing lint's stack.
-- **144, the Rust half** — branch `recurrence-rust`: rules over lists read at `rest` as loops;
-  `Monitor`/`Board`/`Throttled`/`ExpFilter` off `Recurrence`; the sensor targets.
-- Deployed 2dd3460c (2026-12-04): 159 phases 1–2, list matching as one rule, 140/141, event-program
-  Rust, NotUnique from Rust, field order, name hiding, library re-check.
+- Nothing running. Deployed 1388a77a (2026-12-04): list fields from `List`'s written definition, None reads,
+  the `.value` migration finished, fold Rust, 144's Rust half, 140/141, htmx-demo.
 
 ### Queued (in this order)
 - **Build 159, phase 2:** built on branch `lists-entries` (IMPLEMENTATION_LOG "Lists on
@@ -121,6 +117,10 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   IMPLEMENTATION_LOG, 2026-12-04.
 
 ### Waiting on the designer
+- **Kinds and tags (136 A)** — design page https://claude.ai/artifact/8it4tdLBo1Jfi8cm65CrrR
+  (file `tags-design.html`): seven designs on ten examples; recommends (g) tags are data (`Tagged: { tag: Str }`,
+  `Event: Tagged`, `Enum` tags each member by its key; one-offs `Quit: { tag: "Quit" }`). 136 B/C parked.
+  All decisions: https://claude.ai/artifact/1dLk5LRcEZnPjEbti8Fwna
 - **145, a detail to confirm** (branch `key-scope`, 2026-12-04): a struct in a rule's key now always
   names its fields, hiding an outer name of that spelling (`moved[{ order, which }]` reads its own
   `order`, not the prelude's). The book used to say "names its fields when they are new". Match arms
