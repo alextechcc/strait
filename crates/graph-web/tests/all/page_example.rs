@@ -19,7 +19,7 @@ fn the_reactive_page_renders_in_the_notebook() {
         .collect();
     cells.push(Cell {
         id: "ask".into(),
-        code: "users: { u1: \"Ann\", u2: \"Bo\" };\ncomments: [{ author: \"u2\", words: \"Nice <b>page</b>!\" }, { author: \"u1\", words: \"Who?\" }];\nselected: \"u1\";\npage.shown"
+        code: "users: { self[\"u1\"]: \"Ann\", self[\"u2\"]: \"Bo\" };\ncomments: [{ author: \"u2\", words: \"Nice <b>page</b>!\" }, { author: \"u1\", words: \"Who?\" }];\nselected: \"u1\";\npage.shown"
             .into(),
     });
     let r = run("", cells);
@@ -55,7 +55,7 @@ mod slow {
                 .enumerate()
                 .map(|(i, code)| Cell { id: format!("c{i}"), code })
                 .collect();
-            cells.push(Cell { id: "ask".into(), code: format!("users: {{ u1: \"Ann\", u2: \"Bo\" }};\n{given}\npage.shown") });
+            cells.push(Cell { id: "ask".into(), code: format!("users: {{ self[\"u1\"]: \"Ann\", self[\"u2\"]: \"Bo\" }};\n{given}\npage.shown") });
             let r = run("", cells);
             let last = r.results.last().unwrap();
             assert!(last.error, "{given}");
@@ -126,7 +126,7 @@ fn ask(question: &str) -> graph_web::notebook::CellResult {
     cells.push(Cell {
         id: "ask".into(),
         code: format!(
-            "users: {{ u1: \"<script>alert(1)</script>\", u2: \"Bo\" }};\ncomments: [{{ author: \"u2\", words: \"Nice <b>page</b>!\" }}, {{ author: \"u1\", words: \"Hi\" }}];\nselected: \"u1\";\n{question}"
+            "users: {{ self[\"u1\"]: \"<script>alert(1)</script>\", self[\"u2\"]: \"Bo\" }};\ncomments: [{{ author: \"u2\", words: \"Nice <b>page</b>!\" }}, {{ author: \"u1\", words: \"Hi\" }}];\nselected: \"u1\";\n{question}"
         ),
     });
     let r = run("", cells);

@@ -341,7 +341,9 @@ fn a_running_page_with_inputs_given() {
     assert_eq!(val(&now, "target"), "22f64", "{now:#}");
     // the steps, nearest first read back: the program's (`hall`, `Thermostat`), then the
     // library's, the most general (`EventHandler`) last
-    assert_eq!(steps(&now), ["EventHandler", "Html", "Element", "Div", "Thermostat", "hall"], "{now:#}");
+    // (the rules over an element's field names are steps too: each says what its fields are,
+    // `GlobalAttributes: { fields[k: …]: … }`, OPEN_QUESTIONS 159)
+    assert_eq!(steps(&now), ["EventHandler", "Html", "PatternAttributes", "GlobalAttributes", "AddedAttributes", "Element", "Div", "Thermostat", "hall"], "{now:#}");
     // while compiling: a set of texts a template writes is the texts it is, never a regex
     let t = b.card("hall", 0, &[("time", "compile")]);
     for f in ["html", "display"] {

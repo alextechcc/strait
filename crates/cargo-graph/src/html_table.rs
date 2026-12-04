@@ -157,17 +157,17 @@ fn rule_name(tag: &str) -> String {
     }
 }
 
-/// A rule over attribute names, each typed by its set (`GlobalAttributes[k: "class" | …]:
-/// match k { "class" => Tokens, … };`).
+/// A rule over attribute names, field names each typed by its set (`GlobalAttributes: {
+/// fields[k: "class" | …]: match k { "class" => Tokens, … } };`, OPEN_QUESTIONS 159).
 fn rule(name: &str, sets: &BTreeMap<String, Vec<String>>) -> String {
     let keys: Vec<String> = sets.keys().map(|k| format!("{k:?}")).collect();
-    let mut out = format!("{name}[k: {}]: match k {{\n", keys.join(" | "));
+    let mut out = format!("{name}: {{ fields[k: {}]: match k {{\n", keys.join(" | "));
     let width = sets.keys().map(|k| k.len() + 2).max().unwrap_or(0);
     for (k, alts) in sets {
         let key = format!("{k:?}");
         out.push_str(&format!("    {key:width$} => {},\n", joined(alts), width = width));
     }
-    out.push_str("};\n");
+    out.push_str("} };\n");
     out
 }
 
@@ -252,8 +252,8 @@ pub fn generate(folder: &Path, library: &str) -> Result<String, String> {
         }
     }
     out.push_str("};\n\n");
-    out.push_str("/// The sets of the attributes every element has, a rule over their names that `Element` is\n");
-    out.push_str("/// narrowed by: one outside its set does not build.\n");
+    out.push_str("/// The sets of the attributes every element has, a rule over their field names that `Element`\n");
+    out.push_str("/// is narrowed by: one outside its set does not build.\n");
     out.push_str(&rule("GlobalAttributes", &global));
     out.push('\n');
     let names = element_names(library);

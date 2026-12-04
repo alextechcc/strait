@@ -79,7 +79,7 @@ mod slow {
             .collect();
         // users by id, comments by author id, the user looked at by id (`UserId` is `u` and
         // digits), each author one of them
-        let users = r#"{ u1: "Ann", u2: "Bo", u3: "Cy" }"#;
+        let users = r#"{ self["u1"]: "Ann", self["u2"]: "Bo", self["u3"]: "Cy" }"#;
         let comments = format!(r#"[{{ author: "u2", words: "{LONG}" }}, {{ author: "u3", words: "Who? <b>bold</b> & more" }}]"#);
 
         // the notebook: every cell, then one giving the page's inputs, and the page's HTML
@@ -166,7 +166,7 @@ mod slow {
         let body = format!("cells={}", enc(&Value::Array(cells).to_string()));
         let (r, _) = req(&app, &mut sid, "POST", "/api/notebook", &body);
         assert!(r.get("error").is_none(), "{r}");
-        let users = r#"{ u1: "Ann", u2: "Bo" }"#;
+        let users = r#"{ self["u1"]: "Ann", self["u2"]: "Bo" }"#;
         // (each change gives words not given before: the program with them is compiled anew)
         let mut n = 0;
         let mut change = |selected: &str| -> Duration {

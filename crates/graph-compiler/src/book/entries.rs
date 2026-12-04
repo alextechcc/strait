@@ -171,6 +171,11 @@ impl Ev {
     /// listed (`double[n: Int]`) lists none of them, so such a value is not walked.
     pub(crate) fn entry_names(&mut self, sv: &Rc<StructV>, span: Span) -> R<Vec<String>> {
         let mut names: std::collections::BTreeSet<String> = sv.fields().into_iter().filter(|n| is_entry_member(n)).collect();
+        // (a rule over keys that cannot be listed beside entries written out, `users[who:
+        // Str]: Str` given `{ self["u1"]: "Ann" }`, says what those entries are: the walk lists
+        // them; with nothing else it lists nothing it could give, and is refused)
+        let written = !names.is_empty()
+            || sv.pieces.iter().any(|p| matches!(p, Piece::Rule(r) if !r.fields && listed_keys(&r.names).is_some()));
         for p in &sv.pieces {
             let Piece::Rule(r) = p else { continue };
             if r.fields {
@@ -178,6 +183,7 @@ impl Ev {
             }
             match listed_keys(&r.names) {
                 Some(keys) => names.extend(keys.iter().filter_map(entry_name)),
+                None if written => {}
                 None => {
                     return Err(Error::new(
                         "E-WALK",

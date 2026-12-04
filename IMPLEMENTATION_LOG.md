@@ -10378,5 +10378,18 @@ decisions; the design page "Entries and Fields" where 159 is silent). Merged
   the evaluator); the error corpus has five new entries. Codegen: `plain_field` names an entry
   by its key (`_0`), the `fields_by_name` and `ordered_map` targets' sources say `p.fields[k]`
   and `prices[item] or -1` (their Rust is unchanged).
+- **Also**: `cargo graph html-attributes` writes the table's rules as `X: { fields[k: …]: … }`;
+  a walk of entries written out beside a rule over keys that cannot be listed (`users[who:
+  Str]: Str` given a map) lists the entries written; the card's flow now lists the attribute
+  rules (`PatternAttributes`, `GlobalAttributes`, `AddedAttributes`) as steps, since each says
+  what an element's fields are. Merged `book-implementation-wip` again at 502241d3 (its 160 kept;
+  this branch's questions are 161 and 162).
 - **Questions**: 161 (library code over any struct sees fields only; (a) taken), 162 (`{}` read
   at a key; (a) taken). Not taken: 158 (printing as tables). Phase 2 notes in TODO.
+
+**Tests** (targeted, debug, each capped): graph-compiler `sections` (862) and `--lib` (one
+failure, `inspect::a_value_that_holds_itself_and_its_flow`, from the merge: it expects
+`events` where 154 writes `event`); cargo-graph `error_corpus` (written again with
+`UPDATE_ERRORS=1`, five new entries), `targets_compare` (58), `html_attributes`; graph-codegen
+`targets` (133); graph-html (55); graph `all` (309) and `rust` (180); graph-web (158 + 20). Not
+run: the full tiers, the slow tests, the browser suites.

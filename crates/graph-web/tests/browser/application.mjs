@@ -201,7 +201,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await tabRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad .vwhy').count() === 1), `${label}: on every view of it`);
   // ---- one of the ids a map has now (the reactive page's `selected`; named `people`, since
   // the `users` given above, a list, is kept for that name)
-  await program('people[who for [who, name] in [[Str, Str]; _]]: name;\npeople: {};\nselected: in (data: { struct: people }).names;\nLook: { people, selected, shown: (get: { from: people, at: selected }).value };\nLook.build.visible: true;\nLook.shown');
+  await program('people[who for [who, name] in [[Str, Str]; _]]: name;\npeople: {};\nselected: in (data: { struct: people }).names;\nLook: { people, selected, shown: people[selected] or Missing };\nLook.build.visible: true;\nLook.shown');
   check(await until(async () => await cellRow("people").count() === 1 && await cellRow("selected").count() === 1), `${label}: people and selected have their controls`);
   const addUser = async (id, name) => {
     const row = cellRow("people").locator(".vrow.vnew");

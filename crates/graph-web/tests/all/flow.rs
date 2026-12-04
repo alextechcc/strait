@@ -170,7 +170,7 @@ fn a_pick_of_the_names_a_map_has_now_follows_the_map() {
     let app = app();
     let program = "UserId: Str: r\"u[0-9]+\";\nusers[who for [who, name] in [[UserId, Str]; _]]: name;\nusers: {};\n\
                    selected: in [k for [k, _] in users];\ncomments: [{ author: in [k for [k, _] in users], words: Str }; _];\n\
-                   shown: (get: { from: users, at: selected }).value;\ncount: comments.len;\n";
+                   shown: users[selected] or Missing;\ncount: comments.len;\n";
     let mut sid = notebook(&app, program);
     let f = flow(&app, &mut sid, json!([]));
     let sel = input(&f, "selected");
