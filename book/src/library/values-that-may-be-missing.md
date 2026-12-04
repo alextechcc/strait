@@ -87,7 +87,7 @@ value or `Missing`. `rates[k]` does not build for a name in `Str`: brackets read
 every value of the set has ([Reading a field by its
 name](../data/reading-a-field-by-its-name.md)), and `get` is the read that may find nothing.
 It is walked with `for`, as any struct is, a name and a value for each entry, `self` among
-them; its entries are its data, so `[k for [k, _] in rates.entries]` are its names. Its
+them; its entries are its data, so `[k for [k, _] in rates]` are its names. Its
 names are data: a name `add` that arrives is not `+`.
 
 A map may also have fields that are known when the program is compiled:
@@ -123,7 +123,7 @@ given. The set is then the members the list has once they are:
 UserId: Str: r"u[0-9]+";
 users[who for [who, name] in [[UserId, Str]; _]]: name;  // an input from Rust
 users:    {};
-selected: in [k for [k, _] in users.entries];  // one of the users there are
+selected: in [k for [k, _] in users];  // one of the users there are
 ids:      [Int32; _];                          // an input from Rust
 pick:     in ids;                              // one of its members
 ```
@@ -131,14 +131,14 @@ pick:     in ids;                              // one of its members
 Before `users` is given, `selected` is a member of the list of the users' ids, which the
 compiler knows only as a `UserId`. Once it is given, `selected` is one of them: given
 `users: { u1: "Ann", u2: "Bo" }`, `selected: "u7"` does not build, and says that `"u7"` is
-not in `in [k for [k, _] in users.entries]`. It is one rule: `in xs` is the set of the members of
+not in `in [k for [k, _] in users]`. It is one rule: `in xs` is the set of the members of
 `xs`, whatever `xs` is when it is known, and the compiler before the inputs are given and the
 running program after agree on it. A set of lists used where a list is needed is some member
 of it, as any set is ([Sets, and names that mention themselves](../sets-and-self/README.md)), so
 `in ids` with `ids` not given yet is "a member of whatever list `ids` will be".
 
 `in` takes a list. A map is a struct, and its names are its data's: `in users` does not
-build, `in [k for [k, _] in users.entries]` is the set of its names.
+build, `in [k for [k, _] in users]` is the set of its names.
 
 A struct Rust runs tests such a field as one of its conditions, as it tests `lo <= hi`
 ([Structs Rust runs](../rust/structs-rust-runs.md)): `new` and `update` refuse inputs whose `pick` is

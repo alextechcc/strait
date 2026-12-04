@@ -212,7 +212,7 @@ fn s3_conditions() {
     does_not_build("server: { port: Int32, log: { level: 0..=3, to: Str } };\nserver.log.level: 7;\n");
     // a path through `build` says how the name is made, not what its values are: it narrows
     // nothing (the name's settings, `settings.rs`)
-    shows("App: { n: Int32 };\nApp.build.memoize: Memoized;\nk: [f for [f, _] in App];\n", "k", "[\"entries\", \"n\", \"self\"]");
+    shows("App: { n: Int32 };\nApp.build.memoize: Memoized;\nk: [f for [f, _] in App];\n", "k", "[\"n\"]");
     let p = source("App: { n: Int32 };\nApp.build.memoize: Memoized;\n").evaluate().unwrap();
     assert_eq!(p.settings("App").unwrap(), "{ memoize: Memoized }");
     does_not_build("b: Int32;\nb + 1: 10;\n");
@@ -1965,7 +1965,7 @@ fn s3_the_whole_value_self() {
     };
     let room = block("Room: {");
     shows(&room, "size", "12");
-    shows(&room, "has", "[\"area\", \"entries\", \"floor\", \"h\", \"names\", \"self\", \"w\"]");
+    shows(&room, "has", "[\"area\", \"floor\", \"h\", \"names\", \"w\"]");
     // the prelude's statement, as the page shows it
     assert!(graph_compiler::book::library::LIBRARY_SOURCE.contains(block("(s: {}).self").trim()));
     let doc = block("Doc: {");

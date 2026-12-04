@@ -196,12 +196,12 @@ fn struct_fields_and_keys() {
     let src = "point: { x: 3, y: 4 };\n";
     // (`keys` is gone, Q7)
     holds(
-        &format!("{src}ok: [k for [k, _] in point] == [.entries, .self, .x, .y];"),
+        &format!("{src}ok: [k for [k, _] in point] == [.x, .y];"),
         "ok",
     );
     shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "4");
-    shows(&format!("{src}n: [k for [k, _] in point.entries].len;"), "n", "2");
-    shows(&format!("{src}v: [w for [_, w] in point.entries][1];"), "v", "4");
+    shows(&format!("{src}n: [k for [k, _] in point].len;"), "n", "2");
+    shows(&format!("{src}v: [w for [_, w] in point][1];"), "v", "4");
     holds(&format!("{src}ok: [k for [k, _] in point][2] == .x;"), "ok");
 }
 
@@ -209,7 +209,7 @@ fn struct_fields_and_keys() {
 fn fields_put_number_names_first_then_alphabetical() {
     holds(
         "m[k for [k, v] in [[.b, 1], [10, \"y\"], [.a, 3], [2, \"x\"]]]: v;\n\
-         ok: [k for [k, _] in m] == [2, 10, .a, .b, .entries, .self];",
+         ok: [k for [k, _] in m] == [2, 10, .a, .b];",
         "ok",
     );
 }
@@ -218,7 +218,7 @@ fn fields_put_number_names_first_then_alphabetical() {
 fn fields_of_a_struct_with_computed_fields() {
     // OPEN_QUESTIONS 7, decided: `fields` lists every field, computed ones too
     holds(
-        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room] == [.area, .entries, .h, .self, .w];",
+        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room] == [.area, .h, .w];",
         "ok",
     );
 }
@@ -679,7 +679,7 @@ fn an_ordered_map_keeps_the_order_the_pairs_were_added_in() {
     let src = "m: OrderedMap: { pairs: [[\"pear\", 2], [\"apple\", 3], [\"fig\", 1]] };\n";
     shows(&format!("{src}v: m.keys;"), "v", "[\"pear\", \"apple\", \"fig\"]");
     shows(&format!("{src}v: m.values;"), "v", "[2, 3, 1]");
-    shows(&format!("{src}v: [k for [k, _] in m.at.entries];"), "v", "[\"apple\", \"fig\", \"pear\"]");
+    shows(&format!("{src}v: [k for [k, _] in m.at];"), "v", "[\"apple\", \"fig\", \"pear\"]");
     shows(&format!("{src}v: m.at.apple;"), "v", "3");
     shows(&format!("{src}v: m.at[\"fig\"];"), "v", "1");
     // the same entries in another order are another value

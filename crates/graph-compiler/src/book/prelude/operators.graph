@@ -415,7 +415,7 @@ SetAlgebra: MeetSemilattice: JoinSemilattice;
 /// ```
 law_tries[structure: _]: [
     [name, a, b, c, law[{ name, over: structure, a, b, c }]]
-    for name in [k for [k, _] in structure.laws.entries]
+    for name in [k for [k, _] in structure.laws]
     for a in structure.samples
     for b in structure.samples
     for c in structure.samples
@@ -428,7 +428,7 @@ law_failures[structure: _]: [[name, a, b, c] for [name, a, b, c, false] in law_t
 /// broken_laws[Field: { ..integers }]
 /// ```
 broken_laws[structure: _]:
-    [name for [name: in [n for [n, _, _, _] in law_failures[structure]], _] in structure.laws.entries];
+    [name for [name: in [n for [n, _, _, _] in law_failures[structure]], _] in structure.laws];
 /// Whether the laws of a structure hold of its `samples`: every law tried on every three of
 /// them (`law_tries`). It is a test on known values, not a proof.
 ///

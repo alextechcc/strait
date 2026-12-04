@@ -153,10 +153,10 @@ mod tests {
     }
 }
 
-/// The members every struct has (`self`, `entries`), as the prelude gives them (`(s: {}).self:
-/// s;`, its `every_struct`; OPEN_QUESTIONS 149 and 150). The parser writes a text with holes as braces
+/// The members every struct has (`self`), as the prelude gives them (`(s: {}).self: s;`, its
+/// `every_struct`; OPEN_QUESTIONS 149). The parser writes a text with holes as braces
 /// (`Template: { template: …, values: […] }`), which have these members as any braces do; a
 /// hole is no struct, so such a name in it is written with one `^` more (`parse/holes.rs`),
 /// as the braces' own `template` and `values` are. A test of the compiler
 /// (`every_struct_agrees_with_the_parser`) checks it against the prelude's `every_struct`.
-pub const EVERY_STRUCT: &[&str] = &["entries", "self"];
+pub const EVERY_STRUCT: &[&str] = &["self"];

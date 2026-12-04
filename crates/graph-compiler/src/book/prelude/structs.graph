@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ structs (prelude/structs.graph)
 
-// What every struct has (`self`, `entries`), its data, comparing structs, a struct that has only the
+// What every struct has (`self`), comparing structs, a struct that has only the
 // fields it says (`Closed`), and comparing and reading any two values (`same`, `get`).
 
 // A struct's members are walked with `for`, as a list's are: each is a `[name, value]`
@@ -25,34 +25,20 @@ notation: in ["repr", "display", "suffix"];
 // Every struct has a member `self`, the struct itself (OPEN_QUESTIONS 149): the pattern `s:
 // {}` begins the path, and `s` stands for each struct, as a rule key's name stands for each
 // key. Inside a struct's braces `self` is a name, as its other fields are, and `^self` is the
-// struct one out. It is walked like any field; what follows every value reads `entries`, which
-// leaves it out with everything every struct has.
+// struct one out. A walk leaves it out, with whatever else every struct has (OPEN_QUESTIONS
+// 150, revised): `for [k, v] in s` lists the members `s` has beyond those of `{}`, so a struct
+// read as a map is walked as it is, and what follows every value never meets `self`.
 (s: {}).self: s;
 
-// What every struct has: the members a walk of `{}`, the set of all structs, lists.
-/// The names of the members every struct has (`self`, `entries`): what a walk of `{}`, the
-/// set of all structs, lists. `entries` leaves them out.
+// What every struct has, written out: a walk of `{}` lists nothing (a walk leaves out what
+// every struct has), and a text with holes needs the names (the parsers write such a name in a
+// hole with one `^` more; a test checks the parser's list agrees with this one).
+/// The names of the members every struct has (`self`), which a walk leaves out.
 ///
 /// ```
 /// every_struct
 /// ```
-every_struct: [k for [k, _] in {}];
-
-// The data of a struct, a member every struct has (OPEN_QUESTIONS 150 (c)): its members whose
-// names are not `notation`, nor the fields said to the compiler (`postlude.properties`: a
-// definition's `build`), nor what every struct has. A struct read as a map reads them.
-/// The data of a struct, as `[name, value]` pairs: its members that are not `notation`, nor
-/// its `build` (how it is made, never what it is), nor what every struct has (`every_struct`:
-/// its `self` and these `entries`). A struct read as a map reads its `entries`.
-///
-/// ```
-/// ({ a: 1, repr: "x" }).entries
-/// ({ a: 1, build: { memoize: Recomputed } }).entries
-/// [k for [k, _] in { b: 2, a: 1 }.entries]
-/// ```
-(s: {}).entries: match [k for [k, false] in [[k, k is notation or k is in postlude.properties or k is in every_struct] for [k, _] in s]] {
-    names => [[k, w] for [k: in names, w] in s],
-};
+every_struct: ["self"];
 
 // A struct is compared where a rule of `operators.eq` is about it (section 9). These two
 // say how, for a rule to read: their members at a pair of structs compare the structs' data
@@ -66,7 +52,7 @@ every_struct: [k for [k, _] in {}];
 /// (P: { x: 1, y: 2 }) == (P: { x: 1, y: 2 })
 /// (P: { x: 1, y: 2 }) is Equatable
 /// ```
-equal_by_fields[pair: { left: {}, right: {} }]: pair.left.entries == pair.right.entries;
+equal_by_fields[pair: { left: {}, right: {} }]: [[k, v] for [k, v] in pair.left] == [[k, v] for [k, v] in pair.right];
 
 /// Which of two structs comes first, by their data fields one by one, in the order a `for`
 /// walks them: the first field that differs decides. The member at a pair, for a rule of
@@ -78,7 +64,7 @@ equal_by_fields[pair: { left: {}, right: {} }]: pair.left.entries == pair.right.
 /// operators.cmp[pair: { left: P, right: P }]: ordered_by_fields[pair];
 /// (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 })
 /// ```
-ordered_by_fields[pair: { left: {}, right: {} }]: order[{ a: pair.left.entries, b: pair.right.entries }];
+ordered_by_fields[pair: { left: {}, right: {} }]: order[{ a: [[k, v] for [k, v] in pair.left], b: [[k, v] for [k, v] in pair.right] }];
 
 // A struct says what is known about its fields, and nothing about any others (book,
 // "Structs say what is known"). One that says all of its fields is narrowed by a rule over
@@ -127,7 +113,7 @@ same: { a: _, b: _, value: match [a, b] {
         },
     },
     other => match [a, b] {
-        [_: {}, _: {}] => (same: { a: ^a.entries, b: ^b.entries }).value,
+        [_: {}, _: {}] => (same: { a: [[k, v] for [k, v] in ^a], b: [[k, v] for [k, v] in ^b] }).value,
         // an id is the same only as itself; two values of different kinds are not the same
         pair => match a {
             _: (Number | F64 | F32 | Str | Bool | {}) => false,

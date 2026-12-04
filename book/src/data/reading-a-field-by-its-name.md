@@ -87,7 +87,7 @@ values on either side, [Operators](../operators/README.md)):
 ```graph
 Binary: { left: Number, right: Number };
 binary_ops[k for [k, v] in [["+", "add"], ["*", "mul"]]]: v;
-binary[op for [op, f] in binary_ops.entries]: {
+binary[op for [op, f] in binary_ops]: {
     ..Binary,
     value: ((left[f] | right[f]): { left, right }).value,
 };

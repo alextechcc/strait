@@ -1803,8 +1803,8 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
             "the library has no such field: a number has `abs`, `floor`, `ceil`, `round`, `binary`, `decimal`, `f64` and `f32` (section 10). A Rust function can be named with `extern` (section 12)"
         }
         ("number", "neg" | "negate") => "the number with the other sign is `-x`",
-        ("struct" | "map", "keys" | "names") => "the names of a struct's data are `[k for [k, _] in s.entries]` (section 10)",
-        ("struct" | "map", "values") => "the values of a struct's data are `[v for [_, v] in s.entries]` (section 10)",
+        ("struct" | "map", "keys" | "names") => "the names of a struct's data are `[k for [k, _] in s]` (section 10)",
+        ("struct" | "map", "values") => "the values of a struct's data are `[v for [_, v] in s]` (section 10)",
         ("struct" | "map", "items" | "pairs" | "fields" | "data") => "a struct's `[name, value]` pairs are its member `entries` (section 10)",
         ("struct" | "map", "get") => "a field whose name is a set of many names is read with the library's `get`: `(get: { from: s, at: name }).value` (section 10)",
         _ => return None,

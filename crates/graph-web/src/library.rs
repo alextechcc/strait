@@ -107,7 +107,7 @@ pub const ENTRIES: &[Entry] = &[
     e("sets", "ids", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered", "Each a value unique to where it is written. Write your own with `Name: id;`.", "Missing"),
     // structs and comparing
     e("structs", "S: { … }", "a struct, fields", "a struct with more known", "Narrowing a struct gives it values: running is giving more.", "({ w: Int32, h: Int32, area: w * h }: { w: 3, h: 4 }).area"),
-    e("structs", "entries", "a struct", "entries", "Its data as [name, value] pairs (no repr, display or build): a struct read as a map.", "({ a: 1, repr: \"x\" }).entries"),
+    e("structs", "for [k, v] in s", "a struct", "[name, value] pairs", "A struct walked: its members beyond what every struct has (no self); a struct read as a map.", "[[k, v] for [k, v] in { a: 1, b: 2 }]"),
     e("structs", "same", "a, b", "value", "Whether two values are the same, data field by data field.", "(same: { a: { x: 1 }, b: { x: 1 } }).value"),
     e("structs", "Equatable", "a set to narrow by", "values == answers", "Everything operators.eq has a rule for: numbers, texts, Bools, ids, lists, floats, and a struct a rule is about.", "\"a\" is Equatable"),
     e("structs", "equal_by_fields", "a pair, { left, right }", "true or false", "== that compares two structs' data fields one by one, for a rule: `operators.eq[pair: { left: P, right: P }]: equal_by_fields[pair];`.", "equal_by_fields[{ left: { x: 1 }, right: { x: 1 } }]"),

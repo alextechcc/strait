@@ -85,7 +85,7 @@ fn fields_of_a_struct_with_no_value_do_not_build() {
     shows(
         "p: { x: 1, y: 2 };\nnames: [k for [k, _] in p];",
         "names",
-        "[\"entries\", \"self\", \"x\", \"y\"]",
+        "[\"x\", \"y\"]",
     );
 }
 

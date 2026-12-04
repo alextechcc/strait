@@ -60,7 +60,7 @@ json_list: { members: List,
 json_struct: { record: {},
     inside: (join: {
         parts: [
-            (json_pair: { key, held }).text for [key, held] in match record { r: {} => r.entries }
+            (json_pair: { key, held }).text for [key, held] in record
         ],
         by:    ",",
     }).text,

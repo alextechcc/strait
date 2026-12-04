@@ -5618,13 +5618,8 @@ impl Ev {
                 acc = self.meet(acc, o, span)?;
             }
         }
-        // the rules last: what was said of the field is then what a rule refuses (a rule is
-        // about the struct's own keys: a member every struct has, `entries`, is none of them)
-        let every = self.owners.every_has(f);
+        // the rules last: what was said of the field is then what a rule refuses
         for p in sv.pieces.iter() {
-            if every {
-                break;
-            }
             if let Piece::Rule(r) = p {
                 if let Some(t) = self.rule_value(r, f, Some(sv), span)? {
                     let before = acc.clone();

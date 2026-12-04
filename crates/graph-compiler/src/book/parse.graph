@@ -173,8 +173,8 @@ ParseFailure: Failure: { id, message: Str, lo: SyntaxPos, hi: SyntaxPos };
 parse_reserved: ["match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "id", "as",
            "fn", "any", "never", "if", "then", "else", "where", "impl", "static"];
 // (the tables' data: a walk of a struct lists what every struct has too, `self`)
-parse_binary_ops: [k for [k, _] in operators.binary.entries];
-parse_prefix_ops: [k for [k, _] in operators.prefix.entries];
+parse_binary_ops: [k for [k, _] in operators.binary];
+parse_prefix_ops: [k for [k, _] in operators.prefix];
 parse_rank_of_both: operators.binary[":"].rank;
 parse_rank_of_cmp:  operators.binary["=="].rank;
 parse_rank_of_range: operators.binary[".."].rank;

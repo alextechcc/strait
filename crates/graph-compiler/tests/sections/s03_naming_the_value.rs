@@ -17,9 +17,9 @@ fn self_sees_what_narrowing_adds_later() {
     // `names` is written before anybody adds `colour`
     let src = "Thing: { size: Int32, names: [k for [k, _] in self] };\n\
                red: Thing: { size: 1, colour: \"red\" };\n";
-    shows(&format!("{src}v: red.names;"), "v", "[\"colour\", \"entries\", \"names\", \"self\", \"size\"]");
-    shows(&format!("{src}v: Thing.names;"), "v", "[\"entries\", \"names\", \"self\", \"size\"]");
-    shows(&format!("{src}v: (red: {{ weight: 3 }}).names;"), "v", "[\"colour\", \"entries\", \"names\", \"self\", \"size\", \"weight\"]");
+    shows(&format!("{src}v: red.names;"), "v", "[\"colour\", \"names\", \"size\"]");
+    shows(&format!("{src}v: Thing.names;"), "v", "[\"names\", \"size\"]");
+    shows(&format!("{src}v: (red: {{ weight: 3 }}).names;"), "v", "[\"colour\", \"names\", \"size\", \"weight\"]");
 }
 
 #[test]
@@ -27,7 +27,7 @@ fn a_walk_reads_only_the_values_it_uses() {
     // `given` walks the whole value, itself and `self` included, and keeps the members by
     // their names: its own value is never read, so nothing needs itself
     let src = "Thing: { size: Int32,\n\
-               given: [x for [k: != \"given\": != \"size\", x] in self.entries] };\n\
+               given: [x for [k: != \"given\": != \"size\", x] in self] };\n\
                red: Thing: { size: 1, colour: \"red\", weight: 3 };\n";
     shows(&format!("{src}v: red.given;"), "v", "[\"red\", 3]");
 }
@@ -43,13 +43,13 @@ fn a_field_that_needs_itself_through_self_has_no_value() {
 
 #[test]
 fn self_is_a_member_every_struct_has() {
-    // walked as any field, read from outside, and what every struct has
-    shows("P: { x: 1, ks: [k for [k, _] in self] };\nv: P.ks;", "v", "[\"entries\", \"ks\", \"self\", \"x\"]");
+    // read from outside, and what every struct has; a walk leaves it out
+    shows("P: { x: 1, ks: [k for [k, _] in self] };\nv: P.ks;", "v", "[\"ks\", \"x\"]");
     shows("p: { x: 1 };\nv: p.self.x;", "v", "1");
-    shows("v: every_struct;", "v", "[\"entries\", \"self\"]");
-    shows("v: [k for [k, _] in {}];", "v", "[\"entries\", \"self\"]");
+    shows("v: every_struct;", "v", "[\"self\"]");
+    shows("v: [k for [k, _] in {}];", "v", "[]");
     // the data of a struct leaves it out
-    shows("v: ({ x: 1, y: 2 }).entries;", "v", "[[\"x\", 1], [\"y\", 2]]");
+    shows("v: [[k, v] for [k, v] in { x: 1, y: 2 }];", "v", "[[\"x\", 1], [\"y\", 2]]");
     // said of a struct, it is the struct: `{ self: 3 }` is empty
     does_not_build("p: { self: 3 };");
     // outside every braces there is no `self`
@@ -77,7 +77,7 @@ fn self_is_given_to_another_struct() {
 fn a_copy_has_its_own_self() {
     let src = "Thing: { size: 1, names: [k for [k, _] in self] };\n\
                other: { ..Thing, colour: \"red\" };\n";
-    shows(&format!("{src}v: other.names;"), "v", "[\"colour\", \"entries\", \"names\", \"self\", \"size\"]");
+    shows(&format!("{src}v: other.names;"), "v", "[\"colour\", \"names\", \"size\"]");
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn what_braces_say_of_self_they_say_of_the_value() {
 fn a_piece_combined_in_sees_the_whole_value() {
     // a "derive" written in the language: `described` walks whatever it is combined with
     // (in the braces handed to `join`, the value around is `^self`)
-    let src = "described: { summary: (join: { parts: [f\"{k}\" for [k: != \"summary\", _] in ^self.entries], by: \", \" }).text };\n\
+    let src = "described: { summary: (join: { parts: [f\"{k}\" for [k: != \"summary\", _] in ^self], by: \", \" }).text };\n\
                Point: { x: Int32, y: Int32 }: described;\n";
     shows(&format!("{src}out: (Point: {{ x: 1, y: 2 }}).summary;"), "out", "\"x, y\"");
     // a field the definition reads by name is one it says the value has:

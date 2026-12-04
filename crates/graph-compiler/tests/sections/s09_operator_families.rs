@@ -136,7 +136,7 @@ fn the_sets_of_the_prelude_keep_the_laws_of_their_families() {
 
 #[test]
 fn a_family_is_the_laws_of_the_families_it_is_built_from() {
-    let names = |s: &str| value(&format!("r: [k for [k, _] in {s}.laws.entries];"), "r");
+    let names = |s: &str| value(&format!("r: [k for [k, _] in {s}.laws];"), "r");
     assert_eq!(
         names("AddMonoid"),
         r#"["add_associative", "add_closed", "add_identity", "eq_reflexive", "eq_symmetric", "eq_transitive"]"#

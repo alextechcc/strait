@@ -529,7 +529,7 @@ fn operators_agree_with_the_parser() {
     use graph_syntax::book::operators as ops;
     let text = |t: &str| format!("{t:?}");
     for (table, rust) in [("binary", ops::BINARY), ("prefix", ops::PREFIX), ("postfix", ops::POSTFIX)] {
-        let mut src = format!("count: [k for [k, _] in operators.{table}.entries].len;\n");
+        let mut src = format!("count: [k for [k, _] in operators.{table}].len;\n");
         for (i, f) in rust.iter().enumerate() {
             let at = format!("operators.{table}[{}]", text(f.text));
             src.push_str(&format!(
@@ -549,7 +549,7 @@ fn operators_agree_with_the_parser() {
             assert_eq!(show(&p, &format!("fixity{i}")), "true", "{what}");
         }
     }
-    let mut src = "count: [k for [k, _] in operators.surround.entries].len;\n".to_string();
+    let mut src = "count: [k for [k, _] in operators.surround].len;\n".to_string();
     for (i, (open, _)) in ops::SURROUND.iter().enumerate() {
         src.push_str(&format!("close{i}: operators.surround[{}].close;\n", text(open)));
     }

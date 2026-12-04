@@ -90,7 +90,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("struct walked as a list", "point: { x: 3, y: 4 };\nv: [p for p in point];\n"),
     ("for in braces written as a pair", "zeros: { [k, 0] for k in in [\"a\", \"b\"] };\n"),
     // (the forms question 145 replaced, each refused with the new one in its help)
-    ("walk in braces", "point: { x: 3, y: 4 };\ntwice: { k: v * 2 for [k, v] in point.entries };\n"),
+    ("walk in braces", "point: { x: 3, y: 4 };\ntwice: { k: v * 2 for [k, v] in point };\n"),
     ("walks joined by a comma", "grid: [[x, y] for x in 0..3, y in 0..2];\n"),
     ("struct walked as k: v", "point: { x: 3, y: 4 };\nnames: [k for k: _ in point];\n"),
     ("walk in a key read as a value", "m[k for k in [\"a\", \"b\"]]: 1;\nv: m[k for k in [\"a\", \"b\"]];\n"),

@@ -140,11 +140,11 @@ fn a_build_is_not_data() {
     // so `==` by fields, and `{:?}` leave it out
     let src = "P: { x: Int32, build: { memoize: Recomputed } };\n\
                a: P: { x: 1 };\nb: { x: 1, build: { memoize: Memoized } };\n\
-               d: a.entries;\nnames: [k for [k, _] in a];\nshown: f\"{a:?}\";\n\
-               same: a.entries == b.entries;\n";
+               d: a;\nnames: [k for [k, _] in a];\nshown: f\"{a:?}\";\n\
+               same: a == b;\n";
     let p = Source::text(src).evaluate().unwrap();
     assert_eq!(show(&p, "d"), "[[\"x\", 1]]");
-    assert_eq!(show(&p, "names"), "[\"build\", \"entries\", \"self\", \"x\"]");
+    assert_eq!(show(&p, "names"), "[\"build\", \"x\"]");
     assert!(!show(&p, "shown").contains("build"), "{}", show(&p, "shown"));
     assert_eq!(show(&p, "same"), "true");
 }
