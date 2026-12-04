@@ -13,10 +13,6 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 - **Build 159, phase 1 (entries and fields)** — branch `entries`: brackets and `for` read
   entries, `self[…]` writes them, `fields` (core-provided), `get` goes, `Map` set, 155 (b).
   Phase 2 (lists as entries at `0..len`, Cons/Empty go) queued after it.
-- **Four tests failing after the 154 merge** (07534f0e): sections
-  `s03…a_field_read_through_self_from_inside_the_values_own_field`, graph-compiler
-  `book::inspect…a_value_that_holds_itself_and_its_flow`, graph-web `docs::an_included_librarys_names`,
-  `export_errors::a_visible_struct_whose_only_output_fails_names_the_field`. Back to `caps-events`.
 - Merged: `caps-events` (154), `eval-memory` (DESIGN_OPTIMIZER §12.12: `html.graph` + tiny
   219 → 165 ms, TodoMVC lint 1.00 → 0.96 s, parse 6.4 → 5.3 s; targets still far). Deployed
   37e8bcf (no-value, inputs-oom). The `inputs` failure eval-memory saw is fixed by `inputs-oom`.
@@ -70,6 +66,10 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   No silent absence; `or` over `Failure` (147). No field named `of`. No new `.value`.
 
 ### Left over (known gaps, no branch yet)
+- **A program's own name does not hide an included one in the generator** (found fixing 154's tests):
+  in graph's `--test rust` `export_errors`, a program struct named `P` (also html.graph's `<p>`
+  element) made the error name html.graph's `values` instead of the program's `page`; the book says
+  the program's name hides the included one. The test's struct was renamed `Listing`; the bug stays.
 - **`kept_agrees`' todos example lost its `page.inner.html` check** (154): compiled again it gives
   `E-UNSUPPORTED` (the keyed list's `format` is a set of lists) once a row's `events` come from what
   it takes; the same gap is ignored in `events_agree::page`.
