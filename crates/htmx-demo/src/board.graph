@@ -114,10 +114,10 @@ board_after[steps: [Add | Up | Delete; _]]: Board: match steps {
         before: board_after[rest],
         order: match move {
             adding: Add => match adding.value.trim {
-                ""    => before.order,
-                _     => [..before.order, before.said.len],
+                "" => before.order,
+                _  => [..before.order, before.said.len],
             },
-            moving: Up   => moved[{ keys: before.order, which: moving.which }],
+            moving: Up => moved[{ keys: before.order, which: moving.which }],
             gone: Delete => [
                 k
                 for k in before.order
@@ -135,7 +135,7 @@ board_after[steps: [Add | Up | Delete; _]]: Board: match steps {
 };
 
 board: {
-    now:  board_after[moves],
+    now: board_after[moves],
     // (not `words`: inside `Item`'s braces that is the item's own field)
     said: now.said,
     items: OrderedMap: { pairs: [
