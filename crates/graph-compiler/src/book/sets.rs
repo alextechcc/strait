@@ -592,7 +592,7 @@ impl Ev {
             // a list kept as its members is in `List` by how it was made (`toks: List`), as the
             // long way finds once every check before it has passed a list by
             for (x, y) in [(&a, &b), (&b, &a)] {
-                if matches!(x, V::List(l) if l.tail.is_none()) && matches!(y, V::Union(_)) && self.is_every_list(y)? {
+                if matches!(x, V::List(l) if l.tail.is_none()) && self.is_every_list(y)? {
                     return Ok(x.clone());
                 }
             }
@@ -1118,7 +1118,7 @@ impl Ev {
                     }
                     let m = self.meet(x.clone(), b.clone(), span)?;
                     // an alternative that is a struct with an empty field is empty (section
-                    // 3): `(Empty | Cons): Empty` is `Empty` (`strict.rs`)
+                    // 3): `(A | B): A` is `A` (`strict.rs`)
                     if self.known_empty(&m) {
                         continue;
                     }
@@ -1377,7 +1377,7 @@ impl Ev {
             }
             // every list that ends is in `List`: a list written out member by member, also
             // one whose rest is chosen as the program runs, without looking at its members
-            Union(_) if ends_written(v) && self.is_every_list(s)? => return Ok(Fit::Yes),
+            Union(_) | Struct(_) if ends_written(v) && self.is_every_list(s)? => return Ok(Fit::Yes),
             Union(xs) => {
                 // a value chosen as the program runs: each of the two is in the union or not
                 // (where each lies in a different part, no one part holds the choice)
@@ -2069,6 +2069,20 @@ impl Ev {
     /// the set's statement about it (worked out with this value's fields), and the set's
     /// conditions hold for it.
     fn fits_struct(&mut self, v: &Rc<StructV>, set: &Rc<StructV>, span: Span) -> R<Fit> {
+        // a record the library's `List` made is in `List` by how it is made: what a narrowing
+        // of `List` says besides it is asked (`List: { len: > 0 }` of a set of lists, a list
+        // written out), and `List`'s own fields are not worked out to be compared
+        if self.struct_is_list(v)? {
+            match self.besides_list(set)? {
+                Some(None) => return Ok(Fit::Yes),
+                Some(Some(rest)) => return self.fits_struct_inner(v, &rest, span),
+                None => {}
+            }
+        }
+        self.fits_struct_inner(v, set, span)
+    }
+
+    fn fits_struct_inner(&mut self, v: &Rc<StructV>, set: &Rc<StructV>, span: Span) -> R<Fit> {
         // a value made with every piece of the set (`t: ParseToken` given a value made with
         // `ParseToken: { … }`) is in it by how it was made: below, each field's statements,
         // each rule and each condition of the set is one of its own, and holds for it
@@ -2267,7 +2281,7 @@ impl Ev {
             }
         }
         // two sets of structs of definitions the same wherever they are made (`Empty` and
-        // `Cons`, two kinds of node): the same question, the same answer, kept
+        // a tree, two kinds of node): the same question, the same answer, kept
         let defs = match (a, b) {
             (V::Struct(x), V::Struct(y)) if self.keeps() => match (self.definition_key(x), self.definition_key(y)) {
                 (Some(p), Some(q)) => Some((p, q, self.memo_prefix())),

@@ -111,7 +111,7 @@ Recurrence: s: { steps: List, history: [{ ..s, steps: ^steps[k..] } for k in 0..
 
 ```graph
 // ---- the outside world: values that live outside the program, asked, never read
-// (OPEN_QUESTIONS 140, 141, 163; book, "The outside world")
+// (OPEN_QUESTIONS 140, 141, 165; book, "The outside world")
 files:   Entity: { id, read[…], read_lines[…], write[…] };  // ReadFile, ReadLines, WriteFile; OpenFile
 env:     Entity: { id, get[…] };                          // EnvGet; EnvWatch
 args:    Entity: { id, get };                             // ArgsGet

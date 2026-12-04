@@ -584,8 +584,8 @@ fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
 
 #[test]
 fn a_list_in_a_set_is_in_a_union_the_set_lies_in() {
-    // `List` is `Empty | Cons`: a list that arrives is in it though in neither alone, and so
-    // is a list chosen as the program runs between an empty one and one that is not
+    // `List` is every list: a list that arrives is in it, and so is a list chosen as the
+    // program runs between an empty one and one that is not
     // (read in the program, `on` nobody narrows is its set, and each arm of a `match` on it
     // takes its part, OPEN_QUESTIONS 95, 123; given as the program runs, the same)
     for xs in ["[Str; _]", "match on { true => [\"a\"], false => [] }"] {

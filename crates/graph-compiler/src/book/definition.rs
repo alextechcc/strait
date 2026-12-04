@@ -8,7 +8,7 @@
 //! a field with the value it is read from. A field's definition is then found in that value:
 //! the statements of its struct that write it (the program's, or the library's in
 //! `prelude.graph`), the provided part (section 10) for what the language cannot state, or
-//! the library's definition of the value's kind (`Cons` for a list's `sum`).
+//! the library's definition of the value's kind (`List` for a list's `sum`).
 //!
 //! A place the compile did not reach (the program does not build, or an arm never worked
 //! out) is answered from the syntax alone: the patterns and braces around it, the program's
@@ -895,7 +895,7 @@ impl Ev {
         let (kind, _) = self.value_shape(base);
         let homes: Vec<&str> = match (kind, super::library::operator_home(kind, f)) {
             (_, Some(h)) => vec![h],
-            ("list", None) => vec!["Empty", "Cons"],
+            ("list", None) => vec!["List"],
             _ => vec![],
         };
         let lib = library_program();

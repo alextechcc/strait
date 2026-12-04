@@ -198,10 +198,10 @@ fn a_config_read_by_a_key() {
 }
 
 // A whole number reads a position of a list and an entry of any other value. What tells them
-// apart is what made the value (`List: Empty | Cons`), never what its fields are called.
+// apart is what made the value (`List`), never what its fields are called.
 #[test]
 fn a_struct_with_entries_called_first_and_len_is_read_by_its_keys() {
     shows("s[i for [i, n] in [[0, \"a\"], [\"first\", 1]]]: n;\nr: s[0];", "r", "\"a\"");
     shows("s[i for [i, n] in [[0, \"a\"], [\"len\", 5]]]: n;\nr: s[\"len\"] or 0;", "r", "5");
-    shows("s: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };\nr: s[1];", "r", "20");
+    shows("s: List: { len: 2, self[0]: 10, self[1]: 20 };\nr: s[1];", "r", "20");
 }

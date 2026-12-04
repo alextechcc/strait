@@ -65,17 +65,17 @@ const section = (page, title) => page.locator("#docsbody .doc-rel", { has: page.
   await shot(page, "library-light");
 
   // an item's page: the definition once, laid out, no field list, no repeated name
-  await go(page, "Cons");
+  await go(page, "List");
   const def = await page.locator("#docsbody .doc-def").first().innerText();
-  check(/^Cons: \{\n    first: _,\n    rest: +List,\n    len: +rest\.len \+ 1,/.test(def), `the definition is laid out one field to a line (${JSON.stringify(def.slice(0, 60))})`);
+  check(/^List: \{\n    len: +Nat,\n    self\[i: Nat: < len\]: _,\n    first: +self\[0\],\n    rest: +self\[1\.\.\],/.test(def), `the definition is laid out one field to a line (${JSON.stringify(def.slice(0, 60))})`);
   check((await page.locator("#docsbody .doc-def .k-def, #docsbody .doc-def [class^=k-]").count()) > 5, "and highlighted as a cell is");
   check((await page.locator("#docsbody .doc-def").count()) === 1, "shown once");
   check((await page.locator("#docsbody .doc-fields").count()) === 0, "with no list of its fields under it");
   check(/\/\/\/ The members added up\.\n\s*sum: match len/.test(def), "a field's doc comment is beside the field, on the line above it");
   check(((await page.locator("#docsbody .docmain").innerText()).match(/The members added up/g) || []).length === 1, "and only there");
-  check(!/Cons/.test(await page.locator("#docsbody .doccrumbs").innerText()), "the crumbs do not repeat the name");
+  check(!/List/.test(await page.locator("#docsbody .doccrumbs").innerText()), "the crumbs do not repeat the name");
   check((await page.locator("#docsbody .docmain h1").count()) === 0, "nor does a heading");
-  await shot(page, "cons-light");
+  await shot(page, "list-light");
 
   // a number type: what narrows by it, its operations and operators
   await go(page, "Int");
@@ -101,7 +101,7 @@ const section = (page, title) => page.locator("#docsbody .doc-rel", { has: page.
   // format: the fields it is behind, and what uses it
   await go(page, "format");
   const behind = await section(page, "Behind a field").innerText();
-  check(/value of Template/.test(behind) && /html of Html/.test(behind) && /repr of Cons/.test(behind), `format is behind Template's value, Html's html, Cons's repr (${behind.replace(/\n/g, " ").slice(0, 120)})`);
+  check(/value of Template/.test(behind) && /html of Html/.test(behind) && /repr of List/.test(behind), `format is behind Template's value, Html's html, List's repr (${behind.replace(/\n/g, " ").slice(0, 120)})`);
   check(await link(page, ".doc-rel", "html_part").count() > 0 || await link(page, ".doc-rel", "Template").count() > 0, "and lists what uses it");
   await go(page, "join");
   check(/No type has a field that is its answer/.test(await section(page, "Behind a field").innerText()), "join says it has no field");
@@ -110,7 +110,7 @@ const section = (page, title) => page.locator("#docsbody .doc-rel", { has: page.
   await page.fill("#docsq", "upper"); await settle(page, 1200);
   check(/Results/.test(await page.locator("#docsbody h2").first().innerText()) && await page.locator('#docsbody a[data-item="Str"]').count() > 0, "a search for upper finds Str");
   await page.click("#docsprev"); await settle(page);
-  check((await page.inputValue("#docsq")) === "" && /^Cons|^text_operators|^format/.test(await page.locator("#docsbody .doc-def").first().innerText()), "back leaves the search");
+  check((await page.inputValue("#docsq")) === "" && /^List|^text_operators|^format/.test(await page.locator("#docsbody .doc-def").first().innerText()), "back leaves the search");
 
   // the notebook's own names: in the groups, and in the library's backlinks
   await page.locator(".cell .cm-content").first().fill("/// A room.\nRoom: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nP: EqualByFields: { x: Int32 };\nT: text_operators: { };");
@@ -145,7 +145,7 @@ const section = (page, title) => page.locator("#docsbody .doc-rel", { has: page.
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   check(bg !== "rgb(255, 255, 255)" && bg !== "rgb(238, 241, 245)", `dark draws dark (${bg})`);
   await shot(page, "int-dark");
-  await go(page, "Cons"); await shot(page, "cons-dark");
+  await go(page, "List"); await shot(page, "list-dark");
   check(errors.length === 0, `no page errors in dark (${errors.join("; ")})`);
 }
 

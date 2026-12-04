@@ -6,7 +6,7 @@
 //! `format!` (the library's provided `text` of `Template`), and the evaluator keeps all it
 //! knows of it: `f"{points} points"` is the texts ending in " points".
 //!
-//! The evaluator knows a template as it knows a list (`Empty` and `Cons`, `forc.rs`): by what
+//! The evaluator knows a template as it knows a list (`List`, `forc.rs`): by what
 //! made it, here `Template`'s provided `text`, which every value made with `Template` holds.
 //! Where a native step works on a text (`split`, `join`, `replace`, `contains`, a regex, a
 //! map's key, a comparison, a text's own fields, a hole), it reads a template's

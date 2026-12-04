@@ -83,7 +83,7 @@ The designer's direction of 2026-12-01 (OPEN_QUESTIONS 133–139; the design pag
   env and args asked for too, as in Haskell); library folds (`whole_text`, `lines`); a file
   held open is a value with an identity, closed when it stops being part of the program;
   a subscription likewise (141): live while part of the running program. Built on branch
-  `outside-world` (2026-12-04; names and choices in 163): `FileText`, `FileLines`, `OpenFile`,
+  `outside-world` (2026-12-04; names and choices in 165): `FileText`, `FileLines`, `OpenFile`,
   `EnvWatch` in `events.graph`, a held value's `closing`, the hosts' `book::world`; the Rust of
   `FileLines` generated. Left: TODO, "The outside world (140, 141): what is left".
 - [x] **Which events a value takes** (134, decided 2026-12-02: option 3): no list; the

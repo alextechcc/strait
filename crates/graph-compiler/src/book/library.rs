@@ -295,6 +295,10 @@ pub enum ProvidedOp {
     /// The `value` of `program_errors`: what building the program of `program_of` says
     /// (`programs.rs`).
     ProgramErrors,
+    /// The `len` of a list seen as the record it is (`list_as_struct`): what its store
+    /// holds, counted where it is read, so that a read of `first` does not walk the list to
+    /// its end. A list with no end has no whole number for its `len`: none (section 8).
+    ListLen,
 }
 
 /// Which of the float steps a provided field is (`ProvidedOp::FloatStep`).
@@ -398,6 +402,21 @@ impl Ev {
             ProvidedOp::Extern(i) => return self.extern_value(i, sv, span).map(Some),
             ProvidedOp::Program => return self.program_of(sv, span).map(Some),
             ProvidedOp::ProgramErrors => return self.program_errors(sv, span).map(Some),
+            ProvidedOp::ListLen => {
+                let Some(list) = sv.pieces.iter().find_map(|p| match p {
+                    Piece::Given { name, val } if name.as_str() == "self" => Some(val.clone()),
+                    _ => None,
+                }) else {
+                    return Ok(None);
+                };
+                if self.list_ends(&list)? == Some(false) {
+                    return Ok(Some(V::Never));
+                }
+                self.lenient += 1;
+                let len = self.list_len(&list, span);
+                self.lenient -= 1;
+                return len.map(Some);
+            }
             ProvidedOp::Format => {
                 // `format`'s `value` from `text` and `with`; a template's `text` (the text it
                 // is) from `template` and `values`, met with a text it was narrowed to
@@ -625,7 +644,7 @@ impl Ev {
             V::Map(m) => ("map", m.known.iter().map(|(k, _)| k.clone()).collect()),
             V::Struct(sv) => {
                 let own: Vec<String> = super::show::sorted_fields(sv.fields()).into_iter().collect();
-                // (a list when `Empty` or `Cons` made it, whatever its fields are called)
+                // (a list when `List` made it, whatever its fields are called)
                 if self.struct_is_list(sv).unwrap_or(false) {
                     ("list", own)
                 } else {
@@ -908,22 +927,27 @@ impl Ev {
         }))
     }
 
-    /// A field of a list value other than its own (`first`, `rest`, `len`): read from the
-    /// library's `List` definition (`prelude.graph`), as the field of this list seen as the
-    /// alternative of `List` it is in, with field names meaning this list's fields.
+    /// A field of a list value other than what it holds (its `len` and its entries): read
+    /// from the library's `List` definition (`lists.graph`), as the field of this list seen as
+    /// the record it is, with field names meaning this list's fields (`first: self[0]`, `rest:
+    /// self[1..]`, and those written from them).
     ///
-    /// This is how a written field attaches to a list without deciding OPEN_QUESTIONS 6: the
-    /// pieces of the library's `List` apply to values known to be lists. The list's own
-    /// `first`, `rest` and `len` are its store's answers (for `len`, the length of the
-    /// `Vec`, which must agree with `len: rest.len + 1`; checked in the tests).
+    /// The list's `len` and its entries are its store's answers (for `len`, the length of
+    /// the `Vec`; `xs[i]`, the member kept at `i`).
     pub fn library_list_field(&mut self, v: &V, name: &str, span: Span) -> R<Option<V>> {
-        if matches!(name, "first" | "rest" | "len") {
+        if name == "len" {
             return Ok(None);
         }
-        // a list described with no end has only `first` and `rest`: the library's fields
-        // read to the end (section 8: every read ends)
+        // a list described with no end has no `len` (section 8: every read ends): a field
+        // that reads it has no value, and is refused as reading to the end; `first` and `rest`
+        // read no further than they need
         if self.list_ends(v)? == Some(false) {
-            return super::lists::endless_field(name, span);
+            return match self.written_list_field(v, name, span) {
+                Ok(Some(x)) if !x.is_never() => Ok(Some(x)),
+                Ok(None) => Ok(None),
+                Err(e) if e.code != "E-NO-END" && e.code != "E-NEVER" && e.code != "E-EMPTY" => Err(e),
+                _ => super::lists::endless_field(name, span),
+            };
         }
         // the store's answer, for a list that ends whose members are kept: what the written
         // definition means, worked out without walking it step by step (`library_tests.rs`
@@ -955,16 +979,18 @@ impl Ev {
             return Ok(None);
         };
         if !view.has(name) {
-            return match name {
-                "min" | "max" => err(
-                    "E-NO-FIELD",
-                    span,
-                    format!("`{name}` needs a list known not to be empty"),
-                ),
-                _ => Ok(None),
-            };
+            return Ok(None);
         }
-        Ok(Some(self.field(&view, name, span)?))
+        let x = self.field(&view, name, span)?;
+        // a field the empty list has no value for (`min`, `max`): said so, where it is read
+        if x.is_never() && self.list_at(v, 0, span)?.is_none() && self.list_ends(v)? == Some(true) {
+            return err(
+                "E-NO-FIELD",
+                span,
+                format!("`{name}` needs a list known not to be empty"),
+            );
+        }
+        Ok(Some(x))
     }
 
     /// `sum`, `min`, `max`, `reversed` and `sorted` of a list that ends, answered by the
@@ -1093,8 +1119,9 @@ impl Ev {
         Ok(Some(Some(out)))
     }
 
-    /// The list seen as the alternative of the library's `List` it is in: its own fields
-    /// given, and the written statements of the others. Kept per list value.
+    /// The list seen as the record the library's `List` makes: what it holds given (its
+    /// `len`, and itself as `self`, whose entries are its members), and the written statements
+    /// of the other fields. Kept per list value.
     pub fn list_written_view(&mut self, v: &V, span: Span) -> R<Option<Rc<StructV>>> {
         let key = match v {
             V::List(l) => (Rc::as_ptr(l) as usize, 0usize),
@@ -1109,28 +1136,13 @@ impl Ev {
         let Some(li) = self.lib_by_name.get("List").copied() else {
             return Ok(None);
         };
-        let def = self.name_value(li)?;
-        let V::Union(alts) = def else {
+        let V::Struct(alt) = self.name_value(li)? else {
             return Ok(None);
         };
         let own = self.list_as_struct(v, span)?;
-        // the alternative is `Empty` for a list with no member, else `Cons`: told by the
-        // literal that makes it, not by what its fields are called
-        let Some(ei) = self.lib_by_name.get("Empty").copied() else {
-            return Ok(None);
-        };
-        let V::Struct(empty_def) = self.name_value(ei)? else {
-            return Ok(None);
-        };
-        let empty_keys = empty_def.lit_keys();
-        let empty = self.list_at(v, 0, span)?.is_none();
-        let alt = alts.iter().find_map(|a| match a {
-            V::Struct(sv) if (sv.lit_keys() == empty_keys) == empty => Some(sv.clone()),
-            _ => None,
-        });
-        let Some(alt) = alt else { return Ok(None) };
         let mut pieces = own.pieces.clone();
-        // the list's own fields, which its store answers: those `list_as_struct` gives
+        // what it holds (its `len`, and itself as `self`), which its store answers: those
+        // `list_as_struct` gives, left out of the library's statements
         let mine: BTreeSet<String> = own.fields();
         for p in &alt.pieces {
             if let Piece::Lit {

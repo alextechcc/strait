@@ -629,6 +629,10 @@ pub struct RuleV {
     /// a key are then worked out from the least key up, and only the window of those worked
     /// out on the way is kept.
     pub fold: RefCell<Option<Option<(crate::value::Rat, usize)>>>,
+    /// Whether its key pattern reads a name of the braces it is written in (`self[i: Nat: <
+    /// len]`, the library's `List`): its keys are then asked of each struct the braces make,
+    /// where the key is taken apart (`rules.rs`, `rule_at`), and `names` is every key.
+    pub key_reads_braces: bool,
 }
 
 pub enum Slot {

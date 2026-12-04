@@ -8725,7 +8725,7 @@ nothing lists them a second time; a bare name in an event `match` that names no 
 error. Question 136 C, (b): an event sent with no `to` goes out to Rust (one method per kind),
 as today; `TooHot: { to: pager }` goes to the pager.
 
-## 140. The outside world: a request out, a stream of events back (raised and decided by the designer, 2026-12-02; built 2026-12-04, branch `outside-world`, see 163)
+## 140. The outside world: a request out, a stream of events back (raised and decided by the designer, 2026-12-02; built 2026-12-04, branch `outside-world`, see 165)
 
 **Decided** ("Shouldn't all files arrive the same way, as a stream, and an init or a failure
 event, or a state machine or something" / "Ya we should do that"): every interaction with the
@@ -8767,9 +8767,9 @@ and `OpenFile` are folds and a held file written in the language. The host's sid
 program, the terminal's environment, the arguments after the file) and a notebook's page (its
 tabs only; it writes nothing and has no environment). The Rust of `FileLines` is generated
 (target `events/lines.rs`, agreeing with the evaluator). The names chosen, and what is left:
-question 163; TODO, "The outside world".
+question 165; TODO, "The outside world".
 
-## 141. When is the program subscribed to a changing part of the world? (raised and decided by the designer, 2026-12-02; built 2026-12-04, branch `outside-world`, see 163)
+## 141. When is the program subscribed to a changing part of the world? (raised and decided by the designer, 2026-12-02; built 2026-12-04, branch `outside-world`, see 165)
 
 **What it is.** Under question 140 nothing from outside arrives unless asked for. A one-shot
 request (`env.get`, `files.read`) gives its answer and ends. Wanting the changes of something
@@ -8803,7 +8803,7 @@ panel: match settings_open {
 **Built** (branch `outside-world`, 2026-12-04): `EnvWatch` subscribes at its first look
 (`WatchEnv`) and writes `closing: Close: { to: env }`, which the runtime sends from it when a walk
 of the program no longer reaches it (`events.rs`, `Stepping::closing`); `OpenFile` the same for
-a file. How the closing is said, and a value that comes back at the same place: question 163,
+a file. How the closing is said, and a value that comes back at the same place: question 165,
 B and C. The optimizer's dropping of a subscription nobody reads is not built.
 
 ## 142. What tells two watches apart: can an arm test a change's `watched`? (raised 2026-12-02 on branch `events-cleanup`; recommendation (a) taken by the coordinator's brief; not built yet, see the end)
@@ -9933,6 +9933,12 @@ GlobalAttributes: { fields[k: "class" | "id" | …]: … };  // a rule over fiel
 Point3: { fields[axis for axis in ["x", "y", "z"]]: F64 };      // fields written by a walk
 ```
 
+**Built, phase 2 (branch `lists-entries`, 2026-12-04):** lists are records with entries at
+`0..len`, `List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..], … }` and
+`NonEmpty: List: { len: > 0 }`; `Cons` and `Empty` are gone; `rest` is a view. Taken along the
+way: a record is a list only when `List` made it (163 (a)), `min` and `max` of `[]` do not
+build (164 (a)), lists compare by their entries (161). IMPLEMENTATION_LOG "Lists on entries".
+
 **Still open after that** (the designer has not answered them):
 - Whether `Map` is a prelude set giving `keys`, `values` and `len` to a value with entries.
 - 150, 155, 156 and 158, as the page sets out.
@@ -10215,6 +10221,24 @@ language does not state.
 down (book, "Built, with limits"). Revisit with phase 2, when lists are rebuilt on entries and
 `same` must compare a list's entries anyway: (b) or (c) then has a second user.
 
+**Phase 2 (branch `lists-entries`, 2026-12-04): lists compare by their entries, and (a) stays
+for every other value.** A list is now a record whose entries are at `0..len` (159), so
+comparing two lists by their fields alone would compare `len` and nothing else. The
+conservative choice that works needs nothing new: a list is told apart from other records by
+what made it (the prelude's `List`, as before by `Cons` and `Empty`), and both ways of
+comparing already read a list's entries:
+
+- `==` (and `<`, `is_unique`, `distinct`, `count`) compares two lists position by position, as
+  it did: the members kept at each position, which are the list's entries. A record written
+  out as a list, `List: { len: 2, self[0]: 10, self[1]: 20 }`, compares as the list `[10, 20]`.
+- `same` keeps its arm `[_: List, _: List]`, which compares `len` and then `first` and `rest`,
+  that is the entries at `0`, `1`, … in turn; the arm for any other struct still compares
+  fields only.
+
+So (b) and (c) still have no second user: generic code meets a list through `List`'s own arm,
+never through `.fields`. Two other records with different entries still compare equal under
+`same` until a kind says how its values compare (a rule of `operators.eq`), as (a) says.
+
 ## 162. `{}` read at a key: `None`, or "does not build"? (raised building 159 on branch `entries`, 2026-12-03; recommendation (a) taken for now)
 
 **What it is.** 159 decided that a struct that writes no entries has none, and that
@@ -10244,7 +10268,73 @@ UserProfile: Span: { db: {}, user_id: Str, user: db[user_id] or Missing, … };
 reads the same as any key with no entry. (b) or (c) once a set of maps is told apart from a
 rule (TODO, "Build 159, phase 2").
 
-## 163. The outside world as built: the names, how a held value is let go, and a value that comes back (raised building 140 and 141 on branch `outside-world`, 2026-12-04; recommendations taken, for the designer to confirm)
+## 163. A record that writes a list's `len` and entries without `List:`: is it a list? (raised building 159 phase 2 on branch `lists-entries`, 2026-12-04; recommendation (a) taken for now)
+
+**What it is.** 159 decided that a list is a record whose entries are at `0..len`, `List: { len:
+Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..] }`, and wrote "`[a, b]` is short for
+`{ len: 2, self[0]: a, self[1]: b }`", without `List:`. Every field a list has besides its `len`
+and its entries (`first`, `rest`, `sum`, `sorted`, …) is written in `List`. Braces that say
+only `len` and two entries are open like any struct, and nothing in them says they are in
+`List`. So either the record becomes a list by its shape, or it is a list only when it says so.
+
+```graph
+a: { len: 2, self[0]: 10, self[1]: 20 };
+b: List: { len: 2, self[0]: 10, self[1]: 20 };
+a.sum;          // (a): does not build, `a` has no `sum`; (b): 30
+b.sum;          // 30 either way
+a == [10, 20];  // (a): does not build, `a` has no `==`; (b): true
+```
+
+**Other languages.** Python and JavaScript make a sequence by its kind, not its shape: a dict
+`{0: "a", 1: "b", "length": 2}` is no list, and JavaScript's "array-like" objects need
+`Array.from` to get the array methods. TypeScript types structurally, so an object with
+`length` and numeric keys fits `ArrayLike<T>` but not `T[]`, whose methods it lacks. Go and
+Rust need the type named.
+
+**Options.**
+- (a) Only a record `List` made is a list (`b`), as before only a struct `Cons` or `Empty`
+  made was ("a struct with `first` and `rest` and nothing else is not a list"). Brackets are
+  short for the record of `List`, `[a, b]` for `List: { len: 2, self[0]: a, self[1]: b }`.
+  Nothing is decided by a shape; a program's own record with a `len` field and entries keeps
+  its meaning.
+- (b) Any record whose fields are only `len` and whose entries are at `0..len` is a list. It
+  takes a rule that looks at which fields a record writes (a rule over shapes), and a record
+  a program means as a map with a `len` field would become a list.
+
+**Recommendation.** (a), the conservative one: it is what the old shapes did, adds no rule,
+and the evaluator tells a list by what made it (`struct_is_list`). The book (Lists) writes
+the shorthand with `List:`.
+
+## 164. `min` and `max` of the empty list, now that `List` is one definition (raised building 159 phase 2 on branch `lists-entries`, 2026-12-04; recommendation (a) taken for now)
+
+**What it is.** Before 159 the empty list was `Empty`, which wrote no `min`, `max`, `min_by` or
+`max_by`, so `[].min` did not build, and a list that may be empty (`xs: [Int32; _]`) had to be
+narrowed to `Cons` first. Now one definition, `List`, writes every field, so each has to say
+what it is for a `len` of 0. The designer's `first: self[0]` makes `[].first` `None`, the entry
+at a position the list does not have. `min` has no such entry to read.
+
+```graph
+[].min;                                 // (a): does not build; (b): None
+g: { xs: [Int32; _], low: xs.min };     // (a): does not build; (b): `low` is Int32 | None
+h: { xs: NonEmpty: [Int32; _], low: xs.min };   // Int32 either way
+```
+
+**Other languages.** Rust's `Iterator::min` gives `Option<T>`; Haskell's `minimum []` is an
+error at run time, and `Data.List.NonEmpty` gives a total `minimum`; Python's `min([])` raises
+`ValueError` unless given a `default`.
+
+**Options.**
+- (a) `min: match len { 0 => never, … }`: the empty list has no `min`, as before. `[].min` and
+  `min` of a list that may be empty do not build ("needs a list known not to be empty"), and
+  `xs: NonEmpty` is how a program says it is not empty.
+- (b) `min: match len { 0 => None, … }`, as `first`: `xs.min or 0` reads a list that may be
+  empty, and `None` must be matched before anything reads into it (147).
+
+**Recommendation.** (a) for now: it keeps what programs and tests already rely on, and moves
+nothing from "does not build" to "a value to match". (b) reads like `first` and like Rust's
+`Option`, and is a small change if the designer prefers it: the four fields' arm `0 => never`.
+
+## 165. The outside world as built: the names, how a held value is let go, and a value that comes back (raised building 140 and 141 on branch `outside-world`, 2026-12-04; recommendations taken, for the designer to confirm)
 
 **What it is.** Questions 140 and 141 decided that the outside world is asked, never read: a
 value sends a request to a value outside the program (`files`, `env`, `args`, `clock`) and the
@@ -10313,3 +10403,4 @@ it comes back with nothing taken (every value gone forgets, rows included). **Re
 on (its `written`, `open` and `reason`), not to the value that wrote. An event carries no
 `from` a program can read, so the writer cannot be answered without one. **Recommendation:**
 keep it; a writer reads `out.written` or `out.reason`.
+||||||| 3c758f31

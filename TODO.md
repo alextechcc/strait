@@ -10,12 +10,17 @@ OPEN_QUESTIONS entry named. Status: **running** (an agent on a branch), **queued
 order), **waiting** (on the designer), **decided, not built**, **left over** (known gaps).
 
 ### Running
-- **Build 159, phase 2 (lists on entries)** — branch `lists-entries`: `List: { len, self[i: Nat:
-  < len]: _, first, rest: self[1..] }`, Cons/Empty go, slices as views, list equality by entries
-  (with 161).
+- **Build 159, phase 2 (lists on entries)** — branch `lists-entries`: built, to merge (below).
 - Deployed ca0b0d1a (2026-12-04): 159 phase 1, 154, eval-memory, name-hiding, checked-key.
 
 ### Queued (in this order)
+- **Build 159, phase 2:** built on branch `lists-entries` (IMPLEMENTATION_LOG "Lists on
+  entries"): `List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest: self[1..], … }`,
+  `NonEmpty: List: { len: > 0 }`, `Cons`/`Empty` gone, `rest` a view; questions 163 (a record
+  without `List:`) and 164 (`min` of `[]`) taken (a); 161 recorded. Left of the notes below:
+  a list is still kept as `V::List`/`V::Gen` beside the record view (`list_as_struct`), so
+  `struct_is_list` stays; the other notes stand. Page:
+  https://claude.ai/artifact/WgGxP8ETLiRZxer2GE2zPe
   What phase 1 (branch `entries`) found that phase 2 needs:
   - entries are kept as members under names no field has (`["k"]`, `[3]`: `entries.rs`,
     `graph_syntax::book::entry_key`); a list's positions are still `Cons`/`Empty`'s `rest`
@@ -29,8 +34,9 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
     compared, so 161 has to be settled with it.
   - an entry written by a walk is at a text or a number only; a struct or a tag as the key of
     a walk-written entry is `E-UNSUPPORTED` (`eval_struct_for`). Rules take any key.
-  - a walk in a key whose values are sets (`fields[a for a in ["x", "y"]]: Int`) gives values
-    not known yet (symbols), not sets, so `P: { fields[…]: Int }; P: { x: 1 }` has no value;
+  - a walk in a key whose values are sets (`fields[a for a in ["x", "y"]]: Int`) gives each
+    field one symbol in `Int` (one member, chosen as the program runs), not the set `Int`, so
+    `P: { fields[…]: Int }; P: { x: 1 }` has no value;
     the same was true of `self[…]` before 159. A rule over field names is the way meanwhile.
   - a walk in a key inside braces (`{ src: p, fields[n for n in …]: src.fields[n] }`, and the
     same with `self[…]`) is worked out in the scope around the braces, so its value does not
@@ -73,7 +79,7 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   when a walk no longer reaches them); the hosts' side `graph_compiler::book::world`, in `cargo
   graph run` (files, environment, arguments, `:env`) and a notebook's page (its tabs); the Rust
   of `FileLines` hand-written (`events/lines.rs`) and generated, the three agreeing. Names and
-  choices: OPEN_QUESTIONS 163 (to confirm). IMPLEMENTATION_LOG, 2026-12-04.
+  choices: OPEN_QUESTIONS 165 (to confirm). IMPLEMENTATION_LOG, 2026-12-04.
 - **Rust for the earlier event programs (queue item 4)** — branch `event-rust`: `order`, `mirror`
   and `acc` written on `EventHandler`, their targets written again and generated (answers
   breadth first, watches that look again, `Init`'s sends in `start`, `checked_add` for a `match`
@@ -140,7 +146,7 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   of what was held at the start of the run against what is now), `files.read[…]` written in a
   program's own handler (a rule member giving the request), `env.get`, `args.get`.
 - **A value that comes back at the same place** keeps its id and input and asks for nothing
-  again (OPEN_QUESTIONS 163 C): waits on 136 (identity by path); meanwhile a program keys the id.
+  again (OPEN_QUESTIONS 165 C): waits on 136 (identity by path); meanwhile a program keys the id.
 - **The optimizer dropping a subscription nothing reads** (141): not built.
 - **A notebook's page** answers what a program asks at its first look, but does not keep those
   answers as handed in: a page started again asks again (fine for its tabs, which do not
@@ -196,7 +202,7 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
     is one copy, as the recursive form was meant to give. Two counters, 64 clicks: 20 MB (436 MB
     laid out whole); TodoMVC: 5 todos 398 MB, 40 clicks more 731 MB, its ten checks passing (was
     930 MB at 5 todos and past 2.5 GB within the clicks). The recursive form builds and runs (54
-    MB) but a definition checked with its steps not known asks `history` again inside itself and
+    MB) but a definition checked with its steps the set of every step asks `history` again inside itself and
     `history[1].target < x` is `E-NO-FIELD` (a field of the rest asked again is any value).
     The walk is not the cost (branch `keep-policy`, measured): with a thing's past given, a copy
     one step ago works nothing out of earlier steps, so the recursive form is not needed for
@@ -253,7 +259,7 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
       the slow tier (branch `lint-fixes`).
   - `EventHandler` writes its own `history` instead of narrowing `Recurrence`: a narrowing of
     `Recurrence` whose rate is found by walking the value (`[ms for "quiet": ms in h]`) over a topic
-    is `E-NEVER` in a definition checked (the copies' slices of a list not known).
+    is `E-NEVER` in a definition checked (the copies' slices of a list that is a set of lists).
   - `BrowserPage` lost its condition `(view is Shown): true` (a copy of a page one step ago would
     hold `view` as given and the condition might not hold, `E-NEVER`).
   - Reading a field of a page read from the program compiled again (`App::recompiling`) works its
@@ -437,7 +443,7 @@ program.
 | the program and the app's config (`App::new`) | the JIT: a program specialised to that config |
 | only the program | the compiler: the remainder written out as Rust |
 
-The evaluator already leaves a remainder for unknown inputs: with `topic_filter` unknown, the
+The evaluator already leaves a remainder for inputs that arrive as the program runs: with `topic_filter` given then, the
 REPL shows `match "my_counter" == topic_filter { … }`. What is left to build:
 
 - **The program as a value.** The optimizer's passes read the program as data. This is the
@@ -473,7 +479,7 @@ Built 2026-11-27 (`opt-passes`, `DESIGN_OPTIMIZER.md`): `graphlang.graph` is the
 
 ## Found while writing the event examples on the new design (ev2-examples, 2026-11-27)
 
-- ~~**A `Recurrence` field worked out from `history[1]`, read where its steps are not known,
+- ~~**A `Recurrence` field worked out from `history[1]`, read where its steps are a set of many,
   overflows the stack**~~ Fixed (branch `ev2-series`, IMPLEMENTATION_LOG "A Recurrence read before
   its steps"): the three repros build and run, `x: front_door.state == Open` waits while
   compiling (`E-MANY-VALUES`) and is `true`/`false` while running, and
@@ -658,7 +664,7 @@ addressed by the list (OPEN_QUESTIONS 102). The kept program (`vol.rs`) and the 
   7 s a click): each `EventOnChange` on a part looks first with `old: None`, one event each into the
   page, each a round of the kept program. A piece of `html.graph`'s own whose first look sends
   nothing (OPEN_QUESTIONS 102.8 (b)) was tried and is past the evaluator's budget as a
-  definition (its `same` over values not known); the htmx-demo tests are in the slow tier.
+  definition (its `same` over values that are sets of many); the htmx-demo tests are in the slow tier.
 - **The hosts** (the web REPL, `htmx-demo`, `cargo graph run`) still run the earlier pieces
   in places: their tests on events are ignored with a note. The examples and the book moved
   (ev2-examples) but for **TodoMVC** (`crates/graph-web/examples/todomvc.notebook`) and **the
@@ -738,7 +744,7 @@ from the mistake. Each has a recommended fix; the entry marked Done is fixed.
   101, decided (b)); a field that reads its own name with a name of that spelling outside
   warns (`W-READS-ITSELF`), and an error met in the library or an included file is told at
   the program's place that led there; the false `W-ARM-NEVER` over kinds of events is gone (a
-  value not known, seen through an open struct set, may have more fields); a name read beside
+  value that is a set of many, seen through an open struct set, may have more fields); a name read beside
   `..x` that is a copied field hiding an outer name warns (`W-COPY-HIDES`).
 - **A `Machine` step written as a copy costs too much on a big thing.** The htmx board's
   `Up` arm written `{ ..before, order: … }` (OPEN_QUESTIONS 101 makes it mean what each field
@@ -1071,7 +1077,7 @@ references, completion, document symbols, positions in UTF-16 (or `utf-32`), can
   (`tool_checks`), hover 8.6 s, definition 4.4 s; the kept program 0.6 s (the outline read
   back), the outline worked out once about 10 s, then kept on disk.
 - **Only the document asked about.** A file's `include`s are not read: their names are
-  unknown to it (`program_errors`' limit too). The library's files are the outline's.
+  not seen there (`program_errors`' limit too). The library's files are the outline's.
 - **The `EventHandler` app** (`lsp.graph` with `Opened`, `Edited`, `Asked` in, as §8 plans):
   the host asks one query a request of a kept program; the app's rounds would keep each
   document as a handler's state.
@@ -1595,7 +1601,7 @@ one value read as a value (kept per key). Left, in this order:
 - **Literal makers** (`numeral`, `Literal`, `f64`, `f32`, a program's `km`): a design of their
   own (a maker as a rule with its `suffix`); `numeral`'s steps stay narrowed structs until then,
   since a literal read while a definition's set is declared reaches a rule that reads itself
-  at keys not known (`E-RULE`).
+  at keys that are a set of many (`E-RULE`).
 - **The postlude's passes** (`folds`, `answers`: `passes.rs`, `settings.rs` read `value`) and
   `run`'s `update` (`now`).
 - **HTML** (`esc`, `html_part`, `html_text`, `html.graph`, the pages, `notebook.graph`), after
@@ -1612,7 +1618,7 @@ one value read as a value (kept per key). Left, in this order:
   facts; `page.send`'s `changes` (0.3–0.5 s) and `page.sent` (0.5 s). And the limit is one of
   address space: an idle warm worker already holds 505 MB of it (its 256 MB stack, three
   64 MB malloc arenas reserved, the debug binary), so a debug job has about 500 MB resident.
-- **A rule read at a struct key not known when compiling** goes the way of a rule that reads
+- **A rule read at a struct key that is a set of many structs when compiling** goes the way of a rule that reads
   itself (`rules.rs`, `rule_at_key`): a computation that recursed through a narrowed struct over
   such a key worked symbolically (a struct that combines with itself); as a rule it must state
   the set of its members (`split_from[…]: [Str; _]`, `inserted[…]: List`), and where it does,

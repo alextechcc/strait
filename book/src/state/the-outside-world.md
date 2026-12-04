@@ -138,7 +138,7 @@ When `switch.on` becomes true, `panel.home` is made and subscribes; when it beco
 `panel` is `None`, and its `closing` unsubscribes it. A value's identity is where it is made
 ([Identity](../structs/identity.md)): one that comes back at the same place is the same value,
 with what it took, so it does not ask again; the id keyed by the toggles (`id[…]`) makes each
-coming back a value of its own, which asks again (OPEN_QUESTIONS 163 C).
+coming back a value of its own, which asks again (OPEN_QUESTIONS 165 C).
 
 ## The hosts
 

@@ -123,10 +123,11 @@ fn list_sorted_and_reversed() {
 
 #[test]
 fn min_of_an_empty_list_does_not_build() {
-    // "min and max, like first, need one known not to be empty."
+    // "min and max need a list known not to be empty" (OPEN_QUESTIONS 164 (a)); `first` is the
+    // entry at 0, `None` for the empty list (159)
     does_not_build("e: [];\nm: e.min;");
     does_not_build("e: [];\nm: e.max;");
-    does_not_build("e: [];\nm: e.first;");
+    shows("e: [];\nm: e.first;", "m", "None");
 }
 
 #[test]
@@ -257,8 +258,8 @@ fn library_field_names_are_not_reserved() {
     // the program is a struct like any other: a top-level `sum`
     shows("sum: [3, 4].sum;\nmore: sum + 1;", "more", "8");
     // a list written as a struct meets the library's `sum`: two sums that differ have no value
-    shows("pair: Cons: { first: 2, rest: Empty, sum: 2 };\ns: pair.sum;", "s", "2");
-    fails("pair: Cons: { first: 1, rest: Empty, sum: 5 };\ns: pair.sum;", "s");
+    shows("pair: List: { len: 1, self[0]: 2, sum: 2 };\ns: pair.sum;", "s", "2");
+    fails("pair: List: { len: 1, self[0]: 1, sum: 5 };\ns: pair.sum;", "s");
     // `type` is not the library's: a struct may have one, of any value
     shows("s: { type: true };", "s.type", "true");
     shows("s: { type: 1 };", "s.type", "1");
@@ -494,8 +495,8 @@ fn list_made_by_for_from_finite_lists_is_finite() {
 }
 
 #[test]
-fn struct_written_out_with_first_and_rest_is_a_list() {
-    let src = "written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };\n";
+fn a_record_of_list_written_out_is_a_list() {
+    let src = "written_out: List: { len: 2, self[0]: 10, self[1]: 20 };\n";
     shows(&format!("{src}n: written_out.len;"), "n", "2");
     holds(&format!("{src}ok: written_out == [10, 20];"), "ok");
 }

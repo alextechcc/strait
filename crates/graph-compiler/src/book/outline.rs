@@ -36,7 +36,7 @@
 //!   { w: 3, h: 4 }`, the library's `rationals`).
 //!
 //! An operation is "behind a field" when a field of some other definition is defined as its
-//! answer (`Cons`'s `sorted` is `inserted[{ … }]`): then the field is how it is used.
+//! answer (`List`'s `sorted` is `inserted[{ … }]`): then the field is how it is used.
 
 use super::definition::File;
 use super::eval::{Ev, Meaning, Source};
@@ -134,7 +134,7 @@ pub struct Item {
     pub narrows: Vec<usize>,
     /// The names it copies in (`{ ..Room, depth: Int32 }` copies `Room`).
     pub copies: Vec<usize>,
-    /// The parts of the union it is (`List: Empty | Cons`).
+    /// The parts of the union it is (`Bool: true | false`).
     pub unites: Vec<usize>,
     /// Every other name its statements use.
     pub mentions: Vec<usize>,
@@ -145,7 +145,7 @@ pub struct Item {
     /// that field. The family of the operator.
     pub family_of: Option<String>,
     /// For an operation: the fields of other names that are defined as its answer, as
-    /// (name, field path): `Cons`'s `sorted` for `insert`.
+    /// (name, field path): `List`'s `sorted` for `insert`.
     pub behind: Vec<(usize, String)>,
     /// The kinds of value whose operator fields it is (`text` for `text_operators`).
     pub operators_of: Vec<&'static str>,
@@ -609,9 +609,9 @@ impl<'a> Outliner<'a> {
         if !self.busy.insert((2, i)) {
             return None;
         }
-        // the library's `Empty` and `Cons` make every list (`List: Empty | Cons`); a struct
-        // is a list when one of them made it, whatever its fields are called
-        let list_maker = ["Empty", "Cons"].iter().any(|n| self.ev.lib_by_name.get(*n) == Some(&i));
+        // the library's `List` makes every list; a struct is a list when it made it, whatever
+        // its fields are called
+        let list_maker = ["List"].iter().any(|n| self.ev.lib_by_name.get(*n) == Some(&i));
         let k = if list_maker {
             Some("list")
         } else if self.parts[i].is_tag {
@@ -812,6 +812,11 @@ impl<'a> Outliner<'a> {
         let mut slot = false;
         for s in &structs {
             for (n, r, _) in entries_of(s) {
+                // (a statement about the struct itself, `self[i: Nat: < len]: _`, says what its
+                // entries are, not a field to give)
+                if self.ev.owners.every_has(&n) {
+                    continue;
+                }
                 let is_slot = match &r.kind {
                     // a rule that says only that its members are any value (`has[x: _]: _`)
                     ast::ExprKind::Struct { entries }
@@ -991,7 +996,7 @@ mod tests {
     fn the_librarys_groups() {
         let o = outline("", Files::Refused).unwrap();
         let g = |n: &str| item(&o, n).group;
-        for t in ["Int", "Nat", "Int32", "Rational", "Bool", "List", "Cons", "Empty", "Str", "NumberPair"] {
+        for t in ["Int", "Nat", "Int32", "Rational", "Bool", "List", "NonEmpty", "Str", "NumberPair"] {
             assert_eq!(g(t), Group::Type, "{t}");
         }
         for t in ["Equivalence", "Ring", "OrderedField"] {
@@ -1015,24 +1020,24 @@ mod tests {
         let o = outline("", Files::Refused).unwrap();
         let nat = item(&o, "Nat");
         assert_eq!(names(&o, &nat.narrows), ["Int"]);
-        assert_eq!(names(&o, &item(&o, "List").unites), ["Empty", "Cons"]);
+        assert_eq!(names(&o, &item(&o, "NonEmpty").narrows), ["List"]);
         let fmt = o.items.iter().position(|it| it.name == "format").unwrap();
         // `format` is used in `Html`'s `html` and is behind it
         let html = o.items.iter().position(|it| it.name == "Html").unwrap();
         assert!(o.items[html].mentions.contains(&fmt));
         let insert = item(&o, "inserted");
-        assert!(insert.behind.iter().any(|(t, f)| o.items[*t].name == "Cons" && f == "sorted"), "{:?}", insert.behind);
+        assert!(insert.behind.iter().any(|(t, f)| o.items[*t].name == "List" && f == "sorted"), "{:?}", insert.behind);
     }
 
-    // a list is what the library's `Empty` or `Cons` made, whatever the fields are called
+    // a list is what the library's `List` made, whatever the fields are called
     #[test]
     fn a_struct_with_fields_called_first_and_rest_is_no_list() {
-        let src = "p: { first: 1, rest: 2, len: 2 };\nq: Cons: { first: 1, rest: [] };\n";
+        let src = "p: { first: 1, rest: 2, len: 2 };\nq: List: { len: 1, self[0]: 1 };\n";
         let o = outline(src, Files::Refused).unwrap();
         assert_eq!(item(&o, "p").kind, None);
         assert_eq!(item(&o, "q").kind, Some("list"));
-        assert_eq!(item(&o, "Cons").kind, Some("list"));
-        assert_eq!(item(&o, "Empty").kind, Some("list"));
+        assert_eq!(item(&o, "List").kind, Some("list"));
+        assert_eq!(item(&o, "NonEmpty").kind, Some("list"));
     }
 
     #[test]

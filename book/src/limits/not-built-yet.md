@@ -128,11 +128,6 @@ What Rust does not see is left out of the Rust items.
   (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
   are built.
 - **A store of your own for a set of maps** (a walk after a name over a set of lists, `Rates[k for [k, v] in [[Str, F64]; _]]: v`).
-- **Lists written on entries** (OPEN_QUESTIONS 159): a list is to be a record whose entries
-  are at `0..len`, `List: { len: Nat, self[i: Nat: < len]: _, first: self[0], rest:
-  self[1..] }`, with `[a, b]` short for `{ len: 2, self[0]: a, self[1]: b }`. Lists keep their
-  `Cons` and `Empty` shape for now ([Lists](../data/lists.md)); their entries are their
-  positions, read and walked as described there.
 - **A value known only as the program runs to be in `Id`, and no more**
   ([Identity](../structs/identity.md)), such as a field `id: Id` given by Rust, or an
   `id[k]` whose key `k` arrives while the program runs: it has no Rust form and is refused

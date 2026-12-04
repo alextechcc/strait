@@ -576,7 +576,7 @@ fn a_condition_whose_left_has_no_value_does_not_hold() {
 }
 
 // A struct with fields called `first` and `len` is narrowed as a struct, as `{ len: Int }` is:
-// it is no set of lists (only the library's `Empty` and `Cons` make lists), so `:` keeps it and
+// it is no set of lists (only the library's `List` makes lists), so `:` keeps it and
 // says what its `len` is, and refuses to widen it.
 #[test]
 fn a_struct_with_fields_called_first_and_len_is_narrowed_as_a_struct() {

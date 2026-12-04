@@ -333,8 +333,8 @@ fn s4_any_rest() {
 /// The other blocks of the Lists page, checked elsewhere (`s4_lists_and_taking_apart`,
 /// `s8_lists_with_no_end`).
 const DATA_LISTS_REST: &str = "\
-pair:   [10, 20];        // Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } }
-empty:  [];              // Empty
+pair:   [10, 20];        // List: { len: 2, self[0]: 10, self[1]: 20 }
+empty:  [];              // List: { len: 0 }
 longer: [1, 2, ..pair];  // 1, 2, 10, 20
 naturals: [n for n in 0..];                // 0, 1, 2, 3, …
 squares:  [n * n for n in naturals];       // 0, 1, 4, 9, …
@@ -1163,7 +1163,7 @@ fn s10_wrap() {
 #[test]
 fn s10_written_out_is_a_list() {
     shows(
-        "written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };   // [10, 20]\n",
+        "written_out: List: { len: 2, self[0]: 10, self[1]: 20 };  // [10, 20]\n",
         "written_out.len",
         "2",
     );
@@ -1665,19 +1665,6 @@ fn every_page_of_the_summary_is_there_and_its_blocks_say_their_language() {
         }
     }
     assert!(graph_blocks > 100, "only {graph_blocks} graph blocks");
-}
-
-/// The `graph` blocks of a page that contain one of `markers`, in the page's order.
-fn marked_blocks(path: &str, markers: &[&str]) -> Vec<String> {
-    let blocks: Vec<String> = code_blocks(&page(path))
-        .into_iter()
-        .filter(|(info, b)| info == "graph" && markers.iter().any(|m| b.contains(m)))
-        .map(|(_, b)| b)
-        .collect();
-    for m in markers {
-        assert!(blocks.iter().any(|b| b.contains(m)), "{path}: no block has {m:?}");
-    }
-    blocks
 }
 
 /// The program a page of the State chapter makes: its `graph` blocks, in order, but for those

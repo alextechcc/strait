@@ -97,7 +97,7 @@ pub const ENTRIES: &[Entry] = &[
     e("lists", "[… for … in …]", "a list", "a list", "Change or choose members (there is no map or filter).", "[x * x for x in 1..6]"),
     e("lists", "[a, ..r]", "a first member, a list", "a list", "A list made from a first member and the rest.", "[0, ..[1, 2]]"),
     e("lists", "zip[{ left, right }]", "two lists", "a list", "The members of the two side by side, as long as the shorter.", "zip[{ left: [1, 2, 3], right: [\"a\", \"b\"] }]"),
-    e("lists", "List, Cons, Empty", "", "the shapes of a list", "`[]` is Empty; `xs: Cons` says xs is not empty.", "[1] is Cons"),
+    e("lists", "List, NonEmpty", "", "every list; a list not empty", "A list is a record with entries at `0..len`; `xs: NonEmpty` says xs is not empty.", "[1] is NonEmpty"),
     // sets, maps, missing
     e("sets", "in", "a list", "a set held as data", "The set of the list's members, each once.", "\"ann\" is in [\"ann\", \"bo\"]"),
     e("sets", "members, len", "a set made from a list", "members, len", "Its members as a list, each once; how many there are.", "(in [\"ann\", \"bo\", \"ann\"]).len"),

@@ -276,8 +276,8 @@ fn ordered_by_fields_compares_field_by_field() {
     shows(&format!("{p}r: b > a;"), "r", "true");
 }
 
-// `==` compares a list written out with the library's shapes as the list it is. A struct
-// with fields called `first`, `rest` and `len` is no list (only `Empty` and `Cons` make one):
+// `==` compares a list written out as a record of the library's `List` as the list it is. A struct
+// with fields called `first`, `rest` and `len` is no list (only `List` makes one):
 // it compares by the rules about it, and none is until a rule says how.
 #[test]
 fn a_struct_with_fields_called_first_rest_and_len_compares_as_a_struct() {
@@ -290,7 +290,7 @@ fn a_struct_with_fields_called_first_rest_and_len_compares_as_a_struct() {
     shows(&format!("{p}r: a < b;"), "r", "true");
     shows(&format!("{p}r: [a, b, a].is_unique;"), "r", "false");
     does_not_build("a: { first: 1, rest: [], len: 1 };\nr: a == [1];");
-    shows("a: Cons: { first: 1, rest: [] };\nr: a == [1];", "r", "true");
+    shows("a: List: { len: 1, self[0]: 1 };\nr: a == [1];", "r", "true");
 }
 
 #[test]
