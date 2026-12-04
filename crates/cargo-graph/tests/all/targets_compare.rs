@@ -414,31 +414,56 @@ fn page_against_its_target() {
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
 fn events_order_against_its_target() {
-    check_app("events_order", EVENTS_ORDER, &["rec_lines: Vec<Kind>,"]);
+    // the answers to one event before the answers to those answers, worked out when compiling;
+    // `e.id` of a kind that carries nothing else the kind; every event `rec` took kept
+    check_events(
+        "order",
+        EVENTS_ORDER,
+        &[
+            "Rec(RecEvent),",
+            "rec_lines: ::std::collections::VecDeque<RecEvent>,",
+            "In::Starter(Go) => { self.rec_lines.push_front(RecEvent::Note); self.rec_lines.push_front(RecEvent::Pong); }",
+        ],
+    );
 }
 
-
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
 fn events_mirror_against_its_target() {
-    check_app("events_mirror", EVENTS_MIRROR, &["b_count: i64,"]);
+    // the watches look again; the first looks in `start`; a count stepped in an arm changed
+    check_events(
+        "mirror",
+        EVENTS_MIRROR,
+        &[
+            "b_count: i64,",
+            "out.show(Show { n: 0 }); out.show(Show { n: 1 });",
+            "self.a_count += 1; self.b_count += 1; out.show(Show { n: self.b_count });",
+        ],
+    );
 }
 
 #[test]
-#[ignore = "waits for the new design's lowering: an earlier-design program (Receiver, Sender, Machine), which the evaluator's library no longer has"]
 fn scale_counter_against_its_target() {
-    check_app(
+    let code = expand_text(&event_program("scale_counter"));
+    assert!(!code.contains("compile_error"), "{code}");
+    check_code(
         "scale_counter",
+        &code,
         SCALE_COUNTER,
         &[
-            "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs",
-            // the exact sum tested against `Int64` is Rust's checked sum
-            "match total.checked_add(step as i64) { Some(t) => t, None => 0, }",
-            "pub const fn acc_step(total: i64, step: i32) -> i64",
-            "pub const fn from(&self) -> To",
-        ],
+            EVERYWHERE,
+            APP,
+            &[
+                "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs",
+                // the exact sum tested against `Int64` is Rust's checked sum
+                "self.acc_total = match self.acc_total.checked_add(i64::from(a.step)) { Some(t) => t, None => 0, };",
+                // what is sent reads the total just kept
+                "out.total(Total { total: self.acc_total, big: self.acc_total > 5, });",
+                // `Init`'s total, sent before any event
+                "pub fn start(&mut self, out: &mut impl Outputs) { out.total(Total { total: 0, big: false }); }",
+            ],
+        ]
+        .concat(),
     );
 }
 
@@ -515,7 +540,7 @@ const PAGE: f64 = 0.85;
 // named it; back to 0.96 once an attribute's names were no uses of an item, `item_uses`)
 const CARD: f64 = 0.96;
 // (codegen loop 5: counted without its `PROGRAM`; ev-rustapp-4: `acc_step(total, step)`)
-const SCALE_COUNTER: f64 = 1.16;
+const SCALE_COUNTER: f64 = 1.05;
 const CLAMP_CEILING: f64 = 1.19;
 const LISTS: f64 = 1.09;
 const CHOICES: f64 = 1.07;
@@ -1428,8 +1453,8 @@ fn ev_todomvc_against_its_target() {
 // handling one method; the log's order worked out when compiling (no queue); the watches
 // looking again in place; a queue with nothing at the start in `handle` alone
 const EVENTS_MONITOR: f64 = 1.34;
-const EVENTS_ORDER: f64 = 1.03;
-const EVENTS_MIRROR: f64 = 1.27;
+const EVENTS_ORDER: f64 = 1.02;
+const EVENTS_MIRROR: f64 = 1.00;
 
 // ---- the targets the comparison did not cover before codegen loop 1 (2026-11-27): each
 // program as its target's doc writes it

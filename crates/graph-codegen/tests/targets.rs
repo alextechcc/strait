@@ -16,12 +16,6 @@ mod step_run;
 #[path = "targets/events_monitor.rs"]
 mod events_monitor;
 
-#[path = "targets/events_order.rs"]
-mod events_order;
-
-#[path = "targets/events_mirror.rs"]
-mod events_mirror;
-
 #[path = "targets/page.rs"]
 mod page;
 
@@ -366,3 +360,9 @@ mod ev_watching;
 
 #[path = "targets/events/todomvc.rs"]
 mod ev_todomvc;
+
+#[path = "targets/events/order.rs"]
+mod ev_order;
+
+#[path = "targets/events/mirror.rs"]
+mod ev_mirror;

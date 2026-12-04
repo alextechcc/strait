@@ -1,0 +1,12 @@
+Increment: { id }; Show: { id, n: Int };
+display: Entity: { id };
+a: EventHandler: { id, event: Init | Increment, count: events.len };
+b: EventHandler: { id, event: Init | Increment, count: events.len };
+mirror: EventHandler: {
+    id,
+    send: match event { Changed: { watched: a.count } => Increment: { to: b }, Init => None },
+};
+shower: EventHandler: {
+    id,
+    send: match event { c: Changed: { watched: b.count } => Show: { to: display, n: c.new }, Init => None },
+};

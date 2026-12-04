@@ -1,0 +1,11 @@
+Go: { id }; Ping: { id }; Pong: { id }; Note: { id };
+starter: EventHandler: {
+    id,
+    send: match event { Go => [Ping: { to: echo }, Note: { to: rec }], Init => None },
+};
+echo: EventHandler: { id, send: match event { Ping => Pong: { to: rec }, Init => None } };
+rec: EventHandler: {
+    id,
+    event: Init | Go | Ping | Pong | Note,
+    lines: [e.id for e in events],  // silence: W-KEEPS-ALL
+};
