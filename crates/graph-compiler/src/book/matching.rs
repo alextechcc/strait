@@ -962,7 +962,7 @@ impl Ev {
         // (a short list written in the `match`, `[cur, want]`; a list of values, such as a
         // program's tokens, is as it is: the same value, whose rests and views are kept)
         let sv = match &sv {
-            V::List(l) if l.items.len() <= 8 && !sv.is_value() && l.items.iter().any(|x| matches!(x, V::Struct(_))) => {
+            V::List(l) if l.items.len() <= 8 && l.items.iter().any(|x| matches!(x, V::Struct(_))) => {
                 let mut items = Vec::with_capacity(l.items.len());
                 let mut changed = false;
                 for x in l.items.iter() {
