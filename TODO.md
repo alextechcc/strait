@@ -151,15 +151,12 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
 
 ## The outside world (140, 141): what is left (branch `outside-world`, 2026-12-04)
 
-- **`FileText`'s Rust: a target to write.** Since `handler-bugs` (2026-12-04) the generator
-  writes `FileText`'s `App` (`settings: FileText: { id, path }` gives `settings_text: String`,
-  `Status`, `Option<Reason>`, a `ReadFile` sent by `start`), but no target is hand-written and
-  nothing checks it against the evaluator. The fold is written `self.settings_text =
-  match &c { Chunk(c) => format!("{}{}", self.settings_text, c.text), _ =>
-  self.settings_text.clone() }`, where a Rust programmer writes `push_str` and no clone: write
-  `events/text.rs`, make the generator match, and add `events_agree::text` (140).
-- **Generated Rust** with a target only for `FileLines` (`events/lines.rs`). Not yet: `FileText` (above),
-  `OpenFile` and `EnvWatch` (a held value: its `closing` when a conditional value goes, a diff
+- ~~**`FileText`'s Rust: a target to write.**~~ Done (branch `rust-folds`): `events/text.rs`,
+  hand-written first; a kept text the arm gives with more after it (`f"{state.text}{c.text}"`)
+  is `self.settings_text.push_str(&c.text)` in the arm that adds, and nothing in the others (no
+  `format!`, no clone); `events_agree::text` runs the three.
+- **Generated Rust** with targets for `FileLines` (`events/lines.rs`) and `FileText`
+  (`events/text.rs`). Not yet: `OpenFile` and `EnvWatch` (a held value: its `closing` when a conditional value goes, a diff
   of what was held at the start of the run against what is now), `files.read[…]` written in a
   program's own handler (a rule member giving the request), `env.get`, `args.get`.
 - **A value that comes back at the same place** keeps its id and input and asks for nothing
@@ -1711,24 +1708,35 @@ one value read as a value (kept per key). Left, in this order:
   reads the one before, `[… for …]` over its own earlier members) kept as its last member is
   not built.
 
-## Question 144: what is left (branches `rules-d` and `recurrence-rust`, OPEN_QUESTIONS 144 and 148)
+## Question 144: what is left (branches `rules-d`, `recurrence-rust` and `rust-folds`, OPEN_QUESTIONS 144 and 148)
 
 Built: the evaluator's fold over a list's tails (`rules-d`); its Rust, from Rust and on events,
 and `Recurrence` removed (`recurrence-rust`). Left:
 
-- **A rule over lists whose members are structs, read at a list Rust gives** (`running[xs].total`
-  with `running` giving `{ total, count }`): not built. The evaluator's `fn` for it needs a Rust
-  type for its members (a struct with a field more than its set says, `before`, has none), so it
-  is read as a member of the set it says, which the term generator cannot write. On events the
-  same rule is a `Copy` struct with `INIT` and `step` (`events.rs`, `StateTy`); the term
-  generator could write the same struct and `fn`.
-- **A fold whose window is more than one member** (`f[xs[2..]]`), and one whose step reads the
-  key other than its first member: the loop over the tails with `p0 = &xs[k..]` (the generic
-  form) is written; the `iter().rev()` form needs the work to be a choice on `[]` whose step reads
-  only `xs[0]` (`list_fold_arms`).
+- ~~**A rule over lists whose members are structs, read at a list Rust gives**~~ Done (branch
+  `rust-folds`, `targets/rule_list_struct.rs`): when its members' set is a named struct of the
+  program (`Trend: { smooth: F64, rate: F64 }; trend[xs]: Trend: …`), the rule is a `fn` whose
+  members are made in that store (`fix_call_template`), folded as numbers are (`for &x in
+  xs.iter().rev()`, a field the step reads twice a `let`), its `before` the member the loop
+  keeps. Left: a member set written in place (`running[xs]: { total: F64, count: Int64 }: …`)
+  has no store, so its Rust is `E-UNSUPPORTED` ("a value it is made from has no Rust type"):
+  the program names the set; a struct output that is the member whole (`now: trend[xs]`) is
+  made again field by field from a cell (`Trend { smooth: self.trend().smooth, … }`), where it
+  could be the cell; a member of texts or lists.
+- ~~**A fold whose window is more than one member**~~ Done for `xs[2..]` (branch `rust-folds`,
+  `targets/rule_list_window.rs`): the loop over the tails keeps `back1`, `back2`; a list
+  pattern with more than one member before `..` gives its rest as `xs[n..]` (it was `xs.rest`,
+  one member shorter, whatever `n` was). Left: the step is a chain of `if p0.len() …` and
+  `*p0.get(0).expect(…)` reads where the target writes `match xs[k..] { [] => …, [x] => …,
+  [x, ..] => … }`; `rest.rest` is `E-NO-FIELD` (a `rest` may be `[]`), and a `match rest`
+  inside the arm is `E-UNSUPPORTED` ("outside the keys it was first read at").
 - **A rule's member read at its `before` from outside** (`now.before.smooth`): the kept struct
   has no `before`; the evaluator gives it. Not built on events (`the field `before` of a rule's
-  member that has none`).
+  member that has none`). Left as it is (`rust-folds`, 2026-12-04): the book says what it
+  means (the member one step back, a field as any other) but not what the Rust keeps for it:
+  the member at `[]` has none, so a reader matches first, and `now.before.before` reads two
+  back, so the kept value would be a window as deep as the reads (the members before it kept
+  beside it, as a fold's window is), a choice for the designer.
 - **A rule's member kept as a struct, of members that are lists or texts** (the board's
   `arranged`): kept as its fields (`lists`, R7), as before; a struct of its own only for numbers,
   Bools and ids.

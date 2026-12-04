@@ -10894,3 +10894,57 @@ and read under 2 M steps).
 - **Left** (TODO, "The outside world"): `FileText`'s hand-written target (the generator adds a
   chunk with `format!` and a clone where `push_str` is what Rust writes); a lint for an arm a
   handler that takes nothing never takes.
+
+## 2026-12-04 — The Rust of folds: `FileText` in place, a window of two over lists, members that are structs (branch `rust-folds`; OPEN_QUESTIONS 140, 144)
+
+Each target hand-written first (`crates/graph-codegen/tests/targets/`), compared in
+`targets_compare` with a ceiling, and run against the evaluator.
+
+- **`FileText`** (`events/text.rs`, ceiling 1.15, at 1.11). The fold `text: match event { c:
+  Chunk => f"{state.text}{c.text}", _ => state.text }` was `self.settings_text = match &c {
+  Chunk(c) => format!("{}{}", self.settings_text, c.text), _ => self.settings_text.clone() }`.
+  Now (`events.rs`, `Form::Newest`): a choice some of whose arms give the kept value as it was
+  is written arm by arm (nothing where it stays) for a value that is no `Copy`, as it already
+  was for a test of a Bool; and an arm whose text is the kept text with more after it (a
+  `format!` whose first hole is the place, `appended`) adds the rest in place: `if let
+  FileTextEvent::Chunk(c) = &c { self.settings_text.push_str(&c.text); }`. `events_agree::text`
+  runs the generated `App`, the target and the evaluator (`Three`), a chunk with braces and
+  quotes and an empty one included.
+- **A window of two over lists** (`rule_list_window.rs`, ceiling 1.1, at 1.04): `filtered[xs]`
+  reads itself at `rest` and at `xs[2..]`. `Cx::asked_back` counts a tail of the key, `rest`,
+  `rest.rest` or `xs[n..]` (to its `len`), as that many keys back; `asks_end` takes any such
+  tail; the generator writes the loop over the tails with `back1`, `back2` (`(back1, back2) =
+  (v, back1)`), names the list as the key is named (`xs`), and makes no tail. Found on the way
+  (`eval.rs`, `view`): a list pattern with several members before `..` (`[x, y, ..older]`)
+  gave the rest as `xs.rest`, one member shorter, so `fibs[older]` was taken for one key back
+  and the Rust was wrong; the part after `n` members is now `xs[n..]`.
+- **Members that are structs** (`rule_list_struct.rs`, ceiling 1.2, at 1.19): `trend[xs]:
+  Trend: match xs { [] => …, [x, ..rest] => { before: trend[rest], smooth: …, rate: smooth -
+  before.smooth } }`, read as `trend[xs].smooth` and `.rate`. Lowering for Rust (`for_rust`), a
+  rule over lists whose members are structs is a template like any other (`rule_reads_itself`;
+  elsewhere, on events, the member of the set it says, as before); the lowering makes its
+  members in the store of the set it says (`fix_call_template`, the template's result that
+  store, its own asks read at it, a member known when compiling no value from around), and
+  `postlude.members` is told a member kept by a store is kept by value, so it folds. The
+  generator writes `let mut back1 = Trend { rate: 0f64, smooth: 20f64 }; for &x in
+  xs.iter().rev() { let smooth = back1.smooth * 0.8 + x * 0.2; back1 = Trend { rate: smooth -
+  back1.smooth, smooth }; }`: a step the step reads twice is a `let` (`list_fold_arms`), a
+  field given a local of its name is the shorthand, `before` is no field of anything. The
+  member the struct reads twice is a cell named for the rule (`trend`; a fold's `fn` may share
+  a name with a value of the struct, since it is never a method), read as
+  `self.trend().rate` (`unlent`: no `(&…)` around a value whose field is read).
+- **A rule's owner in `graph!`** (`rules.rs`, `definition_holding`): found by the places of
+  the statements, which in a file a `graph!` includes are all the same place, so every rule
+  there was owned by the file's first definition (`Trend`), and a rule that reads itself at
+  its rest was not seen to (it looked for `Trend[…]`): the struct fold took `E-TOO-BIG` in the
+  macro and none outside it. The statement that holds the rule is now found by what it holds.
+- **`before` read from outside, on events**: left (TODO): the book says what it means but not
+  what the Rust keeps (the member at `[]` has none; `before.before` reads two back).
+- **Tests**: targets `ev_text`, `rule_list_window`, `rule_list_struct`;
+  `targets_compare::{events_text, rule_list_window, rule_list_struct}_against_its_target`;
+  graph `events_agree::text::the_three_agree`,
+  `optimizer::a_fold_over_lists_with_a_window_of_two_agrees_with_its_target_and_the_evaluator`,
+  `optimizer::a_fold_over_lists_of_structs_agrees_with_its_target_and_the_evaluator` (through
+  `graph!`, 20 000 members). Full binaries (debug, capped): graph-codegen `targets` 144 passed,
+  cargo-graph `all` 90 passed, graph `all` 328 passed, graph-compiler (lib 73, `sections` 868,
+  `top_conditions` 7), none failing.

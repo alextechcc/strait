@@ -66,6 +66,9 @@ mod rule_list_folds;
 
 #[path = "targets/rule_list_window.rs"]
 mod rule_list_window;
+
+#[path = "targets/rule_list_struct.rs"]
+mod rule_list_struct;
 #[path = "targets/members.rs"]
 mod members;
 

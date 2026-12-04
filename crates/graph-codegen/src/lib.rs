@@ -3562,7 +3562,10 @@ impl<'c> Gen<'c> {
                 Repr::F64 => quote!(0.0f64),
                 Repr::F32 => quote!(0.0f32),
                 Repr::Bool => quote!(false),
-                _ => return bug("a fold whose members are not numbers or Bools"),
+                // (a struct kept by a store, the member of a rule over lists: the loop's first
+                // tail is `[]`, whose member reads none before it, so this is never read)
+                Repr::Extern(_) if self.is_copy(&rr) => quote!(<#rty as ::core::default::Default>::default()),
+                _ => return bug("a fold whose members are not numbers, Bools or structs"),
             };
             if n != 1 || asking {
                 return bug("a fold of more than one given, or whose asks are not seen to end");
@@ -3580,6 +3583,13 @@ impl<'c> Gen<'c> {
                 }
                 let et = self.ty(el);
                 let g = given.first().cloned().unwrap_or_else(|| at.to_string());
+                // (the list asked is named as the definition names its key, `xs`, where nothing
+                // else of the work is)
+                let at = if g != "x" && g != "k" && !g.starts_with("back") && post::ident_count(body.clone(), &g) == 0 && !post::is_keyword(&g) && g.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+                    format_ident!("{}", g)
+                } else {
+                    at
+                };
                 if window > 1 {
                     // the members at the tails a few members shorter, kept in locals (`back1`
                     // the member at the tail one shorter, …): each tail's member worked out
@@ -3612,7 +3622,7 @@ impl<'c> Gen<'c> {
                         fn #name(#at: &[#et]) -> #rty {
                             let mut back1 = #base;
                             for &x in #at.iter().rev() {
-                                back1 = #step;
+                                #step
                             }
                             back1
                         }
@@ -3792,9 +3802,10 @@ impl<'c> Gen<'c> {
     }
 
     /// A fold over a list's tails (`postlude.folds` of a rule over lists) whose work is a
-    /// choice on whether its key is `[]`: the member at `[]` and the step, as Rust, the step
-    /// reading the key's first member as `x` and nothing else of the key (its member at the
-    /// rest is `back1`). `None` for any other work, written as a loop over the tails.
+    /// choice on whether its key is `[]`: the member at `[]` and the step, as Rust (the
+    /// statements that set `back1`, its steps read twice named before it), the step reading
+    /// the key's first member as `x` and nothing else of the key (its member at the rest is
+    /// `back1`). `None` for any other work, written as a loop over the tails.
     fn list_fold_arms(&mut self, tpl: usize, rr: &Repr) -> G<Option<(TokenStream, TokenStream)>> {
         let Some(body) = self.cx.templates[tpl].body else { return Ok(None) };
         let strip = |cx: &graph_compiler::Cx, mut t: TermId| {
@@ -3833,11 +3844,55 @@ impl<'c> Gen<'c> {
         let cx = Ctx { plan: &empty_plan, tpl: Some(tpl), leaves: &[], ports: &ports, locals: false };
         self.out.clause_lets.clear();
         let base = self.expr_as(a, rr, &cx)?;
-        let step = self.expr_as(b, rr, &cx)?;
         if !self.out.clause_lets.is_empty() {
             self.out.clause_lets.clear();
             return Ok(None);
         }
+        // (a step the step reads twice, `smooth` of a struct whose `rate` reads it too: worked
+        // out once, before it, `let smooth = …;`; the steps counted where they are reached
+        // first, so a step inside one read twice is not named apart)
+        let mut times: BTreeMap<TermId, usize> = BTreeMap::new();
+        let mut stack = vec![b];
+        while let Some(t) = stack.pop() {
+            let n = times.entry(t).or_insert(0);
+            *n += 1;
+            if *n == 1 {
+                stack.extend(self.cx.terms[t as usize].children());
+            }
+        }
+        let twice: Vec<TermId> = times
+            .iter()
+            .filter(|(t, n)| **n >= 2 && matches!(self.cx.terms[**t as usize], Term::Prim(..) | Term::Select(..) | Term::MkRecord(_)))
+            .map(|(t, _)| *t)
+            .collect();
+        let depth = self.locals.subst.len();
+        let mut named = Vec::new();
+        let mut taken: BTreeSet<String> = ["back1", "x", "p0"].iter().map(|s| s.to_string()).collect();
+        for t in twice {
+            let tr = match self.repr(t) {
+                Ok(r) => r,
+                Err(_) => continue,
+            };
+            let e = match self.expr_as(t, &tr, &cx) {
+                Ok(e) => e,
+                Err(e) => {
+                    self.locals.subst.truncate(depth);
+                    return Err(e);
+                }
+            };
+            let mut n = self.term_name(t);
+            while !taken.insert(n.clone()) {
+                n.push('_');
+            }
+            let id = format_ident!("{}", n);
+            named.push(quote!(let #id = #e;));
+            self.locals.subst.push((t, quote!(#id)));
+        }
+        let step = self.expr_as(b, rr, &cx);
+        self.locals.subst.truncate(depth);
+        let step = step?;
+        let lets = std::mem::take(&mut self.out.clause_lets);
+        let step = quote!(#(#named)* #(#lets)* back1 = #step;);
         // the key's first member, as the step reads it, is the loop's `x`
         let mut firsts = BTreeSet::new();
         let mut seen = BTreeSet::new();
@@ -7377,9 +7432,12 @@ impl<'c> Gen<'c> {
             name
         };
         // (a free `fn` of the struct's module: not the name of one of its values' `fn`s, nor
-        // of another template's; a number only where two would clash)
+        // of another template's; a number only where two would clash. A fold is asked as a
+        // free `fn` only, never as a method, so a value of the struct may have its name: the
+        // rule's member the struct keeps, `self.trend()`, is `trend(…)` kept)
+        let folded = matches!(self.tpls.answered.get(&tpl), Some(graph_compiler::Answers::Folded { .. }));
         let taken = |n: &str| {
-            self.names.slot_names.values().any(|s| *s == n)
+            (!folded && self.names.slot_names.values().any(|s| *s == n))
                 || self.port_fields.iter().any(|s| *s == n)
                 || self.names.tpl_idents.borrow().values().any(|s| *s == n)
                 || self.refuse.refusals.iter().any(|r| r.0 == n)

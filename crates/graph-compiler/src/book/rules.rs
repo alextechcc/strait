@@ -155,7 +155,7 @@ impl Ev {
         let owner = match self.rule_owners.get(&key) {
             Some(o) => o.clone(),
             None => {
-                let o = self.definition_holding(span);
+                let o = self.definition_holding(span, rule);
                 self.rule_owners.insert(key, o.clone());
                 o
             }
@@ -180,21 +180,36 @@ impl Ev {
 
     /// The name of the definition whose statements hold the place `span`, for errors and for
     /// the settings of a rule written there.
-    fn definition_holding(&self, span: Span) -> Option<String> {
+    fn definition_holding(&self, span: Span, rule: &ast::Rule) -> Option<String> {
         let inside = |outer: Span| {
             let (a, b) = (outer.start(), outer.end());
             let (x, y) = (span.start(), span.end());
             (a.line, a.column) <= (x.line, x.column) && (y.line, y.column) <= (b.line, b.column)
         };
-        self.defs
-            .iter()
-            .find(|d| {
-                d.sources.iter().any(|s| match s {
-                    super::eval::Source::Stmt(st) => inside(st.span),
-                    _ => false,
+        // (the statement that holds this rule itself, found by what it holds: a text the
+        // `graph!` macro reads from a file has the same place for each of its parts, so the
+        // places alone would name the first definition of the file)
+        let holds = |st: &ast::Statement| {
+            let mut found = false;
+            st.right.each(&mut |e| {
+                if let ast::ExprKind::Struct { entries } = &e.kind {
+                    found |= entries.iter().any(|en| matches!(en, ast::Entry::Rule(r) if std::ptr::eq(&**r, rule)));
+                }
+            });
+            found
+        };
+        let by = |f: &dyn Fn(&ast::Statement) -> bool| {
+            self.defs
+                .iter()
+                .find(|d| {
+                    d.sources.iter().any(|s| match s {
+                        super::eval::Source::Stmt(st) => f(st),
+                        _ => false,
+                    })
                 })
-            })
-            .map(|d| d.name.clone())
+                .map(|d| d.name.clone())
+        };
+        by(&|st| inside(st.span) && holds(st)).or_else(|| by(&|st| inside(st.span)))
     }
 
     /// Whether `e` reads a field of a struct around, a member walked or a name a pattern made
@@ -598,16 +613,19 @@ impl Ev {
             let t = self.fresh_sym(d);
             return self.view(t, declared);
         };
-        // (a rule over lists whose members are not numbers or Bools (a struct, a list): a
-        // member of the set it says, any of it, as at a set of keys. Its Rust is no `fn` of the
-        // evaluator's but the generator's: read at a topic, one value kept and stepped by each
-        // new member; read at a list Rust gives, not built (TODO, "Question 144: what is left"))
+        // (a rule over lists whose members are not numbers or Bools (a list, or a struct where
+        // the program is not lowered for Rust): a member of the set it says, any of it, as at a
+        // set of keys. Its Rust is no `fn` of the evaluator's but the generator's: read at a
+        // topic, one value kept and stepped by each new member)
         let by_value = matches!(self.cx.repr_of(&d, span), Ok(crate::graph::Repr::Int(_) | crate::graph::Repr::F64 | crate::graph::Repr::F32 | crate::graph::Repr::Bool));
-        if !by_value && matches!(r.names, V::ListSet(_)) {
+        // (a struct, read at a list Rust gives: a `fn` of its own, whose members are made in
+        // the store of the set it says, `Trend`, and its `before` the member its loop keeps)
+        let a_struct = matches!(declared, V::Struct(_)) && self.for_rust;
+        if !by_value && !a_struct && matches!(r.names, V::ListSet(_)) {
             let t = self.fresh_sym(d);
             return self.view(t, declared);
         }
-        if self.cx.repr_of(&d, span).is_err() {
+        if !a_struct && self.cx.repr_of(&d, span).is_err() {
             let set = self.set_text(&declared, 0);
             return err(
                 "E-RULE",
@@ -636,6 +654,10 @@ impl Ev {
             args.extend(self.cx.templates[tpl].captured.clone());
         }
         let t = self.cx.term(crate::cx::Term::Call(tpl, args), d);
+        // (named for the rule, where Rust keeps it: `trend[xs]` in a step `trend`)
+        if let Some(owner) = r.owner.clone() {
+            self.cx.name_term(t, &owner, true);
+        }
         self.view(t, declared)
     }
 

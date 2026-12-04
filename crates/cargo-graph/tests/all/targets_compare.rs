@@ -1028,6 +1028,34 @@ fn rule_list_window_against_its_target() {
 }
 
 #[test]
+fn rule_list_struct_against_its_target() {
+    // a rule over lists whose members are structs, read at a list from Rust: one loop over the
+    // slice from its oldest member, the member kept a struct of the set the rule says (its
+    // `before` the member the loop keeps), a field read twice a local; the member read twice
+    // by the struct kept in a cell (OPEN_QUESTIONS 144)
+    let program = event_program("rule_list_struct");
+    let code = expand_text(&program);
+    check_with(
+        "rule_list_struct",
+        &code,
+        // (`prettyplease` lays the struct values over several lines, and `update` compares
+        // the inputs before forgetting the member, where the target forgets it)
+        1.2,
+        &[
+            "pub struct Trend { pub rate: f64, pub smooth: f64, }",
+            "fn trend(xs: &[f64]) -> Trend {",
+            "for &x in xs.iter().rev() {",
+            "let smooth = back1.smooth * 0.8 + x * 0.2;",
+            "back1 = Trend { rate: smooth - back1.smooth, smooth, };",
+            "trend: ::core::cell::OnceCell<Trend>,",
+            "*self.trend.get_or_init(|| trend(self.inputs.xs.as_slice()))",
+            "self.trend().rate",
+        ],
+    );
+    assert!(!code.contains("HashMap") && !code.contains("to_vec") && !code.contains("before"), "{code}");
+}
+
+#[test]
 fn answers_itself_against_its_target() {
     // a definition whose asks are not seen to end marks the givens it works on, and an ask of
     // givens marked is `Err`: a `Result` out, no stack overflow, no settled `TemplateMemo`

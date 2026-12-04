@@ -922,3 +922,36 @@ fn a_fold_over_lists_with_a_window_of_two_agrees_with_its_target_and_the_evaluat
     let code: String = expand(target::PROGRAM).chars().filter(|c| !c.is_whitespace()).collect();
     assert!(code.contains("let(mutback1,mutback2)") && !code.contains("to_vec") && !code.contains("HashMap"), "{code}");
 }
+
+#[path = "../../../graph-codegen/tests/targets/rule_list_struct.rs"]
+mod list_struct_target;
+
+/// A rule over lists whose members are structs (`Trend`), reading its member at `rest` as its
+/// field `before` (`targets/rule_list_struct.rs`).
+mod list_struct {
+    graph::graph! { include "tests/programs/rule_list_struct.graph"; }
+}
+
+#[test]
+fn a_fold_over_lists_of_structs_agrees_with_its_target_and_the_evaluator() {
+    use list_struct_target as target;
+    assert_eq!(target::PROGRAM, include_str!("../programs/rule_list_struct.graph"));
+    let lists: Vec<Vec<f64>> = vec![vec![], vec![3.0], vec![3.0, 4.0], vec![30.0, 30.0, -1.5, 0.25], (0..20_000).map(|k| f64::from(k % 13) - 6.5).collect()];
+    for xs in lists {
+        let mut g = list_struct::Summary::new(list_struct::SummaryInputs { xs: vec![1.0].into() });
+        let _ = g.rate();
+        // (the member kept is forgotten when the list changes)
+        g.set_xs(xs.clone());
+        let t = target::Summary::new(target::SummaryInputs { xs: xs.clone().into() });
+        assert_eq!((g.smooth().to_bits(), g.rate().to_bits()), (t.smooth().to_bits(), t.rate().to_bits()), "{xs:?}");
+        let shown: Vec<String> = xs.iter().map(|x| format!("{x:?}f64")).collect();
+        let src = format!("{}given: [{}];\ny: [trend[given].smooth, trend[given].rate];\n", target::PROGRAM, shown.join(", "));
+        let evaluated = graph_compiler::Source::text(&src).evaluate().unwrap_or_else(|e| panic!("{e}")).show("y").unwrap();
+        let numbers: Vec<u64> = evaluated
+            .trim_matches(|c| c == '[' || c == ']')
+            .split(", ")
+            .map(|n| n.trim_end_matches("f64").parse::<f64>().unwrap_or_else(|_| panic!("{evaluated}")).to_bits())
+            .collect();
+        assert_eq!(numbers, vec![g.smooth().to_bits(), g.rate().to_bits()], "{xs:?}: {evaluated}");
+    }
+}
