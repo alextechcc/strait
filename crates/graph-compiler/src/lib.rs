@@ -291,6 +291,7 @@ impl Cx {
             term_names: Default::default(),
             weak_names: Default::default(),
             choice_names: Default::default(),
+            choice_conds: Default::default(),
             operand_names: Default::default(),
         };
         // the book's evaluator has its own sets: the residual layer needs only the sized

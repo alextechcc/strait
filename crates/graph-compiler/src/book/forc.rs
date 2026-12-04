@@ -984,8 +984,10 @@ impl Ev {
                 // next member of the walk, `within`)
                 let here = RefCell::new(None);
                 let within = within.unwrap_or(&here);
+                // (the names so far, the same for every member: one scope for them all)
+                let env2 = push(env, Frame::Local(names.clone()));
                 for x in members {
-                    let env2 = push(env, Frame::Local(names.clone()));
+                    let env2 = &env2;
                     let mut binds = Vec::new();
                     // a struct's member: its name is taken apart now, and its value is the
                     // field, read when the name the pattern gives it is
