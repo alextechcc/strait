@@ -286,9 +286,27 @@ run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
 
 // ------------------------------------------------------------------ values by key, in order
 
-// A struct is walked by its names (numbers first, then alphabetical), and two structs with
-// the same fields are one value, so the order things were added in cannot be kept in one.
-// `OrderedMap` keeps it in `pairs`: the order is part of the value.
+// A value has the entries it writes (`m[k for [k, v] in pairs]: v`, `self[…]: v` in braces),
+// read `m[k] or d` and walked as `[key, value]` pairs in key order (OPEN_QUESTIONS 159). `Map`
+// gives such a value its keys, its values and how many it has, as fields: a field never meets
+// an entry, so an entry at `"len"` is data and `.len` the count.
+/// A value with entries, with its `keys` and `values` in key order and their number, `len`.
+///
+/// ```
+/// tally: Map: { self[k for [k, v] in [["b", 2], ["a", 1], ["len", 9]]]: v };
+/// tally.keys
+/// tally.len
+/// tally["len"] or 0
+/// ```
+Map: {
+    keys:   [k for [k, _] in self],
+    values: [v for [_, v] in self],
+    len:    keys.len,
+};
+
+// Entries are walked in key order, and two values with the same entries are one value, so
+// the order things were added in cannot be kept in one. `OrderedMap` keeps it in `pairs`: the
+// order is part of the value.
 /// Values by key, in the order they were added. `at[k]` is the value for key `k`;
 /// `values[i]` is the one added i-th. Two pairs that give one key different values make
 /// `at` `NotUnique`; a key given twice with one value is in `keys` twice and in `at` once.

@@ -806,11 +806,62 @@ impl Pattern {
     }
 }
 
+/// The key of an entry (OPEN_QUESTIONS 159: `x[k]` reads an entry, `x.name` a field, and the
+/// two never meet). The evaluator keeps a value's entries beside its fields, each under a member
+/// name no field has: `["title"]` for the entry at the text `"title"`, `[3]` for the one at the
+/// number 3 (`entry_member_text`, `entry_member_number`). That spelling is the evaluator's own
+/// bookkeeping, never a name of the language: a program reads an entry only with brackets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKey<'a> {
+    Text(&'a str),
+    /// An exact number, as the evaluator writes it (`3`, `-2`, `1/2`).
+    Number(&'a str),
+}
+
+impl EntryKey<'_> {
+    /// The key as the language writes it: `"title"`, `3`.
+    pub fn text(&self) -> String {
+        match self {
+            EntryKey::Text(t) => format!("{t:?}"),
+            EntryKey::Number(n) => n.to_string(),
+        }
+    }
+}
+
+/// The member name the evaluator keeps the entry at the text `key` under.
+pub fn entry_member_text(key: &str) -> String {
+    format!("[\"{key}\"]")
+}
+
+/// The member name the evaluator keeps the entry at the number `key` (its exact text) under.
+pub fn entry_member_number(key: &str) -> String {
+    format!("[{key}]")
+}
+
+/// The key of the entry kept under the member name `name`, when it is one.
+pub fn entry_key(name: &str) -> Option<EntryKey<'_>> {
+    let inner = name.strip_prefix('[')?.strip_suffix(']')?;
+    if inner.len() >= 2 && inner.starts_with('"') && inner.ends_with('"') {
+        return Some(EntryKey::Text(&inner[1..inner.len() - 1]));
+    }
+    let num = !inner.is_empty()
+        && inner.chars().enumerate().all(|(i, c)| c.is_ascii_digit() || (c == '-' && i == 0) || c == '/');
+    num.then_some(EntryKey::Number(inner))
+}
+
+/// Whether the member name `name` is that of an entry (`entry_key`).
+pub fn is_entry_member(name: &str) -> bool {
+    name.starts_with('[') && entry_key(name).is_some()
+}
+
 /// A name as a program writes it: plain where it reads as a word (no digit first, and no
 /// symbol, space or control character of ASCII but `_`) or as a whole number (a struct keyed
 /// by numbers, `{ 0: "zero" }`), else quoted, `"data-row"` (book, "Basic syntax": a quoted
-/// name is the plain name with the same text).
+/// name is the plain name with the same text). An entry is written `self[key]`.
 pub fn name_text(name: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(k) = entry_key(name) {
+        return std::borrow::Cow::Owned(format!("self[{}]", k.text()));
+    }
     let number = !name.is_empty() && name.chars().all(|c| c.is_ascii_digit());
     let word = number
         || name.chars().next().is_some_and(|c| !c.is_ascii_digit())

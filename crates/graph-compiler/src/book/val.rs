@@ -74,6 +74,10 @@ pub enum V {
     /// a list member written `== Rational` holds. It is one value, so a struct holding it is
     /// one struct; a read of it (a name, a field, a member) is the set itself.
     Held(Rc<V>),
+    /// `s.fields`: the struct's fields seen as entries (OPEN_QUESTIONS 159), keyed by their
+    /// names, leaving out what every struct has (`self`, `fields`). `s.fields[k]` reads the
+    /// field `k` names, and `for [k, v] in s.fields` walks them (`entries.rs`).
+    Fields(Rc<StructV>),
 }
 
 impl V {
@@ -594,6 +598,10 @@ pub struct RuleV {
     pub value: AstRef<ast::Expr>,
     /// The scope around the braces.
     pub env: Env,
+    /// Whether it is a rule over the struct's field names (`fields[k: S]: T` in braces,
+    /// OPEN_QUESTIONS 159): what any field whose name is in `S` is. Otherwise it says what
+    /// the struct's entries are, read with brackets (`name[k: S]: T`, `self[k: S]: T`).
+    pub fields: bool,
     /// Where it is written, and the name of the definition that holds it, for errors.
     pub span: proc_macro2::Span,
     pub owner: Option<String>,

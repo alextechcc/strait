@@ -509,7 +509,7 @@ impl Ev {
     pub(crate) fn walk_kind(&mut self, src: &V, clause: &ast::Clause) -> R<()> {
         let is_struct = match src {
             V::Struct(sv) => !self.struct_is_list(sv)?,
-            V::Map(_) => true,
+            V::Map(_) | V::Fields(_) => true,
             // a value that arrives: a struct or a map when it is not a list
             V::Res(_, set) => self.res_member_set(set).is_none(),
             _ => false,
@@ -521,7 +521,7 @@ impl Ev {
             return err(
                 "E-WALK",
                 clause.span,
-                "a struct is walked as its fields, each a name and a value: `for [k, v] in s`",
+                "a struct is walked as its entries, each a key and a value: `for [k, v] in s`",
             );
         }
         // `k: v in s` over a struct, the walk of fields question 145 replaced: a struct is
@@ -616,9 +616,15 @@ impl Ev {
 
     pub(crate) fn walk_order(&mut self, src: V, in_braces: bool, span: Span) -> R<V> {
         match &src {
-            // a struct is walked as its members, each a `[name, value]` pair, names in order
-            // (numbers first, then the others alphabetically): what is walked of a record
+            // a struct is walked as its entries, each a `[key, value]` pair in key order
+            // (numbers first, then texts), never its fields (OPEN_QUESTIONS 159, `entries.rs`)
             V::Struct(sv) if !self.struct_is_list(sv)? => {
+                let sv = sv.clone();
+                self.entries_of(&sv, span)
+            }
+            // `s.fields`: its fields, each a `[name, value]` pair, names in order (numbers
+            // first, then the others alphabetically)
+            V::Fields(sv) => {
                 let sv = sv.clone();
                 self.fields_of(&sv, span)
             }
@@ -861,11 +867,13 @@ impl Ev {
         names: &Locals,
         _span: Span,
     ) -> R<Option<(Rc<StructV>, Vec<String>)>> {
-        let V::Struct(sv) = src else {
-            return Ok(None);
+        let (sv, fields) = match src {
+            V::Struct(sv) => (sv, false),
+            V::Fields(sv) => (sv, true),
+            _ => return Ok(None),
         };
-        self.note_read_all(src);
-        if self.struct_is_list(sv)? {
+        self.note_read_all(&V::Struct(sv.clone()));
+        if !fields && self.struct_is_list(sv)? {
             return Ok(None);
         }
         let Some((_, value)) = clause.field_patterns() else {
@@ -883,9 +891,17 @@ impl Ev {
         // (whether the struct has a value is asked where it is held, and of each value
         // where the walk reads it: the names are known without working anything out)
         let sv = sv.clone();
-        // (the members statements whose path begins with a pattern give it too, `self`)
-        let fields = super::show::sorted_fields(self.walked_fields(&sv, _span)?).into_iter().collect();
-        Ok(Some((sv, fields)))
+        // its fields (`s.fields`, with the members statements whose path begins with a pattern
+        // give it), or its entries (OPEN_QUESTIONS 159)
+        let names = if fields {
+            self.field_names(&sv, _span)?
+        } else {
+            if !super::entries::has_entries(&sv) {
+                return Err(self.walk_no_entries(_span));
+            }
+            self.entry_names(&sv, _span)?
+        };
+        Ok(Some((sv, names)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1002,7 +1018,7 @@ impl Ev {
                                     },
                                 );
                             }
-                            let name = field_name_value(field);
+                            let name = super::entries::member_key_value(field);
                             self.walk(&name, &items[0], &env2, &mut binds, true)?
                         }
                         (Member::Field(..), _) => unreachable!("`struct_walk` gives these to a pattern of two parts"),
@@ -1146,14 +1162,14 @@ impl Ev {
             let name = self.need(name, span)?;
             // a name written as a template is the text it is (`templates.rs`)
             let name = self.as_text(name, span)?;
-            let key = match field_name_of(&name) {
+            // an entry at the key (OPEN_QUESTIONS 159): a text or a number
+            let key = match super::entries::entry_name(&name) {
                 Some(k) => k,
                 None if matches!(name, V::Val(_)) => {
-                    return err(
-                        "E-NOT-PAIR",
-                        span,
-                        "a field name is a word or a whole number from 0",
-                    )
+                    return unsupported(span, "an entry written by a walk at a key that is no text or number (a tag, a struct)")
+                }
+                None if matches!(name, V::Struct(_)) => {
+                    return unsupported(span, "an entry written by a walk at a key that is a struct")
                 }
                 None => {
                     return unsupported(span, "a map whose names arrive while the program runs")
@@ -1175,6 +1191,12 @@ impl Ev {
                     }
                 },
             }
+        }
+        // (braces that write entries and give none are a value with entries, all of them
+        // none: a walk of them gives `[]`)
+        if fields.is_empty() {
+            let piece = super::entries::no_entry_rule(&f.clauses[0].pattern, &f.body, env, span);
+            return Ok(V::Struct(StructV::new(vec![piece], None, &self.made)));
         }
         let pieces = fields
             .into_iter()

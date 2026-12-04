@@ -835,7 +835,7 @@ parse_out_pattern: { p: _, bound: List, value: match p {
     x: SyntaxNarrowed => { ..x, pattern: (parse_out_pattern: { p: x.pattern, bound }).value, set: (parse_out: { e: x.set, bound }).value },
     x: SyntaxListPattern => { ..x, items: [(parse_out_pattern: { p: i, bound }).value for i in x.items] },
     x: SyntaxSpread => { ..x, list: (parse_out_pattern: { p: x.list, bound }).value },
-    x: SyntaxStructPattern => { ..x, fields: [{ ..f, pattern: (parse_out_pattern: { p: f.pattern, bound }).value } for f in x.fields] },
+    x: SyntaxStructPattern => { ..x, field_patterns: [{ ..f, pattern: (parse_out_pattern: { p: f.pattern, bound }).value } for f in x.field_patterns] },
     x => (parse_out: { e: x, bound }).value,
 } };
 /// The names a pattern makes.
@@ -844,18 +844,18 @@ parse_pattern_names: { p: _, value: List: match p {
     x: SyntaxNarrowed => (parse_pattern_names: { p: x.pattern }).value,
     x: SyntaxListPattern => [n for i in x.items for n in (parse_pattern_names: { p: i }).value],
     x: SyntaxSpread => (parse_pattern_names: { p: x.list }).value,
-    x: SyntaxStructPattern => [n for f in x.fields for n in (parse_pattern_names: { p: f.pattern }).value],
+    x: SyntaxStructPattern => [n for f in x.field_patterns for n in (parse_pattern_names: { p: f.pattern }).value],
     _ => [],
 } };
 /// What a text with holes is short for, every node added placed at `whole`.
 parse_template_node: { whole: SyntaxPlace, text: Str, holes: List,
-    fields: SyntaxBraces: { statements: [
+    braces: SyntaxBraces: { statements: [
         SyntaxStatement: { at: whole.lo, left: SyntaxName: { name: "template", place: whole }, right: SyntaxQuoted: { text: ^text, place: whole },
                            doc: None, place: whole },
         SyntaxStatement: { at: whole.lo, left: SyntaxName: { name: "values", place: whole }, right: SyntaxList: { items: holes, place: whole },
                            doc: None, place: whole },
     ], place: whole },
-    value: SyntaxOp: { op: ":", left: SyntaxName: { name: "Template", place: whole }, right: fields, op_place: whole, place: whole } };
+    value: SyntaxOp: { op: ":", left: SyntaxName: { name: "Template", place: whole }, right: braces, op_place: whole, place: whole } };
 
 /// A word: `true`, `false`, `_`, `never`, `id`, a `match`, or a name.
 parse_word: { ts: List, cx: ParseContext, value: Parsed | ParseFailure: match ts {
@@ -988,7 +988,7 @@ parse_walk: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, clauses: L
                                 items: [(parse_pattern_of: { e: h.node }).value, (parse_pattern_of: { e: v.node }).value],
                                 place: { lo: h.node.place.lo, hi: v.node.place.hi } },
                             list: l.node,
-                            fields: true,
+                            narrows: true,
                             member: (parse_pattern_of: { e: SyntaxOp: { op: ":", left: h.node, right: v.node,
                                 op_place: { lo: h.node.place.lo, hi: v.node.place.hi },
                                 place: { lo: h.node.place.lo, hi: v.node.place.hi } } }).value,
@@ -1000,7 +1000,7 @@ parse_walk: { body: ParseNode, braces: Bool, o: ParseToken, ts: List, clauses: L
             [ParseToken: { text: "in" }, ..more] => match (parse_expr: { ts: more, cx }).value {
                 x: ParseFailure => x,
                 l: Parsed => (parse_walk_next: { body, braces, o, ts: l.rest, cx, clauses: [..^clauses, SyntaxClause: {
-                    pattern: (parse_pattern_of: { e: h.node }).value, list: l.node, fields: false, member: None,
+                    pattern: (parse_pattern_of: { e: h.node }).value, list: l.node, narrows: false, member: None,
                     place: { lo: start.lo, hi: l.node.place.hi } }] }).value,
             },
             _ => (parse_failed_at: { ts: h.rest, message: match clauses {
@@ -1254,7 +1254,7 @@ parse_pattern_of: { e: ParseNode, value: ParseNode: match (parse_takes_apart: { 
     true => match e {
         l: SyntaxList => SyntaxListPattern: { items: [(parse_pattern_item: { x }).value for x in l.items], place: l.place },
         o: SyntaxOp => SyntaxNarrowed: { pattern: (parse_pattern_of: { e: o.left }).value, set: o.right, place: o.place },
-        b: SyntaxBraces => SyntaxStructPattern: { fields: [(parse_field_pattern: { s }).value for s in b.statements], place: b.place },
+        b: SyntaxBraces => SyntaxStructPattern: { field_patterns: [(parse_field_pattern: { s }).value for s in b.statements], place: b.place },
         x => x,
     },
 } };
@@ -1333,7 +1333,7 @@ parse_relative_node: { n: ParseNode, at: SyntaxPos, place: SyntaxPlace, value: m
     x: SyntaxMatch => { ..x, subject: (parse_relative: { n: x.subject, at }).value, arms: (parse_relative: { n: x.arms, at }).value, place },
     x: SyntaxArm => { ..x, pattern: (parse_relative: { n: x.pattern, at }).value, result: (parse_relative: { n: x.result, at }).value, place },
     x: SyntaxNarrowed => { ..x, pattern: (parse_relative: { n: x.pattern, at }).value, set: (parse_relative: { n: x.set, at }).value, place },
-    x: SyntaxStructPattern => { ..x, fields: (parse_relative: { n: x.fields, at }).value, place },
+    x: SyntaxStructPattern => { ..x, field_patterns: (parse_relative: { n: x.field_patterns, at }).value, place },
     x: SyntaxFieldPattern => { ..x, field: (parse_relative: { n: x.field, at }).value, pattern: (parse_relative: { n: x.pattern, at }).value, place },
     x: SyntaxRustPath => { ..x, place },
     x => x,

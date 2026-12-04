@@ -91,6 +91,7 @@ impl Ev {
             name: k.name.to_string(),
             value: AstRef(&items[1] as *const ast::Expr),
             env: env.clone(),
+            fields: false,
             span,
             owner,
             whole: None,
@@ -142,6 +143,7 @@ impl Ev {
             name: if whole_name { name.to_string() } else { String::new() },
             value: AstRef(&rule.value as *const ast::Expr),
             env: env.clone(),
+            fields: false,
             span,
             owner,
             whole,
@@ -199,12 +201,18 @@ impl Ev {
     /// for a rule whose keys are not texts, the whole number `f` spells (a field's name
     /// written as a number is a position, `forc::field_name_value`).
     pub(crate) fn rule_key_of_name(&mut self, r: &Rc<RuleV>, f: &str, span: Span) -> R<Option<V>> {
+        // a rule over field names (`fields[k: S]: T`) is about fields, and any other about
+        // entries, kept under names no field has (OPEN_QUESTIONS 159, `entries.rs`): the
+        // two never meet
+        if graph_syntax::book::is_entry_member(f) != !r.fields {
+            return Ok(None);
+        }
         // (decided once per name: a rule's keys do not change, and every element of a page
         // asks its rules about each of its fields, again and again)
         // (not a position, a number spelt as a name: a rule over numbers is read at as many
         // of them as the program asks for, and keeping each would hold memory for every key a
         // recurrence passes, `fold_up_to`)
-        let position = f.starts_with(|c: char| c.is_ascii_digit() || c == '-');
+        let position = f.starts_with(|c: char| c.is_ascii_digit() || c == '-') || graph_syntax::book::entry_key(f).is_some_and(|k| matches!(k, graph_syntax::book::EntryKey::Number(_)));
         if !position {
             if let Some(k) = r.keys_of_names.borrow().get(f) {
                 return Ok(k.clone());
@@ -218,6 +226,14 @@ impl Ev {
     }
 
     fn rule_key_of_name_once(&mut self, r: &Rc<RuleV>, f: &str, span: Span) -> R<Option<V>> {
+        // an entry: its key, the value it was kept under
+        if !r.fields {
+            let Some(key) = super::entries::entry_key_value(f) else { return Ok(None) };
+            return Ok(match self.fits(&key, &r.names, span)? {
+                Fit::Yes => Some(key),
+                _ => None,
+            });
+        }
         let as_text = V::Val(Value::Str(Rc::from(f)));
         if self.fits(&as_text, &r.names, span)? == Fit::Yes {
             return Ok(Some(as_text));
@@ -385,6 +401,10 @@ impl Ev {
         let mut some_not = false;
         for i in 0..sv.pieces.len() {
             let Piece::Rule(r) = &sv.pieces[i] else { continue };
+            // (a rule over field names says nothing of entries, OPEN_QUESTIONS 159)
+            if r.fields {
+                continue;
+            }
             let r = r.clone();
             // (a tail of the list a recurrence over lists is worked out at: its member is
             // kept already, and the tail is one of the rule's keys, as the list was)

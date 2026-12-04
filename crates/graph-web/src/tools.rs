@@ -414,7 +414,7 @@ pub(crate) fn symbols(job: &Value, base: &str, cells: &[Cell]) -> Result<Value, 
         }
         let Some(at) = in_cell(&built, cells, &y["at"]) else { continue };
         let whole = in_cell(&built, cells, &y["place"]);
-        let fields: Vec<Value> = y["fields"]
+        let fields: Vec<Value> = y["field_defs"]
             .as_array()
             .into_iter()
             .flatten()

@@ -55,7 +55,7 @@ repl_symbols: { file: ToolFile, value: [{
     tests: y.tests,
     place: y.place,
     at: y.at,
-    fields: [(repl_def: { d: f }).value for f in y.fields],
+    field_defs: [(repl_def: { d: f }).value for f in y.field_defs],
 } for y in (tool_symbols: { file }).value] };
 
 /// What may be written at `at` (`tool_completion`): each name with its kind.

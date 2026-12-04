@@ -377,6 +377,29 @@ impl Ev {
             V::Sect(s) => s.text.clone(),
             V::Cmp(op, x) => format!("{} {}", op.text(), self.set_text(x, depth + 1)),
             V::Held(x) => format!("== {}", self.set_text(x, depth + 1)),
+            // `s.fields`: the fields as entries, keyed by their names
+            V::Fields(sv) => {
+                let sv = sv.clone();
+                let names = self.field_names(&sv, Span::call_site()).unwrap_or_default();
+                let mut parts = Vec::new();
+                for f in names {
+                    self.lenient += 1;
+                    let x = self.field(&sv, &f, Span::call_site());
+                    self.lenient -= 1;
+                    let t = match x {
+                        Ok(x) => self.set_text(&x, depth + 1),
+                        Err(e) if e.code == "E-NEVER" => "never".into(),
+                        Err(_) => "_".into(),
+                    };
+                    let k = super::forc::field_name_value(&f);
+                    parts.push(format!("self[{}]: {t}", self.set_text(&k, depth + 1)));
+                }
+                if parts.is_empty() {
+                    "{}".into()
+                } else {
+                    format!("{{ {} }}", parts.join(", "))
+                }
+            }
             V::Res(_, s) => self.set_text(&s.clone(), depth),
             V::Lazy(i) => self.defs[*i].name.clone(),
             V::Gen(..) => match self.list_items(v, Span::call_site()) {
@@ -600,6 +623,10 @@ fn collect_leaves(v: &V, out: &mut Vec<V>) {
 
 /// Names that are numbers first, in order, then the others in alphabetical order (section 10).
 pub fn sorted_fields(fs: BTreeSet<String>) -> Vec<String> {
+    // (a struct's entries after its fields, by key: `entries.rs`)
+    if fs.iter().any(|n| graph_syntax::book::is_entry_member(n)) {
+        return super::entries::walk_order(fs);
+    }
     let mut v: Vec<String> = fs.into_iter().collect();
     v.sort_by(|a, b| match (a.parse::<u64>(), b.parse::<u64>()) {
         (Ok(x), Ok(y)) => x.cmp(&y),

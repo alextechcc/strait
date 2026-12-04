@@ -16,10 +16,11 @@
 /// None or 3
 /// ```
 None: id;
-/// What `get` gives for a field that is not there.
+/// A value that is not there: what a pass's switch is when the program says nothing of it
+/// (`postlude.switch`).
 ///
 /// ```
-/// (get: { from: { a: 1 }, at: "b" }).value
+/// Missing is Failure
 /// ```
 Missing: id;
 /// A value that says there was no ordinary answer: `None`, `Missing`, `NotUnique`, `Err`, a
@@ -131,7 +132,7 @@ Union: { id, any_of: [_; _], has[x: _]: true is in [x is a for a in any_of],
         _                    => never,
     },
     // any other member is the alternatives' members at that key, together
-    self[k: Str: != "id": != "any_of": != "has": != "either"]: either_all[[a[k] for a in any_of]],
+    fields[k: Str: != "id": != "any_of": != "has": != "either"]: either_all[[a.fields[k] or never for a in any_of]],
 };
 /// The sets of a list together, `a | b | …`: what is in one of them. `never` for none.
 ///

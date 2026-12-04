@@ -50,7 +50,7 @@ ToolUse: { id, name: Str, up: UInt32, place: SyntaxPlace, def: ToolDef | None };
 /// say it is an id or a set, which a pattern that names it tests against (`tests`); and what
 /// the hover card says of it (`tool_hover`): its doc comment (`doc`) and the names of the sets
 /// its statements narrow (`sets`).
-ToolEntry: { id, def: ToolDef, fields: [ToolDef; _], from: [Str; _], tests: Bool, doc: Str | None, sets: [Str; _] };
+ToolEntry: { id, def: ToolDef, field_defs: [ToolDef; _], from: [Str; _], tests: Bool, doc: Str | None, sets: [Str; _] };
 
 /// The sets of the language (the book's "Sets"): the names every scope sees last.
 tool_language: [ToolDef: { name: "Number", kind: ToolLanguageSet, places: [] },
@@ -195,7 +195,7 @@ tool_left_names: { p: _, value: List: match p {
     x: SyntaxNarrowed      => (tool_left_names: { p: x.pattern }).value,
     x: SyntaxListPattern   => [n for item in x.items for n in (tool_left_names: { p: item }).value],
     x: SyntaxSpread        => (tool_left_names: { p: x.list }).value,
-    x: SyntaxStructPattern => [n for f in x.fields for n in (tool_field_names: { f }).value],
+    x: SyntaxStructPattern => [n for f in x.field_patterns for n in (tool_field_names: { f }).value],
     _                      => [],
 } };
 tool_field_names: { f: SyntaxFieldPattern, value: List: match (tool_left_names: { p: f.pattern }).value {
@@ -230,7 +230,7 @@ tool_pattern: { p: _, cx: ToolContext, made: List,
         x: SyntaxNarrowed => (tool_pattern_then: { first: (tool_pattern: { p: x.pattern, cx, made }).value, more: [x.set], cx }).value,
         x: SyntaxListPattern => (tool_patterns: { ps: x.items, cx, made, found: [] }).value,
         x: SyntaxSpread => (tool_pattern: { p: x.list, cx, made }).value,
-        x: SyntaxStructPattern => (tool_field_patterns: { fs: x.fields, cx, made, found: [] }).value,
+        x: SyntaxStructPattern => (tool_field_patterns: { fs: x.field_patterns, cx, made, found: [] }).value,
         x: SyntaxAnything => { found: [], made: ^made },
         x => { found: (tool_walk: { n: x, cx: seen }).value, made: ^made },
     },
@@ -398,7 +398,7 @@ tool_children: { n: _, value: List: match n {
     x: SyntaxArm           => [x.pattern, x.result],
     x: SyntaxNarrowed      => [x.pattern, x.set],
     x: SyntaxListPattern   => x.items,
-    x: SyntaxStructPattern => x.fields,
+    x: SyntaxStructPattern => x.field_patterns,
     x: SyntaxFieldPattern  => [x.pattern],
     _                      => [],
 } };
@@ -467,7 +467,7 @@ tool_left_tests: { p: _, value: List: match p {
     x: SyntaxNarrowed => [..(tool_left_tests: { p: x.pattern }).value, x.set],
     x: SyntaxListPattern => [t for item in x.items for t in (tool_left_tests: { p: item }).value],
     x: SyntaxSpread => (tool_left_tests: { p: x.list }).value,
-    x: SyntaxStructPattern => [t for f in x.fields for t in (tool_left_tests: { p: f.pattern }).value],
+    x: SyntaxStructPattern => [t for f in x.field_patterns for t in (tool_left_tests: { p: f.pattern }).value],
     x => [x],
 } };
 
@@ -566,7 +566,7 @@ tool_entry: { d: ToolDef, statements: List, cx: ToolContext,
     parts: List: [(tool_entry_parts: { s: x, cx }).value for x in mine],
     value: ToolEntry: {
         def:    d,
-        fields: (tool_merged: { defs: [f for p in parts for f in p.fields] }).value,
+        field_defs: (tool_merged: { defs: [f for p in parts for f in p.field_defs] }).value,
         from:   [k for p in parts for k in p.from],
         tests:  [x for x in mine for t in (tool_test_shape: { e: x.right }).value].len == mine.len and mine.len > 0,
         doc:    (tool_docs: { ss: mine }).value,
@@ -586,7 +586,7 @@ tool_entry_parts: { s: SyntaxStatement, cx: ToolContext,
     chain: List: (tool_chain_parts: { e: s.right }).value,
     braces: List: [b for b: SyntaxBraces in chain],
     value: {
-        fields: [f for b in braces for f in (tool_written: { stmts: [x for x: SyntaxStatement in b.statements], cx: here, kind: ToolFieldName }).value],
+        field_defs: [f for b in braces for f in (tool_written: { stmts: [x for x: SyntaxStatement in b.statements], cx: here, kind: ToolFieldName }).value],
         from: [..[x.name for x: SyntaxName in chain], ..[c.from.name for b in braces for c: SyntaxCopy: { from: SyntaxName } in b.statements]],
     },
 };
@@ -604,7 +604,7 @@ tool_outline: { path: Str, statements: List, around: List,
 /// path begins with a pattern over `{}`, the set of all structs (`(s: {}).self: s;`), as an
 /// entry of a field with no place of its own.
 tool_every_entries: { statements: List, value: List: [
-    ToolEntry: { def: ToolDef: { name: x.left.name.name, kind: ToolFieldName, places: [] }, fields: [], from: [], tests: false, doc: x.doc, sets: [] }
+    ToolEntry: { def: ToolDef: { name: x.left.name.name, kind: ToolFieldName, places: [] }, field_defs: [], from: [], tests: false, doc: x.doc, sets: [] }
     for x: SyntaxStatement: { left: SyntaxField: { base: SyntaxOp: { op: ":", left: SyntaxName, right: SyntaxBraces: { statements: [] } } } } in statements
 ] };
 
@@ -647,7 +647,7 @@ tool_pattern_node: { e: SyntaxOp, value: match e.left {
 } };
 /// The fields the braces of every statement of a name write (not those of its left).
 tool_value_fields_own: { wanted: Str, file_entries: List, outside: _, value: List: match (tool_entry_named: { wanted, file_entries, outside }).value {
-    en: ToolEntry => en.fields,
+    en: ToolEntry => en.field_defs,
     _ => [],
 } };
 
@@ -783,7 +783,7 @@ tool_other_word: { word: Str, value: Str | None: match word {
     "Result" | "Ok" | "Error" | "Either" =>
         "a failure is a value: the library's `Err: { error }`, or a kind of your own that joins `Failure` (`Odd: Failure: { id };`), in place of the result; `match` on it, or give a default with `or` (section 5)",
     "Vec" | "Array" | "array" | "list" | "Seq" => "a list of any number of `T`s is `[T; _]`, and any list `List` (section 4)",
-    "Map" | "HashMap" | "Dict" | "dict" | "map" => "a map is a struct given a member for each `[name, value]` pair, `m[k for [k, v] in pairs]: v` (sections 7 and 10)",
+    "Map" | "HashMap" | "Dict" | "dict" | "map" => "a map is a value given an entry for each `[key, value]` pair, `m[k for [k, v] in pairs]: v`, read `m[k] or d` (sections 7 and 10)",
     "len" | "length" | "size" => "the length of a list or a text is its field `len`: `xs.len`",
     "print" | "println" | "echo" | "log" => "nothing is printed: a program says what its names are, and Rust reads the names it sees (`name.build.visible: true;`, section 12)",
     "filter" | "fold" | "reduce" | "foldl" | "foldr" =>
@@ -846,15 +846,15 @@ tool_field_use: { x: SyntaxField, base: SyntaxPos, uses: List, file_entries: Lis
         up: 0,
         place: place_from[{ place: x.name.place, at: base }],
         def: match base_defs {
-            [d, ..] => (tool_field_named: { fields: (tool_value_fields: { wanted: d.name, file_entries, outside: index }).value, wanted: x.name.name }).value,
+            [d, ..] => (tool_field_named: { defs: (tool_value_fields: { wanted: d.name, file_entries, outside: index }).value, wanted: x.name.name }).value,
             []      => None,
         },
     },
 };
 /// `[a]` when the positions `a` and `b` are one, else `[]`.
 tool_at_pos: { a: SyntaxPos, b: SyntaxPos, value: List: match (tool_same_pos: { a, b }).value { true => [a], false => [] } };
-/// The field named `wanted` of `fields`, `None` when there is none.
-tool_field_named: { fields: List, wanted: Str, value: ToolDef | None: match [f for f: { name: == wanted } in fields] {
+/// The field named `wanted` among `defs`, `None` when there is none.
+tool_field_named: { defs: List, wanted: Str, value: ToolDef | None: match [f for f: { name: == wanted } in defs] {
     [f, ..] => f,
     []      => None,
 } };
@@ -1131,7 +1131,7 @@ tool_step: { file: ToolFile, text: Str, k: Str, skip: List, file_entries: List, 
             name: k,
             place: match en.def.places { [q, ..] => q, [] => None },
             said: [ToolSaid: { name: f.name, place: match f.places { [q, ..] => q, [] => None }, said: None }
-                   for f in en.fields for y in (tool_kept: { name: f.name, skip }).value],
+                   for f in en.field_defs for y in (tool_kept: { name: f.name, skip }).value],
             from: en.from,
         }],
         _ => [],
@@ -1339,7 +1339,7 @@ tool_fields_after: { cs: List, dot: Nat, frames: List, file_entries: List, index
 
 /// A name of a file as an editor lists it: its name, whether its statements say it is an id
 /// or a set, the place of its statement and of its name, and the fields its braces write.
-ToolSymbol: { id, name: Str, tests: Bool, place: SyntaxPlace, at: SyntaxPlace, fields: [ToolDef; _] };
+ToolSymbol: { id, name: Str, tests: Bool, place: SyntaxPlace, at: SyntaxPlace, field_defs: [ToolDef; _] };
 
 /// The names of a file, one for each statement at its top that writes a name, in order.
 tool_symbols: { file: ToolFile,
@@ -1352,7 +1352,7 @@ tool_symbol: { s: SyntaxStatement, path: Str,
         tests: (tool_test_shape: { e: s.right }).value.len > 0,
         place: place_from[{ place: s.place, at: s.at }],
         at: place_from[{ place: s.left.place, at: s.at }],
-        fields: (tool_merged: { defs: [f for b: SyntaxBraces in (tool_chain_parts: { e: s.right }).value
+        field_defs: (tool_merged: { defs: [f for b: SyntaxBraces in (tool_chain_parts: { e: s.right }).value
                                          for f in (tool_written: { stmts: [x for x: SyntaxStatement in b.statements], cx, kind: ToolFieldName }).value] }).value,
     },
 };

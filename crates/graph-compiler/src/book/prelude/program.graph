@@ -133,9 +133,9 @@ SyntaxRule: { id, key: SyntaxPattern, value: SyntaxExpr, doc: Str | None, after_
               place: SyntaxPlace };
 /// `[body for …]`, or `{ body for … }` in braces (`braces`).
 SyntaxWalk: { id, body: SyntaxExpr, braces: Bool, clauses: [SyntaxClause; _], place: SyntaxPlace };
-/// `pattern in list`, one part of a walk. `k: v in s` has `fields`, and the pattern
+/// `pattern in list`, one part of a walk. `k: v in s` has `narrows`, and the pattern
 /// `[k, v]`; over a list the same text is the member narrowed, `member`.
-SyntaxClause: { id, pattern: SyntaxPattern, list: SyntaxExpr, fields: Bool, member: SyntaxPattern | None,
+SyntaxClause: { id, pattern: SyntaxPattern, list: SyntaxExpr, narrows: Bool, member: SyntaxPattern | None,
                 place: SyntaxPlace };
 /// `match subject { arms }`.
 SyntaxMatch: { id, subject: SyntaxExpr, arms: [SyntaxArm; _], place: SyntaxPlace };
@@ -162,7 +162,7 @@ SyntaxNarrowed: { id, pattern: SyntaxPattern, set: SyntaxExpr, place: SyntaxPlac
 /// `[p, q]`, `[p, ..more]`, `[first, ..middle, last]`.
 SyntaxListPattern: { id, items: [SyntaxPattern | SyntaxSpread; _], place: SyntaxPlace };
 /// `{ x: p, y }`.
-SyntaxStructPattern: { id, fields: [SyntaxFieldPattern; _], place: SyntaxPlace };
+SyntaxStructPattern: { id, field_patterns: [SyntaxFieldPattern; _], place: SyntaxPlace };
 /// `x: p` in a struct pattern.
 SyntaxFieldPattern: { id, field: SyntaxName, pattern: SyntaxPattern, place: SyntaxPlace };
 /// A pattern: what takes a value apart, or an expression.

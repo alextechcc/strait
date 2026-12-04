@@ -229,6 +229,29 @@ impl Ev {
         }
     }
 
+    /// `m[k]` of a map whose keys arrive while the program runs (OPEN_QUESTIONS 159): the
+    /// entry at `k`, or `None` where it has none, as the program runs.
+    pub fn map_at(&mut self, from: &V, at: &V, span: Span) -> R<V> {
+        let none = self.none_value();
+        match from {
+            V::Map(m) => {
+                let rest = match self.term_of(at) {
+                    Some(k) => {
+                        let b = self.cx.d_bool.clone();
+                        let has = self.cx.term(Term::Prim(Op::Has, vec![m.term, k]), b);
+                        let vd = self.to_desc(&m.value);
+                        let at_t = self.cx.term(Term::Prim(Op::MapAt, vec![m.term, k]), vd);
+                        let v = self.view(at_t, m.value.clone())?;
+                        self.choice(has, v, none)
+                    }
+                    None => V::union(vec![m.value.clone(), none]),
+                };
+                self.known_get(&m.known, at, rest, span)
+            }
+            other => self.index(other.clone(), at.clone(), span),
+        }
+    }
+
     /// `get` (section 10) of a name not known when compiling, or from a map whose names
     /// arrive while the program runs: the value, or `Missing`, as the program runs.
     pub fn map_get(&mut self, from: &V, at: &V, span: Span) -> R<V> {

@@ -1543,10 +1543,10 @@ impl Keep {
                 )
             })
             .collect();
-        let given = format!("{{ fields: [{}] }}", fields.join(", "));
+        let given = format!("{{ facts: [{}] }}", fields.join(", "));
         let (v, _) = ev.pass_answer_text("past", &given, sp())?;
-        let bad = || events_error(format!("`postlude.past` gives `{v}`, not `{{ fields: [Str; _], steps: Int }}`"));
-        let (Some(Data::List(fs)), Some(Data::Num(steps))) = (v.field("fields"), v.field("steps")) else { return Err(bad()) };
+        let bad = || events_error(format!("`postlude.past` gives `{v}`, not `{{ kept: [Str; _], steps: Int }}`"));
+        let (Some(Data::List(fs)), Some(Data::Num(steps))) = (v.field("kept"), v.field("steps")) else { return Err(bad()) };
         let mut kept = HashSet::new();
         for f in fs {
             let Data::Text(t) = f else { return Err(bad()) };

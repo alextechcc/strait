@@ -2540,8 +2540,8 @@ impl Ev {
                 Some("a failure is a value: the library's `Err: { error }`, or a kind of your own that joins `Failure` (`Odd: Failure: { id };`), in place of the result; `match` on it, or give a default with `or` (section 5)")
             }
             "Vec" | "Array" | "array" | "list" | "Seq" => Some("a list of any number of `T`s is `[T; _]`, and any list `List` (section 4)"),
-            "Map" | "HashMap" | "Dict" | "dict" | "map" => {
-                Some("a map is a struct given a member for each `[name, value]` pair, `m[k for [k, v] in pairs]: v` (sections 7 and 10)")
+            "HashMap" | "Dict" | "dict" | "map" => {
+                Some("a map is a value given an entry for each `[key, value]` pair, `m[k for [k, v] in pairs]: v`, read `m[k] or d`, and `Map` gives it `keys`, `values` and `len` (sections 7 and 10)")
             }
             "len" | "length" | "size" => Some("the length of a list or a text is its field `len`: `xs.len`"),
             "print" | "println" | "echo" | "log" => {
@@ -3236,6 +3236,15 @@ impl Ev {
                 // (a position keeps its own words: a field named by a text is the one named)
                 let by_text = matches!(i, V::Val(Value::Str(_))) || matches!(&i, V::Res(_, s) if matches!(&**s, V::Union(_) | V::Ty(_)) && self.value_shape(&i).0 != "number");
                 self.index(b, i, e.span).map_err(|mut e| {
+                    // (a help that names the field meant names the value as written: `point.x`)
+                    if e.code == "E-NO-ENTRIES" {
+                        let q = quoted(base);
+                        if let (Some(h), Some(name)) = (e.help.as_mut(), q.strip_prefix('`').and_then(|q| q.strip_suffix('`'))) {
+                            if !name.ends_with('…') {
+                                *h = h.replace("`x.", &format!("`{name}.")).replace("`xs.", &format!("`{name}."));
+                            }
+                        }
+                    }
                     let lead = "nothing says this ";
                     let mid = " has a field `";
                     if by_text && e.code == "E-NO-FIELD" && e.message.starts_with(lead) {
@@ -3725,7 +3734,9 @@ impl Ev {
             match en {
                 // a statement about a member that is the struct itself (`self: X`) says it of
                 // the struct (`owners.rs`)
-                ast::Entry::Statement(s) if s.left.as_name().is_some_and(|n| self.owners.itself.contains(n.name.as_str())) => {
+                // (and so is one about `fields`, the braces' fields seen as entries: what it
+                // says, its entries as fields, `entries.rs`)
+                ast::Entry::Statement(s) if s.left.as_name().is_some_and(|n| self.owners.itself.contains(n.name.as_str()) || n.name == super::entries::FIELDS) => {
                     lit.whole.push(s.clone());
                 }
                 ast::Entry::Statement(s) => match &s.left {
@@ -4017,7 +4028,10 @@ impl Ev {
             self.rules_beside = matches!(st.right.kind, ast::ExprKind::Struct { .. });
             let x = self.eval_def(&st.right, env, &inner);
             self.rules_beside = false;
-            let x = x?;
+            let mut x = x?;
+            if st.left.as_name().is_some_and(|n| n.name == super::entries::FIELDS) {
+                x = self.entries_as_fields(x, st.span)?;
+            }
             let left = self.key_of(None, "`{ … }`");
             let right = self.quoted_of(&st.right);
             v = self.refine_named(v, x, st.span, |_| (left, right, false))?;
@@ -5990,6 +6004,7 @@ impl Ev {
                 // what it has, when that is a short list
                 if kind == "struct" && e.because.is_empty() {
                     let mut has: Vec<String> = self.value_shape(&keep).1;
+                    has.retain(|f| !graph_syntax::book::is_entry_member(f));
                     has.sort();
                     has.dedup();
                     if !has.is_empty() && has.len() <= 8 {
@@ -6180,6 +6195,25 @@ impl Ev {
                 return self.get_field(t, name, span);
             }
         }
+        // `fields`: the struct's fields seen as entries, the one member the core gives every
+        // struct (OPEN_QUESTIONS 159, `entries.rs`)
+        if name == super::entries::FIELDS {
+            match &v {
+                V::Struct(sv) => return Ok(V::Fields(sv.clone())),
+                V::Fields(_) => {
+                    return err("E-NO-FIELD", span, "`s.fields` is a struct's fields seen as entries, and has no `fields` of its own")
+                }
+                _ => {}
+            }
+        }
+        if let V::Fields(_) = &v {
+            return Err(super::Error::new(
+                "E-NO-FIELD",
+                span,
+                format!("`s.fields` is a struct's fields seen as entries, and has no field `{name}`"),
+            )
+            .with_help(format!("read the field itself, `s.{name}`, or one by a name worked out, `s.fields[k]`")));
+        }
         if let Some(x) = self.library_value_field(&v, name, span)? {
             return Ok(x);
         }
@@ -6358,8 +6392,8 @@ impl Ev {
         }
     }
 
-    /// `x[k]`: the member of `x` that `k` names. A name (a text) is the field of that name
-    /// (`named.rs`); a position of a list is `rest` `i` times, then `first`.
+    /// `x[k]`: the entry of `x` at `k` (OPEN_QUESTIONS 159): of a struct, what it writes
+    /// (`entries.rs`); of a list, the member at a position, `rest` `i` times, then `first`.
     pub fn index(&mut self, b: V, i: V, span: Span) -> R<V> {
         // a member that is a set held as one value (`[== Rational, …][0]`) is read as the set
         self.index_held(b, i, span).map(V::read)
@@ -6369,17 +6403,10 @@ impl Ev {
         let i = self.need(i, span)?;
         // a field's name written as a template is the text it is (`templates.rs`)
         let i = self.as_text(i, span)?;
-        if let Some(v) = self.read_by_name(&b, &i, span)? {
+        // a value read by its entries, not by position: a struct that is no list, a map,
+        // `s.fields` (`entries.rs`, OPEN_QUESTIONS 159)
+        if let Some(v) = self.read_entry(&b, &i, span)? {
             return Ok(v);
-        }
-        // a struct whose members are named, at a key that is no name it may have: the member
-        // its rules give, or `None` (`rules.rs`)
-        if !matches!(&i, V::Val(Value::Str(_)) | V::Never)
-            && !matches!(&i, V::Val(Value::Num(r)) if crate::value::is_whole(r) && !num_traits::Signed::is_negative(&**r))
-        {
-            if let Some(v) = self.member_of_named(&b, &i, span)? {
-                return Ok(v);
-            }
         }
         // a list not known when compiling: a position read as the program runs
         if let V::Res(t, set) = &b {
