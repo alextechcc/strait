@@ -10174,3 +10174,18 @@ DESIGN_OPTIMIZER §12.12 has the table): the prelude's parse 63.2 → 58.5 G ins
 (under 1 s), TodoMVC 0.96 s (under 100 ms), `html.graph` 165 ms (under 20 ms), a use 17,000
 (under 2,000). The generated Rust of `targets_compare`'s 56 programs is byte-identical
 (`TARGETS_DUMP`, before and after).
+
+**Tests** (targeted, debug, each capped, at the branch's last code commit). *On* (the
+default): graph-compiler lib (69) and `sections` (856), the slow
+`parse_graph_reads_the_prelude_within_its_cost` (7.5 s), `parse_graph_reads_itself` (28 s),
+`parse_graph_coverage` (163 s), `names_coverage` (29 s) and `speed::slow::` (3), each one
+thread; graph `all` filtered (191); graph-html (21 + 34) with its slow ones (18);
+graph-codegen `targets` (133); cargo-graph `targets_compare examples` (64); graph-web `todomvc
+notebook inspect flow web` (65 of 66). *In agreement mode* the same, no read differs; as
+before, `parse_graph_reads_itself` and `parse_graph_coverage`'s `parse.graph`, `tooling.graph`
+and `html.graph` stop at the 2,500 MB memory guard holding both sides' values (the other 350
+read alike). **Failing on book-implementation-wip itself** (a70f6d67, with this branch's
+commits reverted too): `graph-web` `inspect::a_running_page_with_inputs_given` — the compile
+behind `/api/tree` with the Inputs pane's values stops ("ran out of memory or stack, or
+failed"), every run, alone or not; `eval-compile` saw it fail once under eight threads. Not
+looked into here (TODO). Not run: the full tiers.

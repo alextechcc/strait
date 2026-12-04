@@ -28,6 +28,9 @@ order), **waiting** (on the designer), **decided, not built**, **left over** (kn
   prelude's parse 63.2 → 58.5 G, 34.5 → 29.0 G cycles (6.4 → 5.3 s, peak 616 → 507 MB). Targets
   still far: parse < 1 s, TodoMVC < 100 ms, `html.graph` + tiny < 20 ms, a use < 2,000
   instructions (17,000).
+  Found failing on book-implementation-wip at a70f6d67 (not this branch's):
+  graph-web `inspect::a_running_page_with_inputs_given`, the `/api/tree` compile with the
+  Inputs pane's values stops every run ("ran out of memory or stack, or failed").
 
 ### Queued (in this order)
 1. **Capitalized HTML elements and `event: Init | …` declarations (154)** — after components.
