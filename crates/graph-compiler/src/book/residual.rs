@@ -227,19 +227,12 @@ impl Ev {
             .collect();
         self.cx.building.push(tpl);
         let m = self.cx.mark();
-        // (a body is worked out for members known only as the program runs: a choice made as
-        // the program runs, as an arm of a `match` decided then is, so that a field asked
-        // again there, of a copy of the value it is a field of, is built from itself
-        // (`field_begin`'s `again`), not worked out again one copy deeper without end: a
-        // handler's `sent`, read from `states[0..1]`)
-        self.residual += 1;
         // (the value's fields are worked out as it is made into the body, so the facts the
         // body learned, `k < xs.len + 1` of a member of a range, hold there too)
         let r = build(self, tpl, ps).and_then(|v| {
             let body = self.materialize(&v, span)?;
             Ok((v, body))
         });
-        self.residual -= 1;
         self.cx.reset(m);
         self.cx.building.pop();
         let (v, body) = r?;
@@ -438,6 +431,25 @@ impl Ev {
         if let Some(d) = self.deferred_maps.get(&xs).cloned() {
             return self.for_deferred(f, env, d, span);
         }
+        let me = f as *const ast::For as usize;
+        if self.residual_fors.iter().filter(|x| **x == me).count() >= 2 {
+            return super::eval::unsupported(span, "a walk of a list known only as the program runs, met again inside its own walks of members of members: a list whose members may be lists, without end");
+        }
+        self.residual_fors.push(me);
+        let r = self.for_residual_in(f, env, xs, member, list_set, span);
+        self.residual_fors.pop();
+        r
+    }
+
+    fn for_residual_in(
+        &mut self,
+        f: &ast::For,
+        env: &Env,
+        xs: TermId,
+        member: V,
+        list_set: Option<V>,
+        span: Span,
+    ) -> R<V> {
         if f.clauses.len() > 1 {
             return self.for_flat(f, env, xs, member, span);
         }
