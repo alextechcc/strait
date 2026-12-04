@@ -1460,10 +1460,10 @@ WALKTHROUGH.md.
 ## Question 156: what is left of the `.value` migration (branch `no-value`, 2026-12-03)
 
 Done on `no-value`: the prelude's computations that are written in the language and read by
-nothing in Rust (numbers, floats, operators, lists, sets, the program's places), `data` as every
-struct's `entries`, `Closed`, `has`/`both`/`either` as rules (OPEN_QUESTIONS 156 has the table),
-a struct key of one value read as a value (kept per key), and the rules every struct has kept
-off its `entries`. Left, in this order:
+nothing in Rust (numbers, floats, operators, lists, sets, the program's places), `data` gone (a walk
+leaves out what every struct has, so a struct read as a map is walked as it is: 150 revised),
+`Closed`, `has`/`both`/`either` as rules (OPEN_QUESTIONS 156 has the table), and a struct key of
+one value read as a value (kept per key). Left, in this order:
 
 - **`parse.graph`, `tooling.graph`, `lsp.graph`, `tree_sitter.graph`, `repl_tools.graph`**
   (about 670 reads): converted by script on `no-value` (each definition a rule, its steps
@@ -1503,13 +1503,10 @@ off its `entries`. Left, in this order:
   the set of its members (`split_from[…]: [Str; _]`, `inserted[…]: List`), and where it does,
   that set is the member while compiling. The same struct key of one value is now a key like a
   number (kept per key, `kept_structs`).
-- **`record.entries` of a field `record: {}` given a value a `match` arm narrowed from `_`** (the
-  definition checked with the field its whole set) is no list (`E-NOT-LIST`): `notebook.graph`'s
-  `json_struct` reads it as `match record { r: {} => r.entries }` meanwhile. Find where the read
-  of a member every struct has misses such a value (`owners.rs`, `owner_member_of_value`).
-- **A member every struct has takes its name from every struct** (`entries`, as `self`): a
-  program's field named `entries` makes its struct empty. Say so where it is written (an error
-  that names the member every struct has, not "empty"), or the book page "The whole value".
+- **Why a walk leaves out `self`**: the designer's "omit it for now" (150, revised) is built as
+  "a walk lists what a struct has beyond what `{}` has" (`owners.rs`, `walked_fields`); the
+  justification is open. `every_struct` is written out (`["self"]`), since a walk of `{}` lists
+  nothing now.
 
 ## Question 139: what is left (branch `member-reads`, phase 1 built; phase 2 step 1 on `member-reads-2`)
 

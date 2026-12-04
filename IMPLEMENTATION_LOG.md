@@ -9965,13 +9965,15 @@ the table, old form and new): the exact arithmetic (`power`, `floor_log`, `valua
 shortest decimal), `order`, `law`, `inserted`, `inserted_by`, `zip`, `list_moves`,
 `either_all`, `pos_from`, `place_from`, `split_from`. A type's `has`, `both` and `either` are
 rules (`has[x: Rational]: …`, `both[{ left, right }]: …`), read by the evaluator at the value or
-the pair (`setkinds.rs`, `opfields.rs`). `data` is gone: every struct has `entries`, `(s:
-{}).entries: …` (150 (c)), and the colliding fields were renamed (`SyntaxBraces`'s `entries` is
-`statements`, also in the data form `Braces`; `tooling.graph`'s are `file_entries`). `Closed[S]`
-is a rule; the law checks are members of every structure (`integers.laws_hold`,
-`s.broken_laws`, `s.law_failures`, `s.law_tries`). `xs.counts` is a list of `[member, count]`.
+the pair (`setkinds.rs`, `opfields.rs`). `data` is gone: first as a member every struct has, `entries` (150 (c)), then, by the
+designer's revision of 150, as a plain walk: a walk of a struct leaves out what every struct has
+(`self`), so a struct read as a map is walked as it is (`owners.rs`, `walked_fields`;
+`every_struct` written out, `["self"]`). The fields renamed while `entries` was reserved stay
+(`SyntaxBraces`'s `statements`, also in the data form `Braces`; `tooling.graph`'s
+`file_entries`). `Closed[S]` is a rule; the law checks are rules (`laws_hold[s]`,
+`broken_laws[s]`, `law_failures[s]`, `law_tries[s]`). `xs.counts` is a list of `[member, count]`.
 Every user of these moved: the library, the book, tests, programs, `graph-web`'s library list,
-the hints of both parsers (`fn`) and of the evaluator (`entries`, `zip`).
+the hints of both parsers (`fn`) and of the evaluator (walking a struct, `zip`).
 
 **How a rule names its steps.** A narrowed struct's steps were its fields; a rule's are braces
 taken apart by a `match` (`match ({ unit: …, places: …, size: … }) { { size } => … }`), needed as
@@ -9988,8 +9990,6 @@ the struct was, so the same work.
   struct; read as a rule, the answer is needed (`need_struct`) for the same.
 - Two sides whose `both` is one rule written in one place are one definition
   (`same_field_definition`), as two copies of one literal were.
-- A rule over a struct's keys is not about `entries` (a map, `Prices[k: Str]: Int32`, keeps its
-  `entries`), and a map from Rust has the members every struct has (`maps.rs`, `owners.rs`).
 - The outline groups a definition that is only rules as an operation, and reads `has[x: _]: _`
   as a slot to give.
 
