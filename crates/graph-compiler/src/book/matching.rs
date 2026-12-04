@@ -1283,8 +1283,6 @@ impl Ev {
         env: &Env,
         span: Span,
     ) -> R<V> {
-        // (a narrowing of the library's `List` is taken apart as the set of lists it is)
-        let sv = &self.as_list_set(sv.clone())?;
         self.over_set += 1;
         let r = (|| -> R<V> {
             let mut left = sv.clone();
@@ -1310,7 +1308,7 @@ impl Ev {
                     let around = self.arm_env(subject, arm, &part, env)?;
                     out.push(self.take_arm(&part, arm, env, &around, false)?);
                 }
-                left = if f == Fit::Yes { V::Never } else { self.minus_lists(left, &s)? };
+                left = if f == Fit::Yes { V::Never } else { self.minus(left, &s)? };
                 taken.push(s);
             }
             // (a part taken from the middle of a set can be taken away once an arm below has
@@ -1320,25 +1318,8 @@ impl Ev {
                     left = self.minus(left, s)?;
                 }
             }
-            // (a set of lists may be covered by the arms together where no one arm takes a
-            // piece off it, `[]` and `[_, .._]` of every list: the automata of `auto.rs` see it)
             let all = V::union(taken.clone());
-            let mut lists_covered = !left.is_never()
-                && walked_lists(sv)
-                && self.arms_hold_walked_lists(sv, &all, span)? == Some(true);
-            // (the arms that take any members, `[]` and `[x, ..r]`, on their own: what the
-            // others add is inside them)
-            if !lists_covered && !left.is_never() && walked_lists(sv) {
-                let any_members: Vec<V> = taken
-                    .iter()
-                    .filter(|s| matches!(s, V::List(l) if l.items.iter().all(|x| matches!(x, V::Any))))
-                    .cloned()
-                    .collect();
-                if !any_members.is_empty() && any_members.len() < taken.len() {
-                    lists_covered = self.arms_hold_walked_lists(sv, &V::union(any_members), span)? == Some(true);
-                }
-            }
-            if !left.is_never() && !lists_covered && !self.includes(&left, &all)? {
+            if !left.is_never() && !self.includes(&left, &all)? {
                 let ra: Vec<&ast::Arm> = arms.iter().collect();
                 let missing = self.not_covered(sv, &left, &ra, env)?;
                 let set = self.set_text(sv, 0);
@@ -2112,27 +2093,8 @@ impl Ev {
 
     fn exclude(&mut self, v: &V, sets: &[V]) -> R<V> {
         let span = Span::call_site();
-        // a narrowing of the library's `List` that is a set of lists (`parts: List` read in
-        // its definition): taken apart as the set of lists it is, by the automata
-        if matches!(v, V::Struct(_)) || walked_lists(v) {
-            let ls = self.as_list_set(v.clone())?;
-            if walked_lists(&ls) {
-                if !sets.is_empty() {
-                    let all = V::union(sets.to_vec());
-                    if let Some(true) = self.arms_hold_walked_lists(&ls, &all, span)? {
-                        return Ok(V::Never);
-                    }
-                }
-                let mut cur = ls;
-                for x in sets {
-                    cur = self.minus(cur, x)?;
-                }
-                return Ok(cur);
-            }
-        }
         match v {
             V::Res(t, s) => {
-                let s = &Rc::new(self.as_list_set((**s).clone())?);
                 // a set of lists: the arms together may cover it where no one arm takes a
                 // piece off it (`[]` and `[.._, last]` of `[Int; _]`), which the automata
                 // of `auto.rs` see by comparing it with the union of the arms
@@ -2172,6 +2134,34 @@ impl Ev {
                 })
             }
             V::Guarded(_, x) => self.exclude(x, sets),
+            // a list of members of sets nobody narrows (`[cur, want]`), seen through the sets
+            // they are in: a record whose entries are those sets, which the arms' sets take
+            // apart as they take apart any set of lists (`minus_records`)
+            V::List(l) if l.items.iter().chain(l.tail.iter()).any(|x| matches!(x, V::Res(..))) => {
+                let through = |x: &V| match x {
+                    V::Res(_, s) => (**s).clone(),
+                    other => other.clone(),
+                };
+                let mut cur = V::List(Rc::new(ListV {
+                    items: l.items.iter().map(through).collect(),
+                    tail: l.tail.as_ref().map(through),
+                    known: Default::default(),
+                }));
+                for _ in 0..2 {
+                    for x in sets {
+                        cur = self.minus(cur, x)?;
+                    }
+                }
+                if cur.is_never() {
+                    return Ok(V::Never);
+                }
+                for x in sets {
+                    if self.fits(v, x, span)? == Fit::Yes {
+                        return Ok(V::Never);
+                    }
+                }
+                Ok(v.clone())
+            }
             V::Struct(_) | V::List(_) | V::Val(_) => {
                 for x in sets {
                     if self.fits(v, x, span)? == Fit::Yes {
@@ -2184,38 +2174,211 @@ impl Ev {
         }
     }
 
-    /// `minus` of a set of lists a walk over every list makes, read as a set where nobody
-    /// narrows it (`parts: List`, `xs: [Int; _]`), taken apart by the arms of a `match` one
-    /// after another (`split_set`): a list pattern of members that may be anything takes
-    /// away the lengths it holds.
-    fn minus_lists(&mut self, s: V, x: &V) -> R<V> {
-        let s = self.as_list_set(s)?;
-        if walked_lists(&s) {
-            let span = Span::call_site();
-            if self.arms_hold_walked_lists(&s, x, span)? == Some(true) {
-                return Ok(V::Never);
+    /// `s` without the members of `x`, both sets of records with entries (OPEN_QUESTIONS 159: a
+    /// list is `{ len, self[i: Nat: < len]: _ }`; `ListRecord`): what `x` does not hold of `s`.
+    /// A record is in `x` when each of its parts is in `x`'s set for that part (its `len`, and
+    /// each entry it has), so where `x` holds all of `s` at every part but one, what is left is
+    /// `s` with that part less `x`'s: `[]` takes the length 0 from a set of lists, `[_, []]` the
+    /// empty list at position 1 from `[cur, want]`, `[true, .._]` the lists of booleans that
+    /// begin with `true` from those of length 1 or more. At an entry, the records too short to
+    /// have it are in `x` already (its `len` holds theirs), so they go too. Where `x` holds all
+    /// of every part, nothing is left. `None` when `s` or `x` is not such a set, or `x` leaves
+    /// more than one part of `s` that cannot be written as one set of records (`minus` keeps
+    /// `s`). A union `x` takes its members away one after another.
+    fn minus_records(&mut self, s: &V, x: &V) -> R<Option<V>> {
+        if let V::Union(xs) = x {
+            if !xs.iter().any(|y| matches!(y, V::List(_) | V::ListSet(_) | V::Inter(_))) {
+                return Ok(None);
             }
-            // a list pattern of members that may be anything (`[]`, `[_, .._]`) takes away the
-            // lengths it holds: what is left is said with `len`
-            if let V::List(l) = x {
-                if l.items.iter().all(|i| matches!(i, V::Any)) {
-                    let n = l.items.len() as i64;
-                    let open = match &l.tail {
-                        None => false,
-                        Some(t) => matches!(t, V::Any) || walked_lists(t) || self.is_every_list(t)?,
-                    };
-                    let left_len = match (open, n) {
-                        (false, 0) => V::Ty(range(Some(rat(1)), None, true)),
-                        (false, _) => return Ok(s),
-                        (true, 0) => return Ok(V::Never),
-                        (true, _) => V::Ty(range(Some(rat(0)), Some(rat(n - 1)), true)),
-                    };
-                    let len = self.len_set(left_len);
-                    return Ok(V::inter(vec![s, len]));
+            let mut cur = s.clone();
+            for y in xs.iter() {
+                if cur.is_never() {
+                    break;
+                }
+                cur = self.minus(cur, y)?;
+            }
+            return Ok(Some(cur));
+        }
+        let Some(b) = self.list_record(x, false)? else { return Ok(None) };
+        let Some(a) = self.list_record(s, true)? else { return Ok(None) };
+        // the parts of `s` that `x` does not hold all of: its `len`, an entry at a position
+        // a record of `s` may have, or every entry after those written
+        let longest = longest_len(&a.len);
+        let written = a.items.len().max(b.items.len());
+        let mut differ: Option<Option<usize>> = None;
+        let mut two = false;
+        if !self.includes(&a.len, &b.len)? {
+            differ = Some(None);
+        }
+        for i in 0..written.min(longest.unwrap_or(usize::MAX)) {
+            let (ai, bi) = (a.entry(i).clone(), b.entry(i).clone());
+            if !self.includes_records(&ai, &bi)? {
+                two |= differ.is_some();
+                differ = Some(Some(i));
+                if two {
+                    break;
                 }
             }
         }
-        self.minus(s, x)
+        let after = longest.is_none_or(|n| n > written);
+        if !two && after && !self.includes_records(&a.tail, &b.tail)? {
+            // (each entry after those written: not one part)
+            return Ok(None);
+        }
+        if two {
+            return Ok(None);
+        }
+        let span = Span::call_site();
+        Ok(Some(match differ {
+            None => V::Never,
+            Some(None) => {
+                let len = self.minus(a.len.clone(), &b.len)?;
+                if len.is_never() {
+                    V::Never
+                } else if self.includes(&a.len, &len)? {
+                    // (no length that can be written is taken away: `[_, _]` from every list)
+                    return Ok(None);
+                } else {
+                    self.list_record_set(ListRecord { len, ..a }, s)?
+                }
+            }
+            Some(Some(i)) => {
+                let at = self.minus(a.entry(i).clone(), b.entry(i))?;
+                // (the records with no entry at `i` are in `x`)
+                let longer = V::Ty(range(Some(rat(i as i64 + 1)), None, true));
+                let len = self.meet(a.len.clone(), longer, span)?;
+                if len.is_never() || at.is_never() {
+                    V::Never
+                } else if self.includes_records(a.entry(i), &at)? && self.includes(&a.len, &len)? {
+                    // (nothing that can be written is taken away)
+                    return Ok(None);
+                } else {
+                    let mut items = a.items.clone();
+                    while items.len() <= i {
+                        items.push(a.tail.clone());
+                    }
+                    items[i] = at;
+                    self.list_record_set(ListRecord { len, items, tail: a.tail }, s)?
+                }
+            }
+        }))
+    }
+
+    /// Whether every member of `s` is in `x` (`includes`), where both may be sets of records
+    /// with entries: a record of `s` is in `x` when each of its parts is in `x`'s set for that
+    /// part (its `len`, and the entry at each position it may have).
+    fn includes_records(&mut self, s: &V, x: &V) -> R<bool> {
+        if self.includes(s, x)? {
+            return Ok(true);
+        }
+        if !matches!(x, V::List(_) | V::ListSet(_) | V::Inter(_)) || !matches!(s, V::List(_) | V::ListSet(_) | V::Inter(_) | V::Struct(_)) {
+            return Ok(false);
+        }
+        let Some(b) = self.list_record(x, false)? else { return Ok(false) };
+        let Some(a) = self.list_record(s, true)? else { return Ok(false) };
+        if !self.includes(&a.len, &b.len)? {
+            return Ok(false);
+        }
+        let longest = longest_len(&a.len);
+        let written = a.items.len().max(b.items.len());
+        for i in 0..written.min(longest.unwrap_or(usize::MAX)) {
+            let (ai, bi) = (a.entry(i).clone(), b.entry(i).clone());
+            if !self.includes_records(&ai, &bi)? {
+                return Ok(false);
+            }
+        }
+        if longest.is_none_or(|n| n > written) && !self.includes_records(&a.tail, &b.tail)? {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// A set of lists seen as the record each list is (OPEN_QUESTIONS 159, `ListRecord`): a list
+    /// of sets (`[cur, want]`), a list pattern (`[a, ..r]`, its entries after `a` anything), a
+    /// walk over every list (`[T; _]`, the library's `List` read as a set), such a walk narrowed
+    /// by `len`, or a list of sets ending in one (`[false, ..[Bool; _]]`). `None` for any other
+    /// set. A narrowing of the library's `List` is the set of lists it is (`as_list_set`).
+    /// `whole`: `v` is a set taken apart (a subject), not the rest of a pattern, where `_` is
+    /// every list.
+    fn list_record(&mut self, v: &V, whole: bool) -> R<Option<ListRecord>> {
+        let nat = || V::Ty(range(Some(rat(0)), None, true));
+        Ok(match v {
+            V::List(l) => {
+                let n = l.items.len() as i64;
+                match &l.tail {
+                    None => Some(ListRecord { len: V::Val(Value::int(n)), items: l.items.clone(), tail: V::Any }),
+                    Some(t) => {
+                        let Some(rest) = self.list_record(t, false)? else { return Ok(None) };
+                        let Some(len) = shifted(&rest.len, n) else { return Ok(None) };
+                        let mut items = l.items.clone();
+                        items.extend(rest.items);
+                        Some(ListRecord { len, items, tail: rest.tail })
+                    }
+                }
+            }
+            // (after `..` in a pattern, a name or `_`: any list)
+            V::Any if !whole => Some(ListRecord { len: nat(), items: vec![], tail: V::Any }),
+            V::ListSet(ls) => Some(ListRecord { len: nat(), items: vec![], tail: ls.member.clone() }),
+            V::Inter(ps) => {
+                let mut rec: Option<ListRecord> = None;
+                let mut lens = Vec::new();
+                for p in ps.iter() {
+                    match p {
+                        V::Struct(sv) if sv.only_field("len") => lens.push(sv.clone()),
+                        _ if rec.is_none() => match self.list_record(p, whole)? {
+                            Some(r) => rec = Some(r),
+                            None => return Ok(None),
+                        },
+                        _ => return Ok(None),
+                    }
+                }
+                let Some(mut rec) = rec else { return Ok(None) };
+                for sv in lens {
+                    let view = sv.fresh(&self.made);
+                    for n in self.statements_each_pieces(&sv.pieces, &view, "len")? {
+                        rec.len = self.meet(rec.len, n, Span::call_site())?;
+                    }
+                }
+                Some(rec)
+            }
+            V::Struct(_) => match self.as_list_set(v.clone())? {
+                V::Struct(_) => None,
+                ls => self.list_record(&ls, whole)?,
+            },
+            _ => None,
+        })
+    }
+
+    /// The set of lists a `ListRecord` is, in the forms `list_record` reads: a list of sets
+    /// where its `len` is one number, else the entries written first and a walk over every
+    /// list after them, narrowed by the `len` left for it. `was`: the set it was made from,
+    /// kept when nothing changed.
+    fn list_record_set(&mut self, r: ListRecord, was: &V) -> R<V> {
+        let k = r.items.len();
+        if let V::Val(Value::Num(n)) = &r.len {
+            if let Some(n) = num_traits::ToPrimitive::to_usize(&n.to_integer()) {
+                let mut items = r.items;
+                items.truncate(n);
+                while items.len() < n {
+                    items.push(r.tail.clone());
+                }
+                return Ok(V::List(Rc::new(ListV { items, tail: None, known: Default::default() })));
+            }
+        }
+        let Some(rest_len) = shifted(&r.len, -(k as i64)) else { return Ok(was.clone()) };
+        let rest_len = self.meet(rest_len, V::Ty(range(Some(rat(0)), None, true)), Span::call_site())?;
+        if rest_len.is_never() {
+            return Ok(V::Never);
+        }
+        let mut rest = self.lists_of(r.tail)?;
+        if !matches!(&rest_len, V::Ty(d) if matches!(&**d, Desc::Range { lo: Some(l), hi: None, whole: true } if num_traits::Zero::is_zero(l))) {
+            let len = self.len_set(rest_len);
+            rest = V::inter(vec![rest, len]);
+        }
+        if k == 0 {
+            return Ok(rest);
+        }
+        Ok(V::List(Rc::new(ListV { items: r.items, tail: Some(rest), known: Default::default() })))
     }
 
     /// `s` without the members of `x`, where the compiler can write that down; `s` itself
@@ -2235,6 +2398,12 @@ impl Ev {
         if self.includes(&s, x)? && !s.is_never() {
             // all of s is in x
             return Ok(V::Never);
+        }
+        // a set of lists, and what a list pattern takes from it: records with entries
+        if !matches!(s, V::Union(_)) {
+            if let Some(left) = self.minus_records(&s, x)? {
+                return Ok(left);
+            }
         }
         match &s {
             V::Union(alts) => {
@@ -2358,33 +2527,6 @@ impl Ev {
                     return Ok(V::Ty(range(nlo, nhi, whole)));
                 }
                 Ok(s)
-            }
-            // a list of sets as long as a list pattern that holds all of it but at one
-            // position: what is left there, the others as they are (`[cur, want]` without
-            // `[_, []]` is `[cur, want: List: { len: >= 1 }]`)
-            V::List(sl) if sl.tail.is_none() => {
-                let V::List(xl) = x else { return Ok(s) };
-                if xl.tail.is_some() || xl.items.len() != sl.items.len() {
-                    return Ok(s);
-                }
-                let mut differ = None;
-                for i in 0..sl.items.len() {
-                    if self.includes(&sl.items[i], &xl.items[i])? {
-                        continue;
-                    }
-                    if differ.is_some() {
-                        return Ok(s);
-                    }
-                    differ = Some(i);
-                }
-                let Some(j) = differ else { return Ok(V::Never) };
-                let left = self.minus_lists(sl.items[j].clone(), &xl.items[j])?;
-                if left.is_never() {
-                    return Ok(V::Never);
-                }
-                let mut items = sl.items.clone();
-                items[j] = left;
-                Ok(V::List(Rc::new(ListV { items, tail: None, known: Default::default() })))
             }
             _ => Ok(s),
         }
@@ -2697,13 +2839,49 @@ pub(crate) fn within_inner(p: &ast::Pattern) -> &ast::Pattern {
     q
 }
 
-/// Whether `v` is a set of lists made by a walk over every list (`[_; _]`, the library's
-/// `List` read as a set), or such a set narrowed: what the automata compare with the arms of a
-/// `match` as a whole.
-fn walked_lists(v: &V) -> bool {
-    match v {
-        V::ListSet(_) => true,
-        V::Inter(xs) => xs.iter().any(|x| matches!(x, V::ListSet(_))),
-        _ => false,
+/// A set of lists seen as records (OPEN_QUESTIONS 159, `List: { len: Nat, self[i: Nat: < len]:
+/// _ }`): the set its `len` is in, and the set of the entry at each position, `items` from 0
+/// and `tail` at every position after them. A position at or past a record's `len` has no
+/// entry, whatever the set there says.
+struct ListRecord {
+    len: V,
+    items: Vec<V>,
+    tail: V,
+}
+
+impl ListRecord {
+    fn entry(&self, i: usize) -> &V {
+        self.items.get(i).unwrap_or(&self.tail)
     }
+}
+
+/// The most entries a record whose `len` is in `len` has, when there is a most.
+fn longest_len(len: &V) -> Option<usize> {
+    super::sets::exact_part(len).and_then(|n| match n.hull() {
+        (_, Some(h), _) => num_traits::ToPrimitive::to_usize(&h.floor().to_integer()),
+        _ => None,
+    })
+}
+
+/// A set of whole numbers moved by `by` (`n + by` for each `n` in it), when it is a set of exact
+/// numbers.
+fn shifted(len: &V, by: i64) -> Option<V> {
+    use std::ops::Bound;
+    let ns = super::sets::exact_part(len)?;
+    let by = rat(by);
+    let mv = |b: &Bound<Rat>| match b {
+        Bound::Included(x) => Bound::Included(x + by.clone()),
+        Bound::Excluded(x) => Bound::Excluded(x + by.clone()),
+        Bound::Unbounded => Bound::Unbounded,
+    };
+    let ivs = ns.ivs.iter().map(|(l, h)| (mv(l), mv(h))).collect();
+    let step = match &ns.step {
+        super::numset::Step::All => super::numset::Step::All,
+        super::numset::Step::Every { m, res } => {
+            let mut res: Vec<Rat> = res.iter().map(|r| super::numset::floor_mod(&(r + by.clone()), m)).collect();
+            res.sort();
+            super::numset::Step::Every { m: m.clone(), res }
+        }
+    };
+    Some(V::nums(super::numset::NumSet::new(ivs, step)))
 }
