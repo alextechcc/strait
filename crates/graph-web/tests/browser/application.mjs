@@ -22,7 +22,7 @@
 //   now; a comment whose author is no user any more is refused at `comments[0].author`, on
 //   every view; and "every comment by the same user" (`user: author`) shows the user, not
 //   editable;
-// - `selected: in [id for [id, _] in users]` with `users` a map: a pick of the ids there are
+// - `selected: in (data: { struct: people }).names` with `people` a map: a pick of the ids there are
 //   now, in the cell and the tab; a user added is one more choice, and the output follows the
 //   pick; the user picked taken away, the pick is marked refused and keeps its value;
 // - an export's inputs are those it lists and those its fields read (`Out: { total: n + m }`
@@ -201,7 +201,7 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await tabRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad .vwhy').count() === 1), `${label}: on every view of it`);
   // ---- one of the ids a map has now (the reactive page's `selected`; named `people`, since
   // the `users` given above, a list, is kept for that name)
-  await program('people[who for [who, name] in [[Str, Str]; _]]: name;\npeople: {};\nselected: in [who for [who, _] in people];\nLook: { people, selected, shown: (get: { from: people, at: selected }).value };\nLook.build.visible: true;\nLook.shown');
+  await program('people[who for [who, name] in [[Str, Str]; _]]: name;\npeople: {};\nselected: in (data: { struct: people }).names;\nLook: { people, selected, shown: (get: { from: people, at: selected }).value };\nLook.build.visible: true;\nLook.shown');
   check(await until(async () => await cellRow("people").count() === 1 && await cellRow("selected").count() === 1), `${label}: people and selected have their controls`);
   const addUser = async (id, name) => {
     const row = cellRow("people").locator(".vrow.vnew");
@@ -234,8 +234,8 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => JSON.stringify(await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))) === '["n","m"]', 240000), `${label}: an export's inputs are those its fields read too (${await page.locator("#apexports .ap-in").evaluateAll(rs => rs.map(r => r.dataset.p))})`);
 
   // ---- Events: a sensor of the test's own (the new events design: a topic `adc` Rust hands
-  // samples into, an `EventOnChange` sending to a topic of the program's own, an `EventOnChange` sending a `Log`
-  // outside), run by the language's runtime, in the Events pane (no App section)
+  // samples into, a handler watching a value and sending to a topic of the program's own, one
+  // sending a `Log` outside), run by the language's runtime, in the Events pane (no App section)
   await program(`Samples: { id, values: [Int32; _] };
 adc: [Samples; _];
 High: { id, old: _, new: _ };
@@ -243,8 +243,14 @@ alarms: [High; _];
 Log: { id, text: Str };
 logger: Entity: { id };
 sensor: { last: match adc { [s, ..] => s.values.len, [] => 0 }, high: last > 2 };
-moved: EventOnChange: { value: sensor.high, send: High: { to: alarms, old, new } };
-note: EventOnChange: { value: sensor.high, send: match new { true => Log: { to: logger, text: "high" }, _ => None } };
+moved: EventHandler: { id, send: match event {
+    c: Changed: { watched: sensor.high } => High: { to: alarms, old: c.old, new: c.new },
+    _ => None,
+} };
+note: EventHandler: { id, send: match event {
+    Changed: { watched: sensor.high, new: true } => Log: { to: logger, text: "high" },
+    _ => None,
+} };
 `);
   check(await until(async () => /on events · 0 sent/.test(await page.textContent("#rnstrip")), 240000), `${label}: the sensor is run on events, and the strip leads with that (${await page.textContent("#rnstrip")})`);
   await toApp();

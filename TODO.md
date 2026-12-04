@@ -1305,6 +1305,10 @@ WALKTHROUGH.md.
 - **`html_attributes` is lowered as a struct of the program** for every program that includes
   `html.graph` (each entry a known struct type, `Abbr`, `Accept`, …, then dropped as unused):
   wasted work in every lowering.
+- **Browser suites left failing**: `hovercard.mjs`'s phone part (a tap on `hall` in Events 7
+  shows no ⓘ, and tapping it times out), and `application.mjs`'s TodoMVC part (it fills the
+  `Submit` form's `.vfield[data-f="value"]`, which is now inside `target`; the locator times
+  out). Everything before them in each suite passes.
 - **`wrap` and `saturate`** (book: limits/waiting-on-an-open-question.md;
   `book_examples::s10_wrap`, `s12_counter`): question 1 gave their `into` (`into: == Int32`),
   but their form with no `.value` (a member read, `n.wrapped[== Int32]`, or a rule) is a design

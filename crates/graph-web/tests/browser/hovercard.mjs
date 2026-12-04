@@ -335,7 +335,10 @@ async function hoverHall(page) {
     check(g.drawn.length > 0 && g.drawn.every(l => l.f.split(" ").includes("element")), `hall flow: only element's lines are drawn (${JSON.stringify(g.drawn)})`);
     await card(page).locator('.hc-gn[data-step="Thermostat"] .hc-gh').hover(); await page.waitForTimeout(150);
     g = await graph(page);
-    check(g.drawn.length > 0 && g.drawn.every(l => l.from === "Thermostat" || l.to === "Thermostat") && g.drawn.some(l => l.from === "EventHandler") && g.drawn.some(l => l.to === ""), `hall flow: hovering a step draws the lines of the fields it says, in and out (${[...new Set(g.drawn.map(l => l.from + ">" + l.to))]})`);
+    // (Thermostat says `target`, `reading` and `heating`, none of which EventHandler says: it no
+    // longer writes `events`, since it takes the kinds its `match event` names (question 134), so
+    // its lines go out, to the value, and none comes in from EventHandler)
+    check(g.drawn.length > 0 && g.drawn.every(l => l.from === "Thermostat" || l.to === "Thermostat") && g.drawn.some(l => l.from === "Thermostat" && l.to === ""), `hall flow: hovering a step draws the lines of the fields it says (${[...new Set(g.drawn.map(l => l.from + ">" + l.to))]})`);
     await card(page).locator(".hc-gv .hc-row[data-f='element']").hover(); await page.waitForTimeout(150);
     await shot(page, "flow-hall");
     await card(page).locator("[data-lib]").click(); await laid(page);

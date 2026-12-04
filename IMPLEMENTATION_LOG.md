@@ -9737,3 +9737,23 @@ side by side). Then:
   `frame`'s and `document`'s `html` element).
 - **Browser suites**: `hovercard.mjs` reads `states` where it read `history` (135);
   `application.mjs`'s map is `people[who for [who, name] in [[Str, Str]; _]]: name; people: {};`.
+
+**Generated Rust**: every target's generated Rust compared before and after this round's
+generator and evaluator changes (`TARGETS_DUMP`, the three changed files put back as they were
+at the merge): only `card`, `page` (no `Default`) and `events/todomvc` (the class choice)
+differ; every event program with no HTML is byte-identical.
+
+**Tests** (targeted, debug, each capped): graph `all` filtered `book_examples event events_agree
+rust components reactive_page export_errors` (183, `page::the_three_agree` ignored with its
+reason); graph-html (21 + 34) and its slow ones (18, `kept_agrees` with the rows' new places);
+graph-codegen `targets` (133 + the TodoMVC target's 2); cargo-graph `targets_compare`,
+`error_corpus`, `layout`, `tree_sitter`, `html_attributes`, `run` (71) and `examples` with the
+slow ones, one thread (7); graph-web `todomvc inspect notebook flow page_example web
+page_speed` (66) and their slow ones (18); htmx-demo with its slow ones (7). Browser suites on
+port 8857 (8858 for graph-html's): `todomvc`, `event_examples`, `pages`, `events`, graph-html's
+`watching` and `serve` pass; `hovercard`'s four checks of 133 and 135 pass (the fourth
+expected a line from `EventHandler` into `Thermostat`, which since 134 writes no `events`), but
+its phone part fails (a tap on `hall` shows no ⓘ, then the ⓘ's tap times out); `application`
+passes up to its TodoMVC part (the map, `selected` and the sensor, moved to `EventHandler` and
+`Changed`, among it), which times out finding the `Submit` form's `value` (now
+`target.value`). Both in TODO. Not run: the full tiers.
