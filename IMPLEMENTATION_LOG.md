@@ -9932,7 +9932,6 @@ on `value-interp`, `parse_graph_reads_itself` and two of `parse_graph_coverage`'
 (`parse.graph` and `tooling.graph` read by `parse.graph`) stop at the 2,500 MB memory guard,
 since agreement holds both sides' values (the other 350 read alike). The ceiling stays at 9 M
 steps a file (the steps fell 1.4%). Not run: the full tiers.
-||||||| 4f9945ca
 After merging book-implementation-wip at 6c6c243c (with `components`), on by default: graph-compiler
 lib (69) and `sections` (856), graph `all` filtered (191), graph-html (21 + 34) with its slow ones
 (18), graph-codegen `targets` (133), cargo-graph `targets_compare examples` (64), graph-web
